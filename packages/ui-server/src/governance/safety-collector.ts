@@ -8,7 +8,7 @@ import { isMarkedUntrusted } from "../files/untrusted-marks.js";
 import { createCausalAdmissionSafety } from "./causal-admission.js";
 import { occurrence } from "./occurrence.js";
 import { acceptRecordReply, readRecordingGap, type GovernanceWrites } from "./event-writes.js";
-import { SafetyRecordingUnavailable } from "./safety-store.js";
+import { SafetyRecordingUnavailable, SafetyUnavailable } from "./safety-store.js";
 import { safetyQueue } from "./safety-queue.js";
 import type { ReferenceTools } from "../brain/reference-tools.js";
 
@@ -114,7 +114,11 @@ export function createSafetyCollector(db:Database,writes:GovernanceWrites,option
   try{
    for(const name of new Set([tool,operations.get(toolUseId)?.tool]))if(name)
     await options.referenceReads?.observeResult(options.turnId,toolUseId,name,"",false);
-  }catch(observation){return fail(new AggregateError([error,observation],"Reference result uncertainty could not commit"));}
+  }catch(observation){
+   // The stored cause keeps the refusal first, then the observation's failure (#5083).
+   const text=(value:unknown)=>value instanceof Error?value.message:String(value);
+   return fail(new AggregateError([error,observation],`${text(error)}; reference result uncertainty could not commit (${text(observation)})`));
+  }
   return fail(error);
  };
  const collector:NonNullable<BackendBridge["inputSafety"]>={
@@ -223,16 +227,26 @@ export function createSafetyCollector(db:Database,writes:GovernanceWrites,option
     // the call still owed between them, and gap a recorded result.
     for(const [index,id] of op.occurrences.entries()){
      const last=index===op.occurrences.length-1&&op.owed&&!op.uncertain;
-     const stored=await writes.record({...base(),kind:"taint_exposure",dedupeKey:id,payload:{occurrenceId:id,state}},last?{discharge:op.id}:undefined);
      // The writer's reply is accepted like every other (#5038): a malformed
-     // or missing one, or a loss outside a recording gap, throws here, so the
-     // result is neither done nor discharged.
-     try{acceptRecordReply(stored,{gapped:readRecordingGap(db,options.turnId)===true});}
-     catch(error){
-      // The worker commits this record's discharge with it, so a reply that
-      // failed after its commit leaves the obligation unknown: open it again
-      // (idempotent) so the end still gaps this result.
-      if(last)await writes.safetyOblige(options.turnId,op.id,toolUseId,tool).catch(()=>{});
+     // or missing one, a loss outside a recording gap, or a write that
+     // rejects, throws here, so the result is neither done nor discharged.
+     let stored:Awaited<ReturnType<typeof writes.record>>;
+     try{
+      stored=await writes.record({...base(),kind:"taint_exposure",dedupeKey:id,payload:{occurrenceId:id,state}},last?{discharge:op.id}:undefined);
+      acceptRecordReply(stored,{gapped:readRecordingGap(db,options.turnId)===true});
+     }catch(error){
+      // The worker commits this record's discharge with it, so any outcome
+      // short of a valid acknowledgment, a rejection after the commit
+      // included, leaves the obligation unknown: open it again (idempotent)
+      // so the end still gaps this result (#5077).
+      if(last)await writes.safetyOblige(options.turnId,op.id,toolUseId,tool).catch(reopen=>{
+       // A reopen that cannot be stored is never silent: the refusal names
+       // it, and the chat's durable failure records it as its cause.
+       // The diagnosis comes first and the write error is clipped, so the
+       // 512-byte durable cause always says the obligation was lost.
+       const text=(value:unknown,limit:number)=>(value instanceof Error?value.message:String(value)).slice(0,limit);
+       throw new SafetyUnavailable(`Safety result obligation could not be reopened (${text(reopen,160)}) after its record was not acknowledged (${text(error,160)})`);
+      });
       throw error;
      }
      if(last&&stored.discharged===true)op.owed=false;

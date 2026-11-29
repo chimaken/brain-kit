@@ -807,4 +807,19 @@ test("#5038: an undefined hosted terminal reply stops only its own turn", async 
     expect(other.recordingFailure()).toBeUndefined();
   } finally { f.writes.record = original; other.stop(); troy.stop(); await f.close(); }
 });
+// #5077: firstTaint judges a reply under the turn captured at submission.
+test("#5077: a loss reply is judged by the gap of the turn it was submitted for, not a reused input's later turn", async () => {
+  const f = await fixture(false, { schema_version: 1 }, undefined, true, "127.0.0.1", false, () => ({ id: 0, recorded: false }));
+  try {
+    // A second, gapped turn the caller's input object is reused for.
+    connectedSafetySession(f.db, "penelope", "turn-penelope");
+    f.db.query("UPDATE safety_collections SET restricted_begin=1,gap='uninstrumented_backend_input' WHERE turn_id='turn-penelope'").run();
+    const epoch = (f.db.query("SELECT id FROM safety_collections WHERE turn_id='turn-voyage'").get() as { id: string }).id;
+    const input = { kind: "taint" as const, turnId: "turn-voyage", sessionId: "voyage", actor: "interactive" as const, profile: "governed" as const, model: null,
+      payload: { source: "web_search" as const, tool: null, detail: null, occurrence: occurrence(epoch, "tool_web_input", crypto.randomUUID(), "finalized") } };
+    const pending = f.writes.firstTaint(input).then(value => value, (error: Error) => error);
+    input.turnId = "turn-penelope";
+    expect(await pending, "LOSS_JUDGED_BY_THE_SUBMITTED_TURN").toBeInstanceOf(Error);
+  } finally { await f.close(); }
+});
 

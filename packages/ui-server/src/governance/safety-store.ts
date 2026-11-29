@@ -103,13 +103,23 @@ export function logSafetyRecording(body:string,attributes:Record<string,string|n
 const causeAttributes=(scope:string,reason:string,cause:SafetyFailureCause)=>({"safety.scope":scope,"safety.reason":reason,"safety.site":cause.site,
   "safety.turn_id":cause.turnId,"error.class":cause.errorClass,"error.message":cause.message});
 
-/** Chat scope: marks only this turn's collection failed, with its first cause.
- * Returns false when the turn has no collection to carry the fact. */
+/** A collection's stored cause with `cause` added: the first cause stays
+ * first, and later ones are kept in `later`, the newest four (#5083). */
+const withCause=(prior:string|null,cause:SafetyFailureCause):string=>{
+  if(prior===null)return JSON.stringify(cause);
+  let first:Record<string,unknown>;
+  try{const parsed=JSON.parse(prior);first=parsed&&typeof parsed==="object"&&!Array.isArray(parsed)?parsed:{message:String(prior)};}catch{first={message:prior.slice(0,512)};}
+  const later=Array.isArray(first.later)?first.later as unknown[]:[];
+  return JSON.stringify({...first,later:[...later,cause].slice(-4)});
+};
+/** Chat scope: marks only this turn's collection failed. Its first cause is
+ * kept first, and each later one is appended (`withCause`), so a later cause
+ * is never lost. Returns false when the turn has no collection to carry the fact. */
 export function failSafetyCollection(db:Database,turnId:string,reason:SafetyFailureReason,cause:SafetyFailureCause):boolean {
   const marked=db.transaction(()=>{
     const c=collection(db,turnId);if(!c)return false;
     db.query(`UPDATE safety_collections SET failure=CASE WHEN failure='capacity' THEN failure ELSE ? END,
-      failure_cause=COALESCE(failure_cause,?) WHERE id=?`).run(reason,JSON.stringify(cause),c.id);
+      failure_cause=? WHERE id=?`).run(reason,withCause(c.failure_cause,cause),c.id);
     advance(db);return true;
   }).immediate();
   if(marked)logSafetyRecording("safety recording failed for one chat",causeAttributes("chat",reason,cause));
