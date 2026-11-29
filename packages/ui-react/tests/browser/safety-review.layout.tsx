@@ -85,10 +85,15 @@ const reviewCount=(b:HTMLElement)=>Number(/(\d+) inputs? to review/.exec(b.getAt
 function markForTool(){return marks().find(b=>reviewCount(b)===2)!;}
 async function openPanel(disc=discIn()){await userEvent.click(disc);await expect.poll(()=>panel(),{timeout:5000}).not.toBeNull();return panel()!;}
 async function closePanel(){await userEvent.keyboard('{Escape}');await expect.poll(()=>panel()).toBeNull();}
-/** Accept one input with the in-place confirmation, as the owner does. */
-async function accept(row:HTMLElement){
+/** Accept one input with the in-place confirmation, as the owner does, and
+ * wait for that verdict's own fresh read. A live update can lower the count
+ * before the commit response asks for the read, and a confirmation opened
+ * while a read runs closes. */
+async function accept(row:HTMLElement,root:BrainUiRoot=ui!){
+ const tick=root.stores.safety.getState().refreshTick;
  await userEvent.click(row.querySelector<HTMLElement>('[data-accept]')!);
  await userEvent.click(page.getByRole('button',{name:'Accept this input',exact:true}));
+ await expect.poll(()=>root.stores.safety.getState().refreshTick>tick&&root.stores.safety.getState().status==='ready',{timeout:watchdogMs(5000)}).toBe(true);
 }
 
 for(const width of [320,1280])for(const theme of ['light','dark'])test(`${width} ${theme}: the panel lists every input, Accept records one verdict, focus moves on, and reload`,async()=>{
@@ -133,7 +138,10 @@ test('a step mark opens the panel at its inputs; a resolved step opens at its ac
  await expect.poll(()=>document.activeElement?.closest('[data-safety-trigger]'),{message:'MARK_FOCUSES_ITS_FIRST_UNRESOLVED_ROW'}).toBe(firstTarget);
  expect(firstTarget.dataset.highlighted).toBe('true');
  expect(document.querySelector('[data-safety-details]'),'NO_PER_STEP_DIALOG').toBeNull();
- for(const id of ids){await accept(rowById(id)!);await expect.poll(()=>ui!.stores.safety.getState().status==='ready'&&!rowById(id)?.querySelector('[data-accept]'),{timeout:5000}).toBe(true);}
+ for(const [index,id] of ids.entries()){
+  await accept(rowById(id)!);
+  await expect.poll(()=>ui!.stores.safety.getState().status==='ready'&&ui!.stores.safety.getState().projection?.unresolvedCount===2-index&&rowById(id)?.closest('[data-policy-accepted]')!=null,{timeout:5000}).toBe(true);
+ }
  await expect.poll(()=>markForToolResolved()?.getAttribute('aria-label'),{message:'MARK_UPDATES_WITHOUT_RELOAD'}).toBe('2 inputs accepted by you · Opens chat policy');
  await closePanel();
  await userEvent.click(markForToolResolved()!);await expect.poll(()=>panel()).not.toBeNull();
@@ -341,7 +349,7 @@ test('two live owner views keep independent review scope and converge after ever
   for(let remaining=3;remaining>0;remaining--){
    const active=remaining%2===1?first:second;
    await openPanel(discIn(active.host));
-   await accept(rows().find(r=>r.querySelector('[data-accept]'))!);
+   await accept(rows().find(r=>r.querySelector('[data-accept]'))!,active.ui);
    for(const current of [first,second]){
     await expect.poll(()=>current.ui.stores.safety.getState().status==='ready'&&current.ui.stores.safety.getState().projection?.unresolvedCount===remaining-1,{timeout:5000}).toBe(true);
     await expect.poll(()=>discIn(current.host).getAttribute('aria-label')==='Chat policy: normal policy',{message:'TWO_VIEWS_RESTORE_ONLY_AFTER_LAST_VERDICT'}).toBe(remaining===1);
