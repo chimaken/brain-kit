@@ -5,7 +5,7 @@
  * synchronous write on the launch path.
  */
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createNativeBrainManagerClient, kernelRealpath, privateStateRefusalOf, registerWorkerPrivateState, WorkerPrivateStateError } from "@schlessera/brain-ui-sdk/internal";
@@ -91,7 +91,16 @@ describe("boot and admission with an exposure (A9, A13, A15)", () => {
   test("boot resolves with a declared minimum CLI version; the turn is refused with the cause, nothing stored; removing the alias admits the next turn", async () => {
     const root = mkdtempSync("/var/tmp/odysseus-exposure-app-"), brain = join(root, "brain"), dbPath = join(root, "ui.db");
     cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    // The workspace's own bin, which every later fixture brain resolves through its node_modules link (#5086).
+    const sharedBin = resolve(import.meta.dir, "../../../node_modules/.bin/brain");
+    const binFact = () => { const info = lstatSync(sharedBin, { throwIfNoEntry: false }); return info ? { ino: info.ino, size: info.size, mtimeMs: info.mtimeMs } : null; };
+    const binBefore = binFact();
     await createFixtureBrain(resolve(import.meta.dir, "../../.."), brain);
+    // A brain-local node_modules: every workspace dependency except .bin, so
+    // the stub below never lands in the shared workspace bin (#5086).
+    const workspaceModules = resolve(import.meta.dir, "../../../node_modules");
+    rmSync(join(brain, "node_modules")); mkdirSync(join(brain, "node_modules"));
+    for (const entry of readdirSync(workspaceModules)) if (entry !== ".bin") symlinkSync(join(workspaceModules, entry), join(brain, "node_modules", entry));
     // A stub CLI whose version the test chooses; it runs only inside maintenance workers.
     const cli = join(brain, "node_modules/.bin/brain"), answer = (version: string) => { rmSync(cli, { force: true }); writeFileSync(cli, `#!/bin/sh\necho ${version}\n`, { mode: 0o755 }); };
     mkdirSync(dirname(cli), { recursive: true }); answer(MIN_BRAIN_CLI_VERSION);
@@ -134,6 +143,7 @@ describe("boot and admission with an exposure (A9, A13, A15)", () => {
     const after = await (await app.fetch(new Request("http://localhost/api/status"))).json() as { runtime?: { workerHost?: { governed?: { reason?: string; stateBoundary?: { checkedAt: number | null } } } } };
     expect(after.runtime?.workerHost?.governed?.reason, "F8_STATUS_RECOVERS_LIVE").not.toBe("private_state_exposed");
     expect(after.runtime?.workerHost?.governed?.stateBoundary?.checkedAt, "F8_CHECKED_AT_IS_LIVE").toBeGreaterThan(bootedAt);
+    expect(binFact(), "SHARED_WORKSPACE_BIN_UNTOUCHED").toEqual(binBefore);
   }, watchdogMs(90_000));
 });
 
