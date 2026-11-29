@@ -9,7 +9,7 @@
 import { retainSafetyLoss, safetyQueue, notifySafetyChanged } from "./safety-queue.js";
 import { prepareSafetyReview, commitSafetyReview, type SafetyReviewBody, type SafetyReviewer, type SafetyReviewReceipt } from "./safety-reviews.js";
 import { beginSafetyCollection, acknowledgeSafety, endSafetyCollection, safetyProjection, reserveSafetyWrite, releaseSafetyWrite, openSafetyObligation, dischargeSafetyObligation,
-  ensureSafetyEventCollection, recordSafetyFailure, recoverSafetyRecording, migrateSafetyHistory, logSafetyRecording, safetyRecordingStatus,
+  ensureSafetyEventCollection, recordSafetyFailure, recoverSafetyRecording, migrateSafetyHistory, logSafetyRecording, safetyRecordingStatus, boundedCauseText,
   SafetyCapacityExhausted, SafetyRecordingUnavailable, SafetyUnavailable, safetyScopeTurns, type SafetyCollectionInput, type SafetyProjection,
   type SafetyFailureSite, type SafetyRecovery, type SafetyRecordingStatus } from "./safety-store.js";
 import { Database } from "bun:sqlite";
@@ -218,7 +218,7 @@ export function createGovernanceWrites(db: Database, writer?: SqliteWriter): Gov
   const retainedForBrain=(turnId:string|null,notice:unknown,cause?:unknown)=>{
     const original=cause??notice;
     shared.lossCause=shared.lossCause?{...shared.lossCause,count:shared.lossCause.count+1}:{errorClass:original instanceof Error?(original.constructor?.name&&original.constructor.name!=="Error"?original.constructor.name:original.name):"Error",
-      message:(original instanceof Error?original.message:String(original)).slice(0,512),site:"retained",turnId,at:Date.now(),count:1};
+      message:boundedCauseText(original instanceof Error?original.message:String(original)),site:"retained",turnId,at:Date.now(),count:1};
     retainSafetyLoss(db,turnId,true);scheduleSafetyRecovery(db);
     logSafetyRecording("safety recording retained in process for the brain",{"safety.scope":"brain","safety.reason":"recording_failed",
       "safety.site":"retained","safety.turn_id":turnId,"error.message":notice instanceof Error?notice.message:String(notice)});

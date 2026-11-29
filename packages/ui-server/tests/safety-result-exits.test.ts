@@ -1,4 +1,4 @@
-import { safetyResultInput } from "../../ui-backend-pi/src/worker-protocol";
+import { piWorkerMessage, safetyResultInput } from "../../ui-backend-pi/src/worker-protocol";
 /** Every exit between a tool running and its result's record either records
  * the result or leaves its chat a permanent gap, in both backends (#3812).
  * Every call `begin()` admits owes its result until the record is durable,
@@ -20,7 +20,7 @@ import { createUiDb } from "../src/db/client";
 import { openSqliteWriter, SqliteWriterClosed } from "../src/db/write-worker";
 import { createGovernanceWrites } from "../src/governance/event-writes";
 import { createSafetyCollector } from "../src/governance/safety-collector";
-import { recoverSafetyRecording, safetyCatalogCreated } from "../src/governance/safety-store";
+import { logSafetyRecording, recoverSafetyRecording, safetyCatalogCreated } from "../src/governance/safety-store";
 import { createPiWorkerRpcDispatcher, type PiWorkerRpc, type PiWorkerRpcContext } from "../../ui-backend-pi/src/worker-rpc";
 import { installPiToolSafety } from "../../ui-backend-pi/src/tool-safety";
 import { createPermissionGate } from "../../ui-backend-pi/src/permission-gate";
@@ -1009,5 +1009,100 @@ test("#5083: a writer that closes after committing the discharge latches the bra
       expect(writes.safety(null, "ithaca").coverage.state).toBe("incomplete");
     } finally { await writer.close(); }
   } finally { await f.close(); }
+});
+
+// #5085: every stored or logged cause passes one redaction and byte boundary.
+const CREDENTIAL = "sk-odysseus0123456789abcdefghijklmnopqrstuv";
+/** A secret no pattern can recognise: only reducing tool fields to their names keeps it out. */
+const PRIVATE = "penelope-weaves-at-dawn";
+/** All the host's recording log text written while it runs. */
+const recordingLog = () => {
+  const lines: string[] = [];
+  const spy = spyOn(process.stderr, "write").mockImplementation(((chunk: unknown) => { lines.push(String(chunk)); return true; }) as never);
+  return { text: () => lines.join(""), restore: () => spy.mockRestore() };
+};
+/** Every failure notice write fails: neither the chat nor the brain fact can commit. */
+const refuseNotices = (f: Voyage) => {
+  for (const [name, table, op] of [["chat", "safety_collections", "UPDATE"], ["latch", "safety_latch", "INSERT"], ["meta", "safety_meta", "UPDATE"]] as const)
+    f.db.exec(`CREATE TRIGGER odysseus_refuse_${name} BEFORE ${op} ON ${table} BEGIN SELECT RAISE(FAIL,'Odysseus store unavailable'); END`);
+  return () => { for (const name of ["chat", "latch", "meta"]) f.db.exec(`DROP TRIGGER IF EXISTS odysseus_refuse_${name}`); };
+};
+/** Ends the turn and runs an owner recovery once the store takes writes again. */
+const recoverOwner = async (f: Voyage) => { await f.writes.safetyEnd("voyage").catch(() => {}); recoverSafetyRecording(f.db, { trigger: "owner", actor: "odysseus" }); };
+const bytes = (text: unknown) => Buffer.byteLength(String(text ?? ""));
+for (const cause of ["schema refusal", "host error"] as const) for (const notice of ["commits", "cannot commit"] as const)
+  test(`#5085: a credential in a malformed Pi result never reaches a stored cause, a recovery or the log (${cause}, notice ${notice})`, async () => {
+    const f = await voyage("pi", { referenceReads: { observeResult: async (_turnId: string, _id: string, _tool: string, output: string) => {
+      if (output === "") throw new Error("Odysseus reference invalidation failed"); } } as never }, true);
+    const log = recordingLog(); let restore = () => {};
+    try {
+      // The malformed report carries the credential in its tool name and its fields.
+      const frame = { type: "rpc", id: "one", method: "safetyResult", toolName: `${PRIVATE}-${CREDENTIAL}`, toolCallId: PRIVATE, input: { output: 7, [CREDENTIAL]: CREDENTIAL } };
+      let refused: unknown = new Error(`Pi worker sent an unreadable value ${CREDENTIAL}`);
+      if (cause === "schema refusal") try { piWorkerMessage.parse(frame); } catch (error) { refused = error; }
+      if (notice === "cannot commit") restore = refuseNotices(f);
+      // The aggregated refusal is the turn's own error; only what is stored or logged is checked here.
+      await f.collector.lost!(PRIVATE, `${PRIVATE}-${CREDENTIAL}`, refused).catch(() => {});
+      restore(); restore = () => {};
+      if (notice === "cannot commit") await recoverOwner(f);
+      const stored = (f.db.query("SELECT failure_cause FROM safety_collections").all() as { failure_cause: string | null }[]).map(row => row.failure_cause ?? "").join("");
+      const recoveries = (f.db.query("SELECT cause FROM safety_recoveries").all() as { cause: string | null }[]).map(row => row.cause ?? "").join("");
+      // Each path ran: the chat's cause, or the recovery's.
+      expect(notice === "commits" ? stored : recoveries, "THE_REFUSAL_WAS_RECORDED").toContain("was not recorded");
+      expect(stored, "NO_CREDENTIAL_IN_FAILURE_CAUSE").not.toContain(CREDENTIAL);
+      expect(recoveries, "NO_CREDENTIAL_IN_SAFETY_RECOVERIES").not.toContain(CREDENTIAL);
+      expect(JSON.stringify(f.writes.recordingStatus())).not.toContain(CREDENTIAL);
+      expect(log.text(), "NO_CREDENTIAL_IN_THE_RECORDING_LOG").not.toContain(CREDENTIAL);
+      // The unchecked tool fields are reduced to their names.
+      expect(stored + recoveries + log.text(), "NO_TOOL_FIELD_VALUE_IS_STORED_OR_LOGGED").not.toContain(PRIVATE);
+    } finally { restore(); log.restore(); await f.close(); }
+  });
+for (const memory of [true, false]) test(`#5085: a reopen refusal stays pinned on its chat after later failures (${memory ? "in-process" : "write worker"} store)`, async () => {
+  const f = await voyage("pi", {}, memory); const log = recordingLog(); try {
+    await f.collector.begin("toolu_scout", "WebFetch", { url: "https://example.com/ithaca" });
+    const restore = crowdedCommit(f, () => ({ error: "reply lost after commit" }), () => f.writes.safetyFail("voyage", new Error("Odysseus earlier result failure")));
+    await refusal(f.collector.result("toolu_scout", "WebFetch", "Ithaca lies to the west.", true));
+    restore();
+    // Results already in flight fail after it, more than `later` keeps.
+    for (let index = 0; index < 5; index++) await f.writes.safetyFail("voyage", new Error(`Odysseus later failure ${index}`));
+    await f.idle();
+    const stored = f.cause() as { message: string; later?: { message: string }[]; pinned?: { message: string } };
+    expect(stored.message).toBe("Odysseus earlier result failure");
+    expect(stored.later?.some(entry => entry.message.includes("could not be reopened")), "LATER_ALONE_HAS_EVICTED_IT").toBe(false);
+    expect(stored.pinned?.message ?? "", "REOPEN_REFUSAL_IS_PINNED").toContain("could not be reopened");
+  } finally { log.restore(); await f.close(); }
+});
+test("#5085: a retained loss's recovery cause is bounded in bytes", async () => {
+  const f = await voyage("pi", {}, true); const log = recordingLog(); let restore = () => {}; try {
+    restore = refuseNotices(f);
+    // 400 UTF-16 code units, 800 bytes.
+    await f.writes.safetyFail("voyage", new Error("Ω".repeat(400))).catch(() => {});
+    restore(); restore = () => {};
+    expect(bytes(f.writes.recordingStatus().cause?.message), "RETAINED_CAUSE_IS_BYTE_BOUNDED").toBeLessThanOrEqual(512);
+    await recoverOwner(f);
+    const recovery = JSON.parse((f.db.query("SELECT cause FROM safety_recoveries ORDER BY id DESC LIMIT 1").get() as { cause: string }).cause) as { message: string };
+    expect(bytes(recovery.message), "RECOVERY_CAUSE_IS_BYTE_BOUNDED").toBeLessThanOrEqual(512);
+  } finally { restore(); log.restore(); await f.close(); }
+});
+for (const prior of ["scalar", "array", "invalid"] as const) test(`#5085: a prior ${prior} failure cause is bounded in bytes when the next failure lands`, async () => {
+  const f = await voyage("pi", {}, true); const log = recordingLog(); try {
+    const long = "Ω".repeat(400);
+    const stored = prior === "scalar" ? JSON.stringify(long) : prior === "array" ? JSON.stringify([long, long]) : `{${long}`;
+    f.db.query("UPDATE safety_collections SET failure='recording_failed',failure_cause=? WHERE turn_id='voyage'").run(stored);
+    await f.writes.safetyFail("voyage", new Error("Odysseus next failure"));
+    const cause = f.cause() as { message: string; later?: { message: string }[] };
+    expect(bytes(cause.message), "PRIOR_CAUSE_IS_BYTE_BOUNDED").toBeLessThanOrEqual(512);
+    expect(cause.later?.at(-1)?.message).toBe("Odysseus next failure");
+  } finally { log.restore(); await f.close(); }
+});
+test("#5085: the recording log bounds and redacts a raw error attribute", () => {
+  const log = recordingLog(); try {
+    // A raw writer error, as a restricted turn's lost write logs it.
+    logSafetyRecording("safety evidence not recorded for a restricted turn", { "safety.scope": "turn", "safety.turn_id": "voyage", "error.message": `write failed for ${CREDENTIAL} ${"Ω".repeat(400)}` });
+  } finally { log.restore(); }
+  const entry = JSON.parse(log.text().trim()) as { attributes: Record<string, string> };
+  expect(entry.attributes["error.message"], "LOG_ATTRIBUTE_IS_REDACTED").not.toContain(CREDENTIAL);
+  expect(bytes(entry.attributes["error.message"]), "LOG_ATTRIBUTE_IS_BYTE_BOUNDED").toBeLessThanOrEqual(512);
+  expect(entry.attributes["safety.turn_id"]).toBe("voyage");
 });
 
