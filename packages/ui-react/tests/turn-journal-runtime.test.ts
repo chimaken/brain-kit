@@ -4,7 +4,7 @@ import { createFixtureWorkerStartupView } from "../../ui-sdk/tests/helpers/worke
 import { afterAll, beforeAll, expect, test as bunTest } from "bun:test";
 import { Database } from "bun:sqlite";
 import { pathToFileURL } from "node:url";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Browser } from "playwright";
 import { createRecordingObservability, resolveServerConfig } from "@schlessera/brain-ui-server";
@@ -13,7 +13,7 @@ import { recordGovernanceEvent } from "../../ui-server/src/governance/events.js"
 import { createClaudeWorkerState } from "../../ui-backend-claude/src/worker-state.js";
 import { createStateLedger } from "../../ui-sdk/src/server/worker-state-budget.js";
 import { makeFakeBackend } from "../../ui-server/tests/helpers/fake-backend.js";
-import { MIN_BRAIN_CLI_VERSION } from "../../ui-server/src/brain/client";
+import { brainCliCommand, MIN_BRAIN_CLI_VERSION } from "../../ui-server/src/brain/client";
 import { watchdogMs } from "../../../scripts/test-deadlines.ts";
 const executablePath = chromePath("turn-journal-runtime.test.ts");
 // Every test in this file drives Chrome; without one they all skip.
@@ -489,7 +489,11 @@ test("keep-both refreshes the actual disposable index with both retained files",
       if(paths.length===2)break;await Bun.sleep(50);
     }
     const receipts=app.db.query("SELECT s.run_id AS turnId, s.started_at - ? AS startedAt, s.ended_at - ? AS endedAt, s.outcome, e.payload FROM activity_spans s LEFT JOIN activity_events e ON e.span_id=s.span_id WHERE s.name='Index update' AND s.ended_at >= ? ORDER BY s.started_at").all(since,since,since);
-    const refresh={queued,receipts,indexExists:await Bun.file(resolve(root,"brain/.brain-index/brain.db")).exists(),reads,swallowed,lastError,warnings:observability.logs.records().filter(record=>record.severity!=="INFO")};
+    // Which CLI the host runs, and what the index and native stage directories hold (#5086).
+    const listing=(path:string)=>readdir(resolve(root,path)).catch((error:NodeJS.ErrnoException)=>error.code??String(error));
+    const cli={binExists:await Bun.file(resolve(root,"brain/node_modules/.bin/brain")).exists(),command:brainCliCommand(resolve(root,"brain")),
+      indexDir:await listing("brain/.brain-index"),stages:await listing(".brain-native/stages")};
+    const refresh={queued,receipts,indexExists:await Bun.file(resolve(root,"brain/.brain-index/brain.db")).exists(),reads,swallowed,lastError,cli,warnings:observability.logs.records().filter(record=>record.severity!=="INFO")};
     expect(paths,`CONFLICT_KEEP_BOTH_ACTUAL_INDEX_SEES_BOTH ${JSON.stringify(refresh)}`).toEqual(["notes/crossing-remote.md","notes/crossing.md"]);
   }finally{
     try{

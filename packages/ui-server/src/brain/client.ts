@@ -1,4 +1,4 @@
-import { existsSync } from "fs";
+import { existsSync, readdirSync } from "fs";
 import { isAbsolute, join } from "path";
 import type { Logger } from "@opentelemetry/api-logs";
 import { ambientExecConfig, subprocessEnv } from "../config/env.js";
@@ -101,6 +101,50 @@ interface ExecResult {
   stdout: string;
   stderr: string;
   exitCode: number;
+}
+
+/**
+ * Names the markdown scan of a default brain never indexes (core's
+ * `DEFAULT_EXCLUDE`), and every dot-entry, which its glob skips. A brain's own
+ * `exclude` config can hide more; the host cannot read it without running
+ * repository code, so such a brain can read as "has markdown" here (#5086).
+ */
+const UNINDEXED_DIRS = new Set(["node_modules", "scripts", "logs", "tmp", "workspaces", "okf-dist", "evals", "_voice"]);
+const UNINDEXED_FILES = new Set(["CLAUDE.md", "README.md", "AGENTS.md", "GEMINI.md"]);
+const MARKDOWN_PROBE_ENTRIES = 10_000;
+
+/** The first markdown file a default scan would index, within a bounded walk; null when none is found. */
+function firstMarkdown(brainPath: string): string | null {
+  const pending = [""];
+  let seen = 0;
+  while (pending.length) {
+    const rel = pending.shift()!;
+    let entries: import("fs").Dirent[];
+    try { entries = readdirSync(join(brainPath, rel), { withFileTypes: true }); } catch { continue; }
+    for (const entry of entries) {
+      if (++seen > MARKDOWN_PROBE_ENTRIES) return null;
+      if (entry.name.startsWith(".")) continue;
+      const path = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) { if (!UNINDEXED_DIRS.has(entry.name) && path !== "context/scheduled-tasks" && path !== "context/policies") pending.push(path); }
+      else if (entry.isFile() && entry.name.endsWith(".md") && !UNINDEXED_FILES.has(entry.name)) return path;
+    }
+  }
+  return null;
+}
+
+/**
+ * Why an index run that exited 0 left no readable index, or null when it did
+ * (#5086): the published `.brain-index/brain.db` is missing, or the `--json`
+ * envelope counted no markdown in a brain that has some. An envelope that
+ * does not parse is not judged; the file check still holds.
+ */
+export function unreadableIndex(brainPath: string, stdout: string): string | null {
+  if (!existsSync(join(brainPath, ".brain-index", "brain.db"))) return "the index run exited 0 but .brain-index/brain.db is missing after publication";
+  let envelope: unknown;
+  try { envelope = JSON.parse(stdout); } catch { return null; }
+  if (envelope === null || typeof envelope !== "object" || (envelope as { total?: unknown }).total !== 0) return null;
+  const markdown = firstMarkdown(brainPath);
+  return markdown ? `the index run exited 0 but counted no markdown documents while the brain has ${markdown}` : null;
 }
 
 /**
@@ -527,25 +571,38 @@ export function createBrainClient(opts: BrainClientOptions): BrainClient {
     },
 
     async index(opts) {
-      const args = ["index"];
+      const args = ["index", "--json"];
       // Full rebuild; indexing is incremental by default since brain 22e82e1.
       if (opts?.force) args.push("--force");
 
-      let result: ExecResult;
-      for (;;) {
-        try { result = await execBrain(args, undefined, undefined, opts?.lock); break; }
-        catch (error) {
-          // Nothing ran: admission refused before the worker started. Only an
-          // automatic caller waits; a requested index still reports busy.
-          if (!opts || !requeued.has(opts) || !(error instanceof MaintenanceTempBusyError)) throw error;
-          log.emit({ severityText: "INFO", body: "automatic index pending: maintenance temporary storage is busy; it runs when the budget frees",
-            attributes: { holders: error.holders.join(", ") } });
-          await error.freed(requeueEnds);
+      const run = async (): Promise<string | null> => {
+        let result: ExecResult;
+        for (;;) {
+          try { result = await execBrain(args, undefined, undefined, opts?.lock); break; }
+          catch (error) {
+            // Nothing ran: admission refused before the worker started. Only an
+            // automatic caller waits; a requested index still reports busy.
+            if (!opts || !requeued.has(opts) || !(error instanceof MaintenanceTempBusyError)) throw error;
+            log.emit({ severityText: "INFO", body: "automatic index pending: maintenance temporary storage is busy; it runs when the budget frees",
+              attributes: { holders: error.holders.join(", ") } });
+            await error.freed(requeueEnds);
+          }
         }
-      }
-      if (result.exitCode !== 0) {
-        throw new Error(`brain index failed: ${result.stderr}`);
-      }
+        if (result.exitCode !== 0) {
+          throw new Error(`brain index failed: ${result.stderr}`);
+        }
+        const missing = unreadableIndex(brainPath, result.stdout);
+        // The run's own output, bounded, so the receipt shows what it did.
+        return missing && `${missing} (exit ${result.exitCode}; stdout ${JSON.stringify(result.stdout.slice(0, 400))}; stderr ${JSON.stringify(result.stderr.slice(-400))})`;
+      };
+      // An exit 0 that left no readable index is this run's failure, never a
+      // success (#5086). One retry recovers a lost publication by itself; a
+      // second miss fails this update only, and the next refresh tries again.
+      const missing = await run();
+      if (missing === null) return;
+      log.emit({ severityText: "WARN", body: "brain index left no readable index; retrying once", attributes: { cause: missing } });
+      const again = await run();
+      if (again !== null) throw new Error(`brain index left no readable index after one retry: ${again}`);
     },
 
     async skillsSync() {

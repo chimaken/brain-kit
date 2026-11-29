@@ -108,6 +108,8 @@ ${body}
 if (args[0] === "--version") console.log(${JSON.stringify(MIN_BRAIN_CLI_VERSION)});
 else if (args[0] === "stats") console.log(JSON.stringify({ documents: 1 }));
 else if (args[0] === "search") console.log(JSON.stringify({ results: [], warnings: [] }));
+// A completed index leaves its database where a worker's root is (#5086).
+else if (args[0] === "index") { await Bun.write((process.env.BRAIN_ROOT ?? ".") + "/.brain-index/brain.db", ""); console.log("{}"); }
 else console.log("{}");`;
 }
 

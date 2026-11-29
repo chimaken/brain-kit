@@ -15,7 +15,7 @@ test("capture keeps partial success and retry runs only index through the actual
     const calls = join(root, "calls.jsonl");
     installFakeBrain(root, { argvLog: calls, body: `
       if (process.argv[2] === "add") console.log(JSON.stringify({action:"created",path:"notes/topic.md",title:"Topic",type:"note",indexed:false,indexError:"database is locked"}));
-      else if (process.argv[2] === "index") { await Bun.sleep(30); console.log("{}"); }
+      else if (process.argv[2] === "index") { await Bun.sleep(30); await Bun.write((process.env.BRAIN_ROOT ?? ".") + "/.brain-index/brain.db", ""); console.log("{}"); }
     ` });
     const app = createBrainRoutes({ brain: createBrainClient({ brainPath: root }), brainPath: root, keyterms: {} as any, exec: {} });
     const saved = await app.request("/brain/add", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ content: "Topic" }) });

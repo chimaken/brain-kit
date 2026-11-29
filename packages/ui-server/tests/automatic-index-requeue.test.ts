@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MaintenanceTempBusyError, reserveMaintenanceTemp } from "@schlessera/brain-ui-sdk/internal";
@@ -17,6 +17,8 @@ const held: ReturnType<typeof reserveMaintenanceTemp>[] = [];
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "odysseus-index-requeue-")));
   mkdirSync(join(root, "brain")); mkdirSync(join(root, "state"));
+  // The index a completed run leaves (#5086): admission is what is under test here.
+  mkdirSync(join(root, "brain", ".brain-index")); writeFileSync(join(root, "brain", ".brain-index", "brain.db"), "");
   domain = { statePath: join(root, "state", "ui.db") };
 });
 afterEach(() => {
