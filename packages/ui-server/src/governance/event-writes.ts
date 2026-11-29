@@ -362,8 +362,13 @@ export function createGovernanceWrites(db: Database, writer?: SqliteWriter): Gov
       });
     },
     // A replay keeps its durable evidence end to end (#4351).
-    firstTaint: (input, options) => record(input, options).then(result =>
-      acceptRecordReply(result, { gapped: input.turnId !== null && readRecordingGap(db, input.turnId) === true }) === "durable"),
+    // The reply is judged under the gap of the turn it was submitted for,
+    // captured now: the caller may reuse its input object (#5077).
+    firstTaint: (input, options) => {
+      const turnId = input.turnId;
+      return record(input, options).then(result =>
+        acceptRecordReply(result, { gapped: turnId !== null && readRecordingGap(db, turnId) === true }) === "durable");
+    },
     taint(turnId, sessionId) {
       return snapshot(()=>{
         if (shared.failed||lostInScope(turnId,sessionId)) return { eventId: 0, source: "legacy_unknown" };

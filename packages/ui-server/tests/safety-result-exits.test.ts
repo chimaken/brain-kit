@@ -864,3 +864,61 @@ test("#5038: a refused result reply in one chat leaves another chat's recording 
   } finally { await f.close(); }
 });
 
+/** A second chat on the same store and writer, ready to record. */
+async function secondChat(f: Voyage) {
+  const bindingId = crypto.randomUUID(), controller = new AbortController();
+  await f.writes.safetyBegin({ turnId: "penelope-turn", bindingId, sessionId: null, principalId: "odysseus", backendId: "pi", at: 0 });
+  f.db.exec("INSERT INTO sessions(id,created_at,last_active_at) VALUES('penelope',0,0); INSERT INTO chat_session_owners(session_id,principal_id,created_at) VALUES('penelope','odysseus',0)");
+  safetyCatalogCreated(f.db, "penelope", "odysseus", "penelope-turn"); await f.writes.bind("penelope-turn", "penelope");
+  const collector = createSafetyCollector(f.db, f.writes, { turnId: "penelope-turn", bindingId, backendId: "pi", sessionId: () => "penelope", brainPath: f.brain,
+    shellProxied: () => false, signal: controller.signal, stop: error => controller.abort(error) });
+  await collector.ready("pi", 1);
+  return { collector, controller };
+}
+// #5077: the reopen runs on every outcome short of a valid acknowledgment.
+test("#5077: a terminal write that commits and then rejects leaves the obligation owed and the chat gapped", async () => {
+  const f = await voyage(); try {
+    await f.collector.begin("toolu_scout", "WebFetch", { url: "https://example.com/ithaca" });
+    const original = f.writes.record;
+    // The worker commits the row and its discharge, then closes before replying.
+    f.writes.record = async (...args) => { const stored = await original(...args); if (args[0].kind === "taint_exposure") throw new Error("Odysseus writer closed before replying"); return stored; };
+    const refused = await refusal(f.collector.result("toolu_scout", "WebFetch", "Ithaca lies to the west.", true));
+    f.writes.record = original;
+    await f.idle();
+    expect(refused).toBeInstanceOf(Error);
+    expect(f.owed(), "REJECTED_REPLY_REOPENS_THE_OBLIGATION").toBe(1);
+    expect(f.failure()).toBe("recording_failed");
+  } finally { await f.close(); }
+});
+// #5077: a reopen that cannot be stored is named, latched on its own chat only
+// and recorded as the chat's durable cause.
+test("#5077: a reopen refused at the obligation limit is recorded as its chat's cause and leaves another chat usable", async () => {
+  const f = await voyage(); try {
+    const other = await secondChat(f);
+    await f.collector.begin("toolu_scout", "WebFetch", { url: "https://example.com/ithaca" });
+    const collection = (f.db.query("SELECT id FROM safety_collections WHERE turn_id='voyage'").get() as { id: string }).id;
+    const original = f.writes.record;
+    f.writes.record = async (...args) => {
+      const stored = await original(...args);
+      if (args[0].kind !== "taint_exposure") return stored;
+      // Other admissions take the freed slot and fill the chat to its limit before the reply is handled.
+      const insert = f.db.query("INSERT INTO safety_obligations(id,collection_id,tool_use_id,tool,opened_at) VALUES(?,?,?,?,0)");
+      f.db.transaction(() => { while ((f.db.query("SELECT COUNT(*) n FROM safety_obligations WHERE collection_id=?").get(collection) as { n: number }).n < 2048) insert.run(crypto.randomUUID(), collection, "toolu_crowd", "WebFetch"); })();
+      return { error: "reply lost after commit" } as never;
+    };
+    const refused = await refusal(f.collector.result("toolu_scout", "WebFetch", "Ithaca lies to the west.", true));
+    f.writes.record = original;
+    await f.idle();
+    expect(refused?.message, "FAILED_REOPEN_IS_NAMED").toContain("could not be reopened");
+    expect(f.failure()).not.toBeNull();
+    expect(f.cause()?.message, "FAILED_REOPEN_IS_THE_CHATS_DURABLE_CAUSE").toContain("could not be reopened");
+    expect(f.writes.recordingAvailable("voyage", "ithaca")).toBe(false);
+    // The latch is the chat's alone.
+    await other.collector.begin("toolu_loom", "WebFetch", { url: "https://example.com/loom" });
+    expect(await refusal(other.collector.result("toolu_loom", "WebFetch", "The shroud is unwoven each night.", true)), "OTHER_CHAT_RESULT_STILL_RECORDS").toBeNull();
+    await f.idle();
+    expect(f.writes.recordingAvailable("penelope-turn", "penelope"), "OTHER_CHAT_STAYS_RECORDABLE").toBe(true);
+    expect(other.controller.signal.aborted).toBe(false);
+  } finally { await f.close(); }
+});
+
