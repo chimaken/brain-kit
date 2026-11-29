@@ -61,8 +61,8 @@ describe("deferred application indexing (#2835)", () => {
     const failed = await apply.indexBatch.barrier().then(() => undefined, (error: unknown) => error);
     expect(failed).toBeInstanceOf(IndexFlushError);
     expect((failed as IndexFlushError).message).toContain(path);
-    expect((failed as IndexFlushError).message).toContain("maintenance worker ran out of space");
-    expect(outcomes).toEqual([{ applicationId: "record-1", changes: receipts[0]!.changes, indexed: false, indexError: "maintenance worker ran out of space" }]);
+    expect((failed as IndexFlushError).message).toContain("index update failed: Error");
+    expect(outcomes).toEqual([{ applicationId: "record-1", changes: receipts[0]!.changes, indexed: false, indexError: "index update failed: Error" }]);
     // The Markdown stays committed; the index still lacks it, and stays queued.
     expect(readFileSync(join(root, path), "utf8")).toContain("Alcinous lends a ship.");
     expect(await searchIndex("Alcinous")).toEqual([]);
@@ -90,7 +90,7 @@ describe("deferred application indexing (#2835)", () => {
     indexFailure = "index locked";
     const refused = await apply(request({ operation: "add", content: "Eumaeus keeps the swine.", type: "note", title: "Swineherd" }));
     expect(refused).toMatchObject({ ok: false, code: "index_stale", changes: [] });
-    expect(refused.message).toContain("index locked");
+    expect(refused.message).toContain("index update failed: Error");
     expect(calls.at(-1)!.op).toBe("index");
   });
 

@@ -1,5 +1,7 @@
-import { Database } from "bun:sqlite";
 import { existsSync, lstatSync } from "fs";
+import { Database } from "bun:sqlite";
+import { MIN_BRAIN_SCHEMA_VERSION } from "../db/brain-db.js";
+import { allowedCode, IndexUnreadableError, runFacts, type IndexReadCheck } from "./index-failure.js";
 import { isAbsolute, join } from "path";
 import type { Logger } from "@opentelemetry/api-logs";
 import { ambientExecConfig, subprocessEnv } from "../config/env.js";
@@ -104,63 +106,46 @@ interface ExecResult {
   exitCode: number;
 }
 
-/** Which readable-index check an index run failed (#5086, #5088). */
-export type IndexReadCheck = "exit_nonzero" | "worker_failed" | "envelope_unreadable" | "index_missing" | "index_not_regular_file" | "index_empty" | "index_unreadable";
-
-/**
- * The error codes a receipt or log may name (#5088). A code an index run
- * reports is one of these or `unknown`: a repository CLI or its wrapper may
- * print anything, so nothing it prints is copied out verbatim.
- */
-const ALLOWED_CODES = new Set(["SQLITE_FULL", "SQLITE_BUSY", "SQLITE_LOCKED", "SQLITE_CORRUPT", "SQLITE_NOTADB", "SQLITE_CANTOPEN", "SQLITE_READONLY", "ENOSPC", "EDQUOT", "EROFS", "EACCES", "EPERM", "ENOENT"]);
-const CAPACITY_CODES = new Set(["SQLITE_FULL", "ENOSPC", "EDQUOT"]);
-export type IndexErrorCode = string;
-function allowedCode(raw: unknown): IndexErrorCode | undefined {
-  if (raw === undefined || raw === null) return undefined;
-  return typeof raw === "string" && ALLOWED_CODES.has(raw) ? raw : "unknown";
-}
-
-/**
- * An index run that failed or left no readable index (#5086, #5088). Its
- * message carries only the failed check, the exit code, output byte lengths
- * and an allowlisted error code, never the output: receipts and logs read the
- * message. The receipt outcome is structured, capacity only from that code.
- * `ownerDetail` is the run's bounded stderr for the owner's own index request
- * (`POST /brain/index`), which reports CLI failures as they are; nothing else
- * reads it.
- */
-export class IndexUnreadableError extends Error {
-  readonly receiptOutcome: "failed" | "index_capacity";
-  constructor(readonly check: IndexReadCheck, detail: string, readonly code?: IndexErrorCode, readonly ownerDetail?: string) {
-    super(`brain index left no readable index: ${check} (${detail})`);
-    this.name = "IndexUnreadableError";
-    this.receiptOutcome = code !== undefined && CAPACITY_CODES.has(code) ? "index_capacity" : "failed";
-  }
-}
+export { IndexUnreadableError, type IndexReadCheck } from "./index-failure.js";
 
 /** Every numeric field of the documented `brain index --json` success envelope (integration-contract/cli.md). */
 const ENVELOPE_COUNTERS = ["total", "added", "updated", "deleted", "unchanged", "chunks", "embeddings", "assets", "graphMs", "graphNodes"] as const;
 
+/** How long a published index may stay locked (WAL recovery by another reader) before the probe stops waiting. */
+const INDEX_BUSY_WAIT_MS = 1000;
+const busy = (error: unknown) => /^SQLITE_BUSY/.test(String((error as { code?: unknown } | null)?.code ?? ""));
+
 /**
  * Why the published `.brain-index/brain.db` cannot be read, or null when it
- * can: a regular file (lstat, so no link) that opens read-only as SQLite and
- * answers one row query on `documents`. The read takes no write lock and its
- * cost is bounded (LIMIT 1); a truncated or foreign file is a miss (#5088).
+ * can (#5088): a regular file (lstat, so no link) that the host's own reader
+ * would open (`openBrainDb`'s check: read-only, a supported `schema_version`
+ * in `index_metadata`), and whose `documents` table answers one row read of a
+ * column no index covers. No write lock; the cost is one row. A lock held by
+ * another connection (WAL recovery) is waited out for a bounded time, then
+ * reported as `index_busy`, never as unreadable.
  */
-export function publishedIndexMiss(brainPath: string): IndexReadCheck | null {
-  const path = join(brainPath, ".brain-index", "brain.db");
+export async function publishedIndexMiss(brainPath: string): Promise<IndexReadCheck | null> {
   let info: import("fs").Stats | undefined;
-  try { info = lstatSync(path, { throwIfNoEntry: false }); } catch { return "index_missing"; }
+  try { info = lstatSync(join(brainPath, ".brain-index", "brain.db"), { throwIfNoEntry: false }); } catch { return "index_missing"; }
   if (!info) return "index_missing";
   if (!info.isFile()) return "index_not_regular_file";
   if (info.size === 0) return "index_empty";
-  let db: Database | undefined;
-  try {
-    db = new Database(path, { readonly: true });
-    db.query("SELECT 1 FROM documents LIMIT 1").get();
-    return null;
-  } catch { return "index_unreadable"; }
-  finally { try { db?.close(); } catch { /* a failed close changes nothing the check saw */ } }
+  for (const deadline = performance.now() + INDEX_BUSY_WAIT_MS; ;) {
+    let db: Database | undefined;
+    try {
+      // openBrainDb's own check, inline so a lock is told from a bad schema:
+      // its reader returns 0 for any failure, a busy one included.
+      db = new Database(join(brainPath, ".brain-index", "brain.db"), { readonly: true });
+      const row = db.query<{ value: string }, []>("SELECT value FROM index_metadata WHERE key = 'schema_version'").get();
+      if (!(Number.parseInt(row?.value ?? "", 10) >= MIN_BRAIN_SCHEMA_VERSION)) return "index_unreadable";
+      db.query("SELECT content FROM documents NOT INDEXED LIMIT 1").get();
+      return null;
+    } catch (error) {
+      if (!busy(error)) return "index_unreadable";
+      if (performance.now() >= deadline) return "index_busy";
+    } finally { try { db?.close(); } catch { /* a failed close changes nothing the check saw */ } }
+    await Bun.sleep(50);
+  }
 }
 
 /**
@@ -169,7 +154,7 @@ export function publishedIndexMiss(brainPath: string): IndexReadCheck | null {
  * counters are all numbers), and the published database readable. A zero
  * total is a legitimate result: only core knows what its scan excludes.
  */
-export function unreadableIndex(brainPath: string, stdout: string): IndexReadCheck | null {
+export async function unreadableIndex(brainPath: string, stdout: string): Promise<IndexReadCheck | null> {
   let envelope: unknown;
   try { envelope = JSON.parse(stdout); } catch { return "envelope_unreadable"; }
   if (envelope === null || typeof envelope !== "object" || Array.isArray(envelope)
@@ -177,14 +162,12 @@ export function unreadableIndex(brainPath: string, stdout: string): IndexReadChe
   return publishedIndexMiss(brainPath);
 }
 
-/** What a receipt or log may say about a run: exit code, byte lengths, an allowlisted error code (#5088). */
-function runFacts(result: ExecResult): { facts: string; code?: IndexErrorCode } {
-  let code: IndexErrorCode | undefined;
+/** The allowlisted error code a run's JSON reports, if any (#5088). */
+function envelopeCode(stdout: string): string | undefined {
   try {
-    const parsed = JSON.parse(result.stdout) as { code?: unknown; error?: { code?: unknown } } | null;
-    code = allowedCode(parsed?.code ?? parsed?.error?.code);
-  } catch { /* no envelope, no code */ }
-  return { facts: `exit ${result.exitCode}; stdout ${Buffer.byteLength(result.stdout)} bytes; stderr ${Buffer.byteLength(result.stderr)} bytes${code ? `; code ${code}` : ""}`, ...(code ? { code } : {}) };
+    const parsed = JSON.parse(stdout) as { code?: unknown; error?: { code?: unknown } } | null;
+    return allowedCode(parsed?.code ?? parsed?.error?.code);
+  } catch { return undefined; }
 }
 
 /**
@@ -628,12 +611,13 @@ export function createBrainClient(opts: BrainClientOptions): BrainClient {
             await error.freed(requeueEnds);
           }
         }
+        const code = envelopeCode(result.stdout);
         if (result.exitCode !== 0) {
-          const { facts, code } = runFacts(result);
-          throw new IndexUnreadableError("exit_nonzero", facts, code, result.stderr.slice(-2000));
+          // The owner's own request reports the failure as it is: the whole stderr, read by that route alone.
+          throw new IndexUnreadableError("exit_nonzero", runFacts(result, code), code, result.stderr);
         }
-        const check = unreadableIndex(brainPath, result.stdout);
-        return check && { check, ...runFacts(result) };
+        const check = await unreadableIndex(brainPath, result.stdout);
+        return check && { check, facts: runFacts(result, code), code };
       };
       // An exit 0 that left no readable index is this run's failure, never a
       // success (#5086). One retry recovers a lost publication by itself; a

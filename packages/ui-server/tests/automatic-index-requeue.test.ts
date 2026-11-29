@@ -21,7 +21,7 @@ beforeEach(() => {
   mkdirSync(join(root, "brain")); mkdirSync(join(root, "state"));
   // The index a completed run leaves (#5086): admission is what is under test here.
   mkdirSync(join(root, "brain", ".brain-index"));
-  const index = new Database(join(root, "brain", ".brain-index", "brain.db"), { create: true }); index.run("CREATE TABLE documents (path TEXT)"); index.close();
+  const index = new Database(join(root, "brain", ".brain-index", "brain.db"), { create: true }); index.run("CREATE TABLE index_metadata (key TEXT, value TEXT)"); index.run("INSERT INTO index_metadata VALUES ('schema_version', '17')"); index.run("CREATE TABLE documents (path TEXT, content TEXT)"); index.close();
   domain = { statePath: join(root, "state", "ui.db") };
 });
 afterEach(() => {

@@ -295,13 +295,22 @@ other updates that run `brain index --json` through the host's brain client
 `brain index --json` counter as a number, or no published
 `.brain-index/brain.db` that is a regular file which opens read-only and
 answers a `documents` query) is run once more within the same update, then
-reports `failed`. Its `cause` names the failed check, the exit code, the output
-byte lengths and at most one error code from a fixed allowlist (any other code
-reads `unknown`), never the output; a nonzero exit is recorded the same way.
-`index_capacity` follows only from a capacity code (`SQLITE_FULL`, `ENOSPC`,
-`EDQUOT`) the run reported in its JSON, never from text. An application batch
-whose worker fails, or answers `ok` without publishing such a file, reports
-`failed` the same way, without the retry (additive in 0.45.0, #5086, #5088).
+reports `failed`. Every index receipt's `cause`, on every path, is composed
+from structured facts only: the failed check, the exit code, the raw output
+byte lengths, and at most one error code from a fixed allowlist (any other
+code reads `unknown`), or the error's type and first-party failure class. No
+exception text and no CLI output enters a receipt or an index warning log. A
+nonzero exit is recorded the same way. `index_capacity` follows only from a
+structured code or class: a capacity code (`SQLITE_FULL`, `ENOSPC`, `EDQUOT`)
+the run or its maintenance worker reported, or the `worker_state_busy` /
+`worker_state_exceeded` class of an admission or allowance refusal. A
+published index is readable when it opens read-only with a supported
+`schema_version` in `index_metadata` and its `documents` table answers a one-row
+read; a lock held by another connection is waited out briefly. An application
+batch succeeds only when its worker exits 0 within its deadline, answers `ok`,
+and the published index is readable; otherwise it reports `failed` the same
+way, with the worker's exit code and byte lengths, without the retry
+(additive in 0.45.0, #5086, #5088).
 The owner's own `POST /brain/index` still returns a failed run's stderr in its
 error body. Revert and Undo updates use their own journal turn IDs. Shutdown records a cancelled generation for queued refreshes that never start. Tool child spans carry the causing session and retain receipts that arrive before the backend root span. Owner API/stream records retain the receipt spans and events; `query_activity` omits host receipt spans and lifecycle diagnostics from its model-facing projection. These host receipts never enter provider history.
 
@@ -321,7 +330,8 @@ Host index writers remain independently bounded by maintenance temporary storage
 and output staging (256 MiB per command by default, with their existing
 configured aggregate budgets). Writes beyond a worker allowance return
 `ENOSPC`; unavailable admission returns `worker_state_busy`. An update that
-reports either condition has the named receipt outcome `index_capacity`.
+reports either condition, as its structured code or class, has the named
+receipt outcome `index_capacity`.
 Committed Markdown remains authoritative, and pending application paths stay
 queued for the next retry. This restriction supersedes new index-version
 listing under #2873, with the maintainer's approval on #4302 (2026-11-20).

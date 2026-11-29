@@ -126,6 +126,9 @@ export interface ExecutionResult {
   timedOut?: boolean;
   /** Host-owned routine-maintenance publication result; independent of output mode. */
   gitPublication?: MaintenanceGitPublication;
+  /** The raw bytes each stream carried, counted before UTF-8 decoding, when the runner knows them (#5088). */
+  stdoutBytes?: number;
+  stderrBytes?: number;
 }
 
 export interface StreamingExecution {
@@ -813,11 +816,12 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
             execution.assertAuthorized?.();
             execution.onExecute?.();
             const proc = hostSpawn(execution);
-            const completion = [new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited] as const;
+            const completion = [new Response(proc.stdout).arrayBuffer(), new Response(proc.stderr).arrayBuffer(), proc.exited] as const;
             try {
-              const [stdout, stderr, exitCode] = await Promise.all(completion);
+              const [out, err, exitCode] = await Promise.all(completion);
               execution.signal?.throwIfAborted();
-              return { stdout, stderr, exitCode };
+              const decode = (bytes: ArrayBuffer) => new TextDecoder().decode(bytes);
+              return { stdout: decode(out), stderr: decode(err), exitCode, stdoutBytes: out.byteLength, stderrBytes: err.byteLength };
             } catch (error) {
               // A read can reject without a caller signal. Kill the command and
               // settle every native pipe/exit before releasing credential access;
@@ -859,6 +863,8 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
                 else await outputs.publish();
               }
               return { stdout: report?.stdout??result.stdout, stderr: result.stderr, exitCode: result.exitCode, ...(result.killed ? { timedOut: true } : {}),
+                // Raw byte counts describe what the worker printed; a routine report rewrites stdout.
+                ...(report ? {} : { ...(result.stdoutBytes !== undefined ? { stdoutBytes: result.stdoutBytes } : {}), ...(result.stderrBytes !== undefined ? { stderrBytes: result.stderrBytes } : {}) }),
                 ...(report?{gitPublication:{state:reason?"discarded" as const:"published" as const,reason}}:{}) };
             } finally { await relay?.stop(); try { await outputs?.cleanup(); } finally { await view.cleanup(); } }
           };

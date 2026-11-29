@@ -461,7 +461,7 @@ export function createBrainRoutes(deps: BrainRoutesDeps): Hono<AppEnv> {
     } catch (err) {
       // The owner's own request reports a CLI failure as it is (#5088): the
       // run's stderr, which receipts and logs never carry.
-      if (err instanceof IndexUnreadableError && err.ownerDetail) return c.json({ error: `brain index failed: ${err.ownerDetail}` }, 500);
+      if (err instanceof IndexUnreadableError && err.ownerDetail !== undefined) return c.json({ error: `brain index failed: ${err.ownerDetail}` }, 500);
       return c.json({ error: err instanceof Error ? err.message : "Indexing failed" }, 500);
     }
   })

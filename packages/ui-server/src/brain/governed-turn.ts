@@ -1,4 +1,5 @@
 import { diagnosticInterval } from "@schlessera/brain-ui-sdk/internal";
+import { indexFailureLog } from "./index-failure.js";
 import { recordIndexUpdate, type IndexUpdateReceipt } from "./index-update-receipt.js";
 /** Hosted turn admission and reconciliation; no repository code runs here. */
 import { lstatSync, realpathSync } from "node:fs";
@@ -133,7 +134,7 @@ export function createGovernedTurns(options: {
     if (current) { again = true; return; }
     again = false;
     const turns = [...refreshTurns]; refreshTurns.clear();
-    current = recordIndexUpdate(() => options.index(lock), receipt => options.indexReceipt?.(receipt, turns), options.indexCancellation).catch(error => { if (!options.indexCancellation?.some(signal => signal.aborted && signal.reason === error)) options.report(`governed index refresh failed: ${String(error)}`); })
+    current = recordIndexUpdate(() => options.index(lock), receipt => options.indexReceipt?.(receipt, turns), options.indexCancellation).catch(error => { if (!options.indexCancellation?.some(signal => signal.aborted && signal.reason === error)) options.report(indexFailureLog("governed index refresh failed", error)); })
       .finally(() => { current = undefined; if (again) refresh(lock); else if (!closing) advance(); });
   };
   async function begin(...args: Parameters<GovernedTurns["begin"]>): Promise<GovernedTurnHold> {
