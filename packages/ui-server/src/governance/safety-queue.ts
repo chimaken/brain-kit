@@ -14,7 +14,9 @@ const queues=new WeakMap<Database,{generation:bigint;pending:Set<PendingSafety>;
  latchRevision:string|null;
  lostTurns:Set<string>;unscopedLoss:boolean;listeners:Set<()=>void>;recovery:{timer:ReturnType<typeof setTimeout>|null;attempt:number};
  /** First cause of a loss only this process holds, kept for the recovery audit. */
- lossCause:{errorClass:string;message:string;site:string;turnId:string|null;at:number;count:number}|null;
+ lossCause:{errorClass:string;message:string;site:string;turnId:string|null;at:number;count:number;
+  /** A lost obligation's refusal among the retained losses, never replaced by a later one (#5091). */
+  pinned?:{errorClass:string;message:string;at:number}}|null;
  /** Each turn's tool-result records under way; its collection's end waits for them. */
  recording:Map<string,Set<Promise<void>>>;
  /** Each open turn's tool-name tracker (#4513); its end writes it once. */

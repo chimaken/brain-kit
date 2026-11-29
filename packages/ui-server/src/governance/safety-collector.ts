@@ -8,7 +8,7 @@ import { isMarkedUntrusted } from "../files/untrusted-marks.js";
 import { createCausalAdmissionSafety } from "./causal-admission.js";
 import { occurrence } from "./occurrence.js";
 import { acceptRecordReply, readRecordingGap, type GovernanceWrites } from "./event-writes.js";
-import { SafetyObligationLost, SafetyRecordingUnavailable } from "./safety-store.js";
+import { SafetyObligationLost, SafetyRecordingUnavailable, boundedCauseText } from "./safety-store.js";
 import { safetyQueue } from "./safety-queue.js";
 import type { ReferenceTools } from "../brain/reference-tools.js";
 
@@ -123,13 +123,14 @@ export function createSafetyCollector(db:Database,writes:GovernanceWrites,option
   }
   return fail(error);
  };
-/** A refused report's error by field names only: a schema refusal lists the
-  * fields it named; any other error is the host's own text, which still
-  * passes the stored-cause boundary (#5085). */
+/** A refused report's error by its class and schema paths only, never its
+  * message: a backend parser may quote the rejected values (#5085, #5091). */
  const refusedReport=(cause:unknown)=>{
+  const name=cause instanceof Error?(cause.constructor?.name&&cause.constructor.name!=="Error"?cause.constructor.name:cause.name||"Error"):"unreadable report";
   const issues=(cause as {issues?:unknown}|null)?.issues;
-  if(Array.isArray(issues))return `invalid fields: ${[...new Set(issues.map(issue=>Array.isArray((issue as {path?:unknown}).path)?((issue as {path:unknown[]}).path).map(String).join(".")||"(report)":"(report)"))].slice(0,16).join(", ")}`;
-  return cause instanceof Error?cause.message:"unreadable report";
+  if(!Array.isArray(issues))return name;
+  const path=(issue:unknown)=>{const parts=(issue as {path?:unknown}|null)?.path;return Array.isArray(parts)&&parts.length?parts.map(part=>typeof part==="number"?String(part):"*").join("."):"(report)";};
+  return `${name} at ${[...new Set(issues.map(path))].slice(0,16).join(", ")}`;
  };
  const collector:NonNullable<BackendBridge["inputSafety"]>={
   forAdmission(toolUseId,tool,root){
@@ -254,7 +255,8 @@ export function createSafetyCollector(db:Database,writes:GovernanceWrites,option
        // it, and the chat's durable failure records it as its cause.
        // The diagnosis comes first and the write error is clipped, so the
        // 512-byte durable cause always says the obligation was lost.
-       const text=(value:unknown,limit:number)=>(value instanceof Error?value.message:String(value)).slice(0,limit);
+       // Cut in bytes on a code point boundary, never mid-surrogate (#5091).
+       const text=(value:unknown,limit:number)=>boundedCauseText(value,limit);
        throw new SafetyObligationLost(`Safety result obligation could not be reopened (${text(reopen,160)}) after its record was not acknowledged (${text(error,160)})`);
       });
       throw error;
