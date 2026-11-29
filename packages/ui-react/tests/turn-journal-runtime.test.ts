@@ -487,10 +487,12 @@ test("keep-both refreshes the actual disposable index with both retained files",
     }
     const receipts=app.db.query("SELECT s.run_id AS turnId, s.started_at - ? AS startedAt, s.ended_at - ? AS endedAt, s.outcome, e.payload FROM activity_spans s LEFT JOIN activity_events e ON e.span_id=s.span_id WHERE s.name='Index update' AND s.ended_at >= ? ORDER BY s.started_at").all(since,since,since);
     const refresh={queued,receipts,indexExists:await Bun.file(resolve(root,"brain/.brain-index/brain.db")).exists(),reads,swallowed,lastError,warnings:observability.logs.records().filter(record=>record.severity!=="INFO")};
-    expect(paths,`CONFLICT_KEEP_BOTH_ACTUAL_INDEX_SEES_BOTH ${JSON.stringify(refresh)}`).toEqual(["notes/crossing-remote.md","notes/crossing.md"]);
-    // Undo the keep-both so the shared conflict stays open for the other conflict cases, in any order.
+    // Undo the keep-both before asserting what the index saw, so the shared
+    // conflict stays open for the other conflict cases, in any order, even
+    // when the index assertion fails.
     await page.getByRole("button",{name:"Undo",exact:true}).click();await page.getByRole("button",{name:"Revert 2 files",exact:true}).click();await page.locator("[data-revert-receipt='complete']").waitFor();
     expect(await Bun.file(resolve(root,"brain/notes/crossing-remote.md")).exists(),"CONFLICT_KEEP_BOTH_FIXTURE_UNDONE").toBe(false);
+    expect(paths,`CONFLICT_KEEP_BOTH_ACTUAL_INDEX_SEES_BOTH ${JSON.stringify(refresh)}`).toEqual(["notes/crossing-remote.md","notes/crossing.md"]);
   }finally{turns.refresh=queue;await context.close();}
   // Room for the 30 s index watchdog, then the Undo after it.
 },90_000);
