@@ -180,18 +180,27 @@ export function ChatPolicyPanel(p: ChatPolicyPanelProps) {
 
 function PolicyPopover(p: ChatPolicyPanelProps & { id: string; headingId: string; heading: RefObject<HTMLHeadingElement | null>; children: ReactNode }) {
   const surface = useRef<HTMLDivElement>(null);
-  const [place, setPlace] = useState<{ top: number; left: number } | null>(null);
+  const [place, setPlace] = useState<{ top: number; left: number; maxHeight: number } | null>(null);
   const latest = useRef(p);
   latest.current = p;
 
+  // Absolute, not fixed: only Overlay owns fixed layers in the kit. The
+  // popover hangs from the disc in viewport terms, converted to its own
+  // containing block, so it works wherever the consumer renders it.
   useLayoutEffect(() => {
     if (!p.open) return;
     const measure = () => {
       const rect = latest.current.anchor.current?.getBoundingClientRect();
-      if (!rect) return;
+      const self = surface.current;
+      if (!rect || !self) return;
       const view = document.documentElement.clientWidth;
       const width = Math.min(WIDTH, view - 2 * EDGE);
-      setPlace({ top: rect.bottom + GAP, left: Math.max(EDGE, Math.min(rect.left, view - EDGE - width)) });
+      const top = rect.bottom + GAP, left = Math.max(EDGE, Math.min(rect.left, view - EDGE - width));
+      const parent = self.offsetParent as HTMLElement | null;
+      const origin = !parent || parent === document.body
+        ? { top: -window.scrollY, left: -window.scrollX }
+        : (() => { const box = parent.getBoundingClientRect(); return { top: box.top + parent.clientTop - parent.scrollTop, left: box.left + parent.clientLeft - parent.scrollLeft }; })();
+      setPlace({ top: top - origin.top, left: left - origin.left, maxHeight: Math.max(160, window.innerHeight - top - EDGE) });
     };
     measure();
     window.addEventListener("resize", measure);
@@ -254,9 +263,9 @@ function PolicyPopover(p: ChatPolicyPanelProps & { id: string; headingId: string
   };
   return <div ref={surface} id={p.id} role="dialog" aria-labelledby={p.headingId} data-policy-panel="popover" onKeyDown={keys}
     style={{
-      position: "fixed", top: place?.top ?? 0, left: place?.left ?? 0, visibility: place ? undefined : "hidden",
+      position: "absolute", top: place?.top ?? 0, left: place?.left ?? 0, visibility: place ? undefined : "hidden",
       zIndex: z.popover, boxSizing: "border-box", width: WIDTH, maxWidth: `calc(100vw - ${2 * EDGE}px)`,
-      maxHeight: `calc(100dvh - ${(place?.top ?? 0) + EDGE}px)`, overflowY: "auto", overscrollBehavior: "contain",
+      maxHeight: place?.maxHeight ?? 320, overflowY: "auto", overscrollBehavior: "contain",
       borderRadius: 12, padding: 8, background: color.raised, boxShadow: `0 12px 36px ${token("palette-shadow")}`,
     }}>
     {p.children}
