@@ -776,3 +776,91 @@ test('invalid UTF-8 grep filename bytes retain unknown alongside valid marked ro
   expect(f.db.query("SELECT source FROM safety_records WHERE kind='occurrence' ORDER BY length(sequence),sequence").all()).toEqual([{source:'user_marked'},{source:'legacy_unknown'}]);
  }finally{await f.close();}
 });
+
+// #5038: the collector reads its terminal recorder reply through
+// parseRecordReply(): an {error} reply is no record.
+test("#5038: an error reply to a result's terminal record neither completes the result nor discharges its obligation", async () => {
+  const f = await voyage(); try {
+    await f.collector.begin("toolu_scout", "WebFetch", { url: "https://example.com/ithaca" });
+    const original = f.writes.record;
+    f.writes.record = async (...args) => args[0].kind === "taint_exposure" ? { error: "write failed" } as never : original(...args);
+    const first = await refusal(f.collector.result("toolu_scout", "WebFetch", "Ithaca lies to the west.", true));
+    f.writes.record = original;
+    expect(first, "ERROR_REPLY_REFUSES_THE_RESULT").toBeInstanceOf(Error);
+    await f.idle();
+    expect(f.owed(), "ERROR_REPLY_LEAVES_THE_OBLIGATION_OWED").toBe(1);
+    // The refused result leaves its chat a durable gap rather than a clean record.
+    expect(f.failure(), "ERROR_REPLY_IS_A_DURABLE_GAP").toBe("recording_failed");
+  } finally { await f.close(); }
+});
+
+/** Counts the terminal exposures a collector writes, and lets a test answer for the writer. */
+const terminals = (f: Voyage, answer?: (stored: unknown) => unknown) => {
+  const original = f.writes.record; let writes = 0;
+  f.writes.record = async (...args) => {
+    if (args[0].kind !== "taint_exposure") return original(...args);
+    writes++;
+    return answer ? answer(await original(...args)) as never : original(...args);
+  };
+  return { writes: () => writes, restore: () => { f.writes.record = original; } };
+};
+test("#5038: a tolerated-loss reply to a result's terminal record outside a recording gap is no record", async () => {
+  const f = await voyage(); try {
+    await f.collector.begin("toolu_scout", "WebFetch", { url: "https://example.com/ithaca" });
+    const original = f.writes.record;
+    f.writes.record = async (...args) => args[0].kind === "taint_exposure" ? { id: 0, recorded: false } as never : original(...args);
+    const refused = await refusal(f.collector.result("toolu_scout", "WebFetch", "Ithaca lies to the west.", true));
+    f.writes.record = original;
+    await f.idle();
+    expect(refused, "UNGAPPED_LOSS_REPLY_REFUSES_THE_RESULT").toBeInstanceOf(Error);
+    expect(f.owed(), "UNGAPPED_LOSS_REPLY_LEAVES_THE_OBLIGATION_OWED").toBe(1);
+  } finally { await f.close(); }
+});
+test("#5038: an error reply after the terminal record committed its discharge leaves the obligation owed", async () => {
+  const f = await voyage(); try {
+    await f.collector.begin("toolu_scout", "WebFetch", { url: "https://example.com/ithaca" });
+    // The real write commits, discharge included; only its reply is lost.
+    const counted = terminals(f, () => ({ error: "reply lost after commit" }));
+    const refused = await refusal(f.collector.result("toolu_scout", "WebFetch", "Ithaca lies to the west.", true));
+    counted.restore();
+    await f.idle();
+    expect(counted.writes(), "THE_REAL_WRITE_RAN").toBe(1);
+    expect(refused).toBeInstanceOf(Error);
+    expect(f.owed(), "POST_COMMIT_ERROR_REOPENS_THE_OBLIGATION").toBe(1);
+    expect(f.failure()).toBe("recording_failed");
+  } finally { await f.close(); }
+});
+test("#5038: a result redelivered after a refused reply writes its terminal record again", async () => {
+  const f = await voyage(); try {
+    await f.collector.begin("toolu_scout", "WebFetch", { url: "https://example.com/ithaca" });
+    const counted = terminals(f, stored => counted.writes() === 1 ? { error: "write failed" } : stored);
+    expect(await refusal(f.collector.result("toolu_scout", "WebFetch", "Ithaca lies to the west.", true))).toBeInstanceOf(Error);
+    await refusal(f.collector.result("toolu_scout", "WebFetch", "Ithaca lies to the west.", true));
+    counted.restore();
+    expect(counted.writes(), "REDELIVERY_AFTER_REFUSAL_WRITES_AGAIN").toBe(2);
+  } finally { await f.close(); }
+});
+test("#5038: a refused result reply in one chat leaves another chat's recording usable", async () => {
+  const f = await voyage(); try {
+    // A second chat on the same store and writer.
+    const bindingId = crypto.randomUUID(), controller = new AbortController();
+    await f.writes.safetyBegin({ turnId: "penelope-turn", bindingId, sessionId: null, principalId: "odysseus", backendId: "pi", at: 0 });
+    f.db.exec("INSERT INTO sessions(id,created_at,last_active_at) VALUES('penelope',0,0); INSERT INTO chat_session_owners(session_id,principal_id,created_at) VALUES('penelope','odysseus',0)");
+    safetyCatalogCreated(f.db, "penelope", "odysseus", "penelope-turn"); await f.writes.bind("penelope-turn", "penelope");
+    const other = createSafetyCollector(f.db, f.writes, { turnId: "penelope-turn", bindingId, backendId: "pi", sessionId: () => "penelope", brainPath: f.brain,
+      shellProxied: () => false, signal: controller.signal, stop: error => controller.abort(error) });
+    await other.ready("pi", 1);
+    await f.collector.begin("toolu_scout", "WebFetch", { url: "https://example.com/ithaca" });
+    const original = f.writes.record;
+    f.writes.record = async (...args) => args[0].kind === "taint_exposure" && args[0].turnId === "voyage" ? { error: "write failed" } as never : original(...args);
+    expect(await refusal(f.collector.result("toolu_scout", "WebFetch", "Ithaca lies to the west.", true))).toBeInstanceOf(Error);
+    await other.begin("toolu_loom", "WebFetch", { url: "https://example.com/loom" });
+    expect(await refusal(other.result("toolu_loom", "WebFetch", "The shroud is unwoven each night.", true)), "OTHER_CHAT_RESULT_STILL_RECORDS").toBeNull();
+    f.writes.record = original;
+    await f.idle();
+    expect(f.writes.recordingAvailable("voyage", "ithaca")).toBe(false);
+    expect(f.writes.recordingAvailable("penelope-turn", "penelope"), "OTHER_CHAT_STAYS_RECORDABLE").toBe(true);
+    expect(controller.signal.aborted).toBe(false);
+  } finally { await f.close(); }
+});
+

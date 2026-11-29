@@ -146,9 +146,10 @@ const SAFETY_END_RECORD_WAIT_MS = 10_000;
 
 /** The app side: every write commits on `writer` when there is one, else on `db` at once. */
 /**
- * The one strict parser for a record reply (#4351), used by every caller
- * that reads one: the hosted writer's `firstTaint`, the legacy recorder
- * adapter and turn egress's audit check. `durable`: true, a commit, or a
+ * The one strict parser for a record reply (#4351). Every caller reads
+ * replies through `acceptRecordReply`, which adds the turn's gap state: the
+ * hosted writer's `firstTaint`, the legacy recorder adapter, turn egress's
+ * audit check and the tool-result collector (#5038). `durable`: true, a commit, or a
  * replay with a positive id that keeps its evidence. `loss`: exactly
  * {id:0, recorded:false}, which only a gapped turn tolerates. `none`: no
  * reply at all (undefined), a legacy recorder's void. Anything else, bare
@@ -162,6 +163,29 @@ export function parseRecordReply(result: unknown): "durable" | "loss" | "none" {
     if (typeof recorded === "boolean" && typeof id === "number" && Number.isSafeInteger(id) && id >= 0) return recorded || id > 0 ? "durable" : "loss";
   }
   throw new Error("Malformed recording acknowledgment");
+}
+/**
+ * A turn's recording gap, read from its collection (#4351): `restricted_begin`
+ * is exactly 0 or 1; any other stored value, or a read that fails, is
+ * unknown (undefined). No collection is no gap.
+ */
+export function readRecordingGap(db: Database, turnId: string): boolean | undefined {
+  try {
+    const row = db.query("SELECT restricted_begin FROM safety_collections WHERE turn_id=?").get(turnId) as { restricted_begin: unknown } | null;
+    return !row ? false : row.restricted_begin === 1 ? true : row.restricted_begin === 0 ? false : undefined;
+  } catch { return undefined; }
+}
+/**
+ * The one helper every record-reply caller uses (#5038): `parseRecordReply`
+ * under the turn's gap state. A tolerated loss passes only where `gapped`
+ * holds, no reply only where `voidAllowed` holds (a legacy recorder);
+ * anything else throws.
+ */
+export function acceptRecordReply(result: unknown, context: { gapped: boolean; voidAllowed?: boolean }): "durable" | "loss" | "none" {
+  const reply = parseRecordReply(result);
+  if (reply === "loss" && !context.gapped) throw new Error("Recording loss acknowledged outside a recording gap");
+  if (reply === "none" && context.voidAllowed !== true) throw new Error("Malformed recording acknowledgment");
+  return reply;
 }
 export function createGovernanceWrites(db: Database, writer?: SqliteWriter): GovernanceWrites {
   const invoke = procedureCaller(db, { url, setup }, undefined, writer);
@@ -338,11 +362,8 @@ export function createGovernanceWrites(db: Database, writer?: SqliteWriter): Gov
       });
     },
     // A replay keeps its durable evidence end to end (#4351).
-    firstTaint: (input, options) => record(input, options).then(result => {
-      const reply = parseRecordReply(result);
-      if (reply === "none") throw new Error("Malformed recording acknowledgment");
-      return reply === "durable";
-    }),
+    firstTaint: (input, options) => record(input, options).then(result =>
+      acceptRecordReply(result, { gapped: input.turnId !== null && readRecordingGap(db, input.turnId) === true }) === "durable"),
     taint(turnId, sessionId) {
       return snapshot(()=>{
         if (shared.failed||lostInScope(turnId,sessionId)) return { eventId: 0, source: "legacy_unknown" };
