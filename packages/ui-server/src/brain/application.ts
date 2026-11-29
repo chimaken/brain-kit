@@ -197,11 +197,14 @@ export function validatePlan(raw: unknown): CapturePlan {
 
 /** The planner behind a host boundary: in a maintenance worker while the boundary holds, in-process otherwise. */
 export function boundaryPlanner(boundary: HostBoundary, options: { afterIndex?: () => void } = {}): ApplicationPlanner {
-  const run = async (request: Record<string, unknown>, purpose: string, signal?: AbortSignal) => {
+  // `quiet`: an index answer feeds receipts, so its failure names facts, never worker text (#5088).
+  const run = async (request: Record<string, unknown>, purpose: string, signal?: AbortSignal, quiet = false) => {
     const result = await boundary.run({ argv: ["bun", MAINTENANCE_ENTRY], env: subprocessEnv("brainCli", { NO_COLOR: "1" }),
       credentials: false, gate: "shared", purpose, stdin: JSON.stringify(request), ...(signal ? { signal } : {}), timeoutMs: PLAN_TIMEOUT_MS });
     let answer: { ok?: boolean; error?: unknown; plan?: unknown } | undefined;
     try { answer = JSON.parse(result.stdout.trim().split("\n").at(-1) ?? ""); } catch { /* reported below */ }
+    const facts = () => `${result.timedOut ? "timed out" : `exit ${result.exitCode}`}; stdout ${Buffer.byteLength(result.stdout)} bytes; stderr ${Buffer.byteLength(result.stderr)} bytes`;
+    if (quiet && (!answer || typeof answer !== "object" || answer.ok !== true)) throw new IndexUnreadableError("worker_failed", `application index; ${facts()}`);
     if (!answer || typeof answer !== "object") {
       throw new Error(`the maintenance worker gave no answer (${result.timedOut ? "timed out" : `exit ${result.exitCode}`}): ${result.stderr.trim().slice(-400)}`);
     }
@@ -217,7 +220,7 @@ export function boundaryPlanner(boundary: HostBoundary, options: { afterIndex?: 
       if (!boundary.isolated()) return inProcessPlanner.index(root, signal, paths);
       // Markdown has committed: the turn ending or being cancelled does not
       // stop the index refresh that follows it, as in-process indexing never did.
-      await run({ op: "index", root, ...(paths ? { paths: [...paths] } : {}) }, "application index", undefined);
+      await run({ op: "index", root, ...(paths ? { paths: [...paths] } : {}) }, "application index", undefined, true);
       // An `ok` answer that published no readable index is no index (#5086).
       const miss = publishedIndexMiss(root);
       if (miss) throw new IndexUnreadableError(miss, "application index");
