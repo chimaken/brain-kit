@@ -87,10 +87,11 @@ export const RecordingPulse = meta.story({
   args: { state: "recording" },
   play: async ({ canvas }) => {
     const paint = canvas.getByRole("button").firstElementChild!;
+    const pulses = paint.getAnimations().filter(a => a instanceof CSSAnimation);
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      await expect(paint.getAnimations(), "reduced motion: no pulse").toHaveLength(0);
+      await expect(pulses, "reduced motion: no pulse").toHaveLength(0);
     } else {
-      await expect(paint.getAnimations().length, "the recording ring pulses").toBeGreaterThan(0);
+      await expect(pulses.length, "the recording ring pulses").toBeGreaterThan(0);
     }
   },
 });
@@ -102,7 +103,8 @@ export const RecordingReducedMotion = meta.story({
   play: async ({ canvas }) => {
     const paint = canvas.getByRole("button").firstElementChild!;
     await expect(getComputedStyle(paint).animationName, "no animation under reduced motion").toBe("none");
-    await expect(paint.getAnimations(), "nothing runs").toHaveLength(0);
+    // Only the pulse is an animation; a theme switch may still run the paint's colour transitions.
+    await expect(paint.getAnimations().filter(a => a instanceof CSSAnimation), "no pulse runs").toHaveLength(0);
   },
 });
 
