@@ -9,7 +9,7 @@
 import { retainSafetyLoss, safetyQueue, notifySafetyChanged } from "./safety-queue.js";
 import { prepareSafetyReview, commitSafetyReview, type SafetyReviewBody, type SafetyReviewer, type SafetyReviewReceipt } from "./safety-reviews.js";
 import { beginSafetyCollection, acknowledgeSafety, endSafetyCollection, safetyProjection, reserveSafetyWrite, releaseSafetyWrite, openSafetyObligation, dischargeSafetyObligation,
-  ensureSafetyEventCollection, recordSafetyFailure, recoverSafetyRecording, migrateSafetyHistory, logSafetyRecording, safetyRecordingStatus, boundedCauseText,
+  ensureSafetyEventCollection, recordSafetyFailure, recoverSafetyRecording, migrateSafetyHistory, logSafetyRecording, safetyRecordingStatus, boundedCauseText, causeClass,
   SafetyCapacityExhausted, SafetyRecordingUnavailable, SafetyUnavailable, safetyScopeTurns, type SafetyCollectionInput, type SafetyProjection,
   type SafetyFailureSite, type SafetyRecovery, type SafetyRecordingStatus } from "./safety-store.js";
 import { Database } from "bun:sqlite";
@@ -218,7 +218,7 @@ export function createGovernanceWrites(db: Database, writer?: SqliteWriter): Gov
   const retainedForBrain=(turnId:string|null,notice:unknown,cause?:unknown)=>{
     const original=cause??notice;
     // The class and message pass the sink like every stored cause (#5091).
-    const errorClass=boundedCauseText(original instanceof Error?(original.constructor?.name&&original.constructor.name!=="Error"?original.constructor.name:original.name):"Error",128);
+    const errorClass=causeClass(original);
     const message=boundedCauseText(original instanceof Error?original.message:String(original)),at=Date.now();
     // A lost obligation's refusal stays pinned however many losses come after it (#5091).
     const pinned=errorClass==="SafetyObligationLost"?shared.lossCause?.pinned??{errorClass,message,at}:shared.lossCause?.pinned;

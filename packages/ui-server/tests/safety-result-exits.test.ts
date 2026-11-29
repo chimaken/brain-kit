@@ -1134,14 +1134,20 @@ test("#5091: a chat fact failure's database error passes the sink before it reac
 });
 test("#5091: a stored cause is rewritten with known keys only, every nested string bounded", async () => {
   const f = await voyage("pi", {}, true); const log = recordingLog(); try {
-    const prior = { message: "Odysseus earlier", stack: [CREDENTIAL, "Ω".repeat(4000)], payload: { secret: CREDENTIAL, note: PRIVATE }, later: [{ message: "old", extra: PRIVATE }] };
+    // Every entry at its field limits in two-byte characters: under 8192 UTF-16
+    // units, well over 8192 serialized bytes, so only a byte-measured total holds (#5100).
+    const full = (label: string) => ({ errorClass: "SafetyUnavailable", message: `${label} ${"Ω".repeat(250)}`, stack: "Ω".repeat(1020), payload: { secret: CREDENTIAL, note: PRIVATE } });
+    const prior = { ...full("Odysseus earlier"), later: [full("one"), full("two"), full("three"), full("four")] };
     f.db.query("UPDATE safety_collections SET failure='recording_failed',failure_cause=? WHERE turn_id='voyage'").run(JSON.stringify(prior));
     await f.writes.safetyFail("voyage", new Error("Odysseus next failure"));
     const stored = (f.db.query("SELECT failure_cause FROM safety_collections WHERE turn_id='voyage'").get() as { failure_cause: string }).failure_cause;
     expect(stored, "NO_UNKNOWN_KEY_SURVIVES").not.toContain(PRIVATE);
     expect(stored).not.toContain(CREDENTIAL);
-    expect(bytes(stored), "THE_WHOLE_CAUSE_IS_BOUNDED").toBeLessThanOrEqual(8192);
-    expect(JSON.parse(stored)).toMatchObject({ message: "Odysseus earlier", later: [{ message: "old" }, { message: "Odysseus next failure" }] });
+    expect(stored.length, "UNDER_THE_UTF16_LIMIT_ALONE").toBeLessThan(8192 * 2);
+    expect(bytes(stored), "THE_WHOLE_CAUSE_IS_BOUNDED_IN_BYTES").toBeLessThanOrEqual(8192);
+    const parsed = JSON.parse(stored) as { message: string; later: { message: string }[] };
+    expect(parsed.message.startsWith("Odysseus earlier")).toBe(true);
+    expect(parsed.later.at(-1)?.message).toBe("Odysseus next failure");
   } finally { log.restore(); await f.close(); }
 });
 test("#5091: a teardown log line passes the sink", async () => {
@@ -1154,7 +1160,8 @@ test("#5091: a teardown log line passes the sink", async () => {
   const line = lines.find(body => body.startsWith("safety collection finalization failed"));
   expect(line, "TEARDOWN_LOGGED_THE_FAILURE").toBeDefined();
   expect(line, "NO_CREDENTIAL_IN_THE_TEARDOWN_LOG").not.toContain(CREDENTIAL);
-  expect(bytes(line), "TEARDOWN_LOG_IS_BOUNDED").toBeLessThanOrEqual(600);
+  // The whole body, not only the interpolated error, is bounded (#5100).
+  expect(bytes(JSON.stringify(line)) - 2, "TEARDOWN_LOG_IS_BOUNDED").toBeLessThanOrEqual(512);
 });
 test("#5091: a retained lost-obligation refusal stays pinned after later retained losses, into the recovery record", async () => {
   const f = await voyage("pi", {}, true); const log = recordingLog(); let restore = () => {}; try {
@@ -1179,17 +1186,32 @@ test("#5091: a lost-obligation refusal that falls back to an active brain latch 
     f.db.exec("CREATE TRIGGER odysseus_refuse_chat_once BEFORE UPDATE OF failure ON safety_collections WHEN NOT EXISTS(SELECT 1 FROM safety_latch WHERE count>1) BEGIN SELECT RAISE(FAIL,'Odysseus chat write refused'); END");
     await f.writes.safetyFail("voyage", new SafetyObligationLost("Safety result obligation could not be reopened (capacity)")).catch(() => {});
     f.db.exec("DROP TRIGGER odysseus_refuse_chat_once");
-    const stored = f.cause() as { pinned?: { message: string } };
-    expect(stored.pinned?.message ?? "", "LATCH_FALLBACK_PINS_THE_REFUSAL_ON_ITS_CHAT").toContain("could not be reopened");
+    // The refusal really took the latch path, and its class chose the pin (#5100).
+    expect((f.db.query("SELECT count FROM safety_latch").get() as { count: number }).count, "THE_LATCH_PATH_WAS_TAKEN").toBe(2);
+    const stored = f.cause() as { message: string; pinned?: { errorClass: string; message: string } };
+    expect(stored.message).toBe("Odysseus earlier result failure");
+    expect(stored.pinned, "LATCH_FALLBACK_PINS_THE_REFUSAL_ON_ITS_CHAT").toMatchObject({ errorClass: "SafetyObligationLost", message: expect.stringContaining("could not be reopened") });
   } finally { log.restore(); await f.close(); }
 });
-test("#5091: a refusal an earlier release left in later is pinned on the next write", async () => {
+test("#5091: a refusal an earlier build left in later is pinned on the next write, found before trimming", async () => {
   const f = await voyage("pi", {}, true); const log = recordingLog(); try {
-    const earlier = { errorClass: "SafetyUnavailable", message: "Odysseus first failure", later: [{ errorClass: "SafetyUnavailable", message: "Safety result obligation could not be reopened (capacity) after its record was not acknowledged (lost)" }] };
-    f.db.query("UPDATE safety_collections SET failure='recording_failed',failure_cause=? WHERE turn_id='voyage'").run(JSON.stringify(earlier));
-    for (let index = 0; index < 5; index++) await f.writes.safetyFail("voyage", new Error(`Odysseus later failure ${index}`));
-    const stored = f.cause() as { pinned?: { message: string } };
-    expect(stored.pinned?.message ?? "", "UPGRADED_REFUSAL_IS_PINNED").toContain("could not be reopened");
+    // The refusal is the oldest of five later entries: trimming to four first would drop it (#5100).
+    const later = [{ errorClass: "SafetyObligationLost", message: "Safety result obligation could not be reopened (capacity)" },
+      ...[1, 2, 3, 4].map(index => ({ errorClass: "SafetyUnavailable", message: `Odysseus older failure ${index}` }))];
+    f.db.query("UPDATE safety_collections SET failure='recording_failed',failure_cause=? WHERE turn_id='voyage'").run(JSON.stringify({ errorClass: "SafetyUnavailable", message: "Odysseus first failure", later }));
+    await f.writes.safetyFail("voyage", new Error("Odysseus later failure"));
+    const stored = f.cause() as { pinned?: { errorClass: string; message: string } };
+    expect(stored.pinned, "UPGRADED_REFUSAL_IS_PINNED").toMatchObject({ errorClass: "SafetyObligationLost" });
+  } finally { log.restore(); await f.close(); }
+});
+test("#5100: an ordinary failure whose text mentions a reopen never takes the pin", async () => {
+  const f = await voyage("pi", {}, true); const log = recordingLog(); try {
+    await f.writes.safetyFail("voyage", new Error("Odysseus first failure"));
+    await f.writes.safetyFail("voyage", new Error("a backend said: obligation could not be reopened"));
+    const { SafetyObligationLost } = await import("../src/governance/safety-store");
+    await f.writes.safetyFail("voyage", new SafetyObligationLost("Safety result obligation could not be reopened (capacity)"));
+    const stored = f.cause() as { pinned?: { errorClass: string; message: string } };
+    expect(stored.pinned, "THE_PIN_IS_CHOSEN_BY_CLASS").toMatchObject({ errorClass: "SafetyObligationLost", message: "Safety result obligation could not be reopened (capacity)" });
   } finally { log.restore(); await f.close(); }
 });
 test("#5091: a cause cut mid-emoji keeps no lone surrogate", async () => {
@@ -1226,5 +1248,74 @@ test("#5091: the sink cuts on a code point boundary and repairs a lone surrogate
   const cut = boundedCauseText(`${filler}😀`, 512);
   expect(cut, "SINK_CUTS_BEFORE_A_SPLIT_CHARACTER").toBe(filler);
   expect(cut.isWellFormed()).toBe(true);
+});
+
+// #5100: the sanitizer covers every response and row; error classes are allowlisted.
+test("#5100: the owner recovery response carries the sanitized cause of a legacy latch", async () => {
+  const f = await voyage("pi", {}, true); const log = recordingLog(); try {
+    // A latch an earlier build stored verbatim: a credential, an oversized message and an unknown class.
+    f.db.query("INSERT INTO safety_latch(singleton,since,reason,site,turn_id,error_class,message,stack,unscoped,revision) VALUES(1,0,'recording_failed','safetyFail',NULL,?,?,NULL,0,'0')")
+      .run(PRIVATE, `latched ${CREDENTIAL} ${"Ω".repeat(400)}`);
+    f.db.exec("UPDATE safety_meta SET failed=1,reason='recording_failed' WHERE singleton=1");
+    await f.writes.safetyEnd("voyage").catch(() => {});
+    const response = recoverSafetyRecording(f.db, { trigger: "owner", actor: "odysseus" });
+    const text = JSON.stringify(response);
+    expect(text, "RECOVERY_RESPONSE_HAS_NO_CREDENTIAL").not.toContain(CREDENTIAL);
+    expect(text, "RECOVERY_RESPONSE_NAMES_NO_UNKNOWN_CLASS").not.toContain(PRIVATE);
+    expect(response.cause?.errorClass).toBe("Error");
+    expect(bytes(JSON.stringify(response.cause?.message)) - 2, "RECOVERY_RESPONSE_IS_BOUNDED").toBeLessThanOrEqual(512);
+  } finally { log.restore(); await f.close(); }
+});
+test("#5100: an owed result gapped at turn end rewrites an existing cause through the sanitizer", async () => {
+  const f = await voyage("pi", {}, true); const log = recordingLog(); try {
+    await f.collector.begin("call_raft", "grep", { pattern: "sirens" });
+    f.db.query("UPDATE safety_collections SET failure_cause=? WHERE turn_id='voyage'").run(JSON.stringify({ message: `earlier ${CREDENTIAL}`, payload: PRIVATE, stack: "Ω".repeat(3000) }));
+    await f.writes.safetyEnd("voyage");
+    const stored = (f.db.query("SELECT failure_cause FROM safety_collections WHERE turn_id='voyage'").get() as { failure_cause: string }).failure_cause;
+    expect(stored, "OWED_REWRITE_HAS_NO_CREDENTIAL").not.toContain(CREDENTIAL);
+    expect(stored, "OWED_REWRITE_DROPS_UNKNOWN_KEYS").not.toContain(PRIVATE);
+    expect(bytes(stored)).toBeLessThanOrEqual(8192);
+  } finally { log.restore(); await f.close(); }
+});
+test("#5100: a backend error's writable name never reaches a refusal", async () => {
+  const f = await voyage("pi", {}, true); const log = recordingLog(); try {
+    const refused = Object.assign(new Error("unused"), { name: PRIVATE });
+    await f.collector.lost!("toolu_scout", "WebFetch", refused).catch(() => {});
+    const stored = (f.db.query("SELECT failure_cause FROM safety_collections").all() as { failure_cause: string | null }[]).map(row => row.failure_cause ?? "").join("");
+    expect(stored, "THE_REFUSAL_WAS_RECORDED").toContain("was not recorded");
+    expect(stored + log.text(), "BACKEND_NAME_NEVER_STORED").not.toContain(PRIVATE);
+  } finally { log.restore(); await f.close(); }
+});
+test("#5100: a field is bounded in its serialized bytes, JSON escapes included", () => {
+  const nul = boundedCauseText("\u0000".repeat(2048));
+  expect(bytes(JSON.stringify(nul)) - 2, "ESCAPED_FIELD_IS_BYTE_BOUNDED").toBeLessThanOrEqual(512);
+  expect(nul.length).toBeGreaterThan(0);
+});
+test("#5100: a retained refusal stays pinned through recovery beside a durable latch", async () => {
+  const f = await voyage("pi", {}, true); const log = recordingLog(); let restore = () => {}; try {
+    const { latchSafety, safetyFailureCause, SafetyObligationLost } = await import("../src/governance/safety-store");
+    latchSafety(f.db, "voyage", "recording_failed", safetyFailureCause(new Error("Odysseus durable latch"), "safetyFail", "voyage"));
+    restore = refuseNotices(f);
+    await f.writes.safetyFail("voyage", new SafetyObligationLost("Safety result obligation could not be reopened (store unavailable)")).catch(() => {});
+    restore(); restore = () => {};
+    await recoverOwner(f);
+    const recovery = JSON.parse((f.db.query("SELECT cause FROM safety_recoveries ORDER BY id DESC LIMIT 1").get() as { cause: string }).cause) as { message: string; pinned?: { errorClass: string } };
+    expect(recovery.message).toBe("Odysseus durable latch");
+    expect(recovery.pinned, "RETAINED_PIN_SURVIVES_A_DURABLE_LATCH").toMatchObject({ errorClass: "SafetyObligationLost" });
+  } finally { restore(); log.restore(); await f.close(); }
+});
+test("#5100: a schema refusal keeps its schema field names, and the host's fixed texts are kept", async () => {
+  const f = await voyage("pi", {}, true); const log = recordingLog(); try {
+    // `id` must be a positive integer: a schema-defined key with a rejected value.
+    const schema = piWorkerMessage.safeParse({ type: "rpc", id: PRIVATE, method: "safetyResult", toolName: "grep", toolCallId: "toolu_scout", input: {} }).error;
+    expect(schema).toBeInstanceOf(Error);
+    await f.collector.lost!("toolu_scout", "grep", schema).catch(() => {});
+    await f.collector.lost!("toolu_oar", "grep", new Error("Replayed pi worker RPC")).catch(() => {});
+    const stored = f.cause() as { message: string; later?: { message: string }[] };
+    const messages = [stored.message, ...(stored.later ?? []).map(entry => entry.message)].join("\n");
+    expect(messages, "SCHEMA_FIELD_NAME_IS_KEPT").toContain("at id");
+    expect(messages, "HOST_FIXED_TEXT_IS_KEPT").toContain("Replayed pi worker RPC");
+    expect(messages).not.toContain(PRIVATE);
+  } finally { log.restore(); await f.close(); }
 });
 
