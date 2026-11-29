@@ -2189,6 +2189,7 @@ signatures (every public export and the types it is made of)
         recordTurnFailure?(sessionId: string, backendId: string, record: RecordedTurnFailure): boolean | void | Promise<boolean | void>;
         attachTurnFailures?(sessionId: string, messages: SessionHistoryMessage[]): SessionHistoryMessage[];
         settled?(): Promise<void>;
+        submitted?(): Promise<void>;
         acceptWork?(sessionId: string, requestId: string | null, backendId: string | null, settled?: (stored: boolean) => void): number | null;
         dispatchWork?(sessionId: string, revision: number, turnId: string, backendId: string, startedAt: number): void;
         latestWork?(sessionId: string): work.AcceptedWork | null;
