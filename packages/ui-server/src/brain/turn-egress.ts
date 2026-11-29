@@ -7,7 +7,7 @@ import type { Database } from "bun:sqlite";
 import { occurrence, type Occurrence } from "../governance/occurrence.js";
 import type { GovernanceEventInput } from "../governance/events.js";
 import { contactedHosts, recordFirstTaint, sessionTaint, type TaintSource } from "../governance/session-taint.js";
-import { parseRecordReply, type GovernanceWrites } from "../governance/event-writes.js";
+import { acceptRecordReply, readRecordingGap, type GovernanceWrites } from "../governance/event-writes.js";
 import { safetyQueue, safetyReadVersion } from "../governance/safety-queue.js";
 import { safetyProjection, safetyEvidenceSequence } from "../governance/safety-store.js";
 import { STORAGE_SETTLEMENT_MS } from "../db/settlement.js";
@@ -135,8 +135,8 @@ export async function prepareTurnEgress(options: {
       let pending:unknown;
       recordFirstTaint(db,event,input=>{pending=record(input);});
       const result=await pending;
-      // One strict parser for every reply (`parseRecordReply`, #4351); a malformed one throws.
-      const reply=parseRecordReply(result);
+      // One helper for every reply (`acceptRecordReply`, #4351, #5038); a malformed one throws.
+      const reply=acceptRecordReply(result,{gapped:gapped(),voidAllowed:true});
       if(reply==="durable")return true;
       if(reply==="loss")return false;
       const input=event.payload.occurrence;
@@ -191,15 +191,8 @@ export async function prepareTurnEgress(options: {
   // raises no approval card and uses none it holds: a card's marker cannot
   // see the losses it tolerates. Only a known gap tolerates a loss; an
   // unreadable one (undefined) still raises no card.
-  const gapRead = (): boolean | undefined => {
-    try {
-      if (!db) return false;
-      const row = db.query("SELECT restricted_begin FROM safety_collections WHERE turn_id=?").get(options.turnId) as {restricted_begin:unknown}|null;
-      // Exactly 0 or 1; any other stored value is unknown, never "no gap".
-      return !row ? false : row.restricted_begin === 1 ? true : row.restricted_begin === 0 ? false : undefined;
-    }
-    catch { return undefined; }
-  };
+  // Exactly 0 or 1; any other stored value is unknown, never "no gap".
+  const gapRead = (): boolean | undefined => db ? readRecordingGap(db, options.turnId) : false;
   // `cardsAllowed` is the one predicate every card path reads (#4351): the
   // proxy's Network and outward cards (and so managed fetches), and the
   // extraction classifier's card and relaxation. No card is raised or
@@ -213,10 +206,8 @@ export async function prepareTurnEgress(options: {
     const confirm=(result:unknown)=>{
       // A durable write or a replay passes; only the exact tolerated-loss
       // acknowledgment on a gapped turn is excused; any other reply stops the turn.
-      const reply=parseRecordReply(result);
-      if(reply==="loss"&&!(tolerable&&gapped()))throw new Error("Egress audit was not durably recorded");
       // Only a legacy recorder may answer with nothing; a hosted writer always acknowledges (#5038).
-      if(reply==="none"&&options.governanceWrites)throw new Error("Egress audit was not acknowledged");
+      acceptRecordReply(result,{gapped:tolerable&&gapped(),voidAllowed:!options.governanceWrites});
     };
     // Any reply, a value or a thenable from any realm, is awaited the same way (#5038).
     const pending = Promise.resolve(committed).then(confirm).catch(fail).finally(() => recording.delete(pending));

@@ -776,3 +776,35 @@ for (const legacy of [false, true]) test(`#5038: an undefined terminal-exposure 
     expect(f.controller.signal.aborted, legacy ? "LEGACY_VOID_REPLY_IS_NO_LOSS" : "HOSTED_UNDEFINED_REPLY_STOPS_THE_TURN").toBe(!legacy);
   } finally { troy.stop(); await f.close(); }
 });
+// #5038: the hosted writer accepts a tolerated loss only under a recording gap.
+for (const gapped of [false, true]) test(`#5038: a hosted tolerated-loss reply is ${gapped ? "accepted under a recording gap" : "malformed without one"}`, async () => {
+  const f = await fixture(false, { schema_version: 1 }, undefined, true, "127.0.0.1", false, () => ({ id: 0, recorded: false }));
+  try {
+    if (gapped) gappedTurn(f);
+    const reply = await f.taint().then(value => value, (error: Error) => error);
+    if (gapped) expect(reply, "GAPPED_LOSS_IS_TOLERATED").toBe(false);
+    else expect(reply, "UNGAPPED_LOSS_REPLY_REJECTS").toBeInstanceOf(Error);
+  } finally { await f.close(); }
+});
+// #5038: a hosted turn stopped by an unacknowledged audit leaves another chat usable.
+test("#5038: an undefined hosted terminal reply stops only its own turn", async () => {
+  const f = await fixture(false, { schema_version: 1, taint: { egress: { allow: ["127.0.0.1"] } } }, undefined, false, "127.0.0.1", false);
+  const troy = untrustedOrigin();
+  const original = f.writes.record;
+  connectedSafetySession(f.db, "penelope", "turn-penelope");
+  const controller = new AbortController();
+  const other = await prepareTurnEgress({ policy: resolveGovernancePolicy({ schema_version: 1, taint: { egress: { allow: ["127.0.0.1"] } } }), controller, turnId: "turn-penelope",
+    sessionId: () => "penelope", model: () => null, profile: "governed", origin: "interactive", governanceDb: f.db, governanceWrites: f.writes, record: event => f.writes.record(event),
+    bridge: { emit() {}, requestPermission: async () => ({ behavior: "deny", message: "Penelope declines" }) } as unknown as BackendBridge });
+  try {
+    f.writes.record = async (...args) => args[0].kind === "taint_exposure" && args[0].turnId === "turn-voyage" ? undefined as never : original(...args);
+    expect(await get(f.proxy.socketPath, troy.url)).toBe(200);
+    await f.proxy.settled();
+    expect(f.controller.signal.aborted, "HOSTED_UNDEFINED_REPLY_STOPS_ITS_TURN").toBe(true);
+    expect(await get(other.socketPath, troy.url), "OTHER_CHAT_STILL_CONNECTS").toBe(200);
+    await other.settled();
+    expect(controller.signal.aborted, "OTHER_CHAT_TURN_KEEPS_RUNNING").toBe(false);
+    expect(other.recordingFailure()).toBeUndefined();
+  } finally { f.writes.record = original; other.stop(); troy.stop(); await f.close(); }
+});
+
