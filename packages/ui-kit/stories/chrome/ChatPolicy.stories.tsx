@@ -103,6 +103,7 @@ export const RecordingReducedMotion = meta.story({
   play: async ({ canvas }) => {
     const paint = canvas.getByRole("button").firstElementChild!;
     await expect(getComputedStyle(paint).animationName, "no animation under reduced motion").toBe("none");
+    await expect(getComputedStyle(paint).boxShadow, "the pending ring stays, static").toMatch(/0px 0px 0px 2px/);
     // Only the pulse is an animation; a theme switch may still run the paint's colour transitions.
     await expect(paint.getAnimations().filter(a => a instanceof CSSAnimation), "no pulse runs").toHaveLength(0);
   },
@@ -185,9 +186,9 @@ function Panel({ phone, state = "restricted", count = 2, strict }: { phone: bool
     <ChatPolicyPanel id="policy-panel" open={open} phone={phone} anchor={disc} state={state} count={count} strict={strict}
       reason={restricted ? "The recording of one fetched page could not be completed, so accepting cannot restore normal." : "Two fetched pages are in the model's context and not yet reviewed."}
       effects={restricted || state === "review" ? <ul style={{ margin: 0, padding: "0 8px 0 26px", font: "400 12px/1.5 'Plus Jakarta Sans',system-ui,sans-serif", color: "var(--bk-color-ink)" }}>
-        <li>Every outward action asks you first.</li>
-        <li>Web access is limited to the untrusted allow-list and sites this chat already contacted.</li>
+        <li>Recognised outward actions (visible git pushes, GitHub writes, outward tools, and curl or wget sends) ask you first, even ones your policy allows; in a voice turn they are refused.</li>
         <li>Changes to skills, instructions or memory are flagged in the journal.</li>
+        <li>Web access is limited to the untrusted allow-list, sites this chat already contacted, sources you allow sending to while restricted, connections you approve when asked, and hosts named by a read the extraction check approved.</li>
       </ul> : undefined}
       review={<ReviewQueue />}
       accepted={<div style={{ padding: "0 8px" }}><Disclosure label="3 accepted · 1 from a trusted source · 2 by you"><p style={{ margin: 0 }}>Crew ledger, Ithaca muster roll · accepted by you at 05:58</p></Disclosure></div>}

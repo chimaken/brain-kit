@@ -178,7 +178,18 @@ interface ChatPolicyControlProps {
 /** The disc, its panel and the one live region that announces a state change. */
 export function ChatPolicyControl(p:ChatPolicyControlProps) {
   const root=useBrainUiRoot();
-  const {facts,entries,projection,state,allowed,auth}=useChatPolicyFacts();
+  const {facts,entries,projection,state,allowed,auth,scope}=useChatPolicyFacts();
+  // Review results outlive their rows: closing the panel or a live verdict
+  // unmounts a row while its review is still in flight. A row drawn again
+  // shows the result and offers no second Accept; an unknown result stays
+  // visible on the accepted input until the owner refreshes.
+  const [outcomes,setOutcomes]=useState<{scope:string;map:Readonly<Record<string,SafetyReviewProgress>>}>({scope,map:{}});
+  const outcomeMap=outcomes.scope===scope?outcomes.map:{};
+  const report=useCallback((id:string,value:SafetyReviewProgress|null)=>setOutcomes(current=>{
+    const map={...(current.scope===scope?current.map:{})};
+    if(value&&value.stage!=="review")map[id]=value;else delete map[id];
+    return {scope,map};
+  }),[scope]);
   const profile=useChatProfileSlot()?.value??null;
   const strict=profile?.chat.profile==="strict";
   const disc=useRef<HTMLButtonElement>(null),heading=useRef<HTMLHeadingElement>(null),initial=useRef<HTMLElement|null>(null);
@@ -279,6 +290,7 @@ export function ChatPolicyControl(p:ChatPolicyControlProps) {
       review={unresolved.length?<ol className="m-0 list-none p-0" aria-label="Inputs to review">
         {visible.map(entry=><li key={entry.occurrence.id}><ReviewRow entry={entry} toolName={toolName(entry)} unattributed={unknownAttribution(attribution,entry)}
           rowRef={register(entry.occurrence.id)} highlighted={entry.occurrence.id===focusId} canShow={p.canShow(entry.occurrence.turnId)} onShow={()=>show(entry)}
+          outcome={outcomeMap[entry.occurrence.id]??null} report={report}
           onCommit={()=>{after.current={id:entry.occurrence.id,order:unresolved.map(e=>e.occurrence.id)};}}/></li>)}
         {unresolved.length>visible.length&&<li><Button label={`Show more inputs (${unresolved.length-visible.length} remaining)`} tone="quiet" size="sm" onClick={()=>setShown(visible.length+20)}/></li>}
       </ol>:allowed&&state.status==="ready"?<p className="m-0 px-2 text-xs text-muted-foreground">Nothing to review.</p>:undefined}
@@ -287,7 +299,8 @@ export function ChatPolicyControl(p:ChatPolicyControlProps) {
         <summary className="flex min-h-11 cursor-pointer items-center">{acceptedLine}</summary>
         {historyOpen&&<ol className="m-0 list-none space-y-2 p-0 pb-2">
           {historyVisible.map(entry=><li key={entry.occurrence.id}><AcceptedRow entry={entry} toolName={toolName(entry)} unattributed={unknownAttribution(attribution,entry)}
-            rowRef={register(entry.occurrence.id)} highlighted={entry.occurrence.id===focusId} canShow={p.canShow(entry.occurrence.turnId)} onShow={()=>show(entry)}/></li>)}
+            rowRef={register(entry.occurrence.id)} highlighted={entry.occurrence.id===focusId} canShow={p.canShow(entry.occurrence.turnId)} onShow={()=>show(entry)}
+            outcome={outcomeMap[entry.occurrence.id]??null} report={report}/></li>)}
           {resolved.length>historyVisible.length&&<li><Button label={`Show more history (${resolved.length-historyVisible.length} remaining)`} tone="quiet" size="sm" onClick={()=>setHistoryShown(historyVisible.length+20)}/></li>}
         </ol>}
       </details>:undefined}
@@ -340,7 +353,8 @@ function RowShell({id,rowRef,highlighted,children}:{id:string;rowRef:(node:HTMLE
   </section>;
 }
 
-function AcceptedRow({entry,toolName,unattributed,rowRef,highlighted,canShow,onShow}:{entry:SafetyEvidence;toolName?:string|null;unattributed?:"id"|"turn";rowRef:(node:HTMLElement|null)=>void;highlighted:boolean;canShow:boolean;onShow():void}) {
+function AcceptedRow({entry,toolName,unattributed,rowRef,highlighted,canShow,onShow,outcome,report}:{entry:SafetyEvidence;toolName?:string|null;unattributed?:"id"|"turn";rowRef:(node:HTMLElement|null)=>void;highlighted:boolean;canShow:boolean;onShow():void;outcome:SafetyReviewProgress|null;report(id:string,value:SafetyReviewProgress|null):void}) {
+  const root=useBrainUiRoot();
   const r=entry.occurrence,{source,destination,action}=describe(entry,toolName);
   const savedRule=useFutureRuleStatus(r.id,r.detector==="proxy_input"&&!!r.provenance);
   return <RowShell id={r.id} rowRef={rowRef} highlighted={highlighted}>
@@ -354,6 +368,10 @@ function AcceptedRow({entry,toolName,unattributed,rowRef,highlighted,canShow,onS
       :r.admission?.trusted?<p className="m-0">Trusted at admission · source rule {r.admission.ruleId} · trust revision {r.admission.trustRevision}. This historical decision grants no current recipient permission.</p>
       :entry.decision?<p className="m-0">Accepted by you · <When at={entry.decision.observedAt}/></p>:null}
     {r.detailPruned&&<p className="m-0">Some source detail has expired. The input and any decision remain recorded.</p>}
+    {/* The live verdict does not say which request recorded it: a review whose
+        own result is unknown or refused says so here. */}
+    {outcome&&outcome.stage!=="committed"&&<p className="m-0" role="status">{outcome.message}</p>}
+    {outcome&&(outcome.stage==="unknown"||outcome.stage==="refused"||outcome.stage==="partial")&&<Button label="Refresh safety evidence" tone="quiet" size="sm" onClick={()=>{report(r.id,null);root.stores.safety.getState().refresh();}}/>}
     {canShow&&<TextButton label="Show in chat" tone="meta" ariaLabel={`Show ${source} in chat`} onClick={onShow}/>}
   </RowShell>;
 }
@@ -387,19 +405,23 @@ function useFutureRuleStatus(occurrenceId:string,applies:boolean) {
 }
 
 /** One input to review, with Accept, the in-place confirmation and Show in chat. */
-function ReviewRow({entry,toolName,unattributed,rowRef,highlighted,canShow,onShow,onCommit}:{entry:SafetyEvidence;toolName?:string|null;unattributed?:"id"|"turn";rowRef:(node:HTMLElement|null)=>void;highlighted:boolean;canShow:boolean;onShow():void;onCommit():void}) {
+function ReviewRow({entry,toolName,unattributed,rowRef,highlighted,canShow,onShow,onCommit,outcome,report}:{entry:SafetyEvidence;toolName?:string|null;unattributed?:"id"|"turn";rowRef:(node:HTMLElement|null)=>void;highlighted:boolean;outcome:SafetyReviewProgress|null;report(id:string,value:SafetyReviewProgress|null):void;canShow:boolean;onShow():void;onCommit():void}) {
   const root=useBrainUiRoot(),state=useStore(root.stores.safety),auth=useStore(root.authLock.state,s=>s.phase);
   const [confirming,setConfirming]=useState(false),[future,setFuture]=useState(false),[recipient,setRecipient]=useState(false),[prepared,setPrepared]=useState<SafetyFuturePrepared|null>(null);
-  const [progress,setProgress]=useState<SafetyReviewProgress|null>(null);
+  const [local,setLocal]=useState<SafetyReviewProgress|null>(null);
+  const progress=local??outcome;
+  const occurrenceId=entry.occurrence.id;
+  const setProgress=(value:SafetyReviewProgress|null)=>{setLocal(value);report(occurrenceId,value);};
   const reviewer=useRef<ReturnType<typeof createSafetyReviewer>|null>(null);
   // A live verdict can move this input to Accepted before the commit response
   // arrives. The reviewer outlives the row until its review settles, so the
   // receipt is checked and the post-commit read still runs.
   useEffect(()=>{
     let unmounted=false,busy=false;
-    const r=createSafetyReviewer(root,value=>{busy=value.stage==="pending";if(unmounted){if(!busy)r.dispose();return;}setProgress(value);});
+    const r=createSafetyReviewer(root,value=>{busy=value.stage==="pending";report(occurrenceId,value);if(unmounted){if(!busy)r.dispose();return;}setLocal(value);});
     reviewer.current=r;
     return ()=>{unmounted=true;reviewer.current=null;if(!busy)r.dispose();};
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   },[root]);
   useEffect(()=>{if(state.status!=="ready"||!state.capabilities?.review||auth!=="active")setConfirming(false);},[state.status,state.capabilities?.review,auth]);
   useEffect(()=>{if(auth!=="active"){setPrepared(null);setProgress(null);setConfirming(false);}},[auth]);

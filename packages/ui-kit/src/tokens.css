@@ -2062,10 +2062,14 @@
 }
 .bk-disc[data-tone="amber"] > .bk-disc-paint { border-color: var(--bk-surface-border-amber); }
 .bk-disc[data-ring="dashed"] > .bk-disc-paint { border-style: dashed; border-color: var(--bk-color-ink-mute); }
-.bk-disc[data-ring="pending"] > .bk-disc-paint { animation: bk-disc-pending 1.6s ease-in-out infinite; }
+/* The pending ring is drawn at rest, so it stays when reduced motion stops the pulse. */
+.bk-disc[data-ring="pending"] > .bk-disc-paint {
+  box-shadow: 0 2px 8px var(--bk-palette-shadow), 0 0 0 2px var(--bk-surface-border-amber);
+  animation: bk-disc-pending 1.6s ease-in-out infinite;
+}
 [data-motion="reduce"] .bk-disc.bk-disc[data-ring="pending"] > .bk-disc-paint { animation: none; }
 @keyframes bk-disc-pending {
-  0%, 100% { box-shadow: 0 2px 8px var(--bk-palette-shadow), 0 0 0 0 var(--bk-surface-border-amber); }
+  0%, 100% { box-shadow: 0 2px 8px var(--bk-palette-shadow), 0 0 0 2px var(--bk-surface-border-amber); }
   50% { box-shadow: 0 2px 8px var(--bk-palette-shadow), 0 0 0 4px var(--bk-surface-border-amber); }
 }
 

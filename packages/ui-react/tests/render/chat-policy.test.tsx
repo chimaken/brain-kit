@@ -28,16 +28,26 @@ function projection(patch: Partial<SafetyHistoryProjection> = {}): SafetyHistory
 
 let root: BrainUiRoot;
 let requests: { path: string; body: unknown }[];
+/** Holds the prepare response until released; makes the commit fail in transit. */
+let holdPrepare: Promise<void> | undefined;
+let commitLost = false;
+let holdCommit: Promise<void> | undefined;
 beforeAll(registerChatPolicyDom);
 afterAll(unregisterChatPolicyDom);
 afterEach(cleanup);
 afterEach(() => root.dispose());
 beforeEach(() => {
   requests = [];
+  holdPrepare = undefined;
+  commitLost = false;
+  holdCommit = undefined;
   root = createBrainUiRoot({ storage: null, request: async (url, init) => {
     const path = new URL(String(url), "http://fixture.invalid").pathname;
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     requests.push({ path, body });
+    if (path.endsWith("/safety/reviews/prepare") && holdPrepare) await holdPrepare;
+    if (path.endsWith("/commit") && holdCommit) await holdCommit;
+    if (path.endsWith("/commit") && commitLost) throw new TypeError("Network connection lost");
     if (path.endsWith("/safety/reviews/prepare")) return Response.json({ version: 1, currentProjection: null,
       receipt: { version: 1, requestId: "req_ogygia", operationId: null, session, occurrenceId: body.occurrenceId, stage: "prepared", verdict: "unresolved", projection: null, reason: null } });
     if (path.endsWith("/commit")) return Response.json({ version: 1, currentProjection: null,
@@ -140,4 +150,54 @@ test("one live region announces a settled state change once, and the UI never sa
   expect(announced, "ANNOUNCES_THE_SETTLED_STATE_ONCE").toEqual(["Chat policy: 1 input to review"]);
   p.open();
   expect(p.view.container.textContent).not.toMatch(/Mark(ed)? (as )?safe/i);
+});
+
+const confirmAccept = (p: ReturnType<typeof mount>, id: string) => {
+  act(() => { fireEvent.click(p.row(id)!.querySelector<HTMLElement>("[data-accept]")!); });
+  const confirm = [...p.row(id)!.querySelectorAll<HTMLElement>("button,[role=button]")].find(b => b.textContent?.includes("Accept this input"))!;
+  act(() => { fireEvent.click(confirm); });
+};
+
+test("a review in flight survives closing the panel: the row drawn again offers no second Accept", async () => {
+  evidence();
+  let release!: () => void;
+  holdPrepare = new Promise(resolve => { release = resolve; });
+  const p = mount();
+  p.open();
+  confirmAccept(p, "occ_fetch");
+  await flush();
+  expect(requests.map(r => r.path), "PREPARE_SENT").toEqual(["/api/sessions/ithaca/safety/reviews/prepare"]);
+  p.open(); // close
+  expect(p.row("occ_fetch")).toBeNull();
+  p.open(); // reopen while the prepare is held
+  expect(p.row("occ_fetch")!.querySelector("[data-accept]"), "NO_SECOND_ACCEPT_WHILE_IN_FLIGHT").toBeNull();
+  expect(p.row("occ_fetch")!.textContent).toContain("Recording your decision");
+  release();
+  await flush(); await flush();
+  expect(requests.map(r => r.path), "ONE_PREPARE_ONE_COMMIT").toEqual(["/api/sessions/ithaca/safety/reviews/prepare", "/api/sessions/ithaca/safety/reviews/req_ogygia/commit"]);
+});
+
+test("an unknown result stays visible on the accepted input when a live verdict moved it first", async () => {
+  evidence();
+  let release!: () => void;
+  holdCommit = new Promise(resolve => { release = resolve; });
+  commitLost = true;
+  const p = mount();
+  p.open();
+  confirmAccept(p, "occ_fetch");
+  await flush(); await flush();
+  expect(requests.map(r => r.path).at(-1), "COMMIT_IN_FLIGHT").toBe("/api/sessions/ithaca/safety/reviews/req_ogygia/commit");
+  // The live verdict arrives while the commit's own response is in flight.
+  const state = root.stores.safety.getState();
+  act(() => root.stores.safety.setState({ records: { ...state.records, verdict_1: { kind: "safe_decision", id: "verdict_1", sequence: "9", observedAt: at, turnId: "voyage", bindingId: "binding_1",
+    occurrenceId: "occ_fetch", detailPruned: false, session, requestId: "req_other", principalId: "odysseus", verdict: "safe", channel: "owner_history" } as SafetyRecord },
+    projection: projection({ unresolvedCount: 1 }), revision: "9" }));
+  release();
+  await flush(); await flush();
+  const accepted = p.view.container.querySelector<HTMLDetailsElement>("[data-policy-accepted]")!;
+  act(() => { accepted.open = true; accepted.dispatchEvent(new Event("toggle")); });
+  const row = p.row("occ_fetch")!;
+  expect(row.closest("[data-policy-accepted]"), "MOVED_TO_ACCEPTED").not.toBeNull();
+  expect(row.textContent, "UNKNOWN_RESULT_STAYS_VISIBLE").toContain("The result is unknown");
+  expect([...row.querySelectorAll<HTMLElement>("button,[role=button]")].some(b => b.textContent?.includes("Refresh safety evidence"))).toBe(true);
 });
