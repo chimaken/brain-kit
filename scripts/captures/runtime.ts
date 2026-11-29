@@ -71,9 +71,10 @@ export async function captureRuntime(browser: Browser, root: string, cache: stri
         } else {
           // This scripted backend never acknowledges an input detector. Ending
           // the turn closes its coverage gap after the decision text can appear.
-          const safety = page.getByRole("complementary", { name: "Chat safety evidence" });
-          const recording = safety.getByText("Waiting for the host to confirm input recording.", { exact: false });
-          const ended = safety.getByText("Earlier inputs were not fully recorded.", { exact: false });
+          // The chat policy disc names both states (D59): recording while the
+          // detector is awaited, restricted once the gap is permanent.
+          const recording = page.getByRole("button", { name: /^Chat policy: recording input/ });
+          const ended = page.getByRole("button", { name: /^Chat policy: restricted for this chat/ });
           await page.waitForFunction(()=> (window as unknown as {__captureFixture?:{connected():boolean}}).__captureFixture?.connected());
           const composer=page.locator("textarea");
           await composer.fill("Write a raft-supplies note for Odysseus.");await composer.press("Enter");
