@@ -9,7 +9,7 @@
 import { retainSafetyLoss, safetyQueue, notifySafetyChanged } from "./safety-queue.js";
 import { prepareSafetyReview, commitSafetyReview, type SafetyReviewBody, type SafetyReviewer, type SafetyReviewReceipt } from "./safety-reviews.js";
 import { beginSafetyCollection, acknowledgeSafety, endSafetyCollection, safetyProjection, reserveSafetyWrite, releaseSafetyWrite, openSafetyObligation, dischargeSafetyObligation,
-  ensureSafetyEventCollection, recordSafetyFailure, recoverSafetyRecording, migrateSafetyHistory, logSafetyRecording, safetyRecordingStatus, boundedCauseText, causeClass,
+  ensureSafetyEventCollection, recordSafetyFailure, recoverSafetyRecording, migrateSafetyHistory, logSafetyRecording, safetyRecordingStatus, boundedCauseText, causeClass, isObligationLost, SafetyObligationLost,
   SafetyCapacityExhausted, SafetyRecordingUnavailable, SafetyUnavailable, safetyScopeTurns, type SafetyCollectionInput, type SafetyProjection,
   type SafetyFailureSite, type SafetyRecovery, type SafetyRecordingStatus } from "./safety-store.js";
 import { Database } from "bun:sqlite";
@@ -51,9 +51,10 @@ export function setup(db: Database): WriteProcedures {
       if(loss&&!retired(turnId))recordSafetyFailure(db,turnId,new SafetyUnavailable("Safety evidence was lost before its collection ended"),"safetyEnd");
       endSafetyCollection(db,turnId,toolReuse);
     },
-    safetyFail: (turnId:string|null,cause?:{name:string;message:string;stack?:string}) => {
+    safetyFail: (turnId:string|null,cause?:{name:string;message:string;stack?:string;obligationLost?:boolean}) => {
       if(turnId&&retired(turnId))return null;
-      const error=cause?Object.assign(new Error(cause.message),{name:cause.name,stack:cause.stack}):new SafetyUnavailable("A safety producer failed; its evidence may be lost");
+      // Only the host's own brand, carried across the wire, rebuilds a lost-obligation refusal (#5103).
+      const error=cause?Object.assign(cause.obligationLost===true?new SafetyObligationLost(cause.message):new Error(cause.message),{name:cause.obligationLost===true?"SafetyObligationLost":cause.name,stack:cause.stack}):new SafetyUnavailable("A safety producer failed; its evidence may be lost");
       return recordSafetyFailure(db,turnId,error,"safetyFail");
     },
     // A reservation precedes its event. When the producer holds its input
@@ -231,7 +232,7 @@ export function createGovernanceWrites(db: Database, writer?: SqliteWriter): Gov
     const counted=!turnId||!retired(turnId);
     // A turn with no collection has no chat to carry the fact: the brain does.
     if(counted)retainSafetyLoss(db,turnId,turnId!==null&&!db.query("SELECT 1 FROM safety_collections WHERE turn_id=?").get(turnId));
-    const wire=cause instanceof Error?{name:cause.constructor?.name&&cause.constructor.name!=="Error"?cause.constructor.name:cause.name,message:cause.message,stack:cause.stack}
+    const wire=cause instanceof Error?{name:cause.constructor?.name&&cause.constructor.name!=="Error"?cause.constructor.name:cause.name,message:cause.message,stack:cause.stack,obligationLost:isObligationLost(cause)}
       :cause===undefined?undefined:{name:"Error",message:String(cause)};
     return call<"chat"|"brain"|null>("safetyFail",turnId,wire).then(scope=>{
       // The chat now carries the durable fact; its in-process copy is redundant.

@@ -6,6 +6,7 @@ import type { ContentRendererDeclaration } from "@schlessera/brain-ui-sdk";
 import type { SystemStatus, WorkerHostStatus } from "@schlessera/brain-ui-sdk/protocol";
 
 import type { AppEnv } from "../app-env.js";
+import { boundedCauseText, failureText } from "../governance/safety-store.js";
 import type { RuntimeStatusSnapshot } from "../activity/runtime-status.js";
 import type { BackendBootFailure } from "../agent/backend.js";
 import type { SafetyRecordingStatus, SafetyRecovery } from "../governance/safety-store.js";
@@ -125,8 +126,9 @@ export function createStatusRoutes(deps: StatusDeps): Hono<AppEnv> {
       const recovery = deps.recoverSafetyRecording(c.get("principal")!.id);
       return c.json({ recovery, safetyRecording: deps.getSafetyRecording?.() });
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      return c.json({ code: /producers/.test(message) ? "producers_open" : "unavailable", message, retryable: true }, 409);
+      // The refusal passes the same sink as every stored cause (#5103).
+      const raw = failureText(error);
+      return c.json({ code: /producers/.test(raw) ? "producers_open" : "unavailable", message: boundedCauseText(raw), retryable: true }, 409);
     }
   });
 }

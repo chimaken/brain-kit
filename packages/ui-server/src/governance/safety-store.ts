@@ -30,6 +30,7 @@ interface Collection { id: string; turn_id: string; session_id: string | null; p
 interface Session { session_id: string; history_owner_id: string; generation: string; principal_id: string | null;
   classification: string; origin_turn: string | null; backend_id: string | null; principal_account: string | null }
 export class SafetyUnavailable extends Error { constructor(message: string) { super(message); } }
+const OBLIGATION_LOST=Symbol("SafetyObligationLost");
 /** What a capacity refusal spent, so a refusal can say what frees it: `turn`
  * room frees itself (pending writes settle, or only this one record is too
  * big); `chat` room is that chat's for good; `brain` room is the server's. */
@@ -39,7 +40,9 @@ export type SafetyCapacityScope = "turn"|"chat"|"brain";
  * unacknowledged (#5077). Its cause is pinned on the chat: it is kept in its
  * own `pinned` field and never evicted by later failures (#5085).
  */
-export class SafetyObligationLost extends SafetyUnavailable {}
+export class SafetyObligationLost extends SafetyUnavailable { readonly [OBLIGATION_LOST]=true; }
+/** Only a refusal the host itself created takes the pin: a backend can set a `name`, never this brand (#5103). */
+export function isObligationLost(error:unknown):boolean { return error instanceof SafetyObligationLost&&error[OBLIGATION_LOST]===true; }
 /** A capacity check refused the write. Only this class latches as `capacity`. */
 export class SafetyCapacityExhausted extends SafetyUnavailable {
   constructor(message: string, readonly scope: SafetyCapacityScope) { super(message); }
@@ -107,15 +110,31 @@ const CREDENTIAL=/\b(?:sk|pk|rk|ghp|gho|ghs|ghu|ghr|github_pat|xox[abprs]|AKIA|A
  * recording log and the turn teardown log.
  */
 export function boundedCauseText(text:unknown,bytes=512):string {
-  const value=text instanceof Error?text.message:typeof text==="string"?text:text===undefined||text===null?"":(()=>{try{return JSON.stringify(text)??String(text);}catch{return String(text);}})();
+  const value=typeof text==="string"?text:failureText(text);
   // Measured in the serialized form every sink writes: JSON-escaped UTF-8 (#5100).
   let out=clip(value.replace(CREDENTIAL,"[redacted]"),bytes);
   // Escapes widen a character up to six bytes: cut in proportion until the serialized form fits.
   for(let size=serializedBytes(out);size>bytes&&out;size=serializedBytes(out)){const raw=Buffer.byteLength(out);out=clip(out,Math.min(raw-1,Math.floor(raw*bytes/size)));}
   return out;
 }
-/** A text's size as stored and logged: its JSON string body in UTF-8 bytes. */
-const serializedBytes=(text:string)=>Buffer.byteLength(JSON.stringify(text))-2;
+/** A text's size as stored and logged: its whole JSON string, quotes included, in UTF-8 bytes (#5103). */
+const serializedBytes=(text:string)=>Buffer.byteLength(JSON.stringify(text));
+/**
+ * A failure as text, without serializing anything unknown (#5103): an
+ * error's own message, a structured rejection's known fields (code, errno,
+ * reason, message), or a scalar. Arrays and other fields are never copied.
+ */
+export function failureText(error:unknown):string {
+  if(error===undefined||error===null)return "";
+  if(error instanceof Error){const own=Object.getOwnPropertyDescriptor(error,"message");return own&&"value" in own&&typeof own.value==="string"?own.value:"";}
+  if(typeof error==="string")return error;
+  if(typeof error==="number"||typeof error==="boolean"||typeof error==="bigint")return String(error);
+  if(typeof error==="object"&&!Array.isArray(error)){
+    const parts=["code","errno","reason","message"].flatMap(key=>{const own=Object.getOwnPropertyDescriptor(error,key);const value=own&&"value" in own?own.value:undefined;return typeof value==="string"||typeof value==="number"?[`${key}=${value}`]:[];});
+    return parts.length?parts.join(" "):"unreadable failure";
+  }
+  return "unreadable failure";
+}
 /**
  * The error classes a stored or logged cause may name (#5100). Any other
  * name, such as a backend-supplied `name`, is recorded as `Error`.
@@ -129,8 +148,12 @@ export function causeClass(error:unknown):string {
   if(!(error instanceof Error))return "Error";
   const named=error.constructor?.name;
   const name=named&&named!=="Error"?named:error.name;
+  // The pin's class is claimed only by the host's own brand, never by a name (#5103).
+  if(name==="SafetyObligationLost")return isObligationLost(error)?name:"Error";
   return typeof name==="string"&&CAUSE_CLASSES.has(name)?name:"Error";
 }
+/** A stored failure reason as the owner reads it: a known reason, else `recording_failed`. */
+const safetyReason=(reason:unknown):SafetyFailureReason=>reason==="capacity"?"capacity":"recording_failed";
 /** The byte limit of one whole stored cause, serialized. */
 export const CAUSE_BYTES=8192;
 /** The byte limits of a cause's text fields. */
@@ -141,7 +164,14 @@ const CAUSE_TEXT={errorClass:128,message:512,stack:2048,site:64,turnId:128,reaso
  * entries and `pinned` one, both only at the top, and the whole bounded.
  */
 export function sanitizedCause(value:unknown,top=true):Record<string,unknown>{
-  if(!value||typeof value!=="object"||Array.isArray(value))return {message:boundedCauseText(value)};
+  // An array-shaped cause is walked with the same known-keys rule, never serialized whole (#5103).
+  if(Array.isArray(value)){
+    const items=value.slice(0,16).map(item=>item&&typeof item==="object"&&!Array.isArray(item)?sanitizedCause(item,false):{message:Array.isArray(item)?"":boundedCauseText(item)});
+    if(!items.length)return {message:""};
+    const [first,...rest]=items;
+    return top?sanitizedCause({...first,later:rest},true):first!;
+  }
+  if(!value||typeof value!=="object")return {message:boundedCauseText(value)};
   const entry=value as Record<string,unknown>,out:Record<string,unknown>={};
   for(const [key,limit] of Object.entries(CAUSE_TEXT)){
     const field=entry[key];
@@ -222,8 +252,10 @@ export function latchSafety(db:Database,turnId:string|null,reason:SafetyFailureR
   db.transaction(()=>{
     db.query("UPDATE safety_emergency_reserve SET padding=zeroblob(0) WHERE singleton=1").run();
     db.query("UPDATE safety_meta SET failed=1,reason=CASE WHEN reason='capacity' THEN reason ELSE ? END WHERE singleton=1").run(reason);
+    // Every latch column is the sanitized cause's own field (#5103).
+    const safe=sanitizedCause(cause,false) as {site?:string;turnId?:string|null;errorClass?:string;message:string;stack?:string|null};
     db.query(`INSERT INTO safety_latch(singleton,since,reason,site,turn_id,error_class,message,stack,unscoped,revision) VALUES(1,?,?,?,?,?,?,?,?,?)
-      ON CONFLICT(singleton) DO UPDATE SET count=count+1,unscoped=MAX(unscoped,excluded.unscoped)`).run(cause.at,reason,cause.site,cause.turnId,cause.errorClass,cause.message,cause.stack,unscoped?1:0,meta(db).revision);
+      ON CONFLICT(singleton) DO UPDATE SET count=count+1,unscoped=MAX(unscoped,excluded.unscoped)`).run(cause.at,safetyReason(reason),safe.site??"safetyFail",safe.turnId??null,safe.errorClass??"Error",safe.message,safe.stack??null,unscoped?1:0,meta(db).revision);
     // The chat keeps this cause beside any earlier one, pinned when it is a lost obligation (#5091).
     if(turnId){const c=collection(db,turnId);if(c)db.query("UPDATE safety_collections SET failure=CASE WHEN failure='capacity' THEN failure ELSE ? END,failure_cause=? WHERE id=?").run(reason,withCause(c.failure_cause,cause),c.id);}
     if(BigInt(meta(db).revision)<MAX_REVISION)advance(db);
@@ -763,9 +795,10 @@ export function safetyRecordingStatus(db:Database):SafetyRecordingStatus {
    errorClass:lost.errorClass,message:lost.message,stack:null,since:lost.at,count:lost.count,durable:false}:null;
   const cause=raw?sanitizedCause(raw,false) as unknown as SafetyLatchCause&{durable:boolean}:null;
   const last=one<{at:number;trigger:SafetyRecoveryTrigger;actor:string;cause:string|null;gapped:number}|null>(db,"SELECT * FROM safety_recoveries ORDER BY id DESC LIMIT 1");
-  return {latched:!!m.failed||local.failed,since:cause?.since??null,reason:m.failed?(m.reason??"recording_failed"):local.failed?"recording_failed":null,cause,
+  // Every field copied from a row is allowlisted or bounded (#5103).
+  return {latched:!!m.failed||local.failed,since:cause?.since??null,reason:m.failed?safetyReason(m.reason):local.failed?"recording_failed":null,cause,
    retained:local.failed&&!m.failed,
-   lastRecovery:last?{trigger:last.trigger,actor:last.actor,at:last.at,gapped:last.gapped,cause:last.cause?sanitizedCause((()=>{try{return JSON.parse(last.cause!);}catch{return last.cause;}})()) as unknown as SafetyLatchCause:null}:null};
+   lastRecovery:last?{trigger:(["boot","automatic","owner"] as const).find(trigger=>trigger===last.trigger)??"owner",actor:boundedCauseText(last.actor,128),at:Number.isFinite(last.at)?last.at:0,gapped:Number.isFinite(last.gapped)?last.gapped:0,cause:last.cause?sanitizedCause((()=>{try{return JSON.parse(last.cause!);}catch{return last.cause;}})()) as unknown as SafetyLatchCause:null}:null};
  }).deferred() as SafetyRecordingStatus;
 }
 

@@ -14,6 +14,8 @@ import type { ReferenceTools } from "../brain/reference-tools.js";
 
 /** The host's own fixed refusal texts for a backend result report: kept verbatim, since they carry no backend value (#5100). */
 const HOST_REFUSALS=new Set(["Malformed safety result","Replayed pi worker RPC","Pi worker sent a message after turn completion"]);
+/** The keys the host's own result-report schema declares (the Pi worker's rpc frame and its result input); a test holds them to that schema (#5103). */
+export const HOST_REPORT_KEYS:ReadonlySet<string>=new Set(["type","id","method","toolCallId","toolName","input","output","segments","outputStatus","failed","complete","exitCode","stderr","truncated"]);
 export function createSafetyCollector(db:Database,writes:GovernanceWrites,options:{turnId:string;bindingId:string;backendId:string;
  sessionId:()=>string|null;actor?:"interactive"|"voice";brainPath?:string;shellProxied:()=>boolean;signal:AbortSignal;onReady?:()=>void;stop?:(error:Error)=>void;policyHash?:string|null;
  grepCheckpoint?:GrepCheckpoint;referenceReads?:Pick<ReferenceTools,"observeResult">}):NonNullable<BackendBridge["inputSafety"]> {
@@ -132,9 +134,12 @@ export function createSafetyCollector(db:Database,writes:GovernanceWrites,option
  const refusedReport=(cause:unknown)=>{
   const name=cause instanceof Error?causeClass(cause):"unreadable report";
   const issues=(cause as {issues?:unknown}|null)?.issues;
-  if(!Array.isArray(issues))return cause instanceof Error&&HOST_REFUSALS.has(cause.message)?`${name}: ${cause.message}`:name;
-  // A schema-defined key keeps its name; an array index its number; anything else is a value.
-  const part=(segment:unknown)=>typeof segment==="number"?String(segment):typeof segment==="string"&&/^[A-Za-z_][A-Za-z0-9_]{0,31}$/.test(segment)?segment:"*";
+  // The message is read once, from an own data property, and that one value is checked and kept (#5103).
+  const own=cause instanceof Error?Object.getOwnPropertyDescriptor(cause,"message"):undefined;
+  const message=own&&"value" in own&&typeof own.value==="string"?own.value:undefined;
+  if(!Array.isArray(issues))return message!==undefined&&HOST_REFUSALS.has(message)?`${name}: ${message}`:name;
+  // A key the host's own report schema declares keeps its name; an array index its number; anything else is a value (#5103).
+  const part=(segment:unknown)=>typeof segment==="number"&&Number.isSafeInteger(segment)?String(segment):typeof segment==="string"&&HOST_REPORT_KEYS.has(segment)?segment:"*";
   const path=(issue:unknown)=>{const parts=(issue as {path?:unknown}|null)?.path;return Array.isArray(parts)&&parts.length?parts.map(part).join("."):"(report)";};
   return `${name} at ${[...new Set(issues.map(path))].slice(0,16).join(", ")}`;
  };

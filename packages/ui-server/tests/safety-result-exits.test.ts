@@ -20,7 +20,7 @@ import { createUiDb } from "../src/db/client";
 import { openSqliteWriter, SqliteWriterClosed } from "../src/db/write-worker";
 import { createGovernanceWrites } from "../src/governance/event-writes";
 import { createSafetyCollector } from "../src/governance/safety-collector";
-import { boundedCauseText, logSafetyRecording, recoverSafetyRecording, safetyCatalogCreated } from "../src/governance/safety-store";
+import { boundedCauseText, logSafetyRecording, recoverSafetyRecording, safetyCatalogCreated, safetyRecordingStatus } from "../src/governance/safety-store";
 import { createPiWorkerRpcDispatcher, type PiWorkerRpc, type PiWorkerRpcContext } from "../../ui-backend-pi/src/worker-rpc";
 import { installPiToolSafety } from "../../ui-backend-pi/src/tool-safety";
 import { createPermissionGate } from "../../ui-backend-pi/src/permission-gate";
@@ -1161,7 +1161,7 @@ test("#5091: a teardown log line passes the sink", async () => {
   expect(line, "TEARDOWN_LOGGED_THE_FAILURE").toBeDefined();
   expect(line, "NO_CREDENTIAL_IN_THE_TEARDOWN_LOG").not.toContain(CREDENTIAL);
   // The whole body, not only the interpolated error, is bounded (#5100).
-  expect(bytes(JSON.stringify(line)) - 2, "TEARDOWN_LOG_IS_BOUNDED").toBeLessThanOrEqual(512);
+  expect(bytes(JSON.stringify(line)), "TEARDOWN_LOG_IS_BOUNDED").toBeLessThanOrEqual(512);
 });
 test("#5091: a retained lost-obligation refusal stays pinned after later retained losses, into the recovery record", async () => {
   const f = await voyage("pi", {}, true); const log = recordingLog(); let restore = () => {}; try {
@@ -1217,14 +1217,17 @@ test("#5100: an ordinary failure whose text mentions a reopen never takes the pi
 test("#5091: a cause cut mid-emoji keeps no lone surrogate", async () => {
   const f = await voyage("pi", {}, true); const log = recordingLog(); try {
     await f.collector.begin("toolu_scout", "WebFetch", { url: "https://example.com/ithaca" });
-    // 159 code units, then an emoji straddling the 160th.
-    const restore = crowdedCommit(f, () => { throw new Error(`${"a".repeat(159)}😀 rest`); });
+    // The diagnosis's 160-byte cut counts the serialized string, quotes
+    // included, so 158 bytes of content fit. 157 bytes of spaced filler,
+    // which no redaction pattern matches, then an emoji straddling that cut (#5103).
+    const filler = `${"a ".repeat(78)}a`;
+    const restore = crowdedCommit(f, () => { throw new Error(`${filler}😀 rest`); });
     await refusal(f.collector.result("toolu_scout", "WebFetch", "Ithaca lies to the west.", true));
     restore();
     const stored = (f.db.query("SELECT failure_cause FROM safety_collections WHERE turn_id='voyage'").get() as { failure_cause: string }).failure_cause;
-    expect(stored.includes("could not be reopened")).toBe(true);
-    expect(/\\ud83d(?!\\ude00)|\uD83D(?!\uDE00)/.test(stored), "NO_LONE_SURROGATE").toBe(false);
     expect(stored.isWellFormed()).toBe(true);
+    // The write error is cut on the code point boundary before the emoji, exactly.
+    expect(JSON.parse(stored).message, "NO_LONE_SURROGATE").toContain(`after its record was not acknowledged (${filler})`);
   } finally { log.restore(); await f.close(); }
 });
 
@@ -1263,7 +1266,7 @@ test("#5100: the owner recovery response carries the sanitized cause of a legacy
     expect(text, "RECOVERY_RESPONSE_HAS_NO_CREDENTIAL").not.toContain(CREDENTIAL);
     expect(text, "RECOVERY_RESPONSE_NAMES_NO_UNKNOWN_CLASS").not.toContain(PRIVATE);
     expect(response.cause?.errorClass).toBe("Error");
-    expect(bytes(JSON.stringify(response.cause?.message)) - 2, "RECOVERY_RESPONSE_IS_BOUNDED").toBeLessThanOrEqual(512);
+    expect(bytes(JSON.stringify(response.cause?.message)), "RECOVERY_RESPONSE_IS_BOUNDED").toBeLessThanOrEqual(512);
   } finally { log.restore(); await f.close(); }
 });
 test("#5100: an owed result gapped at turn end rewrites an existing cause through the sanitizer", async () => {
@@ -1288,7 +1291,7 @@ test("#5100: a backend error's writable name never reaches a refusal", async () 
 });
 test("#5100: a field is bounded in its serialized bytes, JSON escapes included", () => {
   const nul = boundedCauseText("\u0000".repeat(2048));
-  expect(bytes(JSON.stringify(nul)) - 2, "ESCAPED_FIELD_IS_BYTE_BOUNDED").toBeLessThanOrEqual(512);
+  expect(bytes(JSON.stringify(nul)), "ESCAPED_FIELD_IS_BYTE_BOUNDED").toBeLessThanOrEqual(512);
   expect(nul.length).toBeGreaterThan(0);
 });
 test("#5100: a retained refusal stays pinned through recovery beside a durable latch", async () => {
@@ -1317,5 +1320,95 @@ test("#5100: a schema refusal keeps its schema field names, and the host's fixed
     expect(messages, "HOST_FIXED_TEXT_IS_KEPT").toContain("Replayed pi worker RPC");
     expect(messages).not.toContain(PRIVATE);
   } finally { log.restore(); await f.close(); }
+});
+
+// #5103: every remaining field at its sink; backend input; the pin's identity.
+test("#5103: a backend parser's path keeps only the host schema's declared keys", async () => {
+  const f = await voyage("pi", {}, true); const log = recordingLog(); try {
+    // Another backend's parser: an identifier-shaped key the host's schema never declared.
+    const parsed = Object.assign(new Error("unused"), { name: "ZodError", issues: [{ path: ["input", "penelopeWeavesAtDawn", 0] }, { path: ["id"] }] });
+    await f.collector.lost!("toolu_scout", "grep", parsed).catch(() => {});
+    const stored = (f.db.query("SELECT failure_cause FROM safety_collections").all() as { failure_cause: string | null }[]).map(row => row.failure_cause ?? "").join("");
+    expect(stored + log.text(), "UNDECLARED_KEY_IS_DROPPED").not.toContain("penelopeWeavesAtDawn");
+    expect(stored, "DECLARED_KEYS_ARE_KEPT").toContain("at input.*.0, id");
+  } finally { log.restore(); await f.close(); }
+});
+test("#5103: the host report keys are exactly the Pi report schema's declared keys", async () => {
+  const { HOST_REPORT_KEYS } = await import("../src/governance/safety-collector");
+  const { piOutputStatus } = await import("../../ui-backend-pi/src/worker-protocol");
+  const rpc = (piWorkerMessage.options as unknown as { shape: Record<string, unknown> }[]).find(option => (option.shape.type as { value?: string }).value === "rpc")!;
+  const declared = new Set([...Object.keys(rpc.shape), "output", "segments", "outputStatus", "failed", ...Object.keys(piOutputStatus.shape)]);
+  expect([...HOST_REPORT_KEYS].sort(), "HOST_REPORT_KEYS_MATCH_THE_SCHEMA").toEqual([...declared].sort());
+});
+test("#5103: a refusal reads a backend error's message once, from its own data", async () => {
+  const f = await voyage("pi", {}, true); const log = recordingLog(); try {
+    let reads = 0;
+    const shifty = new Error("unused");
+    Object.defineProperty(shifty, "message", { get: () => reads++ === 0 ? "Replayed pi worker RPC" : PRIVATE });
+    await f.collector.lost!("toolu_scout", "grep", shifty).catch(() => {});
+    const stored = (f.db.query("SELECT failure_cause FROM safety_collections").all() as { failure_cause: string | null }[]).map(row => row.failure_cause ?? "").join("");
+    expect(stored + log.text(), "A_GETTER_NEVER_SUPPLIES_THE_KEPT_TEXT").not.toContain(PRIVATE);
+  } finally { log.restore(); await f.close(); }
+});
+test("#5103: the recovery endpoint's refusal passes the sink", async () => {
+  const { createStatusRoutes } = await import("../src/routes/health");
+  const { Hono } = await import("hono");
+  const app = new Hono<never>().use(async (c, next) => { (c as unknown as { set(k: string, v: unknown): void }).set("principal", { id: "owner-id", kind: "owner" }); await next(); })
+    .route("/api", createStatusRoutes({ sourceCommit: "dev", getCronStatus: () => [], isTurnActive: () => false, getSafetyRecording: () => undefined as never,
+      recoverSafetyRecording: () => { throw new Error(`recovery row refused ${CREDENTIAL} ${"Ω".repeat(400)}`); } }) as never);
+  const response = await app.request("/api/status/safety-recording/recover", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+  expect(response.status).toBe(409);
+  const body = await response.json() as { message: string };
+  expect(body.message, "RECOVERY_REFUSAL_HAS_NO_CREDENTIAL").not.toContain(CREDENTIAL);
+  expect(bytes(JSON.stringify(body.message)), "RECOVERY_REFUSAL_IS_BOUNDED").toBeLessThanOrEqual(512);
+});
+test("#5103: a latch row stores the sanitized turn id", async () => {
+  const f = await voyage("pi", {}, true); const log = recordingLog(); try {
+    // A turn with no collection: the fact falls back to the brain latch.
+    await f.writes.safetyFail(`${CREDENTIAL}${"Ω".repeat(200)}`, new Error("Odysseus orphan failure")).catch(() => {});
+    const row = f.db.query("SELECT turn_id FROM safety_latch").get() as { turn_id: string | null } | null;
+    expect(row, "THE_LATCH_TOOK_THE_FACT").not.toBeNull();
+    expect(row!.turn_id ?? "", "LATCH_TURN_ID_HAS_NO_CREDENTIAL").not.toContain(CREDENTIAL);
+    expect(bytes(row!.turn_id ?? ""), "LATCH_TURN_ID_IS_BOUNDED").toBeLessThanOrEqual(128);
+  } finally { log.restore(); await f.close(); }
+});
+for (const memory of [true, false]) test(`#5103: a plain error named SafetyObligationLost never takes the pin (${memory ? "in-process" : "write worker"} store)`, async () => {
+  const f = await voyage("pi", {}, memory); const log = recordingLog(); try {
+    const { SafetyObligationLost } = await import("../src/governance/safety-store");
+    await f.writes.safetyFail("voyage", new Error("Odysseus first failure"));
+    await f.writes.safetyFail("voyage", Object.assign(new Error("Safety result obligation could not be reopened (forged)"), { name: "SafetyObligationLost" }));
+    await f.writes.safetyFail("voyage", new SafetyObligationLost("Safety result obligation could not be reopened (genuine)"));
+    for (let index = 0; index < 4; index++) await f.writes.safetyFail("voyage", new Error(`Odysseus later failure ${index}`));
+    await f.idle();
+    const stored = f.cause() as { pinned?: { errorClass: string; message: string } };
+    expect(stored.pinned?.message ?? "", "ONLY_THE_HOSTS_REFUSAL_IS_PINNED").toContain("(genuine)");
+  } finally { log.restore(); await f.close(); }
+});
+test("#5103: recording status allowlists a legacy failure reason", async () => {
+  const f = await voyage("pi", {}, true); const log = recordingLog(); try {
+    f.db.query("UPDATE safety_meta SET failed=1,reason=? WHERE singleton=1").run(`legacy ${CREDENTIAL} ${"Ω".repeat(400)}`);
+    const status = safetyRecordingStatus(f.db);
+    expect(status.reason, "STATUS_REASON_IS_ALLOWLISTED").toBe("recording_failed");
+  } finally { log.restore(); await f.close(); }
+});
+test("#5103: an array-shaped legacy cause is walked, never serialized whole", async () => {
+  const f = await voyage("pi", {}, true); const log = recordingLog(); try {
+    await f.collector.begin("call_raft", "grep", { pattern: "sirens" });
+    f.db.query("UPDATE safety_collections SET failure_cause=? WHERE turn_id='voyage'").run(JSON.stringify([{ message: "Odysseus legacy cause", payload: PRIVATE }, "older scalar"]));
+    await f.writes.safetyEnd("voyage");
+    const stored = (f.db.query("SELECT failure_cause FROM safety_collections WHERE turn_id='voyage'").get() as { failure_cause: string }).failure_cause;
+    expect(stored, "ARRAY_ITEM_UNKNOWN_FIELD_IS_DROPPED").not.toContain(PRIVATE);
+    expect(JSON.parse(stored).message, "ARRAY_ITEM_KNOWN_FIELD_IS_KEPT").toBe("Odysseus legacy cause");
+  } finally { log.restore(); await f.close(); }
+});
+test("#5103: a structured teardown rejection keeps its known fields", async () => {
+  const { teardownTurn } = await import("../src/ws/session-run/teardown");
+  const lines: string[] = [];
+  const host = { log: { emit: (entry: { body: string }) => lines.push(entry.body) },
+    activity: { governanceWrites: { safetyEnd: async () => { throw { code: "SQLITE_BUSY", errno: 5, reason: "database is locked", secret: PRIVATE }; } } } };
+  await teardownTurn({ host, slot: {}, turn: { turnId: "voyage" }, current: { work: undefined }, held: {}, stops: {} } as never, {} as never).catch(() => {});
+  const line = lines.find(body => body.startsWith("safety collection finalization failed")) ?? "";
+  expect(line, "STRUCTURED_REJECTION_KEEPS_ITS_CODE").toContain("code=SQLITE_BUSY errno=5 reason=database is locked");
+  expect(line, "STRUCTURED_REJECTION_DROPS_UNKNOWN_FIELDS").not.toContain(PRIVATE);
 });
 
