@@ -201,3 +201,30 @@ test("an unknown result stays visible on the accepted input when a live verdict 
   expect(row.textContent, "UNKNOWN_RESULT_STAYS_VISIBLE").toContain("The result is unknown");
   expect([...row.querySelectorAll<HTMLElement>("button,[role=button]")].some(b => b.textContent?.includes("Refresh safety evidence"))).toBe(true);
 });
+
+test("focus moves to the next input and comes back to it after the commit's own refresh redraws the rows", async () => {
+  evidence();
+  let release!: () => void;
+  holdCommit = new Promise(resolve => { release = resolve; });
+  const p = mount();
+  p.open();
+  confirmAccept(p, "occ_fetch");
+  await flush(); await flush();
+  // The live verdict lands first: the input leaves the queue and focus moves on.
+  const state = root.stores.safety.getState();
+  act(() => root.stores.safety.setState({ records: { ...state.records, verdict_1: { kind: "safe_decision", id: "verdict_1", sequence: "9", observedAt: at, turnId: "voyage", bindingId: "binding_1",
+    occurrenceId: "occ_fetch", detailPruned: false, session, requestId: "req_ogygia", principalId: "odysseus", verdict: "safe", channel: "owner_history" } as SafetyRecord },
+    projection: projection({ unresolvedCount: 1 }), revision: "9" }));
+  const next = () => p.row("occ_network")!.querySelector<HTMLElement>("[data-accept]");
+  expect(document.activeElement, "FOCUS_MOVES_TO_THE_NEXT_INPUT").toBe(next());
+  // Then the commit response asks for a fresh read, which redraws the rows.
+  const tick = root.stores.safety.getState().refreshTick;
+  release();
+  await flush(); await flush();
+  expect(root.stores.safety.getState().refreshTick, "POST_COMMIT_READ_REQUESTED").toBeGreaterThan(tick);
+  const live = root.stores.safety.getState();
+  act(() => root.stores.safety.setState({ status: "loading", projection: null, records: {} }));
+  expect(next(), "THE_READ_REDRAWS_THE_ROW_WITHOUT_ACCEPT").toBeNull();
+  act(() => root.stores.safety.setState({ status: "ready", projection: live.projection, records: live.records }));
+  expect(document.activeElement, "FOCUS_RETURNS_TO_THE_NEXT_INPUT_AFTER_THE_READ").toBe(next());
+});

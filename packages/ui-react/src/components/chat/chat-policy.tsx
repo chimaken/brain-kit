@@ -218,18 +218,28 @@ export function ChatPolicyControl(p:ChatPolicyControlProps) {
     // The drawn step that carries the mark names the action, as the step popover did (#4513).
     :(()=>{const turn=index.get(entry.occurrence.turnId),id=entry.occurrence.entry?.toolUseId;return id?(turn?.firstStep.get(id)??turn?.calls.find(tool=>tool.id===id))?.name:undefined;})();
 
-  // Focus after a committed verdict: the next row, or the header when none is left.
-  const after=useRef<{id:string;order:string[]}|null>(null);
+  // Focus after a committed verdict: the next row, or the header when none is
+  // left. A live verdict can move the row before the commit's own refresh,
+  // which then redraws the rows: the target is kept, and focus restored if
+  // that read dropped it, until the refresh after the commit has settled.
+  const after=useRef<{id:string;order:string[];tick:number;focused:boolean;reading:boolean}|null>(null);
   const rows=useRef(new Map<string,HTMLElement>());
   useLayoutEffect(()=>{
     const pending=after.current;
-    if(!pending||state.status!=="ready"||unresolved.some(e=>e.occurrence.id===pending.id))return;
-    after.current=null;
-    const ids=new Set(unresolved.map(e=>e.occurrence.id));
-    const next=pending.order.slice(pending.order.indexOf(pending.id)+1).find(id=>ids.has(id))??unresolved[0]?.occurrence.id;
-    const row=next?rows.current.get(next):undefined;
-    (row?.querySelector<HTMLElement>("[data-accept]")??row??heading.current)?.focus({preventScroll:false});
-  },[unresolved,state.status]);
+    if(!pending)return;
+    if(state.refreshTick>pending.tick&&state.status!=="ready")pending.reading=true;
+    if(state.status!=="ready"||unresolved.some(e=>e.occurrence.id===pending.id))return;
+    const active=document.activeElement;
+    if(!pending.focused||!active||active===document.body||!active.isConnected){
+      const ids=new Set(unresolved.map(e=>e.occurrence.id));
+      const next=pending.order.slice(pending.order.indexOf(pending.id)+1).find(id=>ids.has(id))??unresolved[0]?.occurrence.id;
+      const row=next?rows.current.get(next):undefined;
+      (row?.querySelector<HTMLElement>("[data-accept]")??row??heading.current)?.focus({preventScroll:false});
+      pending.focused=true;
+    }
+    if(pending.reading)after.current=null;
+  },[unresolved,state.status,state.refreshTick]);
+  useEffect(()=>{if(!open)after.current=null;},[open]);
 
   // Long queues page by 20, as the step popovers did; the accepted history
   // mounts its rows only while it is open.
@@ -291,7 +301,7 @@ export function ChatPolicyControl(p:ChatPolicyControlProps) {
         {visible.map(entry=><li key={entry.occurrence.id}><ReviewRow entry={entry} toolName={toolName(entry)} unattributed={unknownAttribution(attribution,entry)}
           rowRef={register(entry.occurrence.id)} highlighted={entry.occurrence.id===focusId} canShow={p.canShow(entry.occurrence.turnId)} onShow={()=>show(entry)}
           outcome={outcomeMap[entry.occurrence.id]??null} report={report}
-          onCommit={()=>{after.current={id:entry.occurrence.id,order:unresolved.map(e=>e.occurrence.id)};}}/></li>)}
+          onCommit={()=>{after.current={id:entry.occurrence.id,order:unresolved.map(e=>e.occurrence.id),tick:root.stores.safety.getState().refreshTick,focused:false,reading:false};}}/></li>)}
         {unresolved.length>visible.length&&<li><Button label={`Show more inputs (${unresolved.length-visible.length} remaining)`} tone="quiet" size="sm" onClick={()=>setShown(visible.length+20)}/></li>}
       </ol>:allowed&&state.status==="ready"?<p className="m-0 px-2 text-xs text-muted-foreground">Nothing to review.</p>:undefined}
       accepted={resolved.length?<details className="px-2 text-xs" open={historyOpen} data-policy-accepted=""
