@@ -1,0 +1,144 @@
+/**
+ * The chat policy panel (D59), rendered: it lists every unresolved input,
+ * including one no tool step draws; Accept records exactly one verdict
+ * through the existing reviewer with the unchanged request body, and is
+ * unavailable wherever review was unavailable before; one live region
+ * announces a settled state change once.
+ */
+import { registerChatPolicyDom, unregisterChatPolicyDom } from "./chat-policy-dom.js";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { SAFETY_READ_CAPABILITIES, type SafetyHistoryProjection, type SafetyRecord } from "@schlessera/brain-ui-sdk/protocol";
+import { ChatPolicyControl, ChatPolicyProvider, useChatPolicyController } from "../../src/components/chat/chat-policy.js";
+import { createBrainUiRoot, type BrainUiRoot } from "../../src/root.js";
+import { BrainUiProvider } from "../../src/root-context.js";
+
+const session = { sessionId: "ithaca", historyOwnerId: "odysseus", historyGeneration: "1" };
+const at = Date.UTC(2026, 6, 12, 4, 40);
+const epoch = { id: "epoch_1", backendId: "claude", startSequence: "0", endSequence: null, mandatory: [], acknowledged: [], status: "complete" as const, reason: null };
+function occurrence(id: string, patch: Partial<Extract<SafetyRecord, { kind: "occurrence" }>> = {}): SafetyRecord {
+  return { kind: "occurrence", id, sequence: String(id.length), observedAt: at, turnId: "voyage", bindingId: "binding_1", occurrenceId: id, detailPruned: false,
+    epochId: "epoch_1", source: "web_fetch", operationId: null, signalId: null, exposureId: null, exposure: "finalized", summary: "Sailing notice",
+    detector: "proxy_input", provenance: null, ...patch } as SafetyRecord;
+}
+function projection(patch: Partial<SafetyHistoryProjection> = {}): SafetyHistoryProjection {
+  return { session, evidenceRevision: "7", unresolvedCount: 2, earliestUnresolvedId: "occ_fetch", pendingCount: 0, restriction: "restricted", reasons: ["unresolved"],
+    coverage: { detectorVersion: 1, state: "complete", epochs: [epoch], exclusions: [] }, ...patch };
+}
+
+let root: BrainUiRoot;
+let requests: { path: string; body: unknown }[];
+beforeAll(registerChatPolicyDom);
+afterAll(unregisterChatPolicyDom);
+afterEach(cleanup);
+afterEach(() => root.dispose());
+beforeEach(() => {
+  requests = [];
+  root = createBrainUiRoot({ storage: null, request: async (url, init) => {
+    const path = new URL(String(url), "http://fixture.invalid").pathname;
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    requests.push({ path, body });
+    if (path.endsWith("/safety/reviews/prepare")) return Response.json({ version: 1, currentProjection: null,
+      receipt: { version: 1, requestId: "req_ogygia", operationId: null, session, occurrenceId: body.occurrenceId, stage: "prepared", verdict: "unresolved", projection: null, reason: null } });
+    if (path.endsWith("/commit")) return Response.json({ version: 1, currentProjection: null,
+      receipt: { version: 1, requestId: "req_ogygia", operationId: "op_1", session, occurrenceId: body.occurrenceId, stage: "verdict_committed", verdict: "committed", projection: null, reason: null } });
+    return Response.json({});
+  } });
+  root.stores.chat.setState({ activeSessionId: "ithaca", buffers: { ithaca: { messages: [], isStreaming: false, askUser: null, lastTouched: at } } });
+  root.authLock.state.setState({ phase: "active" } as never);
+});
+
+/** Two inputs: a fetch under a tool call, and a connection no tool step draws. */
+function evidence(patch: { records?: Record<string, SafetyRecord>; projection?: Partial<SafetyHistoryProjection>; review?: boolean; readOnlyReason?: "owner_required" | "review_unavailable" | null } = {}) {
+  const records = patch.records ?? {
+    occ_fetch: occurrence("occ_fetch", { entry: { kind: "tool", toolUseId: "tool_a" } }),
+    occ_network: occurrence("occ_network_conn", { id: "occ_network", occurrenceId: "occ_network", source: "egress_connection", observedAt: at + 1000 }),
+  };
+  act(() => root.stores.safety.setState({ supported: true, status: "ready", reason: null, identity: session, normal: false, revision: "7", records,
+    capabilities: { ...SAFETY_READ_CAPABILITIES, review: patch.review ?? true, readOnlyReason: patch.readOnlyReason ?? null },
+    projection: projection(patch.projection) }));
+}
+
+function Panel() {
+  const controller = useChatPolicyController();
+  return <ChatPolicyProvider value={controller}><ChatPolicyControl controller={controller} phone={false} onNewChat={() => {}} canShow={() => false} onShow={() => {}} /></ChatPolicyProvider>;
+}
+function mount() {
+  const view = render(<BrainUiProvider root={root}><Panel /></BrainUiProvider>);
+  const disc = () => view.container.querySelector<HTMLButtonElement>('button[aria-controls="chat-policy-panel"]')!;
+  const open = () => act(() => { fireEvent.click(disc()); });
+  const row = (id: string) => view.container.querySelector<HTMLElement>(`[data-safety-trigger="${id}"]`);
+  return { view, disc, open, row };
+}
+const flush = () => act(() => new Promise(resolve => setTimeout(resolve, 0)));
+
+test("the panel lists an input that no tool step draws, oldest first", () => {
+  evidence();
+  const p = mount();
+  p.open();
+  const rows = [...p.view.container.querySelectorAll<HTMLElement>('[data-policy-slot="review"] [data-safety-trigger]')].map(r => r.dataset.safetyTrigger);
+  expect(rows, "PANEL_LISTS_EVERY_UNRESOLVED_INPUT_OLDEST_FIRST").toEqual(["occ_fetch", "occ_network"]);
+  expect(p.row("occ_network")!.textContent).toContain("Network input");
+  expect(p.row("occ_network")!.textContent).toContain("could not identify which tool opened it");
+});
+
+test("Accept commits exactly one verdict through the reviewer, with the request body unchanged", async () => {
+  evidence();
+  const p = mount();
+  p.open();
+  act(() => { fireEvent.click(p.row("occ_fetch")!.querySelector<HTMLElement>("[data-accept]")!); });
+  expect(p.row("occ_fetch")!.textContent).toContain("Its content stays in the model's context. This gives no permission to send data.");
+  expect(requests, "CONFIRMATION_SENDS_NOTHING").toEqual([]);
+  const confirm = [...p.row("occ_fetch")!.querySelectorAll<HTMLElement>("button,[role=button]")].find(b => b.textContent?.includes("Accept this input"))!;
+  act(() => { fireEvent.click(confirm); });
+  await flush(); await flush();
+  const body = { version: 1, session, occurrenceId: "occ_fetch", expectedEvidenceRevision: "7", verdict: "safe" };
+  expect(requests, "ONE_PREPARE_ONE_COMMIT_SAME_BODY").toEqual([
+    { path: "/api/sessions/ithaca/safety/reviews/prepare", body },
+    { path: "/api/sessions/ithaca/safety/reviews/req_ogygia/commit", body },
+  ]);
+});
+
+const unavailable: [string, Parameters<typeof evidence>[0], string][] = [
+  ["an open exposure", { records: { occ_fetch: occurrence("occ_fetch", { exposure: "open" }) }, projection: { unresolvedCount: 1 } }, "Input is still arriving"],
+  ["pending recording", { projection: { pendingCount: 1 } }, "Input is still being recorded. Accept will be available when recording finishes."],
+  ["a failed recorder", { projection: { reasons: ["unresolved", "recording_failed"] } }, "Recording failed. This chat stays restricted."],
+  ["a reader who is not the owner", { review: false, readOnlyReason: "owner_required" }, "Only the authenticated owner can accept this input."],
+  ["a host with review disabled", { review: false, readOnlyReason: "review_unavailable" }, "This host has not enabled safety reviews."],
+];
+for (const [name, patch, why] of unavailable) test(`Accept is unavailable with ${name}`, () => {
+  evidence(patch);
+  const p = mount();
+  p.open();
+  const row = p.row("occ_fetch")!;
+  expect(row.querySelector("[data-accept]"), "NO_ACCEPT").toBeNull();
+  expect(row.textContent).toContain(why);
+});
+
+test("the control row offers Accept when review is available", () => {
+  evidence();
+  const p = mount();
+  p.open();
+  expect(p.row("occ_fetch")!.querySelector("[data-accept]"), "ACCEPT_AVAILABLE_CONTROL").not.toBeNull();
+});
+
+test("one live region announces a settled state change once, and the UI never says Mark as safe", async () => {
+  evidence();
+  const p = mount();
+  const live = () => p.view.container.querySelectorAll('[role="status"][aria-live="polite"][data-chat-policy-live]');
+  expect(live()).toHaveLength(1);
+  expect(live()[0]!.textContent, "NO_ANNOUNCEMENT_ON_MOUNT").toBe("");
+  // A refresh passes through unknown and back; only the settled state is spoken.
+  act(() => root.stores.safety.setState({ status: "loading", projection: null, records: {} }));
+  evidence({ records: { occ_network: occurrence("occ_network", { source: "egress_connection" }) }, projection: { unresolvedCount: 1 } });
+  await act(() => new Promise(resolve => setTimeout(resolve, 800)));
+  expect(live()[0]!.textContent, "ANNOUNCES_SETTLED_STATE").toBe("Chat policy: 1 input to review");
+  const announced: string[] = [];
+  const observer = new MutationObserver(() => announced.push(live()[0]!.textContent ?? ""));
+  observer.observe(live()[0]!, { childList: true, characterData: true, subtree: true });
+  await act(() => new Promise(resolve => setTimeout(resolve, 800)));
+  observer.disconnect();
+  expect(announced, "ANNOUNCES_ONCE").toEqual([]);
+  p.open();
+  expect(p.view.container.textContent).not.toMatch(/Mark(ed)? (as )?safe/i);
+});
