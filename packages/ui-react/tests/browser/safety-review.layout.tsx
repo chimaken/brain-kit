@@ -431,6 +431,7 @@ for(const width of [320,1280])for(const theme of ['light','dark'])for(const mode
  await userEvent.click(mark);await expect.poll(()=>panel()).not.toBeNull();
  const accepted=history()!;
  expect(accepted.textContent).toContain('Trusted at admission');if(hasReviewed)expect(accepted.textContent).toContain('Accepted by you');
+ if(hasReviewed)expect(accepted.querySelector(`[data-safety-trigger="${reviewed.id}"]`)?.textContent,'HISTORY_KEEPS_THE_RECORDED_SOURCE').toContain('The host did not record a verified origin');
  expect(accepted.querySelector('summary')!.textContent,'ACCEPTED_LINE_SPLITS_SOURCE_AND_HUMAN').toBe(hasReviewed?'2 accepted · 1 from a trusted source · 1 by you':'1 accepted · 1 from a trusted source');
  const bounds=panel()!.getBoundingClientRect();expect(bounds.left).toBeGreaterThanOrEqual(0);expect(bounds.right).toBeLessThanOrEqual(innerWidth);
 });

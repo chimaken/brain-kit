@@ -39,8 +39,10 @@ function unknownAttribution(flags:readonly {bindingId:string;toolUseIds:readonly
 }
 
 /**
- * What a restricted chat does (D59 P2), as the host enforces it: outward
- * actions ask first (a voice turn refuses them instead), protected changes
+ * What a restricted chat does (D59 P2), as the host enforces it: recognised
+ * outward actions ask first (`prepareOutwardPlan`,
+ * `packages/ui-sdk/src/server/outward-policy.ts`; a voice turn refuses them,
+ * and an opaque script is not one), protected changes
  * are journaled, and the egress proxy admits the untrusted allow-list, hosts
  * this chat already contacted, a source the owner allows sending to while
  * restricted, a connection the owner approves on its Network card, and a host
@@ -48,7 +50,7 @@ function unknownAttribution(flags:readonly {bindingId:string;toolUseIds:readonly
  * `packages/ui-server/src/brain/turn-egress.ts`).
  */
 const CHAT_RESTRICTION_EFFECTS=[
-  "Every outward action asks you first, even ones your policy allows. In a voice turn it is refused instead.",
+  "Recognised outward actions (visible git pushes, GitHub writes, outward tools, and curl or wget sends) ask you first, even ones your policy allows; in a voice turn they are refused. An opaque script is not recognised as one.",
   RESTRICTION_EFFECTS[1],
   "On turns that run through the egress proxy, web access is limited to the untrusted allow-list, sites this chat already contacted, sources you allow sending to while restricted, connections you approve when asked, and hosts named by a read the extraction check approved. Your other web rules still apply."];
 
@@ -316,6 +318,17 @@ function describe(entry:SafetyEvidence,toolName:string|null|undefined) {
   return {destination,source,action};
 }
 
+/** What the record says about where an input came from, for review and history alike. */
+function SourceFacts({entry,toolName}:{entry:SafetyEvidence;toolName?:string|null}) {
+  const r=entry.occurrence;
+  const searchSource=r.source==="workspace_read"?"Source · A matched path is in the workspace. Its external origin was not verified."
+    :r.source==="user_marked"?"Source · A matched path is marked untrusted.":r.source==="legacy_unknown"?"The host could not identify the source of every returned match.":`Source · ${SOURCES[r.source]}`;
+  return <>
+    {r.source==="egress_connection"&&toolName===undefined&&<p className="m-0">The proxy saw this connection. It could not identify which tool opened it.</p>}
+    {!r.provenance&&entry.exposure!=="not_delivered"&&<p className="m-0">{r.detector==="tool_search_output"?searchSource:"The host did not record a verified origin for this input."}</p>}
+  </>;
+}
+
 function When({at}:{at:number}) {
   return <time dateTime={new Date(at).toISOString()}>{new Date(at).toLocaleString()}</time>;
 }
@@ -335,6 +348,7 @@ function AcceptedRow({entry,toolName,unattributed,rowRef,highlighted,canShow,onS
     <p className="m-0 text-muted-foreground">Observed · <When at={r.observedAt}/>{action?` · ${action}`:""}</p>
     {toolName===null&&<p className="m-0">{unattributed==="turn"?"Action · Unknown. The host could not verify that only one tool used this call ID in this turn."
       :"Action · Unknown. The host saw more than one tool use this call ID, so none of them is proven to be the source of this input."}</p>}
+    <SourceFacts entry={entry} toolName={toolName}/>
     {savedRule&&<p className="m-0" role="status">{savedRule}</p>}
     {entry.exposure==="not_delivered"?<p className="m-0">Fetch refused before delivery. The fetch never ran; it stays in history and needs no review.</p>
       :r.admission?.trusted?<p className="m-0">Trusted at admission · source rule {r.admission.ruleId} · trust revision {r.admission.trustRevision}. This historical decision grants no current recipient permission.</p>
@@ -398,8 +412,6 @@ function ReviewRow({entry,toolName,unattributed,rowRef,highlighted,canShow,onSho
   const busy=progress?.stage==="pending",unknown=progress?.stage==="unknown";
   const {source,destination,action}=describe(entry,toolName);
   const origin=destination??"this source";
-  const searchSource=r.source==="workspace_read"?"Source · A matched path is in the workspace. Its external origin was not verified."
-    :r.source==="user_marked"?"Source · A matched path is marked untrusted.":r.source==="legacy_unknown"?"The host could not identify the source of every returned match.":`Source · ${SOURCES[r.source]}`;
   const epoch=state.projection?.coverage.epochs.find(epoch=>epoch.id===r.epochId);
   const arriving=entry.exposure==="open"&&epoch?.endSequence===null;
   const start=()=>{setConfirming(true);setFuture(false);setRecipient(false);setPrepared(null);};
@@ -408,8 +420,7 @@ function ReviewRow({entry,toolName,unattributed,rowRef,highlighted,canShow,onSho
     <p className="m-0 text-muted-foreground"><When at={r.observedAt}/>{action?` · ${action}`:""}</p>
     {toolName===null&&<p className="m-0">{unattributed==="turn"?"Action · Unknown. The host could not verify that only one tool used this call ID in this turn."
       :"Action · Unknown. The host saw more than one tool use this call ID, so none of them is proven to be the source of this input."}</p>}
-    {r.source==="egress_connection"&&toolName===undefined&&<p className="m-0">The proxy saw this connection. It could not identify which tool opened it.</p>}
-    {!r.provenance&&<p className="m-0">{r.detector==="tool_search_output"?searchSource:"The host did not record a verified origin for this input."}</p>}
+    <SourceFacts entry={entry} toolName={toolName}/>
     {savedRule&&<p className="m-0" role="status">{savedRule}</p>}
     {r.detailPruned&&<p className="m-0">Some source detail has expired. The input and any decision remain recorded.</p>}
     {readable&&recordingFailed&&<p className="m-0">Recording failed. This chat stays restricted. <NewChatGuidance/></p>}
