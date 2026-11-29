@@ -8,10 +8,14 @@ import { isMarkedUntrusted } from "../files/untrusted-marks.js";
 import { createCausalAdmissionSafety } from "./causal-admission.js";
 import { occurrence } from "./occurrence.js";
 import { acceptRecordReply, readRecordingGap, type GovernanceWrites } from "./event-writes.js";
-import { SafetyObligationLost, SafetyRecordingUnavailable, boundedCauseText } from "./safety-store.js";
+import { SafetyObligationLost, SafetyRecordingUnavailable, boundedCauseText, causeClass } from "./safety-store.js";
 import { safetyQueue } from "./safety-queue.js";
 import type { ReferenceTools } from "../brain/reference-tools.js";
 
+/** The host's own fixed refusal texts for a backend result report: kept verbatim, since they carry no backend value (#5100). */
+const HOST_REFUSALS=new Set(["Malformed safety result","Replayed pi worker RPC","Pi worker sent a message after turn completion"]);
+/** The keys the host's own result-report schema declares (the Pi worker's rpc frame and its result input); a test holds them to that schema (#5103). */
+export const HOST_REPORT_KEYS:ReadonlySet<string>=new Set(["type","id","method","toolCallId","toolName","input","output","segments","outputStatus","failed","complete","exitCode","stderr","truncated"]);
 export function createSafetyCollector(db:Database,writes:GovernanceWrites,options:{turnId:string;bindingId:string;backendId:string;
  sessionId:()=>string|null;actor?:"interactive"|"voice";brainPath?:string;shellProxied:()=>boolean;signal:AbortSignal;onReady?:()=>void;stop?:(error:Error)=>void;policyHash?:string|null;
  grepCheckpoint?:GrepCheckpoint;referenceReads?:Pick<ReferenceTools,"observeResult">}):NonNullable<BackendBridge["inputSafety"]> {
@@ -123,13 +127,20 @@ export function createSafetyCollector(db:Database,writes:GovernanceWrites,option
   }
   return fail(error);
  };
-/** A refused report's error by its class and schema paths only, never its
-  * message: a backend parser may quote the rejected values (#5085, #5091). */
+/** A refused report's error by its allowlisted class, its schema paths and,
+  * only when it is one of the host's own fixed texts, its message. Backend
+  * values, such as a quoted rejected field or a writable `name`, are never
+  * kept (#5085, #5091, #5100). */
  const refusedReport=(cause:unknown)=>{
-  const name=cause instanceof Error?(cause.constructor?.name&&cause.constructor.name!=="Error"?cause.constructor.name:cause.name||"Error"):"unreadable report";
+  const name=cause instanceof Error?causeClass(cause):"unreadable report";
   const issues=(cause as {issues?:unknown}|null)?.issues;
-  if(!Array.isArray(issues))return name;
-  const path=(issue:unknown)=>{const parts=(issue as {path?:unknown}|null)?.path;return Array.isArray(parts)&&parts.length?parts.map(part=>typeof part==="number"?String(part):"*").join("."):"(report)";};
+  // The message is read once, from an own data property, and that one value is checked and kept (#5103).
+  const own=cause instanceof Error?Object.getOwnPropertyDescriptor(cause,"message"):undefined;
+  const message=own&&"value" in own&&typeof own.value==="string"?own.value:undefined;
+  if(!Array.isArray(issues))return message!==undefined&&HOST_REFUSALS.has(message)?`${name}: ${message}`:name;
+  // A key the host's own report schema declares keeps its name; an array index its number; anything else is a value (#5103).
+  const part=(segment:unknown)=>typeof segment==="number"&&Number.isSafeInteger(segment)?String(segment):typeof segment==="string"&&HOST_REPORT_KEYS.has(segment)?segment:"*";
+  const path=(issue:unknown)=>{const parts=(issue as {path?:unknown}|null)?.path;return Array.isArray(parts)&&parts.length?parts.map(part).join("."):"(report)";};
   return `${name} at ${[...new Set(issues.map(path))].slice(0,16).join(", ")}`;
  };
  const collector:NonNullable<BackendBridge["inputSafety"]>={
