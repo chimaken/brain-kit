@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:te
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { SAFETY_READ_CAPABILITIES, type SafetyHistoryProjection, type SafetyRecord } from "@schlessera/brain-ui-sdk/protocol";
 import { ChatPolicyControl, ChatPolicyProvider, useChatPolicyController } from "../../src/components/chat/chat-policy.js";
+import { ToolSafetyIndicator } from "../../src/components/chat/safety-indicator.js";
 import { createBrainUiRoot, type BrainUiRoot } from "../../src/root.js";
 import { BrainUiProvider } from "../../src/root-context.js";
 
@@ -250,4 +251,25 @@ test("a refresh's first page does not bring an accepted input back to review", (
   // The refresh's first page holds the input but not yet its verdict.
   act(() => root.stores.safety.setState({ status: "partial", records: { occ_fetch: decided.occ_fetch } }));
   expect(p.view.container.querySelector('[data-policy-slot="review"] [data-safety-trigger="occ_fetch"]'), "PARTIAL_PAGE_KEEPS_THE_COMPLETE_HISTORY").toBeNull();
+});
+
+test("an open exposure in an ended epoch is not recording: no delivery is left to wait for", () => {
+  evidence({ records: { occ_fetch: occurrence("occ_fetch", { exposure: "open" }) }, projection: { unresolvedCount: 1,
+    coverage: { detectorVersion: 1, state: "complete", epochs: [{ ...epoch, endSequence: "8" }], exclusions: [] } } });
+  const p = mount();
+  expect(p.disc().getAttribute("aria-label"), "ENDED_EPOCH_IS_NOT_RECORDING").toBe("Chat policy: 1 input to review");
+});
+
+test("a step mark keeps its accepted state through a refresh's first page", () => {
+  const call = { id: "tool_a", name: "WebFetch", inputJson: "{}", input: {}, output: "notice", status: "complete" as const };
+  act(() => root.stores.chat.setState({ activeSessionId: "ithaca", buffers: { ithaca: { messages: [{ id: "m1", turnId: "voyage", role: "assistant", content: "", isStreaming: false, timestamp: at, toolCalls: [call], parts: [{ kind: "tool", toolIndex: 0 }] }] as never, isStreaming: false, askUser: null, lastTouched: at } } }));
+  const decided = { occ_fetch: occurrence("occ_fetch", { entry: { kind: "tool", toolUseId: "tool_a" } }),
+    verdict_1: { kind: "safe_decision", id: "verdict_1", sequence: "9", observedAt: at, turnId: "voyage", bindingId: "binding_1", occurrenceId: "occ_fetch",
+      detailPruned: false, session, requestId: "req_ogygia", principalId: "odysseus", verdict: "safe", channel: "owner_history" } as SafetyRecord };
+  evidence({ records: decided, projection: { unresolvedCount: 0, earliestUnresolvedId: null, restriction: "normal", reasons: [] } });
+  const view = render(<BrainUiProvider root={root}><ToolSafetyIndicator turnId="voyage" toolCalls={[call]} /></BrainUiProvider>);
+  const mark = () => view.container.querySelector("[data-safety-indicator] button")!;
+  expect(mark().getAttribute("aria-label")).toBe("Input accepted by you · Opens chat policy");
+  act(() => root.stores.safety.setState({ status: "partial", records: { occ_fetch: decided.occ_fetch } }));
+  expect(mark().getAttribute("aria-label"), "PARTIAL_PAGE_KEEPS_THE_MARK").toBe("Input accepted by you · Opens chat policy");
 });

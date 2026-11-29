@@ -156,7 +156,10 @@ function useChatPolicyFacts(){
   const projection=allowed?(state.projection??retained.current.projection):null;
   // Any delivery still open is recording, including one trusted at admission,
   // which the host leaves out of the unresolved count.
-  const openExposure=entries.some(e=>e.exposure==="open"&&!e.decision);
+  // An open exposure in an ended epoch has no delivery left to wait for; its
+  // row says delivery could not be confirmed.
+  const openEpochs=new Set(projection?.coverage.epochs.filter(epoch=>epoch.endSequence===null).map(epoch=>epoch.id)??[]);
+  const openExposure=entries.some(e=>e.exposure==="open"&&!e.decision&&openEpochs.has(e.occurrence.epochId));
   const derived=deriveChatPolicy({allowed,status:state.status,reason:state.reason,normal:state.normal,projection,openExposure});
   // A failed read the owner can retry offers Refresh even though it shows no
   // evidence, as the transcript's summary did; sign-out, retirement and a

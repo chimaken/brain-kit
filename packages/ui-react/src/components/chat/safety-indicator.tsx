@@ -36,9 +36,11 @@ function SafetyMark({entries:currentEntries}:{entries:SafetyEvidence[]}) {
   const scope=`${sessionId}\0${root.authLock.epoch()}\0${historyScopeKey}`,held=useRef<{scope:string;entries:SafetyEvidence[]}>({scope,entries:[]});
   const allowed=auth==="active"&&supported&&(readStatus!=="unavailable"||readReason==="disconnected");
   if(held.current.scope!==scope||!allowed)held.current={scope,entries:[]};
-  if(currentEntries.length&&allowed)held.current={scope,entries:currentEntries};
+  // Only a complete read replaces it: a refresh's first page can hold an
+  // input without the verdict on a later page.
+  if(allowed&&currentEntries.length&&(readStatus==="ready"||!held.current.entries.length))held.current={scope,entries:currentEntries};
   // A refresh clears records until its first page: keep the mark meanwhile.
-  const entries=allowed?(currentEntries.length?currentEntries:readStatus!=="ready"?held.current.entries:[]):[];
+  const entries=allowed?(readStatus==="ready"?currentEntries:held.current.entries.length?held.current.entries:currentEntries):[];
   if(!entries.length||auth!=="active")return null;
   // An open input keeps the amber shield-alert (D59 D3), pruned detail or not.
   const unresolved=entries.filter(unresolvedInput).length;
