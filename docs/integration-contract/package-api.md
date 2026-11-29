@@ -6696,3 +6696,33 @@ until 1.0:
   `first_request_cache` activity event: a non-negative safe integer, or `null`.
 
 Wire frames, activity events and provider requests are unchanged.
+
+<a id="chat-policy-disc-and-panel-additive-0450-5094"></a>
+
+## Chat policy disc and panel (additive, 0.45.0, #5094)
+
+`@schlessera/brain-ui-kit` exports the presentational pieces of the chat
+policy indicator ([D59](../decisions/design-kit/components-and-interactions.md#2026-11-29--d59-the-chat-policy-disc-and-panel-5092)):
+
+- `ChatPolicyState` (`normal`, `review`, `recording`, `restricted`,
+  `unknown`), `CHAT_POLICY_GLYPH`, and `chatPolicyTitle(state, { count?,
+  strict? })` and `chatPolicyName(...)`, the state words and the disc's
+  accessible name ("Chat policy: restricted for this chat, 2 inputs to
+  review").
+- `PolicyDisc` (`PolicyDiscProps`: `state`, `count?`, `strict?`, `expanded`,
+  `controls?`, `onClick`, `style?`), forwarding its button ref.
+- `ChatPolicyPanel` (`ChatPolicyPanelProps`): `open`, `phone` (a bottom sheet
+  below 480px, otherwise a popover anchored to `anchor`), `state`, `count?`,
+  `strict?`, `title?`, `reason?`, the slots `effects?`, `review?`,
+  `accepted?`, `chat?` and `footer?`, `headingRef?`, `initialFocus?` and
+  `onClose(reason)`. Escape and an outside press request close; focus returns
+  to `anchor`.
+- `ChatProfileGroup` (`ChatProfileGroupProps`: `chat`) and
+  `ChatProfileFacts`, the This chat radio group and Limits disclosure that
+  `ModelPicker` draws for `chat`. `ModelPickerProps.chat?` is now typed as
+  `ChatProfileFacts`, the same shape, and its DOM is unchanged.
+
+`DiscButtonProps` gains optional `tone: "amber"`, `anchor: "start"`, `badge?`,
+`pip?`, `ring?` (`pending` or `dashed`), `expanded?` and `controls?`, and
+`DiscButton` forwards its button ref. Omitting them draws the existing discs
+unchanged. `IconName` gains `policy-recording` and `policy-restricted`.

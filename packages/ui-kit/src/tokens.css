@@ -1515,6 +1515,8 @@
   .bk-disc .bk-disc-label {
     transition: none;
   }
+  /* The chat policy disc's recording pulse is a static ring (D59). */
+  .bk-disc[data-ring="pending"] > .bk-disc-paint { animation: none; }
 
   /* The voice surface (#3692): one static level line instead of moving bars,
    * a flat tint instead of the sweep, a solid cursor, a ring that follows
@@ -2017,6 +2019,53 @@
 .bk-disc:active > .bk-disc-paint {
   transform: translateY(1px);
   filter: brightness(0.94);
+}
+
+/* The chat policy disc's state marks (D59). The glyph box anchors the count
+ * badge (top-right) and the Strict pip (bottom-right), so neither moves when
+ * the label expands. Neither is the only cue: the glyph's shape and the
+ * accessible name carry the state too. */
+.bk-policy-heading:focus-visible { outline: 2px solid var(--bk-focus-ring); outline-offset: 0; }
+.bk-disc-glyph {
+  position: relative;
+  display: inline-flex;
+}
+.bk-disc-badge {
+  position: absolute;
+  top: -8px;
+  left: 9px;
+  box-sizing: border-box;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--bk-amber-fill);
+  color: var(--bk-on-fill);
+  font: 600 9px/14px "JetBrains Mono", ui-monospace, monospace;
+  text-align: center;
+  white-space: nowrap;
+}
+.bk-disc-pip {
+  position: absolute;
+  top: 8px;
+  left: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  background: var(--bk-color-surface);
+  box-shadow: 0 0 0 1px var(--bk-color-edge);
+  color: var(--bk-color-ink);
+}
+.bk-disc[data-tone="amber"] > .bk-disc-paint { border-color: var(--bk-surface-border-amber); }
+.bk-disc[data-ring="dashed"] > .bk-disc-paint { border-style: dashed; border-color: var(--bk-color-ink-mute); }
+.bk-disc[data-ring="pending"] > .bk-disc-paint { animation: bk-disc-pending 1.6s ease-in-out infinite; }
+[data-motion="reduce"] .bk-disc[data-ring="pending"] > .bk-disc-paint { animation: none; }
+@keyframes bk-disc-pending {
+  0%, 100% { box-shadow: 0 2px 8px var(--bk-palette-shadow), 0 0 0 0 var(--bk-surface-border-amber); }
+  50% { box-shadow: 0 2px 8px var(--bk-palette-shadow), 0 0 0 4px var(--bk-surface-border-amber); }
 }
 
 /* `SuggestionChips` (D52 §7): a disabled chip has no `.bk-control`, so no
