@@ -995,6 +995,7 @@ signatures (every public export and the types it is made of)
         footer?: ReactNode;
         headingRef?: Ref<HTMLHeadingElement>;
         initialFocus?: RefObject<HTMLElement | null>;
+        returnFocus?: () => HTMLElement | null;
         onClose: (reason: OverlayCloseReason) => void;
     }
   ChatPolicyState (packages/ui-kit/src/chrome/ChatPolicy.tsx)

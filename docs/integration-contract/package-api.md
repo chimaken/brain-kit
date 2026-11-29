@@ -6203,21 +6203,24 @@ There is no retry queue or persisted mutation authority. A lost commit response
 remains unknown until a new read; reconnect and reload never send a verdict.
 
 The React transcript renders host-owned sidecars independently of chat message
-objects. An explicit turn/tool correlation places a 44px safety indicator on
-that entry and on its collapsed run. Uncorrelated input has a named turn event.
-Persistent details expose source, observation time, provenance, finalization and
-individual human verdicts. The narrow review is **Only this trigger**; a safe
-shield means **Marked safe by you**, never objective verification or removal of
-provider context. Standing-rule choices remain absent. Receipt projections
-never replace newer live evidence; only complete, zero-unresolved, healthy
-coverage can display **Normal policy restored**. Auth loss, selection changes
+objects. Since D59 (#5092) the chat's policy state is a disc at the top-left of
+the transcript, and every review happens in the one chat policy panel it opens.
+An explicit turn/tool correlation places a 44px safety mark on that entry and
+on its collapsed run; tapping it opens the panel at that entry's inputs.
+Uncorrelated input is listed in the panel. The panel exposes source,
+observation time, provenance, finalization and individual human verdicts. The
+default review accepts only that input; an accepted input reads **Accepted by
+you**, never objective verification or removal of provider context, and the
+wire verdict stays `safe`. Receipt projections never replace newer live
+evidence; only complete, zero-unresolved, healthy coverage shows **Normal
+policy**. Auth loss, selection changes
 and retirement discard pending authority. Any retained detail during a same-chat
 refresh is read-only until the new snapshot completes.
 
 
 Transport loss retains already read evidence as **last read**, with review
 capability, pending request authority and normal-policy claims removed. The
-notice and entry indicators keep their geometry while the same owner obtains
+disc and the entry marks keep their geometry while the same owner obtains
 a fresh snapshot. This display cache is partitioned by the host's opaque
 principal key, active session and auth epoch; a missing principal key creates
 a new partition at every hello. It grants no authority. New principals, auth
@@ -6714,9 +6717,10 @@ policy indicator ([D59](../decisions/design-kit/components-and-interactions.md#2
 - `ChatPolicyPanel` (`ChatPolicyPanelProps`): `open`, `phone` (a bottom sheet
   below 480px, otherwise a popover anchored to `anchor`), `state`, `count?`,
   `strict?`, `title?`, `reason?`, the slots `effects?`, `review?`,
-  `accepted?`, `chat?` and `footer?`, `headingRef?`, `initialFocus?` and
+  `accepted?`, `chat?` and `footer?`, `headingRef?`, `initialFocus?`,
+  `returnFocus?` (read on close; `null` leaves focus to the consumer) and
   `onClose(reason)`. Escape and an outside press request close; focus returns
-  to `anchor`.
+  to `anchor` unless `returnFocus` says otherwise.
 - `ChatProfileGroup` (`ChatProfileGroupProps`: `chat`) and
   `ChatProfileFacts`, the This chat radio group and Limits disclosure that
   `ModelPicker` draws for `chat`. `ModelPickerProps.chat?` is now typed as

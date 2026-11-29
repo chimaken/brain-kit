@@ -120,6 +120,8 @@ export interface ChatPolicyPanelProps {
   headingRef?: Ref<HTMLHeadingElement>;
   /** Takes focus on open instead of the title. */
   initialFocus?: RefObject<HTMLElement | null>;
+  /** Where focus goes on close, read when it closes; null leaves it to the consumer. Default: `anchor`. */
+  returnFocus?: () => HTMLElement | null;
   /** A request only: the caller owns `open`. */
   onClose: (reason: OverlayCloseReason) => void;
 }
@@ -171,7 +173,7 @@ export function ChatPolicyPanel(p: ChatPolicyPanelProps) {
 
   if (p.phone) {
     return <Overlay id={id} open={p.open} variant="sheet" labelledBy={headingId} closeLabel="Close chat policy" data-policy-panel="sheet"
-      initialFocus={p.initialFocus ?? heading} returnFocus={() => p.anchor.current} onClose={p.onClose}>
+      initialFocus={p.initialFocus ?? heading} returnFocus={() => (p.returnFocus ? p.returnFocus() : p.anchor.current)} onClose={p.onClose}>
       <div style={{ padding: "8px 8px 16px" }}>{body}</div>
     </Overlay>;
   }
@@ -221,7 +223,9 @@ function PolicyPopover(p: ChatPolicyPanelProps & { id: string; headingId: string
       // press on another control keeps that control's focus.
       const back = () => {
         const active = document.activeElement;
-        if (!active || active === document.body || !active.isConnected) latest.current.anchor.current?.focus();
+        if (active && active !== document.body && active.isConnected) return;
+        const target = latest.current.returnFocus ? latest.current.returnFocus() : latest.current.anchor.current;
+        target?.focus();
       };
       back();
       const timer = setTimeout(back, 0);
