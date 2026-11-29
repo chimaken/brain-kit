@@ -1,4 +1,5 @@
 import { credentialedIndexRefresh } from "./brain/credentialed-index-refresh.js";
+import { indexFailureLog } from "./brain/index-failure.js";
 import { recordMaintenanceReceipt, startupReleaseFailure } from "./brain/host-maintenance-receipts.js";
 import { createNativeStartupReleases, setNativeStartupReleases } from "./brain/native-startup-releases.js";
 import type { IndexUpdateReceipt } from "./brain/index-update-receipt.js";
@@ -667,7 +668,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   // error still reports.
   const keyedReindex = credentialedIndexRefresh({ index: () => brain.index(requeueWhenBusy({})),
     receipt: (receipt, turns) => indexReceipt(receipt, turns), cancellation: [closeBegun.signal, shutdown.signal],
-    report: error => brainLog.emit({ severityText: "WARN", body: `the keyed reindex after an application failed: ${error instanceof Error ? error.message : String(error)}` }) });
+    report: error => brainLog.emit({ severityText: "WARN", body: indexFailureLog("the keyed reindex after an application failed", error) }) });
   bootCleanup.push(() => keyedReindex.idle());
   // A migrating brain rebuilds its index in the new directory once, at boot,
   // and that run moves root-level generated-text caches into `.brain-cache/`

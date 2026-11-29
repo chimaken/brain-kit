@@ -1,4 +1,7 @@
 import { existsSync, lstatSync } from "fs";
+import { Database } from "bun:sqlite";
+import { MIN_BRAIN_SCHEMA_VERSION } from "../db/brain-db.js";
+import { allowedCode, IndexUnreadableError, runFacts, type IndexReadCheck } from "./index-failure.js";
 import { isAbsolute, join } from "path";
 import type { Logger } from "@opentelemetry/api-logs";
 import { ambientExecConfig, subprocessEnv } from "../config/env.js";
@@ -103,63 +106,68 @@ interface ExecResult {
   exitCode: number;
 }
 
-/** Which readable-index check an exit-0 index run failed (#5086). */
-export type IndexReadCheck = "envelope_unreadable" | "index_missing" | "index_not_regular_file" | "index_empty";
+export { IndexUnreadableError, type IndexReadCheck } from "./index-failure.js";
+
+/** Every numeric field of the documented `brain index --json` success envelope (integration-contract/cli.md). */
+const ENVELOPE_COUNTERS = ["total", "added", "updated", "deleted", "unchanged", "chunks", "embeddings", "assets", "graphMs", "graphNodes"] as const;
+
+/** How long a published index may stay locked (WAL recovery by another reader) before the probe stops waiting. */
+const INDEX_BUSY_WAIT_MS = 1000;
+const busy = (error: unknown) => String((error as { code?: unknown } | null)?.code ?? "").startsWith("SQLITE_BUSY");
 
 /**
- * An index run that exited 0 but left no readable index (#5086). The message
- * carries only the failed check, the exit code, output byte lengths and the
- * envelope's own error code, never the output itself: a repository CLI or its
- * wrapper may print anything. The receipt outcome is structured, never read
- * from the message.
+ * Why the published `.brain-index/brain.db` cannot be read, or null when it
+ * can (#5088): a regular file (lstat, so no link) that the host's own reader
+ * would open (`openBrainDb`'s check: read-only, a supported `schema_version`
+ * in `index_metadata`), and whose `documents` table answers one row read of a
+ * column no index covers. No write lock; the cost is one row. A lock held by
+ * another connection (WAL recovery) is waited out for a bounded time, then
+ * reported as `index_busy`, never as unreadable.
  */
-export class IndexUnreadableError extends Error {
-  /** `index_capacity` only from the envelope's own error code, never from a name in the message. */
-  readonly receiptOutcome: "failed" | "index_capacity";
-  constructor(readonly check: IndexReadCheck, detail: string, code?: string) {
-    super(`brain index left no readable index: ${check} (${detail})`);
-    this.name = "IndexUnreadableError";
-    this.receiptOutcome = code !== undefined && CAPACITY_CODES.has(code) ? "index_capacity" : "failed";
-  }
-}
-
-const CAPACITY_CODES = new Set(["SQLITE_FULL", "ENOSPC", "EDQUOT"]);
-
-const ENVELOPE_COUNTERS = ["total", "added", "updated", "deleted", "unchanged", "chunks"] as const;
-
-/** Why the published `.brain-index/brain.db` cannot be read, or null: it must be a regular, non-empty file (lstat, so no link). */
-export function publishedIndexMiss(brainPath: string): IndexReadCheck | null {
+export async function publishedIndexMiss(brainPath: string): Promise<IndexReadCheck | null> {
   let info: import("fs").Stats | undefined;
   try { info = lstatSync(join(brainPath, ".brain-index", "brain.db"), { throwIfNoEntry: false }); } catch { return "index_missing"; }
   if (!info) return "index_missing";
   if (!info.isFile()) return "index_not_regular_file";
-  return info.size > 0 ? null : "index_empty";
+  if (info.size === 0) return "index_empty";
+  for (const deadline = performance.now() + INDEX_BUSY_WAIT_MS; ;) {
+    let db: Database | undefined;
+    try {
+      // openBrainDb's own check, inline so a lock is told from a bad schema:
+      // its reader returns 0 for any failure, a busy one included.
+      db = new Database(join(brainPath, ".brain-index", "brain.db"), { readonly: true });
+      const row = db.query<{ value: string }, []>("SELECT value FROM index_metadata WHERE key = 'schema_version'").get();
+      if (!(Number.parseInt(row?.value ?? "", 10) >= MIN_BRAIN_SCHEMA_VERSION)) return "index_unreadable";
+      db.query("SELECT content FROM documents NOT INDEXED LIMIT 1").get();
+      return null;
+    } catch (error) {
+      if (!busy(error)) return "index_unreadable";
+      if (performance.now() >= deadline) return "index_busy";
+    } finally { try { db?.close(); } catch { /* a failed close changes nothing the check saw */ } }
+    await Bun.sleep(50);
+  }
 }
 
 /**
  * Why an exit-0 `brain index --json` run left no readable index, or null when
- * it did: its stdout must be the success envelope (an object whose counters
- * are numbers; integration-contract/cli.md), and the published database a
- * regular, non-empty file. A zero total is a legitimate result: only core
- * knows what its scan excludes.
+ * it did: its stdout must be the success envelope (an object whose documented
+ * counters are all numbers), and the published database readable. A zero
+ * total is a legitimate result: only core knows what its scan excludes.
  */
-export function unreadableIndex(brainPath: string, stdout: string): IndexReadCheck | null {
+export async function unreadableIndex(brainPath: string, stdout: string): Promise<IndexReadCheck | null> {
   let envelope: unknown;
   try { envelope = JSON.parse(stdout); } catch { return "envelope_unreadable"; }
   if (envelope === null || typeof envelope !== "object" || Array.isArray(envelope)
-    || !ENVELOPE_COUNTERS.every(key => typeof (envelope as Record<string, unknown>)[key] === "number")) return "envelope_unreadable";
+    || !ENVELOPE_COUNTERS.every(key => Number.isFinite((envelope as Record<string, unknown>)[key]))) return "envelope_unreadable";
   return publishedIndexMiss(brainPath);
 }
 
-/** What the receipt and log may say about a run: exit code, byte lengths, the envelope's own error code. */
-function runFacts(result: ExecResult): { facts: string; code?: string } {
-  let code: string | undefined;
+/** The allowlisted error code a run's JSON reports, if any (#5088). */
+function envelopeCode(stdout: string): string | undefined {
   try {
-    const parsed = JSON.parse(result.stdout) as { code?: unknown; error?: { code?: unknown } } | null;
-    const raw = parsed?.code ?? parsed?.error?.code;
-    if (typeof raw === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(raw)) code = raw;
-  } catch { /* no envelope code */ }
-  return { facts: `exit ${result.exitCode}; stdout ${Buffer.byteLength(result.stdout)} bytes; stderr ${Buffer.byteLength(result.stderr)} bytes${code ? `; code ${code}` : ""}`, ...(code ? { code } : {}) };
+    const parsed = JSON.parse(stdout) as { code?: unknown; error?: { code?: unknown } } | null;
+    return allowedCode(parsed?.code ?? parsed?.error?.code);
+  } catch { return undefined; }
 }
 
 /**
@@ -603,11 +611,13 @@ export function createBrainClient(opts: BrainClientOptions): BrainClient {
             await error.freed(requeueEnds);
           }
         }
+        const code = envelopeCode(result.stdout);
         if (result.exitCode !== 0) {
-          throw new Error(`brain index failed: ${result.stderr}`);
+          // The owner's own request reports the failure as it is: the whole stderr, read by that route alone.
+          throw new IndexUnreadableError("exit_nonzero", runFacts(result, code), code, result.stderr);
         }
-        const check = unreadableIndex(brainPath, result.stdout);
-        return check && { check, ...runFacts(result) };
+        const check = await unreadableIndex(brainPath, result.stdout);
+        return check && { check, facts: runFacts(result, code), code };
       };
       // An exit 0 that left no readable index is this run's failure, never a
       // success (#5086). One retry recovers a lost publication by itself; a

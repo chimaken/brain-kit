@@ -64,5 +64,8 @@ async function main(): Promise<unknown> {
 try {
   process.stdout.write(`${JSON.stringify(await main())}\n`);
 } catch (error) {
-  process.stdout.write(`${JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) })}\n`);
+  // The error's own structured code (a SQLite or errno code) travels beside
+  // its text, so the host can classify the failure without reading it (#5088).
+  const code = (error as { code?: unknown } | null)?.code;
+  process.stdout.write(`${JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error), ...(typeof code === "string" ? { code } : {}) })}\n`);
 }

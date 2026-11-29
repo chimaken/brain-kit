@@ -96,6 +96,9 @@ export interface MaintenanceResult {
   exitCode: number;
   /** Killed for its deadline or an abort. */
   killed: boolean;
+  /** The raw bytes each stream carried, counted before UTF-8 decoding (#5088). */
+  stdoutBytes?: number;
+  stderrBytes?: number;
 }
 
 const preparedMaintenanceCommands = new WeakMap<MaintenanceCommand, WorkerLaunch>();
@@ -421,16 +424,17 @@ export async function runMaintenanceWorker(input: MaintenanceCommand & {
   if (worker.gate?.timedOut) kill();
   const timer = input.timeoutMs ? setTimeout(kill, worker.gate?.deadline !== undefined ? Math.max(0, worker.gate.deadline - performance.now()) : input.timeoutMs) : undefined;
   let bytes = 0;
-  const collect = async (stream: ReadableStream<Uint8Array>) => {
+  const raw = { stdout: 0, stderr: 0 };
+  const collect = async (stream: ReadableStream<Uint8Array>, name: keyof typeof raw) => {
     const chunks: Uint8Array[] = [];
     for await (const chunk of stream) {
-      bytes += chunk.byteLength;
+      bytes += chunk.byteLength; raw[name] += chunk.byteLength;
       if (bytes > (input.outputBytes ?? Infinity)) { kill(); continue; }
       chunks.push(chunk);
     }
     return Buffer.concat(chunks).toString("utf8");
   };
-  const stdoutRead = collect(worker.stdout), stderrRead = collect(worker.stderr);
+  const stdoutRead = collect(worker.stdout, "stdout"), stderrRead = collect(worker.stderr, "stderr");
   const inputWrite = worker.input(input.stdin ?? "");
   try {
     const [stdout, stderr, exitCode] = await Promise.all([stdoutRead, stderrRead, worker.exited, inputWrite]);
@@ -438,7 +442,7 @@ export async function runMaintenanceWorker(input: MaintenanceCommand & {
     // abort that lands while they close still refuses the result.
     await released();
     input.signal?.throwIfAborted();
-    return { stdout, stderr, exitCode, killed };
+    return { stdout, stderr, exitCode, killed, stdoutBytes: raw.stdout, stderrBytes: raw.stderr };
   } catch (error) {
     kill();
     await Promise.allSettled([stdoutRead, stderrRead, worker.exited, inputWrite]);
