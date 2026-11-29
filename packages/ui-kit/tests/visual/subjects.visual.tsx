@@ -126,6 +126,7 @@ import * as morningDigest from "../../stories/screens/MorningDigest.stories.js";
 import * as runDetail from "../../stories/screens/RunDetail.stories.js";
 import * as weeklyReview from "../../stories/screens/WeeklyReview.stories.js";
 import * as discButton from "../../stories/chrome/DiscButton.stories.js";
+import * as chatPolicy from "../../stories/chrome/ChatPolicy.stories.js";
 import * as suggestionChips from "../../stories/conversation/SuggestionChips.stories.js";
 
 /** What CSF Next hands back: a composed story that renders and plays itself.
@@ -551,6 +552,22 @@ for (const light of [false, true]) {
       ? looksRightOnPaper(suggestionChips.Disabled, "conversation-chips-disabled")
       : looksRight(suggestionChips.Disabled, "conversation-chips-disabled"));
   });
+}
+
+// D59: the chat policy disc's six states, the top band with its label open
+// beside the right-hand discs, and the panel as a sheet and as a popover.
+for (const light of [false, true]) {
+  const paper = light ? ", on paper" : "";
+  for (const [story, name, width, height] of [
+    [chatPolicy.States, "chrome-policy-states", 320, 340],
+    [chatPolicy.TopBand, "chrome-policy-top-band", 320, 140],
+    [chatPolicy.PanelOpenSheet, "chrome-policy-panel-sheet", 390, 700],
+    [chatPolicy.PanelOpen, "chrome-policy-panel-popover", 900, 620],
+  ] as const) {
+    test(`chrome: ${name}${paper}`, async () => {
+      await inViewport(width, height, () => light ? looksRightOnPaper(story, name) : looksRight(story, name));
+    });
+  }
 }
 
 // D55: new native primitives, new baselines only, at the design's 320px width.
