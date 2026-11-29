@@ -1263,7 +1263,7 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
           onEscape={() => setPaletteDismissed(true)}
           onRemoveAttachment={removeAttachment}
           onDismissErrors={() => setAttachErrors([])}
-          onProviderToggle={() => { if (!providerMenuOpen) sessionProfile.refresh(); setProviderMenuOpen((v) => !v); }}
+          onProviderToggle={() => setProviderMenuOpen((v) => !v)}
           onProviderSelect={(id) => {
             if (providerLocked) return;
             setSelectedProvider(id);

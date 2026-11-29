@@ -24,7 +24,7 @@ test("S1: only a complete, healthy, current read with nothing unresolved or pend
 test("S2: unresolved inputs on complete coverage are inputs to review, with the count", () => {
   const facts = deriveChatPolicy({ ...ready, normal: false, projection: projection({ unresolvedCount: 2, restriction: "restricted", reasons: ["unresolved"] }) });
   expect(facts).toMatchObject({ state: "review", count: 2, restricted: true });
-  expect(facts.reason).toBe("2 inputs are in the model's context and not yet reviewed.");
+  expect(facts.reason).toBe("2 inputs are waiting for review.");
 });
 
 test("S3: pending recording or an open delivery is recording", () => {

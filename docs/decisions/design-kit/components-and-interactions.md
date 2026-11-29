@@ -1588,11 +1588,9 @@ with the [safety review ADR](../session-safety-reviews.md) and change no wire
 value, host rule or provider history.
 
 **The problem.** The chat's safety summary was the first row of the
-transcript (`<SessionSafety visibleMessages`,
-`packages/ui-react/src/components/chat/chat-page.tsx:770`), so in a long
+transcript (the `SessionSafety` component, removed by #5095), so in a long
 thread it scrolled away with its reasons. Review happened only in each tool
-step's own popover (`function SafetyIndicator`,
-`packages/ui-react/src/components/chat/safety-indicator.tsx:103-181`), so
+step's own popover (the `SafetyIndicator` dialog, removed by #5096), so
 working through several inputs meant hopping across the thread. The chat's
 profile and limits lived in the model picker, and nothing in Chat said what
 "restricted" does.
@@ -1608,12 +1606,12 @@ the design kit's own D1–D6.
 | D2 | Scope | **The panel holds the safety state and the chat's profile and limits.** The model picker keeps model and effort only. A Strict chat shows a small lock pip on the disc. |
 | D3 | Step marks | **The shield on a tool step stays as a mark**: amber while an input is open, a check once accepted. A tap opens the panel focused on that input. The per-step popover and its review flow go: there is one review UI. |
 | D4 | Divider | **No transcript divider** where the chat became restricted. The step marks already show where input arrived. |
-| D5 | Wide layout | **From 1280px the disc stays top-left of the transcript**, beside the Sessions pane. It is the only transcript disc drawn at that width. |
+| D5 | Wide layout | **From 1280px the disc stays top-left of the transcript**, beside the Sessions pane. It is the only disc in the transcript's top band at that width: Search and New chat are not drawn there. Scroll-to-latest, the navigation aid at the bottom, is unchanged. |
 | D6 | Wording | **"Accept" and "Accepted"**, replacing "Mark as safe" and "Marked safe by you". The ADR says a human verdict accepts retained input and never proves it objectively safe. The wire value stays `verdict: "safe"`. |
 
 **D22 holds.** The label is the act's name, "Chat policy", never the state
 (the rule as restated in `export interface DiscButtonProps`,
-`packages/ui-kit/src/chrome/DiscButton.tsx:40-52`). The state is printed at
+`packages/ui-kit/src/chrome/DiscButton.tsx:50-70`). The state is printed at
 rest by the glyph and the count badge. The accessible name and the panel
 header carry it in words, for example "Chat policy: restricted, 2 inputs to
 review".

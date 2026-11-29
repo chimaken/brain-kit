@@ -190,8 +190,9 @@ type DialogPhase =
   | { kind: "checking" } | { kind: "still-unknown" };
 
 /**
- * What a restricted chat does, as the host enforces it: the mark-untrusted
- * confirmation and the chat policy panel (D59 P2) print the same three lines.
+ * What a restricted chat does, as the mark-untrusted confirmation states it.
+ * The chat policy panel (D59 P2) prints the first two and its own, fuller,
+ * egress line.
  */
 export const RESTRICTION_EFFECTS = [
   "Every outward action asks you first, even ones your policy allows.",

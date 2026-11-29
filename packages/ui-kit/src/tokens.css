@@ -1515,8 +1515,9 @@
   .bk-disc .bk-disc-label {
     transition: none;
   }
-  /* The chat policy disc's recording pulse is a static ring (D59). */
-  .bk-disc[data-ring="pending"] > .bk-disc-paint { animation: none; }
+  /* The chat policy disc's recording pulse is a static ring (D59). One more
+   * class than the pulse declared further down, which would otherwise win. */
+  .bk-disc.bk-disc[data-ring="pending"] > .bk-disc-paint { animation: none; }
 
   /* The voice surface (#3692): one static level line instead of moving bars,
    * a flat tint instead of the sweep, a solid cursor, a ring that follows
@@ -2062,7 +2063,7 @@
 .bk-disc[data-tone="amber"] > .bk-disc-paint { border-color: var(--bk-surface-border-amber); }
 .bk-disc[data-ring="dashed"] > .bk-disc-paint { border-style: dashed; border-color: var(--bk-color-ink-mute); }
 .bk-disc[data-ring="pending"] > .bk-disc-paint { animation: bk-disc-pending 1.6s ease-in-out infinite; }
-[data-motion="reduce"] .bk-disc[data-ring="pending"] > .bk-disc-paint { animation: none; }
+[data-motion="reduce"] .bk-disc.bk-disc[data-ring="pending"] > .bk-disc-paint { animation: none; }
 @keyframes bk-disc-pending {
   0%, 100% { box-shadow: 0 2px 8px var(--bk-palette-shadow), 0 0 0 0 var(--bk-surface-border-amber); }
   50% { box-shadow: 0 2px 8px var(--bk-palette-shadow), 0 0 0 4px var(--bk-surface-border-amber); }

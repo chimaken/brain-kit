@@ -260,7 +260,9 @@ export function ChatPage() {
   // Show in chat: open the message window as far as the input's turn, then
   // focus the step's mark, or the turn when no step under it is drawn.
   const turnEntry = useCallback((turnId: string) => entriesRef.current.findIndex(e => e.kind === "message" && (e.message.turnId ?? e.message.streamTurnId) === turnId), []);
-  const canShowTurn = useCallback((turnId: string) => turnEntry(turnId) >= 0, [turnEntry]);
+  // One set per entries array, so drawing the panel never scans the transcript per row.
+  const shownTurns = useMemo(() => new Set(entries.flatMap(e => e.kind === "message" ? [e.message.turnId ?? e.message.streamTurnId].filter((t): t is string => !!t) : [])), [entries]);
+  const canShowTurn = useCallback((turnId: string) => shownTurns.has(turnId), [shownTurns]);
   const [inputTarget, setInputTarget] = useState<{ key: string; occurrenceId: string } | null>(null);
   const revealInput = useCallback((turnId: string, occurrenceId: string) => {
     const current = entriesRef.current;

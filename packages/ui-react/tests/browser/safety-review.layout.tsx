@@ -79,7 +79,9 @@ const discIn=(root:ParentNode=host!)=>root.querySelector<HTMLButtonElement>('but
 const panel=()=>document.querySelector<HTMLElement>('[data-policy-panel]');
 const rows=()=>[...(panel()?.querySelectorAll<HTMLElement>('[data-safety-trigger]')??[])];
 const rowWith=(text:string)=>rows().find(e=>e.textContent?.includes(text))!;
-const rowById=(id:string)=>panel()?.querySelector<HTMLElement>(`[data-safety-trigger="${id}"]`)??null;
+/** The accepted history mounts its rows only while open; open it as the owner does. */
+function history(){const d=panel()?.querySelector<HTMLDetailsElement>('[data-policy-accepted]')??null;if(d&&!d.open)flushSync(()=>{d.open=true;d.dispatchEvent(new Event('toggle'));});return d;}
+const rowById=(id:string)=>panel()?.querySelector<HTMLElement>(`[data-safety-trigger="${id}"]`)??(history(),panel()?.querySelector<HTMLElement>(`[data-safety-trigger="${id}"]`)??null);
 const marks=(root:ParentNode=host!)=>[...root.querySelectorAll<HTMLButtonElement>('[data-safety-indicator] > button')].filter(b=>b.getClientRects().length>0);
 const reviewCount=(b:HTMLElement)=>Number(/(\d+) inputs? to review/.exec(b.getAttribute('aria-label')??'')?.[1]??0);
 function markForTool(){return marks().find(b=>reviewCount(b)===2)!;}
@@ -387,7 +389,7 @@ for(const width of [320,1280])for(const theme of ['light','dark'])test(`${width}
  flushSync(()=>ui!.stores.safety.setState({records}));
  const mark=marks().find(b=>b.getAttribute('aria-label')?.includes('trusted at admission'))!;
  expect(mark,'SOURCE_DECISION_NEVER_READS_AS_UNRESOLVED_OR_HUMAN_VERDICT').toBeTruthy();await userEvent.click(mark);
- await expect.poll(()=>panel()?.querySelector('[data-policy-accepted]')?.textContent).toContain('source rule ithaca-source · trust revision 7');
+ await expect.poll(()=>history()?.textContent).toContain('source rule ithaca-source · trust revision 7');
  expect(panel()!.textContent).toContain('grants no current recipient permission');
  expect(panel()!.querySelector('[data-accept]')).toBeNull();
  expect(panel()!.querySelector('[data-policy-accepted] summary')!.textContent).toContain('from a trusted source');
@@ -406,7 +408,7 @@ for(const theme of ['light','dark'])test(`${theme}: a mixed reviewed group names
  expect(mark.getAttribute('aria-label'),'GROUP_NAMES_ITS_REMAINING_INPUT').toBe('1 input to review of 2 · Opens chat policy');
  await userEvent.click(mark);await expect.poll(()=>panel()).not.toBeNull();
  await expect.poll(()=>document.activeElement?.closest('[data-safety-trigger]')?.textContent??'',{message:'GROUP_OPENS_AT_ITS_REMAINING_INPUT'}).toContain('Workspace read');
- expect(panel()!.querySelector('[data-policy-accepted]')!.textContent).toContain('Accepted by you');
+ expect(history()!.textContent).toContain('Accepted by you');
 });
 
 for(const width of [320,1280])for(const theme of ['light','dark'])for(const mode of ['reviewed','unresolved','both'] as const)test(`${width} ${theme}: mixed trusted history keeps each verdict kind (${mode})`,async()=>{
@@ -422,7 +424,7 @@ for(const width of [320,1280])for(const theme of ['light','dark'])for(const mode
  if(hasUnresolved)expect(mark.getAttribute('aria-label'),'MIXED_GROUP_COUNTS_ONLY_ITS_UNRESOLVED_INPUT').toMatch(/^1 input to review of [23] /);
  else expect(mark.getAttribute('aria-label'),'MIXED_HISTORY_IS_RESOLVED').toContain('accepted, trusted or refused');
  await userEvent.click(mark);await expect.poll(()=>panel()).not.toBeNull();
- const accepted=panel()!.querySelector('[data-policy-accepted]')!;
+ const accepted=history()!;
  expect(accepted.textContent).toContain('Trusted at admission');if(hasReviewed)expect(accepted.textContent).toContain('Accepted by you');
  expect(accepted.querySelector('summary')!.textContent,'ACCEPTED_LINE_SPLITS_SOURCE_AND_HUMAN').toBe(hasReviewed?'2 accepted · 1 from a trusted source · 1 by you':'1 accepted · 1 from a trusted source');
  const bounds=panel()!.getBoundingClientRect();expect(bounds.left).toBeGreaterThanOrEqual(0);expect(bounds.right).toBeLessThanOrEqual(innerWidth);
@@ -432,7 +434,7 @@ for(const width of [320,1280])for(const theme of ['light','dark'])for(const tunn
  await scene(width,theme);const records={...ui!.stores.safety.getState().records};
  for(const [id,r] of Object.entries(records))if(r.kind==='occurrence')records[id]={...r,admission:{trusted:true,ruleId:'ithaca-source',policyHash:'a'.repeat(64),trustRevision:'7',collectionRevision:'3'},provenance:tunnel?{kind:'tunnel_authority',authority:{host:'::1',port:443},verifiedBy:'host_proxy'}:{kind:'web_origin',origin:{scheme:'http',host:'::1',port:8080},verifiedBy:'host_transport'}};
  flushSync(()=>ui!.stores.safety.setState({records}));await openPanel();
- const expected=tunnel?'[::1]:443':'http://[::1]:8080';await expect.poll(()=>panel()?.textContent,{message:'IPV6_HISTORY_BRACKETS_THE_EXACT_AUTHORITY'}).toContain(expected);
+ const expected=tunnel?'[::1]:443':'http://[::1]:8080';await expect.poll(()=>history()?.textContent,{message:'IPV6_HISTORY_BRACKETS_THE_EXACT_AUTHORITY'}).toContain(expected);
 });
 
 const verified=()=>rowWith('https://ithaca.invalid');
@@ -554,6 +556,7 @@ for(const future of [false,true])test(`fable F1 browser: ${future?'combined':'in
   await expect.poll(()=>ui!.stores.safety.getState().revision,{timeout:watchdogMs(5000)}).toBe(receipt.currentProjection.evidenceRevision);
   responseObserved=true;
  };
+ const tick=ui!.stores.safety.getState().refreshTick;
  await userEvent.click(section().querySelector<HTMLElement>('[data-accept]')!);
  if(future){await userEvent.click(page.getByRole('checkbox',{name:/Also trust .* from now on/}));await userEvent.click(page.getByRole('button',{name:'Review rule',exact:true}));await expect.element(page.getByRole('group',{name:'Exact future rule review'})).toBeVisible();await userEvent.click(page.getByRole('button',{name:'Save source rule and accept this input',exact:true}));}
  else await userEvent.click(page.getByRole('button',{name:'Accept this input',exact:true}));
@@ -564,6 +567,8 @@ for(const future of [false,true])test(`fable F1 browser: ${future?'combined':'in
  // The live update already moved the input to Accepted; no cancellation is reported.
  await expect.poll(()=>section().textContent,{timeout:watchdogMs(5000)}).toContain('Accepted by you');
  expect(panel()!.textContent).not.toContain('Review cancelled');expect(panel()!.textContent).not.toContain('result is unknown');
+ // The row moved to Accepted before the response; its reviewer still checks the receipt and reads afresh.
+ await expect.poll(()=>ui!.stores.safety.getState().refreshTick>tick,{timeout:watchdogMs(5000),message:'POST_COMMIT_READ_RUNS_AFTER_THE_ROW_MOVES'}).toBe(true);
 },watchdogMs(20000));
 test('fable F2 browser: cancel future preparation then individual review is accepted',async()=>{
  await page.viewport(320,900);fixture=await commands.safetyServer({op:'start'}) as typeof fixture;await view();await patch({action:'add_verified'});await expect.poll(()=>ui!.stores.safety.getState().projection?.unresolvedCount).toBe(4);
@@ -648,6 +653,13 @@ for(const width of [390,1280])test(`${width}: Show in chat reaches an input outs
  await expect.poll(()=>host!.querySelector('[data-safety-indicator]'),{message:'EARLY_TURN_STARTS_OUTSIDE_THE_WINDOW'}).toBeNull();
  expect(host!.textContent).toMatch(/Show \d+ earlier messages?/);
  const disc=discIn();expect(disc.getAttribute('aria-label')).toBe('Chat policy: 1 input to review');
+ // This project emulates the OS reduced-motion preference: recording draws a static ring.
+ expect(matchMedia('(prefers-reduced-motion: reduce)').matches,'REDUCED_MOTION_PREMISE').toBe(true);
+ const live=ui!.stores.safety.getState().projection!;
+ flushSync(()=>ui!.stores.safety.setState({projection:{...live,pendingCount:1}}));
+ expect(disc.getAttribute('aria-label')).toBe('Chat policy: recording input, 1 input to review');
+ expect(disc.firstElementChild!.getAnimations().filter(a=>a instanceof CSSAnimation),'OS_REDUCED_MOTION_STOPS_THE_PULSE').toHaveLength(0);
+ flushSync(()=>ui!.stores.safety.setState({projection:live}));
  const discBox=disc.getBoundingClientRect(),area=disc.parentElement!.getBoundingClientRect();
  expect(discBox.left-area.left,'DISC_IS_TOP_LEFT').toBeLessThanOrEqual(16);expect(discBox.top-area.top,'DISC_IS_IN_THE_TOP_BAND').toBeLessThanOrEqual(10);
  await openPanel(disc);

@@ -202,7 +202,14 @@ function PolicyPopover(p: ChatPolicyPanelProps & { id: string; headingId: string
       const origin = !parent || parent === document.body
         ? { top: -window.scrollY, left: -window.scrollX }
         : (() => { const box = parent.getBoundingClientRect(); return { top: box.top + parent.clientTop - parent.scrollTop, left: box.left + parent.clientLeft - parent.scrollLeft }; })();
-      setPlace({ top: top - origin.top, left: left - origin.left, maxHeight: Math.max(160, window.innerHeight - top - EDGE) });
+      // The bottom is the nearest clipping ancestor's, not the viewport's: a
+      // transcript that ends above the composer clips what hangs past it.
+      let bottom = window.innerHeight;
+      for (let node = self.parentElement; node && node !== document.body; node = node.parentElement) {
+        const style = getComputedStyle(node);
+        if (style.overflowY !== "visible" || style.overflowX !== "visible") { bottom = Math.min(bottom, node.getBoundingClientRect().bottom); break; }
+      }
+      setPlace({ top: top - origin.top, left: left - origin.left, maxHeight: Math.max(160, bottom - top - EDGE) });
     };
     measure();
     window.addEventListener("resize", measure);
@@ -214,7 +221,10 @@ function PolicyPopover(p: ChatPolicyPanelProps & { id: string; headingId: string
   useEffect(() => {
     if (p.open && place && !opened.current) {
       opened.current = true;
-      (latest.current.initialFocus?.current ?? latest.current.heading.current)?.focus({ preventScroll: true });
+      const target = latest.current.initialFocus?.current;
+      (target ?? latest.current.heading.current)?.focus({ preventScroll: true });
+      // A target further down the panel scrolls into the panel's view; the page does not move.
+      target?.scrollIntoView({ block: "nearest" });
     }
     if (!p.open && opened.current) {
       opened.current = false;
@@ -243,10 +253,12 @@ function PolicyPopover(p: ChatPolicyPanelProps & { id: string; headingId: string
       if ((target as Element).closest?.("dialog[open]")) return;
       latest.current.onClose("scrim");
     };
-    // Escape while focus is still on the disc closes it too.
+    // Escape closes it wherever focus is, since a non-modal popover lets Tab
+    // leave it, unless something layered above it (a modal) takes the key.
     const escape = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
-      if (document.activeElement !== latest.current.anchor.current) return;
+      const active = document.activeElement;
+      if (active && !surface.current?.contains(active) && active.closest("dialog[open]")) return;
       event.preventDefault();
       latest.current.onClose("escape");
     };

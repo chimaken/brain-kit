@@ -40,7 +40,8 @@ function SafetyMark({entries:currentEntries}:{entries:SafetyEvidence[]}) {
   // A refresh clears records until its first page: keep the mark meanwhile.
   const entries=allowed?(currentEntries.length?currentEntries:readStatus!=="ready"?held.current.entries:[]):[];
   if(!entries.length||auth!=="active")return null;
-  const unresolved=entries.filter(unresolvedInput).length,unknown=entries.some(e=>e.occurrence.detailPruned||e.occurrence.source==="legacy_unknown");
+  // Only an input still to review can make the open mark read as unknown.
+  const open=entries.filter(unresolvedInput),unresolved=open.length,unknown=open.some(e=>e.occurrence.detailPruned||e.occurrence.source==="legacy_unknown");
   const inputs=(n:number)=>`${n} input${n===1?"":"s"}`;
   const resolvedWords=entries.every(e=>e.occurrence.admission?.trusted)?"trusted at admission"
     :entries.every(e=>e.exposure==="not_delivered")?"refused before delivery":entries.every(e=>e.decision)?"accepted by you":"accepted, trusted or refused";
