@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from "fs";
+import { existsSync, lstatSync } from "fs";
 import { isAbsolute, join } from "path";
 import type { Logger } from "@opentelemetry/api-logs";
 import { ambientExecConfig, subprocessEnv } from "../config/env.js";
@@ -103,48 +103,63 @@ interface ExecResult {
   exitCode: number;
 }
 
-/**
- * Names the markdown scan of a default brain never indexes (core's
- * `DEFAULT_EXCLUDE`), and every dot-entry, which its glob skips. A brain's own
- * `exclude` config can hide more; the host cannot read it without running
- * repository code, so such a brain can read as "has markdown" here (#5086).
- */
-const UNINDEXED_DIRS = new Set(["node_modules", "scripts", "logs", "tmp", "workspaces", "okf-dist", "evals", "_voice"]);
-const UNINDEXED_FILES = new Set(["CLAUDE.md", "README.md", "AGENTS.md", "GEMINI.md"]);
-const MARKDOWN_PROBE_ENTRIES = 10_000;
+/** Which readable-index check an exit-0 index run failed (#5086). */
+export type IndexReadCheck = "envelope_unreadable" | "index_missing" | "index_not_regular_file" | "index_empty";
 
-/** The first markdown file a default scan would index, within a bounded walk; null when none is found. */
-function firstMarkdown(brainPath: string): string | null {
-  const pending = [""];
-  let seen = 0;
-  while (pending.length) {
-    const rel = pending.shift()!;
-    let entries: import("fs").Dirent[];
-    try { entries = readdirSync(join(brainPath, rel), { withFileTypes: true }); } catch { continue; }
-    for (const entry of entries) {
-      if (++seen > MARKDOWN_PROBE_ENTRIES) return null;
-      if (entry.name.startsWith(".")) continue;
-      const path = rel ? `${rel}/${entry.name}` : entry.name;
-      if (entry.isDirectory()) { if (!UNINDEXED_DIRS.has(entry.name) && path !== "context/scheduled-tasks" && path !== "context/policies") pending.push(path); }
-      else if (entry.isFile() && entry.name.endsWith(".md") && !UNINDEXED_FILES.has(entry.name)) return path;
-    }
+/**
+ * An index run that exited 0 but left no readable index (#5086). The message
+ * carries only the failed check, the exit code, output byte lengths and the
+ * envelope's own error code, never the output itself: a repository CLI or its
+ * wrapper may print anything. The receipt outcome is structured, never read
+ * from the message.
+ */
+export class IndexUnreadableError extends Error {
+  /** `index_capacity` only from the envelope's own error code, never from a name in the message. */
+  readonly receiptOutcome: "failed" | "index_capacity";
+  constructor(readonly check: IndexReadCheck, detail: string, code?: string) {
+    super(`brain index left no readable index: ${check} (${detail})`);
+    this.name = "IndexUnreadableError";
+    this.receiptOutcome = code !== undefined && CAPACITY_CODES.has(code) ? "index_capacity" : "failed";
   }
-  return null;
+}
+
+const CAPACITY_CODES = new Set(["SQLITE_FULL", "ENOSPC", "EDQUOT"]);
+
+const ENVELOPE_COUNTERS = ["total", "added", "updated", "deleted", "unchanged", "chunks"] as const;
+
+/** Why the published `.brain-index/brain.db` cannot be read, or null: it must be a regular, non-empty file (lstat, so no link). */
+export function publishedIndexMiss(brainPath: string): IndexReadCheck | null {
+  let info: import("fs").Stats | undefined;
+  try { info = lstatSync(join(brainPath, ".brain-index", "brain.db"), { throwIfNoEntry: false }); } catch { return "index_missing"; }
+  if (!info) return "index_missing";
+  if (!info.isFile()) return "index_not_regular_file";
+  return info.size > 0 ? null : "index_empty";
 }
 
 /**
- * Why an index run that exited 0 left no readable index, or null when it did
- * (#5086): the published `.brain-index/brain.db` is missing, or the `--json`
- * envelope counted no markdown in a brain that has some. An envelope that
- * does not parse is not judged; the file check still holds.
+ * Why an exit-0 `brain index --json` run left no readable index, or null when
+ * it did: its stdout must be the success envelope (an object whose counters
+ * are numbers; integration-contract/cli.md), and the published database a
+ * regular, non-empty file. A zero total is a legitimate result: only core
+ * knows what its scan excludes.
  */
-export function unreadableIndex(brainPath: string, stdout: string): string | null {
-  if (!existsSync(join(brainPath, ".brain-index", "brain.db"))) return "the index run exited 0 but .brain-index/brain.db is missing after publication";
+export function unreadableIndex(brainPath: string, stdout: string): IndexReadCheck | null {
   let envelope: unknown;
-  try { envelope = JSON.parse(stdout); } catch { return null; }
-  if (envelope === null || typeof envelope !== "object" || (envelope as { total?: unknown }).total !== 0) return null;
-  const markdown = firstMarkdown(brainPath);
-  return markdown ? `the index run exited 0 but counted no markdown documents while the brain has ${markdown}` : null;
+  try { envelope = JSON.parse(stdout); } catch { return "envelope_unreadable"; }
+  if (envelope === null || typeof envelope !== "object" || Array.isArray(envelope)
+    || !ENVELOPE_COUNTERS.every(key => typeof (envelope as Record<string, unknown>)[key] === "number")) return "envelope_unreadable";
+  return publishedIndexMiss(brainPath);
+}
+
+/** What the receipt and log may say about a run: exit code, byte lengths, the envelope's own error code. */
+function runFacts(result: ExecResult): { facts: string; code?: string } {
+  let code: string | undefined;
+  try {
+    const parsed = JSON.parse(result.stdout) as { code?: unknown; error?: { code?: unknown } } | null;
+    const raw = parsed?.code ?? parsed?.error?.code;
+    if (typeof raw === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(raw)) code = raw;
+  } catch { /* no envelope code */ }
+  return { facts: `exit ${result.exitCode}; stdout ${Buffer.byteLength(result.stdout)} bytes; stderr ${Buffer.byteLength(result.stderr)} bytes${code ? `; code ${code}` : ""}`, ...(code ? { code } : {}) };
 }
 
 /**
@@ -575,7 +590,7 @@ export function createBrainClient(opts: BrainClientOptions): BrainClient {
       // Full rebuild; indexing is incremental by default since brain 22e82e1.
       if (opts?.force) args.push("--force");
 
-      const run = async (): Promise<string | null> => {
+      const run = async (): Promise<{ check: IndexReadCheck; facts: string; code?: string } | null> => {
         let result: ExecResult;
         for (;;) {
           try { result = await execBrain(args, undefined, undefined, opts?.lock); break; }
@@ -591,18 +606,17 @@ export function createBrainClient(opts: BrainClientOptions): BrainClient {
         if (result.exitCode !== 0) {
           throw new Error(`brain index failed: ${result.stderr}`);
         }
-        const missing = unreadableIndex(brainPath, result.stdout);
-        // The run's own output, bounded, so the receipt shows what it did.
-        return missing && `${missing} (exit ${result.exitCode}; stdout ${JSON.stringify(result.stdout.slice(0, 400))}; stderr ${JSON.stringify(result.stderr.slice(-400))})`;
+        const check = unreadableIndex(brainPath, result.stdout);
+        return check && { check, ...runFacts(result) };
       };
       // An exit 0 that left no readable index is this run's failure, never a
       // success (#5086). One retry recovers a lost publication by itself; a
       // second miss fails this update only, and the next refresh tries again.
       const missing = await run();
       if (missing === null) return;
-      log.emit({ severityText: "WARN", body: "brain index left no readable index; retrying once", attributes: { cause: missing } });
+      log.emit({ severityText: "WARN", body: "brain index left no readable index; retrying once", attributes: { check: missing.check, facts: missing.facts } });
       const again = await run();
-      if (again !== null) throw new Error(`brain index left no readable index after one retry: ${again}`);
+      if (again !== null) throw new IndexUnreadableError(again.check, `after one retry; ${again.facts}`, again.code);
     },
 
     async skillsSync() {

@@ -18,7 +18,7 @@ beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "odysseus-index-requeue-")));
   mkdirSync(join(root, "brain")); mkdirSync(join(root, "state"));
   // The index a completed run leaves (#5086): admission is what is under test here.
-  mkdirSync(join(root, "brain", ".brain-index")); writeFileSync(join(root, "brain", ".brain-index", "brain.db"), "");
+  mkdirSync(join(root, "brain", ".brain-index")); writeFileSync(join(root, "brain", ".brain-index", "brain.db"), "SQLite format 3");
   domain = { statePath: join(root, "state", "ui.db") };
 });
 afterEach(() => {
@@ -37,7 +37,7 @@ function admittingBoundary(runs: (string | undefined)[]): HostBoundary {
     async run(execution: BrainExecution) {
       runs.push(execution.maintenanceKind);
       const reservation = reserveMaintenanceTemp(LIMITS, domain, execution.maintenanceKind ?? "command");
-      try { return { stdout: "", stderr: "", exitCode: 0 }; } finally { reservation.release(); }
+      try { return { stdout: JSON.stringify({"total":1,"added":1,"updated":0,"deleted":0,"unchanged":0,"chunks":1}), stderr: "", exitCode: 0 }; } finally { reservation.release(); }
     },
   } as unknown as HostBoundary;
 }
