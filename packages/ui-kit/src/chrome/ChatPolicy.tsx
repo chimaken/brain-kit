@@ -205,15 +205,21 @@ function PolicyPopover(p: ChatPolicyPanelProps & { id: string; headingId: string
       // The bottom is the nearest clipping ancestor's, not the viewport's: a
       // transcript that ends above the composer clips what hangs past it.
       let bottom = window.innerHeight;
+      held.clip = null;
       for (let node = self.parentElement; node && node !== document.body; node = node.parentElement) {
         const style = getComputedStyle(node);
-        if (style.overflowY !== "visible" || style.overflowX !== "visible") { bottom = Math.min(bottom, node.getBoundingClientRect().bottom); break; }
+        if (style.overflowY !== "visible" || style.overflowX !== "visible") { held.clip = node; bottom = Math.min(bottom, node.getBoundingClientRect().bottom); break; }
       }
-      setPlace({ top: top - origin.top, left: left - origin.left, maxHeight: Math.max(160, bottom - top - EDGE) });
+      // Never taller than the room left: a clipped bottom cannot be scrolled to.
+      setPlace({ top: top - origin.top, left: left - origin.left, maxHeight: Math.max(0, bottom - top - GAP) });
     };
+    const held: { clip: HTMLElement | null } = { clip: null };
     measure();
     window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
+    // The clipping box can shrink without a window resize (a growing composer).
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    if (held.clip && observer) observer.observe(held.clip);
+    return () => { window.removeEventListener("resize", measure); observer?.disconnect(); };
   }, [p.open]);
 
   // Focus moves in once placed, and back to the disc on close.

@@ -40,15 +40,15 @@ function SafetyMark({entries:currentEntries}:{entries:SafetyEvidence[]}) {
   // A refresh clears records until its first page: keep the mark meanwhile.
   const entries=allowed?(currentEntries.length?currentEntries:readStatus!=="ready"?held.current.entries:[]):[];
   if(!entries.length||auth!=="active")return null;
-  // Only an input still to review can make the open mark read as unknown.
-  const open=entries.filter(unresolvedInput),unresolved=open.length,unknown=open.some(e=>e.occurrence.detailPruned||e.occurrence.source==="legacy_unknown");
+  // An open input keeps the amber shield-alert (D59 D3), pruned detail or not.
+  const unresolved=entries.filter(unresolvedInput).length;
   const inputs=(n:number)=>`${n} input${n===1?"":"s"}`;
   const resolvedWords=entries.every(e=>e.occurrence.admission?.trusted)?"trusted at admission"
     :entries.every(e=>e.exposure==="not_delivered")?"refused before delivery":entries.every(e=>e.decision)?"accepted by you":"accepted, trusted or refused";
   const name=`${unresolved?`${inputs(unresolved)} to review${entries.length>unresolved?` of ${entries.length}`:""}`:`${entries.length===1?"Input":inputs(entries.length)} ${resolvedWords}`} · Opens chat policy`;
   const color=unresolved?"var(--bk-amber-ink)":undefined;
   return <span data-safety-indicator data-unresolved={unresolved>0} data-occurrences={entries.map(e=>e.occurrence.id).join(" ")} className="relative inline-flex shrink-0 items-center">
-    <IconButton name={name} glyph={<Icon icon={unresolved?unknown?"unverified":"policy":"secure"} size={16} color={color}/>} haspopup="dialog" disabled={!panel}
+    <IconButton name={name} glyph={<Icon icon={unresolved?"policy":"secure"} size={16} color={color}/>} haspopup="dialog" disabled={!panel}
       style={{minWidth:44,minHeight:44}} onClick={()=>panel?.openAt(entries.map(e=>e.occurrence.id))}/>
     {entries.length>1&&<span className="pointer-events-none absolute right-0 top-0 font-mono text-[10px]" aria-hidden="true">{unresolved||entries.length}</span>}
   </span>;

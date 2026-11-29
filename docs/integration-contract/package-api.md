@@ -6719,8 +6719,9 @@ policy indicator ([D59](../decisions/design-kit/components-and-interactions.md#2
   `strict?`, `title?`, `reason?`, the slots `effects?`, `review?`,
   `accepted?`, `chat?` and `footer?`, `headingRef?`, `initialFocus?`,
   `returnFocus?` (read on close; `null` leaves focus to the consumer) and
-  `onClose(reason)`. Escape and an outside press request close; focus returns
-  to `anchor` unless `returnFocus` says otherwise.
+  `onClose(reason)`. Escape and an outside press request close. Focus that
+  was in the panel, or on nothing, returns to `anchor` unless `returnFocus`
+  says otherwise; focus the user moved to another control stays there.
 - `ChatProfileGroup` (`ChatProfileGroupProps`: `chat`) and
   `ChatProfileFacts`, the This chat radio group and Limits disclosure that
   `ModelPicker` draws for `chat`. `ModelPickerProps.chat?` is now typed as

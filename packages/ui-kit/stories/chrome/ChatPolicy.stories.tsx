@@ -184,7 +184,7 @@ function Panel({ phone, state = "restricted", count = 2, strict }: { phone: bool
     <p data-outside="" style={{ position: "absolute", right: 16, bottom: 16, margin: 0, font: "400 12px/1.5 'Plus Jakarta Sans',system-ui,sans-serif", color: "var(--bk-color-ink-dim)" }}>Transcript</p>
     <ChatPolicyPanel id="policy-panel" open={open} phone={phone} anchor={disc} state={state} count={count} strict={strict}
       reason={restricted ? "The recording of one fetched page could not be completed, so accepting cannot restore normal." : "Two fetched pages are in the model's context and not yet reviewed."}
-      effects={restricted ? <ul style={{ margin: 0, padding: "0 8px 0 26px", font: "400 12px/1.5 'Plus Jakarta Sans',system-ui,sans-serif", color: "var(--bk-color-ink)" }}>
+      effects={restricted || state === "review" ? <ul style={{ margin: 0, padding: "0 8px 0 26px", font: "400 12px/1.5 'Plus Jakarta Sans',system-ui,sans-serif", color: "var(--bk-color-ink)" }}>
         <li>Every outward action asks you first.</li>
         <li>Web access is limited to the untrusted allow-list and sites this chat already contacted.</li>
         <li>Changes to skills, instructions or memory are flagged in the journal.</li>
@@ -259,7 +259,8 @@ export const PanelOpen = meta.story({
   play: async ({ canvasElement }) => {
     await userEvent.click(canvasElement.querySelector<HTMLElement>("button[aria-controls='policy-panel']")!);
     await waitFor(() => expect(panelOf(canvasElement)).not.toBeNull());
-    await expect(panelOf(canvasElement)!.querySelector("[data-policy-slot='effects']"), "no restriction effects outside S4").toBeNull();
+    // Inputs waiting for review restrict the chat, so P2 is drawn in S2 too.
+    await expect(panelOf(canvasElement)!.querySelector("[data-policy-slot='effects']"), "S2 is restricted").not.toBeNull();
   },
 });
 export const PanelOpenSheet = PanelOpen.extend({

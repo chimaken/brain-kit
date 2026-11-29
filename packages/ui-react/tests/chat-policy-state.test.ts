@@ -36,7 +36,8 @@ test("S4: a coverage gap, a failed recorder or capacity is restricted for the ch
   const gap = projection({ restriction: "restricted", coverage: { detectorVersion: 1, state: "incomplete", epochs: [{ ...epoch, status: "incomplete", endSequence: "3", reason: "detector_lost" }], exclusions: [] } });
   expect(deriveChatPolicy({ ...ready, projection: gap })).toMatchObject({ state: "restricted", newChatGuidance: true });
   const waiting = projection({ restriction: "restricted", coverage: { detectorVersion: 1, state: "incomplete", epochs: [{ ...epoch, status: "incomplete", reason: "missing_detector_acknowledgement" }], exclusions: [] } });
-  expect(deriveChatPolicy({ ...ready, projection: waiting })).toMatchObject({ state: "restricted", newChatGuidance: false, reason: "Waiting for the host to confirm input recording. This chat stays restricted while it starts." });
+  expect(deriveChatPolicy({ ...ready, projection: waiting }), "a recorder still starting is recording, not restricted for the chat")
+    .toMatchObject({ state: "recording", newChatGuidance: false, reason: "Waiting for the host to confirm input recording. This chat stays restricted while it starts." });
   expect(deriveChatPolicy({ ...ready, projection: projection({ restriction: "restricted", reasons: ["recording_failed"], pendingCount: 1 }) }))
     .toMatchObject({ state: "restricted", reason: "Recording is unavailable. Restrictions remain in effect." });
   expect(deriveChatPolicy({ ...ready, projection: projection({ restriction: "restricted", reasons: ["capacity"], unresolvedCount: 3 }) }).state).toBe("restricted");

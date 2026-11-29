@@ -274,8 +274,10 @@ export function ChatPage() {
   useLayoutEffect(() => {
     if (!inputTarget) return;
     const column = columnRef.current;
-    const mark = [...(column?.querySelectorAll<HTMLElement>("[data-safety-indicator]") ?? [])]
-      .find(n => n.dataset.occurrences?.split(" ").includes(inputTarget.occurrenceId) && n.getClientRects().length > 0)?.querySelector<HTMLElement>("button");
+    // The input's own step first; a collapsed run's summary carries it too.
+    const marks = [...(column?.querySelectorAll<HTMLElement>("[data-safety-indicator]") ?? [])]
+      .filter(n => n.dataset.occurrences?.split(" ").includes(inputTarget.occurrenceId) && n.getClientRects().length > 0);
+    const mark = (marks.find(n => n.closest("[data-tool-call]")) ?? marks[0])?.querySelector<HTMLElement>("button");
     const node = mark ?? [...(column?.querySelectorAll<HTMLElement>("[data-arrival-key]") ?? [])].find(n => n.dataset.arrivalKey === inputTarget.key);
     if (!node) return;
     autoScrollRef.current = false;

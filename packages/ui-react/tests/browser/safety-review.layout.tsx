@@ -118,6 +118,8 @@ for(const width of [320,1280])for(const theme of ['light','dark'])test(`${width}
  await commands.rankTap({x:box.x+22,y:box.y+22});
  await expect.poll(()=>panel()?.dataset.policyPanel,{timeout:5000}).toBe(width<480?'sheet':'popover');
  expect(disc.getAttribute('aria-expanded')).toBe('true');
+ expect(document.querySelectorAll('[data-chat-policy-live]'),'ONE_LIVE_REGION').toHaveLength(1);
+ if(width<480)expect(panel()!.querySelector('[data-chat-policy-live]'),'LIVE_REGION_MOVES_INTO_THE_MODAL_SHEET').not.toBeNull();
  expect(rows(),'PANEL_LISTS_EVERY_UNRESOLVED_INPUT').toHaveLength(3);
  expect(rowWith('Network input').textContent,'INPUT_WITH_NO_STEP_IS_LISTED').toContain('could not identify which tool opened it');
  expect(rowWith('Workspace read').textContent,'REVIEW_NAMES_LINKED_SEARCH').toContain('Local search (Grep)');
@@ -147,7 +149,10 @@ test('a step mark opens the panel at its inputs; a resolved step opens at its ac
  const mark=markForTool();
  expect(mark.getAttribute('aria-label'),'MARK_NAMES_ITS_INPUTS_AND_ACT').toBe('2 inputs to review · Opens chat policy');
  const ids=mark.parentElement!.dataset.occurrences!.split(' ');
- await userEvent.click(mark);await expect.poll(()=>panel()).not.toBeNull();
+ // Opened from the disc first: a mark pressed while the panel is open still moves focus to its input.
+ await openPanel();
+ await expect.poll(()=>document.activeElement?.hasAttribute('data-policy-heading')).toBe(true);
+ mark.focus();await userEvent.keyboard('{Enter}');
  const firstTarget=rows().find(r=>ids.includes(r.dataset.safetyTrigger!))!;
  await expect.poll(()=>document.activeElement?.closest('[data-safety-trigger]'),{message:'MARK_FOCUSES_ITS_FIRST_UNRESOLVED_ROW'}).toBe(firstTarget);
  expect(firstTarget.dataset.highlighted).toBe('true');
@@ -613,9 +618,10 @@ test("a workspace search names the known source and a live recorder can still ac
  if(original?.kind!=="occurrence")throw new Error("Missing search");
  flushSync(()=>ui!.stores.safety.setState({records:{...state.records,[original.id]:{...original,source:"workspace_read",detector:"tool_search_output"}},
    projection:{...projection,coverage:{...projection.coverage,state:"incomplete",epochs:[epoch]}}}));
- expect(discIn().getAttribute('aria-label')).toMatch(/^Chat policy: restricted for this chat/);
+ expect(discIn().getAttribute('aria-label'),'STARTING_RECORDER_IS_RECORDING').toMatch(/^Chat policy: recording input/);
  await openPanel();
  expect(panel()!.querySelector('[data-policy-reason]')!.textContent).toContain("Waiting for the host to confirm input recording");
+ expect(panel()!.querySelector('[data-policy-slot="footer"]')!.textContent,'STARTING_RECORDER_OFFERS_NO_NEW_CHAT').not.toContain('Start a new chat');
  expect(panel()!.textContent).not.toContain("Earlier inputs were not fully recorded");
  const detail=()=>rowById(original.id)!;
  expect(detail().textContent).toContain("A matched path is in the workspace");

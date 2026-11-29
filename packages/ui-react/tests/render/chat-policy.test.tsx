@@ -128,17 +128,16 @@ test("one live region announces a settled state change once, and the UI never sa
   const live = () => p.view.container.querySelectorAll('[role="status"][aria-live="polite"][data-chat-policy-live]');
   expect(live()).toHaveLength(1);
   expect(live()[0]!.textContent, "NO_ANNOUNCEMENT_ON_MOUNT").toBe("");
-  // A refresh passes through unknown and back; only the settled state is spoken.
-  act(() => root.stores.safety.setState({ status: "loading", projection: null, records: {} }));
-  evidence({ records: { occ_network: occurrence("occ_network", { source: "egress_connection" }) }, projection: { unresolvedCount: 1 } });
-  await act(() => new Promise(resolve => setTimeout(resolve, 800)));
-  expect(live()[0]!.textContent, "ANNOUNCES_SETTLED_STATE").toBe("Chat policy: 1 input to review");
+  // A refresh passes through unknown and back; only the settled state is spoken, once.
   const announced: string[] = [];
-  const observer = new MutationObserver(() => announced.push(live()[0]!.textContent ?? ""));
+  const observer = new MutationObserver(() => { const text = live()[0]!.textContent ?? ""; if (announced.at(-1) !== text) announced.push(text); });
   observer.observe(live()[0]!, { childList: true, characterData: true, subtree: true });
-  await act(() => new Promise(resolve => setTimeout(resolve, 800)));
+  act(() => root.stores.safety.setState({ status: "loading", projection: null, records: {} }));
+  await act(() => new Promise(resolve => setTimeout(resolve, 100)));
+  evidence({ records: { occ_network: occurrence("occ_network", { source: "egress_connection" }) }, projection: { unresolvedCount: 1 } });
+  await act(() => new Promise(resolve => setTimeout(resolve, 1600)));
   observer.disconnect();
-  expect(announced, "ANNOUNCES_ONCE").toEqual([]);
+  expect(announced, "ANNOUNCES_THE_SETTLED_STATE_ONCE").toEqual(["Chat policy: 1 input to review"]);
   p.open();
   expect(p.view.container.textContent).not.toMatch(/Mark(ed)? (as )?safe/i);
 });

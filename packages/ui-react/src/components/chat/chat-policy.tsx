@@ -40,14 +40,17 @@ function unknownAttribution(flags:readonly {bindingId:string;toolUseIds:readonly
 
 /**
  * What a restricted chat does (D59 P2), as the host enforces it: outward
- * actions ask first, protected changes are journaled, and the egress proxy
- * admits the untrusted allow-list, hosts this chat already contacted, a
- * source the owner allows sending to while restricted, and a connection the
- * owner approves on its Network card (`prepareTurnEgress`,
+ * actions ask first (a voice turn refuses them instead), protected changes
+ * are journaled, and the egress proxy admits the untrusted allow-list, hosts
+ * this chat already contacted, a source the owner allows sending to while
+ * restricted, a connection the owner approves on its Network card, and a host
+ * named by a read the extraction check approved (`prepareTurnEgress`,
  * `packages/ui-server/src/brain/turn-egress.ts`).
  */
-const CHAT_RESTRICTION_EFFECTS=[RESTRICTION_EFFECTS[0],RESTRICTION_EFFECTS[1],
-  "On turns that run through the egress proxy, web access is limited to the untrusted allow-list, sites this chat already contacted, sources you allow sending to while restricted, and connections you approve when asked. Your other web rules still apply."];
+const CHAT_RESTRICTION_EFFECTS=[
+  "Every outward action asks you first, even ones your policy allows. In a voice turn it is refused instead.",
+  RESTRICTION_EFFECTS[1],
+  "On turns that run through the egress proxy, web access is limited to the untrusted allow-list, sites this chat already contacted, sources you allow sending to while restricted, connections you approve when asked, and hosts named by a read the extraction check approved. Your other web rules still apply."];
 
 const plural=(n:number,word:string)=>`${n} ${word}${n===1?"":"s"}`;
 
@@ -93,7 +96,8 @@ export function deriveChatPolicy(input:{allowed:boolean;status:SafetyState["stat
   if(p.reasons.includes("recording_failed"))return {...base,state:"restricted",newChatGuidance:true,reason:"Recording is unavailable. Restrictions remain in effect."};
   if(p.coverage.state!=="complete"){
     return gap?{...base,state:"restricted",newChatGuidance:true,reason:"Earlier inputs were not fully recorded. Accepting known inputs cannot restore normal policy."}
-      :waiting?{...base,state:"restricted",reason:"Waiting for the host to confirm input recording. This chat stays restricted while it starts."}
+      // A recorder that has not acknowledged yet can still start: wait, do not leave.
+      :waiting?{...base,state:"recording",reason:"Waiting for the host to confirm input recording. This chat stays restricted while it starts."}
       :{...base,state:"restricted",newChatGuidance:true,reason:"The host cannot confirm complete input history. This chat stays restricted."};
   }
   if(p.reasons.includes("capacity"))return {...base,state:"restricted",newChatGuidance:true,reason:"This chat's input history is too large to track completely. Restrictions remain in effect."};
@@ -150,7 +154,8 @@ function useChatPolicyFacts(){
   // A failed read the owner can retry offers Refresh even though it shows no
   // evidence, as the transcript's summary did; sign-out, retirement and a
   // disconnect recover by themselves.
-  const canRefresh=auth==="active"&&state.supported&&state.status==="unavailable"&&!["disconnected","unauthorized","retired"].includes(state.reason??"");
+  // A new chat has no history to read: Refresh would send nothing.
+  const canRefresh=auth==="active"&&state.supported&&state.status==="unavailable"&&!!sessionId&&/^[A-Za-z0-9_-]{1,128}$/.test(sessionId)&&!["disconnected","unauthorized","retired"].includes(state.reason??"");
   const facts={...derived,canRefresh,reason:canRefresh&&!allowed?"Input safety evidence is unavailable. Refresh to read it again.":derived.reason};
   return {facts,entries,projection,state,allowed,auth,scope};
 }
@@ -197,7 +202,8 @@ export function ChatPolicyControl(p:ChatPolicyControlProps) {
   const resolved=useMemo(()=>entries.filter(e=>!unresolvedInput(e)).sort(byObserved),[entries]);
   const attribution=projection?.attributionUnknown,attributionLoaded=!!projection;
   const toolName=(entry:SafetyEvidence)=>unknownAttribution(attribution,entry)?null:!attributionLoaded&&entry.occurrence.entry?undefined
-    :index.get(entry.occurrence.turnId)?.calls?.find(tool=>tool.id===entry.occurrence.entry?.toolUseId)?.name;
+    // The drawn step that carries the mark names the action, as the step popover did (#4513).
+    :(()=>{const turn=index.get(entry.occurrence.turnId),id=entry.occurrence.entry?.toolUseId;return id?(turn?.firstStep.get(id)??turn?.calls.find(tool=>tool.id===id))?.name:undefined;})();
 
   // Focus after a committed verdict: the next row, or the header when none is left.
   const after=useRef<{id:string;order:string[]}|null>(null);
@@ -215,8 +221,9 @@ export function ChatPolicyControl(p:ChatPolicyControlProps) {
   // Long queues page by 20, as the step popovers did; the accepted history
   // mounts its rows only while it is open.
   const [shown,setShown]=useState(20);
+  const [historyShown,setHistoryShown]=useState(20);
   const [acceptedOpen,setAcceptedOpen]=useState(false);
-  useEffect(()=>{if(!open){setShown(20);setAcceptedOpen(false);}},[open]);
+  useEffect(()=>{if(!open){setShown(20);setHistoryShown(20);setAcceptedOpen(false);}},[open]);
   const targets=new Set(target??[]);
   const focusUnresolved=unresolved.find(e=>targets.has(e.occurrence.id))?.occurrence.id;
   const focusResolved=focusUnresolved?undefined:resolved.find(e=>targets.has(e.occurrence.id))?.occurrence.id;
@@ -226,21 +233,41 @@ export function ChatPolicyControl(p:ChatPolicyControlProps) {
     if(id===focusId)initial.current=node;
   };
   if(!focusId)initial.current=null;
+  // A mark pressed while the panel is already open moves focus to its input.
+  const targetKey=target?.join(" ")??"";
+  const openedWith=useRef<string|null>(null);
+  useLayoutEffect(()=>{
+    if(!open){openedWith.current=null;return;}
+    if(openedWith.current===null){openedWith.current=targetKey;return;}
+    if(openedWith.current===targetKey)return;
+    openedWith.current=targetKey;
+    const node=initial.current;
+    if(node){node.focus({preventScroll:true});node.scrollIntoView({block:"nearest"});}
+  },[open,targetKey]);
+  // A target further down keeps the queue open that far, and so does
+  // accepting it: the next row stays drawn for focus to move to.
   const focusAt=focusUnresolved?unresolved.findIndex(e=>e.occurrence.id===focusUnresolved):-1;
-  const visible=unresolved.slice(0,Math.max(shown,focusAt+1));
+  useEffect(()=>{if(focusAt>=0)setShown(n=>Math.max(n,Math.ceil((focusAt+1)/20)*20));},[focusAt]);
+  const visible=unresolved.slice(0,shown);
+  const historyAt=focusResolved?resolved.findIndex(e=>e.occurrence.id===focusResolved):-1;
+  useEffect(()=>{if(historyAt>=0)setHistoryShown(n=>Math.max(n,Math.ceil((historyAt+1)/20)*20));},[historyAt]);
+  const historyVisible=resolved.slice(0,Math.max(historyShown,historyAt+1));
   const historyOpen=acceptedOpen||!!focusResolved;
 
   const show=(entry:SafetyEvidence)=>{showing.current=true;p.controller.close();p.onShow(entry.occurrence.turnId,entry.occurrence.id);// The sheet returns focus in a microtask after it closes; the reveal has focused the input by then.
     setTimeout(()=>{showing.current=false;},0);};
   const trusted=resolved.filter(e=>e.occurrence.admission?.trusted).length,byYou=resolved.filter(e=>e.decision).length,refused=resolved.filter(e=>e.exposure==="not_delivered").length;
   const acceptedLine=[`${trusted+byYou} accepted`,...(trusted?[`${trusted} from a trusted source`]:[]),...(byYou?[`${byYou} by you`]:[]),...(refused?[`${refused} refused before delivery`]:[])].join(" · ");
+  const live=<p role="status" aria-live="polite" className="sr-only" data-chat-policy-live="">{announced}</p>;
   const wide=useMediaQuery("(min-width: 1280px)");
   const newChatWhere=wide?"New conversation in Sessions":"New chat in the chat header";
 
   return <>
     <PolicyDisc ref={disc} state={facts.state} count={facts.count} strict={strict} expanded={open} controls="chat-policy-panel"
       onClick={()=>open?p.controller.close():p.controller.openAt()} style={p.style}/>
-    <p role="status" aria-live="polite" className="sr-only" data-chat-policy-live="">{announced}</p>
+    {/* One live region. While the phone sheet is open the rest of the page is
+        inert, so the region moves into the sheet. */}
+    {!(open&&p.phone)&&live}
     <ChatPolicyPanel id="chat-policy-panel" open={open} phone={p.phone} anchor={disc} state={facts.state} count={facts.count} strict={strict}
       headingRef={heading} initialFocus={focusId?initial:undefined} returnFocus={()=>showing.current?null:disc.current}
       reason={<>{facts.reason}{facts.newChatGuidance?` To start with a separate history, use ${newChatWhere}.`:""}</>}
@@ -251,18 +278,20 @@ export function ChatPolicyControl(p:ChatPolicyControlProps) {
         {visible.map(entry=><li key={entry.occurrence.id}><ReviewRow entry={entry} toolName={toolName(entry)} unattributed={unknownAttribution(attribution,entry)}
           rowRef={register(entry.occurrence.id)} highlighted={entry.occurrence.id===focusId} canShow={p.canShow(entry.occurrence.turnId)} onShow={()=>show(entry)}
           onCommit={()=>{after.current={id:entry.occurrence.id,order:unresolved.map(e=>e.occurrence.id)};}}/></li>)}
-        {unresolved.length>visible.length&&<li><Button label={`Show more inputs (${unresolved.length-visible.length} remaining)`} tone="quiet" size="sm" onClick={()=>setShown(n=>n+20)}/></li>}
+        {unresolved.length>visible.length&&<li><Button label={`Show more inputs (${unresolved.length-visible.length} remaining)`} tone="quiet" size="sm" onClick={()=>setShown(visible.length+20)}/></li>}
       </ol>:allowed&&state.status==="ready"?<p className="m-0 px-2 text-xs text-muted-foreground">Nothing to review.</p>:undefined}
       accepted={resolved.length?<details className="px-2 text-xs" open={historyOpen} data-policy-accepted=""
         onToggle={event=>setAcceptedOpen(event.currentTarget.open)}>
         <summary className="flex min-h-11 cursor-pointer items-center">{acceptedLine}</summary>
         {historyOpen&&<ol className="m-0 list-none space-y-2 p-0 pb-2">
-          {resolved.map(entry=><li key={entry.occurrence.id}><AcceptedRow entry={entry} rowRef={register(entry.occurrence.id)} highlighted={entry.occurrence.id===focusId}
-            canShow={p.canShow(entry.occurrence.turnId)} onShow={()=>show(entry)}/></li>)}
+          {historyVisible.map(entry=><li key={entry.occurrence.id}><AcceptedRow entry={entry} toolName={toolName(entry)} unattributed={unknownAttribution(attribution,entry)}
+            rowRef={register(entry.occurrence.id)} highlighted={entry.occurrence.id===focusId} canShow={p.canShow(entry.occurrence.turnId)} onShow={()=>show(entry)}/></li>)}
+          {resolved.length>historyVisible.length&&<li><Button label={`Show more history (${resolved.length-historyVisible.length} remaining)`} tone="quiet" size="sm" onClick={()=>setHistoryShown(historyVisible.length+20)}/></li>}
         </ol>}
       </details>:undefined}
       chat={profile?<ChatProfileGroup chat={profile.chat}/>:undefined}
       footer={<>
+        {open&&p.phone&&live}
         {facts.state==="restricted"&&<Button label="Start a new chat" tone="primary" size="sm" onClick={()=>{p.controller.close();p.onNewChat();}}/>}
         {facts.canRefresh&&<Button label="Refresh safety evidence" tone="quiet" size="sm" onClick={state.refresh}/>}
         <TextButton label="Manage trusted sources" tone="link" onClick={()=>{p.controller.close();root.stores.ui.getState().openSettings("security");}}/>
@@ -298,12 +327,14 @@ function RowShell({id,rowRef,highlighted,children}:{id:string;rowRef:(node:HTMLE
   </section>;
 }
 
-function AcceptedRow({entry,rowRef,highlighted,canShow,onShow}:{entry:SafetyEvidence;rowRef:(node:HTMLElement|null)=>void;highlighted:boolean;canShow:boolean;onShow():void}) {
-  const r=entry.occurrence,{source,destination}=describe(entry,undefined);
+function AcceptedRow({entry,toolName,unattributed,rowRef,highlighted,canShow,onShow}:{entry:SafetyEvidence;toolName?:string|null;unattributed?:"id"|"turn";rowRef:(node:HTMLElement|null)=>void;highlighted:boolean;canShow:boolean;onShow():void}) {
+  const r=entry.occurrence,{source,destination,action}=describe(entry,toolName);
   const savedRule=useFutureRuleStatus(r.id,r.detector==="proxy_input"&&!!r.provenance);
   return <RowShell id={r.id} rowRef={rowRef} highlighted={highlighted}>
     <p className="m-0 text-foreground">{source}{destination?` · ${destination}`:""}</p>
-    <p className="m-0 text-muted-foreground">Observed · <When at={r.observedAt}/></p>
+    <p className="m-0 text-muted-foreground">Observed · <When at={r.observedAt}/>{action?` · ${action}`:""}</p>
+    {toolName===null&&<p className="m-0">{unattributed==="turn"?"Action · Unknown. The host could not verify that only one tool used this call ID in this turn."
+      :"Action · Unknown. The host saw more than one tool use this call ID, so none of them is proven to be the source of this input."}</p>}
     {savedRule&&<p className="m-0" role="status">{savedRule}</p>}
     {entry.exposure==="not_delivered"?<p className="m-0">Fetch refused before delivery. The fetch never ran; it stays in history and needs no review.</p>
       :r.admission?.trusted?<p className="m-0">Trusted at admission · source rule {r.admission.ruleId} · trust revision {r.admission.trustRevision}. This historical decision grants no current recipient permission.</p>

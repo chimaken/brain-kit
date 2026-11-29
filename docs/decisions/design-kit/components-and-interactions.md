@@ -1637,7 +1637,9 @@ The projection is the host's safety sidecar
 
 Tapping the disc opens one panel. Below 480px it is a bottom sheet; from
 480px it is a popover anchored to the disc. Escape and an outside press close
-it and return focus to the disc. Top to bottom:
+it and return focus to the disc, except that focus the user has moved to
+another control stays there: the popover is not modal, and taking focus back
+would undo the user's own move. Top to bottom:
 
 - **P1 Headline and reason.** The state in plain words and its most important
   reason.
