@@ -378,6 +378,8 @@ function RowShell({id,rowRef,highlighted,children}:{id:string;rowRef:(node:HTMLE
 
 function AcceptedRow({entry,toolName,unattributed,rowRef,highlighted,canShow,onShow,outcome,report}:{entry:SafetyEvidence;toolName?:string|null;unattributed?:"id"|"turn";rowRef:(node:HTMLElement|null)=>void;highlighted:boolean;canShow:boolean;onShow():void;outcome:SafetyReviewProgress|null;report(id:string,value:SafetyReviewProgress|null):void}) {
   const root=useBrainUiRoot();
+  // Refresh is offered only when a read can run; offline it would clear the result and read nothing.
+  const readable=useStore(root.stores.safety,s=>s.status==="ready");
   const r=entry.occurrence,{source,destination,action}=describe(entry,toolName);
   const savedRule=useFutureRuleStatus(r.id,r.detector==="proxy_input"&&!!r.provenance);
   return <RowShell id={r.id} rowRef={rowRef} highlighted={highlighted}>
@@ -394,7 +396,7 @@ function AcceptedRow({entry,toolName,unattributed,rowRef,highlighted,canShow,onS
     {/* The live verdict does not say which request recorded it: a review whose
         own result is unknown or refused says so here. */}
     {outcome&&outcome.stage!=="committed"&&<p className="m-0" role="status">{outcome.message}</p>}
-    {outcome&&(outcome.stage==="unknown"||outcome.stage==="refused"||outcome.stage==="partial")&&<Button label="Refresh safety evidence" tone="quiet" size="sm" onClick={()=>{report(r.id,null);root.stores.safety.getState().refresh();}}/>}
+    {outcome&&(outcome.stage==="unknown"||outcome.stage==="refused"||outcome.stage==="partial")&&readable&&<Button label="Refresh safety evidence" tone="quiet" size="sm" onClick={()=>{report(r.id,null);root.stores.safety.getState().refresh();}}/>}
     {canShow&&<TextButton label="Show in chat" tone="meta" ariaLabel={`Show ${source} in chat`} onClick={onShow}/>}
   </RowShell>;
 }

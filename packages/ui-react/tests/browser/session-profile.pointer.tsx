@@ -229,6 +229,17 @@ test("mounted first send carries only its confirmed draft identity and waits for
   const draftId = ui!.stores.drafts.getState().idFor(null);
   profile("governed")!.focus(); await userEvent.keyboard("{ArrowDown}");
   await expect.poll(() => f.calls.some(call => call.method === "PUT")).toBe(true);
+  // A send while the save is unconfirmed is held: no chat message leaves.
+  await userEvent.keyboard("{Escape}");
+  const pendingField = host!.querySelector<HTMLTextAreaElement>("[data-composer] textarea")!;
+  await userEvent.fill(pendingField, "Odysseus reviews the harbor.");
+  await userEvent.keyboard("{Enter}");
+  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  // A send clears the composer once it is taken (a snapshot or a frame); a held one keeps the text.
+  expect(pendingField.value.trim(), "SESSION_PROFILE_SEND_HELD_WHILE_SAVING").toBe("Odysseus reviews the harbor.");
+  expect(f.socket.chats()).toEqual([]);
+  f.trigger().focus(); await userEvent.keyboard("{Enter}");
+  await expect.poll(() => profile("strict")).not.toBeNull();
   f.finishSave(profileFacts("strict", { draftPreferenceStored: true }));
   await expect.poll(() => profile("strict")!.checked).toBe(true);
   await userEvent.keyboard("{Escape}");
