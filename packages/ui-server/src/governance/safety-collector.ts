@@ -8,7 +8,7 @@ import { isMarkedUntrusted } from "../files/untrusted-marks.js";
 import { createCausalAdmissionSafety } from "./causal-admission.js";
 import { occurrence } from "./occurrence.js";
 import { acceptRecordReply, readRecordingGap, type GovernanceWrites } from "./event-writes.js";
-import { SafetyRecordingUnavailable, SafetyUnavailable } from "./safety-store.js";
+import { SafetyObligationLost, SafetyRecordingUnavailable, boundedCauseText } from "./safety-store.js";
 import { safetyQueue } from "./safety-queue.js";
 import type { ReferenceTools } from "../brain/reference-tools.js";
 
@@ -115,11 +115,22 @@ export function createSafetyCollector(db:Database,writes:GovernanceWrites,option
    for(const name of new Set([tool,operations.get(toolUseId)?.tool]))if(name)
     await options.referenceReads?.observeResult(options.turnId,toolUseId,name,"",false);
   }catch(observation){
-   // The stored cause keeps the refusal first, then the observation's failure (#5083).
+   // The stored cause keeps the refusal first, then the observation's failure
+   // (#5083), and a lost obligation keeps its class, so its cause stays pinned (#5085).
    const text=(value:unknown)=>value instanceof Error?value.message:String(value);
-   return fail(new AggregateError([error,observation],`${text(error)}; reference result uncertainty could not commit (${text(observation)})`));
+   const message=`${text(error)}; reference result uncertainty could not commit (${text(observation)})`;
+   return fail(error instanceof SafetyObligationLost?Object.assign(new SafetyObligationLost(message),{errors:[error,observation]}):new AggregateError([error,observation],message));
   }
   return fail(error);
+ };
+/** A refused report's error by its class and schema paths only, never its
+  * message: a backend parser may quote the rejected values (#5085, #5091). */
+ const refusedReport=(cause:unknown)=>{
+  const name=cause instanceof Error?(cause.constructor?.name&&cause.constructor.name!=="Error"?cause.constructor.name:cause.name||"Error"):"unreadable report";
+  const issues=(cause as {issues?:unknown}|null)?.issues;
+  if(!Array.isArray(issues))return name;
+  const path=(issue:unknown)=>{const parts=(issue as {path?:unknown}|null)?.path;return Array.isArray(parts)&&parts.length?parts.map(part=>typeof part==="number"?String(part):"*").join("."):"(report)";};
+  return `${name} at ${[...new Set(issues.map(path))].slice(0,16).join(", ")}`;
  };
  const collector:NonNullable<BackendBridge["inputSafety"]>={
   forAdmission(toolUseId,tool,root){
@@ -244,8 +255,9 @@ export function createSafetyCollector(db:Database,writes:GovernanceWrites,option
        // it, and the chat's durable failure records it as its cause.
        // The diagnosis comes first and the write error is clipped, so the
        // 512-byte durable cause always says the obligation was lost.
-       const text=(value:unknown,limit:number)=>(value instanceof Error?value.message:String(value)).slice(0,limit);
-       throw new SafetyUnavailable(`Safety result obligation could not be reopened (${text(reopen,160)}) after its record was not acknowledged (${text(error,160)})`);
+       // Cut in bytes on a code point boundary, never mid-surrogate (#5091).
+       const text=(value:unknown,limit:number)=>boundedCauseText(value,limit);
+       throw new SafetyObligationLost(`Safety result obligation could not be reopened (${text(reopen,160)}) after its record was not acknowledged (${text(error,160)})`);
       });
       throw error;
      }
@@ -336,7 +348,9 @@ export function createSafetyCollector(db:Database,writes:GovernanceWrites,option
   // A result the backend could not hand over (a refused or malformed report):
   // its chat keeps a permanent gap. Resolves once that gap is durable.
   lost(toolUseId,tool,cause){observeName(toolUseId,tool);return recording((async()=>{
-   const loss=new Error(`Safety result for ${tool} (${toolUseId}) was not recorded: ${cause instanceof Error?cause.message:String(cause)}`);
+   // The report's own fields are unchecked: the stored cause names fields
+   // only, never their values (#5085).
+   const loss=new Error(`Safety result was not recorded: the backend's report was refused (${refusedReport(cause)})`);
    try{await rejectReadResult(toolUseId,tool,loss);}catch(error){if(error!==loss)throw error;}
   })());},
  };
