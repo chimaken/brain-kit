@@ -1273,7 +1273,7 @@ signatures (every public export and the types it is made of)
         meta?: string;
     }
   DiscButton (packages/ui-kit/src/chrome/DiscButton.tsx)
-    const DiscButton: import("react").ForwardRefExoticComponent<DiscButtonProps & import("react").RefAttributes<HTMLButtonElement>>;
+    export function DiscButton(p: DiscButtonProps): import("react").JSX.Element;
   DiscButtonProps (packages/ui-kit/src/chrome/DiscButton.tsx)
     export interface DiscButtonProps {
         name: string;
@@ -1286,6 +1286,7 @@ signatures (every public export and the types it is made of)
         ring?: "pending" | "dashed";
         expanded?: boolean;
         controls?: string;
+        buttonRef?: Ref<HTMLButtonElement>;
         onClick: () => void;
         style?: CSSProperties;
     }

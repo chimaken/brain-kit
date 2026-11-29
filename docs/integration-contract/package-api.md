@@ -6728,6 +6728,6 @@ policy indicator ([D59](../decisions/design-kit/components-and-interactions.md#2
   `ChatProfileFacts`, the same shape, and its DOM is unchanged.
 
 `DiscButtonProps` gains optional `tone: "amber"`, `anchor: "start"`, `badge?`,
-`pip?`, `ring?` (`pending` or `dashed`), `expanded?` and `controls?`, and
-`DiscButton` forwards its button ref. Omitting them draws the existing discs
+`pip?`, `ring?` (`pending` or `dashed`), `expanded?`, `controls?` and
+`buttonRef?` (the button element). `DiscButton` stays a function component. Omitting them draws the existing discs
 unchanged. `IconName` gains `policy-recording` and `policy-restricted`.

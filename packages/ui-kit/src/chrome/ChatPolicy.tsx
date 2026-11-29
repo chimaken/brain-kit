@@ -76,7 +76,7 @@ export const PolicyDisc = forwardRef<HTMLButtonElement, PolicyDiscProps>(functio
   const count = Math.max(0, Math.floor(p.count ?? 0));
   const amber = p.state === "review" || p.state === "recording" || p.state === "restricted";
   return <DiscButton
-    ref={ref}
+    buttonRef={ref}
     name={chatPolicyName(p.state, { count, strict: p.strict })}
     icon={CHAT_POLICY_GLYPH[p.state]}
     tone={amber ? "amber" : "mute"}

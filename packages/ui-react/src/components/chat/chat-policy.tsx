@@ -146,12 +146,17 @@ function useChatPolicyFacts(){
   const allowed=auth==="active"&&state.supported&&(state.status!=="unavailable"||state.reason==="disconnected");
   // A refresh clears records and projection until its first page: keep the
   // last read for this scope, read-only, so rows and marks do not flicker.
-  const retained=useRef<{scope:string;entries:SafetyEvidence[];projection:SafetyHistoryProjection|null}>({scope:"",entries:[],projection:null});
+  const retained=useRef<{scope:string;entries:SafetyEvidence[];projection:SafetyHistoryProjection|null;complete:boolean}>({scope:"",entries:[],projection:null,complete:false});
   const live=useMemo(()=>[...safetyEvidence(state.records).values()],[state.records]);
-  if(retained.current.scope!==scope||!allowed)retained.current={scope,entries:[],projection:null};
-  // Only a complete read replaces it: a refresh's first page can hold an
-  // input without the verdict that resolved it.
-  if(allowed){if(state.status==="ready"||(live.length&&!retained.current.entries.length))retained.current.entries=live;if(state.projection)retained.current.projection=state.projection;}
+  if(retained.current.scope!==scope||!allowed)retained.current={scope,entries:[],projection:null,complete:false};
+  // Once a complete read is held, only another complete read replaces it: a
+  // refresh's first page can hold an input without the verdict that resolved
+  // it. Before then, each page is the best evidence there is.
+  if(allowed){
+    if(state.status==="ready"){retained.current.entries=live;retained.current.complete=true;}
+    else if(!retained.current.complete&&live.length)retained.current.entries=live;
+    if(state.projection)retained.current.projection=state.projection;
+  }
   const entries=allowed?retained.current.entries:[];
   const projection=allowed?(state.projection??retained.current.projection):null;
   // Any delivery still open is recording, including one trusted at admission,

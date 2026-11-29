@@ -273,3 +273,19 @@ test("a step mark keeps its accepted state through a refresh's first page", () =
   act(() => root.stores.safety.setState({ status: "partial", records: { occ_fetch: decided.occ_fetch } }));
   expect(mark().getAttribute("aria-label"), "PARTIAL_PAGE_KEEPS_THE_MARK").toBe("Input accepted by you · Opens chat policy");
 });
+
+test("before any complete read, each page of the first read is shown, so a disconnect mid-read keeps the newest evidence", () => {
+  const first = { occ_fetch: occurrence("occ_fetch", { entry: { kind: "tool", toolUseId: "tool_a" } }) };
+  act(() => root.stores.safety.setState({ supported: true, status: "partial", reason: null, identity: session, normal: false, revision: "9", records: first,
+    capabilities: { ...SAFETY_READ_CAPABILITIES, review: true, readOnlyReason: null }, projection: projection({ unresolvedCount: 1 }) }));
+  const p = mount();
+  p.open();
+  // Page two adds the fetch's verdict and a new input, then the socket drops before the last page.
+  act(() => root.stores.safety.setState({ records: { ...first,
+    verdict_1: { kind: "safe_decision", id: "verdict_1", sequence: "9", observedAt: at, turnId: "voyage", bindingId: "binding_1", occurrenceId: "occ_fetch",
+      detailPruned: false, session, requestId: "req_ogygia", principalId: "odysseus", verdict: "safe", channel: "owner_history" } as SafetyRecord,
+    occ_network: occurrence("occ_network", { source: "egress_connection" }) } }));
+  act(() => root.stores.safety.setState({ status: "unavailable", reason: "disconnected" }));
+  const queue = [...p.view.container.querySelectorAll<HTMLElement>('[data-policy-slot="review"] [data-safety-trigger]')].map(r => r.dataset.safetyTrigger);
+  expect(queue, "FIRST_READ_SHOWS_ITS_NEWEST_PAGE").toEqual(["occ_network"]);
+});

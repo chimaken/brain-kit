@@ -33,14 +33,14 @@ function SafetyMark({entries:currentEntries}:{entries:SafetyEvidence[]}) {
   const supported=useStore(root.stores.safety,s=>s.supported),readReason=useStore(root.stores.safety,s=>s.reason);
   const readStatus=useStore(root.stores.safety,s=>s.status),historyScopeKey=useStore(root.stores.safety,s=>s.historyScopeKey);
   const panel=useChatPolicyPanel();
-  const scope=`${sessionId}\0${root.authLock.epoch()}\0${historyScopeKey}`,held=useRef<{scope:string;entries:SafetyEvidence[]}>({scope,entries:[]});
+  const scope=`${sessionId}\0${root.authLock.epoch()}\0${historyScopeKey}`,held=useRef<{scope:string;entries:SafetyEvidence[];complete:boolean}>({scope,entries:[],complete:false});
   const allowed=auth==="active"&&supported&&(readStatus!=="unavailable"||readReason==="disconnected");
-  if(held.current.scope!==scope||!allowed)held.current={scope,entries:[]};
-  // Only a complete read replaces it: a refresh's first page can hold an
-  // input without the verdict on a later page.
-  if(allowed&&currentEntries.length&&(readStatus==="ready"||!held.current.entries.length))held.current={scope,entries:currentEntries};
-  // A refresh clears records until its first page: keep the mark meanwhile.
-  const entries=allowed?(readStatus==="ready"?currentEntries:held.current.entries.length?held.current.entries:currentEntries):[];
+  if(held.current.scope!==scope||!allowed)held.current={scope,entries:[],complete:false};
+  // Once a complete read is held, only another complete read replaces it: a
+  // refresh's first page can hold an input without the verdict on a later
+  // page. Before then, each page is the best evidence there is.
+  if(allowed&&readStatus==="ready")held.current={scope,entries:currentEntries,complete:true};
+  const entries=allowed?(readStatus==="ready"||!held.current.complete?currentEntries:held.current.entries):[];
   if(!entries.length||auth!=="active")return null;
   // An open input keeps the amber shield-alert (D59 D3), pruned detail or not.
   const unresolved=entries.filter(unresolvedInput).length;

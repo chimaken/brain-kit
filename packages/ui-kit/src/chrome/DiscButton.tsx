@@ -1,4 +1,4 @@
-import { forwardRef, type CSSProperties, type ReactNode } from "react";
+import type { CSSProperties, ReactNode, Ref } from "react";
 
 import { Icon, type IconName } from "../primitives/Icon.js";
 import { accent, color, font } from "../tokens.js";
@@ -64,12 +64,14 @@ export interface DiscButtonProps {
   /** For a disc that opens a panel: `aria-expanded`, `aria-controls` and `aria-haspopup="dialog"`. */
   expanded?: boolean;
   controls?: string;
+  /** The button element, for a consumer that returns focus to it. */
+  buttonRef?: Ref<HTMLButtonElement>;
   onClick: () => void;
   /** Merged onto the button, last, for host positioning. */
   style?: CSSProperties;
 }
 
-export const DiscButton = forwardRef<HTMLButtonElement, DiscButtonProps>(function DiscButton(p, ref) {
+export function DiscButton(p: DiscButtonProps) {
   const anchor = p.anchor ?? "end";
   const ink = p.tone === "ink" ? color.ink : p.tone === "amber" ? accent.amber.ink : color.inkMute;
   const box: CSSProperties = {
@@ -98,7 +100,7 @@ export const DiscButton = forwardRef<HTMLButtonElement, DiscButtonProps>(functio
   const paint: CSSProperties = { color: ink };
   return (
     <button
-      ref={ref}
+      ref={p.buttonRef}
       type="button"
       className="bk-disc"
       data-tone={p.tone ?? "mute"}
@@ -129,7 +131,7 @@ export const DiscButton = forwardRef<HTMLButtonElement, DiscButtonProps>(functio
       </span>
     </button>
   );
-});
+}
 
 /**
  * The right-anchored row the overlay discs share (D52 §8).
