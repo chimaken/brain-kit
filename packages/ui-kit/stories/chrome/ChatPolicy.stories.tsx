@@ -188,7 +188,7 @@ function Panel({ phone, state = "restricted", count = 2, strict }: { phone: bool
       effects={restricted || state === "review" ? <ul style={{ margin: 0, padding: "0 8px 0 26px", font: "400 12px/1.5 'Plus Jakarta Sans',system-ui,sans-serif", color: "var(--bk-color-ink)" }}>
         <li>Recognised outward actions (visible git pushes, GitHub writes, outward tools, and curl or wget sends) ask you first, even ones your policy allows; in a voice turn they are refused.</li>
         <li>Changes to skills, instructions or memory are flagged in the journal.</li>
-        <li>Web access is limited to the untrusted allow-list, sites this chat already contacted, sources you allow sending to while restricted, connections you approve when asked, and hosts named by a read the extraction check approved.</li>
+        <li>Web access is limited to the untrusted allow-list, sites this chat already contacted, sources you allow sending to while restricted, connections you approve when asked, hosts named by a read the extraction check approved, and the host's own model-provider relays.</li>
       </ul> : undefined}
       review={<ReviewQueue />}
       accepted={<div style={{ padding: "0 8px" }}><Disclosure label="3 accepted · 1 from a trusted source · 2 by you"><p style={{ margin: 0 }}>Crew ledger, Ithaca muster roll · accepted by you at 05:58</p></Disclosure></div>}

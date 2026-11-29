@@ -46,13 +46,14 @@ function unknownAttribution(flags:readonly {bindingId:string;toolUseIds:readonly
  * are journaled, and the egress proxy admits the untrusted allow-list, hosts
  * this chat already contacted, a source the owner allows sending to while
  * restricted, a connection the owner approves on its Network card, and a host
- * named by a read the extraction check approved (`prepareTurnEgress`,
+ * named by a read the extraction check approved, plus the host's inference
+ * and provider relays, which never taint (`prepareTurnEgress`,
  * `packages/ui-server/src/brain/turn-egress.ts`).
  */
 const CHAT_RESTRICTION_EFFECTS=[
   "Recognised outward actions (visible git pushes, GitHub writes, outward tools, and curl or wget sends) ask you first, even ones your policy allows; in a voice turn they are refused. An opaque script is not recognised as one.",
   RESTRICTION_EFFECTS[1],
-  "On turns that run through the egress proxy, web access is limited to the untrusted allow-list, sites this chat already contacted, sources you allow sending to while restricted, connections you approve when asked, and hosts named by a read the extraction check approved. Your other web rules still apply."];
+  "On turns that run through the egress proxy, web access is limited to the untrusted allow-list, sites this chat already contacted, sources you allow sending to while restricted, connections you approve when asked, hosts named by a read the extraction check approved, and the host's own model-provider relays. Your other web rules still apply."];
 
 const plural=(n:number,word:string)=>`${n} ${word}${n===1?"":"s"}`;
 
@@ -104,7 +105,7 @@ export function deriveChatPolicy(input:{allowed:boolean;status:SafetyState["stat
   }
   if(p.reasons.includes("capacity"))return {...base,state:"restricted",newChatGuidance:true,reason:"This chat's input history is too large to track completely. Restrictions remain in effect."};
   // Recording is transient; a restriction that accepting cannot lift outranks it.
-  if(p.pendingCount>0||input.openExposure)return {...base,state:"recording",reason:input.openExposure&&!p.pendingCount?"Input is still arriving. This chat stays restricted until delivery is finalized.":"Input is being recorded; new actions remain restricted."};
+  if(p.pendingCount>0||input.openExposure)return {...base,state:"recording",reason:input.openExposure&&!p.pendingCount?(p.restriction==="restricted"?"Input is still arriving. This chat stays restricted until delivery is finalized.":"Input from a trusted source is still arriving. It is recorded when delivery finishes."):"Input is being recorded; new actions remain restricted."};
   if(count>0)return {...base,state:"review",reason:`${count===1?"One input is":`${count} inputs are`} waiting for review.`};
   if(input.normal&&p.restriction==="normal")return {...base,state:"normal",reason:"Every input in this chat is accepted, trusted or refused."};
   return {...base,state:"restricted",reason:"The host reports this chat as restricted."};
@@ -148,10 +149,14 @@ function useChatPolicyFacts(){
   const retained=useRef<{scope:string;entries:SafetyEvidence[];projection:SafetyHistoryProjection|null}>({scope:"",entries:[],projection:null});
   const live=useMemo(()=>[...safetyEvidence(state.records).values()],[state.records]);
   if(retained.current.scope!==scope||!allowed)retained.current={scope,entries:[],projection:null};
-  if(allowed){if(live.length||state.status==="ready")retained.current.entries=live;if(state.projection)retained.current.projection=state.projection;}
+  // Only a complete read replaces it: a refresh's first page can hold an
+  // input without the verdict that resolved it.
+  if(allowed){if(state.status==="ready"||(live.length&&!retained.current.entries.length))retained.current.entries=live;if(state.projection)retained.current.projection=state.projection;}
   const entries=allowed?retained.current.entries:[];
   const projection=allowed?(state.projection??retained.current.projection):null;
-  const openExposure=entries.some(e=>unresolvedInput(e)&&e.exposure==="open");
+  // Any delivery still open is recording, including one trusted at admission,
+  // which the host leaves out of the unresolved count.
+  const openExposure=entries.some(e=>e.exposure==="open"&&!e.decision);
   const derived=deriveChatPolicy({allowed,status:state.status,reason:state.reason,normal:state.normal,projection,openExposure});
   // A failed read the owner can retry offers Refresh even though it shows no
   // evidence, as the transcript's summary did; sign-out, retirement and a

@@ -228,3 +228,26 @@ test("focus moves to the next input and comes back to it after the commit's own 
   act(() => root.stores.safety.setState({ status: "ready", projection: live.projection, records: live.records }));
   expect(document.activeElement, "FOCUS_RETURNS_TO_THE_NEXT_INPUT_AFTER_THE_READ").toBe(next());
 });
+
+test("an open delivery trusted at admission is recording, though the host leaves it out of the count", () => {
+  evidence({ records: { occ_fetch: occurrence("occ_fetch", { exposure: "open", detector: "proxy_input",
+    provenance: { kind: "web_origin", origin: { scheme: "https", host: "harbour.ogygia.example", port: 443 }, verifiedBy: "host_transport" },
+    admission: { trusted: true, ruleId: "ogygia_board", policyHash: "a".repeat(64), trustRevision: "3", collectionRevision: "2" } }) },
+    projection: { unresolvedCount: 0, earliestUnresolvedId: null, restriction: "normal", reasons: [] } });
+  act(() => root.stores.safety.setState({ normal: true }));
+  const p = mount();
+  expect(p.disc().getAttribute("aria-label"), "TRUSTED_OPEN_DELIVERY_IS_RECORDING").toBe("Chat policy: recording input");
+});
+
+test("a refresh's first page does not bring an accepted input back to review", () => {
+  const decided = { occ_fetch: occurrence("occ_fetch", { entry: { kind: "tool", toolUseId: "tool_a" } }),
+    verdict_1: { kind: "safe_decision", id: "verdict_1", sequence: "9", observedAt: at, turnId: "voyage", bindingId: "binding_1", occurrenceId: "occ_fetch",
+      detailPruned: false, session, requestId: "req_ogygia", principalId: "odysseus", verdict: "safe", channel: "owner_history" } as SafetyRecord };
+  evidence({ records: decided, projection: { unresolvedCount: 0, earliestUnresolvedId: null, restriction: "normal", reasons: [] } });
+  const p = mount();
+  p.open();
+  expect(p.view.container.querySelector('[data-policy-slot="review"] [data-safety-trigger]')).toBeNull();
+  // The refresh's first page holds the input but not yet its verdict.
+  act(() => root.stores.safety.setState({ status: "partial", records: { occ_fetch: decided.occ_fetch } }));
+  expect(p.view.container.querySelector('[data-policy-slot="review"] [data-safety-trigger="occ_fetch"]'), "PARTIAL_PAGE_KEEPS_THE_COMPLETE_HISTORY").toBeNull();
+});
