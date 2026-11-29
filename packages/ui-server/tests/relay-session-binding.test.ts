@@ -92,6 +92,75 @@ for (const kind of ["inference", "provider"] as const) for (const releaseAt of [
   }
 });
 
+// A worker's own proxied connection, not a relay (#3763): the new chat's
+// binding commits while the connection is being admitted. Its first snapshot
+// must already carry that binding, or the scope changes under it and the
+// clean session's allowed request is refused as `safety_changed`.
+for (const releaseAt of [0, 1, 2, 3]) test(`a worker connection joins its own session binding at safety read ${releaseAt} (#3763)`, async () => {
+  const root = mkdtempSync(join(tmpdir(), "odysseus-binding-worker-"));
+  const db = createUiDb(join(root, "ui.db")), writer = openSqliteWriter(db), writes = createGovernanceWrites(db, writer);
+  const store = createActivityStore(db, { writer: "odysseus" });
+  const catalog = createSessionCatalog(() => db, undefined, undefined, { writer, governance: writes, pricing: { resolve: () => null }, store });
+  const host = new WsHost({ brainPath: root, catalog, registry: createStaticBackendRegistry([makeFakeBackend({ id: "claude" })], "claude"),
+    isPrincipalAuthorized: () => true, activity: { store, stream: createActivityStream(store), governanceDb: db, governanceWrites: writes } });
+  const authorization = host.coordinator.openAuthorization({ principalId: "odysseus", valid: true, expiresAt: Number.MAX_SAFE_INTEGER });
+  const controller = new AbortController();
+  const turn = { turnId: "voyage", requestId: "voyage-request", principalId: "odysseus", authorization, sessionId: null, startedAt: Date.now(),
+    abortController: controller, queue: [] } as unknown as import("../src/ws/turns").RunningTurn;
+  const channel = writer.channel(probe, undefined); await channel.ready;
+  const gate = new Int32Array(new SharedArrayBuffer(4)), entered = new Int32Array(new SharedArrayBuffer(4)), done = new Int32Array(new SharedArrayBuffer(4));
+  const release = () => { Atomics.store(gate, 0, 1); Atomics.notify(gate, 0); };
+  let held: Promise<unknown> | undefined, marked: Promise<unknown> | undefined, requests = 0, reads: number | undefined;
+  const upstream = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch() { requests++; return new Response("Ithaca"); } });
+  let proxy: Awaited<ReturnType<typeof prepareTurnEgress>> | undefined;
+  try {
+    await writes.safetyBegin({ turnId: "voyage", bindingId: crypto.randomUUID(), sessionId: null, principalId: "odysseus", backendId: "claude", at: 0 });
+    await writes.safetyReady("voyage", "claude", 1);
+    const bridge = await makeBridge(host, turn, { backendId: "claude", promptText: "Check the harbour." });
+    const safety = bridge.admissionSafety!;
+    const original = safety.read.bind(safety);
+    // Counted from the connection's arrival: read 1 is its admission snapshot.
+    safety.read = (...args) => {
+      if (reads !== undefined && ++reads === releaseAt) {
+        release();
+        expect(Atomics.wait(done, 0, 0, 5000), "BINDING_WRITER_COMMITTED_WITHOUT_EVENT_LOOP_PROGRESS").not.toBe("timed-out");
+      }
+      return original(...args);
+    };
+    proxy = await prepareTurnEgress({ policy: resolveGovernancePolicy({ schema_version: 1 }), bridge,
+      controller, turnId: "voyage", sessionId: () => turn.sessionId, model: () => null, profile: "governed", origin: "interactive", governanceDb: db, governanceWrites: writes,
+      record: event => writes.record(event) });
+    held = channel.call("hold", gate, entered);
+    if (Atomics.load(entered, 0) === 0) await Atomics.waitAsync(entered, 0, 0, 5000).value;
+    expect(Atomics.load(entered, 0)).toBe(1);
+    bridge.emit({ type: "session_info", sessionId: "ithaca", isNew: true });
+    marked = channel.call("committed", done);
+    expect(turn.sessionId, "REAL_EMISSION_ANNOUNCES_SESSION_BEFORE_BINDING_COMMITS").toBe("ithaca");
+    if (releaseAt === 0) { release(); await catalog.settled!(); await marked; }
+    reads = 0;
+    // A worker's curl through the turn proxy: an absolute-form HTTP request on its socket.
+    const responsePending = new Promise<{ status: number; body: string }>((resolve, reject) => {
+      const outgoing = request({ socketPath: proxy!.socketPath, path: `${upstream.url.origin}/harbour`, method: "GET", headers: { host: upstream.url.host } }, incoming => {
+        const chunks: Buffer[] = []; incoming.on("data", chunk => chunks.push(chunk)); incoming.on("error", reject);
+        incoming.on("end", () => resolve({ status: incoming.statusCode!, body: Buffer.concat(chunks).toString() }));
+      }); outgoing.on("error", reject); outgoing.end();
+    });
+    // A fixed host reads nothing until the binding commits. The baseline
+    // reaches the controlled read first; this releases a host that waited.
+    const fallback = setTimeout(release, 250);
+    const response = await responsePending;
+    clearTimeout(fallback);
+    await proxy.settled();
+    const egress = db.query("SELECT json_extract(payload,'$.outcome') outcome,json_extract(payload,'$.reason') reason FROM governance_events WHERE kind='egress_connection'").all();
+    expect({ status: response.status, body: response.body, egress }, "WORKER_CONNECTION_JOINS_OWN_BINDING_BEFORE_SNAPSHOT")
+      .toEqual({ status: 200, body: "Ithaca", egress: [{ outcome: "completed", reason: null }] });
+    expect(requests, "EXACTLY_ONE_UPSTREAM_REQUEST_AFTER_OWN_BINDING").toBe(1);
+  } finally {
+    release(); await held?.catch(() => {}); await marked?.catch(() => {}); proxy?.stop(); await proxy?.settled(); upstream.stop(true);
+    authorization.release(); await catalog.settled!(); host.close(); await writer.close(); db.close(); rmSync(root, { recursive: true, force: true });
+  }
+});
+
 async function adverseFixture(kind: "inference" | "provider", finalWait = false) {
   const root = mkdtempSync(join(tmpdir(), "odysseus-binding-adverse-"));
   const db = createUiDb(join(root, "ui.db")), writer = openSqliteWriter(db), writes = createGovernanceWrites(db, writer);
