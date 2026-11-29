@@ -114,7 +114,11 @@ export function createSafetyCollector(db:Database,writes:GovernanceWrites,option
   try{
    for(const name of new Set([tool,operations.get(toolUseId)?.tool]))if(name)
     await options.referenceReads?.observeResult(options.turnId,toolUseId,name,"",false);
-  }catch(observation){return fail(new AggregateError([error,observation],"Reference result uncertainty could not commit"));}
+  }catch(observation){
+   // The stored cause keeps the refusal first, then the observation's failure (#5083).
+   const text=(value:unknown)=>value instanceof Error?value.message:String(value);
+   return fail(new AggregateError([error,observation],`${text(error)}; reference result uncertainty could not commit (${text(observation)})`));
+  }
   return fail(error);
  };
  const collector:NonNullable<BackendBridge["inputSafety"]>={
@@ -238,7 +242,10 @@ export function createSafetyCollector(db:Database,writes:GovernanceWrites,option
       if(last)await writes.safetyOblige(options.turnId,op.id,toolUseId,tool).catch(reopen=>{
        // A reopen that cannot be stored is never silent: the refusal names
        // it, and the chat's durable failure records it as its cause.
-       throw new SafetyUnavailable(`Safety result record was not acknowledged (${error instanceof Error?error.message:String(error)}), and its obligation could not be reopened (${reopen instanceof Error?reopen.message:String(reopen)})`);
+       // The diagnosis comes first and the write error is clipped, so the
+       // 512-byte durable cause always says the obligation was lost.
+       const text=(value:unknown,limit:number)=>(value instanceof Error?value.message:String(value)).slice(0,limit);
+       throw new SafetyUnavailable(`Safety result obligation could not be reopened (${text(reopen,160)}) after its record was not acknowledged (${text(error,160)})`);
       });
       throw error;
      }

@@ -8,7 +8,7 @@ import { safetyResultInput } from "../../ui-backend-pi/src/worker-protocol";
  * turn's result, and its skipped result hooks, are proved in
  * `safety-result-retention.test.ts`; these drive the remaining exits against
  * the real host ledger. Keyless and offline. */
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,10 +17,10 @@ import type {BackendBridge} from "@schlessera/brain-ui-sdk/server";
 import type { Agent } from "@earendil-works/pi-agent-core";
 import { createEffectiveSafety } from "../src/governance/effective-safety";
 import { createUiDb } from "../src/db/client";
-import { openSqliteWriter } from "../src/db/write-worker";
+import { openSqliteWriter, SqliteWriterClosed } from "../src/db/write-worker";
 import { createGovernanceWrites } from "../src/governance/event-writes";
 import { createSafetyCollector } from "../src/governance/safety-collector";
-import { safetyCatalogCreated } from "../src/governance/safety-store";
+import { recoverSafetyRecording, safetyCatalogCreated } from "../src/governance/safety-store";
 import { createPiWorkerRpcDispatcher, type PiWorkerRpc, type PiWorkerRpcContext } from "../../ui-backend-pi/src/worker-rpc";
 import { installPiToolSafety } from "../../ui-backend-pi/src/tool-safety";
 import { createPermissionGate } from "../../ui-backend-pi/src/permission-gate";
@@ -40,20 +40,21 @@ const refusal = (work: Promise<unknown>) => work.then(() => null, (error: unknow
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 
-async function voyage(backendId:"pi"|"claude"="pi") {
+/** `memory`: an in-process store and writer, so the host's own recording log is observable in the test. */
+async function voyage(backendId:"pi"|"claude"="pi", extra: Partial<Parameters<typeof createSafetyCollector>[2]> = {}, memory = false) {
   const root = mkdtempSync(join(tmpdir(), "odysseus-safety-exits-")); roots.push(root);
   const brain = join(root, "brain"); mkdirSync(join(brain, "workspaces/voyage"), { recursive: true });
   writeFileSync(join(brain, "workspaces/voyage/raft.md"), "Sail past the sirens.\n");
-  const db = createUiDb(join(root, "ui.db")), writer = openSqliteWriter(db), writes = createGovernanceWrites(db, writer);
+  const db = createUiDb(memory ? ":memory:" : join(root, "ui.db")), writer = openSqliteWriter(db), writes = createGovernanceWrites(db, writer);
   holdSafetyRecovery(db);
   const bindingId = crypto.randomUUID(), controller = new AbortController();
   await writes.safetyBegin({ turnId: "voyage", bindingId, sessionId: null, principalId: "odysseus", backendId, at: 0 });
   db.exec("INSERT INTO sessions(id,created_at,last_active_at) VALUES('ithaca',0,0); INSERT INTO chat_session_owners(session_id,principal_id,created_at) VALUES('ithaca','odysseus',0)");
   safetyCatalogCreated(db, "ithaca", "odysseus", "voyage"); await writes.bind("voyage", "ithaca");
   const collector = createSafetyCollector(db, writes, { turnId: "voyage", bindingId, backendId, sessionId: () => "ithaca", brainPath: brain,
-    shellProxied: () => false, signal: controller.signal, stop: error => controller.abort(error) });
+    shellProxied: () => false, signal: controller.signal, stop: error => controller.abort(error), ...extra });
   await collector.ready(backendId, 1);
-  return { db, writes, collector, controller, brain, path: join(root, "ui.db"),
+  return { db, writer, writes, collector, controller, brain, path: join(root, "ui.db"),
     /** Resolves once the writer has applied every write sent before it. */
     idle: () => writer.idle(),
     failure: () => (db.query("SELECT failure FROM safety_collections WHERE turn_id='voyage'").get() as { failure: string | null }).failure,
@@ -892,33 +893,121 @@ test("#5077: a terminal write that commits and then rejects leaves the obligatio
 });
 // #5077: a reopen that cannot be stored is named, latched on its own chat only
 // and recorded as the chat's durable cause.
+/**
+ * The host's chat-failure log, the surface the owner sees for a chat's cause:
+ * each "safety recording failed for one chat" line's error message for `turnId`.
+ */
+const chatFailureLog = () => {
+  const lines: string[] = [];
+  const spy = spyOn(process.stderr, "write").mockImplementation(((chunk: unknown) => { lines.push(String(chunk)); return true; }) as never);
+  return {
+    messages: (turnId = "voyage") => lines.flatMap(line => line.split("\n")).flatMap(line => {
+      try { const entry = JSON.parse(line) as { body?: string; attributes?: Record<string, unknown> };
+        return entry.body === "safety recording failed for one chat" && entry.attributes?.["safety.turn_id"] === turnId ? [String(entry.attributes["error.message"])] : []; }
+      catch { return []; } }),
+    restore: () => spy.mockRestore(),
+  };
+};
+/** Commits the real terminal write and its discharge, fills the chat to its obligation limit, then answers with `after`. */
+const crowdedCommit = (f: Voyage, after: () => unknown, beforeFill?: () => Promise<void>) => {
+  const collection = (f.db.query("SELECT id FROM safety_collections WHERE turn_id='voyage'").get() as { id: string }).id;
+  const original = f.writes.record;
+  f.writes.record = async (...args) => {
+    const stored = await original(...args);
+    if (args[0].kind !== "taint_exposure") return stored;
+    await beforeFill?.();
+    // Other admissions take the freed slot and fill the chat to its limit before the reply is handled.
+    const insert = f.db.query("INSERT INTO safety_obligations(id,collection_id,tool_use_id,tool,opened_at) VALUES(?,?,?,?,0)");
+    f.db.transaction(() => { while ((f.db.query("SELECT COUNT(*) n FROM safety_obligations WHERE collection_id=?").get(collection) as { n: number }).n < 2048) insert.run(crypto.randomUUID(), collection, "toolu_crowd", "WebFetch"); })();
+    return after() as never;
+  };
+  return () => { f.writes.record = original; };
+};
 test("#5077: a reopen refused at the obligation limit is recorded as its chat's cause and leaves another chat usable", async () => {
-  const f = await voyage(); try {
+  const f = await voyage("pi", {}, true); const log = chatFailureLog(); try {
     const other = await secondChat(f);
     await f.collector.begin("toolu_scout", "WebFetch", { url: "https://example.com/ithaca" });
-    const collection = (f.db.query("SELECT id FROM safety_collections WHERE turn_id='voyage'").get() as { id: string }).id;
-    const original = f.writes.record;
-    f.writes.record = async (...args) => {
-      const stored = await original(...args);
-      if (args[0].kind !== "taint_exposure") return stored;
-      // Other admissions take the freed slot and fill the chat to its limit before the reply is handled.
-      const insert = f.db.query("INSERT INTO safety_obligations(id,collection_id,tool_use_id,tool,opened_at) VALUES(?,?,?,?,0)");
-      f.db.transaction(() => { while ((f.db.query("SELECT COUNT(*) n FROM safety_obligations WHERE collection_id=?").get(collection) as { n: number }).n < 2048) insert.run(crypto.randomUUID(), collection, "toolu_crowd", "WebFetch"); })();
-      return { error: "reply lost after commit" } as never;
-    };
+    const restore = crowdedCommit(f, () => ({ error: "reply lost after commit" }));
     const refused = await refusal(f.collector.result("toolu_scout", "WebFetch", "Ithaca lies to the west.", true));
-    f.writes.record = original;
-    await f.idle();
+    restore();
     expect(refused?.message, "FAILED_REOPEN_IS_NAMED").toContain("could not be reopened");
-    expect(f.failure()).not.toBeNull();
-    expect(f.cause()?.message, "FAILED_REOPEN_IS_THE_CHATS_DURABLE_CAUSE").toContain("could not be reopened");
+    // The owner reads the chat's cause from the host's recording log (#5083).
+    expect(log.messages().some(message => message.includes("could not be reopened")), "FAILED_REOPEN_IS_THE_CHATS_LOGGED_CAUSE").toBe(true);
     expect(f.writes.recordingAvailable("voyage", "ithaca")).toBe(false);
     // The latch is the chat's alone.
     await other.collector.begin("toolu_loom", "WebFetch", { url: "https://example.com/loom" });
     expect(await refusal(other.collector.result("toolu_loom", "WebFetch", "The shroud is unwoven each night.", true)), "OTHER_CHAT_RESULT_STILL_RECORDS").toBeNull();
-    await f.idle();
     expect(f.writes.recordingAvailable("penelope-turn", "penelope"), "OTHER_CHAT_STAYS_RECORDABLE").toBe(true);
     expect(other.controller.signal.aborted).toBe(false);
+  } finally { log.restore(); await f.close(); }
+});
+// #5083 F9: a later cause reaches the chat even when an earlier one is stored.
+test("#5083: a reopen refusal after an earlier chat failure is still stored on the chat", async () => {
+  const f = await voyage("pi", {}, true); const log = chatFailureLog(); try {
+    await f.collector.begin("toolu_scout", "WebFetch", { url: "https://example.com/ithaca" });
+    // Another result of this turn fails the chat while the terminal reply is pending.
+    const restore = crowdedCommit(f, () => ({ error: "reply lost after commit" }), () => f.writes.safetyFail("voyage", new Error("Odysseus earlier result failure")));
+    await refusal(f.collector.result("toolu_scout", "WebFetch", "Ithaca lies to the west.", true));
+    restore();
+    expect(f.cause()?.message, "EARLIER_CAUSE_STAYS_FIRST").toBe("Odysseus earlier result failure");
+    expect((f.cause()?.later as { message: string }[] | undefined)?.some(cause => cause.message.includes("could not be reopened")), "LATER_REOPEN_CAUSE_IS_STORED").toBe(true);
+    expect(log.messages().some(message => message.includes("could not be reopened"))).toBe(true);
+  } finally { log.restore(); await f.close(); }
+});
+// #5083 F10: an aggregated refusal keeps the reopen diagnosis first.
+test("#5083: a reopen refusal whose reference invalidation also fails keeps the reopen diagnosis in its cause", async () => {
+  const f = await voyage("pi", { referenceReads: { observeResult: async (_turnId: string, _id: string, _tool: string, output: string) => {
+    if (output === "") throw new Error("Odysseus reference invalidation failed"); } } as never }, true);
+  const log = chatFailureLog(); try {
+    await f.collector.begin("toolu_scout", "WebFetch", { url: "https://example.com/ithaca" });
+    const restore = crowdedCommit(f, () => ({ error: "reply lost after commit" }));
+    await refusal(f.collector.result("toolu_scout", "WebFetch", "Ithaca lies to the west.", true));
+    restore();
+    const logged = log.messages();
+    expect(logged.some(message => message.startsWith("Safety result obligation could not be reopened")), "AGGREGATE_KEEPS_THE_REOPEN_DIAGNOSIS_FIRST").toBe(true);
+    expect(logged.some(message => message.includes("reference result uncertainty could not commit"))).toBe(true);
+  } finally { log.restore(); await f.close(); }
+});
+// #5083 F11: a long write error never pushes the diagnosis out of the bounded cause.
+test("#5083: a 600-byte write error still leaves a cause that says the obligation could not be reopened", async () => {
+  const f = await voyage("pi", {}, true); const log = chatFailureLog(); try {
+    await f.collector.begin("toolu_scout", "WebFetch", { url: "https://example.com/ithaca" });
+    const restore = crowdedCommit(f, () => { throw new Error("Odysseus ".repeat(75)); });
+    await refusal(f.collector.result("toolu_scout", "WebFetch", "Ithaca lies to the west.", true));
+    restore();
+    expect(log.messages().some(message => message.length <= 512 && message.includes("could not be reopened")), "BOUNDED_CAUSE_KEEPS_THE_DIAGNOSIS").toBe(true);
+  } finally { log.restore(); await f.close(); }
+});
+// #5083 F8: the worker channel itself closes after committing the discharge.
+test("#5083: a writer that closes after committing the discharge latches the brain in process, and recovery records the cause and restricts the chat", async () => {
+  const f = await voyage(); try {
+    await f.collector.begin("toolu_scout", "WebFetch", { url: "https://example.com/ithaca" });
+    const original = f.writes.record;
+    f.writes.record = async (...args) => {
+      const stored = await original(...args);
+      if (args[0].kind !== "taint_exposure") return stored;
+      // The real channel closes now: the reopen and the failure notice both meet it.
+      await f.writer.close();
+      throw new SqliteWriterClosed();
+    };
+    const refused = await refusal(f.collector.result("toolu_scout", "WebFetch", "Ithaca lies to the west.", true));
+    f.writes.record = original;
+    expect(refused).toBeInstanceOf(Error);
+    // The store took nothing: this process holds the brain-wide latch and its cause.
+    const held = f.writes.recordingStatus();
+    expect(held.latched && held.retained, "CLOSED_STORE_LATCHES_THE_BRAIN_IN_PROCESS").toBe(true);
+    expect(held.cause?.message, "IN_PROCESS_LATCH_NAMES_THE_LOST_OBLIGATION").toContain("could not be reopened");
+    // The store is reachable again: recovery commits the cause and gaps the chat.
+    const writer = openSqliteWriter(f.db), writes = createGovernanceWrites(f.db, writer);
+    try {
+      await writes.safetyEnd("voyage").catch(() => {});
+      recoverSafetyRecording(f.db, { trigger: "owner", actor: "odysseus" });
+      const status = writes.recordingStatus();
+      expect(status.latched).toBe(false);
+      expect(status.lastRecovery?.cause?.message, "RECOVERY_RECORDS_THE_LOST_OBLIGATION_DURABLY").toContain("could not be reopened");
+      expect(writes.safety(null, "ithaca").restriction, "RECOVERY_RESTRICTS_THE_CHAT").toBe("restricted");
+      expect(writes.safety(null, "ithaca").coverage.state).toBe("incomplete");
+    } finally { await writer.close(); }
   } finally { await f.close(); }
 });
 
