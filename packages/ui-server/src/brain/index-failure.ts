@@ -43,7 +43,7 @@ export class IndexUnreadableError extends Error {
   }
 }
 
-export interface IndexFailure {
+interface IndexFailure {
   outcome: "failed" | "index_capacity" | "cancelled";
   cause: string;
 }

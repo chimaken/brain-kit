@@ -113,7 +113,7 @@ const ENVELOPE_COUNTERS = ["total", "added", "updated", "deleted", "unchanged", 
 
 /** How long a published index may stay locked (WAL recovery by another reader) before the probe stops waiting. */
 const INDEX_BUSY_WAIT_MS = 1000;
-const busy = (error: unknown) => /^SQLITE_BUSY/.test(String((error as { code?: unknown } | null)?.code ?? ""));
+const busy = (error: unknown) => String((error as { code?: unknown } | null)?.code ?? "").startsWith("SQLITE_BUSY");
 
 /**
  * Why the published `.brain-index/brain.db` cannot be read, or null when it

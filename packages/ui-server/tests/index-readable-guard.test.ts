@@ -211,12 +211,12 @@ test("a credential a version probe or Git preparation prints never reaches a rec
   expect(receipt!.outcome).toBe("failed");
   expect(JSON.stringify({ receipt, logs, log: indexFailureLog("governed index refresh failed", probe) })).not.toContain(SECRET);
   // Git attribute or configuration preparation fails with worker stderr in its message.
-  const git = Object.assign(new Error(`maintenance Git preparation failed: ${SECRET}`), { code: "EACCES" });
-  const planner = boundaryPlanner({ isolated: () => true, async run() { throw git; } } as unknown as HostBoundary);
+  const gitFailure = Object.assign(new Error(`maintenance Git preparation failed: ${SECRET}`), { code: "EACCES" });
+  const planner = boundaryPlanner({ isolated: () => true, async run() { throw gitFailure; } } as unknown as HostBoundary);
   let batch: IndexUpdateReceipt | undefined;
   await recordIndexUpdate(() => planner.index(brain, undefined, ["notes/crossing.md"]), recorded => { batch = recorded; }).catch(() => {});
   expect(batch!.cause).toBe("index update failed: Error; code EACCES");
-  expect(indexFailureLog("keyed reindex", git)).not.toContain(SECRET);
+  expect(indexFailureLog("keyed reindex", gitFailure)).not.toContain(SECRET);
 });
 
 test.each([["a nonzero exit", { exitCode: 1 }], ["a deadline kill", { exitCode: 0, timedOut: true }]])("an ok answer with %s is no batch success, even over a readable index", async (_, fields) => {
@@ -256,7 +256,7 @@ test("capacity comes from a structured code or class on every path, never from t
   await recordIndexUpdate(() => full.index(brain, undefined, ["notes/crossing.md"]), recorded => { receipt = recorded; }).catch(() => {});
   expect(receipt!.outcome).toBe("index_capacity");
   expect(receipt!.cause).not.toContain(SECRET);
-  expect(indexFailure(new MaintenanceTempBusyError(["application index"], { allowanceBytes: 1, budgetBytes: 1 } as never) as unknown).outcome).toBe("index_capacity");
+  expect(indexFailure(new MaintenanceTempBusyError("maintenance temporary storage is busy", ["application index"], () => true) as unknown).outcome).toBe("index_capacity");
   expect(indexFailure(new Error("database or disk is full: ENOSPC, No space left on device")).outcome).toBe("failed");
   expect(indexFailure(Object.assign(new Error("anything"), { code: "SQLITE_FULL" })).outcome).toBe("index_capacity");
 });
