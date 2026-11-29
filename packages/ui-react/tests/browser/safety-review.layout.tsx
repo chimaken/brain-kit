@@ -88,12 +88,24 @@ async function closePanel(){await userEvent.keyboard('{Escape}');await expect.po
 /** Accept one input with the in-place confirmation, as the owner does, and
  * wait for that verdict's own fresh read. A live update can lower the count
  * before the commit response asks for the read, and a confirmation opened
- * while a read runs closes. */
+ * while a read runs closes. The reviewer also cancels, sending nothing, when
+ * the evidence changes under a review in flight; as the owner would, the
+ * helper then refreshes and accepts once more, and says so if it fails. */
 async function accept(row:HTMLElement,root:BrainUiRoot=ui!){
- const tick=root.stores.safety.getState().refreshTick;
- await userEvent.click(row.querySelector<HTMLElement>('[data-accept]')!);
- await userEvent.click(page.getByRole('button',{name:'Accept this input',exact:true}));
- await expect.poll(()=>root.stores.safety.getState().refreshTick>tick&&root.stores.safety.getState().status==='ready',{timeout:watchdogMs(5000)}).toBe(true);
+ const id=row.dataset.safetyTrigger!;
+ const state=()=>JSON.stringify({row:rowById(id)?.textContent,status:root.stores.safety.getState().status,reason:root.stores.safety.getState().reason,tick:root.stores.safety.getState().refreshTick,unresolved:root.stores.safety.getState().projection?.unresolvedCount});
+ for(let attempt=0;;attempt++){
+  const tick=root.stores.safety.getState().refreshTick;
+  await expect.poll(()=>root.stores.safety.getState().status==='ready'&&!!rowById(id)?.querySelector('[data-accept]'),{timeout:watchdogMs(5000),message:`ACCEPT_AVAILABLE ${state()}`}).toBe(true);
+  await userEvent.click(rowById(id)!.querySelector<HTMLElement>('[data-accept]')!);
+  await userEvent.click(page.getByRole('button',{name:'Accept this input',exact:true}));
+  const settled=()=>root.stores.safety.getState().refreshTick>tick&&root.stores.safety.getState().status==='ready'?'read':/No decision was sent/.test(rowById(id)?.textContent??'')?'cancelled':'';
+  await expect.poll(settled,{timeout:watchdogMs(20000),message:`ACCEPT_GETS_ITS_FRESH_READ ${state()}`}).not.toBe('');
+  if(settled()==='read')return;
+  if(attempt>0)throw new Error(`ACCEPT_CANCELLED_TWICE ${state()}`);
+  // The row's own Refresh clears its result and reads the evidence again.
+  await userEvent.click([...rowById(id)!.querySelectorAll<HTMLElement>('button,[role=button]')].find(b=>b.textContent?.includes('Refresh safety evidence'))!);
+ }
 }
 
 for(const width of [320,1280])for(const theme of ['light','dark'])test(`${width} ${theme}: the panel lists every input, Accept records one verdict, focus moves on, and reload`,async()=>{
