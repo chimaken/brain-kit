@@ -170,7 +170,8 @@ export function brainCommandClass(args: readonly string[]): { credentials: boole
     }
     // Automatic plain index is keyword-only. Provider/flagged operations keep
     // the conservative credentialed exclusive envelope.
-    case "index": return args.length === 1 ? { credentials: false, gate: "shared" } : { credentials: true, gate: "exclusive" };
+    // `--json` only shapes its output (#5086).
+    case "index": return args.slice(1).every(arg => arg === "--json") ? { credentials: false, gate: "shared" } : { credentials: true, gate: "exclusive" };
     case "storage": return args.length === 3 && args[1] === "pack" && args[2] === "--json" ? { credentials: false, gate: "shared" } : { credentials: true, gate: "exclusive" };
     case "search": return { credentials: true, gate: "shared" };
     // A module action runs the module's own code, which may call out.

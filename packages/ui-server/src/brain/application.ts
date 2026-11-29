@@ -14,6 +14,7 @@ import {
 import { BRAIN_LOCK_KEY } from "@schlessera/brain-ui-sdk/server";
 import { createHostBoundary, MAINTENANCE_ENTRY, type HostBoundary } from "./host-boundary.js";
 import { createIndexBatch, IndexFlushError, type IndexBatch } from "./index-batch.js";
+import { IndexUnreadableError, publishedIndexMiss } from "./client.js";
 import { subprocessEnv } from "../config/env.js";
 import { createProtectedTargetCheck, PROTECTED_TARGET_REFUSAL } from "./protected-target.js";
 import { admitHeld, AuthorityHeld, retryHeld, type AuthorityHold } from "./authority-hold.js";
@@ -217,6 +218,9 @@ export function boundaryPlanner(boundary: HostBoundary, options: { afterIndex?: 
       // Markdown has committed: the turn ending or being cancelled does not
       // stop the index refresh that follows it, as in-process indexing never did.
       await run({ op: "index", root, ...(paths ? { paths: [...paths] } : {}) }, "application index", undefined);
+      // An `ok` answer that published no readable index is no index (#5086).
+      const miss = publishedIndexMiss(root);
+      if (miss) throw new IndexUnreadableError(miss, "application index");
       // The worker had no provider key, so new chunks wait for vectors; a
       // credentialed reindex runs once no writer holds the gate.
       options.afterIndex?.();
