@@ -6,7 +6,7 @@
  */
 import { closeSync, fstatSync, lstatSync, openSync, readFileSync, readlinkSync, statSync, constants } from "node:fs";
 import { resolve } from "node:path";
-import { evaluateNamespace, holdsPath, namespaceComplete, parseMountinfo, resolveMount, type MountRow, type NamespaceExposure, type RouteDirectory, type StateRootObservation } from "./namespace-qualification.js";
+import { evaluateNamespace, holdsPath, namespaceComplete, parseMountinfo, resolveMount, type MountRow, type NamespaceExposure, type NamespaceInspector, type NamespaceVerdict, type RouteDirectory, type StateRootObservation } from "./namespace-qualification.js";
 import { workerStepSleep, type WorkerSteps } from "./worker-steps.js";
 
 /** What a launch refused for private state reports, at its top level. */
@@ -147,22 +147,17 @@ function hostRow(path: string, rows: readonly MountRow[]): MountRow {
     return row;
   } finally { closeSync(fd); }
 }
-/** A device number as mountinfo writes it, `major:minor`. */
-const deviceName = (dev: number) => {
-  const high = Math.floor(dev / 2 ** 32), low = dev % 2 ** 32;
-  // glibc's encoding: major in bits 8-19 and 44-63, minor in bits 0-7 and 20-43.
-  const major = (((low >>> 8) & 0xfff) | (high & 0xfffff000)) >>> 0;
-  const minor = ((low & 0xff) | ((((low >>> 12) | (high << 20)) & 0xffffff00) >>> 0)) >>> 0;
-  return `${major}:${minor}`;
-};
 /**
  * A route directory as one descriptor shows it (#5055): opened once with
- * O_PATH|O_NOFOLLOW, its canonical name, mount id, device, owner and mode all
- * come from that descriptor, never from a second lookup of the path. A name
- * that is not that directory itself (a symlink, an alias, another canonical
- * name) or a mount the table no longer holds is `undefined`.
+ * O_PATH|O_NOFOLLOW, its canonical name, mount id, owner and mode all come
+ * from that descriptor, never from a second lookup of the path. The mount is
+ * bound by its id alone: Btrfs reports a subvolume's anonymous device in
+ * fstat but the superblock's in mountinfo (#5059 r1 F2). A name that is not
+ * that directory itself (a symlink, an alias, another canonical name) or a
+ * mount the table does not hold is `undefined`. `row` is the table row the
+ * coordinates came from, for the caller's recheck (F1).
  */
-export function routeDirectory(path: string, rows: readonly MountRow[]): RouteDirectory | undefined {
+export function routeDirectory(path: string, rows: readonly MountRow[]): (RouteDirectory & { row: MountRow }) | undefined {
   let fd: number;
   try { fd = openSync(path, O_PATH | constants.O_NOFOLLOW); } catch { return undefined; }
   try {
@@ -171,10 +166,31 @@ export function routeDirectory(path: string, rows: readonly MountRow[]): RouteDi
     if (!info.isDirectory()) return undefined;
     const id = Number(/^mnt_id:\s*(\d+)$/m.exec(readFileSync(`/proc/self/fdinfo/${fd}`, "utf8"))?.[1]);
     const row = rows.find(candidate => candidate.id === id);
-    if (!row || deviceName(info.dev) !== row.sb) return undefined;
-    return { ...coordinates(path, row), idmapped: row.options.includes("idmapped"), owner: { uid: info.uid, mode: info.mode } };
+    if (!row) return undefined;
+    return { ...coordinates(path, row), idmapped: row.options.includes("idmapped"), owner: { uid: info.uid, mode: info.mode }, row };
   } catch { return undefined; }
   finally { closeSync(fd); }
+}
+/**
+ * The namespace verdict with route proofs held to the host table they were
+ * read against (#5059 r1 F1): routes resolve in one snapshot of the host's
+ * mount table, and an ownership-only verdict stands only if a second read
+ * still holds every row a route used, with the same id, mount point and root.
+ * Otherwise the routes prove nothing and the verdict is the one without them.
+ */
+export function evaluateWithRoutes(rows: readonly MountRow[], roots: readonly StateRootObservation[], workerUids: readonly number[],
+  inspect: Omit<NamespaceInspector, "route">, hostTable: () => readonly MountRow[] | undefined): NamespaceVerdict {
+  const snapshot = hostTable(), used: MountRow[] = [];
+  const route = (path: string) => {
+    const seen = snapshot ? routeDirectory(path, snapshot) : undefined;
+    if (seen) used.push(seen.row);
+    return seen;
+  };
+  const verdict = evaluateNamespace(rows, roots, workerUids, { ...inspect, route });
+  if (verdict.result !== "ownership_only" || !used.length) return verdict;
+  const again = hostTable();
+  const held = again !== undefined && used.every(row => again.some(now => now.id === row.id && now.point === row.point && now.root === row.root));
+  return held ? verdict : evaluateNamespace(rows, roots, workerUids, inspect);
 }
 /** Backing coordinates of a canonical host path inside the host row it resolves into. */
 function coordinates(path: string, row: MountRow): { sb: string; fspath: string } {
@@ -390,7 +406,7 @@ export function* qualifyWorkerNamespaceSteps(pid: number, brain: string, deadlin
     // Observed against the final table, never before it: a root that appears
     // while the sandbox finishes its mounts is judged (#4973 r4 F45).
     const roots = observeStateRoots(registered.flatMap(provider => provider.roots()));
-    const verdict = evaluateNamespace(rows, roots, processUids(pid), {
+    const verdict = evaluateWithRoutes(rows, roots, processUids(pid), {
       owner: path => { try { const info = statSync(path); return { uid: info.uid, mode: info.mode }; } catch { return undefined; } },
       layer: path => {
         try {
@@ -398,11 +414,7 @@ export function* qualifyWorkerNamespaceSteps(pid: number, brain: string, deadlin
           return host ? coordinates(real, hostRow(real, host)) : undefined;
         } catch { return undefined; }
       },
-      route: path => {
-        try { const host = parseMountinfo(readFileSync("/proc/self/mountinfo", "utf8")); return host ? routeDirectory(path, host) : undefined; }
-        catch { return undefined; }
-      },
-    });
+    }, () => { try { return parseMountinfo(readFileSync("/proc/self/mountinfo", "utf8")); } catch { return undefined; } });
     if (verdict.result === "exposed") {
       const { result: _result, ...exposure } = verdict;
       const detail = `WorkerPrivateStateError: ${exposure.setting} is reachable in the worker's namespace at ${exposure.name} (mount ${exposure.row}); remove or mask that mount or alias, or make the state owner-only for a separate worker identity. The next launch is checked again.`;

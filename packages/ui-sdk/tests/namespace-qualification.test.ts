@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { liveDescendantMounts, routeDirectory } from "../src/server/worker-private-state";
+import { evaluateWithRoutes, liveDescendantMounts, routeDirectory } from "../src/server/worker-private-state";
 import { evaluateNamespace, namespaceComplete, overlayLayers, parseMountinfo, resolveMount, WORKER_NAMESPACE_SEAL, type MountRow, type NamespaceInspector, type RouteDirectory, type StateRootObservation } from "../src/server/namespace-qualification";
 
 const cleanups: (() => void)[] = [];
@@ -245,33 +245,82 @@ describe("review round 3 (#4301)", () => {
   });
 });
 
-describe("routeDirectory: one descriptor per route directory (#5055 F3)", () => {
-  const rows = () => parseMountinfo(readFileSync("/proc/self/mountinfo", "utf8"))!;
+describe("routeDirectory: one descriptor per route directory (#5055 F3, #5059 r1)", () => {
+  const hostRows = () => parseMountinfo(readFileSync("/proc/self/mountinfo", "utf8"))!;
+  /** A 0700 directory holding a 0644 database, as the server would leave it. */
   const place = () => {
     const base = mkdtempSync(join(tmpdir(), "odysseus-route-")); cleanups.push(() => rmSync(base, { recursive: true, force: true }));
-    const dir = join(base, "ithaca"); mkdirSync(dir, { mode: 0o700 });
+    const dir = join(base, "ithaca"); mkdirSync(dir, { mode: 0o700 }); fs.chmodSync(dir, 0o700);
+    writeFileSync(join(dir, "ui.db"), "Penelope's loom"); fs.chmodSync(join(dir, "ui.db"), 0o644);
     symlinkSync(dir, join(base, "ogygia")); writeFileSync(join(base, "raft"), "Calypso's raft");
-    return { base: realpathSync(base), dir: join(realpathSync(base), "ithaca") };
+    const real = realpathSync(base);
+    return { base: real, dir: join(real, "ithaca"), file: join(real, "ithaca", "ui.db") };
   };
+  /** The row the kernel opened `path` in, and the backing coordinates it gives, computed here independently. */
+  const expected = (path: string, rows: readonly MountRow[]) => {
+    const fd = fs.openSync(path, 0o10000000 | fs.constants.O_NOFOLLOW);
+    try {
+      const id = Number(/^mnt_id:\s*(\d+)$/m.exec(readFileSync(`/proc/self/fdinfo/${fd}`, "utf8"))?.[1]);
+      const row = rows.find(candidate => candidate.id === id)!;
+      const rest = row.point === "/" ? path : path.slice(row.point.length);
+      return { row, sb: row.sb, fspath: row.root === "/" ? rest : `${row.root}${rest}` };
+    } finally { fs.closeSync(fd); }
+  };
+  /** The worker's view: the directory's filesystem mounted at /w, the root mounted as the host saw it. */
+  const verdictFor = (file: string, tables: (() => readonly MountRow[])) => {
+    const first = tables(), at = expected(join(file, ".."), first);
+    const worker = table(line(1, 0, "0:70", "/newroot", "/", "tmpfs"), line(2, 1, at.sb, at.row.root, "/w", "ext4", "rw"), seal(3, 1));
+    const root: StateRootObservation = { setting: "DB_PATH", path: file, sb: at.sb, fspath: `${at.fspath}/ui.db` };
+    let calls = 0;
+    return evaluateWithRoutes(worker, [root], [21002, 21002, 21002, 21002], {
+      owner: path => { try { const info = fs.statSync(path); return { uid: info.uid, mode: info.mode }; } catch { return undefined; } },
+      layer: () => undefined }, () => calls++ === 0 ? first : tables());
+  };
+
   test("a directory's coordinates, owner and mode come from one open descriptor, never a second lookup of its path", () => {
     const { dir } = place();
-    const table = rows();
+    const rows = hostRows();
+    const known = expected(dir, rows);
     const lookups = [spyOn(fs, "statSync"), spyOn(fs, "lstatSync"), spyOn(fs, "realpathSync")];
     const opens = spyOn(fs, "openSync");
     let seen: RouteDirectory | undefined;
-    try { seen = routeDirectory(dir, table); }
+    try { seen = routeDirectory(dir, rows); }
     finally { for (const spy of lookups) cleanups.push(() => spy.mockRestore()); cleanups.push(() => opens.mockRestore()); }
     expect(lookups.map(spy => spy.mock.calls.length), "F3_NO_SECOND_PATH_LOOKUP").toEqual([0, 0, 0]);
     expect(opens.mock.calls.length, "F3_ONE_DESCRIPTOR").toBe(1);
     const info = fs.lstatSync(dir);
-    expect(seen).toMatchObject({ idmapped: false, owner: { uid: info.uid, mode: info.mode } });
+    expect(seen, "F4_KNOWN_COORDINATES").toMatchObject({ sb: known.sb, fspath: known.fspath, idmapped: false, owner: { uid: info.uid, mode: info.mode } });
   });
+
+  test("the mount is bound by its id: a subvolume-style device mismatch keeps the proof, and ownership_only (F2)", () => {
+    const { dir, file } = place();
+    // Btrfs: fstat shows a subvolume's anonymous device, mountinfo the superblock's.
+    const subvolume = () => hostRows().map(row => ({ ...row, sb: "0:999" }));
+    expect(routeDirectory(dir, subvolume()), "F2_DEVICE_MISMATCH_STILL_PROVEN").toMatchObject({ sb: "0:999" });
+    expect(verdictFor(file, subvolume).result, "F2_SUBVOLUME_ROUTE_RELEASES").toBe("ownership_only");
+  });
+
+  test("a mount that moves between the route's two table reads proves nothing: exposed (F1)", () => {
+    const { file } = place();
+    expect(verdictFor(file, hostRows).result, "UNMOVED_ROUTE_RELEASES").toBe("ownership_only");
+    let reads = 0;
+    const moving = () => { const rows = hostRows(); return reads++ === 0 ? rows : rows.map(row => ({ ...row, point: `${row.point === "/" ? "" : row.point}/moved` })); };
+    expect(verdictFor(file, moving).result, "F1_MOVED_MOUNT_EXPOSED").toBe("exposed");
+  });
+
+  test("an idmapped host row reaches the verdict through routeDirectory: exposed (F3)", () => {
+    const { dir, file } = place();
+    const idmapped = () => hostRows().map(row => ({ ...row, options: [...row.options, "idmapped"] }));
+    expect(routeDirectory(dir, idmapped()), "F3_ROUTE_SEES_IDMAPPED").toMatchObject({ idmapped: true });
+    expect(verdictFor(file, idmapped).result, "F3_IDMAPPED_HOST_ROW_EXPOSED").toBe("exposed");
+  });
+
   test("a symlink, a name through a symlink, or a file is not a route directory", () => {
     const { base } = place();
-    const table = rows();
-    expect(routeDirectory(join(base, "ogygia"), table), "SYMLINK_IS_NOT_A_ROUTE").toBeUndefined();
+    const rows = hostRows();
+    expect(routeDirectory(join(base, "ogygia"), rows), "SYMLINK_IS_NOT_A_ROUTE").toBeUndefined();
     mkdirSync(join(base, "ithaca", "inner"));
-    expect(routeDirectory(join(base, "ogygia", "inner"), table), "NAME_THROUGH_A_SYMLINK_IS_NOT_A_ROUTE").toBeUndefined();
-    expect(routeDirectory(join(base, "raft"), table), "FILE_IS_NOT_A_ROUTE").toBeUndefined();
+    expect(routeDirectory(join(base, "ogygia", "inner"), rows), "NAME_THROUGH_A_SYMLINK_IS_NOT_A_ROUTE").toBeUndefined();
+    expect(routeDirectory(join(base, "raft"), rows), "FILE_IS_NOT_A_ROUTE").toBeUndefined();
   });
 });
