@@ -11,7 +11,7 @@ no configuration option or runtime behavior.
 A Markdown chunk is embedded as `[title] [heading]`, a newline, its optional
 context and then its content. Title, heading and context remain part of the
 input; the ruling does not remove them
-(`chunkTextForEmbedding`, `packages/core/src/lib/chunker.ts:449-456`).
+(`chunkTextForEmbedding`, `packages/core/src/lib/chunker.ts:518-526`).
 
 Incremental indexing matches old chunks by title, heading and content,
 retaining their context and vector when they match
