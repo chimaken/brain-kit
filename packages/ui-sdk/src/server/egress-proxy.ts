@@ -157,6 +157,13 @@ export interface EgressProxyOptions {
    */
   admitted?(destination: { host: string; port: number; method: string; inference: boolean; provider: boolean; managedReference: boolean; connectionId: string; protocol?: string }): unknown;
   /**
+   * Awaited before a worker connection's first admission snapshot, so state
+   * the host is still committing for its own turn, such as its announced
+   * session binding, cannot change the scope under that snapshot (#3763).
+   * A reason refuses the connection; host relays settle in their own wrapper.
+   */
+  settleAdmission?(signal: AbortSignal): Promise<string | null>;
+  /**
    * True while the turn carries a permanent recording gap (#4351). The proxy
    * reads it whenever a card would be raised, Network or outward, before
    * invoking that approval callback, and raises no card while it holds; an
@@ -639,6 +646,14 @@ export async function startEgressProxy(options: EgressProxyOptions) {
     };
     return { pendingRecording, observeUsage, mark, host, dialHost, finish, ownCleanup:lifecycle.ownCleanup, charge, receive, receiveHead, admit, prepare, dispatch, refusal, failure:()=>failure, signal: controller.signal, outcome: () => finalOutcome, reason: () => finalReason, pinned: () => pinned };
   }
+  /** A worker connection joins the host's pending state for its turn before its first snapshot (#3763). */
+  const settleWorker = async (op: { signal: AbortSignal; finish(outcome: EgressRecord["outcome"], reason?: string): void }) => {
+    if (!options.settleAdmission) return true;
+    let refusal: string | null;
+    try { refusal = await options.settleAdmission(op.signal); } catch { refusal = "session_binding_unavailable"; }
+    if (refusal === null) return true;
+    op.finish(refusal === "turn_cancelled" ? "cancelled" : "denied", refusal); return false;
+  };
   server.on("connect", (request, client, head) => {
     client.on("error", () => {});
     let target: URL;
@@ -668,7 +683,7 @@ export async function startEgressProxy(options: EgressProxyOptions) {
           : "HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
     };
     void (async () => {
-      if (!await op.admit() || client.destroyed || !op.prepare().ok) {
+      if (!await settleWorker(op) || !await op.admit() || client.destroyed || !op.prepare().ok) {
         refuseConnect();return;
       }
       for (const pending of op.pendingRecording()) await pending;
@@ -713,7 +728,7 @@ export async function startEgressProxy(options: EgressProxyOptions) {
       else { response.writeHead(403); response.end(); }
     };
     void (async () => {
-      if (!await op.admit() || response.destroyed) { refuse(); return; }
+      if (!await settleWorker(op) || !await op.admit() || response.destroyed) { refuse(); return; }
       for (const pending of op.pendingRecording()) await pending;
       if(!op.receiveHead(`${request.method} ${request.url} HTTP/${request.httpVersion}`,request.rawHeaders).ok){refuse();return;}
       const outgoingHeaders = { ...headers(request), host: target.host, connection: "close" };

@@ -97,6 +97,12 @@ export interface SessionCatalog {
    */
   settled?(): Promise<void>;
   /**
+   * Settles once every catalog write submitted before this call has settled,
+   * never following a write submitted after it: one announcement's own
+   * binding, which another turn's later write cannot extend (#3763).
+   */
+  submitted?(): Promise<void>;
+  /**
    * Record an accepted request and return its revision (#964), or null when
    * none could be assigned. `settled` hears whether it was stored. Never
    * throws: acceptance must not fail a turn.
@@ -389,6 +395,7 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
     saveConversationTask: (principalId, receipt, facts) => submit("conversationTask", principalId, receipt, facts),
     async loadConversation(id, principalId) { await written.tail(); return loadConversation(db(), id, principalId); },
     settled: written.settled,
+    submitted: () => written.tail(),
     accountClaudeUsage(sessionId, backendId, turnId, evidence, resumed, context) {
       let mainCost: number | undefined;
       try {

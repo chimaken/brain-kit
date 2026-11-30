@@ -272,8 +272,11 @@ history adoption and local pending/loss changes advance admission even when the
 global cursor does not. Pending-input overlays and capacity grouping use the
 same retained aliases. The history/review cursor keeps its existing meaning.
 
-A host relay joins its own announced session binding before taking a fresh
-admission snapshot. The wait is bounded and abortable, and a drained catalog
+A host relay, and since #3763 a worker's own proxied connection, joins its
+turn's announced session binding before taking a fresh admission snapshot.
+Without that, a new chat's binding committing between the snapshot and
+dispatch changes the admission scope and refuses a healthy request as
+`safety_changed`. The wait is bounded and abortable, and a drained catalog
 queue alone does not prove that the binding committed. Failed or indeterminate
 binding refuses. This ordering never exempts independent pending input or retries
 a provider request; the final synchronous safety and authority fences still apply.
