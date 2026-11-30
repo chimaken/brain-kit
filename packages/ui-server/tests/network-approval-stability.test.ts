@@ -518,27 +518,27 @@ describe("network approval stability (#4966)", () => {
       // Approve every card raised for the racing clean-session connection(s);
       // neither racer may be refused with `taint_not_allowed` without a card.
       const answered = new Set<string>();
+      const approvals: Array<void | Promise<void>> = [];
       const done = Promise.all([p1, p2]);
       let settled = false;
       void done.then(() => { settled = true; });
-      const deadline = Date.now() + 5_000;
-      while (!settled) {
-        if (Date.now() > deadline) throw new Error("Timed out waiting for racing connections to finish");
+      await waitFor(() => {
         for (const card of h.cards()) {
           if (answered.has(card.toolUseId) || !h.host.coordinator.pendingApprovals.has(card.toolUseId)) continue;
           answered.add(card.toolUseId);
           const latest = h.cards().findLast((c) => c.toolUseId === card.toolUseId)!;
-          await handleToolApproval(h.ctx(), {
+          approvals.push(handleToolApproval(h.ctx(), {
             type: "tool_approval",
             toolUseId: latest.toolUseId,
             turnId: "turn-voyage",
             channel: "card",
             revision: latest.revision,
             networkScope: "once",
-          });
+          }));
         }
-        await Bun.sleep(15);
-      }
+        return settled;
+      }, "racing connections to finish", 5_000);
+      await Promise.all(approvals);
       const [r1, r2] = await done;
       expect(answered.size, "AT_LEAST_ONE_RACER_ASKED_A_CARD").toBeGreaterThanOrEqual(1);
       expect([r1.status, r2.status], "CLEAN_SESSION_RACER_BOTH_SUCCEED_VIA_CARD").toEqual([200, 200]);

@@ -209,7 +209,7 @@ test("a failed turn index update refuses the read, and the next read retries it"
   await hostedTurn(f, "strict", async ({ bridge }) => {
     expect((await apply(bridge, { operation: "write", path: "notes/aeolus.md", content: NOTE("Aeolus", "The bag of winds."), expectedBaseHash: null })).ok).toBe(true);
     const failed = await bridge.awaitIndex!("Bash").then(() => "resolved", (error: Error) => error.message);
-    expect(failed, "A_FAILED_UPDATE_REFUSES_THE_READ").toContain("updating the index failed: the updater stopped");
+    expect(failed, "A_FAILED_UPDATE_REFUSES_THE_READ").toContain("updating the index failed: index update failed: Error");
     await bridge.awaitIndex!("Bash");
     expect(calls, "THE_NEXT_READ_RETRIES_THE_SAME_PATHS").toEqual([["notes/aeolus.md"], ["notes/aeolus.md"]]);
   }, { turnIndexUpdate: async (_tree, paths) => { calls.push([...paths]); if (calls.length === 1) throw new Error("the updater stopped"); } });

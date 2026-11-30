@@ -44,6 +44,7 @@ import { HANDOFF_ENTRY_LABEL, useHandoffEntry } from "../../hooks/use-handoff-en
 import { DraftIndicator } from "./draft-indicator.js";
 import { WorkerHostNotice } from "./worker-host-notice.js";
 import { useSessionProfile } from "../../hooks/use-session-profile.js";
+import { useChatProfileSlot } from "./chat-policy.js";
 import { useLocalWorkStatus, useWorkRestore } from "../../hooks/use-local-work.js";
 
 /** The hint when the work context could not be written to this device (#1014). */
@@ -286,6 +287,20 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
   const profilesSupported = useConnectionStore(s => s.sessionProfiles);
   const profileEpoch = useConnectionStore(s => s.profileEpoch);
   const sessionProfile = useSessionProfile(sessionId, draftId, wsStatus === "connected", isStreaming, profilesSupported, profileEpoch);
+  // The chat policy panel draws these facts (D59 P5) from this one instance:
+  // no second read and no second save path.
+  const profileSlot = useChatProfileSlot();
+  const publishProfile = profileSlot?.publish;
+  const profileActions = useRef(sessionProfile);
+  profileActions.current = sessionProfile;
+  const { onProfile: _onProfile, ...profileFacts } = sessionProfile.chat;
+  const profileKey = JSON.stringify(profileFacts);
+  useEffect(() => {
+    if (!publishProfile) return;
+    const facts = JSON.parse(profileKey) as Omit<typeof sessionProfile.chat, "onProfile">;
+    publishProfile({ chat: { ...facts, onProfile: preference => profileActions.current.chat.onProfile?.(preference) }, refresh: () => profileActions.current.refresh() });
+  }, [publishProfile, profileKey]);
+  useEffect(() => () => publishProfile?.(null), [publishProfile]);
   const chatRequestAck = useConnectionStore((s) => s.chatRequestAck);
   const followUpQueue = useConnectionStore((s) => s.followUpQueue);
   const vpnStatus = useConnectionStore((s) => s.vpnStatus);
@@ -1155,7 +1170,7 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
           blockedWhy={
             wsStatus === "connected" && outgoingFull !== null && restorePhase === null && !sessionProfile.saving && !sessionProfile.awaitingDraftFacts ? `${outgoingFull.limit} messages waiting · your text stays here`
               : wsStatus === "connected" && sessionProfile.saving ? "saving this chat profile · your draft is kept"
-              : wsStatus === "connected" && sessionProfile.awaitingDraftFacts ? "waiting for this chat profile · reopen the model picker to retry"
+              : wsStatus === "connected" && sessionProfile.awaitingDraftFacts ? "waiting for this chat profile · open chat policy to retry"
               : wsStatus === "connected" && restorePhase !== null
               ? `${restorePhase === "failed" ? "this conversation could not be restored" : "restoring this conversation"} · your draft is kept`
               : wsStatus === "connected" ? undefined : `${connectionIssue === "capacity" ? "the host is full" : connectionIssue === "refused" ? "the host refused the connection" : "needs the host"} · your draft is kept`
@@ -1191,7 +1206,6 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
           uploadNotice={closedUploads?.length ? uploadNoticeCopy(closedUploads) : undefined}
           onDismissUploadNotice={() => root.localWork?.restore.setState((s) => ({ uploads: (s.uploads ?? []).filter((u) => !closedUploadsFor(u)) }))}
           attachErrors={attachErrors}
-          chatProfile={sessionProfile.chat}
           provider={
             showProviderPicker
               ? {
@@ -1249,7 +1263,7 @@ export const Composer = memo(function Composer({ send, handle }: { send: (msg: C
           onEscape={() => setPaletteDismissed(true)}
           onRemoveAttachment={removeAttachment}
           onDismissErrors={() => setAttachErrors([])}
-          onProviderToggle={() => { if (!providerMenuOpen) sessionProfile.refresh(); setProviderMenuOpen((v) => !v); }}
+          onProviderToggle={() => setProviderMenuOpen((v) => !v)}
           onProviderSelect={(id) => {
             if (providerLocked) return;
             setSelectedProvider(id);

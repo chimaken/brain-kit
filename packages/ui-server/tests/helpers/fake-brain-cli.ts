@@ -17,6 +17,21 @@ import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { MIN_BRAIN_CLI_VERSION } from "../../src/brain/client.js";
 
+/** The `brain index --json` success envelope a fake answers with: every documented counter (#5088). */
+export const FAKE_INDEX_ENVELOPE = { total: 1, added: 1, updated: 0, deleted: 0, unchanged: 0, chunks: 1, embeddings: 0, assets: 0, graphMs: 0, graphNodes: 0 };
+
+/**
+ * Script source for a fake's `index` answer: it publishes a readable index
+ * (a SQLite file with the host reader's `index_metadata` and a `documents` table) under the worker's `BRAIN_ROOT`,
+ * as a real run does, and prints the success envelope (#5086, #5088).
+ */
+export const FAKE_INDEX_SOURCE = `{ const { mkdirSync } = await import("node:fs"); const { Database } = await import("bun:sqlite");
+  const dir = (process.env.BRAIN_ROOT ?? ".") + "/.brain-index"; mkdirSync(dir, { recursive: true });
+  const db = new Database(dir + "/brain.db", { create: true });
+  db.run("CREATE TABLE IF NOT EXISTS index_metadata (key TEXT PRIMARY KEY, value TEXT)"); db.run("INSERT OR REPLACE INTO index_metadata VALUES ('schema_version', '17')");
+  db.run("CREATE TABLE IF NOT EXISTS documents (path TEXT, content TEXT)"); db.close();
+  console.log(${JSON.stringify(JSON.stringify(FAKE_INDEX_ENVELOPE))}); }`;
+
 /** The real CLI the `real` mode imports. */
 export const CORE_CLI_ENTRY = resolve(import.meta.dir, "../../../core/src/cli/brain.ts");
 

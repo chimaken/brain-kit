@@ -288,7 +288,31 @@ governed post-turn index update, including the separate credentialed vector refr
 `index_update` Activity event for each causing turn. Its payload contains an
 opaque `generation`, `durationMs` and `outcome` (`complete`, `failed`, `cancelled` or
 `index_capacity`); failures also carry a bounded `cause`. A retry is a new
-update with a new generation. Revert and Undo updates use their own journal turn IDs. Shutdown records a cancelled generation for queued refreshes that never start. Tool child spans carry the causing session and retain receipts that arrive before the backend root span. Owner API/stream records retain the receipt spans and events; `query_activity` omits host receipt spans and lifecycle diagnostics from its model-facing projection. These host receipts never enter provider history.
+update with a new generation. In the governed post-turn refresh and the
+other updates that run `brain index --json` through the host's brain client
+(the credentialed vector refresh, the owner's index request), a run that exits
+0 but leaves no readable index (no success envelope carrying every documented
+`brain index --json` counter as a number, or no published
+`.brain-index/brain.db` that is a regular file which opens read-only and
+answers a `documents` query) is run once more within the same update, then
+reports `failed`. Every index receipt's `cause`, on every path, is composed
+from structured facts only: the failed check, the exit code, the raw output
+byte lengths, and at most one error code from a fixed allowlist (any other
+code reads `unknown`), or the error's type and first-party failure class. No
+exception text and no CLI output enters a receipt or an index warning log. A
+nonzero exit is recorded the same way. `index_capacity` follows only from a
+structured code or class: a capacity code (`SQLITE_FULL`, `ENOSPC`, `EDQUOT`)
+the run or its maintenance worker reported, or the `worker_state_busy` /
+`worker_state_exceeded` class of an admission or allowance refusal. A
+published index is readable when it opens read-only with a supported
+`schema_version` in `index_metadata` and its `documents` table answers a one-row
+read; a lock held by another connection is waited out briefly. An application
+batch succeeds only when its worker exits 0 within its deadline, answers `ok`,
+and the published index is readable; otherwise it reports `failed` the same
+way, with the worker's exit code and byte lengths, without the retry
+(additive in 0.45.0, #5086, #5088).
+The owner's own `POST /brain/index` still returns a failed run's stderr in its
+error body. Revert and Undo updates use their own journal turn IDs. Shutdown records a cancelled generation for queued refreshes that never start. Tool child spans carry the causing session and retain receipts that arrive before the backend root span. Owner API/stream records retain the receipt spans and events; `query_activity` omits host receipt spans and lifecycle diagnostics from its model-facing projection. These host receipts never enter provider history.
 
 An ordinary governed writer keeps direct in-worker `brain index`. Each
 observation also measures current index-family and publication-copy size from
@@ -306,7 +330,8 @@ Host index writers remain independently bounded by maintenance temporary storage
 and output staging (256 MiB per command by default, with their existing
 configured aggregate budgets). Writes beyond a worker allowance return
 `ENOSPC`; unavailable admission returns `worker_state_busy`. An update that
-reports either condition has the named receipt outcome `index_capacity`.
+reports either condition, as its structured code or class, has the named
+receipt outcome `index_capacity`.
 Committed Markdown remains authoritative, and pending application paths stay
 queued for the next retry. This restriction supersedes new index-version
 listing under #2873, with the maintainer's approval on #4302 (2026-11-20).
@@ -926,7 +951,9 @@ before it is refused: `toolName: "Network"`, `kind: "command"`, `input` of
 new card kind or variant is added. An allowed connection records
 `egress_connection` as any admitted one does; a declined one records
 `egress_connection` with `reason: "taint_not_approved"` and the existing
-`egress_denial` with `reason: "taint_allowlist"`. A turn stopped while the card
+`egress_denial` with `reason: "taint_allowlist"`. On a turn with a permanent
+recording gap no card is raised: the connection records `egress_connection`
+with `reason: "recording_gap"` (#4351). A turn stopped while the card
 is pending records the connection as `cancelled` with `turn_cancelled`, as any
 connection its turn stops. Voice turns refuse without a request, as before,
 with `reason: "taint_not_allowed"`.
@@ -1259,6 +1286,48 @@ refuses that governed or strict turn with `PRIVATE_STATE_UNVERIFIED` and failure
 class `private_state_unverified`; status advertises no strict fallback. The next
 check recovers automatically once verification succeeds. Direct host reads and
 native checkpoint operations retain their existing checks.
+The additive `private_state_exposed` reason (#4301) means a launched worker's
+own mount table made host private state reachable: a state root, a directory
+above one or part of one is live at a name the launch's UID can open. The host
+reads that table while the sandbox's start gate is closed, so the payload never
+runs; the launch function throws a typed refusal with that reason. Agent
+workers and asynchronous maintenance and transport launches are qualified;
+synchronous maintenance (`runMaintenanceWorkerSync`) is not: it runs the
+brain's registered alias walk itself before it spawns, and refuses with the
+walk's own typed reason. Within one loaded SDK, a warm admission walks each registered layout once;
+a retried, repeated or refreshed launch walks again (the admission's first
+synchronous launch redeems a one-shot receipt the admission's passing walk
+left on its startup view, for the same brain and layouts only) (its qualification is
+tracked separately). A qualification refuses
+only that launch, and the turn whose admission probe it was, for governed and
+strict alike; status advertises no strict fallback for it. Nothing is stored:
+the next launch is qualified again, so removing or masking the alias clears it
+with no restart. Owner-only state that the sandbox's UIDs do not own is reported,
+not refused. An exposure never refuses boot.
+The authenticated `governed` status gains an optional `stateBoundary` object
+(#4301): `{ mode: "boundary" | "walk", reason?, checkedAt, lastRefusal?: { at,
+reason, path? }, ownershipOnly?: string[] }`. `mode: "walk"` means turn
+admission runs the full alias walk, as every host does today; `checkedAt` is
+the last admission check in epoch milliseconds, or `null` before the first.
+`lastRefusal` is the last launch this process refused for private state, with
+the live name in `path`; `ownershipOnly` lists live names reported but
+released because the sandbox's UIDs cannot open them. Both are diagnostics read
+by nothing but status. The optional authenticated status field
+`runtime.privateStateLastExposure` retains the last refused launch across
+restart: `{ at, reason: "private_state_exposed", setting, path, row, scope:
+"launch" }`, where `path` is the live name and `row` the mount row. It is
+written off the launch path; a failed write never changes a launch.
+`runtime.operationalStateLastFailure` keeps its type and meaning: an exposure is
+never written to it. The optional authenticated status field
+`runtime.unqualifiedLaunches` counts launches that ran without launch
+qualification: masked launches whose brain has no private-state layout
+registered in this process (a backend or library used on its own), and every
+synchronous maintenance launch whose brain has a layout or that masks
+(`site: "synchronous-maintenance"`), which walks instead: `{ count, last?: { at, site: "agent" | "maintenance" | "transport" |
+"synchronous-maintenance", brain } }`. It is absent while there are none. The
+host's diagnostic log gets a WARN line naming the launch site and brain the
+first time each site and brain is seen in a process; with no host log, one JSON
+line goes to stderr instead. A skip is never silent.
 The authenticated status field `runtime.operationalStateLastFailure` retains
 the last incomplete check across recovery and restart: `{ at,
 errorClass: "OperationalStateAliasVerificationUnavailable", callSite:

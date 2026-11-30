@@ -63,8 +63,10 @@ test("host completion cannot settle while final native deletion is still pending
 });
 
 test("plain automatic keyword index is credential-free/shared; flagged operations stay exclusive", () => {
-  expect(brainCommandClass(["index"]),"PLAIN_INDEX_USES_EXISTING_UNCREDENTIALED_SHARED_RULE").toEqual({credentials:false,gate:"shared"});
-  for(const args of [["index","--embeddings"],["index","--on-commit"],["index","--force"],["index","--unknown"],["index","--json"]])
+  // `--json` only shapes the output the host reads to judge the run (#5086).
+  for(const args of [["index"],["index","--json"]])
+    expect(brainCommandClass(args),"PLAIN_INDEX_USES_EXISTING_UNCREDENTIALED_SHARED_RULE").toEqual({credentials:false,gate:"shared"});
+  for(const args of [["index","--embeddings"],["index","--on-commit"],["index","--force"],["index","--unknown"],["index","--json","--force"]])
     expect(brainCommandClass(args),"FLAGGED_INDEX_PRESERVES_CREDENTIAL_EXCLUSIVE_BOUNDARY").toEqual({credentials:true,gate:"exclusive"});
 });
 test("a known passing maintenance probe never waits for unrelated maintenance output ownership", async () => {

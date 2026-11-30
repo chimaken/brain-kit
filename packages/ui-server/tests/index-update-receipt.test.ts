@@ -16,7 +16,7 @@ test("one receipt per index update carries generation, duration and outcome for 
   expect(await batch.barrier().then(() => null, error => error)).toBeInstanceOf(IndexFlushError);
   failure = undefined; await batch.barrier();
   expect(receipts.map(entry => [entry.receipt.outcome, entry.turns]), "ONE_INDEX_RECEIPT_PER_UPDATE").toEqual([["complete", ["voyage", "return"]], ["failed", ["voyage"]], ["complete", ["voyage"]]]);
-  expect(receipts[1]?.receipt.cause).toBe("index writer failed");
+  expect(receipts[1]?.receipt.cause).toBe("index update failed: Error");
   expect(new Set(receipts.map(entry => entry.receipt.generation)).size, "INDEX_GENERATIONS_UNIQUE").toBe(3);
   expect(receipts.map(entry => typeof entry.receipt.durationMs)).toEqual(["number", "number", "number"]);
   expect(receipts.filter(entry => entry.receipt.durationMs < 0)).toEqual([]);
@@ -48,7 +48,7 @@ test("shutdown cancellation is recorded before the credentialed refresh suppress
   const refresh = credentialedIndexRefresh({ async index() { closing.abort(shutdown); throw closing.signal.reason; }, cancellation: [closing.signal], receipt: receipt => receipts.push(receipt), report: error => reported.push(error) });
   refresh(["voyage"]); await refresh.idle();
   expect(receipts.map(receipt => receipt.outcome), "CANCELLED_INDEX_NEVER_REPORTED_COMPLETE").toEqual(["cancelled"]);
-  expect(receipts[0]?.cause).toBe("Server shutting down"); expect(reported).toEqual([]);
+  expect(receipts[0]?.cause).toBe("index update cancelled"); expect(reported).toEqual([]);
 });
 
 test("each separate credentialed update keeps causing turns and its own failure receipt", async () => {
@@ -65,7 +65,7 @@ test("each separate credentialed update keeps causing turns and its own failure 
     release.resolve(); await refresh.idle();
     expect(receipts.map(entry => [entry.receipt.outcome, entry.turns]), "CREDENTIALED_UPDATE_HAS_SEPARATE_CORRELATED_RECEIPT").toEqual([["complete", ["voyage"]], ["complete", ["return"]], ["failed", ["voyage"]], ["complete", ["return"]]]);
     expect(new Set(receipts.map(entry => entry.receipt.generation)).size).toBe(4);
-    expect(receipts[2]?.receipt.cause).toBe("vector indexing failed"); expect(failures).toHaveLength(1);
+    expect(receipts[2]?.receipt.cause).toBe("index update failed: Error"); expect(failures).toHaveLength(1);
   } finally { release.resolve(); await batch.idle(); await refresh.idle(); }
 });
 

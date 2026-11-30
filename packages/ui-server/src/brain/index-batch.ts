@@ -1,5 +1,6 @@
 import { observeDiagnostic } from "@schlessera/brain-ui-sdk/internal";
 import type { ActivityTurnOpenSubPhase } from "@schlessera/brain-ui-sdk/protocol";
+import { indexFailure } from "./index-failure.js";
 import { recordIndexUpdate, type IndexUpdateReceipt } from "./index-update-receipt.js";
 /**
  * Deferred, batched index updates after host applications (#2835).
@@ -89,7 +90,8 @@ export function createIndexBatch(options: {
       return options.receipt?.(receipt, [...new Set(batch.flatMap(entry => entry.turnId ? [entry.turnId] : []))]);
     }, options.cancellation); }
     catch (error) {
-      const indexError = error instanceof Error ? error.message : String(error);
+      // What the batch says about its failure is the receipt's sanitized cause (#5088).
+      const indexError = indexFailure(error, options.cancellation).cause;
       for (const entry of batch) if (!entry.failed) { entry.failed = true; report(entry, { paths: entry.paths, indexed: false, indexError }); }
       throw new IndexFlushError(paths, indexError);
     }

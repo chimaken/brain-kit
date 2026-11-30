@@ -1,24 +1,34 @@
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, ReactNode, Ref } from "react";
 
 import { Icon, type IconName } from "../primitives/Icon.js";
-import { color, font } from "../tokens.js";
+import { accent, color, font } from "../tokens.js";
 
 /**
  * The overlay disc: a 32px paint inside a 44px button (D52 §7).
  *
- * It draws transcript controls (Search, New chat and scroll-to-latest) and
- * overlay dismissal controls. Rail rows, pills and chips have their own
- * components.
+ * It draws transcript controls (Search, New chat, scroll-to-latest and the
+ * chat policy disc, D59) and overlay dismissal controls. Rail rows, pills and
+ * chips have their own components.
  *
  * **The paint is not the target.** The button is a 44px box; the disc is
  * painted inside it. `anchor="end"` (the default) puts the paint against the
  * box's right edge, so the box reaches 12px left and 6px up and down but not
  * right, and never sits over a classic scrollbar. `anchor="center"` centres
- * the paint, reaching 6px on every side.
+ * the paint, reaching 6px on every side. `anchor="start"` mirrors `end`: the
+ * paint sits against the box's left edge, the box reaches 12px right, and the
+ * label expands rightward (the chat policy disc, top-left, D59).
  *
  * **Tone is rest ink.** `ink` marks the primary action (New chat); `mute`
  * the secondary one (Search) and the navigation aid (scroll-to-latest). The
  * fill, edge and shadow are the same in both, so the discs read as one family.
+ * `amber` is a state colour for the chat policy disc, which never relies on it
+ * alone: its glyph changes shape with the state.
+ *
+ * **Marks on the paint** print state at rest, as D22 requires: `badge` is a
+ * short count over the glyph's top-right, `pip` a small glyph over its
+ * bottom-right, and `ring` a pending pulse (static under reduced motion) or a
+ * dashed edge for an unknown state. All are `aria-hidden`: `name` carries
+ * the same facts in words.
  *
  * **The label is the act's name, never its state, effect or cost.** With a
  * pointer hovering or keyboard focus on it, the disc expands leftward into a
@@ -41,10 +51,21 @@ export interface DiscButtonProps {
   /** The accessible name, in every state. */
   name: string;
   icon: IconName;
-  tone?: "ink" | "mute";
+  tone?: "ink" | "mute" | "amber";
   /** The word the disc expands to on hover and keyboard focus. */
   label?: string;
-  anchor?: "end" | "center";
+  anchor?: "end" | "center" | "start";
+  /** A short count printed over the glyph, at rest. */
+  badge?: string;
+  /** A small secondary glyph over the glyph's bottom-right, at rest. */
+  pip?: IconName;
+  /** `pending` pulses (static under reduced motion); `dashed` draws a dashed edge. */
+  ring?: "pending" | "dashed";
+  /** For a disc that opens a panel: `aria-expanded`, `aria-controls` and `aria-haspopup="dialog"`. */
+  expanded?: boolean;
+  controls?: string;
+  /** The button element, for a consumer that returns focus to it. */
+  buttonRef?: Ref<HTMLButtonElement>;
   onClick: () => void;
   /** Merged onto the button, last, for host positioning. */
   style?: CSSProperties;
@@ -52,7 +73,7 @@ export interface DiscButtonProps {
 
 export function DiscButton(p: DiscButtonProps) {
   const anchor = p.anchor ?? "end";
-  const ink = p.tone === "ink" ? color.ink : color.inkMute;
+  const ink = p.tone === "ink" ? color.ink : p.tone === "amber" ? accent.amber.ink : color.inkMute;
   const box: CSSProperties = {
     // A button's UA font, border and padding are not the kit's.
     appearance: "none",
@@ -63,12 +84,12 @@ export function DiscButton(p: DiscButtonProps) {
     color: ink,
     display: "inline-flex",
     alignItems: "center",
-    justifyContent: anchor === "end" ? "flex-end" : "center",
+    justifyContent: anchor === "end" ? "flex-end" : anchor === "start" ? "flex-start" : "center",
     flex: "none",
     boxSizing: "border-box",
     height: 44,
     minWidth: 44,
-    padding: anchor === "end" ? "0 0 0 12px" : "0 6px",
+    padding: anchor === "end" ? "0 0 0 12px" : anchor === "start" ? "0 12px 0 0" : "0 6px",
     cursor: "pointer",
     WebkitTapHighlightColor: "transparent",
     ...p.style,
@@ -79,16 +100,25 @@ export function DiscButton(p: DiscButtonProps) {
   const paint: CSSProperties = { color: ink };
   return (
     <button
+      ref={p.buttonRef}
       type="button"
       className="bk-disc"
       data-tone={p.tone ?? "mute"}
+      data-ring={p.ring}
       aria-label={p.name}
+      aria-haspopup={p.expanded === undefined ? undefined : "dialog"}
+      aria-expanded={p.expanded}
+      aria-controls={p.controls}
       title={p.label ? undefined : p.name}
       onClick={p.onClick}
       style={box}
     >
       <span className="bk-disc-paint" style={paint}>
-        <Icon icon={p.icon} size={16} color={ink} />
+        <span className="bk-disc-glyph">
+          <Icon icon={p.icon} size={16} color={ink} />
+          {p.badge ? <span className="bk-disc-badge" aria-hidden="true">{p.badge}</span> : null}
+          {p.pip ? <span className="bk-disc-pip" aria-hidden="true"><Icon icon={p.pip} size={8} /></span> : null}
+        </span>
         {p.label ? (
           <span
             className="bk-disc-label"
