@@ -115,7 +115,7 @@ async function openScopeHarness() {
 
   const openTurn = async (options: {
     turnId: string;
-    sessionId: string;
+    sessionId: string | null;
     origin?: "interactive" | "voice";
     policy?: GovernancePolicyInput;
     createSession?: boolean;
@@ -143,7 +143,7 @@ async function openScopeHarness() {
       promptText: "Odysseus sails.",
       backendId: backend.id,
     });
-    if (options.createSession) {
+    if (options.createSession && options.sessionId) {
       bridge.emit({ type: "session_info", sessionId: options.sessionId, isNew: true });
       turn.sessionId = options.sessionId;
       await catalog.settled!();
@@ -191,7 +191,7 @@ async function openScopeHarness() {
     };
   };
 
-  const addTaint = (turnId: string, sessionId: string, source: "web_fetch" | "staged_share" | "chat_attachment") =>
+  const addTaint = (turnId: string, sessionId: string | null, source: "web_fetch" | "staged_share" | "chat_attachment") =>
     writes.firstTaint({
       turnId,
       sessionId,
@@ -816,6 +816,22 @@ describe("network approval scopes (#3595)", () => {
       await waitFor(() => h.cards().length > beforeSecond, "later connection asks after new class");
       await h.approve(h.cards().at(-1)!, "once");
       expect((await later).status, "LATER_CONNECTION_REASKS_AND_COMPLETES").toBe(200);
+
+      // Unbound turn (no persisted sessions row yet) must advertise ["once"] only, never origin/session (#3595).
+      const unbound = await h.openTurn({ turnId: "t-unbound", sessionId: null, createSession: false });
+      try {
+        await h.addTaint("t-unbound", null, "web_fetch");
+        await h.writer.idle();
+        const beforeUnbound = h.cards().length;
+        const unboundReq = fetchViaProxy(unbound.egress.socketPath, new URL("/unbound", island.url));
+        await waitFor(() => h.cards().length > beforeUnbound, "unbound turn card raised");
+        const unboundCard = h.cards().at(-1)!;
+        expect(unboundCard.network?.scopes, "UNBOUND_TURN_ADVERTISES_ONCE_ONLY").toEqual(["once"]);
+        await h.approve(unboundCard, "once");
+        expect((await unboundReq).status, "UNBOUND_TURN_ONCE_SUCCEEDS").toBe(200);
+      } finally {
+        await unbound.stop();
+      }
     } finally {
       releaseChunk();
       await t1.stop();

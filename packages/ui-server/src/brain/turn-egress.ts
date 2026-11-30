@@ -356,10 +356,16 @@ export async function prepareTurnEgress(options: {
         writes?.recordingAvailable?.(options.turnId, options.sessionId(),excludedPending) ?? safety?.recordingAvailable,callGeneration]);
       approvalMarkers.set(key,{version,marker}); return marker;
     };
+  const hasPersistedGrantTarget = (): boolean => {
+    if (!db || !(options.governanceWrites?.record ?? options.record)) return false;
+    const sid = options.sessionId();
+    return Boolean(sid && db.query("SELECT 1 FROM sessions WHERE id=?").get(sid));
+  };
   const computeCardRevision = (
     destination: { host: string; port: number; method: string; protocol: string; managedReference: boolean },
     projection: ReturnType<typeof safetyProjection>,
-    classes: readonly string[]
+    classes: readonly string[],
+    canPersistGrant = hasPersistedGrantTarget()
   ): string => {
     const origin = canonicalNetworkOrigin(destination);
     const nonPendingReasons = projection.reasons.filter((r) => r !== "recording_pending" && r !== "unresolved").sort();
@@ -371,6 +377,7 @@ export async function prepareTurnEgress(options: {
         classes,
         projection.coverage.state,
         nonPendingReasons,
+        canPersistGrant,
       ]))
       .digest("hex")
       .slice(0, 16);
@@ -398,8 +405,8 @@ export async function prepareTurnEgress(options: {
     let currentRev = computeCardRevision(destination, currentProj, currentClasses);
     let suspended = readSuspended(currentClasses);
     const initialSafety = options.bridge.admissionSafety?.read();
-    const offeredScopes = (proj: ReturnType<typeof safetyProjection>): NetworkApprovalScope[] =>
-      origin.managedReference || proj.coverage.state !== "complete" ? ["once"] : ["once", "origin", "session"];
+    const offeredScopes = (proj: ReturnType<typeof safetyProjection>, canPersistGrant = hasPersistedGrantTarget()): NetworkApprovalScope[] =>
+      origin.managedReference || proj.coverage.state !== "complete" || !canPersistGrant ? ["once"] : ["once", "origin", "session"];
     const buildOffer = (classes: readonly string[], susp: ReturnType<typeof readSuspended>, proj: ReturnType<typeof safetyProjection>): NetworkApprovalOffer => ({
       transport: origin.transport,
       scheme: origin.scheme,

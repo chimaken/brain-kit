@@ -4062,7 +4062,8 @@ denials:
 
 Interactive tainted-destination `Network` cards offer `scopes: ["once",
 "origin", "session"]` when safety coverage is complete (`coverage.state ===
-"complete"`), or `["once"]` only for `managedReference` GitHub acquisitions and
+"complete"`) and the turn is bound to a persisted session with grant storage, or
+`["once"]` only for `managedReference` GitHub acquisitions, unbound turns, and
 sessions with incomplete or legacy safety coverage. The host refuses an
 unadvertised `networkScope` on `tool_approval` without settling the card and
 redelivers the current `tool_approval_request`. Settling a card emits
