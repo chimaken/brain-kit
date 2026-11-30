@@ -6705,15 +6705,33 @@ Wire frames, activity events and provider requests are unchanged.
 ## Catalog submitted writes (additive, 0.45.0, #3763)
 
 `SessionCatalog` gains optional `submitted(): Promise<void>`. It settles once
-every catalog write submitted before the call has settled, and never follows a
-write submitted after it; `settled()` keeps following later writes until the
-catalog is quiet. The host captures `submitted()` when a turn announces its
-session, so that turn's own binding wait (its approvals, host relays and the
-worker's own proxied connections) joins only its own writes and those before
-them: another turn's later catalog write can no longer delay or refuse it. A
-catalog without the method keeps compiling and falls back to `settled()`. No
-route, wire frame or other export changes; `api-report/` records the added
-member.
+every catalog write submitted before the call has settled, whatever order they
+settle in. That includes the governance events and bindings the catalog
+records, a chat retirement from the moment it is requested, and the failure
+write a synchronously refused governance event starts (#5115). It never
+follows a write submitted after the call, while `settled()` keeps following
+later writes until the catalog is quiet. Settled means committed, failed or not
+recorded: a rejected insert or a governance recorder that answers
+`{ id: 0, recorded: false }` settles with no row to read, so a reader still
+checks what it reads.
+
+The host captures `submitted()` when a turn announces its session. That turn's
+binding wait (its approvals, host relays and the worker's own proxied
+connections) therefore does not wait for catalog writes submitted after the
+announcement. Two cases still delay it, up to the admission bound, after which
+the connection is refused:
+- An earlier write that stalls on the shared writer.
+- A taint event submitted before the announcement. It writes in two steps, a
+  reservation and then a commit, and the commit is queued only when the
+  reservation returns, so a write queued after the announcement can run
+  between the two steps.
+
+A catalog without `submitted()` falls back to `settled()`, which waits for
+every write, later ones included. A catalog with neither gives the host
+nothing to wait on. On a host that records safety, a connection is then
+admitted only once its turn's binding has committed, and refused as
+`session_binding_unavailable` until then. No route, wire frame or other export
+changes; `api-report/` records the added member.
 
 <a id="chat-policy-disc-and-panel-additive-0450-5094"></a>
 

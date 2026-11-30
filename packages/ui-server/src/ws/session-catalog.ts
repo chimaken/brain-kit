@@ -38,7 +38,7 @@ import { attachTurnFailures, type RecordedTurnFailure } from "./turn-failures.js
 import * as writes from "./session-catalog-writes.js";
 import { procedureCaller, trackedCaller, trackPendingEffect, type ProcedureCall, type SqliteWriter } from "../db/write-worker.js";
 import type { GovernanceEventInput } from "../governance/events.js";
-import { createGovernanceWrites, type GovernanceWrites } from "../governance/event-writes.js";
+import { createGovernanceWrites, refusalSettlement, type GovernanceWrites } from "../governance/event-writes.js";
 
 /**
  * Persistence seam for session ownership + accounting. The ws coordinator only
@@ -97,9 +97,11 @@ export interface SessionCatalog {
    */
   settled?(): Promise<void>;
   /**
-   * Settles once every catalog write submitted before this call has settled,
-   * never following a write submitted after it: one announcement's own
-   * binding, which another turn's later write cannot extend (#3763).
+   * Settles once every catalog write submitted before this call has settled
+   * (committed, failed or not recorded: no row is promised), its governance
+   * events, bindings and requested retirements included (#5115), and never
+   * follows a write submitted after it (#3763). An earlier write that stalls
+   * still holds it; only later writes are excluded.
    */
   submitted?(): Promise<void>;
   /**
@@ -244,14 +246,32 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
   };
 
   // Every catalog write is one procedure call, committed in submission order
-  // (#2850). Its tail is the latest one's settlement: the worker settles calls
-  // in order, so once it has settled, so has every write submitted before it.
+  // (#2850), or a governance write recorded onto the same tail. The tail
+  // settles once every write recorded so far has settled (#5115).
   let caller: ProcedureCall | undefined;
   // Built on the first write; a throw while building it rejects that write.
   const written = trackedCaller((name, ...args) => (caller ??= procedureCaller(db(), { url: writes.url, setup: writes.setup }, accounting?.writer
     ? { activity: { writer: accounting.store.writer, ...(accounting.pricingConfig ? { pricing: accounting.pricingConfig } : {}) } }
     : { local: () => ({ store: getAccounting().store as ActivityStore, pricing: getAccounting().pricing }) }, accounting?.writer))(name, ...args));
   const settle = written.record, submit = written.call;
+
+  // Settle every earlier submission first, so this preflight judges the set
+  // the writer will see; the writer still decides atomically. Its own call is
+  // registered on the tail by `retireChat`, after this captured it.
+  const retireChatAfterEarlierWrites = async (input: RetireChatInput, busy: (identities: RetiredChatIdentities) => boolean): Promise<RetireChatResult> => {
+    await written.tail();
+    // The current clock, after the wait above: never the request's stamp.
+    if (!authorizedOwner(db(), input.principalId, Date.now())) return { status: "refused", reason: "unauthorized" };
+    const preview = resolveChat(db(), input.target);
+    if ("refused" in preview || !chatOwnedBy(db(), preview, input.principalId)) return submit<RetireChatResult>("retireChat", input);
+    if (busy(preview.identities)) return { status: "refused", reason: "busy" };
+    const result = await submit<RetireChatResult>("retireChat", input);
+    if (result.status === "retired") {
+      const owners = new Set(result.identities.dialogueOwners), conversations = new Set(result.identities.conversations);
+      for (const [id, scope] of activeDialogueEpochs) if (conversations.has(id) || owners.has(scope.owner.id)) activeDialogueEpochs.delete(id);
+    }
+    return result;
+  };
 
   // The effects of writes submitted and not yet settled, per session, in
   // submission order. A synchronous read on the turn path answers from the
@@ -318,21 +338,12 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
       const row = db().query("SELECT principal_id FROM dialogue_owners WHERE session_id=?").get(sessionId) as {principal_id:string}|null;
       return row ? live(dialogueOwner(db(),{sessionId},row.principal_id)) : null;
     },
-    async retireChat(input, busy) {
-      // Settle every earlier submission first, so this preflight judges the
-      // set the writer will see; the writer still decides atomically.
-      await written.tail();
-      // The current clock, after the wait above: never the request's stamp.
-      if (!authorizedOwner(db(), input.principalId, Date.now())) return { status: "refused", reason: "unauthorized" };
-      const preview = resolveChat(db(), input.target);
-      if ("refused" in preview || !chatOwnedBy(db(), preview, input.principalId)) return submit<RetireChatResult>("retireChat", input);
-      if (busy(preview.identities)) return { status: "refused", reason: "busy" };
-      const result = await submit<RetireChatResult>("retireChat", input);
-      if (result.status === "retired") {
-        const owners = new Set(result.identities.dialogueOwners), conversations = new Set(result.identities.conversations);
-        for (const [id, scope] of activeDialogueEpochs) if (conversations.has(id) || owners.has(scope.owner.id)) activeDialogueEpochs.delete(id);
-      }
-      return result;
+    retireChat(input, busy) {
+      // Registered as a write at the call, before any await, so a caller that
+      // then awaits `submitted()` or `settled()` waits for it (#5115).
+      const retired = retireChatAfterEarlierWrites(input, busy);
+      settle(retired);
+      return retired;
     },
     async chatRetirement(operationId, principalId) { await written.tail(); return chatRetirement(db(), operationId, principalId); },
     recordChatCleanup: (lifecycleId, store, outcome) => submit("chatCleanup", lifecycleId, store, outcome, Date.now()),
@@ -641,8 +652,13 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
           },
         });
       };
-      try { governance().record(event).catch(notRecorded); }
-      catch (err) { notRecorded(err); }
+      // On the tail, as every catalog write is: `submitted()` and `settled()` join it (#5115).
+      try { const recorded = governance().record(event); settle(recorded); recorded.catch(notRecorded); }
+      catch (err) {
+        // A synchronous refusal can still have started its chat's failure write.
+        const started = refusalSettlement(err); if (started) settle(started);
+        notRecorded(err);
+      }
     },
 
     addSessionCost(sessionId, costUsd) {

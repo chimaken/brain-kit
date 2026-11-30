@@ -195,3 +195,24 @@ test("a tracked caller turns a synchronous throw into a rejected write that does
   await tracked.settled();
   await tracked.tail();
 });
+
+// The tail is a set of the writes still pending, not a chain of every write
+// ever recorded (#5115): one write that stalls while 10,000 others settle,
+// rejected ones among them, leaves one outstanding write and a tail that still
+// waits for it, never poisoned by a rejection.
+test("a stalled write stays the only outstanding one while 10,000 others settle (#5115)", async () => {
+  const stall = Promise.withResolvers<void>();
+  const writes = trackedCaller(<T>(name: string, index?: unknown) => (name === "stall" ? stall.promise
+    : (index as number) % 7 === 0 ? Promise.reject(new Error("Scylla took this one")) : Promise.resolve()) as Promise<T>);
+  const stalled = writes.call("stall");
+  const others = Array.from({ length: 10_000 }, (_, index) => writes.call("oar", index).catch(() => {}));
+  await Promise.all(others);
+  expect(writes.outstanding(), "ONLY_THE_STALLED_WRITE_IS_OUTSTANDING").toBe(1);
+  const tail = writes.tail();
+  expect(writes.tail(), "TAIL_IS_ONE_PROMISE_UNTIL_THE_NEXT_WRITE").toBe(tail);
+  let settled = false; void tail.then(() => { settled = true; });
+  await Bun.sleep(0);
+  expect(settled, "TAIL_WAITS_FOR_THE_STALLED_WRITE").toBe(false);
+  stall.resolve(); await stalled; await tail;
+  expect(writes.outstanding(), "NOTHING_OUTSTANDING_ONCE_IT_SETTLES").toBe(0);
+});
