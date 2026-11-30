@@ -766,4 +766,61 @@ describe("network approval scopes (#3595)", () => {
       await h.close();
     }
   });
+
+  test("already-dispatched card-approved stream completes across a new taint class while later connections re-ask (#3595/#4966)", async () => {
+    const h = await openScopeHarness();
+    const t1 = await h.openTurn({ turnId: "t-stream", sessionId: "session-stream", createSession: true });
+    let releaseChunk!: () => void;
+    let firstChunkSent!: () => void;
+    const chunkReady = new Promise<void>((r) => { firstChunkSent = r; });
+    const allowFinish = new Promise<void>((r) => { releaseChunk = r; });
+    let hits = 0;
+    const island = Bun.serve({
+      hostname: "127.0.0.2",
+      port: 0,
+      fetch() {
+        hits++;
+        if (hits === 1) {
+          return new Response(new ReadableStream<Uint8Array>({
+            async start(controller) {
+              controller.enqueue(new TextEncoder().encode("part-1:"));
+              firstChunkSent();
+              await allowFinish;
+              controller.enqueue(new TextEncoder().encode("part-2"));
+              controller.close();
+            },
+          }));
+        }
+        return new Response("second-ok");
+      },
+    });
+    try {
+      await h.addTaint("t-stream", "session-stream", "web_fetch");
+      await h.writer.idle();
+      const inFlight = fetchViaProxy(t1.egress.socketPath, new URL("/stream", island.url));
+      await waitFor(() => h.cards().length === 1, "initial streaming card raised");
+      await h.approve(h.cards()[0]!, "origin");
+      await chunkReady;
+
+      // New untrusted-input class arrives while the card-approved response is streaming:
+      // the in-flight stream must complete, while a later connection must ask again.
+      await h.addTaint("t-stream", "session-stream", "staged_share");
+      await h.writer.idle();
+      releaseChunk();
+      const firstRes = await inFlight;
+      expect(firstRes.status, "DISPATCHED_CARD_STREAM_COMPLETES_ACROSS_NEW_CLASS").toBe(200);
+      expect(firstRes.body).toBe("part-1:part-2");
+
+      const beforeSecond = h.cards().length;
+      const later = fetchViaProxy(t1.egress.socketPath, new URL("/after-stream", island.url));
+      await waitFor(() => h.cards().length > beforeSecond, "later connection asks after new class");
+      await h.approve(h.cards().at(-1)!, "once");
+      expect((await later).status, "LATER_CONNECTION_REASKS_AND_COMPLETES").toBe(200);
+    } finally {
+      releaseChunk();
+      await t1.stop();
+      island.stop(true);
+      await h.close();
+    }
+  });
 });

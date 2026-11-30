@@ -490,8 +490,17 @@ export async function startEgressProxy(options: EgressProxyOptions) {
       try {
         if (outwardApproved && outwardRevision !== approvalRevision(own, true)) return false;
         if (!granted) return true;
-        if (options.taint?.grantCurrent) return options.taint.grantCurrent(connectionId, recipient, approvalScope) === "ok";
-        return grantRevision === approvalRevision(own);
+        if (options.taint?.grantCurrent) {
+          // Already-dispatched connections authorized by a Network card keep
+          // streaming across later taint classes (#3595/#4966); recording,
+          // authority, byte-cap and source-trust checks still run in maySendNow.
+          if (lifecycle.dispatched()) return true;
+          return options.taint.grantCurrent(connectionId, recipient, approvalScope) === "ok";
+        }
+        // Fallback path without grantCurrent: after handoff, an explicit Network
+        // answer is a standing grant only when recorded in contacted(host).
+        const sessionGrant = lifecycle.dispatched() && options.taint?.contacted(host);
+        return Boolean(sessionGrant) || grantRevision === approvalRevision(own);
       } catch { return false; }
     };
     // A marker can change because recording or authority disappeared while a
