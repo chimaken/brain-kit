@@ -651,4 +651,78 @@ describe("network approval stability (#4966)", () => {
       await h.close();
     }
   });
+
+  test("clean-start connection card-approved after taint then seeing a second taint class during admitted() re-asks instead of refusing (#4966)", async () => {
+    const h = await openHarness({ taintSources: [] });
+    const island = Bun.serve({ hostname: "127.0.0.2", port: 0, fetch: () => new Response("reasked-after-clean-start") });
+    const realRead = h.bridge.admissionSafety!.read.bind(h.bridge.admissionSafety!);
+    const realFirstTaint = h.writes.firstTaint;
+    let firstReadDone = false;
+    let firstTaintCommit: Promise<unknown> | undefined;
+    let holdAdmit!: () => void;
+    let enteredAdmit!: () => void;
+    const admitEntered = new Promise<void>((r) => { enteredAdmit = r; });
+    const admitRelease = new Promise<void>((r) => { holdAdmit = r; });
+    let heldOnce = false;
+    try {
+      // First snapshot sees clean session (!snapshot.restricted); immediately enqueue a taint
+      // before narrowing() runs so the connection gets card-approved despite starting clean.
+      h.bridge.admissionSafety!.read = (...args) => {
+        const snap = realRead(...args);
+        if (!firstReadDone) {
+          firstReadDone = true;
+          expect(snap.restricted, "INITIAL_SNAPSHOT_IS_CLEAN").toBe(false);
+          firstTaintCommit = h.addTaint("staged_share");
+        }
+        return snap;
+      };
+      // Hold admitted()'s firstTaint once so a second taint class arrives during admitted().
+      h.writes.firstTaint = async (event) => {
+        if (!heldOnce && event.payload.source === "egress_connection") {
+          heldOnce = true;
+          enteredAdmit();
+          await admitRelease;
+        }
+        return realFirstTaint(event);
+      };
+
+      const pending = fetchViaProxy(h.egress.socketPath, island.url);
+      await waitFor(() => h.cards().length === 1, "first card after clean-start taint");
+      await firstTaintCommit;
+      await h.writer.idle();
+      const firstCard = h.cards().at(-1)!;
+      await handleToolApproval(h.ctx(), {
+        type: "tool_approval",
+        toolUseId: firstCard.toolUseId,
+        turnId: "turn-voyage",
+        channel: "card",
+        revision: firstCard.revision,
+        networkScope: "once",
+      });
+      await admitEntered;
+      await h.addTaint("web_fetch");
+      await h.writer.idle();
+      holdAdmit();
+
+      // Must raise a replacement card for the new class instead of refusing with safety_changed.
+      await waitFor(() => h.cards().some((c) => c.toolUseId !== firstCard.toolUseId), "second card after new class during admitted()");
+      const secondCard = h.cards().findLast((c) => c.toolUseId !== firstCard.toolUseId)!;
+      await handleToolApproval(h.ctx(), {
+        type: "tool_approval",
+        toolUseId: secondCard.toolUseId,
+        turnId: "turn-voyage",
+        channel: "card",
+        revision: secondCard.revision,
+        networkScope: "once",
+      });
+      const res = await pending;
+      expect(res.status, "CLEAN_START_PRIOR_CARD_REASKS_ON_NEW_CLASS").toBe(200);
+      expect(res.body).toBe("reasked-after-clean-start");
+    } finally {
+      holdAdmit();
+      await Promise.allSettled([firstTaintCommit]);
+      island.stop(true);
+      await h.close();
+    }
+  });
 });

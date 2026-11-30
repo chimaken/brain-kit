@@ -10,13 +10,15 @@ Its [shared scope and versioning policy](../integration-contract.md) apply to ev
   `NETWORK_GRANTS_CAPABILITY`, `NetworkApprovalScope`, `NetworkApprovalOffer`,
   `NetworkGrantView`, `SessionNetworkGrantsResponse`,
   `ToolResolutionExpiryCause`, `ServerNetworkGrants` (member of `ServerMessage`
-  and `ConsumerServerMessage`), and optional fields on `ClientCapabilities`,
-  `ServerCapabilities`, `ServerToolApprovalRequest`, `ClientToolApproval`,
-  `ClientToolDenial` and `ServerToolResolution`.
+  and `ConsumerServerMessage`), capability flag constants advertised in
+  `ClientHello.capabilities` and `ServerHello.capabilities`, and optional fields
+  on `ServerToolApprovalRequest`, `ClientToolApproval`, `ClientToolDenial` and
+  `ServerToolResolution`.
 - `@schlessera/brain-ui-sdk/schemas` exports `networkApprovalScopeSchema`,
   `networkApprovalOfferSchema`, `networkGrantViewSchema`,
-  `sessionNetworkGrantsResponseSchema` and `serverNetworkGrantsSchema`, and
-  validates the additive fields on approval and capability frames.
+  `sessionNetworkGrantsResponseSchema`, `serverNetworkGrantsSchema` and
+  `toolResolutionExpiryCauseSchema`, and validates the additive fields on
+  approval and capability frames.
 - `@schlessera/brain-ui-sdk/client` advertises `approvalUpdates`,
   `networkApprovalScopes` and `networkGrants` in `client_hello` and accepts
   the extended `ClientToolApproval` / `ClientToolDenial` frames via

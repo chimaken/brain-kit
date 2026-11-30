@@ -732,8 +732,20 @@ describe("network approval scopes (#3595)", () => {
       const beforeBumpReq = h.cards().length;
       const third = fetchViaProxy(t1.egress.socketPath, new URL("/after-owner-bump", island.url));
       await waitFor(() => h.cards().length > beforeBumpReq, "generation-bumped standing grant asks again");
-      await h.approve(h.cards().at(-1)!, "once");
-      expect((await third).status).toBe(200);
+      // Approve with `origin` while dialogue_owners exists (composite historyGeneration e.g. "1:d2"):
+      // grant must persist cleanly, list via HTTP, apply to a follow-up fetch, and invalidate on a further bump.
+      await h.approve(h.cards().at(-1)!, "origin");
+      expect((await third).status, "COMPOSITE_GENERATION_ORIGIN_GRANT_COMMITS").toBe(200);
+      const listedComposite = await (await h.routes.request("/api/sessions/session-cov/network-grants")).json() as { grants: Array<{ scope: string; origin?: string }> };
+      expect(listedComposite.grants, "COMPOSITE_GENERATION_GRANT_LISTED").toHaveLength(1);
+      const beforeFollowup = h.cards().length;
+      const fourth = await fetchViaProxy(t1.egress.socketPath, new URL("/after-composite-grant", island.url));
+      expect(fourth.status, "COMPOSITE_GENERATION_GRANT_APPLIES").toBe(200);
+      expect(h.cards().length, "COMPOSITE_GENERATION_GRANT_AVOIDS_CARD").toBe(beforeFollowup);
+
+      h.db.query("UPDATE dialogue_owners SET generation = generation + 1 WHERE session_id = 'session-cov'").run();
+      const listedAfterSecondBump = await (await h.routes.request("/api/sessions/session-cov/network-grants")).json() as { grants: unknown[] };
+      expect(listedAfterSecondBump.grants, "SECOND_OWNER_GENERATION_BUMP_INVALIDATES_COMPOSITE_GRANT").toEqual([]);
     } finally {
       await t1.stop();
       island.stop(true);

@@ -94,7 +94,7 @@ export const GOVERNANCE_EVENT_SCHEMAS = {
     host: z.string().min(1).max(255).optional(),
     port: z.number().int().min(1).max(65535).optional(),
     grantedClasses: z.array(z.string().min(1).max(64)).max(32),
-    historyGeneration: z.string().regex(/^(0|[1-9][0-9]{0,19})$/),
+    historyGeneration: z.string().regex(/^(0|[1-9][0-9]{0,19})(:d(0|[1-9][0-9]{0,19}))?$/),
     toolUseId: z.string().min(1).max(200),
     principalId: z.string().min(1).max(200),
   })),

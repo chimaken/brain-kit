@@ -679,14 +679,15 @@ export async function startEgressProxy(options: EgressProxyOptions) {
       // If a concurrent first connection tainted the session while admitted() ran,
       // or a new class arrived before first byte, ask a card instead of refusing without one (#4966 RC8).
       if (!inference && !provider) {
-        const needsNewClassCard = granted && options.taint?.grantCurrent?.(connectionId, recipient, approvalScope) === "new_class";
+        const wasGranted = granted;
+        const needsNewClassCard = wasGranted && options.taint?.grantCurrent?.(connectionId, recipient, approvalScope) === "new_class";
         if (needsNewClassCard) { granted = false; approvalScope = undefined; }
         if (needsNewClassCard || narrowed(true)) {
           // If this connection entered admitted() on a clean session (no prior card)
           // and a non-egress untrusted input arrived during admitted()'s commit wait,
           // refuse the stale clean admission rather than opening a card after the fact;
           // only a concurrent clean-session egress peer race (RC8) asks a card here (#4966).
-          if (!granted && snapshot && !snapshot.restricted && options.taint?.cleanRaceOnly?.() === false) {
+          if (!wasGranted && snapshot && !snapshot.restricted && options.taint?.cleanRaceOnly?.() === false) {
             refuseStaleApproval(allowPending);
             return false;
           }

@@ -208,6 +208,43 @@ describe("a live conversation", () => {
     expect(c.count()).toBeGreaterThan(0);
     expect(view.container.textContent).toContain("Sing, Muse");
   });
+
+  test("pending Network approvals in networkApprovals put ConversationField into L6 (#4967)", async () => {
+    const r = fixture();
+    live(r, false);
+    const view = render(<BrainUiProvider root={r}><ConversationField backend="claude" onLeave={() => {}} /></BrainUiProvider>);
+    await tick();
+    expect(view.container.querySelector("[data-conversation-field]")?.getAttribute("data-live-state")).not.toBe("L6");
+    act(() => {
+      r.stores.chat.getState().requestToolApproval(
+        IN_VIEW,
+        "net-voice-1",
+        "Network",
+        { host: "ithaca.example", port: 443 },
+        "Allow ithaca.example?",
+        "command",
+        false,
+        "turn-voice",
+        undefined,
+        {
+          origin: "https://ithaca.example:443",
+          revision: "rev-voice-1",
+          network: { transport: "http", scheme: "https", host: "ithaca.example", port: 443, scopes: ["once", "origin", "session"], classes: ["web_fetch"] },
+        }
+      );
+    });
+    expect(view.container.querySelector("[data-conversation-field]")?.getAttribute("data-live-state"), "NETWORK_APPROVAL_ENTERS_L6").toBe("L6");
+    act(() => {
+      r.stores.chat.getState().applyToolResolution({
+        type: "tool_resolution",
+        sessionId: IN_VIEW,
+        toolUseId: "net-voice-1",
+        outcome: "granted",
+        networkScope: "once",
+      });
+    });
+    expect(view.container.querySelector("[data-conversation-field]")?.getAttribute("data-live-state"), "RESOLVED_NETWORK_APPROVAL_LEAVES_L6").not.toBe("L6");
+  });
 });
 
 describe("the composer's resting mic", () => {
