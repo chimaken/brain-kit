@@ -441,6 +441,9 @@ export async function prepareTurnEgress(options: {
     outwardHosts: [...new Set([...GITHUB_API_HOSTS, ...MAIL_SUBMISSION_HOSTS, ...options.policy.outward.hosts])],
     outwardPorts: MAIL_SUBMISSION_PORTS,
     signal: options.controller.signal, observe: report, admitted,
+    // A worker connection joins this bridge's announced session binding
+    // before its first snapshot, as a relay does below (#3726, #3763).
+    settleAdmission: signal => settleTurnSessionBinding(options.bridge, signal),
     inputCurrent, recordingGap: () => { const state = cardsAllowed(); if (state === "unknown") throw new Error("Recording gap state unreadable"); return state === "gapped"; },
     ...(extraction ? { hostCard: (host: string) => extraction.carded(host) } : {}),
     committed:destination=>{

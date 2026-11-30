@@ -18,6 +18,8 @@ import { makeFakeBackend } from "./helpers/fake-backend";
 import { prepareTurnEgress } from "../src/brain/turn-egress";
 import * as probe from "./fixtures/relay-binding-probe";
 import type { AdmissionSafetySnapshot } from "../../ui-sdk/src/server/admission-safety";
+import type { SqliteWriter } from "../src/db/write-worker";
+import { watchdogMs } from "../../../scripts/test-deadlines.ts";
 
 for (const kind of ["inference", "provider"] as const) for (const releaseAt of [0, 2, 3]) test(`${kind} joins own session binding at safety read ${releaseAt}`, async () => {
   const root = mkdtempSync(join(tmpdir(), "odysseus-binding-probe-"));
@@ -47,7 +49,7 @@ for (const kind of ["inference", "provider"] as const) for (const releaseAt of [
     safety.read = () => {
       if (samples.length + 1 === releaseAt) {
         release();
-        expect(Atomics.wait(done, 0, 0, 5000), "BINDING_WRITER_COMMITTED_WITHOUT_EVENT_LOOP_PROGRESS").not.toBe("timed-out");
+        expect(Atomics.wait(done, 0, 0, watchdogMs(5000)), "BINDING_WRITER_COMMITTED_WITHOUT_EVENT_LOOP_PROGRESS").not.toBe("timed-out");
       }
       const value = original(); samples.push({ ...value }); return value;
     };
@@ -55,7 +57,7 @@ for (const kind of ["inference", "provider"] as const) for (const releaseAt of [
       controller, turnId: "voyage", sessionId: () => turn.sessionId, model: () => null, profile: "governed", origin: "interactive", governanceDb: db, governanceWrites: writes,
       record: event => writes.record(event) });
     held = channel.call("hold", gate, entered);
-    if (Atomics.load(entered, 0) === 0) await Atomics.waitAsync(entered, 0, 0, 5000).value;
+    if (Atomics.load(entered, 0) === 0) await Atomics.waitAsync(entered, 0, 0, watchdogMs(5000)).value;
     expect(Atomics.load(entered, 0)).toBe(1);
     bridge.emit({ type: "session_info", sessionId: "ithaca", isNew: true });
     marked = channel.call("committed", done);
@@ -92,6 +94,122 @@ for (const kind of ["inference", "provider"] as const) for (const releaseAt of [
   }
 });
 
+/**
+ * A worker's own proxied connection, not a relay (#3763): one turn's host, its
+ * bridge and its turn proxy, with the catalog's writes optionally passing
+ * through `stall`, which may hold one of them in this process.
+ */
+async function workerBindingFixture(stall?: (name: string, args: unknown[]) => Promise<void> | undefined) {
+  const root = mkdtempSync(join(tmpdir(), "odysseus-binding-worker-"));
+  const db = createUiDb(join(root, "ui.db")), writer = openSqliteWriter(db), writes = createGovernanceWrites(db, writer);
+  const catalogWriter: SqliteWriter = !stall ? writer : { offloop: writer.offloop, idle: () => writer.idle(), close: () => writer.close(),
+    channel(module, options, revive) {
+      const real = writer.channel(module, options, revive);
+      return { ...real, call: (name: string, ...args: unknown[]) => {
+        const held = stall(name, args);
+        return held ? held.then(() => real.call(name, ...args)) : real.call(name, ...args);
+      } } as typeof real;
+    } };
+  const store = createActivityStore(db, { writer: "odysseus" });
+  const catalog = createSessionCatalog(() => db, undefined, undefined, { writer: catalogWriter, governance: writes, pricing: { resolve: () => null }, store });
+  // Called by the turn's authority check. Read 0 means the connection is
+  // waiting in its pre-snapshot settlement step, not in a safety read.
+  const observed = { authorityChecks: 0, onFirstCheckBeforeAnyRead: undefined as (() => void) | undefined, reads: undefined as number | undefined };
+  const host = new WsHost({ brainPath: root, catalog, registry: createStaticBackendRegistry([makeFakeBackend({ id: "claude" })], "claude"),
+    isPrincipalAuthorized: () => {
+      if (observed.reads === 0 && observed.onFirstCheckBeforeAnyRead) { const first = observed.onFirstCheckBeforeAnyRead; observed.onFirstCheckBeforeAnyRead = undefined; first(); }
+      return true;
+    }, activity: { store, stream: createActivityStream(store), governanceDb: db, governanceWrites: writes } });
+  const authorization = host.coordinator.openAuthorization({ principalId: "odysseus", valid: true, expiresAt: Number.MAX_SAFE_INTEGER });
+  const controller = new AbortController();
+  const turn = { turnId: "voyage", requestId: "voyage-request", principalId: "odysseus", authorization, sessionId: null, startedAt: Date.now(),
+    abortController: controller, queue: [] } as unknown as import("../src/ws/turns").RunningTurn;
+  const channel = writer.channel(probe, undefined); await channel.ready;
+  let requests = 0;
+  const upstream = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch() { requests++; return new Response("Ithaca"); } });
+  await writes.safetyBegin({ turnId: "voyage", bindingId: crypto.randomUUID(), sessionId: null, principalId: "odysseus", backendId: "claude", at: 0 });
+  await writes.safetyReady("voyage", "claude", 1);
+  const bridge = await makeBridge(host, turn, { backendId: "claude", promptText: "Check the harbour." });
+  const proxy = await prepareTurnEgress({ policy: resolveGovernancePolicy({ schema_version: 1 }), bridge,
+    controller, turnId: "voyage", sessionId: () => turn.sessionId, model: () => null, profile: "governed", origin: "interactive", governanceDb: db, governanceWrites: writes,
+    record: event => writes.record(event) });
+  /** A worker's curl through the turn proxy: an absolute-form HTTP request on its socket. */
+  const curl = () => new Promise<{ status: number; body: string }>((resolve, reject) => {
+    const outgoing = request({ socketPath: proxy.socketPath, path: `${upstream.url.origin}/harbour`, method: "GET", headers: { host: upstream.url.host } }, incoming => {
+      const chunks: Buffer[] = []; incoming.on("data", chunk => chunks.push(chunk)); incoming.on("error", reject);
+      incoming.on("end", () => resolve({ status: incoming.statusCode!, body: Buffer.concat(chunks).toString() }));
+    }); outgoing.on("error", reject); outgoing.end();
+  });
+  const egress = () => db.query("SELECT json_extract(payload,'$.outcome') outcome,json_extract(payload,'$.reason') reason FROM governance_events WHERE kind='egress_connection'").all();
+  const close = async () => {
+    proxy.stop(); await proxy.settled(); upstream.stop(true);
+    authorization.release(); await catalog.settled!(); host.close(); await writer.close(); db.close(); rmSync(root, { recursive: true, force: true });
+  };
+  return { db, catalog, turn, bridge, proxy, channel, observed, curl, egress, requests: () => requests, close };
+}
+
+// The new chat's binding commits while the connection is being admitted. Its
+// first snapshot must already carry that binding, or the scope changes under
+// it and the clean session's allowed request is refused as `safety_changed`.
+for (const releaseAt of [0, 1, 2, 3]) test(`a worker connection joins its own session binding at safety read ${releaseAt} (#3763)`, async () => {
+  const f = await workerBindingFixture();
+  const gate = new Int32Array(new SharedArrayBuffer(4)), entered = new Int32Array(new SharedArrayBuffer(4)), done = new Int32Array(new SharedArrayBuffer(4));
+  const release = () => { Atomics.store(gate, 0, 1); Atomics.notify(gate, 0); };
+  let held: Promise<unknown> | undefined, marked: Promise<unknown> | undefined;
+  try {
+    const safety = f.bridge.admissionSafety!, original = safety.read.bind(safety);
+    // Counted from the connection's arrival: read 1 is its admission snapshot.
+    safety.read = (...args) => {
+      if (f.observed.reads !== undefined && ++f.observed.reads === releaseAt) {
+        release();
+        expect(Atomics.wait(done, 0, 0, watchdogMs(5000)), "BINDING_WRITER_COMMITTED_WITHOUT_EVENT_LOOP_PROGRESS").not.toBe("timed-out");
+      }
+      return original(...args);
+    };
+    held = f.channel.call("hold", gate, entered);
+    if (Atomics.load(entered, 0) === 0) await Atomics.waitAsync(entered, 0, 0, watchdogMs(5000)).value;
+    expect(Atomics.load(entered, 0)).toBe(1);
+    f.bridge.emit({ type: "session_info", sessionId: "ithaca", isNew: true });
+    marked = f.channel.call("committed", done);
+    expect(f.turn.sessionId, "REAL_EMISSION_ANNOUNCES_SESSION_BEFORE_BINDING_COMMITS").toBe("ithaca");
+    if (releaseAt === 0) { release(); await f.catalog.settled!(); await marked; }
+    // The barrier is the proxy's own: a host that settles first checks its
+    // turn's authority before any safety read, and only then is the writer
+    // released. A host that snapshots first reaches the controlled read.
+    f.observed.onFirstCheckBeforeAnyRead = () => setImmediate(release);
+    f.observed.reads = 0;
+    const response = await f.curl();
+    await f.proxy.settled();
+    expect({ status: response.status, body: response.body, egress: f.egress() }, "WORKER_CONNECTION_JOINS_OWN_BINDING_BEFORE_SNAPSHOT")
+      .toEqual({ status: 200, body: "Ithaca", egress: [{ outcome: "completed", reason: null }] });
+    expect(f.requests(), "EXACTLY_ONE_UPSTREAM_REQUEST_AFTER_OWN_BINDING").toBe(1);
+  } finally { release(); await held?.catch(() => {}); await marked?.catch(() => {}); await f.close(); }
+});
+
+// The connection joins only its own turn's announced binding (#3763 r1): a
+// catalog write another turn submits after it, and that stalls, is not part
+// of it and never delays or refuses this connection.
+test("a worker connection whose own binding committed does not wait for another turn's later catalog write (#3763)", async () => {
+  const stalled = Promise.withResolvers<void>();
+  const f = await workerBindingFixture((name, args) => name === "upsertSession" && (args[0] as { id?: string }).id === "penelope-loom" ? stalled.promise : undefined);
+  try {
+    f.bridge.emit({ type: "session_info", sessionId: "ithaca", isNew: true });
+    // Another turn's catalog write, submitted after this announcement, stalls.
+    f.catalog.persistSessionStub("penelope-loom", "Weave the shroud.", null, "claude");
+    // This turn's own binding commits: a marker after it on the same writer settles.
+    const done = new Int32Array(new SharedArrayBuffer(4));
+    await f.channel.call("committed", done);
+    expect(f.db.query("SELECT 1 n FROM safety_collections c JOIN safety_sessions s ON s.session_id=c.session_id WHERE c.turn_id='voyage' AND c.session_id='ithaca'").get(),
+      "OWN_BINDING_COMMITTED").toEqual({ n: 1 });
+    const response = await f.curl();
+    await f.proxy.settled();
+    expect(f.db.query("SELECT 1 FROM sessions WHERE id='penelope-loom'").get(), "OTHER_TURN_WRITE_STILL_STALLED").toBeNull();
+    // The old catalog-wide wait followed the stalled write to its 10 s bound and refused (503).
+    expect({ status: response.status, body: response.body, egress: f.egress() }, "OTHER_TURN_STALL_NEVER_REFUSES_THIS_CONNECTION")
+      .toEqual({ status: 200, body: "Ithaca", egress: [{ outcome: "completed", reason: null }] });
+  } finally { stalled.resolve(); await f.close(); }
+});
+
 async function adverseFixture(kind: "inference" | "provider", finalWait = false) {
   const root = mkdtempSync(join(tmpdir(), "odysseus-binding-adverse-"));
   const db = createUiDb(join(root, "ui.db")), writer = openSqliteWriter(db), writes = createGovernanceWrites(db, writer);
@@ -118,7 +236,7 @@ async function adverseFixture(kind: "inference" | "provider", finalWait = false)
     const gate = new Int32Array(new SharedArrayBuffer(4)), entered = new Int32Array(new SharedArrayBuffer(4));
     const release = () => { Atomics.store(gate, 0, 1); Atomics.notify(gate, 0); };
     releases.push(release); const committed = channel.call("hold", gate, entered); pending.push(committed); void committed.catch(() => {});
-    if (!Atomics.load(entered, 0)) await Atomics.waitAsync(entered, 0, 0, 5000).value;
+    if (!Atomics.load(entered, 0)) await Atomics.waitAsync(entered, 0, 0, watchdogMs(5000)).value;
     expect(Atomics.load(entered, 0), "ADVERSE_FIXTURE_HOLDS_REAL_FULL_WRITER").toBe(1);
     return { release, committed };
   };
