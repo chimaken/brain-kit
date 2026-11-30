@@ -644,7 +644,8 @@ helper without it refuses those launches before payload start.
 
 `GET /api/sessions/:id/network-grants` returns `{ sessionId, grants }`
 (`SessionNetworkGrantsResponse`, each entry a `NetworkGrantView` with
-`suspended: boolean`) for the authenticated owner's live session, omitting
+`suspended: boolean`, set whenever new taint classes arrived or session safety
+coverage is incomplete) for the authenticated owner's live session, omitting
 revoked grants and grants from an older history generation.
 `DELETE /api/sessions/:id/network-grants/:grantId` revokes one active standing
 grant, records `network_grant_revoked`, notifies subscribed connections with

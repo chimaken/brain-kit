@@ -3,7 +3,7 @@
  * the reconciliation that keeps what the reader already saw — exchange
  * turns, streamed text, tools and attachment previews.
  */
-import type { AskUserExchange, ChatMessage, ChatState, MessagePart, SessionChat, ToolCall } from "../chat-state.js";
+import type { AskUserExchange, ChatMessage, ChatState, MessagePart, PendingNetworkApproval, SessionChat, ToolCall } from "../chat-state.js";
 import type { ChatSliceContext } from "./buffers.js";
 import { appendPart, emptyChat, evictStale, revokeAttachmentUrls } from "./buffers.js";
 
@@ -345,6 +345,20 @@ type TranscriptSliceSlice = Pick<ChatState,
   | "finishHistoryReplay"
 >;
 
+/**
+ * Pre-replay Network approval cards become `restored: true` across history
+ * replay (clearing any in-flight `sending` and pre-reconnect `turnId`), matching
+ * pending `toolCalls` so `openRestoredCards`, `closeRestoredApprovals`, and
+ * `revokeRestoredApprovals` close cards that settled/ended/revoked offline (#4967).
+ */
+function markRestoredNetworkApprovals(items: readonly PendingNetworkApproval[] | undefined): PendingNetworkApproval[] | undefined {
+  if (!items?.length) return undefined;
+  return items.map((item) => {
+    const { sending: _s, sendingScope: _sc, turnId: _t, ...rest } = item;
+    return { ...rest, restored: true as const };
+  });
+}
+
 export function createTranscriptSlice(ctx: ChatSliceContext): TranscriptSliceSlice {
   const { set, mutateBuffer } = ctx;
   return {
@@ -356,9 +370,10 @@ export function createTranscriptSlice(ctx: ChatSliceContext): TranscriptSliceSli
       set((state) => {
         if (key === null) {
           if (state.draft) revokeAttachmentUrls(state.draft.messages);
+          const restoredDraftApprovals = markRestoredNetworkApprovals(state.draft?.networkApprovals);
           const draftNetwork = state.draft
             ? {
-                ...(state.draft.networkApprovals?.length ? { networkApprovals: state.draft.networkApprovals } : {}),
+                ...(restoredDraftApprovals ? { networkApprovals: restoredDraftApprovals } : {}),
                 ...(state.draft.networkReceipts?.length ? { networkReceipts: state.draft.networkReceipts } : {}),
               }
             : {};
@@ -370,9 +385,10 @@ export function createTranscriptSlice(ctx: ChatSliceContext): TranscriptSliceSli
         const base = existing ? { messages: existing.messages, isStreaming: existing.isStreaming } : null;
         const drawn = base ? keepDrawnMessages(withKnownTurns(messages, base.messages), base) : { messages, isStreaming: false };
         if (existing) revokeAttachmentUrls(existing.messages, drawn.messages);
+        const restoredApprovals = markRestoredNetworkApprovals(existing?.networkApprovals);
         const networkState = existing
           ? {
-              ...(existing.networkApprovals?.length ? { networkApprovals: existing.networkApprovals } : {}),
+              ...(restoredApprovals ? { networkApprovals: restoredApprovals } : {}),
               ...(existing.networkReceipts?.length ? { networkReceipts: existing.networkReceipts } : {}),
             }
           : {};

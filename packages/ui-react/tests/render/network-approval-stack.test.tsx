@@ -637,6 +637,8 @@ describe("network approval stack (#4967, #3595)", () => {
     const root = createBrainUiRoot({ storage: null });
     const chat = root.stores.chat.getState();
     chat.setActiveSession("ithaca");
+    // Start streaming so the live card begins with restored: undefined and sending: true.
+    chat.startAssistantMessage("ithaca", "turn-1");
     chat.requestToolApproval(
       "ithaca",
       "net-reconnect-1",
@@ -649,6 +651,9 @@ describe("network approval stack (#4967, #3595)", () => {
       undefined,
       { origin: "https://ithaca.example:443", revision: "rev-1", network: offer("ithaca.example") }
     );
+    chat.markNetworkApprovalSending("ithaca", "net-reconnect-1", "once");
+    expect(root.stores.chat.getState().buffers["ithaca"]!.networkApprovals![0]!.restored, "LIVE_CARD_NOT_RESTORED_YET").toBeUndefined();
+    expect(root.stores.chat.getState().buffers["ithaca"]!.networkApprovals![0]!.sending, "LIVE_CARD_SENDING_BEFORE_RECONNECT").toBe(true);
     chat.applyToolResolution({
       type: "tool_resolution",
       toolUseId: "net-done-1",
@@ -660,14 +665,19 @@ describe("network approval stack (#4967, #3595)", () => {
       reason: "Allowed for ithaca.example",
     });
 
-    // 1. setMessages during reconnect preserves networkApprovals and networkReceipts.
+    // 1. setMessages during reconnect preserves networkApprovals (marked restored:true, sending/turnId cleared) and networkReceipts.
     chat.setMessages("ithaca", [{ id: "m1", role: "user", content: "Sail", parts: [], isStreaming: false, timestamp: 1, toolCalls: [] }]);
-    expect(root.stores.chat.getState().buffers["ithaca"]!.networkApprovals, "REPLAY_PRESERVES_NETWORK_APPROVALS").toHaveLength(1);
-    expect(root.stores.chat.getState().buffers["ithaca"]!.networkReceipts, "REPLAY_PRESERVES_NETWORK_RECEIPTS").toHaveLength(1);
+    const replayed = root.stores.chat.getState().buffers["ithaca"]!;
+    expect(replayed.networkApprovals, "REPLAY_PRESERVES_NETWORK_APPROVALS").toHaveLength(1);
+    expect(replayed.networkApprovals![0]!.restored, "REPLAY_MARKS_LIVE_CARD_RESTORED").toBe(true);
+    expect(replayed.networkApprovals![0]!.sending, "REPLAY_CLEARS_INFLIGHT_SENDING").toBeUndefined();
+    expect(replayed.networkApprovals![0]!.turnId, "REPLAY_CLEARS_PRE_RECONNECT_TURN").toBeUndefined();
+    expect(openRestoredCards(replayed), "REPLAYED_LIVE_CARD_TRACKED_AS_OPEN_RESTORED").toEqual([{ toolUseId: "net-reconnect-1", turnId: null }]);
+    expect(replayed.networkReceipts, "REPLAY_PRESERVES_NETWORK_RECEIPTS").toHaveLength(1);
 
-    // 2. Live re-delivery clears readOnly: "unlisted" so the card is interactive again.
+    // 2. Closing unlisted marks it readOnly:unlisted; live re-delivery clears readOnly:unlisted so the card is interactive again.
     chat.closeRestoredApprovals("ithaca", [{ toolUseId: "net-reconnect-1", closure: "unlisted" }]);
-    expect(root.stores.chat.getState().buffers["ithaca"]!.networkApprovals![0]!.readOnly).toBe("unlisted");
+    expect(root.stores.chat.getState().buffers["ithaca"]!.networkApprovals![0]!.readOnly, "REPLAYED_LIVE_CARD_CLOSES_AS_UNLISTED").toBe("unlisted");
     chat.requestToolApproval(
       "ithaca",
       "net-reconnect-1",

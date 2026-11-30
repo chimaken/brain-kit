@@ -4061,18 +4061,21 @@ denials:
 ### Scoped network approvals and standing grants (#3595)
 
 Interactive tainted-destination `Network` cards offer `scopes: ["once",
-"origin", "session"]` (or `["once"]` for `managedReference` GitHub
-acquisitions). The host refuses an unadvertised `networkScope` on
-`tool_approval` without settling the card and redelivers the current
-`tool_approval_request`. Settling a card emits `tool_resolution` with optional
-`networkScope` and, for sibling cards or subsequent connections covered by a
-standing grant, `grantedByGrant: true`.
+"origin", "session"]` when safety coverage is complete (`coverage.state ===
+"complete"`), or `["once"]` only for `managedReference` GitHub acquisitions and
+sessions with incomplete or legacy safety coverage. The host refuses an
+unadvertised `networkScope` on `tool_approval` without settling the card and
+redelivers the current `tool_approval_request`. Settling a card emits
+`tool_resolution` with optional `networkScope` and, for sibling cards or
+subsequent connections covered by a standing grant, `grantedByGrant: true`.
 
-Approving with `origin` or `session` persists a `network_grant` governance
-event bound to the session and its `historyGeneration`, and pushes
-`{ type: "network_grants", sessionId, grants }` (`ServerNetworkGrants`) only to
-connections that advertised `networkGrants` and belong to the session's
-account. Grants suspend automatically whenever a new taint class arrives that
-was not in `grantedClasses`, never bypass `network.deny` or voice restrictions,
-and can be revoked through the HTTP grant routes (affecting later connections
-only). Nothing here enters provider history.
+Approving with `origin` or `session` (only permitted while safety coverage is
+complete) persists a `network_grant` governance event bound to the session and
+its `historyGeneration`, and pushes `{ type: "network_grants", sessionId,
+grants }` (`ServerNetworkGrants`) only to connections that advertised
+`networkGrants` and belong to the session's account. Grants suspend
+automatically (`suspended: true`, never auto-applied) whenever a new taint class
+arrives that was not in `grantedClasses` or session safety coverage is not
+complete, never bypass `network.deny` or voice restrictions, and can be revoked
+through the HTTP grant routes (affecting later connections only). Nothing here
+enters provider history.
