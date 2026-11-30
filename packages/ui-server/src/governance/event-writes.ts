@@ -188,6 +188,20 @@ export function acceptRecordReply(result: unknown, context: { gapped: boolean; v
   if (reply === "none" && context.voidAllowed !== true) throw new Error("Malformed recording acknowledgment");
   return reply;
 }
+/**
+ * A record refused synchronously can still start a write of its own, its
+ * chat's failure. That write's settlement (never rejecting) stays with the
+ * thrown error, so a caller tracking its writes can wait for it (#5115).
+ */
+const refusalWrites = new WeakMap<object, Promise<void>>();
+function refusedWithWrite(error: Error, write: Promise<unknown>): Error {
+  refusalWrites.set(error, write.then(() => {}, () => {}));
+  return error;
+}
+/** The write a synchronously refused record started, if any (#5115). */
+export function refusalSettlement(error: unknown): Promise<void> | undefined {
+  return typeof error === "object" && error !== null ? refusalWrites.get(error) : undefined;
+}
 export function createGovernanceWrites(db: Database, writer?: SqliteWriter): GovernanceWrites {
   const invoke = procedureCaller(db, { url, setup }, undefined, writer);
   const shared=safetyQueue(db),pendingTaints=shared.pending;
@@ -263,16 +277,15 @@ export function createGovernanceWrites(db: Database, writer?: SqliteWriter): Gov
       // already have: its chat keeps the loss before this refusal returns.
       if (options.beforeDelivery) throw new SafetyRecordingUnavailable(brainFailed());
       const refused = new Error("Safety occurrence writer requires recovery");
-      void safetyFail(row.turnId, refused).catch(() => {});
-      throw refused;
+      throw refusedWithWrite(refused, safetyFail(row.turnId, refused));
     }
     const bytes = Buffer.byteLength(JSON.stringify(row))+1024;
     const session = snapshot(()=>row.turnId===null&&row.sessionId===null
       ? [...pendingTaints].filter(p=>p.turnId===null&&p.sessionId===null) : pendingInScope(row.turnId,row.sessionId));
     if (pendingTaints.size >= 4096 || shared.bytes + bytes > 16777216 || session.length >= 256
       || session.reduce((sum, p) => sum + p.bytes, 0) + bytes > 1048576) {
-      void safetyFail(row.turnId,new SafetyCapacityExhausted("Safety occurrence write capacity exceeded","turn")).catch(()=>{});
-      throw new Error("Safety occurrence write capacity exceeded; ingestion must stop");
+      throw refusedWithWrite(new Error("Safety occurrence write capacity exceeded; ingestion must stop"),
+        safetyFail(row.turnId,new SafetyCapacityExhausted("Safety occurrence write capacity exceeded","turn")));
     }
     const reservation=crypto.randomUUID();
     const payload=JSON.parse(row.payload);
