@@ -17,7 +17,7 @@ import { useTrackerSeen } from "../../hooks/use-tracker-seen.js";
 import { MaskEditor } from "../images/mask-editor.js";
 import { MarkupEditorHost } from "../images/markup-editor.js";
 import { MessageBubble } from "./message-bubble.js";
-import { SessionSafety } from "./safety-indicator.js";
+import { ChatPolicyControl, ChatPolicyProvider, ChatProfileSlotProvider, useChatPolicyController, type ChatProfileSlot } from "./chat-policy.js";
 import { useWorkRestore } from "../../hooks/use-local-work.js";
 import { messageFingerprint } from "../../lib/local-work.js";
 
@@ -202,8 +202,6 @@ export function ChatPage() {
   const readingIndex = readingKey === null ? -1 : entries.findIndex(entry => entry.key === readingKey);
   const hiddenCount = tailStart - (readingIndex >= 0 && readingIndex < tailStart ? 1 : 0);
   const visibleEntries = useMemo(() => entries.filter((entry, index) => index >= tailStart || entry.key === readingKey), [entries, tailStart, readingKey]);
-  const visibleToolMessages = useMemo(() => visibleEntries.flatMap(entry =>
-    entry.kind === "message" && entry.section !== "answer" ? [entry.message] : []), [visibleEntries]);
   const beginReading = useCallback((opener: HTMLElement) => {
     autoScrollRef.current = false;
     setReadingKey(opener.closest<HTMLElement>("[data-arrival-key]")?.dataset.arrivalKey ?? null);
@@ -252,6 +250,40 @@ export function ChatPage() {
     node.focus({ preventScroll: true }); node.scrollIntoView({ block: "start", behavior: "instant" });
     setRequestTarget(null);
   }, [requestTarget, visibleCount]);
+
+  // The chat policy panel (D59): one controller for the disc, the panel and
+  // every step mark, and the profile facts the composer's one
+  // `useSessionProfile` publishes for the panel's This chat slot.
+  const policy = useChatPolicyController();
+  const [profileSlot, setProfileSlot] = useState<ChatProfileSlot | null>(null);
+  const profileContext = useMemo(() => ({ value: profileSlot, publish: setProfileSlot }), [profileSlot]);
+  // Show in chat: open the message window as far as the input's turn, then
+  // focus the step's mark, or the turn when no step under it is drawn.
+  const turnEntry = useCallback((turnId: string) => entriesRef.current.findIndex(e => e.kind === "message" && (e.message.turnId ?? e.message.streamTurnId) === turnId), []);
+  // One set per entries array, so drawing the panel never scans the transcript per row.
+  const shownTurns = useMemo(() => new Set(entries.flatMap(e => e.kind === "message" ? [e.message.turnId ?? e.message.streamTurnId].filter((t): t is string => !!t) : [])), [entries]);
+  const canShowTurn = useCallback((turnId: string) => shownTurns.has(turnId), [shownTurns]);
+  const [inputTarget, setInputTarget] = useState<{ key: string; occurrenceId: string } | null>(null);
+  const revealInput = useCallback((turnId: string, occurrenceId: string) => {
+    const current = entriesRef.current;
+    const at = turnEntry(turnId);
+    if (at < 0) return;
+    setVisibleCount(n => Math.max(n, current.length - at));
+    setInputTarget({ key: current[at]!.key, occurrenceId });
+  }, [turnEntry]);
+  useLayoutEffect(() => {
+    if (!inputTarget) return;
+    const column = columnRef.current;
+    // The input's own step first; a collapsed run's summary carries it too.
+    const marks = [...(column?.querySelectorAll<HTMLElement>("[data-safety-indicator]") ?? [])]
+      .filter(n => n.dataset.occurrences?.split(" ").includes(inputTarget.occurrenceId) && n.getClientRects().length > 0);
+    const mark = (marks.find(n => n.closest("[data-tool-call]")) ?? marks[0])?.querySelector<HTMLElement>("button");
+    const node = mark ?? [...(column?.querySelectorAll<HTMLElement>("[data-arrival-key]") ?? [])].find(n => n.dataset.arrivalKey === inputTarget.key);
+    if (!node) return;
+    autoScrollRef.current = false;
+    node.focus({ preventScroll: true }); node.scrollIntoView({ block: "center", behavior: "instant" });
+    setInputTarget(null);
+  }, [inputTarget, visibleCount]);
 
 
   // Revealing earlier messages prepends content, which would otherwise shove
@@ -640,6 +672,8 @@ export function ChatPage() {
   useEffect(() => () => { if (openingTimer.current) clearTimeout(openingTimer.current); }, []);
 
   return (
+    <ChatPolicyProvider value={policy}>
+    <ChatProfileSlotProvider value={profileContext}>
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
       {/* Mask editor: modal, mounted here because it answers over the socket
           this page owns. Renders nothing unless the agent has asked. */}
@@ -737,14 +771,20 @@ export function ChatPage() {
                 <DiscButton name="New chat" icon="compose" tone="ink" label="New chat" onClick={clearMessages} />
               </DiscRow>
             )}
+            {/* The chat policy disc (D59): top-left of the transcript at every
+                width and in every state, in the right-hand discs' vertical band.
+                Its label expands rightward, clear of them. */}
+            <ChatPolicyControl controller={policy} phone={phone} onNewChat={clearMessages} canShow={canShowTurn} onShow={revealInput}
+              style={{ position: "absolute", left: 16, top: 10, zIndex: 10 }} />
             {messages.length === 0 && !hasVoiceOutput && !hasVoicePermission && restoring ? (
-              <div className="h-full overflow-y-auto">
+              <div className="h-full overflow-y-auto pt-14">
                 <div className="px-4 md:px-6"><div {...{ [READING_COLUMN_ATTR]: "" }} className="mx-auto max-w-3xl"><OutgoingSnapshots /><UnconfirmedSends /></div></div>
                 <RestorationState onNewChat={clearMessages} />
               </div>
             ) : messages.length === 0 && !hasVoiceOutput && !hasVoicePermission ? (
               <div ref={welcomeRef} className="h-full overflow-y-auto" data-welcome="">
-                <div className="px-4 pt-3 md:px-6">
+                {/* Clears the chat policy disc above it. */}
+                <div className="px-4 pt-14 md:px-6">
                   <DigestCard />
                 </div>
                 {/* A tracked session whose history came back empty can still be acknowledged. */}
@@ -764,10 +804,13 @@ export function ChatPage() {
                   ref={columnRef}
                   tabIndex={-1}
                   {...{ [READING_COLUMN_ATTR]: "" }}
-                  className="mx-auto max-w-3xl divide-y divide-border/20"
+                  // A reveal trigger scrolled to the top edge stops below the
+                  // discs' band, not under the chat policy disc at the top-left
+                  // (D59). Only these: a margin on every control would move
+                  // the destination press's scroll off the latest turn.
+                  className="mx-auto max-w-3xl divide-y divide-border/20 [&_[data-transcript-trigger]]:scroll-mt-14"
                 >
                   {dialogueNotice && <p role="status" className="py-3 text-sm">{dialogueNotice}</p>}
-                  <SessionSafety visibleMessages={visibleToolMessages} />
                   {dialoguePage?.coverage === "legacy" && <p className="py-3 text-sm">Earlier spoken dialogue was not saved.</p>}
                   {dialoguePage?.before !== undefined && <Button label="Load earlier conversation" tone="ghost" onClick={()=>root.connection.conversation.loadDialogue(sessionId ?? `dialogue:${dialoguePage.ownerId}`,true)} />}
                   {dialoguePage && (dialoguePage.records.length > 0 || dialoguePage.through > 0) && <Button label="Show latest conversation" tone="ghost" onClick={()=>root.connection.conversation.loadDialogue(sessionId ?? `dialogue:${dialoguePage.ownerId}`)} />}
@@ -856,6 +899,8 @@ export function ChatPage() {
         </div>
       </div>
     </div>
+    </ChatProfileSlotProvider>
+    </ChatPolicyProvider>
   );
 }
 

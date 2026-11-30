@@ -160,6 +160,12 @@ draft identity; validated first-send correlation binds it to the actual
 named session. There is no draft text requirement or session reservation.
 Admission still uses the same last-valid policy reader and may only tighten
 interactive work. Voice shows its policy read-only; dictation is interactive.
+
+> **2026-11-29 — the This chat section moved (#5097).** The profile group and
+> its limits now live in the chat policy panel's This chat slot
+> ([D59](design-kit/components-and-interactions.md#2026-11-29--d59-the-chat-policy-disc-and-panel-5092)),
+> fed by the same composer hook and request; the model picker keeps model and
+> effort.
 The current worker never changes profile because a later save succeeded.
 Unknown enforcement facts remain unknown, and requested preference is separate
 from the actual admitted worker, including fallback

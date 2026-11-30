@@ -282,6 +282,17 @@ export {
   type WorkingState,
 } from "./chrome/SessionStrip.js";
 export { ModelPicker, type ModelPickerProps } from "./chrome/ModelPicker.js";
+export { ChatProfileGroup, type ChatProfileFacts, type ChatProfileGroupProps } from "./chrome/ChatProfileGroup.js";
+export {
+  CHAT_POLICY_GLYPH,
+  ChatPolicyPanel,
+  PolicyDisc,
+  chatPolicyName,
+  chatPolicyTitle,
+  type ChatPolicyPanelProps,
+  type ChatPolicyState,
+  type PolicyDiscProps,
+} from "./chrome/ChatPolicy.js";
 export { MessageBubble, type MessageBubbleProps } from "./chrome/MessageBubble.js";
 export { ScreenBody, type ScreenBodyProps } from "./chrome/ScreenBody.js";
 export { ScreenHeader, type ScreenHeaderProps } from "./chrome/ScreenHeader.js";

@@ -252,7 +252,8 @@ The existing ask-user card displays this host operation without a free-text
 answer or model-tool grant. Arrival preserves composer focus; activating an
 answer moves focus to its receipt only while that chat is still active. Limits
 and retained scope facts share the existing under-turn Disclosure, with upfront
-limits in the picker's This chat section. Explicit legacy restricted-voice work
+limits in the chat policy panel's This chat section (moved from the model
+picker by #5097). Explicit legacy restricted-voice work
 stops with a short written/spoken explanation; Pi rejects that explicit posture.
 Live-conversation host work uses ordinary interactive scope decisions (#3071).
 Older clients may ignore the additive facts and decision frames; independent

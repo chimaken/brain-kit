@@ -6203,21 +6203,24 @@ There is no retry queue or persisted mutation authority. A lost commit response
 remains unknown until a new read; reconnect and reload never send a verdict.
 
 The React transcript renders host-owned sidecars independently of chat message
-objects. An explicit turn/tool correlation places a 44px safety indicator on
-that entry and on its collapsed run. Uncorrelated input has a named turn event.
-Persistent details expose source, observation time, provenance, finalization and
-individual human verdicts. The narrow review is **Only this trigger**; a safe
-shield means **Marked safe by you**, never objective verification or removal of
-provider context. Standing-rule choices remain absent. Receipt projections
-never replace newer live evidence; only complete, zero-unresolved, healthy
-coverage can display **Normal policy restored**. Auth loss, selection changes
+objects. Since D59 (#5092) the chat's policy state is a disc at the top-left of
+the transcript, and every review happens in the one chat policy panel it opens.
+An explicit turn/tool correlation places a 44px safety mark on that entry and
+on its collapsed run; tapping it opens the panel at that entry's inputs.
+Uncorrelated input is listed in the panel. The panel exposes source,
+observation time, provenance, finalization and individual human verdicts. The
+default review accepts only that input; an accepted input reads **Accepted by
+you**, never objective verification or removal of provider context, and the
+wire verdict stays `safe`. Receipt projections never replace newer live
+evidence; only complete, zero-unresolved, healthy coverage shows **Normal
+policy**. Auth loss, selection changes
 and retirement discard pending authority. Any retained detail during a same-chat
 refresh is read-only until the new snapshot completes.
 
 
 Transport loss retains already read evidence as **last read**, with review
 capability, pending request authority and normal-policy claims removed. The
-notice and entry indicators keep their geometry while the same owner obtains
+disc and the entry marks keep their geometry while the same owner obtains
 a fresh snapshot. This display cache is partitioned by the host's opaque
 principal key, active session and auth epoch; a missing principal key creates
 a new partition at every hello. It grants no authority. New principals, auth
@@ -6729,3 +6732,35 @@ nothing to wait on. On a host that records safety, a connection is then
 admitted only once its turn's binding has committed, and refused as
 `session_binding_unavailable` until then. No route, wire frame or other export
 changes; `api-report/` records the added member.
+
+<a id="chat-policy-disc-and-panel-additive-0450-5094"></a>
+
+## Chat policy disc and panel (additive, 0.45.0, #5094)
+
+`@schlessera/brain-ui-kit` exports the presentational pieces of the chat
+policy indicator ([D59](../decisions/design-kit/components-and-interactions.md#2026-11-29--d59-the-chat-policy-disc-and-panel-5092)):
+
+- `ChatPolicyState` (`normal`, `review`, `recording`, `restricted`,
+  `unknown`), `CHAT_POLICY_GLYPH`, and `chatPolicyTitle(state, { count?,
+  strict? })` and `chatPolicyName(...)`, the state words and the disc's
+  accessible name ("Chat policy: restricted for this chat, 2 inputs to
+  review").
+- `PolicyDisc` (`PolicyDiscProps`: `state`, `count?`, `strict?`, `expanded`,
+  `controls?`, `onClick`, `style?`), forwarding its button ref.
+- `ChatPolicyPanel` (`ChatPolicyPanelProps`): `open`, `phone` (a bottom sheet
+  below 480px, otherwise a popover anchored to `anchor`), `state`, `count?`,
+  `strict?`, `title?`, `reason?`, the slots `effects?`, `review?`,
+  `accepted?`, `chat?` and `footer?`, `headingRef?`, `initialFocus?`,
+  `returnFocus?` (read on close; `null` leaves focus to the consumer) and
+  `onClose(reason)`. Escape and an outside press request close. Focus that
+  was in the panel, or on nothing, returns to `anchor` unless `returnFocus`
+  says otherwise; focus the user moved to another control stays there.
+- `ChatProfileGroup` (`ChatProfileGroupProps`: `chat`) and
+  `ChatProfileFacts`, the This chat radio group and Limits disclosure that
+  `ModelPicker` draws for `chat`. `ModelPickerProps.chat?` is now typed as
+  `ChatProfileFacts`, the same shape, and its DOM is unchanged.
+
+`DiscButtonProps` gains optional `tone: "amber"`, `anchor: "start"`, `badge?`,
+`pip?`, `ring?` (`pending` or `dashed`), `expanded?`, `controls?` and
+`buttonRef?` (the button element). `DiscButton` stays a function component. Omitting them draws the existing discs
+unchanged. `IconName` gains `policy-recording` and `policy-restricted`.
