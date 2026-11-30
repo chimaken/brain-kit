@@ -797,7 +797,10 @@ export function ChatPage() {
               // New chat target (54px down; a message pads its own 16px). From
               // 888px the 768px column is centred clear of the target's 60px, so
               // the padding goes. It scrolls away with the content either way.
-              <div ref={scrollRef} className="h-full overflow-y-auto px-4 pt-10 md:px-6 @min-[888px]:pt-0">
+              // Anything scrolled into view (a step from Show in chat, keyboard
+              // focus, a revealed detail) stops below the discs' band, not under
+              // the chat policy disc at the top-left (D59).
+              <div ref={scrollRef} className="h-full scroll-pt-14 overflow-y-auto px-4 pt-10 md:px-6 @min-[888px]:pt-0">
                 {/* Tagged so the client-environment probe reports the width text
                     actually renders into, not the whole window. */}
                 <div
