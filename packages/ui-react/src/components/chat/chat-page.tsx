@@ -797,17 +797,18 @@ export function ChatPage() {
               // New chat target (54px down; a message pads its own 16px). From
               // 888px the 768px column is centred clear of the target's 60px, so
               // the padding goes. It scrolls away with the content either way.
-              // Anything scrolled into view (a step from Show in chat, keyboard
-              // focus, a revealed detail) stops below the discs' band, not under
-              // the chat policy disc at the top-left (D59).
-              <div ref={scrollRef} className="h-full scroll-pt-14 overflow-y-auto px-4 pt-10 md:px-6 @min-[888px]:pt-0">
+              <div ref={scrollRef} className="h-full overflow-y-auto px-4 pt-10 md:px-6 @min-[888px]:pt-0">
                 {/* Tagged so the client-environment probe reports the width text
                     actually renders into, not the whole window. */}
                 <div
                   ref={columnRef}
                   tabIndex={-1}
                   {...{ [READING_COLUMN_ATTR]: "" }}
-                  className="mx-auto max-w-3xl divide-y divide-border/20"
+                  // A reveal trigger scrolled to the top edge stops below the
+                  // discs' band, not under the chat policy disc at the top-left
+                  // (D59). Only these: a margin on every control would move
+                  // the destination press's scroll off the latest turn.
+                  className="mx-auto max-w-3xl divide-y divide-border/20 [&_[data-transcript-trigger]]:scroll-mt-14"
                 >
                   {dialogueNotice && <p role="status" className="py-3 text-sm">{dialogueNotice}</p>}
                   {dialoguePage?.coverage === "legacy" && <p className="py-3 text-sm">Earlier spoken dialogue was not saved.</p>}
