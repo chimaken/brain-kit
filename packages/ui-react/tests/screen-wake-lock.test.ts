@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { DeepgramClient } from "../src/voice/asr-deepgram.js";
 import { createScreenWakeLock } from "../src/voice/screen-wake-lock.js";
 
 class FakeWakeLockSentinel extends EventTarget {
@@ -210,5 +211,50 @@ describe("createScreenWakeLock", () => {
     expect(attempts).toBe(2);
 
     expect(() => rejecting.release()).not.toThrow();
+  });
+
+  test("DeepgramClient does not request navigator.wakeLock directly (owned by useDictation)", async () => {
+    let wakeLockRequests = 0;
+    replaceGlobal(
+      globalThis,
+      "WebSocket",
+      class {
+        static OPEN = 1;
+        readyState = 0;
+        send() {}
+        close() {}
+      },
+    );
+    replaceGlobal(
+      globalThis,
+      "MediaRecorder",
+      class {
+        static isTypeSupported() {
+          return true;
+        }
+        state = "recording";
+        start() {}
+        stop() {}
+      },
+    );
+    replaceGlobal(globalThis, "navigator", {
+      mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) },
+      wakeLock: {
+        request: async () => {
+          wakeLockRequests++;
+          return new FakeWakeLockSentinel();
+        },
+      },
+    });
+
+    const client = new DeepgramClient({
+      url: "wss://api.deepgram.com/v1/listen?model=nova-3",
+      token: "minted-grant-token",
+      onEvent: () => {},
+    });
+
+    await client.start();
+    expect(wakeLockRequests).toBe(0);
+    client.stop();
   });
 });
