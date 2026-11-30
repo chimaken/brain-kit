@@ -556,6 +556,54 @@ describe("requestToolPermission networkCard live scope updates", () => {
       }
     );
     expect(downgraded.behavior, "DOWNGRADED_SCOPES_DENY_ORIGIN").toBe("deny");
+
+    // Non-Network tool carrying networkCard still enforces full safetySnapshotRefusal,
+    // and operationRecordingAvailable:false fails closed even when recordingPending is true.
+    const baseSnap = {
+      evidenceRevision: "1",
+      trustRevision: "1",
+      authorityEpoch: "1",
+      scope: "s1",
+      policyHash: null,
+      restricted: true,
+      recordingAvailable: false,
+      recordingPending: true,
+      operationRecordingAvailable: true,
+      authorityCurrent: true,
+    };
+    const nonNetworkDenied = await requestToolPermission(
+      {
+        admissionSafety: { read: () => baseSnap, subscribe: () => () => {} },
+        requestPermission: async () => ({ behavior: "allow" }),
+      },
+      {
+        toolUseId: "bash-spoof",
+        toolName: "Bash",
+        kind: "command",
+        input: { command: "echo hi" },
+        networkCard: { evaluateChange: () => "noop", revalidate: () => null },
+      }
+    );
+    expect(nonNetworkDenied.behavior, "NON_NETWORK_CANNOT_BYPASS_SAFETY_GATE").toBe("deny");
+
+    const opUnavailableDenied = await requestToolPermission(
+      {
+        admissionSafety: {
+          read: () => ({ ...baseSnap, operationRecordingAvailable: false }),
+          subscribe: () => () => {},
+        },
+        requestPermission: async () => ({ behavior: "allow", networkScope: "once" }),
+      },
+      {
+        toolUseId: "net-op-unavail",
+        toolName: "Network",
+        kind: "command",
+        input: { host: "ithaca.invalid", port: 443 },
+        network: { ...baseOffer, scopes: ["once"] },
+        networkCard: { evaluateChange: () => "noop", revalidate: () => null },
+      }
+    );
+    expect(opUnavailableDenied.behavior, "OP_RECORDING_UNAVAILABLE_DENIES_DESPITE_PENDING").toBe("deny");
   });
 });
 

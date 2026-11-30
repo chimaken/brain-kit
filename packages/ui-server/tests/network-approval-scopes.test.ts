@@ -915,6 +915,54 @@ describe("network approval scopes (#3595)", () => {
         h.writes.record = realRecord;
         await t2.stop();
       }
+
+      // 4. dialogue_owners.generation bump during await recordGrant fails confirmation and rolls back.
+      const t3 = await h.openTurn({ turnId: "t-p14-gen", sessionId: "session-p14-gen", createSession: true });
+      h.db.query("INSERT OR IGNORE INTO dialogue_owners (id, principal_id, session_id, coverage, generation, created_at) VALUES (?, ?, ?, 'complete', 1, ?)")
+        .run("owner-p14", h.principal.id, "session-p14-gen", Date.now());
+      try {
+        await h.addTaint("t-p14-gen", "session-p14-gen", "web_fetch");
+        await h.writer.idle();
+        h.writes.record = async (event) => {
+          const res = await realRecord(event);
+          if (event.kind === "network_grant") {
+            h.db.query("UPDATE dialogue_owners SET generation = generation + 1 WHERE session_id = 'session-p14-gen'").run();
+          }
+          return res;
+        };
+        const beforeGen = h.cards().length;
+        const genReq = fetchViaProxy(t3.egress.socketPath, new URL("/gen-race", island.url));
+        await waitFor(() => h.cards().length > beforeGen, "gen-race card raised");
+        const genCard = h.cards().at(-1)!;
+        await h.approve(genCard, "origin");
+        expect((await genReq).status, "GENERATION_BUMP_MID_COMMIT_REFUSED").toBe(403);
+        const listedAfterGenRace = await (await h.routes.request("/api/sessions/session-p14-gen/network-grants")).json() as { grants: unknown[] };
+        expect(listedAfterGenRace.grants, "GENERATION_BUMP_MID_COMMIT_LEAVES_NO_GRANT").toEqual([]);
+      } finally {
+        h.writes.record = realRecord;
+        await t3.stop();
+      }
+
+      // 5. Retained in-process safety loss suspends active grants over HTTP and WS push (#3595).
+      const t4 = await h.openTurn({ turnId: "t-p14-loss", sessionId: "session-p14-loss", createSession: true });
+      try {
+        await h.addTaint("t-p14-loss", "session-p14-loss", "web_fetch");
+        await h.writer.idle();
+        const beforeLoss = h.cards().length;
+        const lossReq = fetchViaProxy(t4.egress.socketPath, new URL("/loss", island.url));
+        await waitFor(() => h.cards().length > beforeLoss, "loss card raised");
+        await h.approve(h.cards().at(-1)!, "origin");
+        expect((await lossReq).status).toBe(200);
+        const framesBeforeLoss = h.grantFrames().length;
+        const { retainSafetyLoss } = await import("../src/governance/safety-queue.js");
+        retainSafetyLoss(h.db, "t-p14-loss");
+        const listedAfterLoss = await (await h.routes.request("/api/sessions/session-p14-loss/network-grants")).json() as { grants: Array<{ suspended: boolean }> };
+        expect(listedAfterLoss.grants[0]?.suspended, "RETAINED_LOSS_SUSPENDS_HTTP_GRANT").toBe(true);
+        await waitFor(() => h.grantFrames().length > framesBeforeLoss, "retained loss pushes suspended WS grant");
+        expect(h.grantFrames().at(-1)?.grants[0]?.suspended, "RETAINED_LOSS_SUSPENDS_WS_GRANT").toBe(true);
+      } finally {
+        await t4.stop();
+      }
     } finally {
       await t1.stop();
       island.stop(true);

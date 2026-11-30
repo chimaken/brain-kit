@@ -608,10 +608,11 @@ export async function prepareTurnEgress(options: {
           await compensateRevoke();
           return { ok: false, cause: "safety_changed", reason: postRefusal ?? STALE_SAFETY_ADMISSION };
         }
-        const confirmed = listActiveNetworkGrants(
+        const liveGeneration = sessionHistoryGeneration(db, options.turnId, sid);
+        const confirmed = liveGeneration === historyGeneration && listActiveNetworkGrants(
           db,
           sid,
-          historyGeneration,
+          liveGeneration,
           grantedClasses,
           currentProjection().coverage.state === "complete",
           { includeSuppressedId: grantId }

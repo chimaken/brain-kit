@@ -295,7 +295,7 @@ export function requestToolPermission(
 async function requestGuardedPermission(bridge: Pick<BackendBridge, "requestPermission" | "admissionSafety">,
   request: PermissionRequest): Promise<PermissionDecision> {
   let guarded = request;
-  const networkCard = request.networkCard;
+  const networkCard = request.toolName === "Network" ? request.networkCard : undefined;
   try {
     if (bridge.admissionSafety) {
       const before = bridge.admissionSafety.read();
@@ -304,7 +304,7 @@ async function requestGuardedPermission(bridge: Pick<BackendBridge, "requestPerm
       }
       const snapshot = before.recordingAvailable || networkCard ? before : bridge.admissionSafety.read();
       if (networkCard) {
-        if ((!snapshot.recordingAvailable && !snapshot.recordingPending) || !sameAuthority(snapshot, before)) {
+        if ((!snapshot.recordingAvailable && (!snapshot.recordingPending || snapshot.operationRecordingAvailable === false)) || !sameAuthority(snapshot, before)) {
           return Promise.resolve({ behavior: "deny", message: STALE_SAFETY_ADMISSION });
         }
       } else if (safetySnapshotRefusal(snapshot, before)) {
@@ -316,14 +316,17 @@ async function requestGuardedPermission(bridge: Pick<BackendBridge, "requestPerm
   let latestNetwork = request.network;
   if (networkCard) {
     const origEval = networkCard.evaluateChange.bind(networkCard);
-    guarded.networkCard = {
-      ...networkCard,
-      evaluateChange() {
-        const res = origEval();
-        if (typeof res === "object" && res.action === "update" && res.network) {
-          latestNetwork = res.network;
-        }
-        return res;
+    guarded = {
+      ...guarded,
+      networkCard: {
+        ...networkCard,
+        evaluateChange() {
+          const res = origEval();
+          if (typeof res === "object" && res.action === "update" && res.network) {
+            latestNetwork = res.network;
+          }
+          return res;
+        },
       },
     };
   }
@@ -332,9 +335,9 @@ async function requestGuardedPermission(bridge: Pick<BackendBridge, "requestPerm
     if (bridge.admissionSafety && guarded.admissionSnapshot) {
       if (networkCard) {
         // Network taint cards own their card-revision & class-set fence (#4966);
-        // only authority or non-pending recording loss fails closed here.
+        // only authority or non-pending / failed-operation recording loss fails closed here.
         const current = bridge.admissionSafety.read();
-        if ((!current.recordingAvailable && !current.recordingPending) || !sameAuthority(current, guarded.admissionSnapshot)) {
+        if ((!current.recordingAvailable && (!current.recordingPending || current.operationRecordingAvailable === false)) || !sameAuthority(current, guarded.admissionSnapshot)) {
           return { behavior: "deny", message: STALE_SAFETY_ADMISSION };
         }
       } else {

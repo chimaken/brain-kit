@@ -569,7 +569,7 @@ export class WsHost {
       if (!owner) return null;
       const generation = sessionHistoryGeneration(db, null, sessionId);
       const classes = unresolvedTaintClasses(db, null, sessionId);
-      const coverageComplete = safetyProjection(db, null, sessionId).coverage.state === "complete";
+      const coverageComplete = (this.activity?.governanceWrites?.safety(null, sessionId) ?? safetyProjection(db, null, sessionId)).coverage.state === "complete";
       const grants = listActiveNetworkGrants(db, sessionId, generation, classes, coverageComplete);
       return { owner, grants };
     } catch {
