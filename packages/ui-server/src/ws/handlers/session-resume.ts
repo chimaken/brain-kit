@@ -1,4 +1,4 @@
-import { FOLLOW_UP_QUEUE_CAPABILITY } from "@schlessera/brain-ui-sdk/protocol";
+import { FOLLOW_UP_QUEUE_CAPABILITY, NETWORK_GRANTS_CAPABILITY } from "@schlessera/brain-ui-sdk/protocol";
 import { sendSessionHistory } from "../history.js";
 import { resendPendingApprovals, resendPendingAsks } from "../resend.js";
 import { requireKnownSession } from "../session-recovery.js";
@@ -38,6 +38,9 @@ export const handleSessionResume: ClientMessageHandler<"session_resume"> = async
       resendPendingAsks(host, ws, msg.sessionId);
       if (connection.capabilities?.[FOLLOW_UP_QUEUE_CAPABILITY] === true) {
         host.sendMessage(ws, host.followUpQueueFrame(msg.sessionId));
+      }
+      if (connection.capabilities?.[NETWORK_GRANTS_CAPABILITY] === true) {
+        host.sendNetworkGrants(ws, msg.sessionId, connection.authorization.principalId);
       }
       // Read the current turn after history, including any queued turn
       // that replaced the one running when the asynchronous read began.

@@ -97,7 +97,13 @@ export function ConversationField({ backend, onLeave }: { backend: string; onLea
   const permission = useStore(client.permissions.state);
   const streaming = useStore(root.stores.chat, (state) => !!(s.sessionId === null ? state.draft : state.buffers[s.sessionId])?.isStreaming);
   // A pending approval is the tool card's to answer, by tap only (L6).
-  const approval = useStore(root.stores.chat, (state) => !!(s.sessionId === null ? state.draft : state.buffers[s.sessionId])?.messages.some(m => m.toolCalls.some(t => t.status === "pending_approval")));
+  const approval = useStore(root.stores.chat, (state) => {
+    const buf = s.sessionId === null ? state.draft : state.buffers[s.sessionId];
+    return !!buf && (
+      buf.messages.some(m => m.toolCalls.some(t => t.status === "pending_approval"))
+      || (buf.networkApprovals ?? []).some(a => !a.readOnly)
+    );
+  });
   // This hold is presentation only: PCM capture and interruption use the
   // client's instantaneous playing state, never this display state.
   const [replyToken, setReplyToken] = useState<number | null>(null);

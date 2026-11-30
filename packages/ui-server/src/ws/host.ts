@@ -3,8 +3,11 @@ import { DialogueJournal } from "./dialogue.js";
 import type { DialogueOwner } from "./dialogue-storage.js";
 import { type AskUserFormLimits } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { resolveAskUserFormLimits } from "@schlessera/brain-ui-sdk/internal/client";
-import { CHAT_DELETION_CAPABILITY, FOLLOW_UP_QUEUE_CAPABILITY, type ServerMessage, type ServerSessionQueue } from "@schlessera/brain-ui-sdk/protocol";
-import { ChatRetiredError, type RetiredChatIdentities } from "./chat-lifecycle.js";
+import { CHAT_DELETION_CAPABILITY, FOLLOW_UP_QUEUE_CAPABILITY, NETWORK_GRANTS_CAPABILITY, type ServerMessage, type ServerSessionQueue } from "@schlessera/brain-ui-sdk/protocol";
+import { listActiveNetworkGrants, resolveSessionOwner } from "../governance/network-grants.js";
+import { safetyProjection, sessionHistoryGeneration, unresolvedTaintClasses } from "../governance/safety-store.js";
+import { sameAccount } from "../middleware/account-partition.js";
+import { assertLive, ChatRetiredError, type RetiredChatIdentities } from "./chat-lifecycle.js";
 import type { SessionHistoryMessage } from "@schlessera/brain-ui-sdk/protocol";
 import type { TurnClassifier } from "../classification/classify-turn.js";
 import { ClientSet, sendTo, type WSContext } from "./clients.js";
@@ -18,7 +21,7 @@ import type { ActivityStream } from "../activity/stream.js";
 import type { AwaitablePushSender } from "../activity/push-sender.js";
 import type { RuntimeStatus } from "../activity/runtime-status.js";
 import type { GovernanceEventInput } from "../governance/events.js";
-import { notifySafetyChanged } from "../governance/safety-queue.js";
+import { notifySafetyChanged, safetyQueue } from "../governance/safety-queue.js";
 import type { Principal } from "../db/principals.js";
 import type { createInboxBridgeTools } from "../inbox/bridge-tools.js";
 import type { InboxStream } from "../inbox/stream.js";
@@ -409,6 +412,9 @@ export class WsHost {
   /** @internal Browser-only individual verdict service. */
   readonly ownerSafetyReviews?: import("../governance/owner-safety-reviews.js").OwnerSafetyReviews;
   private readonly historyReads = new Set<{ sessionId: string; changed: boolean; resultTurnId?: string }>();
+  private readonly trackedGrantSessions = new Set<string>();
+  private readonly lastGrantSnapshots = new Map<string, string>();
+  private readonly releaseSafetyGrantsListener?: () => void;
 
   constructor(options: WsHostOptions) {
     this.safetyTrust = options.safetyTrust;
@@ -463,6 +469,9 @@ export class WsHost {
           turnId: record.turnId,
           ...(record.channel ? { channel: record.channel } : {}),
           ...(record.reason ? { reason: record.reason } : {}),
+          ...(record.expiryCause ? { expiryCause: record.expiryCause } : {}),
+          ...(record.networkScope ? { networkScope: record.networkScope } : {}),
+          ...(record.grantedByGrant ? { grantedByGrant: true } : {}),
         });
       },
       // Every change to a session's pending follow-ups reaches the connections
@@ -532,11 +541,110 @@ export class WsHost {
     this.connectionsRefused = meter.createCounter("ws.connections.refused", {
       description: "WebSocket connections refused before admission",
     });
+    const grantDb = this.activity?.governanceDb;
+    if (grantDb) {
+      try {
+        const rows = grantDb.query<{ session_id: string }, []>(
+          "SELECT DISTINCT g.session_id FROM governance_events g INNER JOIN sessions s ON s.id = g.session_id WHERE g.kind = 'network_grant' AND g.session_id IS NOT NULL"
+        ).all();
+        for (const row of rows) {
+          try {
+            assertLive(grantDb, [["session", row.session_id]]);
+            this.trackedGrantSessions.add(row.session_id);
+          } catch { /* Retired session: do not track or broadcast grants. */ }
+        }
+      } catch { /* Unmigrated or minimal test db. */ }
+      const onSafetyChanged = () => { this.syncNetworkGrants(); };
+      safetyQueue(grantDb).listeners.add(onSafetyChanged);
+      this.releaseSafetyGrantsListener = () => { safetyQueue(grantDb).listeners.delete(onSafetyChanged); };
+    }
     this.authorizationExpiryTimer = setInterval(
-      () => { this.expireAuthorizationContexts(); this.safetyHistory?.poll(); },
+      () => { this.expireAuthorizationContexts(); this.safetyHistory?.poll(); this.syncNetworkGrants(); },
       AUTHORIZATION_EXPIRY_SWEEP_MS
     );
     this.authorizationExpiryTimer.unref?.();
+  }
+
+  /** Compute active network grants for one session and its owning principal (#3595). */
+  private readSessionNetworkGrants(sessionId: string): { owner: NonNullable<ReturnType<typeof resolveSessionOwner>>; grants: ReturnType<typeof listActiveNetworkGrants> } | null {
+    const db = this.activity?.governanceDb;
+    if (!db) return null;
+    try {
+      assertLive(db, [["session", sessionId]]);
+      if (!db.query("SELECT 1 FROM sessions WHERE id=?").get(sessionId)) return null;
+      const owner = resolveSessionOwner(db, sessionId);
+      if (!owner) return null;
+      const generation = sessionHistoryGeneration(db, null, sessionId);
+      const classes = unresolvedTaintClasses(db, null, sessionId);
+      const coverageComplete = (this.activity?.governanceWrites?.safety(null, sessionId) ?? safetyProjection(db, null, sessionId)).coverage.state === "complete";
+      const grants = listActiveNetworkGrants(db, sessionId, generation, classes, coverageComplete);
+      return { owner, grants };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Send active network grants for one session to a single reconnecting/resuming socket (#3595).
+   * @internal Host wiring (#3595).
+   */
+  sendNetworkGrants(ws: WSContext, sessionId: string, principalId: string): void {
+    const db = this.activity?.governanceDb;
+    if (!db) return;
+    const read = this.readSessionNetworkGrants(sessionId);
+    if (!read || !sameAccount(db, read.owner, principalId)) return;
+    if (read.grants.length > 0) {
+      this.trackedGrantSessions.add(sessionId);
+      this.lastGrantSnapshots.set(sessionId, JSON.stringify(read.grants));
+    }
+    this.sendMessage(ws, {
+      type: "network_grants",
+      sessionId,
+      grants: read.grants,
+    });
+  }
+
+  /** Re-broadcast network grants for tracked sessions whenever taint, coverage or history generation changes (#3595). */
+  private syncNetworkGrants(): void {
+    if (this.trackedGrantSessions.size === 0 || this.#closing) return;
+    for (const sessionId of [...this.trackedGrantSessions]) {
+      const read = this.readSessionNetworkGrants(sessionId);
+      if (!read) {
+        this.trackedGrantSessions.delete(sessionId);
+        this.lastGrantSnapshots.delete(sessionId);
+        continue;
+      }
+      const encoded = JSON.stringify(read.grants);
+      if (this.lastGrantSnapshots.get(sessionId) === encoded) continue;
+      this.broadcastNetworkGrants(sessionId);
+    }
+  }
+
+  /** Broadcast active network grants for one session to capable clients of that session's account (#3595). */
+  broadcastNetworkGrants(sessionId: string): void {
+    const db = this.activity?.governanceDb;
+    if (!db) return;
+    const read = this.readSessionNetworkGrants(sessionId);
+    if (!read) return;
+    const { owner, grants } = read;
+    const encoded = JSON.stringify(grants);
+    this.lastGrantSnapshots.set(sessionId, encoded);
+    if (grants.length > 0) this.trackedGrantSessions.add(sessionId);
+    else this.trackedGrantSessions.delete(sessionId);
+    const msg: ServerMessage = {
+      type: "network_grants",
+      sessionId,
+      grants,
+    };
+    this.observeHistoryProgress(msg);
+    this.clients.broadcast(
+      msg,
+      () => {
+        this.framesDropped.add(1, { reason: "broadcast_send_failed", direction: "outbound" });
+      },
+      NETWORK_GRANTS_CAPABILITY,
+      (principalId) => sameAccount(db, owner, principalId)
+    );
   }
 
   /**
@@ -752,6 +860,10 @@ export class WsHost {
    * @internal Host wiring.
    */
   chatRetired(principalId: string, retirement: { identities: RetiredChatIdentities; generation: number }): void {
+    for (const retiredSessionId of retirement.identities.sessions) {
+      this.trackedGrantSessions.delete(retiredSessionId);
+      this.lastGrantSnapshots.delete(retiredSessionId);
+    }
     this.safetyHistory?.retire(retirement.identities.sessions,retirement.identities.dialogueOwners);
     this.conversations?.retire(retirement.identities);
     const sessionId = retirement.identities.sessions[0];
@@ -924,6 +1036,7 @@ export class WsHost {
   /** Stop host-owned timers during application/test teardown. */
   close(): Promise<void> {
     this.beginClosing();
+    this.releaseSafetyGrantsListener?.();
     this.coordinator.cancelAll("Server shutting down");
     clearInterval(this.authorizationExpiryTimer);
     this.safetyHistory?.close();

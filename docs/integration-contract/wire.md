@@ -4000,3 +4000,83 @@ after the policy lock and refresh waits. Expired or concurrently pruned receipts
 return JSON null without needing another write to prune storage. Authority and
 session fences still apply before delivery. The UI sequences focus reads so an older
 success or failure cannot replace a newer rule-presence result.
+
+<a id="stable-scoped-network-approvals-and-expiry-attribution-additive-0450-4966-1763-3595"></a>
+
+## Stable, scoped network approvals and expiry attribution (additive, 0.45.0, #4966, #1763, #3595)
+
+Three optional capability booleans are added to `client_hello.capabilities` and
+`server_hello.capabilities` (`PROTOCOL_REV` stays 5; older clients and servers
+ignore unknown fields):
+
+- `approvalUpdates` (#4966): the client handles in-place `tool_approval_request`
+  updates carrying the same `toolUseId` and an updated opaque `revision` string.
+- `networkApprovalScopes` (#3595): the client supports `network.scopes` on
+  `tool_approval_request` and sending `networkScope` (`"once" | "origin" | "session"`)
+  on `tool_approval`.
+- `networkGrants` (#3595): the client accepts `network_grants` frames reporting
+  active standing grants for a session.
+
+### In-place network card updates and arming (#4966)
+
+A `tool_approval_request` for `toolName: "Network"` may carry optional
+`revision` (opaque revision string computed from the card's origin, method,
+restriction state, sorted taint classes, coverage state and non-pending loss
+reasons), `origin` (canonical origin key string, e.g.
+`https://host:port` or `managed:connect://host:port`), and `network`
+(`NetworkApprovalOffer`: `{ transport, scheme, host, port, scopes,
+managedReference?, suspendedGrant?, classes? }`). When a new taint class
+arrives while a `Network` card is waiting, the host updates the pending card in
+place and broadcasts an updated `tool_approval_request` with the same
+`toolUseId`, new `revision` string, updated `description` and updated `network`
+offer. `tool_approval` and `tool_denial` accept optional `revision` (and
+`tool_approval` accepts optional `networkScope`). The host enforces a 500 ms
+arming window after each revision update: a reply whose echoed `revision` does
+not match the card's current `revision`, or a revisionless reply arriving during
+the arming window, is refused without settling the card and the host redelivers
+the current `tool_approval_request`.
+
+If the waiting proxy connection closes before the user answers, the host
+records `safety_admission_expired` with `reason: "operation_cancelled"` and
+emits `tool_resolution` with `outcome: "expired"` and
+`expiryCause: "operation_cancelled"`.
+
+### Truthful approval expiry attribution (#1763)
+
+`tool_resolution.outcome` (`"granted" | "denied" | "expired" | "unknown"`)
+and Activity span outcomes distinguish non-denial endings from explicit user
+denials:
+
+- Approval deadline expiry resolves with `outcome: "expired"` on
+  `tool_resolution` and `outcome: "timeout"` on the Activity permission span.
+- Host stop, safety-change withdrawal, turn end, orphan connection close, or
+  grant-storage failure resolves with `outcome: "expired"` (and optional
+  `expiryCause`: `"safety_changed" | "turn_ended" | "grant_storage_failed" |
+  "operation_cancelled"`) on `tool_resolution`, and `outcome: "cancelled"` on
+  the Activity permission span.
+- Only an explicit user denial emits `outcome: "denied"`.
+- Roadblock extraction does not count `timeout` or `cancelled` permission
+  expiries as user `permission_denied` denials.
+
+### Scoped network approvals and standing grants (#3595)
+
+Interactive tainted-destination `Network` cards offer `scopes: ["once",
+"origin", "session"]` when safety coverage is complete (`coverage.state ===
+"complete"`) and the turn is bound to a persisted session with grant storage, or
+`["once"]` only for `managedReference` GitHub acquisitions, unbound turns, and
+sessions with incomplete or legacy safety coverage. The host refuses an
+unadvertised `networkScope` on `tool_approval` without settling the card and
+redelivers the current `tool_approval_request`. Settling a card emits
+`tool_resolution` with optional `networkScope` and, for sibling cards or
+subsequent connections covered by a standing grant, `grantedByGrant: true`.
+
+Approving with `origin` or `session` (only permitted while safety coverage is
+complete) persists a `network_grant` governance event bound to the session and
+its `historyGeneration`, and pushes `{ type: "network_grants", sessionId,
+grants }` (`ServerNetworkGrants`) only to connections that advertised
+`networkGrants` and belong to the session's account. Grants suspend
+automatically (`suspended: true`, never auto-applied) whenever a new taint class
+arrives that was not in `grantedClasses` or session safety coverage is not
+complete, never bypass `network.deny` or voice restrictions, and can be revoked
+through the HTTP grant routes (affecting later connections only). Nothing here
+enters provider history.
