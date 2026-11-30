@@ -498,3 +498,64 @@ describe("a caller-supplied stateful RegExp", () => {
   });
 });
 
+describe("requestToolPermission networkCard live scope updates", () => {
+  test("validates decision.networkScope against the latest in-place evaluateChange() scopes", async () => {
+    const { requestToolPermission } = await import("../src/server/permission-gate.js");
+    const baseOffer = { transport: "http" as const, scheme: "https" as const, host: "ithaca.invalid", port: 443, classes: ["web_fetch"] };
+
+    // Upgrade ["once"] -> ["once", "origin", "session"] via evaluateChange() allows "origin".
+    const upgraded = await requestToolPermission(
+      {
+        async requestPermission(req) {
+          req.networkCard!.evaluateChange();
+          return { behavior: "allow", networkScope: "origin" };
+        },
+      },
+      {
+        toolUseId: "net-up",
+        toolName: "Network",
+        kind: "command",
+        input: { host: "ithaca.invalid", port: 443 },
+        network: { ...baseOffer, scopes: ["once"] },
+        networkCard: {
+          evaluateChange: () => ({
+            action: "update",
+            revision: "rev-2",
+            description: "Allow ithaca.invalid?",
+            network: { ...baseOffer, scopes: ["once", "origin", "session"] },
+          }),
+          revalidate: () => null,
+        },
+      }
+    );
+    expect(upgraded, "UPGRADED_SCOPES_ALLOW_ORIGIN").toEqual({ behavior: "allow", networkScope: "origin" });
+
+    // Downgrade ["once", "origin", "session"] -> ["once"] refuses "origin".
+    const downgraded = await requestToolPermission(
+      {
+        async requestPermission(req) {
+          req.networkCard!.evaluateChange();
+          return { behavior: "allow", networkScope: "origin" };
+        },
+      },
+      {
+        toolUseId: "net-down",
+        toolName: "Network",
+        kind: "command",
+        input: { host: "ithaca.invalid", port: 443 },
+        network: { ...baseOffer, scopes: ["once", "origin", "session"] },
+        networkCard: {
+          evaluateChange: () => ({
+            action: "update",
+            revision: "rev-2",
+            description: "Allow ithaca.invalid?",
+            network: { ...baseOffer, scopes: ["once"] },
+          }),
+          revalidate: () => null,
+        },
+      }
+    );
+    expect(downgraded.behavior, "DOWNGRADED_SCOPES_DENY_ORIGIN").toBe("deny");
+  });
+});
+

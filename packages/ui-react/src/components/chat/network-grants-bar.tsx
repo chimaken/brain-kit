@@ -3,6 +3,7 @@
  * Lists `"Network: example.com, iana.org"` (or `"Network: all sites"`) with per-grant revoke.
  */
 import { useEffect, useState } from "react";
+import { useStore } from "zustand";
 import { Button, Icon } from "@schlessera/brain-ui-kit";
 import type { NetworkGrantView } from "@schlessera/brain-ui-sdk/protocol";
 import { useBrainUiRoot } from "../../root-context.js";
@@ -25,6 +26,8 @@ export function NetworkGrantsBar() {
   const sessionId = useChatStore((s) => s.activeSessionId);
   const grants = useChatStore((s) => (s.activeSessionId ? s.networkGrants[s.activeSessionId] : undefined));
   const setNetworkGrants = useChatStore((s) => s.setNetworkGrants);
+  const safetyRevision = useStore(root.stores.safety, (s) => s.projection?.evidenceRevision);
+  const safetyTick = useStore(root.stores.safety, (s) => s.refreshTick);
   const [revoking, setRevoking] = useState<string | null>(null);
 
   useEffect(() => {
@@ -35,7 +38,7 @@ export function NetworkGrantsBar() {
       () => { /* Older host without network-grants endpoint: stay quiet. */ }
     );
     return () => { cancelled = true; };
-  }, [root, sessionId, setNetworkGrants]);
+  }, [root, sessionId, setNetworkGrants, safetyRevision, safetyTick]);
 
   if (!sessionId || !grants || grants.length === 0) return null;
 

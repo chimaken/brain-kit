@@ -468,7 +468,7 @@ export async function startEgressProxy(options: EgressProxyOptions) {
     // An approval of this destination outside the taint allow-list (#3430).
     let outwardApproved = false, outwardByCoverage = false, grantRevision: string | undefined, outwardRevision: string | undefined;
     const isOutwardTarget = () => matches(host, options.outwardHosts) || options.outwardPorts?.includes(port) === true;
-    const allowPendingWrites = () => !inference && !provider && !outwardApproved && !isOutwardTarget() && Boolean(options.taint?.grantCurrent);
+    const allowPendingWrites = () => !inference && !provider && !managedReference && !outwardApproved && !isOutwardTarget() && Boolean(options.taint?.grantCurrent);
     const readSafety = () => {
       try { return options.admissionSafety?.read(options.pendingReservations?.(connectionId)); }
       catch (error) {

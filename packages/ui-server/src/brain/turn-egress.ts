@@ -12,7 +12,7 @@ import { contactedHosts, recordFirstTaint, sessionTaint, type TaintSource } from
 import { acceptRecordReply, readRecordingGap, type GovernanceWrites } from "../governance/event-writes.js";
 import { safetyQueue, safetyReadVersion } from "../governance/safety-queue.js";
 import { safetyProjection, safetyEvidenceSequence, sessionHistoryGeneration, unresolvedTaintClasses } from "../governance/safety-store.js";
-import { canonicalNetworkOrigin, listActiveNetworkGrants, matchNetworkGrant } from "../governance/network-grants.js";
+import { canonicalNetworkOrigin, listActiveNetworkGrants, matchNetworkGrant, releaseNetworkGrant, suppressNetworkGrant } from "../governance/network-grants.js";
 import { settleTurnSessionBinding, type SessionBindingRefusal } from "../ws/bridge-session-binding.js";
 import type { CardState } from "./turn-extraction.js";
 import { isMarkedUntrusted } from "../files/untrusted-marks.js";
@@ -542,9 +542,12 @@ export async function prepareTurnEgress(options: {
         }
         const grantId = `ng_${crypto.randomUUID().replace(/-/g, "")}`;
         const historyGeneration = sessionHistoryGeneration(db, options.turnId, sid);
+        // Hide the grant from concurrent connections until post-write checks and
+        // `settleApproval` confirm it; keep it suppressed if rollback fails (#3595).
+        suppressNetworkGrant(db, grantId);
         const compensateRevoke = async () => {
           try {
-            await recordGrant({
+            const rollback = await recordGrant({
               ...base(),
               sessionId: sid,
               actor: "user",
@@ -552,8 +555,15 @@ export async function prepareTurnEgress(options: {
               dedupeKey: `revoke:${grantId}`,
               payload: { grantId, principalId },
             });
+            if (rollback === false || (rollback && typeof rollback === "object" && "recorded" in rollback && (rollback as { recorded?: unknown }).recorded === false)) {
+              throw new Error("Network grant rollback was not retained");
+            }
+            releaseNetworkGrant(db, grantId);
             options.onGrantsChanged?.(sid);
-          } catch { /* Best-effort rollback if the card expired while recording. */ }
+          } catch {
+            // Rollback failed: keep `grantId` suppressed and fail closed for the turn.
+            fail();
+          }
         };
         try {
           const result = await recordGrant({
@@ -598,8 +608,14 @@ export async function prepareTurnEgress(options: {
           await compensateRevoke();
           return { ok: false, cause: "safety_changed", reason: postRefusal ?? STALE_SAFETY_ADMISSION };
         }
-        const confirmed = listActiveNetworkGrants(db, sid, historyGeneration, grantedClasses, currentProjection().coverage.state === "complete")
-          .some((g) => g.grantId === grantId && !g.suspended);
+        const confirmed = listActiveNetworkGrants(
+          db,
+          sid,
+          historyGeneration,
+          grantedClasses,
+          currentProjection().coverage.state === "complete",
+          { includeSuppressedId: grantId }
+        ).some((g) => g.grantId === grantId && !g.suspended);
         if (!confirmed) {
           await compensateRevoke();
           return { ok: false, cause: "grant_storage_failed", reason: "The network grant could not be confirmed; nothing ran." };
@@ -608,6 +624,7 @@ export async function prepareTurnEgress(options: {
           ok: true,
           scope,
           onSettled: () => {
+            releaseNetworkGrant(db, grantId);
             if (scope === "origin") {
               options.settleSiblings?.(
                 (req) => req.origin === origin.key,

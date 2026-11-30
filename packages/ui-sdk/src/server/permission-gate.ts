@@ -313,6 +313,20 @@ async function requestGuardedPermission(bridge: Pick<BackendBridge, "requestPerm
       guarded = { ...request, admissionSnapshot: snapshot };
     }
   } catch { return Promise.resolve({ behavior: "deny", message: STALE_SAFETY_ADMISSION }); }
+  let latestNetwork = request.network;
+  if (networkCard) {
+    const origEval = networkCard.evaluateChange.bind(networkCard);
+    guarded.networkCard = {
+      ...networkCard,
+      evaluateChange() {
+        const res = origEval();
+        if (typeof res === "object" && res.action === "update" && res.network) {
+          latestNetwork = res.network;
+        }
+        return res;
+      },
+    };
+  }
   const decision = await bridge.requestPermission(guarded);
   try {
     if (bridge.admissionSafety && guarded.admissionSnapshot) {
@@ -330,7 +344,7 @@ async function requestGuardedPermission(bridge: Pick<BackendBridge, "requestPerm
       }
     }
   } catch { return { behavior: "deny", message: STALE_SAFETY_ADMISSION }; }
-  return snapshotEdit(request, decision);
+  return snapshotEdit(request, decision, latestNetwork);
 }
 
 /**
@@ -343,7 +357,11 @@ async function requestGuardedPermission(bridge: Pick<BackendBridge, "requestPerm
  * WebSocket host already delivers parsed JSON; this makes every bridge do so,
  * and refuses an edit that is not a plain object or will not serialize.
  */
-function snapshotEdit(request: PermissionRequest, decision: PermissionDecision): PermissionDecision {
+function snapshotEdit(
+  request: PermissionRequest,
+  decision: PermissionDecision,
+  currentNetwork: PermissionRequest["network"] = request.network
+): PermissionDecision {
   // Every field is read once and the decision rebuilt, never passed on: an
   // accessor on the decision itself could otherwise answer the check with
   // one edit and the application with another.
@@ -355,12 +373,12 @@ function snapshotEdit(request: PermissionRequest, decision: PermissionDecision):
   const rawScope = (decision as { networkScope?: unknown }).networkScope;
   let networkScope: "once" | "origin" | "session" | undefined;
   if (rawScope !== undefined) {
-    const advertised = request.network?.scopes;
+    const advertised = currentNetwork?.scopes;
     const allowedScope =
       (rawScope === "once" || rawScope === "origin" || rawScope === "session")
       && advertised !== undefined
       && advertised.includes(rawScope)
-      && !(request.network?.managedReference && rawScope !== "once");
+      && !(currentNetwork?.managedReference && rawScope !== "once");
     if (!allowedScope) {
       return {
         behavior: "deny",

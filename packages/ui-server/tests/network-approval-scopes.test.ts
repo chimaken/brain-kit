@@ -219,9 +219,10 @@ async function openScopeHarness() {
     });
   const cards = () => frames.filter((f): f is Extract<ServerMessage, { type: "tool_approval_request" }> => f.type === "tool_approval_request");
   const resolutions = () => frames.filter((f): f is Extract<ServerMessage, { type: "tool_resolution" }> => f.type === "tool_resolution");
+  const grantFrames = () => frames.filter((f): f is Extract<ServerMessage, { type: "network_grants" }> => f.type === "network_grants");
 
   return {
-    root, db, writer, writes, host, principal, authorization, frames, routes, openTurn, addTaint, approve, cards, resolutions, ctx,
+    root, db, writer, writes, host, principal, authorization, frames, routes, openTurn, addTaint, approve, cards, resolutions, grantFrames, ctx,
     async close() {
       await host.close();
       authorization.release();
@@ -834,6 +835,87 @@ describe("network approval scopes (#3595)", () => {
       }
     } finally {
       releaseChunk();
+      await t1.stop();
+      island.stop(true);
+      await h.close();
+    }
+  });
+
+  test("pass 13 invariants: managedReference awaits pending writes, unsettled/failed-rollback grants stay suppressed, and taint pushes suspended network_grants (#3595)", async () => {
+    const h = await openScopeHarness();
+    const t1 = await h.openTurn({ turnId: "t-p13", sessionId: "session-p13", createSession: true });
+    const island = Bun.serve({ hostname: "127.0.0.2", port: 0, fetch: () => new Response("p13-ok") });
+    try {
+      await h.addTaint("t-p13", "session-p13", "web_fetch");
+      await h.writer.idle();
+
+      // 1. Live network_grants WS push when a new taint class suspends a grant + reconnect sendNetworkGrants.
+      const first = fetchViaProxy(t1.egress.socketPath, new URL("/live", island.url));
+      await waitFor(() => h.cards().length === 1, "p13 initial card");
+      await h.approve(h.cards()[0]!, "origin");
+      expect((await first).status).toBe(200);
+      expect(h.grantFrames().at(-1)?.grants[0]?.suspended, "INITIAL_GRANT_ACTIVE_PUSHED").toBe(false);
+
+      const grantFramesBeforeTaint = h.grantFrames().length;
+      await h.addTaint("t-p13", "session-p13", "staged_share");
+      await h.writer.idle();
+      await waitFor(() => h.grantFrames().length > grantFramesBeforeTaint, "new taint automatically pushes suspended network_grants");
+      expect(h.grantFrames().at(-1)?.grants[0]?.suspended, "NEW_TAINT_PUSHES_SUSPENDED_GRANT").toBe(true);
+
+      const reconnectFrames: ServerMessage[] = [];
+      const reconnectWs = { send(text: string) { reconnectFrames.push(JSON.parse(text) as ServerMessage); } };
+      h.host.sendNetworkGrants(reconnectWs as never, "session-p13", h.principal.id);
+      const snapshotFrame = reconnectFrames.find((f) => f.type === "network_grants");
+      expect(snapshotFrame?.type === "network_grants" ? snapshotFrame.grants[0]?.suspended : undefined, "RECONNECT_SENDS_CURRENT_GRANT_STATE").toBe(true);
+
+      // 2. Managed GitHub reference awaits pending taint write instead of aborting the turn.
+      const pendingTaint = h.addTaint("t-p13", "session-p13", "chat_attachment");
+      const refOp = t1.egress.managedReference(new URL("https://github.com/"), new AbortController().signal);
+      const beforeRef = h.cards().length;
+      const refAdmit = refOp.admit();
+      await pendingTaint;
+      await waitFor(() => h.cards().length > beforeRef, "managedReference waits for pending write and raises card");
+      await h.approve(h.cards().at(-1)!, "once");
+      expect(await refAdmit, "MANAGED_REFERENCE_ADMITS_AFTER_PENDING_WRITE").toBe(true);
+      expect(t1.controller.signal.aborted, "MANAGED_REFERENCE_NEVER_ABORTS_TURN").toBe(false);
+      refOp.finish("completed");
+
+      // 3. Unsettled grant is invisible before onSettled(), and failed rollback keeps it suppressed and stops the turn.
+      const t2 = await h.openTurn({ turnId: "t-p13-rb", sessionId: "session-p13-rb", createSession: true });
+      const realRecord = h.writes.record;
+      let sawUnsettledVisibility = false;
+      try {
+        await h.addTaint("t-p13-rb", "session-p13-rb", "web_fetch");
+        await h.writer.idle();
+        h.writes.record = async (event) => {
+          if (event.kind === "network_grant_revoked") throw new Error("rollback write failed");
+          const res = await realRecord(event);
+          if (event.kind === "network_grant") {
+            const listed = await (await h.routes.request("/api/sessions/session-p13-rb/network-grants")).json() as { grants: unknown[] };
+            sawUnsettledVisibility = listed.grants.length > 0;
+          }
+          return res;
+        };
+        const beforeRb = h.cards().length;
+        const rbReq = fetchViaProxy(t2.egress.socketPath, new URL("/rb", island.url));
+        await waitFor(() => h.cards().length > beforeRb, "rollback card raised");
+        const rbCard = h.cards().at(-1)!;
+        const pendingApproval = h.host.coordinator.pendingApprovals.get(rbCard.toolUseId)!;
+        const committed = await pendingApproval.request.networkCard!.commitScope!("origin", h.principal.id, () => true);
+        expect(committed.ok, "COMMIT_SUCCEEDED_BEFORE_ABORT").toBe(true);
+        expect(sawUnsettledVisibility, "UNSETTLED_GRANT_INVISIBLE_BEFORE_ONSETTLED").toBe(false);
+        const listedBeforeSettle = await (await h.routes.request("/api/sessions/session-p13-rb/network-grants")).json() as { grants: unknown[] };
+        expect(listedBeforeSettle.grants, "UNSETTLED_GRANT_STILL_SUPPRESSED_UNTIL_ONSETTLED").toEqual([]);
+        if (committed.ok) await committed.onAborted?.();
+        expect(t2.controller.signal.aborted, "FAILED_ROLLBACK_STOPS_TURN_FAIL_CLOSED").toBe(true);
+        const listedAfterFailedRb = await (await h.routes.request("/api/sessions/session-p13-rb/network-grants")).json() as { grants: unknown[] };
+        expect(listedAfterFailedRb.grants, "FAILED_ROLLBACK_GRANT_STAYS_SUPPRESSED").toEqual([]);
+        await rbReq.catch(() => undefined);
+      } finally {
+        h.writes.record = realRecord;
+        await t2.stop();
+      }
+    } finally {
       await t1.stop();
       island.stop(true);
       await h.close();

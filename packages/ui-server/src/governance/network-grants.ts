@@ -97,17 +97,44 @@ interface StoredGrant {
 }
 
 /**
- * Read the latest grant per `(scope, origin)` for one session + history
- * generation, excluding revoked grants. If a newer grant superseded an earlier
- * one for the same target, revoking the newer grant never resurrects the old.
+ * Grants currently being committed (before `settleApproval` confirms them) or
+ * whose compensating rollback failed: invisible to every concurrent reader
+ * (`standingGrant`, HTTP listing, WS broadcasts) until explicitly released (#3595).
  */
-function readCurrentGrants(db: Database, sessionId: string, historyGeneration: string): StoredGrant[] {
+const suppressedGrants = new WeakMap<Database, Set<string>>();
+
+export function suppressNetworkGrant(db: Database, grantId: string): void {
+  let set = suppressedGrants.get(db);
+  if (!set) {
+    set = new Set();
+    suppressedGrants.set(db, set);
+  }
+  set.add(grantId);
+}
+
+export function releaseNetworkGrant(db: Database, grantId: string): void {
+  suppressedGrants.get(db)?.delete(grantId);
+}
+
+/**
+ * Read the latest grant per `(scope, origin)` for one session + history
+ * generation, excluding revoked and suppressed grants. If a newer grant
+ * superseded an earlier one for the same target, revoking the newer grant
+ * never resurrects the old.
+ */
+function readCurrentGrants(
+  db: Database,
+  sessionId: string,
+  historyGeneration: string,
+  options?: { includeSuppressedId?: string }
+): StoredGrant[] {
   const rows = db.query<{ kind: string; schema_version: number; at: number; payload: string }, [string]>(
     `SELECT kind, schema_version, at, payload FROM governance_events
       WHERE session_id = ? AND kind IN ('network_grant', 'network_grant_revoked')
       ORDER BY id ASC`
   ).all(sessionId);
 
+  const suppressed = suppressedGrants.get(db);
   const revoked = new Set<string>();
   const latestByTarget = new Map<string, StoredGrant>();
   const grantSpec = GOVERNANCE_EVENT_SCHEMAS.network_grant;
@@ -126,6 +153,7 @@ function readCurrentGrants(db: Database, sessionId: string, historyGeneration: s
     const checked = grantSpec.payload.safeParse(parsedJson);
     if (!checked.success) continue;
     const payload = checked.data;
+    if (suppressed?.has(payload.grantId) && payload.grantId !== options?.includeSuppressedId) continue;
     if (payload.historyGeneration !== historyGeneration) continue;
     if (payload.scope === "origin") {
       if (!payload.origin || payload.origin.startsWith("managed:") || !payload.transport || !payload.scheme || !payload.host || payload.port === undefined) {
@@ -157,9 +185,10 @@ export function listActiveNetworkGrants(
   sessionId: string,
   historyGeneration: string,
   currentClasses: readonly string[],
-  coverageComplete = true
+  coverageComplete = true,
+  options?: { includeSuppressedId?: string }
 ): NetworkGrantView[] {
-  return readCurrentGrants(db, sessionId, historyGeneration).map((grant) => ({
+  return readCurrentGrants(db, sessionId, historyGeneration, options).map((grant) => ({
     grantId: grant.grantId,
     scope: grant.scope,
     ...(grant.origin ? { origin: grant.origin } : {}),
