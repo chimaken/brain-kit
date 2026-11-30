@@ -478,6 +478,7 @@ export async function startEgressProxy(options: EgressProxyOptions) {
       }
     };
     function* pendingRecording() {
+      if (allowPendingWrites() && (granted || dispatchedByStandingGrant)) return;
       try {
         yield* options.admissionSafety?.pendingRecording?.(snapshot, controller.signal,
           () => options.pendingReservations?.(connectionId)) ?? [];

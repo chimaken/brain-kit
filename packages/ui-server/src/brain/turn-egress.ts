@@ -306,16 +306,29 @@ export async function prepareTurnEgress(options: {
     const value = writes?.safety?.(options.turnId,sessionId) ?? safetyProjection(db!,options.turnId,sessionId);
     projectionRead = {version,value}; return value;
   };
-  const currentPosture = () => {
+  const currentPosture = (connectionId?: string) => {
     const proj = currentProjection();
+    const ownStart = connectionId ? ownCollectionStarts.get(connectionId) : undefined;
+    // An uninstrumented turn was already unknown before its first record.
+    // Creating its sole incomplete epoch is metadata of this same input.
+    const ownUnknownEpoch = Boolean(
+      ownStart
+      && proj.coverage.epochs.length === 1
+      && proj.coverage.epochs[0]?.id === ownStart
+      && proj.coverage.state === "incomplete"
+    );
     return {
-      coverageState: proj.coverage.state,
-      nonPendingReasons: proj.reasons.filter((r) => r !== "recording_pending" && r !== "unresolved").sort().join(","),
+      coverageState: ownUnknownEpoch ? "unknown" : proj.coverage.state,
+      nonPendingReasons: proj.reasons
+        .filter((r) => r !== "recording_pending" && r !== "unresolved")
+        .map((r) => (ownUnknownEpoch && r === "coverage_incomplete" ? "coverage_unknown" : r))
+        .sort()
+        .join(","),
     };
   };
   const rememberGrantedClasses = (connectionId: string | undefined, classes: Iterable<string>) => {
     if (!connectionId) return;
-    connectionGrantedClasses.set(connectionId, { classes: new Set(classes), ...currentPosture() });
+    connectionGrantedClasses.set(connectionId, { classes: new Set(classes), ...currentPosture(connectionId) });
   };
   let classesRead: { version: string; value: readonly string[] } | undefined;
   const currentTaintClasses = () => {
@@ -435,6 +448,7 @@ export async function prepareTurnEgress(options: {
       return null;
     };
     let settledByRuleOrClear = false;
+    let recordedGrantClasses = false;
     const networkCard: NetworkCardController = {
       signal,
       evaluateChange() {
@@ -488,6 +502,7 @@ export async function prepareTurnEgress(options: {
         return null;
       },
       onGrantedByGrant(_scope, grantedClasses) {
+        recordedGrantClasses = true;
         rememberGrantedClasses(connectionId, grantedClasses ?? currentClasses);
       },
       async commitScope(scope, principalId, stillClaimed) {
@@ -505,6 +520,7 @@ export async function prepareTurnEgress(options: {
         // the approved connection's own exposure (and concurrent settled siblings)
         // never self-suspend the grant just created (#4966, #3595).
         const grantedClasses = [...new Set([...approvedClasses, "egress_connection"])].sort();
+        recordedGrantClasses = true;
         rememberGrantedClasses(connectionId, grantedClasses);
         if (origin.managedReference || scope === "once") {
           return { ok: true, scope: "once" };
@@ -663,7 +679,7 @@ export async function prepareTurnEgress(options: {
     if (signal.aborted) return false;
     if (decision.behavior === "allow") {
       if (settledByRuleOrClear) return "recheck";
-      if (connectionId && !connectionGrantedClasses.has(connectionId)) {
+      if (connectionId && !recordedGrantClasses) {
         rememberGrantedClasses(connectionId, [...currentClasses, "egress_connection"]);
       }
       return decision.networkScope ?? "legacy";
@@ -715,7 +731,7 @@ export async function prepareTurnEgress(options: {
         for (const cls of current) {
           if (!granted.classes.has(cls)) return "new_class" as const;
         }
-        const posture = currentPosture();
+        const posture = currentPosture(connectionId);
         if (posture.coverageState !== granted.coverageState || posture.nonPendingReasons !== granted.nonPendingReasons) {
           return "new_class" as const;
         }
