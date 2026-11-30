@@ -80,8 +80,8 @@ test("a tainted interactive session asks before a new host, naming it and the ta
     expect(asks.requests[0], "TAINTED_ASK_CARD_NAMES_DESTINATION_AND_SOURCE").toMatchObject({ toolName: "Network", kind: "command",
       input: { host: "127.0.0.2", port: island.port, method: "GET", target: `127.0.0.2:${island.port}` },
       origin: `http://127.0.0.2:${island.port}`,
-      network: { transport: "http", scheme: "http", host: "127.0.0.2", port: island.port, scopes: ["once", "origin", "session"] },
-      description: taintedDestinationDescription({ host: "127.0.0.2", port: island.port!, method: "GET" }, "web_fetch", { scopes: ["once", "origin", "session"] }) });
+      network: { transport: "http", scheme: "http", host: "127.0.0.2", port: island.port, scopes: ["once"] },
+      description: taintedDestinationDescription({ host: "127.0.0.2", port: island.port!, method: "GET" }, "web_fetch", { scopes: ["once"] }) });
     expect(asks.requests[0]!.description).toContain("fetched a web page");
     asks.answer({ behavior: "allow" });
     expect((await response).status, "TAINTED_ASK_ALLOW_ADMITS").toBe(200);

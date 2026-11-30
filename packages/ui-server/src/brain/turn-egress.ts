@@ -70,6 +70,10 @@ export function taintedDestinationDescription(
     return `This chat has now also ${added}. Keep allowing ${destination.host}?`;
   }
   if (options?.scopes?.length) {
+    if (options.scopes.length === 1 && options.scopes[0] === "once") {
+      return `${cause} Allow it to connect to ${networkAuthority(destination)}? `
+        + "Allow once covers only this connection.";
+    }
     return `${cause} Allow it to connect to ${networkAuthority(destination)}? `
       + "Allow once covers only this connection; origin or session scopes last for this chat until new untrusted input arrives or you revoke them.";
   }
@@ -394,20 +398,22 @@ export async function prepareTurnEgress(options: {
     let currentRev = computeCardRevision(destination, currentProj, currentClasses);
     let suspended = readSuspended(currentClasses);
     const initialSafety = options.bridge.admissionSafety?.read();
-    const buildOffer = (classes: readonly string[], susp: ReturnType<typeof readSuspended>): NetworkApprovalOffer => ({
+    const offeredScopes = (proj: ReturnType<typeof safetyProjection>): NetworkApprovalScope[] =>
+      origin.managedReference || proj.coverage.state !== "complete" ? ["once"] : ["once", "origin", "session"];
+    const buildOffer = (classes: readonly string[], susp: ReturnType<typeof readSuspended>, proj: ReturnType<typeof safetyProjection>): NetworkApprovalOffer => ({
       transport: origin.transport,
       scheme: origin.scheme,
       host: origin.host,
       port: origin.port,
       ...(origin.managedReference ? { managedReference: true } : {}),
-      scopes: origin.managedReference ? ["once"] : ["once", "origin", "session"],
+      scopes: offeredScopes(proj),
       ...(susp ? { suspendedGrant: true } : {}),
       classes: [...classes],
     });
-    const buildDescription = (susp: ReturnType<typeof readSuspended>) =>
+    const buildDescription = (susp: ReturnType<typeof readSuspended>, proj: ReturnType<typeof safetyProjection>) =>
       taintedDestinationDescription(destination, firstTaint()?.source ?? null, {
         managedReference: origin.managedReference,
-        scopes: origin.managedReference ? ["once"] : ["once", "origin", "session"],
+        scopes: offeredScopes(proj),
         ...(susp ? { suspendedGrant: { newClasses: susp.newClasses } } : {}),
       });
     const checkRecordingAndAuthority = () => {
@@ -459,8 +465,8 @@ export async function prepareTurnEgress(options: {
         return {
           action: "update",
           revision: nextRev,
-          description: buildDescription(suspended),
-          network: buildOffer(nextClasses, suspended),
+          description: buildDescription(suspended, nextProj),
+          network: buildOffer(nextClasses, suspended, nextProj),
         };
       },
       revalidate(expectedRevision?: string) {
@@ -515,6 +521,10 @@ export async function prepareTurnEgress(options: {
           };
         }
         // Origin or session grant: persist as host-owned `network_grant` off the event loop (#3595).
+        // Standing grants require complete coverage; refuse if coverage is degraded or legacy.
+        if (currentProjection().coverage.state !== "complete") {
+          return { ok: false, cause: "safety_changed", reason: STALE_SAFETY_ADMISSION };
+        }
         const sid = options.sessionId();
         if (!sid || !db.query("SELECT 1 FROM sessions WHERE id=?").get(sid)) {
           return { ok: false, cause: "grant_storage_failed", reason: "The network grant requires an active session; nothing ran." };
@@ -581,7 +591,7 @@ export async function prepareTurnEgress(options: {
           await compensateRevoke();
           return { ok: false, cause: "safety_changed", reason: postRefusal ?? STALE_SAFETY_ADMISSION };
         }
-        const confirmed = listActiveNetworkGrants(db, sid, historyGeneration, grantedClasses)
+        const confirmed = listActiveNetworkGrants(db, sid, historyGeneration, grantedClasses, currentProjection().coverage.state === "complete")
           .some((g) => g.grantId === grantId && !g.suspended);
         if (!confirmed) {
           await compensateRevoke();
@@ -619,10 +629,10 @@ export async function prepareTurnEgress(options: {
       toolName: "Network",
       kind: "command",
       input: { ...destination, target: networkAuthority(destination) },
-      description: buildDescription(suspended),
+      description: buildDescription(suspended, currentProj),
       revision: currentRev,
       origin: origin.key,
-      network: buildOffer(currentClasses, suspended),
+      network: buildOffer(currentClasses, suspended, currentProj),
       networkCard,
     }).catch(() => ({ behavior: "deny" as const, message: "unconfirmed" }));
     if (signal.aborted) return false;

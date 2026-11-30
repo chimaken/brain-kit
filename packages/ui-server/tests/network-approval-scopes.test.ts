@@ -713,11 +713,25 @@ describe("network approval scopes (#3595)", () => {
       await h.approve(h.cards()[0]!, "origin");
       expect((await first).status).toBe(200);
 
-      // Degrade coverage to incomplete via a recording gap on the collection.
+      // Degrade coverage to incomplete via a recording gap on the collection:
+      // 1) Existing standing grant must report suspended:true over HTTP.
+      // 2) New card must advertise only ["once"] (never origin/session).
+      // 3) Attempting to answer with unadvertised "origin" narrows to "once" without storing a new grant.
       h.db.query("UPDATE safety_collections SET gap = 'uninstrumented_backend_input' WHERE turn_id = 't-cov'").run();
+      const listedWhileDegraded = await (await h.routes.request("/api/sessions/session-cov/network-grants")).json() as { grants: Array<{ grantId: string; suspended: boolean }> };
+      expect(listedWhileDegraded.grants, "DEGRADED_COVERAGE_REPORTS_GRANT_SUSPENDED").toHaveLength(1);
+      expect(listedWhileDegraded.grants[0]!.suspended, "DEGRADED_COVERAGE_GRANT_IS_SUSPENDED").toBe(true);
+      const grantsBeforeDegraded = h.db.query("SELECT COUNT(*) AS n FROM governance_events WHERE kind = 'network_grant'").get() as { n: number };
       const beforeDegraded = h.cards().length;
       const second = fetchViaProxy(t1.egress.socketPath, new URL("/after-gap", island.url));
       await waitFor(() => h.cards().length > beforeDegraded, "degraded coverage refuses standing grant and asks again");
+      const degradedCard = h.cards().at(-1)!;
+      expect(degradedCard.network?.scopes, "DEGRADED_COVERAGE_ADVERTISES_ONCE_ONLY").toEqual(["once"]);
+      // Attempting an unadvertised `origin` scope is refused & re-delivers the `once`-only card without storing a grant.
+      await h.approve(degradedCard, "origin");
+      expect(h.host.coordinator.pendingApprovals.has(degradedCard.toolUseId), "UNADVERTISED_ORIGIN_REFUSED_STAYS_PENDING").toBe(true);
+      const grantsAfterRefused = h.db.query("SELECT COUNT(*) AS n FROM governance_events WHERE kind = 'network_grant'").get() as { n: number };
+      expect(grantsAfterRefused.n, "DEGRADED_COVERAGE_PERSISTS_NO_STANDING_GRANT").toBe(grantsBeforeDegraded.n);
       await h.approve(h.cards().at(-1)!, "once");
       expect((await second).status, "DEGRADED_COVERAGE_REQUIRES_FRESH_APPROVAL").toBe(200);
 

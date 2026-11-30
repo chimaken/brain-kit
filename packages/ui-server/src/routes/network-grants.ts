@@ -10,7 +10,7 @@ import type { AppEnv } from "../app-env.js";
 import type { Principal } from "../db/principals.js";
 import type { GovernanceWrites } from "../governance/event-writes.js";
 import { listActiveNetworkGrants, resolveSessionOwner } from "../governance/network-grants.js";
-import { sessionHistoryGeneration, unresolvedTaintClasses } from "../governance/safety-store.js";
+import { safetyProjection, sessionHistoryGeneration, unresolvedTaintClasses } from "../governance/safety-store.js";
 import { sameAccount } from "../middleware/account-partition.js";
 import { assertLive, ChatRetiredError } from "../ws/chat-lifecycle.js";
 
@@ -50,7 +50,8 @@ export function createNetworkGrantRoutes(deps: {
       if (auth === "not_found" || auth === "retired") return c.json({ error: "Session not found" }, 404);
       const generation = sessionHistoryGeneration(db, null, sessionId);
       const classes = unresolvedTaintClasses(db, null, sessionId);
-      const grants = listActiveNetworkGrants(db, sessionId, generation, classes);
+      const coverageComplete = safetyProjection(db, null, sessionId).coverage.state === "complete";
+      const grants = listActiveNetworkGrants(db, sessionId, generation, classes, coverageComplete);
       return c.json({ sessionId, grants });
     })
     .delete("/sessions/:id/network-grants/:grantId", async (c) => {

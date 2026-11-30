@@ -156,7 +156,8 @@ export function listActiveNetworkGrants(
   db: Database,
   sessionId: string,
   historyGeneration: string,
-  currentClasses: readonly string[]
+  currentClasses: readonly string[],
+  coverageComplete = true
 ): NetworkGrantView[] {
   return readCurrentGrants(db, sessionId, historyGeneration).map((grant) => ({
     grantId: grant.grantId,
@@ -167,7 +168,7 @@ export function listActiveNetworkGrants(
     ...(grant.host ? { host: grant.host } : {}),
     ...(grant.port !== undefined ? { port: grant.port } : {}),
     grantedClasses: [...grant.grantedClasses],
-    suspended: currentClasses.some((cls) => !grant.grantedClasses.includes(cls)),
+    suspended: !coverageComplete || currentClasses.some((cls) => !grant.grantedClasses.includes(cls)),
     createdAt: grant.createdAt,
   }));
 }
