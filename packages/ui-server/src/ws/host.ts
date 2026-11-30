@@ -7,7 +7,7 @@ import { CHAT_DELETION_CAPABILITY, FOLLOW_UP_QUEUE_CAPABILITY, NETWORK_GRANTS_CA
 import { listActiveNetworkGrants, resolveSessionOwner } from "../governance/network-grants.js";
 import { safetyProjection, sessionHistoryGeneration, unresolvedTaintClasses } from "../governance/safety-store.js";
 import { sameAccount } from "../middleware/account-partition.js";
-import { ChatRetiredError, type RetiredChatIdentities } from "./chat-lifecycle.js";
+import { assertLive, ChatRetiredError, type RetiredChatIdentities } from "./chat-lifecycle.js";
 import type { SessionHistoryMessage } from "@schlessera/brain-ui-sdk/protocol";
 import type { TurnClassifier } from "../classification/classify-turn.js";
 import { ClientSet, sendTo, type WSContext } from "./clients.js";
@@ -545,9 +545,14 @@ export class WsHost {
     if (grantDb) {
       try {
         const rows = grantDb.query<{ session_id: string }, []>(
-          "SELECT DISTINCT session_id FROM governance_events WHERE kind = 'network_grant' AND session_id IS NOT NULL"
+          "SELECT DISTINCT g.session_id FROM governance_events g INNER JOIN sessions s ON s.id = g.session_id WHERE g.kind = 'network_grant' AND g.session_id IS NOT NULL"
         ).all();
-        for (const row of rows) this.trackedGrantSessions.add(row.session_id);
+        for (const row of rows) {
+          try {
+            assertLive(grantDb, [["session", row.session_id]]);
+            this.trackedGrantSessions.add(row.session_id);
+          } catch { /* Retired session: do not track or broadcast grants. */ }
+        }
       } catch { /* Unmigrated or minimal test db. */ }
       const onSafetyChanged = () => { this.syncNetworkGrants(); };
       safetyQueue(grantDb).listeners.add(onSafetyChanged);
@@ -565,6 +570,8 @@ export class WsHost {
     const db = this.activity?.governanceDb;
     if (!db) return null;
     try {
+      assertLive(db, [["session", sessionId]]);
+      if (!db.query("SELECT 1 FROM sessions WHERE id=?").get(sessionId)) return null;
       const owner = resolveSessionOwner(db, sessionId);
       if (!owner) return null;
       const generation = sessionHistoryGeneration(db, null, sessionId);
@@ -853,6 +860,10 @@ export class WsHost {
    * @internal Host wiring.
    */
   chatRetired(principalId: string, retirement: { identities: RetiredChatIdentities; generation: number }): void {
+    for (const retiredSessionId of retirement.identities.sessions) {
+      this.trackedGrantSessions.delete(retiredSessionId);
+      this.lastGrantSnapshots.delete(retiredSessionId);
+    }
     this.safetyHistory?.retire(retirement.identities.sessions,retirement.identities.dialogueOwners);
     this.conversations?.retire(retirement.identities);
     const sessionId = retirement.identities.sessions[0];

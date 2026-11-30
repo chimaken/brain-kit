@@ -960,6 +960,22 @@ describe("network approval scopes (#3595)", () => {
         expect(listedAfterLoss.grants[0]?.suspended, "RETAINED_LOSS_SUSPENDS_HTTP_GRANT").toBe(true);
         await waitFor(() => h.grantFrames().length > framesBeforeLoss, "retained loss pushes suspended WS grant");
         expect(h.grantFrames().at(-1)?.grants[0]?.suspended, "RETAINED_LOSS_SUSPENDS_WS_GRANT").toBe(true);
+
+        // 6. Retiring a chat evicts tracked grant sessions and blocks future WS/startup grant broadcasts (#3595).
+        h.db.query("INSERT INTO chat_lifecycles (id, kind, principal_id, backend_id, generation, operation_id, retired_at) VALUES ('lc-p17', 'session', ?, 'claude', 2, 'op-p17', ?)")
+          .run(h.principal.id, Date.now());
+        h.db.query("INSERT INTO chat_retired_identities (kind, id, lifecycle_id) VALUES ('session', ?, 'lc-p17')").run("session-p14-loss");
+        h.host.chatRetired(h.principal.id, {
+          identities: { sessions: ["session-p14-loss"], dialogueOwners: [], conversations: [], tasks: [], requests: [], nativeTasks: [] },
+          generation: 1,
+        });
+        h.db.query("DELETE FROM safety_records WHERE collection_id IN (SELECT id FROM safety_collections WHERE session_id = ?)").run("session-p14-loss");
+        h.db.query("DELETE FROM safety_collections WHERE session_id = ?").run("session-p14-loss");
+        const framesBeforeRetiredNotify = h.grantFrames().length;
+        const { notifySafetyChanged } = await import("../src/governance/safety-queue.js");
+        notifySafetyChanged(h.db);
+        h.host.broadcastNetworkGrants("session-p14-loss");
+        expect(h.grantFrames().length, "RETIRED_CHAT_NEVER_BROADCASTS_NETWORK_GRANTS").toBe(framesBeforeRetiredNotify);
       } finally {
         await t4.stop();
       }
