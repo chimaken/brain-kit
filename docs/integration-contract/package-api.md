@@ -6702,12 +6702,17 @@ Wire frames, activity events and provider requests are unchanged.
 ## Catalog submitted writes (additive, 0.45.0, #3763)
 
 `SessionCatalog` gains optional `submitted(): Promise<void>`. It settles once
-every catalog write submitted before the call has settled, and never follows a
-write submitted after it; `settled()` keeps following later writes until the
-catalog is quiet. The host captures `submitted()` when a turn announces its
-session, so that turn's own binding wait (its approvals, host relays and the
-worker's own proxied connections) joins only its own writes and those before
-them: another turn's later catalog write can no longer delay or refuse it. A
-catalog without the method keeps compiling and falls back to `settled()`. No
-route, wire frame or other export changes; `api-report/` records the added
+every catalog write submitted before the call has settled, including the
+governance events and bindings the catalog records (#5115), whatever order
+they settle in. It never follows a write submitted after the call, while
+`settled()` keeps following later writes until the catalog is quiet.
+
+The host captures `submitted()` when a turn announces its session. That turn's
+binding wait (its approvals, host relays and the worker's own proxied
+connections) therefore excludes every catalog write submitted after the
+announcement. It does not exclude earlier ones: an earlier write that stalls on
+the shared writer still delays the wait, up to the admission bound, and can
+refuse the connection there. A catalog without the method keeps compiling and
+falls back to `settled()`, which waits for every write, later ones included.
+No route, wire frame or other export changes; `api-report/` records the added
 member.

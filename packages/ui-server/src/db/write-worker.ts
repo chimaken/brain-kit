@@ -81,19 +81,24 @@ export interface TrackedCaller {
   settled(): Promise<void>;
   /** The latest write's settlement as it is now; it never rejects. */
   tail(): Promise<void>;
-  /** Makes `done` the latest settlement, for a write submitted another way. */
+  /**
+   * Adds `done`, a write submitted another way (another channel or writer), to
+   * the tail: the tail then settles once it and every write recorded before it
+   * have settled, whatever order they settle in (#5115).
+   */
   record(done: Promise<unknown>): void;
 }
 
 /**
- * Tracks the writes `forward` submits. The tail holds only the latest call's
- * settlement, and a rejected write does not poison it: the channel settles one
- * caller's calls in submission order, so once the latest has settled, so has
- * every call submitted before it.
+ * Tracks the writes `forward` submits. The tail joins each recorded write onto
+ * the previous tail, and a rejected write does not poison it. One channel
+ * settles a caller's calls in submission order, so for those the join changes
+ * nothing; a write recorded from another channel can settle out of that order,
+ * and the join keeps it from reporting an earlier write as settled (#5115).
  */
 export function trackedCaller(forward: ProcedureCall): TrackedCaller {
   let tail: Promise<void> = Promise.resolve();
-  const record = (done: Promise<unknown>) => { tail = done.then(() => {}, () => {}); };
+  const record = (done: Promise<unknown>) => { tail = Promise.all([tail, done.then(() => {}, () => {})]).then(() => {}); };
   return {
     call<T>(name: string, ...args: unknown[]): Promise<T> {
       let done: Promise<T>;

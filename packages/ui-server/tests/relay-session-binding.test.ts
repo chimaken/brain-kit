@@ -210,6 +210,62 @@ test("a worker connection whose own binding committed does not wait for another 
   } finally { stalled.resolve(); await f.close(); }
 });
 
+// `submitted()` joins every catalog write submitted before it, a governance
+// event included: a reader that awaits it then sees the event (#5115).
+test("submitted() settles only after a governance event recorded through the catalog commits (#5115)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "odysseus-catalog-submitted-"));
+  const db = createUiDb(join(root, "ui.db")), writer = openSqliteWriter(db), writes = createGovernanceWrites(db, writer);
+  const store = createActivityStore(db, { writer: "odysseus" });
+  const catalog = createSessionCatalog(() => db, undefined, undefined, { writer, governance: writes, pricing: { resolve: () => null }, store });
+  const channel = writer.channel(probe, undefined); await channel.ready;
+  const gate = new Int32Array(new SharedArrayBuffer(4)), entered = new Int32Array(new SharedArrayBuffer(4));
+  const release = () => { Atomics.store(gate, 0, 1); Atomics.notify(gate, 0); };
+  let held: Promise<unknown> | undefined;
+  try {
+    // The writer is held, so nothing submitted below can commit before release.
+    held = channel.call("hold", gate, entered);
+    if (Atomics.load(entered, 0) === 0) await Atomics.waitAsync(entered, 0, 0, watchdogMs(5000)).value;
+    expect(Atomics.load(entered, 0)).toBe(1);
+    catalog.recordGovernanceEvent!({ kind: "outward_action", turnId: "voyage", sessionId: null, actor: "interactive", model: null, profile: "governed",
+      payload: { tool: "Bash", input: JSON.stringify({ command: "git push https://github.com/odysseus/voyage.git main" }), inputTruncated: false, action: "git_push",
+        target: "github.com/odysseus/voyage.git", historyRewrite: false, tainted: false, decision: "policy_allowed", rule: { list: "outward.allow", index: 0, pattern: "^git push " } } });
+    const submitted = catalog.submitted!();
+    setImmediate(release);
+    await submitted;
+    expect(db.query("SELECT kind FROM governance_events WHERE turn_id='voyage'").all(), "SUBMITTED_JOINS_GOVERNANCE_EVENT").toEqual([{ kind: "outward_action" }]);
+  } finally { release(); await held?.catch(() => {}); await catalog.settled!(); await writer.close(); db.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+// A governance write that answers on its own path before an earlier catalog
+// write still held on the writer (here a recorder that refuses at once, as a
+// full queue does) never makes `submitted()` report that earlier write as
+// settled: the tail joins, it is not the latest only (#5115).
+test("submitted() still waits for an earlier catalog write when a later governance write settles first (#5115)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "odysseus-catalog-join-"));
+  const db = createUiDb(join(root, "ui.db")), writer = openSqliteWriter(db);
+  const store = createActivityStore(db, { writer: "odysseus" });
+  const writes = createGovernanceWrites(db, writer);
+  const answersFirst: typeof writes = { ...writes, record: async () => ({ id: 0, recorded: false }) };
+  const catalog = createSessionCatalog(() => db, undefined, undefined, { writer, governance: answersFirst, pricing: { resolve: () => null }, store });
+  const channel = writer.channel(probe, undefined); await channel.ready;
+  const gate = new Int32Array(new SharedArrayBuffer(4)), entered = new Int32Array(new SharedArrayBuffer(4));
+  const release = () => { Atomics.store(gate, 0, 1); Atomics.notify(gate, 0); };
+  let held: Promise<unknown> | undefined;
+  try {
+    held = channel.call("hold", gate, entered);
+    if (Atomics.load(entered, 0) === 0) await Atomics.waitAsync(entered, 0, 0, watchdogMs(5000)).value;
+    expect(Atomics.load(entered, 0)).toBe(1);
+    catalog.persistSessionStub("ithaca", "Sail home.", null, "claude");
+    catalog.recordGovernanceEvent!({ kind: "outward_action", turnId: "voyage", sessionId: null, actor: "interactive", model: null, profile: "governed",
+      payload: { tool: "Bash", input: JSON.stringify({ command: "git push https://github.com/odysseus/voyage.git main" }), inputTruncated: false, action: "git_push",
+        target: "github.com/odysseus/voyage.git", historyRewrite: false, tainted: false, decision: "policy_allowed", rule: { list: "outward.allow", index: 0, pattern: "^git push " } } });
+    const submitted = catalog.submitted!();
+    setImmediate(release);
+    await submitted;
+    expect(db.query("SELECT id FROM sessions WHERE id='ithaca'").get(), "SUBMITTED_JOINS_EARLIER_CATALOG_WRITE").toEqual({ id: "ithaca" });
+  } finally { release(); await held?.catch(() => {}); await catalog.settled!(); await writer.close(); db.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
 async function adverseFixture(kind: "inference" | "provider", finalWait = false) {
   const root = mkdtempSync(join(tmpdir(), "odysseus-binding-adverse-"));
   const db = createUiDb(join(root, "ui.db")), writer = openSqliteWriter(db), writes = createGovernanceWrites(db, writer);

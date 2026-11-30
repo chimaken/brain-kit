@@ -98,8 +98,9 @@ export interface SessionCatalog {
   settled?(): Promise<void>;
   /**
    * Settles once every catalog write submitted before this call has settled,
-   * never following a write submitted after it: one announcement's own
-   * binding, which another turn's later write cannot extend (#3763).
+   * its governance events and bindings included (#5115), and never follows a
+   * write submitted after it (#3763). An earlier write that stalls still
+   * holds it; only later writes are excluded.
    */
   submitted?(): Promise<void>;
   /**
@@ -244,8 +245,8 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
   };
 
   // Every catalog write is one procedure call, committed in submission order
-  // (#2850). Its tail is the latest one's settlement: the worker settles calls
-  // in order, so once it has settled, so has every write submitted before it.
+  // (#2850), or a governance write recorded onto the same tail. The tail
+  // settles once every write recorded so far has settled (#5115).
   let caller: ProcedureCall | undefined;
   // Built on the first write; a throw while building it rejects that write.
   const written = trackedCaller((name, ...args) => (caller ??= procedureCaller(db(), { url: writes.url, setup: writes.setup }, accounting?.writer
@@ -641,7 +642,8 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
           },
         });
       };
-      try { governance().record(event).catch(notRecorded); }
+      // On the tail, as every catalog write is: `submitted()` and `settled()` join it (#5115).
+      try { const recorded = governance().record(event); settle(recorded); recorded.catch(notRecorded); }
       catch (err) { notRecorded(err); }
     },
 
