@@ -208,6 +208,15 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
           ...holder,
           toolCalls: holder.toolCalls.map((t) => {
             if (t.id !== msg.toolUseId) return t;
+            // A restored card not answered from this page keeps its D52 §4 R3
+            // closure semantics (`answered on another device` / `ended with the turn`).
+            if (t.restored && !t.approvalSending) {
+              if (t.readOnly && t.readOnly !== "unlisted") return t;
+              const closure = msg.outcome === "granted" || msg.outcome === "denied"
+                ? ("answered" as const)
+                : ("ended" as const);
+              return { ...t, readOnly: closure };
+            }
             const nextStatus = msg.outcome === "granted" ? ("approved" as const) : ("denied" as const);
             return {
               ...t,

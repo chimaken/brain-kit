@@ -478,7 +478,6 @@ export async function startEgressProxy(options: EgressProxyOptions) {
       }
     };
     function* pendingRecording() {
-      if (allowPendingWrites()) return;
       try {
         yield* options.admissionSafety?.pendingRecording?.(snapshot, controller.signal,
           () => options.pendingReservations?.(connectionId)) ?? [];
@@ -639,7 +638,9 @@ export async function startEgressProxy(options: EgressProxyOptions) {
       cardBound = hostCarded();
       snapshot = readSafety();
       for (const pending of pendingRecording()) await pending;
-      if (!lifecycle.active() || refuseSafety(snapshot?.recordingAvailable === false && !allowPending ? readSafety() : snapshot, snapshot, allowPending)) return false;
+      const settledSnapshot = snapshot?.recordingAvailable === false ? readSafety() : snapshot;
+      if (!lifecycle.active() || refuseSafety(settledSnapshot, snapshot, allowPending)) return false;
+      if (settledSnapshot) snapshot = settledSnapshot;
       if (stopped || options.signal?.aborted) { finish("cancelled", "turn_cancelled"); return false; }
       if (matches(host, options.deny) || options.mode === "allowlist" && !matches(host, options.allow)) { finish("denied", "destination_not_allowed"); return false; }
       if (usedBytes >= options.maxBytes) { finish("denied", "max_bytes_per_turn"); return false; }

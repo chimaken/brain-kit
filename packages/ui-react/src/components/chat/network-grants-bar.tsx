@@ -72,7 +72,7 @@ export function NetworkGrantsBar() {
         return (
           <span key={grant.grantId} className="inline-flex items-center gap-1" data-network-grant={grant.grantId}>
             {grant.suspended ? (
-              <span className="font-mono text-[10px] text-amber-500">paused</span>
+              <span className="font-mono text-[10px] text-warning">paused</span>
             ) : null}
             <Button
               label={`Revoke ${label}`}
