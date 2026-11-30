@@ -825,10 +825,13 @@ export async function startEgressProxy(options: EgressProxyOptions) {
           : "HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
     };
     void (async () => {
-      if (!await settleWorker(op) || !await op.admit() || client.destroyed || !await op.recheckBeforeDispatch() || client.destroyed || !op.prepare().ok) {
+      if (!await settleWorker(op) || !await op.admit() || client.destroyed) {
         refuseConnect();return;
       }
       for (const pending of op.pendingRecording()) await pending;
+      if (client.destroyed || !await op.recheckBeforeDispatch() || client.destroyed || !op.prepare().ok) {
+        refuseConnect();return;
+      }
       if (!op.receive(head.length).ok) { refuseConnect(); return; }
       const address = op.pinned();
       const sent=op.dispatch(()=>{upstream=track(connect({host:address?.address??op.dialHost,port:Number(target.port||80)}));});
@@ -872,8 +875,9 @@ export async function startEgressProxy(options: EgressProxyOptions) {
       else { response.writeHead(403); response.end(); }
     };
     void (async () => {
-      if (!await settleWorker(op) || !await op.admit() || response.destroyed || !await op.recheckBeforeDispatch() || response.destroyed) { refuse(); return; }
+      if (!await settleWorker(op) || !await op.admit() || response.destroyed) { refuse(); return; }
       for (const pending of op.pendingRecording()) await pending;
+      if (response.destroyed || !await op.recheckBeforeDispatch() || response.destroyed) { refuse(); return; }
       if(!op.receiveHead(`${request.method} ${request.url} HTTP/${request.httpVersion}`,request.rawHeaders).ok){refuse();return;}
       const outgoingHeaders = { ...headers(request), host: target.host, connection: "close" };
       const address = op.pinned();
@@ -889,6 +893,7 @@ export async function startEgressProxy(options: EgressProxyOptions) {
         outgoing?.destroy();if(!response.headersSent)refuse();else response.destroy();return false;
       };
       for (const pending of op.pendingRecording()) await pending;
+      if (response.destroyed || !await op.recheckBeforeDispatch() || response.destroyed) { refuse(); return; }
       const responseEvents = guardedStream({
         pause: () => outgoing.socket?.pause(), resume: () => outgoing.socket?.resume(),
       }, op.pendingRecording);
