@@ -11,22 +11,25 @@
  * bounded: at most `MAX_MAIN_RUNS` main-run reads and `MAX_QUALIFICATION_RUNS` run
  * reads per decision. */
 import { classify, type ClassifyOptions } from "./proof-system";
+import { git } from "./lib/git";
+
+const LANE_GIT = { trim: true, error: (args: readonly string[], _code: number | null, stderr: string) => `git ${args.join(" ")} failed: ${stderr.trim()}` } as const;
 
 /** Main-push runs one lane decision reads at most: the own run and up to nine later ones. */
 export const MAX_MAIN_RUNS = 10;
 /** First-parent main squashes examined for the last proof-system change. */
-export const SCAN_LIMIT = 200;
+const SCAN_LIMIT = 200;
 /** Run URLs read from one PR body's qualification section. */
-export const MAX_QUALIFICATION_RUNS = 5;
-export const QUALIFICATION_HEADING = "Off-main qualification";
+const MAX_QUALIFICATION_RUNS = 5;
+const QUALIFICATION_HEADING = "Off-main qualification";
 
 export interface MainRun { id: number; status: string; conclusion: string | null }
 /** One main squash the decision read. `position` counts squashes in merge
  * order from the proof-system squash, which is position 0. `settled` is false
  * while its run may still change: queued, in progress, or not created yet at
  * the newest squash. */
-export interface WindowEntry { position: number; sha: string; run: MainRun | null; green: boolean; settled: boolean }
-export interface LaneDecision {
+interface WindowEntry { position: number; sha: string; run: MainRun | null; green: boolean; settled: boolean }
+interface LaneDecision {
   schemaVersion: 1;
   /** The main squash the history was read from. */
   main: string;
@@ -48,28 +51,22 @@ export interface LaneDecision {
   next: string | null;
 }
 
-function git(cwd: string, args: string[]): string {
-  const result = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
-  if (result.exitCode !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr.toString().trim()}`);
-  return result.stdout.toString().trim();
-}
-
 /** Only a completed, successful run is green: missing, queued, in-progress,
  * cancelled, failed, skipped or timed-out runs are not. */
-export function isGreen(run: MainRun | null): boolean {
+function isGreen(run: MainRun | null): boolean {
   return run?.status === "completed" && run.conclusion === "success";
 }
 
 /** `later` holds the newest `MAX_MAIN_RUNS - 1` squashes after the
  * proof-system squash, in merge order; `omitted` counts the older ones
  * between it and them, which the decision does not read. */
-export interface ProofSystemHistory { squash: string | null; later: string[]; omitted: number; scanned: number }
+interface ProofSystemHistory { squash: string | null; later: string[]; omitted: number; scanned: number }
 
 /** The most recent first-parent squash at or before `main` whose diff to its
  * parent is a proof-system change, and the newest squashes after it within the bound. */
 export function lastProofSystemSquash(main: string, options: ClassifyOptions & { limit?: number } = {}): ProofSystemHistory {
   const cwd = options.cwd ?? process.cwd();
-  const lines = git(cwd, ["rev-list", "--first-parent", "--parents", `--max-count=${options.limit ?? SCAN_LIMIT}`, main]).split("\n").filter(Boolean);
+  const lines = git(cwd, ["rev-list", "--first-parent", "--parents", `--max-count=${options.limit ?? SCAN_LIMIT}`, main], LANE_GIT).split("\n").filter(Boolean);
   const newestFirst: string[] = [];
   for (const line of lines) {
     const [sha, parent] = line.split(" ") as [string, string | undefined];
@@ -124,7 +121,7 @@ export function decideLane(main: string, history: ProofSystemHistory, runs: Read
 /** Reads the decision: local first-parent history plus at most `MAX_MAIN_RUNS` run lookups. */
 export async function readLane(main: string, runAt: (sha: string) => Promise<MainRun | null>, options: ClassifyOptions = {}): Promise<LaneDecision> {
   const cwd = options.cwd ?? process.cwd();
-  const resolved = git(cwd, ["rev-parse", "--verify", "--end-of-options", `${main}^{commit}`]);
+  const resolved = git(cwd, ["rev-parse", "--verify", "--end-of-options", `${main}^{commit}`], LANE_GIT);
   const history = lastProofSystemSquash(resolved, options);
   const runs = new Map<string, MainRun | null>();
   for (;;) {
@@ -182,7 +179,7 @@ export function qualificationRunIds(text: string, repository: string): number[] 
 }
 
 export interface QualificationRun { id: number; headSha: string | null; repository: string | null; status: string | null; conclusion: string | null }
-export interface QualificationEvidence { run: number; headSha: string; via: "head" | "ancestor" }
+interface QualificationEvidence { run: number; headSha: string; via: "head" | "ancestor" }
 
 /** Whether a completed, successful run's head SHA qualifies `head`: it is the head, or an ancestor
  * whose diff to the head is not a proof-system change. Returns why not. */

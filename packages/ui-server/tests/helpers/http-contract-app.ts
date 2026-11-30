@@ -5,7 +5,7 @@ import { Hono } from "hono";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { installFakeBrain } from "./fake-brain-cli";
+import { FAKE_INDEX_SOURCE, installFakeBrain } from "./fake-brain-cli";
 import type { SpeechProvider } from "@schlessera/brain-ui-sdk/server";
 
 import { createApp, type CreateAppOptions } from "../../src/app";
@@ -51,7 +51,9 @@ else if (args[0] === "module" && args[1] === "list") console.log(JSON.stringify(
 else if (args[0] === "stats") console.log(JSON.stringify(args.includes("--history") ? {history:[{date:"2026-09-28",documents:1,embeddings:null}]} : {documents:1,embeddings:null}));
 else if (args[0] === "briefing") console.log("Arrival: Odysseus reaches the harbor.");
 else if (args[0] === "add") console.log(JSON.stringify({action:"created",path:"notes/arrival.md",title:"Arrival",type:"note",indexed:false,indexError:"Fixture indexing is unavailable"}));
-else if (args[0] === "sync") console.log("Fixture sync complete");` });
+else if (args[0] === "sync") console.log("Fixture sync complete");
+// A completed index publishes its database and prints its envelope (#5086).
+else if (args[0] === "index") ${FAKE_INDEX_SOURCE}` });
   const native = createNativeAppFixture(brainPath);
   // Each independent app owns its existing state-path admission domain.
   const config = testServerConfig({ brain: brainPath, db: join(root, "ui.db") }, {

@@ -37,7 +37,7 @@ import { createFixtureApp as createApp, createNativeAppFixture } from "./helpers
 import { testServerConfig } from "./helpers/test-config";
 import { makeFakeBackend } from "./helpers/fake-backend";
 import { MIN_BRAIN_CLI_VERSION } from "../src/brain/client";
-import { installFakeBrain } from "./helpers/fake-brain-cli";
+import { FAKE_INDEX_SOURCE, installFakeBrain } from "./helpers/fake-brain-cli";
 const ROOT = resolve(import.meta.dir, "../../..");
 const CORPUS = join(ROOT, "packages/core/fixtures/corpus");
 const CORE = join(ROOT, "packages/core/src/index.ts");
@@ -108,6 +108,8 @@ ${body}
 if (args[0] === "--version") console.log(${JSON.stringify(MIN_BRAIN_CLI_VERSION)});
 else if (args[0] === "stats") console.log(JSON.stringify({ documents: 1 }));
 else if (args[0] === "search") console.log(JSON.stringify({ results: [], warnings: [] }));
+// A completed index leaves its database where a worker's root is (#5086).
+else if (args[0] === "index") ${FAKE_INDEX_SOURCE}
 else console.log("{}");`;
 }
 

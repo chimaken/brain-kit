@@ -174,7 +174,9 @@ export function createEmission(ctx: BridgeContext, transcript: TurnTranscript,
     // A backend can ask immediately after this synchronous announcement.
     // Its approval must snapshot the committed identity, not the provisional
     // identity that this announcement is still reconciling on the writer.
-    const pending = catalog.settled?.();
+    // Only this announcement's own writes, not a drain that follows later
+    // writes from other turns (#3763).
+    const pending = catalog.submitted?.() ?? catalog.settled?.();
     if (pending) {
       ctx.sessionBinding.failed = false;
       ctx.sessionBinding.pending = pending;

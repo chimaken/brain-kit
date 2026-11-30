@@ -252,7 +252,8 @@ The existing ask-user card displays this host operation without a free-text
 answer or model-tool grant. Arrival preserves composer focus; activating an
 answer moves focus to its receipt only while that chat is still active. Limits
 and retained scope facts share the existing under-turn Disclosure, with upfront
-limits in the picker's This chat section. Explicit legacy restricted-voice work
+limits in the chat policy panel's This chat section (moved from the model
+picker by #5097). Explicit legacy restricted-voice work
 stops with a short written/spoken explanation; Pi rejects that explicit posture.
 Live-conversation host work uses ordinary interactive scope decisions (#3071).
 Older clients may ignore the additive facts and decision frames; independent
@@ -1449,6 +1450,10 @@ SessionHistoryMessage.failure?: TurnFailure   // on the assistant message the fa
   alias check could not finish. `OperationalStateAliasVerificationUnavailable`
   identifies its retained status diagnostic and persistent boot refusal. Both
   are registered so reviewed diagnostics preserve their named causes.
+  `private_state_exposed` (#4301) identifies a turn refused because a launched
+  worker's mount table made host private state reachable; its wire code is
+  `PRIVATE_STATE_EXPOSED`. The refusal happens before the payload starts and
+  clears with the alias, with no restart.
   `input_safety_unavailable` identifies refusal because the runtime's input
   collector is unqualified or unavailable, including externally configured Pi
   extensions. It is a registered host safety failure, not a provider error or

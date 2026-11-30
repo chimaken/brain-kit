@@ -9,7 +9,7 @@
 import { retainSafetyLoss, safetyQueue, notifySafetyChanged } from "./safety-queue.js";
 import { prepareSafetyReview, commitSafetyReview, type SafetyReviewBody, type SafetyReviewer, type SafetyReviewReceipt } from "./safety-reviews.js";
 import { beginSafetyCollection, acknowledgeSafety, endSafetyCollection, safetyProjection, reserveSafetyWrite, releaseSafetyWrite, openSafetyObligation, dischargeSafetyObligation,
-  ensureSafetyEventCollection, recordSafetyFailure, recoverSafetyRecording, migrateSafetyHistory, logSafetyRecording, safetyRecordingStatus,
+  ensureSafetyEventCollection, recordSafetyFailure, recoverSafetyRecording, migrateSafetyHistory, logSafetyRecording, safetyRecordingStatus, boundedCauseText, causeClass, isObligationLost, SafetyObligationLost,
   SafetyCapacityExhausted, SafetyRecordingUnavailable, SafetyUnavailable, safetyScopeTurns, type SafetyCollectionInput, type SafetyProjection,
   type SafetyFailureSite, type SafetyRecovery, type SafetyRecordingStatus } from "./safety-store.js";
 import { Database } from "bun:sqlite";
@@ -51,9 +51,10 @@ export function setup(db: Database): WriteProcedures {
       if(loss&&!retired(turnId))recordSafetyFailure(db,turnId,new SafetyUnavailable("Safety evidence was lost before its collection ended"),"safetyEnd");
       endSafetyCollection(db,turnId,toolReuse);
     },
-    safetyFail: (turnId:string|null,cause?:{name:string;message:string;stack?:string}) => {
+    safetyFail: (turnId:string|null,cause?:{name:string;message:string;stack?:string;obligationLost?:boolean}) => {
       if(turnId&&retired(turnId))return null;
-      const error=cause?Object.assign(new Error(cause.message),{name:cause.name,stack:cause.stack}):new SafetyUnavailable("A safety producer failed; its evidence may be lost");
+      // Only the host's own brand, carried across the wire, rebuilds a lost-obligation refusal (#5103).
+      const error=cause?Object.assign(cause.obligationLost===true?new SafetyObligationLost(cause.message):new Error(cause.message),{name:cause.obligationLost===true?"SafetyObligationLost":cause.name,stack:cause.stack}):new SafetyUnavailable("A safety producer failed; its evidence may be lost");
       return recordSafetyFailure(db,turnId,error,"safetyFail");
     },
     // A reservation precedes its event. When the producer holds its input
@@ -145,6 +146,62 @@ export interface GovernanceWrites {
 const SAFETY_END_RECORD_WAIT_MS = 10_000;
 
 /** The app side: every write commits on `writer` when there is one, else on `db` at once. */
+/**
+ * The one strict parser for a record reply (#4351). Every caller reads
+ * replies through `acceptRecordReply`, which adds the turn's gap state: the
+ * hosted writer's `firstTaint`, the legacy recorder adapter, turn egress's
+ * audit check and the tool-result collector (#5038). `durable`: true, a commit, or a
+ * replay with a positive id that keeps its evidence. `loss`: exactly
+ * {id:0, recorded:false}, which only a gapped turn tolerates. `none`: no
+ * reply at all (undefined), a legacy recorder's void. Anything else, bare
+ * false, a partial or mistyped shape, or an error reply, throws.
+ */
+export function parseRecordReply(result: unknown): "durable" | "loss" | "none" {
+  if (result === undefined) return "none";
+  if (result === true) return "durable";
+  if (result !== null && typeof result === "object" && !("error" in result)) {
+    const { id, recorded } = result as { id?: unknown; recorded?: unknown };
+    if (typeof recorded === "boolean" && typeof id === "number" && Number.isSafeInteger(id) && id >= 0) return recorded || id > 0 ? "durable" : "loss";
+  }
+  throw new Error("Malformed recording acknowledgment");
+}
+/**
+ * A turn's recording gap, read from its collection (#4351): `restricted_begin`
+ * is exactly 0 or 1; any other stored value, or a read that fails, is
+ * unknown (undefined). No collection is no gap.
+ */
+export function readRecordingGap(db: Database, turnId: string): boolean | undefined {
+  try {
+    const row = db.query("SELECT restricted_begin FROM safety_collections WHERE turn_id=?").get(turnId) as { restricted_begin: unknown } | null;
+    return !row ? false : row.restricted_begin === 1 ? true : row.restricted_begin === 0 ? false : undefined;
+  } catch { return undefined; }
+}
+/**
+ * The one helper every record-reply caller uses (#5038): `parseRecordReply`
+ * under the turn's gap state. A tolerated loss passes only where `gapped`
+ * holds, no reply only where `voidAllowed` holds (a legacy recorder);
+ * anything else throws.
+ */
+export function acceptRecordReply(result: unknown, context: { gapped: boolean; voidAllowed?: boolean }): "durable" | "loss" | "none" {
+  const reply = parseRecordReply(result);
+  if (reply === "loss" && !context.gapped) throw new Error("Recording loss acknowledged outside a recording gap");
+  if (reply === "none" && context.voidAllowed !== true) throw new Error("Malformed recording acknowledgment");
+  return reply;
+}
+/**
+ * A record refused synchronously can still start a write of its own, its
+ * chat's failure. That write's settlement (never rejecting) stays with the
+ * thrown error, so a caller tracking its writes can wait for it (#5115).
+ */
+const refusalWrites = new WeakMap<object, Promise<void>>();
+function refusedWithWrite(error: Error, write: Promise<unknown>): Error {
+  refusalWrites.set(error, write.then(() => {}, () => {}));
+  return error;
+}
+/** The write a synchronously refused record started, if any (#5115). */
+export function refusalSettlement(error: unknown): Promise<void> | undefined {
+  return typeof error === "object" && error !== null ? refusalWrites.get(error) : undefined;
+}
 export function createGovernanceWrites(db: Database, writer?: SqliteWriter): GovernanceWrites {
   const invoke = procedureCaller(db, { url, setup }, undefined, writer);
   const shared=safetyQueue(db),pendingTaints=shared.pending;
@@ -175,8 +232,12 @@ export function createGovernanceWrites(db: Database, writer?: SqliteWriter): Gov
   };
   const retainedForBrain=(turnId:string|null,notice:unknown,cause?:unknown)=>{
     const original=cause??notice;
-    shared.lossCause=shared.lossCause?{...shared.lossCause,count:shared.lossCause.count+1}:{errorClass:original instanceof Error?(original.constructor?.name&&original.constructor.name!=="Error"?original.constructor.name:original.name):"Error",
-      message:(original instanceof Error?original.message:String(original)).slice(0,512),site:"retained",turnId,at:Date.now(),count:1};
+    // The class and message pass the sink like every stored cause (#5091).
+    const errorClass=causeClass(original);
+    const message=boundedCauseText(original instanceof Error?original.message:String(original)),at=Date.now();
+    // A lost obligation's refusal stays pinned however many losses come after it (#5091).
+    const pinned=errorClass==="SafetyObligationLost"?shared.lossCause?.pinned??{errorClass,message,at}:shared.lossCause?.pinned;
+    shared.lossCause=shared.lossCause?{...shared.lossCause,count:shared.lossCause.count+1,...(pinned?{pinned}:{})}:{errorClass,message,site:"retained",turnId,at,count:1,...(pinned?{pinned}:{})};
     retainSafetyLoss(db,turnId,true);scheduleSafetyRecovery(db);
     logSafetyRecording("safety recording retained in process for the brain",{"safety.scope":"brain","safety.reason":"recording_failed",
       "safety.site":"retained","safety.turn_id":turnId,"error.message":notice instanceof Error?notice.message:String(notice)});
@@ -185,7 +246,7 @@ export function createGovernanceWrites(db: Database, writer?: SqliteWriter): Gov
     const counted=!turnId||!retired(turnId);
     // A turn with no collection has no chat to carry the fact: the brain does.
     if(counted)retainSafetyLoss(db,turnId,turnId!==null&&!db.query("SELECT 1 FROM safety_collections WHERE turn_id=?").get(turnId));
-    const wire=cause instanceof Error?{name:cause.constructor?.name&&cause.constructor.name!=="Error"?cause.constructor.name:cause.name,message:cause.message,stack:cause.stack}
+    const wire=cause instanceof Error?{name:cause.constructor?.name&&cause.constructor.name!=="Error"?cause.constructor.name:cause.name,message:cause.message,stack:cause.stack,obligationLost:isObligationLost(cause)}
       :cause===undefined?undefined:{name:"Error",message:String(cause)};
     return call<"chat"|"brain"|null>("safetyFail",turnId,wire).then(scope=>{
       // The chat now carries the durable fact; its in-process copy is redundant.
@@ -216,16 +277,15 @@ export function createGovernanceWrites(db: Database, writer?: SqliteWriter): Gov
       // already have: its chat keeps the loss before this refusal returns.
       if (options.beforeDelivery) throw new SafetyRecordingUnavailable(brainFailed());
       const refused = new Error("Safety occurrence writer requires recovery");
-      void safetyFail(row.turnId, refused).catch(() => {});
-      throw refused;
+      throw refusedWithWrite(refused, safetyFail(row.turnId, refused));
     }
     const bytes = Buffer.byteLength(JSON.stringify(row))+1024;
     const session = snapshot(()=>row.turnId===null&&row.sessionId===null
       ? [...pendingTaints].filter(p=>p.turnId===null&&p.sessionId===null) : pendingInScope(row.turnId,row.sessionId));
     if (pendingTaints.size >= 4096 || shared.bytes + bytes > 16777216 || session.length >= 256
       || session.reduce((sum, p) => sum + p.bytes, 0) + bytes > 1048576) {
-      void safetyFail(row.turnId,new SafetyCapacityExhausted("Safety occurrence write capacity exceeded","turn")).catch(()=>{});
-      throw new Error("Safety occurrence write capacity exceeded; ingestion must stop");
+      throw refusedWithWrite(new Error("Safety occurrence write capacity exceeded; ingestion must stop"),
+        safetyFail(row.turnId,new SafetyCapacityExhausted("Safety occurrence write capacity exceeded","turn")));
     }
     const reservation=crypto.randomUUID();
     const payload=JSON.parse(row.payload);
@@ -319,7 +379,14 @@ export function createGovernanceWrites(db: Database, writer?: SqliteWriter): Gov
 
       });
     },
-    firstTaint: (input, options) => record(input, options).then(result => result.recorded),
+    // A replay keeps its durable evidence end to end (#4351).
+    // The reply is judged under the gap of the turn it was submitted for,
+    // captured now: the caller may reuse its input object (#5077).
+    firstTaint: (input, options) => {
+      const turnId = input.turnId;
+      return record(input, options).then(result =>
+        acceptRecordReply(result, { gapped: turnId !== null && readRecordingGap(db, turnId) === true }) === "durable");
+    },
     taint(turnId, sessionId) {
       return snapshot(()=>{
         if (shared.failed||lostInScope(turnId,sessionId)) return { eventId: 0, source: "legacy_unknown" };

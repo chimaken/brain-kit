@@ -20,7 +20,7 @@ interface TurnTools {
 
 /** The calls a message draws as timeline steps. An ask exchange and an
  * inline block draw no step (`groupParts`, message-bubble.tsx). */
-export function timelineSteps(message: ChatMessage): ToolCall[] {
+function timelineSteps(message: ChatMessage): ToolCall[] {
   return message.parts.flatMap((part) => {
     const tool = part.kind === "tool" ? message.toolCalls[part.toolIndex] : undefined;
     return tool && !isAskExchangeTool(tool.name) && !(isShowBlockTool(tool.name) && cachedToolPayload(SHOW_BLOCK_CONTRACT, tool)) ? [tool] : [];

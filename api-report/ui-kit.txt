@@ -49,6 +49,7 @@ export "." (./src/index.ts)
   Button
   type ButtonProps
   type ButtonTone
+  CHAT_POLICY_GLYPH
   Callout
   type CalloutProps
   type CalloutVariant
@@ -59,6 +60,12 @@ export "." (./src/index.ts)
   type CapacitySegment
   type CapacitySegmentKind
   type CapacityThresholds
+  ChatPolicyPanel
+  type ChatPolicyPanelProps
+  type ChatPolicyState
+  type ChatProfileFacts
+  ChatProfileGroup
+  type ChatProfileGroupProps
   Chip
   type ChipProps
   type ChipVariant
@@ -292,6 +299,8 @@ export "." (./src/index.ts)
   type PlaceMapProps
   Placeholder
   type PlaceholderProps
+  PolicyDisc
+  type PolicyDiscProps
   QueueItemRow
   type QueueItemRowProps
   type QueueState
@@ -476,6 +485,8 @@ export "." (./src/index.ts)
   type WorkingState
   capacityDrawable
   capacitySegments
+  chatPolicyName
+  chatPolicyTitle
   color
   countMarks
   describeCounts
@@ -913,6 +924,8 @@ signatures (every public export and the types it is made of)
     }
   ButtonTone (packages/ui-kit/src/types.ts)
     export type ButtonTone = "primary" | "affirm" | "ghost" | "quiet" | "danger" | "suggest";
+  CHAT_POLICY_GLYPH (packages/ui-kit/src/chrome/ChatPolicy.tsx)
+    const CHAT_POLICY_GLYPH: Record<ChatPolicyState, IconName>;
   Callout (packages/ui-kit/src/primitives/Callout.tsx)
     export function Callout(p: CalloutProps): import("react").JSX.Element;
   CalloutProps (packages/ui-kit/src/primitives/Callout.tsx)
@@ -961,6 +974,51 @@ signatures (every public export and the types it is made of)
     export interface CapacityThresholds {
         low: number;
         veryLow: number;
+    }
+  ChatPolicyPanel (packages/ui-kit/src/chrome/ChatPolicy.tsx)
+    export function ChatPolicyPanel(p: ChatPolicyPanelProps): import("react").JSX.Element;
+  ChatPolicyPanelProps (packages/ui-kit/src/chrome/ChatPolicy.tsx)
+    export interface ChatPolicyPanelProps {
+        id?: string;
+        open: boolean;
+        phone: boolean;
+        anchor: RefObject<HTMLElement | null>;
+        state: ChatPolicyState;
+        count?: number;
+        strict?: boolean;
+        title?: string;
+        reason?: ReactNode;
+        effects?: ReactNode;
+        review?: ReactNode;
+        accepted?: ReactNode;
+        chat?: ReactNode;
+        footer?: ReactNode;
+        headingRef?: Ref<HTMLHeadingElement>;
+        initialFocus?: RefObject<HTMLElement | null>;
+        returnFocus?: () => HTMLElement | null;
+        onClose: (reason: OverlayCloseReason) => void;
+    }
+  ChatPolicyState (packages/ui-kit/src/chrome/ChatPolicy.tsx)
+    export type ChatPolicyState = "normal" | "review" | "recording" | "restricted" | "unknown";
+  ChatProfileFacts (packages/ui-kit/src/chrome/ChatProfileGroup.tsx)
+    export interface ChatProfileFacts {
+        profile: "governed" | "strict" | null;
+        disabledReason?: string;
+        saving?: boolean;
+        error?: string;
+        running?: boolean;
+        limits: readonly {
+            name: string;
+            value: string;
+            onHit?: string;
+        }[] | null;
+        onProfile?: (profile: "governed" | "strict") => void;
+    }
+  ChatProfileGroup (packages/ui-kit/src/chrome/ChatProfileGroup.tsx)
+    export function ChatProfileGroup({ chat }: ChatProfileGroupProps): import("react").JSX.Element;
+  ChatProfileGroupProps (packages/ui-kit/src/chrome/ChatProfileGroup.tsx)
+    export interface ChatProfileGroupProps {
+        chat: ChatProfileFacts;
     }
   Chip (packages/ui-kit/src/primitives/Chip.tsx)
     export function Chip(p: ChipProps): import("react").JSX.Element;
@@ -1220,9 +1278,15 @@ signatures (every public export and the types it is made of)
     export interface DiscButtonProps {
         name: string;
         icon: IconName;
-        tone?: "ink" | "mute";
+        tone?: "ink" | "mute" | "amber";
         label?: string;
-        anchor?: "end" | "center";
+        anchor?: "end" | "center" | "start";
+        badge?: string;
+        pip?: IconName;
+        ring?: "pending" | "dashed";
+        expanded?: boolean;
+        controls?: string;
+        buttonRef?: Ref<HTMLButtonElement>;
         onClick: () => void;
         style?: CSSProperties;
     }
@@ -1847,6 +1911,8 @@ signatures (every public export and the types it is made of)
         readonly "issue-open": import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
         readonly "mic-off": import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
         readonly "not-planned": import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
+        readonly "policy-recording": import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
+        readonly "policy-restricted": import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
         readonly "pr-closed": import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
         readonly "pr-merged": import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
         readonly "pr-open": import("react").ForwardRefExoticComponent<Omit<import("lucide-react").LucideProps, "ref"> & import("react").RefAttributes<SVGSVGElement>>;
@@ -2492,19 +2558,7 @@ signatures (every public export and the types it is made of)
             why?: string;
             onSelect: () => void;
         };
-        chat?: {
-            profile: "governed" | "strict" | null;
-            disabledReason?: string;
-            saving?: boolean;
-            error?: string;
-            running?: boolean;
-            limits: readonly {
-                name: string;
-                value: string;
-                onHit?: string;
-            }[] | null;
-            onProfile?: (profile: "governed" | "strict") => void;
-        };
+        chat?: ChatProfileFacts;
         containerRef?: RefObject<HTMLDivElement | null>;
         onModel: (id: string) => void;
         onEffort: (level: string | null) => void;
@@ -2706,6 +2760,18 @@ signatures (every public export and the types it is made of)
         barHeight?: number;
         gap?: number;
         radius?: number;
+    }
+  PolicyDisc (packages/ui-kit/src/chrome/ChatPolicy.tsx)
+    const PolicyDisc: import("react").ForwardRefExoticComponent<PolicyDiscProps & import("react").RefAttributes<HTMLButtonElement>>;
+  PolicyDiscProps (packages/ui-kit/src/chrome/ChatPolicy.tsx)
+    export interface PolicyDiscProps {
+        state: ChatPolicyState;
+        count?: number;
+        strict?: boolean;
+        expanded: boolean;
+        controls?: string;
+        onClick: () => void;
+        style?: CSSProperties;
     }
   QueueItemRow (packages/ui-kit/src/rows/QueueItemRow.tsx)
     export function QueueItemRow(p: QueueItemRowProps): import("react").JSX.Element;
@@ -3765,6 +3831,16 @@ signatures (every public export and the types it is made of)
     export function capacityDrawable(c: CapacityFigures): boolean;
   capacitySegments (packages/ui-kit/src/storage/capacity-geometry.ts)
     export function capacitySegments(c: CapacityFigures): CapacitySegment[] | null;
+  chatPolicyName (packages/ui-kit/src/chrome/ChatPolicy.tsx)
+    export function chatPolicyName(state: ChatPolicyState, opts?: {
+        count?: number;
+        strict?: boolean;
+    }): string;
+  chatPolicyTitle (packages/ui-kit/src/chrome/ChatPolicy.tsx)
+    export function chatPolicyTitle(state: ChatPolicyState, opts?: {
+        count?: number;
+        strict?: boolean;
+    }): string;
   classifyLink (packages/render-template/src/links.ts) recorded in api-report/render-template.txt
   classifyMailto (packages/render-template/src/links.ts) recorded in api-report/render-template.txt
   color (packages/ui-kit/src/tokens.ts)
