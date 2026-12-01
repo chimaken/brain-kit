@@ -102,13 +102,27 @@ describe("the polling-helper rule", () => {
     expect(scanTree(root).findings).toEqual([{ rule: "polling-helper", file: "packages/ui-sdk/tests/harbor.test.ts", line: 3, name: "deadline loop" }]);
   });
 
-  test("a bound through watchdogMs, a loop that counts attempts and a clock with no sleep pass", () => {
+  test("a bound through watchdogMs, a marked attempt loop, a non-polling sleep loop and a clock with no sleep pass", () => {
     for (const text of [
       "const deadline = Date.now() + watchdogMs(5000);\nwhile (!docked) { if (Date.now() > deadline) throw new Error(); await Bun.sleep(5); }\n",
       "const start = Date.now();\nwhile (!docked && Date.now() - start < watchdogMs(5000)) await Bun.sleep(5);\n",
-      "for (let i = 0; i < 200 && !docked; i++) await Bun.sleep(5);\n",
+      "for (let i = 0; i < watchdogMs(200) && !docked; i++) await Bun.sleep(5);\n",
+      "// attempt-loop: tests fixed 3-retry backoff\nfor (let i = 0; i < 3 && !docked; i++) await Bun.sleep(5);\n",
+      "for (let i = 0; i < 5; i++) { tick(); await Bun.sleep(5); }\n",
       "const end = Date.now() + 100;\nwhile (Date.now() < end) spin();\nawait Bun.sleep(5);\n",
     ]) expect({ text, sites: sites(text) }).toEqual({ text, sites: [] });
+  });
+
+  test("an unscaled attempt-count polling loop fails with its file and line (#5168)", () => {
+    const inline = 'test("the ship docks", async () => {\n  for (let i = 0; i < 200 && !docked; i++) await Bun.sleep(5);\n});\n';
+    expect(sites(inline), "INLINE_ATTEMPT_LOOP_FLAGGED").toEqual([{ line: 2, name: "attempt loop" }]);
+    const earlyBreak = 'test("the ship docks", async () => {\n  for (let i = 0; i < 100; i++) { if (docked) break; await Bun.sleep(5); }\n});\n';
+    expect(sites(earlyBreak), "EARLY_BREAK_ATTEMPT_LOOP_FLAGGED").toEqual([{ line: 2, name: "attempt loop" }]);
+    const root = tree({ "packages/ui-sdk/tests/harbor.test.ts": inline });
+    expect(scanTree(root).findings).toEqual([{ rule: "polling-helper", file: "packages/ui-sdk/tests/harbor.test.ts", line: 2, name: "attempt loop" }]);
+    const gate = runGate(root);
+    expect(gate.code).toBe(1);
+    expect(gate.stderr).toContain("packages/ui-sdk/tests/harbor.test.ts:2: attempt loop");
   });
 
   // The exemption reads the declaration a name resolves to, not any same-named one in the file (#5054).
