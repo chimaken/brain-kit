@@ -93,6 +93,39 @@ const storyProject = (name: string, theme: string) => ({
 // The rail, the overlay discs and the working-session strip (#949) share these
 // scenes. The strip's pixel baselines are taken in `rail-mixed` only, so one
 // image covers each case.
+const RAIL_THREE_LANE_SPECS = [
+  "tests/visual/native-buttons.visual.tsx",
+  "tests/visual/filter-row-targets.visual.tsx",
+  "tests/visual/side-rail-targets.visual.tsx",
+  "tests/visual/button-hover-contrast.visual.tsx",
+  "tests/visual/overlay-targets.visual.tsx",
+  "tests/visual/session-strip.visual.tsx",
+  "tests/visual/pending-follow-ups.visual.tsx",
+  "tests/visual/palette-reasons.visual.tsx",
+  "tests/visual/status-indicator-targets.visual.tsx",
+  "../ui-react/tests/browser/desktop-navigation.pointer.tsx",
+  "../ui-react/tests/browser/keyboard-hints.pointer.tsx",
+  "../ui-react/tests/browser/phone-navigation.pointer.tsx",
+  "../ui-react/tests/browser/destination-press.pointer.tsx",
+  "../ui-react/tests/browser/working-sessions.pointer.tsx",
+  "../ui-react/tests/browser/session-drafts.pointer.tsx",
+  "../ui-react/tests/browser/navigation-reach.*.pointer.tsx",
+  "../ui-react/tests/browser/hit-reach.*.pointer.tsx",
+  "../ui-react/tests/browser/dictation-notice.pointer.tsx",
+  "../ui-react/tests/browser/attach-tooltip.pointer.tsx",
+  "../ui-react/tests/browser/composer-mic.pointer.tsx",
+  "../ui-react/tests/browser/overlay-stacking.pointer.tsx",
+  "../ui-react/tests/browser/close-requests.pointer.tsx",
+  "../ui-react/tests/browser/session-profile.pointer.tsx",
+  "../ui-react/tests/browser/turn-budget.pointer.tsx",
+];
+
+// Specs whose assertions branch strictly on fine vs coarse pointer without a
+// distinct mixed-pointer (coexistence of `⌘` hints / hover + 44px touch) rule (#5185).
+const RAIL_TWO_LANE_SPECS = [
+  "../ui-react/tests/browser/recordings-tray.pointer.tsx",
+];
+
 const railProject = (mode: "fine" | "coarse" | "mixed") => ({
   extends: true as const,
   test: {
@@ -104,7 +137,10 @@ const railProject = (mode: "fine" | "coarse" | "mixed") => ({
     // contrast (#974) and the palette's reason rows (#1106) are measured
     // under all three pointers as well, and so is FilterRow's default reach
     // (#4086).
-    include: ["tests/visual/native-buttons.visual.tsx", "tests/visual/filter-row-targets.visual.tsx", "tests/visual/side-rail-targets.visual.tsx", "tests/visual/button-hover-contrast.visual.tsx", "tests/visual/overlay-targets.visual.tsx", "tests/visual/session-strip.visual.tsx", "tests/visual/pending-follow-ups.visual.tsx", "tests/visual/palette-reasons.visual.tsx", "tests/visual/status-indicator-targets.visual.tsx", "../ui-react/tests/browser/desktop-navigation.pointer.tsx", "../ui-react/tests/browser/keyboard-hints.pointer.tsx", "../ui-react/tests/browser/phone-navigation.pointer.tsx", "../ui-react/tests/browser/destination-press.pointer.tsx", "../ui-react/tests/browser/working-sessions.pointer.tsx", "../ui-react/tests/browser/session-drafts.pointer.tsx", "../ui-react/tests/browser/navigation-reach.*.pointer.tsx", "../ui-react/tests/browser/hit-reach.*.pointer.tsx", "../ui-react/tests/browser/recordings-tray.offline.tsx", "../ui-react/tests/browser/dictation-notice.pointer.tsx", "../ui-react/tests/browser/attach-tooltip.pointer.tsx", "../ui-react/tests/browser/composer-mic.pointer.tsx", "../ui-react/tests/browser/overlay-stacking.pointer.tsx", "../ui-react/tests/browser/close-requests.pointer.tsx", "../ui-react/tests/browser/session-profile.pointer.tsx", "../ui-react/tests/browser/turn-budget.pointer.tsx"],
+    include: [
+      ...RAIL_THREE_LANE_SPECS,
+      ...(mode === "mixed" ? [] : RAIL_TWO_LANE_SPECS),
+    ],
     provide: { railPointer: mode, keyboardHintsLive: false, expectedReducedMotion: "reduce" as const },
     browser: {
       enabled: true,

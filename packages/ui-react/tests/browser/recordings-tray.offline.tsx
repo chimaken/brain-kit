@@ -26,8 +26,20 @@ import { deepgramDiscovery } from "../fixtures/dictation-discovery.js";
 const TEXT = "Ask Penelope whether the loom order arrived.";
 const wait = (ms = 0) => new Promise(resolve => setTimeout(resolve, ms));
 let styles: HTMLStyleElement;
+let outerViewport: { width: number; height: number } | undefined;
 beforeAll(async () => { styles = document.createElement("style"); styles.textContent = await commands.formConsumerStyles(); document.head.append(styles); });
-afterAll(() => styles.remove());
+afterAll(async () => {
+  styles.remove();
+  if (outerViewport) {
+    await commands.formViewport(outerViewport.width - 100, outerViewport.height - 120);
+    outerViewport = undefined;
+  }
+});
+async function sizeViewport(width: number, height: number) {
+  const previous = await commands.formViewport(width, height);
+  outerViewport ??= previous;
+  await page.viewport(width, height);
+}
 async function settled() {
   await expect.poll(() => document.getAnimations().some(a => a.playState === "running" && a.effect?.getComputedTiming().endTime !== Infinity), { message: "entrances settled" }).toBe(false);
   await wait(50);
@@ -122,7 +134,7 @@ async function expand(c: ReturnType<typeof fixture>) { await expect.poll(() => c
 
 for (const theme of ["dark", "light"]) for (const width of [320, 390, 900, 1280]) {
   test(`tray anchors messages, isolates accounts, keeps actions local and accessible at ${width}px ${theme}`, async ctx => {
-    await commands.formViewport(width, 900); await page.viewport(width, 900);
+    await sizeViewport(width, 900);
     expect(window.innerWidth, "actual browser cell width").toBe(width);
     document.documentElement.dataset.theme = theme;
     const c = fixture(ctx);
@@ -264,7 +276,7 @@ test("editing a transcript commits input; unaccepted transcript holds updates wh
 
 for (const theme of ["dark", "light"]) for (const width of [320, 390, 900, 1280]) {
   test(`local sheet has honest copy, a silent timer and Keep focus; Stop calls its local handler at ${width}px ${theme}`, async ctx => {
-  await commands.formViewport(width, 900); await page.viewport(width, 900);
+  await sizeViewport(width, 900);
   document.documentElement.dataset.theme = theme;
   expect(window.innerWidth, "actual sheet cell width").toBe(width);
   const c = fixture(ctx); await c.ready();
@@ -295,7 +307,7 @@ for (const theme of ["dark", "light"]) for (const width of [320, 390, 900, 1280]
 
 for (const theme of ["dark", "light"]) for (const width of [320, 390, 900, 1280]) {
   test(`real local capture sheet Stop restores mic focus and Discard keeps its explicit confirm at ${width}px ${theme}`, async ctx => {
-  await commands.formViewport(width, 900); await page.viewport(width, 900);
+  await sizeViewport(width, 900);
   document.documentElement.dataset.theme = theme;
   expect(window.innerWidth, "actual sheet cell width").toBe(width);
   const mic = installWavMicrophone(generateWav(AUDIO_FIXTURES.note10s)); ctx.onTestFinished(() => mic.restore());
@@ -325,7 +337,7 @@ for (const theme of ["dark", "light"]) for (const width of [320, 390, 900, 1280]
 
 
 test("accept focuses the composer at the end without sending or answering a tool approval", async ctx => {
-  await commands.formViewport(390, 900); await page.viewport(390, 900);
+  await sizeViewport(390, 900);
   const c = fixture(ctx); await c.ready();
   const drafts = c.root.stores.drafts.getState(); const id = drafts.idFor(null);
   drafts.edit(id, null, { text: "Check the harbour." }); await c.root.localWork!.snapshotNow();
@@ -621,7 +633,7 @@ test("a committed acceptance with failed cleanup renders a read-only review", as
 
 for (const reason of ["limit", "storage", "interrupted"] as const) {
   test(`confirmed capture discard deletes its recording while an automatic ${reason} stop commits`, async ctx => {
-    await commands.formViewport(390, 900); await page.viewport(390, 900);
+    await sizeViewport(390, 900);
     const mic = installWavMicrophone(generateWav(AUDIO_FIXTURES.note10s)); ctx.onTestFinished(() => mic.restore());
     const c = fixture(ctx); await c.ready(); c.net.drop(); c.mountChat(); await settled();
     await expect.poll(() => button(c.host, "Record on this device"), { message: "the asynchronous microphone support probe exposes the local recording action" }).toBeTruthy();
@@ -677,7 +689,7 @@ for (const reason of ["limit", "storage", "interrupted"] as const) {
 }
 
 test("failed capture discard stays visible after Stop and restores mic focus", async ctx => {
-  await commands.formViewport(390, 900); await page.viewport(390, 900);
+  await sizeViewport(390, 900);
   const mic = installWavMicrophone(generateWav(AUDIO_FIXTURES.note10s)); ctx.onTestFinished(() => mic.restore());
   const c = fixture(ctx); await c.ready(); c.net.drop(); c.mountChat(); await settled();
   await expect.poll(() => button(c.host, "Record on this device"), { message: "the asynchronous microphone support probe exposes the local recording action" }).toBeTruthy();
@@ -795,7 +807,7 @@ test("Add retries a failed transcript input commit without another edit", async 
 
 for (const reason of ["limit", "storage", "interrupted"] as const) {
   test(`automatic ${reason} capture termination restores focus from the sheet`, async ctx => {
-    await commands.formViewport(390, 900); await page.viewport(390, 900);
+    await sizeViewport(390, 900);
     const mic = installWavMicrophone(generateWav(AUDIO_FIXTURES.note10s));
     const watch = watchMicrophone(); ctx.onTestFinished(() => { watch.restore(); mic.restore(); });
     const c = fixture(ctx); await c.ready(); c.net.drop(); c.mountChat(); await settled();
@@ -816,7 +828,7 @@ for (const reason of ["limit", "storage", "interrupted"] as const) {
 }
 
 test("automatic capture termination leaves composer editing focus alone", async ctx => {
-  await commands.formViewport(390, 900); await page.viewport(390, 900);
+  await sizeViewport(390, 900);
   const mic = installWavMicrophone(generateWav(AUDIO_FIXTURES.note10s));
   const watch = watchMicrophone(); ctx.onTestFinished(() => { watch.restore(); mic.restore(); });
   const c = fixture(ctx); await c.ready(); c.net.drop(); c.mountChat(); await settled();
