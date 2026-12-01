@@ -15,7 +15,7 @@ const TRANSIENT_ERROR_CODES = new Set([
 ]);
 
 export interface PrepareFontCacheOptions {
-  fetch?: typeof fetch;
+  fetch?: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
   sleep?: (ms: number) => Promise<void>;
   maxAttempts?: number;
   baseDelayMs?: number;

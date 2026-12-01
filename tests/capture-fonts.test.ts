@@ -41,7 +41,7 @@ describe("prepareFontCache retries (#5184)", () => {
     const { root, cache, asset, notice, font, license } = createFontFixture();
     const attempts = new Map<string, number>();
     const sleeps: number[] = [];
-    const fakeFetch = (async (input: string | URL | Request) => {
+    const fakeFetch = async (input: string | URL | Request) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       const count = (attempts.get(url) ?? 0) + 1;
       attempts.set(url, count);
@@ -55,7 +55,7 @@ describe("prepareFontCache retries (#5184)", () => {
         return new Response(license, { status: 200 });
       }
       return new Response("unexpected url", { status: 404 });
-    }) as typeof fetch;
+    };
 
     await prepareFontCache(root, cache, {
       fetch: fakeFetch,
@@ -75,7 +75,7 @@ describe("prepareFontCache retries (#5184)", () => {
     const { root, cache, asset, notice, font } = createFontFixture();
     const attempts = new Map<string, number>();
     const sleeps: number[] = [];
-    const fakeFetch = (async (input: string | URL | Request) => {
+    const fakeFetch = async (input: string | URL | Request) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       const count = (attempts.get(url) ?? 0) + 1;
       attempts.set(url, count);
@@ -88,7 +88,7 @@ describe("prepareFontCache retries (#5184)", () => {
         return new Response(font, { status: 200 });
       }
       return new Response("still rate limited", { status: 429 });
-    }) as typeof fetch;
+    };
 
     await expect(prepareFontCache(root, cache, {
       fetch: fakeFetch,
@@ -108,10 +108,10 @@ describe("prepareFontCache retries (#5184)", () => {
       const { root, cache, asset } = createFontFixture();
       let calls = 0;
       const sleeps: number[] = [];
-      const fakeFetch = (async () => {
+      const fakeFetch = async () => {
         calls++;
         return new Response("client error", { status });
-      }) as typeof fetch;
+      };
 
       await expect(prepareFontCache(root, cache, {
         fetch: fakeFetch,
@@ -133,8 +133,8 @@ describe("prepareFontCache retries (#5184)", () => {
       },
     });
     try {
-      const loopbackFetch = ((_input: string | URL | Request, init?: RequestInit) =>
-        fetch(server.url, init)) as typeof fetch;
+      const loopbackFetch = (_input: string | URL | Request, init?: RequestInit) =>
+        fetch(server.url, init);
       await expect(prepareFontCache(root, cache, {
         fetch: loopbackFetch,
         sleep: async (ms) => { sleeps.push(ms); },
@@ -150,10 +150,10 @@ describe("prepareFontCache retries (#5184)", () => {
     const { root, cache, asset } = createFontFixture();
     let calls = 0;
     const sleeps: number[] = [];
-    const fakeFetch = (async () => {
+    const fakeFetch = async () => {
       calls++;
       return new Response(Buffer.from("corrupted payload bytes!"), { status: 200 });
-    }) as typeof fetch;
+    };
 
     await expect(prepareFontCache(root, cache, {
       fetch: fakeFetch,
