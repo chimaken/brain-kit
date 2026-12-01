@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
-import { readFileSync, readdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { consumerProbe, invocationFixture } from "./helpers/test-invocation-fixture";
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -199,4 +200,21 @@ test("replacing a checkout at the same pathname revokes the live build receipt",
   const { root, write } = fixture(); roots.push(`${root}.previous`);
   write("probe.ts", consumerProbe + `expect(invocationBuild(root,["ithaca"])).toBeDefined();renameSync(root,root+".previous");cpSync(root+".previous",root,{recursive:true});source(2);await hook();expect(consume(),"REPLACED_CHECKOUT_REBUILDS_CONSUMER").toBe(2);`);
   const result = await run(root); expect(result.code, result.output).toBe(0); expect(receipts(root)).toHaveLength(2);
+});
+
+test("invocationFixture leaves no sibling staging directory inside a custom container under bun test (#5191)", async () => {
+  const container = mkdtempSync(join(tmpdir(), "odysseus-container-5191-"));
+  const testDir = mkdtempSync(join(tmpdir(), "odysseus-runner-5191-"));
+  roots.push(container, testDir);
+  const helper = resolve(import.meta.dir, "helpers/test-invocation-fixture.ts");
+  const testFile = join(testDir, "container-clean.test.ts");
+  writeFileSync(
+    testFile,
+    `import { test } from "bun:test";\nimport { rmSync } from "node:fs";\nimport { invocationFixture } from ${JSON.stringify(helper)};\ntest("creates only its own root in container", () => {\n  const f = invocationFixture(${JSON.stringify(container)});\n  rmSync(f.root, { recursive: true, force: true });\n});\n`,
+  );
+  const child = Bun.spawn([process.execPath, "test", testFile], { stdout: "pipe", stderr: "pipe" });
+  const [code, out, err] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+  expect(code, out + err).toBe(0);
+  expect(readdirSync(container), "CONTAINER_HAS_NO_STRAY_STAGE_DIR").toEqual([]);
+  expect(() => rmdirSync(container), "CONTAINER_RMDIR_SUCCEEDS").not.toThrow();
 });
