@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { consumerProbe, invocationFixture } from "./helpers/test-invocation-fixture";
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
-function fixture() { const value = invocationFixture(); roots.push(value.root); return value; }
+function fixture(options?: { mutableCompiler?: boolean }) { const value = invocationFixture(undefined, options); roots.push(value.root); return value; }
 async function run(root: string, args = ["owner.ts"], env: NodeJS.ProcessEnv = {}) {
   const child = Bun.spawn([process.execPath, ...args], { cwd: root, env: { ...process.env, ...env }, stdout: "pipe", stderr: "pipe" });
   const [code, out, err] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
@@ -182,7 +182,7 @@ for (const flag of ["--help", "-h"]) test(`${flag} prints usage without preparin
 });
 
 test("fresh standalone invocations consume effective config alias and installed compiler changes", async () => {
-  const { root, write } = fixture();
+  const { root, write } = fixture({ mutableCompiler: true });
   const { renameSync, symlinkSync, writeFileSync } = await import("node:fs");
   renameSync(join(root, "tsconfig.json"), join(root, "effective.json")); symlinkSync("effective.json", join(root, "tsconfig.json"));
   write("consumer.test.ts", consumerProbe + `import {test} from "bun:test";test("fresh consumer",async()=>{await hook();expect(consume(),"STANDALONE_COMPILER_CHANGE_REACHES_CONSUMER").toBe(Number(process.env.EXPECTED));expect(readFileSync(join(root,"packages/ithaca/dist/index.js"),"utf8").includes("?."),"STANDALONE_ALIAS_REACHES_OUTPUT").toBe(process.env.MODERN==="1");});`);

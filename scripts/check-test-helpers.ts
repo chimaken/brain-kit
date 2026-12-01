@@ -13,9 +13,10 @@
 // file now has fewer sites fails as stale, so the baseline only shrinks.
 //
 // The scan is textual except for one structural match: a loop that sleeps
-// and compares a clock reading with a bound (#5045), which the polling-helper
-// rule reads on the parsed tree. It reads tracked-style `.ts` and `.tsx` files
-// under `packages/*/tests` and `tests` below the root it is given.
+// and compares a clock reading or an attempt count with a bound (#5045, #5168),
+// which the polling-helper rule reads on the parsed tree. It reads tracked-style
+// `.ts` and `.tsx` files under `packages/*/tests` and `tests` below the root it
+// is given.
 
 import { existsSync, readFileSync } from "fs";
 import { resolve } from "path";
@@ -84,7 +85,7 @@ const POLL_HEAD = new RegExp(
   "gm",
 );
 const SLEEPS = /\bsetTimeout\b|\bsetImmediate\b|\bsleep\s*\(/;
-const CLOCK_TEXT = /\b(?:Date|performance)\.now\s*\(/;
+const ATTEMPT_LOOP_MARKER = /\/\/\s*attempt-loop:\s*\S/;
 const COMPARES = new Set([ts.SyntaxKind.LessThanToken, ts.SyntaxKind.LessThanEqualsToken, ts.SyntaxKind.GreaterThanToken, ts.SyntaxKind.GreaterThanEqualsToken]);
 
 const some = (node: ts.Node, test: (node: ts.Node) => boolean): boolean => test(node) || ts.forEachChild(node, (child) => some(child, test) || undefined) === true;
@@ -93,15 +94,15 @@ const isClock = (node: ts.Node) => ts.isCallExpression(node) && ts.isPropertyAcc
   ts.isIdentifier(node.expression.expression) && (node.expression.expression.text === "Date" || node.expression.expression.text === "performance");
 const isWatchdog = (node: ts.Node) => ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "watchdogMs";
 
-/** The name of the function a loop sits in, or the loop itself when it sits in no named function. */
-function enclosingName(node: ts.Node): string {
+/** The name of the function a loop sits in, or the loop kind when it sits in no named function. */
+function enclosingName(node: ts.Node, fallback = "deadline loop"): string {
   for (let scope = node.parent; scope; scope = scope.parent) {
     if (!ts.isFunctionLike(scope)) continue;
     if ("name" in scope && scope.name && ts.isIdentifier(scope.name)) return scope.name.text;
     if (ts.isVariableDeclaration(scope.parent) && ts.isIdentifier(scope.parent.name)) return scope.parent.name.text;
-    return "deadline loop";
+    return fallback;
   }
-  return "deadline loop";
+  return fallback;
 }
 
 const binds = (name: ts.BindingName, text: string): boolean => ts.isIdentifier(name)
@@ -171,8 +172,9 @@ const functionOf = (node: ts.Node): ts.Node => {
  * loop around it, so a site is the innermost sleeping loop.
  */
 function deadlineLoops(file: string, text: string): Array<{ index: number; line: number; name: string }> {
-  if (!SLEEPS.test(text) || !CLOCK_TEXT.test(text)) return [];
+  if (!SLEEPS.test(text)) return [];
   const source = parse(file, text);
+  const lines = text.split("\n");
   const found: Array<{ index: number; line: number; name: string }> = [];
   const sleeps = (loop: ts.Node) => SLEEPS.test(loop.getText(source));
   const scaledName = (name: ts.Identifier) => {
@@ -199,10 +201,64 @@ function deadlineLoops(file: string, text: string): Array<{ index: number; line:
     walk(loop);
     return out;
   };
+  const hasNestedSleepingLoop = (loop: ts.IterationStatement): boolean => {
+    let nested = false;
+    const walk = (node: ts.Node): void => {
+      if (nested) return;
+      if (node !== loop && ts.isFunctionLike(node)) return;
+      if (node !== loop && ts.isIterationStatement(node, false) && sleeps(node)) { nested = true; return; }
+      ts.forEachChild(node, walk);
+    };
+    walk(loop);
+    return nested;
+  };
+  const hasEarlyExit = (loop: ts.IterationStatement): boolean => {
+    let exited = false;
+    const walk = (node: ts.Node): void => {
+      if (exited) return;
+      if (node !== loop && (ts.isFunctionLike(node) || ts.isIterationStatement(node, false) || ts.isSwitchStatement(node))) return;
+      if (ts.isBreakStatement(node) || ts.isReturnStatement(node)) { exited = true; return; }
+      ts.forEachChild(node, walk);
+    };
+    walk(loop.statement);
+    return exited;
+  };
+  const isAttemptPollingLoop = (loop: ts.IterationStatement, line: number): boolean => {
+    if (!ts.isForStatement(loop) && !ts.isWhileStatement(loop)) return false;
+    if (hasNestedSleepingLoop(loop)) return false;
+    if (ATTEMPT_LOOP_MARKER.test(lines[line - 1]!) || (line > 1 && ATTEMPT_LOOP_MARKER.test(lines[line - 2]!))) return false;
+    const cond = ts.isForStatement(loop) ? loop.condition : loop.expression;
+    if (!cond) return false;
+    // Bound must compare against a count, and the loop must poll a condition
+    // either in the loop guard (`&&` / `||`) or via an early `break` / `return`.
+    const comparisons: ts.BinaryExpression[] = [];
+    const findComp = (node: ts.Node): void => {
+      if (ts.isBinaryExpression(node) && COMPARES.has(node.operatorToken.kind)) comparisons.push(node);
+      ts.forEachChild(node, findComp);
+    };
+    findComp(cond);
+    if (comparisons.length === 0) return false;
+    const hasCompoundGuard = some(cond, n => ts.isBinaryExpression(n) &&
+      (n.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken || n.operatorToken.kind === ts.SyntaxKind.BarBarToken));
+    if (!hasCompoundGuard && !hasEarlyExit(loop)) return false;
+    // Opt-in through watchdogMs in the loop condition or sleep expression passes.
+    if (some(cond, isWatchdog) || readsIn(cond).some(scaledName)) return false;
+    if (some(loop.statement, n => ts.isCallExpression(n) && SLEEPS.test(n.getText(source)) && (some(n, isWatchdog) || readsIn(n).some(scaledName)))) return false;
+    return true;
+  };
   const loops = (node: ts.Node): void => {
-    if (ts.isIterationStatement(node, false) && sleeps(node) && clockComparisons(node).some((comparison) => unscaled(comparison, node))) {
-      const index = node.getStart(source);
-      found.push({ index, line: lineAt(text, index), name: enclosingName(node) });
+    if (ts.isIterationStatement(node, false) && sleeps(node)) {
+      const clockHits = clockComparisons(node);
+      if (clockHits.some((comparison) => unscaled(comparison, node))) {
+        const index = node.getStart(source);
+        found.push({ index, line: lineAt(text, index), name: enclosingName(node, "deadline loop") });
+      } else if (clockHits.length === 0) {
+        const index = node.getStart(source);
+        const line = lineAt(text, index);
+        if (isAttemptPollingLoop(node, line)) {
+          found.push({ index, line, name: enclosingName(node, "attempt loop") });
+        }
+      }
     }
     ts.forEachChild(node, loops);
   };
