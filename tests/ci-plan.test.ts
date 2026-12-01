@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, readlinkSync, rmSync, writeFileSync, chmodSync, symlinkSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { changedFiles, FAST_TESTS, FILE_INPUT_TESTS, planChecks, planUnitChecks, planFromEnvironment, workspaces, proofSelections, rootConsumers, ROOT_CONSUMERS, TreeView, type TreeReader, unitShards, determinismShards, browserDeterminismShards, selectBrowserClosures, proofCadence } from "../scripts/ci-plan";
+import { changedFiles, FAST_TESTS, FILE_INPUT_TESTS, planChecks, planUnitChecks, planFromEnvironment, workspaces, proofSelections, TreeView, type TreeReader, unitShards, determinismShards, browserDeterminismShards, selectBrowserClosures, proofCadence } from "../scripts/ci-plan";
 
 import { planPartitions } from "../scripts/determinism-plan";
 import { FILE_COST_SECONDS } from "../scripts/test-shards";
@@ -388,91 +388,54 @@ describe("file-reading invariant inputs", () => {
   });
 });
 
-describe("root consumer proof selection", () => {
-  const emptyLocal = { fullTests: true, browser: false, layout: false, captures: false, runtime: false, endurance: false };
+describe("root changes plan global proof on pull requests (#4670 Option B)", () => {
   test.each([
-    ["tests/owned.test.ts", []],
-    ["scripts/captures/x.ts", ["captures"]],
-    ["scripts/native-proof/x.sh", ["runtime"]],
-    ["scripts/prove-native-host.ts", ["runtime"]],
-    ["scripts/prove-worker-identity.ts", ["runtime"]],
-    ["scripts/visual.mjs", ["browser", "layout", "endurance"]],
-    ["scripts/browser-shards.mjs", ["browser", "layout", "endurance"]],
-    ["scripts/browser-shards.ts", ["browser", "layout", "endurance"]],
-    ["scripts/ci-example.ts", []],
-    ["scripts/proof-example.ts", []],
-    ["scripts/candidate-proof.ts", []],
-    ["website/example.html", []],
-    ["experiments/foo.ts", []],
-  ] as const)("maps %s to exact consumers and categories", (path, categories) => {
-    const f = fixture(); f.write(path, "// owned input\n");
-    f.write("tests/consumer.test.ts", `// consumes ${path}\n`);
-    f.write("tests/unrelated.test.ts", "// unrelated\n"); f.git("add", ".");
-    const plan = planChecks([path], workspaces(f.dir), f.dir);
-    expect(plan.global, "ROOT_CONSUMER_NOT_GLOBAL").toBe(false);
-    expect(plan.affected).toEqual([]);
-    const consumers = path.startsWith("tests/") ? [path] : ["tests/consumer.test.ts"];
-    const fileGuards = ["tests/docs-paths.test.ts", ...(path.endsWith(".ts") ? ["tests/public-docs.test.ts"] : [])];
-    expect(plan.unitTests, "ROOT_CONSUMER_EXACT_FILES").toEqual([...new Set([...FAST_TESTS.tooling!, ...consumers, ...fileGuards])].sort());
-    expect(plan.local, "ROOT_CONSUMER_EXACT_CATEGORIES").toEqual({ ...emptyLocal, ...Object.fromEntries(categories.map(category => [category, true])) });
-    expect(plan.pack).toBe(false);
+    "scripts/captures/x.ts",
+    "tests/helpers/tide.ts",
+    "experiments/probe.ts",
+    "website/src/pages/index.astro",
+  ] as const)("changed %s plans global with reason 'root change' on a pull request", (path) => {
+    const f = fixture();
+    f.write(path, "// root change\n");
+    f.git("add", "."); f.git("commit", "-qm", `edit ${path}`);
+    const plan = planFromEnvironment(f.dir, { GITHUB_EVENT_NAME: "pull_request", BASE_SHA: f.base, HEAD_SHA: "HEAD" });
+    expect(plan.global, `ROOT_CHANGE_GLOBAL:${path}`).toBe(true);
+    expect(plan.reason, `ROOT_CHANGE_REASON:${path}`).toBe("root change");
+    expect(plan.unitTests).toBeUndefined();
+    expect(plan.affected).toEqual(workspaces(f.dir).map(pkg => pkg.dir).sort());
+    expect(plan.pack).toBe(true);
+    expect(plan.typecheck).toBe(true);
+    expect(Object.values(plan.local).every(Boolean)).toBe(true);
   });
 
-  test("helper references propagate through relative imports and fixture strings", () => {
-    const f = fixture(); f.write("tests/fixtures/tide.json", "{}");
-    f.write("tests/helpers/tide.ts", 'const fixture = "../fixtures/tide.json";');
-    f.write("packages/core/tests/helper.test.ts", 'import "../../../tests/helpers/tide";');
-    f.write("tests/unrelated.test.ts", "// unrelated"); f.git("add", ".");
-    const plan = planChecks(["tests/fixtures/tide.json"], workspaces(f.dir), f.dir);
-    expect(plan.global, "HELPER_CONSUMER_SCAN_REQUIRED").toBe(false);
-    expect(plan.unitTests, "HELPER_CONSUMER_SCAN_REQUIRED").toContain("packages/core/tests/helper.test.ts");
-    expect(plan.unitTests).not.toContain("tests/unrelated.test.ts");
+  test("an independent root test leaf still selects only itself on a PR while main pushes plan global", () => {
+    const f = fixture();
+    const leaf = "tests/owned.test.ts";
+    f.write(leaf, 'import { test } from "bun:test"; test("owned", () => {});\n');
+    f.git("add", "."); f.git("commit", "-qm", "root leaf test");
+    const env = { BASE_SHA: f.base, BEFORE_SHA: f.base, HEAD_SHA: "HEAD" };
+    const pr = planFromEnvironment(f.dir, { ...env, GITHUB_EVENT_NAME: "pull_request" });
+    expect(pr.global, "INDEPENDENT_ROOT_LEAF_STAYS_NARROW").toBe(false);
+    expect(pr.reason).toBeUndefined();
+    expect(pr.unitTests).toContain(leaf);
+    expect(pr.local).toEqual({ fullTests: true, browser: false, layout: false, captures: false, runtime: false, endurance: false });
+    expect(pr.pack).toBe(false);
+
+    const push = planFromEnvironment(f.dir, { ...env, GITHUB_EVENT_NAME: "push" });
+    expect(push.global, "MAIN_PUSH_ROOT_LEAF_GLOBAL").toBe(true);
+    expect(push.reason).toBe("root change");
   });
 
-  test("unknown inputs, unreadable files, outside symlinks and conflicting mappings remain global", () => {
-    const f = fixture(); f.write("scripts/new.ts", "export {};"); f.git("add", ".");
-    expect(planChecks(["scripts/new.ts"], workspaces(f.dir), f.dir).global, "UNKNOWN_INPUT_GLOBAL").toBe(true);
-    f.write("scripts/captures/x.ts", "export {};"); f.git("add", ".");
-    chmodSync(join(f.dir, "scripts/captures/x.ts"), 0);
-    expect(planChecks(["scripts/captures/x.ts"], workspaces(f.dir), f.dir).global, "UNREADABLE_INPUT_GLOBAL").toBe(true);
-    chmodSync(join(f.dir, "scripts/captures/x.ts"), 0o644);
-    const outside = fixture(); symlinkSync(join(outside.dir, "packages/core/src/note.ts"), join(f.dir, "scripts/captures/outside.ts")); f.git("add", ".");
-    expect(planChecks(["scripts/captures/outside.ts"], workspaces(f.dir), f.dir).global, "OUTSIDE_SYMLINK_GLOBAL").toBe(true);
-    rmSync(join(f.dir, "scripts/captures/outside.ts")); f.git("add", ".");
-    expect(rootConsumers(f.dir, ["scripts/captures/x.ts"], [...ROOT_CONSUMERS,
-      { prefix: "scripts/", categories: ["runtime"] }]).global, "CONFLICTING_PREFIX_GLOBAL").toBe(true);
-  });
-
-  test("package changes retain complete root discovery alongside selected consumers", () => {
-    const f = fixture(); f.write("tests/owned.test.ts", "// owned"); f.git("add", ".");
+  test("a root change combined with package code plans global with reason 'root change'", () => {
+    const f = fixture();
+    f.write("tests/owned.test.ts", "// owned\n");
+    f.git("add", ".");
     const plan = planChecks(["tests/owned.test.ts", "packages/core/src/note.ts"], workspaces(f.dir), f.dir);
-    expect(plan.unitTests).toBeUndefined(); expect(plan.affected).toContain("ui-server");
+    expect(plan.global).toBe(true);
+    expect(plan.reason).toBe("root change");
+    expect(plan.unitTests).toBeUndefined();
+    expect(plan.affected).toContain("ui-server");
   });
-});
-
-
-test("main pushes preserve previous global root selection while PRs map consumers", () => {
-  const f = fixture(); f.write("tests/owned.test.ts", "// owned"); f.git("add", "."); f.git("commit", "-qm", "root test");
-  const env = { BASE_SHA: f.base, BEFORE_SHA: f.base, HEAD_SHA: "HEAD" };
-  expect(planFromEnvironment(f.dir, { ...env, GITHUB_EVENT_NAME: "push" }).global).toBe(true);
-  expect(planFromEnvironment(f.dir, { ...env, GITHUB_EVENT_NAME: "pull_request" }).global).toBe(false);
-});
-
-
-test("exported tests remain helpers and ordinary leaves do not expand through runner inventories", () => {
-  const f = fixture(); f.write("tests/helper.test.ts", "export const tide = 1;");
-  f.write("tests/consumer.test.ts", 'import { tide } from "./helper.test";');
-  f.write("scripts/runner.ts", 'const files = ["tests/consumer.test.ts"];'); f.git("add", ".");
-  expect(rootConsumers(f.dir, ["tests/helper.test.ts"]).tests, "EXPORTED_TEST_CONSUMERS_REQUIRED").toEqual(["tests/consumer.test.ts", "tests/helper.test.ts"]);
-  const leaf = rootConsumers(f.dir, ["tests/consumer.test.ts"]);
-  expect(leaf.global).toBe(false); expect(leaf.tests).toEqual(["tests/consumer.test.ts"]);
-});
-
-test("internal symlink aliases retain target and transitive test consumers", () => {
-  const f = fixture(); f.write("tests/fixtures/tide.json", "{}");
-  symlinkSync("fixtures/tide.json", join(f.dir, "tests/tide-alias.json"));
-  f.write("tests/alias.test.ts", 'const fixture = "./tide-alias.json";'); f.git("add", ".");
-  expect(rootConsumers(f.dir, ["tests/fixtures/tide.json"]).tests, "SYMLINK_TARGET_CONSUMER_REQUIRED").toEqual(["tests/alias.test.ts"]);
 });
 
 /** Counts every content read and every decode a plan makes through its one view of the tree (#4669). */
@@ -489,40 +452,6 @@ function countingReader(root: string) {
 }
 
 describe("one view of the tree per plan (#4669)", () => {
-  /** A fixture repository holding more than 200 tracked files besides the changed leaf. */
-  function largeFixture() {
-    const f = fixture();
-    for (let index = 0; index < 240; index++) f.write(`scripts/bulk/module-${index}.ts`, `export const value${index} = "module-${index}";\n`);
-    f.write("tests/leaf.test.ts", 'import { value1 } from "../scripts/bulk/module-1";\ntest("leaf", () => {});\n');
-    f.git("add", ".");
-    return f;
-  }
-
-  test("a changed test leaf that exports nothing reads no other file's content", () => {
-    const f = largeFixture(), counter = countingReader(f.dir);
-    const tracked = f.git("ls-files").split("\n").length;
-    expect(tracked, "FIXTURE_HOLDS_OVER_200_TRACKED_FILES").toBeGreaterThan(200);
-    const selection = rootConsumers(f.dir, ["tests/leaf.test.ts"], ROOT_CONSUMERS, counter.view());
-    expect(selection).toEqual({ tests: ["tests/leaf.test.ts"], categories: new Set(), global: false });
-    expect([...counter.reads.values()].reduce((sum, count) => sum + count, 0), "LEAF_READS_FEWER_THAN_100_CONTENTS").toBeLessThan(100);
-  });
-
-  test("an unreadable unrelated file still makes a leaf's selection global before any lookup", () => {
-    const f = largeFixture();
-    chmodSync(join(f.dir, "scripts/bulk/module-7.ts"), 0);
-    try {
-      expect(rootConsumers(f.dir, ["tests/leaf.test.ts"], ROOT_CONSUMERS, countingReader(f.dir).view()), "UNREADABLE_UNRELATED_FILE_GLOBAL")
-        .toEqual({ tests: [], categories: new Set(), global: true, reason: "Error: Unreadable consumer input" });
-    } finally { chmodSync(join(f.dir, "scripts/bulk/module-7.ts"), 0o644); }
-  });
-
-  test("an unrelated symlink that leaves the repository still makes a leaf's selection global before any lookup", () => {
-    const f = largeFixture(), outside = fixture();
-    symlinkSync(join(outside.dir, "packages/core/src/note.ts"), join(f.dir, "scripts/bulk/outside.ts")); f.git("add", ".");
-    expect(rootConsumers(f.dir, ["tests/leaf.test.ts"], ROOT_CONSUMERS, countingReader(f.dir).view()), "ESCAPING_UNRELATED_SYMLINK_GLOBAL")
-      .toEqual({ tests: [], categories: new Set(), global: true, reason: "Error: Escaping consumer input" });
-  });
-
   test("a plan of three changed tests reads each file's content at most once and never decodes a file with a NUL byte", () => {
     const f = fixture(), changed = ["tests/first.test.ts", "tests/second.test.ts", "tests/third.test.ts"];
     for (const path of changed) f.write(path, 'test("independent", () => {});\n');
@@ -537,11 +466,12 @@ describe("one view of the tree per plan (#4669)", () => {
     expect(Object.fromEntries(independent.reads), "EVERY_TRACKED_CONTENT_READ_ONCE").toEqual(Object.fromEntries(tracked.map(path => [path, 1])));
     expect(independent.decoded.has("tests/fixtures/image.bin"), "NUL_FILE_NOT_DECODED").toBe(false);
 
-    // A binary file naming the second candidate refuses the leaf shortcut; the root-consumer closure that follows reuses the view.
+    // A binary file naming the second candidate refuses the leaf shortcut; the fallback plans global ("root change") without re-reading or decoding it.
     writeFileSync(join(f.dir, "tests/fixtures/image.bin"), Buffer.concat([Buffer.from([0x89, 0, 0xff]), Buffer.from("second.test"), Buffer.from([0])]));
     const referred = countingReader(f.dir);
     const plan = planChecks(changed, workspaces(f.dir), f.dir, true, () => [], referred.view());
-    expect(plan.global, "REFERRED_LEAVES_PLAN_NARROW").toBe(false);
+    expect(plan.global, "REFERRED_ROOT_LEAVES_PLAN_GLOBAL").toBe(true);
+    expect(plan.reason).toBe("root change");
     expect([...referred.reads].filter(([, count]) => count > 1), "NO_CONTENT_READ_TWICE").toEqual([]);
     expect(referred.decoded.has("tests/fixtures/image.bin"), "NUL_FILE_NOT_DECODED").toBe(false);
   });
