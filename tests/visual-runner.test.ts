@@ -3,6 +3,8 @@ import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeF
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { diagramSourceSetup, diagramSourceDomains } from "../scripts/diagram-export-source.mjs";
+import { DIAGRAM_EXPORT_SPEC, selectDiagramExportProjects } from "../scripts/diagram-export-producer.mjs";
+import { verifySharedDiagramProducerReceipt } from "../packages/ui-react/tests/browser/diagram-export-command.ts";
 
 const roots: string[] = [];
 const node = Bun.which("node");
@@ -14,7 +16,18 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-async function invoke(args: string[], exit = 0, imageState: "warm"|"cold"|"drift" = "warm", nativeExit = 0, nativeOutput: "complete"|"missing-origin-pdf" = "complete") {
+async function invoke(
+  args: string[],
+  exit = 0,
+  imageState: "warm" | "cold" | "drift" = "warm",
+  nativeExit = 0,
+  nativeOutput: "complete" | "missing-origin-pdf" = "complete",
+  options: {
+    vitestList?: Array<{ projectName: string; file: string }> | "empty" | "malformed" | "fail";
+    shardCosts?: Record<string, number>;
+    repeatPlanJson?: string;
+  } = {},
+) {
   const root = await mkdtemp(resolve(tmpdir(), "brain-visual-runner-"));
   roots.push(root);
   for (const path of ["scripts/captures", "packages/ui-kit", "node_modules/vitest", "commands"]) {
@@ -27,8 +40,19 @@ async function invoke(args: string[], exit = 0, imageState: "warm"|"cold"|"drift
     await mkdir(dirname(resolve(root, file)), { recursive: true });
     await copyFile(resolve(import.meta.dir, "..", file), resolve(root, file));
   }
-  // The host side of the wrapper admits itself through the host ledger (#2943).
+  // Host-only modules loaded dynamically outside the container.
   await copyFile(resolve(import.meta.dir, "../scripts/host-admission.mjs"), resolve(root, "scripts/host-admission.mjs"));
+  await copyFile(resolve(import.meta.dir, "../scripts/browser-shards.mjs"), resolve(root, "scripts/browser-shards.mjs"));
+  if (options.shardCosts) {
+    await writeFile(resolve(root, "scripts/browser-shard-costs.json"), JSON.stringify({ seconds: options.shardCosts }));
+  }
+  if (options.repeatPlanJson !== undefined) {
+    const planFlag = args.find((a) => a.startsWith("--repeat-plan="))?.slice("--repeat-plan=".length);
+    if (planFlag) {
+      await mkdir(dirname(resolve(root, planFlag)), { recursive: true });
+      await writeFile(resolve(root, planFlag), options.repeatPlanJson);
+    }
+  }
   for (const domain of diagramSourceDomains) {
     const manifest = JSON.parse(await readFile(resolve(root, `packages/${domain}/package.json`), "utf8"));
     const alias = resolve(root, "node_modules", manifest.name);await mkdir(dirname(alias), {recursive:true});await symlink(resolve(root, "packages", domain), alias);
@@ -55,8 +79,28 @@ async function invoke(args: string[], exit = 0, imageState: "warm"|"cold"|"drift
   const record = `import { appendFileSync } from "node:fs";
     appendFileSync(process.env.RUNNER_LOG, JSON.stringify({command: COMMAND,
       args: process.argv.slice(2), cwd: process.cwd()}) + "\\n");`;
+  const vitestListSpec = options.vitestList === undefined
+    ? "fail"
+    : Array.isArray(options.vitestList)
+      ? options.vitestList.map((entry) => ({
+          projectName: entry.projectName,
+          file: entry.file.startsWith("/") ? entry.file : resolve(root, entry.file),
+        }))
+      : options.vitestList;
+  const vitestListHandler = `import { writeFileSync as vitestWriteFileSync } from "node:fs";
+    if (process.argv[2] === "list") {
+      const jsonArg = process.argv.find((a) => a.startsWith("--json="));
+      const spec = ${JSON.stringify(vitestListSpec)};
+      if (spec === "fail" || !jsonArg) process.exit(1);
+      const outPath = jsonArg.slice("--json=".length);
+      if (spec === "malformed") { vitestWriteFileSync(outPath, "{bad"); process.exit(0); }
+      if (spec === "empty") { vitestWriteFileSync(outPath, "[]"); process.exit(0); }
+      vitestWriteFileSync(outPath, JSON.stringify(spec));
+      process.exit(0);
+    }
+    `;
   await writeFile(resolve(root, "node_modules/vitest/vitest.mjs"),
-    record.replace("COMMAND", '"vitest"') + "process.exit(Number(process.env.RUNNER_EXIT));");
+    vitestListHandler + record.replace("COMMAND", '"vitest"') + "process.exit(Number(process.env.RUNNER_EXIT));");
   // A stand-in for the container side of the browser repetition gate (#4163), recorded like Vitest.
   await writeFile(resolve(root, "scripts/browser-determinism-inside.mjs"),
     record.replace("COMMAND", '"repeat"') + "process.exit(Number(process.env.RUNNER_EXIT));");
@@ -302,28 +346,132 @@ test("a mismatching manifest is refused before native source preparation",async(
 });
 
 
-test("native volume handoff publishes all formats and drains only owned resources", async () => {
+test("native volume handoff shares one Chromium producer across engines and drains only owned resources (#5181)", async () => {
   const result = await invoke(["--project=diagrams-chromium", "--project=diagrams-webkit"]);
   expect(result.code, result.stderr).toBe(0);
   const prepared = resolve(result.root, "tmp/diagram-export-native-prepared");
   const [session] = await readdir(prepared);
+  expect(await readdir(resolve(prepared, session!)), "SHARED_PRODUCER_SINGLE_DIR").toEqual(["shared"]);
+  const output = resolve(prepared, session!, "shared");
+  const receipt = JSON.parse(await readFile(resolve(output, "producer.json"), "utf8"));
+  expect(receipt.version, "SHARED_PRODUCER_VERSION").toBe(2);
+  expect(receipt.producer, "SHARED_PRODUCER_BROWSER").toBe("chromium");
+  expect(receipt.engines, "SHARED_PRODUCER_ENGINES").toEqual(["chromium", "webkit"]);
+  expect(receipt.artifacts.map((artifact: { format: string }) => artifact.format)).toEqual(["png", "pdf"]);
+  expect(receipt.origin.map((artifact: { format: string }) => artifact.format)).toEqual(["svg", "png", "pdf"]);
+  for (const format of ["svg", "png", "pdf"]) {
+    const bytes = await readFile(resolve(output, `release.${format}`));
+    expect(bytes.toString(), "COPIED_VOLUME_OUTPUT_REACHES_BROWSER_RECEIPT").toBe(`owned volume output ${format}`);
+    expect(receipt.files[`release.${format}`]).toBe(new Bun.CryptoHasher("sha256").update(bytes).digest("hex"));
+    const origin = await readFile(resolve(output, `origin.${format}`));
+    expect(origin.toString(), "ORIGIN_VOLUME_OUTPUT_REACHES_BROWSER_RECEIPT").toBe(`owned origin volume output ${format}`);
+    expect(receipt.files[`origin.${format}`], "ORIGIN_RECEIPT_HASH_BINDS_ACTUAL_COPIED_BYTES").toBe(new Bun.CryptoHasher("sha256").update(origin).digest("hex"));
+  }
+  const nativeCalls = (await readFile(resolve(result.root, "native-calls.jsonl"), "utf8")).trim().split("\n").map(line => JSON.parse(line) as string[]);
+  expect(nativeCalls.filter(args => args[0] === "create"), "SINGLE_SHARED_PRODUCER_CONTAINER").toHaveLength(1);
+  expect(nativeCalls.filter(args => args[0] === "start"), "SINGLE_SHARED_PRODUCER_START").toHaveLength(1);
+  // Both browser engines accept the shared-producer receipt fail-closed.
   for (const engine of ["chromium", "webkit"]) {
-    const output = resolve(prepared, session!, engine);
-    const receipt = JSON.parse(await readFile(resolve(output, "producer.json"), "utf8"));
-    expect(receipt.artifacts.map((artifact: {format:string}) => artifact.format)).toEqual(["png", "pdf"]);
-    expect(receipt.origin.map((artifact: {format:string}) => artifact.format)).toEqual(["svg", "png", "pdf"]);
-    for (const format of ["svg", "png", "pdf"]) {
-      const bytes = await readFile(resolve(output, `release.${format}`));
-      expect(bytes.toString(), "COPIED_VOLUME_OUTPUT_REACHES_BROWSER_RECEIPT").toBe(`owned volume output ${format}`);
-      expect(receipt.files[`release.${format}`]).toBe(new Bun.CryptoHasher("sha256").update(bytes).digest("hex"));
-      const origin = await readFile(resolve(output, `origin.${format}`));
-      expect(origin.toString(), "ORIGIN_VOLUME_OUTPUT_REACHES_BROWSER_RECEIPT").toBe(`owned origin volume output ${format}`);
-      expect(receipt.files[`origin.${format}`], "ORIGIN_RECEIPT_HASH_BINDS_ACTUAL_COPIED_BYTES").toBe(new Bun.CryptoHasher("sha256").update(origin).digest("hex"));
-    }
+    expect(verifySharedDiagramProducerReceipt(output, session!, engine).receipt.engines).toEqual(["chromium", "webkit"]);
   }
   expect(result.calls.at(-1)!.command).toBe("vitest");
   expect(await readdir(resolve(result.root, "docker-state/volumes"))).toEqual([]);
   expect(await readdir(resolve(result.root, "docker-state/containers"))).toEqual([]);
+});
+
+test("shard and repeat-plan selection skips the producer when zero diagram-export specs are assigned, and fails closed on incomplete discovery (#5181)", async () => {
+  const shardSpecs = [
+    { projectName: "visual (chromium)", file: "packages/ui-kit/tests/visual/a.visual.tsx" },
+    { projectName: "diagrams-chromium (chromium)", file: "packages/ui-react/tests/browser/diagrams-axis.layout.tsx" },
+    { projectName: "diagrams-chromium (chromium)", file: DIAGRAM_EXPORT_SPEC },
+    { projectName: "diagrams-webkit (webkit)", file: DIAGRAM_EXPORT_SPEC },
+  ];
+  // Balance weights place heavy visual spec alone on shard 1/3, webkit export on shard 2/3, chromium export on shard 3/3.
+  const shardCosts = {
+    "visual::packages/ui-kit/tests/visual/a.visual.tsx": 200,
+    [`diagrams-webkit::${DIAGRAM_EXPORT_SPEC}`]: 80,
+    [`diagrams-chromium::${DIAGRAM_EXPORT_SPEC}`]: 60,
+    "diagrams-chromium::packages/ui-react/tests/browser/diagrams-axis.layout.tsx": 10,
+  };
+  const shardArgs = ["--project=visual", "--project=diagrams-chromium", "--project=diagrams-webkit"];
+
+  // Shard 1/3 owns zero diagram-export specs -> skips source prep and producer completely.
+  const shard1 = await invoke([...shardArgs, "--shard=1/3"], 0, "warm", 0, "complete", { vitestList: shardSpecs, shardCosts });
+  expect(shard1.code, shard1.stderr).toBe(0);
+  expect(await Bun.file(resolve(shard1.root, "tmp/diagram-export-source.json")).exists(), "SHARD_WITHOUT_EXPORT_SKIPS_SOURCE_PREP").toBe(false);
+  expect(await Bun.file(resolve(shard1.root, "native-calls.jsonl")).exists(), "SHARD_WITHOUT_EXPORT_SKIPS_PRODUCER").toBe(false);
+  expect(shard1.calls.find(c => c.command === "docker")!.args.some(a => a.startsWith("BRAIN_NATIVE_DIAGRAM_PREPARED=")), "NO_PRODUCER_ENV_ON_SKIPPED_SHARD").toBe(false);
+
+  // Shard 2/3 owns only diagrams-webkit's export spec -> runs one Chromium producer attesting only ["webkit"].
+  const shard2 = await invoke([...shardArgs, "--shard=2/3"], 0, "warm", 0, "complete", { vitestList: shardSpecs, shardCosts });
+  expect(shard2.code, shard2.stderr).toBe(0);
+  const [s2] = await readdir(resolve(shard2.root, "tmp/diagram-export-native-prepared"));
+  const r2 = JSON.parse(await readFile(resolve(shard2.root, "tmp/diagram-export-native-prepared", s2!, "shared/producer.json"), "utf8"));
+  expect(r2.producer).toBe("chromium");
+  expect(r2.engines, "SHARD2_ONLY_WEBKIT_ATTESTED").toEqual(["webkit"]);
+  expect(() => verifySharedDiagramProducerReceipt(resolve(shard2.root, "tmp/diagram-export-native-prepared", s2!, "shared"), s2!, "chromium"), "UNATTESTED_ENGINE_REFUSED").toThrow("NATIVE_EXPORT_PRODUCER_ENGINE");
+
+  // Repeat plan without diagrams-export.layout.tsx skips producer completely.
+  const repeatSkip = await invoke(
+    ["--project=diagrams-chromium", "--project=diagrams-webkit", "--repeat-plan=tmp/plan.json"],
+    0, "warm", 0, "complete",
+    { repeatPlanJson: JSON.stringify({ pairs: [{ project: "diagrams-chromium", file: "packages/ui-react/tests/browser/diagrams-axis.layout.tsx" }] }) },
+  );
+  expect(repeatSkip.code, repeatSkip.stderr).toBe(0);
+  expect(await Bun.file(resolve(repeatSkip.root, "native-calls.jsonl")).exists(), "REPEAT_PLAN_WITHOUT_EXPORT_SKIPS_PRODUCER").toBe(false);
+
+  // Fail-closed: broken/empty discovery or unreadable repeat-plan falls back to running the shared producer for all requested diagram engines.
+  for (const [label, args, opts] of [
+    ["vitest-fail", [...shardArgs, "--shard=1/3"], { vitestList: "fail" as const, shardCosts }],
+    ["vitest-empty", [...shardArgs, "--shard=1/3"], { vitestList: "empty" as const, shardCosts }],
+    ["vitest-malformed", [...shardArgs, "--shard=1/3"], { vitestList: "malformed" as const, shardCosts }],
+    ["missing-costs", [...shardArgs, "--shard=1/3"], { vitestList: shardSpecs }],
+    ["malformed-repeat-plan", ["--project=diagrams-chromium", "--project=diagrams-webkit", "--repeat-plan=tmp/plan.json"], { repeatPlanJson: "{bad" }],
+  ] as const) {
+    const res = await invoke([...args], 0, "warm", 0, "complete", opts);
+    expect(res.code, `${label}: ${res.stderr}`).toBe(0);
+    const [sess] = await readdir(resolve(res.root, "tmp/diagram-export-native-prepared"));
+    const rec = JSON.parse(await readFile(resolve(res.root, "tmp/diagram-export-native-prepared", sess!, "shared/producer.json"), "utf8"));
+    expect(rec.engines, `FAIL_CLOSED_${label}`).toEqual(["chromium", "webkit"]);
+  }
+});
+
+test("verifySharedDiagramProducerReceipt fails closed on absent session, wrong version/producer/engine, checkout mismatch, or tampered bytes (#5181)", async () => {
+  const dir = await mkdtemp(resolve(tmpdir(), "brain-diagram-receipt-"));
+  roots.push(dir);
+  const session = "11111111-2222-3333-4444-555555555555";
+  const files: Record<string, string> = {};
+  for (const format of ["svg", "png", "pdf"]) {
+    const name = `release.${format}`, content = `artifact-${format}`;
+    await writeFile(resolve(dir, name), content);
+    files[name] = new Bun.CryptoHasher("sha256").update(content).digest("hex");
+  }
+  const baseReceipt = { version: 2, session, producer: "chromium", engines: ["chromium", "webkit"], checkout: "abc123", artifacts: [], origin: [], files };
+  const writeReceipt = (r: Record<string, unknown>) => writeFile(resolve(dir, "producer.json"), JSON.stringify(r));
+
+  await writeReceipt(baseReceipt);
+  expect(verifySharedDiagramProducerReceipt(dir, session, "chromium", "abc123").receipt.producer).toBe("chromium");
+  expect(verifySharedDiagramProducerReceipt(dir, session, "webkit", "abc123").receipt.producer).toBe("chromium");
+
+  expect(() => verifySharedDiagramProducerReceipt(dir, undefined, "chromium"), "MISSING_SESSION_REFUSED").toThrow("NATIVE_EXPORT_OWNED_PREPARATION_SESSION");
+  expect(() => verifySharedDiagramProducerReceipt(dir, "not-a-uuid", "chromium"), "BAD_SESSION_REFUSED").toThrow("NATIVE_EXPORT_OWNED_PREPARATION_SESSION");
+  expect(() => verifySharedDiagramProducerReceipt(dir, session, "chromium", "other-sha"), "CHECKOUT_MISMATCH_REFUSED").toThrow("NATIVE_EXPORT_ACTUAL_CHECKOUT");
+
+  await writeReceipt({ ...baseReceipt, version: 1 });
+  expect(() => verifySharedDiagramProducerReceipt(dir, session, "chromium"), "OLD_VERSION_REFUSED").toThrow("NATIVE_EXPORT_PRODUCER_RECEIPT");
+
+  await writeReceipt({ ...baseReceipt, producer: "webkit" });
+  expect(() => verifySharedDiagramProducerReceipt(dir, session, "webkit"), "NON_CHROMIUM_PRODUCER_REFUSED").toThrow("NATIVE_EXPORT_PRODUCER_BROWSER");
+
+  await writeReceipt({ ...baseReceipt, engines: ["chromium"] });
+  expect(() => verifySharedDiagramProducerReceipt(dir, session, "webkit"), "MISSING_ENGINE_REFUSED").toThrow("NATIVE_EXPORT_PRODUCER_ENGINE");
+
+  await writeReceipt(baseReceipt);
+  await writeFile(resolve(dir, "release.png"), "tampered");
+  expect(() => verifySharedDiagramProducerReceipt(dir, session, "chromium"), "TAMPERED_ARTIFACT_REFUSED").toThrow("NATIVE_EXPORT_ARTIFACT_CHANGED");
+
+  // Direct unit check on selectDiagramExportProjects for non-diagram runs.
+  expect(await selectDiagramExportProjects(dir, ["visual", "storybook"])).toEqual([]);
 });
 
 test("native volume producer failure blocks browser execution and still drains resources", async () => {

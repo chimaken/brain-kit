@@ -397,6 +397,7 @@ describe("root consumer proof selection", () => {
     ["scripts/prove-native-host.ts", ["runtime"]],
     ["scripts/prove-worker-identity.ts", ["runtime"]],
     ["scripts/visual.mjs", ["browser", "layout", "endurance"]],
+    ["scripts/browser-shards.mjs", ["browser", "layout", "endurance"]],
     ["scripts/browser-shards.ts", ["browser", "layout", "endurance"]],
     ["scripts/ci-example.ts", []],
     ["scripts/proof-example.ts", []],
