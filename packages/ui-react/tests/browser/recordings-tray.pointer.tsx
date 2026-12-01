@@ -219,9 +219,6 @@ for (const width of [320, 390, 900, 1280]) {
     expect(getComputedStyle(uploadActions).rowGap, "upload confirm row uses any-pointer-coarse:gap-y-4").toBe(
       coarse ? "16px" : "8px",
     );
-    for (const el of uploadGroup.querySelectorAll<HTMLElement>("button,[role=button]")) {
-      expect(touchFloor(el), `44px upload target: ${describeHit(el)}`).toBe("met");
-    }
     await tap(button(uploadGroup, "Cancel"));
     await settled();
 

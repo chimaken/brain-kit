@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
+import { watchdogMs } from "../../../../scripts/test-deadlines.js";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import Sigma from "sigma";
@@ -374,5 +375,5 @@ for (const { fixture, width, theme } of CELLS) {
               .toBeVisible();
             expect(host.querySelector("canvas")).toBeNull();
           }
-  }, 30000);
+  }, watchdogMs(30_000));
 }
