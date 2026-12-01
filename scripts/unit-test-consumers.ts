@@ -1,21 +1,43 @@
 /** Additive unit proof inputs; unresolved imports select their runnable owners. */
-import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, openSync, readFileSync, readdirSync, readlinkSync, realpathSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import ts from "typescript";
-import type { CheckPlan } from "./ci-plan";
+import type { CheckPlan, Workspace } from "./ci-plan";
+import { git } from "./lib/git";
 import { resolveRuntimeModule } from "./runtime-module-resolution";
 import { discoverTests } from "./test-shards";
+
+export interface UnitIndirectInput {
+  /** Exact call/template expression: a source edit invalidates its declaration. */
+  expression: string;
+  /** Nonempty verified repository targets (files or directories). */
+  targets: string[];
+  /** Exact lexical function path disambiguates identical expressions. */
+  scope?: string;
+}
+
+export interface UnitInputDeclaration {
+  owner: string;
+  inputs: UnitIndirectInput[];
+}
 
 export interface UnitImportGraph {
   tests: string[];
   /** Dependency -> immediate consumers, including statically named fixture scripts. */
   reverse: Map<string, Set<string>>;
+  /** Declared directory -> immediate owners (so new/changed descendants select their owners). */
+  directoryReverse: Map<string, Set<string>>;
   unresolved: Map<string, string[]>;
+  /** Manifest-level declaration errors (malformed JSON, invalid/unused owner): fail closed to all tests. */
+  declarationErrors: string[];
 }
+
+export const UNIT_PROOF_INPUTS_PATH = "scripts/unit-proof-inputs.json";
 
 const builtins = new Set(builtinModules.flatMap(name => [name, `node:${name}`]));
 const sourceExtension = /\.[cm]?[jt]sx?$/i;
+const computedSourceTail = /^[^\s"'`]*\.[cm]?[jt]sx?$/i;
 const options: ts.CompilerOptions = {
   moduleResolution: ts.ModuleResolutionKind.Bundler, module: ts.ModuleKind.ESNext,
   customConditions: ["bun"], resolveJsonModule: true, allowImportingTsExtensions: true,
@@ -33,7 +55,13 @@ function initializerUsesLoader(expr: ts.Expression): boolean {
   let unsafe = false;
   const visit = (node: ts.Node) => {
     if (unsafe) return;
-    if (node.kind === ts.SyntaxKind.ImportKeyword || ts.isMetaProperty(node)) { unsafe = true; return; }
+    if (node.kind === ts.SyntaxKind.ImportKeyword) { unsafe = true; return; }
+    if (ts.isMetaProperty(node)) {
+      const parent = node.parent;
+      const isStaticPathMeta = ts.isPropertyAccessExpression(parent) && parent.expression === node &&
+        /^(?:dir|url|file|path)$/.test(parent.name.text);
+      if (!isStaticPathMeta) { unsafe = true; return; }
+    }
     if (ts.isIdentifier(node)) {
       const parent = node.parent;
       const isPropertyKey = (ts.isPropertyAssignment(parent) && parent.name === node) ||
@@ -159,12 +187,112 @@ function isSafeLocalModuleBinding(node: ts.Identifier, ast: ts.SourceFile): bool
   return !unsafe;
 }
 
+function lexicalScope(node: ts.Node): string {
+  const names: string[] = [];
+  for (let parent = node.parent; parent && !ts.isSourceFile(parent); parent = parent.parent) {
+    if (ts.isFunctionDeclaration(parent) && parent.name) names.unshift(parent.name.text);
+    else if (ts.isMethodDeclaration(parent) && ts.isIdentifier(parent.name)) names.unshift(parent.name.text);
+    else if ((ts.isArrowFunction(parent) || ts.isFunctionExpression(parent)) &&
+        ts.isVariableDeclaration(parent.parent) && ts.isIdentifier(parent.parent.name))
+      names.unshift(parent.parent.name.text);
+  }
+  return names.join("/");
+}
+
+function staticResolveBase(expr: ts.Expression, ast: ts.SourceFile, root: string, absolute: string): string | undefined {
+  let candidate: string | undefined;
+  if (expr.getText(ast) === "import.meta.dir") {
+    candidate = dirname(absolute);
+  } else if (ts.isCallExpression(expr) && ts.isIdentifier(expr.expression)) {
+    const fn = expr.expression.text;
+    if ((fn === "join" || fn === "resolve") && expr.arguments.length === 2 &&
+        expr.arguments[0]!.getText(ast) === "import.meta.dir" && ts.isStringLiteralLike(expr.arguments[1]!)) {
+      candidate = resolve(dirname(absolute), expr.arguments[1]!.text);
+    } else if (fn === "resolve" && expr.arguments.length === 1 && ts.isStringLiteralLike(expr.arguments[0]!)) {
+      candidate = resolve(root, expr.arguments[0]!.text);
+    }
+  }
+  if (!candidate) return undefined;
+  const norm = inside(root, candidate);
+  if (!norm || norm.startsWith("node_modules/") || norm === "node_modules") return undefined;
+  try {
+    const stat = lstatSync(candidate);
+    if (!stat.isDirectory() || realpathSync(candidate) !== candidate) return undefined;
+    return candidate;
+  } catch { return undefined; }
+}
+
+function isSafeNodeModuleImport(node: ts.ImportDeclaration): boolean {
+  const clause = node.importClause;
+  if (!clause || clause.name || !clause.namedBindings || !ts.isNamedImports(clause.namedBindings)) return false;
+  if (!clause.namedBindings.elements.length) return false;
+  return clause.namedBindings.elements.every(el => !el.propertyName && (el.name.text === "builtinModules" || el.name.text === "createRequire"));
+}
+
+function loadUnitDeclarations(root: string): { declarations: UnitInputDeclaration[]; errors: string[] } {
+  const manifestPath = resolve(root, UNIT_PROOF_INPUTS_PATH);
+  if (!existsSync(manifestPath)) return { declarations: [], errors: [] };
+  try {
+    if (inside(root, manifestPath) !== UNIT_PROOF_INPUTS_PATH || realpathSync(manifestPath) !== manifestPath ||
+        !(lstatSync(manifestPath).mode & 0o444) || !lstatSync(manifestPath).isFile()) {
+      return { declarations: [], errors: [`Invalid unit declarations manifest: ${UNIT_PROOF_INPUTS_PATH}`] };
+    }
+    const parsed = JSON.parse(readFileSync(manifestPath, "utf8"));
+    if (!Array.isArray(parsed)) {
+      return { declarations: [], errors: [`Unit declarations manifest must be a JSON array: ${UNIT_PROOF_INPUTS_PATH}`] };
+    }
+    return { declarations: parsed as UnitInputDeclaration[], errors: [] };
+  } catch (error) {
+    return { declarations: [], errors: [`Failed to read unit declarations manifest: ${error instanceof Error ? error.message : String(error)}`] };
+  }
+}
+
 /** A new graph per planning invocation: no stale working-tree or dependency cache. */
-export function discoverUnitImports(root: string): UnitImportGraph {
+export function discoverUnitImports(root: string, explicitDeclarations?: readonly UnitInputDeclaration[]): UnitImportGraph {
   root = realpathSync(root);
   const roots = ["packages", "tests"].filter(path => existsSync(join(root, path)));
   const tests = discoverTests(root, roots), leaves = new Set(tests);
-  const reverse = new Map<string, Set<string>>(), unresolved = new Map<string, string[]>();
+  const reverse = new Map<string, Set<string>>(), directoryReverse = new Map<string, Set<string>>();
+  const unresolved = new Map<string, string[]>();
+  const loaded = explicitDeclarations === undefined ? loadUnitDeclarations(root) : { declarations: [...explicitDeclarations], errors: [] };
+  const declarationErrors = [...loaded.errors];
+  const declared = new Map<string, Map<string, UnitIndirectInput>>();
+  const inputKey = (input: UnitIndirectInput) => input.scope ? `${input.scope}\0${input.expression}` : input.expression;
+  const unknown = (file: string, reason: string) => {
+    const reasons = unresolved.get(file) ?? [];
+    if (!reasons.includes(reason)) reasons.push(reason);
+    unresolved.set(file, reasons);
+  };
+  for (const declaration of loaded.declarations) {
+    if (!declaration || typeof declaration.owner !== "string" || !sourceExtension.test(declaration.owner) ||
+        !Array.isArray(declaration.inputs) || declared.has(declaration.owner)) {
+      declarationErrors.push(`Invalid declaration owner: ${declaration?.owner}`);
+      continue;
+    }
+    const ownerAbs = resolve(root, declaration.owner);
+    let validOwner = false;
+    try {
+      validOwner = inside(root, ownerAbs) === declaration.owner && realpathSync(ownerAbs) === ownerAbs &&
+        (lstatSync(ownerAbs).mode & 0o444) !== 0 && lstatSync(ownerAbs).isFile();
+    } catch { validOwner = false; }
+    if (!validOwner) {
+      declarationErrors.push(`Invalid declaration owner: ${declaration.owner}`);
+      continue;
+    }
+    const inputs = new Map<string, UnitIndirectInput>();
+    for (const input of declaration.inputs) {
+      if (!input || typeof input.expression !== "string" || !input.expression.trim() ||
+          !Array.isArray(input.targets) || !input.targets.length ||
+          (input.scope !== undefined && (typeof input.scope !== "string" || !/^[A-Za-z_$][\w$]*(?:\/[A-Za-z_$][\w$]*)*$/.test(input.scope))) ||
+          input.targets.some(target => typeof target !== "string" || !target.trim() || resolve(root, target) === ownerAbs) ||
+          new Set(input.targets).size !== input.targets.length || inputs.has(inputKey(input))) {
+        unknown(declaration.owner, `Invalid declaration input: ${input?.expression ?? "<unknown>"}`);
+        continue;
+      }
+      inputs.set(inputKey(input), input);
+    }
+    declared.set(declaration.owner, inputs);
+  }
   const fixtures = new Map<string, string[]>();
   // Named spawned/file-read helpers are inputs too. Basename collisions add all
   // candidates; this is conservative ownership, not arbitrary expression evaluation.
@@ -182,14 +310,13 @@ export function discoverUnitImports(root: string): UnitImportGraph {
   };
   for (const path of roots) inventory(path);
   const visited = new Set<string>();
-  const unknown = (file: string, reason: string) => {
-    const reasons = unresolved.get(file) ?? [];
-    if (!reasons.includes(reason)) reasons.push(reason);
-    unresolved.set(file, reasons);
-  };
   const input = (owner: string, target: string) => {
     const consumers = reverse.get(target) ?? new Set<string>();
     consumers.add(owner); reverse.set(target, consumers);
+  };
+  const directoryInput = (owner: string, dir: string) => {
+    const consumers = directoryReverse.get(dir) ?? new Set<string>();
+    consumers.add(owner); directoryReverse.set(dir, consumers);
   };
   // Resolution reads package scopes as well as source bytes. Include absent
   // scopes too: adding/deleting package.json can redirect the same import.
@@ -203,6 +330,54 @@ export function discoverUnitImports(root: string): UnitImportGraph {
     input(owner, target);
     scopes(owner, target);
     visit(target);
+  };
+  const applyTarget = (owner: string, target: string) => {
+    const absolute = resolve(root, target);
+    const normalized = inside(root, absolute);
+    if (!normalized || normalized === "node_modules" || normalized.startsWith("node_modules/")) {
+      unknown(owner, `Declared input escapes repository: ${target}`);
+      return;
+    }
+    let stat;
+    try {
+      stat = lstatSync(absolute);
+      if (realpathSync(absolute) !== absolute || !(stat.mode & 0o444)) {
+        unknown(owner, `Declared input is unreadable or symbolic: ${target}`);
+        return;
+      }
+    } catch {
+      unknown(owner, `Missing declared input: ${target}`);
+      return;
+    }
+    if (stat.isDirectory()) {
+      directoryInput(owner, normalized);
+      const walkDir = (dirRel: string) => {
+        for (const entry of readdirSync(join(root, dirRel), { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+          if (entry.name === ".git" || entry.name.toLowerCase() === "node_modules") continue;
+          const childRel = `${dirRel}/${entry.name}`;
+          const childAbs = resolve(root, childRel);
+          try {
+            const childStat = lstatSync(childAbs);
+            if (realpathSync(childAbs) !== childAbs || !(childStat.mode & 0o444)) {
+              unknown(owner, `Declared directory contains unreadable or symbolic input: ${childRel}`);
+              continue;
+            }
+            if (childStat.isDirectory()) walkDir(childRel);
+            else if (childStat.isFile()) edge(owner, childRel);
+            else unknown(owner, `Declared directory contains unsupported input: ${childRel}`);
+          } catch {
+            unknown(owner, `Unreadable declared directory entry: ${childRel}`);
+          }
+        }
+      };
+      walkDir(normalized);
+      return;
+    }
+    if (stat.isFile()) {
+      edge(owner, normalized);
+      return;
+    }
+    unknown(owner, `Unsupported declared input: ${target}`);
   };
   const visit = (file: string) => {
     if (visited.has(file)) return;
@@ -220,18 +395,50 @@ export function discoverUnitImports(root: string): UnitImportGraph {
     const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
     if ((ast as ts.SourceFile & { parseDiagnostics: readonly ts.Diagnostic[] }).parseDiagnostics.length)
       unknown(file, "Invalid source");
-    const imported = (specifier: string, typeOnly = false) => {
+    const ownerDeclarations = declared.get(file);
+    const uses = new Set<string>(), sites = new Set<string>();
+    const covered = new Set<ts.Node>();
+    const markSubtreeCovered = (node: ts.Node) => {
+      covered.add(node);
+      ts.forEachChild(node, markSubtreeCovered);
+    };
+    const declarationAt = (node: ts.Node): UnitIndirectInput | undefined => {
+      if (!ownerDeclarations) return undefined;
+      const expression = node.getText(ast);
+      const general = ownerDeclarations.get(expression);
+      const scoped = ownerDeclarations.get(`${lexicalScope(node)}\0${expression}`);
+      if (general && scoped) {
+        unknown(file, `Ambiguous declaration scope: ${expression}`);
+        return undefined;
+      }
+      return scoped ?? general;
+    };
+    const matchDeclaration = (node: ts.Node): boolean => {
+      const declaration = declarationAt(node);
+      if (!declaration) return false;
+      const key = inputKey(declaration);
+      if (sites.has(key)) {
+        unknown(file, `Ambiguous declaration site: ${declaration.expression}`);
+        return false;
+      }
+      sites.add(key);
+      uses.add(key);
+      for (const target of declaration.targets) applyTarget(file, target);
+      return true;
+    };
+    const imported = (specifier: string, typeOnly = false, fromFile = absolute, allowNodeModule = false) => {
       // Module namespaces/defaults, destructuring, re-exports and dynamic
       // access can all expose createRequire/Module._load. Without evaluating
       // that dataflow, retain this source's runnable owners conservatively.
-      if (!typeOnly && (specifier === "module" || specifier === "node:module"))
+      if (!typeOnly && !allowNodeModule && (specifier === "module" || specifier === "node:module"))
         unknown(file, "Unsupported module loader access");
       if (builtins.has(specifier) || specifier.startsWith("bun:")) return;
-      scopes(file, file);
-      const result = typeOnly ? ts.resolveModuleName(specifier, absolute, options, ts.sys).resolvedModule :
-        resolveRuntimeModule(specifier, absolute, options);
+      const fromRel = inside(root, fromFile) ?? file;
+      scopes(file, fromRel);
+      const result = typeOnly ? ts.resolveModuleName(specifier, fromFile, options, ts.sys).resolvedModule :
+        resolveRuntimeModule(specifier, fromFile, options);
       if (!result) {
-        const asset = specifier.startsWith(".") ? resolve(dirname(absolute), specifier.split("?")[0]!) : "";
+        const asset = specifier.startsWith(".") ? resolve(dirname(fromFile), specifier.split("?")[0]!) : "";
         const target = asset && inside(root, asset);
         if (target && existsSync(asset)) edge(file, target);
         else unknown(file, `Unresolved import: ${specifier}`);
@@ -244,14 +451,20 @@ export function discoverUnitImports(root: string): UnitImportGraph {
       edge(file, target);
     };
     const walk = (node: ts.Node) => {
+      if (covered.has(node)) return;
       if (ts.isImportTypeNode(node)) {
         if (ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal))
           imported(node.argument.literal.text, true);
         else unknown(file, "Unsupported import type");
       }
       if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
-          node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier))
-        imported(node.moduleSpecifier.text, ts.isImportDeclaration(node) ? node.importClause?.isTypeOnly === true : node.isTypeOnly);
+          node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
+        const isTypeOnly = ts.isImportDeclaration(node) ? node.importClause?.isTypeOnly === true : node.isTypeOnly;
+        const safeNodeModule = ts.isImportDeclaration(node) && !isTypeOnly &&
+          (node.moduleSpecifier.text === "module" || node.moduleSpecifier.text === "node:module") &&
+          isSafeNodeModuleImport(node);
+        imported(node.moduleSpecifier.text, isTypeOnly, absolute, safeNodeModule);
+      }
       if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
         const value = node.moduleReference.expression;
         if (value && ts.isStringLiteralLike(value)) imported(value.text, node.isTypeOnly);
@@ -259,9 +472,22 @@ export function discoverUnitImports(root: string): UnitImportGraph {
       }
       if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
           /^(?:require|require\.resolve|import\.meta\.resolve|Bun\.resolveSync)$/.test(node.expression.getText(ast)))) {
-        if (node.arguments.length > 1 && /^(?:require\.resolve|import\.meta\.resolve|Bun\.resolveSync)$/.test(node.expression.getText(ast)))
-          unknown(file, "Unsupported custom resolution base");
+        const callee = node.expression.getText(ast);
         const value = node.arguments[0];
+        if (callee === "Bun.resolveSync" && node.arguments.length === 2 && value && ts.isStringLiteralLike(value)) {
+          const baseDir = staticResolveBase(node.arguments[1]!, ast, root, absolute);
+          if (baseDir) {
+            imported(value.text, false, join(baseDir, "package.json"));
+            ts.forEachChild(node, walk);
+            return;
+          }
+        }
+        if (matchDeclaration(node)) {
+          markSubtreeCovered(node);
+          return;
+        }
+        if (node.arguments.length > 1 && /^(?:require\.resolve|import\.meta\.resolve|Bun\.resolveSync)$/.test(callee))
+          unknown(file, "Unsupported custom resolution base");
         if (value && ts.isStringLiteralLike(value)) imported(value.text);
         else unknown(file, `Computed import: ${node.getText(ast)}`);
       }
@@ -273,8 +499,31 @@ export function discoverUnitImports(root: string): UnitImportGraph {
       if (ts.isImportSpecifier(node) && (node.propertyName ?? node.name).text === "createRequire" &&
           node.name.text !== "createRequire")
         unknown(file, "Unsupported require factory alias");
-      if (ts.isCallExpression(node) && /^(?:createRequire|import\.meta\.glob)$/.test(node.expression.getText(ast)))
+      if (ts.isIdentifier(node) && node.text === "createRequire" &&
+          !ts.isImportSpecifier(node.parent) &&
+          !(ts.isPropertyAccessExpression(node.parent) && node.parent.name === node) &&
+          !(ts.isPropertyAssignment(node.parent) && node.parent.name === node) &&
+          !(ts.isCallExpression(node.parent) && node.parent.expression === node))
+        unknown(file, "Unsupported require factory alias");
+      if (ts.isCallExpression(node) && /^(?:createRequire|import\.meta\.glob)$/.test(node.expression.getText(ast))) {
+        const callee = node.expression.getText(ast);
+        const parent = node.parent;
+        const outerDirectCall = callee === "createRequire" && ts.isCallExpression(parent) && parent.expression === node ? parent : undefined;
+        const outerResolveCall = callee === "createRequire" && ts.isPropertyAccessExpression(parent) && parent.expression === node &&
+          parent.name.text === "resolve" && ts.isCallExpression(parent.parent) && parent.parent.expression === parent ? parent.parent : undefined;
+        const outer = outerDirectCall ?? outerResolveCall;
+        if (callee === "createRequire" && outer && node.arguments.length === 1 && node.arguments[0]!.getText(ast) === "import.meta.url" &&
+            outer.arguments.length === 1 && ts.isStringLiteralLike(outer.arguments[0]!)) {
+          imported(outer.arguments[0]!.text);
+          markSubtreeCovered(outer);
+          return;
+        }
+        if ((outer && matchDeclaration(outer)) || matchDeclaration(node)) {
+          markSubtreeCovered(outer && declarationAt(outer) ? outer : node);
+          return;
+        }
         unknown(file, "Runtime-selected loader");
+      }
       if (ts.isIdentifier(node) && (node.text === "Bun" || node.text === "module") ||
           ts.isMetaProperty(node) && node.getText(ast) === "import.meta") {
         const parent = node.parent;
@@ -293,10 +542,15 @@ export function discoverUnitImports(root: string): UnitImportGraph {
           unknown(file, "Unsupported loader object or resolver alias");
       }
       if (/^(?:tests\/|scripts\/|packages\/[^/]+\/(?:tests|scripts)\/)/.test(file) &&
-          (ts.isTemplateExpression(node) && sourceExtension.test(node.templateSpans.at(-1)!.literal.text) ||
+          (ts.isTemplateExpression(node) && computedSourceTail.test(node.templateSpans.at(-1)!.literal.text) ||
            ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken &&
-           ts.isStringLiteralLike(node.right) && sourceExtension.test(node.right.text)))
+           ts.isStringLiteralLike(node.right) && computedSourceTail.test(node.right.text))) {
+        if (matchDeclaration(node)) {
+          markSubtreeCovered(node);
+          return;
+        }
         unknown(file, "Computed source/fixture reference");
+      }
       if ((ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) &&
           /^(?:tests\/|scripts\/|packages\/[^/]+\/(?:tests|scripts)\/)/.test(file) &&
           !ts.isImportDeclaration(node.parent) && !ts.isExportDeclaration(node.parent) &&
@@ -314,14 +568,27 @@ export function discoverUnitImports(root: string): UnitImportGraph {
       ts.forEachChild(node, walk);
     };
     walk(ast);
+    for (const [key, declaration] of ownerDeclarations ?? []) {
+      if (!uses.has(key)) unknown(file, `Stale declaration: ${declaration.expression}`);
+    }
   };
   for (const test of tests) visit(test);
-  return { tests, reverse, unresolved };
+  for (const owner of declared.keys()) {
+    if (!visited.has(owner)) declarationErrors.push(`Unused declaration owner: ${owner}`);
+  }
+  return { tests, reverse, directoryReverse, unresolved, declarationErrors };
 }
 
 /** Cycles are finite; helpers need not themselves be runnable test files. */
 export function unitImportOwners(graph: UnitImportGraph, inputs: readonly string[]): string[] {
   const seen = new Set(inputs), pending = [...inputs];
+  for (const input of inputs) {
+    for (const [dir, owners] of graph.directoryReverse ?? []) {
+      if (dir === "." || input === dir || input.startsWith(dir + "/")) {
+        for (const owner of owners) if (!seen.has(owner)) { seen.add(owner); pending.push(owner); }
+      }
+    }
+  }
   for (let i = 0; i < pending.length; i++) for (const owner of graph.reverse.get(pending[i]!) ?? []) {
     if (!seen.has(owner)) { seen.add(owner); pending.push(owner); }
   }
@@ -331,18 +598,196 @@ export function unitImportOwners(graph: UnitImportGraph, inputs: readonly string
 export function selectUnitImportConsumers(graph: UnitImportGraph, changed: readonly string[]): {
   tests: string[]; fallbackTests: string[];
 } {
-  const fallbackTests = unitImportOwners(graph, [...graph.unresolved.keys()]);
+  const fallbackTests = graph.declarationErrors?.length
+    ? [...graph.tests]
+    : unitImportOwners(graph, [...graph.unresolved.keys()]);
   return { tests: [...new Set([...unitImportOwners(graph, changed), ...fallbackTests])].sort(), fallbackTests };
 }
 
-/** Preserve the manifest/root floor and all categories; only unit inventory grows. */
-export function addUnitImportConsumers(plan: CheckPlan, root: string, graph?: UnitImportGraph): CheckPlan {
+interface TreeViewLike {
+  listed(): readonly string[];
+  content(path: string): string | Buffer;
+}
+
+function defaultTreeView(root: string): TreeViewLike {
+  let cached: string[] | undefined;
+  const contents = new Map<string, string | Buffer>();
+  return {
+    listed() {
+      if (cached) return cached;
+      const tracked = git(root, ["ls-files", "-z"], { error: "Cannot list repository files: " }).split("\0").filter(Boolean);
+      const others = git(root, ["ls-files", "--others", "--exclude-standard", "-z"]).split("\0").filter(Boolean);
+      return cached = [...new Set([...tracked, ...others])];
+    },
+    content(path: string) {
+      let value = contents.get(path);
+      if (value === undefined) {
+        const full = join(root, path);
+        if (lstatSync(full).isSymbolicLink()) value = readlinkSync(full);
+        else { const bytes = readFileSync(full); value = bytes.indexOf(0) === -1 ? bytes.toString("utf8") : bytes; }
+        contents.set(path, value);
+      }
+      return value;
+    },
+  };
+}
+
+function readPackageNames(root: string, packages?: readonly Workspace[]): Map<string, string> {
+  const names = new Map<string, string>();
+  if (packages) {
+    for (const pkg of packages) names.set(pkg.dir, pkg.name);
+    return names;
+  }
+  const packagesDir = join(root, "packages");
+  if (!existsSync(packagesDir)) return names;
+  for (const entry of readdirSync(packagesDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const manifestPath = join(packagesDir, entry.name, "package.json");
+    if (!existsSync(manifestPath)) continue;
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as { name?: string };
+    if (typeof manifest.name === "string") names.set(entry.name, manifest.name);
+  }
+  return names;
+}
+
+const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+interface RootTestIndex {
+  listed: Set<string>;
+  testAreaPaths: string[];
+  references: Map<string, Set<string>>;
+  imports: Map<string, Set<string>>;
+}
+
+const rootTestIndexCache = new WeakMap<TreeViewLike, RootTestIndex>();
+
+function buildRootTestIndex(resolvedRoot: string, tree: TreeViewLike): RootTestIndex {
+  const cached = rootTestIndexCache.get(tree);
+  if (cached) return cached;
+  const paths = tree.listed();
+  const listed = new Set(paths);
+  for (const path of paths) {
+    const full = join(resolvedRoot, path), stat = lstatSync(full);
+    if (!stat.isFile() && !stat.isSymbolicLink()) throw new Error(`Unknown consumer input: ${path}`);
+    const target = realpathSync(full);
+    const rel = relative(resolvedRoot, target);
+    if (rel.startsWith("..") || !rel || isAbsolute(rel)) throw new Error(`Escaping consumer input: ${path}`);
+    if (!(lstatSync(target).mode & 0o444)) throw new Error(`Unreadable consumer input: ${path}`);
+    if (!stat.isSymbolicLink()) closeSync(openSync(full, "r"));
+  }
+  const testAreaPaths = paths.filter(path => path.startsWith("tests/"));
+  const names = new Set(testAreaPaths.map(path => basename(path)));
+  const stems = new Set([...names].map(name => name.replace(/\.[^. /]+$/, "")));
+  const references = new Map<string, Set<string>>();
+  const imports = new Map<string, Set<string>>();
+  for (const path of testAreaPaths) {
+    const raw = tree.content(path);
+    const content = typeof raw === "string" ? raw : "";
+    for (const literal of content.matchAll(/["'`]([^"'`\r\n]+)["'`]/g)) {
+      const name = basename(literal[1]!);
+      if (!stems.has(name)) continue;
+      const owners = imports.get(name) ?? new Set<string>(); owners.add(path); imports.set(name, owners);
+    }
+    for (const token of content.matchAll(/[A-Za-z0-9_@.-]+/g)) {
+      const key = token[0].replace(/^[.]+|[.]+$/g, "");
+      if (!key || !names.has(key)) continue;
+      const owners = references.get(key) ?? new Set<string>(); owners.add(path); references.set(key, owners);
+    }
+  }
+  const index = { listed, testAreaPaths, references, imports };
+  rootTestIndexCache.set(tree, index);
+  return index;
+}
+
+/** Conservative reverse reference closure for root `tests/` on package PRs (#5179 Option 2A).
+ * Fails closed to all root tests on non-git fixtures, deleted/missing changed paths,
+ * escaping symlinks, or any unreadable listed file. */
+export function rootPackageTestConsumers(
+  root: string,
+  changed: readonly string[],
+  affected: readonly string[],
+  rootTests: readonly string[],
+  packages?: readonly Workspace[],
+  view?: TreeViewLike,
+): string[] {
+  if (!rootTests.length) return [];
+  if (!existsSync(join(root, ".git"))) return [...rootTests];
+  try {
+    const resolvedRoot = realpathSync(root);
+    const tree = view ?? defaultTreeView(resolvedRoot);
+    const { listed, testAreaPaths, references, imports } = buildRootTestIndex(resolvedRoot, tree);
+    for (const path of changed) {
+      if (!listed.has(path)) throw new Error(`Missing changed package input: ${path}`);
+    }
+    const pkgNames = readPackageNames(resolvedRoot, packages);
+    const patterns: RegExp[] = [];
+    for (const dir of affected) {
+      patterns.push(new RegExp(`packages/${escapeRegex(dir)}(?![A-Za-z0-9_-])`));
+      const pkgName = pkgNames.get(dir);
+      if (pkgName) patterns.push(new RegExp(`${escapeRegex(pkgName)}(?![A-Za-z0-9_-])`));
+    }
+    for (const file of changed) {
+      if (!file.startsWith("packages/")) continue;
+      patterns.push(new RegExp(escapeRegex(file)));
+      const withoutExt = file.replace(/\.[^. /]+$/, "");
+      if (withoutExt !== file) patterns.push(new RegExp(`${escapeRegex(withoutExt)}(?![A-Za-z0-9_/-])`));
+    }
+    if (!patterns.length) return [];
+    const rootTestSet = new Set(rootTests);
+    const text = (path: string) => { const content = tree.content(path); return typeof content === "string" ? content : ""; };
+    const seeds: string[] = [];
+    for (const path of testAreaPaths) {
+      const content = text(path);
+      if (patterns.some(pattern => pattern.test(content))) seeds.push(path);
+    }
+    if (!seeds.length) return [];
+    const closure = new Set(seeds);
+    const pending = [...seeds];
+    for (let i = 0; i < pending.length; i++) {
+      const dependency = pending[i]!;
+      if (/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(dependency) &&
+          !/(?:\bmodule\.exports\b|\bexports\.|\bexport\s+(?:\{|\*|(?:async\s+)?(?:function|class|const|let|var|type|interface|enum)|default))/m.test(text(dependency))) {
+        continue;
+      }
+      const name = basename(dependency);
+      const owners = new Set([...(references.get(name) ?? []), ...(imports.get(name.replace(/\.[^. /]+$/, "")) ?? [])]);
+      for (const owner of owners) {
+        if (closure.has(owner)) continue;
+        closure.add(owner);
+        pending.push(owner);
+      }
+    }
+    return [...closure].filter(path => rootTestSet.has(path)).sort();
+  } catch {
+    return [...rootTests];
+  }
+}
+
+/** Preserve the affected package floor and all categories; scope root tests via imports,
+ * reverse reference closure and always-on fast invariants (#5179 Option 2A). */
+export function addUnitImportConsumers(
+  plan: CheckPlan,
+  root: string,
+  graph?: UnitImportGraph,
+  packages?: readonly Workspace[],
+  view?: TreeViewLike,
+): CheckPlan {
   if (plan.global || !plan.local.fullTests) return plan;
-  const roots = ["tests", ...plan.affected.map(dir => `packages/${dir}`)].filter(path => existsSync(join(root, path)));
-  const floor = plan.unitTests ?? discoverTests(root, roots);
+  const packageRoots = plan.affected.map(dir => `packages/${dir}`).filter(path => existsSync(join(root, path)));
+  const defaultRoots = ["tests", ...packageRoots].filter(path => existsSync(join(root, path)));
+  const defaultInventory = discoverTests(root, defaultRoots);
   const discovered = new Set(graph?.tests ?? discoverTests(root, ["packages", "tests"].filter(path => existsSync(join(root, path)))));
-  if (plan.unitTests && (!floor.length || new Set(floor).size !== floor.length || floor.some(file => !discovered.has(file))))
-    throw new Error("Invalid explicit unit inventory before consumer expansion");
+  let floor: string[];
+  if (plan.unitTests) {
+    floor = plan.unitTests;
+    if (!floor.length || new Set(floor).size !== floor.length || floor.some(file => !discovered.has(file)))
+      throw new Error("Invalid explicit unit inventory before consumer expansion");
+  } else {
+    const packageFloor = discoverTests(root, packageRoots);
+    const allRootTests = existsSync(join(root, "tests")) ? discoverTests(root, ["tests"]) : [];
+    const rootFloor = rootPackageTestConsumers(root, plan.changed, plan.affected, allRootTests, packages, view);
+    floor = [...packageFloor, ...rootFloor];
+  }
   let consumers: string[];
   try { consumers = selectUnitImportConsumers(graph ?? discoverUnitImports(root), plan.changed).tests; }
   catch {
@@ -353,6 +798,8 @@ export function addUnitImportConsumers(plan: CheckPlan, root: string, graph?: Un
   // Synthetic fixtures may not contain the curated fast groups. They are not
   // executed here; only actual discovered inputs can enter an explicit inventory.
   const selected = [...new Set([...floor, ...consumers, ...plan.tests.filter(file => discovered.has(file))])].sort();
-  if (selected.length === floor.length && selected.every(file => floor.includes(file))) return plan;
+  if (!selected.length) return plan;
+  if (!plan.unitTests && selected.length === defaultInventory.length && selected.every((file, i) => file === defaultInventory[i])) return plan;
+  if (plan.unitTests && selected.length === floor.length && selected.every(file => floor.includes(file))) return plan;
   return { ...plan, unitTests: selected };
 }

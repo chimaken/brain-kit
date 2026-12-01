@@ -1,0 +1,398 @@
+[
+  {
+    "owner": "packages/core/src/providers/agents/claude-binary.ts",
+    "inputs": [
+      {
+        "expression": "createRequire(from).resolve(SDK)",
+        "scope": "bundledClaudeBinary",
+        "targets": [
+          "package.json",
+          "bun.lock",
+          "packages/core/package.json",
+          "packages/ui-backend-claude/package.json"
+        ]
+      },
+      {
+        "expression": "createRequire(sdkEntry)",
+        "scope": "bundledClaudeBinary",
+        "targets": [
+          "package.json",
+          "bun.lock",
+          "packages/core/package.json",
+          "packages/ui-backend-claude/package.json"
+        ]
+      }
+    ]
+  },
+  {
+    "owner": "packages/core/src/lib/config.ts",
+    "inputs": [
+      {
+        "expression": "import(tsPath)",
+        "scope": "loadUserConfig",
+        "targets": [
+          "packages/core/fixtures/corpus/brain.config.ts",
+          "template/brain.config.ts"
+        ]
+      }
+    ]
+  },
+  {
+    "owner": "packages/core/src/lib/module-loader.ts",
+    "inputs": [
+      {
+        "expression": "Bun.resolveSync(specifier, root)",
+        "scope": "importManifest",
+        "targets": [
+          "packages/module-diagrams/package.json",
+          "packages/module-diagrams/src/module.ts",
+          "packages/module-diagrams/skills",
+          "packages/module-finance/package.json",
+          "packages/module-finance/src/module.ts",
+          "packages/module-finance/templates",
+          "packages/module-images/package.json",
+          "packages/module-images/src/module.ts",
+          "packages/module-images/skills",
+          "packages/module-jobs/package.json",
+          "packages/module-jobs/src/module.ts",
+          "packages/module-jobs/skills",
+          "packages/module-speaking/package.json",
+          "packages/module-speaking/src/module.ts",
+          "packages/module-speaking/skills",
+          "packages/module-travel/package.json",
+          "packages/module-travel/src/module.ts",
+          "packages/module-travel/skills",
+          "packages/module-video/package.json",
+          "packages/module-video/src/module.ts",
+          "packages/module-video/skills",
+          "packages/core/tests/fixtures/third-party-module",
+          "packages/core/fixtures/corpus"
+        ]
+      },
+      {
+        "expression": "import(specifier.startsWith(\"/\") ? specifier : Bun.resolveSync(specifier, root))",
+        "scope": "importManifest",
+        "targets": [
+          "packages/module-diagrams/package.json",
+          "packages/module-diagrams/src/module.ts",
+          "packages/module-diagrams/skills",
+          "packages/module-finance/package.json",
+          "packages/module-finance/src/module.ts",
+          "packages/module-finance/templates",
+          "packages/module-images/package.json",
+          "packages/module-images/src/module.ts",
+          "packages/module-images/skills",
+          "packages/module-jobs/package.json",
+          "packages/module-jobs/src/module.ts",
+          "packages/module-jobs/skills",
+          "packages/module-speaking/package.json",
+          "packages/module-speaking/src/module.ts",
+          "packages/module-speaking/skills",
+          "packages/module-travel/package.json",
+          "packages/module-travel/src/module.ts",
+          "packages/module-travel/skills",
+          "packages/module-video/package.json",
+          "packages/module-video/src/module.ts",
+          "packages/module-video/skills",
+          "packages/core/tests/fixtures/third-party-module",
+          "packages/core/fixtures/corpus"
+        ]
+      }
+    ]
+  },
+  {
+    "owner": "packages/core/src/lib/module-renderers.ts",
+    "inputs": [
+      {
+        "expression": "Bun.resolveSync(specifier, mod.dir)",
+        "scope": "lintModuleRenderers",
+        "targets": [
+          "packages/module-diagrams/package.json",
+          "packages/module-diagrams/src/render.ts"
+        ]
+      },
+      {
+        "expression": "import(entry)",
+        "scope": "lintModuleRenderers",
+        "targets": [
+          "packages/module-diagrams/package.json",
+          "packages/module-diagrams/src/render.ts"
+        ]
+      }
+    ]
+  },
+  {
+    "owner": "packages/core/src/cli/commands/render.ts",
+    "inputs": [
+      {
+        "expression": "import(Bun.resolveSync(declaration.static, mod.dir))",
+        "scope": "run",
+        "targets": [
+          "packages/module-diagrams/package.json",
+          "packages/module-diagrams/src/render.ts"
+        ]
+      }
+    ]
+  },
+  {
+    "owner": "packages/core/src/lib/registry.ts",
+    "inputs": [
+      {
+        "expression": "import(specifier)",
+        "scope": "loadComputePackage",
+        "targets": [
+          "packages/compute-boat/package.json",
+          "packages/compute-boat/src/index.ts"
+        ]
+      },
+      {
+        "expression": "import.meta.resolve(specifier)",
+        "scope": "resolves",
+        "targets": [
+          "packages/compute-boat/package.json",
+          "packages/compute-boat/src/index.ts"
+        ]
+      }
+    ]
+  },
+  {
+    "owner": "packages/ui-server/src/core-queries.ts",
+    "inputs": [
+      {
+        "expression": "createRequire(import.meta.url)",
+        "scope": "defaultLoader",
+        "targets": [
+          "packages/core/package.json",
+          "packages/core/src/queries/index.ts"
+        ]
+      },
+      {
+        "expression": "require.resolve(specifier)",
+        "scope": "defaultLoader",
+        "targets": [
+          "packages/core/package.json",
+          "packages/core/src/queries/index.ts"
+        ]
+      },
+      {
+        "expression": "require(specifier)",
+        "scope": "defaultLoader",
+        "targets": [
+          "packages/core/package.json",
+          "packages/core/src/queries/index.ts"
+        ]
+      }
+    ]
+  },
+  {
+    "owner": "packages/ui-server/src/agent/backend.ts",
+    "inputs": [
+      {
+        "expression": "import(specifier)",
+        "scope": "loadBackendModule",
+        "targets": [
+          "packages/ui-backend-claude/package.json",
+          "packages/ui-backend-claude/src/index.ts",
+          "packages/ui-backend-pi/package.json",
+          "packages/ui-backend-pi/src/index.ts"
+        ]
+      },
+      {
+        "expression": "import(specifier)",
+        "scope": "loadBackendInternal",
+        "targets": [
+          "packages/ui-backend-claude/package.json",
+          "packages/ui-backend-claude/src/internal.ts",
+          "packages/ui-backend-pi/package.json",
+          "packages/ui-backend-pi/src/internal.ts"
+        ]
+      },
+      {
+        "expression": "createRequire(import.meta.url).resolve(specifier)",
+        "scope": "assertBackendResolvable",
+        "targets": [
+          "packages/ui-backend-claude/package.json",
+          "packages/ui-backend-claude/src/index.ts",
+          "packages/ui-backend-pi/package.json",
+          "packages/ui-backend-pi/src/index.ts"
+        ]
+      },
+      {
+        "expression": "createRequire(import.meta.url)(specifier)",
+        "scope": "assertBackendResolvable",
+        "targets": [
+          "packages/ui-backend-claude/package.json",
+          "packages/ui-backend-claude/src/index.ts",
+          "packages/ui-backend-pi/package.json",
+          "packages/ui-backend-pi/src/index.ts"
+        ]
+      },
+      {
+        "expression": "createRequire(import.meta.url)(specifier)",
+        "scope": "probeBackendRuntimes",
+        "targets": [
+          "packages/ui-backend-claude/package.json",
+          "packages/ui-backend-claude/src/index.ts",
+          "packages/ui-backend-pi/package.json",
+          "packages/ui-backend-pi/src/index.ts"
+        ]
+      }
+    ]
+  },
+  {
+    "owner": "packages/ui-server/src/storage/process.ts",
+    "inputs": [
+      {
+        "expression": "import.meta.resolve(`@schlessera/brain/${subpath}`)",
+        "scope": "coreReader",
+        "targets": [
+          "packages/core/package.json",
+          "packages/core/src/storage.ts",
+          "packages/core/src/queries/index.ts"
+        ]
+      }
+    ]
+  },
+  {
+    "owner": "packages/ui-server/src/storage/removal.ts",
+    "inputs": [
+      {
+        "expression": "createRequire(import.meta.url)(coreReader(brain, \"storage\"))",
+        "scope": "createStorageRemoval/attachments",
+        "targets": [
+          "packages/core/package.json",
+          "packages/core/src/storage.ts"
+        ]
+      }
+    ]
+  },
+  {
+    "owner": "packages/ui-backend-claude/src/brain-bridge-inventory-entry.ts",
+    "inputs": [
+      {
+        "expression": "Bun.resolveSync(\"@schlessera/brain/package.json\", process.cwd())",
+        "scope": "brainCoreVersion",
+        "targets": [
+          "packages/core/package.json"
+        ]
+      }
+    ]
+  },
+  {
+    "owner": "packages/ui-backend-pi/src/host-inference.ts",
+    "inputs": [
+      {
+        "expression": "import(join(core, \"auth-storage.js\"))",
+        "scope": "guardedCredentials",
+        "targets": [
+          "package.json",
+          "bun.lock",
+          "packages/ui-backend-pi/package.json"
+        ]
+      },
+      {
+        "expression": "import(join(core, \"resolve-config-value.js\"))",
+        "scope": "guardedCredentials",
+        "targets": [
+          "package.json",
+          "bun.lock",
+          "packages/ui-backend-pi/package.json"
+        ]
+      }
+    ]
+  },
+  {
+    "owner": "packages/ui-backend-pi/src/version-requirements.ts",
+    "inputs": [
+      {
+        "expression": "import.meta.resolve(PRIMARY)",
+        "scope": "assertPiSdks",
+        "targets": [
+          "package.json",
+          "bun.lock",
+          "packages/ui-backend-pi/package.json"
+        ]
+      },
+      {
+        "expression": "import.meta.resolve(CORE)",
+        "scope": "assertPiSdks",
+        "targets": [
+          "package.json",
+          "bun.lock",
+          "packages/ui-backend-pi/package.json"
+        ]
+      },
+      {
+        "expression": "import.meta.resolve(`${AI}/providers/all`)",
+        "scope": "assertPiSdks",
+        "targets": [
+          "package.json",
+          "bun.lock",
+          "packages/ui-backend-pi/package.json"
+        ]
+      },
+      {
+        "expression": "import.meta.resolve(`${AI}/compat`)",
+        "scope": "assertPiSdks",
+        "targets": [
+          "package.json",
+          "bun.lock",
+          "packages/ui-backend-pi/package.json"
+        ]
+      },
+      {
+        "expression": "import.meta.resolve(CORE, primaryEntry)",
+        "scope": "assertPiSdks",
+        "targets": [
+          "package.json",
+          "bun.lock",
+          "packages/ui-backend-pi/package.json"
+        ]
+      },
+      {
+        "expression": "import.meta.resolve(AI, primaryEntry)",
+        "scope": "assertPiSdks",
+        "targets": [
+          "package.json",
+          "bun.lock",
+          "packages/ui-backend-pi/package.json"
+        ]
+      },
+      {
+        "expression": "import.meta.resolve(AI, coreEntry)",
+        "scope": "assertPiSdks",
+        "targets": [
+          "package.json",
+          "bun.lock",
+          "packages/ui-backend-pi/package.json"
+        ]
+      }
+    ]
+  },
+  {
+    "owner": "packages/ui-server/tests/helpers/claude-binary.ts",
+    "inputs": [
+      {
+        "expression": "require(sdk)",
+        "scope": "bundledClaudeBinary",
+        "targets": [
+          "package.json",
+          "bun.lock",
+          "packages/ui-backend-claude/package.json"
+        ]
+      }
+    ]
+  },
+  {
+    "owner": "scripts/integrate.ts",
+    "inputs": [
+      {
+        "expression": "`${import.meta.dir}/ci-timings.ts`",
+        "scope": "runIntegrate/recordExpeditedFix",
+        "targets": [
+          "scripts/ci-timings.ts"
+        ]
+      }
+    ]
+  }
+]

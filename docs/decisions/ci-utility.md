@@ -112,18 +112,28 @@ scopes whose addition or deletion can change resolution.
 Computed, unresolved, unreadable and unsupported import edges conservatively add
 their reachable runnable unit owners even when those owners are outside that
 floor. Failure to construct a trustworthy graph expands to complete unit discovery.
-An explicit unit inventory contains the entire previous manifest/root inventory,
-these additional consumers and selected fast tests exactly once; it never replaces
-the floor with only import matches. Static resolution does not execute source,
-configuration or arbitrary loader expressions. Unknown runtime loaders can
-therefore select many consumers; that widening is a correctness cost, not a
-speedup or a reason to ignore them. Runtime access to the `node:module`/`module`
-loader API (including namespace/default imports, re-exports and aliases), and
-unsupported loader object/resolver aliases, retain their runnable owners.
-The implementation keeps discovery, reverse ownership and floor-preserving
-composition separate (`discoverUnitImports`, `scripts/unit-test-consumers.ts:31-187`;
-`unitImportOwners`, `scripts/unit-test-consumers.ts:190-196`;
-`addUnitImportConsumers`, `scripts/unit-test-consumers.ts:206-225`).
+An explicit unit inventory contains the entire previous manifest floor,
+these additional consumers, referencing root tests and selected fast tests exactly
+once; it never replaces the affected-package floor with only import matches.
+Static resolution does not execute source, configuration or arbitrary loader
+expressions. Under the maintainer's 2026-12-01 ruling on
+[#5179](https://github.com/schlessera/brain-kit/issues/5179) (Option 1A),
+genuinely bounded dynamic unit loaders may use the same fail-closed declaration
+model as browser inputs (`scripts/unit-proof-inputs.json`): exact owner call-site
+matching with optional lexical scope, nonempty verified repository targets (with
+directories owning newly added descendants), refusing missing, duplicate, stale,
+unused, escaping, symbolic or self-targeted entries, never pinning source bytes,
+and falling back to unresolved owner retention (or full-suite fallback for
+manifest-level errors) on any mismatch. Same-directory `Bun.resolveSync` calls
+against literal repository paths, static `node:module` `builtinModules` imports,
+and direct `createRequire(import.meta.url)` calls with string-literal specifiers
+resolve statically; arbitrary or aliased runtime loaders still retain their
+runnable owners. The implementation keeps discovery, reverse ownership,
+root-test reference closure and floor-preserving composition separate
+(`discoverUnitImports`, `scripts/unit-test-consumers.ts:251-580`;
+`unitImportOwners`, `scripts/unit-test-consumers.ts:583-596`;
+`rootPackageTestConsumers`, `scripts/unit-test-consumers.ts:705-764`;
+`addUnitImportConsumers`, `scripts/unit-test-consumers.ts:768-805`).
 
 The whole-class audit independently resolves current cross-workspace test sources,
 then traces their runnable owners, including extension-appending launch helpers
@@ -151,7 +161,13 @@ conservative reverse reference closure to select root and package test consumers
 plus the reviewed category table in `scripts/ci-plan.ts`. Root test leaves select
 themselves. Narrow unit inventories include the tooling fast invariants exactly
 once: when complete unit proof is selected, verify does not repeat the fast
-subset. Package changes still discover all root tests alongside affected packages.
+subset. Under the maintainer's 2026-12-01 ruling on
+[#5179](https://github.com/schlessera/brain-kit/issues/5179) (Option 2A), package
+changes scope root `tests/` through static imports, conservative reverse reference
+closure over `tests/` (`rootPackageTestConsumers`,
+`scripts/unit-test-consumers.ts:705-764`) and always-on fast/file-input invariants,
+falling back to all root tests on non-git fixtures, deleted/missing changed paths,
+escaping symlinks, unreadable listed files or global/unresolved changes.
 Unreadable inputs, outside symlinks, conflicting mappings and inputs without a
 recognised test/category consumer remain global. Lockfiles, root manifests,
 changeset configuration, workflows and unknown roots remain global. Exhaustive

@@ -108,6 +108,11 @@ export const FILE_INPUT_TESTS: Readonly<Record<string, readonly RegExp[]>> = {
   "tests/brain-db-contract.test.ts": [/^docs\/integration-contract\/frontmatter\.md$/],
   "tests/shipped-skills-lint.test.ts": [/^packages\/[^/]+\/skills\//],
   "tests/manual-only-skills.test.ts": [/^packages\/[^/]+\/skills\//],
+  "tests/module-public-imports.test.ts": [/^packages\/module-[^/]+\//],
+  "tests/bin-modes.test.ts": [/^packages\/[^/]+\/package\.json$/],
+  "tests/first-party-failure-classes.test.ts": [/^packages\/[^/]+\/src\//],
+  "tests/check-sqlite-prepare.test.ts": [/^packages\/ui-server\/src\//],
+  "tests/runtime-build-selection.test.ts": [/^packages\/ui-react\/tests\//],
   "packages/core/tests/skills-shipped-lint.test.ts": [/^packages\/core\/skills\//],
   "packages/core/tests/skills-installation.test.ts": [/^packages\/core\/skills\//],
   "packages/core/tests/skills-index-emitters.test.ts": [/^packages\/core\/CONTRACT\.md$/],
@@ -491,7 +496,7 @@ function planBeforeBrowserClosures(changed: readonly string[], packages: readonl
       layout: consumers.categories.has("layout") || ((global || packageCode) && ui), captures: consumers.categories.has("captures") || captureInputs || ((global || packageCode) && ui),
       endurance: consumers.categories.has("endurance") || ((global || packageCode) && ui),
       runtime: consumers.categories.has("runtime") || global || (packageCode && affected.some(dir => ["ui-backend-claude", "ui-backend-pi", "ui-server", "ui-render-puppeteer", "scrape", "core", "ui-react"].includes(dir))) } };
-  if (explicitRoot && packageCode && !global) plan = addUnitImportConsumers(plan, root, graph);
+  if (explicitRoot && packageCode && !global) plan = addUnitImportConsumers(plan, root, graph, packages, view);
   return plan;
 }
 

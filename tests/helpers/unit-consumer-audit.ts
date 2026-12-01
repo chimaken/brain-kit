@@ -54,11 +54,30 @@ export function auditUnitConsumers(root: string, browserEntrypoints: readonly st
         declared: owner.dependencies.includes(dependency.name) });
     }
     // Independent lexical file-reference scan, including shell/Python payloads.
-    // Remove resolved import spans so a source index cannot name a fixture index.
+    // Remove resolved import spans and comments so source indices or backticked
+    // prose in comments cannot collide with unrelated helper stems.
     if (/^(?:tests\/|scripts\/|packages\/[^/]+\/(?:tests|scripts)\/)/.test(file)) {
-      let references = text;
-      for (const entry of [...imports].sort((a, b) => b.pos - a.pos))
-        references = references.slice(0, entry.pos) + " ".repeat(entry.end - entry.pos) + references.slice(entry.end);
+      const blanks: Array<[number, number]> = imports.map(entry => [entry.pos, entry.end]);
+      const scanner = ts.createScanner(
+        ts.ScriptTarget.Latest,
+        false,
+        /\.[jt]sx$/i.test(file) ? ts.LanguageVariant.JSX : ts.LanguageVariant.Standard,
+        text,
+      );
+      for (let token = scanner.scan(); token !== ts.SyntaxKind.EndOfFileToken; token = scanner.scan()) {
+        if (token === ts.SyntaxKind.SingleLineCommentTrivia || token === ts.SyntaxKind.MultiLineCommentTrivia)
+          blanks.push([scanner.getTokenPos(), scanner.getTextPos()]);
+      }
+      blanks.sort((a, b) => a[0] - b[0]);
+      const parts: string[] = [];
+      let cursor = 0;
+      for (const [start, end] of blanks) {
+        const from = Math.max(start, cursor);
+        if (from > cursor) parts.push(text.slice(cursor, from));
+        if (end > from) { parts.push(" ".repeat(end - from)); cursor = end; }
+      }
+      if (cursor < text.length) parts.push(text.slice(cursor));
+      const references = parts.join("");
       for (const match of references.matchAll(/["'`]([./\w-]+)["'`]|(?:^|[\s"'`])([./\w-]+\.[cm]?[jt]sx?)(?=$|[\s"'`?])/g)) {
         const value = (match[1] ?? match[2])!;
         const name = basename(value).replace(/\.[cm]?[jt]sx?$/, "");
