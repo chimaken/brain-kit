@@ -1,48 +1,22 @@
 /** Real compiler/output/Node consumers in private, byte-owned checkouts. */
-import { chmodSync, copyFileSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { BUILD_INPUTS, copyScriptClosure, TEST_RUNNER_INPUTS } from "./script-closure";
 const source = resolve(import.meta.dir, "../..");
 
 /** Minimal runtime files `tsc` needs (omits typescript.js, *.d.ts APIs, DOM libs, and locales). */
+let cachedMinimalTypescriptFiles: string[] | undefined;
 function minimalTypescriptFiles(tsDir: string): string[] {
+  if (cachedMinimalTypescriptFiles) return cachedMinimalTypescriptFiles;
   const files = ["package.json", "bin/tsc", "lib/tsc.js", "lib/_tsc.js"];
   for (const name of readdirSync(join(tsDir, "lib"))) {
     if (/^lib(?:\.(?:es[\w.]+|decorators(?:\.legacy)?))?\.d\.ts$/.test(name)) files.push(`lib/${name}`);
   }
-  return files;
+  return cachedMinimalTypescriptFiles = files;
 }
 
-const stagedCompilers = new Map<string, { dir: string; files: string[] }>();
-let cleanupRegistered = false;
-
-function stageTypescript(parent: string): { dir: string; files: string[] } {
-  const key = resolve(parent);
-  const existing = stagedCompilers.get(key);
-  if (existing) return existing;
-  const tsDir = join(source, "node_modules/typescript");
-  const files = minimalTypescriptFiles(tsDir);
-  const stageDir = mkdtempSync(join(key, "odysseus-tsc-stage-"));
-  for (const rel of files) {
-    const dest = join(stageDir, rel);
-    mkdirSync(dirname(dest), { recursive: true });
-    copyFileSync(join(tsDir, rel), dest);
-    chmodSync(dest, rel === "bin/tsc" ? 0o555 : 0o444);
-  }
-  const entry = { dir: stageDir, files };
-  stagedCompilers.set(key, entry);
-  if (!cleanupRegistered) {
-    cleanupRegistered = true;
-    process.on("exit", () => {
-      for (const staged of stagedCompilers.values()) rmSync(staged.dir, { recursive: true, force: true });
-      stagedCompilers.clear();
-    });
-  }
-  return entry;
-}
-
-export function invocationFixture(parent = tmpdir(), options: { mutableCompiler?: boolean } = {}) {
+export function invocationFixture(parent = tmpdir(), _options: { mutableCompiler?: boolean } = {}) {
   const root = mkdtempSync(join(parent, "odysseus-test-invocation-"));
   function write(path: string, bytes: string) { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), bytes); }
   write("package.json", JSON.stringify({ name: "odysseus-invocation", private: true, type: "module", scripts: { test: "bun scripts/test.ts --timeout 30000" } }));
@@ -52,17 +26,13 @@ export function invocationFixture(parent = tmpdir(), options: { mutableCompiler?
   copyScriptClosure(root, ["scripts/build.ts", "scripts/clean.ts", "scripts/test.ts"],
     [...BUILD_INPUTS, ...TEST_RUNNER_INPUTS, { file: "scripts/unit-worker-entry.sh", reason: "the unit worker entry unit-workers.ts runs by path" }], source);
   for (const file of ["packages/core/tests/cli-harness.ts", "packages/ui-react/tests/fixtures/runtime-package-build.ts", "packages/ui-react/tests/fixtures/runtime-hook-phases.ts"]) write(file, readFileSync(join(source, file), "utf8"));
-  const staged = stageTypescript(parent);
-  for (const rel of staged.files) {
+  const tsDir = join(source, "node_modules/typescript");
+  for (const rel of minimalTypescriptFiles(tsDir)) {
     const dest = join(root, "node_modules/typescript", rel);
     mkdirSync(dirname(dest), { recursive: true });
-    if (options.mutableCompiler && rel === "lib/_tsc.js") {
-      copyFileSync(join(staged.dir, rel), dest);
-      chmodSync(dest, 0o644);
-    } else {
-      linkSync(join(staged.dir, rel), dest);
-    }
+    copyFileSync(join(tsDir, rel), dest);
   }
+  chmodSync(join(root, "node_modules/typescript/bin/tsc"), 0o755);
   write("node_modules/.bin/tsc", `#!${process.execPath}\nconst child=Bun.spawn([process.execPath,new URL("../typescript/bin/tsc",import.meta.url).pathname,...process.argv.slice(2)],{stdout:"inherit",stderr:"inherit"});process.exitCode=await child.exited;\n`);
   chmodSync(join(root, "node_modules/.bin/tsc"), 0o755);
   for (const name of ["ithaca", "troy"]) {
