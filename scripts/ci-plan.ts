@@ -286,7 +286,7 @@ export function planChecks(changed: readonly string[], packages: readonly Worksp
     if (!listing) throw unavailable;
     return listing;
   };
-  const selected = explicitRoot && !plan.global ? selectBrowserClosures(plan, discoverBrowserClosures(root, list)) : plan;
+  const selected = explicitRoot && !plan.global ? selectBrowserClosures(plan, discoverBrowserClosures(root, list, view)) : plan;
   // Main pushes and their red-main replans pass enableConsumerSelection=false: repetition is pre-merge proof.
   const determinism = explicitRoot && enableConsumerSelection ? determinismTests(root, changed) : [];
   const specs = explicitRoot && enableConsumerSelection ? browserDeterminismSpecs(root, changed) : [];

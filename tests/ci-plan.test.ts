@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { changedFiles, FAST_TESTS, FILE_INPUT_TESTS, planChecks, planUnitChecks, planFromEnvironment, workspaces, proofSelections, TreeView, type TreeReader, unitShards, determinismShards, browserDeterminismShards, selectBrowserClosures, proofCadence } from "../scripts/ci-plan";
@@ -474,6 +474,106 @@ describe("one view of the tree per plan (#4669)", () => {
     expect(plan.reason).toBe("root change");
     expect([...referred.reads].filter(([, count]) => count > 1), "NO_CONTENT_READ_TWICE").toEqual([]);
     expect(referred.decoded.has("tests/fixtures/image.bin"), "NUL_FILE_NOT_DECODED").toBe(false);
+  });
+
+  test("browser closures and unit-import discovery share the plan TreeView without reading any file twice (#5066)", () => {
+    const f = fixture();
+    f.write("packages/ui-kit/package.json", JSON.stringify({ name: "@fixture/ui-kit", files: ["src"] }));
+    f.write("packages/ui-kit/src/shared.ts", "export const shared = 1;\n");
+    f.write("packages/ui-kit/src/styles.css", ":root { --ink: black; }\n");
+    f.write("packages/ui-react/src/styles.css", ":root { --sea: blue; }\n");
+    f.write("packages/ui-kit/tests/unit.test.ts", 'import { shared } from "../src/shared"; test("u", () => { void shared; });\n');
+    f.write("packages/ui-kit/tests/visual/sails.visual.tsx", 'import "../../src/shared"; import "../../src/styles.css";\n');
+    f.write("packages/ui-kit/tests/proof-inputs.json", "[]\n");
+    f.write("scripts/css-proof-inputs.json", "[]\n");
+    f.write("scripts/captures/proof-inputs.json", "[]\n");
+    f.write("scripts/capture.ts", 'import "./captures/run.js";\n');
+    f.write("scripts/captures/run.ts", "export const run = 1;\n");
+    f.write("docs/process/feature-captures.md", "# Captures\n");
+    for (const cfg of ["packages/ui-kit/vitest.config.ts", "packages/ui-kit/vite.config.ts", "packages/ui-kit/.storybook/main.ts", "packages/ui-kit/.storybook/preview.ts"]) {
+      f.write(cfg, "export {};\n");
+    }
+    f.write("tests/root-ref.test.ts", 'test("ref", () => { void "@fixture/ui-kit"; });\n');
+    f.write("tests/root-leaf.test.ts", 'test("leaf", () => {});\n');
+    f.git("add", ".");
+
+    const pkgs = workspaces(f.dir);
+    const specs = () => [{ project: "visual", file: "packages/ui-kit/tests/visual/sails.visual.tsx" }];
+
+    // Single package-code plan: unit-import graph, root-test closure and all 4 browser closures share the plan's TreeView.
+    const single = countingReader(f.dir);
+    const pkgPlan = planChecks(["packages/ui-kit/src/shared.ts"], pkgs, f.dir, true, specs, single.view());
+    expect(pkgPlan.global).toBe(false);
+    expect(pkgPlan.local.browser, "SHARED_BROWSER_CLOSURE_SELECTS_BROWSER").toBe(true);
+    expect(pkgPlan.unitTests, "SHARED_UNIT_IMPORT_SELECTS_UNIT_TEST").toContain("packages/ui-kit/tests/unit.test.ts");
+    expect(pkgPlan.unitTests, "SHARED_ROOT_CLOSURE_SELECTS_ROOT_REF").toContain("tests/root-ref.test.ts");
+    expect(single.reads.get("packages/ui-kit/src/shared.ts"), "SHARED_SOURCE_READ_ONCE_VIA_TREEVIEW").toBe(1);
+    expect(single.reads.get("packages/ui-kit/tests/unit.test.ts"), "UNIT_TEST_READ_ONCE_VIA_TREEVIEW").toBe(1);
+    expect(single.reads.get("packages/ui-kit/src/styles.css"), "CSS_READ_ONCE_VIA_TREEVIEW").toBe(1);
+    expect(single.reads.get("scripts/css-proof-inputs.json"), "CSS_MANIFEST_READ_ONCE_VIA_TREEVIEW").toBe(1);
+    expect(single.reads.get("tests/root-ref.test.ts"), "ROOT_REF_READ_ONCE_ACROSS_BOTH_UNIT_PASSES").toBe(1);
+    expect([...single.reads].filter(([, count]) => count > 1), "NO_PATH_READ_TWICE_IN_PACKAGE_PLAN").toEqual([]);
+
+    // Sharing one TreeView across a root-file leaf plan and a package-code plan also reads no path twice.
+    const shared = countingReader(f.dir), sharedView = shared.view();
+    const leafPlan = planChecks(["tests/root-leaf.test.ts"], pkgs, f.dir, true, specs, sharedView);
+    expect(leafPlan.global).toBe(false);
+    const secondPlan = planChecks(["packages/ui-kit/src/shared.ts"], pkgs, f.dir, true, specs, sharedView);
+    expect(secondPlan.global).toBe(false);
+    expect([...shared.reads].filter(([, count]) => count > 1), "NO_PATH_READ_TWICE_ACROSS_ROOT_AND_PACKAGE_PLANS").toEqual([]);
+  });
+
+  test("shared TreeView preserves browser-closure and unit-import refusals for symlinks, escapes and unreadable files (#5066)", async () => {
+    const { discoverBrowserClosures } = await import("../scripts/browser-input-closure");
+    const { discoverUnitImports } = await import("../scripts/unit-test-consumers");
+    const f = fixture(), outside = fixture();
+    f.write("packages/ui-kit/package.json", JSON.stringify({ name: "@fixture/ui-kit", files: ["src"] }));
+    f.write("packages/ui-kit/src/target.ts", "export const ok = 1;\n");
+    symlinkSync("target.ts", join(f.dir, "packages/ui-kit/src/alias.ts"));
+    f.write("packages/ui-kit/src/styles.css", ":root {}\n");
+    f.write("packages/ui-react/src/styles.css", ":root {}\n");
+    f.write("packages/ui-kit/tests/unit.test.ts", 'import "../src/alias.ts";\n');
+    f.write("packages/ui-kit/tests/visual/sails.visual.tsx", 'import "../../src/alias.ts";\n');
+    f.write("packages/ui-kit/tests/proof-inputs.json", "[]\n");
+    f.write("scripts/css-proof-inputs.json", "[]\n");
+    f.write("scripts/captures/proof-inputs.json", "[]\n");
+    f.write("scripts/capture.ts", "export {};\n");
+    f.write("scripts/captures/run.ts", "export {};\n");
+    f.write("docs/process/feature-captures.md", "# Captures\n");
+    for (const cfg of ["packages/ui-kit/vitest.config.ts", "packages/ui-kit/vite.config.ts", "packages/ui-kit/.storybook/main.ts", "packages/ui-kit/.storybook/preview.ts"]) {
+      f.write(cfg, "export {};\n");
+    }
+    symlinkSync(join(outside.dir, "packages/core/src/note.ts"), join(f.dir, "packages/ui-kit/src/escape.ts"));
+    f.write("packages/ui-kit/tests/escape.test.ts", 'import "../src/escape.ts";\n');
+    const outsideRel = `../../../../${outside.dir.split("/").at(-1)}/packages/core/src/note.ts`;
+    f.write("packages/ui-kit/tests/relative-escape.test.ts", `import ${JSON.stringify(outsideRel)};\n`);
+    f.write("packages/ui-kit/src/unreadable.ts", "export const secret = 1;\n");
+    f.write("packages/ui-kit/tests/unreadable.test.ts", 'import "../src/unreadable.ts";\n');
+    f.git("add", ".");
+
+    const view = new TreeView(f.dir);
+    // Pre-populate the TreeView before chmod/walk so cached bytes can never mask a refusal.
+    view.content("packages/ui-kit/src/unreadable.ts");
+    chmodSync(join(f.dir, "packages/ui-kit/src/unreadable.ts"), 0);
+    try {
+      const specs = () => [
+        { project: "visual", file: "packages/ui-kit/tests/visual/sails.visual.tsx" },
+        { project: "ui-react-layout", file: "packages/ui-kit/src/unreadable.ts" },
+        { project: "ui-react-endurance", file: "packages/ui-kit/tests/relative-escape.test.ts" },
+      ];
+      const closures = discoverBrowserClosures(f.dir, specs, view);
+      expect(closures.browser.unresolved, "BROWSER_REFUSES_SYMLINK_WITH_TREEVIEW").toContain("Unsupported symbolic input: packages/ui-kit/src/alias.ts");
+      expect(closures.layout.unresolved, "BROWSER_REFUSES_UNREADABLE_WITH_TREEVIEW").toContain("Unreadable input: packages/ui-kit/src/unreadable.ts");
+      expect(closures.endurance.unresolved.some(r => /External|Unresolved|escapes/.test(r)), "BROWSER_REFUSES_ESCAPE_WITH_TREEVIEW").toBe(true);
+
+      const graph = discoverUnitImports(f.dir, [], view);
+      expect(graph.unresolved.get("packages/ui-kit/src/alias.ts"), "UNIT_REFUSES_SYMLINK_WITH_TREEVIEW").toContain("Unsupported, unreadable or symbolic input");
+      expect(graph.unresolved.get("packages/ui-kit/src/escape.ts"), "UNIT_REFUSES_ESCAPING_SYMLINK_WITH_TREEVIEW").toContain("Unsupported, unreadable or symbolic input");
+      expect(graph.unresolved.get("packages/ui-kit/src/unreadable.ts"), "UNIT_REFUSES_UNREADABLE_WITH_TREEVIEW").toContain("Unsupported, unreadable or symbolic input");
+      expect(graph.unresolved.get("packages/ui-kit/tests/relative-escape.test.ts")?.some(r => /External|Unresolved/.test(r)), "UNIT_REFUSES_RELATIVE_ESCAPE_WITH_TREEVIEW").toBe(true);
+    } finally {
+      chmodSync(join(f.dir, "packages/ui-kit/src/unreadable.ts"), 0o644);
+    }
   });
 });
 

@@ -130,10 +130,10 @@ and direct `createRequire(import.meta.url)` calls with string-literal specifiers
 resolve statically; arbitrary or aliased runtime loaders still retain their
 runnable owners. The implementation keeps discovery, reverse ownership,
 root-test reference closure and floor-preserving composition separate
-(`discoverUnitImports`, `scripts/unit-test-consumers.ts:251-580`;
-`unitImportOwners`, `scripts/unit-test-consumers.ts:583-596`;
-`rootPackageTestConsumers`, `scripts/unit-test-consumers.ts:705-764`;
-`addUnitImportConsumers`, `scripts/unit-test-consumers.ts:768-805`).
+(`discoverUnitImports`, `scripts/unit-test-consumers.ts:257-590`;
+`unitImportOwners`, `scripts/unit-test-consumers.ts:593-606`;
+`rootPackageTestConsumers`, `scripts/unit-test-consumers.ts:716-775`;
+`addUnitImportConsumers`, `scripts/unit-test-consumers.ts:779-816`).
 
 The whole-class audit independently resolves current cross-workspace test sources,
 then traces their runnable owners, including extension-appending launch helpers
@@ -182,7 +182,7 @@ the maintainer's 2026-12-01 ruling on
 [#5179](https://github.com/schlessera/brain-kit/issues/5179) (Option 2A), package
 changes scope root `tests/` through static imports, conservative reverse reference
 closure over `tests/` (`rootPackageTestConsumers`,
-`scripts/unit-test-consumers.ts:705-764`) and always-on fast/file-input invariants,
+`scripts/unit-test-consumers.ts:716-775`) and always-on fast/file-input invariants,
 falling back to all root tests on non-git fixtures, deleted/missing changed paths,
 escaping symlinks, unreadable listed files or global/unresolved changes.
 Lockfiles, root manifests, changeset configuration, workflows and unknown roots
@@ -2282,7 +2282,7 @@ and 9 of 16 with burners inside it. A further pass cost the spec's own time,
   themes for a story, Chromium and WebKit for a diagram spec (`expandSpecs`,
   `scripts/browser-determinism-plan.ts:45-54`). The planner reads that listing once
   per plan and shares it with category selection (`listBrowserSpecs`,
-  `scripts/browser-input-closure.ts:242-260`). A changed spec that no project lists,
+  `scripts/browser-input-closure.ts:263-281`). A changed spec that no project lists,
   or a listing that cannot be read, fails the plan: it never becomes an empty
   selection.
 - **Mechanism: further passes in one Vitest process.**
