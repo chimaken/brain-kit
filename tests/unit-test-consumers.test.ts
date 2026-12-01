@@ -57,6 +57,34 @@ test("ordinary module properties do not imply a runtime loader", () => {
   expect(discoverUnitImports(f.root).unresolved.size).toBe(0);
 });
 
+test.each([
+  ["function parameter", 'function use(module: { name: string }) { return String(module); } use({ name: "odysseus" });'],
+  ["arrow parameter", 'const items = [{ name: "ithaca" }]; items.some(module => Boolean(module));'],
+  ["local const", 'const module = { name: "odysseus" }; console.log(module);'],
+  ["for-of loop", 'for (const module of [{ name: "ithaca" }]) { console.log(module); }'],
+  ["destructuring", 'const { module } = { module: "odysseus" }; console.log(module);'],
+  ["sibling loop and arrow", 'const xs = ["a"]; for (const p of xs) { xs.some(module => Boolean(module)); } for (const module of xs) { console.log(module); }'],
+])("lexical local `module` binding (%s) is not flagged as a node:module loader (#5174)", (_name, source) => {
+  const f = fixture();
+  f.write(consumer, source);
+  expect(discoverUnitImports(f.root).unresolved.size, "LOCAL_MODULE_NOT_UNRESOLVED").toBe(0);
+  expect(unitFiles(planChecks([changed], workspaces(f.root), f.root), f.root)).not.toContain(consumer);
+});
+
+test.each([
+  ["unbound global module passed to function", 'declare function inspect(x: unknown): void; inspect(module);'],
+  ["shadowed nested module binding", 'const module = { a: 1 }; function inner(module: unknown) { console.log(module); } inner(module);'],
+  ["loader-initialized local module", 'const module = globalThis.process; console.log(module);'],
+  ["reassigned local module", 'let module: unknown = "a"; module = "b"; console.log(module);'],
+  ["eval in scope", 'const module = "a"; eval("0"); console.log(module);'],
+  ["local module.require property access", 'const module = { require: (x: string) => x }; console.log(module.require("a"));'],
+])("ambiguous, shadowed or global `module` binding (%s) stays unresolved and retains owners (#5174)", (_name, source) => {
+  const f = fixture();
+  f.write(consumer, source);
+  expect(discoverUnitImports(f.root).unresolved.has(consumer), "AMBIGUOUS_MODULE_REMAINS_UNRESOLVED").toBe(true);
+  expect(unitFiles(planChecks([changed], workspaces(f.root), f.root), f.root), "AMBIGUOUS_MODULE_RETAINS_OWNER").toContain(consumer);
+});
+
 test("unit planning is full planning without the browser categories", () => {
   const f = fixture();
   f.write(consumer, 'import { value } from "@schlessera/brain-source"; import {test} from "bun:test"; test("cross", () => { void value; });');

@@ -27,6 +27,138 @@ const inside = (root: string, path: string) => {
 };
 const stem = (path: string) => basename(path).replace(/\.[cm]?[jt]sx?$/i, "");
 
+const LOADER_IDENTIFIERS = new Set(["require", "createRequire", "globalThis", "global"]);
+
+function initializerUsesLoader(expr: ts.Expression): boolean {
+  let unsafe = false;
+  const visit = (node: ts.Node) => {
+    if (unsafe) return;
+    if (node.kind === ts.SyntaxKind.ImportKeyword || ts.isMetaProperty(node)) { unsafe = true; return; }
+    if (ts.isIdentifier(node)) {
+      const parent = node.parent;
+      const isPropertyKey = (ts.isPropertyAssignment(parent) && parent.name === node) ||
+        (ts.isPropertyAccessExpression(parent) && parent.name === node) ||
+        (ts.isMethodDeclaration(parent) && parent.name === node);
+      if (!isPropertyKey && (node.text === "module" || LOADER_IDENTIFIERS.has(node.text))) {
+        unsafe = true;
+        return;
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(expr);
+  return unsafe;
+}
+
+function collectBindingNames(name: ts.BindingName, out: Set<string>): void {
+  if (ts.isIdentifier(name)) out.add(name.text);
+  else for (const element of name.elements) {
+    if (ts.isBindingElement(element)) collectBindingNames(element.name, out);
+  }
+}
+
+function bindingNamesFromDeclaration(node: ts.Node): Array<{ name: string; safe: boolean }> {
+  const names = new Set<string>();
+  let safe = true;
+  if (ts.isVariableDeclaration(node)) {
+    collectBindingNames(node.name, names);
+    if (node.initializer && initializerUsesLoader(node.initializer)) safe = false;
+  } else if (ts.isParameter(node)) {
+    collectBindingNames(node.name, names);
+    if (node.initializer && initializerUsesLoader(node.initializer)) safe = false;
+  } else if (ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) {
+    if (node.name) names.add(node.name.text);
+  } else if (ts.isCatchClause(node) && node.variableDeclaration) {
+    collectBindingNames(node.variableDeclaration.name, names);
+  }
+  return [...names].map(name => ({ name, safe }));
+}
+
+function collectImmediateBindings(container: ts.Node): Map<string, boolean> {
+  const bindings = new Map<string, boolean>();
+  const record = (name: string, safe: boolean) => {
+    const prev = bindings.get(name);
+    // Shadowing or ambiguous duplicate bindings in the same scope stay unresolved (#5174).
+    bindings.set(name, prev === undefined ? safe : false);
+  };
+  const visitDecl = (node: ts.Node) => {
+    if (ts.isVariableStatement(node)) {
+      for (const decl of node.declarationList.declarations) {
+        for (const entry of bindingNamesFromDeclaration(decl)) record(entry.name, entry.safe);
+      }
+      return;
+    }
+    if (ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) {
+      for (const entry of bindingNamesFromDeclaration(node)) record(entry.name, entry.safe);
+      return;
+    }
+    if (ts.isForStatement(node) || ts.isForInStatement(node) || ts.isForOfStatement(node)) {
+      // Only `var` hoists to the enclosing block/function; `let`/`const` stay scoped to the loop itself.
+      if (node.initializer && ts.isVariableDeclarationList(node.initializer) &&
+          !(node.initializer.flags & (ts.NodeFlags.Let | ts.NodeFlags.Const))) {
+        for (const decl of node.initializer.declarations) {
+          for (const entry of bindingNamesFromDeclaration(decl)) record(entry.name, entry.safe);
+        }
+      }
+      return;
+    }
+  };
+  if (ts.isFunctionLike(container)) {
+    for (const param of container.parameters) {
+      for (const entry of bindingNamesFromDeclaration(param)) record(entry.name, entry.safe);
+    }
+    if (ts.isFunctionExpression(container) && container.name) record(container.name.text, true);
+  }
+  if (ts.isCatchClause(container)) {
+    for (const entry of bindingNamesFromDeclaration(container)) record(entry.name, entry.safe);
+  }
+  if (ts.isForStatement(container) || ts.isForInStatement(container) || ts.isForOfStatement(container)) {
+    if (container.initializer && ts.isVariableDeclarationList(container.initializer)) {
+      for (const decl of container.initializer.declarations) {
+        for (const entry of bindingNamesFromDeclaration(decl)) record(entry.name, entry.safe);
+      }
+    }
+  }
+  if (ts.isBlock(container) || ts.isSourceFile(container) || ts.isModuleBlock(container) || ts.isCaseClause(container) || ts.isDefaultClause(container)) {
+    for (const stmt of container.statements) visitDecl(stmt);
+  }
+  return bindings;
+}
+
+/** Resolve whether a bare `module` identifier is a safe local lexical binding (#5174). */
+function isSafeLocalModuleBinding(node: ts.Identifier, ast: ts.SourceFile): boolean {
+  if (node.text !== "module") return false;
+  // Walk enclosing lexical scopes from innermost to outermost; fail closed on eval/with/shadowing.
+  let foundSafe: boolean | undefined;
+  for (let current: ts.Node | undefined = node.parent; current; current = current.parent) {
+    if (ts.isWithStatement(current)) return false;
+    if (ts.isBlock(current) || ts.isFunctionLike(current) || ts.isForStatement(current) ||
+        ts.isForInStatement(current) || ts.isForOfStatement(current) || ts.isCatchClause(current) ||
+        ts.isCaseClause(current) || ts.isDefaultClause(current) || ts.isSourceFile(current)) {
+      const bindings = collectImmediateBindings(current);
+      if (bindings.has("module")) {
+        const safe = bindings.get("module")!;
+        if (!safe) return false;
+        // Shadowed across nested lexical scopes stays unresolved per ci-utility.md:29-30.
+        if (foundSafe !== undefined) return false;
+        foundSafe = true;
+      }
+    }
+  }
+  if (!foundSafe) return false;
+  // Fail closed if the file contains direct eval() or reassigns `module = ...` from a loader expression.
+  let unsafe = false;
+  const check = (child: ts.Node) => {
+    if (unsafe) return;
+    if (ts.isCallExpression(child) && ts.isIdentifier(child.expression) && child.expression.text === "eval") { unsafe = true; return; }
+    if (ts.isBinaryExpression(child) && child.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+        ts.isIdentifier(child.left) && child.left.text === "module") { unsafe = true; return; }
+    ts.forEachChild(child, check);
+  };
+  check(ast);
+  return !unsafe;
+}
+
 /** A new graph per planning invocation: no stale working-tree or dependency cache. */
 export function discoverUnitImports(root: string): UnitImportGraph {
   root = realpathSync(root);
@@ -155,7 +287,8 @@ export function discoverUnitImports(root: string): UnitImportGraph {
           ts.isParenthesizedExpression(parent);
         const resolver = property && /^(?:resolve|resolveSync|require)$/.test(property);
         const supportedCall = directCall && (object === "Bun" ? property === "resolveSync" : property === "resolve");
-        if (object === "module" ? property && /^(?:require|createRequire|_load|constructor)$/.test(property) || indirectObject :
+        if (object === "module" ? (property && /^(?:require|createRequire|_load|constructor)$/.test(property)) ||
+            (indirectObject && !isSafeLocalModuleBinding(node as ts.Identifier, ast)) :
             indirectObject || resolver && !supportedCall)
           unknown(file, "Unsupported loader object or resolver alias");
       }
