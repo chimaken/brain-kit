@@ -229,7 +229,13 @@ function isSafeNodeModuleImport(node: ts.ImportDeclaration): boolean {
   return clause.namedBindings.elements.every(el => !el.propertyName && (el.name.text === "builtinModules" || el.name.text === "createRequire"));
 }
 
-function loadUnitDeclarations(root: string): { declarations: UnitInputDeclaration[]; errors: string[] } {
+function readContentText(root: string, relPath: string, view?: Pick<TreeViewLike, "content">): string {
+  if (!view) return readFileSync(resolve(root, relPath), "utf8");
+  const raw = view.content(relPath);
+  return typeof raw === "string" ? raw : raw.toString("utf8");
+}
+
+function loadUnitDeclarations(root: string, view?: Pick<TreeViewLike, "content">): { declarations: UnitInputDeclaration[]; errors: string[] } {
   const manifestPath = resolve(root, UNIT_PROOF_INPUTS_PATH);
   if (!existsSync(manifestPath)) return { declarations: [], errors: [] };
   try {
@@ -237,7 +243,7 @@ function loadUnitDeclarations(root: string): { declarations: UnitInputDeclaratio
         !(lstatSync(manifestPath).mode & 0o444) || !lstatSync(manifestPath).isFile()) {
       return { declarations: [], errors: [`Invalid unit declarations manifest: ${UNIT_PROOF_INPUTS_PATH}`] };
     }
-    const parsed = JSON.parse(readFileSync(manifestPath, "utf8"));
+    const parsed = JSON.parse(readContentText(root, UNIT_PROOF_INPUTS_PATH, view));
     if (!Array.isArray(parsed)) {
       return { declarations: [], errors: [`Unit declarations manifest must be a JSON array: ${UNIT_PROOF_INPUTS_PATH}`] };
     }
@@ -248,13 +254,17 @@ function loadUnitDeclarations(root: string): { declarations: UnitInputDeclaratio
 }
 
 /** A new graph per planning invocation: no stale working-tree or dependency cache. */
-export function discoverUnitImports(root: string, explicitDeclarations?: readonly UnitInputDeclaration[]): UnitImportGraph {
+export function discoverUnitImports(
+  root: string,
+  explicitDeclarations?: readonly UnitInputDeclaration[],
+  view?: Pick<TreeViewLike, "content">,
+): UnitImportGraph {
   root = realpathSync(root);
   const roots = ["packages", "tests"].filter(path => existsSync(join(root, path)));
   const tests = discoverTests(root, roots), leaves = new Set(tests);
   const reverse = new Map<string, Set<string>>(), directoryReverse = new Map<string, Set<string>>();
   const unresolved = new Map<string, string[]>();
-  const loaded = explicitDeclarations === undefined ? loadUnitDeclarations(root) : { declarations: [...explicitDeclarations], errors: [] };
+  const loaded = explicitDeclarations === undefined ? loadUnitDeclarations(root, view) : { declarations: [...explicitDeclarations], errors: [] };
   const declarationErrors = [...loaded.errors];
   const declared = new Map<string, Map<string, UnitIndirectInput>>();
   const inputKey = (input: UnitIndirectInput) => input.scope ? `${input.scope}\0${input.expression}` : input.expression;
@@ -390,7 +400,7 @@ export function discoverUnitImports(root: string, explicitDeclarations?: readonl
         unknown(file, "Unsupported, unreadable or symbolic input"); return;
       }
       if (!sourceExtension.test(file)) return;
-      source = readFileSync(absolute, "utf8");
+      source = readContentText(root, file, view);
     } catch { unknown(file, "Missing or unreadable input"); return; }
     const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
     if ((ast as ts.SourceFile & { parseDiagnostics: readonly ts.Diagnostic[] }).parseDiagnostics.length)
@@ -632,7 +642,7 @@ function defaultTreeView(root: string): TreeViewLike {
   };
 }
 
-function readPackageNames(root: string, packages?: readonly Workspace[]): Map<string, string> {
+function readPackageNames(root: string, packages?: readonly Workspace[], view?: Pick<TreeViewLike, "content">): Map<string, string> {
   const names = new Map<string, string>();
   if (packages) {
     for (const pkg of packages) names.set(pkg.dir, pkg.name);
@@ -642,9 +652,10 @@ function readPackageNames(root: string, packages?: readonly Workspace[]): Map<st
   if (!existsSync(packagesDir)) return names;
   for (const entry of readdirSync(packagesDir, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
-    const manifestPath = join(packagesDir, entry.name, "package.json");
+    const relPath = `packages/${entry.name}/package.json`;
+    const manifestPath = join(root, relPath);
     if (!existsSync(manifestPath)) continue;
-    const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as { name?: string };
+    const manifest = JSON.parse(readContentText(root, relPath, view)) as { name?: string };
     if (typeof manifest.name === "string") names.set(entry.name, manifest.name);
   }
   return names;
@@ -719,7 +730,7 @@ export function rootPackageTestConsumers(
     for (const path of changed) {
       if (!listed.has(path)) throw new Error(`Missing changed package input: ${path}`);
     }
-    const pkgNames = readPackageNames(resolvedRoot, packages);
+    const pkgNames = readPackageNames(resolvedRoot, packages, tree);
     const patterns: RegExp[] = [];
     for (const dir of affected) {
       patterns.push(new RegExp(`packages/${escapeRegex(dir)}(?![A-Za-z0-9_-])`));
@@ -789,7 +800,7 @@ export function addUnitImportConsumers(
     floor = [...packageFloor, ...rootFloor];
   }
   let consumers: string[];
-  try { consumers = selectUnitImportConsumers(graph ?? discoverUnitImports(root), plan.changed).tests; }
+  try { consumers = selectUnitImportConsumers(graph ?? discoverUnitImports(root, undefined, view), plan.changed).tests; }
   catch {
     // No trustworthy graph means complete UNIT discovery, never an empty skip
     // or changes to unrelated browser/runtime/packaging category ownership.

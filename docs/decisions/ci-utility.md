@@ -130,10 +130,10 @@ and direct `createRequire(import.meta.url)` calls with string-literal specifiers
 resolve statically; arbitrary or aliased runtime loaders still retain their
 runnable owners. The implementation keeps discovery, reverse ownership,
 root-test reference closure and floor-preserving composition separate
-(`discoverUnitImports`, `scripts/unit-test-consumers.ts:251-580`;
-`unitImportOwners`, `scripts/unit-test-consumers.ts:583-596`;
-`rootPackageTestConsumers`, `scripts/unit-test-consumers.ts:705-764`;
-`addUnitImportConsumers`, `scripts/unit-test-consumers.ts:768-805`).
+(`discoverUnitImports`, `scripts/unit-test-consumers.ts:257-590`;
+`unitImportOwners`, `scripts/unit-test-consumers.ts:593-606`;
+`rootPackageTestConsumers`, `scripts/unit-test-consumers.ts:716-775`;
+`addUnitImportConsumers`, `scripts/unit-test-consumers.ts:779-816`).
 
 The whole-class audit independently resolves current cross-workspace test sources,
 then traces their runnable owners, including extension-appending launch helpers
@@ -156,22 +156,37 @@ The Linux runner setup retains the existing ephemeral namespace prerequisite;
 the test/preload and offline namespace guards remain enabled.
 
 
-Root `tests/**`, `scripts/**`, `experiments/**` and `website/**` now use a
-conservative reverse reference closure to select root and package test consumers,
-plus the reviewed category table in `scripts/ci-plan.ts`. Root test leaves select
-themselves. Narrow unit inventories include the tooling fast invariants exactly
-once: when complete unit proof is selected, verify does not repeat the fast
-subset. Under the maintainer's 2026-12-01 ruling on
+Under the maintainer's 2026-11-30 ruling on
+[#4670](https://github.com/schlessera/brain-kit/issues/4670) (Option B), root
+changes under `scripts/**`, `tests/**`, `experiments/**` and `website/**` plan
+`global: true` with reason `"root change"` on pull requests as they already do
+on `main`; the former token-based reverse reference closure and category table
+in `scripts/ci-plan.ts` are deleted. The independent test-only exception
+(`independentTests`, `scripts/ci-plan.ts:242-275`) stays unchanged, so an
+unreferenced, non-exporting root test leaf still selects only itself alongside
+tooling and file-input invariants. In `#4670`'s audit at `87b96b10c`, the
+deleted closure already planned global for 651 of 959 tracked root files (and
+66 of 72 historical root-only pull requests) because bare basename matching
+reached generic hubs and aborted on unrelated filenames; re-measured at
+`9c0ece48f2` before removal, 738 of 996 tracked root files were already global,
+20 remained narrow via `independentTests`, and 238 (`33` under `scripts/`,
+`205` under `tests/`) widened to global. Under the ruling's reading of
+[#2513](https://github.com/schlessera/brain-kit/issues/2513) decision 3
+(2026-10-22), this keeps the coverage that ruling retained while dropping a
+mechanism that did not deliver narrow selection; root-only pull requests keep
+their existing fast-lane eligibility
+([Fast lane outside the core packages](#fast-lane-outside-the-core-packages)).
+Narrow unit inventories include the tooling fast invariants exactly once: when
+complete unit proof is selected, verify does not repeat the fast subset. Under
+the maintainer's 2026-12-01 ruling on
 [#5179](https://github.com/schlessera/brain-kit/issues/5179) (Option 2A), package
 changes scope root `tests/` through static imports, conservative reverse reference
 closure over `tests/` (`rootPackageTestConsumers`,
-`scripts/unit-test-consumers.ts:705-764`) and always-on fast/file-input invariants,
+`scripts/unit-test-consumers.ts:716-775`) and always-on fast/file-input invariants,
 falling back to all root tests on non-git fixtures, deleted/missing changed paths,
 escaping symlinks, unreadable listed files or global/unresolved changes.
-Unreadable inputs, outside symlinks, conflicting mappings and inputs without a
-recognised test/category consumer remain global. Lockfiles, root manifests,
-changeset configuration, workflows and unknown roots remain global. Exhaustive
-and event/candidate/aggregate requirements are unchanged.
+Lockfiles, root manifests, changeset configuration, workflows and unknown roots
+remain global. Exhaustive and event/candidate/aggregate requirements are unchanged.
 
 Complete local commands remain available: `check:pr --full` runs the affected
 full inventory and `check:pr --all` runs every category for releases or diagnosis.
@@ -1751,8 +1766,8 @@ stay pre-merge; heavy categories move to the squash's own main run.
 - **Ready confirmation** runs the `changeset` gates, `verify`, `pack` and
   `unit` (complete affected unit/integration discovery, unchanged). It no
   longer runs `runtime`, `runtime_host`, `browser`, `layout`, `captures` or
-  `endurance`. The exclusion lives in one place:
-  `proofSelections` (`scripts/ci-plan.ts:490-505`) applies
+  `endurance`. The exclusion lives in one place
+  (`proofSelections`, `scripts/ci-plan.ts:457-472`), which applies
   `POST_MERGE_CATEGORIES` (`scripts/red-main.ts:20-25`). Candidate admission,
   the aggregate and the merge path validate that same selection, so none of
   them can require a post-merge category.
@@ -1829,7 +1844,7 @@ Proof content does not change.
   run needs no more runners than before.
 - **One owner.** One table holds both caps (`UNIT_PARTITIONS`,
   `scripts/proof-shards.ts:17`). The planner reads it by cadence (`unitShards`,
-  `scripts/ci-plan.ts:443-445`) and publishes the partition numbers as
+  `scripts/ci-plan.ts:410-412`) and publishes the partition numbers as
   `unit_shards`. The `unit` matrix is that output, and each partition's divisor
   is the matrix size. The hosted aggregate plans again and refuses a published
   set that differs from the plan (`selections.unit`,
@@ -2004,7 +2019,7 @@ test more than once before it merged.
 - **What runs.** `bun scripts/test-determinism.ts --base <ref>` selects the
   Bun test files under `packages/` and `tests/` that the change adds or
   modifies against its merge base (`determinismTests`,
-  `scripts/ci-plan.ts:355-360`). It runs them in one invocation of the offline
+  `scripts/ci-plan.ts:323-328`). It runs them in one invocation of the offline
   wrapper with Bun's `--rerun-each=<n> --bail=1` (`repetitionArgv`,
   `scripts/test-determinism.ts:86-90`), so the offline preload applies and
   preparation builds once. One busy loop per CPU runs for the duration. Each
@@ -2034,7 +2049,7 @@ test more than once before it merged.
 - **Where it is required.** The hosted `determinism` job is selected whenever
   the plan lists such a file, at every pull-request cadence: draft, ready
   `synchronize` feedback and ready confirmation. Draft heavy feedback runs it
-  too (`proofSelections`, `scripts/ci-plan.ts:490-505`). This amends "drafts
+  too (`proofSelections`, `scripts/ci-plan.ts:457-472`). This amends "drafts
   run cheap gates only" for this one job, so the
   [fast lane](#fast-lane-outside-the-core-packages)'s newest run includes it.
   `draft gates`, `proof` and the merge path require it when selected and
@@ -2103,7 +2118,7 @@ except splitting the change.
   The message names the selection's weight and the limit. Nothing is skipped
   and the count is never reduced below the floor: the change has to be split.
 - **Wiring.** The planner publishes the partition numbers as
-  `determinism_shards` (`determinismShards`, `scripts/ci-plan.ts:452-455`).
+  `determinism_shards` (`determinismShards`, `scripts/ci-plan.ts:419-422`).
   The `determinism` matrix is that output, and each partition's divisor is the
   matrix's own job total, so neither is written in the workflow. Each
   partition's command reads its files from the same plan and refuses a divisor
@@ -2267,7 +2282,7 @@ and 9 of 16 with burners inside it. A further pass cost the spec's own time,
   themes for a story, Chromium and WebKit for a diagram spec (`expandSpecs`,
   `scripts/browser-determinism-plan.ts:45-54`). The planner reads that listing once
   per plan and shares it with category selection (`listBrowserSpecs`,
-  `scripts/browser-input-closure.ts:242-260`). A changed spec that no project lists,
+  `scripts/browser-input-closure.ts:263-281`). A changed spec that no project lists,
   or a listing that cannot be read, fails the plan: it never becomes an empty
   selection.
 - **Mechanism: further passes in one Vitest process.**
