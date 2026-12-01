@@ -5,11 +5,11 @@ import {
   browserIsolationCheckViewport,
   browserIsolationRestoreMotion,
   browserIsolationSnapshot,
-} from "../packages/ui-kit/tests/visual/browser-isolation-command.ts";
+} from "./visual/browser-isolation-command.ts";
 import {
   diffAndRestoreStorage,
   snapshotStorage,
-} from "../packages/ui-kit/tests/visual/browser-isolation-helpers.ts";
+} from "./visual/browser-isolation-helpers.ts";
 
 class MemoryStorage implements Storage {
   private readonly store = new Map<string, string>();
@@ -134,9 +134,10 @@ describe("browser isolation commands (#5169)", () => {
 describe("vitest browser project isolation configuration (#5169)", () => {
   test("every project wires browser-isolation-setup, commands, and matching reduced-motion baseline", async () => {
     process.env.VITE_CONFIG_NATIVE_IGNORE_WARNING = "true";
+    const uiKitRoot = path.resolve(import.meta.dir, "..");
     const vitest = await createVitest("test", {
-      config: path.resolve("packages/ui-kit/vitest.config.ts"),
-      root: path.resolve("packages/ui-kit"),
+      config: path.join(uiKitRoot, "vitest.config.ts"),
+      root: uiKitRoot,
       run: true,
     });
     try {

@@ -38,7 +38,7 @@ function capabilitiesAllow(draft: Pick<Draft, "action" | "kind" | "incoming" | "
   return (!draft.incoming || caps.originRules) && (!draft.recipient || caps.recipientRules);
 }
 
-/** The transition table and its browser cases live in trust-settings.layout.tsx (T04–T23) and hit-reach.trust-settings.pointer.tsx (T01–T03). */
+/** The transition table and its browser cases live in hit-reach.trust-settings.pointer.tsx. */
 export function TrustSettingsSection({ active }: { active: boolean }) {
   const root = useBrainUiRoot(), api = root.api;
   const [readState, setReadState] = useState<{ root: object; epoch: number; value: TrustSettingsRead } | null>(null);
