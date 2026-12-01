@@ -1054,14 +1054,23 @@ If retention is wanted again, its qualification is designed afresh, without
 source pins that a product change can break.
 
 The native diagram SVG/PNG/PDF fixture runs behind a container boundary.
-The host launches each engine's native producer in a separate network-disabled,
-read-only-root Docker container, using the existing pinned Playwright image's
-actual immutable manifest reference. The only host mounts are the private six-workspace
-source view (read-only), a private external-package installation (read-only), the
-captured installed Bun bytes (read-only), and an initially empty owned output
-directory. Its HOME/temp and shared-memory filesystems are fresh container state;
-neither the original checkout nor host temporary directories or browser font
-cache are mounted.
+When a run's selected shard, filter, or repeat plan includes
+`packages/ui-react/tests/browser/diagrams-export.layout.tsx` (failing closed to
+every requested `diagrams-*` project when spec selection cannot be proved,
+#5181), the host launches one shared Chromium native producer per session in a
+network-disabled, read-only-root Docker container, using the existing pinned
+Playwright image's actual immutable manifest reference, and writes a version 2
+shared-producer `producer.json` receipt under `<session>/shared/` attesting the
+Chromium producer and the exact covered `engines` (`chromium`, `webkit`, or
+both). Shards proven to own zero `diagrams-export.layout.tsx` specs skip
+producer preparation, while `diagramArtifact` fails closed if the session env
+var, shared receipt, engine attestation, or artifact hashes are absent. The
+only host mounts are the private six-workspace source view (read-only), a
+private external-package installation (read-only), the captured installed Bun
+bytes (read-only), and an initially empty owned output directory. Its
+HOME/temp and shared-memory filesystems are fresh container state; neither the
+original checkout nor host temporary directories or browser font cache are
+mounted.
 Execution bootstrap provisions the exact manifest digest and verifies its
 RepoDigest before either producer or browser consumption. Acquisition stays
 outside the offline producer; execution requires that exact manifest reference with no pull.

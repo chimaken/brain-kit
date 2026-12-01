@@ -38,6 +38,8 @@ export interface Rule {
   instead: string;
   /** Files that are the shared owner (or deliberately another one). */
   allowed: readonly string[];
+  /** Globs this rule scans; defaults to `SCANNED`. */
+  globs?: readonly string[];
   sites(text: string, file: string): Array<{ line: number; name: string }>;
 }
 
@@ -96,15 +98,16 @@ const isWatchdog = (node: ts.Node) => ts.isCallExpression(node) && ts.isIdentifi
 
 const BUN_TEST_REGISTRARS = new Set(["test", "it"]);
 const BUN_HOOK_REGISTRARS = new Set(["beforeAll", "afterAll", "beforeEach", "afterEach"]);
+const BUN_DEFAULT_TIMEOUT = "setDefaultTimeout";
 const BUN_TEST_MODIFIERS = new Set(["only", "skip", "todo", "failing", "concurrent", "serial", "if", "skipIf", "each"]);
 const BUN_CURRIED_MODIFIERS = new Set(["each", "if", "skipIf"]);
 
 /**
- * `bun:test` test/hook timeout arguments wrapped in `watchdogMs(...)` (#5166).
- * `scripts/test-deadline-preload.ts` already scales Bun registrars by
- * `DETERMINISM_PARTITIONS.deadlineFactor` (8x), so passing `watchdogMs(n)` as
- * a Bun registrar timeout scales twice (64x). Scoped strictly to files that
- * import `"bun:test"` so Vitest specs (where explicit timeouts opt in with
+ * `bun:test` test, hook, and `setDefaultTimeout` timeout arguments wrapped in
+ * `watchdogMs(...)` (#5166). `scripts/test-deadline-preload.ts` already scales
+ * Bun registrars and `setDefaultTimeout` by `DETERMINISM_PARTITIONS.deadlineFactor`
+ * (8x), so passing `watchdogMs(n)` scales twice (64x). Scoped strictly to files
+ * that import `"bun:test"` so Vitest specs (where explicit timeouts opt in with
  * `watchdogMs`) are never matched.
  */
 function bunRegistrarWatchdogSites(file: string, text: string): Array<{ line: number; name: string }> {
@@ -112,6 +115,7 @@ function bunRegistrarWatchdogSites(file: string, text: string): Array<{ line: nu
   const source = parse(file, text);
   const testRegistrars = new Set<string>();
   const hookRegistrars = new Set<string>();
+  const defaultTimeoutRegistrars = new Set<string>();
   const namespaces = new Set<string>();
   const watchdogNames = new Set<string>(["watchdogMs"]);
   for (const stmt of source.statements) {
@@ -126,6 +130,7 @@ function bunRegistrarWatchdogSites(file: string, text: string): Array<{ line: nu
           const imported = (el.propertyName ?? el.name).text;
           if (BUN_TEST_REGISTRARS.has(imported)) testRegistrars.add(el.name.text);
           else if (BUN_HOOK_REGISTRARS.has(imported)) hookRegistrars.add(el.name.text);
+          else if (imported === BUN_DEFAULT_TIMEOUT) defaultTimeoutRegistrars.add(el.name.text);
         }
       }
     } else if (ts.isNamedImports(bindings)) {
@@ -134,7 +139,7 @@ function bunRegistrarWatchdogSites(file: string, text: string): Array<{ line: nu
       }
     }
   }
-  if (testRegistrars.size === 0 && hookRegistrars.size === 0 && namespaces.size === 0) return [];
+  if (testRegistrars.size === 0 && hookRegistrars.size === 0 && defaultTimeoutRegistrars.size === 0 && namespaces.size === 0) return [];
   const isWatchdogCall = (node: ts.Node) =>
     ts.isCallExpression(node) && ts.isIdentifier(node.expression) && watchdogNames.has(node.expression.text);
   const isScaledBinding = (id: ts.Identifier): boolean => {
@@ -158,11 +163,12 @@ function bunRegistrarWatchdogSites(file: string, text: string): Array<{ line: nu
     }
     return objectOnly ? false : exprUsesWatchdog(arg);
   };
-  const registrarOf = (expr: ts.Expression): { kind: "test" | "hook"; name: string } | undefined => {
+  const registrarOf = (expr: ts.Expression): { kind: "test" | "hook" | "defaultTimeout"; name: string } | undefined => {
     while (ts.isParenthesizedExpression(expr)) expr = expr.expression;
     if (ts.isIdentifier(expr)) {
       if (testRegistrars.has(expr.text)) return { kind: "test", name: expr.text };
       if (hookRegistrars.has(expr.text)) return { kind: "hook", name: expr.text };
+      if (defaultTimeoutRegistrars.has(expr.text)) return { kind: "defaultTimeout", name: expr.text };
       return undefined;
     }
     if (ts.isPropertyAccessExpression(expr)) {
@@ -170,6 +176,7 @@ function bunRegistrarWatchdogSites(file: string, text: string): Array<{ line: nu
         const member = expr.name.text;
         if (BUN_TEST_REGISTRARS.has(member)) return { kind: "test", name: `${expr.expression.text}.${member}` };
         if (BUN_HOOK_REGISTRARS.has(member)) return { kind: "hook", name: `${expr.expression.text}.${member}` };
+        if (member === BUN_DEFAULT_TIMEOUT) return { kind: "defaultTimeout", name: `${expr.expression.text}.${member}` };
       }
       if (BUN_TEST_MODIFIERS.has(expr.name.text)) {
         const base = registrarOf(expr.expression);
@@ -192,8 +199,10 @@ function bunRegistrarWatchdogSites(file: string, text: string): Array<{ line: nu
         if (reg.kind === "test") {
           if (node.arguments[2] && timeoutArgUsesWatchdog(node.arguments[2], false)) badArg = node.arguments[2];
           else if (node.arguments[1] && timeoutArgUsesWatchdog(node.arguments[1], true)) badArg = node.arguments[1];
-        } else if (node.arguments[1] && timeoutArgUsesWatchdog(node.arguments[1], false)) {
-          badArg = node.arguments[1];
+        } else if (reg.kind === "hook") {
+          if (node.arguments[1] && timeoutArgUsesWatchdog(node.arguments[1], false)) badArg = node.arguments[1];
+        } else if (node.arguments[0] && timeoutArgUsesWatchdog(node.arguments[0], false)) {
+          badArg = node.arguments[0];
         }
         if (badArg) found.push({ line: lineAt(text, badArg.getStart(source)), name: reg.name });
       }
@@ -451,9 +460,10 @@ export const RULES: readonly Rule[] = [
   },
   {
     id: "bun-timeout-watchdog",
-    refused: "`watchdogMs(...)` passed as a `bun:test` test or hook timeout argument (double-scaled 64x under determinism)",
-    instead: "pass the plain base duration `n`; scripts/test-deadline-preload.ts already scales Bun test/hook registrars by the determinism deadline factor",
+    refused: "`watchdogMs(...)` passed as a `bun:test` test, hook, or `setDefaultTimeout` timeout argument (double-scaled 64x under determinism)",
+    instead: "pass the plain base duration `n`; scripts/test-deadline-preload.ts already scales Bun test/hook registrars and `setDefaultTimeout` by the determinism deadline factor",
     allowed: [],
+    globs: [...SCANNED, "**/*.test.{ts,tsx}"],
     sites(text, file) {
       return bunRegistrarWatchdogSites(file, text);
     },
@@ -464,8 +474,8 @@ export function scanSource(file: string, text: string, rules: readonly Rule[] = 
   return rules.flatMap((rule) => rule.allowed.includes(file) ? [] : rule.sites(text, file).map((site) => ({ rule: rule.id, file, ...site })));
 }
 
-function testFiles(root: string): string[] {
-  return treeFiles(root, SCANNED).filter((file) => !/(^|\/)(node_modules|dist)\//.test(file));
+function testFiles(root: string, globs: readonly string[] = SCANNED): string[] {
+  return treeFiles(root, globs).filter((file) => !/(^|\/)(node_modules|dist)\//.test(file));
 }
 
 /** Shape problems in a baseline: an unknown rule, a missing reason, a duplicate, the wrong order. */
@@ -498,7 +508,31 @@ export function readBaseline(root: string): BaselineEntry[] {
 }
 
 export function scanTree(root: string, baseline: readonly BaselineEntry[] = readBaseline(root), rules: readonly Rule[] = RULES): Report {
-  const sites = testFiles(root).flatMap((file) => scanSource(file, readFileSync(resolve(root, file), "utf8"), rules));
+  const filesByGlobs = new Map<string, string[]>();
+  const contents = new Map<string, string>();
+  const readCached = (file: string): string => {
+    let text = contents.get(file);
+    if (text === undefined) {
+      text = readFileSync(resolve(root, file), "utf8");
+      contents.set(file, text);
+    }
+    return text;
+  };
+  const sites: Site[] = [];
+  for (const rule of rules) {
+    const globs = rule.globs ?? SCANNED;
+    const key = globs.join("\u0000");
+    let files = filesByGlobs.get(key);
+    if (!files) {
+      files = testFiles(root, globs);
+      filesByGlobs.set(key, files);
+    }
+    for (const file of files) {
+      if (rule.allowed.includes(file)) continue;
+      for (const site of rule.sites(readCached(file), file)) sites.push({ rule: rule.id, file, ...site });
+    }
+  }
+  sites.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.rule.localeCompare(b.rule));
   const listed = new Map(baseline.map((entry) => [`${entry.rule}\u0000${entry.file}`, entry]));
   const byEntry = new Map<string, Site[]>();
   for (const site of sites) {

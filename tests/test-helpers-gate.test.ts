@@ -292,11 +292,12 @@ describe("the tmp-path rule", () => {
 });
 
 describe("the bun-timeout-watchdog rule (#5166)", () => {
-  const BUN_IMPORT = 'import { afterAll, afterEach, beforeAll, beforeEach, it, test } from "bun:test";\nimport { watchdogMs } from "../scripts/test-deadlines";\n';
+  const BUN_IMPORT = 'import { afterAll, afterEach, beforeAll, beforeEach, it, setDefaultTimeout, test } from "bun:test";\nimport { watchdogMs } from "../scripts/test-deadlines";\n';
 
-  test("refuses positional and object-option watchdogMs timeouts on bun:test registrars and modifiers", () => {
+  test("refuses positional, object-option, and setDefaultTimeout watchdogMs timeouts on bun:test registrars and modifiers", () => {
     const src = [
       BUN_IMPORT,
+      "setDefaultTimeout(watchdogMs(45_000));",
       'test("positional", () => {}, watchdogMs(60_000));',
       'it("options third", () => {}, { timeout: watchdogMs(30_000) });',
       'test("options second", { timeout: watchdogMs(30_000) }, () => {});',
@@ -315,6 +316,7 @@ describe("the bun-timeout-watchdog rule (#5166)", () => {
     const root = tree({ "tests/double-scaled.test.ts": src });
     const findings = scanTree(root).findings;
     expect(findings.map((site) => `${site.rule}:${site.name}`), "BUN_REGISTRAR_WATCHDOG_SITES").toEqual([
+      "bun-timeout-watchdog:setDefaultTimeout",
       "bun-timeout-watchdog:test",
       "bun-timeout-watchdog:it",
       "bun-timeout-watchdog:test",
@@ -333,16 +335,26 @@ describe("the bun-timeout-watchdog rule (#5166)", () => {
     expect(gate.stderr).toContain("bun-timeout-watchdog");
   });
 
-  test("tracks aliased and namespace bun:test imports", () => {
-    const aliased = 'import { test as bunTest, beforeAll as setupAll } from "bun:test";\nimport { watchdogMs as scale } from "../scripts/test-deadlines";\nbunTest("a", () => {}, scale(10_000));\nsetupAll(() => {}, { timeout: scale(10_000) });\n';
+  test("tracks aliased and namespace bun:test imports and scans Bun test files anywhere in the tree", () => {
+    const aliased = 'import { test as bunTest, beforeAll as setupAll, setDefaultTimeout as setDefault } from "bun:test";\nimport { watchdogMs as scale } from "../scripts/test-deadlines";\nsetDefault(scale(30_000));\nbunTest("a", () => {}, scale(10_000));\nsetupAll(() => {}, { timeout: scale(10_000) });\n';
     expect(scanSource("tests/aliased.test.ts", aliased).map((s) => `${s.rule}:${s.name}`)).toEqual([
+      "bun-timeout-watchdog:setDefault",
       "bun-timeout-watchdog:bunTest",
       "bun-timeout-watchdog:setupAll",
     ]);
-    const ns = 'import * as b from "bun:test";\nb.test("a", () => {}, watchdogMs(10_000));\nb.beforeEach(() => {}, watchdogMs(5_000));\n';
+    const ns = 'import * as b from "bun:test";\nb.setDefaultTimeout(watchdogMs(30_000));\nb.test("a", () => {}, watchdogMs(10_000));\nb.beforeEach(() => {}, watchdogMs(5_000));\n';
     expect(scanSource("tests/ns.test.ts", ns).map((s) => `${s.rule}:${s.name}`)).toEqual([
+      "bun-timeout-watchdog:b.setDefaultTimeout",
       "bun-timeout-watchdog:b.test",
       "bun-timeout-watchdog:b.beforeEach",
+    ]);
+    const elsewhere = tree({
+      "scripts/native-proof/harbor.test.ts": BUN_IMPORT + 'test("native", () => {}, watchdogMs(10_000));\n',
+      "experiments/voyage.test.ts": BUN_IMPORT + "setDefaultTimeout(watchdogMs(10_000));\n",
+    });
+    expect(scanTree(elsewhere).findings.map((site) => `${site.file}:${site.rule}:${site.name}`), "SCANS_TREE_WIDE_BUN_TESTS").toEqual([
+      "experiments/voyage.test.ts:bun-timeout-watchdog:setDefaultTimeout",
+      "scripts/native-proof/harbor.test.ts:bun-timeout-watchdog:test",
     ]);
   });
 
