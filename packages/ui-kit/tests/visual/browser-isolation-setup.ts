@@ -1,4 +1,4 @@
-import { aroundAll, aroundEach, inject } from "vitest";
+import { aroundAll, aroundEach, expect, inject } from "vitest";
 import { commands } from "vitest/browser";
 import { diffAndRestoreStorage, snapshotStorage } from "./browser-isolation-helpers.ts";
 
@@ -44,7 +44,10 @@ if (mode === "full") {
   // Wrap each test file outside beforeAll/afterAll so file-level viewport, storage,
   // and reduced-motion baselines are verified after every teardown hook (#5169).
   aroundAll(async (runSuite, suite) => {
-    const fileName = suite.name;
+    const fileName =
+      typeof (suite as { name?: unknown } | undefined)?.name === "string"
+        ? (suite as { name: string }).name
+        : expect.getState().testPath ?? location.pathname;
     const baselineViewport = await commands.browserIsolationSnapshot();
     const fileLocal = snapshotStorage(localStorage);
     const fileSession = snapshotStorage(sessionStorage);

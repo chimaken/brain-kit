@@ -13,6 +13,7 @@
 import { describe, expect, test } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import axe from "axe-core";
+import type { InboxQueueItem } from "@schlessera/brain-ui-sdk/protocol";
 import { createInboxFixtureServer, type InboxFixtureServer } from "../fixtures/inbox-fixture-server.js";
 import {
   BUTTON_ROWS,
@@ -33,6 +34,7 @@ import {
   registerDurableActionsHooks,
   settle,
   thread,
+  type Device,
   type DeviceOptions,
 } from "./durable-actions-fixture.js";
 
