@@ -73,7 +73,7 @@ async function unclip(width: number) {
   const pane = host.querySelector<HTMLElement>("[data-storage-pane]");
   if (pane) pane.style.overflow = "visible";
   const tall = Math.ceil(host.getBoundingClientRect().height) + 16;
-  outer = await commands.formViewport(width, tall);
+  outer ??= await commands.formViewport(width, tall);
   await page.viewport(width, tall);
   await document.fonts.ready;
 }

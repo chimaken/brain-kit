@@ -57,6 +57,7 @@ let renderer: Root | undefined;
 let ui: BrainUiRoot | undefined;
 let host: HTMLDivElement | undefined;
 let style: HTMLStyleElement | undefined;
+let outerViewport: { width: number; height: number } | undefined;
 const originalTheme = document.documentElement.dataset.theme;
 
 beforeEach(() => {
@@ -76,6 +77,10 @@ afterEach(async () => {
   ui = undefined;
   host = undefined;
   style = undefined;
+  if (outerViewport) {
+    await commands.formViewport(outerViewport.width - 100, outerViewport.height - 120);
+    outerViewport = undefined;
+  }
   vi.unstubAllGlobals();
   if (originalTheme === undefined) delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = originalTheme;
@@ -90,7 +95,8 @@ function pointerScene() {
 
 async function mount(width: number, height: number, theme: "dark" | "light", connected = false, pages = false) {
   await page.viewport(width, height);
-  await commands.formViewport(width, height);
+  const previous = await commands.formViewport(width, height);
+  outerViewport ??= previous;
   style = document.createElement("style");
   style.textContent = await commands.formConsumerStyles();
   document.head.append(style);

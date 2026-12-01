@@ -77,6 +77,7 @@ type Scene = { ui: BrainUiRoot; host: HTMLDivElement; writes: string[]; signal: 
 
 let styles: HTMLStyleElement | undefined;
 let viewport: { width: number; height: number };
+let outerViewport: { width: number; height: number } | undefined;
 /** The size the frame was last given: a mount at the same size skips two browser round trips. */
 let sized: string | undefined;
 
@@ -89,6 +90,10 @@ beforeAll(async () => {
 afterAll(async () => {
   styles?.remove();
   await page.viewport(viewport.width, viewport.height);
+  if (outerViewport) {
+    await commands.formViewport(outerViewport.width - 100, outerViewport.height - 120);
+    outerViewport = undefined;
+  }
 });
 afterEach(async () => {
   await commands.rankTouch("touchCancel", []);
@@ -128,7 +133,8 @@ async function mount(ctx: TestContext, start: Start, opts: { width?: number; hei
   if (sized !== `${width}x${height}`) {
     sized = undefined;
     await page.viewport(width, height);
-    await commands.formViewport(width, height);
+    const previous = await commands.formViewport(width, height);
+    outerViewport ??= previous;
     sized = `${width}x${height}`;
   }
   ctx.signal.throwIfAborted();

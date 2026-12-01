@@ -28,6 +28,7 @@ declare module "vitest" {
 
 let root: Root | undefined;
 let host: HTMLDivElement | undefined;
+let outerViewport: { width: number; height: number } | undefined;
 const originalTheme = document.documentElement.dataset.theme;
 afterEach(async () => {
   await commands.rankTouch("touchCancel", []);
@@ -35,6 +36,10 @@ afterEach(async () => {
   host?.remove();
   root = undefined;
   host = undefined;
+  if (outerViewport) {
+    await commands.formViewport(outerViewport.width - 100, outerViewport.height - 120);
+    outerViewport = undefined;
+  }
   if (originalTheme === undefined) delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = originalTheme;
 });
@@ -64,7 +69,8 @@ interface Mounted {
 async function mount(opts: { width: number; height?: number; theme: string; sessions: WorkingFixture[]; pending?: number; keyboardOpen?: boolean }): Promise<Mounted> {
   const height = opts.height ?? 700;
   await page.viewport(opts.width, height);
-  await commands.formViewport(opts.width, height);
+  const previous = await commands.formViewport(opts.width, height);
+  outerViewport ??= previous;
   document.documentElement.dataset.theme = opts.theme;
   host = document.createElement("div");
   host.style.cssText = `display:flex;width:${opts.width}px;height:${height}px;background:var(--bk-color-canvas)`;
@@ -388,7 +394,8 @@ function FocusDriven(props: { sessions: WorkingSession[]; theme?: string }) {
 
 async function mountDriven(sessions: WorkingFixture[], theme: string, subtree?: string) {
   await page.viewport(320, 640);
-  await commands.formViewport(320, 640);
+  const previous = await commands.formViewport(320, 640);
+  outerViewport ??= previous;
   document.documentElement.dataset.theme = theme;
   host = document.createElement("div");
   document.body.append(host);

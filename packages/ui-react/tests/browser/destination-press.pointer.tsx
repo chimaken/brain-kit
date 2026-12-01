@@ -132,6 +132,7 @@ type Scene = { ui: BrainUiRoot; host: HTMLDivElement; width: number; signal: Abo
 
 let styles: HTMLStyleElement | undefined;
 let viewport: { width: number; height: number };
+let outerViewport: { width: number; height: number } | undefined;
 let sized: string | undefined;
 
 beforeAll(async () => {
@@ -143,6 +144,10 @@ beforeAll(async () => {
 afterAll(async () => {
   styles?.remove();
   await page.viewport(viewport.width, viewport.height);
+  if (outerViewport) {
+    await commands.formViewport(outerViewport.width - 100, outerViewport.height - 120);
+    outerViewport = undefined;
+  }
 });
 afterEach(async () => {
   await commands.htmlPreviewFixture(null);
@@ -188,7 +193,8 @@ async function mount(ctx: TestContext, start: Start, width: number, height: numb
   if (sized !== `${width}x${height}`) {
     sized = undefined;
     await page.viewport(width, height);
-    await commands.formViewport(width, height);
+    const previous = await commands.formViewport(width, height);
+    outerViewport ??= previous;
     sized = `${width}x${height}`;
   }
   ctx.signal.throwIfAborted();
