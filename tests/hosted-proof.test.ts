@@ -161,7 +161,7 @@ test("hosted global commands retain the full local inventory and real offline na
   expect(categoryCommands("unit", plan, ROOT, "1/4", 1)[0]!.argv).not.toContain(join(ROOT, "scripts/unit-workers.ts"));
   expect(() => categoryCommands("unit", plan, ROOT, "1/4", 4)).toThrow("supports 1 or 2 workers");
   expect(unit.argv.filter(arg => arg.endsWith(".test.ts")).length).toBeGreaterThan(100);
-  expect(categoryCommands("layout", plan, ROOT, "1/2").at(-1)!.argv.at(-1)).toBe("--shard=1/2");
+  expect(categoryCommands("layout", plan, ROOT, "1/3").at(-1)!.argv.at(-1)).toBe("--shard=1/3");
 });
 
 

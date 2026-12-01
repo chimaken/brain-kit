@@ -44,10 +44,9 @@ test("attributed layout refresh preserves browser costs and provenance, then bro
   const f = fixture();
   const layout = await f.refresh();
   expect(layout.seconds).toEqual({ ...f.previous.seconds,
-    "ui-react-layout::packages/ui-react/tests/browser/odysseus-1.layout.tsx": 1,
-    "ui-react-layout::packages/ui-react/tests/browser/odysseus-2.layout.tsx": 2 });
+    ...Object.fromEntries(shardNumbers("layout").map(shard => [`ui-react-layout::packages/ui-react/tests/browser/odysseus-${shard}.layout.tsx`, shard])) });
   expect(layout.measurements?.browser).toEqual(f.previous.measurement);
-  expect(layout.measurements?.layout).toMatchObject({ run: 42, attempt: 1, jobs: [1, 2], checkout: sha, tree, parents: [parent], image });
+  expect(layout.measurements?.layout).toMatchObject({ run: 42, attempt: 1, jobs: shardNumbers("layout"), checkout: sha, tree, parents: [parent], image });
   const browser = fixture("browser");
   const refreshed = await refreshBrowserCosts("browser", 42, 1, layout, image, browser.api);
   expect(refreshed.seconds["ui-react-layout::packages/ui-react/tests/browser/odysseus-1.layout.tsx"]).toBe(1);
@@ -68,7 +67,7 @@ for (const [name, corrupt] of [
   ["wrong attempt", f => { f.run.run_attempt = 2; }],
   ["failed run", f => { f.run.conclusion = "failure"; }],
   ["unfinished run", f => { f.run.status = "in_progress"; }],
-  ["incomplete job page", f => { f.page.total_count = 3; }],
+  ["incomplete job page", f => { f.page.total_count = PROOF_SHARDS.layout + 1; }],
   ["wrong job run", f => { f.jobs[0]!.run_id = 43; }],
   ["wrong job head", f => { f.jobs[0]!.head_sha = parent; }],
   ["missing shard", f => { f.jobs[1]!.name = "browser (2)"; }],
@@ -83,8 +82,8 @@ for (const [name, corrupt] of [
   ["missing timing", f => { f.logs[1] = f.logs[1]!.replace("✓", "x"); }],
   ["wrong domain", f => { f.logs[1] = f.logs[1]!.replace("✓ ui-react-layout", "✓ visual"); }],
   ["duplicate spec", f => { f.logs[1] = f.logs[1]!.replace("odysseus-2", "odysseus-1"); }],
-  ["wrong shard", f => { f.logs[1] = f.logs[1]!.replace("shard 2/2", "shard 1/2"); }],
-  ["incomplete inventory", f => { f.logs[1] = f.logs[1]!.replace("1/2 specs", "1/3 specs"); }],
+  ["wrong shard", f => { f.logs[1] = f.logs[1]!.replace(`shard 2/${PROOF_SHARDS.layout}`, `shard 1/${PROOF_SHARDS.layout}`); }],
+  ["incomplete inventory", f => { f.logs[1] = f.logs[1]!.replace(`1/${PROOF_SHARDS.layout} specs`, `1/${PROOF_SHARDS.layout + 1} specs`); }],
 ] satisfies [string, (f: ReturnType<typeof fixture>) => void][]) test(`refresh refuses ${name} attribution`, async () => {
   const f = fixture(); corrupt(f);
   await expect(f.refresh()).rejects.toThrow();

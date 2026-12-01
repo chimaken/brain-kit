@@ -523,7 +523,7 @@ After cheap gates, packaging, strict verification, unit shards, runtime probes,
 browser shards, layout shards, a separate endurance job and captures start independently.
 There are four measured-cost unit partitions
 ([eight on ready confirmation and draft heavy feedback](#eight-unit-partitions-for-ready-confirmation)),
-three browser and two layout partitions
+three browser and three layout partitions (raised from two layout partitions by the 2026-12-01 ruling on [#5177](https://github.com/schlessera/brain-kit/issues/5177))
 (`PROOF_SHARDS`, `scripts/proof-shards.ts`, which the workflow guard matches against the matrices),
 with full coverage assertions and original per-browser file concurrency bounds.
 The first two-unit-partition hosted run reached its 20-minute budgets while
@@ -1829,8 +1829,8 @@ a measurement of eight.
 
 **What does not change.** Every selected file still runs exactly once. The
 two-process queue inside a partition, the 12-minute setup, 30-minute proof and
-45-minute job limits, every per-test deadline, the browser and layout shard
-counts and the weight table are unchanged. No test leaves the pre-merge unit
+45-minute job limits, every per-test deadline, the browser shard count
+and the weight table are unchanged (the layout shard count later rose from two to three under the 2026-12-01 ruling on [#5177](https://github.com/schlessera/brain-kit/issues/5177)). No test leaves the pre-merge unit
 tier.
 
 **Known costs.** A confirmation uses eight unit runners instead of four, and
