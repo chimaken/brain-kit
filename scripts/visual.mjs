@@ -47,7 +47,7 @@ import { delimiter, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ensureWorkspaceLease } from "./workspace-lease.mjs";
 import { prepareDiagramExportSource } from "./prepare-diagram-export-source.mjs";
-import { prepareDiagramNativeArtifacts, diagramProducerImageIdentity } from "./diagram-export-producer.mjs";
+import { selectDiagramExportProjects, prepareDiagramNativeArtifacts, diagramProducerImageIdentity } from "./diagram-export-producer.mjs";
 
 /** The pin. Must equal the `playwright` devDependency in `packages/ui-kit`, the
  * pinned offline browser image used by local proof, and D10. */
@@ -181,11 +181,18 @@ const bunExecutable = (process.env.PATH ?? "").split(delimiter).map(dir => resol
 });
 if (!bunExecutable) throw new Error("Bun is required for offline server fixtures");
 const scratch = tmpdir();
-// Each native invocation materializes these tracked inputs in its own state.
+// Each native invocation materializes these tracked inputs in its own state,
+// gated on whether this shard/filter/repeat-plan actually executes
+// diagrams-export.layout.tsx (#5181).
 let nativePrepared;
 if (projects.some(project => project.startsWith("diagrams-"))) {
-  prepareDiagramExportSource(REPO, argv.includes("--proof-report"));
-  nativePrepared = prepareDiagramNativeArtifacts(REPO, projects);
+  const diagramProjects = await selectDiagramExportProjects(REPO, projects, { shardArg, filters, repeatPlan });
+  if (diagramProjects.length) {
+    prepareDiagramExportSource(REPO, argv.includes("--proof-report"));
+    nativePrepared = prepareDiagramNativeArtifacts(REPO, diagramProjects);
+  } else {
+    console.log(`Skipping native diagram producer: no diagrams-export.layout.tsx spec selected (${[shardArg, repeatPlan ? `--repeat-plan=${repeatPlan}` : undefined, ...filters.map(f => `--filter=${f}`)].filter(Boolean).join(" ") || "selection"}).`);
+  }
 }
 // Worktree .git indirection points outside the container mount. Capture on the
 // host and check again after exit; the reporter must not guess an identity.

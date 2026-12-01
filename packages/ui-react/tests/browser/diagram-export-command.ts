@@ -9,16 +9,42 @@ import {chromium,type Page} from "playwright";
 import type {BrowserCommand} from "vitest/node";
 /** Actual optional-renderer CLI in the pinned offline browser environment. */
 export const diagramFontStyles:BrowserCommand<[],string>=async()=>diagramFontCss();
+const ALLOWED_DIAGRAM_ENGINES = new Set(["chromium", "webkit"]);
+
+/** Verify the shared Chromium producer receipt and release artifacts fail-closed (#5181). */
+export function verifySharedDiagramProducerReceipt(prepared: string, session: string | undefined, engine: string, checkout?: string) {
+ assert(typeof session === "string" && /^[a-f0-9-]{36}$/.test(session), "NATIVE_EXPORT_OWNED_PREPARATION_SESSION");
+ const receipt = JSON.parse(readFileSync(resolve(prepared, "producer.json"), "utf8"));
+ assert.equal(receipt.session, session, "NATIVE_EXPORT_PRODUCER_SESSION");
+ assert.equal(receipt.version, 2, "NATIVE_EXPORT_PRODUCER_RECEIPT");
+ assert.equal(receipt.producer, "chromium", "NATIVE_EXPORT_PRODUCER_BROWSER");
+ assert(
+  Array.isArray(receipt.engines) &&
+   receipt.engines.length > 0 &&
+   receipt.engines.every((item: unknown) => typeof item === "string" && ALLOWED_DIAGRAM_ENGINES.has(item)) &&
+   receipt.engines.includes(engine),
+  "NATIVE_EXPORT_PRODUCER_ENGINE",
+ );
+ if (checkout !== undefined) assert.equal(receipt.checkout, checkout, "NATIVE_EXPORT_ACTUAL_CHECKOUT");
+ const releaseBytes: Record<string, Buffer> = {};
+ for (const format of ["svg", "png", "pdf"]) {
+  const name = `release.${format}`;
+  const bytes = readFileSync(resolve(prepared, name));
+  assert.equal(createHash("sha256").update(bytes).digest("hex"), receipt.files?.[name], "NATIVE_EXPORT_ARTIFACT_CHANGED");
+  releaseBytes[name] = bytes;
+ }
+ return { receipt, releaseBytes };
+}
+
 export const diagramArtifact:BrowserCommand<[],unknown>=async(ctx)=>{
- const repo=resolve("../.."),base=resolve(repo,"tmp/diagram-export-proof",ctx.context.browser()!.browserType().name());
+ const repo=resolve("../.."),engine=ctx.context.browser()!.browserType().name(),base=resolve(repo,"tmp/diagram-export-proof",engine);
  mkdirSync(base,{recursive:true});
- const session=process.env.BRAIN_NATIVE_DIAGRAM_PREPARED;assert(typeof session==="string"&&/^[a-f0-9-]{36}$/.test(session),"NATIVE_EXPORT_OWNED_PREPARATION_SESSION");
- const directory=mkdtempSync(join(base,"native-")),engine=ctx.context.browser()!.browserType().name(),prepared=resolve(repo,"tmp/diagram-export-native-prepared",session,engine);
- const receipt=JSON.parse(readFileSync(resolve(prepared,"producer.json"),"utf8"));
- assert.equal(receipt.session,session,"NATIVE_EXPORT_PRODUCER_SESSION");assert.equal(receipt.version,1,"NATIVE_EXPORT_PRODUCER_RECEIPT");assert.equal(receipt.engine,engine,"NATIVE_EXPORT_PRODUCER_ENGINE");
+ const session=process.env.BRAIN_NATIVE_DIAGRAM_PREPARED;
  const checkout=process.env.BRAIN_PROOF_CASE_CHECKOUT?JSON.parse(process.env.BRAIN_PROOF_CASE_CHECKOUT).sha:undefined;
- if(checkout!==undefined)assert.equal(receipt.checkout,checkout,"NATIVE_EXPORT_ACTUAL_CHECKOUT");
- for(const format of ["svg","png","pdf"]){const name=`release.${format}`,bytes=readFileSync(resolve(prepared,name));assert.equal(createHash("sha256").update(bytes).digest("hex"),receipt.files[name],"NATIVE_EXPORT_ARTIFACT_CHANGED");writeFileSync(resolve(directory,name),bytes);}
+ const prepared=resolve(repo,"tmp/diagram-export-native-prepared",typeof session==="string"?session:"","shared");
+ const {receipt,releaseBytes}=verifySharedDiagramProducerReceipt(prepared,session,engine,checkout);
+ const directory=mkdtempSync(join(base,"native-"));
+ for(const format of ["svg","png","pdf"]){const name=`release.${format}`;writeFileSync(resolve(directory,name),releaseBytes[name]!);}
  const artifacts=receipt.artifacts as {format:string;bytes:number;pixelEquivalent?:boolean}[];
  const svg=readFileSync(resolve(directory,"release.svg"),"utf8"),width=Number(/width="([0-9.]+)"/.exec(svg)![1]),height=Number(/height="([0-9.]+)"/.exec(svg)![1]);
  const browser=await chromium.launch({headless:true,executablePath:chromium.executablePath(),args:["--disable-gpu",...fullRasterChromiumArgs]});const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:2});const page=await context.newPage();const replay=await zeroRequestReplay(page);

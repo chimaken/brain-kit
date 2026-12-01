@@ -5,7 +5,6 @@ import { dirname, join, resolve } from "node:path";
 import { runUnitWorkers } from "../scripts/unit-workers";
 import { buildWorkQueue, startWorkQueueServer } from "../scripts/unit-queue-worker";
 import { validateChangedUnitReports, validateUnitReports } from "../scripts/unit-proof-report";
-import { watchdogMs } from "../scripts/test-deadlines";
 import { changedSelection, timingSeed } from "../scripts/changed-unit-worker";
 import { localUnitWorkerCount } from "../scripts/unit-workers";
 import { unitInputKey } from "../scripts/unit-worker-inputs";
@@ -298,7 +297,7 @@ test("changed selections with only ordinary files merge successfully and keep wh
       expect(validateUnitReports(empty ? [] : [ordinary], xml, timings, empty).tests).toBe(empty ? 0 : 1);
     }
   } finally { rmSync(root, { recursive: true, force: true }); rmSync(root + "-output.log", { force: true }); }
-}, watchdogMs(60_000));
+}, 60_000);
 
 test("buildWorkQueue orders heavy/unweighted files first, packs lightweight reviewed files, and separates batch kinds (#5182)", () => {
   const files = [
@@ -428,4 +427,4 @@ test("fast file ${i}", async () => {
     rmSync(w1.root, { recursive: true, force: true });
     rmSync(w2.root, { recursive: true, force: true });
   }
-}, watchdogMs(60_000));
+}, 60_000);

@@ -1059,9 +1059,13 @@ Screenshot evidence includes kit, consumer and repository-root attachment
 directories. Hygiene commands keep their local scratch captures and retain the
 same bytes in separate `tmp/hygiene-proof/capture-*` directories for the layout
 artifact. Browser artifacts also retain exactly the prepared native diagram
-`release.svg/png/pdf`, `origin.svg/png/pdf` and `producer.json` files under each
-preparation session and engine. This preserves the producer's checkout,
-source, installation and runtime identity even if a later browser case fails.
+`release.svg/png/pdf`, `origin.svg/png/pdf` and version 2 shared-producer
+`producer.json` files under `<session>/shared/`
+(`tmp/diagram-export-native-prepared/<session>/shared/`) whenever the shard
+executes `diagrams-export.layout.tsx` (#5181; shards proven to own zero
+diagram-export specs omit producer preparation). This preserves the producer's
+checkout, source, installation, covered browser engines, and runtime identity
+even if a later browser case fails.
 
 The other consumer screenshot destinations have these explicit boundaries:
 

@@ -23,7 +23,6 @@ import { runWorkerStepsSync } from "../src/server/worker-steps";
 import { MaintenanceTempBusyError, reserveMaintenanceTemp } from "../src/server/maintenance-temp-budget";
 import { resolveMaintenanceTempLimits } from "../src/server/worker-state-limits";
 import { createFixtureWorkerStartupView } from "./helpers/worker-startup-view-fixture";
-import { watchdogMs } from "../../../scripts/test-deadlines.js";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const BUN = realpathSync(process.execPath);
@@ -82,7 +81,7 @@ describe("every launch function refuses an exposure before its payload and relea
     const clean = await runMaintenanceWorker(maintenance(f, [f.markers]));
     expect(clean.exitCode, clean.stderr).toBe(0);
     expect(f.ran(), "L2_CLEAN_LAUNCH_RUNS_NO_RESTART").toBe(1);
-  }, watchdogMs(60_000));
+  }, 60_000);
 
 
   test("L2: a state directory under a restored credentialed HOME refuses the credentialed launch", async () => {
@@ -92,13 +91,13 @@ describe("every launch function refuses an exposure before its payload and relea
     expect(f.ran()).toBe(0);
     // The same layout in a credential-free launch never shows the home.
     expect((await runMaintenanceWorker(maintenance(f, [f.markers]))).exitCode, "L2_CREDENTIAL_FREE_HOME_HIDDEN").toBe(0);
-  }, watchdogMs(60_000));
+  }, 60_000);
 
   test("L2: a state root under the server's /tmp is hidden by the worker's private /tmp", async () => {
     const f = await fixture({ stateUnder: "tmp" });
     expect((await runMaintenanceWorker(maintenance(f, [f.markers]))).exitCode, "PRIVATE_TMP_HIDES_STATE").toBe(0);
     expect(f.ran()).toBe(1);
-  }, watchdogMs(60_000));
+  }, 60_000);
 
   for (const profile of ["strict", "governed"] as const) test(`L1: ${profile} agent worker, synchronous and asynchronous`, async () => {
     const f = await fixture();
@@ -116,7 +115,7 @@ describe("every launch function refuses an exposure before its payload and relea
     const [stderr, code] = await Promise.all([streamText(worker.stderr), worker.exited, streamText(worker.stdout)]);
     expect(code, stderr).toBe(0);
     expect(f.ran(), `L1_${profile}_CLEAN_LAUNCH_RUNS`).toBe(1);
-  }, watchdogMs(60_000));
+  }, 60_000);
 
   test("L1: a no-profile worker sees the host unmasked, so a registered root there is refused", async () => {
     const f = await fixture();
@@ -126,7 +125,7 @@ describe("every launch function refuses an exposure before its payload and relea
     f.setRoots([{ setting: "turn journal", path: join(f.root, "not-created-yet") }]);
     const worker = launchAgentWorker({ brainPath: f.brain, startupView: f.view(), env: {}, command: f.payload });
     expect(await worker.exited, "ABSENT_ROOT_NOT_JUDGED").toBe(0);
-  }, watchdogMs(60_000));
+  }, 60_000);
 });
 
 describe("synchronous maintenance is not qualified; it walks (#4301 path O5, #5026)", () => {
@@ -138,7 +137,7 @@ describe("synchronous maintenance is not qualified; it walks (#4301 path O5, #50
     await f.settle();
     expect(f.ran(), "L3_PAYLOAD_RAN").toBe(1);
     expect(unqualifiedLaunches(), "L3_COUNTED_UNQUALIFIED").toMatchObject({ count: before + 1, last: { site: "synchronous-maintenance", brain: realpathSync(f.brain) } });
-  }, watchdogMs(60_000));
+  }, 60_000);
 
   test("F42: a synchronous launch runs the registered walk itself and refuses with its typed reason; the payload never runs", async () => {
     const f = await fixture();
@@ -148,7 +147,7 @@ describe("synchronous maintenance is not qualified; it walks (#4301 path O5, #50
     expect(privateStateRefusalOf(refused)?.reason, `F42_SYNC_WALK_REFUSES: ${refused}`).toBe("private_state_in_brain");
     await f.settle();
     expect(f.ran(), "F42_PAYLOAD_NEVER_RAN").toBe(0);
-  }, watchdogMs(60_000));
+  }, 60_000);
 
   describe("an admission's one-shot walk receipt (#4973 r7)", () => {
     const counted = (f: Fixture) => { let walks = 0; f.duringWalk(() => { walks++; }); return () => walks; };
@@ -168,7 +167,7 @@ describe("synchronous maintenance is not qualified; it walks (#4301 path O5, #50
       expect(unqualifiedLaunches().count, "REDEEMED_LAUNCH_STILL_COUNTED").toBe(before + 1);
       expect(launch(f, view)).toBe(0);
       expect(walks(), "SECOND_REDEMPTION_WALKS").toBe(3);
-    }, watchdogMs(60_000));
+    }, 60_000);
 
     test("a refusing walk mints nothing and throws its typed refusal", async () => {
       const f = await fixture();
@@ -178,7 +177,7 @@ describe("synchronous maintenance is not qualified; it walks (#4301 path O5, #50
       let refused: unknown;
       try { launch(f, view); } catch (error) { refused = error; }
       expect(privateStateRefusalOf(refused)?.reason, "NO_RECEIPT_AFTER_A_REFUSAL").toBe("private_state_in_brain");
-    }, watchdogMs(60_000));
+    }, 60_000);
 
     /** Two plain brains with no fixture layout: registration order is the test's own. */
     const brains = () => {
@@ -262,7 +261,7 @@ describe("synchronous maintenance is not qualified; it walks (#4301 path O5, #50
       const afterMint = walks();
       expect(launch(f, changed)).toBe(0);
       expect({ walks: walks() - afterMint, extra }, "CHANGED_REGISTRATION_WALKS").toEqual({ walks: 1, extra: 1 });
-    }, watchdogMs(60_000));
+    }, 60_000);
 
     test("a receipt names its brain: the same layouts registered for another brain still walk there", () => {
       const root = mkdtempSync(join(tmpdir(), "odysseus-receipt-")); cleanups.push(() => rmSync(root, { recursive: true, force: true }));
@@ -289,7 +288,7 @@ describe("synchronous maintenance is not qualified; it walks (#4301 path O5, #50
       held.release();
       expect(runMaintenanceWorkerSync({ ...maintenance(f, [f.markers]), startupView: view, tempLimits, tempDomain: { statePath: join(f.root, "ui.db") } }).exitCode).toBe(0);
       expect(walks(), "RETRY_AFTER_WAIT_WALKS").toBe(minted + 1);
-    }, watchdogMs(60_000));
+    }, 60_000);
   });
 
   test("F50: every synchronous launch for a brain with a layout is counted, masked or not", async () => {
@@ -297,7 +296,7 @@ describe("synchronous maintenance is not qualified; it walks (#4301 path O5, #50
     const before = unqualifiedLaunches().count;
     expect(runMaintenanceWorkerSync(maintenance(f, [f.markers])).exitCode).toBe(0);
     expect(unqualifiedLaunches(), "F50_UNMASKED_SYNC_COUNTED").toMatchObject({ count: before + 1, last: { site: "synchronous-maintenance" } });
-  }, watchdogMs(60_000));
+  }, 60_000);
 
   test("F51: synchronous maintenance carries no namespace seal; a qualified launch does", async () => {
     const f = await fixture();
@@ -306,7 +305,7 @@ describe("synchronous maintenance is not qualified; it walks (#4301 path O5, #50
     expect(sync.exitCode, sync.stderr).toBe(0);
     expect(sync.stdout, "F51_SYNC_HAS_NO_SEAL").not.toContain(WORKER_NAMESPACE_SEAL);
     expect((await runMaintenanceWorker({ ...maintenance(f, [f.markers]), command: table })).stdout, "F51_QUALIFIED_HAS_THE_SEAL").toContain(WORKER_NAMESPACE_SEAL);
-  }, watchdogMs(60_000));
+  }, 60_000);
 });
 
 describe("ownership rule on a shared-UID host (A17)", () => {
@@ -314,7 +313,7 @@ describe("ownership rule on a shared-UID host (A17)", () => {
     const f = await fixture();
     chmodSync(f.state, 0o700);
     expect(isExposure(await runMaintenanceWorker(maintenance(f, [f.markers, f.state])).catch(error => error)), "SHARED_UID_OWNER_ONLY_REFUSED").toBe(true);
-  }, watchdogMs(60_000));
+  }, 60_000);
 });
 
 describe("an unknown layout runs the walk at the launch (A12)", () => {
@@ -333,7 +332,7 @@ describe("an unknown layout runs the walk at the launch (A12)", () => {
     expect(sync instanceof WorkerPrivateStateError && sync.reason, "UNKNOWN_WALK_REFUSAL_L1").toBe("private_state_in_brain");
     await f.settle();
     expect(f.ran()).toBe(1);
-  }, watchdogMs(60_000));
+  }, 60_000);
 
   test("private paths declared for a brain with no registered layout run unqualified: a backend's own credential masks", async () => {
     const f = await fixture();
@@ -352,14 +351,14 @@ describe("an unknown layout runs the walk at the launch (A12)", () => {
     const unmasked = await runMaintenanceWorker({ ...maintenance(f, [f.markers]), brainPath: other, startupView: view2 });
     expect(unmasked.exitCode).toBe(0);
     expect(unqualifiedLaunches().count, "UNMASKED_LAUNCH_NOT_RECORDED").toBe(before + 1);
-  }, watchdogMs(60_000));
+  }, 60_000);
 });
 
 describe("the fixed probes are not qualified (A14)", () => {
   test("with a registered root live in the no-profile envelope, the worker-host probe passes", async () => {
     const f = await fixture();
     expect(probeWorkerHost(f.brain), "PROBE_NOT_QUALIFIED").toMatchObject({ ok: true });
-  }, watchdogMs(60_000));
+  }, 60_000);
 });
 
 describe("qualification never judges an incomplete table (A25)", () => {
@@ -387,13 +386,13 @@ describe("qualification never judges an incomplete table (A25)", () => {
     const served = injected(reads);
     expect(runWorkerStepsSync(qualifyWorkerNamespaceSteps(424242, f.brain, Date.now() + 5_000, { site: "maintenance", masked: true })), "RELEASED_ON_COMPLETE").toEqual({ result: "hidden" });
     expect(served(), "JUDGED_ONLY_THE_FOURTH_READ").toBe(4);
-  }, watchdogMs(30_000));
+  }, 30_000);
   test("a stacked root repeated to the deadline is unknown: the walk decides", async () => {
     const f = await fixture();
     injected(reads.slice(0, 3));
     expect(runWorkerStepsSync(qualifyWorkerNamespaceSteps(424242, f.brain, Date.now() + 200, { site: "maintenance", masked: true })), "STACKED_TO_DEADLINE_UNKNOWN").toEqual({ result: "namespace_unverified" });
     expect(f.events.at(-1)).toMatchObject({ kind: "namespace_unverified", cause: "the sandbox's mount table was not complete in time" });
-  }, watchdogMs(30_000));
+  }, 30_000);
   test("F45: state roots are observed against the final table, never before it", async () => {
     const f = await fixture();
     const served = injected(reads);
@@ -401,7 +400,7 @@ describe("qualification never judges an incomplete table (A25)", () => {
     cleanups.push(registerWorkerPrivateState(f.brain, { roots: () => { observedAt = served(); return []; }, walk: () => undefined }));
     runWorkerStepsSync(qualifyWorkerNamespaceSteps(424242, f.brain, Date.now() + 5_000, { site: "maintenance", masked: true }));
     expect(observedAt, "F45_ROOTS_OBSERVED_AFTER_THE_FINAL_TABLE").toBe(4);
-  }, watchdogMs(30_000));
+  }, 30_000);
   test("F46: the caller's abort or deadline ends the mount-table wait at once and skips the walk", async () => {
     const f = await fixture();
     injected(reads.slice(0, 3));
@@ -413,7 +412,7 @@ describe("qualification never judges an incomplete table (A25)", () => {
       .toThrow(WorkerQualificationInterrupted);
     expect(performance.now() - started, "F46_INTERRUPTION_IS_PROMPT").toBeLessThan(2_000);
     expect(walked, "F46_NO_WALK_AFTER_INTERRUPTION").toBe(false);
-  }, watchdogMs(30_000));
+  }, 30_000);
   test("F46: an L2 launch whose mount table never completes keeps its caller's timeout and abort results, promptly", async () => {
     const f = await fixture();
     const real = fs.readFileSync;
@@ -433,7 +432,7 @@ describe("qualification never judges an incomplete table (A25)", () => {
     expect(aborted, "F46_ABORT_REASON_KEPT").toEqual({ error: "Penelope recalls the ship" });
     expect(performance.now() - started, "F46_ABORT_IS_PROMPT").toBeLessThan(3_000);
     expect(f.ran(), "F46_PAYLOAD_NEVER_RAN").toBe(0);
-  }, watchdogMs(60_000));
+  }, 60_000);
 });
 
 describe("resolveMount equals the kernel in a real sandbox (A8)", () => {
@@ -453,7 +452,7 @@ describe("resolveMount equals the kernel in a real sandbox (A8)", () => {
       expect("row" in reached ? reached.row.id : reached.ambiguous, `RESOLVE_EQUALS_KERNEL ${name}`).toBe(ids[name]!);
     }
     expect(Object.values(ids).filter(id => typeof id === "number").length).toBeGreaterThanOrEqual(6);
-  }, watchdogMs(60_000));
+  }, 60_000);
 });
 
 /** Count start-gate releases of every launch in this test. */
@@ -481,7 +480,7 @@ describe("review round 1: the start gate never releases a launch its caller gave
     expect(released(), "G3B_NEVER_RELEASED").toBe(0);
     await f.settle();
     expect(f.ran()).toBe(0);
-  }, watchdogMs(60_000));
+  }, 60_000);
 
 });
 
@@ -526,7 +525,7 @@ describe("review round 2 (#4301)", () => {
     const refused = await runMaintenanceWorker(maintenance(f, [f.markers, state])).catch(error => error);
     expect(isExposure(refused), `F16_KERNEL_ORDER_ROOT_REFUSED: ${refused}`).toBe(true);
     expect(f.ran()).toBe(0);
-  }, watchdogMs(60_000));
+  }, 60_000);
 
   test("F35: an agent launch named through a link then `..` finds the layout registered under the same name", async () => {
     const f = await fixture();
@@ -541,7 +540,7 @@ describe("review round 2 (#4301)", () => {
     const worker = launchAgentWorker({ brainPath: named, startupView: f.view(), env: {}, command: ["/bin/sh", "-c", "exit 0"] });
     await worker.exited;
     expect(consulted, "F35_SAME_NAME_FINDS_THE_LAYOUT").toBeGreaterThan(0);
-  }, watchdogMs(60_000));
+  }, 60_000);
 
   test("F43: the sandbox binds the brain the kernel resolves, the one qualification and the registry name", async () => {
     const f = await fixture();
@@ -552,7 +551,7 @@ describe("review round 2 (#4301)", () => {
     const { payload } = workerBootstrap({ brainPath: named, command: ["/bin/true"], env: {} });
     const chdir = payload.argv[payload.argv.indexOf("--chdir") + 1];
     expect(chdir, "F43_SANDBOX_BRAIN_IS_THE_KERNELS").toBe(kernelRealpath(named));
-  }, watchdogMs(60_000));
+  }, 60_000);
 
   test("F25: with no host log listening, a skipped masked launch writes one stderr line per site and brain", async () => {
     const f = await fixture();
@@ -568,5 +567,5 @@ describe("review round 2 (#4301)", () => {
       expect((await runMaintenanceWorker({ ...maintenance(f, [f.markers]), brainPath: other, startupView: view, maskPaths: [join(f.root, "state")] })).exitCode).toBe(0);
     }
     expect(lines.map(line => JSON.parse(line)), "F25_ONE_LINE_PER_SITE_AND_BRAIN").toEqual([expect.objectContaining({ kind: "worker_launch_unqualified", site: "maintenance", brain: realpathSync(other) })]);
-  }, watchdogMs(60_000));
+  }, 60_000);
 });

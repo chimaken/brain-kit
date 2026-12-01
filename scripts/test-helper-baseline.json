@@ -1525,12 +1525,6 @@
   },
   {
     "rule": "polling-helper",
-    "file": "packages/ui-server/tests/hygiene-review.test.ts",
-    "count": 2,
-    "reason": "existing attempt-count sleep loop; convert to until() or watchdogMs when touched (#5168)"
-  },
-  {
-    "rule": "polling-helper",
     "file": "packages/ui-server/tests/inbox-budget.test.ts",
     "count": 1,
     "reason": "follow-up slice of #4835: the ui-server tests outside ws-*.test.ts, deadline loops the structural match found (#5045)"
