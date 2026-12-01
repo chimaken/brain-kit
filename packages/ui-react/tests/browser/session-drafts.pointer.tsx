@@ -178,6 +178,7 @@ afterAll(async () => {
 afterEach(async () => {
   await commands.rankTouch("touchCancel", []);
   document.documentElement.dataset.theme = "dark";
+  localStorage.removeItem("brain-ui:notice-client");
   vi.unstubAllGlobals();
 });
 
@@ -768,13 +769,15 @@ test("share actions have names, pointer targets, focus rings and busy state", as
   host.style.cssText = "padding:16px;background:var(--bk-color-canvas)";
   document.body.append(host);
   const renderer = createRoot(host);
-  ctx.onTestFinished(() => {
+  ctx.onTestFinished(async () => {
     flushSync(() => renderer.unmount());
+    await ui.localWork?.restoring();
     ui.dispose();
     host.remove();
     for (const key of Object.keys(localStorage)) {
       if (key.startsWith(`${account}:`)) localStorage.removeItem(key);
     }
+    sessionStorage.removeItem(`brain-ui:work-tab:root:${account}`);
   });
   const form = new FormData(); form.set("text", "Inspect the raft lashings.");
   const received = await handleShareTargetRequest(new Request(`${location.origin}/share-target`, { method: "POST", body: form }));

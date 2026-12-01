@@ -356,48 +356,58 @@ test("later file observes auto-restored baseline viewport", async () => {
 
 describe("vitest browser project isolation configuration (#5169)", () => {
   test("every project wires browser-isolation-setup, commands, and matching reduced-motion baseline", async () => {
+    const previousTelemetry = process.env.STORYBOOK_DISABLE_TELEMETRY;
+    const previousWarning = process.env.VITE_CONFIG_NATIVE_IGNORE_WARNING;
+    process.env.STORYBOOK_DISABLE_TELEMETRY = "1";
     process.env.VITE_CONFIG_NATIVE_IGNORE_WARNING = "true";
     const uiKitRoot = path.resolve(import.meta.dir, "..");
-    const vitest = await createVitest("test", {
-      config: path.join(uiKitRoot, "vitest.config.ts"),
-      root: uiKitRoot,
-      run: true,
-    });
     try {
-      expect(vitest.projects.length).toBeGreaterThan(0);
-      for (const project of vitest.projects) {
-        const config = project.config;
-        const setupNames = config.setupFiles.map((file) => path.basename(file));
-        expect(setupNames, `${project.name} includes browser-isolation-setup.ts`).toContain(
-          "browser-isolation-setup.ts",
-        );
-        const commands = config.browser?.commands ?? {};
-        expect(commands.browserIsolationSnapshot, `${project.name} registers browserIsolationSnapshot`).toBeDefined();
-        expect(
-          commands.browserIsolationCheckViewport,
-          `${project.name} registers browserIsolationCheckViewport`,
-        ).toBeDefined();
-        expect(
-          commands.browserIsolationRestoreMotion,
-          `${project.name} registers browserIsolationRestoreMotion`,
-        ).toBeDefined();
+      const vitest = await createVitest("test", {
+        config: path.join(uiKitRoot, "vitest.config.ts"),
+        root: uiKitRoot,
+        run: true,
+      });
+      try {
+        expect(vitest.projects.length).toBeGreaterThan(0);
+        for (const project of vitest.projects) {
+          const config = project.config;
+          const setupNames = config.setupFiles.map((file) => path.basename(file));
+          expect(setupNames, `${project.name} includes browser-isolation-setup.ts`).toContain(
+            "browser-isolation-setup.ts",
+          );
+          const commands = config.browser?.commands ?? {};
+          expect(commands.browserIsolationSnapshot, `${project.name} registers browserIsolationSnapshot`).toBeDefined();
+          expect(
+            commands.browserIsolationCheckViewport,
+            `${project.name} registers browserIsolationCheckViewport`,
+          ).toBeDefined();
+          expect(
+            commands.browserIsolationRestoreMotion,
+            `${project.name} registers browserIsolationRestoreMotion`,
+          ).toBeDefined();
 
-        const isStory = project.name.startsWith("storybook");
-        expect(config.provide.browserIsolation, `${project.name} browserIsolation mode`).toBe(
-          isStory ? "stories" : "full",
-        );
+          const isStory = project.name.startsWith("storybook");
+          expect(config.provide.browserIsolation, `${project.name} browserIsolation mode`).toBe(
+            isStory ? "stories" : "full",
+          );
 
-        const providerOptions = config.browser?.provider?.options as
-          | { contextOptions?: { reducedMotion?: "reduce" | "no-preference" } }
-          | undefined;
-        const expectedMotion = providerOptions?.contextOptions?.reducedMotion ?? "no-preference";
-        expect(
-          config.provide.expectedReducedMotion,
-          `${project.name} expectedReducedMotion matches contextOptions.reducedMotion`,
-        ).toBe(expectedMotion);
+          const providerOptions = config.browser?.provider?.options as
+            | { contextOptions?: { reducedMotion?: "reduce" | "no-preference" } }
+            | undefined;
+          const expectedMotion = providerOptions?.contextOptions?.reducedMotion ?? "no-preference";
+          expect(
+            config.provide.expectedReducedMotion,
+            `${project.name} expectedReducedMotion matches contextOptions.reducedMotion`,
+          ).toBe(expectedMotion);
+        }
+      } finally {
+        await vitest.close();
       }
     } finally {
-      await vitest.close();
+      if (previousTelemetry === undefined) delete process.env.STORYBOOK_DISABLE_TELEMETRY;
+      else process.env.STORYBOOK_DISABLE_TELEMETRY = previousTelemetry;
+      if (previousWarning === undefined) delete process.env.VITE_CONFIG_NATIVE_IGNORE_WARNING;
+      else process.env.VITE_CONFIG_NATIVE_IGNORE_WARNING = previousWarning;
     }
   });
 });

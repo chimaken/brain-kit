@@ -82,6 +82,7 @@ afterEach(async () => {
     outerViewport = undefined;
   }
   vi.unstubAllGlobals();
+  localStorage.removeItem("brain-ui:notice-client");
   if (originalTheme === undefined) delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = originalTheme;
 });

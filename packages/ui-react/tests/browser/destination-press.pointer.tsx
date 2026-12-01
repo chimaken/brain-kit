@@ -154,6 +154,7 @@ afterEach(async () => {
   await commands.rankTouch("touchCancel", []);
   document.documentElement.dataset.theme = "dark";
   history.replaceState(null, "", location.pathname + location.search);
+  localStorage.removeItem("brain-ui:notice-client");
   vi.unstubAllGlobals();
 });
 

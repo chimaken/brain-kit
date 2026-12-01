@@ -95,7 +95,8 @@ function fixture(ctx: TestContext, backendUrl?: string) {
     try {
       await settleRecovery();
       await root.recordings!.stop("interrupted");
-    } finally { root.dispose(); net.restore(); vi.restoreAllMocks(); }
+      await root.localWork?.restoring();
+    } finally { root.dispose(); sessionStorage.removeItem("brain-ui:work-tab:root:ithaca"); net.restore(); vi.restoreAllMocks(); }
   })();
   ctx.onTestFinished(cleanup);
   return { root, host, net, uploads, providers, discover: (value: VoiceProvidersResponse) => { discovery = value; }, seed, mount, cleanup, settleRecovery, available: (v: boolean) => { available = v; }, drop: (v: boolean) => { drop = v; }, hold: () => { hold = true; }, fail: (v: boolean) => { fail = v; }, reject: () => { reject = true; }, release: () => release?.() };

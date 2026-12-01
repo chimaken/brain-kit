@@ -63,7 +63,7 @@ function fixture(ctx: TestContext) {
   const ref = { current: field };
   const renderTray = (strict = false) => { const view = <BrainUiProvider root={root}><RecordingsTray composerRef={ref} /></BrainUiProvider>; flushSync(() => react.render(strict ? <StrictMode>{view}</StrictMode> : view)); host.append(field); };
   const mountChat = () => flushSync(() => react.render(<BrainUiProvider root={root}><ChatPage /></BrainUiProvider>));
-  ctx.onTestFinished(async () => { flushSync(() => react.unmount()); host.remove(); await root.recordings!.stop("interrupted"); root.dispose(); net.restore(); vi.restoreAllMocks(); });
+  ctx.onTestFinished(async () => { flushSync(() => react.unmount()); host.remove(); await root.recordings!.stop("interrupted"); await root.localWork?.restoring(); root.dispose(); sessionStorage.removeItem("brain-ui:work-tab:root:ithaca"); localStorage.removeItem("brain-ui:notice-client"); net.restore(); vi.restoreAllMocks(); });
   const ready = async () => { await root.localWork!.restoring(); await root.localWork!.snapshotNow(); };
   const seed = async (state: Recording["state"] = "transcript-ready", transcript = TEXT, timestamp = "2026-07-12T09:12:00") => {
     // Await mount-time recovery before asking the ifAvailable recorder lock.
@@ -467,6 +467,7 @@ test("a failed acceptance in one root cannot flush a duplicate after another roo
   b.root.recordings!.dispose(); b.root.localWork!.dispose();
   b.root.partitions = a.partitions;
   b.root.localWork = createLocalWork({ stores: b.root.stores, partitions: a.partitions, scope: "root:fleet", onAccountSwitch: () => {}, tracks: () => [], watchTracks: () => () => {} });
+  ctx.onTestFinished(() => { sessionStorage.removeItem("brain-ui:work-tab:root:fleet"); });
   b.root.recordings = createRecordingStore({ root: b.root, partitions: a.partitions, heldAccountKey: () => b.root.stores.connection.getState().accountKey });
   await b.root.localWork.restoring();
   const row = await a.seed(), idA = a.root.stores.drafts.getState().idFor(null), idB = b.root.stores.drafts.getState().idFor(null);

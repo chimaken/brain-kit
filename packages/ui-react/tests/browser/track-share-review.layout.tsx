@@ -35,14 +35,16 @@ async function mountedShare(ctx: TestContext) {
   expect((await handleShareTargetRequest(new Request(`${location.origin}/share-target`, { method: "POST", body: form }))).status).toBe(303);
   const host = document.createElement("div"); document.body.append(host);
   const renderer = createRoot(host);
-  ctx.onTestFinished(() => {
+  ctx.onTestFinished(async () => {
     flushSync(() => renderer.unmount());
     sendSpy.mockRestore();
+    await root.localWork?.restoring();
     root.dispose();
     host.remove();
     for (const key of Object.keys(localStorage)) {
       if (key.startsWith(`${account}:`)) localStorage.removeItem(key);
     }
+    sessionStorage.removeItem(`brain-ui:work-tab:root:${account}`);
   });
   flushSync(() => renderer.render(<BrainUiProvider root={root}><ShareIntake /></BrainUiProvider>));
   await expect.poll(() => root.stores.share.getState().queue.length).toBe(1);

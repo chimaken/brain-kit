@@ -14,7 +14,7 @@
 import { useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, inject, test, vi } from "vitest";
+import { afterAll, afterEach, expect, inject, test, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import "../../src/styles.css";
 import { WORKING_NOW, longWorkingSession, ogygiaClock, workingSessions, type WorkingFixture } from "../../fixtures/sessions.js";
@@ -36,12 +36,14 @@ afterEach(async () => {
   host?.remove();
   root = undefined;
   host = undefined;
+  if (originalTheme === undefined) delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = originalTheme;
+});
+afterAll(async () => {
   if (outerViewport) {
     await commands.formViewport(outerViewport.width - 100, outerViewport.height - 120);
     outerViewport = undefined;
   }
-  if (originalTheme === undefined) delete document.documentElement.dataset.theme;
-  else document.documentElement.dataset.theme = originalTheme;
 });
 
 function pointerScene() {

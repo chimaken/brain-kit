@@ -80,6 +80,7 @@ afterAll(() => {
 });
 afterEach(() => {
   navigator.mediaDevices.getUserMedia = realGetUserMedia;
+  localStorage.removeItem("brain-ui:notice-client");
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   FixtureAsr.started = 0;

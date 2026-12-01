@@ -107,6 +107,7 @@ afterAll(async () => {
 afterEach(async () => {
   await commands.rankTouch("touchCancel", []);
   document.documentElement.dataset.theme = "dark";
+  localStorage.removeItem("brain-ui:notice-client");
   vi.unstubAllGlobals();
 });
 

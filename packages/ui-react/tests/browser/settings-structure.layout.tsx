@@ -150,7 +150,7 @@ test("moved Accounts flows, Security revocation and device preferences retain th
   const storage: Storage = { get length() { return data.size; }, key: i => [...data.keys()][i] ?? null, clear: () => data.clear(), getItem: k => data.get(k) ?? null, setItem: (k, v) => { data.set(k, v); }, removeItem: k => { data.delete(k); } };
   const ui = createBrainUiRoot({ storage, storagePrefix: "odysseus-settings-test", answerStorage: null, answerTabs: null, request });
   const react = createRoot(host);
-  ctx.onTestFinished(async () => { flushSync(() => react.unmount()); ui.dispose(); host.remove(); style.remove(); await page.viewport(before.width, before.height); await commands.formViewport(outer.width - 100, outer.height - 120); });
+  ctx.onTestFinished(async () => { flushSync(() => react.unmount()); await ui.localWork?.restoring(); ui.dispose(); sessionStorage.removeItem("brain-ui:work-tab:root:odysseus-settings-test"); host.remove(); style.remove(); await page.viewport(before.width, before.height); await commands.formViewport(outer.width - 100, outer.height - 120); });
   const render = () => flushSync(() => react.render(<BrainUiProvider root={ui}><SettingsPanel open onClose={() => {}} /></BrainUiProvider>));
   ui.stores.ui.getState().openSettings("accounts"); render();
   await import("../../src/components/settings/accounts-tab.js");
@@ -192,7 +192,9 @@ test("moved Accounts flows, Security revocation and device preferences retain th
   const reloaded = createBrainUiRoot({ storage, storagePrefix: "odysseus-settings-test", answerStorage: null, answerTabs: null, request });
   expect(reloaded.stores.ui.getState().theme).toBe("light");
   expect(reloaded.stores.ui.getState().singleKeyShortcuts).toBe(false);
+  await reloaded.localWork?.restoring();
   reloaded.dispose();
+  sessionStorage.removeItem("brain-ui:work-tab:root:odysseus-settings-test");
 });
 
 

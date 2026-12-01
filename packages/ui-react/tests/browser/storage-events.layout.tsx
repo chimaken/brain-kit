@@ -30,7 +30,8 @@ afterEach(async () => {
 
 async function scene({ width = 320, theme = "dark", timeline = "events" as TimelineState } = {}) {
   const fixture = storagePaneFixture({ state: "recovered", chart: "full", timeline });
-  outer ??= await commands.formViewport(width, 900);
+  const previous = await commands.formViewport(width, 900);
+  outer ??= previous;
   await page.viewport(width, 900);
   document.documentElement.dataset.theme = theme;
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -73,7 +74,8 @@ async function unclip(width: number) {
   const pane = host.querySelector<HTMLElement>("[data-storage-pane]");
   if (pane) pane.style.overflow = "visible";
   const tall = Math.ceil(host.getBoundingClientRect().height) + 16;
-  outer ??= await commands.formViewport(width, tall);
+  const previous = await commands.formViewport(width, tall);
+  outer ??= previous;
   await page.viewport(width, tall);
   await document.fonts.ready;
 }

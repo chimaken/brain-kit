@@ -18,6 +18,7 @@ afterEach(async () => {
   if (renderer) flushSync(() => renderer!.unmount());
   ui?.dispose(); host?.remove(); style?.remove();
   renderer = undefined; ui = undefined; host = undefined; style = undefined;
+  localStorage.removeItem("brain-ui:notice-client");
   for (const { owner, key, descriptor } of replaced.splice(0).reverse()) {
     if (descriptor) Object.defineProperty(owner, key, descriptor);
     else Reflect.deleteProperty(owner, key);

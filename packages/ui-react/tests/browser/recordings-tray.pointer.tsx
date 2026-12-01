@@ -128,7 +128,9 @@ function fixture(ctx: TestContext) {
     flushSync(() => react.unmount());
     host.remove();
     await root.recordings!.stop("interrupted");
+    await root.localWork?.restoring();
     root.dispose();
+    sessionStorage.removeItem("brain-ui:work-tab:root:ithaca");
     net.restore();
     vi.restoreAllMocks();
   });
