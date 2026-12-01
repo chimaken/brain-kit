@@ -375,7 +375,7 @@ for (const theme of ["dark", "light"]) for (const [width, height] of [[320, 640]
     expect(ui$(s).searchPanelOpen).toBe(true);
     await expect.poll(() => document.activeElement?.closest('[aria-label="Search"], [data-panel="Search"], .fixed')?.textContent?.includes("Search") ?? false,
       { message: "focus moves into the Search panel" }).toBe(true);
-    if (width === 320 && height === 640 && mode === "mixed") await page.screenshot({ element: s.host, path: `../../.vitest-attachments/phone-navigation/${theme}-320-occupied.png` });
+    if (width === 320 && height === 640 && mode === "coarse") await page.screenshot({ element: s.host, path: `../../.vitest-attachments/phone-navigation/${theme}-320-occupied.png` });
   });
 
   test(`empty Chat at ${width}×${height} (${theme}): briefing, Search and Add chips, no discs`, async (ctx) => {
@@ -397,7 +397,7 @@ for (const theme of ["dark", "light"]) for (const [width, height] of [[320, 640]
     }
     await activate(s, chips[0]!, mode);
     expect(ui$(s).whatsupPanelOpen, "a disabled briefing chip does not run").toBe(false);
-    if (width === 320 && height === 640 && mode === "mixed") await page.screenshot({ element: s.host, path: `../../.vitest-attachments/phone-navigation/${theme}-320-empty.png` });
+    if (width === 320 && height === 640 && mode === "coarse") await page.screenshot({ element: s.host, path: `../../.vitest-attachments/phone-navigation/${theme}-320-empty.png` });
     await activate(s, chips[2]!, mode);
     expect(ui$(s).addPanelOpen, "Add opens offline: it is REST").toBe(true);
     expect(s.writes, "opening Add writes nothing").toEqual([]);
@@ -449,7 +449,7 @@ for (const theme of ["dark", "light"]) for (const [width, height] of [[320, 640]
       await userEvent.keyboard("{Escape}");
       await settle(s);
     }
-    if (width === 320 && height === 640 && mode === "mixed") {
+    if (width === 320 && height === 640 && mode === "coarse") {
       await activate(s, must(s, /^More/, "tab"), mode);
       await page.screenshot({ element: s.host, path: `../../.vitest-attachments/phone-navigation/${theme}-320-more.png` });
     }

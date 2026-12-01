@@ -105,20 +105,15 @@ const RAIL_THREE_LANE_SPECS = [
   "tests/visual/status-indicator-targets.visual.tsx",
   "../ui-react/tests/browser/desktop-navigation.pointer.tsx",
   "../ui-react/tests/browser/keyboard-hints.pointer.tsx",
-  "../ui-react/tests/browser/phone-navigation.pointer.tsx",
-  "../ui-react/tests/browser/destination-press.pointer.tsx",
-  "../ui-react/tests/browser/working-sessions.pointer.tsx",
-  "../ui-react/tests/browser/session-drafts.pointer.tsx",
   "../ui-react/tests/browser/navigation-reach.targets.pointer.tsx",
   "../ui-react/tests/browser/hit-reach.app.pointer.tsx",
   "../ui-react/tests/browser/hit-reach.settings.pointer.tsx",
   "../ui-react/tests/browser/attach-tooltip.pointer.tsx",
   "../ui-react/tests/browser/composer-mic.pointer.tsx",
-  "../ui-react/tests/browser/overlay-stacking.pointer.tsx",
 ];
 
 // Specs whose assertions branch strictly on fine vs coarse pointer without a
-// distinct mixed-pointer (coexistence of `⌘` hints / hover + 44px touch) rule (#5185, #5186, #5187, #5188).
+// distinct mixed-pointer (coexistence of `⌘` hints / hover + 44px touch) rule (#5185–#5189).
 const RAIL_TWO_LANE_SPECS = [
   "../ui-react/tests/browser/recordings-tray.pointer.tsx",
   "../ui-react/tests/browser/navigation-reach.desktop.pointer.tsx",
@@ -126,6 +121,11 @@ const RAIL_TWO_LANE_SPECS = [
   "../ui-react/tests/browser/navigation-reach.handoff.pointer.tsx",
   "../ui-react/tests/browser/navigation-reach.durable-actions.pointer.tsx",
   "../ui-react/tests/browser/hit-reach.trust-settings.pointer.tsx",
+  "../ui-react/tests/browser/phone-navigation.pointer.tsx",
+  "../ui-react/tests/browser/destination-press.pointer.tsx",
+  "../ui-react/tests/browser/working-sessions.pointer.tsx",
+  "../ui-react/tests/browser/session-drafts.pointer.tsx",
+  "../ui-react/tests/browser/overlay-stacking.pointer.tsx",
 ];
 
 // Pointer-independent navigation-reach specs that share `navigation-reach-fixture.tsx`
@@ -246,7 +246,7 @@ export default mergeConfig(
             browser: {
               enabled: true,
               screenshotFailures: false,
-              commands: { clientTurnServer, safetyServer, recordingProof, rankTap, conversationServer, mermaidMedia, mermaidOutput, mermaidScreenComparison, buttonCapture, overlayMouse, parkPointer, dictationMotion, policyServer, storageServer, hygieneLoop, hygieneServer, hygieneLifecycle, hygieneContextLifecycle, hygieneLifecycleCleanup, hygieneLifecycleFailures, dispatchActions, safetyGapChats, sheetInput, focusCapture, formViewport, formConsumerStyles, rankFooterFonts, codeHighlightFailure, codeHighlightFailureCount, offlineScene, coldCapture, shareReview, transcriptionHttp, startRequestLog, requestLog, grantMicrophone },
+              commands: { clientTurnServer, safetyServer, recordingProof, rankTap, conversationServer, mermaidMedia, mermaidOutput, mermaidScreenComparison, buttonCapture, overlayMouse, parkPointer, dictationMotion, policyServer, storageServer, hygieneLoop, hygieneServer, hygieneLifecycle, hygieneContextLifecycle, hygieneLifecycleCleanup, hygieneLifecycleFailures, dispatchActions, safetyGapChats, sheetInput, focusCapture, formViewport, formConsumerStyles, overlayImageFixture, overlayImageRelease, destinationSafeArea, destinationMotion, destinationPaint, rankFooterFonts, codeHighlightFailure, codeHighlightFailureCount, offlineScene, coldCapture, shareReview, transcriptionHttp, startRequestLog, requestLog, grantMicrophone },
               // The fake microphone plays the generated 10-second fixture
               // (#1016). Chromium reads the file at launch, so it is written
               // when this config loads; the fake UI grants the permission.
