@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { BROWSER_DETERMINISM_REPORT, browserDeterminismPairs, categoryCommands, completeUnitReport, DETERMINISM_REPORT, determinismFiles, proofProblems, PROOF_JOBS, unitFiles } from "../scripts/ci-proof";
+import { BROWSER_DETERMINISM_REPORT, browserDeterminismPairs, categoryCommands, completeUnitReport, DETERMINISM_REPORT, determinismFiles, needsChromeWarmup, proofProblems, PROOF_JOBS, unitFiles } from "../scripts/ci-proof";
 import { browserDeterminismShards, determinismShards, planChecks, proofSelections, unitShards, workspaces, type ProofCadence, type Workspace } from "../scripts/ci-plan";
 import { discoverTests } from "../scripts/test-shards";
 import { BROWSER_DETERMINISM_PARTITIONS, DETERMINISM_PARTITIONS } from "../scripts/proof-shards";
@@ -439,4 +439,28 @@ test("the completed unit inventory merges the ordinary and current-head Docker r
   const merged = await completeUnitReport(root, files, checkout, "1/1", false);
   expect(merged.files, "MERGED_UNIT_INVENTORY_INCLUDES_DOCKER").toEqual(files);
   expect(merged.tests).toBe(2);
+});
+
+test("Chrome cold-start warm-up runs only on non-docker unit/determinism runs containing Chrome-driving tests (#5175)", () => {
+  const chromeFree = ["tests/ci-disk.test.ts", "packages/common/tests/frontmatter-parse.test.ts"];
+  const browserRuntime = ["tests/ci-disk.test.ts", "packages/ui-react/tests/chat-focus-runtime.test.ts"];
+  const puppeteerTest = ["packages/ui-render-puppeteer/tests/phase-budgets.test.ts"];
+  const docRenderTest = ["tests/document-render.test.ts"];
+  const dockerOnly = ["tests/workspace-lease.test.ts"];
+
+  expect(needsChromeWarmup("unit", browserRuntime, true, ROOT), "DOCKER_DRIVERS_SKIP_CHROME_WARMUP").toBe(false);
+  expect(needsChromeWarmup("determinism", browserRuntime, true, ROOT), "DOCKER_DRIVERS_DETERMINISM_SKIP_CHROME_WARMUP").toBe(false);
+  expect(needsChromeWarmup("unit", chromeFree, false, ROOT), "CHROME_FREE_UNIT_SKIPS_WARMUP").toBe(false);
+  expect(needsChromeWarmup("determinism", chromeFree, false, ROOT), "CHROME_FREE_DETERMINISM_SKIPS_WARMUP").toBe(false);
+  expect(needsChromeWarmup("unit", dockerOnly, false, ROOT), "DOCKER_ONLY_FILES_SKIP_WARMUP").toBe(false);
+  expect(needsChromeWarmup("browser", browserRuntime, false, ROOT), "NON_UNIT_CATEGORY_SKIPS_WARMUP").toBe(false);
+
+  expect(needsChromeWarmup("unit", browserRuntime, false, ROOT), "BROWSER_RUNTIME_UNIT_WARMS_CHROME").toBe(true);
+  expect(needsChromeWarmup("determinism", browserRuntime, false, ROOT), "BROWSER_RUNTIME_DETERMINISM_WARMS_CHROME").toBe(true);
+  expect(needsChromeWarmup("determinism", puppeteerTest, false, ROOT), "PUPPETEER_TEST_WARMS_CHROME").toBe(true);
+  expect(needsChromeWarmup("determinism", docRenderTest, false, ROOT), "RENDER_TEST_WARMS_CHROME").toBe(true);
+  expect(needsChromeWarmup("unit", ["tests/missing-nonexistent-file.test.ts"], false, ROOT), "UNREADABLE_TEST_FAILS_CLOSED_TO_WARMUP").toBe(true);
+
+  const proofSource = readFileSync(join(ROOT, "scripts/ci-proof.ts"), "utf8");
+  expect(proofSource, "CLI_GATES_COLD_START_ON_NEEDS_CHROME_WARMUP").toContain("needsChromeWarmup(category, selectedFiles, dockerDrivers, root)");
 });
