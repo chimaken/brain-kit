@@ -15,6 +15,14 @@ const currentReducedMotion = (): "reduce" | "no-preference" =>
 const mode = inject("browserIsolation");
 const expectedReducedMotion = inject("expectedReducedMotion");
 
+function rethrowWithLeak(failed: boolean, runError: unknown, leakMessage: string | null): void {
+  if (!failed && !leakMessage) return;
+  if (!failed) throw new Error(leakMessage!);
+  if (!leakMessage) throw runError;
+  const original = runError instanceof Error ? runError.message : String(runError);
+  throw new Error(`${original} (plus ${leakMessage})`, { cause: runError });
+}
+
 if (mode === "full") {
   // Wrap each test outside beforeEach/afterEach/onTestFinished so per-test cleanups
   // run first; any remaining storage or reduced-motion drift is restored immediately
@@ -22,23 +30,31 @@ if (mode === "full") {
   aroundEach(async (runTest, ctx) => {
     const localBefore = snapshotStorage(localStorage);
     const sessionBefore = snapshotStorage(sessionStorage);
+    let failed = false;
+    let runError: unknown;
     try {
       await runTest();
-    } finally {
-      const problems: string[] = [];
-      const localLeaks = diffAndRestoreStorage(localStorage, localBefore);
-      if (localLeaks.length) problems.push(`localStorage leaked key(s) [${localLeaks.join(", ")}]`);
-      const sessionLeaks = diffAndRestoreStorage(sessionStorage, sessionBefore);
-      if (sessionLeaks.length) problems.push(`sessionStorage leaked key(s) [${sessionLeaks.join(", ")}]`);
-      const actualMotion = currentReducedMotion();
-      if (actualMotion !== expectedReducedMotion) {
-        await commands.browserIsolationRestoreMotion(expectedReducedMotion);
-        problems.push(`prefers-reduced-motion drifted to "${actualMotion}" (expected "${expectedReducedMotion}")`);
-      }
-      if (problems.length) {
-        throw new Error(`Browser isolation leak after "${ctx.task.name}" in ${ctx.task.file.name}: ${problems.join("; ")}`);
-      }
+    } catch (error) {
+      failed = true;
+      runError = error;
     }
+    const problems: string[] = [];
+    const localLeaks = diffAndRestoreStorage(localStorage, localBefore);
+    if (localLeaks.length) problems.push(`localStorage leaked key(s) [${localLeaks.join(", ")}]`);
+    const sessionLeaks = diffAndRestoreStorage(sessionStorage, sessionBefore);
+    if (sessionLeaks.length) problems.push(`sessionStorage leaked key(s) [${sessionLeaks.join(", ")}]`);
+    const actualMotion = currentReducedMotion();
+    if (actualMotion !== expectedReducedMotion) {
+      await commands.browserIsolationRestoreMotion(expectedReducedMotion);
+      problems.push(`prefers-reduced-motion drifted to "${actualMotion}" (expected "${expectedReducedMotion}")`);
+    }
+    rethrowWithLeak(
+      failed,
+      runError,
+      problems.length
+        ? `Browser isolation leak after "${ctx.task.name}" in ${ctx.task.file.name}: ${problems.join("; ")}`
+        : null,
+    );
   });
 
   // Wrap each test file outside beforeAll/afterAll so file-level viewport, storage,
@@ -58,29 +74,35 @@ if (mode === "full") {
         `Browser isolation baseline drifted before ${fileName}: prefers-reduced-motion was "${initialMotion}" (expected "${expectedReducedMotion}")`,
       );
     }
+    let failed = false;
+    let runError: unknown;
     try {
       await runSuite();
-    } finally {
-      const problems: string[] = [];
-      const viewport = await commands.browserIsolationCheckViewport(baselineViewport);
-      if (viewport.leaked) {
-        problems.push(
-          `outer viewport drifted from ${viewport.expected.width}x${viewport.expected.height} to ${viewport.actual.width}x${viewport.actual.height} (auto-restored)`,
-        );
-      }
-      const localLeaks = diffAndRestoreStorage(localStorage, fileLocal);
-      if (localLeaks.length) problems.push(`localStorage leaked key(s) [${localLeaks.join(", ")}]`);
-      const sessionLeaks = diffAndRestoreStorage(sessionStorage, fileSession);
-      if (sessionLeaks.length) problems.push(`sessionStorage leaked key(s) [${sessionLeaks.join(", ")}]`);
-      const finalMotion = currentReducedMotion();
-      if (finalMotion !== expectedReducedMotion) {
-        await commands.browserIsolationRestoreMotion(expectedReducedMotion);
-        problems.push(`prefers-reduced-motion drifted to "${finalMotion}" (expected "${expectedReducedMotion}")`);
-      }
-      if (problems.length) {
-        throw new Error(`Browser isolation leak in ${fileName}: ${problems.join("; ")}`);
-      }
+    } catch (error) {
+      failed = true;
+      runError = error;
     }
+    const problems: string[] = [];
+    const viewport = await commands.browserIsolationCheckViewport(baselineViewport);
+    if (viewport.leaked) {
+      problems.push(
+        `outer viewport drifted from ${viewport.expected.width}x${viewport.expected.height} to ${viewport.actual.width}x${viewport.actual.height} (auto-restored)`,
+      );
+    }
+    const localLeaks = diffAndRestoreStorage(localStorage, fileLocal);
+    if (localLeaks.length) problems.push(`localStorage leaked key(s) [${localLeaks.join(", ")}]`);
+    const sessionLeaks = diffAndRestoreStorage(sessionStorage, fileSession);
+    if (sessionLeaks.length) problems.push(`sessionStorage leaked key(s) [${sessionLeaks.join(", ")}]`);
+    const finalMotion = currentReducedMotion();
+    if (finalMotion !== expectedReducedMotion) {
+      await commands.browserIsolationRestoreMotion(expectedReducedMotion);
+      problems.push(`prefers-reduced-motion drifted to "${finalMotion}" (expected "${expectedReducedMotion}")`);
+    }
+    rethrowWithLeak(
+      failed,
+      runError,
+      problems.length ? `Browser isolation leak in ${fileName}: ${problems.join("; ")}` : null,
+    );
   });
 } else if (mode !== "stories") {
   throw new Error(`Unknown browser isolation mode: ${String(mode)}`);
