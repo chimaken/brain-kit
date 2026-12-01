@@ -1,16 +1,18 @@
 /** Fresh live build authority, with private copies only inside one prepared queue. */
-import { closeSync, constants, fstatSync, lstatSync, mkdtempSync, openSync, readFileSync, realpathSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
-import { tmpdir } from "node:os";
+import { constants as osConstants, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { selectBuildPackages } from "./publishable-packages";
-import { advanceOutputGeneration, liveAncestor, outputGeneration, processIdentity, workspaceLeaseIdentity } from "./workspace-lease.mjs";
+import { advanceOutputGeneration, ensureWorkspaceLease, liveAncestor, outputGeneration, processIdentity, workspaceLeaseIdentity } from "./workspace-lease.mjs";
 import { invocationChild } from "./test-invocation-child";
 
 const AUTHORITY = "BRAIN_TEST_BUILD_AUTHORITY";
 const NONCE = "BRAIN_TEST_INVOCATION_NONCE";
 const DELEGATION = "BRAIN_TEST_SPEECH_DELEGATION";
 const PREPARED = "BRAIN_TEST_PREPARED_TREE";
+const SPLIT_BATCH = "BRAIN_TEST_SPLIT_BATCH_BUILD";
+const splitSocketName = /^\.sb-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.sock$/;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const digest = (bytes: string | Buffer) => createHash("sha256").update(bytes).digest("hex");
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -207,7 +209,7 @@ export function acceptsSpeechDelegation(root: string, paths: readonly string[]):
 }
 
 export function clearInvocation(): string {
-  delete process.env[AUTHORITY]; delete process.env[DELEGATION];
+  delete process.env[AUTHORITY]; delete process.env[DELEGATION]; delete process.env[SPLIT_BATCH];
   return process.env[NONCE] = randomUUID();
 }
 
@@ -307,4 +309,307 @@ export async function prepareInvocation(root: string, directories: readonly stri
     event("build-unattested", { nonce, builderPid: child.pid, usage, elapsedMs: performance.now() - before });
     return { code: 0, dispose() {} };
   }
+}
+
+export type SplitBatchHandoff = {
+  version: 1;
+  socket: string;
+  root: string;
+  nonce: string;
+  ticket: string;
+  ownerPid: number;
+  ownerStart: string;
+  sha256: string;
+};
+
+type SplitBatchRecord = {
+  version: 1;
+  kind: "split-batch-build";
+  nonce: string;
+  ownerPid: number;
+  ownerStart: string;
+  root: ReturnType<typeof identity>;
+  build: CompletedBuild;
+};
+
+export interface SplitBatchHost {
+  code: number;
+  attested: boolean;
+  /** Issue one single-use handoff env entry for a child `scripts/test.ts` batch. */
+  issueTicket(): Record<string, string>;
+  dispose(): void;
+}
+
+// Local AF_UNIX query inside an already-isolated batch child. Kernel SO_PEERCRED
+// pins the server to the live parent coordinator that owns this build.
+const splitBatchClient = String.raw`import json,os,socket,struct,sys
+directory=os.open(os.path.join(sys.argv[1],"tmp"),os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+try:
+ with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as client:
+  client.settimeout(10)
+  client.connect("/proc/self/fd/"+str(directory)+"/"+sys.argv[2])
+  peer=struct.unpack("3i",client.getsockopt(socket.SOL_SOCKET,socket.SO_PEERCRED,12))
+  if peer[1]!=os.getuid():raise RuntimeError("unexpected split-batch build peer")
+  client.sendall((json.dumps({"nonce":sys.argv[3],"ticket":sys.argv[4],"root":sys.argv[5]})+"\n").encode())
+  response=b""
+  while b"\n" not in response:
+   chunk=client.recv(65536)
+   if not chunk:raise RuntimeError("incomplete split-batch build response")
+   response+=chunk
+   if len(response)>1048576:raise RuntimeError("oversized split-batch build response")
+  print(json.dumps({"peer":peer[0],"uid":peer[1],"record":json.loads(response)}))
+finally:os.close(directory)
+`;
+
+/** Consume before tests start, so ordinary nested invocations never inherit or replay a batch ticket. */
+export function takeSplitBatchBuild(root: string): SplitBatchHandoff | undefined {
+  const raw = process.env[SPLIT_BATCH];
+  delete process.env[SPLIT_BATCH];
+  if (!raw) return;
+  try {
+    if (raw.length > 8192) {
+      event("split-batch-handoff-rejected", { reason: "oversized-handoff" });
+      return;
+    }
+    const handoff = JSON.parse(raw) as SplitBatchHandoff;
+    if (!handoff || handoff.version !== 1 || typeof handoff.socket !== "string" || !splitSocketName.test(handoff.socket) ||
+        typeof handoff.root !== "string" || !uuid.test(handoff.nonce) || !uuid.test(handoff.ticket) ||
+        !positive(handoff.ownerPid) || typeof handoff.ownerStart !== "string" || !/^\d+$/.test(handoff.ownerStart) ||
+        typeof handoff.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(handoff.sha256)) {
+      event("split-batch-handoff-rejected", { reason: "malformed-handoff" });
+      return;
+    }
+    if (handoff.root !== realpathSync(root)) {
+      event("split-batch-handoff-rejected", { reason: "root-mismatch" });
+      return;
+    }
+    return handoff;
+  } catch {
+    event("split-batch-handoff-rejected", { reason: "invalid-json" });
+    return;
+  }
+}
+
+/**
+ * Adopt the parent split-batch coordinator's attested build across an offline
+ * user-namespace boundary (#5162). Returns undefined on any missing, stale,
+ * replayed, wrong-peer, or generation-drifted authority so the batch fails
+ * closed by rebuilding.
+ */
+export function adoptSplitBatchBuild(root: string, handoff: SplitBatchHandoff): { code: number; dispose: () => void } | undefined {
+  const before = performance.now();
+  const reject = (reason: string) => {
+    event("split-batch-handoff-rejected", { nonce: process.env[NONCE], reason });
+    return undefined;
+  };
+  try {
+    if (process.platform !== "linux") return reject("unsupported-platform");
+    if (!liveAncestor(handoff.ownerPid, handoff.ownerStart)) return reject("owner-not-live-ancestor");
+    const rootPath = realpathSync(root);
+    if (handoff.root !== rootPath) return reject("root-mismatch");
+    const child = Bun.spawnSync(
+      ["/usr/bin/python3", "-I", "-S", "-B", "-c", splitBatchClient, rootPath, handoff.socket, handoff.nonce, handoff.ticket, rootPath],
+      { stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 12_000 },
+    );
+    if (child.exitCode !== 0 || child.signalCode) return reject("socket-query-failed");
+    const answer = JSON.parse(new TextDecoder().decode(child.stdout)) as { peer?: unknown; uid?: unknown; record?: SplitBatchRecord | null };
+    const record = answer.record;
+    if (!record || answer.peer !== handoff.ownerPid || answer.uid !== process.getuid?.()) return reject("peer-mismatch");
+    if (digest(JSON.stringify(record)) !== handoff.sha256) return reject("digest-mismatch");
+    const selected = selectBuildPackages(root).map(pkg => pkg.dir);
+    if (record.version !== 1 || record.kind !== "split-batch-build" || record.nonce !== handoff.nonce ||
+        record.ownerPid !== handoff.ownerPid || record.ownerStart !== handoff.ownerStart ||
+        !same(record.root, identity(root)) ||
+        !completedBuild(root, record.build, record.build.pid, record.build.id, selected) ||
+        !liveAncestor(handoff.ownerPid, handoff.ownerStart)) {
+      return reject("record-or-generation-invalid");
+    }
+    const dispose = publishInvocation(root, record.build);
+    if (!invocationBuild(root, selected)) {
+      dispose();
+      return reject("published-authority-unverified");
+    }
+    event("build-adopted", {
+      nonce: process.env[NONCE], builderPid: record.build.pid, buildId: record.build.id,
+      ownerPid: record.ownerPid, elapsedMs: performance.now() - before,
+    });
+    return { code: 0, dispose };
+  } catch {
+    return reject("unexpected-error");
+  }
+}
+
+/**
+ * Run one serial full workspace build before spawning split offline batches,
+ * then serve its attested receipt over a private parent-owned Unix socket with
+ * single-use tickets and live generation checks (#5162).
+ */
+export async function prepareSplitBatchBuild(
+  root: string,
+  started: (child: ReturnType<typeof invocationChild>) => void,
+): Promise<SplitBatchHost> {
+  const empty = (code: number): SplitBatchHost => ({ code, attested: false, issueTicket: () => ({}), dispose() {} });
+  if (process.platform !== "linux") return empty(0);
+  const hostNonce = randomUUID();
+  const before = performance.now();
+  const scratch = mkdtempSync(join(tmpdir(), "brain-split-build-"));
+  const resultFile = join(scratch, "result.json");
+  let code = 1;
+  let builderInfo: { builderPid?: unknown; buildId?: unknown } | undefined;
+  try {
+    const child = invocationChild(
+      [process.execPath, "--no-env-file", import.meta.path, "--internal-split-build", root, resultFile],
+      { cwd: root, stdin: "ignore", env: { ...process.env } },
+    );
+    started(child);
+    await child.ready;
+    const drain = async (stream: ReadableStream<Uint8Array>, channel: "stdout" | "stderr") => {
+      for await (const chunk of stream) process[channel].write(chunk);
+    };
+    const results = await Promise.allSettled([
+      child.exited,
+      drain(child.stdout as ReadableStream<Uint8Array>, "stdout"),
+      drain(child.stderr as ReadableStream<Uint8Array>, "stderr"),
+    ]);
+    await child.finish();
+    const exited = results[0];
+    code = exited.status === "fulfilled" ? exited.value : 1;
+    if (code !== 0 || child.signalCode || child.cancelled || results.some(result => result.status === "rejected")) {
+      return empty(code || 1);
+    }
+    if (existsSync(resultFile)) {
+      builderInfo = JSON.parse(readRegular(resultFile).bytes.toString()) as { builderPid?: unknown; buildId?: unknown };
+    }
+  } finally {
+    try { if (existsSync(resultFile)) unlinkSync(resultFile); } catch {}
+    try { rmdirSync(scratch); } catch {}
+  }
+  const builderPid = builderInfo?.builderPid, buildId = builderInfo?.buildId;
+  const selected = selectBuildPackages(root).map(pkg => pkg.dir);
+  const ownerStart = processIdentity(process.pid)?.start;
+  if (!positive(builderPid) || typeof buildId !== "string" || !uuid.test(buildId) || !ownerStart) {
+    return empty(0);
+  }
+  let build: CompletedBuild;
+  try {
+    const receipt = readRegular(join(root, "tmp", `build-${builderPid}-${buildId}-probe.json`));
+    build = JSON.parse(receipt.bytes.toString()) as CompletedBuild;
+    if (!completedBuild(root, build, builderPid, buildId, selected)) return empty(0);
+  } catch {
+    return empty(0);
+  }
+  const rootId = identity(root);
+  const record: SplitBatchRecord = {
+    version: 1, kind: "split-batch-build", nonce: hostNonce,
+    ownerPid: process.pid, ownerStart, root: rootId, build,
+  };
+  const recordBytes = JSON.stringify(record);
+  const sha256 = digest(recordBytes);
+  const tickets = new Set<string>();
+  mkdirSync(join(root, "tmp"), { recursive: true });
+  const socketName = `.sb-${randomUUID()}.sock`;
+  const dirFd = openSync(join(root, "tmp"), constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+  const socketPath = `/proc/self/fd/${dirFd}/${socketName}`;
+  type Peer = { input: Buffer; output?: Buffer; sent: number };
+  const send = (socket: Bun.Socket<Peer>) => {
+    const state = socket.data;
+    if (!state.output) return;
+    const count = socket.write(state.output.subarray(state.sent));
+    if (count < 0) return;
+    state.sent += count;
+    if (state.sent === state.output.length) socket.end();
+  };
+  let listener: Bun.UnixSocketListener<Peer> | undefined;
+  let closed = false;
+  const dispose = () => {
+    if (closed) return;
+    closed = true;
+    tickets.clear();
+    try { listener?.stop(true); } catch {}
+    try { unlinkSync(socketPath); } catch {}
+    try { closeSync(dirFd); } catch {}
+  };
+  try {
+    listener = Bun.listen<Peer>({
+      unix: socketPath,
+      socket: {
+        open(socket) { socket.data = { input: Buffer.alloc(0), sent: 0 }; socket.timeout(10); },
+        data(socket, bytes) {
+          const state = socket.data;
+          if (state.output) return;
+          state.input = Buffer.concat([state.input, bytes]);
+          if (state.input.length > 16_384) { socket.end(); return; }
+          const end = state.input.indexOf(10);
+          if (end < 0) return;
+          let reply = "null\n";
+          try {
+            const req = JSON.parse(state.input.subarray(0, end).toString()) as { nonce?: unknown; ticket?: unknown; root?: unknown };
+            const validTicket = typeof req.ticket === "string" && tickets.delete(req.ticket);
+            if (validTicket && req.nonce === hostNonce && req.root === rootId.path &&
+                same(identity(root), rootId) &&
+                outputGeneration(root) === build.generation &&
+                completedBuild(root, build, build.pid, build.id, selected)) {
+              reply = recordBytes + "\n";
+            }
+          } catch { /* refuse malformed requests */ }
+          state.output = Buffer.from(reply);
+          send(socket);
+        },
+        drain: send,
+        error(socket) { socket.end(); },
+      },
+    });
+    chmodSync(socketPath, 0o600);
+  } catch (error) {
+    dispose();
+    throw error;
+  }
+  event("split-batch-ready", { nonce: hostNonce, builderPid: build.pid, buildId: build.id, packages: selected, elapsedMs: performance.now() - before });
+  return {
+    code: 0,
+    attested: true,
+    issueTicket() {
+      const ticket = randomUUID();
+      tickets.add(ticket);
+      return {
+        [SPLIT_BATCH]: JSON.stringify({
+          version: 1, socket: socketName, root: rootId.path,
+          nonce: hostNonce, ticket, ownerPid: process.pid, ownerStart, sha256,
+        } satisfies SplitBatchHandoff),
+      };
+    },
+    dispose,
+  };
+}
+
+if (import.meta.main && process.argv[2] === "--internal-split-build") {
+  const [, , , rootArg, resultFile] = process.argv;
+  if (!rootArg || !resultFile) process.exit(1);
+  const coordinated = await ensureWorkspaceLease(rootArg, "write");
+  if (coordinated !== undefined) process.exit(coordinated);
+  clearInvocation();
+  let active: ReturnType<typeof invocationChild> | undefined;
+  let cancelled: NodeJS.Signals | undefined;
+  const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+  const listeners = signals.map(signal => () => { cancelled = signal; if (active) void active.stop(signal); });
+  signals.forEach((signal, index) => process.on(signal, listeners[index]!));
+  let dispose = () => {};
+  let code = 1;
+  try {
+    const preparation = await prepareInvocation(rootArg, undefined, child => { active = child; if (cancelled) void child.stop(cancelled); });
+    dispose = preparation.dispose;
+    code = preparation.code;
+    if (code === 0 && !cancelled) {
+      const record = invocationBuild(rootArg, selectBuildPackages(rootArg).map(pkg => pkg.dir));
+      if (record) {
+        const fd = openSync(resultFile, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+        try { writeFileSync(fd, JSON.stringify({ builderPid: record.build.pid, buildId: record.build.id })); }
+        finally { closeSync(fd); }
+      }
+    }
+  } finally {
+    try { dispose(); } catch { code = code || 1; }
+    signals.forEach((signal, index) => process.off(signal, listeners[index]!));
+  }
+  process.exit(cancelled ? 128 + (osConstants.signals[cancelled] ?? 0) : code);
 }

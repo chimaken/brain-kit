@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { runUnitWorkers } from "../scripts/unit-workers";
+import { buildWorkQueue, startWorkQueueServer } from "../scripts/unit-queue-worker";
 import { validateChangedUnitReports, validateUnitReports } from "../scripts/unit-proof-report";
 import { watchdogMs } from "../scripts/test-deadlines";
 import { changedSelection, timingSeed } from "../scripts/changed-unit-worker";
@@ -296,4 +298,134 @@ test("changed selections with only ordinary files merge successfully and keep wh
       expect(validateUnitReports(empty ? [] : [ordinary], xml, timings, empty).tests).toBe(empty ? 0 : 1);
     }
   } finally { rmSync(root, { recursive: true, force: true }); rmSync(root + "-output.log", { force: true }); }
+}, watchdogMs(60_000));
+
+test("buildWorkQueue orders heavy/unweighted files first, packs lightweight reviewed files, and separates batch kinds (#5182)", () => {
+  const files = [
+    "tests/heavy-a.test.ts",
+    "tests/heavy-b.test.ts",
+    "tests/unweighted.test.ts",
+    "tests/light-1.test.ts",
+    "tests/light-2.test.ts",
+    "tests/light-3.test.ts",
+    "tests/browser-determinism-container.test.ts",
+  ];
+  const costs: Record<string, number> = {
+    "tests/heavy-a.test.ts": 42,
+    "tests/heavy-b.test.ts": 12,
+    "tests/light-1.test.ts": 0.4,
+    "tests/light-2.test.ts": 0.5,
+    "tests/light-3.test.ts": 0.3,
+    "tests/browser-determinism-container.test.ts": 1.2,
+  };
+  const chunks = buildWorkQueue(files, costs);
+  // Exact 1x file coverage.
+  expect(chunks.flat().sort(), "QUEUE_EXACT_FILE_UNION").toEqual([...files].sort());
+  // Heaviest files start first as single-file chunks.
+  expect(chunks[0], "HEAVIEST_FIRST").toEqual(["tests/heavy-a.test.ts"]);
+  expect(chunks[1], "SECOND_HEAVIEST").toEqual(["tests/heavy-b.test.ts"]);
+  // Unweighted file runs alone so an unknown slow file never traps light files behind it.
+  expect(chunks, "UNWEIGHTED_ISOLATED").toContainEqual(["tests/unweighted.test.ts"]);
+  // Lightweight reviewed ordinary files pack together, separate from docker-classified files.
+  const dockerChunk = chunks.find(c => c.includes("tests/browser-determinism-container.test.ts"))!;
+  expect(dockerChunk, "DOCKER_BATCH_SEPARATE").toEqual(["tests/browser-determinism-container.test.ts"]);
+  const lightChunk = chunks.find(c => c.includes("tests/light-1.test.ts"))!;
+  expect(lightChunk.sort(), "LIGHTWEIGHT_PACKED").toEqual(["tests/light-1.test.ts", "tests/light-2.test.ts", "tests/light-3.test.ts"]);
+});
+
+test("dynamic in-runner work queue balances a slow file across two concurrent workers with one build each and strict 1x reports (#5182)", async () => {
+  const w1 = invocationFixture();
+  const w2 = invocationFixture();
+  const container = mkdtempSync(join(tmpdir(), "odysseus-dyn-queue-"));
+  const shared = join(container, "signals");
+  mkdirSync(shared, { recursive: true });
+  const slowFile = "tests/a-slow.test.ts";
+  const fastFiles = [1, 2, 3, 4, 5].map(i => `tests/b-fast-${i}.test.ts`);
+  const files = [slowFile, ...fastFiles];
+  const slowSource = `import { expect, test } from "bun:test";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+test("slow file waits until sibling worker pulls 4 fast files", async () => {
+  const shared = ${JSON.stringify(shared)};
+  writeFileSync(join(shared, "slow-started"), "1");
+  const deadline = Date.now() + 15_000;
+  while (readdirSync(shared).filter(f => f.startsWith("fast-")).length < 4 && Date.now() < deadline) {
+    await Bun.sleep(25);
+  }
+  const completedFast = readdirSync(shared).filter(f => f.startsWith("fast-")).length;
+  expect(completedFast, "SIBLING_PULLED_EXTRA_FILES_WHILE_SLOW_RAN").toBeGreaterThanOrEqual(4);
+});
+`;
+  const fastSource = (i: number) => `import { expect, test } from "bun:test";
+import { existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+test("fast file ${i}", async () => {
+  const shared = ${JSON.stringify(shared)};
+  const deadline = Date.now() + 10_000;
+  while (!existsSync(join(shared, "slow-started")) && Date.now() < deadline) await Bun.sleep(15);
+  writeFileSync(join(shared, "fast-${i}"), "1");
+  expect(${i}).toBe(${i});
+});
+`;
+  const queueWorkerScript = resolve(import.meta.dir, "../scripts/unit-queue-worker.ts");
+  for (const w of [w1, w2]) {
+    w.write(slowFile, slowSource);
+    for (const [idx, f] of fastFiles.entries()) w.write(f, fastSource(idx + 1));
+  }
+  const chunks = buildWorkQueue(files, {});
+  const queue = startWorkQueueServer(container, chunks, 2);
+  try {
+    const spawnWorker = (workerRoot: string, index: number) => {
+      const child = Bun.spawn([process.execPath, queueWorkerScript, workerRoot, container, String(index), queue.token], {
+        cwd: workerRoot, stdout: "pipe", stderr: "pipe",
+      });
+      return Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()])
+        .then(([code, out, err]) => ({ code, output: out + err }));
+    };
+    const [r1, r2] = await Promise.all([spawnWorker(w1.root, 0), spawnWorker(w2.root, 1)]);
+    expect(r1.code, "WORKER_1_EXIT: " + r1.output).toBe(0);
+    expect(r2.code, "WORKER_2_EXIT: " + r2.output).toBe(0);
+    expect(queue.complete(), "ALL_CHUNKS_DISPATCHED").toBe(true);
+    expect(queue.assigned.flat().sort(), "ASSIGNED_UNION_EXACT").toEqual([...files].sort());
+    // The worker that did NOT run the slow file must have pulled >= 4 of the 5 fast files.
+    const slowOwner = queue.assigned[0]!.includes(slowFile) ? 0 : 1;
+    const fastOwner = 1 - slowOwner;
+    expect(queue.assigned[fastOwner]!.length, "FAST_WORKER_PULLED_EXTRA_CHUNKS").toBeGreaterThanOrEqual(4);
+    // Each worker built its private tree ONCE across all chunks it executed.
+    for (const [idx, w] of [w1, w2].entries()) {
+      const builds = readdirSync(join(w.root, "tmp")).filter(f => /^build-.*-probe\.json$/.test(f));
+      expect(builds, `ONE_BUILD_PER_QUEUE_WORKER_${idx + 1}`).toHaveLength(1);
+    }
+    // Reconcile both workers' reports and verify exact 1x coverage plus duplicate/drop refusal.
+    const reports = [w1, w2].map((w, idx) => {
+      const xml = readFileSync(join(w.root, "tmp/unit-report.xml"), "utf8");
+      const timings = JSON.parse(readFileSync(join(w.root, "tmp/unit-timings.json"), "utf8"));
+      validateUnitReports(queue.assigned[idx]!, xml, timings, false);
+      return { xml, timings };
+    });
+    const totals = { tests: 0, failures: 0, skipped: 0, assertions: 0, time: 0 };
+    for (const rep of reports) {
+      const tag = /<testsuites\b[^>]*>/.exec(rep.xml)![0];
+      for (const k of Object.keys(totals) as (keyof typeof totals)[]) totals[k] += Number(new RegExp(`\\s${k}="([^"]+)"`).exec(tag)![1]);
+    }
+    const mergedXml = `<testsuites ${Object.entries(totals).map(([k, v]) => `${k}="${v}"`).join(" ")}>\n` +
+      reports.map(r => r.xml.replace(/^[\s\S]*?<testsuites\b[^>]*>/, "").replace(/<\/testsuites>\s*$/, "")).join("\n") + "\n</testsuites>\n";
+    const mergedTimings = { version: 1, files: Object.assign({}, ...reports.map(r => r.timings.files)) };
+    const validated = validateUnitReports(files, mergedXml, mergedTimings, false);
+    expect(validated.pass, "ALL_SIX_FILES_PASSED_ONCE").toBe(6);
+    expect(validated.failures).toBe(0);
+    // Dropped file refuses loudly.
+    const dropped = structuredClone(mergedTimings);
+    delete dropped.files[fastFiles[0]!];
+    expect(() => validateUnitReports(files, mergedXml, dropped, false), "DROPPED_FILE_REFUSED").toThrow();
+    // Duplicate file in XML refuses loudly.
+    const dupSuite = /<testsuite\b[\s\S]*?<\/testsuite>/.exec(mergedXml)![0];
+    const dupXml = mergedXml.replace("</testsuites>", `${dupSuite}\n</testsuites>`);
+    expect(() => validateUnitReports(files, dupXml, mergedTimings, false), "DUPLICATE_FILE_REFUSED").toThrow();
+  } finally {
+    queue.dispose();
+    rmSync(container, { recursive: true, force: true });
+    rmSync(w1.root, { recursive: true, force: true });
+    rmSync(w2.root, { recursive: true, force: true });
+  }
 }, watchdogMs(60_000));

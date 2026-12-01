@@ -10,6 +10,7 @@ import { validateChangedUnitReports, validateUnitReports } from "./unit-proof-re
 import { captureUnitInputs } from "./unit-worker-inputs";
 import { timingSeed } from "./changed-unit-worker";
 import { invocationBuild, preparedWorkerEnvironment } from "./test-invocation";
+import { buildWorkQueue, startWorkQueueServer, type WorkQueueServer } from "./unit-queue-worker";
 import { selectBuildPackages } from "./publishable-packages";
 import { git } from "./lib/git";
 
@@ -186,7 +187,11 @@ async function runWorkers(root: string, files: readonly string[], chrome: string
   // private /tmp. mkdtemp keeps this owned sibling container mode 0700.
   const container = mkdtempSync(join(dirname(root), ".brain-unit-workers-"));
   const head = git(root, ["rev-parse", "HEAD"], WORKSPACE_GIT);
-  const partitions = options.changed ? Array.from({ length: count }, () => [] as string[]) : balanceTests([...files], Math.min(count, files.length));
+  const useDynamicQueue = !options.changed && count > 1 && files.length > count;
+  const partitions = options.changed || useDynamicQueue
+    ? Array.from({ length: count }, () => [] as string[])
+    : balanceTests([...files], Math.min(count, files.length));
+  let queue: WorkQueueServer | undefined;
   const workers: { root: string; files: string[]; checkout: string; device: number; inode: number; copiedInputs?: boolean;
     checkoutMs: number; dependencyCopyMs: number; overlay?: { upper: string; work: string; mounted: boolean } }[] = [];
   let inputs: ReturnType<typeof captureUnitInputs> | undefined;
@@ -311,27 +316,44 @@ async function runWorkers(root: string, files: readonly string[], chrome: string
       completed: (elapsedMs: number) => { worker.dependencyCopyMs += elapsedMs; },
     }))), root, 2);
     dependencyCopyMs = performance.now() - copying;
-    await Bun.write(join(reportDir, "unit-worker-checkouts.json"), JSON.stringify(workers.map(({ root: workspace, files, checkout }, index) => {
-      const { dev, ino } = statSync(join(workspace, "node_modules/typescript/package.json"));
-      return { worker: index + 1, workspace: relative(preparedCaller ?? root, workspace), files, checkout, dependency: { dev, ino },
-        ...(base ? { changed: base, inputKey: inputs!.key, shard: `${index + 1}/${workers.length}` } : {}) };
-    }), null, 2));
+    const writeCheckouts = async () => {
+      await Bun.write(join(reportDir, "unit-worker-checkouts.json"), JSON.stringify(workers.map(({ root: workspace, files: workerFiles, checkout }, index) => {
+        const { dev, ino } = statSync(join(workspace, "node_modules/typescript/package.json"));
+        return { worker: index + 1, workspace: relative(preparedCaller ?? root, workspace), files: workerFiles, checkout, dependency: { dev, ino },
+          ...(base ? { changed: base, inputKey: inputs!.key, shard: `${index + 1}/${workers.length}` } : {}) };
+      }), null, 2));
+    };
+    await writeCheckouts();
     for (const worker of workers) {
       mkdirSync(join(worker.root, "tmp/maintenance-ledger"), { recursive: true, mode: 0o700 });
       if (base) await Bun.write(join(worker.root, "tmp/unit-timings.json"), JSON.stringify(timingSeed(FILE_COST_SECONDS)));
     }
-    await runCommands(workers.map((worker, index) => ({ name: `complete unit worker ${index + 1}/${workers.length}`,
-      argv: ["unshare", "--user", "--map-current-user", "--keep-caps", "--mount", "bash", join(root, "scripts/unit-worker-entry.sh"),
-        join(worker.root, "tmp/maintenance-ledger"), process.execPath,
-        ...(base ? [join(worker.root, "scripts/changed-unit-worker.ts"), base, `${index + 1}/${workers.length}`] :
-          ["run", "--cwd", worker.root, "test", "--internal-full-preparation", ...worker.files.map(file => join(worker.root, file)),
-            "--reporter=junit", "--reporter-outfile=tmp/unit-report.xml", "--timings=tmp/unit-timings.json", "--update-timings"])],
-      env: { BRAIN_REQUIRE_CHROME: "1", ...(chrome ? { PUPPETEER_EXECUTABLE_PATH: chrome } : {}),
-        ...(preparedCaller ? preparedWorkerEnvironment(root, worker.root) : {}) } })), root, count);
-    const reports = workers.map(worker => {
+    if (useDynamicQueue) {
+      queue = startWorkQueueServer(container, buildWorkQueue(files, FILE_COST_SECONDS, root), workers.length);
+    }
+    try {
+      await runCommands(workers.map((worker, index) => ({ name: `complete unit worker ${index + 1}/${workers.length}`,
+        argv: ["unshare", "--user", "--map-current-user", "--keep-caps", "--mount", "bash", join(root, "scripts/unit-worker-entry.sh"),
+          join(worker.root, "tmp/maintenance-ledger"), process.execPath,
+          ...(base ? [join(worker.root, "scripts/changed-unit-worker.ts"), base, `${index + 1}/${workers.length}`] :
+            queue ? [join(root, "scripts/unit-queue-worker.ts"), worker.root, container, String(index), queue.token] :
+            ["run", "--cwd", worker.root, "test", "--internal-full-preparation", ...worker.files.map(file => join(worker.root, file)),
+              "--reporter=junit", "--reporter-outfile=tmp/unit-report.xml", "--timings=tmp/unit-timings.json", "--update-timings"])],
+        env: { BRAIN_REQUIRE_CHROME: "1", ...(chrome ? { PUPPETEER_EXECUTABLE_PATH: chrome } : {}),
+          ...(preparedCaller ? preparedWorkerEnvironment(root, worker.root) : {}) } })), root, count);
+    } finally {
+      queue?.dispose();
+    }
+    if (queue) {
+      if (!queue.complete()) throw new Error("Dynamic unit work queue finished with undispatched chunks");
+      for (const [index, worker] of workers.entries()) worker.files = [...queue.assigned[index]!];
+      await writeCheckouts();
+    }
+    const reports = workers.flatMap(worker => {
       // Dirty-input workers verify the complete snapshot during cleanup, after
       // the unchanged collector has handed off and removed automatic images.
       if (!inputs && git(worker.root, ["status", "--porcelain", "--untracked-files=no"], WORKSPACE_GIT)) throw new Error("Unit worker changed tracked source");
+      if (queue && worker.files.length === 0) return [];
       const xml = readFileSync(join(worker.root, "tmp/unit-report.xml"), "utf8");
       const timings = JSON.parse(readFileSync(join(worker.root, "tmp/unit-timings.json"), "utf8"));
       let selection: { selected: number; assigned: number; preparationMs: number } | undefined;
@@ -339,7 +361,7 @@ async function runWorkers(root: string, files: readonly string[], chrome: string
         selection = JSON.parse(readFileSync(join(worker.root, "tmp/unit-selection.json"), "utf8"));
         worker.files = Object.keys(timings.files ?? {});
       }
-      return { xml, timings, selection, summary: validateUnitReports(worker.files, xml, timings, Boolean(base)) };
+      return [{ xml, timings, selection, summary: validateUnitReports(worker.files, xml, timings, Boolean(base)) }];
     });
     const totals = { tests: 0, failures: 0, skipped: 0, assertions: 0, time: 0 };
     for (const report of reports) {

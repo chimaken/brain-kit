@@ -354,18 +354,20 @@ describe("file-reading invariant inputs", () => {
     expect(plan.pack).toBe(false);
   });
 
-  test("hosted unit mapping preserves manifest/root discovery and adds outside-package file readers", () => {
+  test("hosted unit mapping preserves manifest floor, scopes root tests, and adds outside-package file readers", () => {
     const f = fixture(), source = "packages/core/src/note.ts", doc = "docs/plans/module-renderers.md";
     f.write(doc, "# Module renderers\n");
     f.write("packages/module-diagrams/package.json", JSON.stringify({name: "@fixture/module-diagrams", files: ["src"]}));
     for (const file of ["tests/root.test.ts", "packages/core/tests/owner.test.ts", "packages/ui-sdk/tests/owner.test.ts", "packages/module-diagrams/tests/module.test.ts"]) f.write(file, 'test("owner", () => {});\n');
+    f.write("tests/core-ref.test.ts", 'test("ref", () => { void "@fixture/core"; });\n');
     f.git("add", ".");
     const packages = workspaces(f.dir), before = planUnitChecks([source], packages, f.dir);
     const after = planUnitChecks([source, doc], packages, f.dir);
     expect(after.unitTests).toContain("packages/module-diagrams/tests/module.test.ts");
-    const floor = before.unitTests ?? ["tests/root.test.ts", "packages/core/tests/owner.test.ts", "packages/ui-sdk/tests/owner.test.ts"];
+    const floor = before.unitTests ?? ["tests/core-ref.test.ts", "packages/core/tests/owner.test.ts", "packages/ui-sdk/tests/owner.test.ts"];
     for (const file of floor) expect(after.unitTests, "HOSTED_UNIT_FLOOR_PRESERVED").toContain(file);
-    expect(after.unitTests).toContain("tests/root.test.ts");
+    expect(after.unitTests).toContain("tests/core-ref.test.ts");
+    expect(after.unitTests).not.toContain("tests/root.test.ts");
     expect(after.unitTests).toContain("packages/ui-sdk/tests/owner.test.ts");
     expect(after.affected).toEqual(before.affected); expect(after.local).toEqual(before.local);
     expect(after.pack).toBe(before.pack); expect(after.global).toBe(before.global);

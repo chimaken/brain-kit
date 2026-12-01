@@ -16,6 +16,27 @@ import { browserRepetitionsFor, pairKey, planBrowserPartitions, selectBrowserPar
 import { resolveBrowserPin } from "./captures/provenance";
 import { startUnitMemorySampler } from "./unit-memory";
 import { diskSampler, floorProblem } from "./ci-disk";
+import { runtimeBrowserSelection } from "./runtime-test-builds";
+
+/** Fail-closed markers for Bun test files that launch or render through real Chrome. */
+const CHROME_TEST_MARKERS = /\b(?:PUPPETEER_EXECUTABLE_PATH|puppeteer|ui-render-puppeteer|chromePath|launchBrowser|findBrowser|google-chrome|headless Chromium)\b/;
+
+/** Warm real Chrome only on non-docker unit/determinism runs whose active files drive Chrome (#5175). */
+export function needsChromeWarmup(category: ProofCategory, files: readonly string[], dockerDrivers: boolean, root: string): boolean {
+  if (dockerDrivers || (category !== "unit" && category !== "determinism")) return false;
+  const active = files.filter(file => !isDockerTest(file, root));
+  if (!active.length) return false;
+  if (runtimeBrowserSelection(root, root, active).length > 0) return true;
+  for (const file of active) {
+    if (file.startsWith("packages/ui-render-puppeteer/")) return true;
+    try {
+      if (CHROME_TEST_MARKERS.test(readFileSync(join(root, file), "utf8"))) return true;
+    } catch {
+      return true;
+    }
+  }
+  return false;
+}
 
 export const PROOF_JOBS = ["verify", "pack", "unit", "browser", "layout", "captures", "runtime", "runtime_host", "endurance", "determinism", "browser_determinism"] as const;
 export const PROOF_CATEGORIES = ["unit", "browser", "layout", "captures", "runtime", "runtime_host", "endurance", "determinism", "browser_determinism"] as const;
@@ -191,15 +212,15 @@ if (import.meta.main) {
       const native = category === "unit" || category === "runtime" || category === "runtime_host" || category === "determinism";
       const chrome = requireRuntimeTools({ ...plan, local: { ...plan.local, fullTests: native,
         browser: !native, layout: !native, captures: !native } });
-      if (chrome && (category === "unit" || category === "determinism")) await runCommands([{ name: "first real Chrome launch and render",
-        argv: offlineCommand([process.execPath, "--no-env-file", "packages/ui-render-puppeteer/tests/cold-start.ts", chrome], true) }], root);
+      const selectedFiles = category === "unit" ? unitFiles(plan, root, shard) : category === "determinism" ? determinismFiles(plan, shard) : [];
       const commands = categoryCommands(category, plan, root, shard, unitWorkers, dockerDrivers).map(command => ({ ...command,
         env: { ...(chrome ? { PUPPETEER_EXECUTABLE_PATH: chrome } : {}), ...command.env } }));
+      if (chrome && commands.length && needsChromeWarmup(category, selectedFiles, dockerDrivers, root)) await runCommands([{ name: "first real Chrome launch and render",
+        argv: offlineCommand([process.execPath, "--no-env-file", "packages/ui-render-puppeteer/tests/cold-start.ts", chrome], true) }], root);
       // The host/container lease regression deliberately uses --pull=never
       // under the offline test harness. Prepare its actual pinned image once,
       // only on the partition that discovers that test, before entering tests.
       // The browser repetition gate's own container test starts the same image the same way (#4163).
-      const selectedFiles = category === "unit" ? unitFiles(plan, root, shard) : category === "determinism" ? determinismFiles(plan, shard) : [];
       if (dockerDrivers && PINNED_IMAGE_TESTS.some(file => selectedFiles.includes(file))) {
         if (!Bun.which("docker")) throw new Error("The pinned-container tests require Docker");
         const { image } = await resolveBrowserPin(root);
