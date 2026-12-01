@@ -24,10 +24,14 @@ function rethrowWithLeak(failed: boolean, runError: unknown, leakMessage: string
 }
 
 if (mode === "full") {
+  let currentFileName = expect.getState().testPath ?? (typeof location !== "undefined" ? location.pathname : "unknown-file");
+
   // Wrap each test outside beforeEach/afterEach/onTestFinished so per-test cleanups
   // run first; any remaining storage or reduced-motion drift is restored immediately
   // and reported loudly against the offending test (#5169).
-  aroundEach(async (runTest, ctx) => {
+  // Vitest 4 requires object destructuring on the 2nd fixture argument of aroundEach.
+  aroundEach(async (runTest, { task }) => {
+    currentFileName = task.file.name;
     const localBefore = snapshotStorage(localStorage);
     const sessionBefore = snapshotStorage(sessionStorage);
     let failed = false;
@@ -52,18 +56,16 @@ if (mode === "full") {
       failed,
       runError,
       problems.length
-        ? `Browser isolation leak after "${ctx.task.name}" in ${ctx.task.file.name}: ${problems.join("; ")}`
+        ? `Browser isolation leak after "${task.name}" in ${task.file.name}: ${problems.join("; ")}`
         : null,
     );
   });
 
   // Wrap each test file outside beforeAll/afterAll so file-level viewport, storage,
   // and reduced-motion baselines are verified after every teardown hook (#5169).
-  aroundAll(async (runSuite, suite) => {
-    const fileName =
-      typeof (suite as { name?: unknown } | undefined)?.name === "string"
-        ? (suite as { name: string }).name
-        : expect.getState().testPath ?? location.pathname;
+  // Omit the 2nd fixture parameter so Vitest 4 never rejects non-destructured args.
+  aroundAll(async (runSuite) => {
+    const fileName = () => expect.getState().testPath ?? currentFileName;
     const baselineViewport = await commands.browserIsolationSnapshot();
     const fileLocal = snapshotStorage(localStorage);
     const fileSession = snapshotStorage(sessionStorage);
@@ -71,7 +73,7 @@ if (mode === "full") {
     if (initialMotion !== expectedReducedMotion) {
       await commands.browserIsolationRestoreMotion(expectedReducedMotion);
       throw new Error(
-        `Browser isolation baseline drifted before ${fileName}: prefers-reduced-motion was "${initialMotion}" (expected "${expectedReducedMotion}")`,
+        `Browser isolation baseline drifted before ${fileName()}: prefers-reduced-motion was "${initialMotion}" (expected "${expectedReducedMotion}")`,
       );
     }
     let failed = false;
@@ -101,7 +103,7 @@ if (mode === "full") {
     rethrowWithLeak(
       failed,
       runError,
-      problems.length ? `Browser isolation leak in ${fileName}: ${problems.join("; ")}` : null,
+      problems.length ? `Browser isolation leak in ${fileName()}: ${problems.join("; ")}` : null,
     );
   });
 } else if (mode !== "stories") {
