@@ -110,7 +110,6 @@ const RAIL_THREE_LANE_SPECS = [
   "../ui-react/tests/browser/working-sessions.pointer.tsx",
   "../ui-react/tests/browser/session-drafts.pointer.tsx",
   "../ui-react/tests/browser/navigation-reach.targets.pointer.tsx",
-  "../ui-react/tests/browser/navigation-reach.durable-actions.pointer.tsx",
   "../ui-react/tests/browser/hit-reach.*.pointer.tsx",
   "../ui-react/tests/browser/dictation-notice.pointer.tsx",
   "../ui-react/tests/browser/attach-tooltip.pointer.tsx",
@@ -122,12 +121,13 @@ const RAIL_THREE_LANE_SPECS = [
 ];
 
 // Specs whose assertions branch strictly on fine vs coarse pointer without a
-// distinct mixed-pointer (coexistence of `⌘` hints / hover + 44px touch) rule (#5185, #5186).
+// distinct mixed-pointer (coexistence of `⌘` hints / hover + 44px touch) rule (#5185, #5186, #5187).
 const RAIL_TWO_LANE_SPECS = [
   "../ui-react/tests/browser/recordings-tray.pointer.tsx",
   "../ui-react/tests/browser/navigation-reach.desktop.pointer.tsx",
   "../ui-react/tests/browser/navigation-reach.parity.pointer.tsx",
   "../ui-react/tests/browser/navigation-reach.handoff.pointer.tsx",
+  "../ui-react/tests/browser/navigation-reach.durable-actions.pointer.tsx",
 ];
 
 // Pointer-independent navigation-reach specs that share `navigation-reach-fixture.tsx`
