@@ -208,10 +208,18 @@ Local import-graph feedback uses eight workers on the measured 32-CPU,
 47-GiB host. The default is
 `max(1, min(floor(cores / 4), floor(RAM * 0.7 / 2 GiB)))`, with
 `--import-graph-workers=N` as the override (`localUnitWorkerCount`,
-`scripts/unit-workers.ts:16-18`). Changed-mode workers use one fresh prepared
+`scripts/unit-workers.ts:20-22`). Changed-mode workers use one fresh prepared
 build and private overlay views; `unit-workers --private-tree` retains the
-ordinary private-build comparison. Hosted explicit-file partitions retain
-`balanceTests`, their private builds and N=2.
+ordinary private-build comparison. Under the maintainer's 2026-12-01 ruling on
+[#5178](https://github.com/schlessera/brain-kit/issues/5178) (Q3, tracked in
+[#5182](https://github.com/schlessera/brain-kit/issues/5182)), hosted
+explicit-file partitions retain their private builds and N=2 while replacing
+static per-worker splits with a dynamic in-runner work queue ordered
+heaviest-first (`buildWorkQueue`, `scripts/unit-queue-worker.ts:36-82`;
+`startWorkQueueServer`, `scripts/unit-queue-worker.ts:85-156`) and reusing each
+worker's single attested build across chunks (`prepareSplitBatchBuild`,
+`scripts/test-invocation.ts:447-579`). Outer shard partitioning across runners
+retains `balanceTests`.
 
 Feedback remains **opt-in** with `--import-graph`: the prepared N=8 result was
 25m 38s, above the 900-second gate for restoring default feedback. N=8 passed
@@ -315,8 +323,8 @@ Workers drop capabilities. An offline Unix-socket client verifies the live
 owner's peer PID, receipt digest and registered destination across namespaces;
 each view publishes its own `workspace-build-copy` authority. Ordinary nested
 wrappers still build afresh, and later writers revoke copied authority
-(`preparedSourceBuild`, `scripts/test-invocation.ts:129-149`;
-`prepareCopiedInvocation`, `scripts/test-invocation.ts:178-191`). There is no
+(`preparedSourceBuild`, `scripts/test-invocation.ts:131-151`;
+`prepareCopiedInvocation`, `scripts/test-invocation.ts:180-193`). There is no
 cross-run build reuse. Offline preload, per-test deadlines, maintenance ledger
 and diagnostics collection remain intact. Diagnostics are copied while views
 are mounted; failed cleanup retains dirty upper layers and the prepared source.
@@ -2091,7 +2099,7 @@ except splitting the change.
   matrix's own job total, so neither is written in the workflow. Each
   partition's command reads its files from the same plan and refuses a divisor
   that is not the planned count (`determinismPartition`,
-  `scripts/ci-proof.ts:27-31`). The hosted aggregate refuses a published set
+  `scripts/ci-proof.ts:52-56`). The hosted aggregate refuses a published set
   that differs from the planned one (`validateSelections`,
   `scripts/candidate-proof.ts:54-71`). The merge path requires one successful
   `determinism (n)` job for every published number and no other
@@ -2319,7 +2327,7 @@ and 9 of 16 with burners inside it. A further pass cost the spec's own time,
   `browser_determinism_shards`. The job's matrix is that output and each
   partition's divisor is the matrix's own job total. Each partition's command
   reads its pairs from the same plan (`browserDeterminismPartition`,
-  `scripts/ci-proof.ts:41-45`), the hosted aggregate refuses a published set that
+  `scripts/ci-proof.ts:66-70`), the hosted aggregate refuses a published set that
   differs from the planned one (`validateSelections`,
   `scripts/candidate-proof.ts:54-73`), and the merge path requires one successful
   `browser_determinism (n)` job for every published number and no other.
