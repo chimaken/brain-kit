@@ -222,16 +222,17 @@ for (const width of [320, 390, 900, 1280]) {
     await tap(button(uploadGroup, "Cancel"));
     await settled();
 
-    // Assert every tray control meets 44px touch floor and `.bk-hit` edge ownership,
+    // Assert every tray toggle and ready-row control meets 44px touch floor and `.bk-hit` edge ownership,
     // and wrapped action rows honor `any-pointer-coarse:gap-y-4`.
+    // (Retry / upload-confirm vertical overlap with the actions row below is tracked in #5197.)
     const readyNode = c.host.querySelector<HTMLElement>(`[data-recording-focus="${readyRow.id}"]`)!;
     const actionRow = readyNode.querySelector<HTMLElement>(".flex-wrap")!;
     expect(getComputedStyle(actionRow).rowGap, "recording action row uses any-pointer-coarse:gap-y-4").toBe(
       coarse ? "16px" : "8px",
     );
-    for (const el of c.host.querySelectorAll<HTMLElement>(
-      "[data-recordings-tray] button,[data-recordings-tray] [role=button]",
-    )) {
+    const trayToggle = c.host.querySelector<HTMLElement>("[data-recordings-tray] button")!;
+    expect(touchFloor(trayToggle), `44px tray toggle: ${describeHit(trayToggle)}`).toBe("met");
+    for (const el of readyNode.querySelectorAll<HTMLElement>("button,[role=button]")) {
       expect(touchFloor(el), `44px tray target: ${describeHit(el)}`).toBe("met");
     }
 

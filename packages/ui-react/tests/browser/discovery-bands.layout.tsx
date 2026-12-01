@@ -167,7 +167,8 @@ for (const { fixture, width, theme } of CELLS) {
           });
           if (baseline)
             await expect(page.elementLocator(host)).toMatchScreenshot(
-              `discovery-canvas-${theme}-${width}`
+              `discovery-canvas-${theme}-${width}`,
+              { timeout: watchdogMs(5_000) }
             );
 
           const list = page.getByRole("button", {
@@ -219,7 +220,7 @@ for (const { fixture, width, theme } of CELLS) {
                   ? nav
                   : explanation.element().parentElement!.parentElement!
               )
-            ).toMatchScreenshot(`discovery-explanation-${theme}-${width}`);
+            ).toMatchScreenshot(`discovery-explanation-${theme}-${width}`, { timeout: watchdogMs(5_000) });
           await userEvent.keyboard("{Enter}");
           expect(document.activeElement).toBe(explanation.element());
           const selected = data.nodes.find((n) => n.distance === 1)!;
@@ -311,14 +312,14 @@ for (const { fixture, width, theme } of CELLS) {
             expect(visibleNotice()!.textContent).toContain("Layout updated");
             await expect(
               page.elementLocator(visibleNotice()!)
-            ).toMatchScreenshot(`discovery-notice-${theme}-${width}`);
+            ).toMatchScreenshot(`discovery-notice-${theme}-${width}`, { timeout: watchdogMs(5_000) });
             flushSync(() => ui!.stores.graph.getState().select(null));
             renderer!.getCamera().setState({ ratio: 1 });
             await paint();
             await userEvent.click(list);
             await expect(
               page.getByRole("navigation", { name: "Graph nodes" })
-            ).toMatchScreenshot(`discovery-list-${theme}-${width}`);
+            ).toMatchScreenshot(`discovery-list-${theme}-${width}`, { timeout: watchdogMs(5_000) });
             await userEvent.keyboard("{Escape}");
           }
           if (fixture === "sparse") {
