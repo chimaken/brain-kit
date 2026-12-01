@@ -291,6 +291,87 @@ describe("the tmp-path rule", () => {
   });
 });
 
+describe("the bun-timeout-watchdog rule (#5166)", () => {
+  const BUN_IMPORT = 'import { afterAll, afterEach, beforeAll, beforeEach, it, test } from "bun:test";\nimport { watchdogMs } from "../scripts/test-deadlines";\n';
+
+  test("refuses positional and object-option watchdogMs timeouts on bun:test registrars and modifiers", () => {
+    const src = [
+      BUN_IMPORT,
+      'test("positional", () => {}, watchdogMs(60_000));',
+      'it("options third", () => {}, { timeout: watchdogMs(30_000) });',
+      'test("options second", { timeout: watchdogMs(30_000) }, () => {});',
+      'test.only("only", () => {}, watchdogMs(10_000));',
+      'test.skipIf(false)("skipIf", () => {}, { timeout: watchdogMs(10_000) });',
+      'test.if(true)("if", () => {}, watchdogMs(10_000));',
+      'test.each([1])("each %d", () => {}, watchdogMs(10_000));',
+      'beforeAll(() => {}, watchdogMs(20_000));',
+      'afterAll(() => {}, { timeout: watchdogMs(20_000) });',
+      'beforeEach(() => {}, watchdogMs(5_000));',
+      'afterEach(() => {}, watchdogMs(5_000));',
+      'const cap = watchdogMs(15_000);',
+      'test("bound local", () => {}, cap);',
+      "",
+    ].join("\n");
+    const root = tree({ "tests/double-scaled.test.ts": src });
+    const findings = scanTree(root).findings;
+    expect(findings.map((site) => `${site.rule}:${site.name}`), "BUN_REGISTRAR_WATCHDOG_SITES").toEqual([
+      "bun-timeout-watchdog:test",
+      "bun-timeout-watchdog:it",
+      "bun-timeout-watchdog:test",
+      "bun-timeout-watchdog:test.only",
+      "bun-timeout-watchdog:test.skipIf",
+      "bun-timeout-watchdog:test.if",
+      "bun-timeout-watchdog:test.each",
+      "bun-timeout-watchdog:beforeAll",
+      "bun-timeout-watchdog:afterAll",
+      "bun-timeout-watchdog:beforeEach",
+      "bun-timeout-watchdog:afterEach",
+      "bun-timeout-watchdog:test",
+    ]);
+    const gate = runGate(root);
+    expect(gate.code, "BUN_TIMEOUT_GATE_FAILS").toBe(1);
+    expect(gate.stderr).toContain("bun-timeout-watchdog");
+  });
+
+  test("tracks aliased and namespace bun:test imports", () => {
+    const aliased = 'import { test as bunTest, beforeAll as setupAll } from "bun:test";\nimport { watchdogMs as scale } from "../scripts/test-deadlines";\nbunTest("a", () => {}, scale(10_000));\nsetupAll(() => {}, { timeout: scale(10_000) });\n';
+    expect(scanSource("tests/aliased.test.ts", aliased).map((s) => `${s.rule}:${s.name}`)).toEqual([
+      "bun-timeout-watchdog:bunTest",
+      "bun-timeout-watchdog:setupAll",
+    ]);
+    const ns = 'import * as b from "bun:test";\nb.test("a", () => {}, watchdogMs(10_000));\nb.beforeEach(() => {}, watchdogMs(5_000));\n';
+    expect(scanSource("tests/ns.test.ts", ns).map((s) => `${s.rule}:${s.name}`)).toEqual([
+      "bun-timeout-watchdog:b.test",
+      "bun-timeout-watchdog:b.beforeEach",
+    ]);
+  });
+
+  test("allows internal waits, spawnSync, browser launch, string fixtures, and Vitest specs", () => {
+    for (const [file, text] of [
+      ["tests/internal-waits.test.ts", BUN_IMPORT + [
+        "beforeEach(() => { setTimeout(() => {}, watchdogMs(27_000)); });",
+        'test("internal", async () => {',
+        "  await Bun.sleep(watchdogMs(15_000));",
+        '  Bun.spawnSync(["echo"], { timeout: watchdogMs(10_000) });',
+        "  await chromium.launch({ timeout: watchdogMs(30_000) });",
+        "}, 60_000);",
+        'const fixture = `test("x", () => {}, watchdogMs(60_000));`;',
+        "",
+      ].join("\n")],
+      ["packages/ui-react/tests/browser/harbor.layout.tsx", [
+        'import { beforeAll, test } from "vitest";',
+        'import { watchdogMs } from "../../../../scripts/test-deadlines";',
+        'beforeAll(() => {}, watchdogMs(30_000));',
+        'test("vitest opt-in", { timeout: watchdogMs(60_000) }, () => {});',
+        'test("vitest third", () => {}, watchdogMs(60_000));',
+        "",
+      ].join("\n")],
+    ] as const) {
+      expect({ file, sites: scanSource(file, text) }, `ALLOWED_${file}`).toEqual({ file, sites: [] });
+    }
+  });
+});
+
 describe("the baseline", () => {
   const file = "packages/ui-server/tests/ws-ithaca.test.ts";
   const entry = (count: number): BaselineEntry => ({ rule: "polling-helper", file, count, reason: "follow-up slice of the Ithaca tests" });

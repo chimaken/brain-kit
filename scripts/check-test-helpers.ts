@@ -94,6 +94,116 @@ const isClock = (node: ts.Node) => ts.isCallExpression(node) && ts.isPropertyAcc
   ts.isIdentifier(node.expression.expression) && (node.expression.expression.text === "Date" || node.expression.expression.text === "performance");
 const isWatchdog = (node: ts.Node) => ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "watchdogMs";
 
+const BUN_TEST_REGISTRARS = new Set(["test", "it"]);
+const BUN_HOOK_REGISTRARS = new Set(["beforeAll", "afterAll", "beforeEach", "afterEach"]);
+const BUN_TEST_MODIFIERS = new Set(["only", "skip", "todo", "failing", "concurrent", "serial", "if", "skipIf", "each"]);
+const BUN_CURRIED_MODIFIERS = new Set(["each", "if", "skipIf"]);
+
+/**
+ * `bun:test` test/hook timeout arguments wrapped in `watchdogMs(...)` (#5166).
+ * `scripts/test-deadline-preload.ts` already scales Bun registrars by
+ * `DETERMINISM_PARTITIONS.deadlineFactor` (8x), so passing `watchdogMs(n)` as
+ * a Bun registrar timeout scales twice (64x). Scoped strictly to files that
+ * import `"bun:test"` so Vitest specs (where explicit timeouts opt in with
+ * `watchdogMs`) are never matched.
+ */
+function bunRegistrarWatchdogSites(file: string, text: string): Array<{ line: number; name: string }> {
+  if (!text.includes("bun:test") || !text.includes("watchdogMs")) return [];
+  const source = parse(file, text);
+  const testRegistrars = new Set<string>();
+  const hookRegistrars = new Set<string>();
+  const namespaces = new Set<string>();
+  const watchdogNames = new Set<string>(["watchdogMs"]);
+  for (const stmt of source.statements) {
+    if (!ts.isImportDeclaration(stmt) || !ts.isStringLiteral(stmt.moduleSpecifier)) continue;
+    const spec = stmt.moduleSpecifier.text;
+    const bindings = stmt.importClause?.namedBindings;
+    if (!bindings) continue;
+    if (spec === "bun:test") {
+      if (ts.isNamespaceImport(bindings)) namespaces.add(bindings.name.text);
+      else if (ts.isNamedImports(bindings)) {
+        for (const el of bindings.elements) {
+          const imported = (el.propertyName ?? el.name).text;
+          if (BUN_TEST_REGISTRARS.has(imported)) testRegistrars.add(el.name.text);
+          else if (BUN_HOOK_REGISTRARS.has(imported)) hookRegistrars.add(el.name.text);
+        }
+      }
+    } else if (ts.isNamedImports(bindings)) {
+      for (const el of bindings.elements) {
+        if ((el.propertyName ?? el.name).text === "watchdogMs") watchdogNames.add(el.name.text);
+      }
+    }
+  }
+  if (testRegistrars.size === 0 && hookRegistrars.size === 0 && namespaces.size === 0) return [];
+  const isWatchdogCall = (node: ts.Node) =>
+    ts.isCallExpression(node) && ts.isIdentifier(node.expression) && watchdogNames.has(node.expression.text);
+  const isScaledBinding = (id: ts.Identifier): boolean => {
+    const init = initializerOf(id);
+    return init !== undefined && some(init, isWatchdogCall);
+  };
+  const exprUsesWatchdog = (expr: ts.Expression): boolean =>
+    some(expr, isWatchdogCall) || readsIn(expr).some(isScaledBinding);
+  const propName = (name: ts.PropertyName): string | undefined =>
+    ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name) ? name.text : undefined;
+  const timeoutArgUsesWatchdog = (arg: ts.Expression, objectOnly: boolean): boolean => {
+    if (ts.isObjectLiteralExpression(arg)) {
+      for (const prop of arg.properties) {
+        if (ts.isPropertyAssignment(prop) && propName(prop.name) === "timeout") {
+          if (exprUsesWatchdog(prop.initializer)) return true;
+        } else if (ts.isShorthandPropertyAssignment(prop) && prop.name.text === "timeout") {
+          if (isScaledBinding(prop.name)) return true;
+        }
+      }
+      return false;
+    }
+    return objectOnly ? false : exprUsesWatchdog(arg);
+  };
+  const registrarOf = (expr: ts.Expression): { kind: "test" | "hook"; name: string } | undefined => {
+    while (ts.isParenthesizedExpression(expr)) expr = expr.expression;
+    if (ts.isIdentifier(expr)) {
+      if (testRegistrars.has(expr.text)) return { kind: "test", name: expr.text };
+      if (hookRegistrars.has(expr.text)) return { kind: "hook", name: expr.text };
+      return undefined;
+    }
+    if (ts.isPropertyAccessExpression(expr)) {
+      if (ts.isIdentifier(expr.expression) && namespaces.has(expr.expression.text)) {
+        const member = expr.name.text;
+        if (BUN_TEST_REGISTRARS.has(member)) return { kind: "test", name: `${expr.expression.text}.${member}` };
+        if (BUN_HOOK_REGISTRARS.has(member)) return { kind: "hook", name: `${expr.expression.text}.${member}` };
+      }
+      if (BUN_TEST_MODIFIERS.has(expr.name.text)) {
+        const base = registrarOf(expr.expression);
+        if (base?.kind === "test") return { kind: "test", name: `${base.name}.${expr.name.text}` };
+      }
+      return undefined;
+    }
+    if (ts.isCallExpression(expr) && ts.isPropertyAccessExpression(expr.expression) && BUN_CURRIED_MODIFIERS.has(expr.expression.name.text)) {
+      const base = registrarOf(expr.expression.expression);
+      if (base?.kind === "test") return { kind: "test", name: `${base.name}.${expr.expression.name.text}` };
+    }
+    return undefined;
+  };
+  const found: Array<{ line: number; name: string }> = [];
+  const walk = (node: ts.Node): void => {
+    if (ts.isCallExpression(node)) {
+      const reg = registrarOf(node.expression);
+      if (reg) {
+        let badArg: ts.Expression | undefined;
+        if (reg.kind === "test") {
+          if (node.arguments[2] && timeoutArgUsesWatchdog(node.arguments[2], false)) badArg = node.arguments[2];
+          else if (node.arguments[1] && timeoutArgUsesWatchdog(node.arguments[1], true)) badArg = node.arguments[1];
+        } else if (node.arguments[1] && timeoutArgUsesWatchdog(node.arguments[1], false)) {
+          badArg = node.arguments[1];
+        }
+        if (badArg) found.push({ line: lineAt(text, badArg.getStart(source)), name: reg.name });
+      }
+    }
+    ts.forEachChild(node, walk);
+  };
+  walk(source);
+  return found.sort((a, b) => a.line - b.line);
+}
+
 /** The name of the function a loop sits in, or the loop kind when it sits in no named function. */
 function enclosingName(node: ts.Node, fallback = "deadline loop"): string {
   for (let scope = node.parent; scope; scope = scope.parent) {
@@ -337,6 +447,15 @@ export const RULES: readonly Rule[] = [
         found.push({ line, name: match[0].replace(/\s+/g, "").replace(/,$/, "") });
       }
       return found;
+    },
+  },
+  {
+    id: "bun-timeout-watchdog",
+    refused: "`watchdogMs(...)` passed as a `bun:test` test or hook timeout argument (double-scaled 64x under determinism)",
+    instead: "pass the plain base duration `n`; scripts/test-deadline-preload.ts already scales Bun test/hook registrars by the determinism deadline factor",
+    allowed: [],
+    sites(text, file) {
+      return bunRegistrarWatchdogSites(file, text);
     },
   },
 ];
