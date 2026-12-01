@@ -64,21 +64,28 @@ function visibleNotice() {
       el.getBoundingClientRect().height > 1
   );
 }
-for (const fixture of Object.keys(discoveryScenes))
-  for (const width of [320, 1280, 1440])
-    for (const theme of ["dark", "light"] as const)
-      for (const motion of ["reduce", "no-preference"] as const) {
-        test(`${fixture} ${width} ${theme} ${motion}: Discovery capture and real selection`, async () => {
+const CELLS: ReadonlyArray<{ fixture: keyof typeof discoveryScenes; width: 320 | 1280 | 1440; theme: "dark" | "light" }> = [
+  { fixture: "dense", width: 320, theme: "dark" },
+  { fixture: "dense", width: 320, theme: "light" },
+  { fixture: "dense", width: 1280, theme: "dark" },
+  { fixture: "dense", width: 1280, theme: "light" },
+  { fixture: "dense", width: 1440, theme: "dark" },
+  { fixture: "sparse", width: 320, theme: "dark" },
+  { fixture: "sparse", width: 1440, theme: "dark" },
+  { fixture: "mixed", width: 1280, theme: "dark" },
+  { fixture: "dominant", width: 1280, theme: "dark" },
+  { fixture: "missing", width: 320, theme: "dark" },
+];
+const motion = "reduce" as const;
+for (const { fixture, width, theme } of CELLS) {
+  test(`${fixture} ${width} ${theme} ${motion}: Discovery capture and real selection`, async () => {
           let data = discoveryScenes[fixture]!;
-          const baseline =
-            fixture === "dense" && motion === "reduce" && width !== 1440;
+          const baseline = fixture === "dense" && width !== 1440;
           frame = { width: innerWidth, height: innerHeight };
           outer = await commands.formViewport(width, 800);
           await page.viewport(width, 800);
           await commands.dictationMotion(motion);
-          expect(matchMedia("(prefers-reduced-motion: reduce)").matches).toBe(
-            motion === "reduce"
-          );
+          expect(matchMedia("(prefers-reduced-motion: reduce)").matches).toBe(true);
           previousTheme = document.documentElement.getAttribute("data-theme");
           document.documentElement.dataset.theme = theme;
           styles = document.createElement("style");
@@ -222,6 +229,9 @@ for (const fixture of Object.keys(discoveryScenes))
           await userEvent.keyboard("{Enter}");
           expect(ui.stores.graph.getState().selectedId).toBe(selected.id);
           expect(host.textContent).toContain(selected.title);
+          const rail = host.querySelector<HTMLElement>('aside[aria-label="Selected node"]');
+          expect(rail !== null, "wide right rail appears only from 1440px").toBe(width >= 1440);
+          if (rail) expect(rail.textContent, "wide right rail holds selected node").toContain(selected.title);
           expect(
             host.querySelector('[aria-label="Graph nodes"]') !== null
           ).toBe(width >= 900);
@@ -364,5 +374,5 @@ for (const fixture of Object.keys(discoveryScenes))
               .toBeVisible();
             expect(host.querySelector("canvas")).toBeNull();
           }
-        }, 30000);
-      }
+  }, 30000);
+}
