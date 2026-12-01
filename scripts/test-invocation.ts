@@ -1,7 +1,7 @@
 /** Fresh live build authority, with private copies only inside one prepared queue. */
 import { chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
-import { tmpdir } from "node:os";
+import { constants as osConstants, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { selectBuildPackages } from "./publishable-packages";
 import { advanceOutputGeneration, ensureWorkspaceLease, liveAncestor, outputGeneration, processIdentity, workspaceLeaseIdentity } from "./workspace-lease.mjs";
@@ -611,5 +611,5 @@ if (import.meta.main && process.argv[2] === "--internal-split-build") {
     try { dispose(); } catch { code = code || 1; }
     signals.forEach((signal, index) => process.off(signal, listeners[index]!));
   }
-  process.exit(cancelled ? 128 + (constants.signals[cancelled] ?? 0) : code);
+  process.exit(cancelled ? 128 + (osConstants.signals[cancelled] ?? 0) : code);
 }
