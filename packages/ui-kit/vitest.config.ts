@@ -110,24 +110,22 @@ const RAIL_THREE_LANE_SPECS = [
   "../ui-react/tests/browser/working-sessions.pointer.tsx",
   "../ui-react/tests/browser/session-drafts.pointer.tsx",
   "../ui-react/tests/browser/navigation-reach.targets.pointer.tsx",
-  "../ui-react/tests/browser/hit-reach.*.pointer.tsx",
-  "../ui-react/tests/browser/dictation-notice.pointer.tsx",
+  "../ui-react/tests/browser/hit-reach.app.pointer.tsx",
+  "../ui-react/tests/browser/hit-reach.settings.pointer.tsx",
   "../ui-react/tests/browser/attach-tooltip.pointer.tsx",
   "../ui-react/tests/browser/composer-mic.pointer.tsx",
   "../ui-react/tests/browser/overlay-stacking.pointer.tsx",
-  "../ui-react/tests/browser/close-requests.pointer.tsx",
-  "../ui-react/tests/browser/session-profile.pointer.tsx",
-  "../ui-react/tests/browser/turn-budget.pointer.tsx",
 ];
 
 // Specs whose assertions branch strictly on fine vs coarse pointer without a
-// distinct mixed-pointer (coexistence of `⌘` hints / hover + 44px touch) rule (#5185, #5186, #5187).
+// distinct mixed-pointer (coexistence of `⌘` hints / hover + 44px touch) rule (#5185, #5186, #5187, #5188).
 const RAIL_TWO_LANE_SPECS = [
   "../ui-react/tests/browser/recordings-tray.pointer.tsx",
   "../ui-react/tests/browser/navigation-reach.desktop.pointer.tsx",
   "../ui-react/tests/browser/navigation-reach.parity.pointer.tsx",
   "../ui-react/tests/browser/navigation-reach.handoff.pointer.tsx",
   "../ui-react/tests/browser/navigation-reach.durable-actions.pointer.tsx",
+  "../ui-react/tests/browser/hit-reach.trust-settings.pointer.tsx",
 ];
 
 // Pointer-independent navigation-reach specs that share `navigation-reach-fixture.tsx`
@@ -236,7 +234,14 @@ export default mergeConfig(
             provide: { proofWorkerMode: "fresh-worker-runtime-v1", expectedReducedMotion: "reduce" as const },
             // Measurements of the real consumer, kept out of Bun's test glob,
             // and the offline fault harness's self-tests (#1016).
-            include: ["../ui-react/tests/browser/**/*.layout.tsx", "../ui-react/tests/browser/**/*.offline.tsx"],
+            include: [
+              "../ui-react/tests/browser/**/*.layout.tsx",
+              "../ui-react/tests/browser/**/*.offline.tsx",
+              "../ui-react/tests/browser/dictation-notice.pointer.tsx",
+              "../ui-react/tests/browser/close-requests.pointer.tsx",
+              "../ui-react/tests/browser/session-profile.pointer.tsx",
+              "../ui-react/tests/browser/turn-budget.pointer.tsx",
+            ],
             exclude: ["../ui-react/tests/browser/diagrams-*.layout.tsx"],
             browser: {
               enabled: true,
