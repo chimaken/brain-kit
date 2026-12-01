@@ -93,11 +93,12 @@ export async function reclaim(options: { root: string; path?: string; remove?: (
   const path = options.path ?? tmpdir();
   const exists = options.exists ?? existsSync;
   const before = readDisk(path, options.statfs);
-  const removed = RECLAIMABLE.filter(dir => exists(dir));
+  const needsReclaim = headroomProblem(before) !== undefined;
+  const removed = needsReclaim ? RECLAIMABLE.filter(dir => exists(dir)) : [];
   const started = performance.now();
-  await (options.remove ?? removeAll)([...removed]);
+  if (removed.length) await (options.remove ?? removeAll)([...removed]);
   const elapsedSeconds = (performance.now() - started) / 1000;
-  const after = readDisk(path, options.statfs);
+  const after = removed.length ? readDisk(path, options.statfs) : before;
   const problem = headroomProblem(after);
   const record = { path, removed, elapsedSeconds, before, after, reserveBytes: PROOF_RESERVE_BYTES,
     reclaimedBytes: after.availableBytes - before.availableBytes, problem: problem ?? null };
