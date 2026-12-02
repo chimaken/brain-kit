@@ -269,6 +269,66 @@ test("${name} keeps copied output, source, lease and generation private",async()
   }
 }, 60_000);
 
+test("prepared changed worker selecting both ordinary and browser-runtime files runs each batch once with valid copied authority (#4587)", async () => {
+  const fixture = invocationFixture(dirname(resolve(import.meta.dir, "..")));
+  const { root, write } = fixture;
+  const reports = join(root, "tmp/prepared-mixed-reports"), shared = join(root, "tmp/shared");
+  mkdirSync(shared, { recursive: true });
+  write("scripts/changed-unit-worker.ts", readFileSync(join(import.meta.dir, "../scripts/changed-unit-worker.ts"), "utf8"));
+  write("scripts/runtime-test-builds.ts", readFileSync(join(root, "scripts/runtime-test-builds.ts"), "utf8").replaceAll('["ui-react", "ui-server", "core"]', '["ithaca"]'));
+  const ordinary = "tests/ordinary.test.ts";
+  const browserRuntime = "packages/ui-react/tests/chat-focus-runtime.test.ts";
+  const body = (label: string, pkgImport: string, invImport: string) => `import {test,expect} from "bun:test";
+import {cargo} from ${JSON.stringify(pkgImport)};
+import {writeFileSync} from "node:fs";
+import {join} from "node:path";
+import {invocationBuild} from ${JSON.stringify(invImport)};
+test("${label} batch adopts shared prepared build",()=>{
+  expect(cargo).toBe(2);
+  const root=process.cwd(),record=invocationBuild(root,["ithaca","troy"]);
+  expect(record?.preparedSource,"MIXED_BATCH_USES_PREPARED_BUILD").toBeDefined();
+  expect(record!.build.kind).toBe("workspace-build-copy");
+  expect(process.env.BRAIN_TEST_PREPARED_TREE,"PREPARED_ENV_CONSUMED_BEFORE_BATCHES").toBeUndefined();
+  expect(process.env.BRAIN_TEST_SPLIT_BATCH_BUILD,"SPLIT_TICKET_CONSUMED_BEFORE_TESTS").toBeUndefined();
+  writeFileSync(join(${JSON.stringify(shared)},"${label}.json"),JSON.stringify({build:record!.build.id,generation:record!.build.generation,jobs:record!.build.jobs}));
+});\n`;
+  write(ordinary, body("ordinary", "../packages/ithaca/src/index", "../scripts/test-invocation"));
+  write(browserRuntime, body("browser", "../../troy/src/index", "../../../scripts/test-invocation"));
+  const git = (...args: string[]) => {
+    const child = Bun.spawnSync(["git", "-c", "commit.gpgsign=false", "-C", root, ...args], { stdout: "pipe", stderr: "pipe" });
+    expect(child.exitCode, new TextDecoder().decode(child.stderr)).toBe(0);
+    return new TextDecoder().decode(child.stdout).trim();
+  };
+  git("init", "-q"); git("add", "."); git("-c", "user.name=Odysseus", "-c", "user.email=odysseus@example.invalid", "commit", "-qm", "Mixed prepared baseline");
+  const base = git("rev-parse", "HEAD");
+  write("packages/ithaca/src/index.ts", "export const cargo=2;\n");
+  write("packages/troy/src/index.ts", "export const cargo=2;\n");
+  let passed = false;
+  try {
+    await runUnitWorkers(root, [], undefined, reports, { changed: base, workers: 1 });
+    const times = JSON.parse(readFileSync(join(reports, "unit-timings.json"), "utf8"));
+    expect(Object.keys(times.files).sort(), "BOTH_MIXED_FILES_RUN_EXACTLY_ONCE").toEqual([browserRuntime, ordinary]);
+    const validated = validateUnitReports([browserRuntime, ordinary], readFileSync(join(reports, "unit-report.xml"), "utf8"), times, true);
+    expect(validated.pass).toBe(2);
+    expect(validated.failures).toBe(0);
+    const ord = JSON.parse(readFileSync(join(shared, "ordinary.json"), "utf8"));
+    const bro = JSON.parse(readFileSync(join(shared, "browser.json"), "utf8"));
+    expect(ord.build, "BOTH_BATCHES_SHARE_ONE_PREPARED_BUILD").toBe(bro.build);
+    expect(ord.generation, "BOTH_BATCHES_ADOPT_SAME_CURRENT_GENERATION").toBe(bro.generation);
+    const workerReceipts = readdirSync(reports).filter(name => /^unit-worker-1-build-.*-probe\.json$/.test(name));
+    expect(workerReceipts, "NO_REBUILD_INSIDE_PREPARED_MIXED_WORKER").toEqual([]);
+    const preparedReceipts = readdirSync(reports).filter(name => /^unit-prepared-build-.*-probe\.json$/.test(name));
+    expect(preparedReceipts, "ONE_PREPARED_BUILD_FOR_MIXED_SELECTION").toHaveLength(1);
+    const summary = JSON.parse(readFileSync(join(reports, "unit-worker-summary.json"), "utf8"));
+    expect(summary.proofPassed).toBe(true);
+    expect(summary.cleanupPassed).toBe(true);
+    passed = true;
+  } finally {
+    if (passed) rmSync(root, { recursive: true, force: true });
+    else console.error(`Prepared mixed fixture retained for diagnosis: ${root}`);
+  }
+}, 60_000);
+
 
 test("changed selections with only ordinary files merge successfully and keep wholly empty selection semantics", async () => {
   const { root, write } = invocationFixture();
