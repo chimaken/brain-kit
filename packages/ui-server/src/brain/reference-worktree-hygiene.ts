@@ -57,7 +57,7 @@ type Work = Pick<ReferenceWorktreeCleanup, "work" | "changedPaths" | "unverified
 type Inventory = ReturnType<ReferenceWorktrees["inventory"]>[number];
 /** What a worktree's host state says is wrong with it. */
 type Kind = "retained" | "unknown" | "cleanup-failed";
-interface Detected { kind: Kind; finding: Finding; item: Inventory }
+export interface Detected { kind: Kind; finding: Finding; item: Inventory }
 interface FindingRow {
   id: string; worktree_id: string; kind: Kind; state: "open" | "dismissed" | "snoozed" | "resolved"; fingerprint: string; fields_json: string;
   first_seen: number; last_seen: number; disposition_fingerprint: string | null; disposition_fields_json: string | null; disposed_at: number | null;
