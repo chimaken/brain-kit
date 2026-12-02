@@ -781,12 +781,17 @@ export function createActivityStore(
     },
     writeLifecycle(record, principalId) {
       inWrite(() => {
+        const existing = db.query("SELECT ended_at FROM activity_turn_lifecycles WHERE turn_id = ?").get(record.turnId) as { ended_at: number | null } | null;
         const previous = (() => {
-          try { return lifecycle(record.turnId); }
-          catch {
+          if (!existing) return null;
+          try {
+            const parsed = lifecycle(record.turnId);
+            // If SQLite says the row is still open, a corrupt JSON payload claiming endedAt != null must not block closing/quarantine (#5132).
+            if (existing.ended_at === null && parsed?.endedAt != null) return null;
+            return parsed;
+          } catch {
             // Allow quarantine to close an unparseable open row; never silently overwrite a terminal one (#5132).
-            const existing = db.query("SELECT ended_at FROM activity_turn_lifecycles WHERE turn_id = ?").get(record.turnId) as { ended_at: number | null } | null;
-            if (existing && existing.ended_at === null) return null;
+            if (existing.ended_at === null) return null;
             throw new Error(`Malformed terminal activity lifecycle record for turn ${record.turnId}`);
           }
         })();
@@ -941,19 +946,38 @@ export function createActivityStore(
       const envelopes = db
         .query("SELECT turn_id, session_id, accepted_at, record FROM activity_turn_lifecycles WHERE ended_at IS NULL")
         .all() as { turn_id: string; session_id: string | null; accepted_at: number; record: string }[];
+      const isRecord = (value: unknown): value is Record<string, unknown> =>
+        typeof value === "object" && value !== null && !Array.isArray(value);
+      const isObjectArray = (value: unknown): boolean =>
+        value === undefined || (Array.isArray(value) && value.every(isRecord));
       for (const row of envelopes) {
-        let record: ActivityTurnLifecycle | null = null;
+        let swept = false;
         try {
           const parsed: unknown = JSON.parse(row.record);
-          if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && typeof (parsed as { turnId?: unknown }).turnId === "string") {
-            record = parsed as ActivityTurnLifecycle;
+          if (
+            isRecord(parsed)
+            && parsed.turnId === row.turn_id
+            && typeof parsed.lifecycleId === "string"
+            && typeof parsed.acceptedAt === "number"
+            && Number.isFinite(parsed.acceptedAt)
+            && (parsed.sessionId === null || typeof parsed.sessionId === "string")
+            && isObjectArray(parsed.holds)
+            && isObjectArray(parsed.hostEvents)
+            && isObjectArray(parsed.subPhases)
+            && isObjectArray(parsed.openSubPhases)
+            && (parsed.backendMissingEvidence === undefined || Array.isArray(parsed.backendMissingEvidence))
+          ) {
+            const record = parsed as unknown as ActivityTurnLifecycle;
+            const endedAt = lastLifecycleObservation(record);
+            if (typeof endedAt === "number" && Number.isFinite(endedAt)) {
+              this.writeLifecycle({ ...record, endedAt, outcome: "interrupted", reason: "server restarted" });
+              swept = true;
+            }
           }
         } catch {
           /* quarantined below */
         }
-        if (record) {
-          this.writeLifecycle({ ...record, endedAt: lastLifecycleObservation(record), outcome: "interrupted", reason: "server restarted" });
-        } else {
+        if (!swept) {
           this.writeLifecycle({
             recorderSettledAt: null,
             idleEmittedAt: null,

@@ -186,32 +186,39 @@ export function createReferenceSources(options: {
    * may have been lost, is settled instead.
    */
   async function hideRoot(id: string) {
+    if (abandoned) return;
     let permanent = false;
     try { permanent = (await pool.poolWithdraw(id)).publicationRevoked === true; }
     catch (error) {
+      if (abandoned) return;
       if ((error as { code?: string }).code !== "released") throw error;
       await releaseRoot(id);
       permanent = true;
     }
+    if (abandoned) return;
     hiddenRoots.set(id, permanent);
     pendingPublications.delete(id);
   }
   /** Another owner can have native publication but only a staging catalog row. */
   async function hideRecordedRoot(root: { id: string; state: string }) {
+    if (abandoned) return;
     if (root.state !== "staging") return hideRoot(root.id);
     let permanent = false;
     try {
       const record = await pool.poolWithdraw(root.id);
+      if (abandoned) return;
       permanent = record.publicationRevoked === true;
       // A sealed staging root has no active writer. Retire its identity so a
       // delayed publication RPC cannot expose it after this owner returns.
       if (record.state !== "writable" && record.state !== "reserved") { const released = await releaseRoot(root.id); permanent ||= released; }
     } catch (error) {
+      if (abandoned) return;
       if (!["unknown", "released"].includes((error as { code?: string }).code ?? "")) throw error;
       // Release also fences a create that has not arrived at the manager yet.
       const released = await releaseRoot(root.id);
       permanent = released || (error as { code?: string }).code === "released";
     }
+    if (abandoned) return;
     hiddenRoots.set(root.id, permanent);
     pendingPublications.delete(root.id);
   }
@@ -413,6 +420,7 @@ export function createReferenceSources(options: {
     // Admission may have waited: authority is read again now, and its credential with it.
     // A withdrawal of this source finishes before it is acquired again.
     await withdrawals.get(sourceKey(domain, repository.canonical, revision));
+    if (abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
     const grant = domain === PUBLIC ? null : authorize(domain, input.principalId, repository);
     input = { ...input, grant };
     const credential = token(grant);
@@ -422,6 +430,7 @@ export function createReferenceSources(options: {
       throw error;
     });
     signal.throwIfAborted();
+    if (abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
     if (!check.ok) {
       const detail = check.detail;
       if (domain === PUBLIC && check.reason !== "missing") {
@@ -439,13 +448,15 @@ export function createReferenceSources(options: {
       // The exact published commit is confirmed under current authority: that is also a successful refresh.
       const at = now();
       await write("sourceValidate", at, at, check.ref, domain, repository.canonical, revision);
+      if (abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
       return { kind: "source", row: row(domain, repository.canonical, revision)!, stale: false, error: null };
     }
     try {
       await acquire(signal, { ...input, credential, ref: check.ref, expectedCommit: check.commit, previous: existing });
+      if (abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
       return { kind: "source", row: row(domain, repository.canonical, revision)!, stale: false, error: null };
     } catch (error) {
-      if (signal.aborted) throw error;
+      if (signal.aborted || abandoned) throw error;
       const detail = error instanceof Error ? error.message : String(error);
       // A denied fetch is lost authority, never an outage: no stale copy survives it.
       if (failureReason(error) === "denied" || failureReason(error) === "unauthorized") {
@@ -501,6 +512,7 @@ export function createReferenceSources(options: {
   }
   /** Remove a source's name now; release its roots once no reader protects them. */
   function withdraw(domain: string, repository: string, revision: string, captured?: InvalidatedRoot[]): Promise<void> {
+    if (abandoned) return Promise.resolve();
     const key = sourceKey(domain, repository, revision);
     const stamp = sourceStamp(row(domain, repository, revision));
     const fenced = captured ? Promise.resolve(captured) : fenceSource(key);
@@ -518,6 +530,7 @@ export function createReferenceSources(options: {
         for (const root of invalidated) {
           if (abandoned) return;
           const recorded = await write("sourceDiscard", root.id);
+          if (abandoned) return;
           await hideRecordedRoot(recorded ?? root);
         }
         if (abandoned) return;
@@ -529,6 +542,7 @@ export function createReferenceSources(options: {
       const { roots, view } = await write("sourceWithdraw", domain, repository, revision, randomUUID());
       if (abandoned) return;
       if (source) await pool.poolUnpublish(view.id, source.name);
+      if (abandoned) return;
       // Include another owner's staging row, even before a source catalog exists.
       for (const root of roots) { if (abandoned) return; await hideRecordedRoot(root); }
       // A first publication can have native exposure but still be staging in
@@ -536,6 +550,7 @@ export function createReferenceSources(options: {
       for (const [id, publication] of pendingPublications) if (publication.key === key) {
         if (abandoned) return;
         await pool.poolUnpublish(publication.view, publication.name);
+        if (abandoned) return;
         await hideRoot(id);
       }
     }).finally(() => { if (withdrawals.get(key) === work) withdrawals.delete(key); });
@@ -564,14 +579,18 @@ export function createReferenceSources(options: {
     return [...keys];
   }
   async function withdrawRepository(domain: string, repository: string, revision: string): Promise<void[]> {
+    if (abandoned) return [];
     const captured = await fenceSource(sourceKey(domain, repository, ""));
+    if (abandoned) return [];
     return Promise.all(repositoryKeys(domain, repository, revision).map(key => {
       const parts = splitKey(key);
       return withdraw(...parts, captured.filter(root => root.repository === parts[1] && root.revision === parts[2]));
     }));
   }
   async function suspendRepository(domain: string, repository: string, revision: string): Promise<void[]> {
+    if (abandoned) return [];
     const captured = await fenceSource(sourceKey(domain, repository, ""));
+    if (abandoned) return [];
     return Promise.all(repositoryKeys(domain, repository, revision).map(key => {
       const parts = splitKey(key);
       return suspendSource(...parts, false, captured.filter(root => root.repository === parts[1] && root.revision === parts[2]));
@@ -581,10 +600,13 @@ export function createReferenceSources(options: {
   async function acquire(signal: AbortSignal, input: { domain: string; principalId: string | null; repository: ReferenceRepository; revision: string; grant: ReferenceGrant | null;
     credential: string | null; ref: string; expectedCommit: string; previous: SourceRow | null;
     managed?: { access: GitHubAccess; context: ReferenceAcquisitionContext; id: string; authority: SourceAuthority; assertCurrent(): void; containFailure(error: unknown, publishing: boolean, publicationId?: string): Promise<void> } }) {
+    if (abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
     const { domain, repository, revision } = input, key = sourceKey(domain, repository.canonical, revision);
     const name = referenceSourceName(repository, revision), view = await viewFor(domain);
+    if (abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
     const staging = { id: randomUUID() };
     await write("sourceStage", staging.id, domain, repository.canonical, revision, now());
+    if (abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
     const previousRoot = input.previous?.root_id ?? null;
     function* recheck() {
       yield* input.managed?.context.pendingRecording?.(signal) ?? [];
@@ -647,29 +669,35 @@ export function createReferenceSources(options: {
       // A newly validated commit is exposed; the superseded roots leave the view at
       // once, so a later bind reaches only the commit this request validated.
       suspended.delete(key); unsettled.delete(key);
+      if (abandoned) return;
       for (const { id } of db.query("SELECT id FROM reference_roots WHERE domain = ? AND repository = ? AND revision = ? AND state = 'superseded'").all(domain, repository.canonical, revision) as { id: string }[]) {
+        if (abandoned) break;
         if (hiddenRoots.has(id)) continue;
-        try { await hideRoot(id); } catch (error) { warn("superseded reference root stays in its view until the next bind hides it", error); }
+        try { await hideRoot(id); } catch (error) { if (!abandoned) warn("superseded reference root stays in its view until the next bind hides it", error); }
       }
       });
       return staging.id;
     } catch (error) {
+      if (abandoned) throw error;
       if (input.managed) await input.managed.containFailure(error, publishing, staging.id)
-        .catch(cleanup => warn("reference authority containment is incomplete; bind preparation retries it", cleanup));
+        .catch(cleanup => { if (!abandoned) warn("reference authority containment is incomplete; bind preparation retries it", cleanup); });
       else if (publishing && (failureReason(error) === "denied" || failureReason(error) === "unauthorized"))
-        await withdraw(domain, repository.canonical, revision).catch(cleanup => warn("revoked reference publication could not be hidden", cleanup));
+        await withdraw(domain, repository.canonical, revision).catch(cleanup => { if (!abandoned) warn("revoked reference publication could not be hidden", cleanup); });
+      if (abandoned) throw error;
       // Staging is never published; its reservation is released through the pool only now that the workers stopped.
       const id = staging.id;
       const state = (db.query("SELECT state FROM reference_roots WHERE id = ?").get(id) as { state: string } | null)?.state;
-      if (state === "staging") await releaseRoot(id).catch(cleanup => warn("reference staging release failed; startup recovery retries it", cleanup));
+      if (state === "staging") await releaseRoot(id).catch(cleanup => { if (!abandoned) warn("reference staging release failed; startup recovery retries it", cleanup); });
+      if (abandoned) throw error;
       // A publication whose reply was lost may have moved the name to the released root.
       // Point it back only to a previous root that is exposed under live validation;
       // a suspended or lapsed one stays hidden and its name goes. Otherwise fence the source.
       if (publishing && previousRoot && !input.managed) {
         const previous = row(domain, repository.canonical, revision);
         const exposed = !input.managed && !suspended.has(key) && previous?.root_id === previousRoot && validationLive(previous);
-        await exclusive(key, async () => { if (exposed) await pool.poolPublish(previousRoot, view.id, name); else await pool.poolUnpublish(view.id, name); }).catch(async () => {
-          await withdraw(domain, repository.canonical, revision).catch(cleanup => warn("reference source could not be fenced after a lost publication", cleanup));
+        await exclusive(key, async () => { if (abandoned) return; if (exposed) await pool.poolPublish(previousRoot, view.id, name); else await pool.poolUnpublish(view.id, name); }).catch(async () => {
+          if (abandoned) return;
+          await withdraw(domain, repository.canonical, revision).catch(cleanup => { if (!abandoned) warn("reference source could not be fenced after a lost publication", cleanup); });
         });
       }
       throw error;
@@ -706,6 +734,7 @@ export function createReferenceSources(options: {
     let accessOpened = false, openAttempted = false, containment: Promise<void> | undefined;
     let publicWithdrawal: Promise<void[]> | undefined;
     const containFailure = (error: unknown, publishing: boolean, publicationId?: string): Promise<void> => {
+      if (abandoned) return Promise.resolve();
       if (containment) return containment;
       const reason = failureReason(error), domains = [PUBLIC, privateDomain(input.principalId)];
       const recordingRefused = error instanceof ReferenceRecordingError;
@@ -724,7 +753,9 @@ export function createReferenceSources(options: {
         // Cleanup is not a new metadata observation. Discard just this
         // attempt; another owner may already have published a valid root.
         return (async () => {
+          if (abandoned) return;
           const root = await write("sourceDiscard", publicationId);
+          if (abandoned) return;
           await hideRecordedRoot(root ?? { id: publicationId, state: "staging" });
         })();
       } else if (!recordingRefused && !signal.aborted && context.current() && openAttempted && !accessOpened) {
@@ -807,8 +838,9 @@ export function createReferenceSources(options: {
           // A concurrent request may have supplied this exact independently
           // resolved target. Validate it on this turn's wire; never join its
           // operation or return a different commit as a fresh result.
-          if (error instanceof ReferenceRecordingError) throw error;
+          if (error instanceof ReferenceRecordingError || abandoned) throw error;
           for (const pending of context.pendingRecording?.(signal) ?? []) await pending;
+          if (abandoned) throw error;
           const replacement = row(domain, repository.canonical, revision);
           if (signal.aborted || !context.current() || (failureReason(error) !== "unavailable" && (error as { code?: string }).code !== "unavailable")
             || replacement?.root_id === previous?.root_id) throw error;
@@ -831,7 +863,7 @@ export function createReferenceSources(options: {
         return { kind: "source", row: current, stale: false, error: null };
       } catch (error) {
         result?.release(); result = undefined;
-        await containFailure(error, false);
+        if (!abandoned) await containFailure(error, false);
         if (error instanceof ReferenceTransportError) throw new ReferenceSourceError(error.reason === "denied" ? "unauthorized" : error.reason, error.message);
         throw error;
       } finally { try { await access?.close(); } finally { done(); } }
@@ -839,6 +871,7 @@ export function createReferenceSources(options: {
     operations.set(id, operation);
     try {
       await operation.promise;
+      if (abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
       for (const pending of context.pendingRecording?.(signal) ?? []) await pending;
       assertFence(operation.domain);
       assertTurn();
@@ -852,14 +885,14 @@ export function createReferenceSources(options: {
       if (held) {
         // A failed close can hide an authority loss too; contain that loss
         // even when the wire itself never returned successfully.
-        if (!(error instanceof ReferenceRecordingError)) {
+        if (!abandoned && !(error instanceof ReferenceRecordingError)) {
           try {
             for (const pending of context.pendingRecording?.(signal) ?? []) await pending;
             held.assertAuthority();
           } catch (authorityError) { failure = authorityError; }
         }
         held.release();
-        await containFailure(failure, false);
+        if (!abandoned) await containFailure(failure, false);
       }
       if (failure instanceof ReferenceTransportError) throw new ReferenceSourceError(failure.reason === "denied" ? "unauthorized" : failure.reason, failure.message);
       throw failure;
@@ -925,8 +958,10 @@ export function createReferenceSources(options: {
    * it does.
    */
   function suspendSource(domain: string, repository: string, revision: string, expiry: false | "source" | "bind" = false, captured?: InvalidatedRoot[], observed?: SourceRow): Promise<void> {
+    if (abandoned) return Promise.resolve();
     const key = sourceKey(domain, repository, revision);
     return exclusive(key, async () => {
+      if (abandoned) return;
       const source = row(domain, repository, revision);
       const expected = observed ?? (expiry ? source : undefined);
       const before = expiry === "bind" ? now() + BIND_MARGIN() - limits.validationMs : expiry === "source" ? now() - limits.validationMs : undefined;
@@ -940,16 +975,20 @@ export function createReferenceSources(options: {
       let roots: { id: string; state: string }[];
       if (expected) {
         const expired = await write("sourceFenceCurrent", domain, repository, revision, randomUUID(), expected.root_id, expected.validated_at, before, managed);
-        if (!expired) return;
+        if (abandoned || !expired) return;
         if (!managed) authorityFences.set(key, (authorityFences.get(key) ?? 0) + 1);
         roots = expired;
-      } else roots = managed ? captured ?? await fenceSource(key)
-        : db.query("SELECT id, state FROM reference_roots WHERE domain = ? AND repository = ? AND revision = ?").all(domain, repository, revision) as { id: string; state: string }[];
+      } else {
+        roots = managed ? captured ?? await fenceSource(key)
+          : db.query("SELECT id, state FROM reference_roots WHERE domain = ? AND repository = ? AND revision = ?").all(domain, repository, revision) as { id: string; state: string }[];
+        if (abandoned) return;
+      }
       if (managed) {
         const current = row(domain, repository, revision);
         const replaced = current?.root_id && !roots.some(root => root.id === current.root_id);
         if (!replaced) { suspended.set(key, { rootId: current?.root_id ?? null, validatedAt: 0 }); unsettled.add(key); }
-        for (const root of roots) await hideRecordedRoot(root);
+        for (const root of roots) { if (abandoned) return; await hideRecordedRoot(root); }
+        if (abandoned) return;
         if (priorWithdrawal && withdrawn.get(key) === priorWithdrawal && roots.some(root => root.id === priorWithdrawal.rootId)) withdrawn.delete(key);
         if (replaced) suspended.delete(key);
         unsettled.delete(key);
@@ -959,12 +998,21 @@ export function createReferenceSources(options: {
       if ((!source?.root_id && !roots.length && !pending.length) || (withholding(source) === "hidden" && !unsettled.has(key) && !pending.length)) return;
       suspended.set(key, { rootId: source?.root_id ?? null, validatedAt: 0 }); unsettled.add(key);
       if (!expected) await write("sourceSuspend", domain, repository, revision);
-      if (source && !expected) await pool.poolUnpublish((await viewFor(domain)).id, source.name);
-      for (const root of roots) await hideRecordedRoot(root);
+      if (abandoned) return;
+      if (source && !expected) {
+        const view = await viewFor(domain);
+        if (abandoned) return;
+        await pool.poolUnpublish(view.id, source.name);
+      }
+      if (abandoned) return;
+      for (const root of roots) { if (abandoned) return; await hideRecordedRoot(root); }
       for (const [id, publication] of pending) {
+        if (abandoned) return;
         await pool.poolUnpublish(publication.view, publication.name);
+        if (abandoned) return;
         await hideRoot(id);
       }
+      if (abandoned) return;
       // A settled suspension supersedes that earlier failed withdrawal, not
       // any newer observation recorded while native hiding awaited its reply.
       if (priorWithdrawal && withdrawn.get(key) === priorWithdrawal && roots.some(root => root.id === priorWithdrawal.rootId)) withdrawn.delete(key);
@@ -1070,19 +1118,23 @@ export function createReferenceSources(options: {
       AND NOT EXISTS (SELECT 1 FROM reference_sources s WHERE s.root_id = r.id)`).all(domain) as { id: string; repository: string; revision: string; state: string }[]) {
       if (hiddenRoots.has(id)) continue;
       await abortable(exclusive(sourceKey(domain, repository, revision), async () => {
+        if (abandoned) return;
         // An acquisition may have published it meanwhile as the current root.
         if (db.query("SELECT 1 FROM reference_sources WHERE root_id = ?").get(id)) return;
         if (state === "staging") {
           const record = await nativeRoot(id);
+          if (abandoned) return;
           // Unpublished staging is outside the worker's views already. Taking
           // its publication authority would cancel a valid concurrent fetch.
           if (record?.purpose === "source" && record.view === null && ["reserved", "writable", "sealed"].includes(record.state)) {
             if (record.publicationRevoked === true) await write("sourceDiscard", id);
+            if (abandoned) return;
             hiddenRoots.set(id, record.publicationRevoked === true);
             return;
           }
         }
         if (state === "staging" && !await write("sourceRetireStaging", id)) return;
+        if (abandoned) return;
         await hideRoot(id);
       }), signal, false);
     }
@@ -1120,8 +1172,9 @@ export function createReferenceSources(options: {
    */
   async function restore(source: SourceRow, assertCurrent?: () => void, signal?: AbortSignal) {
     const key = sourceKey(source.domain, source.repository, source.revision);
-    if (!suspended.has(key)) return;
+    if (abandoned || !suspended.has(key)) return;
     await exclusive(key, async () => {
+      if (abandoned) return;
       assertCurrent?.();
       if (!suspended.has(key)) return;
       const current = row(source.domain, source.repository, source.revision);
@@ -1131,14 +1184,18 @@ export function createReferenceSources(options: {
       // Until the pool confirms, the exposure is unknown: a failure leaves it for the next bind to take out again.
       unsettled.add(key); hiddenRoots.delete(current.root_id);
       const view = await viewFor(current.domain);
+      if (abandoned) return;
       assertCurrent?.();
       try {
         await pool.poolPublish(current.root_id, view.id, current.name, signal);
+        if (abandoned) return;
         assertCurrent?.();
       } catch (error) {
+        if (abandoned) throw error;
         // A lost reply or authority after manager admission must not leave a
         // newly restored name behind. A failed cleanup keeps it unsettled.
         await pool.poolUnpublish(view.id, current.name);
+        if (abandoned) throw error;
         await hideRoot(current.root_id);
         throw error;
       }

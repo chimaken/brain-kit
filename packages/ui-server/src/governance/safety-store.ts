@@ -954,7 +954,7 @@ export function recoverSafetyRecording(
   advance(db);recovered=true;
  }).immediate();
  if(recovered){
-  if(ownedLocal){ownedLocal.failed=false;ownedLocal.latchRevision=null;ownedLocal.lostTurns.clear();ownedLocal.unscopedLoss=false;ownedLocal.lossCause=null;}
+  if(ownedLocal){ownedLocal.failed=false;ownedLocal.latchRevision=null;ownedLocal.lostTurns.clear();ownedLocal.lostTurnEpochs.clear();ownedLocal.unscopedLoss=false;ownedLocal.lossCause=null;}
   if(options.log!==false){
    const c=cause as SafetyLatchCause|null;
    logSafetyRecording("safety recording recovered for the brain",{"safety.scope":"brain","safety.trigger":trigger,"safety.actor":actor,"safety.gapped":gapped,

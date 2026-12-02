@@ -223,15 +223,21 @@ test("read-only app snapshots do not stall behind a held write-worker turn (#513
   try {
     const voyage = f.writer.channel(probe, { table: "odysseus_log" }); await voyage.ready;
     const inbox = createInboxStore(f.db);
+    const now = Date.now();
+    f.db.query(
+      "INSERT INTO inbox_threads (id, trust_class, source, status, stakes, created_at, last_seen_at) VALUES ('thread-ithaca', 'trusted', 'cli', 'open', 2, ?, ?)",
+    ).run(now, now);
     const worker = entry(), commit = voyage.call("slow", "Ithaca", 400, worker.flag);
     await worker.entered();
     const started = performance.now();
     const snap = inbox.snapshot();
     const exported = inbox.exportState();
+    const projection = inbox.projectionForRun("thread-ithaca");
     const elapsedMs = performance.now() - started;
     await commit;
     expect(snap.cursor).toBe(0);
     expect(exported.inbox_items).toEqual([]);
+    expect(projection.thread.id).toBe("thread-ithaca");
     // A 400 ms held worker turn stalls db.transaction() for ~400 ms; readSnapshot proceeds immediately.
     expect(elapsedMs, "READ_ONLY_SNAPSHOT_DOES_NOT_STALL_ON_WORKER_TURN").toBeLessThan(200);
   } finally { await f.close(); }

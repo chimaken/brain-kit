@@ -714,5 +714,87 @@ describe("review regressions", () => {
       await drain();
       expect(warnings, "NO_LATE_WITHDRAWAL_WARNING_AFTER_CLOSE").toEqual([]);
     }
+
+    // 4. Stalled suspendSource() / acquire() catch paths past grace expiry never touch writer/db once close() marks abandoned.
+    {
+      const localDb = createUiDb(":memory:");
+      const penelope = createPrincipal(localDb, { authMethod: "password", label: "Penelope", ttlSeconds: 30 * DAY });
+      const { transport, repos } = scripted();
+      const pool = referencePoolDouble(join(root, "pool-close-abandoned"));
+      const sources = createReferenceSources({ db: localDb, pool, transport, brain: BRAIN, credentials: {}, log, now: () => clock, limits: { validationMs: 60_000, refreshMs: 30_000 } });
+      const firstLease = await sources.request({ principalId: penelope.id, repository: PUBLIC, revision: "main" });
+      firstLease.release();
+
+      // Advance commit & lapse refresh so a new request enters acquire() -> poolPublish, which we stall and reject after grace expires.
+      repos.get(PUBLIC)!.tip = "2".repeat(40);
+      clock += 35_000;
+      const publishGate = Promise.withResolvers<void>();
+      let enteredPublish = false;
+      const realPublish = pool.poolPublish;
+      pool.poolPublish = async (...args) => {
+        enteredPublish = true;
+        await publishGate.promise;
+        return realPublish(...args);
+      };
+      const req = sources.request({ principalId: penelope.id, repository: PUBLIC, revision: "main" }).catch(() => {});
+      await until(() => enteredPublish);
+
+      const grace = new AbortController();
+      const closing = sources.close(grace.signal);
+      await drain();
+      grace.abort(new Error("grace elapsed"));
+      await closing;
+      localDb.close();
+
+      // Resolve the stalled poolPublish after db.close(); acquire()'s catch cleanup must not query the closed DB or emit warnings.
+      publishGate.reject(new Error("pool stopped after grace"));
+      await req;
+      await drain();
+      await drain();
+      expect(warnings, "NO_LATE_ACQUIRE_CLEANUP_AFTER_ABANDONED_CLOSE").toEqual([]);
+    }
+
+    // 5. Stalled suspendSource() inside exposing past grace expiry never touches db/writer after close().
+    {
+      const localDb = createUiDb(":memory:");
+      const penelope = createPrincipal(localDb, { authMethod: "password", label: "Penelope", ttlSeconds: 30 * DAY });
+      const { transport } = scripted();
+      const pool = referencePoolDouble(join(root, "pool-close-suspend"));
+      const baseResolve = transport.resolve;
+      let failResolve = false;
+      transport.resolve = async (input) => failResolve ? { ok: false, reason: "unavailable", detail: "storm" } : baseResolve(input);
+      const sources = createReferenceSources({ db: localDb, pool, transport, brain: BRAIN, credentials: {}, log, now: () => clock, limits: { validationMs: 60_000, refreshMs: 30_000 } });
+      const firstLease = await sources.request({ principalId: penelope.id, repository: PUBLIC, revision: "main" });
+      firstLease.release();
+
+      // Lapse validation and fail revalidation so bindable() enters suspendSource() -> poolWithdraw.
+      clock += 45_000;
+      failResolve = true;
+      const withdrawGate = deferred();
+      let enteredWithdraw = false;
+      const realWithdraw = pool.poolWithdraw;
+      pool.poolWithdraw = async (...args) => {
+        enteredWithdraw = true;
+        await withdrawGate.promise;
+        return realWithdraw(...args);
+      };
+      const bindAbort = new AbortController();
+      const binding = sources.bindable(penelope.id, bindAbort.signal).catch(() => {});
+      await until(() => enteredWithdraw);
+      bindAbort.abort();
+      await binding;
+
+      const grace = new AbortController();
+      const closing = sources.close(grace.signal);
+      await drain();
+      grace.abort(new Error("grace elapsed"));
+      await closing;
+      localDb.close();
+
+      withdrawGate.resolve();
+      await drain();
+      await drain();
+      expect(warnings, "NO_LATE_SUSPEND_ACCESS_AFTER_ABANDONED_CLOSE").toEqual([]);
+    }
   });
 });

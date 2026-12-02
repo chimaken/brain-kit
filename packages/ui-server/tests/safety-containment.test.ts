@@ -8,6 +8,7 @@ import { createUiDb } from "../src/db/client";
 import { markAppPhase, observeAppWrites, openSqliteWriter, type SqliteWriter } from "../src/db/write-worker";
 import { attemptSafetyRecovery, createGovernanceWrites, scheduleSafetyRecovery } from "../src/governance/event-writes";
 import { createSafetyCollector } from "../src/governance/safety-collector";
+import { retainSafetyLoss, safetyQueue } from "../src/governance/safety-queue";
 import { latchSafety, safetyCatalogCreated, safetyFailureCause, SafetyCapacityExhausted, safetyFailureReason,
   SafetyRecordingUnavailable, SafetyUnavailable } from "../src/governance/safety-store";
 import { emitTurnError } from "../src/ws/bridge-capabilities/turn-error";
@@ -616,6 +617,74 @@ test("serving-phase safety recovery retries when writer is temporarily unavailab
     expect(appWrites).toEqual([]);
   } finally {
     observeAppWrites(db, undefined);
+    await realWriter.close();
+    db.close();
+  }
+});
+
+test("worker safety recovery clears captured lostTurns even when another turn records a scoped loss mid-recovery (#5135)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "odysseus-safety-concurrent-loss-")); roots.push(root);
+  const db = createUiDb(join(root, "ui.db"));
+  const realWriter = openSqliteWriter(db);
+  let releaseRecover!: () => void;
+  const enteredRecover = Promise.withResolvers<void>();
+  const recoverGate = new Promise<void>(resolve => { releaseRecover = resolve; });
+  const gatedWriter: SqliteWriter = {
+    offloop: true,
+    channel(module, options, revive) {
+      const ch = realWriter.channel(module, options, revive);
+      return {
+        ready: ch.ready,
+        close: () => ch.close(),
+        call: (async (name: string, ...args: unknown[]) => {
+          if (name === "safetyRecover") {
+            enteredRecover.resolve();
+            await recoverGate;
+          }
+          return await (ch.call as (n: string, ...a: unknown[]) => Promise<unknown>)(name, ...args);
+        }) as typeof ch.call,
+      };
+    },
+    idle: () => realWriter.idle(),
+    close: () => realWriter.close(),
+  };
+  const writes = createGovernanceWrites(db, gatedWriter);
+  try {
+    // Seed two ended chats: turnA (ithaca) and turnB (phthia).
+    for (const [turnId, sessionId] of [["turnA", "ithaca"], ["turnB", "phthia"]] as const) {
+      await writes.safetyBegin({ turnId, bindingId: crypto.randomUUID(), sessionId: null, principalId: "odysseus", backendId: "pi", at: 0 });
+      db.query("INSERT INTO sessions(id,created_at,last_active_at) VALUES(?,0,0)").run(sessionId);
+      db.query("INSERT INTO chat_session_owners(session_id,principal_id,created_at) VALUES(?,'odysseus',0)").run(sessionId);
+      safetyCatalogCreated(db, sessionId, "odysseus", turnId);
+      await writes.bind(turnId, sessionId);
+      await writes.safetyReady(turnId, "pi", 1);
+      await writes.safetyEnd(turnId);
+    }
+
+    // Durable brain latch + scoped turnA loss (local.failed stays false).
+    latchSafety(db, null, "recording_failed", safetyFailureCause(new Error("storm"), "record", "turnA"));
+    retainSafetyLoss(db, "turnA", false);
+    expect(safetyQueue(db).failed).toBe(false);
+    expect(safetyQueue(db).lostTurns.has("turnA")).toBe(true);
+
+    // Start automatic recovery and wait until safetyRecover is in flight on the worker.
+    const recovering = attemptSafetyRecovery(db);
+    await enteredRecover.promise;
+
+    // While safetyRecover is in flight, turnB records a scoped loss (advancing lossEpoch while local.failed remains false).
+    retainSafetyLoss(db, "turnB", false);
+    expect(safetyQueue(db).failed).toBe(false);
+
+    // Release recovery; turnA (whose durable gap committed) must be cleared while turnB stays preserved.
+    releaseRecover();
+    expect(await recovering, "CONCURRENT_SCOPED_LOSS_RECOVERY_SUCCEEDS").toBe(true);
+    expect(safetyQueue(db).lostTurns.has("turnA"), "CAPTURED_TURN_A_CLEARED_FROM_LOST_TURNS").toBe(false);
+    expect(safetyQueue(db).lostTurns.has("turnB"), "CONCURRENT_TURN_B_PRESERVED_IN_LOST_TURNS").toBe(true);
+    expect(
+      (db.query("SELECT gap FROM safety_collections WHERE turn_id='turnA'").get() as { gap: string | null }).gap,
+      "TURN_A_DURABLE_GAP_COMMITTED",
+    ).toBe("recording_failed_recovered");
+  } finally {
     await realWriter.close();
     db.close();
   }

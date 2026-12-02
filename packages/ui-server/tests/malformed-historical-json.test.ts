@@ -11,6 +11,7 @@ import { JOURNAL_SCHEMA } from "../src/db/journal-database.js";
 import { createReferenceSources } from "../src/brain/reference-source.js";
 import type { ReferenceTransport } from "../src/brain/reference-transport.js";
 import { createReferenceWorktrees, referenceWorktreeDependents } from "../src/brain/reference-worktrees.js";
+import { createReferenceWorktreeHygiene } from "../src/brain/reference-worktree-hygiene.js";
 import { createUiDb } from "../src/db/client.js";
 import { createPrincipal } from "../src/db/principals.js";
 import { getSetting } from "../src/db/settings.js";
@@ -96,9 +97,13 @@ describe("malformed historical JSON containment (#5132)", () => {
         origin: "session",
         sessionId: "ithaca",
       });
-      // Insert a corrupt open lifecycle row BEFORE a valid open lifecycle row.
+      // Insert corrupt open lifecycle rows (invalid syntax, malformed structure, wrong turnId) BEFORE a valid open lifecycle row.
       db.query("INSERT INTO activity_turn_lifecycles (turn_id, session_id, accepted_at, ended_at, record) VALUES (?, ?, ?, NULL, ?)")
         .run("turn-corrupt", "ithaca", 100, "{broken-lifecycle-json");
+      db.query("INSERT INTO activity_turn_lifecycles (turn_id, session_id, accepted_at, ended_at, record) VALUES (?, ?, ?, NULL, ?)")
+        .run("turn-struct-bad", "ithaca", 110, JSON.stringify({ lifecycleId: "lifecycle:turn-struct-bad", turnId: "turn-struct-bad", sessionId: "ithaca", acceptedAt: 110, holds: "not-an-array" }));
+      db.query("INSERT INTO activity_turn_lifecycles (turn_id, session_id, accepted_at, ended_at, record) VALUES (?, ?, ?, NULL, ?)")
+        .run("turn-wrong-id", "ithaca", 120, JSON.stringify({ lifecycleId: "lifecycle:turn-valid", turnId: "turn-valid", sessionId: "ithaca", acceptedAt: 120, holds: [], hostEvents: [] }));
       store.writeLifecycle({
         recorderSettledAt: null,
         idleEmittedAt: null,
@@ -139,18 +144,21 @@ describe("malformed historical JSON containment (#5132)", () => {
 
       const closed = store.sweepOwnOrphans();
       expect(closed).toBeGreaterThanOrEqual(1);
-      const corrupt = store.lifecycle("turn-corrupt");
-      expect(corrupt, "CORRUPT_LIFECYCLE_QUARANTINED_DURABLY").toMatchObject({
-        turnId: "turn-corrupt",
-        outcome: "interrupted",
-        reason: "lifecycle_record_malformed",
-      });
-      expect(corrupt?.endedAt).not.toBeNull();
+      for (const badId of ["turn-corrupt", "turn-struct-bad", "turn-wrong-id"]) {
+        const quarantined = store.lifecycle(badId);
+        expect(quarantined, `CORRUPT_LIFECYCLE_QUARANTINED_${badId}`).toMatchObject({
+          turnId: badId,
+          outcome: "interrupted",
+          reason: "lifecycle_record_malformed",
+        });
+        expect(quarantined?.endedAt).not.toBeNull();
+      }
       const valid = store.lifecycle("turn-valid");
       expect(valid, "VALID_LIFECYCLE_STILL_SWEPT").toMatchObject({
         turnId: "turn-valid",
         outcome: "interrupted",
         reason: "server restarted",
+        acceptedAt: 200,
       });
       expect(store.getSpan("span-root")?.outcome, "OPEN_SESSION_SPAN_STILL_SWEPT").toBe("interrupted");
     } finally {
@@ -213,6 +221,36 @@ describe("malformed historical JSON containment (#5132)", () => {
       expect(badCleanup, "CORRUPT_WORKTREE_NOT_AUTO_DELETED").toBeNull();
       expect(goodCleanup?.state, "VALID_CLEAN_WORKTREE_STILL_REMOVED").toBe("reclaimed");
       expect(warnings.some(msg => msg.includes(badTree.id)), "CORRUPT_CLEANUP_LOGGED_WARNING").toBe(true);
+
+      // Worktree hygiene detection/reconciliation/display must also tolerate the corrupt cleanup JSON and still classify a valid retained worktree.
+      const retainedTree = await worktrees.allocate({ principalId: principal.id, repository: repo, revision: "main" });
+      writeFileSync(join(pool.records.get(retainedTree.id)!.path!, "retained.md"), "Unfinished voyage notes.\n");
+      db.query("UPDATE reference_worktrees SET state = 'released', holder = NULL, cleanup = ? WHERE id = ?").run(
+        JSON.stringify({
+          reason: "released",
+          assessedAt: clock,
+          owner: "none",
+          work: "unpreserved",
+          changedPaths: 1,
+          unverifiedPaths: 0,
+          sample: ["retained.md"],
+          digest: "abc123",
+          error: null,
+          eligible: false,
+        }),
+        retainedTree.id,
+      );
+      const core = await import("@schlessera/brain/internal");
+      const hygiene = createReferenceWorktreeHygiene({ db, worktrees, core: async () => core, now: () => clock, brainPath: root });
+      const detected = await hygiene.reconcile();
+      const byWorktree = new Map([...detected.values()].map(d => [d.item.row.id, d]));
+      const badDetected = byWorktree.get(badTree.id)!;
+      expect(badDetected?.kind, "HYGIENE_CLASSIFIES_CORRUPT_CLEANUP_AS_UNKNOWN").toBe("unknown");
+      expect(byWorktree.get(retainedTree.id)?.kind, "HYGIENE_STILL_DETECTS_VALID_RETAINED_WORKTREE").toBe("retained");
+      const badDetails = await hygiene.details(badDetected.finding.id, badDetected.finding.fingerprint);
+      expect(badDetails.status, "HYGIENE_DETAILS_TOLERATES_CORRUPT_CLEANUP").toBe("details");
+      const nextCard = await hygiene.run(["next"]) as { finding: { handlers?: Array<{ name: string }> } | null };
+      expect(nextCard.finding, "HYGIENE_NEXT_DISPLAY_TOLERATES_CORRUPT_CLEANUP").not.toBeNull();
       await sources.close();
     } finally {
       db.close();

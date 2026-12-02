@@ -594,7 +594,7 @@ export class InboxStore {
   } {
     // Read-only preparation. The next already-admitted model-bearing use owns
     // compaction; this store never starts a standalone inference run.
-    return this.db.transaction(() => {
+    return readSnapshot(this.db, () => {
       const row = this.threadRow(threadId);
       if (row.deleted_at !== null) throw new Error("Thread is removed");
       const history = this.checkpoints(threadId);
@@ -629,7 +629,7 @@ export class InboxStore {
         facts,
         checkpoints: history,
       };
-    })();
+    });
   }
 
   /** All composed item/claim/checkpoint/resolution/reservation writes share one immediate transaction. */

@@ -274,7 +274,7 @@ export function createGovernanceWrites(db: Database, writer?: SqliteWriter): Gov
       :cause===undefined?undefined:{name:"Error",message:String(cause)};
     return call("safetyFail",turnId,wire).then(scope=>{
       // The chat now carries the durable fact; its in-process copy is redundant.
-      if(scope==="chat"&&turnId)shared.lostTurns.delete(turnId);
+      if(scope==="chat"&&turnId){shared.lostTurns.delete(turnId);shared.lostTurnEpochs.delete(turnId);}
       if(scope==="brain")scheduleSafetyRecovery(db);
       scopedNotify(scope==="chat"?sessionOfTurn(turnId):undefined);
     },notice=>{
@@ -436,11 +436,13 @@ async function runWorkerSafetyRecovery(
   runner:SafetyRecoveryRunner,
   options:{trigger:SafetyRecoveryTrigger;actor:string},
 ):Promise<SafetyRecovery> {
-  const local=safetyQueue(db),epoch=local.lossEpoch;
+  const local=safetyQueue(db),brainEpoch=local.brainLossEpoch;
+  const capturedTurnEpochs=new Map<string,number>();
+  for(const turnId of local.lostTurns)capturedTurnEpochs.set(turnId,local.lostTurnEpochs.get(turnId)??0);
   const localState:SafetyLocalRecoveryState={
     failed:local.failed,
     latchRevision:local.latchRevision,
-    lostTurns:[...local.lostTurns],
+    lostTurns:[...capturedTurnEpochs.keys()],
     unscopedLoss:local.unscopedLoss,
     lossCause:local.lossCause,
     pendingTurns:[...local.pending].map(p=>p.turnId),
@@ -450,8 +452,15 @@ async function runWorkerSafetyRecovery(
     throw new SafetyUnavailable("Stop all safety producers before recovery");
   const result=await runner.recover(options,localState) as SafetyRecovery;
   if(result.recovered){
-    if(local.lossEpoch===epoch){
-      local.failed=false;local.latchRevision=null;local.lostTurns.clear();local.unscopedLoss=false;local.lossCause=null;
+    // Clear each turn whose durable gap this recovery committed; preserve any turn whose loss arrived concurrently (#5135).
+    for(const [turnId,capturedEpoch] of capturedTurnEpochs){
+      if((local.lostTurnEpochs.get(turnId)??0)===capturedEpoch){
+        local.lostTurns.delete(turnId);
+        local.lostTurnEpochs.delete(turnId);
+      }
+    }
+    if(local.brainLossEpoch===brainEpoch){
+      local.failed=false;local.latchRevision=null;local.unscopedLoss=false;local.lossCause=null;
     }else if(local.failed){
       scheduleSafetyRecovery(db);
     }
