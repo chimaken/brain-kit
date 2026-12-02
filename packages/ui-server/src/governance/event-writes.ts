@@ -228,12 +228,31 @@ export function createGovernanceWrites(db: Database, writer?: SqliteWriter): Gov
   // nothing it loses can make its chat look complete, so it keeps running.
   const covered=(turnId:string|null)=>turnId!==null&&!!db.query("SELECT 1 FROM safety_collections WHERE turn_id=? AND restricted_begin=1").get(turnId);
   const retired=(turnId:string)=>!!db.query("SELECT 1 FROM safety_retired_turns WHERE turn_id=?").get(turnId);
+  const sessionOfTurn=(turnId:string|null):string|undefined=>{
+    if(turnId===null)return undefined;
+    try{return (db.query("SELECT session_id FROM safety_collections WHERE turn_id=?").get(turnId) as {session_id:string|null}|null)?.session_id??undefined;}
+    catch{return undefined;}
+  };
+  const sessionHint=(name:string,args:readonly unknown[]):string|undefined=>{
+    if(name==="record"||name==="safetyReserve"||name==="safetyCommit")return (args[0] as GovernanceEventRow).sessionId??undefined;
+    if(name==="safetyBegin")return (args[0] as SafetyCollectionInput).sessionId??undefined;
+    if(name==="safetyPrepareReview")return (args[0] as SafetyReviewBody).session.sessionId;
+    if(name==="safetyCommitReview")return (args[1] as SafetyReviewBody).session.sessionId;
+    if(name==="bind")return args[1] as string;
+    if(name==="safetyReady"||name==="safetyOblige"||name==="safetyDischarge"||name==="safetyEnd")return sessionOfTurn(args[0] as string);
+    return undefined;
+  };
+  const scopedNotify=(sessionId?:string)=>{
+    let target=sessionId;
+    try{if(brainFailed())target=undefined;}catch{target=undefined;}
+    notifySafetyChanged(db,target);
+  };
   // Any worker write can latch the brain (a failed end, a commit, a peer):
   // whichever does, recovery is scheduled from here.
   const watchLatch=()=>{try{if(!shared.recovery.timer&&brainFailed())scheduleSafetyRecovery(db);}catch{/* A closed or broken store schedules nothing. */}};
   const call: typeof invoke = (name, ...args) => {
     shared.inflight++;
-    return invoke(name, ...args).finally(() => { shared.inflight--; watchLatch(); notifySafetyChanged(db); });
+    return invoke(name, ...args).finally(() => { shared.inflight--; watchLatch(); scopedNotify(sessionHint(name, args)); });
   };
   const retainedForBrain=(turnId:string|null,notice:unknown,cause?:unknown)=>{
     const original=cause??notice;
@@ -257,7 +276,7 @@ export function createGovernanceWrites(db: Database, writer?: SqliteWriter): Gov
       // The chat now carries the durable fact; its in-process copy is redundant.
       if(scope==="chat"&&turnId)shared.lostTurns.delete(turnId);
       if(scope==="brain")scheduleSafetyRecovery(db);
-      notifySafetyChanged(db);
+      scopedNotify(scope==="chat"?sessionOfTurn(turnId):undefined);
     },notice=>{
       // Neither the chat nor the brain fact committed: the store cannot take
       // a write. Restrict the brain in-process until recovery commits one.
@@ -297,7 +316,7 @@ export function createGovernanceWrites(db: Database, writer?: SqliteWriter): Gov
     const pending = {id:reservation,occurrenceId:input.kind==="taint"?payload.occurrence?.id??null:payload.occurrenceId??null, turnId: row.turnId, sessionId: row.sessionId, source: input.kind==="taint"?(input as GovernanceEventInput<"taint">).payload.source:null, bytes };
 
     pendingTaints.add(pending); shared.bytes += bytes;
-    notifySafetyChanged(db);
+    scopedNotify(row.sessionId??undefined);
     let reserved=false;
     const stored = call("safetyReserve",row,reservation,bytes,!!options.beforeDelivery)
       .then(()=>{reserved=true;return call("safetyCommit",row,reservation,options.discharge??null);});
@@ -309,7 +328,7 @@ export function createGovernanceWrites(db: Database, writer?: SqliteWriter): Gov
       if(!reserved&&options.beforeDelivery)throw new SafetyRecordingUnavailable(brainFailed(),error);
       contained(error,row.turnId);
       throw error;
-    }).finally(() => { pendingTaints.delete(pending); shared.bytes -= bytes; notifySafetyChanged(db); });
+    }).finally(() => { pendingTaints.delete(pending); shared.bytes -= bytes; scopedNotify(row.sessionId??undefined); });
   };
   watchLatch();
   return {

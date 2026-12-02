@@ -38,7 +38,7 @@ const queues=new WeakMap<Database,{generation:bigint;lossEpoch:number;pending:Se
 
  /** The safety revision when this process latched in memory; null when unreadable. */
  latchRevision:string|null;
- lostTurns:Set<string>;unscopedLoss:boolean;listeners:Set<()=>void>;
+ lostTurns:Set<string>;unscopedLoss:boolean;listeners:Set<(sessionId?:string|null)=>void>;
  recovery:{timer:ReturnType<typeof setTimeout>|null;attempt:number;inFlight:boolean;run?:SafetyRecoveryRunner};
  /** First cause of a loss only this process holds, kept for the recovery audit. */
  lossCause:SafetyLossCause|null;
@@ -58,10 +58,10 @@ export function safetyReadVersion(db:Database):string {
  const external=db.query("PRAGMA data_version").get() as {data_version:number};
  return JSON.stringify([row.revision,row.changes,external.data_version,db.inTransaction,safetyQueue(db).generation.toString()]);
 }
-export function notifySafetyChanged(db:Database):void {
+export function notifySafetyChanged(db:Database,sessionId?:string|null):void {
  safetyQueue(db).generation++;
  for(const listener of [...safetyQueue(db).listeners]) {
-  try { listener(); } catch { /* The synchronous dispatch read still fails closed. */ }
+  try { listener(sessionId); } catch { /* The synchronous dispatch read still fails closed. */ }
  }
 }
 
@@ -77,5 +77,9 @@ export function retainSafetyLoss(db:Database,turnId:string|null,brainWide=false)
  if(brainWide)queue.failed=true;
  // Unreadable: recovery then treats every open producer as predating it.
  if(queue.failed&&!was){try{queue.latchRevision=(db.query("SELECT revision FROM safety_meta WHERE singleton=1").get() as {revision:string}|null)?.revision??null;}catch{queue.latchRevision=null;}}
- notifySafetyChanged(db);
+ let sessionId:string|undefined;
+ if(!queue.failed&&!queue.unscopedLoss&&turnId!==null){
+  try{sessionId=(db.query("SELECT session_id FROM safety_collections WHERE turn_id=?").get(turnId) as {session_id:string|null}|null)?.session_id??undefined;}catch{sessionId=undefined;}
+ }
+ notifySafetyChanged(db,sessionId);
 }

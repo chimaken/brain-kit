@@ -988,4 +988,104 @@ describe("network approval scopes (#3595)", () => {
       await h.close();
     }
   });
+
+  test("syncNetworkGrants skips reads without capable subscribers, reads once per change, scopes safety notifications, and prunes empty grants (#5131)", async () => {
+    const h = await openScopeHarness();
+    const tA = await h.openTurn({ turnId: "t-5131-a", sessionId: "session-5131-a", createSession: true });
+    const tB = await h.openTurn({ turnId: "t-5131-b", sessionId: "session-5131-b", createSession: true });
+    const island = Bun.serve({ hostname: "127.0.0.2", port: 0, fetch: () => new Response("5131-ok") });
+    try {
+      await h.addTaint("t-5131-a", "session-5131-a", "web_fetch");
+      await h.addTaint("t-5131-b", "session-5131-b", "web_fetch");
+      await h.writer.idle();
+
+      // Establish standing grants on two sessions.
+      const reqA = fetchViaProxy(tA.egress.socketPath, new URL("/a", island.url));
+      await waitFor(() => h.cards().length === 1, "card A");
+      await h.approve(h.cards()[0]!, "origin");
+      expect((await reqA).status).toBe(200);
+
+      const reqB = fetchViaProxy(tB.egress.socketPath, new URL("/b", island.url));
+      await waitFor(() => h.cards().length === 2, "card B");
+      await h.approve(h.cards()[1]!, "origin");
+      expect((await reqB).status).toBe(200);
+
+      // Disconnect all capable clients (attach only a non-capable socket).
+      h.host.clients.closeAll(1000, "test");
+      const incapableWs = { send() {} };
+      h.host.clients.add(incapableWs as never, h.principal.id);
+      h.host.clients.setCapabilities(incapableWs as never, { networkGrants: false });
+
+      const internalHost = h.host as unknown as {
+        readSessionNetworkGrants(sessionId: string): unknown;
+        syncNetworkGrants(sessionId?: string | null): void;
+        trackedGrantSessions: Set<string>;
+      };
+      const originalRead = internalHost.readSessionNetworkGrants.bind(h.host);
+      const reads: string[] = [];
+      internalHost.readSessionNetworkGrants = (sessionId: string) => {
+        reads.push(sessionId);
+        return originalRead(sessionId);
+      };
+
+      const { notifySafetyChanged } = await import("../src/governance/safety-queue.js");
+      // 1. With zero capable subscribers, neither timer sweep nor notifySafetyChanged queries SQLite.
+      internalHost.syncNetworkGrants();
+      notifySafetyChanged(h.db);
+      await Bun.sleep(1_150);
+      expect(reads, "NO_GRANT_READS_WITHOUT_CAPABLE_SUBSCRIBER").toEqual([]);
+
+      // 2. Re-attach a capable subscriber; a scoped taint on session A reads session A once (not twice) and does not touch session B.
+      const capableFrames: ServerMessage[] = [];
+      const capableWs = { send(text: string) { capableFrames.push(JSON.parse(text) as ServerMessage); } };
+      h.host.clients.add(capableWs as never, h.principal.id);
+      h.host.clients.setCapabilities(capableWs as never, { networkGrants: true });
+
+      reads.length = 0;
+      await h.addTaint("t-5131-a", "session-5131-a", "staged_share");
+      await h.writer.idle();
+      // Scoped safety notifications must not read unrelated session B, and changing session A must read once per sync (not double-read via broadcastNetworkGrants).
+      expect(reads.filter(id => id === "session-5131-b"), "SCOPED_NOTIFY_SKIPS_UNRELATED_SESSION").toEqual([]);
+      const framesA = capableFrames.filter(m => m.type === "network_grants" && m.sessionId === "session-5131-a");
+      expect(framesA.length, "CAPABLE_CLIENT_RECEIVES_UPDATED_GRANTS").toBeGreaterThanOrEqual(1);
+      expect(framesA.at(-1)?.type === "network_grants" ? framesA.at(-1)!.grants[0]?.suspended : undefined).toBe(true);
+
+      // 3. Direct sync after a grant expires/revokes reads ONCE (not twice) and prunes the empty session.
+      const listedA = await (await h.routes.request("/api/sessions/session-5131-a/network-grants")).json() as { grants: Array<{ grantId: string }> };
+      const grantIdA = listedA.grants[0]!.grantId;
+      // Record revocation directly without calling broadcastNetworkGrants so syncNetworkGrants detects the transition.
+      await h.writes.record({
+        kind: "network_grant_revoked",
+        sessionId: "session-5131-a",
+        turnId: null,
+        actor: "interactive",
+        model: null,
+        profile: "governed",
+        payload: { grantId: grantIdA, principalId: h.principal.id },
+      });
+      await h.writer.idle();
+      // Reset reads and test one explicit sync transition from non-empty -> empty by first restoring a non-empty snapshot.
+      internalHost.trackedGrantSessions.add("session-5131-a");
+      (h.host as unknown as { lastGrantSnapshots: Map<string, string> }).lastGrantSnapshots.set("session-5131-a", '[{"grantId":"stale"}]');
+      reads.length = 0;
+      const beforePruneFrames = capableFrames.length;
+      internalHost.syncNetworkGrants("session-5131-a");
+      expect(reads, "SYNC_READS_ONCE_NOT_TWICE").toEqual(["session-5131-a"]);
+      expect(internalHost.trackedGrantSessions.has("session-5131-a"), "EMPTY_GRANT_SESSION_PRUNED").toBe(false);
+      const pruneFrame = capableFrames.slice(beforePruneFrames).find(m => m.type === "network_grants" && m.sessionId === "session-5131-a");
+      expect(pruneFrame?.type === "network_grants" ? pruneFrame.grants : undefined).toEqual([]);
+
+      // 4. Reconnecting/resuming still delivers current grants via sendNetworkGrants.
+      const resumeFrames: ServerMessage[] = [];
+      const resumeWs = { send(text: string) { resumeFrames.push(JSON.parse(text) as ServerMessage); } };
+      h.host.sendNetworkGrants(resumeWs as never, "session-5131-b", h.principal.id);
+      const resumed = resumeFrames.find(m => m.type === "network_grants" && m.sessionId === "session-5131-b");
+      expect(resumed?.type === "network_grants" ? resumed.grants.length : 0, "RESUME_DELIVERS_ACTIVE_GRANTS").toBe(1);
+    } finally {
+      await tA.stop();
+      await tB.stop();
+      island.stop(true);
+      await h.close();
+    }
+  });
 });
