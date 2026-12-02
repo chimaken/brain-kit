@@ -24,7 +24,12 @@ export function invocationFixture(parent = tmpdir(), _options: { mutableCompiler
   write(".gitignore", "node_modules/\npackages/*/dist/\ntmp/\n");
   write("tsconfig.json", JSON.stringify({ compilerOptions: { target: "ES2019", module: "ESNext", moduleResolution: "Bundler", types: [], skipLibCheck: true } }));
   copyScriptClosure(root, ["scripts/build.ts", "scripts/clean.ts", "scripts/test.ts"],
-    [...BUILD_INPUTS, ...TEST_RUNNER_INPUTS, { file: "scripts/unit-worker-entry.sh", reason: "the unit worker entry unit-workers.ts runs by path" }], source);
+    [
+      ...BUILD_INPUTS,
+      ...TEST_RUNNER_INPUTS,
+      { file: "scripts/unit-worker-entry.sh", reason: "the unit worker entry unit-workers.ts runs by path" },
+      { file: "scripts/unit-queue-worker.ts", reason: "the dynamic queue worker unit-workers.ts runs by path" },
+    ], source);
   for (const file of ["packages/core/tests/cli-harness.ts", "packages/ui-react/tests/fixtures/runtime-package-build.ts", "packages/ui-react/tests/fixtures/runtime-hook-phases.ts"]) write(file, readFileSync(join(source, file), "utf8"));
   const tsDir = join(source, "node_modules/typescript");
   for (const rel of minimalTypescriptFiles(tsDir)) {
