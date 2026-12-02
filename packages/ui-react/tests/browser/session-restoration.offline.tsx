@@ -39,6 +39,7 @@ async function scene(ctx: { onTestFinished(fn: () => unknown): void }, width: nu
   ctx.onTestFinished(async () => {
     flushSync(() => renderer.unmount());
     ui.dispose(); net.restore(); host.remove(); style.remove();
+    localStorage.removeItem("brain-ui:notice-client");
     await page.viewport(before.width, before.height);
     await commands.formViewport(outer.width - 100, outer.height - 120);
   });

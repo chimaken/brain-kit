@@ -24,12 +24,17 @@ declare module "vitest" {
 
 let root: Root | undefined;
 let host: HTMLDivElement | undefined;
+let outerViewport: { width: number; height: number } | undefined;
 const originalTheme = document.documentElement.dataset.theme;
-afterEach(() => {
+afterEach(async () => {
   if (root) flushSync(() => root!.unmount());
   host?.remove();
   root = undefined;
   host = undefined;
+  if (outerViewport) {
+    await commands.formViewport(outerViewport.width - 100, outerViewport.height - 120);
+    outerViewport = undefined;
+  }
   if (originalTheme === undefined) delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = originalTheme;
 });
@@ -62,7 +67,8 @@ const ROWS: PaletteItem[] = [
 async function mount(width: number, theme: string) {
   const height = 800;
   await page.viewport(width, height);
-  await commands.formViewport(width, height);
+  const previous = await commands.formViewport(width, height);
+  outerViewport ??= previous;
   document.documentElement.dataset.theme = theme;
   host = document.createElement("div");
   host.style.cssText = `position:fixed;inset:0;background:var(--bk-color-canvas)`;

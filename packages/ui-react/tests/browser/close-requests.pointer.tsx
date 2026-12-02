@@ -99,6 +99,7 @@ async function mount(ctx: TestContext, width: number) {
   ctx.onTestFinished(async () => {
     flushSync(() => renderer.unmount());
     ui.dispose(); host.remove();
+    localStorage.removeItem("brain-ui:notice-client");
     vi.unstubAllGlobals();
     document.documentElement.dataset.theme = theme;
     await page.viewport(viewport.width, viewport.height);

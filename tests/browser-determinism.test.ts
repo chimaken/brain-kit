@@ -55,7 +55,7 @@ describe("which specs the gate repeats", () => {
     expect(recorded.length, "A_COMPLETE_RUN").toBeGreaterThan(300);
     expect(recorded.filter(spec => !isRepeatedSpec(spec.file)).map(pairKey), "PATTERNS_COVER_EVERY_PROJECT").toEqual([]);
     const projects = (file: string) => expandSpecs([file], recorded).map(spec => spec.project);
-    expect(projects(`${browser}/dictation-notice.pointer.tsx`)).toEqual(["rail-coarse", "rail-fine", "rail-mixed"]);
+    expect(projects(`${browser}/desktop-navigation.pointer.tsx`)).toEqual(["rail-coarse", "rail-fine", "rail-mixed"]);
     expect(projects(`${stories}/evidence/SearchResultCard.stories.tsx`)).toEqual(["storybook-light", "storybook"]);
     expect(projects(`${browser}/diagrams-axis.layout.tsx`)).toEqual(["diagrams-chromium", "diagrams-webkit"]);
     expect(projects(`${browser}/handoff-sheet.layout.tsx`)).toEqual(["ui-react-layout"]);

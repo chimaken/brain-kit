@@ -12,10 +12,15 @@ declare module "vitest" {
 }
 let root: Root | undefined;
 let host: HTMLDivElement | undefined;
+let outerViewport: { width: number; height: number } | undefined;
 const originalTheme = document.documentElement.dataset.theme;
 afterEach(async () => {
   await commands.rankTouch("touchCancel", []);
   root?.unmount(); host?.remove(); root = undefined; host = undefined;
+  if (outerViewport) {
+    await commands.formViewport(outerViewport.width - 100, outerViewport.height - 120);
+    outerViewport = undefined;
+  }
   if (originalTheme === undefined) delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = originalTheme;
 });
@@ -32,7 +37,8 @@ function pointerScene() {
 interface Extras { acts: RailAct[]; onOpenPalette: () => void }
 async function mount(width: number, height: number, expanded: boolean, theme: string, long = false, extras?: Extras) {
   await page.viewport(width, height);
-  await commands.formViewport(width, height);
+  const previous = await commands.formViewport(width, height);
+  outerViewport ??= previous;
   document.documentElement.dataset.theme = theme;
   host = document.createElement("div");
   host.style.cssText = `display:flex;width:${width}px;height:${height}px`;
@@ -386,7 +392,8 @@ for (const theme of ["dark", "light"]) for (const expanded of [false, true]) {
   if (railTheme(expanded) === theme) test(`All commands as the only control, 280px tall: ${theme}, ${expanded ? "expanded" : "collapsed"}`, async () => {
     const mode = pointerScene();
     await page.viewport(900, 280);
-    await commands.formViewport(900, 280);
+    const previous = await commands.formViewport(900, 280);
+    outerViewport ??= previous;
     document.documentElement.dataset.theme = theme;
     host = document.createElement("div");
     host.style.cssText = "display:flex;width:900px;height:280px;overflow:hidden";
