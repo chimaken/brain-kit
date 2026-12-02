@@ -37,7 +37,7 @@ import { parseMarkdownFiles } from "./parse.js";
 import { persistMarkdown } from "./persist.js";
 import { completeCorpusMaps, getAssetFiles, getMarkdownFiles, loadExistingDocs, targetedScan } from "./scan.js";
 import type { AssetEmbedTask, IndexOptions, IndexRun, IndexStats, ParseResult } from "./types.js";
-import { carryMarkdownVectors, dropIneligibleVectors, dropMarkdownVectors, dropOrphanedVectors, syncVectorFilters } from "./vectors.js";
+import { carryMarkdownVectors, dropCarriedVectors, dropIneligibleVectors, dropMarkdownVectors, dropOrphanedVectors, syncVectorFilters } from "./vectors.js";
 
 function emptyStats(): IndexStats {
   return {
@@ -176,6 +176,8 @@ async function runIndex(db: Database, options: IndexOptions): Promise<IndexStats
   try {
     return await runPipeline(run, options);
   } finally {
+    // A `--force` run's carried vectors live for the run only.
+    if (run.carriedVectors) dropCarriedVectors(run.db);
     // --- checkpoint -------------------------------------------------------
     checkpointWal(run);
   }
@@ -198,20 +200,24 @@ async function runPipeline(run: IndexRun, options: IndexOptions): Promise<IndexS
   // --- parse --------------------------------------------------------------
   let parsed: ParseResult, markdownOnDisk: Set<string>;
   if (targeted) {
-    parsed = completeCorpusMaps(run, parseMarkdownFiles(run, targeted.present, existingDocs), targeted.unnamed);
+    const named = parseMarkdownFiles(run, targeted.present, existingDocs);
+    parsed = completeCorpusMaps(run, named, [...targeted.unnamed, ...named.unparsed]);
     // A named path that is no longer a valid document leaves the index, as a
     // fresh build would never have written it.
     markdownOnDisk = new Set([...targeted.unnamed, ...targeted.present.filter((path) => parsed.fileMap.has(path))]);
   } else {
     const markdownFiles = getMarkdownFiles(run.root, run.taxonomy);
-    parsed = parseMarkdownFiles(run, markdownFiles, existingDocs);
+    const read = parseMarkdownFiles(run, markdownFiles, existingDocs);
+    // The files that were not parsed are unchanged: their titles and aliases
+    // are the index's.
+    parsed = read.unparsed.length ? completeCorpusMaps(run, read, read.unparsed) : read;
     markdownOnDisk = new Set(markdownFiles);
   }
   run.stats.total = markdownOnDisk.size;
 
   // Drop vectors while their old markdown chunk IDs still exist, before the
   // persist phase replaces those chunks. Whatever the embedding phase can
-  // reuse is held in memory first.
+  // reuse is copied into the run's carry table first.
   if (run.force) {
     if (run.wantEmbeddings && run.provider) run.carriedVectors = carryMarkdownVectors(run.db, run.provider);
     dropMarkdownVectors(run.db);
@@ -223,7 +229,8 @@ async function runPipeline(run: IndexRun, options: IndexOptions): Promise<IndexS
     parsed,
     existingDocs,
     markdownOnDisk,
-    assetsOnDisk
+    assetsOnDisk,
+    targeted ? new Set(options.paths) : undefined
   );
 
   await dropIneligibleVectors(run);
@@ -253,9 +260,10 @@ async function runPipeline(run: IndexRun, options: IndexOptions): Promise<IndexS
   // `brain index` is the only thing that knows what is still reachable.
   // Asset lines are pruned only while the index holds a current hash for
   // every asset on disk; otherwise a live asset's description would look
-  // unreachable (#3242). A targeted run scans no asset, so it never knows.
+  // unreachable (#3242). A targeted run scans no asset, so it never knows;
+  // nor does it read every note, so it leaves context lines alone too.
   const pruneAssets = !targeted && indexCoversAssets(run, assetFiles);
-  const pruned = pruneSidecarCaches(run.db, run.root, run.warn, { assets: pruneAssets });
+  const pruned = pruneSidecarCaches(run.db, run.root, run.warn, { assets: pruneAssets, contexts: !targeted });
   if (pruned.assets || pruned.contexts) {
     run.report(`  Pruned ${pruned.assets} asset and ${pruned.contexts} context cache entries`);
   }

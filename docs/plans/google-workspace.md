@@ -78,13 +78,13 @@ grants authority nor guarantees every effect can be undone).
   behind a policy allow-list and one exact-payload card per use, voice never
   approving, autonomous turns with no write surface.
 - **G5 and G6.** Mail and calendar effects are outward
-  (`MCP tools whose descriptors declare an external effect`, `governed-writable-workers.md:4143-4144`);
+  (`MCP tools whose descriptors declare an external effect`, `governed-writable-workers.md:4241-4242`);
   an outward action raises a card unless a rule lists it
-  (`An outward action raises the existing approval card`, `governed-writable-workers.md:4147-4148`)
+  (`An outward action raises the existing approval card`, `governed-writable-workers.md:4245-4246`)
   and is journaled as irreversible
-  (`Each outward action is recorded with its attribution`, `governed-writable-workers.md:4160-4161`);
+  (`Each outward action is recorded with its attribution`, `governed-writable-workers.md:4258-4259`);
   and a tainted session asks for every outward action even when a rule allows it
-  (`every outward action asks, even if`, `governed-writable-workers.md:4375`).
+  (`every outward action asks, even if`, `governed-writable-workers.md:4473`).
   This plan amends both, narrowly, by the maintainer's 2026-11-17 ruling (§14):
   structured reads do not taint, and own-account reversible Google writes are a
   separate class with their own rules. Everything else applies as written.
@@ -108,7 +108,7 @@ grants authority nor guarantees every effect can be undone).
   deferral was measured to cost more than it saves.
 - **Session-safety coverage** ([session-safety-reviews.md](../decisions/session-safety-reviews.md)):
   coverage is per-epoch detector acknowledgement, and every safety occurrence
-  without a verdict restricts (`const aggregate=one`, `packages/ui-server/src/governance/safety-store.ts:478-485`).
+  without a verdict restricts (`const aggregate=one`, `packages/ui-server/src/governance/safety-store.ts:734-741`).
   So a structured read records no occurrence: the collector's obligation for
   the call is discharged with nothing to record, as for any result with nothing
   to record. A content read records `google_result` taint (§6).
@@ -459,8 +459,8 @@ in common; the host supplies what only it knows.
     timed-out write answers that it may have happened.
 13. **Provenance, then return.** A `content` result records `google_result`
     taint through the host's `untrusted` callback before it returns, as the
-    GitHub read tools do (`const githubTools = createGithubToolsHost`, `packages/ui-server/src/app.ts:839-846`):
-    a new member of the `taint` source enum (`taint: kind(1`, `packages/ui-server/src/governance/events.ts:224-234`),
+    GitHub read tools do (`const githubTools = createGithubToolsHost`, `packages/ui-server/src/app.ts:831-838`):
+    a new member of the `taint` source enum (`taint: kind(1`, `packages/ui-server/src/governance/events.ts:225-235`),
     with the read tools listed in the ingestion detector manifest
     (`hostRemotePages`, `packages/ui-server/src/activity/ingestion-taint.ts:138`).
     A failure to record it withholds the result. A `structured` result records

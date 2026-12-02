@@ -1,3 +1,4 @@
+import type { InferenceUsage } from "./inference-usage.js";
 import { readReceivedHead } from "./relay-response.js";
 import { chargeReceivedBytes } from "./egress-accounting.js";
 /** Concrete host-owned HTTP/CONNECT transport for one turn; no TLS interception. */
@@ -12,8 +13,36 @@ import { workerIdentityHelper } from "./worker-identity.js";
 import { join } from "node:path";
 import { safetySnapshotRefusal, type AdmissionSafety, type AdmissionSafetySnapshot } from "./admission-safety.js";
 
-export const WORKER_EGRESS_DIR = "/run/brain-egress";
-export const WORKER_EGRESS_SOCKET = `${WORKER_EGRESS_DIR}/proxy.sock`;
+/** A readable may emit its last data and end together. Hold both in order,
+ * applying backpressure while this connection waits for another writer. */
+function guardedStream(source: { pause(): unknown; resume(): unknown }, wait: () => Iterable<Promise<void>>) {
+  let queued: Array<() => void> | undefined;
+  const resume = () => { if (!queued) source.resume(); };
+  const on = <Args extends unknown[]>(handle: (...args: Args) => void) => async (...args: Args) => {
+    if (queued) { queued.push(() => handle(...args)); return; }
+    for (const pending of wait()) {
+      if (!queued) {
+        queued = [() => handle(...args)];
+        source.pause();
+      }
+      await pending;
+    }
+    if (!queued) { handle(...args); return; }
+    const ready = queued;
+    queued = undefined;
+    resume();
+    for (const deliver of ready) deliver();
+  };
+  // Close follows queued data/FIN, but a disconnect without buffered data
+  // still cancels a pending admission immediately.
+  const afterQueued = (handle: () => void) => () => {
+    if (queued) queued.push(handle);
+    else handle();
+  };
+  return { on, resume, afterQueued };
+}
+
+export { WORKER_EGRESS_DIR, WORKER_EGRESS_SOCKET } from "./egress-paths.js";
 /** What the worker bootstrap sets so a tool's network reaches the turn proxy; a tool spawn must keep them. */
 export const WORKER_EGRESS_TRANSPORT_ENV = Object.freeze(["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
   "http_proxy", "https_proxy", "all_proxy", "no_proxy", "GIT_SSH_COMMAND"]);
@@ -48,7 +77,9 @@ function terminalFailure(outcome: EgressRecord["outcome"], reason?: string): Egr
   return Object.freeze({ok:false,reason:category});
 }
 export type EgressRecipientAuthority = {kind:"rule";admission:{ruleId:string;policyHash:string;trustRevision:string;collectionRevision:string;instance:string}} | {kind:"approval"|"allowance"};
-export interface EgressRecord {
+export type InferenceTimingMark = "admitMs" | "bodyMs" | "credentialMs" | "dispatchMs" | "headersMs" | "firstChunkMs";
+export interface EgressRecord extends Partial<Record<InferenceTimingMark | "loopLagMaxMs", number>>, InferenceUsage {
+
   /** Host identity, shared with admission and terminal observation; never a tool correlation. */
   connectionId?: string;
   /** Only the server's concrete inference-relay admission supplies this tag. */
@@ -104,7 +135,7 @@ export interface EgressProxyOptions {
     /** Immutable evidence/authority marker; excludes inputs admitted under this exact shared card. */
     approvalRevision?(connectionId?: string, kind?: "network" | "outward"): string;
     recipient?(destination: { host: string; port: number; method: string; protocol: string; managedReference: boolean }): boolean | Extract<EgressRecipientAuthority,{kind:"rule"}>["admission"];
-    approve?(destination: { host: string; port: number; method: string; protocol: string; managedReference: boolean }, signal: AbortSignal, connectionId?: string): Promise<boolean>;
+    approve?(destination: { host: string; port: number; method: string; protocol: string; managedReference: boolean }, signal: AbortSignal, connectionId?: string, replacement?:boolean): Promise<boolean | "superseded" | "expired" | "unconfirmed">;
     /** What tainted the session, as "it …" completes it, for a refusal's message (#3431). */
     cause?(): string | null };
   /**
@@ -206,6 +237,8 @@ function describeRefusal(reason: string | undefined, host: string, denied: boole
   switch (reason) {
     case "safety_changed": case "source_trust_changed": return { cause: "safety_changed", message: "Blocked: this turn's safety or authority changed. A fresh request needs a fresh decision." };
     case "egress_unavailable": return { cause: "egress_unavailable", message: "Blocked: this turn's network admission is unavailable because safety recording could not be verified." };
+    case "network_approval_expired": return { cause: "taint_allowlist", message: "The destination approval expired before the owner answered. No connection was made." };
+    case "network_approval_unconfirmed": return { cause: "taint_allowlist", message: "The host could not confirm approval for this connection. No connection was made." };
     case "taint_not_approved": return { cause: "taint_allowlist",
       message: "Blocked: this session read untrusted content, this host is outside its allow-list, and the user declined the connection. Do not retry it; say what you needed it for." };
     case "taint_not_allowed": return { cause: "taint_allowlist",
@@ -251,7 +284,7 @@ function refusalHead(refusal: EgressRefusal | undefined, reason: string | undefi
     if (!failure) return undefined; const detail=egressChargeRefusal(failure,"Network");
     return {code:detail.status,status:detail.status===503?"Service Unavailable":detail.status===499?"Client Closed Request":"Forbidden",body:detail.message+"\n"};
   }
-  const status = reason === "taint_not_approved" ? "Forbidden - declined by the user" : REFUSAL_STATUS[refusal.cause];
+  const status = reason === "taint_not_approved" ? "Forbidden - declined by the user" : reason === "network_approval_expired" ? "Forbidden - approval expired" : REFUSAL_STATUS[refusal.cause];
   return { code: refusal.cause === "egress_unavailable" ? 503 : 403, status, body: `${refusal.message}\n` };
 }
 /** No header controlled by the peer can select a second upstream or carry proxy authority. */
@@ -295,12 +328,27 @@ export async function startEgressProxy(options: EgressProxyOptions) {
    * `relay` names the host relay that sent this operation; worker HTTP and
    * CONNECT traffic has none and cannot claim one, whatever its destination.
    */
+  const inferenceControllers = new Set<AbortController>();
   function operation(method: string, url: URL, relay?: "inference" | "provider" | "reference") {
     const inference = relay === "inference", provider = relay === "provider", managedReference = relay === "reference";
     const connectionId = crypto.randomUUID();
     let snapshot: AdmissionSafetySnapshot | undefined;
     const started = performance.now();
+    const marks: Partial<Record<InferenceTimingMark | "loopLagMaxMs", number>> = {};
+    let lagExpected = started + 50;
+    const sampleLag = () => { const at = performance.now(); marks.loopLagMaxMs = Math.max(marks.loopLagMaxMs ?? 0, at - lagExpected); lagExpected = at + 50; };
+    let lagTimer = inference ? setInterval(sampleLag, 50) : undefined;
+    lagTimer?.unref();
+    const stopLag = () => { if (lagTimer) { sampleLag(); clearInterval(lagTimer); lagTimer = undefined; } };
+    const mark = (name: InferenceTimingMark) => {
+      if (!inference || finished || marks[name] !== undefined) return;
+      if (name === "dispatchMs") stopLag();
+      marks[name] = Math.max(0, performance.now() - started);
+    };
     const controller = new AbortController(); controllers.add(controller);
+    if (inference) inferenceControllers.add(controller);
+    let finished = false, firstAdmissionPending = false, firstAdmissionStarted = false;
+    const usage: InferenceUsage = {};
     // Matching may ignore a DNS root dot; resolution must preserve it.
     const dialHost = url.hostname.startsWith("[") ? url.hostname.slice(1, -1) : url.hostname;
     const host = canonicalEgressHost(dialHost), port = Number(url.port || (url.protocol === "https:" ? "443" : "80"));
@@ -311,6 +359,8 @@ export async function startEgressProxy(options: EgressProxyOptions) {
     let failure: EgressChargeFailure | undefined;
     const lifecycle = createEgressOperation({
       decide(terminal) {
+        if (firstAdmissionPending && terminal.outcome !== "cancelled") mark("admitMs");
+        stopLag(); finished = true; inferenceControllers.delete(controller);
         finalOutcome=terminal.outcome;finalReason=terminal.reason;failure=terminalFailure(terminal.outcome,terminal.reason);
         controllers.delete(controller);inputs.delete(connectionId);
       },
@@ -320,7 +370,7 @@ export async function startEgressProxy(options: EgressProxyOptions) {
         // Records never contain request headers, content, credentials or query strings.
         try { options.observe({connectionId,...(inference?{inference:true}:{}),...(provider?{provider:true}:{}),...(managedReference?{managedReference:true}:{}),method,host,port,dispatched,
           ...(failure?{failureReason:failure.reason}:{}),...(dispatched&&granted?{recipientApproved:true}:{}),...(method==="CONNECT"?{}:{path:url.pathname}),bytes,
-          accounting:method==="CONNECT"?"opaque_bytes":"http_wire_bound",durationMs:performance.now()-started,outcome,...(reason?{reason}:{})}); } catch { /* A recorder cannot keep a connection alive. */ }
+          accounting:method==="CONNECT"?"opaque_bytes":"http_wire_bound",...(inference ? { ...marks, ...usage } : {}),durationMs:performance.now()-started,outcome,...(reason?{reason}:{})}); } catch { /* A recorder cannot keep a connection alive. */ }
       },
     });
     lifecycles.add(lifecycle);
@@ -341,9 +391,9 @@ export async function startEgressProxy(options: EgressProxyOptions) {
     const receive=(count:number):EgressChargeResult=>chargeReceivedBytes(count,{remaining:()=>Math.max(0,options.maxBytes-usedBytes),charge:bytes=>{const result=charge(bytes);return result.ok?undefined:result;}})??{ok:true};
     const receiveHead=(first:string,rawHeaders:readonly string[]):EgressChargeResult=>readReceivedHead(first,rawHeaders,{remaining:()=>Math.max(0,options.maxBytes-usedBytes),charge:bytes=>{const result=charge(bytes);return result.ok?undefined:result;}})??{ok:true};
     /** One approval wait; cancelling this connection or the turn resolves it as refused. */
-    const approval = async (ask: ((destination: { host: string; port: number; method: string; protocol: string; managedReference: boolean }, signal: AbortSignal) => Promise<boolean>) | undefined) => {
+    const approval = async (ask: ((destination: { host: string; port: number; method: string; protocol: string; managedReference: boolean }, signal: AbortSignal) => Promise<boolean | "superseded" | "expired" | "unconfirmed">) | undefined) => {
       if (!ask || !lifecycle.active()) return false;
-      let approved = false;
+      let answer: boolean | "superseded" | "expired" | "unconfirmed" = "unconfirmed";
       let cancelled: (() => void) | undefined;
       try {
         const cancellation = new Promise<false>(resolve => {
@@ -351,14 +401,27 @@ export async function startEgressProxy(options: EgressProxyOptions) {
           controller.signal.addEventListener("abort", cancelled, { once: true });
           if (controller.signal.aborted) resolve(false);
         });
-        approved = await Promise.race([ask({ host, port, method, protocol: url.protocol, managedReference }, controller.signal), cancellation]) === true;
+        answer = await Promise.race([ask({ host, port, method, protocol: url.protocol, managedReference }, controller.signal), cancellation]);
       } catch { /* A failed approval denies. */ }
       finally { if (cancelled) controller.signal.removeEventListener("abort", cancelled); }
-      return approved && !controller.signal.aborted && !stopped;
+      return controller.signal.aborted || stopped ? false : answer;
     };
     // An approval of this destination outside the taint allow-list (#3430).
     let outwardApproved = false, grantRevision: string | undefined, outwardRevision: string | undefined;
-    const readSafety=()=>options.admissionSafety?.read(options.pendingReservations?.(connectionId));
+    const readSafety = () => {
+      try { return options.admissionSafety?.read(options.pendingReservations?.(connectionId)); }
+      catch (error) {
+        // Record the cause before the surrounding admission or transport unwinds.
+        finish("denied", "egress_unavailable");
+        throw error;
+      }
+    };
+    function* pendingRecording() {
+      try {
+        yield* options.admissionSafety?.pendingRecording?.(snapshot, controller.signal,
+          () => options.pendingReservations?.(connectionId)) ?? [];
+      } catch { finish("denied", "egress_unavailable"); }
+    }
     const approvalRevision = (own = false, outward = false) => options.taint?.approvalRevision?.(own || !outward ? connectionId : undefined, outward ? "outward" : "network") ?? JSON.stringify(readSafety());
     const grantCurrent = (own = false) => {
       if (!granted && !outwardApproved) return true;
@@ -388,10 +451,36 @@ export async function startEgressProxy(options: EgressProxyOptions) {
     };
     const narrowed = (final = false) => recipientDecision(final) === null;
     const narrowing = async () => {
+      for (const pending of pendingRecording()) await pending;
+      if (options.admissionSafety?.pendingRecording) {
+        if (!lifecycle.active() || refuseSafety(readSafety(), snapshot)) return false;
+      }
       if (!narrowed()) return true;
-      if (options.taint?.approve) { grantRevision = approvalRevision(); granted = await approval((destination, signal) => options.taint!.approve!(destination, signal, connectionId));
-        if (granted && !grantCurrent()) { refuseStaleApproval(); return false; } }
-      if (!granted) finish(stopped ? "cancelled" : "denied", options.taint?.approve ? "taint_not_approved" : "taint_not_allowed");
+      const ask = options.taint?.approve;
+      if (!ask) { finish("denied","taint_not_allowed"); return false; }
+      const askNetwork = (replacement:boolean) => {
+        grantRevision = approvalRevision();
+        return approval((destination, signal) => ask(destination, signal, connectionId, replacement));
+      };
+      let beforeCard = readSafety();
+      let answer = await askNetwork(false);
+      while (answer === "superseded") {
+        const current = readSafety();
+        // The host withdrew this card. A new card can ask about new evidence
+        // for the same pending connection only while its authority still holds.
+        if (!snapshot || !beforeCard || !current || !lifecycle.active() || lifecycle.dispatched() ||
+            refuseSafety(current, snapshot) || current.trustRevision !== snapshot.trustRevision || current.trustRevision !== beforeCard.trustRevision ||
+            current.evidenceRevision === beforeCard.evidenceRevision || !narrowed()) {
+          refuseStaleApproval(); return false;
+        }
+        if (usedBytes >= options.maxBytes) { finish("denied", "max_bytes_per_turn"); return false; }
+        beforeCard = current;
+        answer = await askNetwork(true);
+      }
+      granted = answer === true;
+      if (granted && !grantCurrent()) { refuseStaleApproval(); return false; }
+      if (!granted) finish(stopped ? "cancelled" : "denied", answer === "expired" ? "network_approval_expired"
+        : answer === "unconfirmed" ? "network_approval_unconfirmed" : "taint_not_approved");
       return granted;
     };
     const refuseSafety = (current: AdmissionSafetySnapshot | undefined, before?: AdmissionSafetySnapshot) => {
@@ -399,11 +488,11 @@ export async function startEgressProxy(options: EgressProxyOptions) {
       if (!reason) return false;
       finish("denied",egressChargeRefusal({ok:false,reason},"Network").reason); return true;
     };
-    const admit = () => lifecycle.admit(async () => {
+    const admitDestination = () => lifecycle.admit(async () => {
       if (!lifecycle.active()) return false;
-      try { snapshot = readSafety(); }
-      catch { finish("denied","egress_unavailable");return false; }
-      if (refuseSafety(snapshot,snapshot)) return false;
+      snapshot = readSafety();
+      for (const pending of pendingRecording()) await pending;
+      if (!lifecycle.active() || refuseSafety(snapshot?.recordingAvailable === false ? readSafety() : snapshot, snapshot)) return false;
       if (stopped || options.signal?.aborted) { finish("cancelled", "turn_cancelled"); return false; }
       if (matches(host, options.deny) || options.mode === "allowlist" && !matches(host, options.allow)) { finish("denied", "destination_not_allowed"); return false; }
       if (usedBytes >= options.maxBytes) { finish("denied", "max_bytes_per_turn"); return false; }
@@ -425,17 +514,34 @@ export async function startEgressProxy(options: EgressProxyOptions) {
       if (matches(host, options.outwardHosts) || options.outwardPorts?.includes(port)) {
         outwardRevision = approvalRevision(false,true);
         const approveOutward=options.approveOutward;
-        if (!await approval(approveOutward ? ({host,port,method},signal)=>approveOutward({host,port,method},signal) : undefined)) { finish(stopped ? "cancelled" : "denied", "outward_not_approved"); return false; }
+        if ((await approval(approveOutward ? ({host,port,method},signal)=>approveOutward({host,port,method},signal) : undefined)) !== true) { finish(stopped ? "cancelled" : "denied", "outward_not_approved"); return false; }
         outwardApproved = true;
         if (!grantCurrent()) { refuseStaleApproval(); return false; }
       }
       if (!await narrowing() || !lifecycle.active()) return false;
       // A recorder failure aborts the turn through its own signal; it cannot admit.
-      try { if (!await lifecycle.effect(() => options.admitted?.({ host, port, method, inference, provider, managedReference, connectionId, protocol:url.protocol }))) return false; }
-      catch (error) { if (error instanceof EgressAdmissionRefused && error.reason === "source_trust_changed") revokeInput(); else if (error instanceof EgressAdmissionRefused) finish("denied", error.reason); else finish("failed", "proxy_error"); return false; }
+      try {
+        for (const pending of pendingRecording()) await pending;
+        if (options.admissionSafety?.pendingRecording) {
+          if (!lifecycle.active() || refuseSafety(readSafety(), snapshot)) return false;
+        }
+        if (!await lifecycle.effect(() => options.admitted?.({ host, port, method, inference, provider, managedReference, connectionId, protocol:url.protocol }))) return false;
+      } catch (error) { if (error instanceof EgressAdmissionRefused && error.reason === "source_trust_changed") revokeInput(); else if (error instanceof EgressAdmissionRefused) finish("denied", error.reason); else finish("failed", "proxy_error"); return false; }
       if (stopped || controller.signal.aborted) { finish("cancelled", "turn_cancelled"); return false; }
       return true;
     });
+    const admit = !inference ? admitDestination : async () => {
+      const first = !firstAdmissionStarted;
+      if (first) { firstAdmissionStarted = true; firstAdmissionPending = true; }
+      try { return await admitDestination(); }
+      finally {
+        if (first) {
+          marks.admitMs = Math.max(0, performance.now() - started);
+          firstAdmissionPending = false;
+        }
+      }
+    };
+    const observeUsage = (reported: InferenceUsage) => { if (inference && !finished) Object.assign(usage, reported); };
     // No await may intervene between this check and connect/request/fetch.
     const maySendNow = (count: number): EgressRecipientAuthority | null => {
       try {
@@ -469,7 +575,7 @@ export async function startEgressProxy(options: EgressProxyOptions) {
       if (finalReason === "taint_not_allowed") try { cause = options.taint?.cause?.(); } catch { /* The message names no cause. */ }
       return describeRefusal(finalReason, host, matches(host, options.deny), cause);
     };
-    return { host, dialHost, finish, ownCleanup:lifecycle.ownCleanup, charge, receive, receiveHead, admit, prepare, dispatch, refusal, failure:()=>failure, signal: controller.signal, outcome: () => finalOutcome, reason: () => finalReason, pinned: () => pinned };
+    return { pendingRecording, observeUsage, mark, host, dialHost, finish, ownCleanup:lifecycle.ownCleanup, charge, receive, receiveHead, admit, prepare, dispatch, refusal, failure:()=>failure, signal: controller.signal, outcome: () => finalOutcome, reason: () => finalReason, pinned: () => pinned };
   }
   server.on("connect", (request, client, head) => {
     client.on("error", () => {});
@@ -481,8 +587,14 @@ export async function startEgressProxy(options: EgressProxyOptions) {
     } catch { client.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n"); return; }
     const op = operation("CONNECT", target);
     let connected = false, upstream: Socket | undefined;
-    op.signal.addEventListener("abort", () => { if (upstream) { if(connected||op.outcome()!=="failed")client.destroy();upstream.destroy(); } }, { once: true });
-    client.once("close", () => op.finish(stopped || !connected ? "cancelled" : "completed"));
+    op.signal.addEventListener("abort", () => {
+      if (!upstream) return;
+      if (connected || op.outcome() !== "failed") client.destroy();
+      if (op.outcome() === "completed" && upstream.writableEnded) upstream.destroySoon();
+      else upstream.destroy();
+    }, { once: true });
+    const fromClient = guardedStream(client, op.pendingRecording);
+    client.once("close", fromClient.afterQueued(() => op.finish(stopped || !connected ? "cancelled" : "completed")));
     const upstreamFailed=()=>{
       const prior=op.outcome();op.finish("failed","upstream_unreachable");
       if(connected||(prior&&prior!=="failed")){client.destroy();return;}
@@ -494,27 +606,31 @@ export async function startEgressProxy(options: EgressProxyOptions) {
           : "HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
     };
     void (async () => {
-      if (!await op.admit() || client.destroyed || !op.receive(head.length).ok || !op.prepare().ok) {
+      if (!await op.admit() || client.destroyed || !op.prepare().ok) {
         refuseConnect();return;
       }
+      for (const pending of op.pendingRecording()) await pending;
+      if (!op.receive(head.length).ok) { refuseConnect(); return; }
       const address = op.pinned();
-      const sent=op.dispatch(()=>{upstream=track(connect({host:address?.address??op.dialHost,port:Number(target.port||80),signal:op.signal}));});
+      const sent=op.dispatch(()=>{upstream=track(connect({host:address?.address??op.dialHost,port:Number(target.port||80)}));});
       if(!sent.ok){refuseConnect();return;}
       const tunnel = upstream!;
-      tunnel.once("connect", () => {
+      const fromTunnel = guardedStream(tunnel, op.pendingRecording);
+      tunnel.once("connect", fromTunnel.on(() => {
         if (stopped || op.signal.aborted || client.destroyed || !op.charge(0).ok) { tunnel.destroy(); return; }
         connected = true;
         client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
         if (head.length) tunnel.write(head);
-        client.on("data", chunk => { if (!op.receive(chunk.length).ok) { client.destroy(); tunnel.destroy(); return; } if (!tunnel.write(chunk)) client.pause(); });
-        tunnel.on("data", chunk => { if (!op.receive(chunk.length).ok) { client.destroy(); tunnel.destroy(); return; } if (!client.write(chunk)) tunnel.pause(); });
-        tunnel.on("drain", () => client.resume()); client.on("drain", () => tunnel.resume());
-      });
+        client.on("data", fromClient.on((chunk: Buffer) => { if (!op.receive(chunk.length).ok) { client.destroy(); tunnel.destroy(); return; } if (!tunnel.write(chunk)) client.pause(); }));
+        tunnel.on("data", fromTunnel.on((chunk: Buffer) => { if (!op.receive(chunk.length).ok) { client.destroy(); tunnel.destroy(); return; } if (!client.write(chunk)) tunnel.pause(); }));
+        tunnel.on("drain", fromClient.resume); client.on("drain", fromTunnel.resume);
+      }));
       tunnel.once("error",upstreamFailed);
-      tunnel.once("end", () => { if (!op.charge(0).ok) { client.destroy(); tunnel.destroy(); return; } client.end(); });
-      client.once("end", () => { if (!op.charge(0).ok) { client.destroy(); tunnel.destroy(); return; } tunnel.end(); });
-      client.once("close", () => tunnel.destroy());
-      tunnel.once("close", () => {if(connected||op.outcome()!=="failed")client.destroy();});
+      tunnel.once("end", fromTunnel.on(() => { if (!op.charge(0).ok) { client.destroy(); tunnel.destroy(); return; } client.end(); }));
+      client.once("end", fromClient.on(() => { if (!op.charge(0).ok) { client.destroy(); tunnel.destroy(); return; } tunnel.end(); }));
+      tunnel.once("close", fromTunnel.afterQueued(() => {
+        if (!client.writableEnded && (connected || op.outcome() !== "failed")) client.destroy();
+      }));
     })().catch(error => {if(error instanceof TransportHandoffFailed)upstreamFailed();else{op.finish("failed","proxy_error");client.destroy();}});
   });
   server.on("request", (request, response) => {
@@ -536,6 +652,7 @@ export async function startEgressProxy(options: EgressProxyOptions) {
     };
     void (async () => {
       if (!await op.admit() || response.destroyed) { refuse(); return; }
+      for (const pending of op.pendingRecording()) await pending;
       if(!op.receiveHead(`${request.method} ${request.url} HTTP/${request.httpVersion}`,request.rawHeaders).ok){refuse();return;}
       const outgoingHeaders = { ...headers(request), host: target.host, connection: "close" };
       const address = op.pinned();
@@ -550,42 +667,54 @@ export async function startEgressProxy(options: EgressProxyOptions) {
         catch(error){if(error instanceof TransportHandoffFailed){upstreamFailed();return false;}}
         outgoing?.destroy();if(!response.headersSent)refuse();else response.destroy();return false;
       };
-      const dispatched=sendUpstream(()=>{outgoing=httpRequest(upstreamTarget, { method: request.method, headers: outgoingHeaders,signal:op.signal,
-        // This operation owns its connection. A pooled socket can have an
-        // unread origin FIN when another independently fenced request takes it.
-        agent: false }, incoming => {
+      for (const pending of op.pendingRecording()) await pending;
+      const responseEvents = guardedStream({
+        pause: () => outgoing.socket?.pause(), resume: () => outgoing.socket?.resume(),
+      }, op.pendingRecording);
+      const acceptResponse = responseEvents.on((incoming: IncomingMessage) => {
+        const fromOrigin = guardedStream(incoming, op.pendingRecording);
         if (!op.receiveHead(`HTTP/${incoming.httpVersion} ${incoming.statusCode} ${incoming.statusMessage}`,incoming.rawHeaders).ok) {
           refuse(); incoming.destroy(); outgoing.destroy(); return;
         }
         const writeHeaders = () => { if (!response.headersSent) response.writeHead(incoming.statusCode ?? 502, headers(incoming)); };
-        incoming.on("data", chunk => {
+        incoming.on("data", fromOrigin.on((chunk: Buffer) => {
           if (!op.receive(chunk.length + 16).ok) {
             if (!response.headersSent) refuse(); else response.destroy();
             incoming.destroy(); outgoing.destroy(); return;
           }
           writeHeaders(); if (!response.write(chunk)) incoming.pause();
-        });
-        response.on("drain", () => incoming.resume());
-        incoming.once("end", () => { if (!response.destroyed && !response.writableEnded) { if (!op.charge(0).ok) { response.destroy(); return; } writeHeaders(); response.end(); } });
+        }));
+        response.on("drain", fromOrigin.resume);
+        incoming.once("end", fromOrigin.on(() => { if (!response.destroyed && !response.writableEnded) { if (!op.charge(0).ok) { response.destroy(); return; } writeHeaders(); response.end(); } }));
+      });
+      const dispatched=sendUpstream(()=>{outgoing=httpRequest(upstreamTarget, { method: request.method, headers: outgoingHeaders,signal:op.signal,
+        // This operation owns its connection. A pooled socket can have an
+        // unread origin FIN when another independently fenced request takes it.
+        agent: false }, incoming => {
         incoming.once("error", () => { op.finish("failed", "upstream_response_failed"); response.destroy(); });
+        void acceptResponse(incoming);
       });});
       if(!dispatched)return;
-      outgoing.on("information",incoming=>{
+      outgoing.on("information",responseEvents.on(incoming=>{
         if(!op.receiveHead(`HTTP/${incoming.httpVersion} ${incoming.statusCode} ${incoming.statusMessage}`,incoming.rawHeaders).ok){refuse();outgoing.destroy();}
-      });
+      }));
       // 101 uses upgrade rather than information; this HTTP path never tunnels it.
-      outgoing.once("upgrade",(incoming,socket,head)=>{
-        socket.on("error",()=>{});
-        const received=op.receiveHead(`HTTP/${incoming.httpVersion} ${incoming.statusCode} ${incoming.statusMessage}`,incoming.rawHeaders);
-        if(received.ok&&head.length)op.receive(head.length);
-        socket.destroy();if(op.failure())refuse();else upstreamFailed();
+      outgoing.once("upgrade", (incoming, socket, head) => {
+        socket.on("error", () => {});
+        void responseEvents.on(() => {
+          const received = op.receiveHead(`HTTP/${incoming.httpVersion} ${incoming.statusCode} ${incoming.statusMessage}`, incoming.rawHeaders);
+          if (received.ok && head.length) op.receive(head.length);
+          socket.destroy();
+          if (op.failure()) refuse(); else upstreamFailed();
+        })();
       });
       op.signal.addEventListener("abort", () => { outgoing.destroy(); if (op.outcome() === "cancelled") response.destroy(); }, { once: true });
       outgoing.once("error",upstreamFailed);
       response.once("close", () => outgoing.destroy());
-      request.on("data", chunk => { if (!op.receive(chunk.length + 16).ok) { outgoing.destroy(); if (!response.headersSent) refuse(); else response.destroy(); return; } let accepted=false;if(!sendUpstream(()=>{accepted=outgoing.write(chunk);}))return;if(!accepted)request.pause(); });
-      outgoing.on("drain", () => request.resume());
-      request.once("end", () => { if (!op.charge(0).ok) { outgoing.destroy(); if (!response.headersSent) refuse(); else response.destroy(); return; } sendUpstream(()=>{outgoing.end();}); });
+      const fromWorker = guardedStream(request, op.pendingRecording);
+      request.on("data", fromWorker.on((chunk: Buffer) => { if (!op.receive(chunk.length + 16).ok) { outgoing.destroy(); if (!response.headersSent) refuse(); else response.destroy(); return; } let accepted=false;if(!sendUpstream(()=>{accepted=outgoing.write(chunk);}))return;if(!accepted)request.pause(); }));
+      outgoing.on("drain", fromWorker.resume);
+      request.once("end", fromWorker.on(() => { if (!op.charge(0).ok) { outgoing.destroy(); if (!response.headersSent) refuse(); else response.destroy(); return; } sendUpstream(()=>{outgoing.end();}); }));
       request.once("error", () => { op.finish("cancelled", "client_disconnected"); outgoing.destroy(); });
     })().catch(() => { op.finish("failed", "proxy_error"); response.destroy(); });
   });
@@ -604,7 +733,7 @@ export async function startEgressProxy(options: EgressProxyOptions) {
   };
   options.signal?.addEventListener("abort", stop, { once: true });
   if (options.signal?.aborted) stop();
-  return { dir, socketPath, stop,
+  return { dir, socketPath, stop, inferenceInFlight: () => inferenceControllers.size > 0,
     async settled() { await Promise.all([...lifecycles].map(operation=>operation.settled())); },
     /** Fence only inputs whose host decision changed; unrelated traffic remains active. */
     invalidateInputs() { for (const [id, revoke] of inputs) if (!inputCurrent(id)) revoke(); },
@@ -634,7 +763,7 @@ export async function startEgressProxy(options: EgressProxyOptions) {
     signal.addEventListener("abort", abort, { once: true });
     op.ownCleanup(()=>signal.removeEventListener("abort",abort));
     if (signal.aborted) abort();
-    return { charge: op.charge, signal: op.signal, outcome: op.outcome, refusal: op.refusal, reason: op.reason, failure: op.failure,
+    return { ...(options.admissionSafety?.pendingRecording ? { pendingRecording: op.pendingRecording } : {}), observeUsage: op.observeUsage, mark: op.mark, charge: op.charge, signal: op.signal, outcome: op.outcome, refusal: op.refusal, reason: op.reason, failure: op.failure,
       admit: async () => !op.signal.aborted && await op.admit(),
       prepare:op.prepare,dispatch:op.dispatch,
       finish:op.finish,

@@ -1,8 +1,11 @@
 /** Concrete turn-bound pre-delivery collector. All decisions remain restrictive. */
 import type { BackendBridge } from "@schlessera/brain-ui-sdk/server";
 import type { Database } from "bun:sqlite";
-import { inputTaintSignals, outputTaintSignals, type IngestionSignal } from "../activity/ingestion-taint.js";
+import { ingestionSignalIdentity, inputTaintSignals, outputTaintSignals, searchOutputComplete, searchOutputContext, type IngestionSignal } from "../activity/ingestion-taint.js";
+import { checkpointGrepMatches, grepCheckpointDirectory, grepNotePath, type GrepCheckpoint } from "../activity/checkpoint-grep.js";
+
 import { isMarkedUntrusted } from "../files/untrusted-marks.js";
+import { createCausalAdmissionSafety } from "./causal-admission.js";
 import { occurrence } from "./occurrence.js";
 import type { GovernanceWrites } from "./event-writes.js";
 import { SafetyRecordingUnavailable } from "./safety-store.js";
@@ -11,13 +14,14 @@ import type { ReferenceTools } from "../brain/reference-tools.js";
 
 export function createSafetyCollector(db:Database,writes:GovernanceWrites,options:{turnId:string;bindingId:string;backendId:string;
  sessionId:()=>string|null;actor?:"interactive"|"voice";brainPath?:string;shellProxied:()=>boolean;signal:AbortSignal;onReady?:()=>void;stop?:(error:Error)=>void;policyHash?:string|null;
- referenceReads?:Pick<ReferenceTools,"observeResult">}):NonNullable<BackendBridge["inputSafety"]> {
+ grepCheckpoint?:GrepCheckpoint;referenceReads?:Pick<ReferenceTools,"observeResult">}):NonNullable<BackendBridge["inputSafety"]> {
  // `admitted`: every input signal of its latest begin() is recorded, and the
  // call owes its result. A result for a call whose begin() failed partway
  // cannot be recorded faithfully. `owed`: its obligation is durable (#3812).
  // `refused`: the backend refused a call with this id, so nothing more for
  // that id is admitted or let run.
- type Operation={tool:string;inputHashes:Set<string>;id:string;occurrences:string[];done:boolean;admitted:boolean;signals:IngestionSignal[];outputHash?:string;owed:boolean;refused:boolean;uncertain:boolean};
+ type Operation={generation:symbol;tool:string;inputHashes:Set<string>;id:string;occurrences:string[];inputOccurrences:string[];resultStarted:boolean;done:boolean;admitted:boolean;signals:IngestionSignal[];outputHash?:string;grepNote?:string;unqualifiedGrepContent?:boolean;owed:boolean;refused:boolean;uncertain:boolean;searchContext?:ReturnType<typeof searchOutputContext>};
+
  const operations=new Map<string,Operation>();
  // What the backend reported about each id: how many times the runtime asked
  // to admit a call under it, for each tool name it came under, and whether
@@ -27,11 +31,13 @@ export function createSafetyCollector(db:Database,writes:GovernanceWrites,option
  // collector discharges this turn's obligations; a restart gaps every open
  // obligation whatever these say. Two tool names already make the id
  // unprovable, so a third is not kept.
- const calls=new Map<string,{tools:Map<string,number>;allowed:boolean}>();
+ const views=new Map<string,{tool:string;root:import("@schlessera/brain-ui-sdk/internal").AdmissionSafety;view:import("@schlessera/brain-ui-sdk/internal").AdmissionSafety}>();
+ const calls=new Map<string,{tools:Map<string,number>;allowed:boolean;refused?:boolean}>();
  // A refusal can prove the call never ran only for an id admitted once,
  // under one tool name, and never allowed.
+ const ambiguous=(call:{tools:Map<string,number>}|undefined)=>!!call&&(call.tools.size>1||[...call.tools.values()].some(n=>n>1));
  const once=(call:{tools:Map<string,number>;allowed:boolean}|undefined)=>!!call&&!call.allowed&&call.tools.size===1&&[...call.tools.values()][0]===1;
- const operation=(tool:string):Operation=>({tool,inputHashes:new Set<string>(),id:crypto.randomUUID(),occurrences:[],done:false,admitted:false,signals:[],owed:false,refused:false,uncertain:false});
+ const operation=(tool:string):Operation=>({generation:Symbol(),tool,inputHashes:new Set<string>(),id:crypto.randomUUID(),occurrences:[],inputOccurrences:[],resultStarted:false,done:false,admitted:false,signals:[],owed:false,refused:false,uncertain:false});
  const base=()=>({turnId:options.turnId,sessionId:options.sessionId(),actor:options.actor??"interactive" as const,model:null,profile:null});
  const marked=(path:string)=>isMarkedUntrusted(db,path);
  const hash=(value:string)=>new Bun.CryptoHasher("sha256").update(value).digest("hex");
@@ -60,12 +66,13 @@ export function createSafetyCollector(db:Database,writes:GovernanceWrites,option
  // A recorded result discharges an obligation, and so does a denial that
  // proves the call never ran (`refused`). A discharge that cannot commit
  // leaves it, and so its chat's gap when the collection ends.
- const discharge=async(op:Operation)=>{
+ const discharge=async(op:Operation,neverDelivered?:readonly string[])=>{
   if(!op.owed)return;
-  try{await writes.safetyDischarge(options.turnId,op.id);op.owed=false;}catch{/* Still owed: the end gaps it. */}
+  try{await writes.safetyDischarge(options.turnId,op.id,neverDelivered);op.owed=false;}catch{/* Still owed: the end gaps it. */}
  };
- const tails=new Map<string,Promise<void>>();let queued=0;
- // A result record under way, which the turn's end waits for (#3812).
+ const tails=new Map<string,Promise<unknown>>();let queued=0;
+ // Turn end waits for in-flight results and refusals to settle their obligations.
+
  const recording=(work:Promise<void>):Promise<void>=>{
   const records=safetyQueue(db).recording;let mine=records.get(options.turnId);
   if(!mine)records.set(options.turnId,mine=new Set());
@@ -73,7 +80,7 @@ export function createSafetyCollector(db:Database,writes:GovernanceWrites,option
   void work.finally(()=>{own.delete(work);if(!own.size&&records.get(options.turnId)===own)records.delete(options.turnId);}).catch(()=>{});
   return work;
  };
- const serial=(id:string,work:()=>Promise<void>,afterFailure=false,reject=fail):Promise<void>=>{
+ const serial=<T>(id:string,work:()=>Promise<T>,afterFailure=false,reject=fail):Promise<T>=>{
   if(queued>=256)return reject(new Error("Safety collection queue capacity exceeded"));
   queued++;
   // A result runs even after its call's begin() failed: that refusal must not
@@ -93,7 +100,19 @@ export function createSafetyCollector(db:Database,writes:GovernanceWrites,option
   }catch(observation){return fail(new AggregateError([error,observation],"Reference result uncertainty could not commit"));}
   return fail(error);
  };
- return {
+ const collector:NonNullable<BackendBridge["inputSafety"]>={
+  forAdmission(toolUseId,tool,root){
+   const cached=views.get(toolUseId);
+   if(cached){if(cached.tool!==tool||cached.root!==root)throw new Error("Causal admission identity changed");return cached.view;}
+   if(views.size>=2000)throw new Error("Causal admission capacity exceeded");
+   const view=createCausalAdmissionSafety(db,root,{turnId:options.turnId,sessionId:options.sessionId,writes,own:()=>{
+    const op=operations.get(toolUseId),call=calls.get(toolUseId);
+    const unique=!call||(call.tools.size===1&&call.tools.get(tool)===1);
+    const valid=unique&&call?.refused!==true&&(!op||(op.tool===tool&&!op.done&&!op.resultStarted&&!op.refused&&!op.uncertain));
+    return {valid,ids:valid&&op?op.inputOccurrences:[]};
+   }});
+   views.set(toolUseId,{tool,root,view});return view;
+  },
   async ready(backend,version){assertLive();await writes.safetyReady(options.turnId,backend,version);options.onReady?.();},
   async unavailable(){return fail(new Error("Input collection is not qualified for this runtime configuration"));},
   // Every call begin() admits owes its result's record from the moment its
@@ -105,7 +124,7 @@ export function createSafetyCollector(db:Database,writes:GovernanceWrites,option
   // nothing on rejection. The obligation is the host's own record, so it
   // holds whatever the runtime delivers: cancellation, abort, a result hook
   // the runtime skips, or process death all leave the gap.
-  begin(toolUseId,tool,input){return serial(toolUseId,async()=>{
+  begin(toolUseId,tool,input){const current=operations.get(toolUseId);if(current)current.generation=Symbol();return serial(toolUseId,async()=>{
    assertLive();
    // Refused: the runtime never runs it, and refusing again is no failure.
    if(operations.get(toolUseId)?.refused)throw new Error("Safety operation was refused; the call does not run");
@@ -114,11 +133,22 @@ export function createSafetyCollector(db:Database,writes:GovernanceWrites,option
     if(previous&&(previous.tool!==tool||previous.done))throw new Error("Safety operation identity already completed or changed tool");
     if(!previous&&operations.size>=2000)throw new Error("Safety tool operation capacity exceeded");
     const op=previous??operation(tool);
+    // One result cannot identify which of several logical admissions ended.
+    // Repeated hooks of one admission do not increase the runtime's count.
+    if(ambiguous(calls.get(toolUseId)))op.uncertain=true;
     if(!op.inputHashes.has(inputHash)&&op.inputHashes.size>=16)throw new Error("Safety input revision capacity exceeded");
     op.inputHashes.add(inputHash);op.admitted=false;operations.set(toolUseId,op);
+    op.searchContext=searchOutputContext(tool,input,options.backendId);
+    if(tool==="Grep"&&options.backendId==="claude"){
+      if(options.brainPath&&options.grepCheckpoint) op.grepNote=grepNotePath(input,options.brainPath,options.grepCheckpoint);
+      if(input.output_mode==="content"&&input["-n"]===false&&typeof input.path==="string"&&input.path)
+        op.unqualifiedGrepContent ||= !(options.brainPath&&options.grepCheckpoint&&grepCheckpointDirectory(input.path,options.brainPath,options.grepCheckpoint));
+    }
+
     for(const signal of inputTaintSignals(tool,input,options.brainPath,marked,options.shellProxied())){
-     if(op.signals.some(prior=>prior.detector===signal.detector&&prior.key===signal.key))continue;
+     if(op.signals.some(prior=>ingestionSignalIdentity(prior)===ingestionSignalIdentity(signal)))continue;
      const item=observed(toolUseId,signal.detector,op.id);
+     op.inputOccurrences.push(item.id);
      await writes.firstTaint({...base(),kind:"taint",payload:{source:signal.source,tool,detail:null,occurrence:item}},{beforeDelivery:true});
      op.occurrences.push(item.id);op.signals.push(signal);
     }
@@ -132,14 +162,20 @@ export function createSafetyCollector(db:Database,writes:GovernanceWrites,option
   // may skip both: a stopped turn still records it (stopping refuses new
   // tools, never a record; the turn's end waits for a record under way),
   // and any failure leaves its chat a permanent gap.
-  result(toolUseId,tool,output,finalized,segments){
+  result(toolUseId,tool,output,finalized,segments,outputStatus){
+   const started=operations.get(toolUseId);if(started)started.resultStarted=true;
    const reject=(error:unknown)=>rejectReadResult(toolUseId,tool,error);
    return recording(serial(toolUseId,async()=>{
    try{
     if(segments&&segments.length>256)throw new Error("Safety result segment capacity exceeded");
     const op=operations.get(toolUseId);if(!op||op.tool!==tool||!op.admitted)throw new Error("Safety result has no admitted operation");
-    const outputHash=hash(JSON.stringify([output,finalized,segments??null]));
-    if(op.done){if(op.outputHash!==outputHash)throw new Error("Conflicting safety result delivery");return;}
+    const outputHash=hash(JSON.stringify([output,finalized,segments??null,outputStatus===undefined?null:Object.fromEntries(Object.entries(outputStatus).sort(([a],[b])=>a<b?-1:a>b?1:0))]));
+    const conflicting=op.done&&op.outputHash!==outputHash;
+    if(op.done&&!conflicting)return;
+    if(conflicting){
+     op.uncertain=true;
+     if(!op.owed){await writes.safetyOblige(options.turnId,op.id,toolUseId,tool);op.owed=true;}
+    }
     // Each separately delivered external result segment has its own exposure.
     for(const _segment of (segments??[]).slice(1))for(const signal of op.signals.filter(signal=>["compute_input","external_mcp_input","attachment_input","tool_web_input"].includes(signal.detector))){
       const item=observed(toolUseId,signal.detector,op.id);
@@ -147,25 +183,36 @@ export function createSafetyCollector(db:Database,writes:GovernanceWrites,option
     }
     // Record output independently, before the backend releases it to the
     // model. Its bytes already exist, so a refusal here is never "before delivery".
-    for(const signal of outputTaintSignals(tool,output,options.brainPath,marked)){
+    const outputComplete=searchOutputComplete(output,outputStatus,tool==='grep'&&options.backendId==='pi');
+    const call=calls.get(toolUseId);
+    const verified=op.grepNote&&options.grepCheckpoint
+      &&outputComplete!==false&&finalized&&!segments&&!op.uncertain&&!op.refused&&op.inputHashes.size===1
+      &&call?.tools.size===1&&call.tools.get(tool)===1&&!marked(op.grepNote)
+      &&checkpointGrepMatches(options.grepCheckpoint,op.grepNote,output);
+    // The checkpoint proves these are lines of note content, including any
+    // path-like text in a numbered context line.
+    const signals=verified ? [] : outputTaintSignals(tool,output,options.brainPath,marked,{...op.searchContext,outputComplete,unverifiedNote:Boolean(op.grepNote||op.unqualifiedGrepContent)});
+    for(const signal of signals){
+
       const item=observed(toolUseId,signal.detector,op.id);
       await writes.firstTaint({...base(),kind:"taint",payload:{source:signal.source,tool,detail:null,occurrence:item}});op.occurrences.push(item.id);
     }
-    await options.referenceReads?.observeResult(options.turnId,toolUseId,tool,output,finalized&&!op.uncertain,segments);
-    const state=finalized&&!['Bash','bash'].includes(tool)?"finalized":"interrupted_unknown";
+    await options.referenceReads?.observeResult(options.turnId,toolUseId,tool,output,finalized&&!op.uncertain&&outputComplete!==false,segments);
+    const state=finalized&&!op.uncertain&&!['Bash','bash'].includes(tool)?"finalized":"interrupted_unknown";
     // The last exposure commits with the call's discharge, in one
     // transaction: no end and no restart can find the record durable and
     // the call still owed between them, and gap a recorded result.
     for(const [index,id] of op.occurrences.entries()){
-     const last=index===op.occurrences.length-1&&op.owed;
+     const last=index===op.occurrences.length-1&&op.owed&&!op.uncertain;
      const stored=await writes.record({...base(),kind:"taint_exposure",dedupeKey:id,payload:{occurrenceId:id,state}},last?{discharge:op.id}:undefined);
      if(last&&stored.discharged)op.owed=false;
     }
     op.done=true;op.outputHash=outputHash;
+    if(conflicting)throw new Error("Conflicting safety result delivery");
     // A result with nothing to record is recorded by its discharge alone. A
     // discharge that cannot commit stays owed, which only gaps the chat; it
     // is no loss of this record.
-    await discharge(op);
+    if(!op.uncertain)await discharge(op);
    }catch(error){return reject(error);}
   },true,reject));},
   // The runtime asks to admit one call under this id, for this tool. Counted
@@ -188,25 +235,58 @@ export function createSafetyCollector(db:Database,writes:GovernanceWrites,option
   // the id, under the same tool or another (the Claude runtime admits two
   // calls under one id), an allow followed by a refusal, a rejected request
   // (a stopped turn, a replay). Never rejects.
-  refused(toolUseId,denied=false){return serial(toolUseId,async()=>{
+  refused(toolUseId,denied=false){
+   const current=operations.get(toolUseId);if(current){current.refused=true;current.generation=Symbol();}
+   const call=calls.get(toolUseId);if(call)call.refused=true;
+   return recording(serial(toolUseId,async()=>{
+
    const op=operations.get(toolUseId);
    const proves=denied&&once(calls.get(toolUseId));
    if(!op){if(operations.size<2000)operations.set(toolUseId,{...operation(""),refused:true});return;}
    op.refused=true;
-   if(proves&&!op.done)await discharge(op);
-  },true).catch(()=>{});},
+   if(proves&&!op.done){
+    const sameFetch=calls.get(toolUseId)?.tools.has(op.tool)&&!op.uncertain&&op.inputHashes.size===1&&op.admitted
+      &&op.signals.length>0&&op.signals.every(s=>s.source==="web_fetch"&&s.detector==="tool_web_input");
+    await discharge(op,sameFetch?op.occurrences:undefined);
+   }
+  },true).catch(()=>{}));},
   // The backend's last check before it lets this call run, noted so that no
   // later refusal under the id proves the call never ran. A call whose id
   // was refused, or whose latest begin() did not complete, must not run: the
   // backend refuses it instead, and hands out nothing the call could use
   // until this resolves.
-  allowed(toolUseId){return serial(toolUseId,async()=>{
+  allowed(toolUseId,validate){return serial(toolUseId,async()=>{
    const op=operations.get(toolUseId);
-   if(op&&(op.refused||!op.admitted))throw new Error("Safety operation was refused or not admitted; the call does not run");
+   if(calls.get(toolUseId)?.refused||op&&(op.refused||!op.admitted))throw new Error("Safety operation was refused or not admitted; the call does not run");
+   const refusal=validate?.();if(refusal)throw new Error(refusal);
    const call=calls.get(toolUseId);
    if(call)call.allowed=true;
    else if(calls.size<2000)calls.set(toolUseId,{tools:new Map(),allowed:true});
    else throw new Error("Safety allowance capacity exceeded; the call does not run");
+  },true);},
+  prepareDispatch(toolUseId){
+   const prepared=operations.get(toolUseId),generation=prepared?.generation;
+   let admission=calls.get(toolUseId);
+   if(!admission){if(calls.size>=2000)return Promise.reject(new Error("Safety allowance capacity exceeded"));calls.set(toolUseId,admission={tools:new Map(),allowed:false});}
+   const permit=admission;
+   return serial(toolUseId,async()=>{
+   if(permit.refused||prepared&&(prepared.refused||!prepared.admitted))throw new Error("Safety operation was refused or not admitted");
+   let consumed=false,dispatched=false;
+   return {
+    commit(validate?:import("@schlessera/brain-ui-sdk/server").InputSafetyAdmissionCheck){
+     if(consumed)throw new Error("Dispatch ticket already consumed");
+     consumed=true;
+     const op=operations.get(toolUseId);
+     if(options.signal.aborted||permit.refused||calls.get(toolUseId)!==permit||op!==prepared||op?.generation!==generation||op&&(op.refused||!op.admitted||op.done||op.resultStarted))throw new Error("Dispatch ticket is no longer current");
+     const refusal=validate?.();if(refusal)throw new Error(refusal);
+     const call=calls.get(toolUseId);
+     if(call)call.allowed=true;
+     else if(calls.size<2000)calls.set(toolUseId,{tools:new Map(),allowed:true});
+     else throw new Error("Safety allowance capacity exceeded");
+     dispatched=true;
+    },
+    async cancel(){if(dispatched)return;consumed=true;await collector.refused?.(toolUseId,true);},
+   };
   },true);},
   // A result the backend could not hand over (a refused or malformed report):
   // its chat keeps a permanent gap. Resolves once that gap is durable.
@@ -215,4 +295,5 @@ export function createSafetyCollector(db:Database,writes:GovernanceWrites,option
    try{await rejectReadResult(toolUseId,tool,loss);}catch(error){if(error!==loss)throw error;}
   })());},
  };
+ return collector;
 }

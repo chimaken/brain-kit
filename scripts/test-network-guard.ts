@@ -372,7 +372,7 @@ export function installNetworkGuard(): { assertNoEscapes(): void; disposeGuardDi
         // in BUN_OPTIONS still loads, and the child's guard sanitizes what it
         // holds either way.
         const index = ["test", "run"].includes(cmd[1] ?? "") ? 2 : 1;
-        const guarded = [...cmd.slice(0, index), "--preload", childPreload, "--no-env-file", ...cmd.slice(index)];
+        const guarded = [...cmd.slice(0, index), "--no-env-file", "--preload", childPreload, ...cmd.slice(index)];
         args[0] = Array.isArray(first) ? guarded : { ...first, cmd: guarded };
       }
       // Resource ownership follows children even when a test replaces env or

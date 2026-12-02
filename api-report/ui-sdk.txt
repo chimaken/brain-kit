@@ -34,7 +34,9 @@ export "." (./src/index.ts)
   type ActivitySpanKind
   type ActivitySpanOrigin
   type ActivitySpanOutcome
+  type ActivityTurnHold
   type ActivityTurnLifecycle
+  type ActivityTurnOpenSubPhase
   type ActivityTurnSubPhase
   type ActivityView
   type AgentPolicyRead
@@ -146,6 +148,9 @@ export "." (./src/index.ts)
   type ClientSessionResume
   type ClientToolApproval
   type ClientToolDenial
+  type ClientTurnReceipt
+  type ClientTurnTiming
+  type CodeChangeReceipt
   type ConfigurationCoverageRead
   type ConfiguredModule
   type ConflictVersionSelection
@@ -216,8 +221,11 @@ export "." (./src/index.ts)
   HANDOFF_MAX_CHARS
   HANDOFF_MAX_REFERENCES
   HANDOFF_REFERENCES_HEADING
+  HOST_STOP_CAUSES
+  HOST_STOP_OUTCOME_DETAIL_PREFIX
   HOST_TIMEOUT_OUTCOME_DETAIL
   type HandoffRequest
+  type HostStopCause
   type HygieneAction
   type HygieneDiff
   type HygieneEffect
@@ -334,6 +342,17 @@ export "." (./src/index.ts)
   SPAN_TOOL_NAME_PREFIX
   STANDARD_PERSONA_ID
   STANDARD_PERSONA_REVISION
+  STORAGE_PRESSURE_CRITICAL_FORECAST_DAYS
+  STORAGE_PRESSURE_CRITICAL_FORECAST_RECOVERY_DAYS
+  STORAGE_PRESSURE_CRITICAL_PERCENT
+  STORAGE_PRESSURE_CRITICAL_RECOVERY_PERCENT
+  STORAGE_PRESSURE_EVIDENCE_WINDOW_MS
+  STORAGE_PRESSURE_LOW_FORECAST_DAYS
+  STORAGE_PRESSURE_LOW_FORECAST_RECOVERY_DAYS
+  STORAGE_PRESSURE_LOW_PERCENT
+  STORAGE_PRESSURE_LOW_RECOVERY_PERCENT
+  STORAGE_PRESSURE_RECOVERY_OBSERVATIONS
+  STORAGE_PRESSURE_RECOVERY_SPACING_MS
   SUBSCRIPTION_AUTH_INSTRUCTIONS
   SUBSCRIPTION_RELOGIN_PROCEDURE
   type SafetyCapabilities
@@ -430,6 +449,9 @@ export "." (./src/index.ts)
   type StorageCapacityEvidence
   type StorageCapacityView
   type StorageCoverage
+  type StorageEvent
+  type StorageEventKind
+  type StorageEventsResponse
   type StorageEvidenceReason
   type StorageFileEntry
   type StorageFilter
@@ -438,6 +460,7 @@ export "." (./src/index.ts)
   type StorageHistoryObservation
   type StorageHistoryResponse
   type StorageHistoryTier
+  type StorageMaintenanceEvent
   type StorageMaintenanceItem
   type StorageMaintenanceKind
   type StorageMaintenanceObservation
@@ -447,8 +470,10 @@ export "." (./src/index.ts)
   type StorageObservedRate
   type StorageOwner
   type StoragePage
+  type StoragePressureEvent
   type StoragePressureView
   type StorageReferenceEvidence
+  type StorageRefusalEvent
   type StorageRemovalCapability
   type StorageRemovalFile
   type StorageRemovalInspection
@@ -460,6 +485,7 @@ export "." (./src/index.ts)
   type StorageRemovalUndoRequest
   type StorageRoot
   type StorageScenario
+  type StorageScopeEvent
   type StorageSeverity
   type StorageSnapshot
   type StorageStatus
@@ -511,6 +537,8 @@ export "." (./src/index.ts)
   type WorkerLimitSource
   type WorkerLimitsStatus
   composeHandoffText
+  hostStopFromOutcomeDetail
+  hostStopOutcomeDetail
   isBillingMode
   isFailureOutcome
   isPricingRoute
@@ -583,7 +611,9 @@ export "./client" (./src/client/index.ts)
   type ActivitySpanKind
   type ActivitySpanOrigin
   type ActivitySpanOutcome
+  type ActivityTurnHold
   type ActivityTurnLifecycle
+  type ActivityTurnOpenSubPhase
   type ActivityTurnSubPhase
   type ActivityView
   type AgentPolicyRead
@@ -741,6 +771,9 @@ export "./client" (./src/client/index.ts)
   type ClientSessionResume
   type ClientToolApproval
   type ClientToolDenial
+  type ClientTurnReceipt
+  type ClientTurnTiming
+  type CodeChangeReceipt
   type CompleteShareInput
   type CompleteShareResult
   type ComputeHealthToolInput
@@ -914,9 +947,12 @@ export "./client" (./src/client/index.ts)
   HANDOFF_MAX_CHARS
   HANDOFF_MAX_REFERENCES
   HANDOFF_REFERENCES_HEADING
+  HOST_STOP_CAUSES
+  HOST_STOP_OUTCOME_DETAIL_PREFIX
   HOST_TIMEOUT_OUTCOME_DETAIL
   type HandoffRequest
   type HelloState
+  type HostStopCause
   type HygieneAction
   type HygieneDiff
   type HygieneEffect
@@ -1115,6 +1151,17 @@ export "./client" (./src/client/index.ts)
   STALE_SOCKET_CLOSE_CODE
   STANDARD_PERSONA_ID
   STANDARD_PERSONA_REVISION
+  STORAGE_PRESSURE_CRITICAL_FORECAST_DAYS
+  STORAGE_PRESSURE_CRITICAL_FORECAST_RECOVERY_DAYS
+  STORAGE_PRESSURE_CRITICAL_PERCENT
+  STORAGE_PRESSURE_CRITICAL_RECOVERY_PERCENT
+  STORAGE_PRESSURE_EVIDENCE_WINDOW_MS
+  STORAGE_PRESSURE_LOW_FORECAST_DAYS
+  STORAGE_PRESSURE_LOW_FORECAST_RECOVERY_DAYS
+  STORAGE_PRESSURE_LOW_PERCENT
+  STORAGE_PRESSURE_LOW_RECOVERY_PERCENT
+  STORAGE_PRESSURE_RECOVERY_OBSERVATIONS
+  STORAGE_PRESSURE_RECOVERY_SPACING_MS
   SUBSCRIPTION_AUTH_INSTRUCTIONS
   SUBSCRIPTION_RELOGIN_PROCEDURE
   type SafetyCapabilities
@@ -1215,6 +1262,9 @@ export "./client" (./src/client/index.ts)
   type StorageCapacityEvidence
   type StorageCapacityView
   type StorageCoverage
+  type StorageEvent
+  type StorageEventKind
+  type StorageEventsResponse
   type StorageEvidenceReason
   type StorageFileEntry
   type StorageFilter
@@ -1223,6 +1273,7 @@ export "./client" (./src/client/index.ts)
   type StorageHistoryObservation
   type StorageHistoryResponse
   type StorageHistoryTier
+  type StorageMaintenanceEvent
   type StorageMaintenanceItem
   type StorageMaintenanceKind
   type StorageMaintenanceObservation
@@ -1232,8 +1283,10 @@ export "./client" (./src/client/index.ts)
   type StorageObservedRate
   type StorageOwner
   type StoragePage
+  type StoragePressureEvent
   type StoragePressureView
   type StorageReferenceEvidence
+  type StorageRefusalEvent
   type StorageRemovalCapability
   type StorageRemovalFile
   type StorageRemovalInspection
@@ -1245,6 +1298,7 @@ export "./client" (./src/client/index.ts)
   type StorageRemovalUndoRequest
   type StorageRoot
   type StorageScenario
+  type StorageScopeEvent
   type StorageSeverity
   type StorageSnapshot
   type StorageStatus
@@ -1342,6 +1396,8 @@ export "./client" (./src/client/index.ts)
   githubBoundedList
   githubDirectUrl
   githubSearchUrl
+  hostStopFromOutcomeDetail
+  hostStopOutcomeDetail
   isBillingMode
   isFailureOutcome
   isGithubDetailPart
@@ -1407,6 +1463,8 @@ export "./internal" (./src/internal.ts)
   INFERENCE_PLACEHOLDER
   type InferenceRelay
   type InferenceRelayEvent
+  type InferenceTimingMark
+  type InferenceUsage
   type LaunchedWorker
   MAINTENANCE_HOME
   type MaintenanceCommand
@@ -1446,6 +1504,7 @@ export "./internal" (./src/internal.ts)
   type RemovalRun
   type Reservation
   type RetainedCleanup
+  SESSION_PROMPT_CONTEXT_MAX_BYTES
   STALE_SAFETY_ADMISSION
   SUBPROCESS_ENV
   type SessionPromptFacts
@@ -1519,6 +1578,7 @@ export "./internal" (./src/internal.ts)
   createWorkerFileObserver
   denyWorkerCommand
   describeClient
+  diagnosticInterval
   egressAddressRefusal
   egressBootstrapEntry
   egressChargeRefusal
@@ -1535,6 +1595,7 @@ export "./internal" (./src/internal.ts)
   isEnvName
   isHostOnlyEnv
   isManagedWorkerStartupView
+  isMcpTimingServerName
   launchAgentWorker
   launchAgentWorkerAsync
   launchLimits
@@ -1551,8 +1612,10 @@ export "./internal" (./src/internal.ts)
   nativeTurnTreeManager
   nativeWorkerStartupInput
   observeClassification
+  observeDiagnostic
   observeOutwardPlan
   outputStagingLimit
+  outwardAdmissionRefusal
   ownedNames
   parseCliProviderOrigins
   parseNativeBrainDelta
@@ -1566,7 +1629,6 @@ export "./internal" (./src/internal.ts)
   prepareNativeWorkerStartupView
   prepareOutwardPlan
   prepareRecoveredWorkerFiles
-  prepareWorkerOutput
   prepareWorkerSandbox
   prepareWorkerSandboxAsync
   probeNativeMaintenanceWorker
@@ -1593,7 +1655,9 @@ export "./internal" (./src/internal.ts)
   resolveWebSearchConfigPath
   resolveWorkerProtection
   resolveWorkerStateLimits
+  resolveWorkspacesMount
   restrictedReadPaths
+  retainSettledAdmission
   retainWorkerStartupView
   rewriteWorkerRtk
   runMaintenanceWorker
@@ -1602,6 +1666,7 @@ export "./internal" (./src/internal.ts)
   safetyAdmissionSchema
   safetyOccurrenceAdmissionSchema
   safetyRecordSchema
+  sameAuthority
   sameSafetyAdmission
   sessionPromptContext
   sessionPromptContextLocation
@@ -1611,6 +1676,7 @@ export "./internal" (./src/internal.ts)
   startInferenceRelay
   startProviderRelay
   stripHostContextFromTitle
+  toolAdmissionSafety
   turnTempLimit
   turnTempSpace
   validatedEgressProvenance
@@ -1634,6 +1700,7 @@ export "./internal" (./src/internal.ts)
   workerSandboxNote
   workerSandboxWarnings
   workerSystemPaths
+  workspaceWriteRefusal
 
 export "./internal/client" (./src/internal-client.ts)
   type FrontmatterBlock
@@ -1691,7 +1758,9 @@ export "./protocol" (./src/protocol.ts)
   type ActivitySpanKind
   type ActivitySpanOrigin
   type ActivitySpanOutcome
+  type ActivityTurnHold
   type ActivityTurnLifecycle
+  type ActivityTurnOpenSubPhase
   type ActivityTurnSubPhase
   type ActivityView
   type AgentPolicyRead
@@ -1803,6 +1872,9 @@ export "./protocol" (./src/protocol.ts)
   type ClientSessionResume
   type ClientToolApproval
   type ClientToolDenial
+  type ClientTurnReceipt
+  type ClientTurnTiming
+  type CodeChangeReceipt
   type ConfigurationCoverageRead
   type ConflictVersionSelection
   type ConsumerServerMessage
@@ -1870,8 +1942,11 @@ export "./protocol" (./src/protocol.ts)
   HANDOFF_MAX_CHARS
   HANDOFF_MAX_REFERENCES
   HANDOFF_REFERENCES_HEADING
+  HOST_STOP_CAUSES
+  HOST_STOP_OUTCOME_DETAIL_PREFIX
   HOST_TIMEOUT_OUTCOME_DETAIL
   type HandoffRequest
+  type HostStopCause
   type HygieneAction
   type HygieneDiff
   type HygieneEffect
@@ -1983,6 +2058,17 @@ export "./protocol" (./src/protocol.ts)
   SPAN_TOOL_NAME_PREFIX
   STANDARD_PERSONA_ID
   STANDARD_PERSONA_REVISION
+  STORAGE_PRESSURE_CRITICAL_FORECAST_DAYS
+  STORAGE_PRESSURE_CRITICAL_FORECAST_RECOVERY_DAYS
+  STORAGE_PRESSURE_CRITICAL_PERCENT
+  STORAGE_PRESSURE_CRITICAL_RECOVERY_PERCENT
+  STORAGE_PRESSURE_EVIDENCE_WINDOW_MS
+  STORAGE_PRESSURE_LOW_FORECAST_DAYS
+  STORAGE_PRESSURE_LOW_FORECAST_RECOVERY_DAYS
+  STORAGE_PRESSURE_LOW_PERCENT
+  STORAGE_PRESSURE_LOW_RECOVERY_PERCENT
+  STORAGE_PRESSURE_RECOVERY_OBSERVATIONS
+  STORAGE_PRESSURE_RECOVERY_SPACING_MS
   SUBSCRIPTION_AUTH_INSTRUCTIONS
   SUBSCRIPTION_RELOGIN_PROCEDURE
   type SafetyCapabilities
@@ -2079,6 +2165,9 @@ export "./protocol" (./src/protocol.ts)
   type StorageCapacityEvidence
   type StorageCapacityView
   type StorageCoverage
+  type StorageEvent
+  type StorageEventKind
+  type StorageEventsResponse
   type StorageEvidenceReason
   type StorageFileEntry
   type StorageFilter
@@ -2087,6 +2176,7 @@ export "./protocol" (./src/protocol.ts)
   type StorageHistoryObservation
   type StorageHistoryResponse
   type StorageHistoryTier
+  type StorageMaintenanceEvent
   type StorageMaintenanceItem
   type StorageMaintenanceKind
   type StorageMaintenanceObservation
@@ -2096,8 +2186,10 @@ export "./protocol" (./src/protocol.ts)
   type StorageObservedRate
   type StorageOwner
   type StoragePage
+  type StoragePressureEvent
   type StoragePressureView
   type StorageReferenceEvidence
+  type StorageRefusalEvent
   type StorageRemovalCapability
   type StorageRemovalFile
   type StorageRemovalInspection
@@ -2109,6 +2201,7 @@ export "./protocol" (./src/protocol.ts)
   type StorageRemovalUndoRequest
   type StorageRoot
   type StorageScenario
+  type StorageScopeEvent
   type StorageSeverity
   type StorageSnapshot
   type StorageStatus
@@ -2160,6 +2253,8 @@ export "./protocol" (./src/protocol.ts)
   type WorkerLimitSource
   type WorkerLimitsStatus
   composeHandoffText
+  hostStopFromOutcomeDetail
+  hostStopOutcomeDetail
   isBillingMode
   isFailureOutcome
   isPricingRoute
@@ -2187,6 +2282,7 @@ export "./render" (./src/render.ts)
 
 export "./schemas" (./src/schemas.ts)
   MAX_CLIENT_FRAME_BYTES
+  MAX_CLIENT_TURN_RECEIPT_BYTES
   MAX_PROMPT_CHARS
   MAX_SERVER_FRAME_BYTES
   type ParseFrameResult
@@ -2235,6 +2331,7 @@ export "./schemas" (./src/schemas.ts)
   clientSessionResumeSchema
   clientToolApprovalSchema
   clientToolDenialSchema
+  clientTurnTimingSchema
   conversationAudioFormatSchema
   conversationCapabilitiesSchema
   conversationDisclosureSchema
@@ -2444,7 +2541,9 @@ export "./server" (./src/server/index.ts)
   type ActivitySpanKind
   type ActivitySpanOrigin
   type ActivitySpanOutcome
+  type ActivityTurnHold
   type ActivityTurnLifecycle
+  type ActivityTurnOpenSubPhase
   type ActivityTurnSubPhase
   type ActivityView
   type AgentBackend
@@ -2649,9 +2748,12 @@ export "./server" (./src/server/index.ts)
   type ClientSessionResume
   type ClientToolApproval
   type ClientToolDenial
+  type ClientTurnReceipt
+  type ClientTurnTiming
   type CoastlineConfig
   type CoastlineRequest
   type CoastlineResult
+  type CodeChangeReceipt
   type CompiledConfirmPattern
   type CompleteShareInput
   type CompleteShareResult
@@ -2844,11 +2946,14 @@ export "./server" (./src/server/index.ts)
   HANDOFF_MAX_CHARS
   HANDOFF_MAX_REFERENCES
   HANDOFF_REFERENCES_HEADING
+  HOST_STOP_CAUSES
+  HOST_STOP_OUTCOME_DETAIL_PREFIX
   HOST_TIMEOUT_OUTCOME_DETAIL
   type HandoffRequest
   type HistoricalItem
   type HistoricalResultRef
   type HistoryGapReason
+  type HostStopCause
   type HygieneAction
   type HygieneDiff
   type HygieneEffect
@@ -2902,6 +3007,10 @@ export "./server" (./src/server/index.ts)
   type InboxToolName
   type InboxView
   type InboxWorkPayload
+  type InputSafetyAdmissionCheck
+  type InputSafetyAdmissionView
+  type InputSafetyDispatchTicket
+  type InputSafetyOutputStatus
   type JournalObservationReference
   type JournalOutwardAction
   type JournalRecoveryStatus
@@ -3059,6 +3168,17 @@ export "./server" (./src/server/index.ts)
   SPAN_TOOL_NAME_PREFIX
   STANDARD_PERSONA_ID
   STANDARD_PERSONA_REVISION
+  STORAGE_PRESSURE_CRITICAL_FORECAST_DAYS
+  STORAGE_PRESSURE_CRITICAL_FORECAST_RECOVERY_DAYS
+  STORAGE_PRESSURE_CRITICAL_PERCENT
+  STORAGE_PRESSURE_CRITICAL_RECOVERY_PERCENT
+  STORAGE_PRESSURE_EVIDENCE_WINDOW_MS
+  STORAGE_PRESSURE_LOW_FORECAST_DAYS
+  STORAGE_PRESSURE_LOW_FORECAST_RECOVERY_DAYS
+  STORAGE_PRESSURE_LOW_PERCENT
+  STORAGE_PRESSURE_LOW_RECOVERY_PERCENT
+  STORAGE_PRESSURE_RECOVERY_OBSERVATIONS
+  STORAGE_PRESSURE_RECOVERY_SPACING_MS
   SUBSCRIPTION_AUTH_INSTRUCTIONS
   SUBSCRIPTION_RELOGIN_PROCEDURE
   type SafetyCapabilities
@@ -3166,6 +3286,9 @@ export "./server" (./src/server/index.ts)
   type StorageCapacityEvidence
   type StorageCapacityView
   type StorageCoverage
+  type StorageEvent
+  type StorageEventKind
+  type StorageEventsResponse
   type StorageEvidenceReason
   type StorageFileEntry
   type StorageFilter
@@ -3174,6 +3297,7 @@ export "./server" (./src/server/index.ts)
   type StorageHistoryObservation
   type StorageHistoryResponse
   type StorageHistoryTier
+  type StorageMaintenanceEvent
   type StorageMaintenanceItem
   type StorageMaintenanceKind
   type StorageMaintenanceObservation
@@ -3183,8 +3307,10 @@ export "./server" (./src/server/index.ts)
   type StorageObservedRate
   type StorageOwner
   type StoragePage
+  type StoragePressureEvent
   type StoragePressureView
   type StorageReferenceEvidence
+  type StorageRefusalEvent
   type StorageRemovalCapability
   type StorageRemovalFile
   type StorageRemovalInspection
@@ -3196,6 +3322,7 @@ export "./server" (./src/server/index.ts)
   type StorageRemovalUndoRequest
   type StorageRoot
   type StorageScenario
+  type StorageScopeEvent
   type StorageSeverity
   type StorageSnapshot
   type StorageStatus
@@ -3217,6 +3344,7 @@ export "./server" (./src/server/index.ts)
   type ToolAdapter
   type ToolComponentContract
   type ToolContract
+  type ToolDispatchAdmission
   type ToolInput
   type ToolPayload
   type ToolPermissionApproval
@@ -3299,12 +3427,14 @@ export "./server" (./src/server/index.ts)
   type WorkerLimitsStatus
   type WrappedKillOptions
   type WriteLock
+  admitToolDispatch
   apifyOperationOf
   assertLiveConversationProvider
   assertLiveConversationSession
   assertLoadedSdk
   assertTurnPosture
   assertVersionRequirements
+  autonomousYieldLatch
   bashLockKey
   brainApplicationInput
   brainReadBaseInput
@@ -3353,6 +3483,8 @@ export "./server" (./src/server/index.ts)
   handleShowBlock
   handleTurnTemp
   handleWebTool
+  hostStopFromOutcomeDetail
+  hostStopOutcomeDetail
   isBillingMode
   isCompletedAutonomousToolCall
   isFailureOutcome
@@ -3362,6 +3494,7 @@ export "./server" (./src/server/index.ts)
   isGithubToolName
   isPricingRoute
   isProfileUnavailableReason
+  isSessionUuid
   isThinkingLevel
   isWebToolName
   killWrapped
@@ -3378,6 +3511,7 @@ export "./server" (./src/server/index.ts)
   resolveThinkingLevel
   reverseGeocode
   rtkRewriteCommand
+  safeStartupTiming
   signedArea
   simplify
   stateRoomCopy
@@ -3385,9 +3519,12 @@ export "./server" (./src/server/index.ts)
   stitch
   subscriptionAuthAction
   sumModelUsage
+  textOfParts
+  textParts
   toleranceMetres
   toolBriefLines
   toolInputJsonSchema
+  usageTokenCount
   validateExecWrapper
   validateVersionMinimum
   visibleToolName
@@ -4510,8 +4647,50 @@ signatures (every public export and the types it is made of)
     export type ActivitySpanOrigin = "session" | "cron" | "autonomous" | "compute";
   ActivitySpanOutcome (packages/ui-sdk/src/protocol.ts)
     export type ActivitySpanOutcome = "success" | "error" | "timeout" | "cancelled" | "denied" | "interrupted";
+  ActivityTurnHold (packages/ui-sdk/src/protocol.ts)
+    export interface ActivityTurnHold {
+        holdId: string;
+        cause: "begin" | "finish" | "tool" | "periodic" | "scope";
+        causeTurnId: string | null;
+        toolUseId?: string;
+        requestedAt: number;
+        stoppedAt: number | null;
+        resumedAt: number | null;
+        changedPaths: number | null;
+        otherTurnsStopped: number;
+        inferenceInFlight: boolean | null;
+    }
   ActivityTurnLifecycle (packages/ui-sdk/src/protocol.ts)
     export interface ActivityTurnLifecycle {
+        holds?: ActivityTurnHold[];
+        stoppedTime?: {
+            totalMs: number;
+            intervals: number;
+            sharedHolds: number;
+            openHolds: number;
+            inferenceMs: number;
+            noInferenceMs: number;
+            unknownMs: number;
+        };
+        admissionLoad?: {
+            atDequeue?: {
+                load1?: number;
+                cpuCount?: number;
+            };
+            atBackendStart?: {
+                load1?: number;
+                cpuCount?: number;
+            };
+            eventLoopMaxMs?: number;
+            eventLoopP99Ms?: number;
+        };
+        packageVersion?: string;
+        buildRevision?: string;
+        runtimeVersion?: string;
+        recorderSettledAt?: number | null;
+        idleEmittedAt?: number | null;
+        clientTiming?: ClientTurnTiming;
+        clientTimingUnavailable?: "invalid_receipt";
         hostEvents: Array<{
             principalId: string;
             kind: "turn_cancelled" | "ask_user_cancelled" | "principal_revoked" | "follow_up";
@@ -4523,6 +4702,7 @@ signatures (every public export and the types it is made of)
         sessionId: string | null;
         backendRunId: string | null;
         acceptedAt: number;
+        queuedAt?: number;
         dequeuedAt: number | null;
         governedStartedAt: number | null;
         governedAcquiredAt: number | null;
@@ -4531,6 +4711,14 @@ signatures (every public export and the types it is made of)
         journalStartedAt: number | null;
         journalBeganAt: number | null;
         backendInvokedAt: number | null;
+        firstRelayRequestAt?: number | null;
+        backendMissingEvidence?: string[];
+        backendMcpInit?: Array<{
+            name: string;
+            status: "connected" | "failed" | "needs-auth" | "pending" | "disabled" | "other";
+            source: "sdk" | "plugin" | "user" | "project" | "local" | "dynamic" | "managed" | "enterprise" | "claudeai" | "agent" | "other";
+        }>;
+        backendEvidenceOmitted?: number;
         firstFrameAt: number | null;
         failureObservedAt: number | null;
         endedAt: number | null;
@@ -4544,10 +4732,33 @@ signatures (every public export and the types it is made of)
         journalBeginMs: number | null;
         backendStartupMs: number | null;
         subPhases?: ActivityTurnSubPhase[];
+        openSubPhases?: ActivityTurnOpenSubPhase[];
+    }
+  ActivityTurnOpenSubPhase (packages/ui-sdk/src/protocol.ts)
+    export interface ActivityTurnOpenSubPhase extends Omit<ActivityTurnSubPhase, "phase"> {
+        phase: string;
+        pending?: boolean;
+        indexSettle?: {
+            queuedPaths: number;
+            updates: number;
+            firstAlreadyRunning: boolean;
+            updateMs: number;
+            lastOutcome: "complete" | "failed" | "index_capacity" | "cancelled" | null;
+        };
+        timeBase?: "worker";
+        workerElapsedMs?: number;
     }
   ActivityTurnSubPhase (packages/ui-sdk/src/protocol.ts)
     export interface ActivityTurnSubPhase {
         phase: "governed" | "journal";
+        queueAhead?: {
+            count: number;
+            kinds: Array<ActivityTurnHold["cause"] | "refresh" | "worktree" | "memory">;
+        };
+        aliasScan?: {
+            scans: number;
+            entries: number;
+        };
         name: string;
         startedAt: number;
         endedAt: number | null;
@@ -4555,6 +4766,25 @@ signatures (every public export and the types it is made of)
     }
   ActivityView (packages/ui-sdk/src/protocol.ts)
     export type ActivityView = "index" | "session" | "run";
+  AdmissionSafety (packages/ui-sdk/src/server/admission-safety.ts)
+    export interface AdmissionSafety {
+        read(excludedPending?: readonly string[]): AdmissionSafetySnapshot;
+        pendingRecording?(before: AdmissionSafetySnapshot | undefined, signal: AbortSignal | undefined, excludedPending?: () => readonly string[] | undefined): Iterable<Promise<void>>;
+        subscribe(changed: () => void): () => void;
+    }
+  AdmissionSafetySnapshot (packages/ui-sdk/src/server/admission-safety.ts)
+    export interface AdmissionSafetySnapshot {
+        readonly evidenceRevision: string;
+        readonly trustRevision: string;
+        readonly authorityEpoch: string;
+        readonly scope: string;
+        readonly policyHash: string | null;
+        readonly restricted: boolean;
+        readonly recordingAvailable: boolean;
+        readonly recordingPending?: boolean;
+        readonly operationRecordingAvailable?: boolean;
+        readonly authorityCurrent: boolean;
+    }
   AgentBackend (packages/ui-sdk/src/server/backend.ts)
     export interface AgentBackend {
         id: string;
@@ -6535,7 +6765,7 @@ signatures (every public export and the types it is made of)
         kind: "policy_confirm";
         toolUseId: string;
         payload: PolicyCommandRecord<"commands.confirm"> & {
-            decision: "approved" | "declined" | "timed_out" | "cancelled";
+            decision: "approved" | "declined" | "timed_out" | "cancelled" | "host_stopped";
         };
     } | {
         kind: "runtime_observed";
@@ -7461,7 +7691,7 @@ signatures (every public export and the types it is made of)
         turnId?: string;
     }
   ClientMessage (packages/ui-sdk/src/protocol.ts)
-    export type ClientMessage = ClientSafetyRead | ClientSafetySubscribe | ClientSafetyUnsubscribe | ClientScopeDecision | ClientHello | ClientRetryTurn | ClientRetryStatus | ClientChatMessage | ClientToolApproval | ClientToolDenial | ClientCancelRequest | ClientSessionResume | ClientAskUserResponse | ClientAskUserCancel | ClientAskUserListResponse | ClientAskUserRankResponse | ClientAskUserFormResponse | ClientAskAnswerStatus | ClientPing | ClientLocationResponse | ClientLocationError | ClientMaskResponse | ClientMaskError | ClientMarkupError | ClientActivitySubscribe | ClientActivityUnsubscribe | ClientLocalExchange | ClientHandoffPrepare | ClientHandoffPrepareCancel | ClientHandoffStatus | ClientInboxResolve | ClientInboxSnooze | ClientInboxSubscribe | ClientInboxUnsubscribe | ClientDialogueRead | ClientConversationStart | ClientConversationAudio | ClientConversationEndpoint | ClientConversationCommit | ClientConversationPlayback | ClientConversationStop;
+    export type ClientMessage = ClientSafetyRead | ClientSafetySubscribe | ClientSafetyUnsubscribe | ClientScopeDecision | ClientHello | ClientTurnReceipt | ClientRetryTurn | ClientRetryStatus | ClientChatMessage | ClientToolApproval | ClientToolDenial | ClientCancelRequest | ClientSessionResume | ClientAskUserResponse | ClientAskUserCancel | ClientAskUserListResponse | ClientAskUserRankResponse | ClientAskUserFormResponse | ClientAskAnswerStatus | ClientPing | ClientLocationResponse | ClientLocationError | ClientMaskResponse | ClientMaskError | ClientMarkupError | ClientActivitySubscribe | ClientActivityUnsubscribe | ClientLocalExchange | ClientHandoffPrepare | ClientHandoffPrepareCancel | ClientHandoffStatus | ClientInboxResolve | ClientInboxSnooze | ClientInboxSubscribe | ClientInboxUnsubscribe | ClientDialogueRead | ClientConversationStart | ClientConversationAudio | ClientConversationEndpoint | ClientConversationCommit | ClientConversationPlayback | ClientConversationStop;
   ClientPing (packages/ui-sdk/src/protocol.ts)
     export interface ClientPing {
         type: "ping";
@@ -7517,9 +7747,45 @@ signatures (every public export and the types it is made of)
         channel?: ApprovalChannel;
         turnId?: string;
     }
+  ClientTurnReceipt (packages/ui-sdk/src/protocol.ts)
+    export interface ClientTurnReceipt {
+        type: "client_turn_receipt";
+        turnId: string;
+        timing: ClientTurnTiming;
+    }
+  ClientTurnTiming (packages/ui-sdk/src/protocol.ts)
+    export interface ClientTurnTiming {
+        sendToFirstHostFrameMs: number;
+        sendToFirstContentFrameMs?: number;
+        lastContentFrameToIdleMs?: number;
+        sendToFirstPhaseStatusFrameMs?: number;
+    }
   CoastlineConfig (packages/geo/src/coastline.ts) recorded in api-report/geo.txt
   CoastlineRequest (packages/geo/src/coastline.ts) recorded in api-report/geo.txt
   CoastlineResult (packages/geo/src/coastline.ts) recorded in api-report/geo.txt
+  CodeChangeReceipt (packages/ui-sdk/src/turn-journal.ts)
+    export interface CodeChangeReceipt {
+        checkout: string;
+        state: "recording" | "complete" | "partial";
+        head_before: {
+            commit: string;
+            ref: string | null;
+        };
+        head_after: {
+            commit: string;
+            ref: string | null;
+        };
+        tree_before: string;
+        tree_after: string;
+        paths: {
+            path: string;
+            kind: "added" | "deleted" | "modified";
+            untracked: boolean;
+        }[];
+        bytes: number;
+        untracked: number;
+        ignore_changed: boolean;
+    }
   CompiledConfirmPattern (packages/ui-sdk/src/server/confirm-patterns.ts)
     export type CompiledConfirmPattern = RegExp & {
         readonly effect?: string;
@@ -8207,7 +8473,7 @@ signatures (every public export and the types it is made of)
     }, z.core.$strict>;
   FILE_SIZE_CAP_BYTES (packages/ui-sdk/src/protocol.ts)
     const FILE_SIZE_CAP_BYTES: 10485760;
-  FIRST_PARTY_FAILURE_CLASSES (packages/ui-sdk/src/protocol.ts)
+  FIRST_PARTY_FAILURE_CLASSES (packages/ui-sdk/src/failure-classes.ts)
     const FIRST_PARTY_FAILURE_CLASSES: Readonly<{
         [Class in FirstPartyFailureClass]: Class;
     }>;
@@ -8247,8 +8513,8 @@ signatures (every public export and the types it is made of)
         path: string;
         entries: FileEntry[];
     }
-  FirstPartyFailureClass (packages/ui-sdk/src/protocol.ts)
-    type FirstPartyFailureClass = "authentication_failed" | "oauth_org_not_allowed" | "account_on_hold" | "verification_required" | "billing_error" | "subscription_required" | "host_refused" | "auth_failure" | "rate_limit" | "overloaded" | "server_error" | "invalid_request" | "model_not_found" | "max_output_tokens" | "cloud_credential_error" | "worker_host_unsupported" | "session_too_large" | "worker_resource_limit" | "worker_state_busy" | "worker_state_exceeded" | "worker_state_save_refused" | "journal_capacity" | "journal_unavailable" | "budget_exceeded" | "budget_unavailable" | "input_safety_unavailable" | "safety_recording_unavailable" | "safety_recording_paused" | "safety_recording_chat_full" | "safety_recording_brain_full" | "unknown";
+  FirstPartyFailureClass (packages/ui-sdk/src/failure-classes.ts)
+    type FirstPartyFailureClass = "authentication_failed" | "oauth_org_not_allowed" | "account_on_hold" | "verification_required" | "billing_error" | "subscription_required" | "host_refused" | "auth_failure" | "settings_conflict" | "session_roster_incompatible" | "rate_limit" | "overloaded" | "server_error" | "invalid_request" | "model_not_found" | "max_output_tokens" | "cloud_credential_error" | "worker_host_unsupported" | "session_too_large" | "worker_resource_limit" | "worker_state_busy" | "worker_state_exceeded" | "worker_state_save_refused" | "journal_capacity" | "journal_unavailable" | "code_receipt_malformed" | "private_state_unverified" | "OperationalStateAliasVerificationUnavailable" | "budget_exceeded" | "budget_unavailable" | "input_safety_unavailable" | "safety_recording_unavailable" | "safety_recording_paused" | "safety_recording_chat_full" | "safety_recording_brain_full" | "unknown";
   FirstRequestCacheUsage (packages/ui-sdk/src/protocol.ts)
     export interface FirstRequestCacheUsage {
         inputTokens: number | null;
@@ -10091,7 +10357,7 @@ signatures (every public export and the types it is made of)
         detail: string;
     });
   GovernedUnavailableReason (packages/ui-sdk/src/protocol.ts)
-    export type GovernedUnavailableReason = "server_cwd_in_brain" | "database_in_brain" | "private_state_in_brain" | "worker_host_unavailable";
+    export type GovernedUnavailableReason = "server_cwd_in_brain" | "database_in_brain" | "private_state_in_brain" | "private_state_unverified" | "worker_host_unavailable";
   GraphBrokenLink (packages/ui-sdk/src/protocol.ts)
     export interface GraphBrokenLink {
         sourcePath: string;
@@ -10166,6 +10432,10 @@ signatures (every public export and the types it is made of)
     const HANDOFF_MAX_REFERENCES: 8;
   HANDOFF_REFERENCES_HEADING (packages/ui-sdk/src/protocol.ts)
     const HANDOFF_REFERENCES_HEADING: "References:";
+  HOST_STOP_CAUSES (packages/ui-sdk/src/protocol.ts)
+    const HOST_STOP_CAUSES: readonly ["safety_recording", "change_journal", "approval_record", "inbox_share", "egress_record"];
+  HOST_STOP_OUTCOME_DETAIL_PREFIX (packages/ui-sdk/src/protocol.ts)
+    const HOST_STOP_OUTCOME_DETAIL_PREFIX: "host_stop:";
   HOST_TIMEOUT_OUTCOME_DETAIL (packages/ui-sdk/src/protocol.ts)
     const HOST_TIMEOUT_OUTCOME_DETAIL: "host_timeout";
   HandoffRequest (packages/ui-sdk/src/protocol.ts)
@@ -10220,6 +10490,8 @@ signatures (every public export and the types it is made of)
     }
   HistoryGapReason (packages/ui-sdk/src/server/conversation.ts)
     export type HistoryGapReason = "older_omitted" | "pre_upgrade" | "write_gap" | "source_unavailable" | "ambiguous_order";
+  HostStopCause (packages/ui-sdk/src/protocol.ts)
+    export type HostStopCause = (typeof HOST_STOP_CAUSES)[number];
   HygieneAction (packages/ui-sdk/src/protocol.ts)
     export interface HygieneAction {
         findingId: string;
@@ -10734,6 +11006,22 @@ signatures (every public export and the types it is made of)
         instruction: string;
         operation?: InboxOperation;
     }
+  InputSafetyAdmissionCheck (packages/ui-sdk/src/server/backend.ts)
+    export type InputSafetyAdmissionCheck = () => string | null;
+  InputSafetyAdmissionView (packages/ui-sdk/src/server/backend.ts)
+    export type InputSafetyAdmissionView = (toolUseId: string, toolName: string, safety: import("./admission-safety.js").AdmissionSafety) => import("./admission-safety.js").AdmissionSafety;
+  InputSafetyDispatchTicket (packages/ui-sdk/src/server/backend.ts)
+    export interface InputSafetyDispatchTicket {
+        commit(validate?: InputSafetyAdmissionCheck): void;
+        cancel(): Promise<void>;
+    }
+  InputSafetyOutputStatus (packages/ui-sdk/src/server/backend.ts)
+    export interface InputSafetyOutputStatus {
+        readonly complete: boolean;
+        readonly exitCode?: number;
+        readonly stderr?: boolean;
+        readonly truncated?: boolean;
+    }
   JournalObservationReference (packages/ui-sdk/src/turn-journal.ts)
     export interface JournalObservationReference {
         turnId: string;
@@ -11072,6 +11360,8 @@ signatures (every public export and the types it is made of)
     }, z.core.$strip>;
   MAX_CLIENT_FRAME_BYTES (packages/ui-sdk/src/schemas.ts)
     const MAX_CLIENT_FRAME_BYTES: 12000000;
+  MAX_CLIENT_TURN_RECEIPT_BYTES (packages/ui-sdk/src/schemas.ts)
+    const MAX_CLIENT_TURN_RECEIPT_BYTES: 4096;
   MAX_IMAGES_PER_MESSAGE (packages/ui-sdk/src/protocol.ts)
     const MAX_IMAGES_PER_MESSAGE: 4;
   MAX_IMAGE_BYTES (packages/ui-sdk/src/protocol.ts)
@@ -11321,6 +11611,7 @@ signatures (every public export and the types it is made of)
     } | {
         ok: false;
         error: string;
+        frameType?: "client_turn_receipt";
     };
   PasskeySummary (packages/ui-sdk/src/protocol.ts)
     export interface PasskeySummary {
@@ -11974,26 +12265,8 @@ signatures (every public export and the types it is made of)
         cause: "aborted" | "unspecified";
         message: string;
     }
-  SAFETY_READ_CAPABILITIES (packages/ui-sdk/src/safety.ts)
-    const SAFETY_READ_CAPABILITIES: {
-        detectorVersion: 1;
-        limits: {
-            cursorBytes: 512;
-            cursorLifetimeMs: 300000;
-            frameBytes: 262144;
-            pageRecords: 100;
-            receiptLifetimeMs?: 86400000 | undefined;
-            reviewBodyBytes?: 16384 | undefined;
-            reviewLifetimeMs?: 900000 | undefined;
-        };
-        originRules: boolean;
-        read: true;
-        readOnlyReason: "owner_required" | "review_unavailable" | null;
-        recipientRules: boolean;
-        repositoryRules: false;
-        review: boolean;
-        version: 1;
-    };
+  SAFETY_READ_CAPABILITIES (packages/ui-sdk/src/safety-capabilities.ts)
+    const SAFETY_READ_CAPABILITIES: SafetyCapabilities;
   SESSION_DRAFT_LIMITS (packages/ui-sdk/src/protocol.ts)
     const SESSION_DRAFT_LIMITS: Readonly<SessionDraftLimits>;
   SESSION_NOT_FOUND (packages/ui-sdk/src/protocol.ts)
@@ -12002,7 +12275,7 @@ signatures (every public export and the types it is made of)
     const SESSION_RECOVERY_CAPABILITY: "sessionRecovery";
   SESSION_RECOVERY_FAILED (packages/ui-sdk/src/protocol.ts)
     const SESSION_RECOVERY_FAILED: "SESSION_RECOVERY_FAILED";
-  SESSION_SAFETY_CAPABILITY (packages/ui-sdk/src/safety.ts)
+  SESSION_SAFETY_CAPABILITY (packages/ui-sdk/src/safety-capabilities.ts)
     const SESSION_SAFETY_CAPABILITY: "sessionSafetyHistory";
   SHARE_ERROR_PARAM (packages/ui-sdk/src/client/share-target-handler.ts)
     const SHARE_ERROR_PARAM: "share_error";
@@ -13468,6 +13741,28 @@ signatures (every public export and the types it is made of)
     const STANDARD_PERSONA_ID: "standard";
   STANDARD_PERSONA_REVISION (packages/ui-sdk/src/protocol.ts)
     const STANDARD_PERSONA_REVISION: "builtin";
+  STORAGE_PRESSURE_CRITICAL_FORECAST_DAYS (packages/ui-sdk/src/storage-guidance.ts)
+    const STORAGE_PRESSURE_CRITICAL_FORECAST_DAYS: 7;
+  STORAGE_PRESSURE_CRITICAL_FORECAST_RECOVERY_DAYS (packages/ui-sdk/src/storage-guidance.ts)
+    const STORAGE_PRESSURE_CRITICAL_FORECAST_RECOVERY_DAYS: 10;
+  STORAGE_PRESSURE_CRITICAL_PERCENT (packages/ui-sdk/src/storage-guidance.ts)
+    const STORAGE_PRESSURE_CRITICAL_PERCENT: 5;
+  STORAGE_PRESSURE_CRITICAL_RECOVERY_PERCENT (packages/ui-sdk/src/storage-guidance.ts)
+    const STORAGE_PRESSURE_CRITICAL_RECOVERY_PERCENT: 7;
+  STORAGE_PRESSURE_EVIDENCE_WINDOW_MS (packages/ui-sdk/src/storage-guidance.ts)
+    const STORAGE_PRESSURE_EVIDENCE_WINDOW_MS: number;
+  STORAGE_PRESSURE_LOW_FORECAST_DAYS (packages/ui-sdk/src/storage-guidance.ts)
+    const STORAGE_PRESSURE_LOW_FORECAST_DAYS: 30;
+  STORAGE_PRESSURE_LOW_FORECAST_RECOVERY_DAYS (packages/ui-sdk/src/storage-guidance.ts)
+    const STORAGE_PRESSURE_LOW_FORECAST_RECOVERY_DAYS: 45;
+  STORAGE_PRESSURE_LOW_PERCENT (packages/ui-sdk/src/storage-guidance.ts)
+    const STORAGE_PRESSURE_LOW_PERCENT: 10;
+  STORAGE_PRESSURE_LOW_RECOVERY_PERCENT (packages/ui-sdk/src/storage-guidance.ts)
+    const STORAGE_PRESSURE_LOW_RECOVERY_PERCENT: 12;
+  STORAGE_PRESSURE_RECOVERY_OBSERVATIONS (packages/ui-sdk/src/storage-guidance.ts)
+    const STORAGE_PRESSURE_RECOVERY_OBSERVATIONS: 2;
+  STORAGE_PRESSURE_RECOVERY_SPACING_MS (packages/ui-sdk/src/storage-guidance.ts)
+    const STORAGE_PRESSURE_RECOVERY_SPACING_MS: 60000;
   SUBSCRIPTION_AUTH_INSTRUCTIONS (packages/ui-sdk/src/protocol.ts)
     const SUBSCRIPTION_AUTH_INSTRUCTIONS: Readonly<Record<SubscriptionAuthAction, string>>;
   SUBSCRIPTION_RELOGIN_PROCEDURE (packages/ui-sdk/src/protocol.ts)
@@ -13508,6 +13803,8 @@ signatures (every public export and the types it is made of)
     }
   ScopeCapReceipt (packages/ui-sdk/src/turn-journal.ts)
     export interface ScopeCapReceipt {
+        measurement?: "unknown";
+        result?: "index_capacity";
         eventId: string;
         dimension: ScopeDimension;
         count: number;
@@ -13843,6 +14140,7 @@ signatures (every public export and the types it is made of)
     }
   ServerStatus (packages/ui-sdk/src/protocol.ts)
     export interface ServerStatus extends SessionScoped {
+        hostTurnComplete?: true;
         type: "status";
         status: "thinking" | "tool_executing" | "idle" | "cancelled" | "queued";
         detail?: string;
@@ -13894,6 +14192,7 @@ signatures (every public export and the types it is made of)
         toolUseId: string;
         output: string;
         isError: boolean;
+        hostStop?: HostStopCause;
     }
   ServerToolUseComplete (packages/ui-sdk/src/protocol.ts)
     export interface ServerToolUseComplete extends SessionScoped {
@@ -14269,6 +14568,30 @@ signatures (every public export and the types it is made of)
     }
   StorageCoverage (packages/ui-sdk/src/storage.ts)
     export type StorageCoverage = "complete" | "partial" | "unknown";
+  StorageEvent (packages/ui-sdk/src/storage-events.ts)
+    export type StorageEvent = StoragePressureEvent | StorageRefusalEvent | StorageScopeEvent | StorageMaintenanceEvent;
+  StorageEventBase (packages/ui-sdk/src/storage-events.ts)
+    interface StorageEventBase {
+        seq: number;
+        at: number;
+    }
+  StorageEventKind (packages/ui-sdk/src/storage-events.ts)
+    export type StorageEventKind = "pressure" | "refusal" | "scope" | "maintenance";
+  StorageEventsResponse (packages/ui-sdk/src/storage-events.ts)
+    export interface StorageEventsResponse {
+        version: 1;
+        since: number;
+        next: number;
+        limits: {
+            pressure: 256;
+            refusal: 128;
+            scope: 64;
+            maintenance: 512;
+            payloadBytes: 262144;
+        };
+        paused: Record<StorageEventKind, boolean>;
+        events: StorageEvent[];
+    }
   StorageEvidenceReason (packages/ui-sdk/src/storage-guidance.ts)
     export type StorageEvidenceReason = "no-observation" | "stale" | "future" | "incomplete" | "changed-scope" | "changed-capacity" | "gap" | "ordering" | "insufficient-count" | "insufficient-span" | "mixed-direction" | "single-burst" | "arithmetic";
   StorageFileEntry (packages/ui-sdk/src/storage.ts)
@@ -14389,6 +14712,18 @@ signatures (every public export and the types it is made of)
     }
   StorageHistoryTier (packages/ui-sdk/src/storage-guidance.ts)
     export type StorageHistoryTier = "six-hour" | "daily" | "weekly";
+  StorageMaintenanceEvent (packages/ui-sdk/src/storage-events.ts)
+    export type StorageMaintenanceEvent = StorageEventBase & {
+        kind: "maintenance";
+        receipt: string;
+        operation: StorageMaintenanceKind;
+    } & ({
+        phase: "requested";
+    } | {
+        phase: "finished";
+        state: Exclude<StorageMaintenanceReceipt["state"], "waiting" | "running">;
+        reason: string | null;
+    });
   StorageMaintenanceItem (packages/ui-sdk/src/storage.ts)
     export interface StorageMaintenanceItem {
         id: string;
@@ -14419,6 +14754,7 @@ signatures (every public export and the types it is made of)
         reason: string | null;
         headroom: {
             requiredBytes: null;
+            packingRequiredBytes: number | null;
             reservation: false;
             note: string;
         };
@@ -14473,6 +14809,14 @@ signatures (every public export and the types it is made of)
         matched: number;
         totals: StorageBytes;
     }
+  StoragePressureEvent (packages/ui-sdk/src/storage-events.ts)
+    export interface StoragePressureEvent extends StorageEventBase {
+        kind: "pressure";
+        identity: string;
+        phase: "start" | "step" | "recovery-started" | "end";
+        severity: StorageSeverity;
+        episode: number;
+    }
   StoragePressureView (packages/ui-sdk/src/storage-guidance.ts)
     export interface StoragePressureView {
         identity: string;
@@ -14512,6 +14856,14 @@ signatures (every public export and the types it is made of)
         newestIndexedAt: string | null;
         freshness: "unchecked";
         unchecked: string[];
+    }
+  StorageRefusalEvent (packages/ui-sdk/src/storage-events.ts)
+    export interface StorageRefusalEvent extends StorageEventBase {
+        kind: "refusal";
+        identity: string;
+        phase: "refused" | "succeeded";
+        target: string;
+        resource: "bytes" | "quota" | "inodes" | "unknown";
     }
   StorageRemovalCapability (packages/ui-sdk/src/storage-removal.ts)
     export interface StorageRemovalCapability {
@@ -14624,6 +14976,14 @@ signatures (every public export and the types it is made of)
         samples: number;
         depletionPerDay: number | null;
         days: number | null;
+    }
+  StorageScopeEvent (packages/ui-sdk/src/storage-events.ts)
+    export interface StorageScopeEvent extends StorageEventBase {
+        kind: "scope";
+        identity: string;
+        phase: "changed";
+        rootScope: string;
+        previousRootScope: string;
     }
   StorageSeverity (packages/ui-sdk/src/storage-guidance.ts)
     export type StorageSeverity = "observed" | "low" | "critical";
@@ -14824,6 +15184,15 @@ signatures (every public export and the types it is made of)
         readonly description: string;
         readonly input: Input;
         readonly brief: (visibleName: string) => string;
+    }
+  ToolDispatchAdmission (packages/ui-sdk/src/server/backend.ts)
+    export interface ToolDispatchAdmission {
+        inputSafety: BackendBridge["inputSafety"] | undefined;
+        toolUseId: string;
+        validate: InputSafetyAdmissionCheck;
+        pending: () => Iterable<Promise<unknown>>;
+        dispatchesNow: boolean;
+        expose?: () => undefined;
     }
   ToolInput (packages/ui-sdk/src/tool-contracts/contract.ts)
     export type ToolInput<Contract> = Contract extends ToolContract<string, infer Input> ? z.infer<Input> : never;
@@ -15080,6 +15449,7 @@ signatures (every public export and the types it is made of)
     }
   TurnJournalDetails (packages/ui-sdk/src/turn-journal.ts)
     export interface TurnJournalDetails {
+        codeChanges?: CodeChangeReceipt[];
         turnId: string;
         sessionId: string;
         summary: TurnJournalSummary;
@@ -15156,6 +15526,8 @@ signatures (every public export and the types it is made of)
     }
   TurnScopeSummary (packages/ui-sdk/src/turn-journal.ts)
     export interface TurnScopeSummary {
+        indexBytes?: number | null;
+        indexLimitBytes?: number;
         policySource: "policy" | "default";
         limits: Record<Exclude<ScopeDimension, "free_space_floor">, number>;
         hardTimeoutMs: number;
@@ -15538,6 +15910,8 @@ signatures (every public export and the types it is made of)
         acquire(): Promise<() => void>;
         withLock<T>(fn: () => Promise<T> | T): Promise<T>;
     }
+  admitToolDispatch (packages/ui-sdk/src/server/backend.ts)
+    export function admitToolDispatch(admission: ToolDispatchAdmission): Promise<void>;
   apifyOperationOf (packages/common/src/apify-operations.ts)
     export function apifyOperationOf(name: string): ApifyOperation | undefined;
   approvalDisplaySchema (packages/ui-sdk/src/schemas.ts)
@@ -15585,6 +15959,13 @@ signatures (every public export and the types it is made of)
         maxTotalBytes: z.ZodNumber;
         poolBytes: z.ZodNumber;
     }, z.core.$loose>;
+  autonomousYieldLatch (packages/ui-sdk/src/server/turn-rules.ts)
+    export function autonomousYieldLatch(options: {
+        onYield: (key: string) => void;
+        aborted: () => boolean;
+        emit: (message: ServerMessage) => void;
+        abort: () => void;
+    }): (key: string) => void;
   bashLockKey (packages/ui-sdk/src/server/lock-keys.ts)
     export function bashLockKey(command: string): string | null;
   brainApplicationInput (packages/ui-sdk/src/server/brain-application.ts)
@@ -16110,6 +16491,15 @@ signatures (every public export and the types it is made of)
         turnId: z.ZodString;
         type: z.ZodLiteral<"scope_decision">;
     }, z.core.$strict>, z.ZodObject<{
+        timing: z.ZodObject<{
+            lastContentFrameToIdleMs: z.ZodOptional<z.ZodNumber>;
+            sendToFirstContentFrameMs: z.ZodOptional<z.ZodNumber>;
+            sendToFirstHostFrameMs: z.ZodNumber;
+            sendToFirstPhaseStatusFrameMs: z.ZodOptional<z.ZodNumber>;
+        }, z.core.$strict>;
+        turnId: z.ZodString;
+        type: z.ZodLiteral<"client_turn_receipt">;
+    }, z.core.$strict>, z.ZodObject<{
         failedTurnId: z.ZodString;
         requestId: z.ZodString;
         sessionId: z.ZodString;
@@ -16377,6 +16767,7 @@ signatures (every public export and the types it is made of)
         cursor: z.ZodOptional<z.ZodNullable<z.ZodString>>;
         includeAdmissions: z.ZodOptional<z.ZodLiteral<true>>;
         includeEntries: z.ZodOptional<z.ZodLiteral<true>>;
+        includeNonDelivery: z.ZodOptional<z.ZodLiteral<true>>;
         limit: z.ZodOptional<z.ZodNumber>;
         requestId: z.ZodString;
         target: z.ZodUnion<readonly [z.ZodObject<{
@@ -16544,6 +16935,7 @@ signatures (every public export and the types it is made of)
         cursor: z.ZodOptional<z.ZodNullable<z.ZodString>>;
         includeAdmissions: z.ZodOptional<z.ZodLiteral<true>>;
         includeEntries: z.ZodOptional<z.ZodLiteral<true>>;
+        includeNonDelivery: z.ZodOptional<z.ZodLiteral<true>>;
         limit: z.ZodOptional<z.ZodNumber>;
         requestId: z.ZodString;
         target: z.ZodUnion<readonly [z.ZodObject<{
@@ -16604,6 +16996,13 @@ signatures (every public export and the types it is made of)
         turnId: z.ZodOptional<z.ZodString>;
         type: z.ZodLiteral<"tool_denial">;
     }, z.core.$loose>;
+  clientTurnTimingSchema (packages/ui-sdk/src/schemas.ts)
+    const clientTurnTimingSchema: z.ZodObject<{
+        lastContentFrameToIdleMs: z.ZodOptional<z.ZodNumber>;
+        sendToFirstContentFrameMs: z.ZodOptional<z.ZodNumber>;
+        sendToFirstHostFrameMs: z.ZodNumber;
+        sendToFirstPhaseStatusFrameMs: z.ZodOptional<z.ZodNumber>;
+    }, z.core.$strict>;
   clipLine (packages/geo/src/coastline.ts) recorded in api-report/geo.txt
   closeAgainstViewport (packages/geo/src/coastline.ts) recorded in api-report/geo.txt
   closedRings (packages/geo/src/coastline.ts) recorded in api-report/geo.txt
@@ -17141,6 +17540,10 @@ signatures (every public export and the types it is made of)
         references: z.ZodArray<z.ZodString>;
         sourceSessionId: z.ZodString;
     }, z.core.$loose>;
+  hostStopFromOutcomeDetail (packages/ui-sdk/src/protocol.ts)
+    export function hostStopFromOutcomeDetail(detail: string | undefined): HostStopCause | null | undefined;
+  hostStopOutcomeDetail (packages/ui-sdk/src/protocol.ts)
+    export function hostStopOutcomeDetail(cause: HostStopCause): string;
   hygieneActionSchema (packages/ui-sdk/src/schemas.ts)
     const hygieneActionSchema: z.ZodObject<{
         finding: z.ZodRecord<z.ZodString, z.ZodUnknown>;
@@ -20664,6 +21067,8 @@ signatures (every public export and the types it is made of)
     export function isPricingRoute(v: unknown): v is PricingRoute;
   isProfileUnavailableReason (packages/ui-sdk/src/protocol.ts)
     export function isProfileUnavailableReason(value: unknown): value is ProfileUnavailableReason;
+  isSessionUuid (packages/ui-sdk/src/server/turn-rules.ts)
+    export function isSessionUuid(id: string): boolean;
   isThinkingLevel (packages/ui-sdk/src/protocol.ts)
     export function isThinkingLevel(v: unknown): v is ThinkingLevel;
   isWebToolName (packages/ui-sdk/src/tool-contracts/web.ts)
@@ -21326,6 +21731,8 @@ signatures (every public export and the types it is made of)
     export function runBackendModuleContract(harness: BackendModuleContractHarness, { describe, test, expect }: ContractTestPrimitives): void;
   runSpeechProviderContract (packages/ui-sdk/src/testing/speech-contract.ts)
     export function runSpeechProviderContract(harness: SpeechProviderContractHarness, { describe, test, expect }: ContractTestPrimitives): void;
+  safeStartupTiming (packages/ui-sdk/src/server/startup-timing.ts)
+    export function safeStartupTiming(timing: StartTurnRequest["startupTiming"]): StartTurnRequest["startupTiming"];
   safetyCapabilitiesSchema (packages/ui-sdk/src/safety.ts)
     const safetyCapabilitiesSchema: z.ZodObject<{
         detectorVersion: z.ZodLiteral<1>;
@@ -21788,6 +22195,7 @@ signatures (every public export and the types it is made of)
             state: z.ZodEnum<{
                 finalized: "finalized";
                 interrupted_unknown: "interrupted_unknown";
+                not_delivered: "not_delivered";
                 open: "open";
             }>;
             turnId: z.ZodString;
@@ -21945,6 +22353,7 @@ signatures (every public export and the types it is made of)
         state: z.ZodEnum<{
             finalized: "finalized";
             interrupted_unknown: "interrupted_unknown";
+            not_delivered: "not_delivered";
             open: "open";
         }>;
         turnId: z.ZodString;
@@ -22453,6 +22862,7 @@ signatures (every public export and the types it is made of)
             state: z.ZodEnum<{
                 finalized: "finalized";
                 interrupted_unknown: "interrupted_unknown";
+                not_delivered: "not_delivered";
                 open: "open";
             }>;
             turnId: z.ZodString;
@@ -22493,19 +22903,84 @@ signatures (every public export and the types it is made of)
         }, z.core.$loose>>;
         lifecycle: z.ZodOptional<z.ZodObject<{
             acceptedAt: z.ZodNumber;
+            admissionLoad: z.ZodOptional<z.ZodObject<{
+                atBackendStart: z.ZodOptional<z.ZodObject<{
+                    cpuCount: z.ZodOptional<z.ZodNumber>;
+                    load1: z.ZodOptional<z.ZodNumber>;
+                }, z.core.$strip>>;
+                atDequeue: z.ZodOptional<z.ZodObject<{
+                    cpuCount: z.ZodOptional<z.ZodNumber>;
+                    load1: z.ZodOptional<z.ZodNumber>;
+                }, z.core.$strip>>;
+                eventLoopMaxMs: z.ZodOptional<z.ZodNumber>;
+                eventLoopP99Ms: z.ZodOptional<z.ZodNumber>;
+            }, z.core.$strip>>;
+            backendEvidenceOmitted: z.ZodOptional<z.ZodNumber>;
             backendInvokedAt: z.ZodNullable<z.ZodNumber>;
+            backendMcpInit: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                name: z.ZodString;
+                source: z.ZodEnum<{
+                    agent: "agent";
+                    claudeai: "claudeai";
+                    dynamic: "dynamic";
+                    enterprise: "enterprise";
+                    local: "local";
+                    managed: "managed";
+                    other: "other";
+                    plugin: "plugin";
+                    project: "project";
+                    sdk: "sdk";
+                    user: "user";
+                }>;
+                status: z.ZodEnum<{
+                    "needs-auth": "needs-auth";
+                    connected: "connected";
+                    disabled: "disabled";
+                    failed: "failed";
+                    other: "other";
+                    pending: "pending";
+                }>;
+            }, z.core.$strip>>>;
+            backendMissingEvidence: z.ZodOptional<z.ZodArray<z.ZodString>>;
             backendRunId: z.ZodNullable<z.ZodString>;
             backendStartupMs: z.ZodNullable<z.ZodNumber>;
             budgetAdmissionMs: z.ZodNullable<z.ZodNumber>;
             budgetAdmittedAt: z.ZodNullable<z.ZodNumber>;
             budgetStartedAt: z.ZodNullable<z.ZodNumber>;
+            buildRevision: z.ZodOptional<z.ZodString>;
+            clientTiming: z.ZodOptional<z.ZodObject<{
+                lastContentFrameToIdleMs: z.ZodOptional<z.ZodNumber>;
+                sendToFirstContentFrameMs: z.ZodOptional<z.ZodNumber>;
+                sendToFirstHostFrameMs: z.ZodNumber;
+                sendToFirstPhaseStatusFrameMs: z.ZodOptional<z.ZodNumber>;
+            }, z.core.$loose>>;
+            clientTimingUnavailable: z.ZodOptional<z.ZodLiteral<"invalid_receipt">>;
             dequeuedAt: z.ZodNullable<z.ZodNumber>;
             endedAt: z.ZodNullable<z.ZodNumber>;
             failureObservedAt: z.ZodNullable<z.ZodNumber>;
             firstFrameAt: z.ZodNullable<z.ZodNumber>;
+            firstRelayRequestAt: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
             governedAcquiredAt: z.ZodNullable<z.ZodNumber>;
             governedAdmissionMs: z.ZodNullable<z.ZodNumber>;
             governedStartedAt: z.ZodNullable<z.ZodNumber>;
+            holds: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                cause: z.ZodEnum<{
+                    begin: "begin";
+                    finish: "finish";
+                    periodic: "periodic";
+                    scope: "scope";
+                    tool: "tool";
+                }>;
+                causeTurnId: z.ZodNullable<z.ZodString>;
+                changedPaths: z.ZodNullable<z.ZodNumber>;
+                holdId: z.ZodString;
+                inferenceInFlight: z.ZodNullable<z.ZodBoolean>;
+                otherTurnsStopped: z.ZodNumber;
+                requestedAt: z.ZodNumber;
+                resumedAt: z.ZodNullable<z.ZodNumber>;
+                stoppedAt: z.ZodNullable<z.ZodNumber>;
+                toolUseId: z.ZodOptional<z.ZodString>;
+            }, z.core.$loose>>>;
             hostEvents: z.ZodArray<z.ZodObject<{
                 kind: z.ZodEnum<{
                     ask_user_cancelled: "ask_user_cancelled";
@@ -22516,10 +22991,50 @@ signatures (every public export and the types it is made of)
                 observedAt: z.ZodNumber;
                 principalId: z.ZodString;
             }, z.core.$loose>>;
+            idleEmittedAt: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
             journalBeganAt: z.ZodNullable<z.ZodNumber>;
             journalBeginMs: z.ZodNullable<z.ZodNumber>;
             journalStartedAt: z.ZodNullable<z.ZodNumber>;
             lifecycleId: z.ZodString;
+            openSubPhases: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                aliasScan: z.ZodOptional<z.ZodObject<{
+                    entries: z.ZodNumber;
+                    scans: z.ZodNumber;
+                }, z.core.$strip>>;
+                elapsedMs: z.ZodNullable<z.ZodNumber>;
+                endedAt: z.ZodNullable<z.ZodNumber>;
+                indexSettle: z.ZodOptional<z.ZodObject<{
+                    firstAlreadyRunning: z.ZodBoolean;
+                    lastOutcome: z.ZodNullable<z.ZodEnum<{
+                        cancelled: "cancelled";
+                        complete: "complete";
+                        failed: "failed";
+                        index_capacity: "index_capacity";
+                    }>>;
+                    queuedPaths: z.ZodNumber;
+                    updateMs: z.ZodNumber;
+                    updates: z.ZodNumber;
+                }, z.core.$strip>>;
+                name: z.ZodString;
+                pending: z.ZodOptional<z.ZodBoolean>;
+                phase: z.ZodString;
+                queueAhead: z.ZodOptional<z.ZodObject<{
+                    count: z.ZodNumber;
+                    kinds: z.ZodArray<z.ZodEnum<{
+                        begin: "begin";
+                        finish: "finish";
+                        memory: "memory";
+                        periodic: "periodic";
+                        refresh: "refresh";
+                        scope: "scope";
+                        tool: "tool";
+                        worktree: "worktree";
+                    }>>;
+                }, z.core.$strip>>;
+                startedAt: z.ZodNumber;
+                timeBase: z.ZodOptional<z.ZodLiteral<"worker">>;
+                workerElapsedMs: z.ZodOptional<z.ZodNumber>;
+            }, z.core.$loose>>>;
             outcome: z.ZodNullable<z.ZodEnum<{
                 cancelled: "cancelled";
                 denied: "denied";
@@ -22528,15 +23043,32 @@ signatures (every public export and the types it is made of)
                 success: "success";
                 timeout: "timeout";
             }>>;
+            packageVersion: z.ZodOptional<z.ZodString>;
             queueWaitMs: z.ZodNullable<z.ZodNumber>;
+            queuedAt: z.ZodOptional<z.ZodNumber>;
             reason: z.ZodNullable<z.ZodString>;
+            recorderSettledAt: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
+            runtimeVersion: z.ZodOptional<z.ZodString>;
             sessionId: z.ZodNullable<z.ZodString>;
             skippedPhases: z.ZodArray<z.ZodEnum<{
                 budget: "budget";
                 governed: "governed";
                 journal: "journal";
             }>>;
+            stoppedTime: z.ZodOptional<z.ZodObject<{
+                inferenceMs: z.ZodNumber;
+                intervals: z.ZodNumber;
+                noInferenceMs: z.ZodNumber;
+                openHolds: z.ZodNumber;
+                sharedHolds: z.ZodNumber;
+                totalMs: z.ZodNumber;
+                unknownMs: z.ZodNumber;
+            }, z.core.$strip>>;
             subPhases: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                aliasScan: z.ZodOptional<z.ZodObject<{
+                    entries: z.ZodNumber;
+                    scans: z.ZodNumber;
+                }, z.core.$strip>>;
                 elapsedMs: z.ZodNullable<z.ZodNumber>;
                 endedAt: z.ZodNullable<z.ZodNumber>;
                 name: z.ZodString;
@@ -22544,6 +23076,19 @@ signatures (every public export and the types it is made of)
                     governed: "governed";
                     journal: "journal";
                 }>;
+                queueAhead: z.ZodOptional<z.ZodObject<{
+                    count: z.ZodNumber;
+                    kinds: z.ZodArray<z.ZodEnum<{
+                        begin: "begin";
+                        finish: "finish";
+                        memory: "memory";
+                        periodic: "periodic";
+                        refresh: "refresh";
+                        scope: "scope";
+                        tool: "tool";
+                        worktree: "worktree";
+                    }>>;
+                }, z.core.$strip>>;
                 startedAt: z.ZodNumber;
             }, z.core.$loose>>>;
             timeToFirstFrameMs: z.ZodNullable<z.ZodNumber>;
@@ -22617,19 +23162,84 @@ signatures (every public export and the types it is made of)
         highWaterSeq: z.ZodRecord<z.ZodString, z.ZodNumber>;
         lifecycles: z.ZodOptional<z.ZodArray<z.ZodObject<{
             acceptedAt: z.ZodNumber;
+            admissionLoad: z.ZodOptional<z.ZodObject<{
+                atBackendStart: z.ZodOptional<z.ZodObject<{
+                    cpuCount: z.ZodOptional<z.ZodNumber>;
+                    load1: z.ZodOptional<z.ZodNumber>;
+                }, z.core.$strip>>;
+                atDequeue: z.ZodOptional<z.ZodObject<{
+                    cpuCount: z.ZodOptional<z.ZodNumber>;
+                    load1: z.ZodOptional<z.ZodNumber>;
+                }, z.core.$strip>>;
+                eventLoopMaxMs: z.ZodOptional<z.ZodNumber>;
+                eventLoopP99Ms: z.ZodOptional<z.ZodNumber>;
+            }, z.core.$strip>>;
+            backendEvidenceOmitted: z.ZodOptional<z.ZodNumber>;
             backendInvokedAt: z.ZodNullable<z.ZodNumber>;
+            backendMcpInit: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                name: z.ZodString;
+                source: z.ZodEnum<{
+                    agent: "agent";
+                    claudeai: "claudeai";
+                    dynamic: "dynamic";
+                    enterprise: "enterprise";
+                    local: "local";
+                    managed: "managed";
+                    other: "other";
+                    plugin: "plugin";
+                    project: "project";
+                    sdk: "sdk";
+                    user: "user";
+                }>;
+                status: z.ZodEnum<{
+                    "needs-auth": "needs-auth";
+                    connected: "connected";
+                    disabled: "disabled";
+                    failed: "failed";
+                    other: "other";
+                    pending: "pending";
+                }>;
+            }, z.core.$strip>>>;
+            backendMissingEvidence: z.ZodOptional<z.ZodArray<z.ZodString>>;
             backendRunId: z.ZodNullable<z.ZodString>;
             backendStartupMs: z.ZodNullable<z.ZodNumber>;
             budgetAdmissionMs: z.ZodNullable<z.ZodNumber>;
             budgetAdmittedAt: z.ZodNullable<z.ZodNumber>;
             budgetStartedAt: z.ZodNullable<z.ZodNumber>;
+            buildRevision: z.ZodOptional<z.ZodString>;
+            clientTiming: z.ZodOptional<z.ZodObject<{
+                lastContentFrameToIdleMs: z.ZodOptional<z.ZodNumber>;
+                sendToFirstContentFrameMs: z.ZodOptional<z.ZodNumber>;
+                sendToFirstHostFrameMs: z.ZodNumber;
+                sendToFirstPhaseStatusFrameMs: z.ZodOptional<z.ZodNumber>;
+            }, z.core.$loose>>;
+            clientTimingUnavailable: z.ZodOptional<z.ZodLiteral<"invalid_receipt">>;
             dequeuedAt: z.ZodNullable<z.ZodNumber>;
             endedAt: z.ZodNullable<z.ZodNumber>;
             failureObservedAt: z.ZodNullable<z.ZodNumber>;
             firstFrameAt: z.ZodNullable<z.ZodNumber>;
+            firstRelayRequestAt: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
             governedAcquiredAt: z.ZodNullable<z.ZodNumber>;
             governedAdmissionMs: z.ZodNullable<z.ZodNumber>;
             governedStartedAt: z.ZodNullable<z.ZodNumber>;
+            holds: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                cause: z.ZodEnum<{
+                    begin: "begin";
+                    finish: "finish";
+                    periodic: "periodic";
+                    scope: "scope";
+                    tool: "tool";
+                }>;
+                causeTurnId: z.ZodNullable<z.ZodString>;
+                changedPaths: z.ZodNullable<z.ZodNumber>;
+                holdId: z.ZodString;
+                inferenceInFlight: z.ZodNullable<z.ZodBoolean>;
+                otherTurnsStopped: z.ZodNumber;
+                requestedAt: z.ZodNumber;
+                resumedAt: z.ZodNullable<z.ZodNumber>;
+                stoppedAt: z.ZodNullable<z.ZodNumber>;
+                toolUseId: z.ZodOptional<z.ZodString>;
+            }, z.core.$loose>>>;
             hostEvents: z.ZodArray<z.ZodObject<{
                 kind: z.ZodEnum<{
                     ask_user_cancelled: "ask_user_cancelled";
@@ -22640,10 +23250,50 @@ signatures (every public export and the types it is made of)
                 observedAt: z.ZodNumber;
                 principalId: z.ZodString;
             }, z.core.$loose>>;
+            idleEmittedAt: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
             journalBeganAt: z.ZodNullable<z.ZodNumber>;
             journalBeginMs: z.ZodNullable<z.ZodNumber>;
             journalStartedAt: z.ZodNullable<z.ZodNumber>;
             lifecycleId: z.ZodString;
+            openSubPhases: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                aliasScan: z.ZodOptional<z.ZodObject<{
+                    entries: z.ZodNumber;
+                    scans: z.ZodNumber;
+                }, z.core.$strip>>;
+                elapsedMs: z.ZodNullable<z.ZodNumber>;
+                endedAt: z.ZodNullable<z.ZodNumber>;
+                indexSettle: z.ZodOptional<z.ZodObject<{
+                    firstAlreadyRunning: z.ZodBoolean;
+                    lastOutcome: z.ZodNullable<z.ZodEnum<{
+                        cancelled: "cancelled";
+                        complete: "complete";
+                        failed: "failed";
+                        index_capacity: "index_capacity";
+                    }>>;
+                    queuedPaths: z.ZodNumber;
+                    updateMs: z.ZodNumber;
+                    updates: z.ZodNumber;
+                }, z.core.$strip>>;
+                name: z.ZodString;
+                pending: z.ZodOptional<z.ZodBoolean>;
+                phase: z.ZodString;
+                queueAhead: z.ZodOptional<z.ZodObject<{
+                    count: z.ZodNumber;
+                    kinds: z.ZodArray<z.ZodEnum<{
+                        begin: "begin";
+                        finish: "finish";
+                        memory: "memory";
+                        periodic: "periodic";
+                        refresh: "refresh";
+                        scope: "scope";
+                        tool: "tool";
+                        worktree: "worktree";
+                    }>>;
+                }, z.core.$strip>>;
+                startedAt: z.ZodNumber;
+                timeBase: z.ZodOptional<z.ZodLiteral<"worker">>;
+                workerElapsedMs: z.ZodOptional<z.ZodNumber>;
+            }, z.core.$loose>>>;
             outcome: z.ZodNullable<z.ZodEnum<{
                 cancelled: "cancelled";
                 denied: "denied";
@@ -22652,15 +23302,32 @@ signatures (every public export and the types it is made of)
                 success: "success";
                 timeout: "timeout";
             }>>;
+            packageVersion: z.ZodOptional<z.ZodString>;
             queueWaitMs: z.ZodNullable<z.ZodNumber>;
+            queuedAt: z.ZodOptional<z.ZodNumber>;
             reason: z.ZodNullable<z.ZodString>;
+            recorderSettledAt: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
+            runtimeVersion: z.ZodOptional<z.ZodString>;
             sessionId: z.ZodNullable<z.ZodString>;
             skippedPhases: z.ZodArray<z.ZodEnum<{
                 budget: "budget";
                 governed: "governed";
                 journal: "journal";
             }>>;
+            stoppedTime: z.ZodOptional<z.ZodObject<{
+                inferenceMs: z.ZodNumber;
+                intervals: z.ZodNumber;
+                noInferenceMs: z.ZodNumber;
+                openHolds: z.ZodNumber;
+                sharedHolds: z.ZodNumber;
+                totalMs: z.ZodNumber;
+                unknownMs: z.ZodNumber;
+            }, z.core.$strip>>;
             subPhases: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                aliasScan: z.ZodOptional<z.ZodObject<{
+                    entries: z.ZodNumber;
+                    scans: z.ZodNumber;
+                }, z.core.$strip>>;
                 elapsedMs: z.ZodNullable<z.ZodNumber>;
                 endedAt: z.ZodNullable<z.ZodNumber>;
                 name: z.ZodString;
@@ -22668,6 +23335,19 @@ signatures (every public export and the types it is made of)
                     governed: "governed";
                     journal: "journal";
                 }>;
+                queueAhead: z.ZodOptional<z.ZodObject<{
+                    count: z.ZodNumber;
+                    kinds: z.ZodArray<z.ZodEnum<{
+                        begin: "begin";
+                        finish: "finish";
+                        memory: "memory";
+                        periodic: "periodic";
+                        refresh: "refresh";
+                        scope: "scope";
+                        tool: "tool";
+                        worktree: "worktree";
+                    }>>;
+                }, z.core.$strip>>;
                 startedAt: z.ZodNumber;
             }, z.core.$loose>>>;
             timeToFirstFrameMs: z.ZodNullable<z.ZodNumber>;
@@ -24197,6 +24877,8 @@ signatures (every public export and the types it is made of)
                     partial: "partial";
                 }>;
                 hardTimeoutMs: z.ZodNumber;
+                indexBytes: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
+                indexLimitBytes: z.ZodOptional<z.ZodNumber>;
                 limits: z.ZodObject<{
                     files_changed: z.ZodNumber;
                     minutes: z.ZodNumber;
@@ -24222,10 +24904,12 @@ signatures (every public export and the types it is made of)
                     }>;
                     eventId: z.ZodString;
                     frozen: z.ZodBoolean;
+                    measurement: z.ZodOptional<z.ZodLiteral<"unknown">>;
                     newCap: z.ZodOptional<z.ZodNumber>;
                     observedAt: z.ZodNumber;
                     overshoot: z.ZodNumber;
                     reason: z.ZodOptional<z.ZodString>;
+                    result: z.ZodOptional<z.ZodLiteral<"index_capacity">>;
                     state: z.ZodEnum<{
                         continued: "continued";
                         ended_before_answer: "ended_before_answer";
@@ -24585,6 +25269,13 @@ signatures (every public export and the types it is made of)
         turnId: z.ZodOptional<z.ZodString>;
         type: z.ZodLiteral<"tool_use_complete">;
     }, z.core.$loose>, z.ZodObject<{
+        hostStop: z.ZodCatch<z.ZodOptional<z.ZodEnum<{
+            approval_record: "approval_record";
+            change_journal: "change_journal";
+            egress_record: "egress_record";
+            inbox_share: "inbox_share";
+            safety_recording: "safety_recording";
+        }>>>;
         isError: z.ZodBoolean;
         output: z.ZodString;
         policyChange: z.ZodOptional<z.ZodObject<{
@@ -24724,6 +25415,7 @@ signatures (every public export and the types it is made of)
         activeSessionId: z.ZodOptional<z.ZodString>;
         detail: z.ZodOptional<z.ZodString>;
         effectiveThinkingLevel: z.ZodCatch<z.ZodOptional<z.ZodCustom<ThinkingLevel, ThinkingLevel>>>;
+        hostTurnComplete: z.ZodOptional<z.ZodLiteral<true>>;
         requestId: z.ZodOptional<z.ZodString>;
         retry: z.ZodCatch<z.ZodOptional<z.ZodObject<{
             attempt: z.ZodNumber;
@@ -25219,6 +25911,8 @@ signatures (every public export and the types it is made of)
                         partial: "partial";
                     }>;
                     hardTimeoutMs: z.ZodNumber;
+                    indexBytes: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
+                    indexLimitBytes: z.ZodOptional<z.ZodNumber>;
                     limits: z.ZodObject<{
                         files_changed: z.ZodNumber;
                         minutes: z.ZodNumber;
@@ -25244,10 +25938,12 @@ signatures (every public export and the types it is made of)
                         }>;
                         eventId: z.ZodString;
                         frozen: z.ZodBoolean;
+                        measurement: z.ZodOptional<z.ZodLiteral<"unknown">>;
                         newCap: z.ZodOptional<z.ZodNumber>;
                         observedAt: z.ZodNumber;
                         overshoot: z.ZodNumber;
                         reason: z.ZodOptional<z.ZodString>;
+                        result: z.ZodOptional<z.ZodLiteral<"index_capacity">>;
                         state: z.ZodEnum<{
                             continued: "continued";
                             ended_before_answer: "ended_before_answer";
@@ -25621,19 +26317,84 @@ signatures (every public export and the types it is made of)
         highWaterSeq: z.ZodRecord<z.ZodString, z.ZodNumber>;
         lifecycles: z.ZodOptional<z.ZodArray<z.ZodObject<{
             acceptedAt: z.ZodNumber;
+            admissionLoad: z.ZodOptional<z.ZodObject<{
+                atBackendStart: z.ZodOptional<z.ZodObject<{
+                    cpuCount: z.ZodOptional<z.ZodNumber>;
+                    load1: z.ZodOptional<z.ZodNumber>;
+                }, z.core.$strip>>;
+                atDequeue: z.ZodOptional<z.ZodObject<{
+                    cpuCount: z.ZodOptional<z.ZodNumber>;
+                    load1: z.ZodOptional<z.ZodNumber>;
+                }, z.core.$strip>>;
+                eventLoopMaxMs: z.ZodOptional<z.ZodNumber>;
+                eventLoopP99Ms: z.ZodOptional<z.ZodNumber>;
+            }, z.core.$strip>>;
+            backendEvidenceOmitted: z.ZodOptional<z.ZodNumber>;
             backendInvokedAt: z.ZodNullable<z.ZodNumber>;
+            backendMcpInit: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                name: z.ZodString;
+                source: z.ZodEnum<{
+                    agent: "agent";
+                    claudeai: "claudeai";
+                    dynamic: "dynamic";
+                    enterprise: "enterprise";
+                    local: "local";
+                    managed: "managed";
+                    other: "other";
+                    plugin: "plugin";
+                    project: "project";
+                    sdk: "sdk";
+                    user: "user";
+                }>;
+                status: z.ZodEnum<{
+                    "needs-auth": "needs-auth";
+                    connected: "connected";
+                    disabled: "disabled";
+                    failed: "failed";
+                    other: "other";
+                    pending: "pending";
+                }>;
+            }, z.core.$strip>>>;
+            backendMissingEvidence: z.ZodOptional<z.ZodArray<z.ZodString>>;
             backendRunId: z.ZodNullable<z.ZodString>;
             backendStartupMs: z.ZodNullable<z.ZodNumber>;
             budgetAdmissionMs: z.ZodNullable<z.ZodNumber>;
             budgetAdmittedAt: z.ZodNullable<z.ZodNumber>;
             budgetStartedAt: z.ZodNullable<z.ZodNumber>;
+            buildRevision: z.ZodOptional<z.ZodString>;
+            clientTiming: z.ZodOptional<z.ZodObject<{
+                lastContentFrameToIdleMs: z.ZodOptional<z.ZodNumber>;
+                sendToFirstContentFrameMs: z.ZodOptional<z.ZodNumber>;
+                sendToFirstHostFrameMs: z.ZodNumber;
+                sendToFirstPhaseStatusFrameMs: z.ZodOptional<z.ZodNumber>;
+            }, z.core.$loose>>;
+            clientTimingUnavailable: z.ZodOptional<z.ZodLiteral<"invalid_receipt">>;
             dequeuedAt: z.ZodNullable<z.ZodNumber>;
             endedAt: z.ZodNullable<z.ZodNumber>;
             failureObservedAt: z.ZodNullable<z.ZodNumber>;
             firstFrameAt: z.ZodNullable<z.ZodNumber>;
+            firstRelayRequestAt: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
             governedAcquiredAt: z.ZodNullable<z.ZodNumber>;
             governedAdmissionMs: z.ZodNullable<z.ZodNumber>;
             governedStartedAt: z.ZodNullable<z.ZodNumber>;
+            holds: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                cause: z.ZodEnum<{
+                    begin: "begin";
+                    finish: "finish";
+                    periodic: "periodic";
+                    scope: "scope";
+                    tool: "tool";
+                }>;
+                causeTurnId: z.ZodNullable<z.ZodString>;
+                changedPaths: z.ZodNullable<z.ZodNumber>;
+                holdId: z.ZodString;
+                inferenceInFlight: z.ZodNullable<z.ZodBoolean>;
+                otherTurnsStopped: z.ZodNumber;
+                requestedAt: z.ZodNumber;
+                resumedAt: z.ZodNullable<z.ZodNumber>;
+                stoppedAt: z.ZodNullable<z.ZodNumber>;
+                toolUseId: z.ZodOptional<z.ZodString>;
+            }, z.core.$loose>>>;
             hostEvents: z.ZodArray<z.ZodObject<{
                 kind: z.ZodEnum<{
                     ask_user_cancelled: "ask_user_cancelled";
@@ -25644,10 +26405,50 @@ signatures (every public export and the types it is made of)
                 observedAt: z.ZodNumber;
                 principalId: z.ZodString;
             }, z.core.$loose>>;
+            idleEmittedAt: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
             journalBeganAt: z.ZodNullable<z.ZodNumber>;
             journalBeginMs: z.ZodNullable<z.ZodNumber>;
             journalStartedAt: z.ZodNullable<z.ZodNumber>;
             lifecycleId: z.ZodString;
+            openSubPhases: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                aliasScan: z.ZodOptional<z.ZodObject<{
+                    entries: z.ZodNumber;
+                    scans: z.ZodNumber;
+                }, z.core.$strip>>;
+                elapsedMs: z.ZodNullable<z.ZodNumber>;
+                endedAt: z.ZodNullable<z.ZodNumber>;
+                indexSettle: z.ZodOptional<z.ZodObject<{
+                    firstAlreadyRunning: z.ZodBoolean;
+                    lastOutcome: z.ZodNullable<z.ZodEnum<{
+                        cancelled: "cancelled";
+                        complete: "complete";
+                        failed: "failed";
+                        index_capacity: "index_capacity";
+                    }>>;
+                    queuedPaths: z.ZodNumber;
+                    updateMs: z.ZodNumber;
+                    updates: z.ZodNumber;
+                }, z.core.$strip>>;
+                name: z.ZodString;
+                pending: z.ZodOptional<z.ZodBoolean>;
+                phase: z.ZodString;
+                queueAhead: z.ZodOptional<z.ZodObject<{
+                    count: z.ZodNumber;
+                    kinds: z.ZodArray<z.ZodEnum<{
+                        begin: "begin";
+                        finish: "finish";
+                        memory: "memory";
+                        periodic: "periodic";
+                        refresh: "refresh";
+                        scope: "scope";
+                        tool: "tool";
+                        worktree: "worktree";
+                    }>>;
+                }, z.core.$strip>>;
+                startedAt: z.ZodNumber;
+                timeBase: z.ZodOptional<z.ZodLiteral<"worker">>;
+                workerElapsedMs: z.ZodOptional<z.ZodNumber>;
+            }, z.core.$loose>>>;
             outcome: z.ZodNullable<z.ZodEnum<{
                 cancelled: "cancelled";
                 denied: "denied";
@@ -25656,15 +26457,32 @@ signatures (every public export and the types it is made of)
                 success: "success";
                 timeout: "timeout";
             }>>;
+            packageVersion: z.ZodOptional<z.ZodString>;
             queueWaitMs: z.ZodNullable<z.ZodNumber>;
+            queuedAt: z.ZodOptional<z.ZodNumber>;
             reason: z.ZodNullable<z.ZodString>;
+            recorderSettledAt: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
+            runtimeVersion: z.ZodOptional<z.ZodString>;
             sessionId: z.ZodNullable<z.ZodString>;
             skippedPhases: z.ZodArray<z.ZodEnum<{
                 budget: "budget";
                 governed: "governed";
                 journal: "journal";
             }>>;
+            stoppedTime: z.ZodOptional<z.ZodObject<{
+                inferenceMs: z.ZodNumber;
+                intervals: z.ZodNumber;
+                noInferenceMs: z.ZodNumber;
+                openHolds: z.ZodNumber;
+                sharedHolds: z.ZodNumber;
+                totalMs: z.ZodNumber;
+                unknownMs: z.ZodNumber;
+            }, z.core.$strip>>;
             subPhases: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                aliasScan: z.ZodOptional<z.ZodObject<{
+                    entries: z.ZodNumber;
+                    scans: z.ZodNumber;
+                }, z.core.$strip>>;
                 elapsedMs: z.ZodNullable<z.ZodNumber>;
                 endedAt: z.ZodNullable<z.ZodNumber>;
                 name: z.ZodString;
@@ -25672,6 +26490,19 @@ signatures (every public export and the types it is made of)
                     governed: "governed";
                     journal: "journal";
                 }>;
+                queueAhead: z.ZodOptional<z.ZodObject<{
+                    count: z.ZodNumber;
+                    kinds: z.ZodArray<z.ZodEnum<{
+                        begin: "begin";
+                        finish: "finish";
+                        memory: "memory";
+                        periodic: "periodic";
+                        refresh: "refresh";
+                        scope: "scope";
+                        tool: "tool";
+                        worktree: "worktree";
+                    }>>;
+                }, z.core.$strip>>;
                 startedAt: z.ZodNumber;
             }, z.core.$loose>>>;
             timeToFirstFrameMs: z.ZodNullable<z.ZodNumber>;
@@ -25746,19 +26577,84 @@ signatures (every public export and the types it is made of)
         }, z.core.$loose>>;
         lifecycle: z.ZodOptional<z.ZodObject<{
             acceptedAt: z.ZodNumber;
+            admissionLoad: z.ZodOptional<z.ZodObject<{
+                atBackendStart: z.ZodOptional<z.ZodObject<{
+                    cpuCount: z.ZodOptional<z.ZodNumber>;
+                    load1: z.ZodOptional<z.ZodNumber>;
+                }, z.core.$strip>>;
+                atDequeue: z.ZodOptional<z.ZodObject<{
+                    cpuCount: z.ZodOptional<z.ZodNumber>;
+                    load1: z.ZodOptional<z.ZodNumber>;
+                }, z.core.$strip>>;
+                eventLoopMaxMs: z.ZodOptional<z.ZodNumber>;
+                eventLoopP99Ms: z.ZodOptional<z.ZodNumber>;
+            }, z.core.$strip>>;
+            backendEvidenceOmitted: z.ZodOptional<z.ZodNumber>;
             backendInvokedAt: z.ZodNullable<z.ZodNumber>;
+            backendMcpInit: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                name: z.ZodString;
+                source: z.ZodEnum<{
+                    agent: "agent";
+                    claudeai: "claudeai";
+                    dynamic: "dynamic";
+                    enterprise: "enterprise";
+                    local: "local";
+                    managed: "managed";
+                    other: "other";
+                    plugin: "plugin";
+                    project: "project";
+                    sdk: "sdk";
+                    user: "user";
+                }>;
+                status: z.ZodEnum<{
+                    "needs-auth": "needs-auth";
+                    connected: "connected";
+                    disabled: "disabled";
+                    failed: "failed";
+                    other: "other";
+                    pending: "pending";
+                }>;
+            }, z.core.$strip>>>;
+            backendMissingEvidence: z.ZodOptional<z.ZodArray<z.ZodString>>;
             backendRunId: z.ZodNullable<z.ZodString>;
             backendStartupMs: z.ZodNullable<z.ZodNumber>;
             budgetAdmissionMs: z.ZodNullable<z.ZodNumber>;
             budgetAdmittedAt: z.ZodNullable<z.ZodNumber>;
             budgetStartedAt: z.ZodNullable<z.ZodNumber>;
+            buildRevision: z.ZodOptional<z.ZodString>;
+            clientTiming: z.ZodOptional<z.ZodObject<{
+                lastContentFrameToIdleMs: z.ZodOptional<z.ZodNumber>;
+                sendToFirstContentFrameMs: z.ZodOptional<z.ZodNumber>;
+                sendToFirstHostFrameMs: z.ZodNumber;
+                sendToFirstPhaseStatusFrameMs: z.ZodOptional<z.ZodNumber>;
+            }, z.core.$loose>>;
+            clientTimingUnavailable: z.ZodOptional<z.ZodLiteral<"invalid_receipt">>;
             dequeuedAt: z.ZodNullable<z.ZodNumber>;
             endedAt: z.ZodNullable<z.ZodNumber>;
             failureObservedAt: z.ZodNullable<z.ZodNumber>;
             firstFrameAt: z.ZodNullable<z.ZodNumber>;
+            firstRelayRequestAt: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
             governedAcquiredAt: z.ZodNullable<z.ZodNumber>;
             governedAdmissionMs: z.ZodNullable<z.ZodNumber>;
             governedStartedAt: z.ZodNullable<z.ZodNumber>;
+            holds: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                cause: z.ZodEnum<{
+                    begin: "begin";
+                    finish: "finish";
+                    periodic: "periodic";
+                    scope: "scope";
+                    tool: "tool";
+                }>;
+                causeTurnId: z.ZodNullable<z.ZodString>;
+                changedPaths: z.ZodNullable<z.ZodNumber>;
+                holdId: z.ZodString;
+                inferenceInFlight: z.ZodNullable<z.ZodBoolean>;
+                otherTurnsStopped: z.ZodNumber;
+                requestedAt: z.ZodNumber;
+                resumedAt: z.ZodNullable<z.ZodNumber>;
+                stoppedAt: z.ZodNullable<z.ZodNumber>;
+                toolUseId: z.ZodOptional<z.ZodString>;
+            }, z.core.$loose>>>;
             hostEvents: z.ZodArray<z.ZodObject<{
                 kind: z.ZodEnum<{
                     ask_user_cancelled: "ask_user_cancelled";
@@ -25769,10 +26665,50 @@ signatures (every public export and the types it is made of)
                 observedAt: z.ZodNumber;
                 principalId: z.ZodString;
             }, z.core.$loose>>;
+            idleEmittedAt: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
             journalBeganAt: z.ZodNullable<z.ZodNumber>;
             journalBeginMs: z.ZodNullable<z.ZodNumber>;
             journalStartedAt: z.ZodNullable<z.ZodNumber>;
             lifecycleId: z.ZodString;
+            openSubPhases: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                aliasScan: z.ZodOptional<z.ZodObject<{
+                    entries: z.ZodNumber;
+                    scans: z.ZodNumber;
+                }, z.core.$strip>>;
+                elapsedMs: z.ZodNullable<z.ZodNumber>;
+                endedAt: z.ZodNullable<z.ZodNumber>;
+                indexSettle: z.ZodOptional<z.ZodObject<{
+                    firstAlreadyRunning: z.ZodBoolean;
+                    lastOutcome: z.ZodNullable<z.ZodEnum<{
+                        cancelled: "cancelled";
+                        complete: "complete";
+                        failed: "failed";
+                        index_capacity: "index_capacity";
+                    }>>;
+                    queuedPaths: z.ZodNumber;
+                    updateMs: z.ZodNumber;
+                    updates: z.ZodNumber;
+                }, z.core.$strip>>;
+                name: z.ZodString;
+                pending: z.ZodOptional<z.ZodBoolean>;
+                phase: z.ZodString;
+                queueAhead: z.ZodOptional<z.ZodObject<{
+                    count: z.ZodNumber;
+                    kinds: z.ZodArray<z.ZodEnum<{
+                        begin: "begin";
+                        finish: "finish";
+                        memory: "memory";
+                        periodic: "periodic";
+                        refresh: "refresh";
+                        scope: "scope";
+                        tool: "tool";
+                        worktree: "worktree";
+                    }>>;
+                }, z.core.$strip>>;
+                startedAt: z.ZodNumber;
+                timeBase: z.ZodOptional<z.ZodLiteral<"worker">>;
+                workerElapsedMs: z.ZodOptional<z.ZodNumber>;
+            }, z.core.$loose>>>;
             outcome: z.ZodNullable<z.ZodEnum<{
                 cancelled: "cancelled";
                 denied: "denied";
@@ -25781,15 +26717,32 @@ signatures (every public export and the types it is made of)
                 success: "success";
                 timeout: "timeout";
             }>>;
+            packageVersion: z.ZodOptional<z.ZodString>;
             queueWaitMs: z.ZodNullable<z.ZodNumber>;
+            queuedAt: z.ZodOptional<z.ZodNumber>;
             reason: z.ZodNullable<z.ZodString>;
+            recorderSettledAt: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
+            runtimeVersion: z.ZodOptional<z.ZodString>;
             sessionId: z.ZodNullable<z.ZodString>;
             skippedPhases: z.ZodArray<z.ZodEnum<{
                 budget: "budget";
                 governed: "governed";
                 journal: "journal";
             }>>;
+            stoppedTime: z.ZodOptional<z.ZodObject<{
+                inferenceMs: z.ZodNumber;
+                intervals: z.ZodNumber;
+                noInferenceMs: z.ZodNumber;
+                openHolds: z.ZodNumber;
+                sharedHolds: z.ZodNumber;
+                totalMs: z.ZodNumber;
+                unknownMs: z.ZodNumber;
+            }, z.core.$strip>>;
             subPhases: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                aliasScan: z.ZodOptional<z.ZodObject<{
+                    entries: z.ZodNumber;
+                    scans: z.ZodNumber;
+                }, z.core.$strip>>;
                 elapsedMs: z.ZodNullable<z.ZodNumber>;
                 endedAt: z.ZodNullable<z.ZodNumber>;
                 name: z.ZodString;
@@ -25797,6 +26750,19 @@ signatures (every public export and the types it is made of)
                     governed: "governed";
                     journal: "journal";
                 }>;
+                queueAhead: z.ZodOptional<z.ZodObject<{
+                    count: z.ZodNumber;
+                    kinds: z.ZodArray<z.ZodEnum<{
+                        begin: "begin";
+                        finish: "finish";
+                        memory: "memory";
+                        periodic: "periodic";
+                        refresh: "refresh";
+                        scope: "scope";
+                        tool: "tool";
+                        worktree: "worktree";
+                    }>>;
+                }, z.core.$strip>>;
                 startedAt: z.ZodNumber;
             }, z.core.$loose>>>;
             timeToFirstFrameMs: z.ZodNullable<z.ZodNumber>;
@@ -27375,6 +28341,7 @@ signatures (every public export and the types it is made of)
                 state: z.ZodEnum<{
                     finalized: "finalized";
                     interrupted_unknown: "interrupted_unknown";
+                    not_delivered: "not_delivered";
                     open: "open";
                 }>;
                 turnId: z.ZodString;
@@ -27544,6 +28511,7 @@ signatures (every public export and the types it is made of)
                 state: z.ZodEnum<{
                     finalized: "finalized";
                     interrupted_unknown: "interrupted_unknown";
+                    not_delivered: "not_delivered";
                     open: "open";
                 }>;
                 turnId: z.ZodString;
@@ -28234,6 +29202,7 @@ signatures (every public export and the types it is made of)
                 state: z.ZodEnum<{
                     finalized: "finalized";
                     interrupted_unknown: "interrupted_unknown";
+                    not_delivered: "not_delivered";
                     open: "open";
                 }>;
                 turnId: z.ZodString;
@@ -28419,6 +29388,7 @@ signatures (every public export and the types it is made of)
                 state: z.ZodEnum<{
                     finalized: "finalized";
                     interrupted_unknown: "interrupted_unknown";
+                    not_delivered: "not_delivered";
                     open: "open";
                 }>;
                 turnId: z.ZodString;
@@ -28890,6 +29860,8 @@ signatures (every public export and the types it is made of)
                         partial: "partial";
                     }>;
                     hardTimeoutMs: z.ZodNumber;
+                    indexBytes: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
+                    indexLimitBytes: z.ZodOptional<z.ZodNumber>;
                     limits: z.ZodObject<{
                         files_changed: z.ZodNumber;
                         minutes: z.ZodNumber;
@@ -28915,10 +29887,12 @@ signatures (every public export and the types it is made of)
                         }>;
                         eventId: z.ZodString;
                         frozen: z.ZodBoolean;
+                        measurement: z.ZodOptional<z.ZodLiteral<"unknown">>;
                         newCap: z.ZodOptional<z.ZodNumber>;
                         observedAt: z.ZodNumber;
                         overshoot: z.ZodNumber;
                         reason: z.ZodOptional<z.ZodString>;
+                        result: z.ZodOptional<z.ZodLiteral<"index_capacity">>;
                         state: z.ZodEnum<{
                             continued: "continued";
                             ended_before_answer: "ended_before_answer";
@@ -29106,6 +30080,7 @@ signatures (every public export and the types it is made of)
         activeSessionId: z.ZodOptional<z.ZodString>;
         detail: z.ZodOptional<z.ZodString>;
         effectiveThinkingLevel: z.ZodCatch<z.ZodOptional<z.ZodCustom<ThinkingLevel, ThinkingLevel>>>;
+        hostTurnComplete: z.ZodOptional<z.ZodLiteral<true>>;
         requestId: z.ZodOptional<z.ZodString>;
         retry: z.ZodCatch<z.ZodOptional<z.ZodObject<{
             attempt: z.ZodNumber;
@@ -29200,6 +30175,13 @@ signatures (every public export and the types it is made of)
     }, z.core.$loose>;
   serverToolResultSchema (packages/ui-sdk/src/schemas.ts)
     const serverToolResultSchema: z.ZodObject<{
+        hostStop: z.ZodCatch<z.ZodOptional<z.ZodEnum<{
+            approval_record: "approval_record";
+            change_journal: "change_journal";
+            egress_record: "egress_record";
+            inbox_share: "inbox_share";
+            safety_recording: "safety_recording";
+        }>>>;
         isError: z.ZodBoolean;
         output: z.ZodString;
         policyChange: z.ZodOptional<z.ZodObject<{
@@ -29318,6 +30300,8 @@ signatures (every public export and the types it is made of)
                     partial: "partial";
                 }>;
                 hardTimeoutMs: z.ZodNumber;
+                indexBytes: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
+                indexLimitBytes: z.ZodOptional<z.ZodNumber>;
                 limits: z.ZodObject<{
                     files_changed: z.ZodNumber;
                     minutes: z.ZodNumber;
@@ -29343,10 +30327,12 @@ signatures (every public export and the types it is made of)
                     }>;
                     eventId: z.ZodString;
                     frozen: z.ZodBoolean;
+                    measurement: z.ZodOptional<z.ZodLiteral<"unknown">>;
                     newCap: z.ZodOptional<z.ZodNumber>;
                     observedAt: z.ZodNumber;
                     overshoot: z.ZodNumber;
                     reason: z.ZodOptional<z.ZodString>;
+                    result: z.ZodOptional<z.ZodLiteral<"index_capacity">>;
                     state: z.ZodEnum<{
                         continued: "continued";
                         ended_before_answer: "ended_before_answer";
@@ -29546,6 +30532,10 @@ signatures (every public export and the types it is made of)
     export function subscriptionAuthAction(errorClass: string): SubscriptionAuthAction;
   sumModelUsage (packages/ui-sdk/src/protocol.ts)
     export function sumModelUsage(perModel: Record<string, ModelUsage>): TurnUsage;
+  textOfParts (packages/ui-sdk/src/server/content-text.ts)
+    export function textOfParts(content: unknown, separator: string): string;
+  textParts (packages/ui-sdk/src/server/content-text.ts)
+    export function textParts(content: unknown): string[];
   toleranceMetres (packages/geo/src/coastline.ts) recorded in api-report/geo.txt
   toolBriefLines (packages/ui-sdk/src/tool-contracts/contract.ts)
     export function toolBriefLines(contracts: readonly ToolContract[], available: (contract: ToolContract) => string | false | undefined): string[];
@@ -29656,6 +30646,8 @@ signatures (every public export and the types it is made of)
                 partial: "partial";
             }>;
             hardTimeoutMs: z.ZodNumber;
+            indexBytes: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
+            indexLimitBytes: z.ZodOptional<z.ZodNumber>;
             limits: z.ZodObject<{
                 files_changed: z.ZodNumber;
                 minutes: z.ZodNumber;
@@ -29681,10 +30673,12 @@ signatures (every public export and the types it is made of)
                 }>;
                 eventId: z.ZodString;
                 frozen: z.ZodBoolean;
+                measurement: z.ZodOptional<z.ZodLiteral<"unknown">>;
                 newCap: z.ZodOptional<z.ZodNumber>;
                 observedAt: z.ZodNumber;
                 overshoot: z.ZodNumber;
                 reason: z.ZodOptional<z.ZodString>;
+                result: z.ZodOptional<z.ZodLiteral<"index_capacity">>;
                 state: z.ZodEnum<{
                     continued: "continued";
                     ended_before_answer: "ended_before_answer";
@@ -29716,6 +30710,8 @@ signatures (every public export and the types it is made of)
             partial: "partial";
         }>;
         hardTimeoutMs: z.ZodNumber;
+        indexBytes: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
+        indexLimitBytes: z.ZodOptional<z.ZodNumber>;
         limits: z.ZodObject<{
             files_changed: z.ZodNumber;
             minutes: z.ZodNumber;
@@ -29741,10 +30737,12 @@ signatures (every public export and the types it is made of)
             }>;
             eventId: z.ZodString;
             frozen: z.ZodBoolean;
+            measurement: z.ZodOptional<z.ZodLiteral<"unknown">>;
             newCap: z.ZodOptional<z.ZodNumber>;
             observedAt: z.ZodNumber;
             overshoot: z.ZodNumber;
             reason: z.ZodOptional<z.ZodString>;
+            result: z.ZodOptional<z.ZodLiteral<"index_capacity">>;
             state: z.ZodEnum<{
                 continued: "continued";
                 ended_before_answer: "ended_before_answer";
@@ -29755,6 +30753,8 @@ signatures (every public export and the types it is made of)
             submissionId: z.ZodOptional<z.ZodString>;
         }, z.core.$loose>>;
     }, z.core.$loose>;
+  usageTokenCount (packages/ui-sdk/src/server/turn-rules.ts)
+    export function usageTokenCount(value: unknown): number | null;
   v1ResolutionEffectSchema (packages/ui-sdk/src/schemas.ts)
     const v1ResolutionEffectSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
         approvedBy: z.ZodOptional<z.ZodString>;

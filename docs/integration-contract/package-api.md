@@ -24,6 +24,15 @@ This is internal compatibility wiring under the internal-entry classification
 below. It changes no ordinary package signature, CLI/MCP/HTTP envelope,
 frontmatter meaning or credential authority, and requires a patch changeset.
 
+
+Workspace inspection adds optional `legacyWorkspaceNote` preparation and
+`WorkerNoteFacts.legacyWorkspaces` qualification facts for first-party read-only
+handoffs (#4295). The historical note retains refused alias/scan-limit results;
+it never fabricates a writable mount or grants authority. Asynchronous
+preparation resolves this compatibility scan off the host event loop, within
+its existing preparation, and ordinary callers explicitly default to inspection.
+These are internal rendering facts, not provider input or a new extension seam.
+
 ## Native maintenance preparation (internal #2300 / #2343)
 
 The SDK's `/internal` entry adds `prepareMaintenanceWorker` and
@@ -45,6 +54,29 @@ frontmatter meaning or credential authority, and requires a patch changeset
 rather than an additive public-contract feature.
 
 ## Tool execution evidence (internal #2834)
+
+The optional internal `StartTurnRequest.startupTiming` observer (#4285/#4286)
+offers `start(name)` (returns an end callback), `worker(name, durationMs)`,
+`missing(name)` and `received()`. Both first-party backends use the host-owned
+lifecycle timer, including startup before the first bridge frame. The observer
+is stripped from Pi's serialized init environment. It supplies no authority,
+never reaches provider inputs, and is optional for older hosts. The internal
+inference relay's optional `received(path)` notification runs after method and
+route checks, before admission/body reading; its exception is ignored.
+See [Host turn lifecycle](wire.md#host-turn-lifecycle-additive) for the persisted
+fields, clocks and missing-evidence semantics. New phases are persisted in
+`openSubPhases`; the legacy `subPhases` enum remains unchanged for older SDKs.
+
+The experimental toolkit helper `safeStartupTiming(observer)` preserves an
+optional observer's arguments and method receivers while suppressing exceptions
+from every method and returned step completion, including rejected promises
+and thenables. Diagnostic promises are consumed without awaiting them, so a
+pending sink cannot hold up observed work. Relay receipt and request-event
+diagnostics have the same boundary. Both first-party backends use
+it so unavailable diagnostics cannot refuse work or escape a worker's cleanup
+ownership. An initialization response observed before the deferred worker
+launch cannot start a later `runtime_to_sdk_init` interval; that stage is
+recorded as missing instead.
 
 `StartTurnRequest` adds optional `@internal toolExecution(toolUseId, path)`, a
 server-only callback a backend calls before a call's `tool_result` with where
@@ -1200,7 +1232,7 @@ The additive server-only `BackendActivityEvent` variants `policy_block` and
 `policy_confirm` (#1661) contain `{ toolUseId, payload }`. The payload names the
 Bash tool/input, truncation, original policy-file rule index/pattern/reason and
 captured policy hash; confirmation also records its approved, declined,
-cancelled or timed-out decision. Both adapters report these through the existing
+cancelled, timed-out or host-stopped (#4565) decision. Both adapters report these through the existing
 Activity callback. The host supplies turn/session/actor/profile attribution and
 keeps the validated governance receipt after Activity detail pruning. They add
 no client frame and confer no execution authority.
@@ -1556,6 +1588,18 @@ withhold input until the bounded SDK handshake completes. A contradictory
 later init version ends the turn through the existing error/result envelopes;
 compatibility adds no wire fields and changes no measured verdict.
 
+**Additive static cache policy (#4815):** `CreateAppOptions.staticImmutablePrefix?: string`
+names one URL path prefix under `staticRoot` (such as `"/assets/"`) whose files
+the build names by content hash. It has no default and no effect without
+`staticRoot`. `createApp` rejects a value that does not start and end with `/`,
+and `/` itself, before it creates any resource. A static file found under the
+prefix is served with `Cache-Control: public, max-age=31536000, immutable`;
+every other found file and the `index.html` deep-link fallback carry
+`Cache-Control: no-cache`. A `.br`, `.zst` or `.gz` sibling is served with
+`Content-Encoding` and `Vary: Accept-Encoding` to a request that accepts it.
+The `GET /*` row stays Internal in the HTTP inventory; the headers are
+described there but are not themselves a compatibility promise.
+
 <a id="html-renderer-budgets"></a>
 
 ## HTML renderer budgets
@@ -1630,6 +1674,38 @@ outcome. `ScrapeClient` and `createBrowserSession` pass their User-Agent
 into the cache they construct. Every HTTP redirect to a URL with embedded
 credentials is now refused. All of this is additive and ships in a minor.
 Browser navigation has no address policy.
+
+<a id="robots-txt-cache-lifetime-additive-0450-4813"></a>
+
+## Robots.txt cache lifetime (additive, 0.45.0, #4813)
+
+A `RobotsCache` keeps an origin's answer for a limited time instead of for
+its whole life. `RobotsCacheOptions` gains four optional fields: `maxAgeMs`
+(default 24 hours, RFC 9309's limit) for a definite answer, meaning a 200
+with or without rules or a 4xx; `failureMaxAgeMs` (default 5 minutes) for a
+failed fetch, meaning a 5xx, a thrown or timed-out fetch or an exceeded bound;
+`maxEntries` (default 1,000 origins, least recently used dropped first); and
+`now`, a millisecond clock for tests. An expired entry is fetched again on the
+next check, and concurrent checks still share one in-flight fetch, including
+that reload. What a failed fetch means is unchanged: it stays permissive. A
+cache that lives for one scrape run behaves as before; one held for days, like
+the hosted Apify site-permission checker's, now reads robots.txt again daily
+and retries a failed fetch after five minutes. Additive; ships in a minor.
+
+<a id="scrape-fetch-max-bytes-additive-4768"></a>
+
+## Bounded response bodies (additive, #4768)
+
+`FetchOptions` (`@schlessera/brain-scrape`) gains an optional `maxBytes`. When
+it is set, `ScrapeClient.getJson`, `getPage` and `getText` read at most that
+many bytes of a response body, including the body of a non-2xx response they
+quote in their error: a longer body is refused as it streams in, its stream
+is cancelled, and the call rejects (`response body exceeds N bytes`; a non-2xx
+error keeps its status and names the refusal in place of the body). Unset,
+the helpers read the whole body as before, and `get` always returns its
+`Response` unread and unbounded, with its final `url`. The default
+robots.txt fetcher refuses a body over its `maxBytes` through the same
+reader. Additive; ships in a minor.
 
 <a id="browser-scraping-navigation-policy"></a>
 
@@ -3045,7 +3121,9 @@ usable sections within tolerance of B's usable sections. Bounds use distance's
 1-Lipschitz property to expose uncertainty. The default spacing is
 `max(0.1,min(5,toleranceM/4))` metres; explicit spacing is >0 and ≤1,000 m.
 Tolerances are finite, nonnegative and at most Earth's half-circumference.
-100,000 samples / 5,000,000 comparisons bound analysis. Zero usable length in A,
+100,000 samples / 5,000,000 comparisons bound analysis; the comparison bound counts
+the edge comparisons performed, and an input is refused only when that count is
+reached (the sample bound still refuses before any comparison). Zero usable length in A,
 no usable line in B, ambiguous antipodal geometry and analysis-limit exhaustion
 return null ratio/covered length/bounds with reasons. Partial inputs remain partial;
 no gaps are filled and no denominator is invented. All helpers require validated
@@ -4737,6 +4815,12 @@ and returns `NativePoolGrowth`:
 - `omitted` counts comparisons, groups or flags left out to keep one reply
   within the 64 KiB control bound. Unflagged detail goes first.
 
+The private request parser has a separate 512 KiB bound for worst-case escaped
+stat paths. It does not change the 64 KiB control reply, intent-file, stage-row
+or paginated-list limits. Metadata read operations return a small fixed-reader
+ticket over HTTP; stat/list data travels over the existing separately bounded
+reader stream, rather than being embedded in a control reply.
+
 The status is read-only. It neither reconciles, deletes, resets nor reserves
 anything, and nothing in it forecasts savings or freed capacity. It is
 unavailable in these cases:
@@ -5014,6 +5098,9 @@ independent store/capacity measurements in the
 [maintenance HTTP contract](../http-api.md#storage-maintenance-additive-2011).
 They do not add an agent tool or generic executor. Existing automatic retention
 and owner APIs retain their previous defaults.
+Additive in #4540: the receipt and row `headroom` adds nullable
+`packingRequiredBytes`, core's pack preflight need on a `pack-git` receipt
+([pack headroom](http.md#storage-maintenance-pack-headroom-additive-4540)).
 
 ### Selected attachment application (additive, 0.44.0, #2012)
 
@@ -5057,6 +5144,72 @@ The component performs no I/O; callers own the bounded, deduplicated inventory
 and equivalent complete list. Unknown and nonpositive sizes have no tile area;
 small tiles have no activation target. It preserves one roving tab stop.
 
+### Storage breakdown ownership and rows (additive, #4544)
+
+`StorageMap` keeps its props and `StorageMapItem` shape. Its skin changes:
+ownership is tint, edge and label with no hatching (#4537 D8). Brain tiles
+draw a solid edge, App an inner dotted edge, Operator a dashed edge, and the
+`smaller` aggregate a neutral outline whatever its `owner`. Tiles of at least
+62 × 40 prefix their name with the owner's letter (`B ·`, `A ·`, `O ·`) at
+any width, and the legend decodes the letters. Neighbouring tiles are
+separated by a 2px gutter, with areas proportional before the trim and the
+label and target sizes measured on the drawn tile. It adds optional
+`highlightedId`, `onHighlight(id | null)` and `muted`. A tile's accessible
+name uses the owner word, and the aggregate's ends in "Open list.".
+
+`@schlessera/brain-ui-kit` also exports `StorageMapLegend`, `StorageConsumerList`,
+`StorageConsumerRow`, `StorageFilterRow`, `StorageSelectionBar`,
+`StorageBreadcrumb` and `StorageSummaryRow` with their props types, the types
+`StorageOwner`, `StorageMapLegendOwner`, `StorageSortKey`,
+`StorageSortDirection`, `StorageCrumb`, `StorageGitFacet` and
+`StorageEligibility`, `storageUnknownReason(reason)` and
+`STORAGE_PARTIAL_REASON`. They take pre-formatted strings, numbers and
+callbacks and perform no I/O. A row with a `null` size is the unknown row: a
+`?` mark, `? not measured` and its reason, never a bar or a zero. Rows have no
+Open action; the caller places Open in its inspect panel and the breadcrumb's
+`actions` slot.
+- `StorageConsumerRow` takes `action: "none"` (additive, #4549) for a row with
+  nothing to open, such as a folder's own metadata. It renders as text, with
+  no button, no glyph and no tab stop, in an interactive row's columns, and
+  `onActivate` is optional for it.
+
+### Storage volumes, history and tools (additive, #4542, #4543, #4545)
+
+`@schlessera/brain-ui-kit` exports `CapacityGauge`, `VolumeCard` and
+`VolumeGroup` with their props types and the types `CapacityLevel`,
+`VolumeGroupItem` and `VolumeStatus`. It also exports the gauge geometry:
+`capacityDrawable`, `capacitySegments`, `percentLabel`, `thresholdsValid`,
+`tickLayout`, `CapacityFigures`, `CapacitySegment`, `CapacitySegmentKind`,
+`CapacityThresholds` and `TickLayout`.
+- The gauge draws used → reserved → available against total, with Low and Very
+  low ticks at the fractions its caller passes.
+- An unknown total, or figures that do not add up, draws no bar and shows a
+  text mark.
+- `VolumeGroup` is a radio group with one tab stop.
+
+It exports `HistoryChart`, `EventList` and `Sparkline` with their props types,
+`SCENARIO_DASH`, `projectionReasonText`, and the types
+`HistoryEvidenceReason`, `HistoryMarker`, `HistoryPoint`, `HistoryScenario`,
+`HistoryScenarioWindow` and `HistoryThresholds`.
+- The chart is hand-rolled SVG with an equivalent data table.
+- A `null` point is a gap, never a zero.
+- Each qualified window is one dashed line (#4537 D9), and the chart never
+  forecasts: scenario endpoints and labels arrive as props.
+- `Sparkline` takes `showValue={false}` when its host row prints the value.
+
+It exports `ToolRow` and `ToolList` with their props types and the types
+`ToolRunState`, `ToolChange`, `ToolNotMeasuredReason`, `ToolOutcomeCounts`,
+`ToolHeadroom` and `ToolHeadroomFigure`.
+- A `ToolChange` is either a delta or a not-measured reason, never
+  "unknown → unknown".
+- A missing headroom estimate shows a `?` mark, never a bar.
+- Short headroom never disables Run, because the server decides admission.
+- `actionDisabled` (additive, #4549) holds the action button in place, inert,
+  while the caller has another request in flight, so a focused Run or Cancel
+  keeps focus. It reflects the caller's busy state, not headroom.
+
+All of these take pre-formatted strings, numbers and callbacks, and perform no I/O.
+
 The ui-react Settings selection accepts `storage`. `openSettings("storage")`
 and the existing palette open the same lazy pane after Modules; Models remains
 the default. This adds no main destination or keyboard shortcut. Requests and
@@ -5072,6 +5225,36 @@ authorized guidance read, preserves Settings leave guards and clears the link
 when Storage closes. These additions create no navigation destination, keyboard
 shortcut or new exported component. Evidence is isolated by root, account and
 authentication epoch; forbidden responses clear it.
+
+### Storage pressure policy constants (additive, #4539)
+
+`@schlessera/brain-ui-sdk/protocol` (and the package root) exports the pressure
+policy from the [storage guidance decision](../decisions/storage-guidance.md) as
+named numeric constants. The host's severity computation reads them, so a client
+drawing threshold ticks, bands or recovery copy stays in step with the severity
+`GET /api/storage/guidance` reports:
+
+| Constant | Value | Meaning |
+| --- | --- | --- |
+| `STORAGE_PRESSURE_LOW_PERCENT` | 10 | Low enters at or below this percentage of total available. |
+| `STORAGE_PRESSURE_CRITICAL_PERCENT` | 5 | Critical enters at or below this percentage. |
+| `STORAGE_PRESSURE_LOW_RECOVERY_PERCENT` | 12 | A Low capacity cause recovers only above this percentage. |
+| `STORAGE_PRESSURE_CRITICAL_RECOVERY_PERCENT` | 7 | A Critical capacity cause recovers to Low only above this percentage. |
+| `STORAGE_PRESSURE_LOW_FORECAST_DAYS` | 30 | Low enters when either qualified scenario is within this many days. |
+| `STORAGE_PRESSURE_CRITICAL_FORECAST_DAYS` | 7 | Critical enters when both qualified scenarios are within this many days. |
+| `STORAGE_PRESSURE_LOW_FORECAST_RECOVERY_DAYS` | 45 | A Low forecast cause recovers when both scenarios are beyond this. |
+| `STORAGE_PRESSURE_CRITICAL_FORECAST_RECOVERY_DAYS` | 10 | A Critical forecast cause recovers to Low when either scenario is beyond this. |
+| `STORAGE_PRESSURE_RECOVERY_OBSERVATIONS` | 2 | Consecutive qualifying fresh observations a recovery needs. |
+| `STORAGE_PRESSURE_RECOVERY_SPACING_MS` | 60000 | Minimum time from the first to the last of those observations. |
+| `STORAGE_PRESSURE_EVIDENCE_WINDOW_MS` | 21600000 | Evidence or a refusal older than this (six hours) is not current. |
+
+Percentages compare caller-available bytes with the capacity total. Entry is
+inclusive and recovery strict; a non-depleting scenario counts as beyond every
+recovery horizon. Every active cause must recover, and an owner no-space refusal
+still enters Critical independently of these values. The thresholds are not wire
+fields: no HTTP or wire payload changes, and a client derives threshold bytes
+from a capacity's `total`. A future change to a value is a change of meaning and
+follows the breaking rule.
 
 ### Claude cumulative usage evidence (additive, #2025)
 
@@ -5289,6 +5472,34 @@ Its reads are the `ActivityStore` reads. Its writes may return promises that
 settle after their commit. An `ActivityStore`, whose writes all commit before
 they return, satisfies it. Refusal classes and transaction order are
 unchanged. These shapes change at a pre-1.0 minor under that ruling.
+
+The optional `ActivityStore.lifecycleSnapshot(turnId)` returns a lifecycle and
+its `highWaterSeq` from one read transaction, or null when absent. The built-in
+store provides it. Without either atomic lifecycle reader, REST and the stream
+read the sequence through the store before its lifecycle row; REST still returns
+that conservative `lifecycleSeq` for prior store implementations.
+`ActivityStore.snapshotRun(runId, rootOnly?)` optionally reads only open roots
+with the full run sequence from the same transaction. The index stream lowers
+that floor only before a run change above the shared pump cursor, whose normal
+delta will reach that socket. It keeps the full floor for already-passed
+changes, including reconnects. Older stores returning full run snapshots
+remain supported.
+
+The internal startup observer's `missing(name, omitted?)` accepts an optional
+positive omitted observation count. The safe observer wrapper forwards that
+count without allowing diagnostics to fail a turn. This supports bounded SDK
+sampling and the lifecycle's additive `backendEvidenceOmitted` count.
+
+### Consistent Activity lifecycle snapshots
+
+`ActivityStore` adds optional `snapshotLifecycles({ turnId?, sessionId?, limit? })`,
+returning `{ lifecycles, highWaterSeq }` from one read transaction. Each lifecycle
+includes its separately stored client receipt, and each sequence belongs to that
+same database snapshot. `AwaitableActivityStore` inherits this synchronous read.
+Prior store implementations need not provide it: the Activity stream reads a
+conservative sequence floor before re-reading lifecycle data, permitting replay
+without losing a receipt delta. Existing methods and factory return shapes remain
+compatible. This additive API ships in a minor release.
 
 ### Late Activity session association
 
@@ -6024,8 +6235,11 @@ current accounting and historical diagnostic record exposed as
 the configured allowance. The manager tests each stage's actual allowance
 before classifying its refusal. `JournalRecoveryStatus` and optional
 `SystemStatus.journalRecovery` expose the count and first cause of unresolved
-object reservations from boot. The journal host adds `recoveryStatus()` returning
-that summary. Fields and recovery semantics are in the
+reservations after startup or the latest idle-maintenance recovery. Temporary
+reservations carry `hash: ""` because they have no content identity. Idle
+maintenance refreshes both the summary and its contribution to `healthy`
+without a restart. The journal host adds `recoveryStatus()` returning that
+latest summary. Fields and recovery semantics are in the
 [HTTP contract](http.md#staging-refusal-and-unresolved-journal-recovery-additive-3826).
 
 ## GitHub tools system brief (additive, 0.45.0, #3799)
@@ -6206,8 +6420,14 @@ changes still invalidate the decision. An unknown collection does not become
 clean through this exclusion.
 
 An operation-specific recorder failure is 503 egress_unavailable. A different
-recorder’s loss or an independent pending input changes the safety context and
-refuses with 403 safety_changed. The internal optional
+recorder’s loss changes the safety context and refuses with 403 safety_changed.
+When an independent evidence reservation is the only recording block, the
+proxy, managed references, inference and paid-provider relays, and Claude and
+Pi tool admissions wait up to two seconds and check the settled evidence and
+current authority before proceeding. The paid-provider host checks recording
+both before and after budget admission. Managed acquisition checks it at entry,
+after metadata and Git waits, and before publishing the result. A reservation
+still pending at the deadline retains the stale-safety refusal. The internal optional
 AdmissionSafetySnapshot.operationRecordingAvailable distinguishes the two;
 legacy snapshots without that detail retain conservative unavailable behavior.
 
@@ -6218,3 +6438,167 @@ rule removal, authority, recorder availability, outward permission and byte
 ceilings remain independently fenced. Outward callbacks retain their original
 {host, port, method} shape; transport metadata is confined to source/recipient
 matching and the corresponding Network-card identity.
+
+## Collected search output status (additive, 0.45.0, #4275)
+
+`BackendBridge.inputSafety.result` in `@schlessera/brain-ui-sdk/server`
+accepts an optional sixth argument, `outputStatus`, after the existing
+`segments` argument. The exported `InputSafetyOutputStatus` type has readonly required `complete: boolean`
+and optional `exitCode: number`, `stderr: boolean`, `truncated: boolean`.
+`stderr` records presence, never the error bytes. This is host-only evidence,
+not a provider-facing tool definition or a permission grant.
+
+Omission grants no success or empty-search exemption: Pi grep without explicit
+process status retains unknown evidence. Other observations preserve their
+existing behavior or become stricter. `complete: false`, a
+failed search exit, stderr or truncation retains an unknown search remainder
+alongside every identifiable source. It is independent of the existing
+`finalized` exposure argument; incomplete evidence cannot prove a managed
+reference read. Pi carries the original tool status through its result hook
+and worker RPC. Exit 1 with empty stdout and no stderr is its only empty
+sentinel; exit 0 requires matches. The shipped tool records zero stdout bytes
+in host-only observation metadata; matching sentinel text is never that proof.
+Missing search status or zero-byte proof is restrictive.
+Every wrapper forwards the complete typed callback tuple. Extraction also
+withholds its relaxation when result evidence is incomplete. Status identity
+uses canonical key order, and host frames have an independent byte bound;
+clipping that frame retains unknown instead of overflowing collection.
+Pi keeps NUL filename framing in host-only result details; provider text retains
+the advertised `path:line:content` format, with the existing trim-then-clip
+pipeline. Hidden frame separators do not consume the delivered text budget;
+an inconsistent frame cannot replace the paths in delivered text. Display-only
+result frames cannot establish the verified empty-search exemption.
+Neither metadata nor completeness is
+encoded by changing result text, and
+neither changes prior provider history. The same-commit API report records
+the additive argument.
+
+## Causal tool admission view (additive, 0.45.0, #4271)
+
+`BackendBridge.inputSafety` accepts an optional `forAdmission` callback of
+exported type `InputSafetyAdmissionView` in `@schlessera/brain-ui-sdk/server`.
+It takes the exact tool-use ID, tool name and root admission safety facade,
+and returns a host-owned live facade. Backends cache that exact facade through
+approval, input collection, rewrite and lock waits, then compare evidence and
+trust revisions again in the final dispatch continuation. Under the 2026-11-26
+maintainer ruling on #4271, an explicit card may survive the exact independent
+sibling occurrences whose recording the host awaited and verified as committed.
+The final check still applies settled recording, authority, trust and recipient
+policy. Pending evidence at the existing deadline refuses; other independent
+revisions invalidate the card. This host-only settlement proof never enters
+provider history or grants a standing rule an own-input exemption.
+
+The host excludes only the exact logical call's immutable input occurrences
+and the pending reservations for those same input occurrences. This includes
+parallel hooks reading the shared view during input collection. Independent
+occurrences, reservations, results, decisions, collection/binding changes, lost
+evidence, trust revisions and authority changes remain visible. Reused, completed, refused or ambiguous identities cannot acquire an
+exclusion. The view derives restriction, pending state and revision after excluding that
+exact input; the ordinary chat projection still records and restricts it.
+The exclusion is usable at dispatch only to retain an exact owner-approved
+per-use outward card. Standing `outward.allow` authority always checks the full
+root safety state, including the current call's own tainting input; it cannot
+borrow this exclusion. This is neither permission nor an outward-authority exemption.
+Without the callback the backend uses the unfiltered root facade, preserving
+strict revision checks and granting no exclusion. Provider tool definitions,
+prompts and earlier conversation bytes are unchanged. The same-commit API
+report records the additive callback type.
+
+
+The optional `inputSafety.allowed(toolUseId, validate?)` argument uses exported
+`InputSafetyAdmissionCheck`, a synchronous host-only refusal check returning a
+reason or null. The collector invokes it inside the serialized allowance step,
+before marking a call allowed. A refusal leaves a unique never-dispatched call
+eligible for discharge instead of inventing a missing result. Omission preserves
+the existing allowance behavior. Backends also check before entering that step.
+Bash on Pi records allowance at its final execution admission after rewrites and
+locks; an earlier permission ticket alone is not evidence that Bash ran.
+
+
+`inputSafety.prepareDispatch(toolUseId)` is an additive optional asynchronous
+preparation method returning exported `InputSafetyDispatchTicket`. Preparation
+waits for admission recording but does not record dispatch. The backend checks
+all evidence, trust and cancellation state after that await, then invokes the
+host-owned ticket's synchronous `commit(validate?)` immediately before exposing
+allowance or spawning. No await follows commit on that dispatching path.
+Each ticket captures its immutable input generation synchronously when
+`prepareDispatch()` is invoked, before serialized preparation runs. Every later `begin()`
+invalidates it, even when its input bytes repeat; a queued begin invalidates
+the previous preparation before it can commit. Commit is single-use, rechecks
+the current operation and turn, and runs the
+optional final validator before marking dispatch. A repeat, cancelled, refused
+or stale commit refuses. `refused()` invalidates outstanding tickets
+synchronously, before its queued durable discharge settles. Host-routed calls may prepare before backend-local input collection because
+the host owns that later boundary. Their tickets still bind the captured
+operation absence and synchronous refusal state; a begin before commit
+invalidates the earlier preparation. A ticket itself grants no authority. `cancel()` closes an unused ticket and settles the
+backend refusal; a unique never-dispatched call discharges without a false
+missing-result gap. Cancel after successful dispatch does not erase its result
+obligation. Tickets stay on the host and never enter worker RPC or provider
+history.
+
+Compatibility: `allowed()` retains its existing conservative dispatch meaning
+for old backends. Updated backends prefer `prepareDispatch`; a genuinely old
+host without it uses `allowed()` plus a final backend check. If that old host
+records allowance before a late refusal, it may conservatively retain a gap;
+no compatibility fallback permits a stale dispatch or clears possible exposure.
+
+<a id="final-tool-dispatch-admission-helper-additive-0450-4767"></a>
+
+## Final tool-dispatch admission helper (additive, 0.45.0, #4767)
+
+`@schlessera/brain-ui-sdk/server` exports `admitToolDispatch(admission)` and
+`ToolDispatchAdmission`, `@experimental` backend toolkit until 1.0. It performs
+the sequence above for one call: wait for the call site's pending safety
+recordings, run its synchronous validator, take a `prepareDispatch` ticket (on
+a host without it, `allowed(toolUseId, validate)`), wait again, validate again,
+`commit(validate)`, then run the optional synchronous `expose` callback with no
+await after the commit. `dispatchesNow: false` skips the ticket and `allowed`
+for a call that dispatches at a later admission step (Pi `bash`). A refusal
+reason is thrown as an `Error`; any throw before `expose` cancels the ticket
+and propagates, and recording the refusal stays with the caller. A throw from
+`expose` propagates and leaves the committed ticket alone. The helper is the
+first supported consumer of the `@internal` `inputSafety` members
+`prepareDispatch` and `allowed`; their tags and the bridge contract are
+unchanged. Both first-party backends call it at every final admission; the Pi
+in-process gate and the Claude `canUseTool` callback now also wait for pending
+recordings before the first validation. Provider requests are unchanged.
+
+<a id="content-text-helpers-additive-0450-4720"></a>
+
+## Content text helpers (additive, 0.45.0, #4720)
+
+`@schlessera/brain-ui-sdk/server` exports `textParts(content): string[]` and
+`textOfParts(content, separator): string`, `@experimental` backend toolkit
+until 1.0. A part counts when its `type` is `"text"` and its `text` is a
+string; anything else, including a non-array `content`, yields no parts.
+Both first-party backends read content arrays through them, each site passing
+the separator it used before. The one visible change: the Claude backend's
+session history joins a replayed tool result's text blocks with `"\n"`, as
+its live stream always did, where it joined them with `""`. Stored
+transcripts are not rewritten, no wire type changes, and the sites that compare
+text with the prompt as sent keep their separator, so provider requests are
+unchanged.
+
+<a id="turn-rule-helpers-additive-0450-4721"></a>
+
+## Turn rule helpers (additive, 0.45.0, #4721)
+
+`@schlessera/brain-ui-sdk/server` exports, `@experimental` backend toolkit
+until 1.0:
+
+- `isSessionUuid(id): boolean`, the anchored, case-insensitive UUID test both
+  backends apply to a session id. The Claude `isSessionId` and Pi
+  `isPiSessionId` names remain as aliases of it, and Pi's `savePiSession` and
+  `appendPiSession` now refuse an id it rejects (they accepted any 36
+  characters of `[a-f0-9-]`; their callers pass server-minted UUIDs).
+- `autonomousYieldLatch({ onYield, aborted, emit, abort })`, returning the
+  `onYield` wrapper both
+  backends hand their runtimes: the first yield of a live turn calls
+  `onYield`, emits an `AUTONOMOUS_YIELD_FAILED` error frame when it throws,
+  then calls the runtime's own `abort`; later yields and a yield after
+  `aborted()` do nothing.
+- `usageTokenCount(value): number | null`, the token check of the
+  `first_request_cache` activity event: a non-negative safe integer, or `null`.
+
+Wire frames, activity events and provider requests are unchanged.

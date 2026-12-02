@@ -1,9 +1,10 @@
+import { noteTurnSend } from "../../ws-client/turn-clock.js";
 import { useStore } from "zustand";
 import { ConversationUnassigned } from "../voice/conversation-unassigned.js";
 import { ConversationField } from "../voice/conversation-field.js";
 import { Button, Callout, InlineToast, VoiceNotice } from "@schlessera/brain-ui-kit";
 import { useBrainUiRoot, useRootStore } from "../../root-context.js";
-import { useState, useRef, useEffect, useLayoutEffect, useImperativeHandle, useReducer, type Ref } from "react";
+import { memo, useState, useRef, useEffect, useLayoutEffect, useImperativeHandle, useReducer, type Ref } from "react";
 import { resolveThinkingLevel } from "@schlessera/brain-ui-sdk/internal/client";
 import { SHARE_MAX_FILES, SHARE_MAX_TOTAL_BYTES, type ClientMessage, type ThinkingLevel } from "@schlessera/brain-ui-sdk/protocol";
 import { useChatStore, activeChat, restorationOf } from "../../stores/chat-store.js";
@@ -35,7 +36,7 @@ import { trackKey, tracksFor } from "../../lib/draft-tracks.js";
 import { filesFor } from "../../lib/draft-files.js";
 import { ensureFrame, frameOf, framesFor, isFramedImage, placeFrames, subscribeFrames } from "../../lib/image-frames.js";
 import { queuedBlocking, queuedPending } from "../../lib/attachment-queue.js";
-import { bindableFiles, draftFiles as draftFilesOf, draftSnapshots, type ComposerSnapshot, type DraftFile } from "../../stores/draft-state.js";
+import { bindableFiles, draftFiles as draftFilesOf, draftSnapshots, type ComposerDraft, type ComposerSnapshot, type DraftFile } from "../../stores/draft-state.js";
 import { focusOldestSnapshot } from "./outgoing-snapshots.js";
 import { insertSuggestion } from "../../lib/answer-suggestions.js";
 import { HANDOFF_ENTRY_LABEL, useHandoffEntry } from "../../hooks/use-handoff-entry.js";
@@ -46,6 +47,8 @@ import { useLocalWorkStatus, useWorkRestore } from "../../hooks/use-local-work.j
 
 /** The hint when the work context could not be written to this device (#1014). */
 const LOCAL_SAVE_FAILED = "Couldn't save your draft on this device.";
+/** Open other version opened a version that has no live chat (#4567). */
+const UNATTACHED_HINT = "Other version · not in a chat yet";
 
 /**
  * The composer — everything below the transcript: draft text, attachments,
@@ -95,9 +98,16 @@ export interface ComposerHandle {
   focusEnd: () => boolean;
 }
 
-export function Composer({ send, handle }: { send: (msg: ClientMessage) => void | boolean; handle?: Ref<ComposerHandle> }) {
+/**
+ * Memoized: its parent re-renders with the transcript, and its own props are
+ * stable (#4750), so a frame reaches it only through what it selects.
+ */
+export const Composer = memo(function Composer({ send, handle }: { send: (msg: ClientMessage) => void | boolean; handle?: Ref<ComposerHandle> }) {
   const root = useBrainUiRoot();
-  const conversation = useStore(root.connection.conversation.state);
+  // Two flags of the live-conversation store, never the whole store: its
+  // fragments and outputs change continuously during a conversation (#4750).
+  const conversationAvailable = useStore(root.connection.conversation.state, (s) => s.available);
+  const conversationActive = useStore(root.connection.conversation.state, (s) => s.active);
   const finePointer = useFinePointer();
   const sessionId = useChatStore((s) => s.activeSessionId);
   // The selected session's history has not arrived (#1328): the draft stays
@@ -112,16 +122,17 @@ export function Composer({ send, handle }: { send: (msg: ClientMessage) => void 
   // The draft's content is the revision the host acknowledged, file bindings included.
   const draftClean = !!draft && draft.host !== null && draft.host.edit === draft.edit && draft.conflict === null;
   const draftFailure = draft?.failure ?? null;
-  // A Send whose snapshot the host has not acknowledged yet (#3155): a
-  // refusal gives its text back to the field, so nothing typed meanwhile may
-  // land there to be joined with it. The window is one save.
-  const creatingSnapshot = draftSnapshots(draft).some((x) => !x.replaces && !draft?.host?.snapshots?.some((h) => h.snapshotId === x.snapshotId));
+  // Typing while a Send's snapshot is unacknowledged goes into the draft as
+  // always (#4567): a refusal gives the snapshot's text back ahead of it, on
+  // its own line (`snapshotsRefused`), so nothing typed is ever dropped.
   /** Write the view's draft. A function reads the draft as it is now, not as rendered. */
   const setInput = (value: string | ((current: string) => string)) => {
     const store = root.stores.drafts.getState();
     const current = store.drafts[draftId]?.text ?? "";
     store.edit(draftId, sessionId, { text: typeof value === "function" ? value(current) : value });
   };
+  // Open other version landed on a version with no live chat (#4567): it is open on its own, and says so.
+  const unattachedVersion = useRootStore("drafts", (s) => sessionId === null && s.versionSwitch?.outcome === "unattached" && s.versionSwitch.draftId === draftId);
   // The work context kept on this device (#1014): where the caret was goes
   // into each snapshot, and a restore after reload puts it back once the
   // restored text is in the field.
@@ -231,6 +242,7 @@ export function Composer({ send, handle }: { send: (msg: ClientMessage) => void 
   // A send pressed while tracks upload is held for the draft it was pressed
   // in, by id: another draft opened meanwhile is never sent for it (#951).
   const [heldFor, setHeldFor] = useState<string | null>(null);
+  const heldSendOrigin = useRef<{ draftId: string; at: number } | null>(null);
   const heldSend = heldFor !== null && heldFor === draftId;
   const setHeldSend = (held: boolean) => setHeldFor(held ? draftId : null);
 
@@ -402,7 +414,7 @@ export function Composer({ send, handle }: { send: (msg: ClientMessage) => void 
   // With neither dictation nor live conversation here, the kit's disabled
   // mic still says why, since a hold would have nothing to offer.
   // D0 and Dx keep it drawn beside them: the take has not started (#3694).
-  const restingMic = (micMode === "dictate" && (voiceMode !== "dictate" || gated) && !(dictationUnavailable && !conversation.available))
+  const restingMic = (micMode === "dictate" && (voiceMode !== "dictate" || gated) && !(dictationUnavailable && !conversationAvailable))
     || (micMode === "local" && (localPhase === "idle" || localPhase === "opening"));
   const [dismissedLocalNotice, setDismissedLocalNotice] = useState<string | null>(null);
   const captureNotice = micMode === "unsupported"
@@ -583,6 +595,7 @@ export function Composer({ send, handle }: { send: (msg: ClientMessage) => void 
   draftIdRef.current = draftId;
 
   function handleSubmit() {
+    const sentAt = heldSend && heldSendOrigin.current?.draftId === draftId ? heldSendOrigin.current.at : performance.now();
     // Dictated words are in the field by now (D6), so the field is the draft.
     const text = input.trim();
     const currentTracks = trackUploads.files;
@@ -597,7 +610,7 @@ export function Composer({ send, handle }: { send: (msg: ClientMessage) => void 
     // in the save that clears the composer. A draft with legacy inline
     // images keeps the tab-local path below: a snapshot cannot hold them.
     if (snapshotsOn && chatRequestAck && attachments.length === 0 && currentTracks.length === 0) {
-      submitSnapshot(text, hasAttachments);
+      submitSnapshot(text, hasAttachments, sentAt);
       return;
     }
 
@@ -606,10 +619,10 @@ export function Composer({ send, handle }: { send: (msg: ClientMessage) => void 
       setEffortNotice("Your draft is kept. Retry or remove the failed track before sending.");
       return;
     }
-    if (currentTracks.some(trackPending)) { setHeldSend(true); return; }
+    if (currentTracks.some(trackPending)) { heldSendOrigin.current = { draftId, at: sentAt }; setHeldSend(true); return; }
     const fileHold = composerFilesHold();
     if (fileHold.blocked) { setHeldSend(false); setEffortNotice(fileHold.blocked); return; }
-    if (fileHold.pending) { setHeldSend(true); return; }
+    if (fileHold.pending) { heldSendOrigin.current = { draftId, at: sentAt }; setHeldSend(true); return; }
     const readyFiles = currentTracks.filter(trackReady).map(track => track.meta!);
 
     // A send while a question is pending is the ANSWER to it, not a new
@@ -632,6 +645,13 @@ export function Composer({ send, handle }: { send: (msg: ClientMessage) => void 
       return;
     }
 
+    // The direct path too (#4567): its message must not reach the chat ahead of one still being saved.
+    // An answer above went on its own queue.
+    if (currentDraft && waitsForLastMessage(currentDraft)) {
+      setHeldSend(false);
+      setEffortNotice("Your draft is kept. Send waits until your last message is saved.");
+      return;
+    }
     if (text) setLastPrompt(text);
     // Image originals travel with their frames, after any legacy inline image (#3155).
     const frames = framesFor(root, currentFiles.map((f) => f.file), attachments) ?? { attachments: [], previews: [] };
@@ -642,6 +662,7 @@ export function Composer({ send, handle }: { send: (msg: ClientMessage) => void 
     const chat = root.stores.chat.getState();
     const source = dictated ? "voice-dictate" : "typed";
     const requestId = chatRequestAck ? crypto.randomUUID() : undefined;
+    if (requestId) noteTurnSend(root.stores, requestId, sentAt);
     // A send while the session is busy is a follow-up the host queues. On a
     // host that reports its queue it waits as a pending pill, not in the
     // chat, and enters the transcript when its own turn starts (#1002).
@@ -755,7 +776,16 @@ export function Composer({ send, handle }: { send: (msg: ClientMessage) => void 
    * host acknowledges the save that creates it: that save is the slot's
    * reservation, and a full chat refuses it with nothing sent.
    */
-  function submitSnapshot(text: string, hasAttachments: boolean) {
+  /**
+   * A Send's snapshot the host has not acknowledged yet, a Send again replacement among them, or a
+   * delete of the draft still out: the next message waits, whichever path would send it (#4567).
+   */
+  function waitsForLastMessage(d: ComposerDraft): boolean {
+    return root.stores.drafts.getState().deletingDrafts[d.draftId] === true
+      || draftSnapshots(d).some((x) => !d.host?.snapshots?.some((h) => h.snapshotId === x.snapshotId));
+  }
+
+  function submitSnapshot(text: string, hasAttachments: boolean, sentAt: number) {
     const store = root.stores.drafts.getState();
     if (outgoingFull) {
       setEffortNotice("");
@@ -767,14 +797,24 @@ export function Composer({ send, handle }: { send: (msg: ClientMessage) => void 
     const current = store.drafts[draftId];
     if (current && draftFilesOf(current).some((f) => f.lineage !== current.draftId)) { setEffortNotice("Your draft is kept. Remove the files marked not attached, or choose them again, before sending."); return; }
     if (current?.conflict) { setEffortNotice("Your draft is kept. Choose which version to keep before sending."); return; }
-    if (current?.failure && current.failure.kind !== "unsaved") { setEffortNotice("Your draft is kept. Its files couldn't be saved with it; remove one and try again."); return; }
+    // A refused save does not hold Send: the send is the next edit, saved again (#4566).
+    if (current?.failure && current.failure.kind !== "unsaved" && current.failure.kind !== "refused") { setEffortNotice("Your draft is kept. Its files couldn't be saved with it; remove one and try again."); return; }
     // A typed answer to a pending question is still an answer, never a message (D38 §1).
     if (text && !hasAttachments && takeComposerTextAsAnswer(root.stores.chat.getState(), sessionId, text, (answer) =>
       void root.answers.submit(answer).then((result) => { if (result === "refused") root.stores.chat.getState().requestComposerInsert(text); }))) {
       setInput(""); endReview(); return;
     }
+    // An answer goes on its own queue and waits for no draft save; a message does (#4567).
+    // One snapshot is created at a time (#4567): text typed while the last
+    // one's save is out stays here until the host has it, then sends.
+    // Whatever the last save's answer, a second snapshot never goes out beside it (#4567).
+    // A Send again replacement counts too, and so does a delete of the draft still out.
+    if (current && waitsForLastMessage(current)) {
+      setEffortNotice("Your draft is kept. Send waits until your last message is saved."); return;
+    }
     if (text) setLastPrompt(text);
     const requestId = crypto.randomUUID();
+    noteTurnSend(root.stores, requestId, sentAt);
     const pending = own.filter(queuedPending);
     const files = current ? bindableFiles(current) : [];
     const message: Extract<ClientMessage, { type: "chat_message" }> = {
@@ -814,7 +854,8 @@ export function Composer({ send, handle }: { send: (msg: ClientMessage) => void 
     if (d && draftFilesOf(d).some((f) => f.lineage !== d.draftId)) return { blocked: "Your draft is kept. Remove the files marked not attached, or choose them again, before sending." };
     if (queued.some(queuedPending)) return { pending: true };
     if (!d || draftFilesOf(d).length === 0) return {};
-    if (d.failure && d.failure.kind !== "unsaved") return { blocked: "Your draft is kept. Its files couldn't be saved with it; remove one and try again." };
+    if (d.failure?.kind === "refused" && d.failure.edit === d.edit) return { blocked: "Your draft is kept. The brain refused to save it; change it and try again." };
+    if (d.failure && d.failure.kind !== "unsaved" && d.failure.kind !== "refused") return { blocked: "Your draft is kept. Its files couldn't be saved with it; remove one and try again." };
     if (d.conflict) return { blocked: "Your draft is kept. Choose which version to keep before sending its files." };
     // Sent only from an acknowledged revision: the message names it.
     if (!(d.host !== null && d.host.edit === d.edit)) return { pending: true };
@@ -976,7 +1017,7 @@ export function Composer({ send, handle }: { send: (msg: ClientMessage) => void 
     focusMic();
   }
   // The notice answers one hold; it goes once the mic does something else.
-  useEffect(() => { if (voiceMode !== "idle" || conversation.active) setLiveNotice(false); }, [voiceMode, conversation.active]);
+  useEffect(() => { if (voiceMode !== "idle" || conversationActive) setLiveNotice(false); }, [voiceMode, conversationActive]);
   useEffect(() => {
     if (!liveNotice) return;
     const ok = [...frameRef.current?.querySelectorAll<HTMLElement>("[data-live-notice] button") ?? []].find(b => b.textContent === "OK");
@@ -1039,7 +1080,7 @@ export function Composer({ send, handle }: { send: (msg: ClientMessage) => void 
 
   return (
     <>
-      {conversation.active ? <div className="px-2 md:px-6"><ConversationField backend={[displayProviderLabel, displayProvider?.backendId, displayProvider?.vendor].filter(Boolean).join(" · ")} onLeave={focusMicOrField} /></div> : <div className="px-4 pt-2 pb-4 md:px-6 md:pb-6">
+      {conversationActive ? <div className="px-2 md:px-6"><ConversationField backend={[displayProviderLabel, displayProvider?.backendId, displayProvider?.vendor].filter(Boolean).join(" · ")} onLeave={focusMicOrField} /></div> : <div className="px-4 pt-2 pb-4 md:px-6 md:pb-6">
         {/* Says where a taken suggestion went, since focus moves with it. */}
         <div className="sr-only" aria-live="polite" data-composer-notice="">
           {insertNotice}
@@ -1116,7 +1157,7 @@ export function Composer({ send, handle }: { send: (msg: ClientMessage) => void 
                   : "Connecting..."
               : root.config.composerPlaceholder
           }
-          hint={localPhase === "recording" ? "Recording on this device" : heldSend ? heldHint() : localSaveFailed ? LOCAL_SAVE_FAILED : followUpHint ? `${followUpHint} · ${finePointer ? "esc or " : ""}the stop button ends the run` : undefined}
+          hint={localPhase === "recording" ? "Recording on this device" : heldSend ? heldHint() : localSaveFailed ? LOCAL_SAVE_FAILED : unattachedVersion ? UNATTACHED_HINT : followUpHint ? `${followUpHint} · ${finePointer ? "esc or " : ""}the stop button ends the run` : undefined}
           blockedWhy={
             wsStatus === "connected" && outgoingFull !== null && restorePhase === null && !sessionProfile.saving && !sessionProfile.awaitingDraftFacts ? `${outgoingFull.limit} messages waiting · your text stays here`
               : wsStatus === "connected" && sessionProfile.saving ? "saving this chat profile · your draft is kept"
@@ -1184,7 +1225,7 @@ export function Composer({ send, handle }: { send: (msg: ClientMessage) => void 
           frameRef={frameRef}
           providerMenuRef={providerMenuRef}
           onChange={(value) => {
-            if (capturing || creatingSnapshot) return;
+            if (capturing) return;
             setInput(value);
             setPaletteDismissed(false);
             setPaletteIndex(0);
@@ -1244,4 +1285,4 @@ export function Composer({ send, handle }: { send: (msg: ClientMessage) => void 
       <ConversationUnassigned onReview={() => queueMicrotask(focusField)} />
     </>
   );
-}
+});

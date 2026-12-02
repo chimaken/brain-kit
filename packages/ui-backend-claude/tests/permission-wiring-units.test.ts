@@ -159,6 +159,31 @@ describe("admissions, refusals and the collector's last check", () => {
     expect(allowed, "CLAUDE_CALLBACK_ALLOW_IS_CHECKED").toEqual(["oar-1"]);
   });
 
+  test("a callback allow whose safety goes stale during the wait after its dispatch ticket is denied and refused", async () => {
+    // The final admission validates again after the last pending wait (#4767).
+    // The ticket's commit does not validate, so only that check can refuse.
+    const log: string[] = [];
+    let armed = false, stale = false;
+    const admissionSafety = {
+      read: () => ({ evidenceRevision: "1", trustRevision: "1", authorityEpoch: "1", scope: "ithaca", policyHash: null, restricted: false, recordingAvailable: true, authorityCurrent: !stale }),
+      *pendingRecording() { if (!armed) return; armed = false; yield Promise.resolve().then(() => { stale = true; log.push("stale"); }); },
+      subscribe: () => () => {},
+    };
+    const live = new AbortController();
+    const { canUseTool } = createPermissionWiring({
+      req: { prompt: "Count the suitors in the hall", signal: live.signal,
+        bridge: { emit: () => {}, requestPermission: async () => ({ behavior: "allow" }), admissionSafety,
+          inputSafety: { ready: async () => {}, begin: async () => {}, result: async () => {},
+            refused: async (id: string, denied?: boolean) => { log.push(`refused ${id} ${denied}`); },
+            prepareDispatch: async (id: string) => { log.push(`prepare ${id}`); armed = true; return { commit: () => { log.push("commit"); }, cancel: async () => { log.push("cancel"); } }; } } } } as never,
+      allowedTools: ["Read"], confirmPatterns: [], brainPath: "/srv/odysseus-brain",
+      turnLock: { acquireForTool: async () => ({ ok: true }), releaseForTool() {} } as never, childEnv: {}, log: () => {},
+    });
+    const answer = await canUseTool!("Glob", { pattern: "ithaca/*.md" }, { toolUseID: "oar-1", signal: live.signal } as never);
+    expect(answer, "CLAUDE_STALE_AFTER_WAIT_IS_DENIED").toMatchObject({ behavior: "deny", message: expect.stringContaining("Safety or authority changed") });
+    expect(log, "CLAUDE_STALE_AFTER_WAIT_IS_REFUSED").toEqual(["prepare oar-1", "stale", "cancel", "refused oar-1 true"]);
+  });
+
   test("a callback allow the collector's check refuses is denied instead", async () => {
     const live = new AbortController();
     const { canUseTool, refused, released } = wiring(live.signal, "oar-1");
@@ -222,4 +247,33 @@ describe("native edit versions", () => {
     const literal = replaceAll ? originalFile.split("Penelope").join(newString) : `${newString} weaves. Penelope waits.\n`;
     expect(remembered).toEqual([["loom.md", createHash("sha256").update(literal, "utf8").digest("hex")]]);
   });
+});
+
+test.each([false,true])("inspection commands run before filesystem failures receive remedies (autonomous=%s)", async autonomous => {
+  const {ctx}=contextFor({allowedTools:["Bash"]});
+  ctx.req.workerSandbox={brain:"/srv/odysseus-brain",profile:"governed",restricted:false,scratchAliasesRemoved:[],areas:[{name:"workspaces",rel:"workspaces",mount:{writable:false,readOnlyPath:"/srv/odysseus-brain/workspaces",reason:"inspection"}}]};
+  if(autonomous)ctx.req.autonomous={origin:"autonomous",persistence:"none",allowedTools:["Bash"],systemPromptAppend:""};
+  const {hooks}=createPermissionWiring({req:ctx.req,allowedTools:["Bash"],confirmPatterns:[],brainPath:"/srv/odysseus-brain",turnLock:{acquireForTool:async()=>({ok:true}),releaseForTool(){}} as never,childEnv:{},log(){}});
+  const post=hooks!.PostToolUseFailure!.flatMap(group=>group.hooks).at(-1)!;
+  for(const command of ["npm install --dry-run","bun test","npm help install","npm ls build","npm install","npm i","npm ci","npm clean-install","mkdir workspaces/ithaca/build","mkdir -p workspaces/ithaca/build","git add raft.md","pnpm add ithaca","yarn run build","bun run build"]){
+    const tool_input={command:`cd workspaces/ithaca && ${command}`};
+    expect(await enforcementHookFor(ctx)(...hookCall("Bash",tool_input)),`EXECUTION_REACHES_KERNEL_${command}`).toEqual({continue:true});
+    const failure={hook_event_name:"PostToolUseFailure",tool_name:"Bash",tool_input,tool_use_id:"oar-1",cwd:"/srv/odysseus-brain",error:"EROFS: Read-only file system, open '/srv/odysseus-brain/workspaces/ithaca/package-lock.json'"};
+    const answer=await post(failure as never,undefined,{signal:new AbortController().signal});
+    expect(JSON.stringify(answer),`FAILED_CHECKOUT_NAMES_REMEDIES_${command}`).toContain("switch on code changes for this session");
+    expect(JSON.stringify(answer)).toContain("managed worktree");
+    expect(await post({...failure,error:"test assertion failed"} as never,undefined,{signal:new AbortController().signal}),"ORDINARY_TEST_FAILURE_HAS_NO_PERMISSION_NOTE").toEqual({continue:true});
+  }
+  expect(JSON.stringify(await post({hook_event_name:"PostToolUseFailure",tool_name:"Bash",tool_use_id:"npm",tool_input:{command:"npm ci"},error:"npm error code EROFS\nnpm error path /srv/odysseus-brain/workspaces/ithaca/package-lock.json"} as never,undefined,{signal:new AbortController().signal})),"NPM_DIAGNOSTIC_PATH_HAS_PERMISSION_CONTEXT").toContain("switch on code changes for this session");
+  expect(JSON.stringify(await post({hook_event_name:"PostToolUseFailure",tool_name:"Bash",tool_use_id:"touch",tool_input:{command:"touch workspaces/ithaca/raft.md"},error:"touch: cannot touch '/srv/odysseus-brain/workspaces/ithaca/raft.md': Read-only file system"} as never,undefined,{signal:new AbortController().signal})),"TOUCH_DIAGNOSTIC_OWNS_THE_INSPECTED_DESTINATION").toContain("switch on code changes for this session");
+  for(const command of ["cat workspaces/ithaca/README.md > /tmp/readonly/raft.md","cd workspaces/ithaca && cat README.md > /tmp/readonly/raft.md","cd workspaces/ithaca && touch /tmp/readonly/raft.md"]){
+    expect(await post({hook_event_name:"PostToolUseFailure",tool_name:"Bash",tool_use_id:"outside",tool_input:{command},cwd:"/srv/odysseus-brain",error:"open '/srv/odysseus-brain/workspaces/ithaca/README.md'\n/bin/bash: /tmp/readonly/raft.md: Permission denied"} as never,undefined,{signal:new AbortController().signal}),"CHECKOUT_READ_CANNOT_ATTRIBUTE_AN_OUTSIDE_WRITE_FAILURE").toEqual({continue:true});
+  }
+  for(const [tool_name,tool_response] of [["Bash",{exitCode:1,stderr:"mkdir: cannot create directory '/outside/raft': Read-only file system"}],["Write",{isError:true,content:[{type:"text",text:"EROFS"}]}],["mcp__brain__brain_write",{isError:true,content:[{type:"text",text:JSON.stringify({ok:false,message:"workspaces/ is read-only"})}]}]] as const){
+    const result=await hooks!.PostToolUse!.flatMap(group=>group.hooks).at(-1)!({hook_event_name:"PostToolUse",tool_name,tool_use_id:"conditional",tool_input:{},tool_response} as never,undefined,{signal:new AbortController().signal});
+    expect(result,"CLAUDE_CONDITIONAL_ADVICE_COVERS_SHELL_FILE_AND_HOST_FAILURES").toMatchObject({hookSpecificOutput:{additionalContext:"If this write was under workspaces/, the checkout is read-only in this turn: switch on code changes for this session (applies from the next message) or use a managed worktree."}});
+  }
+  const success=hooks!.PostToolUse!.flatMap(group=>group.hooks).at(-1)!;
+  expect(await success({hook_event_name:"PostToolUse",tool_name:"Bash",tool_use_id:"oar-1",tool_input:{command:"cd workspaces/ithaca && bun test"},tool_response:{stdout:"pass",exitCode:0}} as never,undefined,{signal:new AbortController().signal})).toEqual({continue:true});
+  expect(await post({hook_event_name:"PostToolUseFailure",tool_name:"Bash",tool_use_id:"oar-1",tool_input:{command:"cd /tmp/brain-reference/public/ithaca && npm install"},error:"EROFS: Read-only file system",cwd:"/srv/odysseus-brain"} as never,undefined,{signal:new AbortController().signal})).toMatchObject({hookSpecificOutput:{additionalContext:expect.stringContaining("managed worktree")}});
 });
