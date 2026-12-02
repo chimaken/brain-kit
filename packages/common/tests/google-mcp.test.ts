@@ -103,9 +103,10 @@ test("approval retries once with bound arguments, opaque state and the offered a
     inputResponses: { approval_choice: { action: "accept", content: { approval_choice: "ALLOW_TOOL_ALWAYS" } } } });
 });
 
-test("missing callback, decline, invented answer or malformed form ends before a retry", async () => {
+test("missing or failing callback, decline, invented answer or malformed form ends before a retry", async () => {
   const malformed = { ...prompt(), inputRequests: { ...prompt().inputRequests, loom: {} } };
-  for (const [form, approve] of [[prompt(), undefined], [prompt(), () => null], [prompt(), () => "NOT_OFFERED"],
+  const failing = () => { throw Error("The loom is unstrung"); };
+  for (const [form, approve] of [[prompt(), undefined], [prompt(), failing], [prompt(), () => null], [prompt(), () => "NOT_OFFERED"],
     [malformed, () => "ALLOW_ONCE"]] as const) {
     const { client, fake } = setup({ steps: { list_labels: [{ result: form }] } }, { approve });
     expect(await client.execute("gmail.labels.list", {})).toMatchObject(refusal("approval_denied"));
