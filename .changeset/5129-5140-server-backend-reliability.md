@@ -1,8 +1,8 @@
 ---
 "@schlessera/brain-ui-server": patch
 "@schlessera/brain-ui-sdk": patch
-"@schlessera/brain-ui-backend-claude": patch
-"@schlessera/brain-ui-backend-pi": patch
+"@schlessera/brain-backend-claude": patch
+"@schlessera/brain-backend-pi": patch
 ---
 
 Harden `ui-server` SQLite write-worker isolation, safety consistency, shutdown draining, and asynchronous turn-worker termination:
