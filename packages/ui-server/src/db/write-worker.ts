@@ -511,6 +511,8 @@ const appObservers = new WeakMap<Database, AppWriteObserver>();
 let everyAppObserver: AppWriteObserver | undefined;
 /** `createApp` marks its database while it boots, then once it serves. */
 export function markAppPhase(db: Database, phase: "boot" | "serving"): void { appPhases.set(db, phase); }
+/** Current lifecycle phase recorded for `db` (`"boot"`, `"serving"`, or `"standalone"`). */
+export function appWritePhase(db: Database): "boot" | "serving" | "standalone" { return appPhases.get(db) ?? "standalone"; }
 /** Observes `db`'s app-connection writes, or every database's with `"every"`; `undefined` stops. */
 export function observeAppWrites(target: Database | "every", observer: AppWriteObserver | undefined): void {
   if (target === "every") everyAppObserver = observer;

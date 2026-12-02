@@ -1,7 +1,7 @@
 /** Serialized host-only collection ledger and committed verdict projection. */
 import type { Database } from "bun:sqlite";
 import { readSnapshot } from "../db/write-worker.js";
-import { safetyQueue } from "./safety-queue.js";
+import { safetyQueue, type SafetyLocalRecoveryState } from "./safety-queue.js";
 import { assertLive,ChatRetiredError } from "../ws/chat-lifecycle.js";
 import { occurrence, OccurrenceSchema, type Occurrence } from "./occurrence.js";
 import type { GovernanceEventRow } from "./events.js";
@@ -893,8 +893,21 @@ export function safetyRecordingStatus(db:Database):SafetyRecordingStatus {
  * that latch was set, failed or not, or begun restricted under an earlier
  * latch, and must end first (#3812).
  */
-export function recoverSafetyRecording(db:Database,options:{trigger?:SafetyRecoveryTrigger;actor?:string}={}):SafetyRecovery {
- const local=safetyQueue(db),trigger=options.trigger??"owner",actor=options.actor??"host",at=Date.now();
+export function recoverSafetyRecording(
+ db:Database,
+ options:{trigger?:SafetyRecoveryTrigger;actor?:string;localState?:SafetyLocalRecoveryState;log?:boolean}={},
+):SafetyRecovery {
+ const ownedLocal=options.localState?null:safetyQueue(db);
+ const local=options.localState??{
+  failed:ownedLocal!.failed,
+  latchRevision:ownedLocal!.latchRevision,
+  lostTurns:[...ownedLocal!.lostTurns],
+  unscopedLoss:ownedLocal!.unscopedLoss,
+  lossCause:ownedLocal!.lossCause,
+  pendingTurns:[...ownedLocal!.pending].map(p=>p.turnId),
+  inflight:ownedLocal!.inflight,
+ };
+ const trigger=options.trigger??"owner",actor=options.actor??"host",at=Date.now();
  const automatic=trigger==="automatic";
  // The earliest latch still set, durable or in process. A producer begun
  // restricted under an earlier, recovered latch predates this one.
@@ -905,7 +918,7 @@ export function recoverSafetyRecording(db:Database,options:{trigger?:SafetyRecov
  };
  const begunRestricted=(c:{restricted_begin:number;start_revision:string}|null,latch:bigint|null)=>!!c?.restricted_begin&&(latch===null||BigInt(c.start_revision)>latch);
  const collectionOf=(turnId:string|null)=>turnId===null?null:one<{restricted_begin:number;start_revision:string}|null>(db,"SELECT restricted_begin,start_revision FROM safety_collections WHERE turn_id=?",turnId);
- if(automatic?(()=>{const latch=since();return [...local.pending].some(p=>!begunRestricted(collectionOf(p.turnId),latch));})():(local.pending.size||local.inflight))
+ if(automatic?(()=>{const latch=since();return local.pendingTurns.some(turnId=>!begunRestricted(collectionOf(turnId),latch));})():(local.pendingTurns.length||local.inflight))
   throw new SafetyUnavailable("Stop all safety producers before recovery");
  let cause:SafetyLatchCause|null=null,gapped=0,recovered=false;
  db.transaction(()=>{
@@ -941,10 +954,12 @@ export function recoverSafetyRecording(db:Database,options:{trigger?:SafetyRecov
   advance(db);recovered=true;
  }).immediate();
  if(recovered){
-  local.failed=false;local.latchRevision=null;local.lostTurns.clear();local.unscopedLoss=false;local.lossCause=null;
-  const c=cause as SafetyLatchCause|null;
-  logSafetyRecording("safety recording recovered for the brain",{"safety.scope":"brain","safety.trigger":trigger,"safety.actor":actor,"safety.gapped":gapped,
-   "safety.reason":c?.reason??null,"safety.site":c?.site??null,"error.class":c?.errorClass??null,"error.message":c?.message??null});
+  if(ownedLocal){ownedLocal.failed=false;ownedLocal.latchRevision=null;ownedLocal.lostTurns.clear();ownedLocal.unscopedLoss=false;ownedLocal.lossCause=null;}
+  if(options.log!==false){
+   const c=cause as SafetyLatchCause|null;
+   logSafetyRecording("safety recording recovered for the brain",{"safety.scope":"brain","safety.trigger":trigger,"safety.actor":actor,"safety.gapped":gapped,
+    "safety.reason":c?.reason??null,"safety.site":c?.site??null,"error.class":c?.errorClass??null,"error.message":c?.message??null});
+  }
  }
  return {recovered,trigger,actor,at,gapped,cause};
 }
