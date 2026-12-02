@@ -162,7 +162,7 @@ grants authority nor guarantees every effect can be undone).
   │  2026-07-28 request layer: per-request _meta with the     │
   │    elicitation capability, mirrored MCP-* headers         │
   │  bearer access token from the host credential             │
-  │  approval retry; HTTP 401 invalid_token → revoked         │
+  │  approval retry; HTTP 401 invalid_token → credential      │
   │  strict codecs over structuredContent                     │
   └───────────────┬───────────────────────────────────────────┘
                   │ Streamable HTTP from the host process
@@ -373,15 +373,17 @@ google:
   has not thereby allowed a local agent to do them. Default `deny`. It admits
   only where the operation's effective mode is also `allow`, because `ask`
   refuses in a terminal.
-- **Search results are filtered on per-thread labels.** A search hit carries
-  label ids, but whether they are the union over the thread's messages is not
-  yet checked (§8). Until a check shows it, the transport reads each hit's
-  thread and filters on the union of its messages' label ids: `hidden_labels`
-  costs one thread read per hit, at most 25 a page, and a page with more hits
-  than it asked for is refused before any read. Each of those reads may ask for
-  Google's approval like any thread read (§8). While a label is hidden, a hit is
-  omitted after a target-dependent failure of its thread read, a denied approval
-  included. An unavailable account or rate limiting fails the page (#4553).
+- **Search results are filtered on per-thread labels.** A search hit lists at
+  most five of its thread's messages and no thread-level labels (Google's
+  `search_threads` reference), so it cannot establish the thread's labels. The
+  transport reads each hit's thread and filters on the union of its messages'
+  label ids; a read returning fewer messages than the thread reports leaves the
+  labels unknown (§8, SQ4). `hidden_labels` costs one thread read per hit, at
+  most 25 a page, and a page with more hits than it asked for is refused before
+  any read. Each of those reads may ask for Google's approval like any thread
+  read (§8). While a label is hidden, a hit is omitted after a target-dependent
+  failure of its thread read, a denied approval included. An unavailable account
+  or rate limiting fails the page (#4553).
 
 ## 6. Deciding a call
 
@@ -677,8 +679,10 @@ above that line and did not change with the transport.
   identity (§14).
 - **Revocation** (SQ10). After access is revoked, a call gets HTTP 401 with a
   bearer challenge naming `invalid_token`. The 401's body is a JSON-RPC result,
-  not an error. The transport reports revoked access from the status and the
-  header, and never decodes a 401's body as a tool result.
+  not an error. The same challenge also answers an expired token (RFC 6750,
+  §3.1), so the transport hands it to the credential and never decodes a 401's
+  body as a tool result. The credential refreshes: a refused refresh is revoked
+  access, and a granted one lets a read retry once.
 
 ### Containment
 
@@ -874,11 +878,11 @@ says which chats were kept and that they still hold Google data. Notes normally
 hold L3 material and stay. A whole mail body enters a note only on the owner's
 explicit request and card approval, and it stays in git history.
 
-**Revocation.** When a refresh is refused because access was revoked, or a call
-gets HTTP 401 with `invalid_token` (§8), the account is restricted at once: no
-Google calls, and its state is kept. The purge runs only after the owner confirms
-it. The cause shows in `brain google status`, survives a restart, and clears on
-reconnect.
+**Revocation.** When a refresh is refused because access was revoked, including
+the refresh a call's HTTP 401 with `invalid_token` sets off (§8), the account is
+restricted at once: no Google calls, and its state is kept. The purge runs only
+after the owner confirms it. The cause shows in `brain google status`, survives
+a restart, and clears on reconnect.
 
 What each store keeps. The rows marked *ruled* restate ruling 7; the rest are
 the 2026-11-30 plan's defaults, open in §14.
@@ -921,8 +925,9 @@ Keyless, offline and deterministic.
   test; only allow-listed tools are called; a catalog mismatch disables only its
   operations; the live catalog never reaches disk or a log; an approval request
   is retried once with its `requestState` unchanged, and with no callback is
-  declined with nothing retried; a 401 with `invalid_token` reports revoked
-  access and its body never reaches a codec; an aborted signal sends nothing.
+  declined with nothing retried; a 401 with `invalid_token` goes to the
+  credential, which reports revoked access only when its refresh is refused,
+  and its body never reaches a codec; an aborted signal sends nothing.
 - **Structured projection.** Every structured field validator, with mutation
   proof that a subject, name, address, snippet, raw calendar id or raw event id
   leaking into a structured result fails a test; a structured read records no

@@ -6,10 +6,6 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  contentGmailMessageResult, contentGmailThread, gmailLabelDirectory, structuredGmailDraft, structuredGmailLabels, structuredGmailMessageResult,
-  structuredGmailThread,
-} from "@schlessera/brain-common/internal/google-operations";
-import {
   decodeGogDraft, decodeGogLabels, decodeGogMessage, decodeGogSearchIds, decodeGogThread, GogShapeError, searchHitFromThread,
 } from "../src/google/gog/codecs.ts";
 import { decodeBase64Url, decodeHtmlEntities, htmlToText, unwrapGogUntrusted } from "../src/google/gog/payload.ts";
@@ -60,19 +56,12 @@ describe("thread", () => {
     });
   });
 
-  test("its records project through #4203's content view unchanged", () => {
-    const projected = contentGmailThread(decodeGogThread(fixture("thread-hall.json")), { labels: gmailLabelDirectory(decodeGogLabels(fixture("labels-list.json"))) });
-    expect(projected?.messages.map(message => message.message_id)).toEqual(["19a0c3d2e4f50601", "19a0c3d2e4f50602"]);
-    expect(projected?.messages[1]!.labels).toContainEqual({ id: "Label_12", name: "Ithaca/Household" });
-    expect(projected?.messages[1]!.untrusted.from).toBe("Telemachus <telemachus@example.com>");
-  });
 });
 
 describe("message, labels, search and raw draft", () => {
   test("a message read decodes from gog's message, and checks gog's flattened copies", () => {
     const message = decodeGogMessage(fixture("message-get.json"));
     expect(message).toMatchObject({ id: "19a0c3d2e4f50602", subject: "Re: Suitors at the hall", label_ids: ["INBOX", "UNREAD", "Label_12"] });
-    expect(structuredGmailMessageResult(message)?.message).toMatchObject({ message_id: "19a0c3d2e4f50602", unread: true, starred: false });
   });
 
   test("the label list, with counts absent from a list call", () => {
@@ -81,7 +70,6 @@ describe("message, labels, search and raw draft", () => {
       ["INBOX", "INBOX"], ["UNREAD", "UNREAD"], ["STARRED", "STARRED"], ["CATEGORY_PERSONAL", "CATEGORY_PERSONAL"], ["Label_12", "Ithaca/Household"],
     ]);
     expect(labels[4]).toMatchObject({ messages_total: null, threads_unread: null });
-    expect(structuredGmailLabels(labels).labels).toHaveLength(5);
     expect(decodeGogLabels({ labels: null })).toEqual([]);
   });
 
@@ -105,7 +93,6 @@ describe("message, labels, search and raw draft", () => {
       message: { id: "19a0c3d2e4f50800", thread_id: "19a0c3d2e4f50601", from: "Odysseus <odysseus@example.com>", to: "Penelope <penelope@example.com>",
         subject: "Re: Suitors at the hall", body_text: "I am on my way home. Keep weaving.\n", attachments: [], label_ids: ["DRAFT"] },
     });
-    expect(structuredGmailDraft(read.draft)?.message).toMatchObject({ message_id: "19a0c3d2e4f50800", has_attachment: false });
     expect(await decodeGogDraft({ draft: { id: "r-1234567890123456789" } })).toEqual({ draft: { id: "r-1234567890123456789", message: null }, raw: null, parsed: null });
   });
 });
@@ -185,10 +172,8 @@ describe("the shapes gog 0.48.1 emits (the live round)", () => {
     // gog's extracted link is content: it reaches neither the record nor any view built from it.
     const link = json.unsubscribe as string;
     expect(link).toStartWith("https://example.com/");
-    for (const shown of [message, structuredGmailMessageResult(message), contentGmailMessageResult(message)]) {
-      expect(JSON.stringify(shown)).not.toContain(link);
-      expect(JSON.stringify(shown)).not.toContain("herald/leave");
-    }
+    expect(JSON.stringify(message)).not.toContain(link);
+    expect(JSON.stringify(message)).not.toContain("herald/leave");
   });
 
   test("a nested multipart/mixed read with gog's attachment list: headers at every depth, the text from the inner alternative", () => {
@@ -210,7 +195,6 @@ describe("the shapes gog 0.48.1 emits (the live round)", () => {
       ["19a0c3d2e4f50c02", "", "Mother, the oarsmen are ready. We sail at dusk.\n"],
     ]);
     expect(searchHitFromThread(thread)).toMatchObject({ message_count: 2, label_ids: ["SENT", "INBOX", "UNREAD"], subject: "", from: "Telemachus <telemachus@example.com>" });
-    expect(structuredGmailThread(thread)?.messages.map(message => message.unread)).toEqual([false, true]);
   });
 
   test("a search page from the full form carries its known keys, each with its type", () => {

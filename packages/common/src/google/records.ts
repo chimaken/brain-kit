@@ -2,19 +2,15 @@
  * The normalised records a Google transport produces (plan §3, §8): what a
  * codec has validated out of the transport's output, before any projection.
  *
- * Transport-neutral. The gog codecs (#4205) build them from gog's JSON, and a
- * direct REST implementation would build the same records from Gmail v1
- * responses. A record holds everything either view needs, so it is never
- * shown as it is: the host projects it with `projection.ts`, which decides
- * what a structured or a content result may carry. Every string here that a
- * third party could have written (headers, snippets, bodies, attachment
- * names) is untrusted.
+ * The legacy gog transport still returns these records. The Workspace MCP
+ * transport returns its own decoded shapes, consumed by `projection.ts`.
+ * In both transports, headers, snippets, bodies and attachment names are
+ * untrusted.
  *
  * Shapes the codec must already have checked: `id`, `thread_id` and
  * `label_ids` are the strings Gmail returned; `internal_date` is RFC 3339 in
  * UTC, converted from Gmail's millisecond `internalDate`; `size_estimate` is
- * Gmail's estimate in bytes. The projections validate them again and drop
- * what fails.
+ * Gmail's estimate in bytes.
  */
 
 /** One attachment's metadata. Inbound attachments are metadata only (Q14). */

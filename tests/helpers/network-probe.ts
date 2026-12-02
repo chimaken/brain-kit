@@ -8,7 +8,11 @@ const external = "https://escape.example.invalid/data";
 const client = () => new ScrapeClient({ respectRobots: false, defaultDelayMs: 0 });
 
 export async function runProbe(scenario: string): Promise<void> {
-  if (scenario === "net-connect") {
+  if (scenario === "google-endpoints") {
+    for (const url of ["https://gmailmcp.googleapis.com/mcp/v1", "https://calendarmcp.googleapis.com/mcp/v1", "https://oauth2.googleapis.com/token"]) {
+      await fetch(url).catch(() => {});
+    }
+  } else if (scenario === "net-connect") {
     const server = net.createServer(socket => socket.end("Ithaca"));
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const port = (server.address() as net.AddressInfo).port;

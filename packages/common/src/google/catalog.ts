@@ -139,12 +139,13 @@ export const GMAIL_LIMITS = Object.freeze({
  * a write that timed out or lost its answer and may have happened; it is
  * never retried. `approval_declined`, `forbidden`, `rate_limited` and
  * `upstream_error` follow the host GitHub tools for a declined or edited
- * card and gog's exit codes 6, 7 and 8 (plan §8).
+ * card and gog's exit codes 6, 7 and 8 (plan §8). `approval_denied` is
+ * Google's own approval request, denied or left unanswered (plan §6, §8).
  */
 export const GOOGLE_ERROR_CODES = [
   "invalid_input", "unavailable", "policy_denied", "approval_declined", "not_found", "forbidden", "rate_limited",
   "upstream_error", "draft_not_displayable", "draft_locked", "recording_unavailable", "transport_incompatible",
-  "outcome_unknown",
+  "outcome_unknown", "approval_denied",
 ] as const;
 export type GoogleErrorCode = typeof GOOGLE_ERROR_CODES[number];
 

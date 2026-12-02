@@ -101,6 +101,11 @@
       "types": "./dist/google/gog/index.d.ts",
       "default": "./dist/google/gog/index.js"
     },
+    "./internal/google-mcp": {
+      "bun": "./src/google/mcp/index.ts",
+      "types": "./dist/google/mcp/index.d.ts",
+      "default": "./dist/google/mcp/index.js"
+    },
     "./internal/claude-subscription": {
       "bun": "./src/claude-subscription.ts",
       "types": "./dist/claude-subscription.d.ts",
