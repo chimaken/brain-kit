@@ -163,7 +163,7 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
   /** Inspections in the order they started, and the latest-started one that has published its result. */
   let inspections = 0;
   let published = 0;
-  let latest: GoogleAvailabilityStatus | undefined;
+  let latest: { status: GoogleAvailabilityStatus; record?: GoogleTokenRecord } | undefined;
 
   function tell(message: string, report: GoogleCredentialReport) {
     try { options.report?.(message, report); } catch { /* A failing log never changes the answer. */ }
@@ -188,17 +188,22 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
    * inspection before calling, so before its first await ({@link note}).
    */
   async function inspect(): Promise<{ status: GoogleAvailabilityStatus; record?: GoogleTokenRecord }> {
-    const blank = { home: { path: env.home ?? null, check: null }, token: null, account: null, scopes: null, connectedAt: null, revoked: session.revoked() };
+    // Built where it is used, so nothing in it predates the awaited read below.
+    const blank = () => ({ home: { path: env.home ?? null, check: null }, token: null, account: null, scopes: null, connectedAt: null, revoked: session.revoked() });
     const opened = gate();
-    if (!opened.ok) return { status: { ...blank, state: "unavailable", reason: opened.reason, detail: opened.detail, home: { path: env.home ?? null, check: opened.check } } };
+    if (!opened.ok) return { status: { ...blank(), state: "unavailable", reason: opened.reason, detail: opened.detail, home: { path: env.home ?? null, check: opened.check } } };
     const read = await reader.read(opened.home, opened.key);
+    // The read awaited a decryption: the home is checked again, and a home
+    // that failed meanwhile answers its failure and hands out no record.
+    const still = gate();
+    if (!still.ok) return { status: { ...blank(), state: "unavailable", reason: still.reason, detail: still.detail, home: { path: env.home ?? null, check: still.check } } };
     const home = { path: env.home ?? null, check: "ok" as const };
     if (!read.ok) {
       const reason: GoogleTokenReadFailure = read.reason;
-      return { status: { ...blank, home, state: "unavailable", reason, detail: DETAILS[reason], token: { present: reason !== "token_missing", opens: false } } };
+      return { status: { ...blank(), home, state: "unavailable", reason, detail: DETAILS[reason], token: { present: reason !== "token_missing", opens: false } } };
     }
     const { record } = read;
-    const known = { ...blank, home, token: { present: true, opens: true }, account: { email: record.account.email, subject: record.account.subject ?? null },
+    const known = { ...blank(), home, token: { present: true, opens: true }, account: { email: record.account.email, subject: record.account.subject ?? null },
       scopes: [...record.scopes], connectedAt: record.connectedAt, revoked: session.revoked(record) };
     if (known.revoked) return { status: { ...known, state: "unavailable", reason: "revoked", detail: DETAILS.revoked }, record };
     return { status: { ...known, state: "available", reason: null, detail: null }, record };
@@ -206,21 +211,23 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
 
   /**
    * Publishes an inspection's result: logged once per change, and the state
-   * `status()` answers. An inspection that started before one that has
-   * already published is obsolete (it may still have been decrypting a file
-   * since deleted), so it publishes nothing and answers the newer state.
+   * (and record) `status()` and the session get. An inspection that started
+   * before one that has already published is obsolete (it may still have
+   * been decrypting a file since deleted), so it publishes nothing and
+   * answers the newer state and record instead of its own.
    */
-  function note(status: GoogleAvailabilityStatus, order: number): GoogleAvailabilityStatus {
+  function note(found: { status: GoogleAvailabilityStatus; record?: GoogleTokenRecord }, order: number): { status: GoogleAvailabilityStatus; record?: GoogleTokenRecord } {
     if (order < published && latest) return latest;
     published = order;
-    latest = status;
+    latest = found;
+    const { status } = found;
     const key = status.state === "available" ? "available" : status.reason!;
     if (reported !== key) {
       reported = key;
       tell(status.state === "available" ? "Google is available on this host." : `Google is unavailable on this host (${status.reason}): ${status.detail}`,
         { severity: status.state === "available" ? "INFO" : "WARN", state: status.state, reason: status.reason });
     }
-    return status;
+    return found;
   }
 
   function event(happened: GoogleTokenEvent) {
@@ -247,10 +254,10 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
 
   const session = createGoogleTokenSession({
     // The access path reports what it finds as `status()` does, through the same once-per-change line.
+    // An obsolete inspection never hands the session its record: `note` answers the newer state instead.
     load: async () => {
       const order = ++inspections;
-      const found = await inspect();
-      note(found.status, order);
+      const found = note(await inspect(), order);
       return found.record ? { ok: true, record: found.record } : { ok: false, reason: found.status.reason ?? "probe_failed" };
     },
     ...(options.fetch ? { fetch: options.fetch } : {}),
@@ -266,13 +273,13 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
     onInvalidToken: signal => session.onInvalidToken(signal),
     async status() {
       const order = ++inspections;
-      let status: GoogleAvailabilityStatus;
-      try { status = (await inspect()).status; }
+      let found: { status: GoogleAvailabilityStatus; record?: GoogleTokenRecord };
+      try { found = await inspect(); }
       catch {
-        status = { state: "unavailable", reason: "probe_failed", detail: PROBE_FAILED, home: { path: env.home ?? null, check: null }, token: null,
-          account: null, scopes: null, connectedAt: null, revoked: session.revoked() };
+        found = { status: { state: "unavailable", reason: "probe_failed", detail: PROBE_FAILED, home: { path: env.home ?? null, check: null }, token: null,
+          account: null, scopes: null, connectedAt: null, revoked: session.revoked() } };
       }
-      return note(status, order);
+      return note(found, order).status;
     },
   };
 }

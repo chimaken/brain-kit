@@ -14,10 +14,14 @@
  *
  * A read follows no link and blocks on nothing: a link, a FIFO or anything
  * that is not a regular file of at most 64 KiB is `token_malformed`. Reading
- * never throws.
+ * never throws. Decryption is awaited, so the file is looked at again after
+ * it: an answer is returned or cached only when the file kept its identity
+ * (device, inode, size, modification and change time) across it. A file
+ * that changed is read again, at most three times in all before the answer
+ * is `token_unreadable`; a file that vanished is `token_missing`.
  */
 import { randomBytes } from "node:crypto";
-import { closeSync, constants, fchmodSync, fstatSync, fsyncSync, openSync, readSync, renameSync, unlinkSync, writeSync } from "node:fs";
+import { closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, openSync, readSync, renameSync, unlinkSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { GOOGLE_TOKEN_FILE, openGoogleToken, sealGoogleToken, type GoogleTokenOpenFailure, type GoogleTokenRecord } from "./envelope.js";
 
@@ -28,6 +32,8 @@ export const GOOGLE_TOKEN_FILE_MAX_BYTES = 64 * 1024;
 const O_CLOEXEC = process.platform === "linux" ? 0o2000000 : 0;
 
 export type GoogleTokenReadFailure = GoogleTokenOpenFailure | "token_missing" | "token_unreadable";
+/** Reads of a file that keeps changing while it is decrypted, before the read gives up. */
+export const GOOGLE_TOKEN_READ_ATTEMPTS = 3;
 export type GoogleTokenRead = { ok: true; record: GoogleTokenRecord } | { ok: false; reason: GoogleTokenReadFailure };
 
 export interface GoogleTokenReader {
@@ -41,43 +47,77 @@ export interface GoogleTokenReader {
 
 const errorCode = (error: unknown) => (error as { code?: unknown } | null)?.code;
 
+type Identity = string;
+const identityOf = (stats: { dev: bigint; ino: bigint; size: bigint; mtimeNs: bigint; ctimeNs: bigint }): Identity =>
+  [stats.dev, stats.ino, stats.size, stats.mtimeNs, stats.ctimeNs].join(":");
+
+/**
+ * One synchronous look at the file: an answer (a failure, or the cached
+ * answer for the same file and key), or its bytes and the identity they came from.
+ */
+function take(path: string, key: string, last: { identity: Identity; key: string; answer: GoogleTokenRead } | undefined):
+  { answer: GoogleTokenRead } | { identity: Identity; text: string } {
+  let fd: number;
+  try { fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK | O_CLOEXEC); }
+  catch (error) {
+    const code = errorCode(error);
+    return { answer: { ok: false, reason: code === "ENOENT" ? "token_missing" : code === "ELOOP" ? "token_malformed" : "token_unreadable" } };
+  }
+  try {
+    const stats = fstatSync(fd, { bigint: true });
+    if (!stats.isFile() || stats.size > BigInt(GOOGLE_TOKEN_FILE_MAX_BYTES)) return { answer: { ok: false, reason: "token_malformed" } };
+    const identity = identityOf(stats);
+    if (last && last.identity === identity && last.key === key) return { answer: last.answer };
+    const buffer = Buffer.alloc(GOOGLE_TOKEN_FILE_MAX_BYTES + 1);
+    let size = 0;
+    try {
+      for (;;) {
+        const read = readSync(fd, buffer, size, buffer.length - size, null);
+        if (read === 0) break;
+        size += read;
+        if (size > GOOGLE_TOKEN_FILE_MAX_BYTES) return { answer: { ok: false, reason: "token_malformed" } };
+      }
+      try { return { identity, text: new TextDecoder("utf-8", { fatal: true }).decode(buffer.subarray(0, size)) }; }
+      catch { return { answer: { ok: false, reason: "token_malformed" } }; }
+    } finally {
+      buffer.fill(0);
+    }
+  } catch {
+    return { answer: { ok: false, reason: "token_unreadable" } };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** The identity at `path` now, not following a link; null when nothing is there; "unknown" when it cannot be looked at. */
+function identityAt(path: string): Identity | null | "unknown" {
+  try {
+    const stats = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+    return stats ? identityOf(stats) : null;
+  } catch {
+    return "unknown";
+  }
+}
+
 /** A reader that keeps the last file it opened, and its answer, in memory. */
 export function createGoogleTokenReader(): GoogleTokenReader {
-  let last: { identity: string; key: string; answer: GoogleTokenRead } | undefined;
+  let last: { identity: Identity; key: string; answer: GoogleTokenRead } | undefined;
   return {
     async read(home, key) {
-      let fd: number;
-      try { fd = openSync(join(home, GOOGLE_TOKEN_FILE), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK | O_CLOEXEC); }
-      catch (error) {
-        const code = errorCode(error);
-        return { ok: false, reason: code === "ENOENT" ? "token_missing" : code === "ELOOP" ? "token_malformed" : "token_unreadable" };
-      }
-      let text: string;
-      let identity: string;
-      try {
-        const stats = fstatSync(fd, { bigint: true });
-        if (!stats.isFile() || stats.size > BigInt(GOOGLE_TOKEN_FILE_MAX_BYTES)) return { ok: false, reason: "token_malformed" };
-        identity = [stats.dev, stats.ino, stats.size, stats.mtimeNs, stats.ctimeNs].join(":");
-        if (last && last.identity === identity && last.key === key) return last.answer;
-        const buffer = Buffer.alloc(GOOGLE_TOKEN_FILE_MAX_BYTES + 1);
-        let size = 0;
-        for (;;) {
-          const read = readSync(fd, buffer, size, buffer.length - size, null);
-          if (read === 0) break;
-          size += read;
-          if (size > GOOGLE_TOKEN_FILE_MAX_BYTES) return { ok: false, reason: "token_malformed" };
+      const path = join(home, GOOGLE_TOKEN_FILE);
+      for (let attempt = 0; attempt < GOOGLE_TOKEN_READ_ATTEMPTS; attempt++) {
+        const taken = take(path, key, last);
+        if ("answer" in taken) return taken.answer;
+        const answer = await openGoogleToken(taken.text, key);
+        // Decryption was awaited: only an answer for the file that is still there is kept.
+        const after = identityAt(path);
+        if (after === null) return { ok: false, reason: "token_missing" };
+        if (after === taken.identity) {
+          last = { identity: taken.identity, key, answer };
+          return answer;
         }
-        try { text = new TextDecoder("utf-8", { fatal: true }).decode(buffer.subarray(0, size)); }
-        catch { return { ok: false, reason: "token_malformed" }; }
-        finally { buffer.fill(0); }
-      } catch {
-        return { ok: false, reason: "token_unreadable" };
-      } finally {
-        closeSync(fd);
       }
-      const answer = await openGoogleToken(text, key);
-      last = { identity, key, answer };
-      return answer;
+      return { ok: false, reason: "token_unreadable" };
     },
   };
 }

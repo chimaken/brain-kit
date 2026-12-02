@@ -18,8 +18,9 @@ import {
   openGoogleToken, readGoogleTokenFile, refreshGoogleAccessToken, sealGoogleToken, writeGoogleTokenFile,
   type GoogleRefreshFailure, type GoogleTokenEvent, type GoogleTokenFetch, type GoogleTokenRecord,
 } from "@schlessera/brain-common/internal/google-token";
-// The write's test-only file-operations seam is not on the entry point.
-import type { GoogleTokenFileOperations } from "../src/google/token/file.js";
+// The write's test-only file-operations seam and the read's attempt bound are not on the entry point.
+import { GOOGLE_TOKEN_READ_ATTEMPTS, type GoogleTokenFileOperations } from "../src/google/token/file.js";
+import * as envelope from "../src/google/token/envelope.ts";
 import { fakeMcp } from "./support/google-mcp.js";
 
 const KEY = "penelope-weaves-by-day-unweaves-by-night-0123";
@@ -261,6 +262,37 @@ describe("google token: the file", () => {
       chmodSync(join(dir, GOOGLE_TOKEN_FILE), 0o000);
       expect(await readGoogleTokenFile(dir, KEY), "UNREADABLE").toEqual({ ok: false, reason: "token_unreadable" });
     }
+  });
+
+  test("google: a reader reads again when the file changes during decryption, gives up with token_unreadable after 3 changing attempts, and answers token_missing for a file that vanished", async () => {
+    const dir = home();
+    await writeGoogleTokenFile(dir, record(), KEY);
+    // Each decryption runs whatever the test queued for it first: a rewrite or a removal of the file.
+    const during: (() => Promise<void> | void)[] = [];
+    let decryptions = 0;
+    const real = envelope.openGoogleToken;
+    const spy = spyOn(envelope, "openGoogleToken").mockImplementation(async (...args: Parameters<typeof real>) => {
+      decryptions++;
+      await during.shift()?.();
+      return real(...args);
+    });
+    try {
+      let rewrites = 0;
+      const rewrite = () => writeGoogleTokenFile(dir, record({ refreshToken: `1//rewoven-${++rewrites}` }), KEY);
+      during.push(rewrite);
+      const reader = createGoogleTokenReader();
+      const changedOnce = await reader.read(dir, KEY);
+      expect([decryptions, changedOnce.ok && changedOnce.record.refreshToken], "CHANGED_ONCE_READ_AGAIN").toEqual([2, "1//rewoven-1"]);
+      // The answer whose file held still is the one kept: the next read decrypts nothing.
+      expect([(await reader.read(dir, KEY)).ok, decryptions], "HELD_ANSWER_CACHED").toEqual([true, 2]);
+      decryptions = 0;
+      during.push(rewrite, rewrite, rewrite, rewrite);
+      expect(await createGoogleTokenReader().read(dir, KEY), "KEEPS_CHANGING").toEqual({ ok: false, reason: "token_unreadable" });
+      expect([decryptions, GOOGLE_TOKEN_READ_ATTEMPTS], "GIVES_UP_AFTER_3_ATTEMPTS").toEqual([3, 3]);
+      during.length = 0;
+      during.push(() => rmSync(join(dir, GOOGLE_TOKEN_FILE)));
+      expect(await createGoogleTokenReader().read(dir, KEY), "VANISHED_DURING_DECRYPTION").toEqual({ ok: false, reason: "token_missing" });
+    } finally { spy.mockRestore(); }
   });
 
   test("google: a reader decrypts again only when the file or the key changed", async () => {

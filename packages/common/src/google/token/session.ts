@@ -129,6 +129,7 @@ export function createGoogleTokenSession(options: GoogleTokenSessionOptions): Go
     const loaded = await options.load();
     if (!loaded.ok) throw new GoogleTokenError(loaded.reason);
     if (signal?.aborted) throw new GoogleTokenError("cancelled");
+    // Everything below derives from what was just loaded, with no further await.
     const grant = grantOf(loaded.record);
     const previous = loadedGrant;
     loadedGrant = grant;
@@ -199,6 +200,9 @@ export function createGoogleTokenSession(options: GoogleTokenSessionOptions): Go
       if (refused.has(grant)) return true;
       cache.delete(grant);
       const outcome = await until(refresh(record, grant), signal);
+      // No token leaves here, so nothing needs the file again: false sends the
+      // transport back to `accessToken`, which reads it before returning one,
+      // and true or a throw only fails this call.
       if (outcome.ok) return false;
       if (outcome.reason === "revoked") return true;
       throw new GoogleTokenError(outcome.reason);

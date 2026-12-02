@@ -742,6 +742,86 @@ describe("google availability probe", () => {
     access.resolve();
     expect(await pending, "ACCESS_WHOSE_LOAD_WAS_OVERTAKEN").toBe("token_missing");
     expect(second.reports.map(line => line.report.reason ?? line.report.state), "ACCESS_PATH_LOG_ENDS_ON_THE_NEWER_STATE").toEqual(["token_missing"]);
+    // A change only the newer probe saw: the home was unsafe while it looked and repaired before the older one finished.
+    // The older inspection's own checks pass, so only the ordering keeps its "available" from overwriting the newer state.
+    await connect(f.home);
+    const passing = Promise.withResolvers<void>();
+    gates.push(passing);
+    const third = credential(f.home, f.homeLayout);
+    const olderProbe = third.google.status();
+    await untilCount(() => decryptions, 3);
+    chmodSync(f.home, 0o755);
+    expect(await third.google.status(), "NEWER_PROBE_SAW_THE_UNSAFE_HOME").toMatchObject({ reason: "home_mode" });
+    chmodSync(f.home, 0o700);
+    passing.resolve();
+    expect(await olderProbe, "OLDER_PROBE_ANSWERS_THE_NEWER_STATE_FOR_A_PASSING_CHANGE").toMatchObject({ state: "unavailable", reason: "home_mode" });
+    expect(third.reports.map(line => line.report.reason ?? line.report.state), "LOG_ENDS_ON_THE_NEWER_STATE_FOR_A_PASSING_CHANGE").toEqual(["home_mode"]);
+  });
+
+  /**
+   * A credential whose access-token cache is primed, its token file then
+   * rewritten with the same grant (a new file, so it is decrypted again),
+   * and an access call paused inside that decryption.
+   */
+  async function primedAndPaused(f: ReturnType<typeof layout>, ...more: (() => Response | Promise<Response>)[]) {
+    await connect(f.home);
+    const token = endpoint(granted("ya29.cached", 3600), ...more);
+    const { google, reports } = credential(f.home, f.homeLayout, { fetch: token.fetch });
+    expect(await google.accessToken(signal()), "CACHE_PRIMED").toBe("ya29.cached");
+    await connect(f.home);
+    const gate = Promise.withResolvers<void>();
+    let decryptions = 0, gated = false;
+    const real = envelope.openGoogleToken;
+    const spy = spyOn(envelope, "openGoogleToken").mockImplementation(async (...args: Parameters<typeof real>) => {
+      decryptions++;
+      if (!gated) { gated = true; await gate.promise; }
+      return real(...args);
+    });
+    cleanups.push(() => spy.mockRestore());
+    const pending = google.accessToken(signal()).then(issued => `handed out ${issued}`, (error: unknown) => (error as GoogleTokenError).reason);
+    await untilCount(() => decryptions, 1);
+    return { google, token, reports, pending, release: () => gate.resolve() };
+  }
+
+  test("google: with a primed cache, a token file deleted while it is being decrypted fails the call as token_missing and hands out no token", async () => {
+    const f = layout();
+    const paused = await primedAndPaused(f);
+    rmSync(join(f.home, GOOGLE_TOKEN_FILE));
+    paused.release();
+    expect(await paused.pending, "DELETED_MID_DECRYPTION").toBe("token_missing");
+    expect(paused.token.calls, "NO_REFRESH").toHaveLength(1);
+  });
+
+  test("google: with a primed cache, a home made unsafe while the token file is being decrypted fails the call with the home's reason", async () => {
+    const f = layout();
+    const paused = await primedAndPaused(f);
+    chmodSync(f.home, 0o755);
+    paused.release();
+    expect(await paused.pending, "UNSAFE_HOME_MID_DECRYPTION").toBe("home_mode");
+    chmodSync(f.home, 0o700);
+  });
+
+  test("google: with a primed cache, a token file replaced by another grant while it is being decrypted never hands out the old account's token", async () => {
+    const f = layout();
+    const paused = await primedAndPaused(f, granted("ya29.telemachus", 3600));
+    await connect(f.home, { refreshToken: "1//telemachus-refresh-marker-pylos-0412", account: { email: "telemachus@example.com" } });
+    paused.release();
+    const answer = await paused.pending;
+    expect(answer, "OLD_TOKEN_NEVER_HANDED_OUT").not.toBe("handed out ya29.cached");
+    expect(["token_changed", "handed out ya29.telemachus"], "REPLACED_MID_DECRYPTION").toContain(answer);
+    expect(await paused.google.accessToken(signal()), "NEXT_CALL_SERVES_THE_NEW_GRANT").toBe("ya29.telemachus");
+  });
+
+  test("google: an access whose inspection a newer probe overtook gets the newer state, never its own record", async () => {
+    const f = layout();
+    const paused = await primedAndPaused(f);
+    // The home is unsafe for a moment, a newer probe reports it, and it is repaired before the paused inspection finishes.
+    chmodSync(f.home, 0o755);
+    expect(await paused.google.status(), "NEWER_PROBE").toMatchObject({ state: "unavailable", reason: "home_mode" });
+    chmodSync(f.home, 0o700);
+    paused.release();
+    expect(await paused.pending, "OVERTAKEN_INSPECTION_GETS_THE_NEWER_STATE").toBe("home_mode");
+    expect(await paused.google.accessToken(signal()), "NEXT_CALL_RECOVERS").toBe("ya29.cached");
   });
 
   test("google: a failure the transport meets is logged once, with no status() before it", async () => {
