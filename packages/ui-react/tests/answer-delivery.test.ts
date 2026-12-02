@@ -1172,4 +1172,39 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
     h.queue.dispose();
     h.root.dispose();
   });
+
+  test("disconnecting while send() waits for the admission lock does not persist sent: true for an unsent answer (#5144)", async () => {
+    const storage = createMemoryAnswerStorage();
+    const h = await harness({ storage });
+    let releaseLockHolder!: () => void;
+    const originalPut = storage.put.bind(storage);
+    storage.put = async (item) => {
+      if (item.requestId === "req-2" && !item.sent) {
+        await new Promise<void>((resolve) => { releaseLockHolder = resolve; });
+      }
+      await originalPut(item);
+    };
+
+    // Offline-admit req-1, then hold exclusive() with req-2's admission write.
+    await h.submit("ask_user", { requestId: "req-1" });
+    const id1 = h.queue.held()[0]!.submissionId;
+    h.connect();
+    const submit2 = h.submit("ask_user", { requestId: "req-2" });
+    await flush();
+
+    // Pending receipt for req-1 queues send(req-1) behind exclusive().
+    h.receipt({ requestId: "req-1", submissionId: id1, state: "pending", turnId: "turn-1", sessionId: "s1" });
+    // Socket drops before send(req-1) acquires exclusive().
+    h.disconnect();
+
+    releaseLockHolder();
+    await submit2;
+    await flush();
+
+    expect((storage.records.get(id1) as QueuedAnswer | undefined)?.sent, "UNSENT_ANSWER_STAYS_SENT_FALSE_IN_STORAGE").toBe(false);
+    expect(h.answers().filter((m) => "requestId" in m && m.requestId === "req-1"), "DISCONNECTED_ANSWER_NOT_SENT").toEqual([]);
+    expect(h.delivery("req-1")?.state).toBe("queued");
+    h.queue.dispose();
+    h.root.dispose();
+  });
 });

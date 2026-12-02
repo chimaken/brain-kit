@@ -347,16 +347,21 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
         const store = storage;
         if (store) {
           await exclusive(async () => {
-            // Re-check liveness inside the lock so an entry settled, cancelled,
-            // expired, or signed out while waiting for exclusive() is never
-            // written back into storage.
+            const transportUsable = () =>
+              transport.ready() &&
+              transport.supportsReceipts() &&
+              transport.principalKey() === entry.item.principalKey;
+            // Re-check liveness and transport usability inside the lock so an
+            // entry settled, cancelled, expired, signed out, or disconnected
+            // while waiting for exclusive() is never marked sent or resurrected.
             if (
               disposed ||
               epoch !== sentIn ||
               entries.get(submissionId) !== entry ||
               !entry.owned ||
               entry.cancelling ||
-              now() - entry.item.submittedAt >= MAX_REPLAY_AGE_MS
+              now() - entry.item.submittedAt >= MAX_REPLAY_AGE_MS ||
+              !transportUsable()
             ) {
               return;
             }
@@ -366,6 +371,18 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
             // releasing the lock so it cannot stay resurrected on disk.
             if (!disposed && epoch === sentIn && entries.get(submissionId) !== entry) {
               await store.remove(submissionId).catch(() => {});
+            } else if (
+              needsSent &&
+              !disposed &&
+              epoch === sentIn &&
+              entries.get(submissionId) === entry &&
+              entry.owned &&
+              !entry.cancelling &&
+              !transportUsable()
+            ) {
+              // Transport dropped while put() was in flight: nothing will be
+              // transmitted, so restore sent: false so Cancel sending stays honest.
+              await store.put(item).catch(() => {});
             }
           }).catch(() => {});
         }

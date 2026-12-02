@@ -174,7 +174,7 @@ A host hello can arrive while startup is still reading the previously stored
 principal. The completed storage read is only a fallback: it cannot replace
 the newer host identity, even with an empty first-visit value. A read begun
 before logout or disposal cannot restore admission authority (`async function
-restore`, `packages/ui-react/src/lib/answer-delivery/manager.ts:759-779`). Without
+restore`, `packages/ui-react/src/lib/answer-delivery/manager.ts:776-796`). Without
 the check after the await, a real offline Submit could incorrectly say Not
 saved, or queue its answer under an older principal.
 
