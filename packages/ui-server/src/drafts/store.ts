@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Database } from "bun:sqlite";
+import { readSnapshot } from "../db/write-worker.js";
 import {
   ALLOWED_IMAGE_MEDIA_TYPES,
   ATTACHMENT_MAX_FILES,
@@ -451,7 +452,7 @@ export function createDraftStore(db: Database, options: DraftStoreOptions = {}):
     attachmentPoolBytes: poolBytes,
 
     list(principalId) {
-      return db.transaction(() => {
+      return readSnapshot(db, () => {
         authorize(principalId);
         const rows = db.query(
           `SELECT draft_id, session_id, revision, text, attachment_ids, file_ids, outgoing_snapshots, updated_at, deleted_at FROM session_drafts
@@ -468,17 +469,17 @@ export function createDraftStore(db: Database, options: DraftStoreOptions = {}):
           ...(fileIdsOf(row).length ? { fileCount: fileIdsOf(row).length } : {}),
         }));
         return { drafts };
-      })();
+      });
     },
 
     get(principalId, draftId) {
-      return db.transaction(() => {
+      return readSnapshot(db, () => {
         authorize(principalId);
         const row = readDraft(draftId);
         if (!row || retired(row.session_id)) throw notFound();
         if (row.deleted_at !== null) throw deleted(row);
         return toDraft(row);
-      })();
+      });
     },
 
     save(principalId, draftId, input) {

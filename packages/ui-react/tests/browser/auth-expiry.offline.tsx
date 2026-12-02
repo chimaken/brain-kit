@@ -43,6 +43,7 @@ beforeAll(async () => {
 });
 afterAll(() => styles?.remove());
 afterEach(() => {
+  localStorage.removeItem("brain-ui:notice-client");
   vi.unstubAllGlobals();
 });
 

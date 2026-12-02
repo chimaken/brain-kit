@@ -407,4 +407,38 @@ describe("StreamAdapter: result usage", () => {
     expect(result.durationMs).toBe(5000);
     expect(result.usage.perModel["claude-fable-5"].inputTokens).toBe(10);
   });
+
+  test("tool_progress validates fields and degrades cleanly without undefined or NaN (#5141)", () => {
+    const adapter = new StreamAdapter();
+    expect(
+      adapter.adapt(asMsg({ type: "tool_progress", tool_name: "Bash", elapsed_time_seconds: 2.6 }))
+    ).toEqual([{ type: "status", status: "tool_executing", detail: "Bash... (3s)" }]);
+
+    // Subagent tool progress stays off the main status line.
+    expect(
+      adapter.adapt(
+        asMsg({ type: "tool_progress", parent_tool_use_id: "sub-1", tool_name: "Bash", elapsed_time_seconds: 4 })
+      )
+    ).toEqual([]);
+
+    // Missing or non-string tool_name is ignored cleanly instead of emitting "undefined...".
+    expect(
+      adapter.adapt(asMsg({ type: "tool_progress", elapsed_time_seconds: 3 })),
+      "MISSING_TOOL_NAME_IGNORED"
+    ).toEqual([]);
+    expect(
+      adapter.adapt(asMsg({ type: "tool_progress", tool_name: 42, elapsed_time_seconds: 3 })),
+      "NON_STRING_TOOL_NAME_IGNORED"
+    ).toEqual([]);
+
+    // Missing or non-numeric elapsed_time_seconds degrades cleanly without "(NaNs)".
+    expect(
+      adapter.adapt(asMsg({ type: "tool_progress", tool_name: "Read" })),
+      "MISSING_ELAPSED_DEGRADES_WITHOUT_NAN"
+    ).toEqual([{ type: "status", status: "tool_executing", detail: "Read..." }]);
+    expect(
+      adapter.adapt(asMsg({ type: "tool_progress", tool_name: "Read", elapsed_time_seconds: "slow" })),
+      "NON_NUMERIC_ELAPSED_DEGRADES_WITHOUT_NAN"
+    ).toEqual([{ type: "status", status: "tool_executing", detail: "Read..." }]);
+  });
 });

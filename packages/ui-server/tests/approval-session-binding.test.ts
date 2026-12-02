@@ -51,7 +51,7 @@ for (const mode of ["healthy", "recording loss", "revocation", "cancellation"] a
         principalId: principal.id, backendId: backend.id, at: 0 });
       const bridge = await makeBridge(host, turn, { promptText: "Return to Ithaca", backendId: backend.id });
       const channel = writer.channel(heldWriter, {}); await channel.ready;
-      expect(await channel.call<number>("level")).toBe(2);
+      expect(await channel.call("level")).toBe(2);
       const entered = new Int32Array(new SharedArrayBuffer(4)); held = channel.call("hold", entered, release);
       const waiting = Atomics.waitAsync(entered, 0, 0, 5000); if (waiting.async) await waiting.value;
       expect(Atomics.load(entered, 0)).toBe(1);

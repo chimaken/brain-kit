@@ -208,7 +208,7 @@ test("concurrent inbox submissions keep gap-free sequences and commit order thro
     store.ingest({ threadId: "odysseus", itemId: "arrival", source: "share", dedupKey: "arrival", stagingId: "odysseus", expiresAt: at + 86_400_000, stakes: 1 });
     const sites = await watchWriteSites(f.db, f.writer, ["inbox_changes", "inbox_thread_sequences", "inbox_checkpoints"]);
     const write = inboxLifecycleWrites(f.db);
-    const checkpoint = (n: number) => ({ kind: "checkpoint", id: `voyage-${n}`, threadId: "odysseus", stateMd: `Port ${n}`, facts: { decisions: [], operations: [], capabilities: [], paths: [], questions: [] } });
+    const checkpoint = (n: number) => ({ kind: "checkpoint" as const, id: `voyage-${n}`, threadId: "odysseus", stateMd: `Port ${n}`, facts: { decisions: [], operations: [], capabilities: [], paths: [], questions: [] } });
     const commits = Array.from({ length: 12 }, (_, n) => write("commit", n === 5 ? [checkpoint(n), { kind: "transition", itemId: "missing", expectedVersion: 1, to: "done" }] : [checkpoint(n)], at));
     const results = await Promise.allSettled(commits);
     expect(results.filter(result => result.status === "rejected"), "INBOX_ONE_TRANSACTION_ROLLED_BACK").toHaveLength(1);

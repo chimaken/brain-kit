@@ -27,6 +27,7 @@ import { defineConfig, mergeConfig } from "vitest/config";
 import { requestLog, startRequestLog } from "./tests/visual/request-log.ts";
 import { grantMicrophone } from "./tests/visual/microphone-permission.ts";
 import { formViewport, formConsumerStyles, htmlPreviewFixture, overlayImageFixture, overlayImageRelease, codeHighlightFailure, codeHighlightFailureCount } from "./tests/visual/form-browser.ts";
+import { browserIsolationSnapshot, browserIsolationCheckViewport, browserIsolationRestoreMotion } from "./tests/visual/browser-isolation-command.ts";
 import { dictationThemeStyles, dictationMotion } from "./tests/visual/dictation-motion.ts";
 import { moduleSettingsScreenshot, moduleSettingsImportGate } from "./tests/visual/module-settings-browser.ts";
 import { dictationPointer } from "./tests/visual/dictation-pointer.ts";
@@ -74,7 +75,7 @@ const storyProject = (name: string, theme: string) => ({
   ],
   test: {
     name,
-    provide: { storyTheme: theme },
+    provide: { storyTheme: theme, browserIsolation: "stories" as const },
     setupFiles: ["./tests/visual/story-theme-setup.ts", "./tests/visual/story-isolation-setup.ts"],
     browser: {
       enabled: true,
@@ -92,6 +93,48 @@ const storyProject = (name: string, theme: string) => ({
 // The rail, the overlay discs and the working-session strip (#949) share these
 // scenes. The strip's pixel baselines are taken in `rail-mixed` only, so one
 // image covers each case.
+const RAIL_THREE_LANE_SPECS = [
+  "tests/visual/native-buttons.visual.tsx",
+  "tests/visual/filter-row-targets.visual.tsx",
+  "tests/visual/side-rail-targets.visual.tsx",
+  "tests/visual/button-hover-contrast.visual.tsx",
+  "tests/visual/overlay-targets.visual.tsx",
+  "tests/visual/session-strip.visual.tsx",
+  "tests/visual/pending-follow-ups.visual.tsx",
+  "tests/visual/palette-reasons.visual.tsx",
+  "tests/visual/status-indicator-targets.visual.tsx",
+  "../ui-react/tests/browser/desktop-navigation.pointer.tsx",
+  "../ui-react/tests/browser/keyboard-hints.pointer.tsx",
+  "../ui-react/tests/browser/navigation-reach.targets.pointer.tsx",
+  "../ui-react/tests/browser/hit-reach.app.pointer.tsx",
+  "../ui-react/tests/browser/hit-reach.settings.pointer.tsx",
+  "../ui-react/tests/browser/attach-tooltip.pointer.tsx",
+  "../ui-react/tests/browser/composer-mic.pointer.tsx",
+];
+
+// Specs whose assertions branch strictly on fine vs coarse pointer without a
+// distinct mixed-pointer (coexistence of `⌘` hints / hover + 44px touch) rule (#5185–#5189).
+const RAIL_TWO_LANE_SPECS = [
+  "../ui-react/tests/browser/recordings-tray.pointer.tsx",
+  "../ui-react/tests/browser/navigation-reach.desktop.pointer.tsx",
+  "../ui-react/tests/browser/navigation-reach.parity.pointer.tsx",
+  "../ui-react/tests/browser/navigation-reach.handoff.pointer.tsx",
+  "../ui-react/tests/browser/navigation-reach.durable-actions.pointer.tsx",
+  "../ui-react/tests/browser/hit-reach.trust-settings.pointer.tsx",
+  "../ui-react/tests/browser/phone-navigation.pointer.tsx",
+  "../ui-react/tests/browser/destination-press.pointer.tsx",
+  "../ui-react/tests/browser/working-sessions.pointer.tsx",
+  "../ui-react/tests/browser/session-drafts.pointer.tsx",
+  "../ui-react/tests/browser/overlay-stacking.pointer.tsx",
+];
+
+// Pointer-independent navigation-reach specs that share `navigation-reach-fixture.tsx`
+// (`railPointer` context) and only need one Chromium lane (#5186).
+const RAIL_FINE_ONLY_SPECS = [
+  "../ui-react/tests/browser/navigation-reach.keyboard.pointer.tsx",
+  "../ui-react/tests/browser/navigation-reach.inventory.pointer.tsx",
+];
+
 const railProject = (mode: "fine" | "coarse" | "mixed") => ({
   extends: true as const,
   test: {
@@ -103,8 +146,12 @@ const railProject = (mode: "fine" | "coarse" | "mixed") => ({
     // contrast (#974) and the palette's reason rows (#1106) are measured
     // under all three pointers as well, and so is FilterRow's default reach
     // (#4086).
-    include: ["tests/visual/native-buttons.visual.tsx", "tests/visual/filter-row-targets.visual.tsx", "tests/visual/side-rail-targets.visual.tsx", "tests/visual/button-hover-contrast.visual.tsx", "tests/visual/overlay-targets.visual.tsx", "tests/visual/session-strip.visual.tsx", "tests/visual/pending-follow-ups.visual.tsx", "tests/visual/palette-reasons.visual.tsx", "tests/visual/status-indicator-targets.visual.tsx", "../ui-react/tests/browser/desktop-navigation.pointer.tsx", "../ui-react/tests/browser/keyboard-hints.pointer.tsx", "../ui-react/tests/browser/phone-navigation.pointer.tsx", "../ui-react/tests/browser/destination-press.pointer.tsx", "../ui-react/tests/browser/working-sessions.pointer.tsx", "../ui-react/tests/browser/session-drafts.pointer.tsx", "../ui-react/tests/browser/navigation-reach.*.pointer.tsx", "../ui-react/tests/browser/hit-reach.*.pointer.tsx", "../ui-react/tests/browser/recordings-tray.offline.tsx", "../ui-react/tests/browser/dictation-notice.pointer.tsx", "../ui-react/tests/browser/attach-tooltip.pointer.tsx", "../ui-react/tests/browser/composer-mic.pointer.tsx", "../ui-react/tests/browser/overlay-stacking.pointer.tsx", "../ui-react/tests/browser/close-requests.pointer.tsx", "../ui-react/tests/browser/session-profile.pointer.tsx", "../ui-react/tests/browser/turn-budget.pointer.tsx"],
-    provide: { railPointer: mode, keyboardHintsLive: false },
+    include: [
+      ...RAIL_THREE_LANE_SPECS,
+      ...(mode === "mixed" ? [] : RAIL_TWO_LANE_SPECS),
+      ...(mode === "fine" ? RAIL_FINE_ONLY_SPECS : []),
+    ],
+    provide: { railPointer: mode, keyboardHintsLive: false, expectedReducedMotion: "reduce" as const },
     browser: {
       enabled: true,
       commands: { sheetInput, rankTouch, rankTap, formViewport, formConsumerStyles, htmlPreviewFixture, overlayImageFixture, overlayImageRelease, buttonPointer, focusCapture, overlayMouse, destinationPaint, destinationMotion, destinationSafeArea, destinationFilesImportGate, dictationMotion },
@@ -132,10 +179,10 @@ export default mergeConfig(
     }],
     test: {
       sequence: { sequencer: MeasuredBrowserSequencer },
-      provide: { proofWorkerMode: "selected-zero-v1" },
-      setupFiles: ["./tests/visual/worker-boundary-setup.ts", "./tests/visual/design-font-setup.ts"],
+      provide: { proofWorkerMode: "selected-zero-v1", browserIsolation: "full" as const, expectedReducedMotion: "no-preference" as const },
+      setupFiles: ["./tests/visual/worker-boundary-setup.ts", "./tests/visual/design-font-setup.ts", "./tests/visual/browser-isolation-setup.ts"],
       browser: {
-        commands: { designFonts: rankFooterFonts, designFontUsage },
+        commands: { designFonts: rankFooterFonts, designFontUsage, browserIsolationSnapshot, browserIsolationCheckViewport, browserIsolationRestoreMotion },
         // A screenshot mismatch writes its reference, actual and diff images
         // to `<root>/<attachmentsDir>/<spec dir relative to root>`. A
         // `../ui-react` spec's directory climbs out of the attachments
@@ -154,6 +201,7 @@ export default mergeConfig(
           extends: true,
           test: {
             name: "diagrams-chromium",
+            provide: { expectedReducedMotion: "reduce" as const },
             include: ["../ui-react/tests/browser/diagrams-*.layout.tsx"],
             browser: {
               enabled: true, screenshotFailures: false,
@@ -168,6 +216,7 @@ export default mergeConfig(
           extends: true,
           test: {
             name: "diagrams-webkit",
+            provide: { expectedReducedMotion: "reduce" as const },
             include: ["../ui-react/tests/browser/diagrams-*.layout.tsx"],
             browser: {
               enabled: true, screenshotFailures: false,
@@ -182,15 +231,22 @@ export default mergeConfig(
           extends: true,
           test: {
             name: "ui-react-layout",
-            provide: { proofWorkerMode: "fresh-worker-runtime-v1" },
+            provide: { proofWorkerMode: "fresh-worker-runtime-v1", expectedReducedMotion: "reduce" as const },
             // Measurements of the real consumer, kept out of Bun's test glob,
             // and the offline fault harness's self-tests (#1016).
-            include: ["../ui-react/tests/browser/**/*.layout.tsx", "../ui-react/tests/browser/**/*.offline.tsx"],
+            include: [
+              "../ui-react/tests/browser/**/*.layout.tsx",
+              "../ui-react/tests/browser/**/*.offline.tsx",
+              "../ui-react/tests/browser/dictation-notice.pointer.tsx",
+              "../ui-react/tests/browser/close-requests.pointer.tsx",
+              "../ui-react/tests/browser/session-profile.pointer.tsx",
+              "../ui-react/tests/browser/turn-budget.pointer.tsx",
+            ],
             exclude: ["../ui-react/tests/browser/diagrams-*.layout.tsx"],
             browser: {
               enabled: true,
               screenshotFailures: false,
-              commands: { clientTurnServer, safetyServer, recordingProof, rankTap, conversationServer, mermaidMedia, mermaidOutput, mermaidScreenComparison, buttonCapture, overlayMouse, parkPointer, dictationMotion, policyServer, storageServer, hygieneLoop, hygieneServer, hygieneLifecycle, hygieneContextLifecycle, hygieneLifecycleCleanup, hygieneLifecycleFailures, dispatchActions, safetyGapChats, sheetInput, focusCapture, formViewport, formConsumerStyles, rankFooterFonts, codeHighlightFailure, codeHighlightFailureCount, offlineScene, coldCapture, shareReview, transcriptionHttp, startRequestLog, requestLog, grantMicrophone },
+              commands: { clientTurnServer, safetyServer, recordingProof, rankTap, conversationServer, mermaidMedia, mermaidOutput, mermaidScreenComparison, buttonCapture, overlayMouse, parkPointer, dictationMotion, policyServer, storageServer, hygieneLoop, hygieneServer, hygieneLifecycle, hygieneContextLifecycle, hygieneLifecycleCleanup, hygieneLifecycleFailures, dispatchActions, safetyGapChats, sheetInput, focusCapture, formViewport, formConsumerStyles, overlayImageFixture, overlayImageRelease, destinationSafeArea, destinationMotion, destinationPaint, rankFooterFonts, codeHighlightFailure, codeHighlightFailureCount, offlineScene, coldCapture, shareReview, transcriptionHttp, startRequestLog, requestLog, grantMicrophone },
               // The fake microphone plays the generated 10-second fixture
               // (#1016). Chromium reads the file at launch, so it is written
               // when this config loads; the fake UI grants the permission.
@@ -209,7 +265,7 @@ export default mergeConfig(
           extends: true,
           test: {
             name: "ui-react-endurance",
-            provide: { proofWorkerMode: "fresh-worker-runtime-v1" },
+            provide: { proofWorkerMode: "fresh-worker-runtime-v1", expectedReducedMotion: "reduce" as const },
             // Real-time native media proof has its own scheduling and discovery;
             // keep the same offline launch, commands and lifecycle as layout.
             include: ["../ui-react/tests/browser/**/*.endurance.tsx"],
@@ -330,7 +386,7 @@ export default mergeConfig(
             // Own its browser lifetime so live hint proof cannot affect other files.
             name: "keyboard-hints-live",
             include: ["../ui-react/tests/browser/keyboard-hints.pointer.tsx"],
-            provide: { railPointer: "fine", keyboardHintsLive: true },
+            provide: { railPointer: "fine", keyboardHintsLive: true, expectedReducedMotion: "reduce" as const },
             browser: {
               enabled: true,
               commands: { dictationPointer, formViewport, formConsumerStyles, rankTouch, rankTap },

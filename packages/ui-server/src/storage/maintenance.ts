@@ -1,6 +1,6 @@
 /** Explicit host-owned housekeeping; durable identities never imply exactly-once filesystem effects. */
 import type { Database } from "bun:sqlite";
-import { procedureCaller, type SqliteWriter } from "../db/write-worker.js";
+import { procedureCaller, registerWireError, type SqliteWriter } from "../db/write-worker.js";
 import * as maintenanceWrites from "./maintenance-writes.js";
 import { realpathSync } from "node:fs";
 import type { StorageMaintenanceKind, StorageMaintenanceItem, StorageMaintenanceObservation, StorageMaintenanceReceipt, StorageMaintenanceRequest, StorageMaintenanceRow, StorageSnapshot } from "@schlessera/brain-ui-sdk/protocol";
@@ -11,6 +11,8 @@ import { ScratchPruneSuspended, type ScratchPruner } from "../cron/scratch-prune
 import type { createInboxRuntime } from "../inbox/runtime.js";
 import { StorageUnavailable, type StorageCoordinator } from "./coordinator.js";
 import { STORAGE_MAINTENANCE_LIMITS } from "./maintenance-limits.js";
+
+registerWireError("StorageUnavailable", error => new StorageUnavailable(error.fields.status as StorageUnavailable["status"], error.message));
 
 const runningHere = new Map<string, number>();
 const descriptors = [
@@ -65,8 +67,7 @@ function storageMaintenance(db: Database, options: {
   const headroom = (kind: StorageMaintenanceKind): StorageMaintenanceReceipt["headroom"] => ({ requiredBytes: null, packingRequiredBytes: null, reservation: false, note: NOTES[kind] });
   const select = (id: string) => db.query("SELECT * FROM storage_maintenance_operations WHERE id=? AND brain=?").get(id, brain) as Row | null;
   const procedures = maintenanceWrites.setup(db, { brain, self: SELF }, options.authorized);
-  const call = options.writer ? procedureCaller(db, maintenanceWrites, { brain, self: SELF }, options.writer,
-    error => error.name === "StorageUnavailable" ? new StorageUnavailable(error.fields.status as StorageUnavailable["status"], error.message) : undefined) : null;
+  const call = options.writer ? procedureCaller(db, maintenanceWrites, { brain, self: SELF }, options.writer) : null;
   // Inline callers keep synchronous returns and throws; hosted callers continue
   // only after each receipt commits.
   function after<T, R>(value: T | Promise<T>, next: (value: T) => R): R | Promise<Awaited<R>> {
@@ -74,7 +75,7 @@ function storageMaintenance(db: Database, options: {
   }
   function write(receipt: StorageMaintenanceReceipt, strict = false) {
     if (!call) { procedures.write(receipt, strict); return; }
-    return call<StorageMaintenanceReceipt["outcome"]>("write", receipt, strict).then(outcome => {
+    return call("write", receipt, strict).then(outcome => {
       // encoded() trims the same in-memory outcome as inline writes did,
       // including the shallow copy used for the intermediate running receipt.
       if (receipt.outcome && outcome) Object.assign(receipt.outcome, outcome);
@@ -195,7 +196,7 @@ function storageMaintenance(db: Database, options: {
         // as an interrupted operation. Remove this marker if admission fails.
         const releaseRunning = retainRunning(result.id);
         let inserted: void | Promise<void>;
-        try { inserted = call ? call<void>("start", principal, result) : procedures.start(principal, result); }
+        try { inserted = call ? call("start", principal, result) : procedures.start(principal, result); }
         catch (error) { releaseRunning(); throw error; }
         if (inserted instanceof Promise) inserted = inserted.catch(error => { releaseRunning(); throw error; });
         return after(inserted, () => {
@@ -210,7 +211,7 @@ function storageMaintenance(db: Database, options: {
     receipt,
     cancel(principal: string, id: string) {
       return after(receipt(principal, id), result => {
-        const pending = ["waiting", "running"].includes(result.state) ? call ? call<void>("cancel", principal, id) : procedures.cancel(principal, id) : undefined;
+        const pending = ["waiting", "running"].includes(result.state) ? call ? call("cancel", principal, id) : procedures.cancel(principal, id) : undefined;
         return after(pending, () => { active.get(id)?.controller.abort(); return result; });
       });
     },

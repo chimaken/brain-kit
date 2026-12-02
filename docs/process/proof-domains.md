@@ -78,13 +78,15 @@ Reconcile each final command as follows:
 | Curated contract/integrity files in `FAST_TESTS` | Fast | Affected subset with strict types | Included once by complete affected unit discovery |
 | Every other product Bun test in `packages/` and `tests/` | Unit confirmation | Deferred | Complete affected discovery plus root tests |
 | Storybook dark/light, visual, pointer and isolated browser projects | Browser confirmation | Deferred | Every discovered project/file instance in the three browser shards |
-| `.layout.tsx` and `.offline.tsx` in `ui-react-layout` | Layout confirmation | Deferred | Every discovered project/file instance in the two layout shards |
+| `.layout.tsx` and `.offline.tsx` in `ui-react-layout` | Layout confirmation | Deferred | Every discovered project/file instance in the three layout shards |
 | `.endurance.tsx` in `ui-react-endurance` | Endurance confirmation | Deferred | Every discovered file in a separate concurrent job |
 | Native permission/enforcement/delegation/capability/host/cleanup probes | Runtime confirmation | Deferred | Existing complete command inventory and offline namespaces |
 | Packed consumer probes and editorial capture verification | Packaging/capture confirmation | Deferred | Existing affected commands, pins and artifacts |
 
 A project/file instance is a distinct execution: for example, the recordings
-tray's layout and three native pointer cases intentionally remain separate.
+tray's durability suite (`recordings-tray.offline.tsx` in `ui-react-layout`) and
+its compact pointer-target suite (`recordings-tray.pointer.tsx` in `rail-fine`
+and `rail-coarse`) intentionally remain separate.
 The same scenario is never assigned to both ordinary and endurance projects.
 Unknown ordinary tests join full confirmation; unknown browser costs are listed
 as unmeasured, never skipped. A `.endurance.tsx` outside the endurance project,

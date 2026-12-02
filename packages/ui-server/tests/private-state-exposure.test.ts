@@ -31,7 +31,6 @@ import { testAuthorization } from "./helpers/principal";
 import { runSession } from "../src/ws/run-session";
 import { MIN_BRAIN_CLI_VERSION } from "../src/brain/client";
 import { createFixtureBrain } from "../../../scripts/captures/core-fixture.js";
-import { watchdogMs } from "../../../scripts/test-deadlines.js";
 import { createRecordingObservability } from "../src/observability";
 
 const cleanups: (() => void | Promise<void>)[] = [];
@@ -144,7 +143,7 @@ describe("boot and admission with an exposure (A9, A13, A15)", () => {
     expect(after.runtime?.workerHost?.governed?.reason, "F8_STATUS_RECOVERS_LIVE").not.toBe("private_state_exposed");
     expect(after.runtime?.workerHost?.governed?.stateBoundary?.checkedAt, "F8_CHECKED_AT_IS_LIVE").toBeGreaterThan(bootedAt);
     expect(binFact(), "SHARED_WORKSPACE_BIN_UNTOUCHED").toEqual(binBefore);
-  }, watchdogMs(90_000));
+  }, 90_000);
 });
 
 describe("review round 1 at the boundary (F1, F2, F13)", () => {
@@ -161,7 +160,7 @@ describe("review round 1 at the boundary (F1, F2, F13)", () => {
     const results = await Promise.all([boundary.prepare(), boundary.prepare(), boundary.prepare()]);
     expect(results.map(result => !result.available && result.reason), "F1_EVERY_CALLER_REFUSED").toEqual(["private_state_exposed", "private_state_exposed", "private_state_exposed"]);
     expect(checks, "F1_ONE_SHARED_CHECK").toBe(1);
-  }, watchdogMs(30_000));
+  }, 30_000);
 
   test("F2: the admission probe runs with the boundary's masks, so masked state does not refuse a cold admission", async () => {
     const { brain } = brainRoot();
@@ -172,7 +171,7 @@ describe("review round 1 at the boundary (F1, F2, F13)", () => {
     cleanups.push(() => boundary.disposePrivateState?.());
     const availability = await boundary.prepare();
     expect(!availability.available && availability.reason, `F2_MASKED_STATE_ADMITTED: ${JSON.stringify(availability)}`).not.toBe("private_state_exposed");
-  }, watchdogMs(60_000));
+  }, 60_000);
 
   test("F13: a boundary with no layout and no masks registers nothing", () => {
     const { brain } = brainRoot();
@@ -200,7 +199,7 @@ describe("an unqualified masked launch is never silent (#4301 Q1 ruling)", () =>
     expect(warning?.attributes, "UNQUALIFIED_SKIP_LOGGED").toMatchObject({ "launch.site": "maintenance", "launch.brain": realpathSync(other) });
     const status = await (await app.fetch(new Request("http://localhost/api/status"))).json() as { runtime?: { unqualifiedLaunches?: unknown } };
     expect(status.runtime?.unqualifiedLaunches, "UNQUALIFIED_SKIP_IN_STATUS").toMatchObject({ count: expect.any(Number), last: { site: "maintenance", brain: realpathSync(other) } });
-  }, watchdogMs(90_000));
+  }, 90_000);
 });
 
 describe("review round 2 at the boundary (F19, F22, F30)", () => {
@@ -227,13 +226,13 @@ describe("review round 2 at the boundary (F19, F22, F30)", () => {
     const f = walkingBoundary(() => controller.abort());
     await expect(f.boundary.launch({ ...f.payload, gate: "shared", signal: controller.signal }), "F22_LAUNCH_ABORT_REJECTS").rejects.toThrow();
     expect(ran(f.marker), "F22_LAUNCH_ABORT_NEVER_RAN").toBe("");
-  }, watchdogMs(60_000));
+  }, 60_000);
 
   test("F22: a walk that outlasts boundary.run's timeout never starts the payload", async () => {
     const f = walkingBoundary(() => Bun.sleepSync(1_500));
     await f.boundary.run({ ...f.payload, gate: "shared", timeoutMs: 500 }).catch(() => undefined);
     expect(ran(f.marker), "F22_RUN_TIMEOUT_NEVER_RAN").toBe("");
-  }, watchdogMs(60_000));
+  }, 60_000);
 
   test("F19: an ungated caller under an exclusive hold runs its own deferred check, also beside a pending gated one", async () => {
     const f = walkingBoundary(() => {});
@@ -250,7 +249,7 @@ describe("review round 2 at the boundary (F19, F22, F30)", () => {
       await hold.release();
       expect((await gated).exitCode, "F19_GATED_CALLER_COMPLETES_AFTER_RELEASE").toBe(0);
     } finally { await hold.release().catch(() => {}); }
-  }, watchdogMs(90_000));
+  }, 90_000);
 
   test("F30: an exposure's log line says governed and strict turns are refused", () => {
     const lines: string[] = [];
@@ -276,7 +275,7 @@ describe("review round 3 (F38, F40)", () => {
     setTimeout(() => controller.abort(new Error("Telemachus cancelled")), 200);
     await expect(boundary.run({ ...execution, signal: controller.signal }), "F38_CANCELLED_CALLER_STOPS_WAITING").rejects.toThrow("Telemachus cancelled");
     expect(performance.now() - started, "F38_CANCELLATION_IS_PROMPT").toBeLessThan(5_000);
-  }, watchdogMs(60_000));
+  }, 60_000);
 
   // Under path O5 the scratch query is a synchronous maintenance launch, which
   // walks and never refuses; the rethrow keeps the type for #5026's qualified
@@ -290,7 +289,7 @@ describe("review round 3 (F38, F40)", () => {
     try { prepareWorkerSandbox(brain, {}); } catch (error) { thrown = error; }
     expect(refused, "F40_SCRATCH_QUERY_RAN").toHaveBeenCalled();
     expect(privateStateRefusalOf(thrown)?.reason, "F40_SCRATCH_REFUSAL_KEEPS_ITS_TYPE").toBe("private_state_exposed");
-  }, watchdogMs(60_000));
+  }, 60_000);
 });
 
 describe("review round 4 (F43)", () => {

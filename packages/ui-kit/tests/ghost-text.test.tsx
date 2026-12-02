@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Window } from "happy-dom";
-import { StrictMode, act, useEffect, useRef, useState, type ReactElement } from "react";
+import { StrictMode, act, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -310,8 +310,10 @@ async function mount(render: (loading: boolean, n: number) => ReactElement) {
   function Harness() {
     const [loading, setLoading] = useState(true);
     const [n, setN] = useState(0);
-    set = setLoading;
-    bump = () => setN((x) => x + 1);
+    useLayoutEffect(() => {
+      set = setLoading;
+      bump = () => setN((x) => x + 1);
+    }, []);
     return render(loading, n);
   }
   const host = document.createElement("div");
@@ -768,7 +770,7 @@ describe("the five components", () => {
   });
 
   test("list items share the block sweep instead of staggering text slots", () => {
-    for (const node of [<QueueItemRow view="loading" index={2} />, <SearchResultCard view="loading" index={2} />]) {
+    for (const node of [<QueueItemRow key="queue" view="loading" index={2} />, <SearchResultCard key="search" view="loading" index={2} />]) {
       expect(draw(node).querySelectorAll(".bk-ghost-track")).toHaveLength(1);
       expect(ghosts(draw(node)).every((g) => !g.style.animationDelay)).toBe(true);
     }
@@ -831,12 +833,12 @@ describe("StreamingAnswer", () => {
 
 describe("one compositor band per loading frame (#1126)", () => {
   const cases: [string, ReactElement][] = [
-    ["FileRow", <FileRow view="loading" />],
-    ["QueueItemRow", <QueueItemRow view="loading" note="Waiting for the crew" />],
-    ["SearchResultCard", <SearchResultCard view="loading" />],
-    ["ActionCard", <ActionCard state="loading" />],
-    ["Placeholder", <Placeholder lines={5} />],
-    ["StreamingAnswer", <StreamingAnswer text="" />],
+    ["FileRow", <FileRow key="FileRow" view="loading" />],
+    ["QueueItemRow", <QueueItemRow key="QueueItemRow" view="loading" note="Waiting for the crew" />],
+    ["SearchResultCard", <SearchResultCard key="SearchResultCard" view="loading" />],
+    ["ActionCard", <ActionCard key="ActionCard" state="loading" />],
+    ["Placeholder", <Placeholder key="Placeholder" lines={5} />],
+    ["StreamingAnswer", <StreamingAnswer key="StreamingAnswer" text="" />],
   ];
   for (const [name, node] of cases) {
     test(`${name}: exactly one track and three masked windows`, () => {

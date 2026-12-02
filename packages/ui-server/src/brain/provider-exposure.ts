@@ -47,7 +47,7 @@ export interface ProviderExposures {
  */
 export function createProviderExposures(db: Database, writer?: SqliteWriter): ProviderExposures {
   const writes = trackedCaller(procedureCaller(db, { url: GOVERNED_TURN_WRITES, setup: governedTurnWriteSetup }, undefined, writer));
-  const submit = (name: string, ...args: unknown[]): Promise<void> => writes.call<void>(name, ...args);
+  const submit = writes.call;
   return {
     record: (turnId, sessionId, exposure) => submit("exposureRecord", turnId, sessionId, exposure, Date.now()),
     bind: (turnId, sessionId) => submit("exposureBind", turnId, sessionId),

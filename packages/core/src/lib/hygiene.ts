@@ -352,6 +352,9 @@ function fingerprintOf(category: string, fields: Record<string, string>): string
  */
 export function candidateFromAudit(issue: AuditIssue, docs: Map<string, AuditDoc>): HygieneCandidate {
   const base = { category: issue.category, path: issue.path, message: issue.message };
+  if (issue.evidence !== undefined) {
+    return { ...base, evidence: issue.evidence };
+  }
   const from = (pattern: RegExp) => pattern.exec(issue.message)?.slice(1).join("") ?? issue.message;
   switch (issue.category) {
     case "staleness":
@@ -385,6 +388,9 @@ export function candidateFromAudit(issue: AuditIssue, docs: Map<string, AuditDoc
     case "repeated-text":
       // The paragraph, not how many documents carry it.
       return { ...base, evidence: from(/: "([\s\S]*)"$/) };
+    case "duplicate-title":
+      // Fallback for producers that do not populate `evidence`: the title alone, not the other paths.
+      return { ...base, evidence: from(/^Title "([\s\S]*)" is also the title of /).trim() };
     case "module-hygiene":
       return { ...base, evidence: from(/module "([^"]*)"/) };
     default:

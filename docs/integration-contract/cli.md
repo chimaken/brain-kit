@@ -756,7 +756,14 @@ for the corpus-wide `tag-noise` check, `"(module)"` for a failing module check
 `suggestion`, a string present only when the check has one. Three optional
 fields are additive in 0.40.0, each present only on the categories named:
 `count` (a number) and `examples` (strings) on `todo` and `verify`, and
-`target` (a string, the wiki-link target as written) on `broken-link`. Core
+`target` (a string, the wiki-link target as written) on `broken-link`.
+Optional `evidence` (a string) is additive in 0.45.0 (#5150, #5151): core
+audit populates it directly on `type-mismatch` (the document type), `budget`
+(the canonical policy key), `past-date` (`<date>: <line text>`), `fact-drift`
+(`<key>=<found>`), `repeated-text` (the 80-character paragraph snippet),
+`module-hygiene` (the module name) and `duplicate-title` (the trimmed
+duplicate title) so `brain hygiene` computes `{category}|{path}|{evidence}`
+IDs without reverse-parsing English prose in `message`. Core
 categories are `staleness`, `propagation`, `index-lag`, `stale-draft`,
 `tag-noise`, `todo`, `verify`, `type-mismatch`, `orphan`, added in 0.38.0
 additively, `budget`, `review-overdue`, `past-date`, `fact-drift`,
@@ -796,7 +803,11 @@ never a `broken-link`, and on a current index the issues are the rows
 
 `duplicate-title` is a non-archived
 markdown document whose exact title another non-archived one shares, one
-`info` issue on each, with the others' paths in `message`.
+`info` issue on each, with the others' paths in `message` and the trimmed
+duplicate title in `evidence` (additive bug fix in 0.45.0, #5151: adding a
+third document with the same title keeps existing `duplicate-title` hygiene
+IDs unchanged; pre-0.45.0 `duplicate-title` dispositions re-surface once via
+`previousId`).
 `fact-drift` is a document that restates a keyed fact (`taxonomy.facts`) with a value other than
 the one in its source's `facts:` frontmatter, one issue per document per fact,
 `warning`, with `message: "<key>: found <x>, canonical <y>"`; the source is

@@ -5,7 +5,7 @@ import type { Database } from "bun:sqlite";
 import { isLiveReferenceGrant } from "../db/reference-grants.js";
 import { sourceAuthorityCurrent, type SourceAuthority } from "./reference-source-authority.js";
 
-interface ReferenceReadRecord {
+export interface ReferenceReadRecord {
   id: string;
   ownerRoot?: ReferenceOwnerRoot;
   ownerPolicy?: ReferenceOwnerPolicy;

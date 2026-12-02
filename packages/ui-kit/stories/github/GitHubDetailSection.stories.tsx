@@ -67,7 +67,7 @@ export const LoadedAllNarrow = LoadedAll.extend({ ...narrow });
 export const LoadMoreFocus = meta.story({
   ...state("loaded"),
   ...desktop,
-  render: (args) => {
+  render: function LoadMoreFocusStory(args) {
     const [count, setCount] = useState(2);
     return (
       <GitHubDetailSection {...args} state="loaded" moreLabel={count < 4 ? "Load 2 more · 2 of 4 shown" : undefined} onLoadMore={() => setCount(4)}>

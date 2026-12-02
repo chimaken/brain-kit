@@ -154,7 +154,7 @@ for(const backendId of ["claude","pi"] as const) for(const adverse of [true]) te
     const authorityEpoch = bridge.admissionSafety!.read().authorityEpoch;
     work=bridge.applyBrain!(input);await entered.promise;
     const channel=f.writer.channel(heldWriter,{});await channel.ready;
-    expect(await channel.call<number>("level")).toBe(2);
+    expect(await channel.call("level")).toBe(2);
     const writerEntered=new Int32Array(new SharedArrayBuffer(4));held=channel.call("hold",writerEntered,writerRelease);
     const waiting=Atomics.waitAsync(writerEntered,0,0,5000);if(waiting.async)await waiting.value;expect(Atomics.load(writerEntered,0)).toBe(1);
     pending=f.writes.firstTaint({kind:"taint",turnId:"voyage",sessionId:"ithaca",actor:"interactive",model:null,profile:null,

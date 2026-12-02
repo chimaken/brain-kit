@@ -10,6 +10,7 @@
  */
 import { describe, expect, test } from "bun:test";
 
+import { Semaphore } from "../src/browser/semaphore.js";
 import { createBrowserSession } from "../src/browser/session.js";
 
 class FakeBrowser {
@@ -180,5 +181,138 @@ describe("ordinary lifecycle", () => {
     await session.load(request);
     await session.close();
     expect(l.browsers[0].closed).toBe(true);
+  });
+});
+
+describe("hardening (#5148, #2498)", () => {
+  test("invalid concurrency or maxQueue throws synchronously at construction (#2498)", () => {
+    expect(() => createBrowserSession({ concurrency: 0 })).toThrow(/concurrency must be a positive integer/);
+    expect(() => createBrowserSession({ concurrency: 1.5 })).toThrow(/concurrency must be a positive integer/);
+    expect(() => createBrowserSession({ maxQueue: -1 })).toThrow(/maxQueue must be a non-negative integer/);
+    expect(() => createBrowserSession({ maxQueue: 1.5 })).toThrow(/maxQueue must be a non-negative integer/);
+  });
+
+  test("a wedged page.close() does not hold semaphore capacity or block the next load", async () => {
+    let closeCalls = 0;
+    const browser = {
+      once: () => {},
+      newPage: async () => ({
+        setUserAgent: async () => {},
+        setBypassServiceWorker: async () => {},
+        setRequestInterception: async () => {},
+        on: () => {},
+        setDefaultTimeout: () => {},
+        setDefaultNavigationTimeout: () => {},
+        goto: async () => {},
+        waitForSelector: async () => {},
+        evaluate: async (fn: () => unknown) => fn(),
+        close: () => {
+          closeCalls++;
+          return new Promise<void>(() => {});
+        },
+      }),
+      close: async () => {},
+    };
+    const session = createBrowserSession({
+      launch: async () => browser,
+      concurrency: 1,
+      idleCloseMs: 60_000,
+    });
+    try {
+      const first = await Promise.race([
+        session.load(request),
+        Bun.sleep(300).then(() => "WEDGED_ON_FIRST_LOAD"),
+      ]);
+      expect(first, "FIRST_LOAD_DOES_NOT_WAIT_FOR_WEDGED_PAGE_CLOSE").toEqual(["item"]);
+      const second = await Promise.race([
+        session.load(request),
+        Bun.sleep(300).then(() => "WEDGED_ON_SECOND_LOAD"),
+      ]);
+      expect(second, "SECOND_LOAD_PROCEEDS_WITH_RELEASED_SLOT").toEqual(["item"]);
+      expect(closeCalls).toBe(2);
+    } finally {
+      await session.close();
+    }
+  });
+
+  test("idleTimer calls unref() so an idle session does not hold the event loop open", async () => {
+    const desc = Object.getOwnPropertyDescriptor(globalThis, "setTimeout")!;
+    const realSetTimeout = globalThis.setTimeout;
+    let unrefCalledForIdle = false;
+    Object.defineProperty(globalThis, "setTimeout", {
+      configurable: true,
+      writable: true,
+      value: ((fn: (...args: unknown[]) => void, ms?: number, ...rest: unknown[]) => {
+        const handle = realSetTimeout(fn, ms, ...rest);
+        if (ms === 43_210) {
+          const origUnref = (handle as { unref?: () => unknown }).unref;
+          (handle as { unref?: () => unknown }).unref = () => {
+            unrefCalledForIdle = true;
+            return origUnref?.call(handle);
+          };
+        }
+        return handle;
+      }) as typeof setTimeout,
+    });
+    const l = launcher();
+    const session = createBrowserSession({ launch: l.launch, idleCloseMs: 43_210 });
+    try {
+      await session.load(request);
+      expect(unrefCalledForIdle, "IDLE_TIMER_UNREFFED").toBe(true);
+    } finally {
+      await session.close();
+      Object.defineProperty(globalThis, "setTimeout", desc);
+    }
+  });
+
+  test("load() after close() rejects cleanly without launching a browser", async () => {
+    const l = launcher();
+    const session = createBrowserSession({ launch: l.launch, idleCloseMs: 60_000 });
+    await session.load(request);
+    expect(l.count).toBe(1);
+    await session.close();
+    await expect(session.load(request)).rejects.toThrow(/closed/i);
+    expect(l.count, "NO_POST_CLOSE_RELAUNCH").toBe(1);
+  });
+
+  test("queued loads reject promptly when close() is called and Semaphore honors wait timeout", async () => {
+    let releaseFirst!: () => void;
+    const gate = new Promise<void>((resolve) => { releaseFirst = resolve; });
+    let pageCalls = 0;
+    const browser = {
+      once: () => {},
+      newPage: async () => {
+        pageCalls++;
+        return {
+          setUserAgent: async () => {},
+          setBypassServiceWorker: async () => {},
+          setRequestInterception: async () => {},
+          on: () => {},
+          setDefaultTimeout: () => {},
+          setDefaultNavigationTimeout: () => {},
+          goto: async () => { if (pageCalls === 1) await gate; },
+          waitForSelector: async () => {},
+          evaluate: async (fn: () => unknown) => fn(),
+          close: async () => {},
+        };
+      },
+      close: async () => {},
+    };
+    const session = createBrowserSession({ launch: async () => browser, concurrency: 1, idleCloseMs: 60_000 });
+    const first = session.load(request);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const queued = session.load(request);
+    await session.close();
+    await expect(queued).rejects.toThrow(/closed/i);
+    releaseFirst();
+    await first.catch(() => {});
+
+    const sem = new Semaphore(1);
+    const release = await sem.acquire();
+    try {
+      await expect((sem as { acquire(timeoutMs?: number): Promise<() => void> }).acquire(20)).rejects.toThrow(/budget|timeout/i);
+    } finally {
+      release();
+    }
   });
 });

@@ -76,7 +76,7 @@ function Details({ open, onClose, title, children, returnFocus, dialogId }: { di
 export function TranscriptQualifiers(p: TranscriptQualifiersProps) {
   const owner = useContext(ReadingOwner);
   const id = useId();
-  const { trigger, tooltip, shown, open, position, skipFocus, triggerProps, tooltipProps, openDetails, closeDetails } = useHintTrigger();
+  const { trigger, tooltip, shown, open, position, clearSkipFocus, triggerProps, tooltipProps, openDetails, closeDetails } = useHintTrigger();
   const anchor = useRef<HTMLElement | null>(null);
   const source = p.source || "source unknown";
   const keys = [p.kind, ...(p.kind === "generated" ? [p.playback ?? "unknown"] : []), ...(p.restored ? ["restored" as const] : []), ...(p.unsaved ? ["unsaved" as const] : [])] as Array<keyof typeof vocabulary>;
@@ -90,7 +90,7 @@ export function TranscriptQualifiers(p: TranscriptQualifiersProps) {
       // raw-button: kit — The reveal stop is clipped at rest, not hidden, so browse mode still finds it.
       type="button" ref={trigger} className="bk-transcript-reveal" data-transcript-qualifiers={p.kind} data-transcript-trigger="reveal"
       aria-label={name} aria-haspopup="dialog" aria-expanded={open} aria-controls={`${id}-details`}
-      onFocus={() => { if (trigger.current) owner?.onRead(trigger.current); skipFocus.current = false; }}
+      onFocus={() => { if (trigger.current) owner?.onRead(trigger.current); clearSkipFocus(); }}
       onClick={opened}>
       <span className="bk-transcript-pill" aria-hidden="true">Details</span>
     </button>

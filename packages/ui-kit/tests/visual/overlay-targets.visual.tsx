@@ -14,10 +14,15 @@ import { SuggestionChips, type SuggestionItem } from "../../src/conversation/Sug
 
 let root: Root | undefined;
 let host: HTMLDivElement | undefined;
+let outerViewport: { width: number; height: number } | undefined;
 const originalTheme = document.documentElement.dataset.theme;
 afterEach(async () => {
   await commands.rankTouch("touchCancel", []);
   root?.unmount(); host?.remove(); root = undefined; host = undefined;
+  if (outerViewport) {
+    await commands.formViewport(outerViewport.width - 100, outerViewport.height - 120);
+    outerViewport = undefined;
+  }
   if (originalTheme === undefined) delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = originalTheme;
 });
@@ -35,7 +40,8 @@ const intersects = (a: DOMRect, b: DOMRect) =>
 
 async function mount(width: number, height: number, theme: string, node: ReturnType<typeof h>) {
   await page.viewport(width, height);
-  await commands.formViewport(width, height);
+  const previous = await commands.formViewport(width, height);
+  outerViewport ??= previous;
   document.documentElement.dataset.theme = theme;
   host = document.createElement("div");
   host.style.cssText = `position:relative;width:${width}px;height:${height}px;overflow:hidden`;

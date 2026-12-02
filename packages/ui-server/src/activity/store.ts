@@ -36,7 +36,9 @@ import { settleInboxBudgetRun } from "../inbox/budget.js";
  * on programmer error, because a silent half-written record is worse than a
  * loud one.
  */
-import { Database } from "bun:sqlite";
+import type { Database } from "bun:sqlite";
+import type { Logger } from "@opentelemetry/api-logs";
+import { readSnapshot as sqliteReadSnapshot } from "../db/write-worker.js";
 import {
   isBillingMode,
   isFailureOutcome,
@@ -418,6 +420,8 @@ export interface CreateActivityStoreOptions {
    * mirroring the discovery flag's default).
    */
   pricing?: RollupPricing;
+  /** Optional structured logger for boot-sweep quarantine notices (#5132). */
+  log?: Logger;
 }
 
 /** Closing steps whose work may confirm after the terminal (#4520). */
@@ -464,10 +468,8 @@ export function createActivityStore(
   // bun:sqlite transactions: `.immediate` takes the write lock up front, so a
   // concurrent writer waits (busy_timeout) instead of failing mid-upgrade.
   const inWrite = <T>(fn: () => T): T => db.transaction(fn).immediate();
-  // Read-only WAL snapshots bypass the app writer turn. The instance's
-  // transaction wrapper serializes writes and can block in Atomics.wait.
-  const readSnapshot = <T>(read: () => T): T => db.inTransaction ? read()
-    : Database.prototype.transaction.call(db, read).deferred() as T;
+  // Read-only WAL snapshots bypass the app writer turn (#5130).
+  const readSnapshot = <T>(read: () => T): T => sqliteReadSnapshot(db, read);
 
   function nextSeq(runId: string): number {
     const row = db
@@ -782,7 +784,20 @@ export function createActivityStore(
     },
     writeLifecycle(record, principalId) {
       inWrite(() => {
-        const previous = lifecycle(record.turnId);
+        const existing = db.query("SELECT ended_at FROM activity_turn_lifecycles WHERE turn_id = ?").get(record.turnId) as { ended_at: number | null } | null;
+        const previous = (() => {
+          if (!existing) return null;
+          try {
+            const parsed = lifecycle(record.turnId);
+            // If SQLite says the row is still open, a corrupt JSON payload claiming endedAt != null must not block closing/quarantine (#5132).
+            if (existing.ended_at === null && parsed?.endedAt != null) return null;
+            return parsed;
+          } catch {
+            // Allow quarantine to close an unparseable open row; never silently overwrite a terminal one (#5132).
+            if (existing.ended_at === null) return null;
+            throw new Error(`Malformed terminal activity lifecycle record for turn ${record.turnId}`);
+          }
+        })();
         // A terminal stays immutable. Only its two trailing host receipts and
         // a late-confirmed closing step (#4520) may fill an unknown timestamp;
         // an orphan sweep cannot be reopened.
@@ -929,11 +944,86 @@ export function createActivityStore(
         .query(ACTIVITY_SQL.openSessionRuns)
         .all() as Array<{ run_id: string }>;
       // Same single-server recovery ownership as session spans, including
-      // admission-only records with no backend root to discover.
-      const envelopes = db.query("SELECT record FROM activity_turn_lifecycles WHERE ended_at IS NULL").all() as { record: string }[];
+      // admission-only records with no backend root to discover. Contain any
+      // single malformed historical row so remaining orphans still sweep (#5132).
+      const envelopes = db
+        .query("SELECT turn_id, session_id, accepted_at, record FROM activity_turn_lifecycles WHERE ended_at IS NULL")
+        .all() as { turn_id: string; session_id: string | null; accepted_at: number; record: string }[];
+      const isRecord = (value: unknown): value is Record<string, unknown> =>
+        typeof value === "object" && value !== null && !Array.isArray(value);
+      const isObjectArray = (value: unknown): boolean =>
+        value === undefined || (Array.isArray(value) && value.every(isRecord));
       for (const row of envelopes) {
-        const record: ActivityTurnLifecycle = JSON.parse(row.record);
-        this.writeLifecycle({ ...record, endedAt: lastLifecycleObservation(record), outcome: "interrupted", reason: "server restarted" });
+        let swept = false;
+        try {
+          const parsed: unknown = JSON.parse(row.record);
+          if (
+            isRecord(parsed)
+            && parsed.turnId === row.turn_id
+            && typeof parsed.lifecycleId === "string"
+            && typeof parsed.acceptedAt === "number"
+            && Number.isFinite(parsed.acceptedAt)
+            && (parsed.sessionId === null || typeof parsed.sessionId === "string")
+            && isObjectArray(parsed.holds)
+            && isObjectArray(parsed.hostEvents)
+            && isObjectArray(parsed.subPhases)
+            && isObjectArray(parsed.openSubPhases)
+            && (parsed.backendMissingEvidence === undefined || Array.isArray(parsed.backendMissingEvidence))
+          ) {
+            const record = parsed as unknown as ActivityTurnLifecycle;
+            const endedAt = lastLifecycleObservation(record);
+            if (typeof endedAt === "number" && Number.isFinite(endedAt)) {
+              this.writeLifecycle({ ...record, endedAt, outcome: "interrupted", reason: "server restarted" });
+              swept = true;
+            }
+          }
+        } catch {
+          /* quarantined below */
+        }
+        if (!swept) {
+          this.writeLifecycle({
+            recorderSettledAt: null,
+            idleEmittedAt: null,
+            holds: [],
+            hostEvents: [],
+            skippedPhases: [],
+            lifecycleId: `lifecycle:${row.turn_id}`,
+            turnId: row.turn_id,
+            sessionId: row.session_id,
+            backendRunId: null,
+            acceptedAt: row.accepted_at,
+            dequeuedAt: null,
+            governedStartedAt: null,
+            governedAcquiredAt: null,
+            budgetStartedAt: null,
+            budgetAdmittedAt: null,
+            journalStartedAt: null,
+            journalBeganAt: null,
+            backendInvokedAt: null,
+            firstRelayRequestAt: null,
+            backendMissingEvidence: [],
+            backendEvidenceOmitted: 0,
+            firstFrameAt: null,
+            failureObservedAt: null,
+            endedAt: row.accepted_at,
+            outcome: "interrupted",
+            reason: "lifecycle_record_malformed",
+            totalElapsedMs: null,
+            timeToFirstFrameMs: null,
+            queueWaitMs: null,
+            governedAdmissionMs: null,
+            budgetAdmissionMs: null,
+            journalBeginMs: null,
+            backendStartupMs: null,
+            subPhases: [],
+            openSubPhases: [],
+          });
+          options.log?.emit({
+            severityText: "WARN",
+            body: "Malformed activity lifecycle record quarantined during orphan sweep",
+            attributes: { "turn.id": row.turn_id, "error.type": "lifecycle_record_malformed" },
+          });
+        }
       }
       if (open.length === 0) return envelopes.length;
       getPricing(); // construct outside the write lock; rollup reuses it

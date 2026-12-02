@@ -1614,3 +1614,104 @@ test("identity observation time precedes delayed publication and lease waits", a
     } finally { lease.release(); }
   } finally { await f.close(); }
 });
+
+test("close(signal) does not spin when managedRequest awaits pendingRecording after inner work settles (#5129)", async () => {
+  const f = await fixture();
+  let published = false;
+  let stallOnOuter = false;
+  const publish = f.pool.poolPublish;
+  f.pool.poolPublish = async (...args) => {
+    const out = await publish(...args);
+    published = true;
+    return out;
+  };
+  const stallEntered = Promise.withResolvers<void>();
+  const stallRelease = Promise.withResolvers<void>();
+  let pendingAfterPublish = 0;
+  try {
+    const req = f.sources.request({
+      principalId: f.owner.id,
+      repository,
+      revision: "main",
+      acquisition: {
+        turnId: "odysseus-close-outer-pending",
+        egress: f.egress,
+        current: () => true,
+        pendingRecording: () => {
+          // inner's final settledCurrent() runs once after publish; the next call is outer's post-inner await!
+          if (published && ++pendingAfterPublish === 2 && !stallOnOuter) {
+            stallOnOuter = true;
+            stallEntered.resolve();
+            return [stallRelease.promise];
+          }
+          return [];
+        },
+      },
+    }).then(lease => { lease.release(); }, () => {});
+
+    await stallEntered.promise;
+    const grace = new AbortController();
+    const timer = setTimeout(() => grace.abort(new Error("grace elapsed")), 25);
+    const started = performance.now();
+    await f.sources.close(grace.signal);
+    clearTimeout(timer);
+    // If close() spun on already-settled inner operation.promise, setTimeout would never fire.
+    expect(performance.now() - started, "CLOSE_RESPECTS_GRACE_WITHOUT_MICROTASK_SPIN").toBeLessThan(2000);
+    expect(grace.signal.aborted, "GRACE_MACROTASK_FIRED").toBe(true);
+
+    stallRelease.resolve();
+    await req;
+  } finally {
+    stallRelease.resolve();
+    await f.close();
+  }
+});
+
+test("close(signal) rejects managedRequest stalled in initial pendingRecording without touching closed DB (#5129)", async () => {
+  const f = await fixture();
+  const entryStall = Promise.withResolvers<void>();
+  const entryEntered = Promise.withResolvers<void>();
+  let entryError: unknown = null;
+  let resumedAfterYield = false;
+  let cleanupRan = false;
+  try {
+    const req = f.sources.request({
+      principalId: f.owner.id,
+      repository,
+      revision: "main",
+      acquisition: {
+        turnId: "odysseus-close-entry-pending",
+        egress: f.egress,
+        current: () => true,
+        pendingRecording: function* () {
+          entryEntered.resolve();
+          try {
+            yield entryStall.promise;
+            resumedAfterYield = true;
+            // Production pendingRecording reads safety from db after yield; must never run once abandoned.
+            f.db.query("SELECT 1").get();
+          } finally {
+            // Production effective-safety.ts clears its timer and listener in finally; must run on abandonment.
+            cleanupRan = true;
+          }
+        },
+      },
+    }).then(lease => { lease.release(); }, err => { entryError = err; });
+
+    await entryEntered.promise;
+    const grace = new AbortController();
+    const timer = setTimeout(() => grace.abort(new Error("grace elapsed")), 25);
+    await f.sources.close(grace.signal);
+    clearTimeout(timer);
+    // Close DB via fixture teardown path before releasing stalled initial pendingRecording.
+    f.db.close();
+    entryStall.resolve();
+    await req;
+    expect(resumedAfterYield, "PENDING_RECORDING_GENERATOR_NOT_RESUMED_AFTER_ABANDONED").toBe(false);
+    expect(cleanupRan, "PENDING_RECORDING_GENERATOR_FINALLY_CLEANUP_RAN").toBe(true);
+    expect(entryError, "MANAGED_REQUEST_REJECTS_CLOSED_BEFORE_DB_ACCESS").toMatchObject({ code: "cancelled" });
+  } finally {
+    entryStall.resolve();
+    await f.close().catch(() => {});
+  }
+});

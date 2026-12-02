@@ -217,7 +217,7 @@ test("the draft write channel forwards every listed write", async () => {
   const forwarded: unknown[] = [];
   const writer: SqliteWriter = {
     offloop: false,
-    channel: () => ({ ready: Promise.resolve(), call: <T>(_name: string, method: unknown) => { forwarded.push(method); return Promise.resolve(undefined as T); }, close: async () => {} }),
+    channel: () => ({ ready: Promise.resolve(), call: ((_name: string, method: unknown) => { forwarded.push(method); return Promise.resolve(undefined); }) as never, close: async () => {} }),
     idle: async () => {},
     close: async () => {},
   };

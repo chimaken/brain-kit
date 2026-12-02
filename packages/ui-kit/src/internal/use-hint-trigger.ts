@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 
  * they close with the pointer elsewhere, the next hover shows it.
  *
  * A trigger that has no tooltip (a reveal stop) uses only `trigger`,
- * `openDetails`, `closeDetails` and `skipFocus`, and spreads none of the
+ * `openDetails`, `closeDetails` and `clearSkipFocus`, and spreads none of the
  * pointer or focus handlers.
  */
 export function useHintTrigger<T extends HTMLElement = HTMLButtonElement>() {
@@ -76,7 +76,8 @@ export function useHintTrigger<T extends HTMLElement = HTMLButtonElement>() {
   }, [shown]);
 
   return {
-    trigger, tooltip, shown, setShown, open, setOpen, position, skipFocus,
+    trigger, tooltip, shown, setShown, open, setOpen, position,
+    clearSkipFocus: () => { skipFocus.current = false; },
     /** Spread on the trigger; a component that also reacts to focus calls `onFocus` itself. */
     triggerProps: {
       onPointerEnter: (event: PointerEvent) => { if (event.pointerType !== "touch") { hovered.current = true; if (!rearm.current) enter(); } },

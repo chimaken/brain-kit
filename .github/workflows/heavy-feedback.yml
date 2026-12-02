@@ -183,7 +183,7 @@ jobs:
       - name: Offline command boundary controls
         if: matrix.shard == 1
         timeout-minutes: 3
-        run: sudo -n python3 scripts/offline-command-proof.py --uid "$(id -u)" --gid "$(id -g)" --groups "$(id -G | tr ' ' ',')"
+        run: "sudo -n python3 scripts/offline-command-proof.py --uid \"$(id -u)\" --gid \"$(id -g)\" --groups \"$(id -G | tr ' ' ',')\""
       - name: Docker-driving tests in network-disabled containers
         timeout-minutes: 30
         env:
@@ -360,6 +360,7 @@ jobs:
         shard:
           - 1
           - 2
+          - 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -377,7 +378,7 @@ jobs:
           FEEDBACK_PR: "${{ inputs.pr }}"
         run: bun scripts/ci-plan.ts
       - name: Complete layout proof
-        run: "bun scripts/ci-proof.ts layout --shard=${{ matrix.shard }}/2"
+        run: "bun scripts/ci-proof.ts layout --shard=${{ matrix.shard }}/3"
       - name: Proof receipts and failure diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

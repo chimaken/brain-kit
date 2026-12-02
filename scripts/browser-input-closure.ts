@@ -4,12 +4,16 @@
  * Nothing here pins source bytes: the audited bindings that resolved such
  * edges for proof retention were retired with it (#4107). */
 import {resolveRuntimeModule} from "./runtime-module-resolution";
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import ts from "typescript";
 import { cssInputs } from "./css-inputs";
 import { normalizeInventory, type Spec } from "./proof-inputs";
+
+export interface ContentView {
+  content(path: string): string | Buffer;
+}
 
 type BrowserCategory = "browser" | "layout" | "endurance" | "captures";
 interface IndirectInput {
@@ -32,8 +36,18 @@ function inside(root: string, file: string): string | undefined {
   return !path.startsWith("../") && !isAbsolute(path) ? path : undefined;
 }
 /** No declaration can suppress an unresolved call: every declaration names real inputs. */
-export function discoverInputClosure(root: string, entrypoints: readonly string[], declarations: readonly InputDeclaration[] = []): InputClosure {
+export function discoverInputClosure(
+  root: string,
+  entrypoints: readonly string[],
+  declarations: readonly InputDeclaration[] = [],
+  view?: ContentView,
+): InputClosure {
   root = realpathSync(root);
+  const readText = (relPath: string): string => {
+    if (!view) return readFileSync(join(root, relPath), "utf8");
+    const raw = view.content(relPath);
+    return typeof raw === "string" ? raw : raw.toString("utf8");
+  };
   const unresolved = new Set<string>(), files = new Set<string>(), directories = new Set<string>();
   const declared = new Map<string, Map<string, IndirectInput>>();
   const inputKey = (input: IndirectInput) => input.scope ? `${input.scope}\0${input.expression}` : input.expression;
@@ -60,6 +74,9 @@ export function discoverInputClosure(root: string, entrypoints: readonly string[
     if (!existsSync(absolute)) { unresolved.add(`Missing input: ${normalized}`); return; }
     const real = inside(root, realpathSync(absolute));
     if (real !== normalized) { unresolved.add(`Unsupported symbolic input: ${normalized}`); return; }
+    let entryStat;
+    try { entryStat = lstatSync(absolute); } catch { unresolved.add(`Unreadable input: ${normalized}`); return; }
+    if (!(entryStat.mode & 0o444)) { unresolved.add(`Unreadable input: ${normalized}`); return; }
     if (normalized) files.add(normalized);
     const stat = ts.sys.directoryExists(absolute);
     if (stat) {
@@ -69,7 +86,9 @@ export function discoverInputClosure(root: string, entrypoints: readonly string[
     }
     if (scanOnly) return; // Byte inventories: Tailwind text or exact mount-bound inputs.
     if (file.endsWith(".css")) {
-      const css = cssInputs(readFileSync(absolute, "utf8"));
+      let cssText: string;
+      try { cssText = readText(normalized); } catch { unresolved.add(`Unreadable input: ${normalized}`); return; }
+      const css = cssInputs(cssText);
       const uses = new Set<string>();
       if (css.unsupported) unresolved.add(`Unsupported CSS/build inputs: ${normalized}`);
       for (const input of css.inputs) {
@@ -89,7 +108,9 @@ export function discoverInputClosure(root: string, entrypoints: readonly string[
       return;
     }
     if (!sourceExtension.test(file)) return;
-    const source = readFileSync(absolute, "utf8"), ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+    let source: string;
+    try { source = readText(normalized); } catch { unresolved.add(`Unreadable input: ${normalized}`); return; }
+    const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
     if ((ast as ts.SourceFile & { parseDiagnostics: readonly ts.Diagnostic[] }).parseDiagnostics.length) unresolved.add(`Invalid source: ${normalized}`);
     const uses = new Set<string>(), sites = new Set<string>();
     const aliases = new Map<string, string>(), namespaces = new Set<string>(), filesystemAliases = new Set<string>(), shadowedBindings = new Set<string>();
@@ -259,16 +280,36 @@ export function listBrowserSpecs(root: string): Spec[] {
   } finally { rmSync(output, { force: true }); }
 }
 /** Use the installed runner's actual file discovery; a failure leaves every category broad. */
-export function discoverBrowserClosures(root: string, list: (root: string) => Spec[] = listBrowserSpecs): BrowserClosures {
+export function discoverBrowserClosures(
+  root: string,
+  list: (root: string) => Spec[] = listBrowserSpecs,
+  view?: ContentView,
+): BrowserClosures {
+  const localCache = new Map<string, string | Buffer>();
+  const sharedView: ContentView = view ?? {
+    content(path: string) {
+      let cached = localCache.get(path);
+      if (cached === undefined) {
+        const bytes = readFileSync(join(root, path));
+        cached = bytes.indexOf(0) === -1 ? bytes.toString("utf8") : bytes;
+        localCache.set(path, cached);
+      }
+      return cached;
+    },
+  };
   const declarations = (file: string): InputDeclaration[] => {
-    const data = JSON.parse(readFileSync(join(root, file), "utf8"));
+    const full = join(root, file);
+    const stat = lstatSync(full);
+    if (!(stat.mode & 0o444)) throw new Error(`Unreadable indirect-input declarations: ${file}`);
+    const raw = sharedView.content(file);
+    const data = JSON.parse(typeof raw === "string" ? raw : raw.toString("utf8"));
     if (!Array.isArray(data)) throw new Error("Invalid indirect-input declarations");
     return data;
   };
   const cssConfig = ["scripts/css-proof-inputs.json", "packages/ui-kit/src/styles.css", "packages/ui-react/src/styles.css"];
   const cssDeclarations = () => declarations("scripts/css-proof-inputs.json");
   let captures: InputClosure;
-  try { captures = discoverInputClosure(root, ["scripts/capture.ts", "scripts/captures", "docs/process/feature-captures.md", ...cssConfig], [...declarations("scripts/captures/proof-inputs.json"), ...cssDeclarations()]); }
+  try { captures = discoverInputClosure(root, ["scripts/capture.ts", "scripts/captures", "docs/process/feature-captures.md", ...cssConfig], [...declarations("scripts/captures/proof-inputs.json"), ...cssDeclarations()], sharedView); }
   catch { captures = { files: [], unresolved: ["Cannot establish capture input ownership"] }; }
   const failed = (message: string): BrowserClosures => Object.fromEntries(
     ["browser", "layout", "endurance", "captures"].map(category => [category, category === "captures" ? captures : { files: [], unresolved: [message] }])) as unknown as BrowserClosures;
@@ -279,9 +320,9 @@ export function discoverBrowserClosures(root: string, list: (root: string) => Sp
     const visualDeclarations = [...declarations("packages/ui-kit/tests/proof-inputs.json"), ...cssDeclarations()];
     const config = [...cssConfig, "packages/ui-kit/tests/proof-inputs.json", "packages/ui-kit/vitest.config.ts", "packages/ui-kit/vite.config.ts", "packages/ui-kit/.storybook/main.ts", "packages/ui-kit/.storybook/preview.ts"];
     const entries = (category: BrowserCategory) => [...config, ...specs.filter(spec => category === "layout" ? spec.project === "ui-react-layout" : category === "endurance" ? spec.project === "ui-react-endurance" : !["ui-react-layout", "ui-react-endurance"].includes(spec.project)).map(spec => spec.file)];
-    return { browser: discoverInputClosure(root, entries("browser"), visualDeclarations),
-      layout: discoverInputClosure(root, entries("layout"), visualDeclarations),
-      endurance: discoverInputClosure(root, entries("endurance"), visualDeclarations),
+    return { browser: discoverInputClosure(root, entries("browser"), visualDeclarations, sharedView),
+      layout: discoverInputClosure(root, entries("layout"), visualDeclarations, sharedView),
+      endurance: discoverInputClosure(root, entries("endurance"), visualDeclarations, sharedView),
       captures };
   } catch (error) { return failed(`Cannot establish indirect input ownership: ${String(error)}`); }
 }

@@ -5,7 +5,7 @@ import { type AskUserFormLimits } from "@schlessera/brain-ui-sdk/tool-contracts"
 import { resolveAskUserFormLimits } from "@schlessera/brain-ui-sdk/internal/client";
 import { CHAT_DELETION_CAPABILITY, FOLLOW_UP_QUEUE_CAPABILITY, NETWORK_GRANTS_CAPABILITY, type ServerMessage, type ServerSessionQueue } from "@schlessera/brain-ui-sdk/protocol";
 import { listActiveNetworkGrants, resolveSessionOwner } from "../governance/network-grants.js";
-import { safetyProjection, sessionHistoryGeneration, unresolvedTaintClasses } from "../governance/safety-store.js";
+import { safetyProjectionWithOverlay, sessionHistoryGeneration, unresolvedTaintClasses } from "../governance/safety-store.js";
 import { sameAccount } from "../middleware/account-partition.js";
 import { assertLive, ChatRetiredError, type RetiredChatIdentities } from "./chat-lifecycle.js";
 import type { SessionHistoryMessage } from "@schlessera/brain-ui-sdk/protocol";
@@ -559,7 +559,7 @@ export class WsHost {
           } catch { /* Retired session: do not track or broadcast grants. */ }
         }
       } catch { /* Unmigrated or minimal test db. */ }
-      const onSafetyChanged = () => { this.syncNetworkGrants(); };
+      const onSafetyChanged = (sessionId?: string | null) => { this.syncNetworkGrants(sessionId); };
       safetyQueue(grantDb).listeners.add(onSafetyChanged);
       this.releaseSafetyGrantsListener = () => { safetyQueue(grantDb).listeners.delete(onSafetyChanged); };
     }
@@ -581,7 +581,7 @@ export class WsHost {
       if (!owner) return null;
       const generation = sessionHistoryGeneration(db, null, sessionId);
       const classes = unresolvedTaintClasses(db, null, sessionId);
-      const coverageComplete = (this.activity?.governanceWrites?.safety(null, sessionId) ?? safetyProjection(db, null, sessionId)).coverage.state === "complete";
+      const coverageComplete = (this.activity?.governanceWrites?.safety(null, sessionId) ?? safetyProjectionWithOverlay(db, null, sessionId)).coverage.state === "complete";
       const grants = listActiveNetworkGrants(db, sessionId, generation, classes, coverageComplete);
       return { owner, grants };
     } catch {
@@ -609,10 +609,13 @@ export class WsHost {
     });
   }
 
-  /** Re-broadcast network grants for tracked sessions whenever taint, coverage or history generation changes (#3595). */
-  private syncNetworkGrants(): void {
-    if (this.trackedGrantSessions.size === 0 || this.#closing) return;
-    for (const sessionId of [...this.trackedGrantSessions]) {
+  /** Re-broadcast network grants for tracked sessions whenever taint, coverage or history generation changes (#3595, #5131). */
+  private syncNetworkGrants(changedSessionId?: string | null): void {
+    if (this.trackedGrantSessions.size === 0 || this.#closing || !this.clients.anyDeclares(NETWORK_GRANTS_CAPABILITY)) return;
+    const targets = changedSessionId
+      ? (this.trackedGrantSessions.has(changedSessionId) ? [changedSessionId] : [])
+      : [...this.trackedGrantSessions];
+    for (const sessionId of targets) {
       const read = this.readSessionNetworkGrants(sessionId);
       if (!read) {
         this.trackedGrantSessions.delete(sessionId);
@@ -620,22 +623,32 @@ export class WsHost {
         continue;
       }
       const encoded = JSON.stringify(read.grants);
-      if (this.lastGrantSnapshots.get(sessionId) === encoded) continue;
-      this.broadcastNetworkGrants(sessionId);
+      if (this.lastGrantSnapshots.get(sessionId) === encoded) {
+        if (read.grants.length === 0) {
+          this.trackedGrantSessions.delete(sessionId);
+          this.lastGrantSnapshots.delete(sessionId);
+        }
+        continue;
+      }
+      this.publishNetworkGrants(sessionId, read, encoded);
     }
   }
 
-  /** Broadcast active network grants for one session to capable clients of that session's account (#3595). */
-  broadcastNetworkGrants(sessionId: string): void {
+  private publishNetworkGrants(
+    sessionId: string,
+    read: NonNullable<ReturnType<WsHost["readSessionNetworkGrants"]>>,
+    encoded: string = JSON.stringify(read.grants),
+  ): void {
     const db = this.activity?.governanceDb;
     if (!db) return;
-    const read = this.readSessionNetworkGrants(sessionId);
-    if (!read) return;
     const { owner, grants } = read;
-    const encoded = JSON.stringify(grants);
-    this.lastGrantSnapshots.set(sessionId, encoded);
-    if (grants.length > 0) this.trackedGrantSessions.add(sessionId);
-    else this.trackedGrantSessions.delete(sessionId);
+    if (grants.length > 0) {
+      this.trackedGrantSessions.add(sessionId);
+      this.lastGrantSnapshots.set(sessionId, encoded);
+    } else {
+      this.trackedGrantSessions.delete(sessionId);
+      this.lastGrantSnapshots.delete(sessionId);
+    }
     const msg: ServerMessage = {
       type: "network_grants",
       sessionId,
@@ -650,6 +663,24 @@ export class WsHost {
       NETWORK_GRANTS_CAPABILITY,
       (principalId) => sameAccount(db, owner, principalId)
     );
+  }
+
+  /** Broadcast active network grants for one session to capable clients of that session's account (#3595). */
+  broadcastNetworkGrants(sessionId: string): void {
+    const db = this.activity?.governanceDb;
+    if (!db) return;
+    if (!this.clients.anyDeclares(NETWORK_GRANTS_CAPABILITY)) {
+      this.trackedGrantSessions.add(sessionId);
+      this.lastGrantSnapshots.delete(sessionId);
+      return;
+    }
+    const read = this.readSessionNetworkGrants(sessionId);
+    if (!read) {
+      this.trackedGrantSessions.delete(sessionId);
+      this.lastGrantSnapshots.delete(sessionId);
+      return;
+    }
+    this.publishNetworkGrants(sessionId, read);
   }
 
   /**

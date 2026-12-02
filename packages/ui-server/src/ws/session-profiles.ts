@@ -3,7 +3,7 @@ import { scopeLimits } from "../brain/turn-scope.js";
 import type { Database } from "bun:sqlite";
 import type { SessionWorkerProfile } from "@schlessera/brain-ui-sdk/protocol";
 import type { GovernedTurns } from "../brain/governed-turn.js";
-import { procedureCaller, trackedCaller, trackPendingEffect, type SqliteWriter } from "../db/write-worker.js";
+import { procedureCaller, trackedCaller, trackPendingEffect, type ProcedureArgs, type ProcedureName, type SqliteWriter } from "../db/write-worker.js";
 import * as writes from "./session-profile-writes.js";
 import { authorizeCodeChanges, authorizeProfile, draftProfile, SessionProfileError } from "./session-profile-writes.js";
 
@@ -22,13 +22,15 @@ export function createSessionProfiles(db: Database, turns: GovernedTurns, budget
    */
   options: { writer?: SqliteWriter; catalog?: { hasSession?(sessionId: string): boolean; settled?(): Promise<void> } } = {}) {
   const authorize = (principalId: string) => authorizeProfile(db, principalId, Date.now());
-  const submit = procedureCaller(db, writes, undefined, options.writer, writes.reviveProfileError);
+  const submit = procedureCaller(db, writes, undefined, options.writer);
   // Each session's submitted, unsettled bind and record, in order. Both are
   // idempotent over the row they produce, so a read applies them to the
   // committed row whether or not they have landed yet.
   const pending = new Map<string, Effect[]>();
   const tracked = trackedCaller(submit);
-  const write = (sessionId: string, effect: Effect, name: string, ...args: unknown[]) => trackPendingEffect(pending, sessionId, effect, tracked.call(name, ...args));
+  type ProfileProcedures = ReturnType<typeof writes.setup>;
+  const write = <K extends ProcedureName<ProfileProcedures>>(sessionId: string, effect: Effect, name: K, ...args: ProcedureArgs<ProfileProcedures, K>) =>
+    trackPendingEffect(pending, sessionId, effect, tracked.call(name, ...args));
   const exists = (id: string) => options.catalog?.hasSession?.(id) ?? db.query("SELECT 1 FROM sessions WHERE id = ?").get(id) !== null;
   const session = (id: string) => {
     if (!exists(id)) throw new SessionProfileError(404, "This chat is not known to the host.");

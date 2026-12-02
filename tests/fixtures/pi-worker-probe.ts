@@ -20,11 +20,28 @@ import type { WebReceipt } from "../../packages/ui-server/src/web-tools/broker.j
 import { createWebAccess } from "../../packages/ui-server/src/ws/bridge-capabilities/web.js";
 import * as piInternal from "../../packages/ui-backend-pi/src/internal.js";
 
-const [scenario, root] = process.argv.slice(2) as [string, string];
-const cachedPackageState = scenario.startsWith("cached-package-");
-const extensionOnly = scenario.startsWith("forge-") || scenario === "external-extension";
-const defaultHomeState = scenario === "default-home-state" || cachedPackageState;
-const brainPath = join(root, "brain"), agentDir = defaultHomeState ? "/root/.pi/agent" : join(root, "agent"), sessionDir = join(root, "sessions");
+function clearDirEntries(dir: string): void {
+  for (const entry of readdirSync(dir)) rmSync(join(dir, entry), { recursive: true, force: true });
+}
+
+function restoreEnv(name: string, previous: string | undefined): void {
+  if (previous === undefined) delete process.env[name];
+  else process.env[name] = previous;
+}
+
+async function runScenario(scenario: string, root: string): Promise<Record<string, unknown>> {
+  const originalHome = process.env.HOME;
+  const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
+  const originalPiOffline = process.env.PI_OFFLINE;
+  const originalSpawn = Bun.spawn;
+  const originalProbe = workerHostBoundary.probe;
+  const cachedPackageState = scenario.startsWith("cached-package-");
+  const extensionOnly = scenario.startsWith("forge-") || scenario === "external-extension";
+  const defaultHomeState = scenario === "default-home-state" || cachedPackageState;
+  try {
+  mkdirSync(root, { recursive: true });
+  if (defaultHomeState) clearDirEntries("/root");
+  const brainPath = join(root, "brain"), agentDir = defaultHomeState ? "/root/.pi/agent" : join(root, "agent"), sessionDir = join(root, "sessions");
 cpSync(resolve("packages/core/fixtures/corpus"), brainPath, { recursive: true });
 const config = join(brainPath, "brain.config.ts");
 writeFileSync(config, readFileSync(config, "utf8").replace('"@schlessera/brain"', JSON.stringify(resolve("packages/core/src/index.ts"))));
@@ -180,7 +197,6 @@ let authorized = true;
 const controller = new AbortController();
 let failure: string | undefined;
 const hostPids = new Set<number>();
-const originalSpawn = Bun.spawn;
 Bun.spawn = ((args: any, opts: any) => {
   const child = originalSpawn(args, opts);
   if (opts?.env?.BRAIN_WORKER_LAUNCH) hostPids.add(child.pid);
@@ -362,7 +378,7 @@ try {
       executorEntriesAfterClose: existsSync(webExecutorRoot) ? readdirSync(webExecutorRoot) : null,
       parentAgentEntries: readdirSync(agentDir, { recursive: true }).map(String).sort() };
   }
-  console.log(JSON.stringify({ web, frames, calls, firstTools, approvals, bridgeEffects, applicationReceipts, failure, sessions, histories,
+  return { web, frames, calls, firstTools, approvals, bridgeEffects, applicationReceipts, failure, sessions, histories,
     parentStateUnchanged: JSON.stringify(parentState) === JSON.stringify(parentBytes()),
     parentHomeWriteExists: defaultHomeState ? existsSync("/root/worker-home-write") : undefined,
     resumedHistory: sessions[0] ? await backend.getHistory(sessions[0].id) : [],
@@ -370,5 +386,35 @@ try {
     positive: existsSync(join(brainPath, "notes/worker-positive.md")) ? readFileSync(join(brainPath, "notes/worker-positive.md"), "utf8") : null,
     voyageLog: existsSync(join(brainPath, "notes/voyage-log.md")) ? readFileSync(join(brainPath, "notes/voyage-log.md"), "utf8") : null,
     mask: existsSync(join(brainPath, "notes/raft.mask.png")) ? [...readFileSync(join(brainPath, "notes/raft.mask.png"))] : null,
-    running: [...hostPids].filter(pid => existsSync(`/proc/${pid}`)), hostPids: [...hostPids] }));
-} finally { clearTimeout(deadline); Bun.spawn = originalSpawn; server.stop(true); await webBroker?.close(); webProvider?.stop(true); webPages?.stop(true); authorization.release(); await host.close(); await nativeHost.close(); db.close(); }
+    running: [...hostPids].filter(pid => existsSync(`/proc/${pid}`)), hostPids: [...hostPids] };
+} finally {
+  clearTimeout(deadline);
+  server.stop(true);
+  await webBroker?.close();
+  webProvider?.stop(true);
+  webPages?.stop(true);
+  authorization.release();
+  await host.close();
+  await nativeHost.close();
+  db.close();
+}
+  } finally {
+    Bun.spawn = originalSpawn;
+    workerHostBoundary.probe = originalProbe;
+    restoreEnv("HOME", originalHome);
+    restoreEnv("PI_CODING_AGENT_DIR", originalAgentDir);
+    restoreEnv("PI_OFFLINE", originalPiOffline);
+    if (defaultHomeState) clearDirEntries("/root");
+  }
+}
+
+const args = process.argv.slice(2);
+if (args[0] === "--batch") {
+  const [, batchRoot, ...scenarios] = args as [string, string, ...string[]];
+  const results: Record<string, unknown> = {};
+  for (const scenario of scenarios) results[scenario] = await runScenario(scenario, join(batchRoot, scenario));
+  console.log(JSON.stringify(results));
+} else {
+  const [scenario, root] = args as [string, string];
+  console.log(JSON.stringify(await runScenario(scenario, root)));
+}

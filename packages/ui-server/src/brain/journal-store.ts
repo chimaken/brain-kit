@@ -10,7 +10,7 @@ import { createJournalScrub } from "./journal-scrub.js";
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import type { JournalRecoveryStatus, JournalVersion } from "@schlessera/brain-ui-sdk/protocol";
 
-import type { WireError, WriteProcedures } from "../db/write-worker.js";
+import { registerWireErrors } from "../db/write-worker.js";
 import { recordGovernanceEvent } from "../governance/events.js";
 import { sessionTaint } from "../governance/session-taint.js";
 import { JournalObjectQuarantined, createJournalAccounting, JournalStorageUnavailable } from "./journal-accounting.js";
@@ -36,14 +36,12 @@ export const journalStatement = (sql: string, ...params: SQLQueryBindings[]): Jo
 export const journalCheck = (sql: string, refusal: string, ...params: SQLQueryBindings[]): JournalStatement => ({ check: sql, params, refusal });
 
 /** Journal refusals keep their class and message across the worker boundary. */
-export function reviveJournalError(wire: WireError): Error | undefined {
-  const error = wire.name === "JournalObjectQuarantined" ? new JournalObjectQuarantined()
-    : wire.name === "JournalCapacityError" ? new JournalCapacityError(wire.message)
-    : wire.name === "JournalStorageUnavailable" ? new JournalStorageUnavailable("")
-    : wire.name === "JournalStatementRefused" ? new JournalStatementRefused(wire.message) : undefined;
-  if (error) error.message = wire.message;
-  return error;
-}
+registerWireErrors({
+  JournalObjectQuarantined: () => new JournalObjectQuarantined(),
+  JournalCapacityError: wire => new JournalCapacityError(wire.message),
+  JournalStorageUnavailable: () => new JournalStorageUnavailable(""),
+  JournalStatementRefused: wire => new JournalStatementRefused(wire.message),
+});
 
 /** What one open's index purge step did (#2903); `null` when it had nothing left to do. */
 export interface IndexPurgeResult { step: "versions" | "objects"; versions: number; pins: number; objects: number; bytes: number }
@@ -99,10 +97,10 @@ export interface ObservationRecord {
   steeringUnavailable: string[];
   /** Whether this observation took the configuration inventory; without one its empty set proves nothing brain-wide. */
   steeringInventoried?: boolean;
-  unreadable: { path: string; kind?: string; bytes?: number; ms: number; [key: string]: unknown }[];
+  unreadable: { path: string; reason?: string; kind?: string; bytes?: number | null; ms: number }[];
 }
 
-export function setup(db: Database, options: JournalStoreOptions): WriteProcedures {
+export function setup(db: Database, options: JournalStoreOptions) {
   const accounting = createJournalAccounting(db, options.dbPath, { capBytes: options.capBytes });
   // Refusing this optional migration must never prevent recovery/expiry.
   accounting.ensureObjectRefIndex();
@@ -172,7 +170,7 @@ export function setup(db: Database, options: JournalStoreOptions): WriteProcedur
       return accounting.write(() => {
         db.exec("DELETE FROM journal_operation_changes");
         const changes = runStatements(list);
-        const turns = db.query("SELECT turn_id,reset FROM journal_operation_changes").all();
+        const turns = db.query("SELECT turn_id,reset FROM journal_operation_changes").all() as { turn_id: string; reset: number }[];
         return { changes, turns };
       });
     },

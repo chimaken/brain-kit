@@ -7,6 +7,7 @@
  * the generated host's glue and the reserved verification (#689 ruling).
  */
 import type { Database } from "bun:sqlite";
+import { readSnapshot } from "../db/write-worker.js";
 import type { AgentBackend, AskUserQuestion, BillingMode, InboxActionItem, InboxOperation, InboxOption,
   InboxQueueItem, PricingRoute } from "@schlessera/brain-ui-sdk/server";
 import type { FetchLike } from "../classification/jev-client.js";
@@ -163,7 +164,7 @@ export function createInboxDispatcher(db: Database, deps: InboxDispatcherDeps) {
    */
   async function context(item: InboxQueueItem, approved: InboxOperation | undefined, admission: OriginThreadAdmission): Promise<{ prompt: string; systemPromptAppend: string }> {
     const arrival = admission.arrivals.get(item.id);
-    const { lines, state } = db.transaction(() => {
+    const { lines, state } = readSnapshot(db, () => {
       admission.revalidate();
       const lines = ["Server turn context for queued work.", `Item ${item.id}, attempt ${item.attempts} of ${item.maxAttempts}.`,
         `Thread trust: ${store.getThread(item.threadId)?.trustClass ?? "untrusted"}.`];
@@ -173,7 +174,7 @@ export function createInboxDispatcher(db: Database, deps: InboxDispatcherDeps) {
         "the server puts it to the person as a decision and writes nothing until it is approved. Ask when a person must decide.");
       if (item.type === "triage") lines.push(`Triage route: ${route(item.id)}.`);
       return { lines, state: store.checkpoints(item.threadId).filter(entry => !entry.id.startsWith("triage-")).at(-1)?.stateMd };
-    })();
+    });
     if (item.type === "triage") {
       // A masked turn reads only the arrival its admission matched to intake.
       if (admission.masked.length && !arrival) throw new Error("Queued arrival was not admitted");

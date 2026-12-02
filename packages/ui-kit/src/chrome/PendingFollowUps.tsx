@@ -129,7 +129,7 @@ export function PendingFollowUps(p: PendingFollowUpsProps) {
   // takes focus to <body>, so while focus was in the group its stop takes it
   // back.
   const drawn = `${mode}:${shownIds.join("\n")}`;
-  const inGroup = useStripFocus({ group, item: ITEM, drawn, sheet, roving });
+  const groupFocusProps = useStripFocus({ group, item: ITEM, drawn, sheet, roving });
 
   // The live region is portalled once mounted: there is no document to
   // portal into while rendering on a server.
@@ -279,16 +279,7 @@ export function PendingFollowUps(p: PendingFollowUpsProps) {
         className="bk-pill-group"
         data-pending-follow-ups=""
         onKeyDown={keys}
-        onFocus={() => {
-          inGroup.current = true;
-        }}
-        onBlur={(e) => {
-          if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
-          const from = e.target;
-          queueMicrotask(() => {
-            if (from.isConnected) inGroup.current = false;
-          });
-        }}
+        {...groupFocusProps}
       >
         {items}
       </div>

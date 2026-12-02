@@ -1,12 +1,12 @@
 /** An inbox decision and all its change records commit together. */
 import type { Database } from "bun:sqlite";
 import type { ClientInboxResolve, InboxOperation } from "@schlessera/brain-ui-sdk/protocol";
-import { procedureCaller, type WriteProcedures } from "../db/write-worker.js";
+import { procedureCaller } from "../db/write-worker.js";
 import { inboxWriter } from "./write-runtime.js";
 import { createInboxResolverCore } from "./resolver-core.js";
 
 export const url = import.meta.url;
-export function setup(db: Database, options: { timeZone: string }): WriteProcedures {
+export function setup(db: Database, options: { timeZone: string }) {
   function resolver(at: number, threadId: string, allowed: readonly InboxOperation[]) {
     return createInboxResolverCore(db, { now: () => at, timeZone: options.timeZone, allowedOperations: (_principal, thread) => thread.id === threadId ? allowed : [] },
       timeZone => inboxResolutionWrites(db, timeZone));
