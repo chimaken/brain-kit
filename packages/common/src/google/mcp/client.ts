@@ -1,16 +1,28 @@
 import { z } from "zod";
 import type { GoogleError } from "../catalog.js";
-import { outputs, type McpSearchPage, type McpThread } from "./codecs.js";
+import { outputs, type McpSearchPage } from "./codecs.js";
 import { accountCall, Limit } from "./concurrency.js";
 import { createRequester, denied, Failure, incompatible, cancelled, untilAbort, type McpConnection } from "./request.js";
 import { inputFor, operations, readCatalog, type Catalog, type McpInput, type McpReadOperation, type McpValue, type Tool } from "./tools.js";
 
-/** The locally described call and the server's machine choices, in form order. */
+/**
+ * One of Google's approval requests: the locally described call, the server's machine
+ * choices in form order, and the dialog Google asks the host to render. A search's own
+ * thread reads carry `operation: "gmail.search"` with `tool: "get_thread"`, because they
+ * belong to that search. The dialog text can quote mail, so it is untrusted: a host shows
+ * it to the owner inert and never to a model.
+ */
 export interface McpApproval {
   operation: McpReadOperation;
   tool: Tool;
   arguments: Readonly<Record<string, unknown>>;
   choices: readonly string[];
+  /** Google's Markdown message, when it sent one. */
+  message?: string;
+  /** Google's question, the choice's title, when it sent one. */
+  question?: string;
+  /** Google's label for each choice, parallel to `choices`, when it sent them. */
+  labels?: readonly string[];
 }
 export interface GoogleMcpOptions extends McpConnection {
   account: string;
@@ -28,9 +40,12 @@ const approvalForm = z.object({
   requestState: z.string().min(1),
   inputRequests: z.strictObject({
     approval_choice: z.object({ method: z.literal("elicitation/create"), params: z.object({
-      mode: z.literal("form"), requestedSchema: z.object({
+      mode: z.literal("form"), message: z.string().optional(), requestedSchema: z.object({
         type: z.literal("object"), required: z.tuple([z.literal("approval_choice")]),
-        properties: z.strictObject({ approval_choice: z.object({ type: z.literal("string"), enum: z.array(z.string().min(1)).min(1) }) }),
+        properties: z.strictObject({ approval_choice: z.object({
+          type: z.literal("string"), enum: z.array(z.string().min(1)).min(1),
+          title: z.string().optional(), enumNames: z.array(z.string()).optional(),
+        }).refine(choice => choice.enumNames === undefined || choice.enumNames.length === choice.enum.length) }),
       }),
     }) }),
   }),
@@ -46,6 +61,19 @@ async function result<T>(work: () => Promise<T>): Promise<McpResult<T>> {
   catch (error) {
     return { ok: false, error: (error instanceof Failure ? error : incompatible("unexpected_shape")).detail };
   }
+}
+
+/**
+ * Whether a search hit lists exactly its whole thread, each message once and with its label
+ * ids, so that the hit alone establishes the thread's labels and its aggregates. A hit without
+ * a count, or one listing more or fewer messages than it reports, is read instead.
+ */
+function listsWholeThread(hit: McpSearchPage["threads"][number]): boolean {
+  const messages = hit.messages ?? [];
+  const total = hit.messageCount;
+  return total !== undefined && total >= 1 && messages.length === total
+    && new Set(messages.map(message => message.id)).size === total
+    && messages.every(message => message.labelIds !== undefined);
 }
 
 /** Plan §8: the catalog stays in memory and is refreshed well within its 30-day bound. */
@@ -91,11 +119,15 @@ export function createGoogleMcpClient(options: GoogleMcpOptions): GoogleMcpClien
     if (prompted) {
       const form = approvalForm.safeParse(reply);
       if (!form.success || !options.approve || reply.isError === true) throw denied();
-      const choices = form.data.inputRequests.approval_choice.params.requestedSchema.properties.approval_choice.enum;
+      const { message, requestedSchema } = form.data.inputRequests.approval_choice.params;
+      const { enum: choices, title, enumNames } = requestedSchema.properties.approval_choice;
       let answer: string | null;
       try {
         answer = await untilAbort(Promise.resolve(options.approve({
           operation, tool, arguments: { ...args }, choices: [...choices],
+          ...(message === undefined ? {} : { message }),
+          ...(title === undefined ? {} : { question: title }),
+          ...(enumNames === undefined ? {} : { labels: [...enumNames] }),
         }, signal)), signal);
       } catch {
         if (signal.aborted) throw cancelled();
@@ -123,19 +155,23 @@ export function createGoogleMcpClient(options: GoogleMcpOptions): GoogleMcpClien
   }
 
   async function search(args: Record<string, unknown>, signal: AbortSignal): Promise<McpSearchPage> {
-    // A hit from search alone does not establish a thread's labels: the search view lists
-    // at most five messages per thread. Re-read each hit under its own approval before
-    // exposing it, retaining only the fields from that read (#4553).
+    // The search view lists at most five messages per thread, so a hit establishes its
+    // thread's labels only when it lists the whole thread. Every other hit is read before it
+    // is exposed, retaining only the fields from that read. The read belongs to this search,
+    // so its approval request names the search's operation (#4553).
     if (!(await discover(signal)).has("get_thread")) throw incompatible("catalog_mismatch");
     const page = await call("gmail.search", "search_threads", args, signal);
     if (page.threads.length > Number(args.pageSize)) throw incompatible("search_page_size");
-    const threads: McpThread[] = [];
+    const threads: McpSearchPage["threads"] = [];
     for (const hit of page.threads) {
+      if (listsWholeThread(hit)) {
+        threads.push(hit);
+        continue;
+      }
       const parsed = inputFor("get_thread").safeParse({ threadId: hit.id, messageFormat: "MINIMAL" });
       if (!parsed.success) throw incompatible("thread_id");
       try {
-        const thread = await call("gmail.thread.get", "get_thread", parsed.data, signal);
-        threads.push(thread);
+        threads.push(await call("gmail.search", "get_thread", parsed.data, signal));
       } catch (error) {
         // A hit whose read is declined or answered with a tool error (a thread that vanished
         // since the search, among others) cannot establish its labels, so it is left out.

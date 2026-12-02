@@ -13,12 +13,13 @@ export interface Scenario {
   list?: Step[];
 }
 
-export function prompt(choices = ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"]) {
+export function prompt(choices = ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"], enumNames?: string[]) {
   return {
     resultType: "input_required", requestState: " loom / 12 ", content: [],
     inputRequests: { approval_choice: { method: "elicitation/create", params: {
       mode: "form", message: "Penelope waits at the loom", requestedSchema: {
-        type: "object", required: ["approval_choice"], properties: { approval_choice: { type: "string", enum: choices, title: "Loom" } },
+        type: "object", required: ["approval_choice"],
+        properties: { approval_choice: { type: "string", enum: choices, title: "Loom", ...(enumNames ? { enumNames } : {}) } },
       },
     } } },
   };

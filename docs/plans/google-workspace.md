@@ -374,14 +374,15 @@ google:
   only where the operation's effective mode is also `allow`, because `ask`
   refuses in a terminal.
 - **Search results are filtered on per-thread labels.** A search hit lists at
-  most five of its thread's messages and no thread-level labels (Google's
-  `search_threads` reference), so it cannot establish the thread's labels. The
-  transport reads each hit's thread and filters on the union of its messages'
-  label ids; a read returning fewer messages than the thread reports leaves the
-  labels unknown (§8, SQ4). `hidden_labels` costs one thread read per hit, at
-  most 25 a page, and a page with more hits than it asked for is refused before
-  any read. Each of those reads may ask for Google's approval like any thread
-  read (§8). While a label is hidden, a hit is omitted after a target-dependent
+  most five of its thread's messages, each with its label ids, and the thread's
+  `messageCount`, but no thread-level labels (Google's `search_threads`
+  reference). A hit that lists its whole thread establishes the thread's labels
+  itself. The transport reads every other hit's thread and filters on the union
+  of its messages' label ids; a read returning fewer messages than the thread
+  reports leaves the labels unknown (§8, SQ4). `hidden_labels` costs at most one
+  thread read per hit, at most 25 a page, and a page with more hits than it
+  asked for is refused before any read. Each of those reads may ask for
+  Google's approval, which the host answers under the search (§6). While a label is hidden, a hit is omitted after a target-dependent
   failure of its thread read, a denied approval included. An unavailable account
   or rate limiting fails the page (#4553).
 
@@ -407,7 +408,8 @@ in common; the host supplies what only it knows.
    pre-read's facts (a `deny` mode or override that applies whatever the
    computed class) and G2 routing (step 10). The checks that depend on those
    facts run after the authorised pre-read. A pre-read Google asks approval for
-   raises the owner's read card, as any read does.
+   is answered as any read is (§6): on the owner's read card, or under a session
+   grant for its operation.
 4. **Effect.** Base class, then escalations.
 5. **Mode.** The operation override if there is one, else the class mode,
    capped by the computed class (§5). `deny` refuses before any card and is
@@ -470,9 +472,14 @@ in common; the host supplies what only it knows.
 approval with a request of their own, and run it only once it is answered (§8).
 The host relays approval when Google asks; §8 lists which calls asked in the
 spike. The owner answers a read's request on a card that also offers Google's persistent
-choices, and the host passes the choice to Google unchanged (ruling 8). A turn
-that cannot show that card, voice included, answers nothing and the read
-returns `approval_denied`. For a write, the host answers allow-once only when
+choices, and the host passes the choice to Google unchanged (ruling 8). The
+card also offers a session grant that brain-kit keeps (§7). While it holds, the
+host answers that operation's requests with Allow once. Once a search has run,
+the host answers that search's own thread reads the same way. Google's guide
+asks the host to render every request, so each one answered without a card is
+shown in the chat as an answered line (§9). A turn that cannot show the card
+and has no grant, voice included, answers nothing and the read returns
+`approval_denied`. For a write, the host answers allow-once only when
 the call's own card was approved unedited, and denies every other request,
 including one for a call admitted without a card (#4211). Google's approval on
 writes is not yet checked, so whether such a card-less write should escalate to
@@ -526,6 +533,19 @@ Four layers; the most restrictive wins.
    never granted by voice; once granted on screen it also admits voice turns in
    that session (ruling 6).
 4. **Per-use card**: exact payload, one use, unedited allow only.
+
+**Read grants** sit outside these layers, which govern writes. Google asks
+before every read (§8), and the read card's "Allow for this session"
+([amendment](https://github.com/schlessera/brain-kit/issues/4201#issuecomment-7349504738))
+records a grant in the UI-server database, keyed by (session, principal,
+brain, account identity, read operation). While it holds, the host answers that
+operation's requests with Allow once. It keeps a session allowance's lifetime:
+at most 24 hours and never past the host process, at most 100 answered
+requests, void on a policy-hash change, on disconnect or revocation and on loss
+of the principal's authority, never transferred on handoff, fork or import, and
+listed on the session and revocable there. Unlike a write allowance it may be
+granted in any session, and it survives taint. It is granted only on screen and
+answers voice reads once granted.
 
 **Inverses** make `reversible` honest. Every reversible call records its inverse
 and a precondition before it runs:
@@ -629,16 +649,19 @@ above that line and did not change with the transport.
   for none. Whether writes ask is not yet checked.
 - **How.** The call answers with an `InputRequiredResult` holding one
   `approval_choice` form and an opaque `requestState`. The transport hands the
-  form to an approval callback and retries once, with the same arguments, the
-  `requestState` and the answer. For a write, answering that request is the
+  form to an approval callback, with Google's message, question and choice
+  labels so that a host can render the dialog, and retries once, with the same
+  arguments, the `requestState` and the answer. A search's own thread reads
+  carry the search's operation. For a write, answering that request is the
   call's only continuation, and it comes before the write executes. The server
   never sends `elicitation/create` itself. With no callback, the request is declined, nothing is retried, and the
   operation fails with `approval_denied`.
 - **The choices.** Every request offers Allow once, Always allow the tool, and
   Deny. Thread and message reads add Always allow the resource, and event reads
   add Always allow the owner. This matches the public elicitation guide.
-- **Who answers** is in §6: the owner, for reads (ruling 8); the host, from the
-  call's own approved card, for writes.
+- **Who answers** is in §6: for reads, the owner, or the host under a session
+  grant or for a search that has run (ruling 8); for writes, the host, from the
+  call's own approved card.
 
 ### Results and codecs
 
@@ -660,9 +683,9 @@ above that line and did not change with the transport.
   id, and a thread's does not contain the thread id, so brain-kit cannot map one
   back to its message. A draft's `viewUrl` contains its message id and an
   address. Whether a stored `viewUrl` still opens its message was not checked.
-- **Search labels** (SQ6). Whether a hit's `labelIds` is the union over the
-  thread's messages is not yet checked, so hidden-label filtering keeps one
-  thread read per hit (§5).
+- **Search labels** (SQ6). A hit lists at most five messages (Google's
+  reference), so only a hit that lists its whole thread, each message with its
+  label ids, skips the thread read (§5).
 - **No untrusted markings** (SQ12). Google's servers mark nothing as untrusted,
   so brain-kit's own taint (§6) is the only marking.
 
@@ -745,8 +768,12 @@ value are made visible. Its design is its own `needs: design` task.
 read: the operation in brain-kit's words, its arguments rendered inert, the
 recognised choices in Google's order with unknown values omitted, and a line
 saying that an Always choice is saved on the owner's Google account and stops
-Google asking for that tool, resource or owner. The host passes the owner's
-selected value unchanged. It ships in G1b.
+Google asking for that tool, resource or owner. It also offers brain-kit's own
+"Allow for this session" where Google offers Allow once (§7). The host passes the
+owner's selected value unchanged, and Allow once for the session choice. Each
+request answered without a card appears as an answered line, with Google's
+dialog rendered inert in its details and a control that ends the grant (#5215).
+It ships in G1b.
 
 **Data prompts** (ruling 7). The first time a Google result would reach a model
 backend or voice provider with no recorded "does not train on my data"
@@ -759,7 +786,7 @@ and that disconnect cannot remove it (#5126).
 
 **Journal.** Every Google call with its effect class. Irreversible calls sit with
 the outward receipts; reversible calls show Undo once undo ships and while the
-inverse is live. Session allowances are listed on the session.
+inverse is live. Session allowances and read grants are listed on the session.
 
 **Settings.** A Google panel: the connected account and any revocation, granted
 scopes against what the policy needs, the catalog check, remembered approvals
@@ -917,7 +944,7 @@ Keyless, offline and deterministic.
   the public reference, with Odysseus mail and calendars on `example.com` and the
   pinned `2026-07-12` date, and are never recorded from a live call.
 - **No live Google in tests.** The test preload already refuses non-loopback
-  network (`globalThis.fetch = Object.assign`, `scripts/test-network-guard.ts:494`),
+  network (`globalThis.fetch = Object.assign`, `scripts/test-network-guard.ts:496`),
   and the guard names Google's MCP hosts and OAuth token endpoint explicitly, so
   removing that refusal fails a named test.
 - **Request-layer tables.** Every request carries `_meta` with the elicitation
@@ -965,9 +992,11 @@ Keyless, offline and deterministic.
   proof in §10.
 - **Read approvals.** A read Google asks about raises one card; it offers the
   recognised choices in Google's order and omits an unknown value; the selected
-  value reaches the fake server unchanged; Deny and a voice turn return
-  `approval_denied`; the model never sees the request; a `google` request never
-  lands in `toolAutoAllow`.
+  value reaches the fake server unchanged; Deny, and a voice turn without a
+  grant, return `approval_denied`; the model never sees the request; a `google` request never
+  lands in `toolAutoAllow`. A grant answers only its operation and lapses on each
+  of its limits; a search's own thread reads are answered and a model's thread
+  read is not; every request answered without a card is shown once.
 - **Disconnect and revocation.** Every seeded host store is listed for what
   survives disconnect; a marked chat is deleted unless kept, a kept chat
   survives byte-identical, an unmarked chat is untouched; a revocation restricts
@@ -1001,7 +1030,7 @@ G1b every interactive session carries the tools and the brief line.
 | --- | --- |
 | G0 (docs, straight to `main`) | This plan; the decision record of the 2026-11-17 rulings and of the remaining questions once ruled; the integration-branch rule in `docs/process/github.md`; the epics' track mapping in `scripts/sync-project.ts`. |
 | G1a: foundation, no roster change | A read-only spike against Google's MCP servers (#5122); this plan and the decision record amended for the transport and the data rules (#5123); catalog, classifier, address parsing, structured projections; policy block, decision function and `brain policy check`; the MCP transport with its request layer, allow-list, approval retry, Gmail read codecs, fake MCP server and the test-guard refusal; the token file, credential isolation and the native proof. |
-| G1b: Gmail reads | The six Gmail tools on both backends (writes answering `unavailable`); provenance (`google_result` taint, structured discharge), routing and the brief line; the `google` permission kind for Google's read approvals, its host relay and its card (#5208); `brain google status`, `connect` through OAuth PKCE (with the scope proof on a disposable account) and `gmail` read commands; the Gmail result components; the chat marker and `brain google disconnect` (#5124); Activity without Google values (#5125); the note rule (#5126); the training warning (#5127). |
+| G1b: Gmail reads | The six Gmail tools on both backends (writes answering `unavailable`); provenance (`google_result` taint, structured discharge), routing and the brief line; the `google` permission kind for Google's read approvals, its host relay and its card (#5208), the read session grant and the answered line (#5215); `brain google status`, `connect` through OAuth PKCE (with the scope proof on a disposable account) and `gmail` read commands; the Gmail result components; the chat marker and `brain google disconnect` (#5124); Activity without Google values (#5125); the note rule (#5126); the training warning (#5127). |
 | G2: writes | The write engine (the `google` card kind's mail payload, ledgers, recording, locks, session allowances, remembered approvals, journal effect class); Google's approval requests on writes (#4211); listing and revoking remembered approvals (`brain google approvals` and `revoke`, a minimal Settings list) and session allowances (on the session); reversible Gmail writes with inverses; the send path and draft delete; the card's design and components; the trash-inverse proof; standalone reversible writes; the hourly inverse prune and the disconnect purge across G2's stores (#5128). |
 | G3: undo and settings | Undo from the journal; the full Settings panel, with disconnect and the training confirmations; hosting and security docs, with the data disclosure. A privacy and Limited Use statement template ships in brain-hosting-template. |
 
@@ -1117,7 +1146,12 @@ section's.
 The [ruling](https://github.com/schlessera/brain-kit/issues/4201#issuecomment-7344179609)
 is ruling 8 in the decision record: the owner answers Google's approval of each
 read on a card that also offers Google's persistent choices, and this ships in
-G1b. brain-kit keeps no read grant of its own. Writes are unchanged.
+G1b. Writes are unchanged.
+
+The [amendment](https://github.com/schlessera/brain-kit/issues/4201#issuecomment-7349504738) of the
+same day adds brain-kit's session grant (§7), answers a search's own thread
+reads under the search, skips the read for a hit that lists its whole thread
+(§5), and shows each request answered without a card (§9).
 
 ### Open, with the default the epics assume
 
@@ -1167,7 +1201,8 @@ What the spike left open, with where it is settled:
   disposable account, #4211, #4920);
 - which of `gmail.modify` and `gmail.compose` the write tools need (#4208, the
   write issues);
-- whether a search hit's `labelIds` is the union over its thread (#4553);
+- whether the default search view carries `messageCount`, without which every
+  hit is read, and in which order it lists a thread's messages (#4553);
 - how a reply draft carries the quoted original (#4213, #4214);
 - where a draft's attachment flag comes from (#4203);
 - whether a stored `viewUrl` still opens its message (#5126);
