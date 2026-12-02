@@ -796,5 +796,82 @@ describe("review regressions", () => {
       await drain();
       expect(warnings, "NO_LATE_SUSPEND_ACCESS_AFTER_ABANDONED_CLOSE").toEqual([]);
     }
+
+    // 6. Active bindable() without caller abort is cancelled & drained by close() before db.close(), never querying row()/suspendSource() late.
+    {
+      const localDb = createUiDb(":memory:");
+      const penelope = createPrincipal(localDb, { authMethod: "password", label: "Penelope", ttlSeconds: 30 * DAY });
+      const { transport } = scripted();
+      const pool = referencePoolDouble(join(root, "pool-close-bindable-reval"));
+      const revalGate = deferred();
+      let enteredReval = false;
+      let holdNext = false;
+      const baseResolve = transport.resolve;
+      transport.resolve = async (input) => {
+        if (holdNext) {
+          enteredReval = true;
+          await revalGate.promise;
+          return { ok: false, reason: "unavailable", detail: "storm" };
+        }
+        return baseResolve(input);
+      };
+      const sources = createReferenceSources({ db: localDb, pool, transport, brain: BRAIN, credentials: {}, log, now: () => clock, limits: { validationMs: 60_000, refreshMs: 30_000 } });
+      const firstLease = await sources.request({ principalId: penelope.id, repository: PUBLIC, revision: "main" });
+      firstLease.release();
+
+      clock += 45_000;
+      holdNext = true;
+      let bindError: unknown = null;
+      const binding = sources.bindable(penelope.id).catch(err => { bindError = err; });
+      await until(() => enteredReval);
+
+      const grace = new AbortController();
+      const closing = sources.close(grace.signal);
+      await drain();
+      grace.abort(new Error("grace elapsed"));
+      await closing;
+      await binding;
+      expect(bindError, "BINDABLE_CANCELLED_ON_CLOSE").not.toBeNull();
+      localDb.close();
+
+      revalGate.resolve();
+      await drain();
+      await drain();
+      expect(warnings, "NO_LATE_BINDABLE_REVAL_ACCESS_AFTER_CLOSE").toEqual([]);
+    }
+
+    // 7. bindable() stalled in poolView() past grace expiry never writes sourceOpenView after close() and db.close().
+    {
+      const localDb = createUiDb(":memory:");
+      const penelope = createPrincipal(localDb, { authMethod: "password", label: "Penelope", ttlSeconds: 30 * DAY });
+      const { transport } = scripted();
+      const pool = referencePoolDouble(join(root, "pool-close-bindable-view"));
+      const viewGate = deferred();
+      let enteredView = false;
+      const realView = pool.poolView;
+      pool.poolView = async (...args) => {
+        enteredView = true;
+        await viewGate.promise;
+        return realView(...args);
+      };
+      const sources = createReferenceSources({ db: localDb, pool, transport, brain: BRAIN, credentials: {}, log, now: () => clock });
+      let bindError: unknown = null;
+      const binding = sources.bindable(penelope.id).catch(err => { bindError = err; });
+      await until(() => enteredView);
+
+      const grace = new AbortController();
+      const closing = sources.close(grace.signal);
+      await drain();
+      grace.abort(new Error("grace elapsed"));
+      await closing;
+      localDb.close();
+
+      viewGate.resolve();
+      await binding;
+      await drain();
+      await drain();
+      expect(bindError, "BINDABLE_REJECTED_AFTER_POOL_VIEW_CLOSE").not.toBeNull();
+      expect(warnings, "NO_LATE_SOURCE_OPEN_VIEW_WRITE_AFTER_CLOSE").toEqual([]);
+    }
   });
 });

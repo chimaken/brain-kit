@@ -39,7 +39,7 @@ const queues=new WeakMap<Database,{generation:bigint;lossEpoch:number;brainLossE
  /** The safety revision when this process latched in memory; null when unreadable. */
  latchRevision:string|null;
  lostTurns:Set<string>;lostTurnEpochs:Map<string,number>;unscopedLoss:boolean;listeners:Set<(sessionId?:string|null)=>void>;
- recovery:{timer:ReturnType<typeof setTimeout>|null;attempt:number;inFlight:boolean;run?:SafetyRecoveryRunner};
+ recovery:{timer:ReturnType<typeof setTimeout>|null;attempt:number;inFlight:boolean;reschedule:boolean;run?:SafetyRecoveryRunner};
  /** First cause of a loss only this process holds, kept for the recovery audit. */
  lossCause:SafetyLossCause|null;
  /** Each turn's tool-result records under way; its collection's end waits for them. */
@@ -48,7 +48,7 @@ const queues=new WeakMap<Database,{generation:bigint;lossEpoch:number;brainLossE
  attribution:Map<string,ToolAttributionTracker>}>();
 export function safetyQueue(db:Database){
  let queue=queues.get(db);
- if(!queue){queue={generation:0n,lossEpoch:0,brainLossEpoch:0,pending:new Set(),bytes:0,failed:false,inflight:0,latchRevision:null,lostTurns:new Set(),lostTurnEpochs:new Map(),unscopedLoss:false,listeners:new Set(),recovery:{timer:null,attempt:0,inFlight:false},lossCause:null,recording:new Map(),attribution:new Map()};queues.set(db,queue);}
+ if(!queue){queue={generation:0n,lossEpoch:0,brainLossEpoch:0,pending:new Set(),bytes:0,failed:false,inflight:0,latchRevision:null,lostTurns:new Set(),lostTurnEpochs:new Map(),unscopedLoss:false,listeners:new Set(),recovery:{timer:null,attempt:0,inFlight:false,reschedule:false},lossCause:null,recording:new Map(),attribution:new Map()};queues.set(db,queue);}
  return queue;
 }
 

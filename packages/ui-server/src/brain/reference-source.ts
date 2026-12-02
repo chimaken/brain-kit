@@ -234,6 +234,8 @@ export function createReferenceSources(options: {
   const exposing = new Map<string, Promise<unknown>>();
   /** In-flight post-operation and lease-release settle() calls drained by close() (#5129). */
   const settles = new Set<Promise<void>>();
+  /** In-flight bindable() view-preparation calls drained by close() (#5129). */
+  const binds = new Set<Promise<unknown>>();
   const closingController = new AbortController();
   function exclusive<T>(key: string, work: () => Promise<T>): Promise<T> {
     const next = (exposing.get(key) ?? Promise.resolve()).catch(() => {}).then(work);
@@ -765,7 +767,7 @@ export function createReferenceSources(options: {
       containment = work.then(() => {});
       return containment;
     };
-    operation.promise = (async () => {
+    const inner = (async (): Promise<Outcome> => {
       const done = await admit(signal);
       let access: GitHubAccess | undefined;
       try {
@@ -868,36 +870,46 @@ export function createReferenceSources(options: {
         throw error;
       } finally { try { await access?.close(); } finally { done(); } }
     })();
-    operations.set(id, operation);
-    try {
-      await operation.promise;
-      if (abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
-      for (const pending of context.pendingRecording?.(signal) ?? []) await pending;
-      assertFence(operation.domain);
-      assertTurn();
-      // The retained guard includes validation, principal and selected
-      // grant/credential/recipient authority after wire shutdown completes.
-      result!.assertAuthority();
-      return result!;
-    } catch (error) {
-      const held = result;
-      let failure = error;
-      if (held) {
-        // A failed close can hide an authority loss too; contain that loss
-        // even when the wire itself never returned successfully.
-        if (!abandoned && !(error instanceof ReferenceRecordingError)) {
-          try {
-            for (const pending of context.pendingRecording?.(signal) ?? []) await pending;
-            held.assertAuthority();
-          } catch (authorityError) { failure = authorityError; }
+    // Track the full outer lifecycle (including pendingRecording and containFailure)
+    // in operations so operation.promise never settles before operations.delete(id) (#5129).
+    const outer = (async (): Promise<ReferenceSourceLease> => {
+      try {
+        await inner;
+        if (abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
+        for (const pending of context.pendingRecording?.(signal) ?? []) await pending;
+        if (abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
+        assertFence(operation.domain);
+        assertTurn();
+        // The retained guard includes validation, principal and selected
+        // grant/credential/recipient authority after wire shutdown completes.
+        result!.assertAuthority();
+        return result!;
+      } catch (error) {
+        const held = result;
+        let failure = error;
+        if (held) {
+          // A failed close can hide an authority loss too; contain that loss
+          // even when the wire itself never returned successfully.
+          if (!abandoned && !(error instanceof ReferenceRecordingError)) {
+            try {
+              for (const pending of context.pendingRecording?.(signal) ?? []) await pending;
+              if (!abandoned) held.assertAuthority();
+            } catch (authorityError) { failure = authorityError; }
+          }
+          held.release();
+          if (!abandoned) await containFailure(failure, false);
         }
-        held.release();
-        if (!abandoned) await containFailure(failure, false);
+        if (failure instanceof ReferenceTransportError) throw new ReferenceSourceError(failure.reason === "denied" ? "unauthorized" : failure.reason, failure.message);
+        throw failure;
+      } finally {
+        operations.delete(id);
+        scheduleSettle(...splitKey(operation.key), "managed source settle failed");
       }
-      if (failure instanceof ReferenceTransportError) throw new ReferenceSourceError(failure.reason === "denied" ? "unauthorized" : failure.reason, failure.message);
-      throw failure;
-    }
-    finally { operations.delete(id); scheduleSettle(...splitKey(operation.key), "managed source settle failed"); }
+    })();
+    operation.promise = outer.then(() => ({ kind: "source" as const, row: undefined as never, stale: false, error: null }));
+    operation.promise.catch(() => {});
+    operations.set(id, operation);
+    return outer;
   }
 
   async function request(input: RepositoryInput & { principalId: string; revision: unknown; signal?: AbortSignal; acquisition?: ReferenceAcquisitionContext }): Promise<ReferenceSourceLease> {
@@ -927,6 +939,7 @@ export function createReferenceSources(options: {
       if (fresh(current) && !withdrawn.has(sourceKey(PUBLIC, repository.canonical, revision)) && !suspended.has(sourceKey(PUBLIC, repository.canonical, revision))) return lease(current!, false, null);
       const outcome = await join(sourceKey(PUBLIC, repository.canonical, revision), { domain: PUBLIC, principalId: null, grantId: null },
         signal => operate(signal, { domain: PUBLIC, principalId: null, repository, revision, grant: null }), input.signal);
+      if (closed || abandoned) throw new ReferenceSourceError("unavailable", "Reference sources are closed.");
       if (outcome.kind === "source") return restored(await lease(outcome.row, outcome.stale, outcome.error), outcome.row);
       // An unanswered public check proves nothing; only a covering grant may try the private path.
       if (outcome.reason === "unavailable" && !coveringReferenceGrant(db, { brain: options.brain, principalId: input.principalId, repository, now: now() }))
@@ -937,15 +950,18 @@ export function createReferenceSources(options: {
     const current = row(domain, repository.canonical, revision);
     if (fresh(current) && !withdrawn.has(sourceKey(domain, repository.canonical, revision)) && !suspended.has(sourceKey(domain, repository.canonical, revision))) {
       const held = await lease(current!, false, null);
+      if (closed || abandoned) { held.release(); throw new ReferenceSourceError("unavailable", "Reference sources are closed."); }
       try { authorize(domain, input.principalId, repository); } catch (error) { held.release(); throw error; }
       return held;
     }
     const outcome = await join(sourceKey(domain, repository.canonical, revision), { domain, principalId: input.principalId, grantId: grant!.id },
       signal => operate(signal, { domain, principalId: input.principalId, repository, revision, grant }), input.signal);
+    if (closed || abandoned) throw new ReferenceSourceError("unavailable", "Reference sources are closed.");
     if (outcome.kind !== "source") throw new ReferenceSourceError("unavailable", outcome.detail);
     // Authority may have ended while the operation ran: a private lease is granted only under a live grant.
     authorize(domain, input.principalId, repository);
     const held = await restored(await lease(outcome.row, outcome.stale, outcome.error), outcome.row);
+    if (closed || abandoned) { held.release(); throw new ReferenceSourceError("unavailable", "Reference sources are closed."); }
     try { authorize(domain, input.principalId, repository); } catch (error) { held.release(); throw error; }
     return held;
   }
@@ -1075,12 +1091,17 @@ export function createReferenceSources(options: {
   async function prepare(domain: string, signal?: AbortSignal) {
     try { await settleView(domain, signal); }
     catch (error) {
-      if (error instanceof ReferenceSourceError || signal?.aborted) throw error;
+      if (error instanceof ReferenceSourceError || signal?.aborted || closed || abandoned) throw error;
       warn("a reference view could not be prepared for a bind", error);
       throw new ReferenceSourceError("unavailable", "A reference source could not be taken out of its view; the view is not bound this turn.");
     }
   }
   async function settleView(domain: string, signal?: AbortSignal) {
+    const assertOpen = () => {
+      if (closed || abandoned) throw new ReferenceSourceError("unavailable", "Reference sources are closed.");
+      signal?.throwIfAborted();
+    };
+    assertOpen();
     // Another owner can republish a reversibly withdrawn root, including one
     // whose catalog row a failed withdrawal already removed. Reconfirm hiding
     // for this bind rather than inheriting an earlier preparation's receipt.
@@ -1088,34 +1109,44 @@ export function createReferenceSources(options: {
       if (hiddenRoots.get(id) === false) hiddenRoots.delete(id);
     const lapsed: (SourceRow & { root_id: string })[] = [];
     for (const source of db.query("SELECT * FROM reference_sources WHERE domain = ? AND root_id IS NOT NULL").all(domain) as SourceRow[]) {
+      assertOpen();
       const key = sourceKey(source.domain, source.repository, source.revision);
       // A withdrawal or an operation decides first; then the source is judged as it is now.
       await abortable(withdrawals.get(key), signal);
+      assertOpen();
       await abortable(Promise.allSettled([...operations.values()].filter(operation => operation.key === key).map(operation => operation.promise)), signal);
+      assertOpen();
       await abortable(exposing.get(key), signal);
+      assertOpen();
       const current = row(source.domain, source.repository, source.revision);
       if (!usable(current)) continue;
-      if (unsettled.has(key)) { await abortable(suspendSource(current.domain, current.repository, current.revision, false, undefined, current), signal, false); continue; }
+      if (unsettled.has(key)) { await abortable(suspendSource(current.domain, current.repository, current.revision, false, undefined, current), signal, false); assertOpen(); continue; }
       const exposure = withholding(current);
-      if (exposure === "unknown") { await abortable(suspendSource(current.domain, current.repository, current.revision, false, undefined, current), signal, false); continue; }
+      if (exposure === "unknown") { await abortable(suspendSource(current.domain, current.repository, current.revision, false, undefined, current), signal, false); assertOpen(); continue; }
       if (exposure === "hidden" || validFor(current) > BIND_MARGIN()) continue;
       lapsed.push(current);
     }
     // Every lapsed source is checked again, a few at a time; one that fails is withheld.
     const failed: SourceRow[] = [];
     for (let index = 0; index < lapsed.length; index += BIND_CHECKS) {
+      assertOpen();
       const batch = lapsed.slice(index, index + BIND_CHECKS);
       const outcomes = await abortable(Promise.all(batch.map(source => revalidate(source))), signal);
+      assertOpen();
       batch.forEach((source, at) => { if (!outcomes?.[at]) failed.push(source); });
     }
     for (const source of failed) {
+      assertOpen();
       if (withholding(row(source.domain, source.repository, source.revision)) === "hidden") continue;
       await abortable(suspendSource(source.domain, source.repository, source.revision, "bind", undefined, source), signal, false);
+      assertOpen();
     }
+    assertOpen();
     // No root other than a source's current one stays in the view: superseded,
     // withdrawn, retained for a worktree, or staging whose publication reply was lost.
     for (const { id, repository, revision, state } of db.query(`SELECT r.id, r.repository, r.revision, r.state FROM reference_roots r WHERE r.domain = ?
       AND NOT EXISTS (SELECT 1 FROM reference_sources s WHERE s.root_id = r.id)`).all(domain) as { id: string; repository: string; revision: string; state: string }[]) {
+      assertOpen();
       if (hiddenRoots.has(id)) continue;
       await abortable(exclusive(sourceKey(domain, repository, revision), async () => {
         if (abandoned) return;
@@ -1137,6 +1168,7 @@ export function createReferenceSources(options: {
         if (abandoned) return;
         await hideRoot(id);
       }), signal, false);
+      assertOpen();
     }
     for (const key of unsettled) if (key.startsWith(`${domain}\u0000`))
       throw new ReferenceSourceError("unavailable", "A reference source could not be taken out of its view; the view is not bound this turn.");
@@ -1323,37 +1355,56 @@ export function createReferenceSources(options: {
      * check. A view that cannot be prepared is refused.
      */
     async bindable(principalId: string, signal?: AbortSignal): Promise<{ public: string; private: string }> {
-      if (closed) throw new ReferenceSourceError("unavailable", "Reference sources are closed.");
-      const open = async (domain: string) => {
-        const view = await viewFor(domain);
-        if (view.hostPath) return view.hostPath;
-        const opened = await pool.poolView(view.id, signal);
-        await write("sourceOpenView", opened.path, domain);
-        return (await viewFor(domain)).hostPath!;
+      if (closed || abandoned) throw new ReferenceSourceError("unavailable", "Reference sources are closed.");
+      const bindSignal = signal ? AbortSignal.any([signal, closingController.signal]) : closingController.signal;
+      const assertOpen = () => {
+        if (closed || abandoned) throw new ReferenceSourceError("unavailable", "Reference sources are closed.");
+        bindSignal.throwIfAborted();
       };
-      const domains = [PUBLIC, privateDomain(principalId)] as const;
-      const paths = { public: await open(domains[0]), private: await open(domains[1]) };
-      // Preparation waits on checks and pool work, so a source can lapse meanwhile:
-      // both views are admitted together, at one instant, or prepared again.
-      for (let pass = 0; pass < 2; pass++) {
-        for (const domain of domains) await prepare(domain, signal);
-        signal?.throwIfAborted();
-        if (domains.every(admissible)) return paths;
-      }
-      // Checking again can push others into the margin when there are many: what is
-      // still inside it is withheld instead, which takes only short pool calls.
-      for (let round = 0; round < 3; round++) {
-        for (const domain of domains)
-          for (const source of db.query("SELECT * FROM reference_sources WHERE domain = ? AND root_id IS NOT NULL").all(domain) as SourceRow[]) {
-            const key = sourceKey(source.domain, source.repository, source.revision);
-            const exposure = withholding(source);
-            if ((exposure === "hidden" && !unsettled.has(key)) || (exposure === "live" && validFor(source) > BIND_MARGIN())) continue;
-            await abortable(suspendSource(source.domain, source.repository, source.revision, exposure === "live" ? "bind" : false, undefined, source), signal, false);
+      const work = (async () => {
+        const open = async (domain: string) => {
+          assertOpen();
+          const view = await viewFor(domain);
+          assertOpen();
+          if (view.hostPath) return view.hostPath;
+          const opened = await pool.poolView(view.id, bindSignal);
+          assertOpen();
+          await write("sourceOpenView", opened.path, domain);
+          assertOpen();
+          return (await viewFor(domain)).hostPath!;
+        };
+        const domains = [PUBLIC, privateDomain(principalId)] as const;
+        const paths = { public: await open(domains[0]), private: await open(domains[1]) };
+        // Preparation waits on checks and pool work, so a source can lapse meanwhile:
+        // both views are admitted together, at one instant, or prepared again.
+        for (let pass = 0; pass < 2; pass++) {
+          for (const domain of domains) await prepare(domain, bindSignal);
+          assertOpen();
+          if (domains.every(admissible)) return paths;
+        }
+        // Checking again can push others into the margin when there are many: what is
+        // still inside it is withheld instead, which takes only short pool calls.
+        for (let round = 0; round < 3; round++) {
+          for (const domain of domains) {
+            assertOpen();
+            for (const source of db.query("SELECT * FROM reference_sources WHERE domain = ? AND root_id IS NOT NULL").all(domain) as SourceRow[]) {
+              assertOpen();
+              const key = sourceKey(source.domain, source.repository, source.revision);
+              const exposure = withholding(source);
+              if ((exposure === "hidden" && !unsettled.has(key)) || (exposure === "live" && validFor(source) > BIND_MARGIN())) continue;
+              await abortable(suspendSource(source.domain, source.repository, source.revision, exposure === "live" ? "bind" : false, undefined, source), bindSignal, false);
+              assertOpen();
+            }
           }
-        signal?.throwIfAborted();
-        if (domains.every(admissible)) return paths;
-      }
-      throw new ReferenceSourceError("unavailable", "The reference views could not be settled for this bind; they are not bound this turn.");
+          assertOpen();
+          if (domains.every(admissible)) return paths;
+        }
+        throw new ReferenceSourceError("unavailable", "The reference views could not be settled for this bind; they are not bound this turn.");
+      })();
+      const tracked = work.catch(() => {});
+      binds.add(tracked);
+      void tracked.finally(() => { binds.delete(tracked); });
+      return work;
     },
     /** Operations admitted or waiting, for status reporting; private keys are not disclosed. */
     activity(): { active: number; waiting: number } { return { active, waiting: queue.length }; },
@@ -1362,6 +1413,8 @@ export function createReferenceSources(options: {
       closingController.abort(new ReferenceSourceError("cancelled", "Server shutting down."));
       for (const operation of operations.values()) operation.controller.abort(new ReferenceSourceError("cancelled", "Server shutting down."));
       for (const entry of queue.splice(0)) entry.start();
+      // Never await the same promise twice: even a stale reference cannot spin microtasks (#5129).
+      const waited = new Set<Promise<unknown>>();
       for (;;) {
         const pending: Promise<unknown>[] = [
           ...[...operations.values()].map(operation => operation.promise),
@@ -1369,8 +1422,10 @@ export function createReferenceSources(options: {
           ...withdrawals.values(),
           ...exposing.values(),
           ...settles,
-        ];
+          ...binds,
+        ].filter(promise => !waited.has(promise));
         if (pending.length === 0 || signal?.aborted) break;
+        for (const promise of pending) waited.add(promise);
         const batch = Promise.allSettled(pending);
         if (!signal) {
           await batch;

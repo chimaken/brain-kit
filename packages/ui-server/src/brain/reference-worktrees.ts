@@ -197,7 +197,7 @@ export function createReferenceWorktrees(options: {
         parsed
         && typeof parsed === "object"
         && !Array.isArray(parsed)
-        && (!("sample" in parsed) || (parsed as { sample?: unknown }).sample === undefined || Array.isArray((parsed as { sample?: unknown }).sample))
+        && (!("sample" in parsed) || (parsed as { sample?: unknown }).sample === undefined || (Array.isArray((parsed as { sample?: unknown }).sample) && ((parsed as { sample: unknown[] }).sample.every(item => typeof item === "string"))))
       ) return parsed as ReferenceWorktreeCleanup;
       warn(`malformed reference worktree cleanup record (${row.id})`, new Error("Cleanup record is not a valid JSON object"));
       return null;

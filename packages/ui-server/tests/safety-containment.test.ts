@@ -689,3 +689,50 @@ test("worker safety recovery clears captured lostTurns even when another turn re
     db.close();
   }
 });
+
+test("scheduleSafetyRecovery called while a completing attempt is still inFlight reschedules cleanly (#5135)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "odysseus-safety-reschedule-")); roots.push(root);
+  const db = createUiDb(join(root, "ui.db"));
+  const realWriter = openSqliteWriter(db);
+  let recoverCalls = 0;
+  let inFlightWhenRescheduled = false;
+  const hookedWriter: SqliteWriter = {
+    offloop: true,
+    channel(module, options, revive) {
+      const ch = realWriter.channel(module, options, revive);
+      return {
+        ready: ch.ready,
+        close: () => ch.close(),
+        call: (async (name: string, ...args: unknown[]) => {
+          const out = await (ch.call as (n: string, ...a: unknown[]) => Promise<unknown>)(name, ...args);
+          if (name === "safetyRecover" && ++recoverCalls === 1) {
+            // Queue microtasks to land right after attemptSafetyRecovery reads stillFailed=false and returns true,
+            // while scheduleSafetyRecovery's .then() has not yet cleared state.inFlight.
+            queueMicrotask(() => {
+              queueMicrotask(() => {
+                inFlightWhenRescheduled = safetyQueue(db).recovery.inFlight;
+                latchSafety(db, null, "recording_failed", safetyFailureCause(new Error("second storm"), "record", null));
+                scheduleSafetyRecovery(db);
+              });
+            });
+          }
+          return out;
+        }) as typeof ch.call,
+      };
+    },
+    idle: () => realWriter.idle(),
+    close: () => realWriter.close(),
+  };
+  const writes = createGovernanceWrites(db, hookedWriter);
+  try {
+    latchSafety(db, null, "recording_failed", safetyFailureCause(new Error("first storm"), "record", null));
+    scheduleSafetyRecovery(db);
+    await until(() => recoverCalls >= 2 && !writes.recordingStatus().latched);
+    expect(inFlightWhenRescheduled, "RESCHEDULE_HIT_INFLIGHT_WINDOW").toBe(true);
+    expect(writes.recordingStatus().latched, "SECOND_LATCH_RECOVERED_AUTOMATICALLY").toBe(false);
+    expect(recoverCalls, "SECOND_RECOVERY_RAN").toBeGreaterThanOrEqual(2);
+  } finally {
+    await realWriter.close();
+    db.close();
+  }
+});

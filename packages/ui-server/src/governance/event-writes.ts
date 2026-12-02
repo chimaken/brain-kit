@@ -480,15 +480,20 @@ async function runWorkerSafetyRecovery(
  */
 export function scheduleSafetyRecovery(db:Database):void {
   const queue=safetyQueue(db),state=queue.recovery;
-  if(state.timer||state.inFlight)return;
+  if(state.timer)return;
+  if(state.inFlight){state.reschedule=true;return;}
   const delay=Math.min(60000,250*2**Math.min(state.attempt,8));
   state.timer=setTimeout(()=>{
     state.timer=null;
     state.inFlight=true;
+    state.reschedule=false;
     void attemptSafetyRecovery(db).then(done=>{
       state.inFlight=false;
       if(!done){state.attempt++;scheduleSafetyRecovery(db);}
-      else state.attempt=0;
+      else{
+        state.attempt=0;
+        if(state.reschedule){state.reschedule=false;scheduleSafetyRecovery(db);}
+      }
     },()=>{
       state.inFlight=false;
       state.attempt++;

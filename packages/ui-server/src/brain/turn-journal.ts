@@ -146,7 +146,16 @@ const bothTimers = (a?: PhaseTimer, b?: PhaseTimer): PhaseTimer | undefined => !
 function parseMissingObservations(raw: string): { entries: { path: string; reason: string }[]; malformed: boolean } {
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (Array.isArray(parsed)) return { entries: parsed as { path: string; reason: string }[], malformed: false };
+    if (
+      Array.isArray(parsed)
+      && parsed.every(
+        item => typeof item === "object" && item !== null && !Array.isArray(item)
+          && typeof (item as { path?: unknown }).path === "string"
+          && typeof (item as { reason?: unknown }).reason === "string",
+      )
+    ) {
+      return { entries: parsed as { path: string; reason: string }[], malformed: false };
+    }
   } catch { /* fall through */ }
   return { entries: [], malformed: true };
 }

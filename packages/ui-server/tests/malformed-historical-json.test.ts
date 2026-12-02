@@ -12,12 +12,14 @@ import { createReferenceSources } from "../src/brain/reference-source.js";
 import type { ReferenceTransport } from "../src/brain/reference-transport.js";
 import { createReferenceWorktrees, referenceWorktreeDependents } from "../src/brain/reference-worktrees.js";
 import { createReferenceWorktreeHygiene } from "../src/brain/reference-worktree-hygiene.js";
+import { createTurnJournal } from "../src/brain/turn-journal.js";
 import { createUiDb } from "../src/db/client.js";
 import { createPrincipal } from "../src/db/principals.js";
 import { getSetting } from "../src/db/settings.js";
 import { createRecordingObservability } from "../src/observability/index.js";
 import { makeFakeBackend } from "./helpers/fake-backend.js";
 import { createNativeAppFixture } from "./helpers/native-app-fixture.js";
+import { createNativeJournalFixture } from "./helpers/native-journal-fixture.js";
 import { referencePoolDouble } from "./helpers/reference-pool-double.js";
 import { testServerConfig } from "./helpers/test-config.js";
 
@@ -43,41 +45,67 @@ describe("malformed historical JSON containment (#5132)", () => {
           (turn_id, session_id, actor, model, profile, policy_hash, pid, pid_start, started_at, ended_at, state, missing, failure)
          VALUES
           ('corrupt-turn', 'ithaca', 'interactive', NULL, 'governed', 'hash-1', 999999, 'dead-start', 1000, NULL, 'recording', '{not-json', ''),
-          ('valid-turn', 'ithaca', 'interactive', NULL, 'governed', 'hash-1', 999999, 'dead-start', 1001, NULL, 'recording', '[]', '')`,
+          ('corrupt-null-item', 'ithaca', 'interactive', NULL, 'governed', 'hash-1', 999999, 'dead-start', 1001, NULL, 'recording', '[null]', ''),
+          ('corrupt-missing-path', 'ithaca', 'interactive', NULL, 'governed', 'hash-1', 999999, 'dead-start', 1002, NULL, 'recording', '[{"reason":"only-reason"}]', ''),
+          ('completed-null-item', 'ithaca', 'interactive', NULL, 'governed', 'hash-1', 999999, 'dead-start', 1003, 1004, 'recorded', '[null]', ''),
+          ('valid-turn', 'ithaca', 'interactive', NULL, 'governed', 'hash-1', 999999, 'dead-start', 1005, NULL, 'recording', '[]', '')`,
+      ).run();
+      db.query(
+        `INSERT INTO ${JOURNAL_SCHEMA}.turn_journal_claude_memory
+         VALUES ('completed-null-item', 'memory/ithaca.md', 'memory', '0', '1', '', NULL, NULL, 'pending')`,
       ).run();
       db.query(`UPDATE ${JOURNAL_SCHEMA}.turn_journal_allocation SET writing = 0 WHERE id = 1`).run();
       db.close();
 
-      // Reboot: createApp must boot cleanly, quarantine the malformed row, record durable notice, and recover the valid row.
+      // Reboot: createApp must boot cleanly, quarantine malformed rows, record durable notice, and recover the valid row.
       const obs = createRecordingObservability();
       const second = await createApp({ config, registry, observability: obs });
       try {
         const rows = second.db
-          .query("SELECT turn_id, state, ended_at, missing, failure FROM turn_journal_turns WHERE turn_id IN ('corrupt-turn', 'valid-turn') ORDER BY turn_id")
+          .query("SELECT turn_id, state, ended_at, missing, failure FROM turn_journal_turns WHERE turn_id IN ('corrupt-turn', 'corrupt-null-item', 'corrupt-missing-path', 'valid-turn') ORDER BY turn_id")
           .all() as Array<{ turn_id: string; state: string; ended_at: number | null; missing: string; failure: string }>;
-        expect(rows).toHaveLength(2);
-        const corrupt = rows.find(r => r.turn_id === "corrupt-turn")!;
+        expect(rows).toHaveLength(4);
+        for (const badId of ["corrupt-turn", "corrupt-null-item", "corrupt-missing-path"]) {
+          const bad = rows.find(r => r.turn_id === badId)!;
+          expect(bad.state, `CORRUPT_TURN_MARKED_PARTIAL_${badId}`).toBe("partial");
+          expect(bad.ended_at).not.toBeNull();
+          expect(bad.failure).toBe("missing_json_malformed");
+          expect(JSON.parse(bad.missing)).toEqual(
+            expect.arrayContaining([
+              { path: ".", reason: "missing_json_malformed" },
+              { path: ".", reason: "interrupted_observation" },
+            ]),
+          );
+        }
         const valid = rows.find(r => r.turn_id === "valid-turn")!;
-        expect(corrupt.state, "CORRUPT_TURN_MARKED_PARTIAL").toBe("partial");
-        expect(corrupt.ended_at).not.toBeNull();
-        expect(corrupt.failure).toBe("missing_json_malformed");
-        expect(JSON.parse(corrupt.missing)).toEqual(
-          expect.arrayContaining([
-            { path: ".", reason: "missing_json_malformed" },
-            { path: ".", reason: "interrupted_observation" },
-          ]),
-        );
         expect(valid.state, "VALID_TURN_STILL_RECOVERED").toBe("partial");
         expect(valid.ended_at).not.toBeNull();
         expect(JSON.parse(valid.missing)).toEqual([{ path: ".", reason: "interrupted_observation" }]);
         const notice = getSetting<Record<string, unknown> | null>(second.db, "journal.cleanup.lastFailure", null);
         expect(notice, "DURABLE_DIAGNOSTIC_NOTICE_RECORDED").toMatchObject({
           kind: "turn_missing_invalid",
-          turnId: "corrupt-turn",
           errorClass: "missing_json_malformed",
         });
       } finally {
         await second.close();
+      }
+      // Direct details() read on a completed row with a structurally invalid missing array must also fall back safely.
+      const readDb = createUiDb(dbPath);
+      const readNative = createNativeJournalFixture(brain, join(root, "native-read"));
+      const readJournal = createTurnJournal(readDb, { nativeManager: readNative.manager, brainPath: brain, dbPath, objectsRoot: join(root, "journal-objects") });
+      try {
+        await readJournal.ready;
+        const detail = readJournal.details("ithaca", "completed-null-item");
+        expect(detail?.missing, "DETAILS_READ_SAFE_ON_COMPLETED_MALFORMED_ARRAY").toEqual(
+          expect.arrayContaining([
+            { path: ".", reason: "missing_json_malformed" },
+            { path: "memory/ithaca.md", reason: "memory_persistence_unconfirmed" },
+          ]),
+        );
+      } finally {
+        await readJournal.close();
+        await readNative.close();
+        readDb.close();
       }
     } finally {
       await native.close();
