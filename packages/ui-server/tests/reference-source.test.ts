@@ -715,7 +715,22 @@ describe("review regressions", () => {
       expect(warnings, "NO_LATE_WITHDRAWAL_WARNING_AFTER_CLOSE").toEqual([]);
     }
 
-    // 4. Stalled suspendSource() / acquire() catch paths past grace expiry never touch writer/db once close() marks abandoned.
+    const spyLateAccess = (localDb: Database, pool: ReturnType<typeof referencePoolDouble>) => {
+      let lateDbQueries = 0, latePoolCalls = 0;
+      const origQuery = localDb.query.bind(localDb);
+      localDb.query = ((...args: Parameters<typeof localDb.query>) => {
+        lateDbQueries++;
+        return origQuery(...args);
+      }) as typeof localDb.query;
+      const origRelease = pool.poolRelease, origWithdraw = pool.poolWithdraw, origUnpublish = pool.poolUnpublish, origPublish = pool.poolPublish;
+      pool.poolRelease = async (...args) => { latePoolCalls++; return origRelease(...args); };
+      pool.poolWithdraw = async (...args) => { latePoolCalls++; return origWithdraw(...args); };
+      pool.poolUnpublish = async (...args) => { latePoolCalls++; return origUnpublish(...args); };
+      pool.poolPublish = async (...args) => { latePoolCalls++; return origPublish(...args); };
+      return () => ({ lateDbQueries, latePoolCalls });
+    };
+
+    // 4. Stalled acquire() catch path past grace expiry never touches db or pool once close() marks abandoned.
     {
       const localDb = createUiDb(":memory:");
       const penelope = createPrincipal(localDb, { authMethod: "password", label: "Penelope", ttlSeconds: 30 * DAY });
@@ -744,38 +759,46 @@ describe("review regressions", () => {
       await drain();
       grace.abort(new Error("grace elapsed"));
       await closing;
+      const late = spyLateAccess(localDb, pool);
       localDb.close();
 
-      // Resolve the stalled poolPublish after db.close(); acquire()'s catch cleanup must not query the closed DB or emit warnings.
+      // Reject the stalled poolPublish after db.close(); acquire()'s catch cleanup must not touch DB or pool.
       publishGate.reject(new Error("pool stopped after grace"));
       await req;
       await drain();
       await drain();
-      expect(warnings, "NO_LATE_ACQUIRE_CLEANUP_AFTER_ABANDONED_CLOSE").toEqual([]);
+      expect(late(), "NO_LATE_ACQUIRE_CLEANUP_AFTER_ABANDONED_CLOSE").toEqual({ lateDbQueries: 0, latePoolCalls: 0 });
+      expect(warnings).toEqual([]);
     }
 
-    // 5. Stalled suspendSource() inside exposing past grace expiry never touches db/writer after close().
+    // 5. Stalled suspendSource() inside exposing past grace expiry never touches db or pool after close().
     {
       const localDb = createUiDb(":memory:");
       const penelope = createPrincipal(localDb, { authMethod: "password", label: "Penelope", ttlSeconds: 30 * DAY });
-      const { transport } = scripted();
+      const { transport, repos } = scripted();
       const pool = referencePoolDouble(join(root, "pool-close-suspend"));
       const baseResolve = transport.resolve;
       let failResolve = false;
       transport.resolve = async (input) => failResolve ? { ok: false, reason: "unavailable", detail: "storm" } : baseResolve(input);
       const sources = createReferenceSources({ db: localDb, pool, transport, brain: BRAIN, credentials: {}, log, now: () => clock, limits: { validationMs: 60_000, refreshMs: 30_000 } });
+      // Hold the first lease while acquiring a second commit so reference_roots holds 2 rows for this source when suspendSource() runs.
       const firstLease = await sources.request({ principalId: penelope.id, repository: PUBLIC, revision: "main" });
-      firstLease.release();
+      repos.get(PUBLIC)!.tip = "2".repeat(40);
+      clock += 35_000;
+      const secondLease = await sources.request({ principalId: penelope.id, repository: PUBLIC, revision: "main" });
+      secondLease.release();
 
-      // Lapse validation and fail revalidation so bindable() enters suspendSource() -> poolWithdraw.
+      // Lapse validation and fail revalidation so bindable() enters suspendSource() -> hideRecordedRoot() on the first root while a second root remains.
       clock += 45_000;
       failResolve = true;
       const withdrawGate = deferred();
       let enteredWithdraw = false;
       const realWithdraw = pool.poolWithdraw;
       pool.poolWithdraw = async (...args) => {
-        enteredWithdraw = true;
-        await withdrawGate.promise;
+        if (!enteredWithdraw) {
+          enteredWithdraw = true;
+          await withdrawGate.promise;
+        }
         return realWithdraw(...args);
       };
       const bindAbort = new AbortController();
@@ -789,12 +812,16 @@ describe("review regressions", () => {
       await drain();
       grace.abort(new Error("grace elapsed"));
       await closing;
+      const late = spyLateAccess(localDb, pool);
       localDb.close();
 
+      // Without the abandoned check in suspendSource(), resolving the first withdraw advances to hideRecordedRoot() on the second root.
       withdrawGate.resolve();
       await drain();
       await drain();
-      expect(warnings, "NO_LATE_SUSPEND_ACCESS_AFTER_ABANDONED_CLOSE").toEqual([]);
+      expect(late(), "NO_LATE_SUSPEND_ACCESS_AFTER_ABANDONED_CLOSE").toEqual({ lateDbQueries: 0, latePoolCalls: 0 });
+      expect(warnings).toEqual([]);
+      firstLease.release();
     }
 
     // 6. Active bindable() without caller abort is cancelled & drained by close() before db.close(), never querying row()/suspendSource() late.
@@ -831,13 +858,15 @@ describe("review regressions", () => {
       grace.abort(new Error("grace elapsed"));
       await closing;
       await binding;
-      expect(bindError, "BINDABLE_CANCELLED_ON_CLOSE").not.toBeNull();
+      expect(bindError, "BINDABLE_CANCELLED_ON_CLOSE").toMatchObject({ code: "cancelled" });
+      const late = spyLateAccess(localDb, pool);
       localDb.close();
 
       revalGate.resolve();
       await drain();
       await drain();
-      expect(warnings, "NO_LATE_BINDABLE_REVAL_ACCESS_AFTER_CLOSE").toEqual([]);
+      expect(late(), "NO_LATE_BINDABLE_REVAL_ACCESS_AFTER_CLOSE").toEqual({ lateDbQueries: 0, latePoolCalls: 0 });
+      expect(warnings).toEqual([]);
     }
 
     // 7. bindable() stalled in poolView() past grace expiry never writes sourceOpenView after close() and db.close().
@@ -864,14 +893,16 @@ describe("review regressions", () => {
       await drain();
       grace.abort(new Error("grace elapsed"));
       await closing;
+      const late = spyLateAccess(localDb, pool);
       localDb.close();
 
       viewGate.resolve();
       await binding;
       await drain();
       await drain();
-      expect(bindError, "BINDABLE_REJECTED_AFTER_POOL_VIEW_CLOSE").not.toBeNull();
-      expect(warnings, "NO_LATE_SOURCE_OPEN_VIEW_WRITE_AFTER_CLOSE").toEqual([]);
+      expect(bindError, "BINDABLE_REJECTED_WITH_UNAVAILABLE_AFTER_POOL_VIEW_CLOSE").toMatchObject({ code: "unavailable" });
+      expect(late(), "NO_LATE_SOURCE_OPEN_VIEW_WRITE_AFTER_CLOSE").toEqual({ lateDbQueries: 0, latePoolCalls: 0 });
+      expect(warnings).toEqual([]);
     }
 
     // 8. Stalled poolCreate rejecting with capacity past grace expiry never runs evictOne/sourceStage on closed DB.
@@ -897,13 +928,15 @@ describe("review regressions", () => {
       await drain();
       grace.abort(new Error("grace elapsed"));
       await closing;
+      const late = spyLateAccess(localDb, pool);
       localDb.close();
 
       createGate.reject(Object.assign(new Error("no room"), { code: "capacity" }));
       await req;
       await drain();
       await drain();
-      expect(warnings, "NO_LATE_CAPACITY_EVICTION_AFTER_CLOSE").toEqual([]);
+      expect(late(), "NO_LATE_CAPACITY_EVICTION_AFTER_CLOSE").toEqual({ lateDbQueries: 0, latePoolCalls: 0 });
+      expect(warnings).toEqual([]);
     }
 
     // 9. In-flight revoke() stops cleanly on abandoned without querying a closed DB past grace expiry.
@@ -937,13 +970,15 @@ describe("review regressions", () => {
       await drain();
       grace.abort(new Error("grace elapsed"));
       await closing;
+      const late = spyLateAccess(localDb, pool);
       localDb.close();
 
       unpublishGate.resolve();
       await revoking;
       await drain();
       expect(revokeError, "REVOKE_EXITS_CLEANLY_ON_ABANDONED").toBeNull();
-      expect(warnings, "NO_LATE_REVOKE_WARNING_AFTER_ABANDONED_CLOSE").toEqual([]);
+      expect(late(), "NO_LATE_REVOKE_ACCESS_AFTER_ABANDONED_CLOSE").toEqual({ lateDbQueries: 0, latePoolCalls: 0 });
+      expect(warnings).toEqual([]);
     }
 
     // 10. Public request() restoring a suspended source rejects & releases its lease if close(signal) runs during restore().

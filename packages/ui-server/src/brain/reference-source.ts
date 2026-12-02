@@ -624,10 +624,12 @@ export function createReferenceSources(options: {
   async function acquire(signal: AbortSignal, input: { domain: string; principalId: string | null; repository: ReferenceRepository; revision: string; grant: ReferenceGrant | null;
     credential: string | null; ref: string; expectedCommit: string; previous: SourceRow | null;
     managed?: { access: GitHubAccess; context: ReferenceAcquisitionContext; id: string; authority: SourceAuthority; assertCurrent(): void; containFailure(error: unknown, publishing: boolean, publicationId?: string): Promise<void> } }) {
-    if (abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
+    if (closed || abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
+    signal.throwIfAborted();
     const { domain, repository, revision } = input, key = sourceKey(domain, repository.canonical, revision);
     const name = referenceSourceName(repository, revision), view = await viewFor(domain);
-    if (abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
+    if (closed || abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
+    signal.throwIfAborted();
     const staging = { id: randomUUID() };
     await write("sourceStage", staging.id, domain, repository.canonical, revision, now());
     if (abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
@@ -839,8 +841,9 @@ export function createReferenceSources(options: {
             for (const pending of settledCurrent()) await pending;
             // Hidden/revoked roots never regain publication authority. Fresh
             // acquisition uses a new identity, including across service owners.
-            if (record.publicationRevoked !== false || record.view !== (await viewFor(domain)).id) return;
+            const view = await viewFor(domain);
             for (const pending of settledCurrent()) await pending;
+            if (record.publicationRevoked !== false || record.view !== view.id) return;
             if (!referenceAcquisitionMatches(db, current.root_id, record, { brain: options.brain, commit: check.commit, ref: check.ref, identity: access!.identity })) return;
             await access!.revalidate();
             for (const pending of settledCurrent()) await pending;
@@ -848,7 +851,9 @@ export function createReferenceSources(options: {
               throw new ReferenceSourceError("unavailable", "A newer source replaced this cached publication; request it again.");
             // Repair a lost alias only while it is absent or still names this
             // root. The native lock preserves a concurrent newer publication.
-            await pool.poolPublish(current.root_id, (await viewFor(domain)).id, current.name, signal, [current.root_id, null]);
+            const publishView = await viewFor(domain);
+            for (const pending of settledCurrent()) await pending;
+            await pool.poolPublish(current.root_id, publishView.id, current.name, signal, [current.root_id, null]);
             for (const pending of settledCurrent()) await pending;
             const at = now();
             if (!await write("sourceValidate", at, at, check.ref, domain, repository.canonical, revision,
@@ -861,6 +866,7 @@ export function createReferenceSources(options: {
           });
         };
         let selectedRoot = await validateCached(previous);
+        for (const pending of settledCurrent()) await pending;
         if (!selectedRoot) try { selectedRoot = await acquire(signal, { domain, principalId: input.principalId, repository, revision,
           grant: domain === PUBLIC ? null : authorize(domain, input.principalId, repository), credential: null,
           ref: check.ref, expectedCommit: check.commit, previous, managed: { access, context, id,
