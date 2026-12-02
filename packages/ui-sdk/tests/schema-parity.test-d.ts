@@ -6,11 +6,11 @@
  * newly exported schema without an entry fails `tsc --noEmit` here.
  */
 import type { z } from "zod";
-import type { TrustRule } from "@schlessera/brain-common/internal/taint-trust";
 import type * as P from "../src/protocol.js";
 import type { SafetyFutureResult, SafetyFutureStatus } from "../src/safety.js";
 import type * as S from "../src/schemas.js";
 import type * as Raw from "../src/schemas-definitions.js";
+import type { TrustRule } from "../src/schemas-definitions.js";
 import type { Assert, DeepShape, Equal, SchemaEqualsProtocol } from "./type-equality.js";
 
 type ExportedSchemaName = Extract<keyof typeof S, `${string}Schema`>;

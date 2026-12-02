@@ -2412,3 +2412,5 @@ export const queueAddRequestSchema = z.strictObject({
 export const queueAddResultSchema = z.looseObject({
   queued: z.literal(true), created: z.boolean(), threadId: id, itemId: id, stagingId: id,
 }) satisfies z.ZodType<QueueAddResult>;
+
+export type { TrustRule } from "@schlessera/brain-common/internal/taint-trust";
