@@ -342,6 +342,7 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
       // fails (e.g. quota exhaustion), fall through to transmit the already-
       // admitted answer rather than stranding it (proportionate containment).
       const updated: QueuedAnswer = { ...item, turnId, sent: true };
+      let aborted = false;
       entry.sending = true;
       try {
         const store = storage;
@@ -363,6 +364,7 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
               now() - entry.item.submittedAt >= MAX_REPLAY_AGE_MS ||
               !transportUsable()
             ) {
+              aborted = true;
               return;
             }
             await store.put(updated);
@@ -370,6 +372,7 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
             // was in flight, delete the just-written record immediately before
             // releasing the lock so it cannot stay resurrected on disk.
             if (!disposed && epoch === sentIn && entries.get(submissionId) !== entry) {
+              aborted = true;
               await store.remove(submissionId).catch(() => {});
             } else if (
               needsSent &&
@@ -382,6 +385,7 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
             ) {
               // Transport dropped while put() was in flight: nothing will be
               // transmitted, so restore sent: false so Cancel sending stays honest.
+              aborted = true;
               await store.put(item).catch(() => {});
             }
           }).catch(() => {});
@@ -395,7 +399,8 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
         entries.get(submissionId) !== entry ||
         !entry.owned ||
         entry.cancelling ||
-        !usable(entry)
+        !usable(entry) ||
+        aborted
       ) {
         return;
       }

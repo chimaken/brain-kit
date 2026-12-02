@@ -1207,4 +1207,48 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
     h.queue.dispose();
     h.root.dispose();
   });
+
+  test("disconnecting and reconnecting during rollback put() aborts send() instead of transmitting with sent: false on disk (#5144)", async () => {
+    const storage = createMemoryAnswerStorage();
+    const h = await harness({ storage });
+    let releaseSentPut!: () => void;
+    let releaseRollbackPut!: () => void;
+    let putCalls = 0;
+    const originalPut = storage.put.bind(storage);
+    storage.put = async (item) => {
+      putCalls++;
+      if (putCalls === 2) {
+        // sent: true write
+        await new Promise<void>((resolve) => { releaseSentPut = resolve; });
+      } else if (putCalls === 3) {
+        // rollback put(item) restoring sent: false after disconnect
+        await new Promise<void>((resolve) => { releaseRollbackPut = resolve; });
+      }
+      await originalPut(item);
+    };
+
+    h.connect();
+    const submitting = h.submit();
+    await flush();
+    const id = h.queue.held()[0]!.submissionId;
+
+    // Socket drops while sent: true put is in flight -> triggers rollback put().
+    h.disconnect();
+    releaseSentPut();
+    await flush();
+    expect(putCalls, "ROLLBACK_PUT_STARTED").toBe(3);
+
+    // Socket reconnects while rollback put() is still pending (connected() asks status first).
+    h.connect();
+    releaseRollbackPut();
+    await submitting;
+    await flush();
+
+    // send() must have aborted rather than transmitting with sent: false on disk!
+    expect(h.answers(), "ABORTED_SEND_DOES_NOT_TRANSMIT_WITH_SENT_FALSE").toEqual([]);
+    expect((storage.records.get(id) as QueuedAnswer | undefined)?.sent, "STORAGE_REMAINS_SENT_FALSE_UNTIL_REPLAY").toBe(false);
+    expect(h.statuses(), "RECONNECT_USES_STATUS_FIRST_REPLAY").toHaveLength(1);
+    h.queue.dispose();
+    h.root.dispose();
+  });
 });
