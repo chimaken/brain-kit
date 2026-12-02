@@ -7,7 +7,7 @@ Gmail epic (#4201), the Calendar epic (#4220) and later Contacts and Tasks work.
 This is the record the build is held to. The maintainer amended it on
 2026-11-28 (the transport, ruling 2), 2026-11-30 (Google data, ruling 7) and
 2026-12-02 (Google's read approvals, ruling 8, and the same day its session
-grant).
+grant and the card's choice labels).
 
 ## The shape
 
@@ -218,7 +218,11 @@ authority by itself ([voice-permission.md](voice-permission.md)).
      each request and passes the choice to Google unchanged: Allow once and
      Deny, and the Always choices Google offers, for the tool, the resource or
      the owner. An Always choice is saved on the owner's Google account and
-     stops Google asking for that tool, resource or owner.
+     stops Google asking for that tool, resource or owner. The card shows every
+     choice Google offers, in Google's order, and hides none (amended
+     2026-12-02). A choice brain-kit knows takes brain-kit's label from a map;
+     any other takes Google's own label for it, or its value when Google sent
+     none.
    - **A session grant** (amended 2026-12-02,
      [ruling](https://github.com/schlessera/brain-kit/issues/4201#issuecomment-7349504738)).
      The card also offers "Allow for this session", which brain-kit keeps for
