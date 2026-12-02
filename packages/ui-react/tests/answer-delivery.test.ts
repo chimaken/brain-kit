@@ -1265,11 +1265,16 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
     storage.put = async (item) => {
       putCalls++;
       if (putCalls === 2) {
+        // Persist sent: true to storage before resolving put(updated), mirroring
+        // IDB committing the write before the promise resolves or while rollback runs.
+        await originalPut(item);
         await new Promise<void>((resolve) => { releaseSentPut = resolve; });
       } else if (putCalls === 3) {
         await new Promise<void>((resolve) => { releaseRollbackPut = resolve; });
+        await originalPut(item);
+      } else {
+        await originalPut(item);
       }
-      await originalPut(item);
     };
 
     h.connect();
@@ -1343,5 +1348,134 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
     h2.queue.dispose();
     h2.root.dispose();
     h.root.dispose();
+  });
+
+  test("settling an entry and then disposing while sent: true put is in flight does not resurrect it (#5144)", async () => {
+    const storage = createMemoryAnswerStorage();
+    const h = await harness({ storage });
+    let releaseSentPut!: () => void;
+    const originalPut = storage.put.bind(storage);
+    storage.put = async (item) => {
+      if (item.sent) {
+        await new Promise<void>((resolve) => { releaseSentPut = resolve; });
+      }
+      await originalPut(item);
+    };
+
+    h.connect();
+    const submitting = h.submit();
+    await flush();
+    const id = h.queue.held()[0]!.submissionId;
+
+    // Host settles the submission, and the tab disposes before put(updated) finishes.
+    h.receipt({ requestId: "req-1", submissionId: id, state: "accepted" });
+    h.queue.dispose();
+
+    releaseSentPut();
+    await submitting;
+    await flush();
+
+    expect(storage.records.has(id), "SETTLED_AND_DISPOSED_RECORD_NOT_RESURRECTED").toBe(false);
+    expect(h.answers(), "SETTLED_AND_DISPOSED_ANSWER_NOT_SENT").toEqual([]);
+    h.root.dispose();
+  });
+
+  test("settling an entry while rollback put(item) is in flight does not resurrect it in storage (#5144)", async () => {
+    const storage = createMemoryAnswerStorage();
+    const h = await harness({ storage });
+    let releaseSentPut!: () => void;
+    let releaseRollbackPut!: () => void;
+    let putCalls = 0;
+    const originalPut = storage.put.bind(storage);
+    storage.put = async (item) => {
+      putCalls++;
+      if (putCalls === 2) {
+        // Persist sent: true to storage before resolving put(updated), mirroring
+        // IDB committing the write before the promise resolves or while rollback runs.
+        await originalPut(item);
+        await new Promise<void>((resolve) => { releaseSentPut = resolve; });
+      } else if (putCalls === 3) {
+        await new Promise<void>((resolve) => { releaseRollbackPut = resolve; });
+        await originalPut(item);
+      } else {
+        await originalPut(item);
+      }
+    };
+
+    h.connect();
+    const submitting = h.submit();
+    await flush();
+    const id = h.queue.held()[0]!.submissionId;
+
+    // Socket drops while sent: true put is in flight -> enters rollback put(item).
+    h.disconnect();
+    releaseSentPut();
+    await flush();
+    expect(putCalls, "ROLLBACK_PUT_STARTED").toBe(3);
+
+    // Host settles the submission while rollback put(item) is still in flight.
+    h.receipt({ requestId: "req-1", submissionId: id, state: "closed", reason: "ended" });
+
+    releaseRollbackPut();
+    await submitting;
+    await flush();
+
+    expect(storage.records.has(id), "SETTLED_DURING_ROLLBACK_NOT_RESURRECTED").toBe(false);
+    expect(h.answers(), "SETTLED_DURING_ROLLBACK_NOT_SENT").toEqual([]);
+    h.queue.dispose();
+    h.root.dispose();
+  });
+
+  test("tab takeover during dispose() waits for rollback under the admission lock and sees queued, not awaiting (#5144)", async () => {
+    const hub = createTabHub();
+    const storage = createMemoryAnswerStorage();
+    let releaseSentPut!: () => void;
+    let releaseRollbackPut!: () => void;
+    let putCalls = 0;
+    const originalPut = storage.put.bind(storage);
+    storage.put = async (item) => {
+      putCalls++;
+      if (putCalls === 2) {
+        // Persist sent: true to storage before resolving put(updated), mirroring
+        // IDB committing the write before the promise resolves or while rollback runs.
+        await originalPut(item);
+        await new Promise<void>((resolve) => { releaseSentPut = resolve; });
+      } else if (putCalls === 3) {
+        await new Promise<void>((resolve) => { releaseRollbackPut = resolve; });
+        await originalPut(item);
+      } else {
+        await originalPut(item);
+      }
+    };
+
+    const h1 = await harness({ storage, tabs: hub.tab() });
+    const h2 = await harness({ storage, tabs: hub.tab() });
+    h1.connect();
+    h2.connect();
+
+    const submitting = h1.submit();
+    await flush();
+    const id = h1.queue.held()[0]!.submissionId;
+
+    // Tab 1 disposes while its sent: true put is in flight, releasing its claim to Tab 2.
+    h1.queue.dispose();
+    // Release sent: true put -> Tab 1 enters rollback put(item) while still holding exclusive().
+    releaseSentPut();
+    await flush();
+    expect(putCalls, "DISPOSED_TAB_STARTED_ROLLBACK").toBe(3);
+
+    // Tab 2's takeover must wait for rollback instead of reading transient sent: true.
+    releaseRollbackPut();
+    await submitting;
+    await flush();
+
+    expect(h1.answers(), "DISPOSED_TAB_DID_NOT_SEND").toEqual([]);
+    expect((storage.records.get(id) as QueuedAnswer | undefined)?.sent, "STORAGE_ROLLED_BACK_BEFORE_TAKEOVER").toBe(false);
+    expect(h2.queue.held()[0]?.sent, "TAKEOVER_ADOPTS_SENT_FALSE").toBe(false);
+    expect(h2.delivery()?.state, "TAKEOVER_SEES_QUEUED_NOT_AWAITING").toBe("queued");
+    expect(h2.statuses(), "TAKEOVER_ASKS_STATUS_FIRST").toHaveLength(1);
+    h2.queue.dispose();
+    h2.root.dispose();
+    h1.root.dispose();
   });
 });

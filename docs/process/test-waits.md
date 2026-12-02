@@ -1801,8 +1801,8 @@ intact. Extra same-stack registrations fail the ownership assertion; numeric
 matching or callback text is insufficient (`installReceiptWatchdogObserver`,
 `packages/ui-react/tests/fixtures/receipt-watchdog-observer.ts:2-88`). The actual
 manager arms after send and later probes liveness before asking for the same
-submission (`send`, `packages/ui-react/src/lib/answer-delivery/manager.ts:329-452`;
-`armWatchdog`, `packages/ui-react/src/lib/answer-delivery/manager.ts:252-262`).
+submission (`send`, `packages/ui-react/src/lib/answer-delivery/manager.ts:335-467`;
+`armWatchdog`, `packages/ui-react/src/lib/answer-delivery/manager.ts:258-268`).
 
 The candidate checks the independently required 5000 ms registration before
 pausing at its actual deadline minus one millisecond. It observes no callback,

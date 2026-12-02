@@ -89,6 +89,8 @@ interface Entry {
   pendingSend?: { learnedTurnId?: string };
   /** Cancel sending is removing it: nothing more may go out. */
   cancelling?: boolean;
+  /** Settled, cancelled, or signed out (distinct from dispose()): must never be rolled back into storage. */
+  removed?: boolean;
 }
 
 export function createAnswerDelivery(options: AnswerDeliveryOptions) {
@@ -193,10 +195,12 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
     }
     const readIn = epoch;
     if (tabs && storage) {
-      // The previous owner may have settled it just before letting go.
+      // The previous owner may have settled or rolled back an unsent write
+      // under the admission lock just before letting go.
+      const store = storage;
       let fresh: QueuedAnswer | null = null;
       try {
-        for (const raw of await storage.load()) {
+        for (const raw of await exclusive(() => store.load())) {
           const parsed = parseQueuedAnswer(raw);
           if (parsed?.submissionId === submissionId) fresh = parsed;
         }
@@ -208,6 +212,7 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
       // A newer entry with the same id does not authorize this continuation.
       if (entries.get(submissionId) !== entry) return;
       if (!fresh) {
+        entry.removed = true;
         forget(entry);
         return;
       }
@@ -229,6 +234,7 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
 
   /** The submission's journey is over: remove it everywhere and show the outcome. */
   function settle(entry: Entry, patch: Partial<AnswerDelivery>): void {
+    entry.removed = true;
     forget(entry);
     void storage?.remove(entry.item.submissionId).catch(() => {});
     const delivery = viewOf(entry, { settledAt: now(), ...patch, mirror: undefined });
@@ -380,6 +386,9 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
               !entry.cancelling &&
               now() - entry.item.submittedAt < MAX_REPLAY_AGE_MS &&
               transportUsable();
+            const wasRemoved = () =>
+              Boolean(entry.removed) ||
+              (!disposed && (epoch !== sentIn || entries.get(submissionId) !== entry));
             // Re-check liveness and transport usability inside the lock so an
             // entry settled, cancelled, expired, signed out, or disconnected
             // while waiting for exclusive() is never marked sent or resurrected.
@@ -392,10 +401,11 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
               // Durability update failed (e.g. quota exhaustion): fall through
               // to transmit if still live (proportionate containment).
             }
-            if (!disposed && (epoch !== sentIn || entries.get(submissionId) !== entry)) {
+            if (wasRemoved()) {
               // settle(), logout(), or a cross-tab removal forgot this entry
-              // while put() was in flight: delete the just-written record
-              // before releasing the lock so it cannot stay resurrected.
+              // while put() was in flight (even if dispose() also ran before
+              // put() resolved): delete the just-written record before
+              // releasing the lock so it cannot stay resurrected.
               if (persisted) await store.remove(submissionId).catch(() => {});
               return;
             }
@@ -403,8 +413,13 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
               // Cancelled, disposed, expired, or disconnected while put() was
               // in flight: nothing will be transmitted, so restore sent: false
               // before releasing the lock so Cancel sending stays honest on
-              // reload, takeover, or a failed cancel() removal.
-              if (persisted && needsSent) await store.put(item).catch(() => {});
+              // reload, takeover, or a failed cancel() removal. If settle() or
+              // logout() ran while rollback put() was in flight, delete the
+              // record immediately so rollback cannot resurrect it.
+              if (persisted && needsSent) {
+                await store.put(item).catch(() => {});
+                if (wasRemoved()) await store.remove(submissionId).catch(() => {});
+              }
               return;
             }
             // Still live with zero awaits between this check and transport.send:
@@ -654,6 +669,7 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
       return;
     }
     if (disposed || epoch !== cancelledIn || entries.get(entry.item.submissionId) !== entry) return;
+    entry.removed = true;
     forget(entry);
     cancelled.set(entry.item.submissionId, entry.item);
     const delivery = viewOf(entry, { state: "cancelled", settledAt: now(), mirror: undefined });
@@ -781,7 +797,10 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
       }
       case "removed": {
         const entry = entries.get(message.submissionId);
-        if (entry && !entry.owned) forget(entry);
+        if (entry && !entry.owned) {
+          entry.removed = true;
+          forget(entry);
+        }
         if (message.delivery && !entry?.owned) {
           chat.getState().setDelivery(message.requestId, { ...message.delivery, mirror: true, focus: false });
         }
@@ -792,6 +811,7 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
         for (const entry of [...entries.values()]) {
           if (entry.owned) signOut(entry);
           else {
+            entry.removed = true;
             forget(entry);
             show(viewOf(entry, { state: "signedOut", settledAt: now(), mirror: true }), false);
           }
@@ -814,21 +834,22 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
   }
 
   async function restore(): Promise<void> {
-    if (!storage) return;
+    const store = storage;
+    if (!store) return;
     // A logout (here or in another tab) while this reads makes the snapshot
     // stale: what it holds was just cleared, and must not come back.
     const readIn = epoch;
     let raws: unknown[];
     try {
       if (principal === null) {
-        const storedPrincipal = await storage.getPrincipalKey();
+        const storedPrincipal = await store.getPrincipalKey();
         if (disposed || epoch !== readIn) return;
         // A hello may have established a newer principal while storage was
         // reading. Recheck after the await; its older snapshot cannot replace
         // that principal, including with an empty first-visit value.
         principal ??= storedPrincipal;
       }
-      raws = await storage.load();
+      raws = await exclusive(() => store.load());
     } catch {
       // Unreadable for now. Nothing is restored, a Submit still tries the
       // store itself (and says Not saved if it fails), and the next
