@@ -77,7 +77,12 @@ export interface GoogleTokenSessionOptions {
 export interface GoogleTokenSession {
   /** A bearer token for the next request. Throws {@link GoogleTokenError} when there is none. */
   accessToken(signal?: AbortSignal): Promise<string>;
-  /** Google rejected a token: true when the refresh this forces is refused as revoked, false with a fresh token. Throws otherwise. */
+  /**
+   * Google rejected a token: true when the refresh this forces is refused as
+   * revoked, false with a fresh token. Throws otherwise. A false answer hands
+   * out no token: the transport's retry asks `accessToken` again, which reads
+   * the file before it returns one.
+   */
   onInvalidToken(signal?: AbortSignal): Promise<boolean>;
   /**
    * Whether a refresh was refused as revoked: for `record`'s grant when one
@@ -176,9 +181,17 @@ export function createGoogleTokenSession(options: GoogleTokenSessionOptions): Go
       const { record, grant } = await current(signal);
       if (refused.has(grant)) throw new GoogleTokenError("revoked");
       const hit = cache.get(grant);
+      // Nothing is awaited between the load above and this return: a cached
+      // token goes out only for the grant the file holds now.
       if (hit && hit.expiresAt - now() > GOOGLE_REFRESH_MARGIN_MS) return hit.token;
       const outcome = await until(refresh(record, grant), signal);
       if (!outcome.ok) throw new GoogleTokenError(outcome.reason);
+      // The refresh was awaited, so the file may have changed meanwhile: a
+      // disconnect, an unsafe home, a reconnect or a refusal decided after
+      // this call loaded overrides the token it is about to hand out.
+      const latest = await current(signal);
+      if (latest.grant !== grant) throw new GoogleTokenError("token_changed");
+      if (refused.has(grant)) throw new GoogleTokenError("revoked");
       return outcome.token;
     },
     async onInvalidToken(signal) {

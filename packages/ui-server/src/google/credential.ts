@@ -58,7 +58,7 @@ import { checkGoogleHome, googleHomeAreas, GOOGLE_HOME_REASONS, type GoogleHomeL
 export const GOOGLE_UNAVAILABLE_REASONS = [
   ...GOOGLE_HOME_REASONS,
   "token_key_unset", "token_key_short", "token_missing", "token_unreadable", "token_malformed", "token_unsupported", "token_key_mismatch",
-  "revoked", "probe_failed",
+  "token_changed", "revoked", "probe_failed",
 ] as const;
 export type GoogleUnavailableReason = typeof GOOGLE_UNAVAILABLE_REASONS[number];
 
@@ -130,7 +130,8 @@ export interface GoogleCredential {
    * refresh of the grant the file holds now, and answers true only when
    * Google refuses it as revoked, false
    * with a fresh token. Throws otherwise, so the call fails and nothing is
-   * retried.
+   * retried. A false answer hands out no token: the transport's retry asks
+   * `accessToken` again, which reads the token file before it returns one.
    */
   onInvalidToken(signal: AbortSignal): Promise<boolean>;
   /** The probe: configuration, home, token file and revocation. Reaches no network. Never rejects. */
@@ -146,6 +147,7 @@ const DETAILS: Readonly<Record<Exclude<GoogleUnavailableReason, GoogleHomeReason
   token_unsupported: "The token file in BRAIN_UI_GOOGLE_HOME was written in a format this host does not read. Connect the account again with this release.",
   token_key_mismatch: "The token file in BRAIN_UI_GOOGLE_HOME does not open with BRAIN_UI_GOOGLE_TOKEN_KEY: the key differs from the one it was written with, or the file was changed. "
     + "Restore the key, or connect the account again.",
+  token_changed: "The token file changed while a token was being fetched; the next call uses the account it holds now.",
   revoked: "Google refused to refresh the connected account's access: it was revoked, or the grant ended. No Google call runs with this grant; connect the account again from the host's shell, and calls resume with the new one.",
 };
 const PROBE_FAILED = "The Google availability check failed unexpectedly; the next call checks again.";
@@ -158,6 +160,10 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
   const reader = createGoogleTokenReader();
   let reported: string | undefined;
   let refreshNoted: string | undefined;
+  /** Inspections in the order they started, and the latest-started one that has published its result. */
+  let inspections = 0;
+  let published = 0;
+  let latest: GoogleAvailabilityStatus | undefined;
 
   function tell(message: string, report: GoogleCredentialReport) {
     try { options.report?.(message, report); } catch { /* A failing log never changes the answer. */ }
@@ -176,7 +182,11 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
     return { ok: true, home: home.path, key: key! };
   }
 
-  /** The probe, and the record whenever the token file opened, revoked or not: the session decides what a revoked grant answers. */
+  /**
+   * The probe, and the record whenever the token file opened, revoked or not:
+   * the session decides what a revoked grant answers. Each caller numbers its
+   * inspection before calling, so before its first await ({@link note}).
+   */
   async function inspect(): Promise<{ status: GoogleAvailabilityStatus; record?: GoogleTokenRecord }> {
     const blank = { home: { path: env.home ?? null, check: null }, token: null, account: null, scopes: null, connectedAt: null, revoked: session.revoked() };
     const opened = gate();
@@ -194,7 +204,16 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
     return { status: { ...known, state: "available", reason: null, detail: null }, record };
   }
 
-  function note(status: GoogleAvailabilityStatus): GoogleAvailabilityStatus {
+  /**
+   * Publishes an inspection's result: logged once per change, and the state
+   * `status()` answers. An inspection that started before one that has
+   * already published is obsolete (it may still have been decrypting a file
+   * since deleted), so it publishes nothing and answers the newer state.
+   */
+  function note(status: GoogleAvailabilityStatus, order: number): GoogleAvailabilityStatus {
+    if (order < published && latest) return latest;
+    published = order;
+    latest = status;
     const key = status.state === "available" ? "available" : status.reason!;
     if (reported !== key) {
       reported = key;
@@ -229,8 +248,9 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
   const session = createGoogleTokenSession({
     // The access path reports what it finds as `status()` does, through the same once-per-change line.
     load: async () => {
+      const order = ++inspections;
       const found = await inspect();
-      note(found.status);
+      note(found.status, order);
       return found.record ? { ok: true, record: found.record } : { ok: false, reason: found.status.reason ?? "probe_failed" };
     },
     ...(options.fetch ? { fetch: options.fetch } : {}),
@@ -245,13 +265,14 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
     accessToken: signal => session.accessToken(signal),
     onInvalidToken: signal => session.onInvalidToken(signal),
     async status() {
+      const order = ++inspections;
       let status: GoogleAvailabilityStatus;
       try { status = (await inspect()).status; }
       catch {
         status = { state: "unavailable", reason: "probe_failed", detail: PROBE_FAILED, home: { path: env.home ?? null, check: null }, token: null,
           account: null, scopes: null, connectedAt: null, revoked: session.revoked() };
       }
-      return note(status);
+      return note(status, order);
     },
   };
 }

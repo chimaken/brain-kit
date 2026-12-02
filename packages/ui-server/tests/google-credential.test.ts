@@ -22,6 +22,7 @@ import { chmodSync, closeSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, rea
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createGoogleMcpClient } from "@schlessera/brain-common/internal/google-mcp";
+import * as envelope from "../../common/src/google/token/envelope.ts";
 import { GOOGLE_TOKEN_FILE, GoogleTokenError, writeGoogleTokenFile, type GoogleTokenFetch, type GoogleTokenRecord } from "@schlessera/brain-common/internal/google-token";
 import { workerSystemPaths } from "@schlessera/brain-ui-sdk/internal";
 import { createFixtureBrain } from "../../../scripts/captures/core-fixture.js";
@@ -681,6 +682,66 @@ describe("google availability probe", () => {
     // The control: the watch sees a write into the home.
     await connect(f.home, { refreshToken: "1//control" });
     expect(writes.length, "WATCH_SEES_A_WRITE_CONTROL").toBeGreaterThan(0);
+  });
+
+  /** Waits until `count()` reaches `at`, so a test acts while an operation is pending. */
+  async function untilCount(count: () => number, at: number) {
+    const deadline = Date.now() + 10_000;
+    while (count() < at && Date.now() < deadline) await Bun.sleep(5);
+    expect(count(), "PENDING_STATE_REACHED").toBe(at);
+  }
+
+  test("google: a token whose refresh was pending when the home became unsafe is not handed out", async () => {
+    const f = layout();
+    await connect(f.home);
+    const answer = Promise.withResolvers<void>();
+    const token = endpoint(async () => { await answer.promise; return granted("ya29.odysseus")(); });
+    const { google } = credential(f.home, f.homeLayout, { fetch: token.fetch });
+    const pending = google.accessToken(signal()).then(issued => `handed out ${issued}`, (error: unknown) => (error as GoogleTokenError).reason);
+    await untilCount(() => token.calls.length, 1);
+    chmodSync(f.home, 0o755);
+    answer.resolve();
+    expect(await pending, "UNSAFE_HOME_MID_FLIGHT").toBe("home_mode");
+    chmodSync(f.home, 0o700);
+  });
+
+  test("google: an older probe still decrypting never overwrites a newer one: the log and the status end on the newer state, on the status and the access path", async () => {
+    const f = layout();
+    await connect(f.home);
+    // Each decryption waits for the next gate the test hands it, if any.
+    const gates: PromiseWithResolvers<void>[] = [];
+    let decryptions = 0;
+    const real = envelope.openGoogleToken;
+    const spy = spyOn(envelope, "openGoogleToken").mockImplementation(async (...args: Parameters<typeof real>) => {
+      decryptions++;
+      const gate = gates.shift();
+      if (gate) await gate.promise;
+      return real(...args);
+    });
+    cleanups.push(() => spy.mockRestore());
+    const slow = Promise.withResolvers<void>();
+    gates.push(slow);
+    const { google, reports } = credential(f.home, f.homeLayout);
+    const older = google.status();
+    await untilCount(() => decryptions, 1);
+    rmSync(join(f.home, GOOGLE_TOKEN_FILE));
+    expect(await google.status(), "NEWER_PROBE").toMatchObject({ state: "unavailable", reason: "token_missing" });
+    slow.resolve();
+    expect(await older, "OLDER_PROBE_ANSWERS_THE_NEWER_STATE").toMatchObject({ state: "unavailable", reason: "token_missing" });
+    expect(reports.map(line => line.report.reason ?? line.report.state), "LOG_ENDS_ON_THE_NEWER_STATE").toEqual(["token_missing"]);
+    expect(await google.status(), "STATUS_STAYS_ON_THE_NEWER_STATE").toMatchObject({ state: "unavailable", reason: "token_missing" });
+    // The access path: a call whose load is still decrypting publishes nothing over a newer probe, and is handed no token.
+    await connect(f.home);
+    const access = Promise.withResolvers<void>();
+    gates.push(access);
+    const second = credential(f.home, f.homeLayout, { fetch: endpoint(granted("ya29.odysseus")).fetch });
+    const pending = second.google.accessToken(signal()).then(issued => `handed out ${issued}`, (error: unknown) => (error as GoogleTokenError).reason);
+    await untilCount(() => decryptions, 2);
+    rmSync(join(f.home, GOOGLE_TOKEN_FILE));
+    expect(await second.google.status(), "NEWER_PROBE_ON_THE_ACCESS_PATH").toMatchObject({ reason: "token_missing" });
+    access.resolve();
+    expect(await pending, "ACCESS_WHOSE_LOAD_WAS_OVERTAKEN").toBe("token_missing");
+    expect(second.reports.map(line => line.report.reason ?? line.report.state), "ACCESS_PATH_LOG_ENDS_ON_THE_NEWER_STATE").toEqual(["token_missing"]);
   });
 
   test("google: a failure the transport meets is logged once, with no status() before it", async () => {

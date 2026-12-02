@@ -526,7 +526,8 @@ describe("google token: the session", () => {
       const second = tokens.accessToken();
       await untilCount(() => google.calls.length, 2);
       for (const gate of order === "the new grant's first" ? [fresh, obsolete] : [obsolete, fresh]) { gate.resolve(); await Bun.sleep(20); }
-      expect([await first, await second], "EACH_CALLER_GETS_ITS_OWN_GRANTS_ANSWER").toEqual([outcome === "rotates" ? "resolved" : "revoked", "ya29.telemachus"]);
+      // The obsolete caller is handed nothing: its grant is no longer the file's.
+      expect([await first, await second], "EACH_CALLER_GETS_ITS_OWN_GRANTS_ANSWER").toEqual([outcome === "rotates" ? "token_changed" : "revoked", "ya29.telemachus"]);
       expect([tokens.revoked(telemachus()), tokens.revoked(record())], "B_NOT_REFUSED").toEqual([false, outcome === "is refused"]);
       expect(await tokens.accessToken().catch((error: unknown) => `refused: ${(error as GoogleTokenError).reason}`), "B_CACHED_TOKEN_UNAFFECTED").toBe("ya29.telemachus");
       expect(google.calls, "NO_REFRESH_FOR_B").toHaveLength(2);
@@ -558,6 +559,34 @@ describe("google token: the session", () => {
       expect(google.calls, "NO_FURTHER_CALL_TO_GOOGLE").toHaveLength(2);
     });
   }
+
+  test("google: a token whose refresh was pending when the token file was deleted is not handed out", async () => {
+    const dir = home();
+    await writeGoogleTokenFile(dir, record(), KEY);
+    const answer = Promise.withResolvers<void>();
+    const google = endpoint(async () => { await answer.promise; return granted("ya29.odysseus")(); });
+    const { tokens } = session(dir, google);
+    const pending = tokens.accessToken().then(token => `handed out ${token}`, (error: unknown) => (error as GoogleTokenError).reason);
+    await untilCount(() => google.calls.length, 1);
+    rmSync(join(dir, GOOGLE_TOKEN_FILE));
+    answer.resolve();
+    expect(await pending, "DISCONNECTED_MID_FLIGHT").toBe("token_missing");
+  });
+
+  test("google: a token whose refresh was pending when the file was reconnected to another grant is not handed out, and the next call refreshes for the new grant", async () => {
+    const dir = home();
+    await writeGoogleTokenFile(dir, record(), KEY);
+    const answer = Promise.withResolvers<void>();
+    const google = endpoint(async () => { await answer.promise; return granted("ya29.odysseus")(); }, granted("ya29.telemachus"));
+    const { tokens } = session(dir, google);
+    const pending = tokens.accessToken().then(token => `handed out ${token}`, (error: unknown) => (error as GoogleTokenError).reason);
+    await untilCount(() => google.calls.length, 1);
+    await writeGoogleTokenFile(dir, telemachus(), KEY);
+    answer.resolve();
+    expect(await pending, "RECONNECTED_MID_FLIGHT").toBe("token_changed");
+    expect(await tokens.accessToken(), "NEXT_CALL_FOR_THE_NEW_GRANT").toBe("ya29.telemachus");
+    expect(google.calls[1]!.form.get("refresh_token"), "NEW_GRANT_REFRESHED").toBe(telemachus().refreshToken);
+  });
 
   test("google: through the MCP transport, each request carries the session's token, and a 401 with invalid_token refreshes and retries the read once", async () => {
     const dir = home();
