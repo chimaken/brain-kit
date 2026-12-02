@@ -69,9 +69,7 @@ function mount(width: number, theme: string, backend = "claude", now = NOW) {
   root.stores.chat.getState().setMessages(SESSION, []);
   root.stores.chat.getState().setSessionBackend(SESSION, backend);
   renderer = createRoot(host);
-  flushSync(() => renderer!.render(createElement(BrainUiProvider, {
-    root, children: createElement(Transcript),
-  })));
+  flushSync(() => renderer!.render(<BrainUiProvider root={root}><Transcript /></BrainUiProvider>));
   return host;
 }
 

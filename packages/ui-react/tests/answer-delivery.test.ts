@@ -284,6 +284,7 @@ describe("submitting online", () => {
     expect(h.answers()).toEqual([]);
     const id = (h.statuses()[0] as { submissionId: string }).submissionId;
     h.receipt({ requestId: "req-1", submissionId: id, state: "pending", turnId: "turn-1", sessionId: "s1" });
+    await flush();
     expect(h.answers()[0]).toMatchObject({ submissionId: id, turnId: "turn-1" });
   });
 
@@ -347,6 +348,7 @@ describe("submitting offline", () => {
     expect(h.answers()).toEqual([]);
     const id = (h.statuses()[0] as { submissionId: string }).submissionId;
     h.receipt({ requestId: "req-1", submissionId: id, state: "pending", turnId: "turn-1", sessionId: "s1" });
+    await flush();
     expect(h.answers()).toHaveLength(1);
     expect((h.answers()[0] as { submissionId: string }).submissionId).toBe(id);
   });
@@ -516,6 +518,7 @@ describe("Lifetime B: reload", () => {
       expect(second.delivery()).toMatchObject({ state: "queued", payload: PAYLOADS[kind], submittedAt: T0, submissionId: stored.submissionId });
       second.connect();
       second.receipt({ requestId: "req-1", submissionId: stored.submissionId, state: "pending", turnId: "turn-1", sessionId: "s1" });
+      await flush();
       expect(second.answers()).toHaveLength(1);
       expect(second.answers()[0]).toMatchObject({ submissionId: stored.submissionId, turnId: "turn-1" });
       second.receipt({ requestId: "req-1", submissionId: stored.submissionId, state: "accepted" });
@@ -814,6 +817,7 @@ describe("second review pass (#910)", () => {
     fresh.connect();
     const id = (fresh.statuses()[0] as { submissionId: string }).submissionId;
     fresh.receipt({ requestId: "req-1", submissionId: id, state: "pending", turnId: "turn-1", sessionId: "s1" });
+    await flush();
     expect(fresh.answers()).toHaveLength(1);
   });
 
@@ -978,6 +982,128 @@ for(const operation of ["cancel", "failed admission"] as const) test(`${operatio
  }
  h.queue.dispose(); h.root.stores.chat.setState(h.root.stores.chat.getInitialState(),true);
  release(); await pending;
- expect(h.root.stores.chat.getState().deliveries,"disposed continuation cannot repopulate protected answers").toEqual({});
- h.root.dispose();
+  expect(h.root.stores.chat.getState().deliveries,"disposed continuation cannot repopulate protected answers").toEqual({});
+  h.root.dispose();
+});
+
+describe("durable sent-flag and turnId persistence before transport.send (#5144)", () => {
+  test("awaits storage.put(sent: true) before transmitting on online submit", async () => {
+    const storage = createMemoryAnswerStorage();
+    const h = await harness({ storage });
+    let releaseSentPut!: () => void;
+    let putCount = 0;
+    const originalPut = storage.put.bind(storage);
+    storage.put = async (item) => {
+      putCount++;
+      if (item.sent) {
+        await new Promise<void>((resolve) => { releaseSentPut = resolve; });
+      }
+      await originalPut(item);
+    };
+
+    h.connect();
+    const submitting = h.submit();
+    await flush();
+
+    // Initial admission succeeded (put #1), sent:true write (put #2) is in flight:
+    // transport.send must NOT have fired yet.
+    expect(putCount, "ADMISSION_AND_SENT_PUT_STARTED").toBe(2);
+    expect(h.answers(), "TRANSPORT_WAITS_FOR_SENT_PUT").toEqual([]);
+    expect(([...storage.records.values()][0] as QueuedAnswer).sent).toBe(false);
+
+    releaseSentPut();
+    expect(await submitting).toBe("admitted");
+    expect(([...storage.records.values()][0] as QueuedAnswer).sent, "SENT_COMMITTED_IN_STORAGE").toBe(true);
+    expect(h.answers(), "SENT_ONCE_AFTER_STORAGE_COMMITS").toHaveLength(1);
+    expect(h.delivery()?.state).toBe("awaiting");
+    h.queue.dispose();
+    h.root.dispose();
+  });
+
+  test("awaits storage.put(turnId + sent: true) before transmitting after pending receipt", async () => {
+    const storage = createMemoryAnswerStorage();
+    const h = await harness({ storage });
+    let releaseUpdatePut!: () => void;
+    let updatePutStarted = false;
+    const originalPut = storage.put.bind(storage);
+    storage.put = async (item) => {
+      if (item.sent || item.turnId) {
+        updatePutStarted = true;
+        await new Promise<void>((resolve) => { releaseUpdatePut = resolve; });
+      }
+      await originalPut(item);
+    };
+
+    h.connect();
+    await h.submit("ask_user", { turnId: undefined });
+    expect(h.answers()).toEqual([]);
+    const id = (h.statuses()[0] as { submissionId: string }).submissionId;
+
+    h.receipt({ requestId: "req-1", submissionId: id, state: "pending", turnId: "turn-1", sessionId: "s1" });
+    await flush();
+
+    expect(updatePutStarted, "TURN_ID_SENT_PUT_STARTED").toBe(true);
+    expect(h.answers(), "TRANSPORT_WAITS_FOR_TURN_ID_AND_SENT_PUT").toEqual([]);
+
+    releaseUpdatePut();
+    await flush();
+    expect(h.answers(), "SENT_AFTER_TURN_ID_AND_SENT_PUT").toHaveLength(1);
+    expect(h.answers()[0]).toMatchObject({ submissionId: id, turnId: "turn-1" });
+    expect([...storage.records.values()][0]).toMatchObject({ submissionId: id, turnId: "turn-1", sent: true });
+    h.queue.dispose();
+    h.root.dispose();
+  });
+
+  test("falls through to transport.send if the sent: true storage.put rejects after admission", async () => {
+    const storage = createMemoryAnswerStorage();
+    const h = await harness({ storage });
+    const originalPut = storage.put.bind(storage);
+    storage.put = async (item) => {
+      if (item.sent) throw new DOMException("Quota exceeded", "QuotaExceededError");
+      await originalPut(item);
+    };
+
+    h.connect();
+    expect(await h.submit()).toBe("admitted");
+    expect(h.answers(), "ALREADY_ADMITTED_ANSWER_STILL_TRANSMITS").toHaveLength(1);
+    expect(h.delivery()?.state).toBe("awaiting");
+    h.queue.dispose();
+    h.root.dispose();
+  });
+
+  for (const interruption of ["cancel", "logout", "dispose"] as const) {
+    test(`${interruption} while sent: true storage.put is pending prevents transmitting the answer`, async () => {
+      const storage = createMemoryAnswerStorage();
+      const h = await harness({ storage });
+      let releaseSentPut!: () => void;
+      const originalPut = storage.put.bind(storage);
+      storage.put = async (item) => {
+        if (item.sent) {
+          await new Promise<void>((resolve) => { releaseSentPut = resolve; });
+        }
+        await originalPut(item);
+      };
+
+      h.connect();
+      const submitting = h.submit();
+      await flush();
+      expect(h.answers(), "NOT_SENT_BEFORE_INTERRUPTION").toEqual([]);
+
+      let finishInterrupt: Promise<unknown> = Promise.resolve();
+      if (interruption === "cancel") finishInterrupt = h.queue.cancel("req-1");
+      else if (interruption === "logout") finishInterrupt = h.queue.logout();
+      else h.queue.dispose();
+
+      releaseSentPut();
+      await Promise.all([submitting, finishInterrupt]);
+      await flush();
+
+      expect(h.answers(), `NO_TRANSMIT_AFTER_${interruption.toUpperCase()}`).toEqual([]);
+      if (interruption === "cancel" || interruption === "logout") {
+        expect(storage.records.size, `STORAGE_CLEAN_AFTER_${interruption.toUpperCase()}`).toBe(0);
+      }
+      h.queue.dispose();
+      h.root.dispose();
+    });
+  }
 });

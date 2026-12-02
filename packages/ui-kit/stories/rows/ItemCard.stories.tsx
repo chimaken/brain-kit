@@ -220,7 +220,7 @@ export const Keyboard = meta.story({
  */
 export const ListFocus = meta.story({
   parameters: { stageWidth: 320 },
-  render: () => {
+  render: function ListFocusStory() {
     const next = useRef(3);
     const [items, setItems] = useState([
       { id: 1, title: "Ithaca, Vathy harbor" },

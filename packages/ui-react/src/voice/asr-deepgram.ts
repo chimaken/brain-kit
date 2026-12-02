@@ -34,6 +34,7 @@ export class DeepgramClient implements AsrClient {
   private pending: Blob[] = [];
   private closed = false;
   private drainResolve: (() => void) | null = null;
+  private recorderStopResolve: (() => void) | null = null;
 
   constructor(opts: DeepgramClientOptions) {
     this.opts = opts;
@@ -107,6 +108,7 @@ export class DeepgramClient implements AsrClient {
     this.recorder.ondataavailable = (evt) => {
       if (evt.data.size === 0) return;
       if (this.ws?.readyState === WebSocket.OPEN) {
+        this.flushPending();
         this.ws.send(evt.data);
       } else {
         this.pending.push(evt.data);
@@ -187,28 +189,64 @@ export class DeepgramClient implements AsrClient {
     this.cleanup();
   }
 
-  // Graceful stop: tells Deepgram to flush any buffered audio, waits for the
-  // remaining final results, then closes. Use this for "Done" — it preserves
-  // the tail of an utterance that hasn't been finalized yet.
+  // Graceful stop: awaits MediaRecorder's final audio chunk, tells Deepgram to
+  // flush any buffered audio, waits for the remaining final results or socket
+  // close, then cleans up. Use this for "Done" — it preserves the tail of an
+  // utterance that hasn't been finalized yet.
   async drainAndStop(maxWaitMs = 2000): Promise<void> {
     this.closed = true;
-    if (this.recorder && this.recorder.state === "recording") {
-      try {
-        this.recorder.stop();
-      } catch {}
+    const deadline = Date.now() + maxWaitMs;
+    const remainingMs = () => Math.max(0, deadline - Date.now());
+    const recorder = this.recorder;
+    if (recorder && recorder.state === "recording") {
+      // MediaRecorder emits its final `dataavailable` asynchronously before
+      // `stop`. Wait for `stop` (bounded by a short safety cap) so the tail
+      // audio is captured before we flush and send Finalize/CloseStream (#5143).
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        const prevOnStop = recorder.onstop;
+        const prevOnError = recorder.onerror;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          if (this.recorderStopResolve === done) this.recorderStopResolve = null;
+          recorder.onstop = prevOnStop;
+          recorder.onerror = prevOnError;
+          resolve();
+        };
+        this.recorderStopResolve = done;
+        const timer = setTimeout(done, Math.min(remainingMs(), 500));
+        recorder.onstop = function (this: MediaRecorder, ev: Event) {
+          prevOnStop?.call(this, ev);
+          done();
+        };
+        recorder.onerror = function (this: MediaRecorder, ev: ErrorEvent) {
+          prevOnError?.call(this, ev);
+          done();
+        };
+        try {
+          recorder.stop();
+        } catch {
+          done();
+        }
+      });
     }
     // If the socket is still connecting, give it a moment to open so the
     // buffered head of the utterance can still be delivered and transcribed.
     if (this.ws && this.ws.readyState === WebSocket.CONNECTING) {
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, maxWaitMs);
-        const settle = () => {
-          clearTimeout(timer);
-          resolve();
-        };
-        this.ws!.addEventListener("open", settle, { once: true });
-        this.ws!.addEventListener("close", settle, { once: true });
-      });
+      const waitMs = remainingMs();
+      if (waitMs > 0) {
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, waitMs);
+          const settle = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+          this.ws!.addEventListener("open", settle, { once: true });
+          this.ws!.addEventListener("close", settle, { once: true });
+        });
+      }
     }
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
       this.cleanup();
@@ -220,11 +258,11 @@ export class DeepgramClient implements AsrClient {
       const finish = () => {
         if (done) return;
         done = true;
-        this.drainResolve = null;
+        if (this.drainResolve === finish) this.drainResolve = null;
         clearTimeout(timer);
         resolve();
       };
-      const timer = setTimeout(finish, maxWaitMs);
+      const timer = setTimeout(finish, remainingMs());
       this.drainResolve = finish;
       try {
         // Finalize emits final results for buffered audio without closing.
@@ -239,6 +277,12 @@ export class DeepgramClient implements AsrClient {
   }
 
   private cleanup() {
+    const resolveRecorderStop = this.recorderStopResolve;
+    this.recorderStopResolve = null;
+    resolveRecorderStop?.();
+    const resolveDrain = this.drainResolve;
+    this.drainResolve = null;
+    resolveDrain?.();
     if (this.levelRaf !== null) {
       cancelAnimationFrame(this.levelRaf);
       this.levelRaf = null;

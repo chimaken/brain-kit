@@ -83,6 +83,8 @@ interface Entry {
   expiry?: unknown;
   /** Waiting for a status reply before (re)sending. */
   checking?: boolean;
+  /** Persisting sent/turnId before transmitting: prevent duplicate concurrent sends. */
+  sending?: boolean;
   /** Cancel sending is removing it: nothing more may go out. */
   cancelling?: boolean;
 }
@@ -303,7 +305,7 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
   }
 
   /** First delivery of a fresh Submit. */
-  function deliver(entry: Entry): void {
+  async function deliver(entry: Entry): Promise<void> {
     if (!entry.owned || !usable(entry)) return;
     if (!entry.item.turnId) {
       // A card rebuilt from history may not know its turn yet: the host's
@@ -312,7 +314,7 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
       askStatus(entry);
       return;
     }
-    send(entry);
+    await send(entry);
   }
 
   /** A queued or unconfirmed submission, after a reconnect or a takeover: status first. */
@@ -322,17 +324,48 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
     askStatus(entry);
   }
 
-  function send(entry: Entry): void {
+  async function send(entry: Entry, learnedTurnId?: string): Promise<void> {
+    if (entry.sending) return;
     const item = entry.item;
-    if (!item.turnId || entry.cancelling || overdue(entry)) return;
-    if (!item.sent) {
-      // Recorded before it leaves: from here on it may be delivered, so it
-      // can no longer be cancelled or edited, only confirmed.
-      entry.item = { ...item, sent: true };
-      void storage?.put(entry.item).catch(() => {});
+    const turnId = item.turnId ?? learnedTurnId ?? null;
+    if (!turnId || entry.cancelling || overdue(entry)) return;
+    const needsTurnId = !item.turnId && Boolean(learnedTurnId);
+    const needsSent = !item.sent;
+    const submissionId = item.submissionId;
+    const sentIn = epoch;
+
+    if (needsTurnId || needsSent) {
+      // Recorded before it leaves: from here on it may be delivered, so a reload
+      // cannot offer Cancel on an answer that already left this device (#5144).
+      // Run under the admission lock so cancel()/logout() serialize behind this
+      // write and cannot leave a resurrected record. If this durability update
+      // fails (e.g. quota exhaustion), fall through to transmit the already-
+      // admitted answer rather than stranding it (proportionate containment).
+      const updated: QueuedAnswer = { ...item, turnId, sent: true };
+      entry.sending = true;
+      try {
+        const store = storage;
+        if (store) await exclusive(() => store.put(updated)).catch(() => {});
+      } finally {
+        entry.sending = false;
+      }
+      if (
+        disposed ||
+        epoch !== sentIn ||
+        entries.get(submissionId) !== entry ||
+        !entry.owned ||
+        entry.cancelling ||
+        !usable(entry)
+      ) {
+        return;
+      }
+      entry.item = updated;
       tabs?.post({ type: "item", item: entry.item });
+    } else if (disposed || !entry.owned || entry.cancelling || !usable(entry)) {
+      return;
     }
-    const ok = transport.send(answerFrame({ ...entry.item, turnId: item.turnId }));
+
+    const ok = transport.send(answerFrame({ ...entry.item, turnId }));
     entry.checking = false;
     show(viewOf(entry), true);
     if (ok) armWatchdog(entry);
@@ -457,14 +490,14 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
     applyToExchange(saved);
     if (!tabs) {
       entry.owned = true;
-      deliver(entry);
+      await deliver(entry);
       return "admitted";
     }
     // Claimed BEFORE the other tabs hear of it, so this tab is first in line
     // for its own submission and the lock is granted to it at once.
     entry.letGo = tabs.claim(saved.submissionId, () => {
       entry.owned = true;
-      deliver(entry);
+      void deliver(entry);
     });
     tabs.post({ type: "item", item: saved });
     return "admitted";
@@ -508,14 +541,14 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
       settle(entry, { state: "closed", reason: "refused" });
       return;
     }
+    let learnedTurnId: string | undefined;
     if (!item.turnId && frame.turnId) {
-      entry.item = { ...item, turnId: frame.turnId };
-      void storage?.put(entry.item).catch(() => {});
+      learnedTurnId = frame.turnId;
     } else if (item.turnId && frame.turnId && frame.turnId !== item.turnId) {
       settle(entry, { state: "closed", reason: "refused" });
       return;
     }
-    send(entry);
+    void send(entry, learnedTurnId);
   }
 
   /**

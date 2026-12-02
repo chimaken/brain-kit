@@ -294,7 +294,7 @@ export function SessionStrip(p: SessionStripProps) {
   // removed takes focus to <body>, so while focus was in the group, the
   // group's stop takes it back.
   const drawn = `${mode}:${(mode === "pills" ? sorted : sorted.slice(0, 1)).map((s) => s.id).join("\n")}`;
-  const inGroup = useStripFocus({ group, item: ITEM, drawn, sheet, roving });
+  const groupFocusProps = useStripFocus({ group, item: ITEM, drawn, sheet, roving });
 
   if (mode === "none") return null;
 
@@ -414,18 +414,7 @@ export function SessionStrip(p: SessionStripProps) {
         className="bk-pill-group"
         data-session-strip=""
         onKeyDown={item}
-        onFocus={() => {
-          inGroup.current = true;
-        }}
-        onBlur={(e) => {
-          if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
-          // A removed item can blur on its way out; that is the case the
-          // effect above repairs, so it does not count as focus leaving.
-          const from = e.target;
-          queueMicrotask(() => {
-            if (from.isConnected) inGroup.current = false;
-          });
-        }}
+        {...groupFocusProps}
       >
         {items}
       </div>
