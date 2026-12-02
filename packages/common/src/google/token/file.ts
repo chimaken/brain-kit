@@ -5,8 +5,8 @@
  * (#4208) writes and reads the same file in its own home.
  *
  * A write seals first, then writes a 0600 temporary file in the same
- * directory, syncs it, renames it over the token file and syncs the
- * directory: a reader sees the old file or the new one, never part of
+ * directory, syncs it, closes it, renames it over the token file and syncs
+ * the directory: a reader sees the old file or the new one, never part of
  * either, and nothing unencrypted ever reaches the disk, not even briefly.
  *
  * A read follows no link and blocks on nothing: a link, a FIFO or anything
@@ -85,30 +85,55 @@ export function readGoogleTokenFile(home: string, key: string): Promise<GoogleTo
 }
 
 /**
- * Seals `record` with `key` and writes it to `<home>/token.enc` atomically,
- * mode 0600. Throws when the record or key is refused or the write fails;
- * a failed write leaves the previous file in place and removes its own
- * temporary file.
+ * The file operations a write uses. @internal Test-only: a test injects
+ * them to observe the order of the steps or to fail one; production always
+ * uses `node:fs`.
  */
-export async function writeGoogleTokenFile(home: string, record: GoogleTokenRecord, key: string): Promise<void> {
+export interface GoogleTokenFileOperations {
+  openSync(path: string, flags: number, mode?: number): number;
+  fchmodSync(fd: number, mode: number): void;
+  writeSync(fd: number, buffer: Uint8Array, offset: number, length: number): number;
+  fsyncSync(fd: number): void;
+  closeSync(fd: number): void;
+  renameSync(from: string, to: string): void;
+  unlinkSync(path: string): void;
+}
+const NODE_FS: GoogleTokenFileOperations = {
+  openSync: (path, flags, mode) => openSync(path, flags, mode), fchmodSync: (fd, mode) => fchmodSync(fd, mode),
+  writeSync: (fd, buffer, offset, length) => writeSync(fd, buffer, offset, length), fsyncSync: fd => fsyncSync(fd), closeSync: fd => closeSync(fd),
+  renameSync: (from, to) => renameSync(from, to), unlinkSync: path => unlinkSync(path),
+};
+
+/**
+ * Seals `record` with `key` and writes it to `<home>/token.enc` atomically,
+ * mode 0600. Throws when the record or key is refused or a step up to and
+ * including the rename fails; such a failure leaves the previous file in
+ * place and removes its own temporary file. Once the rename has happened the
+ * new file is in place, and the directory sync after it is best effort: its
+ * failure does not throw.
+ */
+export async function writeGoogleTokenFile(home: string, record: GoogleTokenRecord, key: string, fs: GoogleTokenFileOperations = NODE_FS): Promise<void> {
   const bytes = Buffer.from(await sealGoogleToken(record, key), "utf8");
   const temporary = join(home, `.${GOOGLE_TOKEN_FILE}.${randomBytes(8).toString("hex")}.tmp`);
-  const fd = openSync(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW | O_CLOEXEC, 0o600);
+  const fd = fs.openSync(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW | O_CLOEXEC, 0o600);
   let placed = false;
   try {
     try {
       // The umask can only take bits away; make it exactly 0600 whatever it is.
-      fchmodSync(fd, 0o600);
-      for (let written = 0; written < bytes.length;) written += writeSync(fd, bytes, written, bytes.length - written);
-      fsyncSync(fd);
+      fs.fchmodSync(fd, 0o600);
+      for (let written = 0; written < bytes.length;) written += fs.writeSync(fd, bytes, written, bytes.length - written);
+      fs.fsyncSync(fd);
     } finally {
-      closeSync(fd);
+      fs.closeSync(fd);
     }
-    renameSync(temporary, join(home, GOOGLE_TOKEN_FILE));
+    fs.renameSync(temporary, join(home, GOOGLE_TOKEN_FILE));
     placed = true;
-    const directory = openSync(home, constants.O_RDONLY | constants.O_DIRECTORY | O_CLOEXEC);
-    try { fsyncSync(directory); } finally { closeSync(directory); }
   } finally {
-    if (!placed) try { unlinkSync(temporary); } catch { /* never created or already gone */ }
+    if (!placed) try { fs.unlinkSync(temporary); } catch { /* never created or already gone */ }
   }
+  // The new file is in place: make the rename durable where the directory allows it.
+  try {
+    const directory = fs.openSync(home, constants.O_RDONLY | constants.O_DIRECTORY | O_CLOEXEC);
+    try { fs.fsyncSync(directory); } finally { fs.closeSync(directory); }
+  } catch { /* best effort: the file is already replaced */ }
 }

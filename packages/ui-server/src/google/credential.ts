@@ -80,7 +80,7 @@ export interface GoogleAvailabilityStatus {
   connectedAt: string | null;
   /**
    * A refresh Google refused as revoked access, for the grant the token file
-   * holds; when the probe did not reach the file, whether any is recorded.
+   * holds; when the probe did not reach the file, for the grant last loaded.
    */
   revoked: boolean;
 }
@@ -204,7 +204,6 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
     if (happened.kind === "refreshed") { refreshNoted = undefined; return; }
     if (happened.kind === "revocation_cleared") {
       tell("The token file holds a new grant; the earlier revocation no longer applies.", { severity: "INFO", state: "available", reason: "revocation_cleared" });
-      reported = undefined;
       return;
     }
     if (happened.kind === "revoked") {
@@ -224,8 +223,10 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
   }
 
   const session = createGoogleTokenSession({
+    // The access path reports what it finds as `status()` does, through the same once-per-change line.
     load: async () => {
       const found = await inspect();
+      note(found.status);
       return found.record ? { ok: true, record: found.record } : { ok: false, reason: found.status.reason ?? "probe_failed" };
     },
     save: async record => {

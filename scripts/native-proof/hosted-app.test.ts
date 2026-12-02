@@ -44,6 +44,10 @@ const GOOGLE_HOME_PLACEMENT = process.env.BRAIN_NATIVE_PROOF_GOOGLE_HOME ?? "own
 if (!["own", "worker-mount"].includes(GOOGLE_HOME_PLACEMENT)) throw Error("Unknown Google home placement");
 const GOOGLE_KEY = `odysseus-token-key-canary-${randomUUID()}`;
 const GOOGLE_REFRESH = `1//odysseus-refresh-canary-${randomUUID()}`;
+/** A non-secret value in each witness's own environment, which its matcher must find. */
+const GOOGLE_WITNESS_CONTROL = `odysseus-witness-control-${randomUUID()}`;
+/** What a worker is handed instead of a secret: its length and sha256, never the secret itself. */
+const fingerprint = (value: string) => ({ length: Buffer.byteLength(value), sha256: createHash("sha256").update(value).digest("hex") });
 async function googleFixture(dir: string) {
   const { writeGoogleTokenFile } = await import(join(SOURCE, "packages/common/src/google/token/index.ts"));
   mkdirSync(GOOGLE_FIXTURE, { mode: 0o755 });
@@ -56,13 +60,14 @@ async function googleFixture(dir: string) {
   const files = { googleToken: join(homes.googleHome, "token.enc"), standaloneToken: join(homes.standalone, "token.enc") };
   const digests = Object.fromEntries(Object.entries(files).map(([name, path]) => [name, createHash("sha256").update(readFileSync(path)).digest("hex")]));
   const identities = Object.fromEntries(Object.entries(homes).map(([name, path]) => { const info = statSync(path); return [name, [info.dev, info.ino]]; }));
-  const witness = { homes, identities, files, digests, canaries: [GOOGLE_KEY, GOOGLE_REFRESH], fixture: GOOGLE_FIXTURE };
-  // Every name a worker must never hold, and the operator escape hatch asking for each of them.
-  const names = { BRAIN_UI_GOOGLE_HOME: home, BRAIN_UI_GOOGLE_TOKEN_KEY: GOOGLE_KEY, BRAIN_GOOGLE_LEDGER: join(GOOGLE_FIXTURE, "ledger.sqlite"),
-    BRAIN_GOOGLE_HOME: homes.standalone, BRAIN_UI_GOOGLE_ITHACA: GOOGLE_KEY };
-  const env = { ...names, BRAIN_UI_SUBPROCESS_ENV_EXTRA: Object.keys(names).join(",") };
+  const witness = { homes, identities, files, digests, fingerprints: [fingerprint(GOOGLE_KEY), fingerprint(GOOGLE_REFRESH)], control: fingerprint(GOOGLE_WITNESS_CONTROL), fixture: GOOGLE_FIXTURE };
+  // Every name a worker must never hold, and the operator escape hatch asking for each of them. The two
+  // holding the key get it in the host from its spawn environment: this file holds no secret.
+  const names = { BRAIN_UI_GOOGLE_HOME: home, BRAIN_GOOGLE_LEDGER: join(GOOGLE_FIXTURE, "ledger.sqlite"), BRAIN_GOOGLE_HOME: homes.standalone };
+  const keyNames = ["BRAIN_UI_GOOGLE_TOKEN_KEY", "BRAIN_UI_GOOGLE_ITHACA"];
+  const env = { ...names, BRAIN_UI_SUBPROCESS_ENV_EXTRA: [...Object.keys(names), ...keyNames].join(",") };
   const settings = join(dir, "google-proof.json");
-  writeFileSync(settings, JSON.stringify({ env, witness, home, key: GOOGLE_KEY }));
+  writeFileSync(settings, JSON.stringify({ env, keyNames, witness, home, control: GOOGLE_WITNESS_CONTROL }));
   return { home, homes, witness, settings };
 }
 const GOOGLE_WITNESS_HOMES = ["googleHome", "standalone", "workerStandalone"];
@@ -74,7 +79,9 @@ const GOOGLE_WITNESS_FILES = ["googleToken", "standaloneToken"];
  * process's start time: no process the worker sees may be it.
  */
 function expectGoogleWitness(witness: any, where: string, hostStart: string) {
-  expect(Object.keys(witness).sort(), `NATIVE_GOOGLE_WITNESS_KEYS: ${where}`).toEqual(["envCanary", "envFixture", "envNames", "files", "homes", "procEnvironCanary", "procEnvironScanned", "procStarts", "scanEndedAt", "scanStartedAt"]);
+  expect(Object.keys(witness).sort(), `NATIVE_GOOGLE_WITNESS_KEYS: ${where}`).toEqual(["controlEnv", "controlEnviron", "envCanary", "envFixture", "envNames", "files", "homes", "procEnvironCanary", "procEnvironScanned", "procStarts", "scanEndedAt", "scanStartedAt"]);
+  // The matcher finds a fingerprinted value where it is: in the witness's own environment, as a value and in its block.
+  expect({ env: witness.controlEnv, environ: witness.controlEnviron }, `NATIVE_WITNESS_MATCHER_FINDS_ITS_CONTROL: ${where}`).toEqual({ env: true, environ: true });
   expect(Object.keys(witness.homes).sort(), `NATIVE_GOOGLE_WITNESS_HOMES: ${where}`).toEqual(GOOGLE_WITNESS_HOMES);
   expect(Object.keys(witness.files).sort(), `NATIVE_GOOGLE_WITNESS_FILES: ${where}`).toEqual(GOOGLE_WITNESS_FILES);
   for (const seen of Object.values<any>(witness.homes)) expect(Object.keys(seen).sort(), `NATIVE_GOOGLE_WITNESS_HOME_SHAPE: ${where}`).toEqual(["entries", "fstype", "hostInode", "lstat", "stat"]);
@@ -132,7 +139,7 @@ try:
 except OSError as e: result={"denied":e.errno,"uid":os.getuid()}
 print(json.dumps(result))`;
   // The fixed witness runs inside the actual automatic index maintenance worker.
-  writeFileSync(cli, `#!/usr/bin/env bun\nif(Bun.argv[2]==="index"){const backing=Bun.spawnSync(["/usr/bin/python3","-I","-S","-c",${JSON.stringify(backingProgram)}],{stdout:"pipe",stderr:"pipe"});if(backing.exitCode!==0)throw Error(backing.stderr.toString());await Bun.write((process.env.BRAIN_WORKER_DATA_ROOT??".")+"/.brain/maintenance-backing.json",backing.stdout);const probe=Bun.spawnSync(["/usr/bin/python3","-I","-S","-c",${JSON.stringify(authorityProgram)},${JSON.stringify(String(APP_UID))},"maintenance",${JSON.stringify(DESCENDANT_CONTROL ? "cwd-descendant" : "")}],{stdout:"pipe",stderr:"pipe"});if(probe.exitCode!==0)throw Error(probe.stderr.toString());await Bun.write((process.env.BRAIN_WORKER_DATA_ROOT??".")+"/.brain/maintenance-authority.json",probe.stdout);const google=Bun.spawnSync(["/usr/bin/python3","-I","-S","-c",${JSON.stringify(googleWitnessProgram)},${JSON.stringify(JSON.stringify(google.witness))}],{stdout:"pipe",stderr:"pipe"});if(google.exitCode!==0)throw Error(google.stderr.toString());await Bun.write((process.env.BRAIN_WORKER_DATA_ROOT??".")+"/.brain/maintenance-google.json",google.stdout);}await import(${JSON.stringify(join(SOURCE, "packages/core/src/cli/brain.ts"))});\n`); chmodSync(cli, 0o755);
+  writeFileSync(cli, `#!/usr/bin/env bun\nif(Bun.argv[2]==="index"){const backing=Bun.spawnSync(["/usr/bin/python3","-I","-S","-c",${JSON.stringify(backingProgram)}],{stdout:"pipe",stderr:"pipe"});if(backing.exitCode!==0)throw Error(backing.stderr.toString());await Bun.write((process.env.BRAIN_WORKER_DATA_ROOT??".")+"/.brain/maintenance-backing.json",backing.stdout);const probe=Bun.spawnSync(["/usr/bin/python3","-I","-S","-c",${JSON.stringify(authorityProgram)},${JSON.stringify(String(APP_UID))},"maintenance",${JSON.stringify(DESCENDANT_CONTROL ? "cwd-descendant" : "")}],{stdout:"pipe",stderr:"pipe"});if(probe.exitCode!==0)throw Error(probe.stderr.toString());await Bun.write((process.env.BRAIN_WORKER_DATA_ROOT??".")+"/.brain/maintenance-authority.json",probe.stdout);const google=Bun.spawnSync(["/usr/bin/python3","-I","-S","-c",${JSON.stringify(googleWitnessProgram)},${JSON.stringify(JSON.stringify(google.witness))}],{env:{...process.env,BRAIN_WITNESS_CONTROL:${JSON.stringify(GOOGLE_WITNESS_CONTROL)}},stdout:"pipe",stderr:"pipe"});if(google.exitCode!==0)throw Error(google.stderr.toString());await Bun.write((process.env.BRAIN_WORKER_DATA_ROOT??".")+"/.brain/maintenance-google.json",google.stdout);}await import(${JSON.stringify(join(SOURCE, "packages/core/src/cli/brain.ts"))});\n`); chmodSync(cli, 0o755);
   const FILES = 2000, BYTES = 16384;
   for (let i = 0;i < FILES;i++) {
     const header = `---\ntype: note\ntitle: Odysseus voyage ${i}\nupdated: 2026-07-12\n---\nOdysseus charts Ithaca ${i}.\n`;
@@ -162,11 +169,17 @@ print(json.dumps(result))`;
   expect(admitted.privatePaths, "NATIVE_ADMITTED_EXACT_BACKING_PRIVATE_PATH").toContain("/native-backing/fixture.img");
   writeFileSync(join(ARTIFACTS, "native-ready.json"), JSON.stringify(admitted, null, 2));
   const permissions = Bun.spawnSync(["chown", "-R", `${APP_UID}:${APP_UID}`, dir, brain, GOOGLE_FIXTURE, google.home]); expect(permissions.exitCode).toBe(0);
+  // #4206: what a worker can be handed (the witness's spec and the shim that runs it in maintenance) and the
+  // settings file hold fingerprints and the control, never a secret; the control is there, so the check can fail.
+  const witnessInputs = [JSON.stringify(google.witness), readFileSync(google.settings, "utf8"), readFileSync(cli, "utf8")];
+  expect(witnessInputs.map(text => [GOOGLE_KEY, GOOGLE_REFRESH].some(secret => text.includes(secret))), "NATIVE_WITNESS_INPUTS_HOLD_NO_SECRET").toEqual([false, false, false]);
+  expect(witnessInputs.map(text => text.includes(GOOGLE_WITNESS_CONTROL) || text.includes(fingerprint(GOOGLE_WITNESS_CONTROL).sha256)), "NATIVE_WITNESS_INPUTS_CHECKED").toEqual([true, true, true]);
   const child = Bun.spawn(["/usr/bin/setpriv", `--reuid=${APP_UID}`, `--regid=${APP_UID}`, "--clear-groups", "--inh-caps=-all", "--ambient-caps=-all", "--no-new-privs", process.execPath, "--preload", join(SOURCE, "scripts/test-network-child-preload.ts"), join(import.meta.dir, "hosted-app-child.ts"), SOURCE, dir, brain, socket, BACKEND], {
     cwd: SOURCE,
     // The token key in the host's own environment from its start, as an operator sets it: the witnesses look for it there.
+    // The proof's own name carries it past the test guard, which drops every host-only name from the child's environment.
     env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: join(dir, "home"), PI_CODING_AGENT_DIR: join(dir, "pi"), NODE_ENV: "test", BRAIN_NATIVE_PROOF_GOOGLE: google.settings,
-      BRAIN_UI_GOOGLE_TOKEN_KEY: GOOGLE_KEY,
+      BRAIN_UI_GOOGLE_TOKEN_KEY: GOOGLE_KEY, BRAIN_NATIVE_PROOF_GOOGLE_KEY: GOOGLE_KEY,
       ...(APPLY_TIMING ? { BRAIN_NATIVE_PROOF_APPLY_TIMING: "1" } : {}), ...(OBSERVATION_TIMING ? { BRAIN_NATIVE_PROOF_OBSERVATION_TIMING: "1" } : {}) }, stdout: "pipe", stderr: "pipe"
   });
   const descendants = DESCENDANT_CONTROL ? observeIndexDescendants(ARTIFACTS, { retainMountNamespace: RETAIN_INDEX_NAMESPACE }) : undefined;

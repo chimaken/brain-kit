@@ -643,6 +643,26 @@ describe("google availability probe", () => {
     expect(token.calls, "NO_REFRESH_AFTER_DISCONNECT").toHaveLength(3);
   });
 
+  test("google: a failure the transport meets is logged once, with no status() before it", async () => {
+    const f = layout();
+    const { google, reports } = credential(f.home, f.homeLayout);
+    expect(await failureOf(google.accessToken(signal())), "NO_TOKEN_FILE").toBe("token_missing");
+    expect(await failureOf(google.accessToken(signal())), "NO_TOKEN_FILE_AGAIN").toBe("token_missing");
+    expect(reports.map(line => line.report), "ACCESS_FAILURE_LOGGED_ONCE").toEqual([{ severity: "WARN", state: "unavailable", reason: "token_missing" }]);
+    expect(reports[0]!.message, "ACCESS_FAILURE_LOG_SAYS_WHY").toContain("Google is unavailable on this host (token_missing)");
+    // A wrong key met on the rejected-token path, and an unsafe home met on the token path.
+    await connect(f.home);
+    const wrong = credential(f.home, f.homeLayout, { key: OTHER_KEY });
+    expect(await failureOf(wrong.google.onInvalidToken(signal())), "WRONG_KEY").toBe("token_key_mismatch");
+    expect(wrong.reports.map(line => line.report.reason), "INVALID_TOKEN_PATH_LOGGED").toEqual(["token_key_mismatch"]);
+    const open = credential(f.home, f.homeLayout);
+    chmodSync(f.home, 0o755);
+    expect(await failureOf(open.google.accessToken(signal())), "UNSAFE_HOME").toBe("home_mode");
+    chmodSync(f.home, 0o700);
+    expect(open.reports.map(line => line.report.reason), "UNSAFE_HOME_LOGGED").toEqual(["home_mode"]);
+    expect(secretsIn(JSON.stringify([reports, wrong.reports, open.reports])), "LOG_HOLDS_NO_SECRET").toEqual([]);
+  });
+
   test("google: a transient or other OAuth failure fails only that call and records nothing; the next call tries again", async () => {
     const f = layout();
     await connect(f.home);

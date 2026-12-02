@@ -18,6 +18,8 @@ import {
   openGoogleToken, readGoogleTokenFile, refreshGoogleAccessToken, sealGoogleToken, writeGoogleTokenFile,
   type GoogleRefreshFailure, type GoogleTokenEvent, type GoogleTokenFetch, type GoogleTokenRecord,
 } from "@schlessera/brain-common/internal/google-token";
+// The write's test-only file-operations seam is not on the entry point.
+import type { GoogleTokenFileOperations } from "../src/google/token/file.js";
 import { fakeMcp } from "./support/google-mcp.js";
 
 const KEY = "penelope-weaves-by-day-unweaves-by-night-0123";
@@ -206,6 +208,36 @@ describe("google token: the file", () => {
     expect(JSON.parse(readFileSync(join(dir, GOOGLE_TOKEN_FILE), "utf8")).kdf.salt, "REWRITE_SEALS_AFRESH").not.toBe(JSON.parse(before).kdf.salt);
   });
 
+  test("google: a write runs write, fsync(file), close, rename, fsync(dir) in order; a failed file sync keeps the previous file; a failed directory sync after the rename does not throw", async () => {
+    const dir = home();
+    await writeGoogleTokenFile(dir, record(), KEY);
+    const steps: string[] = [];
+    const kinds = new Map<number, string>();
+    const ops = (fail?: string): GoogleTokenFileOperations => ({
+      openSync: (path, flags, mode) => { const fd = fs.openSync(path, flags, mode); kinds.set(fd, path === dir ? "dir" : "file"); steps.push(`open:${kinds.get(fd)}`); return fd; },
+      fchmodSync: (fd, mode) => { steps.push("fchmod"); fs.fchmodSync(fd, mode); },
+      writeSync: (fd, buffer, offset, length) => { if (steps.at(-1) !== "write") steps.push("write"); return fs.writeSync(fd, buffer, offset, length); },
+      fsyncSync: fd => { const step = `fsync:${kinds.get(fd)}`; steps.push(step); if (step === fail) throw Object.assign(new Error("EIO: the loom snapped"), { code: "EIO" }); fs.fsyncSync(fd); },
+      closeSync: fd => { steps.push(`close:${kinds.get(fd)}`); fs.closeSync(fd); },
+      renameSync: (from, to) => { steps.push("rename"); fs.renameSync(from, to); },
+      unlinkSync: path => { steps.push("unlink"); fs.unlinkSync(path); },
+    });
+    await writeGoogleTokenFile(dir, record({ refreshToken: "1//ordered" }), KEY, ops());
+    expect(steps, "WRITE_ORDER").toEqual(["open:file", "fchmod", "write", "fsync:file", "close:file", "rename", "open:dir", "fsync:dir", "close:dir"]);
+    expect(await readGoogleTokenFile(dir, KEY), "ORDERED_WRITE_LANDS").toEqual({ ok: true, record: record({ refreshToken: "1//ordered" }) });
+    const kept = readFileSync(join(dir, GOOGLE_TOKEN_FILE), "utf8");
+    steps.length = 0;
+    await expect(writeGoogleTokenFile(dir, record({ refreshToken: "1//unsynced" }), KEY, ops("fsync:file")), "FAILED_FILE_SYNC_THROWS").rejects.toThrow("loom");
+    expect(steps, "NO_RENAME_AFTER_A_FAILED_FILE_SYNC").toEqual(["open:file", "fchmod", "write", "fsync:file", "close:file", "unlink"]);
+    expect(readFileSync(join(dir, GOOGLE_TOKEN_FILE), "utf8"), "PREVIOUS_FILE_KEPT_AFTER_A_FAILED_FILE_SYNC").toBe(kept);
+    expect(readdirSync(dir), "TEMPORARY_REMOVED_AFTER_A_FAILED_FILE_SYNC").toEqual([GOOGLE_TOKEN_FILE]);
+    // After the rename the new file is in place: a failed directory sync is not a failed write.
+    const replaced = await writeGoogleTokenFile(dir, record({ refreshToken: "1//replaced" }), KEY, ops("fsync:dir")).then(() => "resolved", (error: unknown) => `threw ${String(error)}`);
+    expect(replaced, "FAILED_DIRECTORY_SYNC_DOES_NOT_THROW").toBe("resolved");
+    expect(await readGoogleTokenFile(dir, KEY), "REPLACED_DESPITE_A_FAILED_DIRECTORY_SYNC").toEqual({ ok: true, record: record({ refreshToken: "1//replaced" }) });
+    expect(readdirSync(dir), "NOTHING_LEFT_BEHIND").toEqual([GOOGLE_TOKEN_FILE]);
+  });
+
   test("google: a read answers missing, unreadable or malformed with its reason, follows no link and blocks on no FIFO", async () => {
     const dir = home();
     expect(await readGoogleTokenFile(dir, KEY), "MISSING").toEqual({ ok: false, reason: "token_missing" });
@@ -336,16 +368,20 @@ describe("google token: the session", () => {
     gate.resolve();
     expect(await Promise.all(pending), "EVERY_CALLER_GETS_THE_SHARED_TOKEN").toEqual(Array(5).fill("ya29.shared"));
     expect(google.calls, "ONE_REFRESH_FOR_CONCURRENT_CALLERS").toHaveLength(1);
-    // A caller's abort ends its own wait only.
+    // A caller's abort ends its own wait only, though both callers have joined the pending refresh.
     const slow = Promise.withResolvers<void>();
     const late = endpoint(async () => { await slow.promise; return granted("ya29.after-abort")(); });
-    const other = session(dir, late).tokens;
+    const other = session(dir, late);
     const controller = new AbortController();
-    const aborted = other.accessToken(controller.signal).then(() => "resolved", (error: unknown) => (error as GoogleTokenError).reason);
-    const kept = other.accessToken();
+    const aborted = other.tokens.accessToken(controller.signal).then(() => "resolved", (error: unknown) => (error as GoogleTokenError).reason);
+    const kept = other.tokens.accessToken();
+    const joined = Date.now() + 10_000;
+    while ((other.loads.count < 2 || late.calls.length < 1) && Date.now() < joined) await Bun.sleep(5);
+    await Bun.sleep(5);
+    expect([other.loads.count, late.calls.length], "BOTH_CALLERS_JOINED_THE_PENDING_REFRESH").toEqual([2, 1]);
     controller.abort();
+    expect(await Promise.race([aborted, Bun.sleep(2_000).then(() => "still waiting")]), "ABORTED_CALLER_CANCELLED_BEFORE_GOOGLE_ANSWERS").toBe("cancelled");
     slow.resolve();
-    expect(await aborted, "ABORTED_CALLER_CANCELLED").toBe("cancelled");
     expect(await kept, "OTHER_CALLER_KEEPS_THE_SHARED_REFRESH").toBe("ya29.after-abort");
     expect(late.calls).toHaveLength(1);
   });
@@ -446,8 +482,9 @@ describe("google token: the session", () => {
     expect(google.calls, "NO_FETCH_FOR_THE_REVOKED_GRANT").toHaveLength(1);
     expect([tokens.revoked(), tokens.revoked(record()), tokens.revoked(telemachus())], "REVOKED_BY_GRANT").toEqual([true, true, false]);
     await writeGoogleTokenFile(dir, telemachus(), KEY);
-    expect(await tokens.accessToken(), "NEW_GRANT_CLEARS_THE_REVOCATION").toBe("ya29.telemachus");
-    expect([tokens.revoked(), tokens.revoked(record())], "REVOCATION_CLEARED").toEqual([false, false]);
+    expect(await tokens.accessToken().catch((error: unknown) => `refused: ${(error as GoogleTokenError).reason}`), "NEW_GRANT_CLEARS_THE_REVOCATION").toBe("ya29.telemachus");
+    // Cleared for the grant the file holds; the refused grant itself stays refused.
+    expect([tokens.revoked(), tokens.revoked(telemachus()), tokens.revoked(record())], "REVOCATION_CLEARED").toEqual([false, false, true]);
     expect(events.map(event => event.kind), "CLEARING_REPORTED").toEqual(["revoked", "revocation_cleared", "refreshed"]);
   });
 
@@ -468,6 +505,97 @@ describe("google token: the session", () => {
     const kept = createGoogleTokenSession({ load: () => reader.read(failing, KEY), save: async () => { throw new Error("the loom snapped"); }, fetch: again.fetch });
     expect([await kept.accessToken(), await kept.accessToken()], "FAILED_WRITE_BACK_KEEPS_THE_OLD_GRANT").toEqual(["ya29.kept", "ya29.kept"]);
     expect(again.calls).toHaveLength(1);
+  });
+
+  /** Waits until `count()` reaches `at`, so a test acts while a refresh is pending. */
+  async function untilCount(count: () => number, at: number) {
+    const deadline = Date.now() + 10_000;
+    while (count() < at && Date.now() < deadline) await Bun.sleep(5);
+    expect(count(), "PENDING_STATE_REACHED").toBe(at);
+  }
+  const reasonOf = (pending: Promise<unknown>) => pending.then(() => "resolved", (error: unknown) => error instanceof GoogleTokenError ? error.reason : `threw ${String(error)}`);
+
+  test("google: a write-back never overwrites a reconnect, nor undoes a disconnect, that happened while the refresh was pending", async () => {
+    const dir = home();
+    await writeGoogleTokenFile(dir, record(), KEY);
+    const answer = Promise.withResolvers<void>();
+    const google = endpoint(async () => { await answer.promise; return granted("ya29.odysseus", 3599, { refresh_token: "1//odysseus-rotated" })(); }, granted("ya29.telemachus"));
+    const { tokens, events } = session(dir, google);
+    const pending = tokens.accessToken();
+    await untilCount(() => google.calls.length, 1);
+    await writeGoogleTokenFile(dir, telemachus(), KEY);
+    answer.resolve();
+    expect(await pending, "PENDING_CALLER_GETS_ITS_TOKEN").toBe("ya29.odysseus");
+    expect(await readGoogleTokenFile(dir, KEY), "RECONNECT_NOT_OVERWRITTEN").toEqual({ ok: true, record: telemachus() });
+    expect(events, "NOT_SAVED").toContainEqual({ kind: "refresh_token_replaced", saved: false });
+    // The old account's token is not handed out for the new grant.
+    expect(await tokens.accessToken(), "NEXT_CALL_USES_THE_RECONNECTED_GRANT").toBe("ya29.telemachus");
+    expect(google.calls[1]!.form.get("refresh_token"), "RECONNECTED_GRANT_REFRESHED").toBe(telemachus().refreshToken);
+    const gone = home();
+    await writeGoogleTokenFile(gone, record(), KEY);
+    const later = Promise.withResolvers<void>();
+    const google2 = endpoint(async () => { await later.promise; return granted("ya29.odysseus", 3599, { refresh_token: "1//odysseus-rotated" })(); });
+    const other = session(gone, google2);
+    const waiting = other.tokens.accessToken();
+    await untilCount(() => google2.calls.length, 1);
+    rmSync(join(gone, GOOGLE_TOKEN_FILE));
+    later.resolve();
+    await waiting;
+    expect(existsSync(join(gone, GOOGLE_TOKEN_FILE)), "DISCONNECT_NOT_UNDONE").toBe(false);
+    expect(await reasonOf(other.tokens.accessToken()), "NEXT_CALL_AFTER_DISCONNECT").toBe("token_missing");
+  });
+
+  for (const order of ["the current grant's first", "the obsolete grant's first"] as const) {
+    test(`google: a late refusal of an obsolete grant never replaces the current grant's revocation, ${order}`, async () => {
+      const dir = home();
+      await writeGoogleTokenFile(dir, record(), KEY);
+      const obsolete = Promise.withResolvers<void>(), current = Promise.withResolvers<void>();
+      const google = endpoint(async () => { await obsolete.promise; return refused("invalid_grant")(); }, async () => { await current.promise; return refused("invalid_grant")(); });
+      const { tokens } = session(dir, google);
+      const first = reasonOf(tokens.accessToken());
+      await untilCount(() => google.calls.length, 1);
+      await writeGoogleTokenFile(dir, telemachus(), KEY);
+      const second = reasonOf(tokens.accessToken());
+      await untilCount(() => google.calls.length, 2);
+      for (const gate of order === "the current grant's first" ? [current, obsolete] : [obsolete, current]) { gate.resolve(); await Bun.sleep(20); }
+      expect([await first, await second], "BOTH_REFUSED").toEqual(["revoked", "revoked"]);
+      expect([tokens.revoked(), tokens.revoked(telemachus()), tokens.revoked(record())], "BOTH_GRANTS_STAY_REFUSED").toEqual([true, true, true]);
+      expect(await reasonOf(tokens.accessToken()), "CURRENT_GRANT_STAYS_REVOKED").toBe("revoked");
+      expect(google.calls, "NO_FURTHER_CALL_TO_GOOGLE").toHaveLength(2);
+    });
+  }
+
+  test("google: a write-back that fails keeps the rotated token: the next refresh sends it, a later write persists it, and another grant drops it", async () => {
+    const dir = home();
+    await writeGoogleTokenFile(dir, record(), KEY);
+    let failing = true;
+    const google = endpoint(granted("ya29.one", 3600, { refresh_token: "1//rotated" }), granted("ya29.two", 3600), granted("ya29.three", 3600));
+    const reader = createGoogleTokenReader(), clock = { now: 1_000_000 };
+    const tokens = createGoogleTokenSession({ load: () => reader.read(dir, KEY), fetch: google.fetch, now: () => clock.now,
+      save: async next => { if (failing) throw new Error("the loom snapped"); await writeGoogleTokenFile(dir, next, KEY); } });
+    expect(await tokens.accessToken(), "FIRST").toBe("ya29.one");
+    expect(await readGoogleTokenFile(dir, KEY), "FAILED_WRITE_LEAVES_THE_FILE").toEqual({ ok: true, record: record() });
+    clock.now += 3_600_000;
+    expect(await tokens.accessToken(), "SECOND").toBe("ya29.two");
+    expect(google.calls[1]!.form.get("refresh_token"), "ROTATED_TOKEN_SENT_WHILE_UNWRITTEN").toBe("1//rotated");
+    expect(await readGoogleTokenFile(dir, KEY), "STILL_UNWRITTEN_WHILE_WRITES_FAIL").toEqual({ ok: true, record: record() });
+    failing = false;
+    clock.now += 3_600_000;
+    expect(await tokens.accessToken(), "THIRD").toBe("ya29.three");
+    expect(google.calls[2]!.form.get("refresh_token"), "ROTATED_TOKEN_STILL_SENT").toBe("1//rotated");
+    expect(await readGoogleTokenFile(dir, KEY), "LATER_WRITE_PERSISTS_IT").toEqual({ ok: true, record: record({ refreshToken: "1//rotated" }) });
+    expect(await tokens.accessToken(), "TOKEN_BELONGS_TO_THE_WRITTEN_GRANT").toBe("ya29.three");
+    expect(google.calls, "NO_REFRESH_AFTER_THE_WRITE").toHaveLength(3);
+    // A file holding another grant drops a rotated token it never held.
+    const other = home();
+    await writeGoogleTokenFile(other, record(), KEY);
+    const again = endpoint(granted("ya29.one", 3600, { refresh_token: "1//rotated" }), granted("ya29.telemachus", 3600));
+    const otherReader = createGoogleTokenReader();
+    const dropping = createGoogleTokenSession({ load: () => otherReader.read(other, KEY), fetch: again.fetch, save: async () => { throw new Error("the loom snapped"); } });
+    await dropping.accessToken();
+    await writeGoogleTokenFile(other, telemachus(), KEY);
+    expect(await dropping.accessToken(), "RECONNECTED").toBe("ya29.telemachus");
+    expect(again.calls[1]!.form.get("refresh_token"), "ANOTHER_GRANT_DROPS_THE_ROTATED_TOKEN").toBe(telemachus().refreshToken);
   });
 
   test("google: through the MCP transport, each request carries the session's token, and a 401 with invalid_token refreshes and retries the read once", async () => {

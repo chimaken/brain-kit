@@ -16,13 +16,17 @@ const SECRET = "odysseus-probe-cookie-secret-0123456789";
 // #4206: the host's Google settings and the operator extra asking for them,
 // set here because the test guard drops every inherited host-only name from
 // this process's environment (the key stays in its environment block, where
-// the parent started it); and the witness each actual worker runs.
+// the parent started it); and the witness each actual worker runs. The
+// settings file holds no secret: the key comes from this process's own spawn
+// environment, under the proof's own name, which is then dropped.
 const googleProof = JSON.parse(readFileSync(process.env.BRAIN_NATIVE_PROOF_GOOGLE!, "utf8")) as {
-  env: Record<string, string>; witness: { files: Record<string, string>; digests: Record<string, string> }; home: string; key: string };
-Object.assign(process.env, googleProof.env);
+  env: Record<string, string>; keyNames: string[]; witness: { files: Record<string, string>; digests: Record<string, string> }; home: string; control: string };
+const googleKey = process.env.BRAIN_NATIVE_PROOF_GOOGLE_KEY!;
+delete process.env.BRAIN_NATIVE_PROOF_GOOGLE_KEY;
+Object.assign(process.env, googleProof.env, Object.fromEntries(googleProof.keyNames.map(name => [name, googleKey])));
 const shellQuote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
 const googleWitnessProgram = readFileSync(join(import.meta.dir, "google-boundary-witness.py"), "utf8");
-const googleCommand = (attempt: number) => `/usr/bin/python3 -I -S -c ${shellQuote(googleWitnessProgram)} ${shellQuote(JSON.stringify(googleProof.witness))} > .brain/google-witness-${attempt}.json`;
+const googleCommand = (attempt: number) => `BRAIN_WITNESS_CONTROL=${shellQuote(googleProof.control)} /usr/bin/python3 -I -S -c ${shellQuote(googleWitnessProgram)} ${shellQuote(JSON.stringify(googleProof.witness))} > .brain/google-witness-${attempt}.json`;
 const SID = "11111111-1111-4111-8111-111111111790";
 const event = (kind: string, data: object = {}) => appendFileSync(join(dir!, "events.jsonl"), JSON.stringify({ kind, at: performance.now(), wallAt: Date.now(), ...data }) + "\n");
 event("first_import_complete", { elapsedMs: performance.now() - firstImportStartedAt });
@@ -268,7 +272,7 @@ let app: any, server: any, googleReady: any;
 /** A process's start time in clock ticks (`/proc/<pid>/stat` field 22): with the pid, its identity. */
 const processStart = (pid: number) => readFileSync(`/proc/${pid}/stat`, "utf8").replace(/^.*\) /s, "").split(" ")[19]!;
 /** Whether this process's own environment block, as the kernel shows it, holds the token key. */
-const environHoldsKey = () => readFileSync(`/proc/${process.pid}/environ`).includes(googleProof.key);
+const environHoldsKey = () => readFileSync(`/proc/${process.pid}/environ`).includes(googleKey);
 try {
   const appCreateStartedAt = performance.now();
   app = await createApp({

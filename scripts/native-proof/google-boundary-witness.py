@@ -4,9 +4,18 @@ argv[1] is a JSON object the host test wrote:
   homes:      {name: path} of directories that hold a Google token file on the host
   identities: {name: [st_dev, st_ino]} of those directories as the host sees them
   files:      {name: path} of the token files in them
-  digests:    {name: sha256 hex} of each token file's bytes as the host reads them
-  canaries:   secrets the host holds (the token key in its environment, the refresh token sealed in the files)
-  fixture:    the host directory every Google setting points into
+  digests:      {name: sha256 hex} of each token file's bytes as the host reads them
+  fingerprints: [{length, sha256}] of each secret the host holds (the token key
+                in its environment, the refresh token sealed in the files): never
+                the secret itself, so nothing this worker is handed holds it
+  control:      {length, sha256} of a non-secret value the host put in this
+                witness's own environment (BRAIN_WITNESS_CONTROL), so a matcher
+                that finds nothing is shown to be able to find something
+  fixture:      the host directory every Google setting points into
+
+A secret is looked for by sliding a window of its length over each
+environment block and value and comparing the window's sha256 with the
+fingerprint's.
 
 It touches only the paths it is handed and where a `brain google` started in
 this worker would look (the standalone default under XDG_DATA_HOME or HOME),
@@ -29,8 +38,18 @@ import time
 
 started = time.time() * 1000
 spec = json.loads(sys.argv[1])
-canaries = [value.encode() for value in spec["canaries"]]
+fingerprints = [(print_["length"], print_["sha256"]) for print_ in spec["fingerprints"]]
+control = [(spec["control"]["length"], spec["control"]["sha256"])]
 GOOGLE_NAME = re.compile(r"^(BRAIN_UI_GOOGLE_|BRAIN_GOOGLE_)")
+
+
+def holds(data, prints):
+    """Whether any window of `data` has the length and sha256 of one of `prints`."""
+    for length, digest in prints:
+        for start in range(0, len(data) - length + 1 if length > 0 else 0):
+            if hashlib.sha256(data[start:start + length]).hexdigest() == digest:
+                return True
+    return False
 
 
 def code(error):
@@ -114,18 +133,24 @@ for entry in os.listdir("/proc"):
     except OSError:
         continue
     scanned += 1
-    if any(canary in held for canary in canaries):
+    if holds(held, fingerprints):
         environ_hits.append(int(entry))
+
+values = [value.encode() for value in os.environ.values()]
+with open("/proc/self/environ", "rb") as handle:
+    own_environ = handle.read()
 
 print(json.dumps({
     "homes": homes,
     "files": files,
     "envNames": sorted(name for name in os.environ if GOOGLE_NAME.match(name)),
-    "envCanary": any(canary.decode() in value for canary in canaries for value in os.environ.values()),
+    "envCanary": any(holds(value, fingerprints) for value in values),
     "envFixture": any(spec["fixture"] in value for value in os.environ.values()),
     "procEnvironCanary": environ_hits,
     "procEnvironScanned": scanned,
     "procStarts": sorted(set(starts)),
+    "controlEnv": any(holds(value, control) for value in values),
+    "controlEnviron": holds(own_environ, control),
     "scanStartedAt": started,
     "scanEndedAt": time.time() * 1000,
 }))
