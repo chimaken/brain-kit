@@ -160,7 +160,7 @@ export function maintenanceLaunch(input: MaintenanceCommand): WorkerLaunch {
   const env: Record<string, string> = {};
   // A credential-free command gets plain settings only, whatever its caller passed.
   for (const [key, value] of Object.entries(input.env)) {
-    // Host-only secrets and every GOG_*, BRAIN_UI_GOOGLE_* or BRAIN_GOOGLE_* name never, transports included (#4206).
+    // Host-only secrets and every BRAIN_UI_GOOGLE_* or BRAIN_GOOGLE_* name never, transports included (#4206).
     if (isHostOnlyEnv(key)) continue;
     if (!input.transport && HOST_GIT_CREDENTIAL_ENV.includes(key)) continue;
     if (value !== undefined && (input.credentials || (CREDENTIAL_FREE_ENV as readonly string[]).includes(key))) env[key] = value;

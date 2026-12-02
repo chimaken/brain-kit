@@ -769,7 +769,7 @@ export function workerCommand(input: WorkerLaunch): string[] {
     // Only the server's own relay may name the socket: never a value carried from the host environment.
     if (key === PROVIDER_RELAY_SOCKET_ENV) continue;
     // No worker of any kind, transports included, holds a host-only secret or a
-    // GOG_*, BRAIN_UI_GOOGLE_* or BRAIN_GOOGLE_* name (#4206), whatever its caller passed.
+    // BRAIN_UI_GOOGLE_* or BRAIN_GOOGLE_* name (#4206), whatever its caller passed.
     if (isHostOnlyEnv(key)) continue;
     if (transport || !HOST_GIT_CREDENTIAL_ENV.includes(key)) argv.push("--setenv", key, value);
   }

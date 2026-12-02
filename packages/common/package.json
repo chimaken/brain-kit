@@ -96,15 +96,15 @@
       "types": "./dist/google/index.d.ts",
       "default": "./dist/google/index.js"
     },
-    "./internal/google-gog": {
-      "bun": "./src/google/gog/index.ts",
-      "types": "./dist/google/gog/index.d.ts",
-      "default": "./dist/google/gog/index.js"
-    },
     "./internal/google-mcp": {
       "bun": "./src/google/mcp/index.ts",
       "types": "./dist/google/mcp/index.d.ts",
       "default": "./dist/google/mcp/index.js"
+    },
+    "./internal/google-token": {
+      "bun": "./src/google/token/index.ts",
+      "types": "./dist/google/token/index.d.ts",
+      "default": "./dist/google/token/index.js"
     },
     "./internal/claude-subscription": {
       "bun": "./src/claude-subscription.ts",

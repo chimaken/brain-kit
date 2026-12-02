@@ -765,11 +765,11 @@ export const ENV_VARS: readonly EnvVarDescriptor[] = [
     default: null,
     required: false,
   },
-  // Google (#4206): the host's own gog home, keyring and binary.
+  // Google (#4206): the host's own Google home and the key its token file is sealed with.
   {
     name: "BRAIN_UI_GOOGLE_HOME",
     description:
-      "Absolute path of the gog home the host's Google tools use: gog's configuration and its encrypted file keyring. " +
+      "Absolute path of the Google home the host's Google tools use: it holds token.enc, the connected account's refresh token, OAuth client and identity, encrypted with BRAIN_UI_GOOGLE_TOKEN_KEY. " +
       "Nothing in this release writes it: `brain google connect --remote`, which connects an account into it from the host's shell, arrives with the `brain google` CLI (#4208). " +
       "It must exist before the server starts, as a directory with mode 0700 owned by the user the server runs as, neither inside nor holding the brain, the database directory, a host path workers see " +
       "(the server's HOME, the Bun runtime, the system directories and the /etc files workers bind, /proc, /dev) or a temp area (/tmp, /var/tmp, /dev/shm, TMPDIR). " +
@@ -779,23 +779,17 @@ export const ENV_VARS: readonly EnvVarDescriptor[] = [
       "A home strictly inside the server's HOME (but not inside what the SSH sync transport binds, which no mask reaches), the database directory or another temp area is still covered while its check refuses it; " +
       "with a separate worker identity (BRAIN_UI_WORKER_IDENTITY_HELPER), a home behind a directory that identity cannot search gets no mask, because no worker can reach it. " +
       "A home created, replaced or moved after the server started is refused until a restart. " +
-      "gog's own default directories under the server's HOME (~/.config/gogcli, ~/.local/share/gogcli, ~/.local/state/gogcli, ~/.cache/gogcli) are covered by the same rules, where they exist at boot. Never passed to any subprocess or worker.",
+      "The standalone `brain google` default home under the server's HOME (~/.local/share/brain/google) is covered by the same rules, where it exists at boot. Never passed to any subprocess or worker.",
     default: "(unset — the Google tools answer unavailable)",
     required: false,
   },
   {
-    name: "BRAIN_UI_GOOGLE_KEYRING_PASSWORD",
+    name: "BRAIN_UI_GOOGLE_TOKEN_KEY",
     description:
-      "Password of the encrypted file keyring in BRAIN_UI_GOOGLE_HOME, used verbatim. Read once at boot and handed only to the host's own gog process; " +
-      "never passed to any other subprocess, worker, prompt, log or response.",
-    default: "(unset — the Google tools answer unavailable)",
-    required: false,
-  },
-  {
-    name: "BRAIN_UI_GOG_PATH",
-    description:
-      "Absolute path of the gog release binary the host runs. It must be a listed gog release with its published checksum, and it and its directory must be owned by root or the server's user " +
-      "and writable by no one else; the host checks this at first use and refuses anything else as transport_incompatible. Package-manager builds do not match. Never passed to any subprocess or worker.",
+      "The secret the token file in BRAIN_UI_GOOGLE_HOME is encrypted with (scrypt, then AES-256-GCM), used verbatim; at least 32 characters. Generate one with `openssl rand -base64 32`, " +
+      "and keep it: a token file sealed with another key does not open, and the account must be connected again. " +
+      "Read once at boot and handed only to the host's Google credential; never passed to any subprocess, worker, prompt, log or response. " +
+      "Unset or shorter than 32 characters, while BRAIN_UI_GOOGLE_HOME is set, the Google tools answer unavailable with the reason and the server boots as usual.",
     default: "(unset — the Google tools answer unavailable)",
     required: false,
   },
@@ -1554,30 +1548,27 @@ export function githubToolsTokenSource(env: NodeJS.ProcessEnv = process.env): ()
 }
 
 /**
- * The host's Google configuration (#4206), read once at the edge. The
- * keyring password stays in a closure, as the GitHub tools' token does, so it
- * is in no configuration object a caller can print; the home, binary and
- * ledger are paths. Blank values are unset. Nothing here checks the home:
- * that happens at first use, and a failure there never fails the boot.
+ * The host's Google configuration (#4206), read once at the edge. The token
+ * key stays in a closure, as the GitHub tools' token does, so it is in no
+ * configuration object a caller can print; the home and ledger are paths.
+ * Blank values are unset. Nothing here checks the home or the key: that
+ * happens at first use, and a failure there never fails the boot.
  */
 export interface GoogleHostEnv {
   /** BRAIN_UI_GOOGLE_HOME, trimmed. */
   home: string | undefined;
-  /** BRAIN_UI_GOG_PATH, trimmed. */
-  gogPath: string | undefined;
   /** BRAIN_GOOGLE_LEDGER, trimmed, or beside the UI database. */
   ledgerPath: string;
-  /** BRAIN_UI_GOOGLE_KEYRING_PASSWORD, verbatim. */
-  keyringPassword: () => string | undefined;
+  /** BRAIN_UI_GOOGLE_TOKEN_KEY, verbatim. */
+  tokenKey: () => string | undefined;
 }
 
 export function googleHostEnv(dbPath: string, env: NodeJS.ProcessEnv = process.env): GoogleHostEnv {
-  const password = env.BRAIN_UI_GOOGLE_KEYRING_PASSWORD || undefined;
+  const key = env.BRAIN_UI_GOOGLE_TOKEN_KEY || undefined;
   return {
     home: env.BRAIN_UI_GOOGLE_HOME?.trim() || undefined,
-    gogPath: env.BRAIN_UI_GOG_PATH?.trim() || undefined,
     ledgerPath: env.BRAIN_GOOGLE_LEDGER?.trim() || `${dbPath}.google-ledger.sqlite`,
-    keyringPassword: () => password,
+    tokenKey: () => key,
   };
 }
 

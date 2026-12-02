@@ -1,10 +1,10 @@
 /**
  * The host-only Google environment (#4206; plan docs/plans/google-workspace.md
  * §10 and §11, "Credential isolation"): no subprocess audience, operator
- * extra or per-spawn addition admits the Google home, its keyring password,
- * the Google ledger or any GOG_*, BRAIN_UI_GOOGLE_* or BRAIN_GOOGLE_* name,
- * and every launch path drops them from what its caller passed, transports
- * included. A real worker shows it.
+ * extra or per-spawn addition admits the Google home, the key its token file
+ * is sealed with, the Google ledger or any BRAIN_UI_GOOGLE_* or
+ * BRAIN_GOOGLE_* name, and every launch path drops them from what its caller
+ * passed, transports included. A real worker shows it.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -15,11 +15,10 @@ import { maintenanceLaunch } from "../src/server/maintenance-worker.js";
 import { workerCommand, type WorkerLaunch } from "../src/server/worker-launcher.js";
 
 const CANARY = "penelope-unweaves-the-shroud-by-night";
-/** The listed names, gog's own names, and unlisted names under each host-only prefix. */
+/** The listed names, and unlisted names under each host-only prefix: the standalone CLI's home and two the host does not know. */
 const GOOGLE_NAMES = [
-  "BRAIN_UI_GOOGLE_HOME", "BRAIN_UI_GOOGLE_KEYRING_PASSWORD", "BRAIN_GOOGLE_LEDGER", "BRAIN_UI_GOG_PATH",
-  "GOG_HOME", "GOG_ACCESS_TOKEN", "GOG_KEYRING_PASSWORD", "GOG_KEYRING_BACKEND", "GOG_ACCOUNT", "GOG_CLIENT", "GOG_TIMEZONE",
-  "GOG_ITHACA", "BRAIN_UI_GOOGLE_ITHACA", "BRAIN_GOOGLE_HOME", "BRAIN_GOOGLE_ITHACA",
+  "BRAIN_UI_GOOGLE_HOME", "BRAIN_UI_GOOGLE_TOKEN_KEY", "BRAIN_GOOGLE_LEDGER",
+  "BRAIN_UI_GOOGLE_ITHACA", "BRAIN_GOOGLE_HOME", "BRAIN_GOOGLE_ITHACA",
 ] as const;
 const AUDIENCES = ["cron", "agent", "brainCli"] as const;
 const hostEnv = (): Record<string, string> => ({
@@ -29,19 +28,21 @@ const leaked = (env: Record<string, string | undefined>) => Object.keys(env).fil
   || HOST_ONLY_ENV_PREFIXES.some(prefix => name.startsWith(prefix)) || String(env[name]).includes(CANARY));
 
 describe("google host-only environment", () => {
-  test("google: the credential home, keyring password and ledger are host-only secrets, and the three prefixes host-only names", () => {
-    expect(HOST_ONLY_SECRET_ENV, "GOOGLE_HOST_ONLY_NAMES").toEqual(expect.arrayContaining(["BRAIN_UI_GOOGLE_HOME", "BRAIN_UI_GOOGLE_KEYRING_PASSWORD", "BRAIN_GOOGLE_LEDGER"]));
-    expect([...HOST_ONLY_ENV_PREFIXES].sort(), "GOOGLE_HOST_ONLY_PREFIXES").toEqual(["BRAIN_GOOGLE_", "BRAIN_UI_GOOGLE_", "GOG_"]);
+  test("google: the home, the token key and the ledger are host-only secrets, and the two prefixes host-only names", () => {
+    expect(HOST_ONLY_SECRET_ENV, "GOOGLE_HOST_ONLY_NAMES").toEqual(expect.arrayContaining(["BRAIN_UI_GOOGLE_HOME", "BRAIN_UI_GOOGLE_TOKEN_KEY", "BRAIN_GOOGLE_LEDGER"]));
+    expect([...HOST_ONLY_ENV_PREFIXES].sort(), "GOOGLE_HOST_ONLY_PREFIXES").toEqual(["BRAIN_GOOGLE_", "BRAIN_UI_GOOGLE_"]);
     for (const name of GOOGLE_NAMES) expect(isHostOnlyEnv(name), `HOST_ONLY: ${name}`).toBe(true);
-    // The pinned binary's path is no secret, but no extra may hand a worker the host's gog either.
-    expect(isHostOnlyEnv("BRAIN_UI_GOG_PATH"), "GOG_PATH_HOST_ONLY").toBe(true);
-    expect(SUBPROCESS_ENV.BRAIN_UI_GOG_PATH, "GOG_PATH_NO_AUDIENCE").toEqual([]);
+    // gog went with #4206: its variables and the two gog settings are gone, not merely withheld.
+    for (const name of ["BRAIN_UI_GOOGLE_KEYRING_PASSWORD", "BRAIN_UI_GOG_PATH"]) {
+      expect([HOST_ONLY_SECRET_ENV.includes(name), Object.hasOwn(SUBPROCESS_ENV, name)], `GOG_SETTING_REMOVED: ${name}`).toEqual([false, false]);
+    }
+    expect(HOST_ONLY_ENV_PREFIXES.some(prefix => "GOG_HOME".startsWith(prefix)), "NO_GOG_PREFIX").toBe(false);
   });
 
   test("google: no descriptor entry gives a host-only name an audience", () => {
     const admitted = Object.entries(SUBPROCESS_ENV).filter(([name, audiences]) => isHostOnlyEnv(name) && audiences.length > 0).map(([name]) => name);
     expect(admitted, "HOST_ONLY_DESCRIPTOR_ENTRIES_HAVE_NO_AUDIENCE").toEqual([]);
-    for (const name of ["BRAIN_UI_GOOGLE_HOME", "BRAIN_UI_GOOGLE_KEYRING_PASSWORD", "BRAIN_GOOGLE_LEDGER"] as const) expect(SUBPROCESS_ENV[name]).toEqual([]);
+    for (const name of ["BRAIN_UI_GOOGLE_HOME", "BRAIN_UI_GOOGLE_TOKEN_KEY", "BRAIN_GOOGLE_LEDGER"] as const) expect(SUBPROCESS_ENV[name], `NO_AUDIENCE: ${name}`).toEqual([]);
   });
 
   // Every audience, under every way a name can be asked for: not at all, by
@@ -111,15 +112,15 @@ describe("google host-only environment in a real worker", () => {
     expect(observed.CUSTOM_TOKEN, `REAL_WORKER_KEEPS_ORDINARY_ENV: ${mode}`).toBe("ithaca");
   });
 
-  test("google: a worker cannot read a masked gog home inside the server's home it binds, and reads it without the mask", () => {
+  test("google: a worker cannot read a masked Google home inside the server's home it binds, and reads it without the mask", () => {
     // Credentialed maintenance binds the server's home back over the host
-    // masks, so a gog home inside it is visible unless its own mask is laid again.
+    // masks, so a Google home inside it is visible unless its own mask is laid again.
     const f = fixture();
-    const serverHome = join(f.brain, "..", "server-home"), home = join(serverHome, "gog-home");
+    const serverHome = join(f.brain, "..", "server-home"), home = join(serverHome, "google-home");
     mkdirSync(home, { recursive: true, mode: 0o700 });
-    writeFileSync(join(home, "keyring.json"), CANARY, { mode: 0o600 });
+    writeFileSync(join(home, "token.enc"), CANARY, { mode: 0o600 });
     const program = `const fs = require("node:fs"); const attempt = f => { try { return f(); } catch { return null; } };
-      console.log(JSON.stringify({ read: attempt(() => fs.readFileSync(${JSON.stringify(join(home, "keyring.json"))}, "utf8")),
+      console.log(JSON.stringify({ read: attempt(() => fs.readFileSync(${JSON.stringify(join(home, "token.enc"))}, "utf8")),
         entries: attempt(() => fs.readdirSync(${JSON.stringify(home)})), sibling: attempt(() => fs.readdirSync(${JSON.stringify(serverHome)})) }));`;
     const run = (maskPaths: string[]) => {
       const result = Bun.spawnSync(workerCommand({ brainPath: f.brain, command: [process.execPath, "--config=/dev/null", "--no-env-file", "-e", program], env: { PATH: "/usr/bin:/bin" },
@@ -128,20 +129,20 @@ describe("google host-only environment in a real worker", () => {
       expect(result.exitCode, result.stderr.toString()).toBe(0);
       return JSON.parse(result.stdout.toString().trim().split("\n").at(-1)!) as { read: string | null; entries: string[] | null; sibling: string[] | null };
     };
-    expect(run([home]), "MASKED_GOG_HOME_UNREADABLE").toEqual({ read: null, entries: [], sibling: ["gog-home"] });
+    expect(run([home]), "MASKED_GOOGLE_HOME_UNREADABLE").toEqual({ read: null, entries: [], sibling: ["google-home"] });
     // The control: the same worker, as the same user, reads it when nothing covers it.
-    expect(run([]).read, "UNMASKED_GOG_HOME_READABLE_CONTROL").toBe(CANARY);
+    expect(run([]).read, "UNMASKED_GOOGLE_HOME_READABLE_CONTROL").toBe(CANARY);
   });
 
-  test("google: a gog home mask nested in a masked database directory is laid again over a server home inside it", () => {
+  test("google: a Google home mask nested in a masked database directory is laid again over a server home inside it", () => {
     // A server whose HOME lies inside its database directory: the directory
     // mask alone does not hold once credentialed maintenance binds that HOME back.
     const f = fixture();
-    const database = join(f.brain, "..", "state"), serverHome = join(database, "server-home"), home = join(serverHome, "gog-home");
+    const database = join(f.brain, "..", "state"), serverHome = join(database, "server-home"), home = join(serverHome, "google-home");
     mkdirSync(home, { recursive: true, mode: 0o700 });
-    writeFileSync(join(home, "keyring.json"), CANARY, { mode: 0o600 });
+    writeFileSync(join(home, "token.enc"), CANARY, { mode: 0o600 });
     const program = `const fs = require("node:fs"); const attempt = f => { try { return f(); } catch { return null; } };
-      console.log(JSON.stringify({ read: attempt(() => fs.readFileSync(${JSON.stringify(join(home, "keyring.json"))}, "utf8")), entries: attempt(() => fs.readdirSync(${JSON.stringify(home)})) }));`;
+      console.log(JSON.stringify({ read: attempt(() => fs.readFileSync(${JSON.stringify(join(home, "token.enc"))}, "utf8")), entries: attempt(() => fs.readdirSync(${JSON.stringify(home)})) }));`;
     const run = (maskPaths: string[]) => {
       const result = Bun.spawnSync(workerCommand({ brainPath: f.brain, command: [process.execPath, "--config=/dev/null", "--no-env-file", "-e", program], env: { PATH: "/usr/bin:/bin" },
         maintenance: { network: false, credentials: true, home: { path: serverHome, overlay: false }, readPaths: [process.execPath], maskPaths } }),
@@ -149,9 +150,9 @@ describe("google host-only environment in a real worker", () => {
       expect(result.exitCode, result.stderr.toString()).toBe(0);
       return JSON.parse(result.stdout.toString().trim().split("\n").at(-1)!) as { read: string | null; entries: string[] | null };
     };
-    // Either order: nested, the gog home mask neither throws nor is dropped.
-    expect(run([database, home]), "NESTED_GOG_HOME_MASK_LAID_AGAIN").toEqual({ read: null, entries: [] });
-    expect(run([home, database]), "NESTED_GOG_HOME_MASK_LAID_AGAIN_EITHER_ORDER").toEqual({ read: null, entries: [] });
+    // Either order: nested, the Google home mask neither throws nor is dropped.
+    expect(run([database, home]), "NESTED_GOOGLE_HOME_MASK_LAID_AGAIN").toEqual({ read: null, entries: [] });
+    expect(run([home, database]), "NESTED_GOOGLE_HOME_MASK_LAID_AGAIN_EITHER_ORDER").toEqual({ read: null, entries: [] });
     // The control: the database directory's mask alone leaves the home readable through the bound HOME.
     expect(run([database]).read, "DATABASE_MASK_ALONE_READABLE_CONTROL").toBe(CANARY);
   });

@@ -1,16 +1,28 @@
 /**
  * The host's Google credential (#4206; plan
  * [`docs/plans/google-workspace.md`](../../../../docs/plans/google-workspace.md)
- * §10, "Hosted: an enforced boundary"): the transport the host runs gog
- * through, in a home that passed its checks (`./home.ts`), and the
- * availability probe later surfaces read (the host tools, #4207; status,
- * #4209).
+ * §8 and §10, "Hosted: an enforced boundary"): the bearer token the MCP
+ * transport (#4205, `McpConnection`) asks for before each request, from the
+ * encrypted token file in a home that passed its checks (`./home.ts`), and
+ * the availability probe later surfaces read (the host tools, #4207;
+ * status, #4209).
  *
- * The home is checked at first use and again on every later use, never at
- * boot. A home that fails a check makes Google answer `unavailable` with the
- * reason, and nothing else on the host changes: the server boots and serves
- * chats as before. Nothing latches. Each call looks at the home as it is
- * now, so a repaired home is seen on the next call.
+ * The home and the token file are checked at first use and again on every
+ * later use, a cached token's included, never at boot. A home that fails a
+ * check, a missing or short key, or a token file that is gone or does not
+ * open makes Google answer `unavailable` with the reason, and nothing else
+ * on the host changes: the server boots and serves chats as before. Each
+ * call looks at the home and the file as they are now, so a repair, a
+ * reconnect or a disconnect is seen on the next call.
+ *
+ * The key (`BRAIN_UI_GOOGLE_TOKEN_KEY`) is read once at boot and stays in
+ * closures. The access token lives in memory only, refreshed before it
+ * expires, one refresh at a time, and used only while the token file holds
+ * the grant it was refreshed for (`createGoogleTokenSession`). A refresh
+ * Google refuses as revoked is recorded in memory against that grant (#5124
+ * persists it): every later call with it fails without contacting Google,
+ * and the probe reports it, until the file holds another grant (a
+ * reconnect). A 401 alone never restricts the account.
  *
  * The mask is fixed at boot: the configured home with its symbolic links
  * resolved, laid over every worker view as an exact mask (like the native
@@ -27,37 +39,58 @@
  * view covers it. A home that overlaps an area is refused for that overlap
  * whether or not boot masked it.
  *
- * `status()` never rejects: an exception anywhere in the probe answers
- * `probe_failed`, with a fixed detail and the step that failed as its cause.
- * A connected check that began before an unavailable answer for its account,
- * from `status()` or from `transport()`, neither answers available nor stands
- * as the cached success.
+ * Nothing here reports or logs the refresh token, the access token, the
+ * client secret or the key. `status()` never rejects: an exception anywhere
+ * in the probe answers `probe_failed`.
  */
 import {
-  createGogTransport, GOG_PIN_TRANSIENT_REFUSALS, isGogAccountAlias, type GogBinary, type GogPinRefusal, type GogTransport, type GogTransportOptions,
-} from "@schlessera/brain-common/internal/google-gog";
-import type { GoogleError } from "@schlessera/brain-common/internal/google-operations";
+  createGoogleTokenReader, createGoogleTokenSession, googleTokenKeyProblem, GoogleTokenError, writeGoogleTokenFile,
+  type GoogleTokenEvent, type GoogleTokenFetch, type GoogleTokenReadFailure, type GoogleTokenRecord,
+} from "@schlessera/brain-common/internal/google-token";
 import type { GoogleHostEnv } from "../config/env.js";
-import { checkGoogleHome, googleHomeAreas, GOOGLE_HOME_REASONS, type GoogleHomeArea, type GoogleHomeLayout, type GoogleWorkerMasks } from "./home.js";
+import { checkGoogleHome, googleHomeAreas, GOOGLE_HOME_REASONS, type GoogleHomeLayout, type GoogleHomeReason, type GoogleWorkerMasks } from "./home.js";
 
 /** Why Google is unavailable on this host. */
 export const GOOGLE_UNAVAILABLE_REASONS = [
   ...GOOGLE_HOME_REASONS,
-  "keyring_password_unset", "keyring_password_invalid", "gog_path_unset", "account_unset", "account_invalid",
-  "binary_refused", "transport_incompatible", "not_connected", "account_unverified", "probe_failed",
+  "token_key_unset", "token_key_short", "token_missing", "token_unreadable", "token_malformed", "token_unsupported", "token_key_mismatch",
+  "revoked", "probe_failed",
 ] as const;
 export type GoogleUnavailableReason = typeof GOOGLE_UNAVAILABLE_REASONS[number];
 
-/** What later surfaces read. `cause` is the transport's own coded reason, when it gave one. */
-export type GoogleAvailabilityStatus =
-  | {
-    state: "available";
-    account: string;
-    binary: { kind: "pinned"; version: string; commit: string; sha256: string } | { kind: "fake" };
-    /** When the connected check last succeeded (epoch ms). */
-    connected_at: number;
-  }
-  | { state: "unavailable"; reason: GoogleUnavailableReason; detail: string; cause: string | null };
+/**
+ * What later surfaces read: the home and its check, whether the token file
+ * is there and opens, the connected account's identity and granted scopes
+ * as the file records them, and whether a refresh was refused as revoked.
+ * A part the probe did not reach is null.
+ */
+export interface GoogleAvailabilityStatus {
+  state: "available" | "unavailable";
+  /** Why it is unavailable; null when available. */
+  reason: GoogleUnavailableReason | null;
+  /** What to do about it, naming the setting, never a secret. Null when available. */
+  detail: string | null;
+  /** The configured home, and its check: "ok", the reason it was refused, or null when nothing is configured. */
+  home: { path: string | null; check: "ok" | GoogleHomeReason | null };
+  /** Whether the token file is there and opens with the key; null when the home or the key stopped the probe first. */
+  token: { present: boolean; opens: boolean } | null;
+  account: { email: string; subject: string | null } | null;
+  scopes: readonly string[] | null;
+  /** When the account was connected, as the token file records it. */
+  connectedAt: string | null;
+  /**
+   * A refresh Google refused as revoked access, for the grant the token file
+   * holds; when the probe did not reach the file, whether any is recorded.
+   */
+  revoked: boolean;
+}
+
+/** One line for the server log, and what it is about. */
+export interface GoogleCredentialReport {
+  severity: "INFO" | "WARN";
+  state: GoogleAvailabilityStatus["state"];
+  reason: string | null;
+}
 
 export interface GoogleCredentialOptions {
   env: GoogleHostEnv;
@@ -68,178 +101,157 @@ export interface GoogleCredentialOptions {
    * them when it is done with the credential.
    */
   masks: GoogleWorkerMasks;
-  /** A test's fake (`createFakeGog().binary`). Never configuration: production always runs the pinned BRAIN_UI_GOG_PATH. */
-  binary?: GogBinary;
+  /** The OAuth token endpoint's transport: a test's fake. Never configuration: production always calls Google's endpoint. */
+  fetch?: GoogleTokenFetch;
   hostUid?: number;
-  /** How long a successful connected check stands. Default {@link GOOGLE_CONNECTED_TTL_MS}. */
-  connectedTtlMs?: number;
-  /** Told once each time an account's availability changes, with the detail. */
-  report?: (message: string, status: GoogleAvailabilityStatus) => void;
   now?: () => number;
-  transport?: Pick<GogTransportOptions, "timeouts" | "retryDelayMs" | "log">;
+  /** The bound on one refresh. Default 15 s. */
+  refreshTimeoutMs?: number;
+  /** Told once each time the availability or a refresh outcome changes. Never told a secret. */
+  report?: (message: string, report: GoogleCredentialReport) => void;
 }
 
 export interface GoogleCredential {
-  /** The exact worker masks boot laid: the home as resolved at boot and gog's default directories under the server's HOME, each where safe. */
+  /** The exact worker masks boot laid: the home as resolved at boot and the standalone default home under the server's HOME, each where safe. */
   readonly maskPaths: readonly string[];
   /**
-   * Configuration and home only, then the account's transport. The pin runs at
-   * the transport's first use. An unavailable answer here is one for the
-   * account, as from `status()`: it drops the cached success and overtakes the
-   * check running.
+   * `McpConnection.accessToken`: a bearer token for the next request, after
+   * the home is checked and the token file read again, so it belongs to the
+   * grant the file holds now. Throws (`GoogleTokenError`, with its reason)
+   * when Google is unavailable; the transport then sends nothing.
    */
-  transport(account: string | null | undefined): { ok: true; transport: GogTransport } | { ok: false; status: Extract<GoogleAvailabilityStatus, { state: "unavailable" }> };
-  /** The full probe: configuration, home, the pinned binary and whether the account is connected. Never rejects. */
-  status(account: string | null | undefined): Promise<GoogleAvailabilityStatus>;
+  accessToken(signal: AbortSignal): Promise<string>;
+  /**
+   * `McpConnection.onInvalidToken`: Google rejected a token. Forces a
+   * refresh of the grant the file holds now, and answers true only when
+   * Google refuses it as revoked, false
+   * with a fresh token. Throws otherwise, so the call fails and nothing is
+   * retried.
+   */
+  onInvalidToken(signal: AbortSignal): Promise<boolean>;
+  /** The probe: configuration, home, token file and revocation. Reaches no network. Never rejects. */
+  status(): Promise<GoogleAvailabilityStatus>;
 }
 
-/** A connected check stands this long; the home and the pin are checked on every call regardless. */
-export const GOOGLE_CONNECTED_TTL_MS = 5 * 60_000;
+const DETAILS: Readonly<Record<Exclude<GoogleUnavailableReason, GoogleHomeReason | "probe_failed">, string>> = {
+  token_key_unset: "BRAIN_UI_GOOGLE_TOKEN_KEY is not set. Generate one with `openssl rand -base64 32`, set it, restart the server, and connect the account.",
+  token_key_short: "BRAIN_UI_GOOGLE_TOKEN_KEY is shorter than 32 characters. Generate one with `openssl rand -base64 32`, set it, restart the server, and connect the account again.",
+  token_missing: "BRAIN_UI_GOOGLE_HOME holds no token file. Connect an account into it from the host's shell.",
+  token_unreadable: "The token file in BRAIN_UI_GOOGLE_HOME cannot be read by the user the server runs as.",
+  token_malformed: "The token file in BRAIN_UI_GOOGLE_HOME is not a sealed token record. Connect the account again.",
+  token_unsupported: "The token file in BRAIN_UI_GOOGLE_HOME was written in a format this host does not read. Connect the account again with this release.",
+  token_key_mismatch: "The token file in BRAIN_UI_GOOGLE_HOME does not open with BRAIN_UI_GOOGLE_TOKEN_KEY: the key differs from the one it was written with, or the file was changed. "
+    + "Restore the key, or connect the account again.",
+  revoked: "Google refused to refresh the connected account's access: it was revoked, or the grant ended. No Google call runs with this grant; connect the account again from the host's shell, and calls resume with the new one.",
+};
+const PROBE_FAILED = "The Google availability check failed unexpectedly; the next call checks again.";
 
-type Unavailable = Extract<GoogleAvailabilityStatus, { state: "unavailable" }>;
-const unavailable = (reason: GoogleUnavailableReason, detail: string, cause: string | null = null): Unavailable => ({ state: "unavailable", reason, detail, cause });
-/** An exception in one step of the probe. Its text is never kept: it may hold a path or an address. */
-const failed = (step: "transport" | "pin" | "connected_check" | "probe"): Unavailable =>
-  unavailable("probe_failed", "The Google availability check failed unexpectedly; the next call checks again.", step);
-
-/** The connected check's error, as a reason. A refusal from Google itself is not a disconnected account. */
-function connectedFailure(error: GoogleError): Unavailable {
-  if (error.code === "unavailable" && (error.reason === "auth_required" || error.reason === "config")) {
-    return unavailable("not_connected", "The gog home has no usable token for this account. Connect the account into this home from the host's shell.", error.reason);
-  }
-  if (error.code === "unavailable" && error.reason === "environment_keyring_password") {
-    return unavailable("keyring_password_invalid", "BRAIN_UI_GOOGLE_KEYRING_PASSWORD holds a line break or NUL, which gog cannot take.", error.reason);
-  }
-  if (error.code === "transport_incompatible") {
-    return unavailable("transport_incompatible", "gog answered in a way this host does not read.", error.reason);
-  }
-  return unavailable("account_unverified", "Google did not confirm the account just now; the next call checks again.", error.reason ?? error.code);
-}
+type Gate = { ok: true; home: string; key: string } | { ok: false; reason: GoogleUnavailableReason; detail: string; check: "ok" | GoogleHomeReason | null };
 
 export function createGoogleCredential(options: GoogleCredentialOptions): GoogleCredential {
-  const { env, layout } = options;
-  const now = options.now ?? Date.now;
-  const ttl = options.connectedTtlMs ?? GOOGLE_CONNECTED_TTL_MS;
-  const masks = options.masks;
-  const transports = new Map<string, GogTransport>();
-  const connected = new Map<string, number>();
-  const inflight = new Map<string, Promise<GoogleAvailabilityStatus>>();
-  const reported = new Map<string, string>();
-  // Bumped on every unavailable answer for an account. A connected check that
-  // began under an older generation was overtaken by that answer: it neither
-  // answers available nor stands as the cached success, and its callers get
-  // the answer that overtook it.
-  const generations = new Map<string, number>();
-  const overtaken = new Map<string, Unavailable>();
-  const generation = (account: string) => generations.get(account) ?? 0;
+  const { env, layout, masks } = options;
+  const key = env.tokenKey();
+  const reader = createGoogleTokenReader();
+  let reported: string | undefined;
+  let refreshNoted: string | undefined;
 
-  /** An unavailable answer: no cached success and no outstanding check outlives it. */
-  function refusal(account: string, status: Unavailable): Unavailable {
-    generations.set(account, generation(account) + 1);
-    overtaken.set(account, status);
-    connected.delete(account);
-    inflight.delete(account);
-    return status;
+  function tell(message: string, report: GoogleCredentialReport) {
+    try { options.report?.(message, report); } catch { /* A failing log never changes the answer. */ }
   }
 
-  function report(account: string, status: GoogleAvailabilityStatus): GoogleAvailabilityStatus {
-    const key = status.state === "available" ? "available" : `${status.reason}:${status.cause ?? ""}`;
-    if (reported.get(account) !== key) {
-      reported.set(account, key);
-      try {
-        options.report?.(status.state === "available"
-          ? `Google is available for account alias ${account}.`
-          : `Google is unavailable on this host (${status.reason}${status.cause ? `: ${status.cause}` : ""}): ${status.detail}`, status);
-      } catch { /* A failing log never changes the answer. */ }
-    }
-    return status;
-  }
-
-  /**
-   * The one way to the account's transport, for `status()` and every caller
-   * outside it: each unavailable answer it gives, a refusal or an exception,
-   * passes through {@link refusal}, so it overtakes any check already running.
-   */
-  function transport(account: string | null | undefined): ReturnType<GoogleCredential["transport"]> {
-    let opened: ReturnType<GoogleCredential["transport"]>;
-    try { opened = openTransport(account); }
-    catch { opened = { ok: false, status: failed("transport") }; }
-    if (!opened.ok) refusal(account ?? "", opened.status);
-    return opened;
-  }
-
-  /** Only {@link transport} calls it: what it refuses is not yet an answer. */
-  function openTransport(account: string | null | undefined): ReturnType<GoogleCredential["transport"]> {
-    const refused = (status: Unavailable) => ({ ok: false as const, status });
-    if (!env.home) return refused(unavailable("home_unset", "BRAIN_UI_GOOGLE_HOME is not set."));
-    const password = env.keyringPassword();
-    if (!password) return refused(unavailable("keyring_password_unset", "BRAIN_UI_GOOGLE_KEYRING_PASSWORD is not set."));
-    if (!options.binary && !env.gogPath) return refused(unavailable("gog_path_unset", "BRAIN_UI_GOG_PATH is not set."));
-    if (!account) return refused(unavailable("account_unset", "The governance policy names no Google account alias."));
-    if (!isGogAccountAlias(account)) return refused(unavailable("account_invalid", "The governance policy's Google account is not a gog alias."));
-    let areas: GoogleHomeArea[];
+  /** Configuration, home and key, as they are now: synchronous, and on every use. */
+  function gate(): Gate {
+    if (!env.home) return { ok: false, reason: "home_unset", detail: "BRAIN_UI_GOOGLE_HOME is not set.", check: null };
+    let areas;
     try { areas = googleHomeAreas(layout); }
-    catch { return refused(unavailable("home_unresolvable", "A directory BRAIN_UI_GOOGLE_HOME is checked against cannot be resolved.")); }
+    catch { return { ok: false, reason: "home_unresolvable", detail: "A directory BRAIN_UI_GOOGLE_HOME is checked against cannot be resolved.", check: "home_unresolvable" }; }
     const home = checkGoogleHome(env.home, areas, { ...(options.hostUid !== undefined ? { hostUid: options.hostUid } : {}), mask: masks.home });
-    if (!home.ok) return refused(unavailable(home.reason, home.detail));
-    const key = `${account}\0${home.path}`;
-    let found = transports.get(key);
-    if (!found) {
-      found = createGogTransport({
-        binary: options.binary ?? { kind: "pinned", path: env.gogPath! },
-        account,
-        environment: { home: home.path, keyringPassword: password },
-        ...options.transport,
-      });
-      transports.set(key, found);
-    }
-    return { ok: true, transport: found };
+    if (!home.ok) return { ok: false, reason: home.reason, detail: home.detail, check: home.reason };
+    const problem = googleTokenKeyProblem(key);
+    if (problem) return { ok: false, reason: problem, detail: DETAILS[problem], check: "ok" };
+    return { ok: true, home: home.path, key: key! };
   }
 
-  async function probe(account: string, open: GogTransport): Promise<GoogleAvailabilityStatus> {
-    const began = generation(account);
-    // Overtaken by an unavailable answer since it began: that answer stands.
-    const current = () => generation(account) === began;
-    let pin: Awaited<ReturnType<GogTransport["availability"]>>;
-    try { pin = await open.availability(); }
-    catch { return refusal(account, failed("pin")); }
-    if (!pin.ok) {
-      return refusal(account, pin.error.code !== "transport_incompatible" ? connectedFailure(pin.error)
-        // A transient cause says nothing lasting about the binary: it changed while checked, or the check could not finish.
-        : GOG_PIN_TRANSIENT_REFUSALS.includes(pin.error.reason as GogPinRefusal)
-          ? unavailable("binary_refused", "BRAIN_UI_GOG_PATH could not be checked just now; it is checked again shortly.", pin.error.reason)
-          : unavailable("binary_refused", "BRAIN_UI_GOG_PATH is not a gog release this host accepts, or it or its directory is writable by another user.", pin.error.reason));
+  /** The probe, and the record whenever the token file opened, revoked or not: the session decides what a revoked grant answers. */
+  async function inspect(): Promise<{ status: GoogleAvailabilityStatus; record?: GoogleTokenRecord }> {
+    const blank = { home: { path: env.home ?? null, check: null }, token: null, account: null, scopes: null, connectedAt: null, revoked: session.revoked() };
+    const opened = gate();
+    if (!opened.ok) return { status: { ...blank, state: "unavailable", reason: opened.reason, detail: opened.detail, home: { path: env.home ?? null, check: opened.check } } };
+    const read = await reader.read(opened.home, opened.key);
+    const home = { path: env.home ?? null, check: "ok" as const };
+    if (!read.ok) {
+      const reason: GoogleTokenReadFailure = read.reason;
+      return { status: { ...blank, home, state: "unavailable", reason, detail: DETAILS[reason], token: { present: reason !== "token_missing", opens: false } } };
     }
-    const binary = pin.fake ? { kind: "fake" as const } : { kind: "pinned" as const, version: pin.pin.version, commit: pin.pin.commit, sha256: pin.pin.sha256 };
-    if (!current()) return overtaken.get(account)!;
-    const since = connected.get(account);
-    if (since !== undefined && now() - since < ttl) return { state: "available", account, binary, connected_at: since };
-    // The narrowest read the transport has: label ids and names, read-only, one command allowed.
-    let labels: Awaited<ReturnType<GogTransport["execute"]>>;
-    try { labels = await open.execute("gmail.labels.list", {}); }
-    catch { return refusal(account, failed("connected_check")); }
-    if (!labels.ok) return refusal(account, connectedFailure(labels.error));
-    if (!current()) return overtaken.get(account)!;
-    const at = now();
-    connected.set(account, at);
-    return { state: "available", account, binary, connected_at: at };
+    const { record } = read;
+    const known = { ...blank, home, token: { present: true, opens: true }, account: { email: record.account.email, subject: record.account.subject ?? null },
+      scopes: [...record.scopes], connectedAt: record.connectedAt, revoked: session.revoked(record) };
+    if (known.revoked) return { status: { ...known, state: "unavailable", reason: "revoked", detail: DETAILS.revoked }, record };
+    return { status: { ...known, state: "available", reason: null, detail: null }, record };
   }
 
-  async function status(account: string | null | undefined): Promise<GoogleAvailabilityStatus> {
-    const opened = transport(account);
-    // Already a refusal: `transport` overtook any check running for the account.
-    if (!opened.ok) return report(account ?? "", opened.status);
-    const key = account!;
-    let running = inflight.get(key);
-    if (!running) {
-      // Anything the probe's own steps did not catch still answers, and drops a cached success.
-      const started: Promise<GoogleAvailabilityStatus> = probe(key, opened.transport).catch(() => refusal(key, failed("probe")))
-        .finally(() => { if (inflight.get(key) === started) inflight.delete(key); });
-      running = started;
-      inflight.set(key, running);
+  function note(status: GoogleAvailabilityStatus): GoogleAvailabilityStatus {
+    const key = status.state === "available" ? "available" : status.reason!;
+    if (reported !== key) {
+      reported = key;
+      tell(status.state === "available" ? "Google is available on this host." : `Google is unavailable on this host (${status.reason}): ${status.detail}`,
+        { severity: status.state === "available" ? "INFO" : "WARN", state: status.state, reason: status.reason });
     }
-    return report(key, await running);
+    return status;
   }
 
-  return { maskPaths: masks.paths, transport, status };
+  function event(happened: GoogleTokenEvent) {
+    if (happened.kind === "refreshed") { refreshNoted = undefined; return; }
+    if (happened.kind === "revocation_cleared") {
+      tell("The token file holds a new grant; the earlier revocation no longer applies.", { severity: "INFO", state: "available", reason: "revocation_cleared" });
+      reported = undefined;
+      return;
+    }
+    if (happened.kind === "revoked") {
+      tell(`Google is unavailable on this host (revoked): ${DETAILS.revoked}`, { severity: "WARN", state: "unavailable", reason: "revoked" });
+      reported = "revoked";
+      return;
+    }
+    if (happened.kind === "refresh_token_replaced") {
+      tell(happened.saved ? "Google issued a new refresh token; the token file now holds it."
+        : "Google issued a new refresh token, and it could not be written to the token file; the next refresh uses the stored one.",
+      { severity: happened.saved ? "INFO" : "WARN", state: "available", reason: happened.saved ? null : "token_write_failed" });
+      return;
+    }
+    if (refreshNoted === happened.reason) return;
+    refreshNoted = happened.reason;
+    tell(`A Google token refresh failed (${happened.reason}); the next call tries again.`, { severity: "WARN", state: "unavailable", reason: happened.reason });
+  }
+
+  const session = createGoogleTokenSession({
+    load: async () => {
+      const found = await inspect();
+      return found.record ? { ok: true, record: found.record } : { ok: false, reason: found.status.reason ?? "probe_failed" };
+    },
+    save: async record => {
+      const opened = gate();
+      if (!opened.ok) throw new GoogleTokenError(opened.reason);
+      await writeGoogleTokenFile(opened.home, record, opened.key);
+    },
+    ...(options.fetch ? { fetch: options.fetch } : {}),
+    ...(options.now ? { now: options.now } : {}),
+    ...(options.refreshTimeoutMs !== undefined ? { timeoutMs: options.refreshTimeoutMs } : {}),
+    report: event,
+  });
+
+  return {
+    maskPaths: masks.paths,
+    // The session loads first on every call: the home, the key and the token file, as `inspect` reads them.
+    accessToken: signal => session.accessToken(signal),
+    onInvalidToken: signal => session.onInvalidToken(signal),
+    async status() {
+      let status: GoogleAvailabilityStatus;
+      try { status = (await inspect()).status; }
+      catch {
+        status = { state: "unavailable", reason: "probe_failed", detail: PROBE_FAILED, home: { path: env.home ?? null, check: null }, token: null,
+          account: null, scopes: null, connectedAt: null, revoked: session.revoked() };
+      }
+      return note(status);
+    },
+  };
 }

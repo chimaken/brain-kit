@@ -1,13 +1,16 @@
 /**
  * The host's Google credential (#4206; plan docs/plans/google-workspace.md
- * §10, "Hosted: an enforced boundary"): the configuration is read once, the
- * gog home is checked at every use and a home that fails a check makes
- * Google `unavailable` with its reason while the host boots and serves
- * chats; the availability probe combines the pin, the home and whether the
- * account is connected; the home is an exact worker mask from boot; and no
- * Google name reaches a child of the host boundary or a cron job.
+ * §8 and §10, "Hosted: an enforced boundary"): the configuration is read
+ * once; the Google home is checked at every use and a home, key or token
+ * file that fails a check makes Google `unavailable` with its reason while
+ * the host boots and serves chats; the probe reports the home, the token
+ * file, the account's identity, its scopes and revocation; the transport's
+ * access token comes from the encrypted token file and is refreshed in
+ * memory; the home is an exact worker mask from boot; and no Google name
+ * reaches a child of the host boundary or a cron job.
  *
- * Keyless and offline: the fake gog from packages/common/tests/support only.
+ * Keyless and offline: the OAuth token endpoint is a fake `fetch`, and the
+ * MCP server the loopback fake from packages/common/tests/support.
  */
 import { installFixtureNativeStartupViews } from "./helpers/fixture-native-startup.js";
 installFixtureNativeStartupViews();
@@ -18,12 +21,11 @@ import { spawn as spawnChild } from "node:child_process";
 import { chmodSync, closeSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { GOG_ENVIRONMENT_NAMES, type GogTransport } from "@schlessera/brain-common/internal/google-gog";
+import { createGoogleMcpClient } from "@schlessera/brain-common/internal/google-mcp";
+import { GOOGLE_TOKEN_FILE, GoogleTokenError, writeGoogleTokenFile, type GoogleTokenFetch, type GoogleTokenRecord } from "@schlessera/brain-common/internal/google-token";
 import { workerSystemPaths } from "@schlessera/brain-ui-sdk/internal";
 import { createFixtureBrain } from "../../../scripts/captures/core-fixture.js";
-import { GOG_PIN_RETRY_MS } from "../../common/src/google/gog/transport.ts";
-import { failNextRead } from "../../common/tests/support/failing-read.ts";
-import { createFakeGog, type FakeGog, type FakeGogScenario } from "../../common/tests/support/fake-gog.ts";
+import { fakeMcp } from "../../common/tests/support/google-mcp.ts";
 import { createApp } from "../src/app.js";
 import { createStaticBackendRegistry } from "../src/agent/backend.js";
 import { createHostBoundary } from "../src/brain/host-boundary.js";
@@ -31,11 +33,11 @@ import { googleHostEnv, resolveCronConfig, resolveServerConfig, subprocessEnv } 
 import { emitEnvironment } from "../src/cron/emit.js";
 import { createPrincipal } from "../src/db/principals.js";
 import {
-  createGoogleCredential, GOOGLE_CONNECTED_TTL_MS, GOOGLE_UNAVAILABLE_REASONS,
-  type GoogleAvailabilityStatus, type GoogleCredentialOptions, type GoogleUnavailableReason,
+  createGoogleCredential, GOOGLE_UNAVAILABLE_REASONS,
+  type GoogleAvailabilityStatus, type GoogleCredentialOptions, type GoogleCredentialReport, type GoogleUnavailableReason,
 } from "../src/google/credential.js";
 import {
-  BRAIN_GOOGLE_DEFAULT_DIR, checkGoogleHome, cronWorkerMaskPaths, GOG_DEFAULT_DIRS, GOOGLE_DEFAULT_DIRS, googleHomeAreas, googleHomeMask, googleHostLayout, googleTempAreas, googleWorkerMasks, googleWorkerMounts,
+  BRAIN_GOOGLE_DEFAULT_DIR, checkGoogleHome, cronWorkerMaskPaths, GOOGLE_DEFAULT_DIRS, googleHomeAreas, googleHomeMask, googleHostLayout, googleTempAreas, googleWorkerMasks, googleWorkerMounts,
   type GoogleHomeArea, type GoogleHomeCheck, type GoogleHomeCheckOptions, type GoogleHomeLayout, type GoogleHomeMask, type GoogleHomeReason, type GoogleWorkerMasks,
 } from "../src/google/home.js";
 import { serverInstallation } from "../src/brain/host-boundary.js";
@@ -47,49 +49,79 @@ import { makeFakeBackend } from "./helpers/fake-backend.js";
 import { workerCommand } from "../../ui-sdk/src/server/worker-launcher.js";
 
 const ROOT = resolve(import.meta.dir, "../../..");
-const LABELS = JSON.parse(readFileSync(join(ROOT, "packages/common/tests/fixtures/gog/labels-list.json"), "utf8"));
-const PASSWORD = "penelope-weaves-by-day-and-unweaves-by-night";
-const GOOGLE_NAMES = ["BRAIN_UI_GOOGLE_HOME", "BRAIN_UI_GOOGLE_KEYRING_PASSWORD", "BRAIN_GOOGLE_LEDGER", "BRAIN_UI_GOG_PATH", "GOG_HOME", "GOG_ACCESS_TOKEN", "GOG_KEYRING_PASSWORD", "BRAIN_GOOGLE_HOME"] as const;
-const GUARD = /^(?:GIT_CONFIG_(?:COUNT|KEY_\d+|VALUE_\d+)|BRAIN_WORKSPACE_LEASE)$/;
-const leaked = (env: Record<string, string | undefined>) => Object.keys(env).filter(name => /^(GOG_|BRAIN_UI_GOOGLE_|BRAIN_GOOGLE_|BRAIN_UI_GOG_PATH$)/.test(name) || String(env[name]).includes(PASSWORD));
+const KEY = "penelope-weaves-by-day-unweaves-by-night-0123";
+const OTHER_KEY = "antinous-courts-the-queen-of-ithaca-0123456789";
+/** Markers for every secret the credential holds: none may reach a log, a status or a file in clear. */
+const REFRESH = "1//odysseus-refresh-marker-ithaca-loom-0412";
+const SECRET = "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ker-0412";
+const ACCESS = "ya29.odysseus-access-marker-0412";
+const GOOGLE_NAMES = ["BRAIN_UI_GOOGLE_HOME", "BRAIN_UI_GOOGLE_TOKEN_KEY", "BRAIN_GOOGLE_LEDGER", "BRAIN_GOOGLE_HOME", "BRAIN_UI_GOOGLE_ITHACA"] as const;
+const leaked = (env: Record<string, string | undefined>) => Object.keys(env).filter(name => /^(BRAIN_UI_GOOGLE_|BRAIN_GOOGLE_)/.test(name) || String(env[name]).includes(KEY));
 /** The Bun runtime's directory, which every worker binds, and its parent. */
 const RUNTIME = dirname(realpathSync(process.execPath));
 
 const cleanups: Array<() => void | Promise<void>> = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
 
+const record = (overrides: Partial<GoogleTokenRecord> = {}): GoogleTokenRecord => ({
+  version: 1, clientId: "ithaca-client.apps.example.com", clientSecret: SECRET, refreshToken: REFRESH,
+  account: { email: "odysseus@example.com", subject: "110248495921238986420" },
+  scopes: ["https://www.googleapis.com/auth/gmail.readonly"], connectedAt: "2026-07-12T09:00:00.000Z", ...overrides,
+});
+/** What `brain google connect` (#4208) will leave behind: the sealed token file. */
+const connect = (home: string, overrides: Partial<GoogleTokenRecord> = {}, key = KEY) => writeGoogleTokenFile(home, record(overrides), key);
+
+/** A marker and its base64 forms at each byte alignment, standard and URL-safe, and hex. */
+function forms(marker: string): string[] {
+  const found = new Set([marker, Buffer.from(marker).toString("hex")]);
+  for (let shift = 0; shift < 3; shift++) {
+    const core = Buffer.concat([Buffer.alloc(shift), Buffer.from(marker)]).toString("base64").slice(Math.ceil((shift * 4) / 3) + 1, -4);
+    found.add(core); found.add(core.replaceAll("+", "-").replaceAll("/", "_"));
+  }
+  return [...found];
+}
+/** Every secret marker form `text` holds. */
+const secretsIn = (text: string) => [REFRESH, SECRET, ACCESS, KEY].flatMap(marker => forms(marker).filter(form => text.includes(form)).map(form => `${marker.slice(0, 12)}…: ${form.slice(0, 12)}…`));
+const filesIn = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? filesIn(join(dir, entry.name)) : [join(dir, entry.name)]);
+
+/** A fake OAuth token endpoint: each call answers the next scripted response. */
+function endpoint(...answers: (() => Response | Promise<Response>)[]) {
+  const calls: URLSearchParams[] = [];
+  const fetch: GoogleTokenFetch = async (url, init) => {
+    if (url !== "https://oauth2.googleapis.com/token") throw new Error(`unexpected token endpoint ${url}`);
+    calls.push(new URLSearchParams(String(init.body)));
+    const answer = answers.shift();
+    if (!answer) throw new Error("no scripted token answer");
+    return answer();
+  };
+  return { fetch, calls };
+}
+const granted = (token: string, expiresIn = 3599, extra: Record<string, unknown> = {}) => () =>
+  Response.json({ access_token: token, expires_in: expiresIn, scope: "https://www.googleapis.com/auth/gmail.readonly", token_type: "Bearer", ...extra });
+const refused = (error: string, status = 400) => () => Response.json({ error, error_description: "Penelope will not have it" }, { status });
+const signal = () => new AbortController().signal;
+/** The reason a credential call failed with, or "resolved". */
+const failureOf = (pending: Promise<unknown>) => pending.then(() => "resolved", (error: unknown) => error instanceof GoogleTokenError ? error.reason : `threw ${String(error)}`);
+
 /**
  * A layout under the repository's own tmp directory, outside every temp area:
  * a brain, a database directory, a server home bound into workers, a temp
- * area and a good gog home beside them.
+ * area and a good Google home beside them.
  */
 function layout() {
   mkdirSync(join(ROOT, "tmp"), { recursive: true });
   const root = realpathSync(mkdtempSync(join(ROOT, "tmp/odysseus-google-home-")));
-  cleanups.push(() => rmSync(root, { recursive: true, force: true }));
-  const brain = join(root, "brain"), state = join(root, "state"), serverHome = join(root, "server-home"), temp = join(root, "temp"), home = join(root, "gog-home");
+  cleanups.push(() => { try { chmodSync(join(root, "google-home"), 0o700); } catch { /* gone */ } rmSync(root, { recursive: true, force: true }); });
+  const brain = join(root, "brain"), state = join(root, "state"), serverHome = join(root, "server-home"), temp = join(root, "temp"), home = join(root, "google-home");
   for (const path of [brain, state, serverHome, temp]) mkdirSync(path, { recursive: true });
   mkdirSync(home, { mode: 0o700 }); chmodSync(home, 0o700);
   const homeLayout: GoogleHomeLayout = { brainPath: brain, dbPath: join(state, "ui.db"), workerMounts: [serverHome], tempAreas: [temp] };
   return { root, brain, state, serverHome, temp, home, homeLayout };
 }
 
-const env = (home: string | undefined, overrides: Partial<{ password: string | undefined; gogPath: string | undefined }> = {}) =>
-  googleHostEnv("/odysseus/state/ui.db", {
-    ...(home !== undefined ? { BRAIN_UI_GOOGLE_HOME: home } : {}),
-    ...("password" in overrides ? (overrides.password !== undefined ? { BRAIN_UI_GOOGLE_KEYRING_PASSWORD: overrides.password } : {}) : { BRAIN_UI_GOOGLE_KEYRING_PASSWORD: PASSWORD }),
-    ...("gogPath" in overrides ? (overrides.gogPath !== undefined ? { BRAIN_UI_GOG_PATH: overrides.gogPath } : {}) : { BRAIN_UI_GOG_PATH: "/opt/gog/bin/gog" }),
-  });
-
-let accounts = 0;
-/** A fresh alias per credential, so no test shares another's transport concurrency limits. */
-const alias = () => `ithaca-${++accounts}`;
-
-function fakeGog(scenario: FakeGogScenario): FakeGog {
-  const fake = createFakeGog(scenario);
-  cleanups.push(() => fake.dispose());
-  return fake;
-}
+/** The host's Google settings as boot reads them; a null key is none set. */
+const env = (home: string | undefined, key: string | null = KEY) =>
+  googleHostEnv("/odysseus/state/ui.db", { ...(home !== undefined ? { BRAIN_UI_GOOGLE_HOME: home } : {}), ...(key !== null ? { BRAIN_UI_GOOGLE_TOKEN_KEY: key } : {}) });
 
 /** The masks boot lays, the home held open as the app holds it, closed when the test ends. */
 function heldMasks(home: string | undefined, homeLayout: GoogleHomeLayout): GoogleWorkerMasks {
@@ -104,11 +136,14 @@ function heldMask(home: string | undefined, areas: readonly GoogleHomeArea[]): G
   return mask;
 }
 
-function credential(home: string | undefined, homeLayout: GoogleHomeLayout, options: Partial<GoogleCredentialOptions> = {}) {
-  const reports: { message: string; status: GoogleAvailabilityStatus }[] = [];
-  const google = createGoogleCredential({ env: env(home), layout: homeLayout, masks: options.masks ?? heldMasks(home, homeLayout), transport: { retryDelayMs: 0 },
-    report: (message, status) => reports.push({ message, status }), ...options });
-  return { google, reports };
+/** A credential as boot builds one, with a fake token endpoint unless the test brings its own. */
+function credential(home: string | undefined, homeLayout: GoogleHomeLayout, options: Partial<GoogleCredentialOptions> & { key?: string | null } = {}) {
+  const reports: { message: string; report: GoogleCredentialReport }[] = [];
+  const token = endpoint();
+  const { key, ...rest } = options;
+  const google = createGoogleCredential({ env: env(home, key === undefined ? KEY : key), layout: homeLayout, masks: rest.masks ?? heldMasks(home, homeLayout),
+    fetch: token.fetch, report: (message, report) => reports.push({ message, report }), ...rest });
+  return { google, reports, token };
 }
 
 /**
@@ -123,34 +158,37 @@ function systemDescendant(): string {
 
 const reasonOf = (status: GoogleAvailabilityStatus): GoogleUnavailableReason | "available" => {
   // Every unavailable answer names one of the published reasons.
-  if (status.state === "unavailable") expect(GOOGLE_UNAVAILABLE_REASONS, "REASON_IS_PUBLISHED").toContain(status.reason);
-  return status.state === "available" ? "available" : status.reason;
+  if (status.state === "unavailable") expect(GOOGLE_UNAVAILABLE_REASONS, "REASON_IS_PUBLISHED").toContain(status.reason!);
+  return status.state === "available" ? "available" : status.reason!;
 };
 
 describe("google host environment", () => {
-  test("google: the home, binary, ledger and keyring password are read once, with no GOG_* fallback", () => {
-    const source: NodeJS.ProcessEnv = { BRAIN_UI_GOOGLE_HOME: " /srv/ithaca/gog ", BRAIN_UI_GOG_PATH: " /opt/gog/bin/gog ", BRAIN_UI_GOOGLE_KEYRING_PASSWORD: ` ${PASSWORD} `,
-      GOG_HOME: "/srv/suitors/gog", GOG_KEYRING_PASSWORD: "antinous" };
+  test("google: the home, the ledger and the token key are read once at the edge, the key verbatim, and blank values are unset", () => {
+    const source: NodeJS.ProcessEnv = { BRAIN_UI_GOOGLE_HOME: " /srv/ithaca/google ", BRAIN_UI_GOOGLE_TOKEN_KEY: ` ${KEY} `, BRAIN_GOOGLE_HOME: "/srv/ithaca/standalone" };
     const read = googleHostEnv("/srv/ithaca/state/ui.db", source);
-    source.BRAIN_UI_GOOGLE_KEYRING_PASSWORD = "changed-after-boot";
-    expect({ home: read.home, gogPath: read.gogPath, ledgerPath: read.ledgerPath, password: read.keyringPassword() }, "GOOGLE_ENV_READ_ONCE").toEqual({
-      home: "/srv/ithaca/gog", gogPath: "/opt/gog/bin/gog", ledgerPath: "/srv/ithaca/state/ui.db.google-ledger.sqlite", password: ` ${PASSWORD} ` });
-    const fallback = googleHostEnv("/srv/ithaca/state/ui.db", { GOG_HOME: "/srv/suitors/gog", GOG_KEYRING_PASSWORD: "antinous", BRAIN_GOOGLE_LEDGER: " /srv/ithaca/google.sqlite " });
-    expect({ home: fallback.home, password: fallback.keyringPassword(), ledgerPath: fallback.ledgerPath }, "GOOGLE_ENV_NO_GOG_FALLBACK").toEqual({
-      home: undefined, password: undefined, ledgerPath: "/srv/ithaca/google.sqlite" });
-    expect(googleHostEnv("/d/ui.db", { BRAIN_UI_GOOGLE_HOME: "  ", BRAIN_UI_GOOGLE_KEYRING_PASSWORD: "" }).home).toBeUndefined();
+    source.BRAIN_UI_GOOGLE_TOKEN_KEY = "changed-after-boot-changed-after-boot";
+    source.BRAIN_UI_GOOGLE_HOME = "/srv/suitors/google";
+    expect({ home: read.home, ledgerPath: read.ledgerPath, key: read.tokenKey() }, "GOOGLE_ENV_READ_ONCE").toEqual({
+      home: "/srv/ithaca/google", ledgerPath: "/srv/ithaca/state/ui.db.google-ledger.sqlite", key: ` ${KEY} ` });
+    // The standalone CLI's home is not the host's.
+    const standalone = googleHostEnv("/srv/ithaca/state/ui.db", { BRAIN_GOOGLE_HOME: "/srv/ithaca/standalone", BRAIN_GOOGLE_LEDGER: " /srv/ithaca/google.sqlite " });
+    expect({ home: standalone.home, key: standalone.tokenKey(), ledgerPath: standalone.ledgerPath }, "GOOGLE_ENV_NO_FALLBACK").toEqual({
+      home: undefined, key: undefined, ledgerPath: "/srv/ithaca/google.sqlite" });
+    const blank = googleHostEnv("/d/ui.db", { BRAIN_UI_GOOGLE_HOME: "  ", BRAIN_UI_GOOGLE_TOKEN_KEY: "" });
+    expect([blank.home, blank.tokenKey()], "BLANK_IS_UNSET").toEqual([undefined, undefined]);
   });
 
-  test("google: every ui-server subprocess audience drops google names, whatever the operator extra says", () => {
+  test("google: every ui-server subprocess audience drops google names and the token key, whatever the operator extra says", () => {
     const names = [...GOOGLE_NAMES, "CUSTOM_TOKEN"];
     const previous = Object.fromEntries([...names, "BRAIN_UI_SUBPROCESS_ENV_EXTRA"].map(name => [name, process.env[name]]));
     cleanups.push(() => { for (const [name, value] of Object.entries(previous)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } });
-    for (const name of GOOGLE_NAMES) process.env[name] = `${PASSWORD}-${name}`;
+    for (const name of GOOGLE_NAMES) process.env[name] = `${KEY}-${name}`;
     process.env.CUSTOM_TOKEN = "ithaca";
     process.env.BRAIN_UI_SUBPROCESS_ENV_EXTRA = names.join(",");
     for (const audience of ["agent", "cron", "brainCli"] as const) {
       const child = subprocessEnv(audience, {}, names);
       expect(leaked(child), `UI_SERVER_GOOGLE_NAMES_WITHHELD: ${audience}`).toEqual([]);
+      expect(child.BRAIN_UI_GOOGLE_TOKEN_KEY, `UI_SERVER_TOKEN_KEY_WITHHELD: ${audience}`).toBeUndefined();
       expect(child.CUSTOM_TOKEN, `UI_SERVER_ORDINARY_EXTRA_ADMITTED: ${audience}`).toBe("ithaca");
     }
   });
@@ -161,26 +199,26 @@ describe("google home validation", () => {
   type Row = [name: string, home: (f: ReturnType<typeof layout>) => string | undefined, reason: GoogleHomeReason, options?: Pick<GoogleHomeCheckOptions, "hostUid">];
   const rows: Row[] = [
     ["unset", () => undefined, "home_unset"],
-    ["a relative path", () => "gog-home", "home_relative"],
+    ["a relative path", () => "google-home", "home_relative"],
     ["mode 0755", f => { chmodSync(f.home, 0o755); return f.home; }, "home_mode"],
     ["mode 0750", f => { chmodSync(f.home, 0o750); return f.home; }, "home_mode"],
     ["owned by another user", f => f.home, "home_owner", { hostUid: (process.getuid?.() ?? 0) + 1 }],
-    ["inside the brain", f => { const home = join(f.brain, ".gog"); mkdirSync(home, { mode: 0o700 }); return home; }, "home_overlaps_brain"],
+    ["inside the brain", f => { const home = join(f.brain, ".google"); mkdirSync(home, { mode: 0o700 }); return home; }, "home_overlaps_brain"],
     ["holding the brain", f => f.root, "home_overlaps_brain"],
-    ["inside the database directory", f => { const home = join(f.state, "gog"); mkdirSync(home, { mode: 0o700 }); return home; }, "home_overlaps_database"],
-    ["inside a worker mount", f => { const home = join(f.serverHome, ".config/gogcli"); mkdirSync(home, { recursive: true, mode: 0o700 }); chmodSync(home, 0o700); return home; }, "home_overlaps_worker_mount"],
+    ["inside the database directory", f => { const home = join(f.state, "google"); mkdirSync(home, { mode: 0o700 }); return home; }, "home_overlaps_database"],
+    ["inside a worker mount", f => { const home = join(f.serverHome, ".config/google"); mkdirSync(home, { recursive: true, mode: 0o700 }); chmodSync(home, 0o700); return home; }, "home_overlaps_worker_mount"],
     ["holding a worker mount", f => { const home = join(f.root, "outer"); mkdirSync(home, { mode: 0o700 }); return home; }, "home_overlaps_worker_mount"],
     // The default inventory: what a transport worker binds whatever its masks.
-    ["inside a system directory", () => "/usr/share/odysseus-gog-home", "home_overlaps_worker_mount"],
-    ["inside the certificate store a transport binds", () => "/etc/ssl/certs/odysseus-gog-home", "home_overlaps_worker_mount"],
+    ["inside a system directory", () => "/usr/share/odysseus-google-home", "home_overlaps_worker_mount"],
+    ["inside the certificate store a transport binds", () => "/etc/ssl/certs/odysseus-google-home", "home_overlaps_worker_mount"],
     ["holding the Bun runtime", () => dirname(RUNTIME), "home_overlaps_worker_mount"],
     ["under /proc", () => "/proc/self", "home_overlaps_worker_mount"],
     // The server's own installation, which every maintenance worker binds back over any mask.
-    ["inside an installed package directory", () => join(ROOT, "node_modules", "odysseus-gog-home"), "home_overlaps_worker_mount"],
-    ["inside a temp area", f => { const home = join(f.temp, "gog"); mkdirSync(home, { mode: 0o700 }); return home; }, "home_overlaps_temp"],
-    ["a symlink into the brain", f => { const target = join(f.brain, ".gog"); mkdirSync(target, { mode: 0o700 }); symlinkSync(target, join(f.root, "linked")); return join(f.root, "linked"); }, "home_overlaps_brain"],
-    ["a symlink into a temp area", f => { const target = join(f.temp, "gog"); mkdirSync(target, { mode: 0o700 }); symlinkSync(target, join(f.root, "linked")); return join(f.root, "linked"); }, "home_overlaps_temp"],
-    ["through a linked parent into a worker mount", f => { symlinkSync(f.serverHome, join(f.root, "parent")); mkdirSync(join(f.serverHome, "gog"), { mode: 0o700 }); return join(f.root, "parent/gog"); }, "home_overlaps_worker_mount"],
+    ["inside an installed package directory", () => join(ROOT, "node_modules", "odysseus-google-home"), "home_overlaps_worker_mount"],
+    ["inside a temp area", f => { const home = join(f.temp, "google"); mkdirSync(home, { mode: 0o700 }); return home; }, "home_overlaps_temp"],
+    ["a symlink into the brain", f => { const target = join(f.brain, ".google"); mkdirSync(target, { mode: 0o700 }); symlinkSync(target, join(f.root, "linked")); return join(f.root, "linked"); }, "home_overlaps_brain"],
+    ["a symlink into a temp area", f => { const target = join(f.temp, "google"); mkdirSync(target, { mode: 0o700 }); symlinkSync(target, join(f.root, "linked")); return join(f.root, "linked"); }, "home_overlaps_temp"],
+    ["through a linked parent into a worker mount", f => { symlinkSync(f.serverHome, join(f.root, "parent")); mkdirSync(join(f.serverHome, "google"), { mode: 0o700 }); return join(f.root, "parent/google"); }, "home_overlaps_worker_mount"],
     ["missing", f => join(f.root, "absent"), "home_missing"],
     ["a file", f => { writeFileSync(join(f.root, "file"), "Argos"); return join(f.root, "file"); }, "home_not_directory"],
   ];
@@ -202,12 +240,12 @@ describe("google home validation", () => {
     if (!check.ok && home) expect(check.detail).not.toContain(f.root);
     // An overlap means a worker may already hold the token: the detail says so.
     if (!check.ok && check.reason.startsWith("home_overlaps_")) expect(check.detail, "OVERLAP_TOKEN_EXPOSED").toContain("treat any token stored there as exposed");
-    // Through the probe: the same reason, and gog never runs.
-    const fake = fakeGog({ "gmail.labels.list": { stdout: LABELS } });
-    const { google } = credential(home, f.homeLayout, { binary: fake.binary, ...(row[3] ?? {}) });
-    const status = await google.status(alias());
-    expect(status, `PROBE_UNAVAILABLE: ${row[0]}`).toMatchObject({ state: "unavailable", reason: row[2] });
-    expect(fake.calls(), `NO_GOG_FOR_A_REFUSED_HOME: ${row[0]}`).toEqual([]);
+    // Through the probe and the transport's token: the same reason, no token file read and Google never asked.
+    const { google, token } = credential(home, f.homeLayout, { ...(row[3] ?? {}) });
+    const status = await google.status();
+    expect(status, `PROBE_UNAVAILABLE: ${row[0]}`).toMatchObject({ state: "unavailable", reason: row[2], home: { check: row[2] === "home_unset" ? null : row[2] }, token: null });
+    expect(await failureOf(google.accessToken(signal())), `NO_TOKEN_FOR_A_REFUSED_HOME: ${row[0]}`).toBe(row[2]);
+    expect(token.calls, `NO_REFRESH_FOR_A_REFUSED_HOME: ${row[0]}`).toEqual([]);
   });
 
   test("google: a good home passes with its links resolved, and a home that moved after boot is refused", () => {
@@ -230,33 +268,38 @@ describe("google home validation", () => {
     expect(mask, "NO_MASK_FOR_A_MISSING_HOME").toEqual({ path: null, absentAtBoot: true });
     expect(checkGoogleHome(later, areas, { mask }), "MISSING_HOME_SAYS_CREATE_BEFORE_START").toMatchObject({ ok: false, reason: "home_missing",
       detail: expect.stringContaining("exists when the server starts") });
-    // Built while the home is missing, as at boot; then the operator creates it right.
-    const fake = fakeGog({ "gmail.labels.list": { stdout: LABELS } });
-    const { google } = credential(later, f.homeLayout, { binary: fake.binary });
+    // Built while the home is missing, as at boot; then the operator creates it right and connects.
+    const { google, token } = credential(later, f.homeLayout);
     expect(google.maskPaths, "NOTHING_MASKED_FOR_A_MISSING_HOME").toEqual([]);
     mkdirSync(later, { mode: 0o700 }); chmodSync(later, 0o700);
+    await connect(later);
     expect(checkGoogleHome(later, areas, { mask }), "CREATED_HOME_REFUSED").toMatchObject({ ok: false, reason: "home_created_after_boot",
       detail: expect.stringContaining("did not exist when the server started") });
     for (let call = 0; call < 2; call++) {
-      expect(await google.status(alias()), `CREATED_HOME_UNAVAILABLE_UNTIL_RESTART: ${call}`).toMatchObject({ state: "unavailable", reason: "home_created_after_boot" });
+      expect(await google.status(), `CREATED_HOME_UNAVAILABLE_UNTIL_RESTART: ${call}`).toMatchObject({ state: "unavailable", reason: "home_created_after_boot", token: null });
     }
-    expect(fake.calls(), "NO_GOG_FOR_A_HOME_CREATED_AFTER_BOOT").toEqual([]);
+    expect(await failureOf(google.accessToken(signal())), "NO_TOKEN_FROM_A_HOME_CREATED_AFTER_BOOT").toBe("home_created_after_boot");
+    expect(token.calls, "NO_REFRESH_FOR_A_HOME_CREATED_AFTER_BOOT").toEqual([]);
     // A restart lays the mask, and the same home is available.
-    const restarted = credential(later, f.homeLayout, { binary: fake.binary }).google;
+    const restarted = credential(later, f.homeLayout).google;
     expect(restarted.maskPaths, "RESTART_MASKS_IT").toEqual([later]);
-    expect(reasonOf(await restarted.status(alias())), "AVAILABLE_AFTER_A_RESTART").toBe("available");
+    expect(reasonOf(await restarted.status()), "AVAILABLE_AFTER_A_RESTART").toBe("available");
   });
 
   test("google: a home replaced after boot is refused until a restart, though it has the same path, mode and owner", async () => {
     const f = layout();
-    const fake = fakeGog({ "gmail.labels.list": { stdout: LABELS } });
-    const account = alias();
-    const { google } = credential(f.home, f.homeLayout, { binary: fake.binary });
-    expect(reasonOf(await google.status(account))).toBe("available");
+    await connect(f.home);
+    const token = endpoint(granted(ACCESS));
+    const { google } = credential(f.home, f.homeLayout, { fetch: token.fetch });
+    expect(reasonOf(await google.status())).toBe("available");
+    expect(await google.accessToken(signal()), "TOKEN_BEFORE_THE_REPLACEMENT").toBe(ACCESS);
     rmSync(f.home, { recursive: true }); mkdirSync(f.home, { mode: 0o700 }); chmodSync(f.home, 0o700);
-    expect(await google.status(account), "REPLACED_HOME_REFUSED").toMatchObject({ state: "unavailable", reason: "home_created_after_boot",
+    await connect(f.home);
+    expect(await google.status(), "REPLACED_HOME_REFUSED").toMatchObject({ state: "unavailable", reason: "home_created_after_boot",
       detail: expect.stringContaining("was replaced after the server started") });
-    expect(fake.calls(), "NO_GOG_FOR_A_REPLACED_HOME").toHaveLength(1);
+    // Not even the token already held in memory is handed out.
+    expect(await failureOf(google.accessToken(signal())), "NO_CACHED_TOKEN_FROM_A_REPLACED_HOME").toBe("home_created_after_boot");
+    expect(token.calls, "NO_REFRESH_FOR_A_REPLACED_HOME").toHaveLength(1);
   });
 
   test("google: the directory boot held open tells a replacement from a repair, without a restart", () => {
@@ -289,15 +332,15 @@ describe("google home validation", () => {
 
   test("google: a home the server cannot read at boot (mode 0000) is held, and a repaired mode clears without a restart", async () => {
     const f = layout();
+    await connect(f.home);
     chmodSync(f.home, 0o000);
     cleanups.push(() => { try { chmodSync(f.home, 0o700); } catch { /* removed already */ } });
     // Boot, as the app does it: the masks hold the home open, then the credential checks it at every use.
     const masks = heldMasks(f.home, f.homeLayout);
-    const fake = fakeGog({ "gmail.labels.list": { stdout: LABELS } });
-    const { google } = credential(f.home, f.homeLayout, { binary: fake.binary, masks });
-    expect(reasonOf(await google.status(alias())), "UNREADABLE_HOME_REFUSED_FOR_ITS_MODE").toBe("home_mode");
+    const { google } = credential(f.home, f.homeLayout, { masks });
+    expect(reasonOf(await google.status()), "UNREADABLE_HOME_REFUSED_FOR_ITS_MODE").toBe("home_mode");
     chmodSync(f.home, 0o700);
-    expect(reasonOf(await google.status(alias())), "UNREADABLE_AT_BOOT_REPAIR_CLEARS").toBe("available");
+    expect(reasonOf(await google.status()), "UNREADABLE_AT_BOOT_REPAIR_CLEARS").toBe("available");
     const descriptor = masks.home.descriptor;
     if (typeof descriptor !== "number") throw new Error("UNREADABLE_HOME_HELD");
     expect(`${fstatSync(descriptor).dev}:${fstatSync(descriptor).ino}`, "HELD_DESCRIPTOR_IS_THE_HOME").toBe(`${lstatSync(f.home).dev}:${lstatSync(f.home).ino}`);
@@ -356,7 +399,7 @@ describe("google home validation", () => {
   test("google: the default temp areas and worker mounts", () => {
     expect(googleTempAreas(), "GOOGLE_TEMP_AREAS").toEqual(expect.arrayContaining([tmpdir(), "/tmp", "/var/tmp", "/dev/shm"]));
     const f = layout();
-    const inTemp = mkdtempSync(join(tmpdir(), "odysseus-gog-home-")); chmodSync(inTemp, 0o700);
+    const inTemp = mkdtempSync(join(tmpdir(), "odysseus-google-home-")); chmodSync(inTemp, 0o700);
     cleanups.push(() => rmSync(inTemp, { recursive: true, force: true }));
     const defaults = googleHomeAreas({ brainPath: f.brain });
     expect(checkGoogleHome(inTemp, defaults, { mask: heldMask(inTemp, defaults) }), "DEFAULT_TEMP_REFUSED").toMatchObject({ ok: false, reason: "home_overlaps_temp" });
@@ -422,7 +465,7 @@ describe("google home validation", () => {
     chmodSync(f.home, 0o755);
     expect(googleHomeMask(f.home, areas).path, "MASK_FOR_A_WRONG_MODE_HOME").toBe(f.home);
     // Strictly inside the server's HOME, the database directory or another temp area: refused by its check, and covered.
-    const inHome = join(f.serverHome, "gog"), inDatabase = join(f.state, "gog"), inTemp = join(f.temp, "gog");
+    const inHome = join(f.serverHome, "google"), inDatabase = join(f.state, "google"), inTemp = join(f.temp, "google");
     for (const path of [inHome, inDatabase, inTemp]) mkdirSync(path, { mode: 0o700 });
     expect(googleHomeMask(inHome, areas).path, "MASK_INSIDE_THE_SERVER_HOME").toBe(inHome);
     expect(googleHomeMask(inDatabase, areas).path, "MASK_INSIDE_THE_DATABASE_DIRECTORY").toBe(inDatabase);
@@ -447,360 +490,210 @@ describe("google home validation", () => {
     expect(googleHomeMask(f.state, areas), "NO_MASK_AT_THE_DATABASE_DIRECTORY").toEqual({ path: null });
     // Below a root every worker replaces with its own: in no worker's view, and a mask under /proc breaks every launch.
     // (/proc and /dev are worker mounts too; /tmp, a temp area elsewhere, is not one in this layout.)
-    const inTmp = mkdtempSync("/tmp/odysseus-gog-home-"); cleanups.push(() => rmSync(inTmp, { recursive: true, force: true }));
+    const inTmp = mkdtempSync("/tmp/odysseus-google-home-"); cleanups.push(() => rmSync(inTmp, { recursive: true, force: true }));
     expect(googleHomeMask(inTmp, areas), "NO_MASK_UNDER_TMP").toEqual({ path: null });
     expect(googleHomeMask("/proc/self", areas), "NO_MASK_UNDER_PROC").toEqual({ path: null });
     expect(googleHomeMask("/dev/shm", areas), "NO_MASK_UNDER_DEV").toEqual({ path: null });
     // The brain, either way round.
-    mkdirSync(join(f.brain, ".gog"));
-    expect(googleHomeMask(join(f.brain, ".gog"), areas), "NO_MASK_INSIDE_THE_BRAIN").toEqual({ path: null });
+    mkdirSync(join(f.brain, ".google"));
+    expect(googleHomeMask(join(f.brain, ".google"), areas), "NO_MASK_INSIDE_THE_BRAIN").toEqual({ path: null });
     expect(googleHomeMask(f.root, areas), "NO_MASK_HOLDING_THE_BRAIN").toEqual({ path: null });
     expect(googleHomeMask(undefined, areas)).toEqual({ path: null });
-    expect(googleHomeMask("gog-home", areas)).toEqual({ path: null });
+    expect(googleHomeMask("google-home", areas)).toEqual({ path: null });
   });
 
-  test("google: the default homes under the server's HOME are masked where they are, alongside the configured home", () => {
-    const f = layout();
-    const homeLayout = { ...f.homeLayout, serverHome: f.serverHome };
-    expect(GOG_DEFAULT_DIRS, "GOG_DEFAULT_DIRS").toEqual([".config/gogcli", ".local/share/gogcli", ".local/state/gogcli", ".cache/gogcli"]);
-    expect(GOOGLE_DEFAULT_DIRS, "GOOGLE_DEFAULT_DIRS_ADD_THE_STANDALONE_HOME").toEqual([...GOG_DEFAULT_DIRS, ".local/share/brain/google"]);
-    expect(googleWorkerMasks(f.home, homeLayout).paths, "NO_DEFAULT_HOME_NO_MASK").toEqual([f.home]);
-    // gog's configuration and its data, where the keyring and OAuth client live.
-    const [config, data] = [join(f.serverHome, ".config/gogcli"), join(f.serverHome, ".local/share/gogcli")];
-    for (const path of [config, data]) mkdirSync(path, { recursive: true, mode: 0o700 });
-    const masks = googleWorkerMasks(f.home, homeLayout);
-    expect(masks.paths, "DEFAULT_DIRECTORIES_MASKED").toEqual([f.home, config, data]);
-    expect(masks.home.path, "CONFIGURED_HOME_MASKED").toBe(f.home);
-    // Configured as the home itself: refused, and still covered.
-    expect(googleWorkerMasks(config, homeLayout).paths, "REFUSED_DEFAULT_HOME_STILL_MASKED").toEqual([config, data]);
-    // Linked into the brain, a mask would refuse every launch: none for it.
-    rmSync(config, { recursive: true });
-    const intoBrain = join(f.brain, "gogcli"); mkdirSync(intoBrain);
-    symlinkSync(intoBrain, config);
-    expect(googleWorkerMasks(f.home, homeLayout).paths, "NO_DEFAULT_MASK_INTO_THE_BRAIN").toEqual([f.home, data]);
-    rmSync(config); mkdirSync(config, { mode: 0o700 });
-    // A brain that is the server's HOME, or lies inside it, holds its gog defaults: a mask there would refuse every launch.
-    expect(googleWorkerMasks(undefined, { ...homeLayout, brainPath: f.serverHome }).paths, "NO_DEFAULT_MASK_IN_A_BRAIN_AT_HOME").toEqual([]);
-    expect(googleWorkerMasks(undefined, { ...homeLayout, brainPath: join(f.serverHome, ".local") }).paths, "NO_DEFAULT_MASK_IN_A_BRAIN_INSIDE_HOME").toEqual([config]);
-    expect(googleWorkerMasks(undefined, f.homeLayout).paths).toEqual([]);
-  });
-
-  test("google: the standalone default home is masked, and a default home linked elsewhere masks the directory it names", () => {
+  test("google: the standalone default home under the server's HOME is masked where it is, and one linked elsewhere masks the directory it names", () => {
     const f = layout();
     const homeLayout = { ...f.homeLayout, serverHome: f.serverHome, workerMounts: googleWorkerMounts(f.serverHome) };
+    expect(GOOGLE_DEFAULT_DIRS, "GOOGLE_DEFAULT_DIRS_ARE_THE_STANDALONE_HOME").toEqual([".local/share/brain/google"]);
+    expect(googleWorkerMasks(f.home, { ...f.homeLayout, serverHome: f.serverHome }).paths, "NO_DEFAULT_HOME_NO_MASK").toEqual([f.home]);
+    // gog's old directories are nothing to this host any more: no mask for them.
+    for (const old of [".config/gogcli", ".local/share/gogcli"]) mkdirSync(join(f.serverHome, old), { recursive: true, mode: 0o700 });
+    expect(googleWorkerMasks(f.home, { ...f.homeLayout, serverHome: f.serverHome }).paths, "NO_GOG_DEFAULT_MASKED").toEqual([f.home]);
     // `brain google`'s own default, as it resolves under HOME.
     const standalone = join(f.serverHome, BRAIN_GOOGLE_DEFAULT_DIR);
     mkdirSync(standalone, { recursive: true, mode: 0o700 });
+    expect(googleWorkerMasks(f.home, { ...f.homeLayout, serverHome: f.serverHome }).paths, "STANDALONE_DEFAULT_MASKED_BESIDE_THE_HOME").toEqual([f.home, standalone]);
     expect(googleWorkerMasks(undefined, homeLayout).paths, "STANDALONE_DEFAULT_MASKED").toEqual([standalone]);
-    // gog's configuration linked to a directory outside HOME: the target is what gog opens, and root-bound workers see it.
-    const target = join(f.root, "ithaca-default-gog"); mkdirSync(target, { mode: 0o700 });
-    mkdirSync(join(f.serverHome, ".config"), { recursive: true });
-    symlinkSync(target, join(f.serverHome, ".config/gogcli"));
-    expect(googleWorkerMasks(undefined, homeLayout).paths, "LINKED_DEFAULT_TARGET_MASKED_OUTSIDE_HOME").toEqual([target, standalone]);
+    // Configured as the home itself: refused, and still covered.
+    expect(googleWorkerMasks(standalone, homeLayout).paths, "REFUSED_DEFAULT_HOME_STILL_MASKED").toEqual([standalone]);
+    // Linked to a directory outside HOME: the target is what `brain google` opens, and root-bound workers see it.
+    rmSync(standalone, { recursive: true });
+    const target = join(f.root, "ithaca-standalone"); mkdirSync(target, { mode: 0o700 });
+    symlinkSync(target, standalone);
+    expect(googleWorkerMasks(undefined, homeLayout).paths, "LINKED_DEFAULT_TARGET_MASKED_OUTSIDE_HOME").toEqual([target]);
     // A target where no mask is safe gets none: inside a system directory, or the brain.
-    rmSync(join(f.serverHome, ".config/gogcli"));
-    symlinkSync(systemDescendant(), join(f.serverHome, ".config/gogcli"));
-    expect(googleWorkerMasks(undefined, homeLayout).paths, "NO_DEFAULT_MASK_INTO_A_SYSTEM_DIRECTORY").toEqual([standalone]);
-    rmSync(join(f.serverHome, ".config/gogcli"));
-    symlinkSync(f.brain, join(f.serverHome, ".config/gogcli"));
-    expect(googleWorkerMasks(undefined, homeLayout).paths, "NO_DEFAULT_MASK_INTO_THE_BRAIN").toEqual([standalone]);
+    rmSync(standalone); symlinkSync(systemDescendant(), standalone);
+    expect(googleWorkerMasks(undefined, homeLayout).paths, "NO_DEFAULT_MASK_INTO_A_SYSTEM_DIRECTORY").toEqual([]);
+    rmSync(standalone); symlinkSync(f.brain, standalone);
+    expect(googleWorkerMasks(undefined, homeLayout).paths, "NO_DEFAULT_MASK_INTO_THE_BRAIN").toEqual([]);
+    // A brain that is the server's HOME, or holds the default, has it inside: a mask there would refuse every launch.
+    rmSync(standalone); mkdirSync(standalone, { mode: 0o700 });
+    expect(googleWorkerMasks(undefined, { ...homeLayout, brainPath: f.serverHome }).paths, "NO_DEFAULT_MASK_IN_A_BRAIN_AT_HOME").toEqual([]);
+    expect(googleWorkerMasks(undefined, { ...homeLayout, brainPath: join(f.serverHome, ".local") }).paths, "NO_DEFAULT_MASK_IN_A_BRAIN_HOLDING_IT").toEqual([]);
+    expect(googleWorkerMasks(undefined, f.homeLayout).paths, "NO_SERVER_HOME_NO_DEFAULT_MASK").toEqual([]);
   });
 });
 
 describe("google availability probe", () => {
-  test("google: configuration rows each answer unavailable with their own reason, and run no gog", async () => {
+  test("google: configuration and token-file rows each answer unavailable with their own reason, never a throw, and never ask Google", async () => {
     const f = layout();
-    const fake = fakeGog({ "gmail.labels.list": { stdout: LABELS } });
-    const rows: [string, GoogleCredentialOptions["env"], string | null, GoogleUnavailableReason][] = [
-      ["no keyring password", env(f.home, { password: undefined }), alias(), "keyring_password_unset"],
-      ["no gog path", env(f.home, { gogPath: undefined }), alias(), "gog_path_unset"],
-      ["no account", env(f.home), null, "account_unset"],
-      ["an address for an account", env(f.home), "penelope@example.com", "account_invalid"],
-      ["gog's own auto account", env(f.home), "auto", "account_invalid"],
+    await connect(f.home);
+    const sealed = JSON.parse(readFileSync(join(f.home, GOOGLE_TOKEN_FILE), "utf8"));
+    type Row = [name: string, prepare: () => void, options: { key?: string | null }, reason: GoogleUnavailableReason, token: GoogleAvailabilityStatus["token"]];
+    const write = (text: string) => () => writeFileSync(join(f.home, GOOGLE_TOKEN_FILE), text, { mode: 0o600 });
+    const flip = (value: string) => { const bytes = Buffer.from(value, "base64"); bytes[0]! ^= 1; return bytes.toString("base64"); };
+    const rows: Row[] = [
+      ["no key", () => {}, { key: null }, "token_key_unset", null],
+      ["a short key", () => {}, { key: "odysseus-short-key" }, "token_key_short", null],
+      ["a wrong key", () => {}, { key: OTHER_KEY }, "token_key_mismatch", { present: true, opens: false }],
+      ["a changed byte", write(JSON.stringify({ ...sealed, ct: flip(sealed.ct) })), {}, "token_key_mismatch", { present: true, opens: false }],
+      ["a newer envelope", write(JSON.stringify({ ...sealed, v: 2 })), {}, "token_unsupported", { present: true, opens: false }],
+      ["not a token file", write("Odysseus was here"), {}, "token_malformed", { present: true, opens: false }],
+      ["no token file", () => rmSync(join(f.home, GOOGLE_TOKEN_FILE), { force: true }), {}, "token_missing", { present: false, opens: false }],
     ];
-    for (const [name, google, account, reason] of rows) {
-      const probe = createGoogleCredential({ env: google, layout: f.homeLayout, masks: heldMasks(f.home, f.homeLayout), ...(name === "no gog path" ? {} : { binary: fake.binary }) });
-      // The probe answers; it never throws, whatever the configuration lacks.
-      const got: string = await probe.status(account).then(reasonOf, (error: unknown) => `threw: ${String(error)}`);
-      expect(got, `CONFIGURATION: ${name}`).toBe(reason);
+    for (const [name, prepare, options, reason, token] of rows) {
+      prepare();
+      const { google, token: google_, reports } = credential(f.home, f.homeLayout, options);
+      const status = await google.status().then(value => value, (error: unknown) => ({ threw: String(error) }));
+      expect(status, `TOKEN_ROW: ${name}`).toEqual({ state: "unavailable", reason, detail: expect.any(String), home: { path: f.home, check: "ok" }, token,
+        account: null, scopes: null, connectedAt: null, revoked: false });
+      expect(await failureOf(google.accessToken(signal())), `NO_ACCESS_TOKEN: ${name}`).toBe(reason);
+      expect(google_.calls, `NO_REFRESH: ${name}`).toEqual([]);
+      expect(reports.map(line => line.report), `REASON_LOGGED: ${name}`).toEqual([{ severity: "WARN", state: "unavailable", reason }]);
     }
-    expect(fake.calls(), "NO_GOG_FOR_CONFIGURATION").toEqual([]);
+    expect(await credential(f.home, f.homeLayout, { key: null }).google.status(), "KEY_DETAIL_SAYS_HOW").toMatchObject({ detail: expect.stringContaining("openssl rand -base64 32") });
   });
 
-  test("google: a good home, the binary and a connected account are available, through one read-only labels call", async () => {
+  test("google: a good home with a token file is available, and reports the home, the token file, the identity and the scopes, never a secret", async () => {
     const f = layout();
-    const fake = fakeGog({ "gmail.labels.list": { stdout: LABELS } });
-    let clock = 1_000_000;
-    const account = alias();
-    const { google, reports } = credential(f.home, f.homeLayout, { binary: fake.binary, now: () => clock });
-    const status = await google.status(account);
-    expect(status, "GOOGLE_AVAILABLE").toEqual({ state: "available", account, binary: { kind: "fake" }, connected_at: 1_000_000 });
-    const [call, ...more] = fake.calls();
-    expect(more, "ONE_CONNECTED_CHECK").toEqual([]);
-    expect(call!.command, "CONNECTED_CHECK_IS_LABELS_LIST").toBe("gmail.labels.list");
-    expect(call!.argv, "CONNECTED_CHECK_DISCIPLINE").toEqual(expect.arrayContaining(["--readonly", "--gmail-no-send", "--enable-commands-exact=gmail.labels.list", `--account=${account}`]));
-    // The offline test guard adds its own Git policy, workspace lease and, to a child that is not Bun, a BUN_OPTIONS of exactly `--no-env-file` (scripts/test-network-guard.ts).
-    expect(call!.env_names.filter(name => !GUARD.test(name) && !(name === "BUN_OPTIONS" && call!.bun_options === "--no-env-file")).sort(), "GOG_ENVIRONMENT_IS_THE_ALLOW_LIST").toEqual([...GOG_ENVIRONMENT_NAMES].sort());
-    // Within the window the probe checks the home and the pin, not Google; after it, Google again.
-    clock += 60_000;
-    expect(reasonOf(await google.status(account))).toBe("available");
-    expect(fake.calls(), "CONNECTED_CHECK_CACHED").toHaveLength(1);
-    clock += GOOGLE_CONNECTED_TTL_MS;
-    expect(reasonOf(await google.status(account))).toBe("available");
-    expect(fake.calls(), "CONNECTED_CHECK_EXPIRES").toHaveLength(2);
-    expect(reports.map(report => report.status.state), "REPORTED_ONCE_PER_CHANGE").toEqual(["available"]);
+    await connect(f.home);
+    const { google, reports } = credential(f.home, f.homeLayout);
+    const status = await google.status();
+    expect(status, "GOOGLE_AVAILABLE").toEqual({ state: "available", reason: null, detail: null, home: { path: f.home, check: "ok" }, token: { present: true, opens: true },
+      account: { email: "odysseus@example.com", subject: "110248495921238986420" }, scopes: ["https://www.googleapis.com/auth/gmail.readonly"],
+      connectedAt: "2026-07-12T09:00:00.000Z", revoked: false });
+    expect(secretsIn(JSON.stringify(status) + JSON.stringify(reports)), "STATUS_AND_LOG_HOLD_NO_SECRET").toEqual([]);
+    expect(reports, "AVAILABILITY_LOGGED_ONCE").toEqual([{ message: "Google is available on this host.", report: { severity: "INFO", state: "available", reason: null } }]);
+    await google.status();
+    expect(reports, "UNCHANGED_AVAILABILITY_NOT_LOGGED_AGAIN").toHaveLength(1);
+    // The control: the scan finds what it looks for.
+    expect(secretsIn(JSON.stringify(record())).length, "SECRET_SCAN_CONTROL").toBeGreaterThan(0);
   });
 
-  test("google: the account's transport opens only on a good home, with the home resolved at boot as its mask", () => {
+  test("google: the transport gets an access token on each request, refreshed only when needed, and a 401 with invalid_token refreshes and retries once", async () => {
     const f = layout();
-    const link = join(f.root, "linked-home"); symlinkSync(f.home, link);
-    const fake = fakeGog({ "gmail.labels.list": { stdout: LABELS } });
-    const { google } = credential(link, f.homeLayout, { binary: fake.binary });
-    expect(google.maskPaths, "CREDENTIAL_MASKS_THE_RESOLVED_HOME").toEqual([f.home]);
-    expect(google.transport(alias()).ok, "TRANSPORT_OPENS_ON_A_GOOD_HOME").toBe(true);
+    await connect(f.home);
+    const token = endpoint(granted("ya29.odysseus-1"), granted("ya29.odysseus-2"));
+    const { google } = credential(f.home, f.homeLayout, { fetch: token.fetch });
+    const fake = fakeMcp({ steps: { list_labels: [{}, { status: 401 }] } });
+    cleanups.push(() => fake.stop());
+    const client = createGoogleMcpClient({ server: "gmail", account: "odysseus@example.com", fetch: fake.fetch, accessToken: google.accessToken, onInvalidToken: google.onInvalidToken });
+    expect((await client.execute("gmail.labels.list", {})).ok, "FIRST_READ").toBe(true);
+    expect((await client.execute("gmail.labels.list", {})).ok, "READ_AFTER_A_401").toBe(true);
+    expect(fake.requests.map(request => request.headers.get("authorization")), "BEARER_ON_EACH_REQUEST").toEqual([
+      "Bearer ya29.odysseus-1", "Bearer ya29.odysseus-1", "Bearer ya29.odysseus-1", "Bearer ya29.odysseus-2"]);
+    expect(token.calls.map(form => Object.fromEntries(form)), "STORED_REFRESH_TOKEN_SENT_EACH_TIME").toEqual(Array(2).fill({
+      grant_type: "refresh_token", client_id: "ithaca-client.apps.example.com", client_secret: SECRET, refresh_token: REFRESH }));
+    expect(await google.status(), "A_401_ALONE_DOES_NOT_RESTRICT").toMatchObject({ state: "available", revoked: false });
+  });
+
+  test("google: a refresh Google refuses as revoked restricts the account: the probe reports it, and no later call contacts Google", async () => {
+    const f = layout();
+    await connect(f.home);
+    const token = endpoint(granted("ya29.odysseus-1"), refused("invalid_grant"));
+    const { google, reports } = credential(f.home, f.homeLayout, { fetch: token.fetch });
+    const fake = fakeMcp({ steps: { list_labels: [{ status: 401 }] } });
+    cleanups.push(() => fake.stop());
+    const client = createGoogleMcpClient({ server: "gmail", account: "odysseus@example.com", fetch: fake.fetch, accessToken: google.accessToken, onInvalidToken: google.onInvalidToken });
+    expect(await client.execute("gmail.labels.list", {}), "REVOKED_AFTER_A_REFUSED_REFRESH").toEqual({ ok: false, error: expect.objectContaining({ code: "unavailable", reason: "revoked" }) });
+    expect(await google.status(), "PROBE_REPORTS_REVOKED").toEqual({ state: "unavailable", reason: "revoked", detail: expect.stringContaining("revoked"),
+      home: { path: f.home, check: "ok" }, token: { present: true, opens: true }, account: { email: "odysseus@example.com", subject: "110248495921238986420" },
+      scopes: ["https://www.googleapis.com/auth/gmail.readonly"], connectedAt: "2026-07-12T09:00:00.000Z", revoked: true });
+    const requests = fake.requests.length;
+    expect(await failureOf(google.accessToken(signal())), "LATER_TOKEN_REFUSED").toBe("revoked");
+    expect(await google.onInvalidToken(signal()), "LATER_INVALID_TOKEN_IS_REVOKED").toBe(true);
+    expect((await client.execute("gmail.labels.list", {})).ok, "LATER_READ_REFUSED").toBe(false);
+    expect([token.calls.length, fake.requests.length], "NOTHING_SENT_AFTER_REVOCATION").toEqual([2, requests]);
+    expect(reports.filter(line => line.report.reason === "revoked").map(line => line.report.severity), "REVOCATION_LOGGED_ONCE").toEqual(["WARN"]);
+    expect(secretsIn(JSON.stringify(reports)), "LOG_HOLDS_NO_SECRET").toEqual([]);
+  });
+
+  test("google: a reconnect to another account clears the revocation, and the probe and the transport follow the new grant at once; a disconnect fails the next call", async () => {
+    const f = layout();
+    await connect(f.home);
+    const token = endpoint(granted("ya29.odysseus"), refused("invalid_grant"), granted("ya29.telemachus"));
+    const { google, reports } = credential(f.home, f.homeLayout, { fetch: token.fetch });
+    expect(await google.accessToken(signal()), "FIRST_ACCOUNT").toBe("ya29.odysseus");
+    expect(await google.onInvalidToken(signal()), "REVOKED").toBe(true);
+    expect(await google.status(), "REVOKED_REPORTED").toMatchObject({ state: "unavailable", reason: "revoked", revoked: true, account: { email: "odysseus@example.com" } });
+    // Reconnected from the host's shell: another account's grant in the same home.
+    const telemachus = { refreshToken: "1//telemachus-refresh-marker-pylos-0412", account: { email: "telemachus@example.com", subject: "110248495921238986421" } };
+    await connect(f.home, telemachus);
+    expect(await google.status(), "PROBE_SEES_THE_NEW_GRANT").toMatchObject({ state: "available", reason: null, revoked: false, account: { email: "telemachus@example.com" } });
+    expect(await google.accessToken(signal()), "TRANSPORT_USES_THE_NEW_GRANT").toBe("ya29.telemachus");
+    expect(token.calls.map(form => form.get("refresh_token")), "EACH_REFRESH_ITS_OWN_GRANT").toEqual([REFRESH, REFRESH, telemachus.refreshToken]);
+    expect(reports.map(line => line.report.reason), "REVOCATION_AND_ITS_CLEARING_LOGGED").toEqual(expect.arrayContaining(["revoked", "revocation_cleared"]));
+    expect(secretsIn(JSON.stringify(reports)), "LOG_HOLDS_NO_SECRET").toEqual([]);
+    expect(JSON.stringify(reports), "NEW_GRANT_NOT_LOGGED").not.toContain("telemachus-refresh-marker");
+    // Disconnected (#5124 deletes the token file): the cached token is not handed out.
+    rmSync(join(f.home, GOOGLE_TOKEN_FILE));
+    expect(await failureOf(google.accessToken(signal())), "DISCONNECT_FAILS_THE_NEXT_CALL").toBe("token_missing");
+    expect(await google.status(), "DISCONNECT_PROBED").toMatchObject({ state: "unavailable", reason: "token_missing", token: { present: false, opens: false } });
+    expect(token.calls, "NO_REFRESH_AFTER_DISCONNECT").toHaveLength(3);
+  });
+
+  test("google: a transient or other OAuth failure fails only that call and records nothing; the next call tries again", async () => {
+    const f = layout();
+    await connect(f.home);
+    const token = endpoint(() => new Response(null, { status: 503 }), refused("invalid_client", 401), granted("ya29.odysseus-1"));
+    const { google, reports } = credential(f.home, f.homeLayout, { fetch: token.fetch });
+    expect(await failureOf(google.accessToken(signal())), "TRANSIENT_FAILURE").toBe("refresh_unavailable");
+    expect(await failureOf(google.onInvalidToken(signal())), "OAUTH_ERROR_FAILS_THE_CALL").toBe("oauth_invalid_client");
+    expect(await google.status(), "NOTHING_RECORDED").toMatchObject({ state: "available", revoked: false });
+    expect(await google.accessToken(signal()), "NEXT_CALL_TRIES_AGAIN").toBe("ya29.odysseus-1");
+    expect(reports.filter(line => line.report.severity === "WARN").map(line => line.report.reason), "EACH_FAILURE_LOGGED").toEqual(["refresh_unavailable", "oauth_invalid_client"]);
+  });
+
+  test("google: the home and key are checked on every use, a cached token's included, and a repair is used on the next call", async () => {
+    const f = layout();
+    await connect(f.home);
+    const token = endpoint(granted("ya29.odysseus-1"));
+    const { google } = credential(f.home, f.homeLayout, { fetch: token.fetch });
+    expect(await google.accessToken(signal())).toBe("ya29.odysseus-1");
     chmodSync(f.home, 0o755);
-    const refused = google.transport(alias());
-    expect(refused.ok ? null : refused.status.reason, "TRANSPORT_REFUSED_ON_A_BAD_HOME").toBe("home_mode");
-  });
-
-  test("google: gog's own answers map to unavailable reasons, and a later success recovers without a restart", async () => {
-    const f = layout();
-    const fake = fakeGog({ "gmail.labels.list": [{ exit: 4, stderr: "no token" }, { exit: 7 }, { exit: 10 }, { stdout: "not json" }, { stdout: LABELS }] });
-    const account = alias();
-    const { google, reports } = credential(f.home, f.homeLayout, { binary: fake.binary });
-    const seen: [string, string | null][] = [];
-    for (let i = 0; i < 5; i++) {
-      const status = await google.status(account);
-      seen.push(status.state === "available" ? ["available", null] : [status.reason, status.cause]);
-    }
-    expect(seen, "CONNECTED_CHECK_OUTCOMES").toEqual([
-      ["not_connected", "auth_required"], ["account_unverified", "rate_limited"], ["not_connected", "config"], ["transport_incompatible", "unexpected_output"], ["available", null]]);
-    expect(reports.map(report => reasonOf(report.status)), "EACH_CHANGE_REPORTED").toEqual(["not_connected", "account_unverified", "not_connected", "transport_incompatible", "available"]);
-    for (const report of reports) expect(report.message, "REPORT_HOLDS_NO_SECRET").not.toContain(PASSWORD);
-  });
-
-  test("google: a pinned binary that is not a listed release is binary_refused, and gog is never run as a pinned binary", async () => {
-    const f = layout();
-    const fake = fakeGog({ "gmail.labels.list": { stdout: LABELS } });
-    const { google } = credential(f.home, f.homeLayout, { binary: { kind: "pinned", path: fake.executable } });
-    const status = await google.status(alias());
-    expect(status, "UNPINNED_BINARY_REFUSED").toMatchObject({ state: "unavailable", reason: "binary_refused" });
-    expect(status.state === "unavailable" && status.cause, "PIN_REASON_CARRIED").toBeTruthy();
-    expect(fake.calls(), "UNPINNED_BINARY_NEVER_ANSWERED").toEqual([]);
-    const missing = createGoogleCredential({ env: env(f.home, { gogPath: join(f.root, "no-gog") }), layout: f.homeLayout, masks: heldMasks(f.home, f.homeLayout) });
-    expect(await missing.status(alias()), "MISSING_BINARY_REFUSED").toMatchObject({ state: "unavailable", reason: "binary_refused", cause: "binary_missing" });
-  });
-
-  test("google: a home repaired after a refusal is used on the next call", async () => {
-    const f = layout();
-    const fake = fakeGog({ "gmail.labels.list": { stdout: LABELS } });
-    const account = alias();
-    const { google } = credential(f.home, f.homeLayout, { binary: fake.binary });
-    chmodSync(f.home, 0o755);
-    expect(reasonOf(await google.status(account)), "OPEN_HOME_REFUSED").toBe("home_mode");
+    expect(await failureOf(google.accessToken(signal())), "OPEN_HOME_REFUSED_WITH_A_CACHED_TOKEN").toBe("home_mode");
+    expect(await failureOf(google.onInvalidToken(signal())), "OPEN_HOME_REFUSED_ON_A_REJECTED_TOKEN").toBe("home_mode");
+    expect(reasonOf(await google.status()), "OPEN_HOME_PROBED").toBe("home_mode");
     chmodSync(f.home, 0o700);
-    expect(reasonOf(await google.status(account)), "REPAIRED_HOME_AVAILABLE").toBe("available");
-    // A connected check never outlives a refusal: the next refusal drops it.
-    chmodSync(f.home, 0o711);
-    expect(reasonOf(await google.status(account))).toBe("home_mode");
-    chmodSync(f.home, 0o700);
-    expect(reasonOf(await google.status(account))).toBe("available");
-    expect(fake.calls(), "RECHECKED_AFTER_A_REFUSAL").toHaveLength(2);
+    expect(await google.accessToken(signal()), "REPAIRED_HOME_USES_THE_CACHED_TOKEN").toBe("ya29.odysseus-1");
+    expect(reasonOf(await google.status()), "REPAIRED_HOME_AVAILABLE").toBe("available");
+    expect(token.calls, "ONE_REFRESH_IN_ALL").toHaveLength(1);
   });
 
-  /** Holds every connected check at its labels call until released. */
-  function gatedConnectedCheck(google: ReturnType<typeof credential>["google"], account: string) {
-    const opened = google.transport(account);
-    if (!opened.ok) throw new Error(opened.status.detail);
-    const steps = opened.transport as Pick<GogTransport, "execute">, execute = steps.execute;
-    let release!: () => void, reached!: () => void;
-    const gate = new Promise<void>(resolve => { release = resolve; }), atCheck = new Promise<void>(resolve => { reached = resolve; });
-    steps.execute = (async (...args: Parameters<GogTransport["execute"]>) => { reached(); await gate; return execute(...args); }) as GogTransport["execute"];
-    cleanups.push(() => { release(); steps.execute = execute; });
-    return { atCheck, release: () => release(), restore: () => { steps.execute = execute; } };
-  }
-
-  test("google: a connected check overtaken by an unavailable answer neither answers available nor stands as the cached success", async () => {
+  test("google: a probe step that throws answers probe_failed, and the next call recovers", async () => {
     const f = layout();
-    const fake = fakeGog({ "gmail.labels.list": [{ stdout: LABELS }, { exit: 4, stderr: "no token" }] });
-    const account = alias();
-    const { google } = credential(f.home, f.homeLayout, { binary: fake.binary });
-    const gated = gatedConnectedCheck(google, account);
-    const first = google.status(account);
-    await gated.atCheck;
-    chmodSync(f.home, 0o755);
-    expect(reasonOf(await google.status(account)), "REFUSED_WHILE_A_CHECK_RUNS").toBe("home_mode");
-    gated.release();
-    expect(await first, "OVERTAKEN_CHECK_NOT_AVAILABLE").toMatchObject({ state: "unavailable", reason: "home_mode" });
-    expect(fake.calls(), "OVERTAKEN_CHECK_RAN_ONCE").toHaveLength(1);
-    gated.restore();
-    // Repaired, with the account since disconnected: nothing cached stands in for a new check.
-    chmodSync(f.home, 0o700);
-    expect(await google.status(account), "REPAIRED_HOME_CHECKS_AGAIN").toMatchObject({ state: "unavailable", reason: "not_connected" });
-    expect(fake.calls(), "LABELS_REQUESTED_AGAIN").toHaveLength(2);
-  });
-
-  test("google: a call after a refusal runs its own connected check rather than waiting on the one the refusal overtook", async () => {
-    const f = layout();
-    const fake = fakeGog({ "gmail.labels.list": [{ stdout: LABELS }, { stdout: LABELS }] });
-    const account = alias();
-    const { google } = credential(f.home, f.homeLayout, { binary: fake.binary });
-    const gated = gatedConnectedCheck(google, account);
-    const first = google.status(account);
-    await gated.atCheck;
-    chmodSync(f.home, 0o755);
-    expect(reasonOf(await google.status(account))).toBe("home_mode");
-    chmodSync(f.home, 0o700);
-    const second = google.status(account);
-    gated.release();
-    expect(reasonOf(await first), "OVERTAKEN_CHECK_KEEPS_THE_REFUSAL").toBe("home_mode");
-    expect(reasonOf(await second), "LATER_CALL_RUNS_ITS_OWN_CHECK").toBe("available");
-    expect(fake.calls(), "TWO_CONNECTED_CHECKS").toHaveLength(2);
-  });
-
-  // The same race, overtaken through `transport()` rather than `status()`: by a refusal, and by an exception while it opens.
-  const overtakers: [name: string, reason: GoogleUnavailableReason, overtake: (f: ReturnType<typeof layout>, hostEnv: GoogleCredentialOptions["env"]) => () => void][] = [
-    ["a refused transport", "home_mode", f => { chmodSync(f.home, 0o755); return () => chmodSync(f.home, 0o700); }],
-    ["a transport that throws while it opens", "probe_failed", (_f, hostEnv) => {
-      const password = hostEnv.keyringPassword;
-      hostEnv.keyringPassword = () => { throw new Error("the keyring exploded"); };
-      return () => { hostEnv.keyringPassword = password; };
-    }],
-  ];
-  for (const [name, reason, overtake] of overtakers) test(`google: a connected check overtaken by ${name} neither answers available nor stands as the cached success`, async () => {
-    const f = layout();
-    const fake = fakeGog({ "gmail.labels.list": [{ stdout: LABELS }, { exit: 4, stderr: "no token" }] });
-    const account = alias();
-    const hostEnv = env(f.home);
-    const { google } = credential(f.home, f.homeLayout, { binary: fake.binary, env: hostEnv });
-    const gated = gatedConnectedCheck(google, account);
-    const first = google.status(account);
-    await gated.atCheck;
-    const repair = overtake(f, hostEnv);
-    const refused = google.transport(account);
-    expect(refused.ok ? "opened" : refused.status.reason, `TRANSPORT_REFUSED_WHILE_A_CHECK_RUNS: ${name}`).toBe(reason);
-    gated.release();
-    expect(await first, `OVERTAKEN_BY_THE_TRANSPORT_NOT_AVAILABLE: ${name}`).toMatchObject({ state: "unavailable", reason });
-    expect(fake.calls(), "OVERTAKEN_CHECK_RAN_ONCE").toHaveLength(1);
-    gated.restore();
-    // Repaired, with the account since disconnected: the success the overtaken check saw is not cached.
-    repair();
-    expect(await google.status(account), `TRANSPORT_REFUSAL_LEAVES_NOTHING_CACHED: ${name}`).toMatchObject({ state: "unavailable", reason: "not_connected" });
-    expect(fake.calls(), "LABELS_REQUESTED_AGAIN").toHaveLength(2);
-  });
-});
-
-describe("google availability probe failures", () => {
-  type Steps = Pick<GogTransport, "availability" | "execute">;
-  const settled = (pending: Promise<GoogleAvailabilityStatus>) => pending.then(status => status, (error: unknown) => ({ rejected: String(error) }));
-
-  test("google: a probe step that throws answers probe_failed without its text, drops a cached success, and the next call recovers", async () => {
-    const f = layout();
-    const fake = fakeGog({ "gmail.labels.list": { stdout: LABELS } });
-    let clock = 1_000_000;
-    const account = alias();
-    const { google, reports } = credential(f.home, f.homeLayout, { binary: fake.binary, now: () => clock });
-    expect(reasonOf(await google.status(account)), "AVAILABLE_FIRST").toBe("available");
-    const opened = google.transport(account);
-    if (!opened.ok) throw new Error(opened.status.detail);
-    const steps = opened.transport as Steps, { availability, execute } = steps;
-    const secret = join(f.root, "penelope@example.com");
-    // A synchronous throw from the pin step, within the connected check's window.
-    steps.availability = () => { throw new Error(`pin exploded at ${secret}`); };
-    const pin = await settled(google.status(account));
-    expect(pin, "PIN_THROW_UNAVAILABLE").toEqual({ state: "unavailable", reason: "probe_failed", detail: expect.any(String), cause: "pin" });
-    expect(JSON.stringify(pin), "PIN_THROW_TEXT_WITHHELD").not.toContain("exploded");
-    steps.availability = availability;
-    expect(reasonOf(await google.status(account)), "RECOVERED_AFTER_PIN_THROW").toBe("available");
-    expect(fake.calls(), "PIN_THROW_DROPPED_THE_CACHED_SUCCESS").toHaveLength(2);
-    // An asynchronous rejection from the connected check, after the window.
-    clock += GOOGLE_CONNECTED_TTL_MS;
-    steps.execute = (async () => { throw new Error(`labels exploded for ${secret}`); }) as Steps["execute"];
-    const labels = await settled(google.status(account));
-    expect(labels, "CONNECTED_CHECK_THROW_UNAVAILABLE").toEqual({ state: "unavailable", reason: "probe_failed", detail: expect.any(String), cause: "connected_check" });
-    expect(JSON.stringify(labels), "CONNECTED_CHECK_THROW_TEXT_WITHHELD").not.toContain("exploded");
-    steps.execute = execute;
-    expect(reasonOf(await google.status(account)), "RECOVERED_AFTER_CONNECTED_CHECK_THROW").toBe("available");
-    expect(fake.calls(), "RECHECKED_AFTER_THE_THROW").toHaveLength(3);
-    for (const report of reports) expect(report.message, "REPORT_HOLDS_NO_EXCEPTION_TEXT").not.toMatch(/exploded|penelope@/);
-  });
-
-  test("google: a throw while opening the transport, or from the log, still answers", async () => {
-    const f = layout();
-    const fake = fakeGog({ "gmail.labels.list": { stdout: LABELS } });
-    const broken = { ...env(f.home), keyringPassword: () => { throw new Error(`keyring exploded: ${PASSWORD}`); } };
-    const opening = createGoogleCredential({ env: broken, layout: f.homeLayout, masks: heldMasks(f.home, f.homeLayout), binary: fake.binary });
-    const status = await settled(opening.status(alias()));
-    expect(status, "OPEN_THROW_UNAVAILABLE").toEqual({ state: "unavailable", reason: "probe_failed", detail: expect.any(String), cause: "transport" });
-    expect(JSON.stringify(status), "OPEN_THROW_TEXT_WITHHELD").not.toContain(PASSWORD);
-    const loud = credential(f.home, f.homeLayout, { binary: fake.binary, report: () => { throw new Error("the log is down"); } }).google;
-    expect(await settled(loud.status(alias())), "A_FAILING_LOG_NEVER_CHANGES_THE_ANSWER").toMatchObject({ state: "available" });
-    // A throw outside every named step (here the clock, after a successful connected check) still answers.
-    const clockless = credential(f.home, f.homeLayout, { binary: fake.binary, now: () => { throw new Error(`no clock at ${f.root}`); } }).google;
-    const late = await settled(clockless.status(alias()));
-    expect(late, "UNNAMED_STEP_THROW_UNAVAILABLE").toEqual({ state: "unavailable", reason: "probe_failed", detail: expect.any(String), cause: "probe" });
-    expect(JSON.stringify(late), "UNNAMED_STEP_TEXT_WITHHELD").not.toContain(f.root);
-  });
-
-  test("google: a home the server may not inspect is home_unresolvable, never a throw, and recovers on the next call", async () => {
-    const f = layout();
-    const fake = fakeGog({ "gmail.labels.list": { stdout: LABELS } });
-    const account = alias();
-    // Built first, as at boot, so the mask is laid before the home goes uninspectable.
-    const { google } = credential(f.home, f.homeLayout, { binary: fake.binary });
-    const real = fs.lstatSync;
-    // Only the home's own final look fails, as when it changes between resolution and inspection.
-    const spy = spyOn(fs, "lstatSync").mockImplementation(((path: fs.PathLike, options?: fs.StatSyncOptions) => {
-      if (String(path) === f.home && options?.throwIfNoEntry === false) throw Object.assign(new Error(`EACCES: permission denied, lstat '${f.home}'`), { code: "EACCES" });
-      return real(path, options as never);
-    }) as typeof fs.lstatSync);
-    cleanups.push(() => spy.mockRestore());
-    const areas = googleHomeAreas(f.homeLayout);
-    const check = (() => { try { return checkGoogleHome(f.home, areas); } catch (error) { return { threw: String(error) }; } })();
-    expect(check, "UNINSPECTABLE_HOME_REFUSED").toMatchObject({ ok: false, reason: "home_unresolvable" });
-    const status = await settled(google.status(account));
-    expect(status, "UNINSPECTABLE_HOME_UNAVAILABLE").toMatchObject({ state: "unavailable", reason: "home_unresolvable" });
-    expect(JSON.stringify(status), "UNINSPECTABLE_DETAIL_HOLDS_NO_PATH").not.toContain(f.root);
-    spy.mockRestore();
-    expect(reasonOf(await google.status(account)), "INSPECTABLE_HOME_RECOVERS").toBe("available");
-    expect(fake.calls(), "ONE_CONNECTED_CHECK_AFTER_RECOVERY").toHaveLength(1);
-  });
-
-  test("google: a pin check that throws answers binary_refused with its transient cause, never a lasting probe_failed, and the pin runs again after its backoff", async () => {
-    const f = layout();
-    const fake = fakeGog({ "gmail.labels.list": { stdout: LABELS } });
-    const account = alias();
-    // The real pinned path: production pins, so this fake, once read, is refused as no listed release.
-    const { google, reports } = credential(f.home, f.homeLayout, { binary: { kind: "pinned", path: fake.executable } });
-    const read = failNextRead(fake.executable);
-    cleanups.push(read.restore);
-    // The transport's backoff runs on performance.now; this moves it on without waiting.
-    const own = Object.getOwnPropertyDescriptor(performance, "now");
-    const now = performance.now.bind(performance);
-    let shift = 0;
-    Object.defineProperty(performance, "now", { configurable: true, enumerable: true, writable: true, value: () => now() + shift });
-    cleanups.push(() => { if (own) Object.defineProperty(performance, "now", own); else delete (performance as { now?: unknown }).now; });
-    expect(await settled(google.status(account)), "PIN_THROW_IS_TRANSIENT").toEqual(
-      { state: "unavailable", reason: "binary_refused", detail: expect.stringContaining("checked again shortly"), cause: "verification_failed" });
-    expect(await settled(google.status(account)), "PIN_THROW_STANDS_DURING_THE_BACKOFF").toMatchObject({ reason: "binary_refused", cause: "verification_failed" });
-    expect(read.reads(), "NOT_CHECKED_AGAIN_DURING_THE_BACKOFF").toBe(1);
-    shift += GOG_PIN_RETRY_MS;
-    expect(await settled(google.status(account)), "PIN_CHECKED_AGAIN_AFTER_THE_BACKOFF").toMatchObject({ reason: "binary_refused", cause: "hash_not_pinned",
-      detail: expect.stringContaining("not a gog release this host accepts") });
-    expect(read.reads(), "THE_BINARY_WAS_READ_AGAIN").toBeGreaterThan(1);
-    expect(fake.calls(), "UNPINNED_BINARY_NEVER_ANSWERED").toEqual([]);
-    for (const report of reports) expect(report.message, "REPORT_HOLDS_NO_EXCEPTION_TEXT").not.toMatch(/EIO|fake-gog-/);
+    await connect(f.home);
+    const real = heldMasks(f.home, f.homeLayout);
+    let broken = true;
+    const masks = { get home() { if (broken) throw new Error(`the loom snapped at ${f.root}`); return real.home; }, paths: real.paths, close: () => real.close() };
+    const { google, reports } = credential(f.home, f.homeLayout, { masks: masks as GoogleWorkerMasks });
+    const status = await google.status().then(value => value, (error: unknown) => ({ threw: String(error) }));
+    expect(status, "PROBE_FAILED").toMatchObject({ state: "unavailable", reason: "probe_failed", detail: expect.not.stringContaining(f.root) });
+    expect(JSON.stringify(reports), "PROBE_FAILURE_TEXT_NOT_LOGGED").not.toContain(f.root);
+    broken = false;
+    expect(reasonOf(await google.status()), "RECOVERS").toBe("available");
   });
 });
 
 describe("google and the host", () => {
   /** A real app on the fixture native manager, with a fake backend whose one turn runs `script`. */
   async function hostedApp(google: (paths: { root: string; brain: string }) => Record<string, string>,
-    script: (app: Awaited<ReturnType<typeof createApp>>) => Promise<void>) {
+    script: (app: Awaited<ReturnType<typeof createApp>>) => Promise<void>, fetch?: GoogleTokenFetch) {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "odysseus-host-google-"))), brain = join(root, "brain");
     cleanups.push(() => rmSync(root, { recursive: true, force: true }));
     await createFixtureBrain(ROOT, brain);
-    const names = ["BRAIN_UI_GOOGLE_HOME", "BRAIN_UI_GOOGLE_KEYRING_PASSWORD", "BRAIN_UI_GOG_PATH"] as const;
+    const names = ["BRAIN_UI_GOOGLE_HOME", "BRAIN_UI_GOOGLE_TOKEN_KEY"] as const;
     const previous: Record<string, string | undefined> = Object.fromEntries(names.map(name => [name, process.env[name]]));
     for (const name of names) delete process.env[name];
     // Whatever else a case sets (the server's HOME) is restored too.
@@ -824,7 +717,7 @@ describe("google and the host", () => {
       app = await createApp({ config: resolveServerConfig({ BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath, BRAIN_PATH: brain, DB_PATH: join(root, "ui.db"), HOST: "127.0.0.1",
         AUTH_MODE: "password", NODE_ENV: "test", BRAIN_UI_PASSWORD_HASH: await Bun.password.hash("the bow only Odysseus can string"),
         COOKIE_SECRET: "odysseus-google-cookie-secret-0123456789", BRAIN_UI_MODEL_DISCOVERY: "0", BRAIN_UI_PRICING_DISCOVERY: "0" }),
-        registry: createStaticBackendRegistry([backend], backend.id), observability });
+        registry: createStaticBackendRegistry([backend], backend.id), observability, ...(fetch ? { googleOverrides: { fetch } } : {}) });
       const sent: string[] = [];
       try {
         const principal = createPrincipal(app.db, { authMethod: "password", label: "Odysseus Google", ttlSeconds: 60 });
@@ -838,7 +731,8 @@ describe("google and the host", () => {
         }
         if (scriptError) throw scriptError;
         const warnings = observability.logs.find({ severity: "WARN" }).map(log => String(log.body));
-        return { frames: sent.map(text => JSON.parse(text) as Record<string, unknown>), maskPaths: [...(app.wsHost.maintenance?.maskPaths ?? [])], warnings };
+        return { frames: sent.map(text => JSON.parse(text) as Record<string, unknown>), maskPaths: [...(app.wsHost.maintenance?.maskPaths ?? [])], warnings,
+          logs: JSON.stringify(observability.logs.records()) };
       } finally { await app.close(); }
     } finally {
       broker.close(); await native.close();
@@ -847,54 +741,68 @@ describe("google and the host", () => {
   }
   const served = (frames: Record<string, unknown>[]) => frames.some(frame => frame.type === "result" && frame.outcome === "success");
 
-  test("google: a host whose gog home is in the brain boots, serves a chat, and answers unavailable with the reason", async () => {
+  test("google: a host whose Google home is in the brain boots, serves a chat, and answers unavailable with the reason", async () => {
     let status: GoogleAvailabilityStatus | undefined;
     let home = "";
     const outcome = await hostedApp(({ brain }) => {
-      home = join(brain, ".gog"); mkdirSync(home, { mode: 0o700 });
-      return { BRAIN_UI_GOOGLE_HOME: home, BRAIN_UI_GOOGLE_KEYRING_PASSWORD: PASSWORD, BRAIN_UI_GOG_PATH: "/opt/gog/bin/gog" };
-    }, async app => { status = await app.wsHost.google!.status("ithaca"); });
+      home = join(brain, ".google"); mkdirSync(home, { mode: 0o700 });
+      return { BRAIN_UI_GOOGLE_HOME: home, BRAIN_UI_GOOGLE_TOKEN_KEY: KEY };
+    }, async app => { status = await app.wsHost.google!.status(); });
     expect(served(outcome.frames), "CHAT_SERVED_WITH_A_BAD_HOME").toBe(true);
     expect(status, "BAD_HOME_UNAVAILABLE_WITH_REASON").toMatchObject({ state: "unavailable", reason: "home_overlaps_brain" });
     expect(outcome.warnings.some(line => line.includes("Google is unavailable on this host (home_overlaps_brain)")), "CAUSE_IN_THE_SERVER_LOG").toBe(true);
-    expect(outcome.warnings.join("\n"), "LOG_HOLDS_NO_SECRET").not.toContain(PASSWORD);
+    expect(secretsIn(outcome.logs), "LOG_HOLDS_NO_SECRET").toEqual([]);
     // A worker view cannot cover part of the brain it binds; nothing was laid.
     expect(outcome.maskPaths, "NO_MASK_INSIDE_THE_BRAIN").not.toContain(home);
+  });
+
+  test("google: a host with no key, or a short one, boots, serves a chat, and answers unavailable with the reason", async () => {
+    for (const [key, reason] of [[undefined, "token_key_unset"], ["odysseus-short-key", "token_key_short"]] as const) {
+      const f = layout();
+      await connect(f.home);
+      let status: GoogleAvailabilityStatus | undefined;
+      const outcome = await hostedApp(() => ({ BRAIN_UI_GOOGLE_HOME: f.home, ...(key ? { BRAIN_UI_GOOGLE_TOKEN_KEY: key } : {}) }),
+        async app => { status = await app.wsHost.google!.status(); });
+      expect(served(outcome.frames), `CHAT_SERVED_WITHOUT_A_USABLE_KEY: ${reason}`).toBe(true);
+      expect(status, `KEY_UNAVAILABLE_WITH_REASON: ${reason}`).toMatchObject({ state: "unavailable", reason });
+      expect(outcome.warnings.some(line => line.includes(`Google is unavailable on this host (${reason})`)), `KEY_CAUSE_IN_THE_SERVER_LOG: ${reason}`).toBe(true);
+    }
   });
 
   // Placements a mask must never be laid over: a file, the runtime, a system
   // path every worker needs. The host masks nothing, boots, serves a chat and says why.
   const unsafe: [name: string, home: () => string, reason: GoogleUnavailableReason][] = [
-    ["a regular file", () => { const f = layout(); writeFileSync(join(f.root, "gog-file"), "Argos"); return join(f.root, "gog-file"); }, "home_not_directory"],
+    ["a regular file", () => { const f = layout(); writeFileSync(join(f.root, "google-file"), "Argos"); return join(f.root, "google-file"); }, "home_not_directory"],
     ["an ancestor of the Bun runtime", () => dirname(RUNTIME), "home_overlaps_worker_mount"],
     ["a system directory", () => "/usr", "home_overlaps_worker_mount"],
     ["a directory inside a system directory", () => systemDescendant(), "home_overlaps_worker_mount"],
   ];
-  for (const [name, home, reason] of unsafe) test(`google: a host whose gog home is ${name} masks nothing, boots, serves a chat, and answers unavailable with the reason`, async () => {
+  for (const [name, home, reason] of unsafe) test(`google: a host whose Google home is ${name} masks nothing, boots, serves a chat, and answers unavailable with the reason`, async () => {
     let status: GoogleAvailabilityStatus | undefined;
     const configured = home();
-    const outcome = await hostedApp(() => ({ BRAIN_UI_GOOGLE_HOME: configured, BRAIN_UI_GOOGLE_KEYRING_PASSWORD: PASSWORD, BRAIN_UI_GOG_PATH: "/opt/gog/bin/gog" }),
-      async app => { status = await app.wsHost.google!.status("ithaca"); });
+    const outcome = await hostedApp(() => ({ BRAIN_UI_GOOGLE_HOME: configured, BRAIN_UI_GOOGLE_TOKEN_KEY: KEY }),
+      async app => { status = await app.wsHost.google!.status(); });
     expect(served(outcome.frames), `CHAT_SERVED_WITH_AN_UNSAFE_HOME: ${name}`).toBe(true);
     expect(status, `UNSAFE_HOME_UNAVAILABLE_WITH_REASON: ${name}`).toMatchObject({ state: "unavailable", reason });
     expect(outcome.maskPaths, `NO_MASK_FOR_AN_UNSAFE_HOME: ${name}`).not.toContain(realpathSync(configured));
     expect(outcome.warnings.some(line => line.includes(`Google is unavailable on this host (${reason})`)), `UNSAFE_CAUSE_IN_THE_SERVER_LOG: ${name}`).toBe(true);
   });
 
-  test("google: a host whose gog home is inside its own HOME masks it, and a credentialed maintenance worker built from that list cannot read it", async () => {
+  test("google: a host whose Google home is inside its own HOME masks it, and a credentialed maintenance worker built from that list cannot read the token file", async () => {
     const f = layout();
-    const home = join(f.serverHome, "gog-home"); mkdirSync(home, { mode: 0o700 }); chmodSync(home, 0o700);
-    writeFileSync(join(home, "keyring.json"), PASSWORD, { mode: 0o600 });
+    const home = join(f.serverHome, "google-home"); mkdirSync(home, { mode: 0o700 }); chmodSync(home, 0o700);
+    await connect(home);
+    const sealed = readFileSync(join(home, GOOGLE_TOKEN_FILE), "utf8");
     let status: GoogleAvailabilityStatus | undefined;
-    const outcome = await hostedApp(() => ({ HOME: f.serverHome, BRAIN_UI_GOOGLE_HOME: home, BRAIN_UI_GOOGLE_KEYRING_PASSWORD: PASSWORD, BRAIN_UI_GOG_PATH: "/opt/gog/bin/gog" }),
-      async app => { status = await app.wsHost.google!.status("ithaca"); });
+    const outcome = await hostedApp(() => ({ HOME: f.serverHome, BRAIN_UI_GOOGLE_HOME: home, BRAIN_UI_GOOGLE_TOKEN_KEY: KEY }),
+      async app => { status = await app.wsHost.google!.status(); });
     expect(served(outcome.frames), "CHAT_SERVED_WITH_A_HOME_INSIDE_THE_SERVER_HOME").toBe(true);
     // Refused for the overlap, whether or not boot masked it: a worker may already have read it.
     expect(status, "HOME_INSIDE_THE_SERVER_HOME_REFUSED").toMatchObject({ state: "unavailable", reason: "home_overlaps_worker_mount" });
     expect(outcome.maskPaths, "HOME_INSIDE_THE_SERVER_HOME_IS_A_WORKER_MASK").toContain(home);
     // Credentialed maintenance binds that HOME back read-only; the launcher lays the masks inside it again.
     const program = `const fs = require("node:fs"); const attempt = f => { try { return f(); } catch { return null; } };
-      console.log(JSON.stringify({ read: attempt(() => fs.readFileSync(${JSON.stringify(join(home, "keyring.json"))}, "utf8")), entries: attempt(() => fs.readdirSync(${JSON.stringify(home)})) }));`;
+      console.log(JSON.stringify({ read: attempt(() => fs.readFileSync(${JSON.stringify(join(home, GOOGLE_TOKEN_FILE))}, "utf8")), entries: attempt(() => fs.readdirSync(${JSON.stringify(home)})) }));`;
     const run = (maskPaths: readonly string[]) => {
       const result = Bun.spawnSync(workerCommand({ brainPath: f.brain, command: [process.execPath, "--config=/dev/null", "--no-env-file", "-e", program], env: { PATH: "/usr/bin:/bin" },
         maintenance: { network: false, credentials: true, home: { path: f.serverHome, overlay: false }, readPaths: [process.execPath], maskPaths } }),
@@ -903,31 +811,52 @@ describe("google and the host", () => {
       return JSON.parse(result.stdout.toString().trim().split("\n").at(-1)!) as { read: string | null; entries: string[] | null };
     };
     expect(run(outcome.maskPaths), "APP_MASKS_HIDE_THE_HOME_FROM_CREDENTIALED_MAINTENANCE").toEqual({ read: null, entries: [] });
-    // The control: the same worker, without the Google mask, reads the token.
-    expect(run(outcome.maskPaths.filter(path => path !== home)).read, "UNMASKED_GOG_HOME_READABLE_CONTROL").toBe(PASSWORD);
+    // The control: the same worker, without the Google mask, reads the token file.
+    expect(run(outcome.maskPaths.filter(path => path !== home)).read, "UNMASKED_TOKEN_FILE_READABLE_CONTROL").toBe(sealed);
   });
 
-  test("google: a host with a good gog home masks it in every worker view, gets past the home to the binary, and releases the home on close", async () => {
-    let status: GoogleAvailabilityStatus | undefined;
+  test("google: a host with a good home masks it, serves a chat, refreshes and revokes through its credential, and no secret reaches a file of the home or the host's log", async () => {
+    let status: GoogleAvailabilityStatus | undefined, revokedStatus: GoogleAvailabilityStatus | undefined;
     let whileServing: string[] = [];
+    let access = "", second = "", invalid: boolean | undefined;
     const f = layout();
+    await connect(f.home);
+    // Google hands back a new refresh token once, so the file is rewritten, then refuses the next refresh as revoked.
+    const token = endpoint(granted(ACCESS, 3599, { refresh_token: `${REFRESH}-rewoven` }), granted(`${ACCESS}-2`), refused("invalid_grant"));
     /** This process's descriptors open on the home. */
     const holding = () => readdirSync("/proc/self/fd").filter(fd => { try { return fs.readlinkSync(`/proc/self/fd/${fd}`) === f.home; } catch { return false; } });
-    const outcome = await hostedApp(() => ({ BRAIN_UI_GOOGLE_HOME: f.home, BRAIN_UI_GOOGLE_KEYRING_PASSWORD: PASSWORD, BRAIN_UI_GOG_PATH: join(f.root, "no-gog") }),
-      async app => { status = await app.wsHost.google!.status("ithaca"); whileServing = holding(); });
+    const outcome = await hostedApp(() => ({ BRAIN_UI_GOOGLE_HOME: f.home, BRAIN_UI_GOOGLE_TOKEN_KEY: KEY }), async app => {
+      const google = app.wsHost.google!;
+      status = await google.status();
+      access = await google.accessToken(signal());
+      second = await google.onInvalidToken(signal()) ? "revoked" : await google.accessToken(signal());
+      invalid = await google.onInvalidToken(signal());
+      revokedStatus = await google.status();
+      whileServing = holding();
+    }, token.fetch);
     expect(served(outcome.frames), "CHAT_SERVED_WITH_A_GOOD_HOME").toBe(true);
     expect(outcome.maskPaths, "GOOD_HOME_IS_A_WORKER_MASK").toContain(f.home);
-    expect(status, "GOOD_HOME_REACHES_THE_PIN").toMatchObject({ state: "unavailable", reason: "binary_refused", cause: "binary_missing" });
+    expect(status, "GOOD_HOME_AVAILABLE").toMatchObject({ state: "available", account: { email: "odysseus@example.com" } });
+    expect([access, second, invalid], "TOKENS_THEN_REVOKED").toEqual([ACCESS, `${ACCESS}-2`, true]);
+    expect(revokedStatus, "HOST_PROBE_REPORTS_REVOKED").toMatchObject({ state: "unavailable", reason: "revoked", revoked: true });
+    expect(token.calls.map(form => form.get("refresh_token")), "ROTATED_TOKEN_USED").toEqual([REFRESH, `${REFRESH}-rewoven`, `${REFRESH}-rewoven`]);
     expect(whileServing, "APP_HOLDS_THE_HOME_WHILE_SERVING").toHaveLength(1);
     expect(holding(), "APP_CLOSE_RELEASES_THE_HOME").toEqual([]);
+    // Every file of the home, and everything the host logged: no secret in any form.
+    const files = filesIn(f.home);
+    expect(files.map(path => path.slice(f.home.length + 1)), "ONLY_THE_TOKEN_FILE_IN_THE_HOME").toEqual([GOOGLE_TOKEN_FILE]);
+    for (const path of files) expect(secretsIn(readFileSync(path, "latin1")), `NO_SECRET_IN_A_HOME_FILE: ${path}`).toEqual([]);
+    expect(outcome.logs.includes("Google is available on this host."), "LOG_CAPTURED_CONTROL").toBe(true);
+    expect(outcome.logs.includes("revoked"), "REVOCATION_LOGGED").toBe(true);
+    expect(secretsIn(outcome.logs), "NO_SECRET_IN_THE_HOST_LOG").toEqual([]);
+    expect(secretsIn(`${REFRESH}-rewoven`).length, "SECRET_SCAN_CONTROL").toBeGreaterThan(0);
   });
 
-  test("google: a host boundary's child never holds a google name its caller passed", async () => {
+  test("google: a host boundary's child never holds a google name or the token key its caller passed", async () => {
     const f = layout();
     // No worker host: the pre-boundary path runs the command as a host process.
     const boundary = createHostBoundary({ brainPath: f.brain, dbPath: join(f.state, "ui.db"), workerHost: () => ({ ok: false, requirement: "no worker host in this test" }) });
-    const env = { PATH: "/usr/bin:/bin", CUSTOM_TOKEN: "ithaca", ...Object.fromEntries(GOOGLE_NAMES.map(name => [name, `${PASSWORD}-${name}`])) };
-    // Not Bun: the offline test guard gives every Bun child an empty gog home of its own.
+    const env = { PATH: "/usr/bin:/bin", CUSTOM_TOKEN: "ithaca", ...Object.fromEntries(GOOGLE_NAMES.map(name => [name, `${KEY}-${name}`])) };
     const result = await boundary.runSync({ argv: ["/usr/bin/env"], env, credentials: false, purpose: "Odysseus reads its environment", timeoutMs: 20_000 });
     expect(result.exitCode, result.stderr).toBe(0);
     const observed = Object.fromEntries(result.stdout.trim().split("\n").map(line => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
@@ -946,13 +875,13 @@ describe("google masks under a separate worker identity", () => {
     writeFileSync(helper, "#!/bin/sh\nexit 1\n"); chmodSync(helper, 0o755);
     const result = Bun.spawnSync([Bun.which("bwrap")!, "--unshare-user", "--uid", "0", "--gid", "0", "--unshare-net", "--die-with-parent",
       "--ro-bind", "/", "/", "--tmpfs", "/opt", "--tmpfs", "/tmp", "--proc", "/proc", "--dev", "/dev",
-      "--setenv", "HOME", "/opt/server-home", "--setenv", "TMPDIR", "/tmp", "--setenv", "BUN_RUNTIME_TRANSPILER_CACHE_PATH", "0",
+      "--setenv", "HOME", "/opt/odysseus-server-home", "--setenv", "TMPDIR", "/tmp", "--setenv", "BUN_RUNTIME_TRANSPILER_CACHE_PATH", "0",
       "--setenv", "BRAIN_UI_WORKER_IDENTITY_HELPER", helper,
       "--", process.execPath, "--config=/dev/null", "--no-env-file", join(import.meta.dir, "fixtures/google-identity-masks.ts")],
     { env: { PATH: "/usr/bin:/bin" }, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 60_000 });
     expect(result.exitCode, result.stderr.toString()).toBe(0);
     type Plan = { ok: true; tmpfs: string[] } | { ok: false; error: string };
-    type Boot = { home: string; masks: string[]; unreachable: boolean; held: boolean; check: GoogleHomeCheck; plan: Plan; control: Plan };
+    type Boot = { home: string; standalone: string; masks: string[]; unreachable: boolean; held: boolean; check: GoogleHomeCheck; plan: Plan; control: Plan };
     const seen = JSON.parse(result.stdout.toString().trim().split("\n").at(-1)!) as { uid: number; closed: Boot; open: Boot; reopened: GoogleHomeCheck };
     expect(seen.uid, "NAMESPACE_ROOT_IS_THE_SERVER").toBe(0);
     // Brain and home under a server-owned 0700 directory: no worker can reach the home, so no mask, and the launch plan stands.
@@ -966,40 +895,38 @@ describe("google masks under a separate worker identity", () => {
     expect(seen.open.masks, "MASK_FOR_A_REACHABLE_HOME").toContain(seen.open.home);
     expect(seen.open.check, "REACHABLE_HOME_PASSES_ITS_CHECK").toEqual({ ok: true, path: seen.open.home });
     expect(seen.open.plan.ok && seen.open.plan.tmpfs, "LAUNCH_PLAN_COVERS_THE_REACHABLE_HOME").toContain(seen.open.home);
-    // The default homes follow the same rule: gog's configuration is reachable and masked, its data behind a 0700 directory is not.
-    for (const booted of [seen.closed, seen.open]) {
-      expect(booted.masks, "REACHABLE_DEFAULT_MASKED").toContain("/opt/server-home/.config/gogcli");
-      expect(booted.masks, "NO_MASK_FOR_AN_UNREACHABLE_DEFAULT").not.toContain("/opt/server-home/.local/share/gogcli");
-    }
-    expect(seen.open.plan.ok && seen.open.plan.tmpfs, "LAUNCH_PLAN_COVERS_THE_REACHABLE_DEFAULT").toContain("/opt/server-home/.config/gogcli");
+    // The standalone default home follows the same rule: masked where reachable, not behind a 0700 directory.
+    expect(seen.open.masks, "REACHABLE_DEFAULT_MASKED").toContain(seen.open.standalone);
+    expect(seen.open.plan.ok && seen.open.plan.tmpfs, "LAUNCH_PLAN_COVERS_THE_REACHABLE_DEFAULT").toContain(seen.open.standalone);
+    expect(seen.closed.masks, "NO_MASK_FOR_AN_UNREACHABLE_DEFAULT").not.toContain(seen.closed.standalone);
     // Opened to the worker identity after boot: the unmasked home is refused until a restart.
     expect(seen.reopened, "REOPENED_HOME_REFUSED").toMatchObject({ ok: false, reason: "home_moved", detail: expect.stringContaining("no longer behind a directory workers cannot pass") });
   });
 });
 
 describe("google and the cron runner", () => {
-  test("google: the runner masks the gog home and the default homes in every job's worker view, as the server does", () => {
+  test("google: the runner masks the Google home and the standalone default home in every job's worker view, as the server does", () => {
     const f = layout();
-    const data = join(f.serverHome, ".local/share/gogcli"); mkdirSync(data, { recursive: true, mode: 0o700 });
+    const standalone = join(f.serverHome, BRAIN_GOOGLE_DEFAULT_DIR); mkdirSync(standalone, { recursive: true, mode: 0o700 });
     const source = { PATH: "/usr/bin:/bin", HOME: f.serverHome, BRAIN_PATH: f.brain, DB_PATH: join(f.state, "ui.db"), BRAIN_UI_GOOGLE_HOME: ` ${f.home} ` };
     const config = resolveCronConfig(source);
     // The list the runner hands its host execution: the native manager's private paths, then the Google masks.
     const paths = cronWorkerMaskPaths(config, ["/odysseus/native-private"]);
-    expect(paths, "CRON_RUNNER_MASKS_THE_GOG_HOME_AND_DEFAULTS").toEqual(["/odysseus/native-private", f.home, data]);
+    expect(paths, "CRON_RUNNER_MASKS_THE_GOOGLE_HOME_AND_DEFAULT").toEqual(["/odysseus/native-private", f.home, standalone]);
     expect(paths, "CRON_RUNNER_MASKS_MATCH_THE_SERVER").toEqual(["/odysseus/native-private",
       ...googleWorkerMasks(f.home, googleHostLayout({ brainPath: f.brain, dbPath: join(f.state, "ui.db"), serverHome: f.serverHome })).paths]);
   });
 
-  test("google: the runner reads the gog home, emits it as control configuration, and no job receives a google name", () => {
-    const source = { PATH: "/usr/bin:/bin", BRAIN_PATH: "/srv/ithaca/brain", BRAIN_UI_GOOGLE_HOME: " /srv/ithaca/gog ", BRAIN_UI_GOOGLE_KEYRING_PASSWORD: PASSWORD,
-      GOG_ACCESS_TOKEN: PASSWORD, BRAIN_UI_SUBPROCESS_ENV_EXTRA: "BRAIN_UI_GOOGLE_HOME,BRAIN_UI_GOOGLE_KEYRING_PASSWORD,GOG_ACCESS_TOKEN" };
-    const config = resolveCronConfig(source, ["GOG_ACCESS_TOKEN", "BRAIN_UI_GOOGLE_KEYRING_PASSWORD"]);
-    expect(config.googleHome, "CRON_RUNNER_READS_THE_GOG_HOME").toBe("/srv/ithaca/gog");
+  test("google: the runner reads the Google home, emits it as control configuration, and no job receives a google name or the token key", () => {
+    const source = { PATH: "/usr/bin:/bin", BRAIN_PATH: "/srv/ithaca/brain", BRAIN_UI_GOOGLE_HOME: " /srv/ithaca/google ", BRAIN_UI_GOOGLE_TOKEN_KEY: KEY,
+      BRAIN_GOOGLE_HOME: "/srv/ithaca/standalone", BRAIN_UI_SUBPROCESS_ENV_EXTRA: "BRAIN_UI_GOOGLE_HOME,BRAIN_UI_GOOGLE_TOKEN_KEY,BRAIN_GOOGLE_HOME" };
+    const config = resolveCronConfig(source, ["BRAIN_GOOGLE_HOME", "BRAIN_UI_GOOGLE_TOKEN_KEY"]);
+    expect(config.googleHome, "CRON_RUNNER_READS_THE_GOOGLE_HOME").toBe("/srv/ithaca/google");
     expect(leaked(config.childEnv), "CRON_JOB_ENV_HOLDS_NO_GOOGLE_NAME").toEqual([]);
     expect(leaked(config.moduleDiscoveryEnv), "CRON_DISCOVERY_ENV_HOLDS_NO_GOOGLE_NAME").toEqual([]);
     const emitted = emitEnvironment(source, config.subprocessEnvExtraNames);
-    expect(emitted, "GOG_HOME_EMITTED_FOR_THE_RUNNER").toContain('BRAIN_UI_GOOGLE_HOME=" /srv/ithaca/gog "\n');
-    expect(emitted, "KEYRING_PASSWORD_NEVER_EMITTED").not.toContain(PASSWORD);
-    expect(emitted).not.toContain("GOG_");
+    expect(emitted, "GOOGLE_HOME_EMITTED_FOR_THE_RUNNER").toContain('BRAIN_UI_GOOGLE_HOME=" /srv/ithaca/google "\n');
+    expect(emitted, "TOKEN_KEY_NEVER_EMITTED").not.toContain(KEY);
+    expect(emitted, "STANDALONE_HOME_NEVER_EMITTED").not.toContain("BRAIN_GOOGLE_HOME");
   });
 });
