@@ -261,7 +261,7 @@ export function createTrustSettings(options: {
   const project = async (): Promise<Projection> => {
     const old = projection(), value = observePolicy();
     if (value.kind === "unavailable") {
-      const instances = await call<Record<string,string>>("projection", brain, old.revision, JSON.stringify(old.rules), old.policyHash, "policy_unavailable");
+      const instances = await call("projection", brain, old.revision, JSON.stringify(old.rules), old.policyHash, "policy_unavailable");
       const next = withInstances({ ...old, error: "policy_unavailable" },instances);
       retained = next; retainedFor = value; return freshProjection();
     }
@@ -269,7 +269,7 @@ export function createTrustSettings(options: {
     const changed = JSON.stringify(old.rules) !== JSON.stringify(rules);
     if (changed && BigInt(old.revision) >= MAX_TRUST_REVISION) throw new TrustSettingsError("capacity", 503);
     const next = { revision: changed ? String(BigInt(old.revision) + 1n) : old.revision, rules, policyHash, error: null };
-    const instances = await call<Record<string,string>>("projection", brain, next.revision, JSON.stringify(rules), policyHash, null);
+    const instances = await call("projection", brain, next.revision, JSON.stringify(rules), policyHash, null);
     retained = withInstances(next,instances); retainedFor = value;
     // Publish this durable revision to this reader's fences before returning.
     const current = freshProjection(); flush(); return current;
@@ -419,7 +419,7 @@ export function createTrustSettings(options: {
           rule: change.action === "remove" ? null : change.rule, ...(safetyReview ? { safetyReview } : {}), ...(githubIdentity ? { githubIdentity } : {}) };
         const receipt: Receipt = { version: 1, requestId, operationId, stage: "prepared", publication: "not_published", ruleId,
           publishedTrustRevision: null, currentRule: "unknown", enforcement: "unavailable", reason: null };
-        const inserted = await call<string>("insert", { requestId, brainId: brain, principalId: principal, authority: auth, expires: now() + 900000, retain: now() + 86400000,
+        const inserted = await call("insert", { requestId, brainId: brain, principalId: principal, authority: auth, expires: now() + 900000, retain: now() + 86400000,
           payload: JSON.stringify(payload), receipt: JSON.stringify(receipt) }, now());
         if (inserted === "capacity") throw new TrustSettingsError("capacity", 503);
         await options.checkpoint?.("prepared"); return requestId;

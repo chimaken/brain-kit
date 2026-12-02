@@ -42,9 +42,9 @@ export function setup(db: Database) {
 export function createPushWrites(db: Database, writer: SqliteWriter) {
   const call = procedureCaller(db, { url, setup }, undefined, writer);
   return {
-    vapid: () => call<ReturnType<ReturnType<typeof setup>["vapid"]>>("vapid"),
-    subscribe: (sub: Subscription, principalId: string, label: string | undefined, now: number) => call<boolean>("subscribe", sub, principalId, label, now),
-    unsubscribe: (endpoint: string, principalId: string) => call<boolean>("unsubscribe", endpoint, principalId),
-    unbindPrincipal: (principalId: string) => call<number>("unbindPrincipal", principalId),
+    vapid: () => call("vapid"),
+    subscribe: (sub: Subscription, principalId: string, label: string | undefined, now: number) => call("subscribe", sub, principalId, label, now),
+    unsubscribe: (endpoint: string, principalId: string) => call("unsubscribe", endpoint, principalId),
+    unbindPrincipal: (principalId: string) => call("unbindPrincipal", principalId),
   };
 }

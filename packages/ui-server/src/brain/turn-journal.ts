@@ -22,7 +22,7 @@ import { createJournalObjects, JournalCapacityError } from "./journal-objects.js
 import { journalReservationBatch } from "./journal-reservation-batch.js";
 import { journalWriteBatch } from "./journal-write-batch.js";
 import * as journalStore from "./journal-store.js";
-import { reviveJournalError, type IndexPurgeResult, type JournalStatement, type JournalStoreOptions } from "./journal-store.js";
+import type { JournalStatement } from "./journal-store.js";
 import type { JournalSnapshotEntry } from "./journal-snapshot.js";
 import { createNativeJournalCapture, type NativeJournalPolicy } from "./native-journal-capture.js";
 import { INDEX_FAMILY_PATHS, INDEX_PUBLICATION_COPY, journalMetadataOnlyPath } from "./native-journal-policy.js";
@@ -151,7 +151,7 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
   // refuses any journal row it would change.
   const writer = options.writer ?? openSqliteWriter(db, { attach: [{ schema: JOURNAL_SCHEMA, path: journalDatabasePath(options.dbPath) }] });
   const ownWriter = !options.writer;
-  const ledger = writer.channel<JournalStoreOptions>(journalStore, { dbPath: options.dbPath, objectsRoot: options.objectsRoot, ...(options.capBytes !== undefined ? { capBytes: options.capBytes } : {}) }, reviveJournalError);
+  const ledger = writer.channel(journalStore, { dbPath: options.dbPath, objectsRoot: options.objectsRoot, ...(options.capBytes !== undefined ? { capBytes: options.capBytes } : {}) });
   if (writer.offloop) installEscapeGuard(db);
   let recoveryStatus: JournalRecoveryStatus = { unresolvedRecords: 0, firstCause: null };
   const recoverAtOpen = async (step: string, recover: () => Promise<unknown>, context: { turnId?: string; checkout?: string } = {}): Promise<boolean> => {
@@ -172,7 +172,7 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
   const ready = (async () => {
     await ledger.ready;
     if (writer.offloop) installEscapeGuard(db);
-    recoveryStatus = await ledger.call<JournalRecoveryStatus>("recover");
+    recoveryStatus = await ledger.call("recover");
     // Governance events live in the UI database; a commit split between the
     // two files is completed from the journal's rows (#2789).
     await createGovernanceWrites(db, writer).replaySteering();
@@ -211,19 +211,19 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
     // commit, after interrupted turns have ended (#2903). A refused step is
     // left for the next open; until then history already presents them as
     // metadata-only.
-    await recoverAtOpen("purge_index_versions", async () => { while (await ledger.call<IndexPurgeResult | null>("purgeIndexVersions")); });
+    await recoverAtOpen("purge_index_versions", async () => { while (await ledger.call("purgeIndexVersions")); });
     // Per-turn configuration arrays recorded before #3257 move into stored
     // sets, a batch per commit. A refused step is left for the next open;
     // readers understand the arrays until then.
     await recoverAtOpen("configuration_sets", async () => {
-      while (db.query("SELECT 1 FROM turn_journal_turns WHERE steering_inventory_missing!='[]' LIMIT 1").get()) await ledger.call<number>("migrateConfigurationSets");
+      while (db.query("SELECT 1 FROM turn_journal_turns WHERE steering_inventory_missing!='[]' LIMIT 1").get()) await ledger.call("migrateConfigurationSets");
     });
   })();
   ready.catch(() => {});
   // Every later call passes through `ready` the same way, so calls reach the
   // worker, and commit, in the order they were made.
-  const call = <T>(name: string, ...args: unknown[]): Promise<T> => ready.then(() => ledger.call<T>(name, ...args));
-  const write = (statements: JournalStatement[]) => call<number[]>("statements", statements);
+  const call: typeof ledger.call = (name, ...args) => ready.then(() => ledger.call(name, ...args));
+  const write = (statements: JournalStatement[]) => call("statements", statements);
   const reservations = journalReservationBatch(entries => call("reserveBatch", entries));
   const finishObjects = journalWriteBatch<{ id: string; hash: string; bytes: number; turnIds: readonly string[] }, void>(async entries => {
     try { await call("finishBatch", entries, []); }
@@ -233,7 +233,7 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
   const objects = createJournalObjects(options.objectsRoot, { async reserve(bytes, hash, turnIds = []) {
     const id = await reservations.reserve({ bytes, hash, turnIds });
     if (id === null) throw new JournalObjectQuarantined();
-    return { id, finish: (actual: string, size: number) => finishObjects({ id, hash: actual, bytes: size, turnIds }), settled: () => reservations.settled([id]), cancel: async () => { try { await call<void>("cancelBatchReservation", id); } finally { reservations.settled([id]); } } };
+    return { id, finish: (actual: string, size: number) => finishObjects({ id, hash: actual, bytes: size, turnIds }), settled: () => reservations.settled([id]), cancel: async () => { try { await call("cancelBatchReservation", id); } finally { reservations.settled([id]); } } };
   } });
   /** Writes no admission awaits; `idle()` waits for them too. */
   const unserialized = new Set<Promise<unknown>>();
@@ -248,8 +248,8 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
   const retainVersion = (source: number, bytes: number, signal?: AbortSignal) =>
     retain(() => objects.putFileAsync(source, bytes, signal, [...active.keys()]));
   const readIdentity = { brainPath: options.brainPath, async createTemporary(maximum: number) {
-    const id = await retain(() => call<string>("reserveTemporary", maximum));
-    const reservation = { id, release: () => call<void>("releaseTemporary", id) };
+    const id = await retain(() => call("reserveTemporary", maximum));
+    const reservation = { id, release: () => call("releaseTemporary", id) };
     const path = join(options.objectsRoot, `pending-${reservation.id}`);
     let file: Awaited<ReturnType<typeof open>> | undefined;
     const discard = async () => {
@@ -339,7 +339,7 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
     const maximum = relative ? CODE_CHECKOUT_BYTES : (db.query("SELECT allowance FROM reference_worktrees WHERE id=?").get(checkout.split("/")[2]!) as { allowance: number } | null)?.allowance ?? CODE_CHECKOUT_BYTES;
     let packLease: string | undefined, previousBody: ReadableStream<Uint8Array> | undefined, checkpointAttempted = false;
     try {
-      if (!await call<boolean>("ensureCodeReceiptTables")) throw new JournalStorageUnavailable("checkout_receipt_schema_not_admitted");
+      if (!await call("ensureCodeReceiptTables")) throw new JournalStorageUnavailable("checkout_receipt_schema_not_admitted");
       const previous = held ?? (db.query(`SELECT c.receipt,c.pack_hash FROM turn_journal_code_receipts c JOIN turn_journal_turns t USING(turn_id)
         WHERE checkout=? AND json_extract(c.receipt,'$.state')='complete' ORDER BY t.started_at DESC LIMIT 1`).get(checkout) as { receipt: string; pack_hash: string } | null);
       const earlier = previous ? typeof previous.receipt === "string" ? JSON.parse(previous.receipt) as CodeChangeReceipt : previous.receipt : undefined;
@@ -348,7 +348,7 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
       const checkpoint = await manager.checkpoint(checkpointId, signal);
       const directory = await checkedCodeDirectory(checkpoint.path, relative);
       if (previousHash) {
-        packLease = await call<string>("openRead", previousHash);
+        packLease = await call("openRead", previousHash);
         previousBody = objects.stream(previousHash, () => {}).body;
       }
       const result = await withCodeMaintenance(host => captureCodeChanges(options.brainPath, directory,
@@ -559,7 +559,7 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
   async function releaseReads() {
     for (const id of pendingReadReleases) { await call("releaseRead", id); pendingReadReleases.delete(id); }
   }
-  const releaseRead = (lease: string) => call<void>("releaseRead", lease).catch(() => { pendingReadReleases.add(lease); });
+  const releaseRead = (lease: string) => call("releaseRead", lease).catch(() => { pendingReadReleases.add(lease); });
 
   const configurationPaths = (hash: string) => {
     const row = db.query("SELECT paths FROM turn_journal_configuration_sets WHERE hash=?").get(hash) as { paths: string } | null;
@@ -686,7 +686,7 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
     try {
       const result = active.size || holds
         ? { state: "skipped" as const, reason: "journal_busy" as const, listed: 0, unaccounted: 0, unaccountedBytes: 0, corrupt: 0, corruptBytes: 0, quarantined: 0, quarantinedBytes: 0, pending: 0, pendingBytes: 0 }
-        : await call<JournalScrubResult>("scrubObjects");
+        : await call("scrubObjects");
       await cleanupActivity.appendEvent(span.rootSpanId, "journal_scrub", result);
       await cleanupActivity.endSpan(span.rootSpanId, { outcome: "success", attrs: { "maintenance.journal_scrub": JSON.stringify(result) } });
       await cleanupActivity.rollupRun(span.runId);
@@ -708,7 +708,7 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
       if (closing || active.size) return;
       // Retry unresolved dead-producer barriers while idle, not on admission.
       // Refresh the authenticated status once the existing recovery path settles.
-      recoveryStatus=await call<JournalRecoveryStatus>("recover");
+      recoveryStatus=await call("recover");
       await scrub().catch(() => {});
       if (active.size) return;
       await capture.initialize(shutdown.signal, { workspaces: false });
@@ -793,7 +793,7 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
         const unreadable = [...observation.unreadable, ...separate.filter(root => root.turnId === turnId).flatMap(root => root.observation.unreadable
           .map(item => ({ ...item, path: referenceWorktreeJournalPath(root.worktreeId, item.path === "." ? "" : item.path) })))];
         let step = timing?.("observe_record");
-        turn.sequence = await retain(() => call<number>("recordObservation", {
+        turn.sequence = await retain(() => call("recordObservation", {
           turnId, sequence: turn.sequence, at: now(), userPolicy, changed: (observation.changes.get(turnId) ?? []).filter(item => identity(item.before) !== identity(item.after)).map(item => ({ path: item.path, scope: item.after?.scope ?? item.before?.scope ?? "", before: version(item.before), after: version(item.after) })), steeringPaths: [...steering.paths].filter(path => !turn.policy.excluded(path)),
           overlaps, pathObservers: Object.fromEntries([...changedPaths].map(path => [path, [...active].filter(([, peer]) => !peer.policy.excluded(path)).map(([id]) => id)])),
           worktree, steeringUnavailable: [...steering.unavailable].filter(path => !turn.policy.excluded(path)), steeringInventoried: steering.inventoried === true, unreadable: unreadable.filter(item => !turn.policy.excluded(item.path)),
@@ -933,7 +933,7 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
     bindModel(turnId: string, sessionId: string | null, model: string): boolean {
       const turn = active.get(turnId);
       if (!model || !turn || turn.sessionId !== sessionId) return false;
-      void tracked(call<boolean>("bindModel", turnId, sessionId, model)).then(bound => { if (bound) publish(turnId); }, () => {});
+      void tracked(call("bindModel", turnId, sessionId, model)).then(bound => { if (bound) publish(turnId); }, () => {});
       return true;
     },
     observe(cause?: { turnId: string; toolUseId?: string; hold?: ActivityTurnHold }): Promise<void> {
@@ -1172,7 +1172,7 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
         // changes. If even this bounded missing receipt cannot fit, use the
         // admission's preallocated partial terminal slot instead.
         try {
-          if (!await retain(() => call<boolean>("markMemoryUnconfirmed", turnId, path))) throw error;
+          if (!await retain(() => call("markMemoryUnconfirmed", turnId, path))) throw error;
           publish(turnId);
         } catch { await fail(turnId, error); }
         if (change) throw error;
@@ -1191,7 +1191,7 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
     },
     /** All operation metadata uses the journal's existing physical allocation owner: one accounted write of these statements. */
     async writeOperation(statements: readonly JournalStatement[]): Promise<number[]> {
-      const result = await call<{ changes: number[]; turns: { turn_id: string; reset: number }[] }>("operationStatements", [...statements]);
+      const result = await call("operationStatements", [...statements]);
       for (const row of result.turns) {
         if (row.reset) counters.delete(row.turn_id);
         const turn = active.get(row.turn_id);
@@ -1222,14 +1222,14 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
     /** Acquire the read lease while the selected source still owns its original. */
     async withRetainedRemoval<T>(turnId: string, selected: JournalVersion, apply: (copy: (fd: number) => void) => T): Promise<T> {
       if (!selected.hash || selected.ignored || selected.metadataOnly || selected.kind !== "file") throw new JournalStorageUnavailable("retained original is unavailable");
-      const lease = await call<string>("openRead", selected.hash, turnId);
+      const lease = await call("openRead", selected.hash, turnId);
       try { return await objects.withVerifiedCopy(selected.hash, selected.bytes, apply); }
       finally { await releaseRead(lease); }
     },
     async withRetainedVersion<T>(selected: JournalVersion | null, apply: (copy: (fd: number) => void) => T): Promise<T> {
       if (!selected || selected.kind === "symlink") return apply(() => {});
       if (!selected.hash || selected.ignored || selected.metadataOnly || selected.kind !== "file") throw new JournalStorageUnavailable("retained version is unavailable");
-      const lease = await call<string>("openRead", selected.hash);
+      const lease = await call("openRead", selected.hash);
       try { return await objects.withVerifiedCopy(selected.hash, selected.bytes, apply); }
       finally { await releaseRead(lease); }
     },
@@ -1239,7 +1239,7 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
       if (!codeReceiptTablesExist(db)) throw new JournalStorageUnavailable("checkout receipt unavailable");
       const row = db.query("SELECT receipt,pack_hash FROM turn_journal_code_receipts WHERE turn_id=? AND checkout=?").get(turnId, checkout) as { receipt: string; pack_hash: string } | null;
       if (!row) throw new JournalStorageUnavailable("checkout receipt unavailable");
-      const lease = await call<string>("openRead", row.pack_hash, turnId);
+      const lease = await call("openRead", row.pack_hash, turnId);
       try { return await operation(JSON.parse(row.receipt) as CodeChangeReceipt, await packBytes(row.pack_hash)); }
       finally { await releaseRead(lease); }
     },
@@ -1308,7 +1308,7 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
       if (!selected?.hash || selected.metadataOnly || details?.summary.state === "expired"
         || db.query("SELECT 1 FROM turn_journal_object_quarantine WHERE hash=?").get(selected.hash)) return null;
       return { selected, bytes: (maxBytes: number) => objects.read(selected.hash!, maxBytes), async stream() {
-        const lease = await call<string>("openRead", selected.hash!);
+        const lease = await call("openRead", selected.hash!);
         const release = () => releaseRead(lease);
         try { return objects.stream(selected.hash!, release); } catch (error) { release(); throw error; }
       } };

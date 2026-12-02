@@ -87,7 +87,7 @@ for (const mode of ["network grant","network deny","network expiry","network rev
     };
     try {
       const level = writer.channel(heldWriter, {}); await level.ready;
-      expect(writer.offloop).toBe(true); expect(await level.call<number>("level")).toBe(2);
+      expect(writer.offloop).toBe(true); expect(await level.call("level")).toBe(2);
       await writes.safetyBegin({ turnId: "voyage", bindingId: "binding-voyage", sessionId: null,
         principalId: principal.id, backendId: backend.id, at: 0 });
       const bridge = await makeBridge(host, turn, { promptText: "Odysseus repairs the raft.", backendId: backend.id });

@@ -8,7 +8,7 @@
 import type { Database } from "bun:sqlite";
 import { statSync } from "node:fs";
 
-import type { SqliteWriter, WriteProcedures } from "../db/write-worker.js";
+import type { SqliteWriter } from "../db/write-worker.js";
 import { createModelPricing, pricingCachePath } from "../pricing/model-pricing.js";
 import { createActivityStore, MAX_EVENT_PAYLOAD_BYTES, type ActivityStore, type AwaitableActivityStore, type RollupPricing } from "./store.js";
 import { ACTIVITY_WRITE_METHODS } from "./ordered-writes.js";
@@ -27,13 +27,13 @@ export interface ActivityWriteOptions { writer: string; pricing?: ActivityPricin
  * worker reloads the shared on-disk table whenever the app's refresh
  * replaces it, so a rollup prices from the table the app last published.
  */
-export function setup(db: Database, options: ActivityWriteOptions): WriteProcedures {
+export function setup(db: Database, options: ActivityWriteOptions): Pick<ActivityStore, (typeof ACTIVITY_WRITE_METHODS)[number]> {
   const { store, pricing } = workerActivity(db, options);
-  const procedures: WriteProcedures = {};
+  const procedures: Partial<Record<(typeof ACTIVITY_WRITE_METHODS)[number], (...args: unknown[]) => unknown>> = {};
   for (const name of ACTIVITY_WRITE_METHODS) {
-    procedures[name] = ((...args: unknown[]) => { pricing?.(); return Reflect.apply(store[name] as (...values: unknown[]) => unknown, store, args); }) as WriteProcedures[string];
+    procedures[name] = (...args: unknown[]) => { pricing?.(); return Reflect.apply(store[name] as (...values: unknown[]) => unknown, store, args); };
   }
-  return procedures;
+  return procedures as Pick<ActivityStore, (typeof ACTIVITY_WRITE_METHODS)[number]>;
 }
 
 /**

@@ -494,7 +494,7 @@ export function createReferenceSources(options: {
       stamp.validatedAt = 0;
       if (isManaged(repository)) {
         for (const root of invalidated) {
-          const recorded = await write<{ id: string; state: string } | null>("sourceDiscard", root.id);
+          const recorded = await write("sourceDiscard", root.id);
           await hideRecordedRoot(recorded ?? root);
         }
         const current = row(domain, repository, revision);
@@ -502,7 +502,7 @@ export function createReferenceSources(options: {
         return;
       }
       const source = row(domain, repository, revision);
-      const { roots, view } = await write<{ roots: { id: string; state: string }[]; view: { id: string } }>("sourceWithdraw", domain, repository, revision, randomUUID());
+      const { roots, view } = await write("sourceWithdraw", domain, repository, revision, randomUUID());
       if (source) await pool.poolUnpublish(view.id, source.name);
       // Include another owner's staging row, even before a source catalog exists.
       for (const root of roots) await hideRecordedRoot(root);
@@ -610,7 +610,7 @@ export function createReferenceSources(options: {
           grantId: input.managed.access.grantId, networkBytes: input.managed.access.bytes().chargedBytes, at: now() };
       }
       const at = now(), grantId = domain === PUBLIC ? null : (input.grant && isLiveReferenceGrant(db, input.grant.id, at) ? input.grant.id : authorize(domain, input.principalId, repository)!.id);
-      if (!await write<boolean>("sourcePublish", dirname(published.path!), domain, repository.canonical, revision, repository.url, name, staging.id, commit, input.ref, grantId, at, acquisition, input.managed?.authority,
+      if (!await write("sourcePublish", dirname(published.path!), domain, repository.canonical, revision, repository.url, name, staging.id, commit, input.ref, grantId, at, acquisition, input.managed?.authority,
         input.managed ? { rootId: previousRoot } : undefined)) {
         for (const pending of recheck()) await pending;
         throw new ReferenceSourceError("unavailable", "A newer source or authority observation refused this publication; request it again.");
@@ -698,7 +698,7 @@ export function createReferenceSources(options: {
         // Cleanup is not a new metadata observation. Discard just this
         // attempt; another owner may already have published a valid root.
         return (async () => {
-          const root = await write<{ id: string; state: string } | null>("sourceDiscard", publicationId);
+          const root = await write("sourceDiscard", publicationId);
           await hideRecordedRoot(root ?? { id: publicationId, state: "staging" });
         })();
       } else if (!recordingRefused && !signal.aborted && context.current() && openAttempted && !accessOpened) {
@@ -763,7 +763,7 @@ export function createReferenceSources(options: {
             await pool.poolPublish(current.root_id, (await viewFor(domain)).id, current.name, signal, [current.root_id, null]);
             for (const pending of settledCurrent()) await pending;
             const at = now();
-            if (!await write<boolean>("sourceValidate", at, at, check.ref, domain, repository.canonical, revision,
+            if (!await write("sourceValidate", at, at, check.ref, domain, repository.canonical, revision,
               domain === PUBLIC ? publicAuthority : privateAuthority, current.root_id)) {
               for (const pending of settledCurrent()) await pending;
               throw new ReferenceSourceError("unavailable", "A newer source or authority observation refused this validation; request it again.");
@@ -913,7 +913,7 @@ export function createReferenceSources(options: {
       const managed = isManaged(repository);
       let roots: { id: string; state: string }[];
       if (expected) {
-        const expired = await write<InvalidatedRoot[] | null>("sourceFenceCurrent", domain, repository, revision, randomUUID(), expected.root_id, expected.validated_at, before, managed);
+        const expired = await write("sourceFenceCurrent", domain, repository, revision, randomUUID(), expected.root_id, expected.validated_at, before, managed);
         if (!expired) return;
         if (!managed) authorityFences.set(key, (authorityFences.get(key) ?? 0) + 1);
         roots = expired;
@@ -1051,7 +1051,7 @@ export function createReferenceSources(options: {
             return;
           }
         }
-        if (state === "staging" && !await write<boolean>("sourceRetireStaging", id)) return;
+        if (state === "staging" && !await write("sourceRetireStaging", id)) return;
         await hideRoot(id);
       }), signal, false);
     }
@@ -1180,7 +1180,7 @@ export function createReferenceSources(options: {
       if (usableRoot) {
         if (!validationLive(source) || source.validated_at === 0 || (isManaged(source.repository) && record!.publicationRevoked !== false)) {
           const key = sourceKey(source.domain, source.repository, source.revision);
-          const expired = await write<boolean>("sourceSuspend", source.domain, source.repository, source.revision, source.root_id, source.validated_at);
+          const expired = await write("sourceSuspend", source.domain, source.repository, source.revision, source.root_id, source.validated_at);
           if (!expired) { keep.add(source.root_id!); continue; }
           suspended.set(key, { rootId: source.root_id, validatedAt: 0 }); unsettled.add(key);
           await hideRoot(source.root_id!);

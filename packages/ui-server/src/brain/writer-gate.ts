@@ -29,7 +29,7 @@ import { randomUUID } from "node:crypto";
 import { createGovernancePolicyReader, providerFolderRoots, retainedFolderRoots, type TurnGovernancePolicy } from "./governance-policy.js";
 import { ensureRetainedDirectories } from "./index-directory.js";
 import { recordGovernanceEvent } from "../governance/events.js";
-import { procedureCaller, type SqliteWriter, type WireError, type WriteProcedures } from "../db/write-worker.js";
+import { procedureCaller, registerWireError, type ProcedureCall, type SqliteWriter } from "../db/write-worker.js";
 
 export type GateMode = "shared" | "exclusive";
 
@@ -200,7 +200,7 @@ function mergeFolderPlans(rows: { folder_topology: string | null }[], additions:
  * process's gate writer as before; the worker runs them in submission order.
  * One policy reader serves every observation the gate makes.
  */
-export function gateProcedures(db: Database, brain: string): WriteProcedures {
+export function gateProcedures(db: Database, brain: string) {
   const policyReader = createGovernancePolicyReader(brain);
   const prune = () => {
     const rows = db.query("SELECT id, pid, pid_start FROM writer_gate WHERE brain = ?").all(brain) as { id: string; pid: number; pid_start: string }[];
@@ -301,7 +301,7 @@ export function gateProcedures(db: Database, brain: string): WriteProcedures {
 
 const WRITES = new URL(`./writer-gate-writes${import.meta.url.endsWith(".ts") ? ".ts" : ".js"}`, import.meta.url).href;
 /** A refusal keeps its class across the worker boundary. */
-const revive = (error: WireError) => error.name === "HostFallbackRefusedError" ? new HostFallbackRefusedError(error.message) : undefined;
+registerWireError("HostFallbackRefusedError", error => new HostFallbackRefusedError(error.message));
 
 export function createWriterGate(db: Database, brainPath: string, options: { pollMs?: number;
   /** Where the gate's transactions commit: the app's write worker (#2850). Absent: on `db`, at once. */
@@ -310,11 +310,11 @@ export function createWriterGate(db: Database, brainPath: string, options: { pol
   try { brain = realpathSync(brainPath); } catch { brain = brainPath; }
   const pollMs = options.pollMs ?? GATE_POLL_MS;
   const call = procedureCaller(db, { url: WRITES, setup: (connection: Database, setupOptions: { brain: string }) => gateProcedures(connection, setupOptions.brain) },
-    { brain }, options.writer, revive);
+    { brain }, options.writer);
   // Every gate write submitted and not yet settled: `settled()` waits for them.
   const pending = new Set<Promise<unknown>>();
-  const submit = <T>(name: string, ...args: unknown[]): Promise<T> => {
-    const done = call<T>(name, ...args);
+  const submit: ProcedureCall<ReturnType<typeof gateProcedures>> = (name, ...args) => {
+    const done = call(name, ...args);
     pending.add(done);
     void done.then(() => {}, () => {}).then(() => pending.delete(done));
     return done;
@@ -357,7 +357,7 @@ export function createWriterGate(db: Database, brainPath: string, options: { pol
       if (waiter) await submit("enqueue", waiter, Date.now());
       try { for (;;) {
         signal?.throwIfAborted();
-        const acquired = await submit<{ id: string; folderPaths: readonly string[] } | null>("tryAcquire", mode, purpose, turn, waiter, Date.now());
+        const acquired = await submit("tryAcquire", mode, purpose, turn, waiter, Date.now());
         if (acquired) {
           const { id } = acquired;
           // A plan retaining the index or cache directory needs it to exist;
@@ -372,12 +372,12 @@ export function createWriterGate(db: Database, brainPath: string, options: { pol
             if (!requested.length) return false;
             if (unpinnedHost) throw new Error("An unpinned host writer cannot qualify provider folder admission");
             if (requested.some(root => !folderPaths.includes(root))) throw new Error("Requested writer folder plan is not held");
-            return submit<boolean>("peers", id, requested);
+            return submit("peers", id, requested);
           };
           const hold: GateHold = { id, mode, get folderPaths() { return folderPaths; }, async retainFolders(paths) {
             if (released || releasing) throw new Error("Writer folder plan was already released");
             if (unpinnedHost) throw new Error("An unpinned host writer cannot upgrade its folder plan");
-            folderPaths = await submit<readonly string[]>("retain", id, folderPaths, paths);
+            folderPaths = await submit("retain", id, folderPaths, paths);
             return folderPaths;
           }, async assertPeerFolderPlans(paths) {
             if (await checkPeerFolderPlans(paths)) throw new Error(UNRETAINED_PEER);
@@ -415,7 +415,7 @@ export function createWriterGate(db: Database, brainPath: string, options: { pol
         if (waiter) await cleanup("dequeue", waiter);
       }
     },
-    assertUngatedHostFallback: () => submit<void>("ungated"),
+    assertUngatedHostFallback: () => submit("ungated"),
     async rememberTypeFolders(policyHash, folders) {
       if (policyHash === null) return;
       const roots = folderPlan(JSON.stringify([...new Set(folders)].sort())).roots;

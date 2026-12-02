@@ -32,7 +32,7 @@ for (const kind of ["inference", "provider"] as const) {
       connectedSafetySession(db, "ithaca", "voyage");
       const writer = openSqliteWriter(db), writes = createGovernanceWrites(db, writer), controller = new AbortController();
       const channel = writer.channel(heldWriter, {}); await channel.ready;
-      expect(await channel.call<number>("level")).toBe(2);
+      expect(await channel.call("level")).toBe(2);
       const entered = new Int32Array(new SharedArrayBuffer(4)), release = new Int32Array(new SharedArrayBuffer(4));
       const otherEntered = new Int32Array(new SharedArrayBuffer(4)), otherRelease = new Int32Array(new SharedArrayBuffer(4));
       const binding = (db.query("SELECT id FROM safety_collections WHERE turn_id='voyage'").get() as { id: string }).id;

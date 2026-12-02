@@ -492,11 +492,12 @@ for(const boundary of ["rows","bytes"] as const)for(const admission of ["collect
  else f.db.exec("UPDATE safety_meta SET used_bytes=536870912-scope_bytes-6244");
  peer=new Database(f.path);peer.exec("PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON");peerWriter=openSqliteWriter(peer);
  const row=governanceEventRow({kind:"taint",turnId:"voyage",sessionId:"ithaca",actor:"interactive",model:null,profile:null,payload:{source:"web_fetch",tool:"WebFetch",detail:null}});
- const reserve=f.writer.channel(procedures,undefined);const scopes=peerWriter.channel(admission==="collection"?procedures:catalogProcedures,undefined);
- await Promise.all([reserve.ready,scopes.ready]);
+ const reserve=f.writer.channel(procedures,undefined);
+ const scopeChannel=admission==="collection"?{kind:"collection" as const,channel:peerWriter.channel(procedures,undefined)}:{kind:"catalog" as const,channel:peerWriter.channel(catalogProcedures,undefined)};
+ await Promise.all([reserve.ready,scopeChannel.channel.ready]);
  const results=await Promise.allSettled([
  reserve.call("safetyReserve",row,"racing-reservation",100),
- admission==="collection"?scopes.call("safetyBegin",{turnId:"racing-scope",bindingId:crypto.randomUUID(),sessionId:null,principalId:"odysseus",backendId:"claude",at:1}):scopes.call("upsertSession",{id:"racing-catalog",title:"Voyage",at:1,costUsd:0,turns:0,providerId:null,backendId:"claude"}),
+ scopeChannel.kind==="collection"?scopeChannel.channel.call("safetyBegin",{turnId:"racing-scope",bindingId:crypto.randomUUID(),sessionId:null,principalId:"odysseus",backendId:"claude",at:1}):scopeChannel.channel.call("upsertSession",{id:"racing-catalog",title:"Voyage",at:1,costUsd:0,turns:0,providerId:null,backendId:"claude"}),
  ]);
  expect(results.map(r=>r.status).sort(),"SAFETY_CONCURRENT_RESERVE_AND_SCOPE_SERIALIZE").toEqual(["fulfilled","rejected"]);
  const sum=f.db.query(`SELECT used_rows+scope_rows+COALESCE((SELECT SUM(rows) FROM safety_pending),0) rows,

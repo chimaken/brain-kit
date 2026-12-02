@@ -203,7 +203,7 @@ export function createHygieneReview(db: Database, deps: { brain: BrainClient; no
     // Re-read after all previews: an intervening edit must not install a stale card.
     const verified = finding ? nextSchema.parse(await cli(args)) : next;
     authority(principalId);
-    return await write<HygieneReviewRead>("refresh", now(), principalId, old, next, finding, options, verified);
+    return await write("refresh", now(), principalId, old, next, finding, options, verified);
   }
   async function select(principalId?: string, resumeRetired = false) {
     const generation = pauseGeneration;
@@ -236,14 +236,14 @@ export function createHygieneReview(db: Database, deps: { brain: BrainClient; no
     }
     if (principalId) authority(principalId);
     if (generation !== pauseGeneration) return;
-    await write<void>("select", now(), principalId, resumeRetired, paused, next, finding, options);
+    await write("select", now(), principalId, resumeRetired, paused, next, finding, options);
   }
   /** The counts the pass's next selection would store, read with its deferrals, without selecting. */
   async function recount(principalId: string) {
     const deferred = state().deferred ?? [];
     const next = nextSchema.parse(await cli(deferred.length > 0 ? ["next", "--defer", deferred.map(d => `${d.findingId}=${d.fingerprint}`).join(",")] : ["next"]));
     authority(principalId);
-    await write<void>("counts", now(), principalId, next);
+    await write("counts", now(), principalId, next);
   }
   async function ensureNext(principalId?: string, resumeRetired = false) {
     if (!preparing) preparing = select(principalId, resumeRetired).finally(() => { preparing = null; });
@@ -253,7 +253,7 @@ export function createHygieneReview(db: Database, deps: { brain: BrainClient; no
     authority(principalId);
     if (operation === "refresh") return refresh(principalId);
     if (operation === "pause") pauseGeneration++;
-    await write<void>("command", now(), principalId, operation);
+    await write("command", now(), principalId, operation);
     if (operation !== "pause" && !state().pendingActionId) await ensureNext(principalId, !!state().pauseReason);
     return read();
   }
@@ -273,7 +273,7 @@ export function createHygieneReview(db: Database, deps: { brain: BrainClient; no
     if (!isMediaOperation(e.operation) || item.status !== "resolved" || busy(item.id)) throw new Error("Not an undoable media card");
     const receipt = await media.undo({ id: `undo-${journalId}`, principalId, sourceId: journalId });
     authority(principalId);
-    await write<void>("mediaUndo", now(), principalId, item.id, journalId, receipt, receipt.outcome === "refused" ? media.receipt(journalId, principalId) : null);
+    await write("mediaUndo", now(), principalId, item.id, journalId, receipt, receipt.outcome === "refused" ? media.receipt(journalId, principalId) : null);
     // The finding is pending again; an active review with no card selects it in order.
     if (receipt.outcome === "undone" && state().status === "active" && !state().pendingActionId) await ensureNext(principalId);
     // Otherwise nothing selects now, and the stored count must not keep the effect's (#2783).
@@ -313,13 +313,13 @@ export function createHygieneReview(db: Database, deps: { brain: BrainClient; no
       // The Action this stores is replicated and returned whole: one past the transport's limit is refused, never truncated.
       const size = Buffer.byteLength(JSON.stringify({ ...item, options: item.options.map(o => o.id === option.id ? planned : o) }), "utf8");
       if (size > previewLimit) return previewed(item.id, request.requestId, [{ code: "inventory-too-large", limit: "preview", effective: previewLimit, observed: size }]);
-      await write<void>("mediaPreview", now(), principalId, item, request, option.id, planned);
+      await write("mediaPreview", now(), principalId, item, request, option.id, planned);
       return previewed(item.id, request.requestId, plan?.refusals ?? unplanned, plan);
     }
     if (selected.kind !== "hygiene" || selected.operation !== "resolve" || !selected.handler) throw new Error("Not a repair option");
     const result = resultSchema.parse(await cli(["resolve", "--handler", selected.handler, "--input", JSON.stringify(request.input), "--expect-fingerprint", selected.fingerprint, "--dry-run", "--", selected.findingId]));
     authority(principalId);
-    await write<void>("preview", now(), principalId, item, request, option, selected, result);
+    await write("preview", now(), principalId, item, request, option, selected, result);
     return previewed(item.id, request.requestId, []);
   }
   async function dispatch(e: HygieneEffect, request: ClientInboxResolve, waitUntil: number | null, principalId: string, attemptId: string): Promise<Result> {
@@ -347,7 +347,7 @@ export function createHygieneReview(db: Database, deps: { brain: BrainClient; no
       const inverse = resultSchema.parse(await cli(["undo", "--dry-run", "--", result.undoToken]));
       if (inverse.status === "preview" && inverse.diff) options = [...options.filter(o => o.id !== "undo"), { id: "undo", label: "Undo change", effect: { ...e, operation: "undo", handler: undefined, input: undefined, previewToken: undefined, undoToken: result.undoToken }, preview: inverse.diff }];
     }
-    await write<void>("finish", now(), attempt, result, options);
+    await write("finish", now(), attempt, result, options);
     if (state().status === "active" && !state().pendingActionId) await ensureNext(recovering ? undefined : attempt.principal_id);
   }
   async function apply(principalId: string, request: ClientInboxResolve) {
@@ -357,7 +357,7 @@ export function createHygieneReview(db: Database, deps: { brain: BrainClient; no
       await recover(request.itemId);
       return { replay: false, followUpId: undefined };
     }
-    const admitted = await write<Attempt | null>("admit", now(), principalId, request);
+    const admitted = await write("admit", now(), principalId, request);
     if (!admitted) return { replay: true, followUpId: undefined };
     inFlight.add(request.itemId);
     let result: Result;

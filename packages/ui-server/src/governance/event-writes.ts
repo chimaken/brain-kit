@@ -10,12 +10,12 @@ import { retainSafetyLoss, safetyQueue, notifySafetyChanged } from "./safety-que
 import { prepareSafetyReview, commitSafetyReview, type SafetyReviewBody, type SafetyReviewer, type SafetyReviewReceipt } from "./safety-reviews.js";
 import { beginSafetyCollection, acknowledgeSafety, endSafetyCollection, safetyProjection, reserveSafetyWrite, releaseSafetyWrite, openSafetyObligation, dischargeSafetyObligation,
   ensureSafetyEventCollection, recordSafetyFailure, recoverSafetyRecording, migrateSafetyHistory, logSafetyRecording, safetyRecordingStatus, boundedCauseText, causeClass, isObligationLost, SafetyObligationLost,
-  SafetyCapacityExhausted, SafetyRecordingUnavailable, SafetyUnavailable, safetyScopeTurns, type SafetyCollectionInput, type SafetyProjection,
+  SafetyCapacityExhausted, SafetyRecordingUnavailable, SafetyUnavailable, safetyScopeTurns, type SafetyCapacityScope, type SafetyCollectionInput, type SafetyProjection,
   type SafetyFailureSite, type SafetyRecovery, type SafetyRecordingStatus } from "./safety-store.js";
 import type { Database } from "bun:sqlite";
 import {assertLive,ChatRetiredError} from "../ws/chat-lifecycle.js";
 
-import { procedureCaller, readSnapshot, type SqliteWriter, type WriteProcedures } from "../db/write-worker.js";
+import { procedureCaller, readSnapshot, registerWireErrors, type SqliteWriter } from "../db/write-worker.js";
 import { replaySteeringEvents } from "../brain/journal-governance.js";
 import { bindTurnEvents, governanceEventRow, insertGovernanceEvent, type GovernanceEventInput, type GovernanceEventRow } from "./events.js";
 import { recordTurnRoadblocks, type RoadblockAttribution, type TurnTrace } from "./roadblocks.js";
@@ -24,7 +24,13 @@ import { sessionTaint, type SessionTaint } from "./session-taint.js";
 export const url = import.meta.url;
 
 /** Worker side: every procedure is one of the synchronous writers, run on the write connection. */
-export function setup(db: Database): WriteProcedures {
+registerWireErrors({
+  SafetyUnavailable: error => new SafetyUnavailable(error.message),
+  SafetyCapacityExhausted: error => new SafetyCapacityExhausted(error.message, (error.fields.scope as SafetyCapacityScope) ?? "brain"),
+  ChatRetiredError: () => new ChatRetiredError(),
+});
+
+export function setup(db: Database) {
   const retired=(turnId:string)=>!!db.query("SELECT 1 FROM safety_retired_turns WHERE turn_id=?").get(turnId);
   // Writes the failure at the narrowest scope that takes it and tells the app
   // side which one did, on the error itself: `chat`, `brain`, or `unrecorded`.
@@ -226,9 +232,9 @@ export function createGovernanceWrites(db: Database, writer?: SqliteWriter): Gov
   // Any worker write can latch the brain (a failed end, a commit, a peer):
   // whichever does, recovery is scheduled from here.
   const watchLatch=()=>{try{if(!shared.recovery.timer&&brainFailed())scheduleSafetyRecovery(db);}catch{/* A closed or broken store schedules nothing. */}};
-  const call:typeof invoke=<T>(name:string,...args:unknown[])=>{
+  const call: typeof invoke = (name, ...args) => {
     shared.inflight++;
-    return invoke<T>(name,...args).finally(()=>{shared.inflight--;watchLatch();notifySafetyChanged(db);});
+    return invoke(name, ...args).finally(() => { shared.inflight--; watchLatch(); notifySafetyChanged(db); });
   };
   const retainedForBrain=(turnId:string|null,notice:unknown,cause?:unknown)=>{
     const original=cause??notice;
@@ -248,7 +254,7 @@ export function createGovernanceWrites(db: Database, writer?: SqliteWriter): Gov
     if(counted)retainSafetyLoss(db,turnId,turnId!==null&&!db.query("SELECT 1 FROM safety_collections WHERE turn_id=?").get(turnId));
     const wire=cause instanceof Error?{name:cause.constructor?.name&&cause.constructor.name!=="Error"?cause.constructor.name:cause.name,message:cause.message,stack:cause.stack,obligationLost:isObligationLost(cause)}
       :cause===undefined?undefined:{name:"Error",message:String(cause)};
-    return call<"chat"|"brain"|null>("safetyFail",turnId,wire).then(scope=>{
+    return call("safetyFail",turnId,wire).then(scope=>{
       // The chat now carries the durable fact; its in-process copy is redundant.
       if(scope==="chat"&&turnId)shared.lostTurns.delete(turnId);
       if(scope==="brain")scheduleSafetyRecovery(db);
@@ -294,8 +300,8 @@ export function createGovernanceWrites(db: Database, writer?: SqliteWriter): Gov
     pendingTaints.add(pending); shared.bytes += bytes;
     notifySafetyChanged(db);
     let reserved=false;
-    const stored = call<void>("safetyReserve",row,reservation,bytes,!!options.beforeDelivery)
-      .then(()=>{reserved=true;return call<{id:number;recorded:boolean;discharged?:boolean}>("safetyCommit",row,reservation,options.discharge??null);});
+    const stored = call("safetyReserve",row,reservation,bytes,!!options.beforeDelivery)
+      .then(()=>{reserved=true;return call("safetyCommit",row,reservation,options.discharge??null);});
     return stored.catch(error => {
       if((error as {code?:string})?.code==="chat_retired")throw error;
       // Already permanently gapped before delivery: this loss changes nothing.
@@ -319,7 +325,7 @@ export function createGovernanceWrites(db: Database, writer?: SqliteWriter): Gov
     },
     async safetyBegin(input){
       const paused=brainFailed();
-      try{return await call<string>("safetyBegin",{...input,restricted:paused});}
+      try{return await call("safetyBegin",{...input,restricted:paused});}
       catch(error){
         if((error as {code?:string})?.code==="chat_retired")throw error;
         // Before any delivery: refuse this turn alone, retryable, latch nothing.
@@ -331,7 +337,7 @@ export function createGovernanceWrites(db: Database, writer?: SqliteWriter): Gov
     },
     safetyReady: (turnId,backendId,version)=>call("safetyReady",turnId,backendId,version),
     async safetyOblige(turnId,obligationId,toolUseId,tool){
-      try{await call<void>("safetyOblige",turnId,obligationId,toolUseId,tool);}
+      try{await call("safetyOblige",turnId,obligationId,toolUseId,tool);}
       catch(error){
         if((error as {code?:string})?.code==="chat_retired")throw error;
         // Before the call runs: the backend refuses it, and nothing latches.
@@ -357,7 +363,7 @@ export function createGovernanceWrites(db: Database, writer?: SqliteWriter): Gov
       // failed end leaves it, and the collection open, for the restart.
       const tracker=shared.attribution.get(turnId);
       if(tracker){tracker.closed=true;tracker.ending=true;}
-      try{await call<void>("safetyEnd",turnId,shared.unscopedLoss||shared.lostTurns.has(turnId),tracker?(tracker.all?'["*"]':JSON.stringify([...tracker.reused])):null);}
+      try{await call("safetyEnd",turnId,shared.unscopedLoss||shared.lostTurns.has(turnId),tracker?(tracker.all?'["*"]':JSON.stringify([...tracker.reused])):null);}
       finally{if(tracker)tracker.ending=false;}
       shared.attribution.delete(turnId);
     },
@@ -398,12 +404,12 @@ export function createGovernanceWrites(db: Database, writer?: SqliteWriter): Gov
       });
     },
     bind: async (turnId, sessionId) => {
-      const bound = await call<number>("bind", turnId, sessionId);
+      const bound = await call("bind", turnId, sessionId);
       for (const pending of pendingTaints) if (pending.turnId === turnId) pending.sessionId = sessionId;
       return bound;
     },
-    roadblocks: (attribution, trace) => call<number>("roadblocks", attribution, trace),
-    replaySteering: () => call<number>("replaySteering"),
+    roadblocks: (attribution, trace) => call("roadblocks", attribution, trace),
+    replaySteering: () => call("replaySteering"),
     recordingStatus: () => safetyRecordingStatus(db),
     recoverRecording(actor){
       const result=recoverSafetyRecording(db,{trigger:"owner",actor});

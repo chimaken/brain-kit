@@ -40,8 +40,7 @@ export function createTurnScope(db: Database, options: { brainPath: string; jour
   // Each turn's latest scope write, until it settles: a decision reads the
   // turn's row only once every write submitted before it has committed.
   const tails = new Map<string, Promise<unknown>>();
-  const call = (turnId: string, name: string, ...args: unknown[]): Promise<unknown> => {
-    const done = submit(name, turnId, ...args);
+  const track = <T>(turnId: string, done: Promise<T>): Promise<T> => {
     const tail = done.then(() => {}, () => {});
     tails.set(turnId, tail);
     void tail.then(() => { if (tails.get(turnId) === tail) tails.delete(turnId); });
@@ -65,7 +64,7 @@ export function createTurnScope(db: Database, options: { brainPath: string; jour
   // committed, because the journal summary it is sent with reads it back.
   const save = (turnId: string, turn: Live): Promise<boolean> => {
     const sessionId = turn.sessionId;
-    return call(turnId, "save", sessionId, JSON.stringify(turn.summary)).then(stored => { if (sessionId) options.changed(turnId, sessionId); return stored === true; }, error => { unrecorded(turnId, error); return false; });
+    return track(turnId, submit("save", turnId, sessionId, JSON.stringify(turn.summary))).then(stored => { if (sessionId) options.changed(turnId, sessionId); return stored === true; }, error => { unrecorded(turnId, error); return false; });
   };
   const scopeEvent = (turnId: string, input: GovernanceEventInput<"scope_cap">) => {
     try { governance.record(input).catch(error => unrecorded(turnId, error)); } catch (error) { unrecorded(turnId, error); }
@@ -334,7 +333,7 @@ export function createTurnScope(db: Database, options: { brainPath: string; jour
       const turn: Live = { ...input, liveIndexWritable, startedAt: now(), summary, filesChanged: null, workers: new Set(), calls: new Set() };
       active.set(turnId, turn);
       // The turn starts only once its row has committed; refused, it never runs.
-      return call(turnId, "insert", input.sessionId, input.principalId, JSON.stringify(summary)).then(() => {}, (error: unknown) => {
+      return track(turnId, submit("insert", turnId, input.sessionId, input.principalId, JSON.stringify(summary))).then(() => {}, (error: unknown) => {
         if (active.get(turnId) === turn) active.delete(turnId);
         throw error;
       });
@@ -378,7 +377,7 @@ export function createTurnScope(db: Database, options: { brainPath: string; jour
     finish(turnId: string): Promise<boolean> {
       const turn = active.get(turnId); if (!turn) return Promise.resolve(false);
       for (const receipt of turn.summary.receipts) if (receipt.state === "paused") { receipt.state = "ended_before_answer"; receipt.reason = "The turn ended before an answer."; }
-      const saved = save(turnId, turn), ended = call(turnId, "end", now()).then(stored => stored === true, error => { unrecorded(turnId, error); return false; });
+      const saved = save(turnId, turn), ended = track(turnId, submit("end", turnId, now())).then(stored => stored === true, error => { unrecorded(turnId, error); return false; });
       active.delete(turnId);
       holdRecords.delete(turnId);
       scopeCapRecords.delete(turnId);

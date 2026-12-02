@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createUiDb } from "../src/db/client.js";
-import { openSqliteWriter, readSnapshot, trackedCaller, type ProcedureCall } from "../src/db/write-worker.js";
+import { openSqliteWriter, procedureCaller, readSnapshot, registerWireError, trackedCaller, type ProcedureCall } from "../src/db/write-worker.js";
 import { createInboxStore } from "../src/inbox/store.js";
 import * as probe from "./fixtures/write-worker-probe.js";
 
@@ -28,7 +28,7 @@ test("a file database commits on the write worker while the event loop keeps run
     expect(f.writer.offloop, "WRITE_WORKER_OFFLOOP_FOR_FILES").toBe(true);
     let last = performance.now(), worst = 0;
     const timer = setInterval(() => { const now = performance.now(); worst = Math.max(worst, now - last); last = now; }, 5);
-    try { expect(await voyage.call<number>("slow", "Ithaca", 400)).toBe(1); } finally { clearInterval(timer); }
+    try { expect(await voyage.call("slow", "Ithaca", 400)).toBe(1); } finally { clearInterval(timer); }
     // An inline commit holds the loop for the whole 400 ms; the worker's leaves it free.
     expect(worst, "WRITE_WORKER_COMMIT_LEAVES_EVENT_LOOP").toBeLessThan(300);
     expect(f.log()).toEqual(["Ithaca"]);
@@ -39,12 +39,12 @@ test("every write-worker commit runs at synchronous=FULL and a lowered commit is
   const f = fixture();
   try {
     const voyage = f.writer.channel(probe, { table: "odysseus_log" }); await voyage.ready;
-    expect(await voyage.call<number>("level"), "WRITE_WORKER_CONNECTION_FULL").toBe(2);
+    expect(await voyage.call("level"), "WRITE_WORKER_CONNECTION_FULL").toBe(2);
     await voyage.call("log", "Troy");
     await expectRejection(voyage.call("lowered", "Calypso"), "SQLITE_WRITE_BELOW_FULL", "WRITE_WORKER_REFUSES_TRANSACTION_BELOW_FULL");
     expect(f.log(), "WRITE_WORKER_REFUSED_COMMIT_ROLLED_BACK").toEqual(["Troy"]);
     await expectRejection(voyage.call("loweredAutocommit", "Circe"), "SQLITE_WRITE_BELOW_FULL", "WRITE_WORKER_REPORTS_AUTOCOMMIT_BELOW_FULL");
-    expect(await voyage.call<number>("level"), "WRITE_WORKER_RESTORES_FULL").toBe(2);
+    expect(await voyage.call("level"), "WRITE_WORKER_RESTORES_FULL").toBe(2);
     await voyage.call("log", "Ithaca");
     expect(f.log().at(-1)).toBe("Ithaca");
   } finally { await f.close(); }
@@ -90,7 +90,7 @@ test("app writes, autocommit or not, never land while a worker procedure runs", 
   const f = fixture();
   try {
     const voyage = f.writer.channel(probe, { table: "odysseus_log" }); await voyage.ready;
-    const worker = entry(), gap = voyage.call<[number, number]>("gap", 300, worker.flag);
+    const worker = entry(), gap = voyage.call("gap", 300, worker.flag);
     await worker.entered();
     f.db.query("INSERT INTO odysseus_log (label) VALUES ('Aeolus')").run();
     f.db.transaction(() => f.db.query("INSERT INTO odysseus_log (label) VALUES ('Circe')").run())();
@@ -124,13 +124,13 @@ test("an attached database file is owned by the same write connection, at FULL",
   const writer = openSqliteWriter(db, { attach: [{ schema: "harbour", path: harbourPath }] });
   try {
     const voyage = writer.channel(probe, { table: "harbour.odysseus_log" }); await voyage.ready;
-    expect(await voyage.call<number>("levelOf", "harbour"), "WRITE_WORKER_ATTACHED_FULL").toBe(2);
+    expect(await voyage.call("levelOf", "harbour"), "WRITE_WORKER_ATTACHED_FULL").toBe(2);
     await voyage.call("log", "Ithaca");
     const separate = new Database(harbourPath, { readonly: true });
     try { expect((separate.query("SELECT label FROM odysseus_log").all() as { label: string }[]).map(row => row.label), "WRITE_WORKER_COMMITS_ATTACHED_FILE").toEqual(["Ithaca"]); }
     finally { separate.close(); }
     await expectRejection(voyage.call("loweredIn", "harbour", "Calypso"), "SQLITE_WRITE_BELOW_FULL", "WRITE_WORKER_REFUSES_ATTACHED_BELOW_FULL");
-    expect(await voyage.call<number>("levelOf", "harbour"), "WRITE_WORKER_RESTORES_ATTACHED_FULL").toBe(2);
+    expect(await voyage.call("levelOf", "harbour"), "WRITE_WORKER_RESTORES_ATTACHED_FULL").toBe(2);
     expect((db.query("SELECT label FROM harbour.odysseus_log").all() as { label: string }[]).map(row => row.label)).toEqual(["Ithaca"]);
   } finally { await writer.close(); db.close(); rmSync(root, { recursive: true, force: true }); }
 });
@@ -191,7 +191,7 @@ test("a tracked caller's settled() waits for every write submitted before it set
 });
 
 test("a tracked caller turns a synchronous throw into a rejected write that does not poison the tail", async () => {
-  const tracked = trackedCaller(() => { throw new Error("no write channel for Ithaca"); });
+  const tracked = trackedCaller(((_name: string, ..._args: unknown[]) => { throw new Error("no write channel for Ithaca"); }) as ProcedureCall);
   await expectRejection(tracked.call("record", "Ithaca"), "no write channel for Ithaca");
   await tracked.settled();
   await tracked.tail();
@@ -288,5 +288,42 @@ test("readSnapshot refuses writes, rolls back query_only bypasses, preserves WAL
       f.db.query("INSERT INTO odysseus_log (label) VALUES ('Ogygia')").run();
     }).immediate();
     expect(f.log(), "OUTER_WRITE_TX_REMAINS_WRITABLE_AFTER_READ_SNAPSHOT").toEqual(["Troy", "Ithaca", "Phaeacia", "Ogygia"]);
+  } finally { await f.close(); }
+});
+
+test("typed procedureCaller checks procedure names/args at compile time and revives registered domain errors centrally (#5133)", async () => {
+  class RegisteredProbeError extends Error {
+    constructor(readonly reason: string, message: string) { super(message); }
+  }
+  registerWireError("OdysseusProbeError", wire => new RegisteredProbeError(String(wire.fields.reason ?? ""), wire.message));
+
+  const f = fixture();
+  try {
+    const call = procedureCaller(f.db, probe, { table: "odysseus_log" }, f.writer);
+    // Valid typed calls infer exact return types from probe.setup().
+    const logged: number = await call("log", "Ithaca");
+    expect(logged).toBe(1);
+    const level: number = await call("level");
+    expect(level).toBe(2);
+
+    // Compile-time checks: misspelled names and wrong argument types must fail tsc --noEmit.
+    const compileChecks = async () => {
+      // @ts-expect-error misspelled procedure name
+      await call("logg", "Ithaca");
+      // @ts-expect-error wrong argument type (number instead of string)
+      await call("log", 42);
+      // @ts-expect-error missing required argument
+      await call("log");
+      // @ts-expect-error return type mismatch (log returns number, not string)
+      const wrong: string = await call("log", "Ithaca");
+      return wrong;
+    };
+    void compileChecks;
+
+    // Centralized wire error registry revives registered errors with exact class and fields
+    // without passing a per-channel revive callback.
+    const revived = await expectRejection(call("refuseNamed", "Scylla blocks the strait"), RegisteredProbeError, "CENTRAL_CODEC_REVIVES_CLASS") as RegisteredProbeError;
+    expect(revived.reason, "CENTRAL_CODEC_PRESERVES_FIELDS").toBe("odysseus_refused");
+    expect(revived.message).toBe("Scylla blocks the strait");
   } finally { await f.close(); }
 });

@@ -107,10 +107,11 @@ export interface TurnClassifier {
 }
 
 export function createTurnClassifier(deps: ClassificationPassDeps): TurnClassifier {
-  let caller: ProcedureCall | undefined;
+  type ClassificationProcedures = ReturnType<typeof classificationWrites.setup>;
+  let caller: ProcedureCall<ClassificationProcedures> | undefined;
   // Built on the first write; a throw while building it rejects that write.
-  const writes = trackedCaller((name, ...args) => (caller ??= procedureCaller(deps.db(), classificationWrites, undefined, deps.writer))(name, ...args));
-  const submit = (name: string, ...args: unknown[]): Promise<void> => writes.call<void>(name, ...args);
+  const writes = trackedCaller<ProcedureCall<ClassificationProcedures>>((name, ...args) => (caller ??= procedureCaller(deps.db(), classificationWrites, undefined, deps.writer))(name, ...args));
+  const submit = writes.call;
   const passes = deps.meter?.createCounter("classification.passes", {
     description: "Classification passes by outcome",
   });
