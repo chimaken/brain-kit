@@ -1673,6 +1673,7 @@ test("close(signal) rejects managedRequest stalled in initial pendingRecording w
   const entryEntered = Promise.withResolvers<void>();
   let entryError: unknown = null;
   let resumedAfterYield = false;
+  let cleanupRan = false;
   try {
     const req = f.sources.request({
       principalId: f.owner.id,
@@ -1684,10 +1685,15 @@ test("close(signal) rejects managedRequest stalled in initial pendingRecording w
         current: () => true,
         pendingRecording: function* () {
           entryEntered.resolve();
-          yield entryStall.promise;
-          resumedAfterYield = true;
-          // Production pendingRecording reads safety from db after yield; must never run once abandoned.
-          f.db.query("SELECT 1").get();
+          try {
+            yield entryStall.promise;
+            resumedAfterYield = true;
+            // Production pendingRecording reads safety from db after yield; must never run once abandoned.
+            f.db.query("SELECT 1").get();
+          } finally {
+            // Production effective-safety.ts clears its timer and listener in finally; must run on abandonment.
+            cleanupRan = true;
+          }
         },
       },
     }).then(lease => { lease.release(); }, err => { entryError = err; });
@@ -1702,6 +1708,7 @@ test("close(signal) rejects managedRequest stalled in initial pendingRecording w
     entryStall.resolve();
     await req;
     expect(resumedAfterYield, "PENDING_RECORDING_GENERATOR_NOT_RESUMED_AFTER_ABANDONED").toBe(false);
+    expect(cleanupRan, "PENDING_RECORDING_GENERATOR_FINALLY_CLEANUP_RAN").toBe(true);
     expect(entryError, "MANAGED_REQUEST_REJECTS_CLOSED_BEFORE_DB_ACCESS").toMatchObject({ code: "cancelled" });
   } finally {
     entryStall.resolve();

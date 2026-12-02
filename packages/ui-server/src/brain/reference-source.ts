@@ -243,11 +243,16 @@ export function createReferenceSources(options: {
     return function* (signal?: AbortSignal) {
       if (abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
       const iterator = pendingRecording(signal)[Symbol.iterator]();
-      for (;;) {
-        if (abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
-        const step = iterator.next();
-        if (step.done) return;
-        yield step.value;
+      let done = false;
+      try {
+        for (;;) {
+          if (abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
+          const step = iterator.next();
+          if (step.done) { done = true; return; }
+          yield step.value;
+        }
+      } finally {
+        if (!done) iterator.return?.();
       }
     };
   }
