@@ -48,6 +48,15 @@ export function createTurnScope(db: Database, options: { brainPath: string; jour
   };
 
   const governance = options.governance ?? createGovernanceWrites(db, options.writer);
+  const killedWorkers = new WeakSet<Worker>();
+  const killWorker = (worker: Worker) => {
+    if (killedWorkers.has(worker)) return;
+    killedWorkers.add(worker);
+    try {
+      if (worker.killAsync) void worker.killAsync("SIGKILL").catch(() => { /* Turn stop still proceeds. */ });
+      else worker.kill("SIGKILL");
+    } catch { /* Turn stop still proceeds. */ }
+  };
   /**
    * A scope record that cannot be kept stops its turn: its caps could no
    * longer be decided against what was recorded.
@@ -57,7 +66,7 @@ export function createTurnScope(db: Database, options: { brainPath: string; jour
     const turn = active.get(turnId);
     if (!turn || turn.unrecorded || !turn.current()) return;
     turn.unrecorded = true;
-    for (const worker of turn.workers) worker.kill("SIGKILL");
+    for (const worker of turn.workers) killWorker(worker);
     turn.stop("The turn's scope could not be recorded; the turn stopped. Partial work remains.");
   };
   // The summary is taken now; the client hears of it once the row has
@@ -73,7 +82,7 @@ export function createTurnScope(db: Database, options: { brainPath: string; jour
   function stop(turnId: string, turn: Live, receipt: ScopeCapReceipt, state: "stopped" | "voice_stopped" | "ended_before_answer", reason: string) {
     receipt.state = state; receipt.reason = reason;
     save(turnId, turn);
-    for (const worker of turn.workers) worker.kill("SIGKILL");
+    for (const worker of turn.workers) killWorker(worker);
     turn.stop(reason);
   }
   function refreshHeadroom(turn: Live, receipt: ScopeCapReceipt) {
@@ -134,7 +143,7 @@ export function createTurnScope(db: Database, options: { brainPath: string; jour
       if (!turn.checkoutReceipt) {
         let frozen = false;
         try { frozen = [...turn.workers].map(worker => freeze(worker)).some(Boolean); }
-        catch { for (const worker of turn.workers) worker.kill("SIGKILL"); }
+        catch { for (const worker of turn.workers) killWorker(worker); }
         const receipt: ScopeCapReceipt = { eventId: randomUUID(), dimension: "turn_bytes", count: turn.checkoutBytes!, cap: CODE_CHECKOUT_BYTES,
           overshoot: turn.checkoutBytes! - CODE_CHECKOUT_BYTES, frozen, observedAt: now(), state: "paused" };
         turn.checkoutReceipt = receipt; refreshHeadroom(turn, receipt); turn.summary.receipts.push(receipt);
@@ -205,13 +214,13 @@ export function createTurnScope(db: Database, options: { brainPath: string; jour
         if (hold && confirmed(worker)) timing(() => { attachStopped(hold, [worker], confirmedStops.get(worker) ?? null); overlap(hold, () => options.journal.inferenceInFlight?.(turnId)); });
         return result;
       }); frozen = results.some(Boolean); }
-      catch (error) { freezeFailure = `Scope freeze failed; the turn stopped: ${String(error)}`; for (const worker of turn.workers) worker.kill("SIGKILL"); }
+      catch (error) { freezeFailure = `Scope freeze failed; the turn stopped: ${String(error)}`; for (const worker of turn.workers) killWorker(worker); }
       // No worker means no proven pause; fail closed, never claim nothing is running.
       // A periodic snapshot was already taken after our confirmed hold.
       if (frozen && !periodicHeld.has(turnId)) {
         turn.checking = true;
         void options.journal.observe({ turnId, ...(cause.toolUseId ? { toolUseId: cause.toolUseId } : {}), ...(hold ? { hold } : {}) }).catch(error => {
-          for (const worker of turn.workers) worker.kill("SIGKILL");
+          for (const worker of turn.workers) killWorker(worker);
           if (turn.current()) turn.stop(`Scope observation failed; the turn stopped. ${String(error)}`);
         }).finally(() => { turn.checking = false; });
       }
@@ -293,18 +302,18 @@ export function createTurnScope(db: Database, options: { brainPath: string; jour
         // Storage/reporting may itself fail before the journal's stop callback.
         // A failed capture never resumes a productive temporary hold.
         if (!completed) {
-          for (const worker of workers) worker.kill("SIGKILL");
+          for (const worker of workers) killWorker(worker);
           if (turn.current()) turn.stop("Scope observation failed; the turn stopped. Partial work remains.");
           continue;
         }
         if (turn.summary.receipts.some(receipt => receipt.state === "paused") && turn.current()) continue;
-        if (!turn.current()) { for (const worker of workers) worker.kill("SIGKILL"); continue; }
+        if (!turn.current()) { for (const worker of workers) killWorker(worker); continue; }
         try {
           const live = workers.filter(worker => turn.workers.has(worker));
           resumeWorkers(turnId, live);
         }
         catch (error) {
-          for (const worker of turn.workers) worker.kill("SIGKILL");
+          for (const worker of turn.workers) killWorker(worker);
           turn.stop(`The host could not resume the worker after scope observation; it stopped. Partial work remains. ${String(error)}`);
         }
       }
@@ -339,7 +348,7 @@ export function createTurnScope(db: Database, options: { brainPath: string; jour
       });
     },
     workerStarted(turnId: string, worker: Worker) {
-      const turn = active.get(turnId); if (!turn || !turn.current()) { worker.kill("SIGKILL"); return; }
+      const turn = active.get(turnId); if (!turn || !turn.current()) { killWorker(worker); return; }
       turn.workers.add(worker);
       void worker.exited.finally(() => { turn.workers.delete(worker); confirmedStops.delete(worker); }).catch(() => {});
       if (turn.summary.receipts.some(receipt => receipt.state === "paused") || observationHolds > 0) {
@@ -383,7 +392,7 @@ export function createTurnScope(db: Database, options: { brainPath: string; jour
       scopeCapRecords.delete(turnId);
       return Promise.all([saved, ended]).then(results => results.every(Boolean));
     },
-    close() { unsubscribe(); for (const [id, turn] of active) { for (const worker of turn.workers) worker.kill("SIGKILL"); turn.stop("Host closed; the turn was interrupted."); this.finish(id); } },
+    close() { unsubscribe(); for (const [id, turn] of active) { for (const worker of turn.workers) killWorker(worker); turn.stop("Host closed; the turn was interrupted."); this.finish(id); } },
   };
   /** A decision, synchronous from its read of the committed row through the writes it submits. */
   function decideCommitted(msg: ClientScopeDecision): ServerScopeDecisionReceipt {
