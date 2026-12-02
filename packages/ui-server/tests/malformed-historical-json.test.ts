@@ -7,7 +7,9 @@ import { join } from "node:path";
 import { createApp } from "../src/app.js";
 import { createStaticBackendRegistry } from "../src/agent/backend.js";
 import { createActivityStore } from "../src/activity/store.js";
+import { createOffloopActivityStore } from "../src/activity/store-writes.js";
 import { JOURNAL_SCHEMA } from "../src/db/journal-database.js";
+import { openSqliteWriter } from "../src/db/write-worker.js";
 import { createReferenceSources } from "../src/brain/reference-source.js";
 import type { ReferenceTransport } from "../src/brain/reference-transport.js";
 import { createReferenceWorktrees, referenceWorktreeDependents } from "../src/brain/reference-worktrees.js";
@@ -84,7 +86,7 @@ describe("malformed historical JSON containment (#5132)", () => {
         const notice = getSetting<Record<string, unknown> | null>(second.db, "journal.cleanup.lastFailure", null);
         expect(notice, "DURABLE_DIAGNOSTIC_NOTICE_RECORDED").toMatchObject({
           kind: "turn_missing_invalid",
-          errorClass: "missing_json_malformed",
+          errorClass: "journal_unavailable",
         });
       } finally {
         await second.close();
@@ -116,7 +118,8 @@ describe("malformed historical JSON containment (#5132)", () => {
   test("sweepOwnOrphans quarantines one malformed activity_turn_lifecycles row and still sweeps valid orphans", () => {
     const db = createUiDb(":memory:");
     try {
-      const store = createActivityStore(db, { writer: "odysseus-server" });
+      const obs = createRecordingObservability();
+      const store = createActivityStore(db, { writer: "odysseus-server", log: obs.logger("activity") });
       store.startSpan({
         spanId: "span-root",
         runId: "run-orphan",
@@ -189,8 +192,41 @@ describe("malformed historical JSON containment (#5132)", () => {
         acceptedAt: 200,
       });
       expect(store.getSpan("span-root")?.outcome, "OPEN_SESSION_SPAN_STILL_SWEPT").toBe("interrupted");
+      const warnTurns = obs.logs
+        .find({ severity: "WARN", attributes: { "error.type": "lifecycle_record_malformed" } })
+        .map(entry => entry.attributes["turn.id"]);
+      expect(warnTurns, "QUARANTINE_WARNS_EMITTED_THROUGH_OBSERVABILITY").toEqual(
+        expect.arrayContaining(["turn-corrupt", "turn-struct-bad", "turn-wrong-id"]),
+      );
     } finally {
       db.close();
+    }
+  });
+
+  test("offloop sweepOwnOrphans forwards quarantine WARN logs from the SQLite write worker", async () => {
+    const root = mkdtempSync(join(tmpdir(), "odysseus-malformed-offloop-"));
+    const db = createUiDb(join(root, "ui.sqlite"));
+    const writer = openSqliteWriter(db);
+    try {
+      const obs = createRecordingObservability();
+      const store = createOffloopActivityStore(db, writer, { writer: "odysseus-server", log: obs.logger("activity") });
+      db.query("INSERT INTO activity_turn_lifecycles (turn_id, session_id, accepted_at, ended_at, record) VALUES (?, ?, ?, NULL, ?)")
+        .run("turn-offloop-corrupt", "ithaca", 300, "{broken-offloop-json");
+      const closed = await store.sweepOwnOrphans();
+      expect(closed).toBeGreaterThanOrEqual(1);
+      expect(store.lifecycle("turn-offloop-corrupt"), "OFFLOOP_CORRUPT_LIFECYCLE_QUARANTINED").toMatchObject({
+        turnId: "turn-offloop-corrupt",
+        outcome: "interrupted",
+        reason: "lifecycle_record_malformed",
+      });
+      const warnTurns = obs.logs
+        .find({ severity: "WARN", attributes: { "error.type": "lifecycle_record_malformed" } })
+        .map(entry => entry.attributes["turn.id"]);
+      expect(warnTurns, "OFFLOOP_QUARANTINE_WARN_FORWARDED").toEqual(["turn-offloop-corrupt"]);
+    } finally {
+      await writer.close();
+      db.close();
+      rmSync(root, { recursive: true, force: true });
     }
   });
 

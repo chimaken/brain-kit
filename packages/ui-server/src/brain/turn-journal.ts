@@ -1,7 +1,7 @@
 import { startCronSpan } from "../cron/activity.js";
 import type { JournalScrubResult } from "./journal-scrub.js";
 import { FINISH_REFERENCE_CLEANUP, FINISH_REFERENCE_CLEANUP_WITHOUT_CODE } from "./journal-reference-cleanup.js";
-import type { ActivityTurnHold } from "@schlessera/brain-ui-sdk/protocol";
+import { FIRST_PARTY_FAILURE_CLASSES, type ActivityTurnHold } from "@schlessera/brain-ui-sdk/protocol";
 /** Concrete host journal: observations, durable ownership and completed-turn collection. */
 import type { CodeChangeReceipt, JournalRecoveryStatus } from "@schlessera/brain-ui-sdk/protocol";
 import type { Logger } from "@opentelemetry/api-logs";
@@ -217,7 +217,7 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
           scope: "retained_turn_missing",
           turnId: row.turn_id,
           at: now(),
-          errorClass: "missing_json_malformed",
+          errorClass: FIRST_PARTY_FAILURE_CLASSES.journal_unavailable,
           cause: "Retained interrupted turn missing-observations JSON is unusable.",
           callSite: "turn-journal.ready",
           retrying: false,

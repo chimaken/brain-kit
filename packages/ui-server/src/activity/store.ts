@@ -37,6 +37,7 @@ import { settleInboxBudgetRun } from "../inbox/budget.js";
  * loud one.
  */
 import type { Database } from "bun:sqlite";
+import type { Logger } from "@opentelemetry/api-logs";
 import { readSnapshot as sqliteReadSnapshot } from "../db/write-worker.js";
 import {
   isBillingMode,
@@ -419,6 +420,8 @@ export interface CreateActivityStoreOptions {
    * mirroring the discovery flag's default).
    */
   pricing?: RollupPricing;
+  /** Optional structured logger for boot-sweep quarantine notices (#5132). */
+  log?: Logger;
 }
 
 /** Closing steps whose work may confirm after the terminal (#4520). */
@@ -1015,11 +1018,11 @@ export function createActivityStore(
             subPhases: [],
             openSubPhases: [],
           });
-          console.error(JSON.stringify({
+          options.log?.emit({
             severityText: "WARN",
             body: "Malformed activity lifecycle record quarantined during orphan sweep",
             attributes: { "turn.id": row.turn_id, "error.type": "lifecycle_record_malformed" },
-          }));
+          });
         }
       }
       if (open.length === 0) return envelopes.length;
