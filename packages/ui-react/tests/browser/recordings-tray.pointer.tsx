@@ -84,7 +84,7 @@ function fixture(ctx: TestContext) {
   root.stores.connection.getState().setVpnStatus("connected", "odysseus");
   root.stores.connection.getState().setWsStatus("connected");
   root.stores.voice.setState({
-    discovery: { snapshot: deepgramDiscovery(true), at: Date.now() + 24 * 60 * 60_000 },
+    discovery: { snapshot: deepgramDiscovery(false), at: Date.now() + 24 * 60 * 60_000 },
   });
   const storageName = `odysseus-tray-pointer-${crypto.randomUUID()}`;
   const partitions = createLocalPartitions({
@@ -186,7 +186,7 @@ for (const width of [320, 390, 900, 1280]) {
     const c = fixture(ctx);
     await c.ready();
 
-    await c.seed("interrupted", "", "2026-07-12T09:12:00", {
+    const interruptedRow = await c.seed("interrupted", "", "2026-07-12T09:12:00", {
       transcription: {
         recordingId: "retry-recording",
         sha256: null,
@@ -210,33 +210,44 @@ for (const width of [320, 390, 900, 1280]) {
       .toBe("true");
     await settled();
 
-    // Open Retry upload confirmation via native tap and assert touchFloor + any-pointer-coarse:gap-y-4.
-    await tap(button(c.host, "Retry transcription of"));
-    await settled();
-    const uploadGroup = c.host.querySelector<HTMLElement>('[role="group"][aria-label^="Upload "]')!;
-    expect(uploadGroup, "native tap opens Retry upload confirmation").not.toBeNull();
-    const uploadActions = uploadGroup.querySelector<HTMLElement>(".flex-wrap")!;
-    expect(getComputedStyle(uploadActions).rowGap, "upload confirm row uses any-pointer-coarse:gap-y-4").toBe(
-      coarse ? "16px" : "8px",
-    );
-    await tap(button(uploadGroup, "Cancel"));
-    await settled();
-
-    // Assert every tray toggle and ready-row control meets 44px touch floor and `.bk-hit` edge ownership,
+    // Match base recordings-tray.offline.tsx:174-182: with no upload provider active,
+    // open Discard confirmation on the interrupted row and assert every button in
+    // `[data-recordings-tray]` (tray toggle, interrupted row + delete confirm, and
+    // transcript-ready row) meets the 44px touch floor and `.bk-hit` edge ownership,
     // and wrapped action rows honor `any-pointer-coarse:gap-y-4`.
-    // (Retry / upload-confirm vertical overlap with the actions row below is tracked in #5197.)
+    const interruptedNode = c.host.querySelector<HTMLElement>(`[data-recording-focus="${interruptedRow.id}"]`)!;
     const readyNode = c.host.querySelector<HTMLElement>(`[data-recording-focus="${readyRow.id}"]`)!;
-    const actionRow = readyNode.querySelector<HTMLElement>(".flex-wrap")!;
-    expect(getComputedStyle(actionRow).rowGap, "recording action row uses any-pointer-coarse:gap-y-4").toBe(
-      coarse ? "16px" : "8px",
-    );
-    const trayToggle = c.host.querySelector<HTMLElement>("[data-recordings-tray] button")!;
-    expect(touchFloor(trayToggle), `44px tray toggle: ${describeHit(trayToggle)}`).toBe("met");
-    for (const el of readyNode.querySelectorAll<HTMLElement>("button,[role=button]")) {
-      expect(touchFloor(el), `44px tray target: ${describeHit(el)}`).toBe("met");
+    await tap(button(interruptedNode, "Discard recording"));
+    await settled();
+    const interruptedDeleteGroup = interruptedNode.querySelector<HTMLElement>('[role="group"][aria-label^="Delete "]')!;
+    expect(interruptedDeleteGroup, "native tap opens interrupted-row Discard confirmation").not.toBeNull();
+    expect(
+      getComputedStyle(interruptedDeleteGroup.querySelector<HTMLElement>(".flex-wrap")!).rowGap,
+      "interrupted delete confirm row uses any-pointer-coarse:gap-y-4",
+    ).toBe(coarse ? "16px" : "8px");
+    for (const el of c.host.querySelectorAll<HTMLElement>(
+      "[data-recordings-tray] button,[data-recordings-tray] [role=button]",
+    )) {
+      expect(touchFloor(el), `44px tray target (interrupted confirm open): ${describeHit(el)}`).toBe("met");
+    }
+    await tap(button(interruptedDeleteGroup, "Keep"));
+    await settled();
+    for (const el of c.host.querySelectorAll<HTMLElement>(
+      "[data-recordings-tray] button,[data-recordings-tray] [role=button]",
+    )) {
+      expect(touchFloor(el), `44px tray target (closed confirms): ${describeHit(el)}`).toBe("met");
     }
 
-    // Exercise Discard confirmation -> Keep -> Discard -> Delete via native tap.
+    expect(
+      getComputedStyle(interruptedNode.querySelector<HTMLElement>(".flex-wrap")!).rowGap,
+      "interrupted action row uses any-pointer-coarse:gap-y-4",
+    ).toBe(coarse ? "16px" : "8px");
+    expect(
+      getComputedStyle(readyNode.querySelector<HTMLElement>(".flex-wrap")!).rowGap,
+      "recording action row uses any-pointer-coarse:gap-y-4",
+    ).toBe(coarse ? "16px" : "8px");
+
+    // Exercise Discard confirmation -> Keep -> Discard -> Delete on the ready row via native tap.
     await tap(button(readyNode, "Discard recording"));
     await settled();
     const deleteGroup = readyNode.querySelector<HTMLElement>('[role="group"][aria-label^="Delete "]')!;
@@ -245,8 +256,10 @@ for (const width of [320, 390, 900, 1280]) {
     expect(getComputedStyle(deleteActions).rowGap, "delete confirm row uses any-pointer-coarse:gap-y-4").toBe(
       coarse ? "16px" : "8px",
     );
-    for (const el of deleteGroup.querySelectorAll<HTMLElement>("button,[role=button]")) {
-      expect(touchFloor(el), `44px delete confirm target: ${describeHit(el)}`).toBe("met");
+    for (const el of c.host.querySelectorAll<HTMLElement>(
+      "[data-recordings-tray] button,[data-recordings-tray] [role=button]",
+    )) {
+      expect(touchFloor(el), `44px tray target (ready confirm open): ${describeHit(el)}`).toBe("met");
     }
     await tap(button(deleteGroup, "Keep"));
     await settled();
@@ -256,6 +269,26 @@ for (const width of [320, 390, 900, 1280]) {
     await settled();
     await tap(button(readyNode, "Delete recording"));
     await expect.poll(() => c.host.querySelector(`[data-recording-focus="${readyRow.id}"]`)).toBeNull();
+
+    // Enable dictation discovery to verify native Retry tap and Upload confirmation's
+    // `any-pointer-coarse:gap-y-4` row separation (vertical `.bk-hit` overlap between
+    // Retry/Upload-confirm and the `mt-2` action row below is tracked in #5197).
+    flushSync(() =>
+      c.root.stores.voice.setState({
+        discovery: { snapshot: deepgramDiscovery(true), at: Date.now() + 24 * 60 * 60_000 },
+      }),
+    );
+    await expect.poll(() => button(interruptedNode, "Retry transcription of")).toBeTruthy();
+    await tap(button(interruptedNode, "Retry transcription of"));
+    await settled();
+    const uploadGroup = interruptedNode.querySelector<HTMLElement>('[role="group"][aria-label^="Upload "]')!;
+    expect(uploadGroup, "native tap opens Retry upload confirmation").not.toBeNull();
+    const uploadActions = uploadGroup.querySelector<HTMLElement>(".flex-wrap")!;
+    expect(getComputedStyle(uploadActions).rowGap, "upload confirm row uses any-pointer-coarse:gap-y-4").toBe(
+      coarse ? "16px" : "8px",
+    );
+    await tap(button(uploadGroup, "Cancel"));
+    await settled();
   });
 
   test(`local recording sheet pointer targets, coarse row gap, and native tap at ${width}px`, async ctx => {
