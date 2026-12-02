@@ -18,7 +18,7 @@ import { createNativeJournalFixture } from "./helpers/native-journal-fixture.js"
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import { spawn as spawnChild } from "node:child_process";
-import { chmodSync, closeSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createGoogleMcpClient } from "@schlessera/brain-common/internal/google-mcp";
@@ -641,6 +641,46 @@ describe("google availability probe", () => {
     expect(await failureOf(google.accessToken(signal())), "DISCONNECT_FAILS_THE_NEXT_CALL").toBe("token_missing");
     expect(await google.status(), "DISCONNECT_PROBED").toMatchObject({ state: "unavailable", reason: "token_missing", token: { present: false, opens: false } });
     expect(token.calls, "NO_REFRESH_AFTER_DISCONNECT").toHaveLength(3);
+  });
+
+  test("google: the host never writes the token file across refreshes, a rotation and a revocation, and logs a rotation once without the token", async () => {
+    const f = layout();
+    await connect(f.home);
+    const file = join(f.home, GOOGLE_TOKEN_FILE);
+    const bytes = readFileSync(file), mtime = statSync(file, { bigint: true }).mtimeNs;
+    // Every way node:fs writes, opens for writing, renames or removes, watched for the Google home.
+    const writes: string[] = [];
+    const inHome = (path: unknown) => String(path).startsWith(`${f.home}/`) || String(path) === f.home;
+    const fdInHome = (fd: number) => { try { return inHome(fs.readlinkSync(`/proc/self/fd/${fd}`)); } catch { return false; } };
+    const WRITE_FLAGS = fs.constants.O_WRONLY | fs.constants.O_RDWR | fs.constants.O_CREAT | fs.constants.O_TRUNC;
+    const watch = <K extends "openSync" | "writeSync" | "renameSync" | "unlinkSync" | "writeFileSync">(name: K, written: (...args: any[]) => boolean) => {
+      const real = fs[name] as (...args: any[]) => any;
+      const spy = spyOn(fs, name).mockImplementation(((...args: any[]) => { if (written(...args)) writes.push(name); return real(...args); }) as never);
+      cleanups.push(() => spy.mockRestore());
+    };
+    watch("openSync", (path, flags) => inHome(path) && typeof flags === "number" && (flags & WRITE_FLAGS) !== 0);
+    watch("writeSync", fd => typeof fd === "number" && fdInHome(fd));
+    watch("renameSync", (from, to) => inHome(from) || inHome(to));
+    watch("unlinkSync", path => inHome(path));
+    watch("writeFileSync", path => inHome(path));
+    const token = endpoint(granted("ya29.odysseus-1", 3599, { refresh_token: "1//odysseus-rotated-on-the-host" }), granted("ya29.odysseus-2"), refused("invalid_grant"));
+    const { google, reports } = credential(f.home, f.homeLayout, { fetch: token.fetch });
+    expect(await google.accessToken(signal()), "REFRESHED_WITH_A_ROTATION").toBe("ya29.odysseus-1");
+    expect(await google.onInvalidToken(signal()), "REFRESHED_AGAIN").toBe(false);
+    expect(await google.accessToken(signal()), "SECOND_TOKEN").toBe("ya29.odysseus-2");
+    expect(await google.onInvalidToken(signal()), "REVOKED").toBe(true);
+    expect(await google.status(), "REVOKED_REPORTED").toMatchObject({ state: "unavailable", reason: "revoked" });
+    expect(token.calls.map(form => form.get("refresh_token")), "ROTATED_TOKEN_SENT_FROM_MEMORY").toEqual([REFRESH, "1//odysseus-rotated-on-the-host", "1//odysseus-rotated-on-the-host"]);
+    expect(writes, "NOTHING_WRITTEN_IN_THE_HOME").toEqual([]);
+    expect([readFileSync(file).equals(bytes), statSync(file, { bigint: true }).mtimeNs === mtime], "TOKEN_FILE_BYTES_AND_MTIME_UNCHANGED").toEqual([true, true]);
+    const rotations = reports.filter(line => line.report.reason === "refresh_token_rotated");
+    expect(rotations.map(line => line.report.severity), "ROTATION_WARNED_ONCE").toEqual(["WARN"]);
+    expect(rotations[0]!.message, "ROTATION_WARNING_SAYS_WHAT_TO_DO").toContain("held in memory only");
+    expect(JSON.stringify(reports), "ROTATED_TOKEN_NOT_LOGGED").not.toContain("odysseus-rotated-on-the-host");
+    expect(secretsIn(JSON.stringify(reports)), "LOG_HOLDS_NO_SECRET").toEqual([]);
+    // The control: the watch sees a write into the home.
+    await connect(f.home, { refreshToken: "1//control" });
+    expect(writes.length, "WATCH_SEES_A_WRITE_CONTROL").toBeGreaterThan(0);
   });
 
   test("google: a failure the transport meets is logged once, with no status() before it", async () => {

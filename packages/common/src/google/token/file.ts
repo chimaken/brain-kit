@@ -1,8 +1,11 @@
 /**
  * The Google token file on disk (#4206): `<home>/token.enc`, the sealed
- * envelope (`./envelope.ts`), mode 0600, written atomically. The host's
- * credential reads it from `BRAIN_UI_GOOGLE_HOME`, and the standalone CLI
- * (#4208) writes and reads the same file in its own home.
+ * envelope (`./envelope.ts`), mode 0600, written atomically. Connect (#4208)
+ * writes it, on the host from the host's shell or in the standalone CLI's
+ * own home; the host's credential only reads it from `BRAIN_UI_GOOGLE_HOME`.
+ * Google returns no new refresh token on a refresh (#5122 SQ9), so nothing
+ * needs writing back, and a host that wrote the file would race every
+ * reconnect and disconnect.
  *
  * A write seals first, then writes a 0600 temporary file in the same
  * directory, syncs it, closes it, renames it over the token file and syncs

@@ -16,9 +16,13 @@
  * reconnect or a disconnect is seen on the next call.
  *
  * The key (`BRAIN_UI_GOOGLE_TOKEN_KEY`) is read once at boot and stays in
- * closures. The access token lives in memory only, refreshed before it
- * expires, one refresh at a time, and used only while the token file holds
- * the grant it was refreshed for (`createGoogleTokenSession`). A refresh
+ * closures. The host only ever reads the token file; connect (#4208) writes
+ * it. Google returns no new refresh token on a refresh (#5122 SQ9), and a
+ * host that wrote the file back would race every reconnect and disconnect,
+ * so a new refresh token Google might still return is held in memory only
+ * and logged once. The access token lives in memory only, refreshed before
+ * it expires, one refresh at a time, and used only while the token file
+ * holds the grant it was refreshed for (`createGoogleTokenSession`). A refresh
  * Google refuses as revoked is recorded in memory against that grant (#5124
  * persists it): every later call with it fails without contacting Google,
  * and the probe reports it, until the file holds another grant (a
@@ -44,7 +48,7 @@
  * in the probe answers `probe_failed`.
  */
 import {
-  createGoogleTokenReader, createGoogleTokenSession, googleTokenKeyProblem, GoogleTokenError, writeGoogleTokenFile,
+  createGoogleTokenReader, createGoogleTokenSession, googleTokenKeyProblem,
   type GoogleTokenEvent, type GoogleTokenFetch, type GoogleTokenReadFailure, type GoogleTokenRecord,
 } from "@schlessera/brain-common/internal/google-token";
 import type { GoogleHostEnv } from "../config/env.js";
@@ -211,10 +215,10 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
       reported = "revoked";
       return;
     }
-    if (happened.kind === "refresh_token_replaced") {
-      tell(happened.saved ? "Google issued a new refresh token; the token file now holds it."
-        : "Google issued a new refresh token, and it could not be written to the token file; the next refresh uses the stored one.",
-      { severity: happened.saved ? "INFO" : "WARN", state: "available", reason: happened.saved ? null : "token_write_failed" });
+    if (happened.kind === "refresh_token_rotated") {
+      tell("Google issued a new refresh token. It is held in memory only: after a restart the stored one is used, "
+        + "so if Google invalidated the stored one, connect the account again from the host's shell.",
+      { severity: "WARN", state: "available", reason: "refresh_token_rotated" });
       return;
     }
     if (refreshNoted === happened.reason) return;
@@ -228,11 +232,6 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
       const found = await inspect();
       note(found.status);
       return found.record ? { ok: true, record: found.record } : { ok: false, reason: found.status.reason ?? "probe_failed" };
-    },
-    save: async record => {
-      const opened = gate();
-      if (!opened.ok) throw new GoogleTokenError(opened.reason);
-      await writeGoogleTokenFile(opened.home, record, opened.key);
     },
     ...(options.fetch ? { fetch: options.fetch } : {}),
     ...(options.now ? { now: options.now } : {}),

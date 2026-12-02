@@ -6,32 +6,26 @@
  * - **Tied to its grant.** A grant is the OAuth client and refresh token the
  *   token file holds. Every call reads the file first (`load`; the host's
  *   reader keeps that to an open and an fstat unless the file changed), and
- *   a cached token or a recorded revocation applies only while the file
- *   holds the grant it came from. A reconnect to another account takes
- *   effect on the next call, and a deleted file fails it.
+ *   a cached token, a held rotation or a recorded revocation applies only
+ *   while the file holds the grant it came from. A reconnect to another
+ *   account takes effect on the next call, and a deleted file fails it.
  * - **Refreshed before it expires.** A token with less than five minutes
  *   left is refreshed; a token a refresh has just returned is used whatever
  *   its lifetime.
  * - **One refresh at a time** per grant. Concurrent callers share the
  *   refresh in flight. A caller's abort ends its own wait, never the shared
  *   refresh.
- * - **The stored refresh token is kept.** A refresh never changes the record.
- *   If Google ever returns a new refresh token, it is written back (`save`)
- *   only while the file still holds the grant that refresh used: the file is
- *   read again just before the write, so a reconnect or a disconnect that
- *   happened while the refresh was pending is never overwritten or undone.
- *   A write that succeeds makes the token belong to the new grant. A write
- *   that fails keeps the new refresh token in memory against the grant it
- *   replaced: while the file still holds that grant, every refresh sends the
- *   new token and first tries the write again; a file holding any other grant
- *   drops it. Residual window: another process (the standalone CLI, a hand
- *   edit) can still replace the file between that read and the rename; the
- *   check narrows the window to that, within this process it closes it.
- * - **Revocation.** A refresh refused with `invalid_grant` records the grant
- *   it used as refused, in memory (#5124 persists it); a refused refresh
- *   token stays refused, and a late refusal of an obsolete grant never
- *   replaces another's. Every call while the file holds a refused grant
- *   fails without contacting Google; a file holding another grant (a
+ * - **The session never writes the token file.** Only connect (#4208)
+ *   writes it. Google returns no new refresh token on a refresh (#5122 SQ9),
+ *   and a writer here would race every reconnect and disconnect. If Google
+ *   ever does return one, it is held in memory only, against the file grant
+ *   the refresh started from, sent by that grant's later refreshes, and
+ *   reported once per grant: after a restart the stored token is sent again,
+ *   and if Google invalidated it, the account must be connected again.
+ * - **Revocation.** A refresh refused with `invalid_grant` records the file
+ *   grant it started from as refused, in memory (#5124 persists it); a
+ *   refused grant stays refused. Every call while the file holds a refused
+ *   grant fails without contacting Google; a file holding another grant (a
  *   reconnect) is not affected. Any other failure records nothing, and the
  *   next call tries again.
  * - **A rejected token** (HTTP 401, `invalid_token`) is not revocation on
@@ -39,6 +33,11 @@
  *   refreshes. It answers true only when that refresh is refused as
  *   revoked, false with a fresh token, and fails otherwise, so the
  *   transport fails the call and retries nothing.
+ *
+ * Every identity a refresh acts on (the grant its token is cached under,
+ * the grant a refusal or a rotation is recorded against, the refresh token
+ * it sends) is fixed when it starts, before its first await: a reconnect
+ * while it is pending can never move its outcome onto another grant.
  */
 import type { GoogleTokenRecord } from "./envelope.js";
 import { refreshGoogleAccessToken, type GoogleRefreshFailure, type GoogleTokenFetch } from "./refresh.js";
@@ -61,14 +60,12 @@ export type GoogleTokenEvent =
   | { kind: "revoked" }
   /** The token file moved from a refused grant to one that is not: the revocation no longer applies. */
   | { kind: "revocation_cleared" }
-  /** Google returned a new refresh token: written to the file, kept in memory because the write failed, or neither because the file holds another grant. */
-  | { kind: "refresh_token_replaced"; saved: boolean };
+  /** Google returned a new refresh token for a grant, held in memory only. Once per grant; never carries the token. */
+  | { kind: "refresh_token_rotated" };
 
 export interface GoogleTokenSessionOptions {
-  /** The record as it is now: the token file, opened. Read on every call, and again just before a write-back. */
+  /** The record as it is now: the token file, opened. Read on every call. */
   load(): Promise<{ ok: true; record: GoogleTokenRecord } | { ok: false; reason: string }>;
-  /** Writes a record whose refresh token Google replaced. */
-  save(record: GoogleTokenRecord): Promise<void>;
   /** The token endpoint's transport. Default the global fetch. */
   fetch?: GoogleTokenFetch;
   now?: () => number;
@@ -90,12 +87,8 @@ export interface GoogleTokenSession {
 }
 
 type Outcome = { ok: true; token: string } | { ok: false; reason: string };
-/**
- * A refresh in flight: the grant the file held when it started (its token
- * belongs to it until a write-back moves the file to the new grant), the
- * record it sends, and its outcome.
- */
-type Flight = { grant: string; record: GoogleTokenRecord; promise: Promise<Outcome> };
+/** A refresh in flight: the file grant it started from and the refresh token it sends, both fixed at its start. */
+type Flight = { readonly grant: string; readonly refreshToken: string; promise: Promise<Outcome> };
 
 /** A grant's identity: the client and the refresh token, which only connect changes. Never logged. */
 const grantOf = (record: GoogleTokenRecord) => JSON.stringify([record.clientId, record.refreshToken]);
@@ -112,17 +105,20 @@ function until<T>(operation: Promise<T>, signal: AbortSignal | undefined): Promi
 
 export function createGoogleTokenSession(options: GoogleTokenSessionOptions): GoogleTokenSession {
   const now = options.now ?? Date.now;
-  let cached: { token: string; expiresAt: number; grant: string } | null = null;
-  let inflight: Flight | null = null;
-  /** Every grant Google refused. A refused refresh token stays refused. */
+  /** Access tokens, each under the file grant its refresh started from. */
+  const cache = new Map<string, { token: string; expiresAt: number }>();
+  /** Refresh tokens Google issued in place of a file grant's, held in memory only. */
+  const rotated = new Map<string, string>();
+  /** File grants whose rotation was reported. */
+  const reportedRotations = new Set<string>();
+  /** Every file grant Google refused. A refused grant stays refused. */
   const refused = new Set<string>();
   /** The grant the file held at the last load. */
   let loadedGrant: string | null = null;
-  /** A rotated record whose write-back failed, and the grant it replaced. */
-  let unwritten: { from: string; record: GoogleTokenRecord } | null = null;
+  let inflight: Flight | null = null;
   const tell = (event: GoogleTokenEvent) => { try { options.report?.(event); } catch { /* A failing report never changes the answer. */ } };
 
-  /** The file as it is now, its grant, the record a refresh sends for it, and what that grant leaves of the cache and of the rest. */
+  /** The file as it is now and its grant; what belongs to other grants is dropped. */
   async function current(signal: AbortSignal | undefined): Promise<{ record: GoogleTokenRecord; grant: string }> {
     if (signal?.aborted) throw new GoogleTokenError("cancelled");
     const loaded = await options.load();
@@ -132,53 +128,33 @@ export function createGoogleTokenSession(options: GoogleTokenSessionOptions): Go
     const previous = loadedGrant;
     loadedGrant = grant;
     if (previous !== null && previous !== grant && refused.has(previous) && !refused.has(grant)) tell({ kind: "revocation_cleared" });
-    if (cached && cached.grant !== grant) cached = null;
-    if (unwritten && unwritten.from !== grant) unwritten = null;
-    return { record: unwritten ? unwritten.record : loaded.record, grant };
+    for (const key of [...cache.keys()]) if (key !== grant) cache.delete(key);
+    for (const key of [...rotated.keys()]) if (key !== grant) rotated.delete(key);
+    return { record: loaded.record, grant };
   }
 
-  /**
-   * Writes `record` only while the file still holds `grant`. "skipped" when
-   * the file holds another grant or none: a reconnect or a disconnect stands.
-   */
-  async function writeIfStill(grant: string, record: GoogleTokenRecord): Promise<"written" | "skipped" | "failed"> {
-    let latest: Awaited<ReturnType<GoogleTokenSessionOptions["load"]>>;
-    try { latest = await options.load(); } catch { return "failed"; }
-    if (!latest.ok) return latest.reason === "token_missing" ? "skipped" : "failed";
-    if (grantOf(latest.record) !== grant) return "skipped";
-    try { await options.save(record); return "written"; } catch { return "failed"; }
-  }
-
-  async function run(flight: Flight): Promise<Outcome> {
-    // A rotated token the file does not hold yet: try the write again first.
-    if (unwritten && unwritten.from === flight.grant && grantOf(unwritten.record) === grantOf(flight.record)) {
-      const written = await writeIfStill(flight.grant, unwritten.record);
-      if (written === "written") flight.grant = grantOf(unwritten.record);
-      if (written !== "failed") unwritten = null;
-    }
-    const sent = flight.record;
-    const refreshed = await refreshGoogleAccessToken(sent, { ...(options.fetch ? { fetch: options.fetch } : {}), ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}) });
+  /** One refresh. `grant`, `record` and the refresh token it sends are fixed here, before the first await. */
+  async function run(grant: string, record: GoogleTokenRecord, refreshToken: string): Promise<Outcome> {
+    const refreshed = await refreshGoogleAccessToken({ ...record, refreshToken },
+      { ...(options.fetch ? { fetch: options.fetch } : {}), ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}) });
     if (!refreshed.ok) {
       if (refreshed.reason === "revoked") {
-        refused.add(flight.grant);
-        refused.add(grantOf(sent));
-        if (cached?.grant === flight.grant) cached = null;
-        if (flight.grant === loadedGrant) tell({ kind: "revoked" });
+        refused.add(grant);
+        cache.delete(grant);
+        if (grant === loadedGrant) tell({ kind: "revoked" });
       } else {
         tell({ kind: "refresh_failed", reason: refreshed.reason });
       }
       return { ok: false, reason: refreshed.reason };
     }
-    if (refreshed.refreshToken !== null && refreshed.refreshToken !== sent.refreshToken) {
-      const from = flight.grant, next = { ...sent, refreshToken: refreshed.refreshToken };
-      const written = await writeIfStill(from, next);
-      // Written back: the file now holds the new grant, and this token is its.
-      if (written === "written") { flight.grant = grantOf(next); if (unwritten?.from === from) unwritten = null; }
-      // Not written: kept against the grant it replaced, and written by a later refresh.
-      if (written === "failed") unwritten = { from, record: next };
-      tell({ kind: "refresh_token_replaced", saved: written === "written" });
+    if (refreshed.refreshToken !== null && refreshed.refreshToken !== refreshToken) {
+      rotated.set(grant, refreshed.refreshToken);
+      if (!reportedRotations.has(grant)) {
+        reportedRotations.add(grant);
+        tell({ kind: "refresh_token_rotated" });
+      }
     }
-    cached = { token: refreshed.accessToken, expiresAt: now() + refreshed.expiresInMs, grant: flight.grant };
+    cache.set(grant, { token: refreshed.accessToken, expiresAt: now() + refreshed.expiresInMs });
     tell({ kind: "refreshed" });
     return { ok: true, token: refreshed.accessToken };
   }
@@ -186,29 +162,29 @@ export function createGoogleTokenSession(options: GoogleTokenSessionOptions): Go
   /** The refresh in flight for this grant, or a new one. */
   function refresh(record: GoogleTokenRecord, grant: string): Promise<Outcome> {
     if (inflight?.grant === grant) return inflight.promise;
-    const flight: Flight = { grant, record, promise: Promise.resolve({ ok: false, reason: "refresh_unavailable" }) };
-    flight.promise = run(flight)
+    const refreshToken = rotated.get(grant) ?? record.refreshToken;
+    const promise = run(grant, record, refreshToken)
       .catch((): Outcome => ({ ok: false, reason: "refresh_unavailable" }))
       .finally(() => { if (inflight === flight) inflight = null; });
+    const flight: Flight = { grant, refreshToken, promise };
     inflight = flight;
-    return flight.promise;
+    return promise;
   }
-
-  const isRefused = (grant: string, record: GoogleTokenRecord) => refused.has(grant) || refused.has(grantOf(record));
 
   return {
     async accessToken(signal) {
       const { record, grant } = await current(signal);
-      if (isRefused(grant, record)) throw new GoogleTokenError("revoked");
-      if (cached && cached.expiresAt - now() > GOOGLE_REFRESH_MARGIN_MS) return cached.token;
+      if (refused.has(grant)) throw new GoogleTokenError("revoked");
+      const hit = cache.get(grant);
+      if (hit && hit.expiresAt - now() > GOOGLE_REFRESH_MARGIN_MS) return hit.token;
       const outcome = await until(refresh(record, grant), signal);
       if (!outcome.ok) throw new GoogleTokenError(outcome.reason);
       return outcome.token;
     },
     async onInvalidToken(signal) {
       const { record, grant } = await current(signal);
-      if (isRefused(grant, record)) return true;
-      cached = null;
+      if (refused.has(grant)) return true;
+      cache.delete(grant);
       const outcome = await until(refresh(record, grant), signal);
       if (outcome.ok) return false;
       if (outcome.reason === "revoked") return true;
