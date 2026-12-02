@@ -587,4 +587,132 @@ describe("review regressions", () => {
       expect(sources.activity()).toEqual({ active: 0, waiting: 0 });
     } finally { process.off("unhandledRejection", track); }
   });
+
+  test("close drains in-flight settle(), withdrawals, exposing, and revalidations within shutdown grace without late writes (#5129)", async () => {
+    const warnings: string[] = [];
+    const log = { emit(record: { body?: unknown }) { warnings.push(String(record.body ?? "")); } } as never;
+
+    // 1. In-flight settle() from lease release must drain before close() resolves (no late write on closed db).
+    {
+      const localDb = createUiDb(":memory:");
+      const penelope = createPrincipal(localDb, { authMethod: "password", label: "Penelope", ttlSeconds: 30 * DAY });
+      const { transport, repos } = scripted();
+      const pool = referencePoolDouble(join(root, "pool-close-settle"));
+      const sources = createReferenceSources({ db: localDb, pool, transport, brain: BRAIN, log, now: () => clock, limits: { validationMs: 600_000, refreshMs: 300_000 } });
+      const first = await sources.request({ principalId: penelope.id, repository: PUBLIC, revision: "main" });
+      // Advance clock and tip so a second request supersedes the first root while first lease is still held.
+      repos.get(PUBLIC)!.tip = "9".repeat(40);
+      clock += 6 * 60_000;
+      const second = await sources.request({ principalId: penelope.id, repository: PUBLIC, revision: "main" });
+      second.release();
+
+      // Hold pool.poolRelease so settle() triggered by first.release() is still in flight when close() runs.
+      const releaseGate = deferred();
+      let enteredRelease = false;
+      const realRelease = pool.poolRelease;
+      pool.poolRelease = async (...args) => {
+        enteredRelease = true;
+        await releaseGate.promise;
+        return realRelease(...args);
+      };
+
+      first.release();
+      await until(() => enteredRelease);
+
+      let closedResolved = false;
+      const closing = sources.close().then(() => { closedResolved = true; });
+      await drain();
+      expect(closedResolved, "CLOSE_WAITS_FOR_IN_FLIGHT_SETTLE").toBe(false);
+      releaseGate.resolve();
+      await closing;
+      localDb.close();
+      await drain();
+      expect(warnings, "NO_LATE_SETTLE_WARNING_AFTER_CLOSE").toEqual([]);
+    }
+
+    // 2. In-flight revalidation is aborted & drained by close(), and a stalled transport honoring/ignoring abort never writes after grace expires.
+    {
+      const localDb = createUiDb(":memory:");
+      const penelope = createPrincipal(localDb, { authMethod: "password", label: "Penelope", ttlSeconds: 30 * DAY });
+      const { transport, repos } = scripted();
+      const pool = referencePoolDouble(join(root, "pool-close-reval"));
+      const revalGate = deferred();
+      let enteredReval = false;
+      const baseResolve = transport.resolve;
+      let holdNextResolve = false;
+      transport.resolve = async (input) => {
+        if (holdNextResolve) {
+          enteredReval = true;
+          await revalGate.promise;
+        }
+        return baseResolve(input);
+      };
+      const sources = createReferenceSources({ db: localDb, pool, transport, brain: BRAIN, log, now: () => clock, limits: { validationMs: 60_000, refreshMs: 30_000 } });
+      const lease = await sources.request({ principalId: penelope.id, repository: PUBLIC, revision: "main" });
+      lease.release();
+      // Lapse validation so bindViews triggers revalidate(), then cancel the bind so revalidation continues in background.
+      clock += 45_000;
+      holdNextResolve = true;
+      const bindAbort = new AbortController();
+      const binding = sources.bindable(penelope.id, bindAbort.signal).catch(() => {});
+      await until(() => enteredReval);
+      bindAbort.abort();
+      await binding;
+
+      // Close with a bounded shutdown signal; stalled transport that ignores signal must not hang close past grace.
+      const grace = new AbortController();
+      let closedResolved = false;
+      const closing = sources.close(grace.signal).then(() => { closedResolved = true; });
+      await drain();
+      expect(closedResolved, "CLOSE_WAITS_FOR_REVALIDATION_WITHIN_GRACE").toBe(false);
+      grace.abort(new Error("grace elapsed"));
+      await closing;
+      expect(closedResolved, "CLOSE_BOUNDED_BY_GRACE_SIGNAL").toBe(true);
+      localDb.close();
+
+      // Even if the stalled network call resolves AFTER close() and db.close(), no late DB access or warning fires.
+      repos.get(PUBLIC)!.tip = "1".repeat(40);
+      revalGate.resolve();
+      await drain();
+      await drain();
+      expect(warnings, "NO_LATE_REVALIDATION_WRITE_AFTER_CLOSE").toEqual([]);
+    }
+
+    // 3. In-flight withdrawal / exposing work drains before close() resolves.
+    {
+      const localDb = createUiDb(":memory:");
+      const penelope = createPrincipal(localDb, { authMethod: "password", label: "Penelope", ttlSeconds: 30 * DAY });
+      const telemachus = createPrincipal(localDb, { authMethod: "delegated", label: "Telemachus", createdBy: penelope.id, ttlSeconds: 7 * DAY });
+      const grantRecord = createReferenceGrant(localDb, { brain: BRAIN, principalId: telemachus.id, repositoryPrefix: "https://github.com/odysseus", credential: "BRAIN_UI_SYNC_GITHUB_TOKEN", createdBy: penelope.id, now: Date.now() });
+      const { transport } = scripted();
+      const pool = referencePoolDouble(join(root, "pool-close-withdraw"));
+      const sources = createReferenceSources({ db: localDb, pool, transport, brain: BRAIN, credentials: { BRAIN_UI_SYNC_GITHUB_TOKEN: TOKEN }, log, now: () => clock });
+      const lease = await sources.request({ principalId: telemachus.id, repository: PRIVATE, revision: "main" });
+      lease.release();
+
+      const unpublishGate = deferred();
+      let enteredUnpublish = false;
+      const realUnpublish = pool.poolUnpublish;
+      pool.poolUnpublish = async (...args) => {
+        enteredUnpublish = true;
+        await unpublishGate.promise;
+        return realUnpublish(...args);
+      };
+
+      revokeReferenceGrant(localDb, { brain: BRAIN, principalId: telemachus.id, id: grantRecord.id, now: Date.now() });
+      const revoking = sources.revoke({ grantIds: [grantRecord.id], principalIds: [telemachus.id] });
+      await until(() => enteredUnpublish);
+      expect(enteredUnpublish).toBe(true);
+
+      let closedResolved = false;
+      const closing = sources.close().then(() => { closedResolved = true; });
+      await drain();
+      expect(closedResolved, "CLOSE_WAITS_FOR_WITHDRAWAL_AND_EXPOSING").toBe(false);
+      unpublishGate.resolve();
+      await Promise.all([closing, revoking]);
+      localDb.close();
+      await drain();
+      expect(warnings, "NO_LATE_WITHDRAWAL_WARNING_AFTER_CLOSE").toEqual([]);
+    }
+  });
 });
