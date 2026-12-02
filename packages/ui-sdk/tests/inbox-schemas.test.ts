@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
 import {
-  inboxActionStatusSchema, inboxQueueStatusSchema, inboxWorkPayloadSchema, inboxOptionSchema,
+  inboxWorkPayloadSchema, inboxOptionSchema,
   resolutionEffectSchema, v1ResolutionEffectSchema, validateResolutionEffect,
   clientInboxResolveSchema, parseClientMessage, parseServerMessage,
   hygieneReviewReadSchema,
 } from "../src/schemas.js";
+import { inboxActionStatusSchema, inboxQueueStatusSchema } from "../src/schemas-definitions.js";
 import type { ClientMessage, ClientInboxResolve, HygieneReviewState, InboxChange, InboxDismissReason, InboxSnapshot, InboxDelta, ServerHello } from "../src/protocol.js";
 import { actionItem, effects, operation, queueItem, thread } from "./inbox-fixtures.js";
 

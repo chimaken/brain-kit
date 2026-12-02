@@ -8,6 +8,7 @@
 import type { z } from "zod";
 import type * as P from "../src/protocol.js";
 import type * as S from "../src/schemas.js";
+import type * as Raw from "../src/schemas-definitions.js";
 import type { Assert, DeepShape, Equal, SchemaEqualsProtocol } from "./type-equality.js";
 
 type ExportedSchemaName = Extract<keyof typeof S, `${string}Schema`>;
@@ -239,13 +240,25 @@ type Unmapped = Exclude<ExportedSchemaName, Covered>;
 type Stale = Exclude<Covered, ExportedSchemaName>;
 
 type InputEqualsProtocol<Schema extends z.ZodType, Protocol> = Equal<DeepShape<z.input<Schema>>, DeepShape<Protocol>>;
-/** Every entry whose schema and type differ in either direction. Must be `never`. */
+/** Every entry whose backing schema definition and protocol type differ in either direction. Must be `never`. */
 type Drifted =
-  | { [K in keyof SchemaProtocol]: SchemaEqualsProtocol<(typeof S)[K], SchemaProtocol[K]> extends true ? never : K }[keyof SchemaProtocol]
-  | { [K in keyof InputProtocol]: InputEqualsProtocol<(typeof S)[K], InputProtocol[K]> extends true ? never : K }[keyof InputProtocol];
+  | { [K in keyof SchemaProtocol]: SchemaEqualsProtocol<(typeof Raw)[K], SchemaProtocol[K]> extends true ? never : K }[keyof SchemaProtocol]
+  | { [K in keyof InputProtocol]: InputEqualsProtocol<(typeof Raw)[K], InputProtocol[K]> extends true ? never : K }[keyof InputProtocol];
+
+/** Every public `./schemas` export whose type still leaks concrete Zod object/union internals (`#5138`). Must be `never`. */
+type Unnarrowed = {
+  [K in ExportedSchemaName]: (typeof S)[K] extends { shape: unknown } | { options: unknown } ? K : never;
+}[ExportedSchemaName];
+
+/** Every public protocol schema whose annotated `z.ZodType<...>` disagrees with its protocol type. Must be `never`. */
+type PublicTypeMismatch = {
+  [K in keyof SchemaProtocol]: Equal<(typeof S)[K], z.ZodType<SchemaProtocol[K]>> extends true ? never : K;
+}[keyof SchemaProtocol];
 
 export type SchemaParityChecks = [
   Assert<Equal<Unmapped, never>>,
   Assert<Equal<Stale, never>>,
   Assert<Equal<Drifted, never>>,
+  Assert<Equal<Unnarrowed, never>>,
+  Assert<Equal<PublicTypeMismatch, never>>,
 ];
