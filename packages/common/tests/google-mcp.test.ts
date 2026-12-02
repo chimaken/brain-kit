@@ -91,13 +91,16 @@ test("approval retries once with bound arguments, opaque state and the offered a
   const requests: McpApproval[] = [];
   const args = { messageId: "abc2" };
   const choices = ["ALLOW_TOOL_ALWAYS", "DENY_ONCE", "ALLOW_ONCE"];
-  const { fake, client } = setup({ steps: { get_message: [{ result: prompt(choices) }] } }, { approve(request) {
+  const labels = ["Always allow this tool", "Don't allow", "Allow once"];
+  const { fake, client } = setup({ steps: { get_message: [{ result: prompt(choices, labels) }] } }, { approve(request) {
     requests.push(structuredClone(request));
     Object.assign(request.arguments, { messageId: "abc9" });
     return "ALLOW_TOOL_ALWAYS";
   } });
   expect((await client.execute("gmail.message.get", args)).ok).toBe(true);
-  expect(requests).toEqual([{ operation: "gmail.message.get", tool: "get_message", arguments: args, choices }]);
+  // Google's dialog reaches the host with the call, so a host can render it as Google sent it.
+  expect(requests).toEqual([{ operation: "gmail.message.get", tool: "get_message", arguments: args, choices,
+    message: "Penelope waits at the loom", question: "Loom", labels }]);
   expect(fake.calls).toEqual(["get_message", "get_message"]);
   expect(fake.requests[2]!.params).toEqual({ ...fake.requests[1]!.params, requestState: " loom / 12 ",
     inputResponses: { approval_choice: { action: "accept", content: { approval_choice: "ALLOW_TOOL_ALWAYS" } } } });
@@ -106,8 +109,9 @@ test("approval retries once with bound arguments, opaque state and the offered a
 test("missing or failing callback, decline, invented answer or malformed form ends before a retry", async () => {
   const malformed = { ...prompt(), inputRequests: { ...prompt().inputRequests, loom: {} } };
   const failing = () => { throw Error("The loom is unstrung"); };
+  const unlabelled = prompt(["ALLOW_ONCE", "DENY_ONCE"], ["Allow once"]);
   for (const [form, approve] of [[prompt(), undefined], [prompt(), failing], [prompt(), () => null], [prompt(), () => "NOT_OFFERED"],
-    [malformed, () => "ALLOW_ONCE"]] as const) {
+    [malformed, () => "ALLOW_ONCE"], [unlabelled, () => "ALLOW_ONCE"]] as const) {
     const { client, fake } = setup({ steps: { list_labels: [{ result: form }] } }, { approve });
     expect(await client.execute("gmail.labels.list", {})).toMatchObject(refusal("approval_denied"));
     expect(fake.calls).toEqual(["list_labels"]);
@@ -266,6 +270,34 @@ test("search cancellation stops further thread reads and an unreadable hit is om
   }
   const empty = setup({ steps: { search_threads: [{ data: {} }] } });
   expect(await empty.client.execute("gmail.search", { query: "loom" })).toMatchObject({ ok: true, value: { threads: [] } });
+});
+
+test("a search reads only hits that do not list their whole thread, under the search's own operation", async () => {
+  const listed = (id: string, labelIds?: string[]) => ({ id, ...(labelIds ? { labelIds } : {}) });
+  const whole = { id: "abc1", messageCount: 2, messages: [listed("abc11", ["INBOX"]), listed("abc12", ["Label_12"])] };
+  const hits = { threads: [
+    whole,
+    { id: "abc3", messageCount: 6, messages: ["abc31", "abc32", "abc33", "abc34", "abc35"].map(id => listed(id, ["INBOX"])) },
+    { id: "abc4", messages: [listed("abc41", ["INBOX"])] },
+    { id: "abc5", messageCount: 1, messages: [listed("abc51")] },
+    { id: "abc6", messageCount: 2, messages: [listed("abc61", ["INBOX"]), listed("abc61", ["INBOX"])] },
+  ], resultCountEstimate: "5" };
+  const asked: Pick<McpApproval, "operation" | "tool">[] = [];
+  const { client, fake } = setup({ steps: { search_threads: [{ result: prompt() }, { data: hits }],
+    get_thread: [{ result: prompt() }] } }, { approve({ operation, tool }) { asked.push({ operation, tool }); return "ALLOW_ONCE"; } });
+  const result = await client.execute("gmail.search", { query: "loom" });
+  expect(result).toMatchObject({ ok: true, value: { resultCountEstimate: "5" } });
+  // A hit that lists every message with its labels is kept as the search returned it.
+  expect(result.ok && result.value.threads.map(thread => thread.id)).toEqual(["abc1", "abc3", "abc4", "abc5", "abc6"]);
+  expect(result.ok && result.value.threads[0]).toEqual(whole);
+  // Too many messages, no count, a message without labels, or a repeated message: each is read.
+  const reads = fake.requests.filter(r => r.params.name === "get_thread" && !r.params.requestState);
+  expect(reads.map(r => r.params.arguments?.threadId)).toEqual(["abc3", "abc4", "abc5", "abc6"]);
+  expect(asked).toEqual([{ operation: "gmail.search", tool: "search_threads" }, { operation: "gmail.search", tool: "get_thread" }]);
+  // A thread read the caller asks for keeps its own operation.
+  const own = setup({ steps: { get_thread: [{ result: prompt() }] } }, { approve({ operation, tool }) { asked.push({ operation, tool }); return "ALLOW_ONCE"; } });
+  expect((await own.client.execute("gmail.thread.get", { threadId: "abc3" })).ok).toBe(true);
+  expect(asked.at(-1)).toEqual({ operation: "gmail.thread.get", tool: "get_thread" });
 });
 
 test("a get cannot return another item even when its schema is valid", async () => {
