@@ -26,7 +26,7 @@ import { realpathSync, rmSync, statSync } from "node:fs";
 import { invocationChild } from "./test-invocation-child";
 import { createInvokingTestHome } from "./test-home";
 import { runtimeBrowserSelection, runtimeBuildSelection } from "./runtime-test-builds";
-import { acceptsSpeechDelegation, adoptSplitBatchBuild, clearInvocation, prepareCopiedInvocation, prepareInvocation, prepareSplitBatchBuild, takePreparedTree, takeSplitBatchBuild, type SplitBatchHost } from "./test-invocation";
+import { acceptsSpeechDelegation, adoptSplitBatchBuild, clearInvocation, prepareCopiedInvocation, prepareCopiedSplitBatchHost, prepareInvocation, prepareSplitBatchBuild, takePreparedTree, takeSplitBatchBuild, type SplitBatchHost } from "./test-invocation";
 import { ensureWorkspaceLease, workspaceTestAccess } from "./workspace-lease.mjs";
 import { ensureHostAdmission } from "./host-admission.mjs";
 import { FILE_COST_SECONDS } from "./test-shards";
@@ -311,7 +311,10 @@ if (import.meta.main) {
       const path = optionValue(batch.argv, flag); if (path) rmSync(path, { force: true });
     }
     let splitHost: SplitBatchHost | undefined;
-    if (fullPreparation && !unsupported && workspaceTestAccess() === "write" && !process.env.BRAIN_TEST_PREPARED_TREE && process.platform === "linux") {
+    const preparedSplitTree = fullPreparation && !unsupported && workspaceTestAccess() === "write" ? takePreparedTree(root) : undefined;
+    if (preparedSplitTree) {
+      splitHost = prepareCopiedSplitBatchHost(root, preparedSplitTree);
+    } else if (fullPreparation && !unsupported && workspaceTestAccess() === "write" && process.platform === "linux") {
       let buildChild: ReturnType<typeof invocationChild> | undefined;
       let buildCancelled: NodeJS.Signals | undefined;
       const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;

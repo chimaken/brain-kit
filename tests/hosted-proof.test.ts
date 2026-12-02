@@ -12,7 +12,7 @@ import { POST_MERGE_CATEGORIES } from "../scripts/red-main";
 
 const ROOT = resolve(import.meta.dir, "..");
 const directories: string[] = [];
-test("only hosted single-workspace pack and browser builds opt into two compilers", async () => {
+test("only hosted single-workspace pack, browser, and prepared unit builds opt into two compilers", async () => {
   const plan = planChecks(["package.json"], workspaces(ROOT));
   for (const category of ["browser", "layout", "endurance"] as const) {
     const commands = categoryCommands(category, plan, ROOT);
@@ -24,6 +24,14 @@ test("only hosted single-workspace pack and browser builds opt into two compiler
     expect(categoryCommands(category, plan, ROOT).some(command => command.argv.includes("--jobs=2"))).toBe(false);
   }
   expect(await Bun.file(join(ROOT, "scripts/unit-workers.ts")).text()).not.toContain("--jobs=2");
+  // #5178 Q1+Q2: hosted 2-worker unit shards opt into one shared prepared overlay tree (--jobs=2 in unit-prepared-tree.ts).
+  const hostedUnit = categoryCommands("unit", plan, ROOT, "1/4", 2)[0]!;
+  expect(hostedUnit.argv.slice(1, 3), "HOSTED_UNIT_SHARDS_USE_PREPARED_TREE").toEqual([
+    join(ROOT, "scripts/unit-workers.ts"),
+    "--prepared-tree",
+  ]);
+  expect(await Bun.file(join(ROOT, "scripts/unit-prepared-tree.ts")).text()).toContain("jobs: 2");
+  expect(await Bun.file(join(ROOT, "scripts/unit-queue-worker.ts")).text()).not.toContain("--jobs=2");
 });
 afterEach(() => { for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 function receipt(selected = true): { changeset: { result: string; outputs: Record<string, string> } } & Record<string, { result: string; outputs?: Record<string, string> }> {

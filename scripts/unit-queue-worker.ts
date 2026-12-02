@@ -7,7 +7,7 @@ import { isDockerTest } from "./docker-test-files";
 import { runtimeBrowserSelection } from "./runtime-test-builds";
 import { mergeBatchReports } from "./test";
 import { invocationChild } from "./test-invocation-child";
-import { prepareSplitBatchBuild } from "./test-invocation";
+import { prepareCopiedSplitBatchHost, prepareSplitBatchBuild, takePreparedTree } from "./test-invocation";
 
 /** Reviewed files at or above this cost run alone so they never trap lighter files behind them. */
 const HEAVY_CHUNK_THRESHOLD_SECONDS = 5;
@@ -228,7 +228,10 @@ export async function runUnitQueueWorker(
   const chunkFilesToClean: string[] = [];
   let host: Awaited<ReturnType<typeof prepareSplitBatchBuild>> | undefined;
   try {
-    host = await prepareSplitBatchBuild(workerRoot, child => { active = child; if (cancelled) void child.stop(cancelled); });
+    const preparedTree = takePreparedTree(workerRoot);
+    host = preparedTree
+      ? prepareCopiedSplitBatchHost(workerRoot, preparedTree)
+      : await prepareSplitBatchBuild(workerRoot, child => { active = child; if (cancelled) void child.stop(cancelled); });
     if (host.code !== 0 || cancelled) {
       return cancelled ? 128 + (osConstants.signals[cancelled] ?? 0) : host.code;
     }

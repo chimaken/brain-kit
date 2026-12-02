@@ -226,15 +226,20 @@ Local import-graph feedback uses eight workers on the measured 32-CPU,
 `scripts/unit-workers.ts:20-22`). Changed-mode workers use one fresh prepared
 build and private overlay views; `unit-workers --private-tree` retains the
 ordinary private-build comparison. Under the maintainer's 2026-12-01 ruling on
-[#5178](https://github.com/schlessera/brain-kit/issues/5178) (Q3, tracked in
-[#5182](https://github.com/schlessera/brain-kit/issues/5182)), hosted
-explicit-file partitions retain their private builds and N=2 while replacing
-static per-worker splits with a dynamic in-runner work queue ordered
+[#5178](https://github.com/schlessera/brain-kit/issues/5178) (Q1, Q2, and Q3
+tracked in [#5182](https://github.com/schlessera/brain-kit/issues/5182)), hosted
+explicit-file partitions retain N=2 with a dynamic in-runner work queue ordered
 heaviest-first (`buildWorkQueue`, `scripts/unit-queue-worker.ts:36-82`;
-`startWorkQueueServer`, `scripts/unit-queue-worker.ts:85-156`) and reusing each
-worker's single attested build across chunks (`prepareSplitBatchBuild`,
-`scripts/test-invocation.ts:447-579`). Outer shard partitioning across runners
-retains `balanceTests`.
+`startWorkQueueServer`, `scripts/unit-queue-worker.ts:85-156`) and adopt one
+shared prepared overlayfs tree (`--prepared-tree`,
+`categoryCommands`, `scripts/ci-proof.ts:106-116`) built once per runner with
+`--jobs=2` (`prepareInvocation`, `scripts/unit-prepared-tree.ts:40`). Each worker view adopts that
+shared build once in its split-batch or queue-worker parent and serves single-use
+tickets with live generation and source verification (`prepareCopiedSplitBatchHost`,
+`scripts/test-invocation.ts:576-592`; `prepareSplitBatchBuild`,
+`scripts/test-invocation.ts:599-652`). Private two-workspace comparisons
+(`--private-tree` and local `--full`/`--all`) remain serial (`jobs === 1`).
+Outer shard partitioning across runners retains `balanceTests`.
 
 Feedback remains **opt-in** with `--import-graph`: the prepared N=8 result was
 25m 38s, above the 900-second gate for restoring default feedback. N=8 passed
@@ -336,10 +341,14 @@ in unprivileged user/mount namespaces. Ordinary private copies retain
 
 Workers drop capabilities. An offline Unix-socket client verifies the live
 owner's peer PID, receipt digest and registered destination across namespaces;
-each view publishes its own `workspace-build-copy` authority. Ordinary nested
+each view publishes its own `workspace-build-copy` authority (or, for split
+ordinary/browser-runtime batches and dynamic queue workers, adopts the prepared
+source once in the worker parent and issues single-use tickets per batch/chunk
+per [#4587](https://github.com/schlessera/brain-kit/issues/4587)). Ordinary nested
 wrappers still build afresh, and later writers revoke copied authority
-(`preparedSourceBuild`, `scripts/test-invocation.ts:131-151`;
-`prepareCopiedInvocation`, `scripts/test-invocation.ts:180-193`). There is no
+(`preparedSourceBuild`, `scripts/test-invocation.ts:132-154`;
+`prepareCopiedInvocation`, `scripts/test-invocation.ts:183-196`;
+`prepareCopiedSplitBatchHost`, `scripts/test-invocation.ts:576-592`). There is no
 cross-run build reuse. Offline preload, per-test deadlines, maintenance ledger
 and diagnostics collection remain intact. Diagnostics are copied while views
 are mounted; failed cleanup retains dirty upper layers and the prepared source.
@@ -884,9 +893,13 @@ inventories and an offline namespace on each four-vCPU Ubuntu runner.
 Two compilers reduce the one-workspace build by about 28%; four provide only
 about three seconds more. The two-workspace gain falls within serial bracket
 drift while increasing total user CPU from 338.49 to 404.47 seconds. Therefore
-only the hosted pack build and hosted browser/layout/endurance workspace-build
-commands select `--jobs=2`. Default, local, release, capture, native and private
-two-workspace unit builds remain serial. Hard and optional internal dependency
+only the hosted pack build, hosted browser/layout/endurance workspace-build
+commands, and single-workspace prepared unit builds
+([#5178](https://github.com/schlessera/brain-kit/issues/5178) Q2,
+`completedBuild`, `scripts/test-invocation.ts:45-57`;
+`prepareInvocation`, `scripts/unit-prepared-tree.ts:40`) select `--jobs=2`. Default, local, release,
+capture, native, subset, and private two-workspace unit builds remain serial
+(`jobs === 1`). Hard and optional internal dependency
 levels constrain the selected package set; peer/dev closure selection does not
 introduce a scheduling cycle. Started peers finish before a named package
 failure returns its original compiler exit code. CSS, copies and executable bins
