@@ -339,6 +339,7 @@ describe("the contract gate compares each PR with the base it declares (#2650)",
     git("config", "user.email", "odysseus@example.com");
     git("config", "user.name", "Odysseus");
     write("scripts/check-contract-pr.ts", readFileSync(join(ROOT, "scripts/check-contract-pr.ts"), "utf8"));
+    write("scripts/lib/git.ts", readFileSync(join(ROOT, "scripts/lib/git.ts"), "utf8"));
     write("docs/integration-contract.md", "Index\n");
     write(COMPONENT, "Ithaca harbour v1\n");
     write(OWN, "Wire v1\n");

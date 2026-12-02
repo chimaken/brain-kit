@@ -24,6 +24,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "fs";
 import { join, resolve } from "path";
+import { git } from "./lib/git";
 
 export const ROOT = resolve(import.meta.dir, "..");
 
@@ -307,12 +308,12 @@ function repoTree(rootDir: string = ROOT): Tree {
  * ambiguous.
  */
 function walkRepo(rootDir: string = ROOT): string[] {
-  const result = Bun.spawnSync(
-    ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-    { cwd: rootDir },
+  const out = git(
+    rootDir,
+    ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+    { error: (_args, _code, stderr) => `git ls-files failed: ${stderr}` },
   );
-  if (result.exitCode !== 0) throw new Error(`git ls-files failed: ${result.stderr.toString()}`);
-  const files = result.stdout.toString().split("\0").filter(Boolean);
+  const files = out.split("\0").filter(Boolean);
   // `--cached` still lists a file deleted in the working tree.
   return [...new Set(files)].filter((file) => existsSync(join(rootDir, file)));
 }

@@ -6,6 +6,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
+import { git, gitResult } from "./git";
 
 /** The script kind a gate parses `file` with when it does not force one. */
 function scriptKind(file: string): ts.ScriptKind {
@@ -23,12 +24,13 @@ export function parse(file: string, text: string, kind: ts.ScriptKind = scriptKi
  * sorted. Outside a Git work tree (a fixture directory) it is every file under `root`.
  */
 export function listTree(root: string): string[] {
-  if (Bun.spawnSync(["git", "rev-parse", "--is-inside-work-tree"], { cwd: root, stdout: "pipe", stderr: "pipe" }).exitCode !== 0) {
+  if (gitResult(root, ["rev-parse", "--is-inside-work-tree"]).code !== 0) {
     return [...new Bun.Glob("**").scanSync({ cwd: root, dot: true })].sort();
   }
-  const run = Bun.spawnSync(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: root, stdout: "pipe", stderr: "pipe" });
-  if (run.exitCode !== 0) throw new Error(`git ls-files failed: ${run.stderr.toString()}`);
-  return [...new Set(run.stdout.toString().split("\0").filter(file => file && existsSync(join(root, file))))].sort();
+  const out = git(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
+    error: (_args, _code, stderr) => `git ls-files failed: ${stderr}`,
+  });
+  return [...new Set(out.split("\0").filter(file => file && existsSync(join(root, file))))].sort();
 }
 
 /** The listed files that match any of `patterns`. */

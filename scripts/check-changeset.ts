@@ -17,6 +17,7 @@
 
 import { readFileSync, readdirSync } from "fs";
 import { join, resolve } from "path";
+import { gitResult } from "./lib/git";
 
 const ROOT = resolve(import.meta.dir, "..");
 
@@ -129,17 +130,16 @@ if (import.meta.main) {
   }
 
   const git = (args: string[]): string[] => {
-    const result = Bun.spawnSync(["git", ...args], { cwd: ROOT });
-    if (result.exitCode !== 0) {
+    const result = gitResult(ROOT, args);
+    if (result.code !== 0) {
       console.error(`git ${args.join(" ")} failed:`);
-      console.error(new TextDecoder().decode(result.stderr));
+      console.error(result.stderr);
       // A base ref that will not resolve means a shallow clone or a bad
       // configuration. Fail loudly: a gate that cannot see the diff must not
       // report success.
       process.exit(2);
     }
-    return new TextDecoder()
-      .decode(result.stdout)
+    return result.stdout
       .split("\n")
       .map((line) => line.trim())
       .filter(Boolean);

@@ -4,6 +4,7 @@ import { chmodSync, lstatSync, mkdirSync, readdirSync, symlinkSync, writeFileSyn
 import { join, posix, resolve } from "node:path";
 import { buildStat, buildRead, buildNames, buildLink } from "./ci-build-files";
 import { listPublishablePackages } from "./publishable-packages";
+import { git } from "./lib/git";
 
 export type BuildFile = { path: string; mode: number; kind: "directory" | "file" | "link"; sha256?: string; target?: string };
 export const digest = (bytes: string | Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -18,10 +19,16 @@ const ignored = (path: string) => path === ".git" || path.startsWith(".git/") ||
 /** The bytes identified here, rather than a subsequent path read, are consumed. */
 export function captureBuildInputs(root: string, destination: string) {
   const files = new Map<string, BuildFile>();
-  const source = Bun.spawnSync(["git", "--no-lazy-fetch", "--no-replace-objects", "-c", "core.fsmonitor=false", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
-    cwd: root, env: { PATH: process.env.PATH ?? "", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_OPTIONAL_LOCKS: "0" }, stdout: "pipe", stderr: "pipe",
-  });
-  if (source.exitCode !== 0) throw new Error("Build source inventory unavailable");
+  const sourceStdout = git(
+    root,
+    ["--no-lazy-fetch", "--no-replace-objects", "-c", "core.fsmonitor=false", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+    {
+      inheritEnv: false,
+      env: { PATH: process.env.PATH ?? "", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
+      optionalLocks: false,
+      error: () => "Build source inventory unavailable",
+    },
+  );
   mkdirSync(destination, { recursive: true, mode: 0o700 });
   function directory(path: string) {
     if (path === "." || files.has(path)) return;
@@ -50,7 +57,7 @@ export function captureBuildInputs(root: string, destination: string) {
       files.set(path, { path, mode, kind: "link", target }); symlinkSync(target, to);
     } else throw new Error("Unsupported build input type");
   }
-  for (const path of new TextDecoder().decode(source.stdout).split("\0").filter(Boolean).sort()) {
+  for (const path of sourceStdout.split("\0").filter(Boolean).sort()) {
     if (!/(^|\/)node_modules(?:\/|$)/.test(path)) capture(path, false);
   }
   const packages = listPublishablePackages(destination);

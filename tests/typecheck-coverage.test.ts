@@ -43,8 +43,6 @@ function trackedSources(): string[] {
 const JS_EXCLUSIONS: Array<{ path: string; reason: string }> = [
   { path: "scripts/visual.mjs", reason: "the browser launcher entry point; no declaration file, not yet annotated" },
   { path: "scripts/ci-pack-probe.mjs", reason: "the packed-consumer probe entry point; no declaration file, not yet annotated" },
-  { path: "scripts/probes/audio-commit-boundary/probe.mjs", reason: "a standalone probe entry point; not yet annotated" },
-  { path: "scripts/probes/audio-commit-boundary/page.js", reason: "the probe's in-page half, which probe.mjs serves to a browser as is; not yet annotated" },
   { path: "packages/ui-kit/tools/dc-parity/probe.js", reason: "an expression compare.ts evaluates in a page after replacing ROOT_SELECTOR as text; not a module" },
   { path: "website/", reason: "the Astro site's config and content modules; website/tsconfig.json checks the site's TypeScript only" },
 ];
