@@ -1087,6 +1087,7 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
       h.connect();
       const submitting = h.submit();
       await flush();
+      const id = h.queue.held()[0]!.submissionId;
       expect(h.answers(), "NOT_SENT_BEFORE_INTERRUPTION").toEqual([]);
 
       let finishInterrupt: Promise<unknown> = Promise.resolve();
@@ -1101,6 +1102,8 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
       expect(h.answers(), `NO_TRANSMIT_AFTER_${interruption.toUpperCase()}`).toEqual([]);
       if (interruption === "cancel" || interruption === "logout") {
         expect(storage.records.size, `STORAGE_CLEAN_AFTER_${interruption.toUpperCase()}`).toBe(0);
+      } else {
+        expect((storage.records.get(id) as QueuedAnswer | undefined)?.sent, "STORAGE_RESTORED_SENT_FALSE_AFTER_DISPOSE").toBe(false);
       }
       h.queue.dispose();
       h.root.dispose();
@@ -1249,6 +1252,96 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
     expect((storage.records.get(id) as QueuedAnswer | undefined)?.sent, "STORAGE_REMAINS_SENT_FALSE_UNTIL_REPLAY").toBe(false);
     expect(h.statuses(), "RECONNECT_USES_STATUS_FIRST_REPLAY").toHaveLength(1);
     h.queue.dispose();
+    h.root.dispose();
+  });
+
+  test("a pending receipt arriving while rollback put() is in flight does not strand the answer in queued state (#5144)", async () => {
+    const storage = createMemoryAnswerStorage();
+    const h = await harness({ storage });
+    let releaseSentPut!: () => void;
+    let releaseRollbackPut!: () => void;
+    let putCalls = 0;
+    const originalPut = storage.put.bind(storage);
+    storage.put = async (item) => {
+      putCalls++;
+      if (putCalls === 2) {
+        await new Promise<void>((resolve) => { releaseSentPut = resolve; });
+      } else if (putCalls === 3) {
+        await new Promise<void>((resolve) => { releaseRollbackPut = resolve; });
+      }
+      await originalPut(item);
+    };
+
+    h.connect();
+    const submitting = h.submit();
+    await flush();
+    const id = h.queue.held()[0]!.submissionId;
+
+    // Socket drops while sent: true put is in flight -> triggers rollback put().
+    h.disconnect();
+    releaseSentPut();
+    await flush();
+    expect(putCalls, "ROLLBACK_PUT_STARTED").toBe(3);
+
+    // Reconnect and receive a pending receipt while rollback put() is STILL in flight:
+    // receipt() clears the watchdog and calls send(), which sees entry.sending === true.
+    h.connect();
+    h.receipt({ requestId: "req-1", submissionId: id, state: "pending", turnId: "turn-1", sessionId: "s1" });
+
+    releaseRollbackPut();
+    await submitting;
+    await flush();
+
+    // Deferred retry must persist sent: true, transmit the answer, and arm the watchdog.
+    expect(h.answers(), "PENDING_RECEIPT_DURING_ROLLBACK_IS_NOT_STRANDED").toHaveLength(1);
+    expect((storage.records.get(id) as QueuedAnswer | undefined)?.sent, "RETRIED_SEND_PERSISTS_SENT_TRUE").toBe(true);
+    expect(h.delivery()?.state).toBe("awaiting");
+    // Watchdog must be armed so another 5 s without receipt probes again.
+    const statusesBefore = h.statuses().length;
+    h.advance(RECEIPT_WAIT);
+    expect(h.statuses().length, "WATCHDOG_ARMED_AFTER_DEFERRED_SEND").toBe(statusesBefore + 1);
+    h.queue.dispose();
+    h.root.dispose();
+  });
+
+  test("cancel() during in-flight sent: true put rolls back sent: false so a failed remove() or reload keeps Cancel sending (#5144)", async () => {
+    const storage = createMemoryAnswerStorage();
+    const h = await harness({ storage });
+    let releaseSentPut!: () => void;
+    const originalPut = storage.put.bind(storage);
+    storage.put = async (item) => {
+      if (item.sent) {
+        await new Promise<void>((resolve) => { releaseSentPut = resolve; });
+      }
+      await originalPut(item);
+    };
+    storage.remove = async () => {
+      throw new DOMException("IndexedDB write failed", "UnknownError");
+    };
+
+    h.connect();
+    const submitting = h.submit();
+    await flush();
+    const id = h.queue.held()[0]!.submissionId;
+
+    const cancelling = h.queue.cancel("req-1");
+    releaseSentPut();
+    await Promise.all([submitting, cancelling]);
+    await flush();
+
+    // Neither transmitted nor deleted: storage must have rolled back sent: false so
+    // reload/takeover restores queued (with Cancel sending), not awaiting.
+    expect(h.answers(), "CANCELLED_ANSWER_NOT_SENT").toEqual([]);
+    expect((storage.records.get(id) as QueuedAnswer | undefined)?.sent, "STORAGE_ROLLED_BACK_TO_SENT_FALSE_ON_CANCEL").toBe(false);
+    expect(h.delivery()?.state).toBe("queued");
+
+    // Simulate reload from storage: must restore queued, not awaiting.
+    h.queue.dispose();
+    const h2 = await harness({ storage });
+    await h2.queue.start();
+    expect(h2.delivery()?.state, "RELOAD_RESTORES_QUEUED_WITH_CANCEL_SENDING").toBe("queued");
+    h2.queue.dispose();
+    h2.root.dispose();
     h.root.dispose();
   });
 });
