@@ -705,59 +705,6 @@ describe("google availability probe", () => {
     chmodSync(f.home, 0o700);
   });
 
-  test("google: an older probe still decrypting never overwrites a newer one: the log and the status end on the newer state, on the status and the access path", async () => {
-    const f = layout();
-    await connect(f.home);
-    // Each decryption waits for the next gate the test hands it, if any.
-    const gates: PromiseWithResolvers<void>[] = [];
-    let decryptions = 0;
-    const real = envelope.openGoogleToken;
-    const spy = spyOn(envelope, "openGoogleToken").mockImplementation(async (...args: Parameters<typeof real>) => {
-      decryptions++;
-      const gate = gates.shift();
-      if (gate) await gate.promise;
-      return real(...args);
-    });
-    cleanups.push(() => spy.mockRestore());
-    const slow = Promise.withResolvers<void>();
-    gates.push(slow);
-    const { google, reports } = credential(f.home, f.homeLayout);
-    const older = google.status();
-    await untilCount(() => decryptions, 1);
-    rmSync(join(f.home, GOOGLE_TOKEN_FILE));
-    expect(await google.status(), "NEWER_PROBE").toMatchObject({ state: "unavailable", reason: "token_missing" });
-    slow.resolve();
-    expect(await older, "OLDER_PROBE_ANSWERS_THE_NEWER_STATE").toMatchObject({ state: "unavailable", reason: "token_missing" });
-    expect(reports.map(line => line.report.reason ?? line.report.state), "LOG_ENDS_ON_THE_NEWER_STATE").toEqual(["token_missing"]);
-    expect(await google.status(), "STATUS_STAYS_ON_THE_NEWER_STATE").toMatchObject({ state: "unavailable", reason: "token_missing" });
-    // The access path: a call whose load is still decrypting publishes nothing over a newer probe, and is handed no token.
-    await connect(f.home);
-    const access = Promise.withResolvers<void>();
-    gates.push(access);
-    const second = credential(f.home, f.homeLayout, { fetch: endpoint(granted("ya29.odysseus")).fetch });
-    const pending = second.google.accessToken(signal()).then(issued => `handed out ${issued}`, (error: unknown) => (error as GoogleTokenError).reason);
-    await untilCount(() => decryptions, 2);
-    rmSync(join(f.home, GOOGLE_TOKEN_FILE));
-    expect(await second.google.status(), "NEWER_PROBE_ON_THE_ACCESS_PATH").toMatchObject({ reason: "token_missing" });
-    access.resolve();
-    expect(await pending, "ACCESS_WHOSE_LOAD_WAS_OVERTAKEN").toBe("token_missing");
-    expect(second.reports.map(line => line.report.reason ?? line.report.state), "ACCESS_PATH_LOG_ENDS_ON_THE_NEWER_STATE").toEqual(["token_missing"]);
-    // A change only the newer probe saw: the home was unsafe while it looked and repaired before the older one finished.
-    // The older inspection's own checks pass, so only the ordering keeps its "available" from overwriting the newer state.
-    await connect(f.home);
-    const passing = Promise.withResolvers<void>();
-    gates.push(passing);
-    const third = credential(f.home, f.homeLayout);
-    const olderProbe = third.google.status();
-    await untilCount(() => decryptions, 3);
-    chmodSync(f.home, 0o755);
-    expect(await third.google.status(), "NEWER_PROBE_SAW_THE_UNSAFE_HOME").toMatchObject({ reason: "home_mode" });
-    chmodSync(f.home, 0o700);
-    passing.resolve();
-    expect(await olderProbe, "OLDER_PROBE_ANSWERS_THE_NEWER_STATE_FOR_A_PASSING_CHANGE").toMatchObject({ state: "unavailable", reason: "home_mode" });
-    expect(third.reports.map(line => line.report.reason ?? line.report.state), "LOG_ENDS_ON_THE_NEWER_STATE_FOR_A_PASSING_CHANGE").toEqual(["home_mode"]);
-  });
-
   /**
    * A credential whose access-token cache is primed, its token file then
    * rewritten with the same grant (a new file, so it is decrypted again),
@@ -812,16 +759,64 @@ describe("google availability probe", () => {
     expect(await paused.google.accessToken(signal()), "NEXT_CALL_SERVES_THE_NEW_GRANT").toBe("ya29.telemachus");
   });
 
-  test("google: an access whose inspection a newer probe overtook gets the newer state, never its own record", async () => {
+  // The reviewer's sequences: a newer probe completes first and finds the file fine, then the file changes, then the
+  // older, slower access call completes. It answers what it finds itself, never the newer probe's earlier state.
+  test("google: an access call outlasting a newer probe that succeeded fails as token_missing when the file is deleted after that probe", async () => {
     const f = layout();
     const paused = await primedAndPaused(f);
-    // The home is unsafe for a moment, a newer probe reports it, and it is repaired before the paused inspection finishes.
-    chmodSync(f.home, 0o755);
-    expect(await paused.google.status(), "NEWER_PROBE").toMatchObject({ state: "unavailable", reason: "home_mode" });
-    chmodSync(f.home, 0o700);
+    expect(await paused.google.status(), "NEWER_PROBE_SUCCEEDS").toMatchObject({ state: "available" });
+    rmSync(join(f.home, GOOGLE_TOKEN_FILE));
     paused.release();
-    expect(await paused.pending, "OVERTAKEN_INSPECTION_GETS_THE_NEWER_STATE").toBe("home_mode");
-    expect(await paused.google.accessToken(signal()), "NEXT_CALL_RECOVERS").toBe("ya29.cached");
+    expect(await paused.pending, "OLDER_CALL_ANSWERS_WHAT_IT_FOUND").toBe("token_missing");
+    expect(paused.token.calls, "NO_REFRESH").toHaveLength(1);
+  });
+
+  test("google: an access call outlasting a newer probe that succeeded fails with the home's reason when the home is made unsafe after that probe", async () => {
+    const f = layout();
+    const paused = await primedAndPaused(f);
+    expect(await paused.google.status(), "NEWER_PROBE_SUCCEEDS").toMatchObject({ state: "available" });
+    chmodSync(f.home, 0o755);
+    paused.release();
+    expect(await paused.pending, "OLDER_CALL_FAILS_WITH_THE_HOME_REASON").toBe("home_mode");
+    chmodSync(f.home, 0o700);
+  });
+
+  test("google: an access call outlasting a newer probe that succeeded never hands out the old token when the file is reconnected after that probe", async () => {
+    const f = layout();
+    const paused = await primedAndPaused(f, granted("ya29.telemachus", 3600));
+    expect(await paused.google.status(), "NEWER_PROBE_SUCCEEDS").toMatchObject({ state: "available" });
+    await connect(f.home, { refreshToken: "1//telemachus-refresh-marker-pylos-0412", account: { email: "telemachus@example.com" } });
+    paused.release();
+    const answer = await paused.pending;
+    expect(answer, "OLD_TOKEN_NEVER_HANDED_OUT_AFTER_A_NEWER_PROBE").not.toBe("handed out ya29.cached");
+    expect(["token_changed", "handed out ya29.telemachus"], "RECONNECTED_AFTER_THE_PROBE").toContain(answer);
+    expect(await paused.google.accessToken(signal()), "NEXT_CALL_SERVES_THE_NEW_GRANT").toBe("ya29.telemachus");
+  });
+
+  test("google: availability is published in completion order: the log and status() end on the state of the last inspection to complete", async () => {
+    const f = layout();
+    await connect(f.home);
+    const gate = Promise.withResolvers<void>();
+    let decryptions = 0, gated = false;
+    const real = envelope.openGoogleToken;
+    const spy = spyOn(envelope, "openGoogleToken").mockImplementation(async (...args: Parameters<typeof real>) => {
+      decryptions++;
+      if (!gated) { gated = true; await gate.promise; }
+      return real(...args);
+    });
+    cleanups.push(() => spy.mockRestore());
+    const { google, reports } = credential(f.home, f.homeLayout);
+    const older = google.status();
+    await untilCount(() => decryptions, 1);
+    // A newer probe completes while the home is unsafe; the home is repaired before the older one completes.
+    chmodSync(f.home, 0o755);
+    expect(await google.status(), "NEWER_PROBE_SEES_THE_UNSAFE_HOME").toMatchObject({ reason: "home_mode" });
+    chmodSync(f.home, 0o700);
+    gate.resolve();
+    expect(await older, "OLDER_PROBE_REPORTS_WHAT_IT_FOUND").toMatchObject({ state: "available" });
+    expect(reports.map(line => line.report.reason ?? line.report.state), "LOG_ENDS_ON_THE_LAST_TO_COMPLETE").toEqual(["home_mode", "available"]);
+    expect(await google.status(), "STATUS_AGREES").toMatchObject({ state: "available" });
+    expect(reports, "NO_FURTHER_LINE_FOR_THE_SAME_STATE").toHaveLength(2);
   });
 
   test("google: a failure the transport meets is logged once, with no status() before it", async () => {

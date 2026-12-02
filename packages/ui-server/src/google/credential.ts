@@ -160,10 +160,6 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
   const reader = createGoogleTokenReader();
   let reported: string | undefined;
   let refreshNoted: string | undefined;
-  /** Inspections in the order they started, and the latest-started one that has published its result. */
-  let inspections = 0;
-  let published = 0;
-  let latest: { status: GoogleAvailabilityStatus; record?: GoogleTokenRecord } | undefined;
 
   function tell(message: string, report: GoogleCredentialReport) {
     try { options.report?.(message, report); } catch { /* A failing log never changes the answer. */ }
@@ -184,8 +180,8 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
 
   /**
    * The probe, and the record whenever the token file opened, revoked or not:
-   * the session decides what a revoked grant answers. Each caller numbers its
-   * inspection before calling, so before its first await ({@link note}).
+   * the session decides what a revoked grant answers. Current when it
+   * completes: nothing is awaited between its last check and its answer.
    */
   async function inspect(): Promise<{ status: GoogleAvailabilityStatus; record?: GoogleTokenRecord }> {
     // Built where it is used, so nothing in it predates the awaited read below.
@@ -210,24 +206,20 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
   }
 
   /**
-   * Publishes an inspection's result: logged once per change, and the state
-   * (and record) `status()` and the session get. An inspection that started
-   * before one that has already published is obsolete (it may still have
-   * been decrypting a file since deleted), so it publishes nothing and
-   * answers the newer state and record instead of its own.
+   * Publishes an inspection's result, logged once per change, in the order
+   * inspections complete: the last one to complete is the latest truth.
+   * Every inspection is current when it completes (the reader rechecks the
+   * file after decrypting it, and `inspect` checks the home again after the
+   * read, with nothing awaited between those checks and its answer), so no
+   * result ever stands in for another's.
    */
-  function note(found: { status: GoogleAvailabilityStatus; record?: GoogleTokenRecord }, order: number): { status: GoogleAvailabilityStatus; record?: GoogleTokenRecord } {
-    if (order < published && latest) return latest;
-    published = order;
-    latest = found;
-    const { status } = found;
+  function note(status: GoogleAvailabilityStatus): void {
     const key = status.state === "available" ? "available" : status.reason!;
     if (reported !== key) {
       reported = key;
       tell(status.state === "available" ? "Google is available on this host." : `Google is unavailable on this host (${status.reason}): ${status.detail}`,
         { severity: status.state === "available" ? "INFO" : "WARN", state: status.state, reason: status.reason });
     }
-    return found;
   }
 
   function event(happened: GoogleTokenEvent) {
@@ -254,10 +246,10 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
 
   const session = createGoogleTokenSession({
     // The access path reports what it finds as `status()` does, through the same once-per-change line.
-    // An obsolete inspection never hands the session its record: `note` answers the newer state instead.
+    // The session gets exactly this inspection's answer, which is current when it completes.
     load: async () => {
-      const order = ++inspections;
-      const found = note(await inspect(), order);
+      const found = await inspect();
+      note(found.status);
       return found.record ? { ok: true, record: found.record } : { ok: false, reason: found.status.reason ?? "probe_failed" };
     },
     ...(options.fetch ? { fetch: options.fetch } : {}),
@@ -272,14 +264,14 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
     accessToken: signal => session.accessToken(signal),
     onInvalidToken: signal => session.onInvalidToken(signal),
     async status() {
-      const order = ++inspections;
-      let found: { status: GoogleAvailabilityStatus; record?: GoogleTokenRecord };
-      try { found = await inspect(); }
+      let status: GoogleAvailabilityStatus;
+      try { status = (await inspect()).status; }
       catch {
-        found = { status: { state: "unavailable", reason: "probe_failed", detail: PROBE_FAILED, home: { path: env.home ?? null, check: null }, token: null,
-          account: null, scopes: null, connectedAt: null, revoked: session.revoked() } };
+        status = { state: "unavailable", reason: "probe_failed", detail: PROBE_FAILED, home: { path: env.home ?? null, check: null }, token: null,
+          account: null, scopes: null, connectedAt: null, revoked: session.revoked() };
       }
-      return note(found, order).status;
+      note(status);
+      return status;
     },
   };
 }
