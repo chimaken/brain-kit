@@ -10,6 +10,7 @@ import { localUnitWorkerCount } from "../scripts/unit-workers";
 import { unitInputKey } from "../scripts/unit-worker-inputs";
 import { unitWorkerFixture } from "./helpers/unit-worker-fixture";
 import { invocationFixture } from "./helpers/test-invocation-fixture";
+import { git as runGit } from "../packages/core/tests/git-fixture";
 
 function changedFixture() {
   const fixture = unitWorkerFixture();
@@ -294,13 +295,8 @@ test("${label} batch adopts shared prepared build",()=>{
 });\n`;
   write(ordinary, body("ordinary", "../packages/ithaca/src/index", "../scripts/test-invocation"));
   write(browserRuntime, body("browser", "../../troy/src/index", "../../../scripts/test-invocation"));
-  const git = (...args: string[]) => {
-    const child = Bun.spawnSync(["git", "-c", "commit.gpgsign=false", "-C", root, ...args], { stdout: "pipe", stderr: "pipe" });
-    expect(child.exitCode, new TextDecoder().decode(child.stderr)).toBe(0);
-    return new TextDecoder().decode(child.stdout).trim();
-  };
-  git("init", "-q"); git("add", "."); git("-c", "user.name=Odysseus", "-c", "user.email=odysseus@example.invalid", "commit", "-qm", "Mixed prepared baseline");
-  const base = git("rev-parse", "HEAD");
+  runGit(root, "init", "-q"); runGit(root, "add", "."); runGit(root, "commit", "-qm", "Mixed prepared baseline");
+  const base = runGit(root, "rev-parse", "HEAD");
   write("packages/ithaca/src/index.ts", "export const cargo=2;\n");
   write("packages/troy/src/index.ts", "export const cargo=2;\n");
   let passed = false;
