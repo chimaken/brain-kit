@@ -18,13 +18,14 @@ const seen: Seen[] = [];
 let uploadUrl: () => string;
 let fileCounter = 0;
 let deleteHandler:((request:Request)=>Response|Promise<Response>)|undefined;
+let startResponseBody: (() => Response) | undefined;
 
 beforeAll(() => {
   upstream = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
     const url = new URL(request.url);
     const bytes = (await request.arrayBuffer()).byteLength;
     seen.push({ method: request.method, path: `${url.pathname}${url.search}`, headers: Object.fromEntries(request.headers), bytes });
-    if (url.pathname === "/upload/v1beta/files" && !url.search) return Response.json({}, { headers: { "x-goog-upload-url": uploadUrl() } });
+    if (url.pathname === "/upload/v1beta/files" && !url.search) return startResponseBody?.() ?? Response.json({}, { headers: { "x-goog-upload-url": uploadUrl() } });
     if (url.pathname === "/upload/v1beta/files") {
       const name = `files/ithaca-${++fileCounter}`;
       return Response.json({ file: { name, uri: `${upstream.url.origin}/v1beta/${name}`, mimeType: "video/mp4", state: "ACTIVE" } },
@@ -44,6 +45,7 @@ afterAll(() => upstream.stop(true));
 beforeEach(() => {
   seen.length = 0;
   deleteHandler=undefined;
+  startResponseBody=undefined;
   uploadUrl = () => `${upstream.url.origin}/upload/v1beta/files?upload_id=ithaca-session&upload_protocol=resumable`;
 });
 
@@ -233,4 +235,44 @@ for(const cleanup of [false,true])for(const unavailable of [false,true])test(`re
 test('review19: cleanup response headers cannot escape shared byte ceiling',async()=>{
  const {startEgressProxy}=await import('../src/server/egress-proxy');const rows:import('../src/server/egress-proxy').EgressRecord[]=[];const proxy=await startEgressProxy({mode:'record',allow:[],deny:[],maxBytes:65536,outwardHosts:[],observe:r=>rows.push(r)});const {relay,start,upload,receipts}=open({egress:proxy});
  try{const started=await start();await upload(String(started.headers['x-goog-upload-url']));deleteHandler=()=>new Response(null,{status:204,headers:{'x-ithaca-receipt':'x'.repeat(8192)}});const competing=proxy.inference('POST',new URL(upstream.url),new AbortController().signal);expect(await competing.admit()).toBe(true);expect(competing.charge(proxy.remainingBytes()-4096).ok).toBe(true);expect(competing.dispatch(()=>{}).ok).toBe(true);competing.finish('completed');await relay.stop();expect(receipts.at(-1),'CLEANUP_RESPONSE_HEADERS_ARE_METERED').toMatchObject({outcome:'cancelled',status:204});expect(rows.at(-1)).toMatchObject({outcome:'denied',reason:'max_bytes_per_turn',failureReason:'budget'});}finally{await relay.stop();proxy.stop();}
+});
+
+test("#5136: oversized Files response within turn allowance is refused as response_too_large, not upstream_unreachable", async () => {
+  const { startEgressProxy } = await import("../src/server/egress-proxy");
+  const rows: import("../src/server/egress-proxy").EgressRecord[] = [];
+  const proxy = await startEgressProxy({
+    mode: "record",
+    allow: [],
+    deny: [],
+    maxBytes: 4 * 1024 * 1024,
+    outwardHosts: [],
+    observe: (r) => rows.push(r),
+  });
+  startResponseBody = () =>
+    new Response(new Uint8Array(1024 * 1024 + 64).fill(0x61), {
+      status: 200,
+      headers: { "x-goog-upload-url": uploadUrl() },
+    });
+  const { relay, receipts, refusals, start } = open({ egress: proxy });
+  try {
+    const answer = await start();
+    expect(answer.status, "OVERSIZED_FILES_RESPONSE_STATUS").toBe(502);
+    expect(JSON.parse(answer.body).error.reason, "OVERSIZED_FILES_WIRE_REASON").toBe("response_too_large");
+    expect(refusals.at(-1), "OVERSIZED_FILES_REFUSAL_CALLBACK").toMatchObject({
+      reason: "response_too_large",
+      status: 502,
+    });
+    expect(receipts.at(-1), "OVERSIZED_FILES_RECEIPT").toMatchObject({
+      operation: "files",
+      outcome: "failed",
+      status: 200,
+    });
+    expect(rows.at(-1), "OVERSIZED_FILES_EGRESS_AUDIT").toMatchObject({
+      outcome: "failed",
+      reason: "response_too_large",
+    });
+  } finally {
+    await relay.stop();
+    proxy.stop();
+  }
 });

@@ -46,6 +46,21 @@ const DEFAULT_PAGE_BUDGET_MS = 45_000;
 const DEFAULT_IDLE_CLOSE_MS = 30_000;
 const DEFAULT_CONCURRENCY = 3;
 const DEFAULT_MAX_QUEUE = 100;
+const BROWSER_CLOSE_TIMEOUT_MS = 2_000;
+
+async function withinBudget<T>(work: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error(message)), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export interface BrowserSessionOptions {
   /**
@@ -66,6 +81,8 @@ export interface BrowserSessionOptions {
   concurrency?: number;
   /** Cap on queued page requests before the session refuses more. */
   maxQueue?: number;
+  /** Optional wait budget (ms) for queued loads waiting for a concurrency slot. */
+  queueTimeoutMs?: number;
   userAgent?: string;
   /** Share the run's HTTP robots cache and per-host scheduling. Defaults are owned by this session. */
   robots?: RobotsCache;
@@ -164,8 +181,10 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
   let launching: Promise<any> | null = null;
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
   let inFlight = 0;
+  let closed = false;
 
   async function getBrowser(): Promise<any> {
+    if (closed) throw new Error("Browser session has been closed");
     if (browser) return browser;
     if (launching) return launching;
     const pending = (async () => {
@@ -189,7 +208,7 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
         // close() may have abandoned this acquisition while a page's policy
         // budget was expiring. A late result must neither leak nor replace a
         // newer browser. Attached connections are disconnected, never killed.
-        if (launching !== pending) {
+        if (closed || launching !== pending) {
           if (owned) void launched.close().catch(() => {});
           else void launched.disconnect?.().catch(() => {});
           return;
@@ -227,17 +246,26 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
   function scheduleIdleClose(): void {
     if (!owned) return; // an attached browser is not ours to close
     cancelIdleClose();
+    // Never re-arm after close(), and never hold the event loop open.
+    if (closed || inFlight > 0) return;
     idleTimer = setTimeout(() => {
       idleTimer = null;
-      if (inFlight > 0) return; // a load slipped in — leave it alone
+      if (closed || inFlight > 0) return; // a load slipped in — leave it alone
       const closing = browser;
       browser = null;
       void closing?.close().catch(() => {});
     }, idleCloseMs);
+    (idleTimer as { unref?: () => void }).unref?.();
   }
 
   async function load<T>(request: PageRequest<T>): Promise<T> {
-    const release = await semaphore.acquire();
+    if (closed) throw new Error("Browser session has been closed");
+    const release = await semaphore.acquire(options.queueTimeoutMs);
+    // close() can race an immediate acquire's promise continuation.
+    if (closed) {
+      release();
+      throw new Error("Browser session has been closed");
+    }
     cancelIdleClose();
     inFlight++;
     let page: any | null = null;
@@ -248,7 +276,7 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
       const originalOrigin = new URL(request.url).origin;
       const b = await abortable(getBrowser(), signal);
       page = await abortable(b.newPage().then(async (opened: any) => {
-        if (signal.aborted) await opened.close().catch(() => {});
+        if (signal.aborted) void opened.close().catch(() => {});
         return opened;
       }), signal);
       await abortable(page.setUserAgent(policy.userAgent), signal);
@@ -285,23 +313,31 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
     } finally {
       clearTimeout(timeout);
       controller.abort(new Error("Browser load finished"));
-      // Always, including on the failure path: a leaked page holds a renderer
-      // process for the life of the browser.
-      if (page) await page.close().catch(() => {});
+      // Page teardown is detached: a wedged page.close() cannot retain
+      // semaphore capacity or stall subsequent loads.
+      if (page) void page.close().catch(() => {});
       inFlight--;
       release();
-      if (inFlight === 0) scheduleIdleClose();
+      if (inFlight === 0 && !closed) scheduleIdleClose();
     }
   }
 
   async function close(): Promise<void> {
+    closed = true;
     cancelIdleClose();
+    semaphore.close();
     const closing = browser;
     browser = null;
     launching = null;
     if (!closing) return;
-    if (owned) await closing.close().catch(() => {});
-    else await closing.disconnect?.().catch(() => {});
+    const teardown = owned
+      ? Promise.resolve().then(() => closing.close())
+      : Promise.resolve().then(() => closing.disconnect?.());
+    await withinBudget(
+      teardown,
+      BROWSER_CLOSE_TIMEOUT_MS,
+      `Browser cleanup exceeded ${BROWSER_CLOSE_TIMEOUT_MS}ms budget`
+    ).catch(() => {});
   }
 
   return { load, close };

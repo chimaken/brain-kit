@@ -1,5 +1,5 @@
 import { chargeReceivedBytes, relayAllowance } from "./egress-accounting.js";
-import { readRelayResponse, readRelayRequestHead, relayHeaderBytes, RELAY_REQUEST_STRIPPED, RELAY_RESPONSE_STRIPPED } from "./relay-response.js";
+import { readRelayResponse, readRelayRequestHead, relayHeaderBytes, RelayResponseRefused, RelayResponseTooLarge, RELAY_REQUEST_STRIPPED, RELAY_RESPONSE_STRIPPED } from "./relay-response.js";
 /**
  * The metered host relay for the `brain` CLI's paid providers (#1673).
  *
@@ -202,7 +202,9 @@ export interface ProviderRelayRefusal {
     /** A Files poll, delete or generation naming a handle this relay's uploads did not create (#2738). */
     | "file_not_owned"
     /** The provider named an upload URL off the authorized origin or upload path; nothing was registered (#2738). */
-    | "upload_url_rejected";
+    | "upload_url_rejected"
+    /** A Files lifecycle response exceeded the relay's response byte limit (#5136). */
+    | "response_too_large";
 }
 
 type ProviderAdmission = { allowed: true } | { allowed: false; message: string; cause?: "egress_unavailable" | "safety_changed" };
@@ -443,8 +445,17 @@ export function startProviderRelay(options: ProviderRelayOptions = {}): Provider
     const chargeFailure=allowance.charge;
     const receivedFailure=(count:number)=>chargeReceivedBytes(count,{charge:chargeFailure,remaining:allowance.remaining});
     const chargeDenied = (failure: EgressChargeFailure) => { const detail = egressChargeRefusal(failure,"Provider"); return refuse(detail.status,failure.reason==="cancelled"?"cancelled":"egress_refused",detail.message,operation?.refusal()); };
+    const waitPreDispatchRecording = async (): Promise<boolean> => {
+      try {
+        for (const pending of operation?.pendingRecording?.() ?? []) await pending;
+        return true;
+      } catch {
+        operation?.finish("denied", "egress_unavailable");
+        return false;
+      }
+    };
     if (operation && !await operation.admit()) return chargeDenied(operation.failure() ?? {ok:false,reason:"unavailable"});
-    for (const pending of operation?.pendingRecording?.() ?? []) await pending;
+    if (!await waitPreDispatchRecording()) return chargeDenied(operation?.failure() ?? {ok:false,reason:"unavailable"});
     const initialDecision = operation?.charge(0);
     if (initialDecision && !initialDecision.ok) return chargeDenied(initialDecision);
     const denied = (reason: string, status = 403): Response => {
@@ -470,7 +481,10 @@ export function startProviderRelay(options: ProviderRelayOptions = {}): Provider
       if (reader) for (;;) {
         const next = await reader.read();
         if (next.done) break;
-        for (const pending of operation?.pendingRecording?.() ?? []) await pending;
+        if (!await waitPreDispatchRecording()) {
+          await reader.cancel().catch(() => {});
+          return chargeDenied(operation?.failure() ?? { ok: false, reason: "unavailable" });
+        }
         length += next.value.byteLength;
         const failure = receivedFailure(next.value.byteLength + 16);
         if (length > MAX_PROVIDER_REQUEST_BYTES || failure) {
@@ -517,7 +531,7 @@ export function startProviderRelay(options: ProviderRelayOptions = {}): Provider
       operation?.finish(cause.outcome,"client_disconnected");
       return chargeDenied(cause.failure ?? {ok:false,reason:"cancelled"});
     }
-    for (const pending of operation?.pendingRecording?.() ?? []) await pending;
+    if (!await waitPreDispatchRecording()) return chargeDenied(operation?.failure() ?? {ok:false,reason:"unavailable"});
     const requestChargeFailure = requestHead.forward(`${request.method} ${target.pathname}${target.search} HTTP/1.1`,headers);
     if (requestChargeFailure) return chargeDenied(requestChargeFailure);
     // Admission again, after every wait: a scope may have blocked meanwhile.
@@ -526,7 +540,7 @@ export function startProviderRelay(options: ProviderRelayOptions = {}): Provider
       operation?.finish("denied", now.cause ?? "budget_exceeded");
       return admissionRefused(now);
     }
-    for (const pending of operation?.pendingRecording?.() ?? []) await pending;
+    if (!await waitPreDispatchRecording()) return chargeDenied(operation?.failure() ?? {ok:false,reason:"unavailable"});
     const dispatchDecision = operation?.prepare();
     if (dispatchDecision && !dispatchDecision.ok) return chargeDenied(dispatchDecision);
     const attemptId = crypto.randomUUID();
@@ -603,15 +617,31 @@ export function startProviderRelay(options: ProviderRelayOptions = {}): Provider
       let readCause:ReturnType<typeof captureEgressFailure>|undefined;
       try {
         for(;;){const next=await incoming.read();if(next.done)break;chunks.push(next.value);}
-      } catch { if (!recordingLost) { readCause=captureEgressFailure(signal,operation);failure=readCause.failure??"read"; } }finally{incoming.release();}
+      } catch (error) {
+        if (!recordingLost) {
+          if (error instanceof RelayResponseTooLarge) {
+            failure = "large";
+          } else if (error instanceof RelayResponseRefused) {
+            failure = error.failure;
+          } else {
+            readCause = captureEgressFailure(signal, operation);
+            failure = readCause.failure ?? "read";
+          }
+        }
+      } finally{incoming.release();}
       if (recordingLost) { const refused = recordingLoss(); await response.body?.cancel().catch(() => {}); return refused; }
       if (failure) {
-        const cause=readCause??captureEgressFailure(signal,operation);
         await response.body?.cancel().catch(() => {});
         if (typeof failure === "object") {
           report("cancelled", null);
           return chargeDenied(failure);
         }
+        if (failure === "large") {
+          operation?.finish("failed", "response_too_large");
+          report("failed", null);
+          return refuse(502, "response_too_large", "Provider Files response exceeded the relay size limit");
+        }
+        const cause=readCause??captureEgressFailure(signal,operation);
         operation?.finish(cause.outcome,"upstream_response_failed");
         report(cause.outcome,null);
         return cause.failure?chargeDenied(cause.failure):refuse(cause.status,"upstream_unreachable","Provider response interrupted");
@@ -741,8 +771,14 @@ export function startProviderRelay(options: ProviderRelayOptions = {}): Provider
     }
     const headers = new Headers(PLACEMENT.gemini(secret));
     const allowance=relayAllowance(operation,options.egress?.remainingBytes?.bind(options.egress),MAX_PROVIDER_REQUEST_BYTES);
-    // Before the send, a lost recording wait keeps its earlier classification.
-    for (const pending of operation?.pendingRecording?.() ?? []) await pending;
+    // Before the send, fail closed if recording waits reject rather than escaping unhandled.
+    try {
+      for (const pending of operation?.pendingRecording?.() ?? []) await pending;
+    } catch {
+      operation?.finish("denied", "egress_unavailable");
+      observe("cancelled");
+      return;
+    }
     const cleanupCharge = allowance.charge(relayHeaderBytes(`DELETE ${target.pathname} HTTP/1.1`, headers));
     if (cleanupCharge) { observe("cancelled"); return; }
     const cleanupDecision = operation?.prepare();

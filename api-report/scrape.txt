@@ -101,6 +101,7 @@ signatures (every public export and the types it is made of)
         idleCloseMs?: number;
         concurrency?: number;
         maxQueue?: number;
+        queueTimeoutMs?: number;
         userAgent?: string;
         robots?: RobotsCache;
         rateLimiter?: RateLimiter;

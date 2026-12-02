@@ -7,16 +7,11 @@ import type { PublishablePackage } from "./publishable-packages";
 
 export async function executeBuild(root: string, packages: PublishablePackage[], jobs: 1 | 2, subset = true, generation?: string): Promise<number> {
   const receipt = buildReceipt(root, { jobs, subset, generation, packages: packages.map(pkg => pkg.dir) });
-  const bunx = Bun.which("bunx");
-  if (!bunx) {
-    console.error(
-      "Build failed: could not find `bunx` on PATH. Install Bun >= 1.3 from https://bun.sh."
-    );
-    receipt.finish(1);
-    return 1;
-  }
-
-  const compilerLauncher = bunx;
+  // Invoke local workspace binaries via `bun run` rather than requiring a
+  // separate `bunx` symlink on PATH (#84, #5157): `bun run` resolves
+  // `node_modules/.bin/*` offline without network installs and stays compatible
+  // with `scripts/test-network-guard.ts`'s child preload wrapping.
+  const bun = Bun.which("bun") ?? process.execPath;
   class PackageBuildFailure extends Error {
     constructor(readonly packageName: string, readonly code: number, detail: string) {
       super(`Build failed: packages/${packageName}: ${detail}`);
@@ -31,14 +26,14 @@ export async function executeBuild(root: string, packages: PublishablePackage[],
     console.log(`Building packages/${packageName}...`);
     let subprocess: ReturnType<typeof Bun.spawn>;
     try {
-      subprocess = Bun.spawn([compilerLauncher, "tsc", "-p", resolve(packageDir, "tsconfig.build.json")], {
+      subprocess = Bun.spawn([bun, "run", "tsc", "-p", resolve(packageDir, "tsconfig.build.json")], {
         cwd: root,
         stdout: "inherit",
         stderr: "inherit",
       });
     } catch (error) {
       console.error(
-        `Build failed: could not spawn \`bunx tsc\` for packages/${packageName}: ${(error as Error).message}`
+        `Build failed: could not spawn \`bun run tsc\` for packages/${packageName}: ${(error as Error).message}`
       );
       throw new PackageBuildFailure(packageName, 1, "could not spawn compiler");
     }
@@ -54,7 +49,7 @@ export async function executeBuild(root: string, packages: PublishablePackage[],
       const cssEntry = resolve(packageDir, "src", "styles.css");
       const cssOut = resolve(distDir, "styles.css");
       const css = Bun.spawn(
-        [compilerLauncher, "-p", "@tailwindcss/cli", "tailwindcss", "-i", cssEntry, "-o", cssOut, "--minify"],
+        [bun, "run", "tailwindcss", "-i", cssEntry, "-o", cssOut, "--minify"],
         { cwd: packageDir, stdout: "inherit", stderr: "inherit" }
       );
       receipt.childStart(packageName, "css", css.pid);

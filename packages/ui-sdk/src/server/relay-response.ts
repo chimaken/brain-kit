@@ -33,6 +33,9 @@ export function readRelayRequestHead(first:string,headers:Headers,options:Parame
 export class RelayResponseRefused extends Error {
  constructor(readonly failure:EgressChargeFailure){super('Relay response refused');}
 }
+export class RelayResponseTooLarge extends Error {
+ constructor(readonly maxBytes:number){super(`Relay response too large (exceeds ${maxBytes} bytes)`);this.name='RelayResponseTooLarge';}
+}
 /** Owns header-first accounting, charge-before-size ordering and the EOF fence. */
 export function readRelayResponse(response:Response,options:{charge(count:number):EgressChargeFailure|undefined;remaining():number;maxBytes?:number;pendingRecording?:()=>Iterable<Promise<void>>}) {
  let reader:ReadableStreamDefaultReader<Uint8Array>|undefined,size=0;
@@ -49,7 +52,7 @@ export function readRelayResponse(response:Response,options:{charge(count:number
    for (const pending of options.pendingRecording?.() ?? []) await pending;
    const failure=next.done?fence():received(next.value.byteLength+16);
    if(failure)throw new RelayResponseRefused(failure);
-   if(!next.done){size+=next.value.byteLength;if(options.maxBytes!==undefined&&size>options.maxBytes)throw new Error('Relay response too large');}
+   if(!next.done){size+=next.value.byteLength;if(options.maxBytes!==undefined&&size>options.maxBytes)throw new RelayResponseTooLarge(options.maxBytes);}
    return next.done?{done:true,value:undefined,deliver}:{done:false,value:next.value,deliver};
   },
   async cancel(){try{if(reader)await reader.cancel();else await response.body?.cancel();}finally{reader?.releaseLock();reader=undefined;}},
