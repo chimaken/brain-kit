@@ -467,6 +467,19 @@ function checkMcpRegistration(
   return { id: "mcp", status: "pass", detail: `registered in ${source}` };
 }
 
+function formatSubprocessFailure(proc: ReturnType<typeof Bun.spawnSync>): string {
+  const stderr = proc.stderr ? new TextDecoder().decode(proc.stderr).trim() : "";
+  if (proc.signalCode) {
+    return stderr ? `${stderr} (terminated by signal ${proc.signalCode})` : `terminated by signal ${proc.signalCode}`;
+  }
+  if (proc.exitCode !== null) {
+    return stderr ? `${stderr} (exit code ${proc.exitCode})` : `exit code ${proc.exitCode}`;
+  }
+  return stderr || "subprocess failed to start";
+}
+
+const GH_PRIVACY_TIMEOUT_MS = 15_000;
+
 function checkMcp(root: string): Check {
   const localMcp = join(root, ".mcp.json");
   if (existsSync(localMcp)) {
@@ -499,9 +512,15 @@ function checkMcp(root: string): Check {
     }
   }
   if (which("claude")) {
-    const out = new TextDecoder().decode(
-      Bun.spawnSync(["claude", "mcp", "list"], { timeout: 15_000 }).stdout
-    );
+    const proc = Bun.spawnSync(["claude", "mcp", "list"], { timeout: 15_000 });
+    if (proc.exitCode !== 0 || proc.signalCode) {
+      return {
+        id: "mcp",
+        status: "warn",
+        detail: `could not check MCP registration via \`claude mcp list\` (${formatSubprocessFailure(proc)})`,
+      };
+    }
+    const out = new TextDecoder().decode(proc.stdout);
     if (/\bbrain\b/.test(out)) return { id: "mcp", status: "pass", detail: "registered (claude mcp list)" };
     return { id: "mcp", status: "warn", detail: "brain MCP server not registered", fix: "run `claude mcp add brain -- bun node_modules/.bin/brain mcp`" };
   }
@@ -594,13 +613,19 @@ function checkEvalBaseline(root: string): Check {
   };
 }
 
-function checkPrivacy(root: string): Check {
+export function checkPrivacy(root: string, timeoutMs = GH_PRIVACY_TIMEOUT_MS): Check {
   if (!gitInstalled()) return { id: "privacy", status: "warn", detail: `${GIT_MISSING}, so the remote's visibility was not checked` };
-  const hasRemote = Bun.spawnSync(["git", "-C", root, "remote", "get-url", "origin"]).exitCode === 0;
+  const hasRemoteProc = Bun.spawnSync(["git", "-C", root, "remote", "get-url", "origin"]);
+  const hasRemote = hasRemoteProc.exitCode === 0 && !hasRemoteProc.signalCode;
   if (!hasRemote) return { id: "privacy", status: "pass", detail: "no git remote (nothing published)" };
   if (!which("gh")) return { id: "privacy", status: "warn", detail: "git remote exists but gh CLI unavailable — verify the repo is PRIVATE manually" };
-  const proc = Bun.spawnSync(["gh", "repo", "view", "--json", "visibility"], { cwd: root });
-  if (proc.exitCode !== 0) return { id: "privacy", status: "warn", detail: "could not query repo visibility via gh" };
+  const proc = Bun.spawnSync(["gh", "repo", "view", "--json", "visibility"], { cwd: root, timeout: timeoutMs });
+  if (proc.exitCode !== 0 || proc.signalCode) {
+    const detail = proc.signalCode
+      ? `could not query repo visibility via gh (${formatSubprocessFailure(proc)})`
+      : "could not query repo visibility via gh";
+    return { id: "privacy", status: "warn", detail };
+  }
   try {
     const visibility = String(JSON.parse(new TextDecoder().decode(proc.stdout)).visibility || "").toUpperCase();
     if (visibility === "PUBLIC") {
@@ -679,8 +704,8 @@ function checkTrackedLeftovers(root: string): Check {
   if (!gitInstalled()) return { id: "tracked-leftovers", status: "warn", detail: GIT_MISSING };
   if (!isGitRepo(root)) return { id: "tracked-leftovers", status: "pass", detail: "not a git repository" };
   const proc = Bun.spawnSync(["git", "-C", root, "ls-files", "-z"]);
-  if (proc.exitCode !== 0) {
-    return { id: "tracked-leftovers", status: "warn", detail: `git ls-files failed: ${new TextDecoder().decode(proc.stderr).trim()}` };
+  if (proc.exitCode !== 0 || proc.signalCode) {
+    return { id: "tracked-leftovers", status: "warn", detail: `git ls-files failed: ${formatSubprocessFailure(proc)}` };
   }
   const leftovers = new TextDecoder()
     .decode(proc.stdout)
@@ -953,7 +978,9 @@ async function applyFixes(cli: CliContext, checks: Check[]): Promise<{ applied: 
     // source checkout before `bun run build`) — record the failed fix and
     // keep running the rest of the battery.
     try {
-      if (installGitHooks(root).installed) applied.push("git-hooks");
+      const result = installGitHooks(root);
+      if (result.installed) applied.push("git-hooks");
+      else if (result.skipped) console.error(`doctor --fix: git-hooks fix failed: ${result.skipped}`);
     } catch (e) {
       console.error(`doctor --fix: git-hooks fix failed: ${e instanceof Error ? e.message : e}`);
     }
@@ -994,8 +1021,12 @@ async function applyFixes(cli: CliContext, checks: Check[]): Promise<{ applied: 
   }
   if (failing.has("deps")) {
     attempted.add("deps");
-    Bun.spawnSync(["bun", "install"], { cwd: root });
-    applied.push("deps");
+    const proc = Bun.spawnSync(["bun", "install"], { cwd: root });
+    if (proc.exitCode === 0 && !proc.signalCode) {
+      applied.push("deps");
+    } else {
+      console.error(`doctor --fix: deps fix failed: ${formatSubprocessFailure(proc)}`);
+    }
   }
   if (failing.has("db") || failing.has("embeddings")) {
     if (failing.has("db")) attempted.add("db");
@@ -1024,14 +1055,19 @@ async function applyFixes(cli: CliContext, checks: Check[]): Promise<{ applied: 
       console.error(`doctor --fix: legacy-caches fix failed: ${e instanceof Error ? e.message : e}`);
     }
   }
-  if (failing.has("mcp") && which("claude")) {
+  const mcpCheck = checks.find((c) => c.id === "mcp");
+  if (mcpCheck && mcpCheck.status !== "pass" && mcpCheck.fix !== undefined && which("claude")) {
     attempted.add("mcp");
     const brainBin = resolve(root, "node_modules/.bin/brain");
-    Bun.spawnSync(
+    const proc = Bun.spawnSync(
       ["claude", "mcp", "add", "brain", "--", "bun", brainBin, "mcp"],
       { cwd: root }
     );
-    applied.push("mcp");
+    if (proc.exitCode === 0 && !proc.signalCode) {
+      applied.push("mcp");
+    } else {
+      console.error(`doctor --fix: mcp fix failed: ${formatSubprocessFailure(proc)}`);
+    }
   }
 
   return { applied, attempted };
@@ -1039,7 +1075,7 @@ async function applyFixes(cli: CliContext, checks: Check[]): Promise<{ applied: 
 
 export const doctorCommand: CoreCommand = {
   summary: "Run the health check battery (add --fix to auto-repair)",
-  flags: { boolean: ["fix"], value: [] },
+  flags: { boolean: ["dry-run", "fix"], value: [] },
   helpBlock: HELP,
   async run(args, cli): Promise<void> {
     const { flags } = parseArgs(args);

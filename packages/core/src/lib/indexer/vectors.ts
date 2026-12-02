@@ -230,10 +230,10 @@ export async function prepareVectorStore(
     run.report(
       `  Preparing vector table for '${provider.id}' (dim ${provider.dimensions})`
     );
-    // Drop the TABLE, not just its rows: vec0 tables are fixed-width, so a
-    // cross-dimension provider swap must recreate it at the new width.
-    run.db.run("DROP TABLE IF EXISTS vec_chunks");
-    if (!(await migrateVecSchema(run.db, provider.dimensions))) return false;
+    // Drop and recreate inside migrateVecSchema's immediate transaction:
+    // vec0 tables are fixed-width, so a cross-dimension provider swap must
+    // recreate at the new width without leaving vec_chunks dropped on failure.
+    if (!(await migrateVecSchema(run.db, provider.dimensions, { recreate: true }))) return false;
   }
 
   // Record the producing provider, so search-engine's mismatch check agrees
