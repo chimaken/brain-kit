@@ -1,5 +1,6 @@
 /** Browser-only authority around the host's existing immutable verdict store. */
-import { Database } from "bun:sqlite";
+import type { Database } from "bun:sqlite";
+import { readSnapshot } from "../db/write-worker.js";
 import { SAFETY_READ_CAPABILITIES, type SafetyCapabilities, type SafetyReviewBody, type SafetyReviewResponse } from "@schlessera/brain-ui-sdk/protocol";
 import { safetyProjectionSchema, safetyReviewResponseSchema } from "@schlessera/brain-ui-sdk/schemas";
 import { isUsablePrincipal, resolvePrincipal, type Principal } from "../db/principals.js";
@@ -38,7 +39,7 @@ export class OwnerSafetyReviews {
     return this.writes.safety(null, body.session.sessionId);
   }
   delivery(principal: Principal, body: SafetyReviewBody) {
-    return safetyProjectionSchema.parse(Database.prototype.transaction.call(this.db, ()=>this.current(principal,body)).deferred());
+    return safetyProjectionSchema.parse(readSnapshot(this.db, ()=>this.current(principal,body)));
   }
   async review(principal: Principal, body: SafetyReviewBody, requestId: string | null): Promise<SafetyReviewResponse> {
     this.delivery(principal, body);

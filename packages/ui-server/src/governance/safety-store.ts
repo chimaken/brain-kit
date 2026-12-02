@@ -1,5 +1,6 @@
 /** Serialized host-only collection ledger and committed verdict projection. */
-import { Database } from "bun:sqlite";
+import type { Database } from "bun:sqlite";
+import { readSnapshot } from "../db/write-worker.js";
 import { safetyQueue } from "./safety-queue.js";
 import { assertLive,ChatRetiredError } from "../ws/chat-lifecycle.js";
 import { occurrence, OccurrenceSchema, type Occurrence } from "./occurrence.js";
@@ -603,10 +604,9 @@ export interface SafetyProjection { session:SafetySessionKey|null;evidenceRevisi
  coverage:{detectorVersion:1;state:"complete"|"incomplete"|"unknown";epochs:{id:string;backendId:string;startSequence:string;endSequence:string|null;mandatory:readonly string[];acknowledged:string[];status:string;reason:string|null}[];exclusions:string[]} }
 /** Count is derived from all compact identities, never a detail page or Activity. */
 export function safetyProjection(db:Database,turnId:string|null,sessionId:string|null,excludedPending:readonly string[]=[]):SafetyProjection {
- // This callback only reads. Use a native deferred snapshot so a held write
- // worker does not block pending-input admission on the event loop.
- if(db.inTransaction)return readSafetyProjection(db,turnId,sessionId,excludedPending);
- return Database.prototype.transaction.call(db,()=>readSafetyProjection(db,turnId,sessionId,excludedPending)).deferred() as SafetyProjection;
+ // This callback only reads. Use readSnapshot so a held write worker does
+ // not block pending-input admission on the event loop (#5130).
+ return readSnapshot(db,()=>readSafetyProjection(db,turnId,sessionId,excludedPending));
 }
 function safetyScope(db:Database,turnId:string|null,sessionId:string|null) {
  const s=sessionId?one<Session|null>(db,"SELECT * FROM safety_sessions WHERE session_id=?",sessionId):null;
@@ -646,7 +646,7 @@ export function unresolvedTaintClasses(db:Database,turnId:string|null,sessionId:
   }
   return [...classes].sort();
  };
- return db.inTransaction?read():Database.prototype.transaction.call(db,read).deferred() as string[];
+ return readSnapshot(db,read);
 }
 
 /** Canonical history generation of the session or turn collection (#3595). */
@@ -824,7 +824,7 @@ const latchCause=(db:Database):SafetyLatchCause|null=>{
  * is false while only this process holds it, its notice not yet committed. */
 export interface SafetyRecordingStatus { latched:boolean; since:number|null; reason:string|null; cause:(SafetyLatchCause&{durable:boolean})|null; retained:boolean; lastRecovery:Omit<SafetyRecovery,"recovered">|null }
 export function safetyRecordingStatus(db:Database):SafetyRecordingStatus {
- return Database.prototype.transaction.call(db,()=>{
+ return readSnapshot(db,()=>{
   const m=meta(db),local=safetyQueue(db),durable=latchCause(db),lost=local.lossCause;
   // What the owner reads passes the same sanitizer as what is stored (#5091).
   const raw=durable?{...durable,durable:true}:local.failed&&lost?{reason:"recording_failed",site:lost.site,turnId:lost.turnId,
@@ -835,7 +835,7 @@ export function safetyRecordingStatus(db:Database):SafetyRecordingStatus {
   return {latched:!!m.failed||local.failed,since:cause?.since??null,reason:m.failed?safetyReason(m.reason):local.failed?"recording_failed":null,cause,
    retained:local.failed&&!m.failed,
    lastRecovery:last?{trigger:(["boot","automatic","owner"] as const).find(trigger=>trigger===last.trigger)??"owner",actor:boundedCauseText(last.actor,128),at:Number.isFinite(last.at)?last.at:0,gapped:Number.isFinite(last.gapped)?last.gapped:0,cause:last.cause?sanitizedCause((()=>{try{return JSON.parse(last.cause!);}catch{return last.cause;}})()) as unknown as SafetyLatchCause:null}:null};
- }).deferred() as SafetyRecordingStatus;
+ });
 }
 
 /**

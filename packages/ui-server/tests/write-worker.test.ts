@@ -5,7 +5,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createUiDb } from "../src/db/client.js";
-import { openSqliteWriter, trackedCaller, type ProcedureCall } from "../src/db/write-worker.js";
+import { openSqliteWriter, readSnapshot, trackedCaller, type ProcedureCall } from "../src/db/write-worker.js";
+import { createInboxStore } from "../src/inbox/store.js";
 import * as probe from "./fixtures/write-worker-probe.js";
 
 /** A flag a held probe procedure sets once it runs, and a promise for that moment. */
@@ -215,4 +216,77 @@ test("a stalled write stays the only outstanding one while 10,000 others settle 
   expect(settled, "TAIL_WAITS_FOR_THE_STALLED_WRITE").toBe(false);
   stall.resolve(); await stalled; await tail;
   expect(writes.outstanding(), "NOTHING_OUTSTANDING_ONCE_IT_SETTLES").toBe(0);
+});
+
+test("read-only app snapshots do not stall behind a held write-worker turn (#5130)", async () => {
+  const f = fixture();
+  try {
+    const voyage = f.writer.channel(probe, { table: "odysseus_log" }); await voyage.ready;
+    const inbox = createInboxStore(f.db);
+    const worker = entry(), commit = voyage.call("slow", "Ithaca", 400, worker.flag);
+    await worker.entered();
+    const started = performance.now();
+    const snap = inbox.snapshot();
+    const exported = inbox.exportState();
+    const elapsedMs = performance.now() - started;
+    await commit;
+    expect(snap.cursor).toBe(0);
+    expect(exported.inbox_items).toEqual([]);
+    // A 400 ms held worker turn stalls db.transaction() for ~400 ms; readSnapshot proceeds immediately.
+    expect(elapsedMs, "READ_ONLY_SNAPSHOT_DOES_NOT_STALL_ON_WORKER_TURN").toBeLessThan(200);
+  } finally { await f.close(); }
+});
+
+test("readSnapshot refuses writes, rolls back query_only bypasses, preserves WAL snapshot isolation, and supports nesting (#5130)", async () => {
+  const f = fixture();
+  try {
+    const voyage = f.writer.channel(probe, { table: "odysseus_log" }); await voyage.ready;
+    await voyage.call("log", "Troy");
+
+    // 1. Direct write inside readSnapshot throws and leaves the DB unchanged without stalling on worker turn.
+    const worker = entry(), commit = voyage.call("slow", "Ithaca", 400, worker.flag);
+    await worker.entered();
+    const started = performance.now();
+    expect(
+      () => readSnapshot(f.db, () => { f.db.query("INSERT INTO odysseus_log (label) VALUES ('Sirens')").run(); }),
+      "READ_SNAPSHOT_REFUSES_WRITE"
+    ).toThrow(/readonly/i);
+    expect(performance.now() - started, "READ_SNAPSHOT_WRITE_REFUSAL_DOES_NOT_WAIT_ON_WORKER").toBeLessThan(200);
+
+    // 2. Even toggling PRAGMA query_only = OFF via Database.prototype.exec is caught by total_changes() and rolled back.
+    expect(
+      () => readSnapshot(f.db, () => {
+        Database.prototype.exec.call(f.db, "PRAGMA query_only = OFF");
+        Database.prototype.exec.call(f.db, "INSERT INTO odysseus_log (label) VALUES ('Lotus')");
+      }),
+      "READ_SNAPSHOT_REFUSES_BYPASSED_WRITE"
+    ).toThrow(/mutated/i);
+    await commit;
+    expect(f.log(), "READ_SNAPSHOT_REFUSED_WRITES_NOT_COMMITTED").toEqual(["Troy", "Ithaca"]);
+
+    // 3. Snapshot isolation across a concurrent writer + nested readSnapshot + readSnapshot inside an outer write transaction.
+    const other = new Database(f.path); other.exec("PRAGMA busy_timeout = 0");
+    try {
+      const seen = readSnapshot(f.db, () => {
+        const first = f.log();
+        other.query("INSERT INTO odysseus_log (label) VALUES ('Phaeacia')").run();
+        const nested = readSnapshot(f.db, () => f.log());
+        return { first, nested };
+      });
+      expect(seen.first, "READ_SNAPSHOT_SEES_INITIAL_STATE").toEqual(["Troy", "Ithaca"]);
+      expect(seen.nested, "NESTED_READ_SNAPSHOT_KEEPS_ISOLATION").toEqual(["Troy", "Ithaca"]);
+      expect(f.log(), "CONCURRENT_WRITE_VISIBLE_AFTER_SNAPSHOT").toEqual(["Troy", "Ithaca", "Phaeacia"]);
+    } finally { other.close(); }
+
+    // 4. Calling readSnapshot inside an outer writing transaction blocks writes only inside readSnapshot and restores writability after.
+    f.db.transaction(() => {
+      const count = readSnapshot(f.db, () => {
+        expect(() => f.db.query("INSERT INTO odysseus_log (label) VALUES ('Charybdis')").run()).toThrow(/readonly/i);
+        return f.log().length;
+      });
+      expect(count).toBe(3);
+      f.db.query("INSERT INTO odysseus_log (label) VALUES ('Ogygia')").run();
+    }).immediate();
+    expect(f.log(), "OUTER_WRITE_TX_REMAINS_WRITABLE_AFTER_READ_SNAPSHOT").toEqual(["Troy", "Ithaca", "Phaeacia", "Ogygia"]);
+  } finally { await f.close(); }
 });

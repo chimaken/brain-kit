@@ -180,6 +180,51 @@ export function openSqliteWriter(db: Database, options: { attach?: readonly Atta
 const FREE = 0, APP = 1;
 export const WORKER_TURN = 2;
 
+interface RawSqlite {
+  transaction: Database["transaction"];
+  exec: Database["exec"];
+  query: Database["query"];
+}
+const rawSqlite = new WeakMap<Database, RawSqlite>();
+const readSnapshotDepth = new WeakMap<Database, number>();
+
+/**
+ * Runs a consistent read-only SQLite snapshot without taking `takeTurns`'s
+ * write-worker turn (`Atomics.wait`), and refuses any write attempt (#5130).
+ *
+ * When already inside a transaction (`db.inTransaction`), joins that
+ * transaction under `PRAGMA query_only = ON` without starting a nested one.
+ */
+export function readSnapshot<T>(db: Database, fn: () => T): T {
+  const raw = rawSqlite.get(db);
+  const query = raw ? raw.query : db.query.bind(db);
+  const exec = raw ? raw.exec : db.exec.bind(db);
+  const transaction = raw ? raw.transaction : db.transaction.bind(db);
+  const depth = readSnapshotDepth.get(db) ?? 0;
+  const run = (): T => {
+    const toggle =
+      depth === 0 &&
+      (query("PRAGMA query_only").get() as { query_only?: number } | null)?.query_only !== 1;
+    const before = (query("SELECT total_changes() AS n").get() as { n: number }).n;
+    if (toggle) exec("PRAGMA query_only = ON");
+    readSnapshotDepth.set(db, depth + 1);
+    try {
+      const value = fn();
+      const after = (query("SELECT total_changes() AS n").get() as { n: number }).n;
+      if (after !== before) {
+        throw new Error("readSnapshot refused a callback that mutated the database.");
+      }
+      return value;
+    } finally {
+      if (depth === 0) readSnapshotDepth.delete(db);
+      else readSnapshotDepth.set(db, depth);
+      if (toggle) exec("PRAGMA query_only = OFF");
+    }
+  };
+  if (db.inTransaction) return run();
+  return transaction(run).deferred() as T;
+}
+
 /**
  * The app connection and the worker never write at the same time (#2814).
  * Two connections in one process, both writing one WAL file, were measured failing an app `BEGIN IMMEDIATE` with SQLITE_BUSY after about
@@ -189,9 +234,14 @@ export const WORKER_TURN = 2;
  * then holds the turn until it ends, and so does every autocommit write; the
  * worker waits for its turn the same way, and lets a waiting app write go
  * first. A transaction keeps its own mode: a read-only deferred snapshot never
- * takes the write lock.
+ * takes the write lock; pure-read callers use `readSnapshot(db, fn)` (#5130)
+ * so they never wait on the write turn.
  */
 function takeTurns(db: Database, turn: Int32Array) {
+  const rawTransaction = db.transaction.bind(db);
+  const rawExec = db.exec.bind(db);
+  const rawQuery = db.query.bind(db);
+  rawSqlite.set(db, { transaction: rawTransaction, exec: rawExec, query: rawQuery });
   // The app thread holds its turn once, however deeply its SQLite calls nest.
   let depth = 0;
   const audit = appWriteAudit(db);
@@ -208,20 +258,19 @@ function takeTurns(db: Database, turn: Int32Array) {
       if (observed) { const rows = audit.changes() - before; if (rows > 0) audit.report(rows); }
     }
   };
-  const transaction = db.transaction.bind(db);
   db.transaction = ((run: (...args: never[]) => unknown) => {
-    const modes = transaction(run);
+    const modes = rawTransaction(run);
     const mode = (call: (...args: never[]) => unknown) => taking((...args: unknown[]) => Reflect.apply(call, modes, args));
     return Object.assign(mode(modes), { deferred: mode(modes.deferred), immediate: mode(modes.immediate), exclusive: mode(modes.exclusive) });
   }) as Database["transaction"];
   // An autocommit write is a transaction of its own: it takes its turn too.
   for (const name of ["run", "exec"] as const) {
-    const direct = (db[name] as (...args: unknown[]) => unknown).bind(db);
+    const direct = name === "exec" ? rawExec : (db[name] as (...args: unknown[]) => unknown).bind(db);
     Object.defineProperty(db, name, { configurable: true, writable: true, value: taking(direct) });
   }
   const statements = new WeakSet<object>();
   for (const name of ["query", "prepare"] as const) {
-    const make = (db[name] as unknown as (sql: string, ...rest: unknown[]) => Record<string, unknown>).bind(db);
+    const make = (name === "query" ? rawQuery : db[name].bind(db)) as unknown as (sql: string, ...rest: unknown[]) => Record<string, unknown>;
     Object.defineProperty(db, name, { configurable: true, writable: true, value: (sql: string, ...rest: unknown[]) => {
       const statement = make(sql, ...rest);
       if (statements.has(statement)) return statement;

@@ -36,7 +36,8 @@ import { settleInboxBudgetRun } from "../inbox/budget.js";
  * on programmer error, because a silent half-written record is worse than a
  * loud one.
  */
-import { Database } from "bun:sqlite";
+import type { Database } from "bun:sqlite";
+import { readSnapshot as sqliteReadSnapshot } from "../db/write-worker.js";
 import {
   isBillingMode,
   isFailureOutcome,
@@ -464,10 +465,8 @@ export function createActivityStore(
   // bun:sqlite transactions: `.immediate` takes the write lock up front, so a
   // concurrent writer waits (busy_timeout) instead of failing mid-upgrade.
   const inWrite = <T>(fn: () => T): T => db.transaction(fn).immediate();
-  // Read-only WAL snapshots bypass the app writer turn. The instance's
-  // transaction wrapper serializes writes and can block in Atomics.wait.
-  const readSnapshot = <T>(read: () => T): T => db.inTransaction ? read()
-    : Database.prototype.transaction.call(db, read).deferred() as T;
+  // Read-only WAL snapshots bypass the app writer turn (#5130).
+  const readSnapshot = <T>(read: () => T): T => sqliteReadSnapshot(db, read);
 
   function nextSeq(runId: string): number {
     const row = db

@@ -2,6 +2,7 @@
  * SQLite journals dispatch before CLI I/O; interrupted repairs are checked,
  * never reapplied. All Action projections use the shared store/change stream. */
 import type { Database } from "bun:sqlite";
+import { readSnapshot } from "../db/write-worker.js";
 import { z } from "zod";
 import { createHash } from "node:crypto";
 import type { ClientInboxResolve, HygieneAction, HygieneEffect, HygieneInput, HygieneMediaPlan, HygieneMediaReceipt, HygieneMediaRefusal, HygienePreviewResponse, HygieneReviewRead, HygieneReviewState, HygieneWorktreeDetailsRead, InboxActionItem, InboxItem, InboxOption } from "@schlessera/brain-ui-sdk/protocol";
@@ -77,10 +78,10 @@ export function createHygieneReview(db: Database, deps: { brain: BrainClient; no
     return item;
   }
   function read(): HygieneReviewRead {
-    return db.transaction(() => {
+    return readSnapshot(db, () => {
       const review = state();
       return { review, action: review.pendingActionId ? action(review.pendingActionId) : null };
-    })();
+    });
   }
   /**
    * Only the owner principal reads a private worktree finding's details

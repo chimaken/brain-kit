@@ -1,5 +1,6 @@
 /** Bounded read snapshots over immutable host evidence. No mutation caller. */
-import { Database } from "bun:sqlite";
+import type { Database } from "bun:sqlite";
+import { readSnapshot } from "../db/write-worker.js";
 import type { SafetyIdentity, SafetyTarget, SafetyPage, SafetyRecord, SafetyUpdate, SafetyUnavailable as Unavailable } from "@schlessera/brain-ui-sdk/protocol";
 import { safetyPageSchema, safetyUpdateSchema } from "@schlessera/brain-ui-sdk/schemas";
 import type { Principal } from "../db/principals.js";
@@ -185,7 +186,7 @@ export class SafetyHistory {
     this.authorize(principal,target);
     const release=this.reserveRead(principal);
     try { await this.settled();
-    return Database.prototype.transaction.call(this.db,()=>{
+    return readSnapshot(this.db,()=>{
       const identity=this.authorize(principal,target);this.prune();
       // Read the display-only attribution first: a read that fails retains
       // and charges nothing (#4513).
@@ -232,7 +233,7 @@ export class SafetyHistory {
         if(snapshot.delivered.size>4)snapshot.delivered=null;
       }
       return parsed;
-    }).deferred() as SafetyPage;
+    });
     }finally{release();}
   }
   async delta(principal:Principal,identity:SafetyIdentity,after:string,snapshotId:string):Promise<SafetyUpdate> {
@@ -247,7 +248,7 @@ export class SafetyHistory {
     const target:SafetyTarget="sessionId" in identity?{sessionId:identity.sessionId}:identity;
     this.authorize(principal,target);const release=this.reserveRead(principal);
     try{await this.settled();
-    return Database.prototype.transaction.call(this.db,()=>{
+    return readSnapshot(this.db,()=>{
       if(!same(this.authorize(principal,target),identity))throw new SafetyReadUnavailable("generation_changed");
       if(this.membership(identity,after)!==membership)throw new SafetyReadUnavailable("gap");
       const projection=this.projection(identity,attribution);
@@ -257,7 +258,7 @@ export class SafetyHistory {
       if(records.length>100||bytes(update)>262000)throw new SafetyReadUnavailable("capacity");
       this.authorize(principal,target);this.clock();
       return {update:safetyUpdateSchema.parse(update),membership:this.membership(identity,projection.evidenceRevision)};
-    }).deferred() as {update:SafetyUpdate;membership:string};
+    });
     }finally{release();}
   }
   subscribe(key:object,principal:Principal,identity:SafetyIdentity,revision:string,snapshotId:string,valid:()=>boolean,send:(value:SafetyUpdate|Unavailable)=>void):void {

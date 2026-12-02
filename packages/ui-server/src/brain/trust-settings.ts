@@ -11,7 +11,7 @@ import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter"
 import { openGovernancePolicyAnchored, verifyGovernancePolicyAnchored, parseGovernancePolicy, TrustedSourcesSchema, TrustRuleSchema,
   TRUST_RUNTIME_CAPABILITIES, GovernancePolicyReadError, type TrustRule, type AnchoredGovernancePolicy } from "@schlessera/brain-common/internal/governance-policy";
 import { BRAIN_LOCK_KEY, type KeyedLock } from "@schlessera/brain-ui-sdk/server";
-import { procedureCaller, type SqliteWriter } from "../db/write-worker.js";
+import { procedureCaller, readSnapshot, type SqliteWriter } from "../db/write-worker.js";
 import { publishProtectedPolicy } from "./policy-publication.js";
 import * as writes from "./trust-settings-writes.js";
 import type { createTrustGitHubIdentity, TrustGitHubIdentity } from "./trust-github-identity.js";
@@ -332,7 +332,7 @@ export function createTrustSettings(options: {
           .get(brain,principal,now(),occurrenceId,session.sessionId,session.historyOwnerId,session.historyGeneration,JSON.stringify(present)) as {request_id:string}|null;
         if (!select()) return null;
         const p = await refresh();
-        return options.db.transaction(() => {
+        return readSnapshot(options.db, () => {
           const selected = select(p.error ? [] : p.rules.map(rule=>rule.id));
           if (!selected) { authority(principal); return null; }
           try {
@@ -343,7 +343,7 @@ export function createTrustSettings(options: {
             if (!(error instanceof TrustSettingsError) || error.code !== "unavailable" || error.status !== 404) throw error;
             authority(principal); return null;
           }
-        }).deferred();
+        });
       });
     },
     /** Internal binding; ordinary Settings commits cannot publish a combined review. */

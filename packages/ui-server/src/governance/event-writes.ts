@@ -12,10 +12,10 @@ import { beginSafetyCollection, acknowledgeSafety, endSafetyCollection, safetyPr
   ensureSafetyEventCollection, recordSafetyFailure, recoverSafetyRecording, migrateSafetyHistory, logSafetyRecording, safetyRecordingStatus, boundedCauseText, causeClass, isObligationLost, SafetyObligationLost,
   SafetyCapacityExhausted, SafetyRecordingUnavailable, SafetyUnavailable, safetyScopeTurns, type SafetyCollectionInput, type SafetyProjection,
   type SafetyFailureSite, type SafetyRecovery, type SafetyRecordingStatus } from "./safety-store.js";
-import { Database } from "bun:sqlite";
+import type { Database } from "bun:sqlite";
 import {assertLive,ChatRetiredError} from "../ws/chat-lifecycle.js";
 
-import { procedureCaller, type SqliteWriter, type WriteProcedures } from "../db/write-worker.js";
+import { procedureCaller, readSnapshot, type SqliteWriter, type WriteProcedures } from "../db/write-worker.js";
 import { replaySteeringEvents } from "../brain/journal-governance.js";
 import { bindTurnEvents, governanceEventRow, insertGovernanceEvent, type GovernanceEventInput, type GovernanceEventRow } from "./events.js";
 import { recordTurnRoadblocks, type RoadblockAttribution, type TurnTrace } from "./roadblocks.js";
@@ -205,7 +205,7 @@ export function refusalSettlement(error: unknown): Promise<void> | undefined {
 export function createGovernanceWrites(db: Database, writer?: SqliteWriter): GovernanceWrites {
   const invoke = procedureCaller(db, { url, setup }, undefined, writer);
   const shared=safetyQueue(db),pendingTaints=shared.pending;
-  const snapshot=<T>(read:()=>T):T=>db.inTransaction?read():Database.prototype.transaction.call(db,read).deferred() as T;
+  const snapshot=<T>(read:()=>T):T=>readSnapshot(db,read);
   const pendingInScope=(turnId:string|null,sessionId:string|null)=>{
     if(!pendingTaints.size)return [];
     const turns=safetyScopeTurns(db,turnId,sessionId);
