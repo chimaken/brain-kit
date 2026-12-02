@@ -64,6 +64,14 @@ async function run(scenario: string, entry: "direct" | "targeted" | "full" | "pa
 }
 
 describe("offline test guard", () => {
+  test("Google MCP and OAuth requests receive named refusals before native fetch", async () => {
+    const probe = await run("google-endpoints");
+    expect(probe.calls.length, probe.output).toBeGreaterThan(0);
+    expect(probe.calls.flat()).toEqual([]);
+    expect(probe.code).not.toBe(0);
+    expect(probe.output).toContain("fetch Google Workspace MCP endpoint");
+    expect(probe.output).toContain("fetch Google OAuth token endpoint");
+  });
   const packageManifests = [...new Bun.Glob("packages/*/package.json").scanSync({ cwd: ROOT })];
   test("package entry-point probes have workspace packages to cover", () => expect(packageManifests.length).toBeGreaterThan(0));
   for (const file of packageManifests) {

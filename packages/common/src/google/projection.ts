@@ -29,9 +29,8 @@
  */
 import { GMAIL_LIMITS } from "./catalog.js";
 import { gmailLabelKind, isGmailDraftId, isGmailMessageId, isGmailThreadId, isGoogleHostCursor, isKnownGmailLabelId } from "./ids.js";
-import type {
-  GmailAttachmentRecord, GmailDraftRecord, GmailLabelRecord, GmailMessageRecord, GmailSearchHitRecord, GmailSearchPageRecord, GmailThreadRecord,
-} from "./records.js";
+import type { McpDraft, McpLabel, McpMessage, McpSearchPage, McpThread } from "./mcp/codecs.js";
+type SearchThread = McpSearchPage["threads"][number];
 
 // --------------------------------------------------------------- validators
 
@@ -102,10 +101,10 @@ export function escapeGmailLabelName(name: unknown): string | null {
  */
 export type GmailLabelDirectory = ReadonlyMap<string, string>;
 
-export function gmailLabelDirectory(labels: readonly GmailLabelRecord[]): GmailLabelDirectory {
+export function gmailLabelDirectory(labels: readonly McpLabel[]): GmailLabelDirectory {
   const directory = new Map<string, string>();
   for (const label of labels) {
-    if (isKnownGmailLabelId(label.id) && typeof label.name === "string") directory.set(label.id, label.name);
+    if (isKnownGmailLabelId(label.labelId) && typeof label.name === "string") directory.set(label.labelId, label.name);
   }
   return directory;
 }
@@ -230,9 +229,16 @@ export interface GmailSearchProjectionContext extends GmailProjectionContext {
 
 // -------------------------------------------------------------- structured
 
-const flag = (value: unknown): boolean | null => typeof value === "boolean" ? value : null;
 const count = (value: unknown): number | null => isNonNegativeInteger(value) ? value : null;
-const timestamp = (value: unknown): string | null => isRfc3339Timestamp(value) ? value : null;
+function decimalCount(value: unknown): number | null {
+  return typeof value === "string" && /^\d+$/.test(value) ? count(Number(value)) : null;
+}
+function internalDate(value: unknown): string | null {
+  const ms = decimalCount(value);
+  if (ms === null || ms > 8_640_000_000_000_000) return null;
+  const iso = new Date(ms).toISOString();
+  return isRfc3339Timestamp(iso) ? iso : null;
+}
 const list = (value: unknown): readonly unknown[] | null => Array.isArray(value) ? value : null;
 
 function knownLabelIds(value: unknown): string[] | null {
@@ -246,16 +252,16 @@ function labelsOf(ids: readonly string[] | null, context: GmailProjectionContext
 }
 
 /** One message, structured, or null when its id is not a Gmail message id. */
-export function structuredGmailMessage(record: GmailMessageRecord, context: GmailProjectionContext = {}): GmailStructuredMessage | null {
+export function structuredGmailMessage(record: McpMessage, context: GmailProjectionContext = {}): GmailStructuredMessage | null {
   if (!isGmailMessageId(record?.id)) return null;
-  const ids = knownLabelIds(record.label_ids);
-  const attachments = list(record.attachments);
+  const ids = knownLabelIds(record.labelIds);
+  const attachments = list(record.attachments ?? record.attachmentIds);
   return {
     message_id: record.id,
-    thread_id: isGmailThreadId(record.thread_id) ? record.thread_id : null,
+    thread_id: isGmailThreadId(record.threadId) ? record.threadId : null,
     labels: labelsOf(ids, context),
-    internal_date: timestamp(record.internal_date),
-    size_bucket: gmailSizeBucket(record.size_estimate),
+    internal_date: internalDate(record.internalDate),
+    size_bucket: gmailSizeBucket(record.sizeEstimate),
     unread: ids ? ids.includes("UNREAD") : null,
     starred: ids ? ids.includes("STARRED") : null,
     has_attachment: attachments ? attachments.length > 0 : null,
@@ -263,68 +269,69 @@ export function structuredGmailMessage(record: GmailMessageRecord, context: Gmai
   };
 }
 
-export function structuredGmailMessageResult(record: GmailMessageRecord, context: GmailProjectionContext = {}): GmailStructuredMessageResult | null {
+export function structuredGmailMessageResult(record: McpMessage, context: GmailProjectionContext = {}): GmailStructuredMessageResult | null {
   const message = structuredGmailMessage(record, context);
   return message ? { view: "structured", message } : null;
 }
 
-export function structuredGmailThread(record: GmailThreadRecord, context: GmailProjectionContext = {}): GmailStructuredThread | null {
+export function structuredGmailThread(record: McpThread, context: GmailProjectionContext = {}): GmailStructuredThread | null {
   if (!isGmailThreadId(record?.id)) return null;
   const messages = (list(record.messages) ?? []).flatMap(message => {
-    const projected = structuredGmailMessage(message as GmailMessageRecord, context);
+    const projected = structuredGmailMessage(message as McpMessage, context);
     return projected ? [projected] : [];
   });
-  return { view: "structured", thread_id: record.id, message_count: messages.length, messages };
+  return { view: "structured", thread_id: record.id, message_count: count(record.messageCount) ?? messages.length, messages };
 }
 
-export function structuredGmailDraft(record: GmailDraftRecord, context: GmailProjectionContext = {}): GmailStructuredDraft | null {
+export function structuredGmailDraft(record: McpDraft, context: GmailProjectionContext = {}): GmailStructuredDraft | null {
   if (!isGmailDraftId(record?.id)) return null;
-  return { view: "structured", draft_id: record.id, message: record.message ? structuredGmailMessage(record.message, context) : null };
+  return { view: "structured", draft_id: record.id, message: record.messageId ? structuredGmailMessage({ ...record, id: record.messageId }, context) : null };
 }
 
-function structuredHit(hit: GmailSearchHitRecord, context: GmailProjectionContext): GmailStructuredSearchHit | null {
-  if (!isGmailThreadId(hit?.thread_id)) return null;
-  const ids = knownLabelIds(hit.label_ids);
+function structuredHit(hit: SearchThread, context: GmailProjectionContext): GmailStructuredSearchHit | null {
+  if (!isGmailThreadId(hit?.id)) return null;
+  const messages = hit.messages ?? [];
+  const ids = messages.length > 0 && messages.every(message => Array.isArray(message.labelIds))
+    ? knownLabelIds(messages.flatMap(message => message.labelIds ?? [])) : null;
+  const sizes = messages.map(message => count(message.sizeEstimate));
+  const size = sizes.length && sizes.every((n): n is number => n !== null) ? sizes.reduce((a, b) => a + b, 0) : null;
+  const attachments = messages.map(message => message.attachments ?? message.attachmentIds);
   return {
-    thread_id: hit.thread_id,
-    message_count: count(hit.message_count),
-    labels: labelsOf(ids, context),
-    latest_internal_date: timestamp(hit.latest_internal_date),
-    size_bucket: gmailSizeBucket(hit.size_estimate),
-    unread: ids ? ids.includes("UNREAD") : null,
-    starred: ids ? ids.includes("STARRED") : null,
-    has_attachment: flag(hit.has_attachment),
+    thread_id: hit.id, message_count: count(hit.messageCount),
+    labels: labelsOf(ids, context), latest_internal_date: internalDate(messages.at(-1)?.internalDate),
+    size_bucket: gmailSizeBucket(size), unread: ids ? ids.includes("UNREAD") : null, starred: ids ? ids.includes("STARRED") : null,
+    has_attachment: attachments.some(items => items && items.length > 0) ? true : attachments.length && attachments.every(Array.isArray) ? false : null,
   };
 }
 
-export function structuredGmailSearch(page: GmailSearchPageRecord, context: GmailSearchProjectionContext): GmailStructuredSearch {
-  const threads = (list(page?.hits) ?? []).flatMap(hit => {
-    const projected = structuredHit(hit as GmailSearchHitRecord, context);
+export function structuredGmailSearch(page: McpSearchPage, context: GmailSearchProjectionContext): GmailStructuredSearch {
+  const threads = (list(page?.threads) ?? []).flatMap(hit => {
+    const projected = structuredHit(hit as SearchThread, context);
     return projected ? [projected] : [];
   });
   return {
     view: "structured",
     threads,
     next_cursor: isGoogleHostCursor(context.cursor) ? context.cursor : null,
-    result_size_estimate: count(page?.result_size_estimate),
+    result_size_estimate: decimalCount(page?.resultCountEstimate),
   };
 }
 
-export function structuredGmailLabels(records: readonly GmailLabelRecord[]): GmailStructuredLabelList {
+export function structuredGmailLabels(records: readonly McpLabel[]): GmailStructuredLabelList {
   const seen = new Set<string>();
   const labels = (list(records) ?? []).flatMap(value => {
-    const record = value as GmailLabelRecord;
-    const kind = gmailLabelKind(record?.id);
-    if ((kind !== "system" && kind !== "user") || seen.has(record.id)) return [];
-    seen.add(record.id);
+    const record = value as McpLabel;
+    const kind = gmailLabelKind(record?.labelId);
+    if ((kind !== "system" && kind !== "user") || seen.has(record.labelId)) return [];
+    seen.add(record.labelId);
     const entry: GmailStructuredLabelEntry = {
-      id: record.id,
+      id: record.labelId,
       name: escapeGmailLabelName(record.name),
       type: kind,
-      messages_total: count(record.messages_total),
-      messages_unread: count(record.messages_unread),
-      threads_total: count(record.threads_total),
-      threads_unread: count(record.threads_unread),
+      messages_total: count(record.messagesTotal),
+      messages_unread: count(record.messagesUnread),
+      threads_total: count(record.threadsTotal),
+      threads_unread: count(record.threadsUnread),
     };
     return [entry];
   });
@@ -345,24 +352,24 @@ const bounded = (value: unknown, max: number): string | null => typeof value ===
 
 function untrustedAttachments(value: unknown): GmailUntrustedAttachment[] {
   return (list(value) ?? []).map(item => {
-    const attachment = (item ?? {}) as GmailAttachmentRecord;
+    const attachment = (item ?? {}) as NonNullable<McpMessage["attachments"]>[number];
     return {
       filename: bounded(attachment.filename, GMAIL_LIMITS.attachmentNameChars),
-      mime_type: bounded(attachment.mime_type, GMAIL_LIMITS.attachmentNameChars),
-      size: count(attachment.size),
+      mime_type: bounded(attachment.mimeType, GMAIL_LIMITS.attachmentNameChars),
+      size: null,
     };
   });
 }
 
-function untrustedMessage(record: GmailMessageRecord, bodyBudget: number): GmailUntrustedMessage {
-  const body = typeof record.body_text === "string" ? record.body_text : null;
+function untrustedMessage(record: McpMessage, bodyBudget: number): GmailUntrustedMessage {
+  const body = typeof record.plaintextBody === "string" ? record.plaintextBody : null;
   const shown = body === null ? null : truncate(body, Math.min(bodyBudget, GMAIL_LIMITS.messageBodyChars));
   return {
-    from: bounded(record.from, GMAIL_LIMITS.headerChars),
-    to: bounded(record.to, GMAIL_LIMITS.headerChars),
-    cc: bounded(record.cc, GMAIL_LIMITS.headerChars),
-    bcc: bounded(record.bcc, GMAIL_LIMITS.headerChars),
-    reply_to: bounded(record.reply_to, GMAIL_LIMITS.headerChars),
+    from: bounded(record.sender, GMAIL_LIMITS.headerChars),
+    to: bounded(record.toRecipients?.join(", "), GMAIL_LIMITS.headerChars),
+    cc: bounded(record.ccRecipients?.join(", "), GMAIL_LIMITS.headerChars),
+    bcc: bounded(record.bccRecipients?.join(", "), GMAIL_LIMITS.headerChars),
+    reply_to: null,
     subject: bounded(record.subject, GMAIL_LIMITS.headerChars),
     date: bounded(record.date, GMAIL_LIMITS.headerChars),
     snippet: bounded(record.snippet, GMAIL_LIMITS.snippetChars),
@@ -374,47 +381,48 @@ function untrustedMessage(record: GmailMessageRecord, bodyBudget: number): Gmail
 }
 
 /** One message with its untrusted text; the body is capped at 32 KiB characters. */
-export function contentGmailMessage(record: GmailMessageRecord, context: GmailProjectionContext = {}): GmailContentMessage | null {
+export function contentGmailMessage(record: McpMessage, context: GmailProjectionContext = {}): GmailContentMessage | null {
   const structured = structuredGmailMessage(record, context);
   return structured ? { ...structured, untrusted: untrustedMessage(record, GMAIL_LIMITS.messageBodyChars) } : null;
 }
 
-export function contentGmailMessageResult(record: GmailMessageRecord, context: GmailProjectionContext = {}): GmailContentMessageResult | null {
+export function contentGmailMessageResult(record: McpMessage, context: GmailProjectionContext = {}): GmailContentMessageResult | null {
   const message = contentGmailMessage(record, context);
   return message ? { view: "content", message } : null;
 }
 
 /** A thread with its untrusted text; bodies share a 128 KiB-character budget, in thread order. */
-export function contentGmailThread(record: GmailThreadRecord, context: GmailProjectionContext = {}): GmailContentThread | null {
+export function contentGmailThread(record: McpThread, context: GmailProjectionContext = {}): GmailContentThread | null {
   if (!isGmailThreadId(record?.id)) return null;
   let budget: number = GMAIL_LIMITS.threadBodyChars;
   const messages = (list(record.messages) ?? []).flatMap(value => {
-    const message = value as GmailMessageRecord;
+    const message = value as McpMessage;
     const structured = structuredGmailMessage(message, context);
     if (!structured) return [];
     const untrusted = untrustedMessage(message, budget);
     budget = Math.max(0, budget - (untrusted.body_text?.length ?? 0));
     return [{ ...structured, untrusted }];
   });
-  return { view: "content", thread_id: record.id, message_count: messages.length, messages };
+  return { view: "content", thread_id: record.id, message_count: count(record.messageCount) ?? messages.length, messages };
 }
 
-export function contentGmailDraft(record: GmailDraftRecord, context: GmailProjectionContext = {}): GmailContentDraft | null {
+export function contentGmailDraft(record: McpDraft, context: GmailProjectionContext = {}): GmailContentDraft | null {
   if (!isGmailDraftId(record?.id)) return null;
-  return { view: "content", draft_id: record.id, message: record.message ? contentGmailMessage(record.message, context) : null };
+  return { view: "content", draft_id: record.id, message: record.messageId ? contentGmailMessage({ ...record, id: record.messageId }, context) : null };
 }
 
-export function contentGmailSearch(page: GmailSearchPageRecord, context: GmailSearchProjectionContext): GmailContentSearch {
-  const threads = (list(page?.hits) ?? []).flatMap(value => {
-    const hit = value as GmailSearchHitRecord;
+export function contentGmailSearch(page: McpSearchPage, context: GmailSearchProjectionContext): GmailContentSearch {
+  const threads = (list(page?.threads) ?? []).flatMap(value => {
+    const hit = value as SearchThread;
     const structured = structuredHit(hit, context);
     if (!structured) return [];
+    const newest = hit.messages?.at(-1);
     const untrusted: GmailUntrustedSearchHit = {
-      from: bounded(hit.from, GMAIL_LIMITS.headerChars),
-      to: bounded(hit.to, GMAIL_LIMITS.headerChars),
-      cc: bounded(hit.cc, GMAIL_LIMITS.headerChars),
-      subject: bounded(hit.subject, GMAIL_LIMITS.headerChars),
-      snippet: bounded(hit.snippet, GMAIL_LIMITS.snippetChars),
+      from: bounded(newest?.sender, GMAIL_LIMITS.headerChars),
+      to: bounded(newest?.toRecipients?.join(", "), GMAIL_LIMITS.headerChars),
+      cc: bounded(newest?.ccRecipients?.join(", "), GMAIL_LIMITS.headerChars),
+      subject: bounded(newest?.subject, GMAIL_LIMITS.headerChars),
+      snippet: bounded(newest?.snippet, GMAIL_LIMITS.snippetChars),
     };
     return [{ ...structured, untrusted }];
   });
@@ -422,6 +430,6 @@ export function contentGmailSearch(page: GmailSearchPageRecord, context: GmailSe
     view: "content",
     threads,
     next_cursor: isGoogleHostCursor(context.cursor) ? context.cursor : null,
-    result_size_estimate: count(page?.result_size_estimate),
+    result_size_estimate: decimalCount(page?.resultCountEstimate),
   };
 }

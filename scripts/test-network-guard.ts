@@ -450,6 +450,8 @@ export function installNetworkGuard(): { assertNoEscapes(): void; disposeGogHome
     throw new Error(message());
   }
   function permitted(url: URL): void {
+    if (/mcp\.googleapis\.com$/i.test(url.hostname)) refuse("fetch Google Workspace MCP endpoint");
+    if (url.hostname === "oauth2.googleapis.com" && url.pathname === "/token") refuse("fetch Google OAuth token endpoint");
     if (!["http:", "https:"].includes(url.protocol) || !LOOPBACK.has(url.hostname)) {
       refuse(`fetch ${url.href}`);
     }

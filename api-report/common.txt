@@ -206,6 +206,23 @@ export "./internal/google-gog" (./src/google/gog/index.ts)
   isGogAccountAlias
   verifyGogBinary
 
+export "./internal/google-mcp" (./src/google/mcp/index.ts)
+  type GoogleMcpClient
+  type GoogleMcpOptions
+  type McpApproval
+  type McpDraft
+  type McpFetch
+  type McpInput
+  type McpLabel
+  type McpMessage
+  type McpReadOperation
+  type McpResult
+  type McpSearchPage
+  type McpServer
+  type McpThread
+  type McpValue
+  createGoogleMcpClient
+
 export "./internal/google-operations" (./src/google/index.ts)
   GMAIL_DRAFT_ACTIONS
   GMAIL_DRAFT_ID_PATTERN

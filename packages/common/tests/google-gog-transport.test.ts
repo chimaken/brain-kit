@@ -8,7 +8,6 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createGogTransport, GOG_CONCURRENCY, GOG_ENVIRONMENT_NAMES, type GogLogEvent } from "@schlessera/brain-common/internal/google-gog";
-import { structuredGmailSearch } from "@schlessera/brain-common/internal/google-operations";
 import { watchdogMs } from "../../../scripts/test-deadlines";
 import { gogInvocation, type GogInvocation } from "../src/google/gog/argv.ts";
 import { GOG_EXIT_CODES, gogProcessError, type GogEffect, type GogProcessEnd } from "../src/google/gog/errors.ts";
@@ -278,10 +277,7 @@ describe("the operation boundary", () => {
     ]);
     expect(fake.callsOf("gmail.search")[0]!.argv).toEqual(expect.arrayContaining(["--ids-only", "--max=2"]));
     expect(fake.callsOf("gmail.thread.get").map(call => call.argv.at(-1)).sort()).toEqual([HALL, SWINE]);
-    const projected = structuredGmailSearch(result.value, { cursor: null });
-    expect(projected.threads.map(hit => [hit.thread_id, hit.unread, hit.starred, hit.has_attachment, hit.size_bucket])).toEqual([
-      [HALL, true, false, false, "under_10kb"], [SWINE, false, true, true, "under_10kb"],
-    ]);
+    expect(result.value.hits.map(hit => hit.has_attachment)).toEqual([false, true]);
   });
 
   test("a hit whose thread vanished is dropped; any other failed pre-read fails the search", async () => {
