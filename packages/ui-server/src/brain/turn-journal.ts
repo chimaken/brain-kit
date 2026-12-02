@@ -142,6 +142,15 @@ const bothTimers = (a?: PhaseTimer, b?: PhaseTimer): PhaseTimer | undefined => !
   } });
 };
 
+/** Parse retained `turn_journal_turns.missing` JSON without letting one corrupt cell crash startup or reads (#5132). */
+function parseMissingObservations(raw: string): { entries: { path: string; reason: string }[]; malformed: boolean } {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (Array.isArray(parsed)) return { entries: parsed as { path: string; reason: string }[], malformed: false };
+  } catch { /* fall through */ }
+  return { entries: [], malformed: true };
+}
+
 export function createTurnJournal(db: Database, options: TurnJournalOptions) {
   const now = options.now ?? Date.now;
   const traceFor = (kind: JournalTraceKind, turnId: string | null, toolUseId?: string) => diagnostic(() => options.observationTrace?.(kind, turnId, toolUseId));
@@ -178,7 +187,40 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
     await createGovernanceWrites(db, writer).replaySteering();
     const interrupted = (db.query("SELECT turn_id,pid,pid_start,missing FROM turn_journal_turns WHERE ended_at IS NULL").all() as { turn_id: string; pid: number; pid_start: string; missing: string }[])
       .filter(row => !processAlive(row.pid, row.pid_start));
-    for (const row of interrupted) await recoverAtOpen("interrupted_turn", () => ledger.call("statements", [statement("UPDATE turn_journal_turns SET state='partial',ended_at=?,missing=? WHERE turn_id=?", now(), JSON.stringify([...JSON.parse(row.missing), { path: ".", reason: "interrupted_observation" }]), row.turn_id)]), { turnId: row.turn_id });
+    for (const row of interrupted) {
+      const parsed = parseMissingObservations(row.missing);
+      const nextMissing = parsed.malformed
+        ? [{ path: ".", reason: "missing_json_malformed" }, { path: ".", reason: "interrupted_observation" }]
+        : [...parsed.entries, { path: ".", reason: "interrupted_observation" }];
+      const recovered = await recoverAtOpen("interrupted_turn", () => ledger.call("statements", [
+        statement(
+          parsed.malformed
+            ? "UPDATE turn_journal_turns SET state='partial',ended_at=?,missing=?,failure=CASE WHEN trim(failure)='' THEN 'missing_json_malformed' ELSE failure END WHERE turn_id=?"
+            : "UPDATE turn_journal_turns SET state='partial',ended_at=?,missing=? WHERE turn_id=?",
+          now(),
+          JSON.stringify(nextMissing),
+          row.turn_id,
+        ),
+      ]), { turnId: row.turn_id });
+      if (parsed.malformed && recovered) {
+        const notice = {
+          kind: "turn_missing_invalid",
+          scope: "retained_turn_missing",
+          turnId: row.turn_id,
+          at: now(),
+          errorClass: "missing_json_malformed",
+          cause: "Retained interrupted turn missing-observations JSON is unusable.",
+          callSite: "turn-journal.ready",
+          retrying: false,
+        };
+        await createSettingsWrites(db, writer).setSetting("journal.cleanup.lastFailure", notice);
+        diagnostic(() => options.log?.emit({
+          severityText: "ERROR",
+          body: "Malformed retained turn missing JSON quarantined during startup",
+          attributes: { "turn.id": row.turn_id, "error.type": notice.errorClass },
+        }));
+      }
+    }
     const invalidReceipts = codeReceiptTablesExist(db) ? db.query(`SELECT c.turn_id,c.checkout FROM turn_journal_code_receipts c JOIN turn_journal_turns t USING(turn_id)
       WHERE t.ended_at IS NOT NULL AND NOT (${USABLE_CODE_RECEIPT}) ORDER BY c.turn_id,c.checkout`).all() as { turn_id: string; checkout: string }[] : [];
     if (invalidReceipts.length) {
@@ -1297,10 +1339,12 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
         tool: String(event.payload.tool), action: event.payload.action as JournalOutwardAction["action"], target: event.payload.target as string | null,
         decision: event.payload.decision as JournalOutwardAction["decision"], historyRewrite: event.payload.historyRewrite === true, revertible: false }));
       const codeChanges = (codeReceiptTablesExist(db) ? db.query("SELECT receipt FROM turn_journal_code_receipts WHERE turn_id=? ORDER BY checkout").all(turnId) as { receipt: string }[] : []).map(item => JSON.parse(item.receipt) as CodeChangeReceipt);
+      const parsedMissing = parseMissingObservations(row.missing);
+      const missingEntries = parsedMissing.malformed ? [{ path: ".", reason: "missing_json_malformed" }] : parsedMissing.entries;
       return { turnId, sessionId, summary: summary(turnId), changes, ...(codeChanges.length ? { codeChanges } : {}), ...(outwardActions.length ? { outwardActions, outwardActionsTruncated: outward.length > 1000 } : {}), missing: [...(codeReceiptTablesExist(db) ? db.query("SELECT checkout,cause FROM turn_journal_code_failures WHERE turn_id=?").all(turnId) as { checkout: string; cause: string }[] : []).map(item => {
         const cause = diagnostic(() => JSON.parse(item.cause) as { message?: unknown } | null);
         return { path: item.checkout, reason: `code_capture_failed: ${typeof cause?.message === "string" ? cause.message : "Retained checkout failure cause is unavailable."}` };
-      }), ...JSON.parse(row.missing), ...(db.query("SELECT path FROM turn_journal_claude_memory WHERE turn_id=? AND state!='saved'").all(turnId) as {path:string}[]).filter(item => !(JSON.parse(row.missing) as {path:string}[]).some(missing => missing.path === item.path)).map(item => ({path:item.path,reason:"memory_persistence_unconfirmed"})), ...configurationOf(row).paths.map(path => ({ path, reason: "configuration_inputs_not_fully_identified" })), ...(failure ? [{ path: ".", reason: failure }] : [])] };
+      }), ...missingEntries, ...(db.query("SELECT path FROM turn_journal_claude_memory WHERE turn_id=? AND state!='saved'").all(turnId) as {path:string}[]).filter(item => !missingEntries.some(missing => missing.path === item.path)).map(item => ({path:item.path,reason:"memory_persistence_unconfirmed"})), ...configurationOf(row).paths.map(path => ({ path, reason: "configuration_inputs_not_fully_identified" })), ...(failure ? [{ path: ".", reason: failure }] : [])] };
     },
     version(sessionId: string, turnId: string, sequence: number, side: "before" | "after") {
       const details = this.details(sessionId, turnId), change = details?.changes.find(item => item.sequence === sequence);

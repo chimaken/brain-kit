@@ -781,7 +781,15 @@ export function createActivityStore(
     },
     writeLifecycle(record, principalId) {
       inWrite(() => {
-        const previous = lifecycle(record.turnId);
+        const previous = (() => {
+          try { return lifecycle(record.turnId); }
+          catch {
+            // Allow quarantine to close an unparseable open row; never silently overwrite a terminal one (#5132).
+            const existing = db.query("SELECT ended_at FROM activity_turn_lifecycles WHERE turn_id = ?").get(record.turnId) as { ended_at: number | null } | null;
+            if (existing && existing.ended_at === null) return null;
+            throw new Error(`Malformed terminal activity lifecycle record for turn ${record.turnId}`);
+          }
+        })();
         // A terminal stays immutable. Only its two trailing host receipts and
         // a late-confirmed closing step (#4520) may fill an unknown timestamp;
         // an orphan sweep cannot be reopened.
@@ -928,11 +936,67 @@ export function createActivityStore(
         .query(ACTIVITY_SQL.openSessionRuns)
         .all() as Array<{ run_id: string }>;
       // Same single-server recovery ownership as session spans, including
-      // admission-only records with no backend root to discover.
-      const envelopes = db.query("SELECT record FROM activity_turn_lifecycles WHERE ended_at IS NULL").all() as { record: string }[];
+      // admission-only records with no backend root to discover. Contain any
+      // single malformed historical row so remaining orphans still sweep (#5132).
+      const envelopes = db
+        .query("SELECT turn_id, session_id, accepted_at, record FROM activity_turn_lifecycles WHERE ended_at IS NULL")
+        .all() as { turn_id: string; session_id: string | null; accepted_at: number; record: string }[];
       for (const row of envelopes) {
-        const record: ActivityTurnLifecycle = JSON.parse(row.record);
-        this.writeLifecycle({ ...record, endedAt: lastLifecycleObservation(record), outcome: "interrupted", reason: "server restarted" });
+        let record: ActivityTurnLifecycle | null = null;
+        try {
+          const parsed: unknown = JSON.parse(row.record);
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && typeof (parsed as { turnId?: unknown }).turnId === "string") {
+            record = parsed as ActivityTurnLifecycle;
+          }
+        } catch {
+          /* quarantined below */
+        }
+        if (record) {
+          this.writeLifecycle({ ...record, endedAt: lastLifecycleObservation(record), outcome: "interrupted", reason: "server restarted" });
+        } else {
+          this.writeLifecycle({
+            recorderSettledAt: null,
+            idleEmittedAt: null,
+            holds: [],
+            hostEvents: [],
+            skippedPhases: [],
+            lifecycleId: `lifecycle:${row.turn_id}`,
+            turnId: row.turn_id,
+            sessionId: row.session_id,
+            backendRunId: null,
+            acceptedAt: row.accepted_at,
+            dequeuedAt: null,
+            governedStartedAt: null,
+            governedAcquiredAt: null,
+            budgetStartedAt: null,
+            budgetAdmittedAt: null,
+            journalStartedAt: null,
+            journalBeganAt: null,
+            backendInvokedAt: null,
+            firstRelayRequestAt: null,
+            backendMissingEvidence: [],
+            backendEvidenceOmitted: 0,
+            firstFrameAt: null,
+            failureObservedAt: null,
+            endedAt: row.accepted_at,
+            outcome: "interrupted",
+            reason: "lifecycle_record_malformed",
+            totalElapsedMs: null,
+            timeToFirstFrameMs: null,
+            queueWaitMs: null,
+            governedAdmissionMs: null,
+            budgetAdmissionMs: null,
+            journalBeginMs: null,
+            backendStartupMs: null,
+            subPhases: [],
+            openSubPhases: [],
+          });
+          console.error(JSON.stringify({
+            severityText: "WARN",
+            body: "Malformed activity lifecycle record quarantined during orphan sweep",
+            attributes: { "turn.id": row.turn_id, "error.type": "lifecycle_record_malformed" },
+          }));
+        }
       }
       if (open.length === 0) return envelopes.length;
       getPricing(); // construct outside the write lock; rollup reuses it
