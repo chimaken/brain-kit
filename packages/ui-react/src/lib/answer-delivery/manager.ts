@@ -345,7 +345,30 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
       entry.sending = true;
       try {
         const store = storage;
-        if (store) await exclusive(() => store.put(updated)).catch(() => {});
+        if (store) {
+          await exclusive(async () => {
+            // Re-check liveness inside the lock so an entry settled, cancelled,
+            // expired, or signed out while waiting for exclusive() is never
+            // written back into storage.
+            if (
+              disposed ||
+              epoch !== sentIn ||
+              entries.get(submissionId) !== entry ||
+              !entry.owned ||
+              entry.cancelling ||
+              now() - entry.item.submittedAt >= MAX_REPLAY_AGE_MS
+            ) {
+              return;
+            }
+            await store.put(updated);
+            // If settle() or a cross-tab removal forgot this entry while put()
+            // was in flight, delete the just-written record immediately before
+            // releasing the lock so it cannot stay resurrected on disk.
+            if (!disposed && epoch === sentIn && entries.get(submissionId) !== entry) {
+              await store.remove(submissionId).catch(() => {});
+            }
+          }).catch(() => {});
+        }
       } finally {
         entry.sending = false;
       }

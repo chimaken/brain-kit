@@ -200,37 +200,58 @@ export class DeepgramClient implements AsrClient {
     const recorder = this.recorder;
     if (recorder && recorder.state === "recording") {
       // MediaRecorder emits its final `dataavailable` asynchronously before
-      // `stop`. Wait for `stop` (bounded by a short safety cap) so the tail
-      // audio is captured before we flush and send Finalize/CloseStream (#5143).
-      await new Promise<void>((resolve) => {
-        let settled = false;
-        const prevOnStop = recorder.onstop;
-        const prevOnError = recorder.onerror;
-        const done = () => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          if (this.recorderStopResolve === done) this.recorderStopResolve = null;
-          recorder.onstop = prevOnStop;
-          recorder.onerror = prevOnError;
-          resolve();
-        };
-        this.recorderStopResolve = done;
-        const timer = setTimeout(done, Math.min(remainingMs(), 500));
-        recorder.onstop = function (this: MediaRecorder, ev: Event) {
-          prevOnStop?.call(this, ev);
-          done();
-        };
-        recorder.onerror = function (this: MediaRecorder, ev: ErrorEvent) {
-          prevOnError?.call(this, ev);
-          done();
-        };
+      // `stop`. Wait for `stop` (bounded by a short safety cap) whenever the
+      // recorder exposes a stop-event surface (`onstop` or `addEventListener`,
+      // always present on native browser MediaRecorder) so tail audio is
+      // captured before Finalize/CloseStream without stalling minimal fakes
+      // that implement no event surface (#5143).
+      const supportsStopEvent =
+        Reflect.has(recorder, "onstop") || typeof recorder.addEventListener === "function";
+      if (supportsStopEvent) {
+        await new Promise<void>((resolve) => {
+          let settled = false;
+          const prevOnStop = recorder.onstop;
+          const prevOnError = recorder.onerror;
+          const hasListeners = typeof recorder.addEventListener === "function";
+          const onEvent = () => done();
+          const done = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            if (this.recorderStopResolve === done) this.recorderStopResolve = null;
+            recorder.onstop = prevOnStop;
+            recorder.onerror = prevOnError;
+            if (hasListeners) {
+              recorder.removeEventListener?.("stop", onEvent);
+              recorder.removeEventListener?.("error", onEvent);
+            }
+            resolve();
+          };
+          this.recorderStopResolve = done;
+          const timer = setTimeout(done, Math.min(remainingMs(), 500));
+          recorder.onstop = function (this: MediaRecorder, ev: Event) {
+            prevOnStop?.call(this, ev);
+            done();
+          };
+          recorder.onerror = function (this: MediaRecorder, ev: ErrorEvent) {
+            prevOnError?.call(this, ev);
+            done();
+          };
+          if (hasListeners) {
+            recorder.addEventListener("stop", onEvent, { once: true });
+            recorder.addEventListener("error", onEvent, { once: true });
+          }
+          try {
+            recorder.stop();
+          } catch {
+            done();
+          }
+        });
+      } else {
         try {
           recorder.stop();
-        } catch {
-          done();
-        }
-      });
+        } catch {}
+      }
     }
     // If the socket is still connecting, give it a moment to open so the
     // buffered head of the utterance can still be delivered and transcribed.

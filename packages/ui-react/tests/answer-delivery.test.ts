@@ -1106,4 +1106,70 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
       h.root.dispose();
     });
   }
+
+  test("settling an entry while send() waits for the admission lock does not resurrect it in storage (#5144)", async () => {
+    const storage = createMemoryAnswerStorage();
+    const h = await harness({ storage });
+    let releaseLockHolder!: () => void;
+    const originalPut = storage.put.bind(storage);
+    storage.put = async (item) => {
+      if (item.requestId === "req-2" && !item.sent) {
+        await new Promise<void>((resolve) => { releaseLockHolder = resolve; });
+      }
+      await originalPut(item);
+    };
+
+    // Offline-admit req-1 first, then hold exclusive() with req-2's admission write.
+    await h.submit("ask_user", { requestId: "req-1" });
+    const id1 = h.queue.held()[0]!.submissionId;
+    h.connect();
+    const submit2 = h.submit("ask_user", { requestId: "req-2" });
+    await flush();
+
+    // Pending receipt for req-1 queues send(req-1) behind exclusive().
+    h.receipt({ requestId: "req-1", submissionId: id1, state: "pending", turnId: "turn-1", sessionId: "s1" });
+    // Before exclusive() opens, req-1 settles as accepted and deletes itself from storage.
+    h.receipt({ requestId: "req-1", submissionId: id1, state: "accepted" });
+    expect(storage.records.has(id1)).toBe(false);
+
+    releaseLockHolder();
+    await submit2;
+    await flush();
+
+    expect(storage.records.has(id1), "SETTLED_RECORD_NOT_RESURRECTED_FROM_LOCK_QUEUE").toBe(false);
+    expect(h.answers().filter((m) => "requestId" in m && m.requestId === "req-1"), "SETTLED_ANSWER_NOT_SENT").toEqual([]);
+    h.queue.dispose();
+    h.root.dispose();
+  });
+
+  test("settling an entry while its sent: true storage.put is in flight does not leave it resurrected in storage (#5144)", async () => {
+    const storage = createMemoryAnswerStorage();
+    const h = await harness({ storage });
+    let releaseSentPut!: () => void;
+    const originalPut = storage.put.bind(storage);
+    storage.put = async (item) => {
+      if (item.sent) {
+        await new Promise<void>((resolve) => { releaseSentPut = resolve; });
+      }
+      await originalPut(item);
+    };
+
+    h.connect();
+    const submitting = h.submit();
+    await flush();
+    const id = h.queue.held()[0]!.submissionId;
+
+    // Host closes the question while sent: true put is mid-flight: settle() runs storage.remove() first.
+    h.receipt({ requestId: "req-1", submissionId: id, state: "closed", reason: "ended" });
+    expect(storage.records.has(id)).toBe(false);
+
+    releaseSentPut();
+    await submitting;
+    await flush();
+
+    expect(storage.records.has(id), "SETTLED_RECORD_NOT_RESURRECTED_AFTER_INFLIGHT_PUT").toBe(false);
+    expect(h.answers(), "CLOSED_ANSWER_NOT_SENT").toEqual([]);
+    h.queue.dispose();
+    h.root.dispose();
+  });
 });
