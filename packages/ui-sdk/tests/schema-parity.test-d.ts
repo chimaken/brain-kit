@@ -217,21 +217,14 @@ interface SchemaProtocol {
  */
 interface InputProtocol {
   /** `.default()` fills counters a stored row predates; the type keeps them optional, as the wire does. */
-  hygieneReviewStateSchema: P.HygieneReviewState;
-  hygieneReviewReadSchema: P.HygieneReviewRead;
+  hygieneReviewStateSchema: { input: P.HygieneReviewState; output: P.HygieneReviewState };
+  hygieneReviewReadSchema: { input: P.HygieneReviewRead; output: P.HygieneReviewRead };
   /**
    * A flat object a refinement narrows to the provenance union, then a
    * transform re-types as the frame: compared with that union merged into
    * one object. Its shape is `conversationWorkReceiptSchema`'s too.
    */
-  serverConversationWorkSchema: Merged<P.ServerConversationWork>;
-}
-
-/** Public output types for `InputProtocol` exports whose wire input differs from their parsed output. */
-interface InputPublicProtocol {
-  hygieneReviewStateSchema: P.HygieneReviewState;
-  hygieneReviewReadSchema: P.HygieneReviewRead;
-  serverConversationWorkSchema: P.ServerConversationWork;
+  serverConversationWorkSchema: { input: Merged<P.ServerConversationWork>; output: P.ServerConversationWork };
 }
 
 /** Re-exported from the module that defines them; their backing parity is outside this file (#4825 scope), while their public `./schemas` types stay pinned to `z.ZodType<T>` (#5138). */
@@ -255,18 +248,23 @@ interface ReExportedProtocol {
   TrustedSourcesSchema: TrustRule[];
 }
 
-type PublicProtocol = SchemaProtocol & InputPublicProtocol & ReExportedProtocol;
+type PublicProtocol = SchemaProtocol & { [K in keyof InputProtocol]: InputProtocol[K]["output"] } & ReExportedProtocol;
 type Covered = keyof PublicProtocol;
 /** A schema exported without an entry. Must be `never`. */
 type Unmapped = Exclude<ExportedSchemaName, Covered>;
 /** An entry for a schema that is not exported. Must be `never`. */
 type Stale = Exclude<Covered, ExportedSchemaName>;
+/** Any key listed in more than one coverage map. Must be `never`. */
+type Overlap =
+  | (keyof SchemaProtocol & keyof InputProtocol)
+  | (keyof SchemaProtocol & keyof ReExportedProtocol)
+  | (keyof InputProtocol & keyof ReExportedProtocol);
 
 type InputEqualsProtocol<Schema extends z.ZodType, Protocol> = Equal<DeepShape<z.input<Schema>>, DeepShape<Protocol>>;
 /** Every entry whose backing schema definition and protocol type differ in either direction. Must be `never`. */
 type Drifted =
   | { [K in keyof SchemaProtocol]: SchemaEqualsProtocol<(typeof Raw)[K], SchemaProtocol[K]> extends true ? never : K }[keyof SchemaProtocol]
-  | { [K in keyof InputProtocol]: InputEqualsProtocol<(typeof Raw)[K], InputProtocol[K]> extends true ? never : K }[keyof InputProtocol];
+  | { [K in keyof InputProtocol]: InputEqualsProtocol<(typeof Raw)[K], InputProtocol[K]["input"]> extends true ? never : K }[keyof InputProtocol];
 
 /**
  * Every public `./schemas` export whose type is not the exact narrowed
@@ -282,6 +280,7 @@ type PublicTypeMismatch = {
 export type SchemaParityChecks = [
   Assert<Equal<Unmapped, never>>,
   Assert<Equal<Stale, never>>,
+  Assert<Equal<Overlap, never>>,
   Assert<Equal<Drifted, never>>,
   Assert<Equal<PublicTypeMismatch, never>>,
 ];
