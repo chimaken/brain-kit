@@ -1,17 +1,14 @@
 /** First-party measurement instrumentation, loaded AFTER the shared worker gate. */
 import { plugin } from "bun";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { replaceExactly } from "./pi-schema-measurement.ts";
 
 const out = join(process.env.BRAIN_WORKER_SCRATCH!, "measurement-receipts");
 mkdirSync(out, { recursive: true, mode: 0o700 });
-const priorBilling = process.env.BRAIN_MEASURE_PI_BILLING_STATE;
-if (priorBilling && existsSync(priorBilling)) writeFileSync(join(out, "billing-state.json"), readFileSync(priorBilling));
 process.env.BRAIN_MEASURE_PI_RECEIPTS = out;
-process.env.BRAIN_MEASURE_PI_BILLING_STATE = join(out, "billing-state.json");
 // The offline sentinel is installed before the observer and provider module.
-if (process.env.BRAIN_MEASURE_PI_WORKER_OFFLINE === "1") await import("./pi-schema-offline-preload.ts");
+await import("./pi-schema-offline-preload.ts");
 const { installPiSchemaCapture } = await import("./pi-schema-capture.ts");
 installPiSchemaCapture();
 const helper = JSON.stringify(new URL("./pi-schema-measurement.ts", import.meta.url).pathname);

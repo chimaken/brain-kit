@@ -3,7 +3,6 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { zstdDecompressSync } from "node:zlib";
-import { createPiSchemaReplay } from "./pi-schema-replay.ts";
 import { toolInputJsonSchema, SHOW_BLOCK_DESCRIPTION } from "@schlessera/brain-ui-sdk/server";
 import { measurementSchema, nativeCredential, PI_SCHEMA_REQUEST_LIMIT, PI_SCHEMA_MODEL, PI_SCHEMA_PROMPT, measurementPromptReceipt } from "./pi-schema-measurement.ts";
 
@@ -63,7 +62,6 @@ export interface PiSchemaReceipt {
   functionCalls: unknown[];
   error: string | null;
   streamLifecycle?:Array<{event:string;afterTerminal:boolean}>;
-  provenance?: {kind:"recovered-original-physical";originalReceiptSha256:string;rawSha256:string;originalObserverError:string|null;localReplayWireSha256:string;differingFields:string[];unchangedRequestWire:boolean;sameServerSession:boolean;originalHeadersComplete:boolean};
 }
 
 export function validatePiSchemaRequest(body: unknown, model: string, expectedParameters: Record<string, unknown>, expectedPrompt = PI_SCHEMA_PROMPT) {
@@ -91,12 +89,9 @@ export function installPiSchemaCapture(delegate: typeof fetch = globalThis.fetch
   if (model !== PI_SCHEMA_MODEL || !form || !out) throw new Error("Missing bounded Codex capture configuration or ruled model.");
   mkdirSync(out, { recursive: true, mode: 0o700 });
   const receipts: PiSchemaReceipt[] = [];
-  const billingState=process.env.BRAIN_MEASURE_PI_BILLING_STATE??join(out,"billing-state.json");
+  const billingState = join(out, "billing-state.json");
   const save = () => writeFileSync(join(out, "physical-requests.json"), JSON.stringify(receipts, null, 2), { mode: 0o600 });
   const parameters = toolInputJsonSchema(measurementSchema(form));
-  const replayRoot=process.env.BRAIN_MEASURE_PI_REPLAY_ROOT;
-  if(replayRoot&&form!=="flat")throw new Error("Only original flat prefix can be rehydrated.");
-  const replay=replayRoot?createPiSchemaReplay(replayRoot,{receiptSha256:process.env.BRAIN_MEASURE_PI_REPLAY_RECEIPT_SHA!,rawSha256:process.env.BRAIN_MEASURE_PI_REPLAY_RAW_SHA!},join(out,"replay-events.jsonl")):null;
   const capture = (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
     const url = new URL(typeof input === "string" || input instanceof URL ? String(input) : input.url);
     if (["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) return delegate(input, init);
@@ -112,13 +107,11 @@ export function installPiSchemaCapture(delegate: typeof fetch = globalThis.fetch
     if (!auth.bearerMatchesNativeAccess || !auth.accountHeaderMatchesNativeClaim || auth.originator !== "pi" || headers.has("x-api-key")) throw new Error("Actual Codex subscription headers mismatch.");
     const { body, wireSha256, encoding } = decodePiRequest(init.body, headers);
     validatePiSchemaRequest(body, model, parameters, measurementPromptReceipt().effectivePrompt);
-    const prefix=replay?.beforeRequest(body,wireSha256);
     const receipt: PiSchemaReceipt = { sequence: receipts.length + 1, requestedModel: model, form, route: "native-codex-subscription", auth, request: body, wireSha256, encoding, showBlockSchemaSha256: digest(parameters), status: null, headers: {}, terminal: false, eof: false, servedModel: null, usage: null, functionCalls: [], error: null };
-    if(prefix){receipt.request=prefix.original.request;receipt.wireSha256=prefix.original.wireSha256;receipt.encoding=prefix.original.encoding;receipt.auth=prefix.original.auth;receipt.provenance=prefix.provenance;}
     receipts.push(receipt); save();
     try {
       const signal = AbortSignal.any([AbortSignal.timeout(180_000), ...(init.signal ? [init.signal] : [])]);
-      const response = prefix?.response??await delegate(input, { ...init, signal, redirect: "error" });
+      const response = await delegate(input, { ...init, signal, redirect: "error" });
       receipt.status = response.status;
       for (const [name, value] of response.headers) if (/^(content-type$|content-encoding$|x-request-id|x-ratelimit-|x-codex-|retry-after)/i.test(name)) receipt.headers[name] = value;
       observeCodexBilling({headers:receipt.headers},billingState);

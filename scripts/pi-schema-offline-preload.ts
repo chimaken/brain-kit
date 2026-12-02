@@ -3,22 +3,9 @@
 const inWorker = process.env.BRAIN_MEASURE_PI_WORKER_OFFLINE === "1";
 process.env.BRAIN_MEASURE_PI_WORKER_OFFLINE = "1";
 import { existsSync,writeFileSync,readFileSync } from "node:fs";
-import { join,resolve } from "node:path";
+import { join } from "node:path";
 import {plugin} from "bun";
 import { createHash } from "node:crypto";
-// Only this offline preload substitutes app storage; the provider-enabled entry
-// retains its native-storage requirement and never imports copied fixtures.
-plugin({ name: "offline-pi-native-app-fixture", setup(build) {
-  build.onLoad({ filter: /\/scripts\/measure-pi-schema\.ts$/ }, ({ path }) => {
-    if (path !== resolve(import.meta.dir, "measure-pi-schema.ts")) return;
-    const source = readFileSync(path, "utf8");
-    const anchor = 'import { createApp } from "../packages/ui-server/src/app.ts";';
-    if (source.split(anchor).length !== 2) throw new Error("Offline Pi app fixture import anchor drift.");
-    return { contents: source.replace(anchor,
-      'import { createFixtureApp as createApp } from "../packages/ui-server/tests/helpers/native-app-fixture.ts";'), loader: "ts" };
-  });
-} });
-if(process.env.BRAIN_MEASURE_PI_OFFLINE_MUTATION==="replay-history")plugin({name:"offline-replay-history-negative",setup(build){build.onLoad({filter:/\/pi-ai\/dist\/api\/openai-codex-responses\.js$/},({path})=>{const source=readFileSync(path,"utf8"),anchor="            const bodyJson = JSON.stringify(body);";if(source.split(anchor).length!==2)throw new Error("Offline real provider payload anchor drift.");return {contents:source.replace(anchor,'            if(body.input.some(item=>item.type==="function_call_output"))body.input=body.input.filter(item=>item.type!=="function_call"&&item.type!=="function_call_output");\n'+anchor),loader:"js"};});}});
 if(process.env.BRAIN_MEASURE_PI_OFFLINE_MUTATION==="preterminal-cancel")plugin({name:"offline-preterminal-consumer-cancel",setup(build){build.onLoad({filter:/\/pi-ai\/dist\/api\/openai-codex-responses\.js$/},({path})=>{const source=readFileSync(path,"utf8"),anchor="        yield event;\n    }\n}\nfunction normalizeCodexStatus";if(source.split(anchor).length!==2)throw new Error("Offline terminal consumer anchor drift.");return {contents:source.replace(anchor,'        if(event.type==="response.created")return;\n'+anchor),loader:"js"};});}});
 const {decodePiRequest}=await import("./pi-schema-capture.ts");
 const {nativeCredential}=await import("./pi-schema-measurement.ts");
@@ -37,7 +24,7 @@ if (!inWorker) {
   writeFileSync(join(agentDir, "auth.json"), JSON.stringify({ "openai-codex": nativeCredential() }), { mode: 0o600, flag: "wx" });
 }
 const original = globalThis.fetch.bind(globalThis);
-let sequence = process.env.BRAIN_MEASURE_PI_REPLAY_ROOT ? 1 : 0;
+let sequence = 0;
 globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
   const url = new URL(typeof input === "string" || input instanceof URL ? String(input) : input.url);
   if (["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) return original(input, init);

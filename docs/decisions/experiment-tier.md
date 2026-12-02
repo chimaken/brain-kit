@@ -172,9 +172,16 @@ Non-test files that moved with them: `experiments/mechanical-hygiene-offline-sou
 `experiments/ui-server/helpers/triage-stub-preload.ts` and
 `experiments/ui-server/helpers/triage-stub-providers.ts`, and the
 #137 transcript `experiments/fixtures/show-block-137-tool-calls.json` with its
-README. Eval freeze and review-packet manifests, `scripts/evals/candidate-extraction/prepare.ts`
-and `scripts/pi-schema-runner.py` hash these files at their new paths; committed
-measurement receipts keep the paths they recorded.
+README. Eval freeze and review-packet manifests and `scripts/evals/candidate-extraction/prepare.ts`
+hash these files at their new paths. Committed measurement receipts keep the
+paths they recorded.
+
+> **2026-12-02 — Implementation context (the Pi schema experiment).** The live
+> controller was retired. The experiment boots its server with an offline test
+> fixture and uses fictional provider responses in the worker.
+> [Fixture](../../experiments/fixtures/pi-schema-run.ts) ·
+> [Historical controller](https://github.com/schlessera/brain-kit/blob/a1846039cceb32d502542492d7f53780cd4544f2/scripts/pi-schema-runner.py) ·
+> [Historical protocol](https://github.com/schlessera/brain-kit/blob/a1846039cceb32d502542492d7f53780cd4544f2/scripts/pi-schema-protocol.md)
 
 ### Product tests with a measurement origin
 

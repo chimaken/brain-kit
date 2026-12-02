@@ -137,6 +137,8 @@ export const ALLOWLIST: AllowlistEntry[] = [
 
   // #4682 wires or removes safety-detail pruning.
   { file: "packages/ui-server/src/governance/safety-store.ts", name: "pruneSafetyDetail", kind: "test-only", owner: "#4682", reason: "nothing in production prunes safety detail; #4682 wires or removes it" },
+  { file: "packages/ui-server/src/config/env.ts", name: "DYNAMIC_ENV_READS", kind: "test-only", reason: "env-docs.ts reads this metadata through a computed import path" },
+  { file: "packages/ui-server/src/config/env.ts", name: "resolvePiConfigDir", kind: "test-only", owner: "#5209", reason: "the retired Queue probe masked this unused helper; #5209 removes it" },
 ];
 
 export interface Finding { file: string; line: number; name: string; kind: "declaration" | "re-export" | "test-only" }

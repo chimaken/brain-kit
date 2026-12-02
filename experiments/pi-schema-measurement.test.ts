@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import {createHash} from "node:crypto";
-import {createPiSchemaReplay} from "../scripts/pi-schema-replay.ts";
 import { mkdtempSync, cpSync, mkdirSync, readFileSync, writeFileSync, symlinkSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -129,7 +128,7 @@ for (const [form,mode] of [["flat",null],["shared",null],["shared-trimmed",null]
     const brain = join(scratch, "brain");
     cpSync("packages/core/fixtures/corpus", brain, { recursive: true });
     for (const name of ["home", "pi", "receipts"]) mkdirSync(join(scratch, name));
-    const child = Bun.spawn([process.execPath, "--preload", resolve("scripts/pi-schema-offline-preload.ts"), "--preload", resolve("scripts/pi-schema-preload.ts"), resolve("scripts/measure-pi-schema.ts"), "--brain", brain, "--out", join(scratch, "result.json")], {
+    const child = Bun.spawn([process.execPath, resolve("experiments/fixtures/pi-schema-run.ts"), "--brain", brain, "--out", join(scratch, "result.json")], {
       cwd: process.cwd(), env: { PATH: process.env.PATH!, HOME: join(scratch, "home"), PI_CODING_AGENT_DIR: join(scratch, "pi"), BRAIN_MEASURE_PI_SCHEMA_FORM: form, BRAIN_MEASURE_PI_RECEIPTS: join(scratch, "receipts"), ...(mode?{BRAIN_MEASURE_PI_OFFLINE_MUTATION:mode}:{}) }, stdout: "pipe", stderr: "pipe",
     });
     const stdout = new Response(child.stdout).text();
@@ -195,32 +194,3 @@ for (const [form,mode] of [["flat",null],["shared",null],["shared-trimmed",null]
     } finally { clearTimeout(processDeadline);if(child.exitCode===null){child.kill();await child.exited;}rmSync(scratch, { recursive: true, force: true }); }
   }, 90_000);
 }
-
-
-test("replay prefix hashes, exact original context and real handler-result history are mandatory",()=>{
-  const scratch=mkdtempSync(join(tmpdir(),"pi-schema-replay-"));
-  try{
-    const dir=join(scratch,"flat/receipts");mkdirSync(dir,{recursive:true});
-    const block={block:{kind:"comparison",columns:[{label:"Journal"},{label:"Topic"}],rows:[{label:"Use",cells:["Voyage events","Distilled themes"]}]}};
-    const call={type:"function_call",name:"show_block",call_id:"call_odysseus",arguments:JSON.stringify(block)};
-    const request={model:"gpt-6.1-sol",instructions:"Help Odysseus compare knowledge organization.",input:[{role:"user",content:[{type:"input_text",text:PI_SCHEMA_PROMPT}]}],tools:[{type:"function",name:"show_block",strict:null,description:SHOW_BLOCK_DESCRIPTION,parameters:toolInputJsonSchema(measurementSchema("flat"))}],prompt_cache_key:"fictional-original-session"};
-    const original={sequence:1,form:"flat",status:200,requestedModel:"gpt-6.1-sol",route:"native-codex-subscription",auth:{bearerMatchesNativeAccess:true,accountHeaderMatchesNativeClaim:true,originator:"pi"},request,wireSha256:"fictional-wire-hash",encoding:"zstd",headers:{},error:"fictional old observer media-type rejection"};
-    const raw=`data: ${JSON.stringify({type:"response.completed",response:{model:"gpt-6.1-sol",status:"completed",output:[call],usage:{input_tokens:120,output_tokens:24,total_tokens:144,input_tokens_details:{cached_tokens:0},output_tokens_details:{reasoning_tokens:0}}}})}`;
-    const receiptBytes=JSON.stringify([original]);writeFileSync(join(dir,"physical-requests.json"),receiptBytes);writeFileSync(join(dir,"physical-1.error-body"),raw);
-    const hash=(bytes:string)=>createHash("sha256").update(bytes).digest("hex");
-    const expected={receiptSha256:hash(receiptBytes),rawSha256:hash(raw)};
-    expect(()=>createPiSchemaReplay(scratch,{...expected,rawSha256:"wrong"},join(scratch,"wrong.log"))).toThrow("prefix hash mismatch");
-    const fresh=()=>createPiSchemaReplay(scratch,expected,join(scratch,"replay.jsonl"));
-    expect(()=>fresh().beforeRequest({...request,instructions:"Changed semantic context"},"newwire")).toThrow("semantic context");
-    const replay=fresh();const first=replay.beforeRequest({...request,prompt_cache_key:"fictional-new-session"},"newwire")!;
-    expect(first.provenance.kind).toBe("recovered-original-physical");expect(first.provenance.unchangedRequestWire).toBe(false);expect(first.provenance.sameServerSession).toBe(false);expect(first.provenance.originalObserverError).toBe(original.error);
-    const continuation={...request,prompt_cache_key:"fictional-new-session",input:[...request.input,call,{type:"function_call_output",call_id:call.call_id,output:JSON.stringify(block)}]};
-    expect(()=>replay.beforeRequest({...continuation,input:request.input},"missinghistory")).toThrow("original call");
-    expect(()=>replay.beforeRequest({...continuation,input:[...request.input,{...call,arguments:"{}"},{type:"function_call_output",call_id:call.call_id,output:JSON.stringify(block)}]},"changedcall")).toThrow("original call");
-    expect(()=>replay.beforeRequest({...continuation,input:[...request.input,call,{type:"function_call_output",call_id:call.call_id,output:"{}"}]},"changedresult")).toThrow("original call");
-    expect(replay.beforeRequest(continuation,"continuedwire")).toBeNull();
-    expect(()=>replay.beforeRequest(continuation,"fifthcontinuation")).toThrow("Continuation bound");
-    const rows=readFileSync(join(scratch,"replay.jsonl"),"utf8").trim().split("\n").map(line=>JSON.parse(line));
-    expect(rows.filter(row=>row.event==="prefix-replayed-once")).toHaveLength(1);expect(rows.filter(row=>row.event==="continuation-admitted")).toHaveLength(1);expect(rows.find(row=>row.event==="continuation-admitted").externalProviderDispatchAdmitted).toBe(true);expect(rows.find(row=>row.event==="continuation-admitted").externalProviderDispatch).toBeUndefined();
-  }finally{rmSync(scratch,{recursive:true,force:true});}
-});

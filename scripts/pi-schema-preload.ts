@@ -1,3 +1,4 @@
+import "./pi-schema-offline-preload.ts";
 import { plugin } from "bun";
 import { appendFileSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -20,7 +21,7 @@ const helper = JSON.stringify(new URL("./pi-schema-measurement.ts", import.meta.
 const receipts = JSON.stringify(new URL("./pi-schema-worker-receipts.ts", import.meta.url).pathname);
 const workerPreload = new URL("./pi-schema-worker-preload.ts", import.meta.url).pathname;
 plugin({
-  name: "measure-pi-schema-and-native-auth",
+  name: "offline-pi-schema-host",
   setup(build) {
     build.onLoad({ filter: /\/(ui-backend-pi\/src\/(bridge-tools|worker-session|worker-launch|worker-reader)|ui-server\/src\/ws\/session-run\/backend-entry)\.ts$/ }, ({ path }) => {
       let source = readFileSync(path, "utf8");

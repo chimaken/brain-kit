@@ -276,6 +276,15 @@ the reason it stays.
 | `scripts/evals/candidate-extraction/README.md` | eval documentation | listed by `prepare.ts`; describes the eval in place | retain |
 | `packages/ui-server/evals/triage/experiment/results/2026-10-09-answers.json` | executable input | `packages/ui-server/evals/triage/experiment/calibrate.ts` recomputes the calibration from it offline | retain |
 
+> **2026-12-02 — Implementation context (retired Queue and Pi probes).** The
+> Pi controller's `executed-manifest.json`, `review-receipt.json` and
+> `shared-corpus-review-receipt.json` inputs above now serve as historical
+> provenance. The Pi experiment still reads `input-review-snapshot.json` as
+> its prompt golden. Git history holds the Queue probe and Pi controller.
+> [Queue probe](https://github.com/schlessera/brain-kit/blob/a1846039cceb32d502542492d7f53780cd4544f2/scripts/measure-real-provider-dispatch.ts) ·
+> [Pi controller](https://github.com/schlessera/brain-kit/blob/a1846039cceb32d502542492d7f53780cd4544f2/scripts/pi-schema-runner.py) ·
+> [Retirement decision](https://github.com/schlessera/brain-kit/issues/5161)
+
 > **2026-10-10 — Implementation context (the consumers named above).** The
 > harness tests this table names as consumers moved from `tests/` to
 > `experiments/`, the experiment tier run before each release ([#1386](https://github.com/schlessera/brain-kit/issues/1386)):

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { PI_SCHEMA_REQUEST_LIMIT } from "./pi-schema-measurement.ts";
 
 const prefix = "__pi_schema_receipts__:";
-const files = ["physical-requests.json", "billing-state.json", "tool-admission.jsonl", "replay-events.jsonl",
+const files = ["physical-requests.json", "billing-state.json", "tool-admission.jsonl",
   ...Array.from({ length: PI_SCHEMA_REQUEST_LIMIT }, (_, i) => i + 1).flatMap(i => [
     `physical-${i}.sse`, `physical-${i}.error-body`, `sentinel-${i}.sse`, `sentinel-${i}-wire-sha.txt`,
   ])];
@@ -28,9 +28,7 @@ export function acceptMeasurementFiles(event: any): boolean {
   const contents = JSON.parse(delta.slice(prefix.length));
   // Paths come from this fixed inventory, never from worker-provided keys.
   for (const name of files) if (typeof contents[name] === "string") {
-    const target = name === "billing-state.json" && process.env.BRAIN_MEASURE_PI_BILLING_STATE
-      ? process.env.BRAIN_MEASURE_PI_BILLING_STATE : join(process.env.BRAIN_MEASURE_PI_RECEIPTS!, name);
-    writeFileSync(target, Buffer.from(contents[name], "base64"), { mode: 0o600 });
+    writeFileSync(join(process.env.BRAIN_MEASURE_PI_RECEIPTS!, name), Buffer.from(contents[name], "base64"), { mode: 0o600 });
   }
   return true;
 }
