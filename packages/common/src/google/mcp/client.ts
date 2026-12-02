@@ -64,13 +64,15 @@ async function result<T>(work: () => Promise<T>): Promise<McpResult<T>> {
 }
 
 /**
- * Whether a search hit lists its whole thread, each message with its label ids, so that the
- * hit alone establishes the thread's labels. A hit without a count never does.
+ * Whether a search hit lists exactly its whole thread, each message once and with its label
+ * ids, so that the hit alone establishes the thread's labels and its aggregates. A hit without
+ * a count, or one listing more or fewer messages than it reports, is read instead.
  */
 function listsWholeThread(hit: McpSearchPage["threads"][number]): boolean {
   const messages = hit.messages ?? [];
-  return hit.messageCount !== undefined && hit.messageCount >= 1
-    && new Set(messages.map(message => message.id)).size >= hit.messageCount
+  const total = hit.messageCount;
+  return total !== undefined && total >= 1 && messages.length === total
+    && new Set(messages.map(message => message.id)).size === total
     && messages.every(message => message.labelIds !== undefined);
 }
 

@@ -289,16 +289,17 @@ export function structuredGmailDraft(record: McpDraft, context: GmailProjectionC
 }
 
 /**
- * The messages of a read thread when they are all of it, or null: a thread
- * with no messages, or one reporting more messages than it returned. A search
- * view lists at most five per thread, and a thread read has been seen to
- * return fewer than its count (#5122, SQ4).
+ * The messages of a read thread when they are all of it, each once, or null: a
+ * thread with no messages, one listing a message twice, or one whose count
+ * differs from what it returned. A search view lists at most five per thread,
+ * and a thread read has been seen to return fewer than its count (#5122, SQ4).
  */
 function wholeThread(thread: Pick<McpThread, "messageCount"> & { messages?: readonly McpMessage[] }): readonly McpMessage[] | null {
-  const messages = list(thread?.messages);
+  const messages = list(thread?.messages) as readonly McpMessage[] | null;
   if (!messages || messages.length === 0) return null;
+  if (new Set(messages.map(message => message?.id)).size !== messages.length) return null;
   const reported = count(thread.messageCount);
-  return reported !== null && reported > messages.length ? null : messages as readonly McpMessage[];
+  return reported !== null && reported !== messages.length ? null : messages;
 }
 
 /**
@@ -445,12 +446,27 @@ export function contentGmailDraft(record: McpDraft, context: GmailProjectionCont
   return { view: "content", draft_id: record.id, message: record.messageId ? contentGmailMessage({ ...record, id: record.messageId }, context) : null };
 }
 
+/**
+ * The listed message with the latest parseable date, or the last one listed when none has
+ * one. A search hit may come straight from the search view, which promises no order.
+ */
+function newestListed(messages: readonly McpMessage[] | undefined): McpMessage | undefined {
+  const listed = (list(messages) ?? []) as readonly McpMessage[];
+  let newest: McpMessage | undefined;
+  let newestAt = -Infinity;
+  for (const message of listed) {
+    const at = typeof message?.date === "string" ? Date.parse(message.date) : Number.NaN;
+    if (Number.isFinite(at) && at >= newestAt) { newest = message; newestAt = at; }
+  }
+  return newest ?? listed.at(-1);
+}
+
 export function contentGmailSearch(page: McpSearchPage, context: GmailSearchProjectionContext): GmailContentSearch {
   const threads = (list(page?.threads) ?? []).flatMap(value => {
     const hit = value as SearchThread;
     const structured = structuredHit(hit, context);
     if (!structured) return [];
-    const newest = hit.messages?.at(-1);
+    const newest = newestListed(hit.messages);
     const untrusted: GmailUntrustedSearchHit = {
       from: bounded(newest?.sender, GMAIL_LIMITS.headerChars),
       to: bounded(newest?.toRecipients?.join(", "), GMAIL_LIMITS.headerChars),

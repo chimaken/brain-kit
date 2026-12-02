@@ -117,13 +117,17 @@ describe("structured projections carry no third-party text", () => {
       unread: true, starred: false, latest_internal_date: DATE, size_bucket: "under_100kb", has_attachment: false,
     });
     // Fewer messages than the thread reports, or a message without label ids: the hidden one may carry any label.
+    // More than it reports, or one message twice: the listing contradicts itself, so nothing in it is counted.
     for (const partial of [{ messageCount: 3, messages: [first, second] }, { messageCount: 2, messages: [first, { ...second, labelIds: undefined }] },
-      { messageCount: 0, messages: [] }, { messages: [first, { ...second, labelIds: [3] as never }] }]) {
+      { messageCount: 0, messages: [] }, { messages: [first, { ...second, labelIds: [3] as never }] },
+      { messageCount: 1, messages: [first, second] }, { messageCount: 2, messages: [first, first] }, { messages: [second, second] }]) {
       expect(gmailThreadLabelIds(partial)).toBeNull();
     }
     const partial = structuredGmailSearch(page({ messageCount: 3, messages: [first, { ...second, attachments: [{ id: "loom" }] }] }), { ...context, cursor: null });
     expect(partial.threads[0]).toMatchObject({ message_count: 3, labels: [], unread: null, starred: null, latest_internal_date: null, size_bucket: null, has_attachment: true });
     expect(structuredGmailSearch(page({ messageCount: 3, messages: [first, second] }), { cursor: null }).threads[0]?.has_attachment).toBeNull();
+    // A message listed twice is not counted twice.
+    expect(structuredGmailSearch(page({ messageCount: 2, messages: [second, second] }), { cursor: null }).threads[0]).toMatchObject({ size_bucket: null, labels: [] });
   });
 
   test("text placed in a validated field is dropped, never passed through", () => {
@@ -197,6 +201,17 @@ describe("content projections add the untrusted text, apart", () => {
     const result = contentGmailSearch(page(), { ...context, cursor: CURSOR });
     expect(result.threads[0]?.untrusted).toEqual({ from: CANARY.from, to: CANARY.to, cc: CANARY.cc, subject: CANARY.subject, snippet: CANARY.snippet });
     expect([result.view, result.next_cursor, json(result)]).toEqual(["content", CURSOR, expect.not.stringContaining("GOOGLE-PAGE-TOKEN")]);
+  });
+
+  test("a content search hit shows its newest listed message whatever the listing order", () => {
+    const older = messageRecord({ id: "abc5", date: "2026-07-11T08:00:00Z", subject: "Older" });
+    const newer = messageRecord({ id: "abc6", date: "2026-07-12T08:00:00Z", subject: "Newer" });
+    for (const messages of [[newer, older], [older, newer]]) {
+      expect(contentGmailSearch(page({ messageCount: 2, messages }), { ...context, cursor: null }).threads[0]?.untrusted.subject).toBe("Newer");
+    }
+    // Without a readable date, the last listed message stands in.
+    const undated = [messageRecord({ id: "abc5", date: "loom", subject: "First" }), messageRecord({ id: "abc6", date: "loom", subject: "Last" })];
+    expect(contentGmailSearch(page({ messageCount: 2, messages: undated }), { ...context, cursor: null }).threads[0]?.untrusted.subject).toBe("Last");
   });
 
   test("outside untrusted, a content result carries only structured values", () => {

@@ -408,7 +408,8 @@ in common; the host supplies what only it knows.
    pre-read's facts (a `deny` mode or override that applies whatever the
    computed class) and G2 routing (step 10). The checks that depend on those
    facts run after the authorised pre-read. A pre-read Google asks approval for
-   raises the owner's read card, as any read does.
+   is answered as any read is (§6): on the owner's read card, or under a session
+   grant for its operation.
 4. **Effect.** Base class, then escalations.
 5. **Mode.** The operation override if there is one, else the class mode,
    capped by the computed class (§5). `deny` refuses before any card and is
@@ -991,8 +992,8 @@ Keyless, offline and deterministic.
   proof in §10.
 - **Read approvals.** A read Google asks about raises one card; it offers the
   recognised choices in Google's order and omits an unknown value; the selected
-  value reaches the fake server unchanged; Deny and a voice turn return
-  `approval_denied`; the model never sees the request; a `google` request never
+  value reaches the fake server unchanged; Deny, and a voice turn without a
+  grant, return `approval_denied`; the model never sees the request; a `google` request never
   lands in `toolAutoAllow`. A grant answers only its operation and lapses on each
   of its limits; a search's own thread reads are answered and a model's thread
   read is not; every request answered without a card is shown once.
@@ -1200,7 +1201,8 @@ What the spike left open, with where it is settled:
   disposable account, #4211, #4920);
 - which of `gmail.modify` and `gmail.compose` the write tools need (#4208, the
   write issues);
-- whether a search hit's `labelIds` is the union over its thread (#4553);
+- whether the default search view carries `messageCount`, without which every
+  hit is read, and in which order it lists a thread's messages (#4553);
 - how a reply draft carries the quoted original (#4213, #4214);
 - where a draft's attachment flag comes from (#4203);
 - whether a stored `viewUrl` still opens its message (#5126);
