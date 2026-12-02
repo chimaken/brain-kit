@@ -232,11 +232,15 @@ export function createReferenceSources(options: {
   }
   /** One change at a time to a source's exposure: suspension, restoration, withdrawal and publication. */
   const exposing = new Map<string, Promise<unknown>>();
-  /** In-flight post-operation and lease-release settle() calls drained by close() (#5129). */
-  const settles = new Set<Promise<void>>();
-  /** In-flight bindable() view-preparation calls drained by close() (#5129). */
-  const binds = new Set<Promise<unknown>>();
+  /** Every in-flight service call (request, revoke, recover, bindable, settle) drained by close() (#5129). */
+  const tasks = new Set<Promise<unknown>>();
   const closingController = new AbortController();
+  function track<T>(work: Promise<T>): Promise<T> {
+    const watched = work.catch(() => {});
+    tasks.add(watched);
+    void watched.finally(() => { tasks.delete(watched); });
+    return work;
+  }
   function exclusive<T>(key: string, work: () => Promise<T>): Promise<T> {
     const next = (exposing.get(key) ?? Promise.resolve()).catch(() => {}).then(work);
     const settled = next.catch(() => {});
@@ -252,6 +256,7 @@ export function createReferenceSources(options: {
   const row = (domain: string, repository: string, revision: string) =>
     db.query("SELECT * FROM reference_sources WHERE domain = ? AND repository = ? AND revision = ?").get(domain, repository, revision) as SourceRow | null;
   async function viewFor(domain: string): Promise<{ id: string; hostPath: string | null }> {
+    if (abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
     const found = db.query("SELECT view_id, host_path FROM reference_views WHERE domain = ?").get(domain) as { view_id: string; host_path: string | null } | null;
     if (found) return { id: found.view_id, hostPath: found.host_path };
     return write("sourceView", domain, randomUUID());
@@ -269,12 +274,13 @@ export function createReferenceSources(options: {
   }
 
   async function lease(source: SourceRow, stale: boolean, error: string | null, authority?: () => void): Promise<ReferenceSourceLease> {
+    if (closed || abandoned) throw new ReferenceSourceError("unavailable", "Reference sources are closed.");
     if (!usable(source)) throw new ReferenceSourceError("unavailable", "No usable authorized reference source exists.");
     const key = sourceKey(source.domain, source.repository, source.revision);
     const fence = authorityFences.get(key) ?? 0;
     const durable = sourceAuthority(db, source.domain, source.repository, source.revision);
     const assertAuthority = () => {
-      if (closed) throw new ReferenceSourceError("unavailable", "Reference sources are closed.");
+      if (closed || abandoned) throw new ReferenceSourceError("unavailable", "Reference sources are closed.");
       if (fence !== (authorityFences.get(key) ?? 0) || withdrawn.has(key))
         throw new ReferenceSourceError(suspended.has(key) ? "unavailable" : "unauthorized", "A newer observation invalidated this source's authority.");
       // App/cron owners share the catalog, not these process-local fences.
@@ -299,7 +305,9 @@ export function createReferenceSources(options: {
     };
     try {
       const view = await viewFor(source.domain);
+      if (closed || abandoned) throw new ReferenceSourceError("unavailable", "Reference sources are closed.");
       await write("sourceTouch", now(), source.domain, source.repository, source.revision);
+      if (closed || abandoned) throw new ReferenceSourceError("unavailable", "Reference sources are closed.");
       return { domain: source.domain === PUBLIC ? "public" : "private", view: view.id, viewPath: view.hostPath!, name: source.name, repository: source.repository, repositoryUrl: source.url,
         revision: source.revision, commit: source.commit_id, rootId: source.root_id, refreshedAt: source.refreshed_at, validatedAt: source.validated_at, stale, error,
         assertAuthority, release };
@@ -314,10 +322,7 @@ export function createReferenceSources(options: {
   }
 
   function trackSettle(work: Promise<void>): Promise<void> {
-    const watched = work.catch(() => {});
-    settles.add(watched);
-    void watched.finally(() => { settles.delete(watched); });
-    return work;
+    return track(work);
   }
   function scheduleSettle(domain: string, repository: string, revision: string, label: string): void {
     if (abandoned) return;
@@ -358,6 +363,7 @@ export function createReferenceSources(options: {
   }
 
   async function admit(signal: AbortSignal): Promise<() => void> {
+    if (signal.aborted || closed || abandoned) throw new ReferenceSourceError("cancelled", "Reference acquisition was cancelled.");
     const done = () => { active--; const next = queue.shift(); if (next) next.start(); };
     if (active < limits.operations) { active++; return done; }
     if (queue.length >= limits.waiters) throw new ReferenceSourceError("busy", "Reference acquisition queue is full; retry later.");
@@ -474,30 +480,40 @@ export function createReferenceSources(options: {
   }
   /** Record a failed refresh without advancing its successful refresh time. */
   async function failed(existing: SourceRow, detail: string): Promise<Outcome> {
+    if (abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
     await write("sourceFailed", detail, now(), existing.domain, existing.repository, existing.revision);
+    if (abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
     return { kind: "source", row: row(existing.domain, existing.repository, existing.revision)!, stale: true, error: detail };
   }
 
   /** Reserve a staging root, evicting by capacity LRU on refusal. `staging.id` always names the identity to release on failure. */
   async function create(staging: { id: string }, from: string | null, signal: AbortSignal, protect: string): Promise<NativePoolRecord> {
     allowance ??= (await pool.poolStatus(signal)).limits.operationBytes;
+    if (abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
     for (;;) {
       signal.throwIfAborted();
+      if (abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
       try { return await pool.poolCreate(staging.id, "source", from, allowance, signal, isManaged(splitKey(protect)[1]) ? true : undefined); }
       catch (error) {
         if ((error as { code?: string }).code !== "capacity") throw error;
+        if (abandoned || signal.aborted) throw new ReferenceSourceError("cancelled", "Server shutting down.");
         // A refused identity created nothing; settle it and use a fresh one once eviction made room.
-        await releaseRoot(staging.id).catch(cleanup => warn("refused reference reservation did not settle; startup recovery retries it", cleanup));
+        await releaseRoot(staging.id).catch(cleanup => { if (!abandoned) warn("refused reference reservation did not settle; startup recovery retries it", cleanup); });
+        if (abandoned || signal.aborted) throw new ReferenceSourceError("cancelled", "Server shutting down.");
         if (!(await evictOne(protect))) throw new ReferenceSourceError("capacity", "Reference pool has no room and no unprotected source to evict.");
+        if (abandoned || signal.aborted) throw new ReferenceSourceError("cancelled", "Server shutting down.");
         staging.id = randomUUID();
         await write("sourceStage", staging.id, ...splitKey(protect), now());
+        if (abandoned || signal.aborted) throw new ReferenceSourceError("cancelled", "Server shutting down.");
       }
     }
   }
   /** Capacity-driven LRU eviction of one unleased, idle, unprotected source. Reclamation is observed by the next admission. */
   async function evictOne(protect: string): Promise<boolean> {
+    if (abandoned) return false;
     const candidates = db.query("SELECT * FROM reference_sources ORDER BY last_used_at ASC").all() as SourceRow[];
     for (const candidate of candidates) {
+      if (abandoned) return false;
       const key = sourceKey(candidate.domain, candidate.repository, candidate.revision);
       if (key === protect || leases.get(key) || operating(key)) continue;
       const roots = db.query("SELECT id FROM reference_roots WHERE domain = ? AND repository = ? AND revision = ?").all(candidate.domain, candidate.repository, candidate.revision) as { id: string }[];
@@ -505,11 +521,15 @@ export function createReferenceSources(options: {
       await withdraw(candidate.domain, candidate.repository, candidate.revision);
       return true;
     }
+    if (abandoned) return false;
     // Superseded roots of sources no reader or operation holds; protected ones stay.
     const superseded = (db.query("SELECT id, domain, repository, revision FROM reference_roots WHERE state = 'superseded'").all() as { id: string; domain: string; repository: string; revision: string }[])
       .filter(root => { const key = sourceKey(root.domain, root.repository, root.revision); return !leases.get(key) && !operating(key) && !options.dependents?.(root.id); });
     let freed = false;
-    for (const root of superseded) { try { await releaseRoot(root.id); freed = true; } catch (error) { warn("reference eviction release failed", error); } }
+    for (const root of superseded) {
+      if (abandoned) return freed;
+      try { await releaseRoot(root.id); freed = true; } catch (error) { if (!abandoned) warn("reference eviction release failed", error); }
+    }
     return freed;
   }
   /** Remove a source's name now; release its roots once no reader protects them. */
@@ -709,13 +729,15 @@ export function createReferenceSources(options: {
   /** No cross-turn joining: every managed request opens and pays for its own live authority check. */
   async function managedRequest(input: { principalId: string; acquisition?: ReferenceAcquisitionContext; signal?: AbortSignal }, repository: ReferenceRepository, revision: string): Promise<ReferenceSourceLease> {
     const context = input.acquisition;
-    try { for (const pending of context?.pendingRecording?.(input.signal) ?? []) await pending; }
+    const entrySignal = input.signal ? AbortSignal.any([input.signal, closingController.signal]) : closingController.signal;
+    try { for (const pending of context?.pendingRecording?.(entrySignal) ?? []) await pending; }
     catch (error) {
       if (error instanceof ReferenceRecordingError) throw new ReferenceSourceError("unavailable", error.message);
       throw error;
     }
+    if (closed || abandoned) throw new ReferenceSourceError("unavailable", "Reference sources are closed.");
     if (!context || !context.turnId || !context.current()) throw new ReferenceSourceError("unavailable", "Managed GitHub acquisition needs a live admitted turn and its network budget.");
-    const controller = new AbortController(), signal = input.signal ? AbortSignal.any([input.signal, controller.signal]) : controller.signal;
+    const controller = new AbortController(), signal = input.signal ? AbortSignal.any([input.signal, controller.signal, closingController.signal]) : AbortSignal.any([controller.signal, closingController.signal]);
     const id = context.operationId ?? randomUUID();
     const publicFence = authorityFences.get(sourceKey(PUBLIC, repository.canonical, revision)) ?? 0;
     const privateFence = authorityFences.get(sourceKey(privateDomain(input.principalId), repository.canonical, revision)) ?? 0;
@@ -724,6 +746,10 @@ export function createReferenceSources(options: {
     const publicAuthority = sourceAuthority(db, PUBLIC, repository.canonical, revision);
     const privateAuthority = sourceAuthority(db, privateDomain(input.principalId), repository.canonical, revision);
     const assertFence = (domain: string) => {
+      if (abandoned) {
+        controller.abort(new ReferenceSourceError("cancelled", "Server shutting down."));
+        return;
+      }
       if ((authorityFences.get(sourceKey(domain, repository.canonical, revision)) ?? 0) !== (domain === PUBLIC ? publicFence : privateFence)
         || (authorityFences.get(sourceKey(domain, repository.canonical, "")) ?? 0) !== (domain === PUBLIC ? publicRepositoryFence : privateRepositoryFence)
         || !sourceAuthorityCurrent(db, domain === PUBLIC ? publicAuthority : privateAuthority))
@@ -731,7 +757,7 @@ export function createReferenceSources(options: {
     };
     const operation: Operation = { key: sourceKey(PUBLIC, repository.canonical, revision), domain: PUBLIC, principalId: input.principalId,
       grantId: null, controller, joiners: 1, promise: Promise.resolve(undefined as never) };
-    const assertTurn = () => { signal.throwIfAborted(); if (closed || !context.current()) throw new ReferenceSourceError("cancelled", "The acquiring turn is no longer available."); };
+    const assertTurn = () => { signal.throwIfAborted(); if (closed || abandoned || !context.current()) throw new ReferenceSourceError("cancelled", "The acquiring turn is no longer available."); };
     let result: ReferenceSourceLease | undefined;
     let accessOpened = false, openAttempted = false, containment: Promise<void> | undefined;
     let publicWithdrawal: Promise<void[]> | undefined;
@@ -782,6 +808,7 @@ export function createReferenceSources(options: {
         accessOpened = true;
         const currentAccess = access;
         const assertCurrent = () => {
+          assertTurn();
           assertFence(currentAccess.domain === "public" ? PUBLIC : privateDomain(input.principalId));
           assertTurn(); currentAccess.assertCurrent();
         };
@@ -912,58 +939,67 @@ export function createReferenceSources(options: {
     return outer;
   }
 
-  async function request(input: RepositoryInput & { principalId: string; revision: unknown; signal?: AbortSignal; acquisition?: ReferenceAcquisitionContext }): Promise<ReferenceSourceLease> {
-    if (closed) throw new ReferenceSourceError("unavailable", "Reference sources are closed.");
-    if (input.signal?.aborted) throw new ReferenceSourceError("cancelled", "Reference acquisition request was cancelled.");
-    let repository: ReferenceRepository, revision: string;
-    try {
-      revision = referenceRevision(input.revision);
-      if (input.repositoryKey !== undefined) {
-        repository = referenceRepositoryFromKey(input.repositoryKey);
-        // Keep the actual retained endpoint spelling for other Git hosts too.
-        const known = row(privateDomain(input.principalId), repository.canonical, revision) ?? row(PUBLIC, repository.canonical, revision);
-        const retainedUrl = input.repositoryUrl ?? known?.url;
-        if (retainedUrl) {
-          const location = repositoryLocation(retainedUrl);
-          if (location.canonical !== repository.canonical) throw new Error("The retained URL does not match its repository key.");
-          repository = location;
-        } else if (!isManaged(repository.canonical)) throw new ReferenceSourceError("unavailable", "The original repository endpoint is no longer retained; request it explicitly before accessing this worktree.");
-      } else repository = repositoryLocation(input.repository);
-    }
-    catch (error) { if (error instanceof ReferenceSourceError) throw error; throw new ReferenceSourceError("invalid", (error as Error).message); }
-    if (isManaged(repository.canonical)) return managedRequest(input, repository, revision);
-    const probeKey = `${repository.canonical}\u0000${revision}`;
-    const fresh = (source: SourceRow | null) => usable(source) && validationLive(source) && now() < source.refreshed_at + limits.refreshMs;
-    if (repository.scheme !== "file" && !((notPublic.get(probeKey) ?? 0) > now())) {
-      const current = row(PUBLIC, repository.canonical, revision);
-      if (fresh(current) && !withdrawn.has(sourceKey(PUBLIC, repository.canonical, revision)) && !suspended.has(sourceKey(PUBLIC, repository.canonical, revision))) return lease(current!, false, null);
-      const outcome = await join(sourceKey(PUBLIC, repository.canonical, revision), { domain: PUBLIC, principalId: null, grantId: null },
-        signal => operate(signal, { domain: PUBLIC, principalId: null, repository, revision, grant: null }), input.signal);
+  function request(input: RepositoryInput & { principalId: string; revision: unknown; signal?: AbortSignal; acquisition?: ReferenceAcquisitionContext }): Promise<ReferenceSourceLease> {
+    return track((async () => {
       if (closed || abandoned) throw new ReferenceSourceError("unavailable", "Reference sources are closed.");
-      if (outcome.kind === "source") return restored(await lease(outcome.row, outcome.stale, outcome.error), outcome.row);
-      // An unanswered public check proves nothing; only a covering grant may try the private path.
-      if (outcome.reason === "unavailable" && !coveringReferenceGrant(db, { brain: options.brain, principalId: input.principalId, repository, now: now() }))
-        throw new ReferenceSourceError("unavailable", `Reference check failed: ${outcome.detail}`);
-    }
-    const domain = privateDomain(input.principalId);
-    const grant = authorize(domain, input.principalId, repository);
-    const current = row(domain, repository.canonical, revision);
-    if (fresh(current) && !withdrawn.has(sourceKey(domain, repository.canonical, revision)) && !suspended.has(sourceKey(domain, repository.canonical, revision))) {
-      const held = await lease(current!, false, null);
+      if (input.signal?.aborted) throw new ReferenceSourceError("cancelled", "Reference acquisition request was cancelled.");
+      let repository: ReferenceRepository, revision: string;
+      try {
+        revision = referenceRevision(input.revision);
+        if (input.repositoryKey !== undefined) {
+          repository = referenceRepositoryFromKey(input.repositoryKey);
+          // Keep the actual retained endpoint spelling for other Git hosts too.
+          const known = row(privateDomain(input.principalId), repository.canonical, revision) ?? row(PUBLIC, repository.canonical, revision);
+          const retainedUrl = input.repositoryUrl ?? known?.url;
+          if (retainedUrl) {
+            const location = repositoryLocation(retainedUrl);
+            if (location.canonical !== repository.canonical) throw new Error("The retained URL does not match its repository key.");
+            repository = location;
+          } else if (!isManaged(repository.canonical)) throw new ReferenceSourceError("unavailable", "The original repository endpoint is no longer retained; request it explicitly before accessing this worktree.");
+        } else repository = repositoryLocation(input.repository);
+      }
+      catch (error) { if (error instanceof ReferenceSourceError) throw error; throw new ReferenceSourceError("invalid", (error as Error).message); }
+      if (isManaged(repository.canonical)) return managedRequest(input, repository, revision);
+      const reqSignal = input.signal ? AbortSignal.any([input.signal, closingController.signal]) : closingController.signal;
+      const probeKey = `${repository.canonical}\u0000${revision}`;
+      const fresh = (source: SourceRow | null) => usable(source) && validationLive(source) && now() < source.refreshed_at + limits.refreshMs;
+      if (repository.scheme !== "file" && !((notPublic.get(probeKey) ?? 0) > now())) {
+        const current = row(PUBLIC, repository.canonical, revision);
+        if (fresh(current) && !withdrawn.has(sourceKey(PUBLIC, repository.canonical, revision)) && !suspended.has(sourceKey(PUBLIC, repository.canonical, revision))) return lease(current!, false, null);
+        const outcome = await join(sourceKey(PUBLIC, repository.canonical, revision), { domain: PUBLIC, principalId: null, grantId: null },
+          signal => operate(signal, { domain: PUBLIC, principalId: null, repository, revision, grant: null }), reqSignal);
+        if (closed || abandoned) throw new ReferenceSourceError("unavailable", "Reference sources are closed.");
+        if (outcome.kind === "source") {
+          const held = await lease(outcome.row, outcome.stale, outcome.error);
+          if (closed || abandoned) { held.release(); throw new ReferenceSourceError("unavailable", "Reference sources are closed."); }
+          return restored(held, outcome.row, undefined, reqSignal);
+        }
+        // An unanswered public check proves nothing; only a covering grant may try the private path.
+        if (outcome.reason === "unavailable" && !coveringReferenceGrant(db, { brain: options.brain, principalId: input.principalId, repository, now: now() }))
+          throw new ReferenceSourceError("unavailable", `Reference check failed: ${outcome.detail}`);
+      }
+      const domain = privateDomain(input.principalId);
+      const grant = authorize(domain, input.principalId, repository);
+      const current = row(domain, repository.canonical, revision);
+      if (fresh(current) && !withdrawn.has(sourceKey(domain, repository.canonical, revision)) && !suspended.has(sourceKey(domain, repository.canonical, revision))) {
+        const held = await lease(current!, false, null);
+        if (closed || abandoned) { held.release(); throw new ReferenceSourceError("unavailable", "Reference sources are closed."); }
+        try { authorize(domain, input.principalId, repository); } catch (error) { held.release(); throw error; }
+        return held;
+      }
+      const outcome = await join(sourceKey(domain, repository.canonical, revision), { domain, principalId: input.principalId, grantId: grant!.id },
+        signal => operate(signal, { domain, principalId: input.principalId, repository, revision, grant }), reqSignal);
+      if (closed || abandoned) throw new ReferenceSourceError("unavailable", "Reference sources are closed.");
+      if (outcome.kind !== "source") throw new ReferenceSourceError("unavailable", outcome.detail);
+      // Authority may have ended while the operation ran: a private lease is granted only under a live grant.
+      authorize(domain, input.principalId, repository);
+      const leased = await lease(outcome.row, outcome.stale, outcome.error);
+      if (closed || abandoned) { leased.release(); throw new ReferenceSourceError("unavailable", "Reference sources are closed."); }
+      const held = await restored(leased, outcome.row, undefined, reqSignal);
       if (closed || abandoned) { held.release(); throw new ReferenceSourceError("unavailable", "Reference sources are closed."); }
       try { authorize(domain, input.principalId, repository); } catch (error) { held.release(); throw error; }
       return held;
-    }
-    const outcome = await join(sourceKey(domain, repository.canonical, revision), { domain, principalId: input.principalId, grantId: grant!.id },
-      signal => operate(signal, { domain, principalId: input.principalId, repository, revision, grant }), input.signal);
-    if (closed || abandoned) throw new ReferenceSourceError("unavailable", "Reference sources are closed.");
-    if (outcome.kind !== "source") throw new ReferenceSourceError("unavailable", outcome.detail);
-    // Authority may have ended while the operation ran: a private lease is granted only under a live grant.
-    authorize(domain, input.principalId, repository);
-    const held = await restored(await lease(outcome.row, outcome.stale, outcome.error), outcome.row);
-    if (closed || abandoned) { held.release(); throw new ReferenceSourceError("unavailable", "Reference sources are closed."); }
-    try { authorize(domain, input.principalId, repository); } catch (error) { held.release(); throw error; }
-    return held;
+    })());
   }
 
   /**
@@ -1239,97 +1275,119 @@ export function createReferenceSources(options: {
    * Lost authority: cancel in-flight private work and withdraw private sources
    * no live grant covers any more. Readers keep bytes they already read.
    */
-  async function revoke(input: { grantIds: readonly string[]; principalIds: readonly string[] }) {
-    const principals = new Set(input.principalIds);
-    const keys = new Set<string>();
-    for (const id of input.grantIds) {
-      const owner = db.query("SELECT principal_id FROM reference_grants WHERE id = ?").get(id) as { principal_id: string } | null;
-      if (owner) principals.add(owner.principal_id);
-    }
-    for (const operation of operations.values())
-      if (operation.domain !== PUBLIC && (principals.has(operation.principalId!) || input.grantIds.includes(operation.grantId!))) {
-        keys.add(operation.key);
-        operation.controller.abort(new ReferenceSourceError("unauthorized", "Reference authority was revoked."));
+  function revoke(input: { grantIds: readonly string[]; principalIds: readonly string[] }): Promise<void> {
+    return track((async () => {
+      if (abandoned) return;
+      const principals = new Set(input.principalIds);
+      const keys = new Set<string>();
+      for (const id of input.grantIds) {
+        const owner = db.query("SELECT principal_id FROM reference_grants WHERE id = ?").get(id) as { principal_id: string } | null;
+        if (owner) principals.add(owner.principal_id);
       }
-    // A publication submitted before revocation used to be visible here at once.
-    // Wait for its receipt so even a source's first publication is withdrawn.
-    await write.settled();
-    for (const principalId of principals) {
-      const sources = db.query(`SELECT repository, revision FROM reference_sources WHERE domain = ?
-        UNION SELECT repository, revision FROM reference_roots WHERE domain = ?`)
-        .all(privateDomain(principalId), privateDomain(principalId)) as { repository: string; revision: string }[];
-      for (const source of sources) keys.add(sourceKey(privateDomain(principalId), source.repository, source.revision));
-    }
-    for (const key of keys) {
-      const [domain, repository, revision] = splitKey(key), principalId = domain.slice("private:".length);
-      let covered = false;
-      try { covered = Boolean(coveringReferenceGrant(db, { brain: options.brain, principalId, repository: referenceRepositoryFromKey(repository), now: now() })); } catch { covered = false; }
-      if (!covered) await withdraw(domain, repository, revision);
-    }
+      for (const operation of operations.values())
+        if (operation.domain !== PUBLIC && (principals.has(operation.principalId!) || input.grantIds.includes(operation.grantId!))) {
+          keys.add(operation.key);
+          operation.controller.abort(new ReferenceSourceError("unauthorized", "Reference authority was revoked."));
+        }
+      // A publication submitted before revocation used to be visible here at once.
+      // Wait for its receipt so even a source's first publication is withdrawn.
+      await write.settled();
+      if (abandoned) return;
+      for (const principalId of principals) {
+        const sources = db.query(`SELECT repository, revision FROM reference_sources WHERE domain = ?
+          UNION SELECT repository, revision FROM reference_roots WHERE domain = ?`)
+          .all(privateDomain(principalId), privateDomain(principalId)) as { repository: string; revision: string }[];
+        for (const source of sources) keys.add(sourceKey(privateDomain(principalId), source.repository, source.revision));
+      }
+      for (const key of keys) {
+        if (abandoned) return;
+        const [domain, repository, revision] = splitKey(key), principalId = domain.slice("private:".length);
+        let covered = false;
+        try { covered = Boolean(coveringReferenceGrant(db, { brain: options.brain, principalId, repository: referenceRepositoryFromKey(repository), now: now() })); } catch { covered = false; }
+        if (!covered) await withdraw(domain, repository, revision);
+      }
+    })());
   }
 
   /** Reconcile the disposable catalog with owned pool roots after a restart. */
-  async function recover(): Promise<{ released: string[]; retained: string[] }> {
-    const released: string[] = [], retained: string[] = [];
-    const records: NativePoolRecord[] = [];
-    for (let after: string | null = null; ;) {
-      const page = await pool.listPoolRecovery(after);
-      records.push(...page.records);
-      if (!page.next) break;
-      after = page.next;
-    }
-    const byId = new Map(records.map(record => [record.id, record]));
-    // Recovery never renews metadata authority. Invalidated roots stay masked
-    // and charged until an explicit request obtains a new authorized root.
-    const keep = new Set<string>();
-    for (const snapshot of db.query("SELECT * FROM reference_sources WHERE root_id IS NOT NULL").all() as SourceRow[]) {
-      const source = row(snapshot.domain, snapshot.repository, snapshot.revision);
-      if (!source?.root_id) continue;
-      // Another owner can publish or renew validation after the catalog scan.
-      // Its publication belongs to a later recovery pass, not this snapshot.
-      if (source.root_id !== snapshot.root_id) { keep.add(source.root_id); continue; }
-      const record = byId.get(source.root_id!);
-      let usableRoot = record?.purpose === "source" && record.state === "sealed";
-      if (usableRoot && isManaged(source.repository)) usableRoot = referenceAcquisitionMatches(db, source.root_id!, record!, {
-        brain: options.brain, commit: source.commit_id!, ref: source.ref,
-      });
-      if (usableRoot && source.domain !== PUBLIC) {
-        try { usableRoot = Boolean(coveringReferenceGrant(db, { brain: options.brain, principalId: source.domain.slice("private:".length), repository: repositoryLocation(source.url), now: now() })); }
-        catch { usableRoot = false; }
+  function recover(): Promise<{ released: string[]; retained: string[] }> {
+    return track((async () => {
+      const released: string[] = [], retained: string[] = [];
+      if (abandoned) return { released, retained };
+      const records: NativePoolRecord[] = [];
+      for (let after: string | null = null; ;) {
+        const page = await pool.listPoolRecovery(after);
+        if (abandoned) return { released, retained };
+        records.push(...page.records);
+        if (!page.next) break;
+        after = page.next;
       }
-      if (usableRoot) {
-        if (!validationLive(source) || source.validated_at === 0 || (isManaged(source.repository) && record!.publicationRevoked !== false)) {
-          const key = sourceKey(source.domain, source.repository, source.revision);
-          const expired = await write("sourceSuspend", source.domain, source.repository, source.revision, source.root_id, source.validated_at);
-          if (!expired) { keep.add(source.root_id!); continue; }
-          suspended.set(key, { rootId: source.root_id, validatedAt: 0 }); unsettled.add(key);
-          await hideRoot(source.root_id!);
-          unsettled.delete(key);
-          keep.add(source.root_id!);
-          continue;
+      const byId = new Map(records.map(record => [record.id, record]));
+      // Recovery never renews metadata authority. Invalidated roots stay masked
+      // and charged until an explicit request obtains a new authorized root.
+      const keep = new Set<string>();
+      for (const snapshot of db.query("SELECT * FROM reference_sources WHERE root_id IS NOT NULL").all() as SourceRow[]) {
+        if (abandoned) return { released, retained };
+        const source = row(snapshot.domain, snapshot.repository, snapshot.revision);
+        if (!source?.root_id) continue;
+        // Another owner can publish or renew validation after the catalog scan.
+        // Its publication belongs to a later recovery pass, not this snapshot.
+        if (source.root_id !== snapshot.root_id) { keep.add(source.root_id); continue; }
+        const record = byId.get(source.root_id!);
+        let usableRoot = record?.purpose === "source" && record.state === "sealed";
+        if (usableRoot && isManaged(source.repository)) usableRoot = referenceAcquisitionMatches(db, source.root_id!, record!, {
+          brain: options.brain, commit: source.commit_id!, ref: source.ref,
+        });
+        if (usableRoot && source.domain !== PUBLIC) {
+          try { usableRoot = Boolean(coveringReferenceGrant(db, { brain: options.brain, principalId: source.domain.slice("private:".length), repository: repositoryLocation(source.url), now: now() })); }
+          catch { usableRoot = false; }
         }
-        try { await pool.poolPublish(source.root_id!, sourceWrites(db).sourceView(source.domain, randomUUID()).id, source.name, undefined,
-          isManaged(source.repository) ? [source.root_id!, null] : undefined); keep.add(source.root_id!); continue; }
-        catch (error) { warn("reference source publication could not be restored", error); }
+        if (usableRoot) {
+          if (!validationLive(source) || source.validated_at === 0 || (isManaged(source.repository) && record!.publicationRevoked !== false)) {
+            const key = sourceKey(source.domain, source.repository, source.revision);
+            const expired = await write("sourceSuspend", source.domain, source.repository, source.revision, source.root_id, source.validated_at);
+            if (abandoned) return { released, retained };
+            if (!expired) { keep.add(source.root_id!); continue; }
+            suspended.set(key, { rootId: source.root_id, validatedAt: 0 }); unsettled.add(key);
+            await hideRoot(source.root_id!);
+            if (abandoned) return { released, retained };
+            unsettled.delete(key);
+            keep.add(source.root_id!);
+            continue;
+          }
+          try {
+            await pool.poolPublish(source.root_id!, sourceWrites(db).sourceView(source.domain, randomUUID()).id, source.name, undefined,
+              isManaged(source.repository) ? [source.root_id!, null] : undefined);
+            if (abandoned) return { released, retained };
+            keep.add(source.root_id!); continue;
+          }
+          catch (error) { if (abandoned) return { released, retained }; warn("reference source publication could not be restored", error); }
+        }
+        if (abandoned) return { released, retained };
+        db.query("UPDATE reference_sources SET root_id = NULL WHERE domain = ? AND repository = ? AND revision = ? AND root_id = ?").run(source.domain, source.repository, source.revision, source.root_id);
       }
-      db.query("UPDATE reference_sources SET root_id = NULL WHERE domain = ? AND repository = ? AND revision = ? AND root_id = ?").run(source.domain, source.repository, source.revision, source.root_id);
-    }
-    // Everything else this app owns goes: interrupted staging, superseded or
-    // withdrawn roots, roots the catalog lost and interrupted deletions.
-    for (const record of records) {
-      // A root a managed worktree (#2430) was snapshotted from stays: releasing it would free nothing.
-      if (record.purpose !== "source" || record.state === "reclaimed" || keep.has(record.id)) continue;
-      if (options.dependents?.(record.id)) { retained.push(record.id); continue; }
-      try { await pool.poolRelease(record.id); released.push(record.id); }
-      catch { retained.push(record.id); }
-    }
-    for (const { id } of db.query("SELECT id FROM reference_roots").all() as { id: string }[])
-      if (byId.has(id) && !keep.has(id) && !retained.includes(id)) db.query("DELETE FROM reference_roots WHERE id = ?").run(id);
-    db.query("UPDATE reference_roots SET state = 'published' WHERE state != 'superseded' AND id IN (SELECT root_id FROM reference_sources WHERE root_id IS NOT NULL)").run();
-    db.query("DELETE FROM reference_sources WHERE root_id IS NULL").run();
-    // A root kept only for a worktree is never left where a bound view reaches it.
-    for (const id of retained) await hideRoot(id).catch(error => warn("retained reference root stays in its view until the next bind hides it", error));
-    return { released, retained };
+      // Everything else this app owns goes: interrupted staging, superseded or
+      // withdrawn roots, roots the catalog lost and interrupted deletions.
+      for (const record of records) {
+        if (abandoned) return { released, retained };
+        // A root a managed worktree (#2430) was snapshotted from stays: releasing it would free nothing.
+        if (record.purpose !== "source" || record.state === "reclaimed" || keep.has(record.id)) continue;
+        if (options.dependents?.(record.id)) { retained.push(record.id); continue; }
+        try { await pool.poolRelease(record.id); if (abandoned) return { released, retained }; released.push(record.id); }
+        catch { if (abandoned) return { released, retained }; retained.push(record.id); }
+      }
+      if (abandoned) return { released, retained };
+      for (const { id } of db.query("SELECT id FROM reference_roots").all() as { id: string }[])
+        if (byId.has(id) && !keep.has(id) && !retained.includes(id)) db.query("DELETE FROM reference_roots WHERE id = ?").run(id);
+      db.query("UPDATE reference_roots SET state = 'published' WHERE state != 'superseded' AND id IN (SELECT root_id FROM reference_sources WHERE root_id IS NOT NULL)").run();
+      db.query("DELETE FROM reference_sources WHERE root_id IS NULL").run();
+      // A root kept only for a worktree is never left where a bound view reaches it.
+      for (const id of retained) {
+        if (abandoned) return { released, retained };
+        await hideRoot(id).catch(error => { if (!abandoned) warn("retained reference root stays in its view until the next bind hides it", error); });
+      }
+      return { released, retained };
+    })());
   }
 
   return {
@@ -1401,10 +1459,7 @@ export function createReferenceSources(options: {
         }
         throw new ReferenceSourceError("unavailable", "The reference views could not be settled for this bind; they are not bound this turn.");
       })();
-      const tracked = work.catch(() => {});
-      binds.add(tracked);
-      void tracked.finally(() => { binds.delete(tracked); });
-      return work;
+      return track(work);
     },
     /** Operations admitted or waiting, for status reporting; private keys are not disclosed. */
     activity(): { active: number; waiting: number } { return { active, waiting: queue.length }; },
@@ -1421,8 +1476,7 @@ export function createReferenceSources(options: {
           ...revalidations.values(),
           ...withdrawals.values(),
           ...exposing.values(),
-          ...settles,
-          ...binds,
+          ...tasks,
         ].filter(promise => !waited.has(promise));
         if (pending.length === 0 || signal?.aborted) break;
         for (const promise of pending) waited.add(promise);

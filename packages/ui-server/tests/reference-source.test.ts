@@ -873,5 +873,77 @@ describe("review regressions", () => {
       expect(bindError, "BINDABLE_REJECTED_AFTER_POOL_VIEW_CLOSE").not.toBeNull();
       expect(warnings, "NO_LATE_SOURCE_OPEN_VIEW_WRITE_AFTER_CLOSE").toEqual([]);
     }
+
+    // 8. Stalled poolCreate rejecting with capacity past grace expiry never runs evictOne/sourceStage on closed DB.
+    {
+      const localDb = createUiDb(":memory:");
+      const penelope = createPrincipal(localDb, { authMethod: "password", label: "Penelope", ttlSeconds: 30 * DAY });
+      const { transport } = scripted();
+      const pool = referencePoolDouble(join(root, "pool-close-capacity"));
+      const createGate = Promise.withResolvers<void>();
+      let enteredCreate = false;
+      const realCreate = pool.poolCreate;
+      pool.poolCreate = async (...args) => {
+        enteredCreate = true;
+        await createGate.promise;
+        return realCreate(...args);
+      };
+      const sources = createReferenceSources({ db: localDb, pool, transport, brain: BRAIN, credentials: {}, log, now: () => clock });
+      const req = sources.request({ principalId: penelope.id, repository: PUBLIC, revision: "main" }).catch(() => {});
+      await until(() => enteredCreate);
+
+      const grace = new AbortController();
+      const closing = sources.close(grace.signal);
+      await drain();
+      grace.abort(new Error("grace elapsed"));
+      await closing;
+      localDb.close();
+
+      createGate.reject(Object.assign(new Error("no room"), { code: "capacity" }));
+      await req;
+      await drain();
+      await drain();
+      expect(warnings, "NO_LATE_CAPACITY_EVICTION_AFTER_CLOSE").toEqual([]);
+    }
+
+    // 9. In-flight revoke() stops cleanly on abandoned without querying a closed DB past grace expiry.
+    {
+      const localDb = createUiDb(":memory:");
+      const penelope = createPrincipal(localDb, { authMethod: "password", label: "Penelope", ttlSeconds: 30 * DAY });
+      const telemachus = createPrincipal(localDb, { authMethod: "delegated", label: "Telemachus", createdBy: penelope.id, ttlSeconds: 7 * DAY });
+      const grantRecord = createReferenceGrant(localDb, { brain: BRAIN, principalId: telemachus.id, repositoryPrefix: "https://github.com/odysseus", credential: "BRAIN_UI_SYNC_GITHUB_TOKEN", createdBy: penelope.id, now: Date.now() });
+      const { transport } = scripted();
+      const pool = referencePoolDouble(join(root, "pool-close-revoke"));
+      const sources = createReferenceSources({ db: localDb, pool, transport, brain: BRAIN, credentials: { BRAIN_UI_SYNC_GITHUB_TOKEN: TOKEN }, log, now: () => clock });
+      const firstLease = await sources.request({ principalId: telemachus.id, repository: PRIVATE, revision: "main" });
+      firstLease.release();
+
+      const unpublishGate = deferred();
+      let enteredUnpublish = false;
+      const realUnpublish = pool.poolUnpublish;
+      pool.poolUnpublish = async (...args) => {
+        enteredUnpublish = true;
+        await unpublishGate.promise;
+        return realUnpublish(...args);
+      };
+
+      revokeReferenceGrant(localDb, { brain: BRAIN, principalId: telemachus.id, id: grantRecord.id, now: Date.now() });
+      let revokeError: unknown = null;
+      const revoking = sources.revoke({ grantIds: [grantRecord.id], principalIds: [telemachus.id] }).catch(err => { revokeError = err; });
+      await until(() => enteredUnpublish);
+
+      const grace = new AbortController();
+      const closing = sources.close(grace.signal);
+      await drain();
+      grace.abort(new Error("grace elapsed"));
+      await closing;
+      localDb.close();
+
+      unpublishGate.resolve();
+      await revoking;
+      await drain();
+      expect(revokeError, "REVOKE_EXITS_CLEANLY_ON_ABANDONED").toBeNull();
+      expect(warnings, "NO_LATE_REVOKE_WARNING_AFTER_ABANDONED_CLOSE").toEqual([]);
+    }
   });
 });

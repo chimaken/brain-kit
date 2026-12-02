@@ -1666,3 +1666,40 @@ test("close(signal) does not spin when managedRequest awaits pendingRecording af
     await f.close();
   }
 });
+
+test("close(signal) rejects managedRequest stalled in initial pendingRecording without touching closed DB (#5129)", async () => {
+  const f = await fixture();
+  const entryStall = Promise.withResolvers<void>();
+  const entryEntered = Promise.withResolvers<void>();
+  let entryError: unknown = null;
+  try {
+    const req = f.sources.request({
+      principalId: f.owner.id,
+      repository,
+      revision: "main",
+      acquisition: {
+        turnId: "odysseus-close-entry-pending",
+        egress: f.egress,
+        current: () => true,
+        pendingRecording: () => {
+          entryEntered.resolve();
+          return [entryStall.promise];
+        },
+      },
+    }).then(lease => { lease.release(); }, err => { entryError = err; });
+
+    await entryEntered.promise;
+    const grace = new AbortController();
+    const timer = setTimeout(() => grace.abort(new Error("grace elapsed")), 25);
+    await f.sources.close(grace.signal);
+    clearTimeout(timer);
+    // Close DB via fixture teardown path before releasing stalled initial pendingRecording.
+    f.db.close();
+    entryStall.resolve();
+    await req;
+    expect(entryError, "MANAGED_REQUEST_REJECTS_CLOSED_BEFORE_DB_ACCESS").toMatchObject({ code: "unavailable" });
+  } finally {
+    entryStall.resolve();
+    await f.close().catch(() => {});
+  }
+});
