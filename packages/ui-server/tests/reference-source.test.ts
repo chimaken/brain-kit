@@ -1028,5 +1028,77 @@ describe("review regressions", () => {
       expect(restoreError, "PUBLIC_RESTORE_REJECTS_CLOSED").toMatchObject({ code: "unavailable" });
       expect(warnings, "NO_LATE_PUBLIC_RESTORE_WARNING").toEqual([]);
     }
+
+    // 11. Stalled fetch resolving past grace expiry never invokes transport.checkout() on an abandoned root.
+    {
+      const localDb = createUiDb(":memory:");
+      const penelope = createPrincipal(localDb, { authMethod: "password", label: "Penelope", ttlSeconds: 30 * DAY });
+      const { transport } = scripted();
+      const pool = referencePoolDouble(join(root, "pool-close-fetch-checkout"));
+      const fetchGate = deferred();
+      let enteredFetch = false;
+      let lateCheckouts = 0;
+      const baseFetch = transport.fetch, baseCheckout = transport.checkout;
+      transport.fetch = async (input) => {
+        enteredFetch = true;
+        await fetchGate.promise;
+        return baseFetch(input);
+      };
+      const sources = createReferenceSources({ db: localDb, pool, transport, brain: BRAIN, credentials: {}, log, now: () => clock });
+      const req = sources.request({ principalId: penelope.id, repository: PUBLIC, revision: "main" }).catch(() => {});
+      await until(() => enteredFetch);
+
+      const grace = new AbortController();
+      const closing = sources.close(grace.signal);
+      await drain();
+      grace.abort(new Error("grace elapsed"));
+      await closing;
+      transport.checkout = async (input) => { lateCheckouts++; return baseCheckout(input); };
+      const late = spyLateAccess(localDb, pool);
+      localDb.close();
+
+      fetchGate.resolve();
+      await req;
+      await drain();
+      expect(lateCheckouts, "NO_LATE_CHECKOUT_AFTER_ABANDONED_FETCH").toBe(0);
+      expect(late(), "NO_LATE_DB_OR_POOL_AFTER_ABANDONED_FETCH").toEqual({ lateDbQueries: 0, latePoolCalls: 0 });
+    }
+
+    // 12. Stalled nativeRoot() pagination in settleView() stops after close(signal) abandons instead of fetching page.next.
+    {
+      const localDb = createUiDb(":memory:");
+      const penelope = createPrincipal(localDb, { authMethod: "password", label: "Penelope", ttlSeconds: 30 * DAY });
+      const { transport } = scripted();
+      const pool = referencePoolDouble(join(root, "pool-close-native-root"));
+      const sources = createReferenceSources({ db: localDb, pool, transport, brain: BRAIN, credentials: {}, log, now: () => clock });
+      // Seed an orphan staging row in reference_roots so settleView() calls nativeRoot() -> pool.listPoolRecovery().
+      localDb.query("INSERT INTO reference_roots (id, domain, repository, revision, state, created_at) VALUES (?, 'public', ?, 'main', 'staging', ?)").run("orphan-staging-root", PUBLIC, clock);
+
+      const pageGate = deferred();
+      let pageCalls = 0;
+      pool.listPoolRecovery = async (after) => {
+        pageCalls++;
+        if (after === null) {
+          await pageGate.promise;
+          return { records: [], next: "page-2" };
+        }
+        return { records: [], next: null };
+      };
+      const binding = sources.bindable(penelope.id).catch(() => {});
+      await until(() => pageCalls === 1);
+
+      const grace = new AbortController();
+      const closing = sources.close(grace.signal);
+      await drain();
+      grace.abort(new Error("grace elapsed"));
+      await closing;
+      localDb.close();
+
+      pageGate.resolve();
+      await binding;
+      await drain();
+      await drain();
+      expect(pageCalls, "NO_LATE_LIST_POOL_RECOVERY_PAGINATION_AFTER_ABANDONED_CLOSE").toBe(1);
+    }
   });
 });

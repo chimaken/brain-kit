@@ -224,11 +224,32 @@ export function createReferenceSources(options: {
   }
   async function nativeRoot(id: string): Promise<NativePoolRecord | undefined> {
     for (let after: string | null = null; ;) {
+      if (abandoned) return undefined;
       const page = await pool.listPoolRecovery(after);
+      if (abandoned) return undefined;
       const record = page.records.find(record => record.id === id);
       if (record || !page.next) return record;
       after = page.next;
     }
+  }
+  /**
+   * Guard a turn's pendingRecording generator against shutdown abandonment:
+   * never invoke it or resume past a yield after close(signal) marks abandoned (#5129).
+   */
+  function guardPendingRecording(
+    pendingRecording?: (signal?: AbortSignal) => Iterable<Promise<void>>,
+  ): ((signal?: AbortSignal) => Iterable<Promise<void>>) | undefined {
+    if (!pendingRecording) return undefined;
+    return function* (signal?: AbortSignal) {
+      if (abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
+      const iterator = pendingRecording(signal)[Symbol.iterator]();
+      for (;;) {
+        if (abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
+        const step = iterator.next();
+        if (step.done) return;
+        yield step.value;
+      }
+    };
   }
   /** One change at a time to a source's exposure: suspension, restoration, withdrawal and publication. */
   const exposing = new Map<string, Promise<unknown>>();
@@ -635,7 +656,9 @@ export function createReferenceSources(options: {
     if (abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
     const previousRoot = input.previous?.root_id ?? null;
     function* recheck() {
+      if (abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
       yield* input.managed?.context.pendingRecording?.(signal) ?? [];
+      if (abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
       signal.throwIfAborted();
       input.managed?.assertCurrent();
       if (domain !== PUBLIC && (!input.grant || !isLiveReferenceGrant(db, input.grant.id, now()))) authorize(domain, input.principalId, repository);
@@ -648,14 +671,19 @@ export function createReferenceSources(options: {
         throw new ReferenceSourceError("unavailable", "The native keeper cannot guarantee permanent source withdrawal.");
       const { commit } = input.managed ? await input.managed.access.fetch(record.path!)
         : await transport.fetch({ repository, ref: input.ref, token: input.credential, root: record.path!, signal });
+      if (abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
+      signal.throwIfAborted();
       if (commit !== input.expectedCommit) throw new ReferenceTransportError("unavailable", "The reference moved after resolution; request it again.");
       await transport.checkout({ root: record.path!, commit, signal });
+      if (abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
       signal.throwIfAborted();
       for (const pending of recheck()) await pending;
       const tree = input.managed ? await transport.tree?.({ root: record.path!, commit, signal }) : undefined;
+      if (abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
       if (input.managed && !tree) throw new ReferenceSourceError("unavailable", "Managed source tree inspection is unavailable.");
       for (const pending of recheck()) await pending;
       const sealed = await pool.poolSeal(staging.id, signal);
+      if (abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
       const sealedRoot = sealed.root ? { ...sealed.root } : null;
       if (input.managed && (sealed.id !== staging.id || sealed.state !== "sealed" || sealed.purpose !== "source" || !sealed.root))
         throw new ReferenceSourceError("unavailable", "Managed source has no verified sealed root identity.");
@@ -732,7 +760,7 @@ export function createReferenceSources(options: {
 
   /** No cross-turn joining: every managed request opens and pays for its own live authority check. */
   async function managedRequest(input: { principalId: string; acquisition?: ReferenceAcquisitionContext; signal?: AbortSignal }, repository: ReferenceRepository, revision: string): Promise<ReferenceSourceLease> {
-    const context = input.acquisition;
+    const context = input.acquisition ? { ...input.acquisition, pendingRecording: guardPendingRecording(input.acquisition.pendingRecording) } : undefined;
     const entrySignal = input.signal ? AbortSignal.any([input.signal, closingController.signal]) : closingController.signal;
     try { for (const pending of context?.pendingRecording?.(entrySignal) ?? []) await pending; }
     catch (error) {
@@ -817,7 +845,9 @@ export function createReferenceSources(options: {
           assertTurn(); currentAccess.assertCurrent();
         };
         const settledCurrent = function* () {
+          if (abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
           yield* context.pendingRecording?.(signal) ?? [];
+          if (abandoned) throw new ReferenceSourceError("cancelled", "Server shutting down.");
           assertCurrent();
         };
         for (const pending of settledCurrent()) await pending;
