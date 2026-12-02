@@ -538,6 +538,8 @@ export function createReferenceSources(options: {
     const key = sourceKey(domain, repository, revision);
     const stamp = sourceStamp(row(domain, repository, revision));
     const fenced = captured ? Promise.resolve(captured) : fenceSource(key);
+    // Attach a no-op rejection observer before queueing behind exposing so a fenced write rejection while queued never fires unhandledRejection (#5129).
+    fenced.catch(() => {});
     // Fence before any await, even when the first publication has no catalog
     // row yet. A later acquisition waits for this withdrawal to finish.
     withdrawn.set(key, stamp);
@@ -1231,7 +1233,11 @@ export function createReferenceSources(options: {
    * never pick the source while it is being published again.
    */
   async function restored(held: ReferenceSourceLease, source: SourceRow, assertCurrent?: () => void, signal?: AbortSignal): Promise<ReferenceSourceLease> {
-    try { await restore(source, assertCurrent, signal); return held; } catch (error) { held.release(); throw error; }
+    try {
+      await restore(source, assertCurrent, signal);
+      if (closed || abandoned) throw new ReferenceSourceError("unavailable", "Reference sources are closed.");
+      return held;
+    } catch (error) { held.release(); throw error; }
   }
   /**
    * Publish a source a validated request returned, if it was suspended. Under
@@ -1239,10 +1245,11 @@ export function createReferenceSources(options: {
    * outlived it meanwhile.
    */
   async function restore(source: SourceRow, assertCurrent?: () => void, signal?: AbortSignal) {
+    if (closed || abandoned) throw new ReferenceSourceError("unavailable", "Reference sources are closed.");
     const key = sourceKey(source.domain, source.repository, source.revision);
-    if (abandoned || !suspended.has(key)) return;
+    if (!suspended.has(key)) return;
     await exclusive(key, async () => {
-      if (abandoned) return;
+      if (closed || abandoned) throw new ReferenceSourceError("unavailable", "Reference sources are closed.");
       assertCurrent?.();
       if (!suspended.has(key)) return;
       const current = row(source.domain, source.repository, source.revision);
@@ -1252,11 +1259,11 @@ export function createReferenceSources(options: {
       // Until the pool confirms, the exposure is unknown: a failure leaves it for the next bind to take out again.
       unsettled.add(key); hiddenRoots.delete(current.root_id);
       const view = await viewFor(current.domain);
-      if (abandoned) return;
+      if (closed || abandoned) throw new ReferenceSourceError("unavailable", "Reference sources are closed.");
       assertCurrent?.();
       try {
         await pool.poolPublish(current.root_id, view.id, current.name, signal);
-        if (abandoned) return;
+        if (closed || abandoned) throw new ReferenceSourceError("unavailable", "Reference sources are closed.");
         assertCurrent?.();
       } catch (error) {
         if (abandoned) throw error;

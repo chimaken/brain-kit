@@ -945,5 +945,53 @@ describe("review regressions", () => {
       expect(revokeError, "REVOKE_EXITS_CLEANLY_ON_ABANDONED").toBeNull();
       expect(warnings, "NO_LATE_REVOKE_WARNING_AFTER_ABANDONED_CLOSE").toEqual([]);
     }
+
+    // 10. Public request() restoring a suspended source rejects & releases its lease if close(signal) runs during restore().
+    {
+      const localDb = createUiDb(":memory:");
+      const penelope = createPrincipal(localDb, { authMethod: "password", label: "Penelope", ttlSeconds: 30 * DAY });
+      const { transport } = scripted();
+      const pool = referencePoolDouble(join(root, "pool-close-public-restore"));
+      const baseResolve = transport.resolve;
+      let failResolve = false;
+      transport.resolve = async (input) => failResolve ? { ok: false, reason: "unavailable", detail: "storm" } : baseResolve(input);
+      const sources = createReferenceSources({ db: localDb, pool, transport, brain: BRAIN, credentials: {}, log, now: () => clock, limits: { validationMs: 60_000, refreshMs: 30_000 } });
+      const firstLease = await sources.request({ principalId: penelope.id, repository: PUBLIC, revision: "main" });
+      firstLease.release();
+
+      // Suspend the public source via a failed bind revalidation.
+      clock += 45_000;
+      failResolve = true;
+      await sources.bindable(penelope.id);
+      failResolve = false;
+
+      // Now request the public source again so operate() validates the same commit and restored() calls poolPublish().
+      const restoreGate = deferred();
+      let enteredRestorePublish = false;
+      const realPublish = pool.poolPublish;
+      pool.poolPublish = async (...args) => {
+        enteredRestorePublish = true;
+        await restoreGate.promise;
+        return realPublish(...args);
+      };
+      let restoreResult: unknown = "pending";
+      let restoreError: unknown = null;
+      const req = sources.request({ principalId: penelope.id, repository: PUBLIC, revision: "main" })
+        .then(l => { restoreResult = l; l.release(); }, err => { restoreError = err; });
+      await until(() => enteredRestorePublish);
+
+      const grace = new AbortController();
+      const closing = sources.close(grace.signal);
+      await drain();
+      grace.abort(new Error("grace elapsed"));
+      await closing;
+      localDb.close();
+
+      restoreGate.resolve();
+      await req;
+      expect(restoreResult, "PUBLIC_RESTORE_DOES_NOT_RETURN_LEASE_ON_CLOSED_SERVICE").toBe("pending");
+      expect(restoreError, "PUBLIC_RESTORE_REJECTS_CLOSED").toMatchObject({ code: "unavailable" });
+      expect(warnings, "NO_LATE_PUBLIC_RESTORE_WARNING").toEqual([]);
+    }
   });
 });
