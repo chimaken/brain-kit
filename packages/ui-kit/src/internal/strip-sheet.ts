@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type RefObject } from "react";
 import type { useRoving } from "./roving.js";
 
 type Roving = Pick<ReturnType<typeof useRoving>, "stop" | "onItemFocus">;
@@ -67,7 +67,7 @@ export function useStripSheet({ group, item }: { group: RefObject<HTMLElement | 
  * removed takes focus to <body>, so while focus was in the group its stop
  * takes it back; and the roving stop is an index, so after every render it is
  * re-anchored on the focused item. Call it where the strip declared these two
- * effects; set `inGroup` from the group's focus handlers.
+ * effects; spread the returned focus handlers onto the group element.
  */
 export function useStripFocus({ group, item, drawn, sheet, roving }: { group: RefObject<HTMLElement | null>; item: string; drawn: string; sheet: OpenSheet | null; roving: Roving }) {
   const inGroup = useRef(false);
@@ -82,5 +82,18 @@ export function useStripFocus({ group, item, drawn, sheet, roving }: { group: Re
     const at = [...here.querySelectorAll<HTMLElement>(item)].indexOf(active);
     if (at !== -1 && at !== roving.stop) roving.onItemFocus(at);
   });
-  return inGroup;
+  return {
+    onFocus: () => {
+      inGroup.current = true;
+    },
+    onBlur: (e: FocusEvent<HTMLElement>) => {
+      if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+      // A removed item can blur on its way out; that is the case the
+      // effect above repairs, so it does not count as focus leaving.
+      const from = e.target;
+      queueMicrotask(() => {
+        if (from.isConnected) inGroup.current = false;
+      });
+    },
+  };
 }

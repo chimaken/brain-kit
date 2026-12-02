@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, ReactNode, Ref, RefObject } from "react";
 
+import { assignRef } from "../internal/assign-ref.js";
 import { Icon, type IconName } from "../primitives/Icon.js";
 import { accent, color, font, token, z } from "../tokens.js";
 import { DiscButton } from "./DiscButton.js";
@@ -144,8 +145,7 @@ export function ChatPolicyPanel(p: ChatPolicyPanelProps) {
   const heading = useRef<HTMLHeadingElement | null>(null);
   const setHeading = (node: HTMLHeadingElement | null) => {
     heading.current = node;
-    if (typeof p.headingRef === "function") p.headingRef(node);
-    else if (p.headingRef) (p.headingRef as { current: HTMLHeadingElement | null }).current = node;
+    assignRef(p.headingRef, node);
   };
   const glyph = CHAT_POLICY_GLYPH[p.state];
   const amber = p.state === "review" || p.state === "recording" || p.state === "restricted";
