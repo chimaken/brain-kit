@@ -8,13 +8,12 @@
  */
 import type { Database } from "bun:sqlite";
 
-import type { WriteProcedures } from "../db/write-worker.js";
 import { exposureWriters } from "./exposure-writers.js";
 import type { ProviderExposure } from "./governance-policy.js";
 
 export const url = import.meta.url;
 
-export function setup(db: Database): WriteProcedures {
+export function setup(db: Database) {
   const exposures = exposureWriters(db);
   return {
     recordPolicy(turnId: string, origin: string, profile: string, hash: string | null, source: string, policy: string, errors: string, at: number) {

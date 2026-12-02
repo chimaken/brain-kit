@@ -105,10 +105,10 @@ async function workerBindingFixture(stall?: (name: string, args: unknown[]) => P
   const catalogWriter: SqliteWriter = !stall ? writer : { offloop: writer.offloop, idle: () => writer.idle(), close: () => writer.close(),
     channel(module, options, revive) {
       const real = writer.channel(module, options, revive);
-      return { ...real, call: (name: string, ...args: unknown[]) => {
+      return { ...real, call(name, ...args) {
         const held = stall(name, args);
         return held ? held.then(() => real.call(name, ...args)) : real.call(name, ...args);
-      } } as typeof real;
+      } };
     } };
   const store = createActivityStore(db, { writer: "odysseus" });
   const created = createSessionCatalog(() => db, undefined, undefined, { writer: catalogWriter, governance: writes, pricing: { resolve: () => null }, store });

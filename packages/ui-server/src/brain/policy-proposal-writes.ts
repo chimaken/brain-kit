@@ -6,7 +6,6 @@
 import type { PolicyChangeReview } from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { Database } from "bun:sqlite";
 
-import type { WriteProcedures } from "../db/write-worker.js";
 
 export const url = import.meta.url;
 
@@ -14,7 +13,7 @@ export function bindPolicyProposals(db: Database, turnId: string, sessionId: str
   db.query("UPDATE policy_proposals SET session_id = ? WHERE turn_id = ? AND session_id IS NULL").run(sessionId, turnId);
 }
 
-export function setup(db: Database): WriteProcedures {
+export function setup(db: Database) {
   return {
     bind: (turnId: string, sessionId: string) => bindPolicyProposals(db, turnId, sessionId),
     insert(requestId: string, turnId: string, principalId: string, sessionId: string | null, inputHash: string, review: PolicyChangeReview, at: number) {

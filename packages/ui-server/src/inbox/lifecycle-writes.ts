@@ -1,7 +1,7 @@
 /** Recovery, store mutations and cleanup commits on the hosted write queue. */
 import type { Database } from "bun:sqlite";
 import type { InboxQueueItem } from "@schlessera/brain-ui-sdk/protocol";
-import { procedureCaller, type WriteProcedures } from "../db/write-worker.js";
+import { procedureCaller } from "../db/write-worker.js";
 import { inboxWriter } from "./write-runtime.js";
 import { createInboxStore, type InboxMutation } from "./store.js";
 import { reconcileInboxBudgets } from "./budget.js";
@@ -10,7 +10,7 @@ import { assertInboxRecoveryReady } from "./recovery-gate.js";
 import { inboxRunIsLive, inboxThreadAwaitingSettlement } from "./lifetime.js";
 
 export const url = import.meta.url;
-export function setup(db: Database): WriteProcedures {
+export function setup(db: Database) {
   let at = 0;
   const now = () => at, store = createInboxStore(db, { now });
   const HEARTBEAT_NAME = "inbox-drain";

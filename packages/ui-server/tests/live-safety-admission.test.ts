@@ -504,7 +504,7 @@ test("FULL writer pending input restricts every facade before reservation commit
     const prepared = await f.writes.safetyPrepareReview(body, actor);
     expect(prepared.stage).toBe("prepared");
     const channel = f.writer.channel(probe, { table: "live_hold" }); await channel.ready;
-    expect(await channel.call<number>("level")).toBe(2);
+    expect(await channel.call("level")).toBe(2);
     const entered = new Int32Array(new SharedArrayBuffer(4)), held = channel.call("slow", "Ithaca", 200, entered);
     const waiting = Atomics.waitAsync(entered, 0, 0, 5000); if (waiting.async) await waiting.value;
     expect(Atomics.load(entered, 0)).toBe(1);
@@ -713,7 +713,7 @@ for (const failStore of [false, true]) for (const change of ["healthy", "remove"
     let trust = "0", principalCurrent = true;
     const grants = createSettingsWrites(f.db, f.writer);
     const flush = f.writer.channel(probe, { table: "approval_flush" }); await flush.ready;
-    expect(await flush.call<number>("level")).toBe(2);
+    expect(await flush.call("level")).toBe(2);
     let pendingCard: import("../src/ws/turns").PendingApproval | undefined;
     const origin = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch() { reached++; return new Response("Ithaca"); } });
     const backend = makeFakeBackend({ id: "claude", async startTurn(req) {

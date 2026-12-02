@@ -1,6 +1,6 @@
 /** Composer mutations share one FIFO channel; reads stay on the app connection. */
 import type { Database } from "bun:sqlite";
-import { procedureCaller, trackedCaller, type SqliteWriter, type WireError } from "../db/write-worker.js";
+import { procedureCaller, registerWireErrors, trackedCaller, type SqliteWriter } from "../db/write-worker.js";
 import { DraftAuthError, DraftError } from "./errors.js";
 import { createDraftStore, DRAFT_WRITE_METHODS, type AwaitableDraftStore, type DraftStoreOptions, type DraftWrite } from "./store.js";
 
@@ -15,11 +15,10 @@ export function setup(db: Database, options: { limits?: DraftStoreOptions["limit
     },
   };
 }
-function revive(error: WireError): Error | undefined {
-  if (error.name === "DraftError") return new DraftError(error.fields.status as DraftError["status"], JSON.parse(error.fields.bodyJson as string));
-  if (error.name === "DraftAuthError") return new DraftAuthError();
-  return undefined;
-}
+registerWireErrors({
+  DraftError: error => new DraftError(error.fields.status as DraftError["status"], JSON.parse(error.fields.bodyJson as string)),
+  DraftAuthError: () => new DraftAuthError(),
+});
 export function createDraftWrites(db: Database, options: DraftStoreOptions, writer: SqliteWriter): AwaitableDraftStore {
   const reads = createDraftStore(db, options);
   // A refused mutation must not poison later reads. FIFO means the last
@@ -27,7 +26,7 @@ export function createDraftWrites(db: Database, options: DraftStoreOptions, writ
   const writes = trackedCaller(procedureCaller(db, { url, setup }, {
     limits: options.limits,
     ...(options.attachmentPoolBytes !== undefined ? { attachmentPoolBytes: options.attachmentPoolBytes } : {}),
-  }, writer, revive));
+  }, writer));
   const forwarded = Object.fromEntries(DRAFT_WRITE_METHODS.map(method =>
     [method, (...args: unknown[]) => writes.call("write", method, args, options.now?.())])) as Pick<AwaitableDraftStore, DraftWrite>;
   return {

@@ -270,7 +270,7 @@ export async function launchPiWorker(request: PiWorkerLaunchRequest): Promise<La
     const cleanupErrors: unknown[] = [];
     const attempt = async (cleanup: () => unknown | Promise<unknown>): Promise<boolean> => { try { await cleanup(); return true; } catch (failure) { cleanupErrors.push(failure); return false; } };
     if (launchedChild) {
-      await attempt(() => launchedChild!.kill("SIGKILL"));
+      await attempt(() => (launchedChild!.killAsync ? launchedChild!.killAsync("SIGKILL") : launchedChild!.kill("SIGKILL")));
       await attempt(() => launchedChild!.exited);
       // Nothing reads its stdio yet: close the server's ends, then wait out Bun's duplicates (#2863).
       await attempt(() => { launchedChild!.stdin.end(); launchedChild!.stdout.destroy(); launchedChild!.stderr.destroy(); return launchedChild!.released(); });

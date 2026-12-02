@@ -36,6 +36,8 @@ export function inboxSnoozeUntil(at: number, stakes: number, version: number, ti
   throw new Error("Cannot resolve the snooze calendar time");
 }
 
+type ResolveProcedures = ReturnType<typeof import("./resolve-writes.js").setup>;
+
 /** Internal engine wiring must derive a fresh envelope from server authority.
  * Checkpoint facts, stored effects and client data cannot supply that envelope. */
 export function createInboxResolverCore(db: Database, deps: {
@@ -43,10 +45,10 @@ export function createInboxResolverCore(db: Database, deps: {
   now?: () => number;
   timeZone?: string;
   applyHygiene?: (principalId: string, request: ClientInboxResolve) => Promise<{ replay: boolean; followUpId: string | undefined }>;
-}, writes: (timeZone: string) => ProcedureCall) {
+}, writes: (timeZone: string) => ProcedureCall<ResolveProcedures>) {
   const now = deps.now ?? Date.now, timeZone = deps.timeZone ?? "UTC", store = createInboxStore(db, { now });
-  let calls: ProcedureCall | undefined;
-  const write: ProcedureCall = (name, ...args) => (calls ??= writes(timeZone))(name, ...args);
+  let calls: ProcedureCall<ResolveProcedures> | undefined;
+  const write: ProcedureCall<ResolveProcedures> = (name, ...args) => (calls ??= writes(timeZone))(name, ...args);
   new Intl.DateTimeFormat("en-US", { timeZone }).format(now());
   function authorized(principalId: string, itemId: string) {
     const principal = resolvePrincipal(db, principalId);
@@ -90,7 +92,7 @@ export function createInboxResolverCore(db: Database, deps: {
     inspect,
     async resolveAsync(principalId: string, request: ClientInboxResolve, expectedVersion?: number) {
       const msg = clientInboxResolveSchema.parse(request), { effect, thread } = inspect(principalId, msg);
-      if (effect.kind !== "hygiene") return write<{ replay: boolean; followUpId: string | undefined }>(
+      if (effect.kind !== "hygiene") return write(
         "resolve", principalId, msg, expectedVersion, now(), thread.id, deps.allowedOperations(principalId, thread), JSON.stringify(effect));
       if (!deps.applyHygiene) throw new Error("Hygiene resolution is unavailable");
       return deps.applyHygiene(principalId, msg);
@@ -133,7 +135,7 @@ export function createInboxResolverCore(db: Database, deps: {
     },
     snoozeAsync(principalId: string, itemId: string, expectedVersion?: number) {
       const { thread } = authorized(principalId, itemId);
-      return write<{ replay: boolean; followUpId: string | undefined }>(
+      return write(
         "snooze", principalId, itemId, expectedVersion, now(), thread.id, deps.allowedOperations(principalId, thread));
     },
     snooze(principalId: string, itemId: string, expectedVersion?: number) {

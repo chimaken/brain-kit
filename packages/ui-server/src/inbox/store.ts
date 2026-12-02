@@ -1,4 +1,5 @@
 import { Database } from "bun:sqlite";
+import { readSnapshot } from "../db/write-worker.js";
 import type {
   HygieneAction,
   InboxOption,
@@ -593,7 +594,7 @@ export class InboxStore {
   } {
     // Read-only preparation. The next already-admitted model-bearing use owns
     // compaction; this store never starts a standalone inference run.
-    return this.db.transaction(() => {
+    return readSnapshot(this.db, () => {
       const row = this.threadRow(threadId);
       if (row.deleted_at !== null) throw new Error("Thread is removed");
       const history = this.checkpoints(threadId);
@@ -628,7 +629,7 @@ export class InboxStore {
         facts,
         checkpoints: history,
       };
-    })();
+    });
   }
 
   /** All composed item/claim/checkpoint/resolution/reservation writes share one immediate transaction. */
@@ -1025,7 +1026,7 @@ export class InboxStore {
         .get() as { cursor: number };
       return { threads, items, highWaterSeq, cursor };
     };
-    return this.db.transaction(read)();
+    return readSnapshot(this.db, read);
   }
   changesSince(cursor: number, limit = 500): InboxChange[] {
     assertTime(cursor);
@@ -1079,14 +1080,14 @@ export class InboxStore {
   }
   /** Complete operational export, including tombstones/history. U13 owns restore/backup. */
   exportState(): Record<(typeof TABLES)[number], Record<string, unknown>[]> {
-    return this.db.transaction(() =>
+    return readSnapshot(this.db, () =>
       Object.fromEntries(
         TABLES.map((table) => [
           table,
           this.db.query(`SELECT * FROM ${table} ORDER BY rowid`).all(),
         ])
       )
-    )() as Record<(typeof TABLES)[number], Record<string, unknown>[]>;
+    ) as Record<(typeof TABLES)[number], Record<string, unknown>[]>;
   }
 }
 

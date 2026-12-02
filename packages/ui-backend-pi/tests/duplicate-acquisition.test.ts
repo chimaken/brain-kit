@@ -71,8 +71,9 @@ for (const refused of [false, true]) test.skipIf(!native)(`a concurrent duplicat
     const record: Launched = { root: child.turnTemp?.root, exited: child.exited, hasExited: false, kills: 0, closes: 0, releases: 0, released: 0, prompts: 0, refuseClose: false };
     void child.exited.then(() => { record.hasExited = true; });
     workers.push(record);
-    const kill = child.kill.bind(child), release = child.released.bind(child), turnTemp = child.turnTemp;
+    const kill = child.kill.bind(child), killAsync = child.killAsync?.bind(child), release = child.released.bind(child), turnTemp = child.turnTemp;
     child.kill = signal => { record.kills++; return kill(signal); };
+    if (killAsync) child.killAsync = signal => { record.kills++; return killAsync(signal); };
     child.released = async () => {
       record.releases++;
       // Every retry already due fires while this release is in flight.

@@ -59,7 +59,7 @@ async function admit(f: Fixture, safety: ReturnType<typeof liveSafety>, expected
 }
 async function holdWriter(f: Fixture) {
   const channel = f.writer.channel(held, undefined); await channel.ready;
-  expect(await channel.call<number>("level")).toBe(2);
+  expect(await channel.call("level")).toBe(2);
   const entered = new Int32Array(new SharedArrayBuffer(4)), release = new Int32Array(new SharedArrayBuffer(4));
   const pending = channel.call("hold", entered, release), waiting = Atomics.waitAsync(entered, 0, 0, 5000);
   if (waiting.async) await waiting.value;

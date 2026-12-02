@@ -39,7 +39,7 @@ function sharedStorageScan(db: Database, brainPath: string, cacheRoot: string, a
     acquire(principal: string, id: string, scope: string, source: Source, fresh: boolean, now = Date.now()) {
       if (!call) return procedures.acquire(principal, id, scope, source, fresh, now);
       authorize(principal);
-      return call<SharedScan | null>("acquire", principal, id, scope, source, fresh, now);
+      return call("acquire", principal, id, scope, source, fresh, now);
     },
     check: owned,
     async reap(scan: SharedScan) {
@@ -62,13 +62,13 @@ function sharedStorageScan(db: Database, brainPath: string, cacheRoot: string, a
       // lookup could otherwise record a reused PID as this collector.
       const start = processStart(pid);
       if (!start) return; // a child which already exited needs no reap authority
-      return call ? call<void>("register", scan, pid, start) : procedures.register(scan, pid, start);
+      return call ? call("register", scan, pid, start) : procedures.register(scan, pid, start);
     },
-    unregister(scan: SharedScan, pid: number) { return call ? call<void>("unregister", scan, pid) : procedures.unregister(scan, pid); },
+    unregister(scan: SharedScan, pid: number) { return call ? call("unregister", scan, pid) : procedures.unregister(scan, pid); },
     cancel(scan: SharedScan) {
       if (!call) return procedures.cancel(scan);
       authorize(scan.principal);
-      return call<void>("cancel", scan);
+      return call("cancel", scan);
     },
     async publish(scan: SharedScan, collection: StorageCollection) {
       // An uncontended scan stays in the original bounded memory cache: it does
@@ -87,7 +87,7 @@ function sharedStorageScan(db: Database, brainPath: string, cacheRoot: string, a
       return true;
     },
     finish(scan: SharedScan, cached: boolean, failed: boolean, at = Date.now()) {
-      return call ? call<boolean>("finish", scan, cached, failed, at) : procedures.finish(scan, cached, failed, at);
+      return call ? call("finish", scan, cached, failed, at) : procedures.finish(scan, cached, failed, at);
     },
     async wait(scan: SharedScan, signal: AbortSignal): Promise<StorageCollection> {
       const deadline = Date.now() + STORAGE_SERVER_LIMITS.milliseconds;

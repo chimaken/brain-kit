@@ -54,6 +54,17 @@ thread waits for it.
   deferred snapshot never takes the write lock. Making every app transaction
   immediate was tried and rejected: it held the write lock through read-only
   snapshots, and the inbox's foreign-writer convergence test failed.
+- **Pure-read snapshots use `readSnapshot(db, fn)` (#5130).** Leaving
+  `db.transaction(fn).deferred` guarded by `takeTurns` protects any deferred
+  transaction that might upgrade to a write, but would make a guaranteed
+  read-only snapshot block in `Atomics.wait` behind the write worker's
+  `synchronous=FULL` commits. `readSnapshot(db, fn)`
+  (`packages/ui-server/src/db/write-worker.ts`) opens a deferred snapshot
+  through the unwrapped SQLite handle without taking the write turn, enables
+  `PRAGMA query_only = ON`, and checks `total_changes()` before and after so
+  any attempted mutation is refused and rolled back. Pure-read snapshots use
+  `readSnapshot(db, fn)` instead of `Database.prototype.transaction.call`
+  bypasses or default `db.transaction()`.
 - **Further database files join the same connection.** `openSqliteWriter(db,
   { attach })` attaches each file to the worker connection and checks FULL on
   all of them before every commit. That is how the worker owns the journal's own

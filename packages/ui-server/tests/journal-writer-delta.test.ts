@@ -97,9 +97,9 @@ test("new conflict metadata cannot bypass physical journal admission on a full e
   let receiptUpdates = 0;
   const intercepted = spyOn(writer, "channel").mockImplementation((module, options, revive) => {
     const real = channel(module, options, revive);
-    return { ...real, call<T>(name: string, ...args: unknown[]): Promise<T> {
+    return { ...real, call(name, ...args) {
       if (name === "statements" && (args[0] as { sql: string }[]).some(entry => entry.sql.startsWith("UPDATE turn_journal_code_receipts SET receipt="))) receiptUpdates++;
-      return real.call<T>(name, ...args);
+      return real.call(name, ...args);
     } };
   });
   try {

@@ -76,7 +76,7 @@ export function createStorageHistory(db: Database, brainPath: string, options: {
     }
     // Post synchronously, in submission order. Every caller awaits the same
     // drain, including the one follow-up requested during the current commit.
-    inFlight = call<boolean>("flush", input).then(apply, failed).then(async changed => {
+    inFlight = call("flush", input).then(apply, failed).then(async changed => {
       inFlight = null;
       if (flushAgain) { flushAgain = false; return await flush() || changed; }
       return changed;
