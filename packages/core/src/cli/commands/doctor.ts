@@ -1055,7 +1055,8 @@ async function applyFixes(cli: CliContext, checks: Check[]): Promise<{ applied: 
       console.error(`doctor --fix: legacy-caches fix failed: ${e instanceof Error ? e.message : e}`);
     }
   }
-  if (failing.has("mcp") && which("claude")) {
+  const mcpCheck = checks.find((c) => c.id === "mcp");
+  if (mcpCheck && mcpCheck.status !== "pass" && mcpCheck.fix !== undefined && which("claude")) {
     attempted.add("mcp");
     const brainBin = resolve(root, "node_modules/.bin/brain");
     const proc = Bun.spawnSync(
@@ -1074,7 +1075,7 @@ async function applyFixes(cli: CliContext, checks: Check[]): Promise<{ applied: 
 
 export const doctorCommand: CoreCommand = {
   summary: "Run the health check battery (add --fix to auto-repair)",
-  flags: { boolean: ["fix"], value: [] },
+  flags: { boolean: ["dry-run", "fix"], value: [] },
   helpBlock: HELP,
   async run(args, cli): Promise<void> {
     const { flags } = parseArgs(args);

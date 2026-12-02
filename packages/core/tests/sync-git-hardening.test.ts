@@ -12,6 +12,7 @@ import { tmpdir } from "os";
 import { join } from "path";
 
 import { git } from "../src/lib/sync/git";
+import { pendingState } from "../src/lib/sync/merge-state";
 import { pull } from "../src/lib/sync/pull";
 import { runSync, type PostSyncResult, type SyncEnv } from "../src/lib/sync/run";
 import { buildTaxonomy } from "../src/lib/taxonomy";
@@ -107,13 +108,61 @@ afterEach(() => {
 });
 
 describe("sync/git signal and timeout hardening (#5145, #5147)", () => {
-  test("git() returns a non-zero code (never 0) when the child is killed by a signal", async () => {
+  test("git() returns exit code >= 128 (never 0 or 1) when killed by a signal so semantic exit 1 callers stay safe", async () => {
     const { local } = makeSyncedClones();
     await withGitShim(`kill -9 $$`, () => {
       const res = git(local, ["status"]);
-      expect(res.code).not.toBe(0);
+      expect(res.code).toBeGreaterThanOrEqual(128);
       expect(res.stderr).toContain("SIGKILL");
     });
+  });
+
+  test("runSync() fails cleanly when git grep for conflict markers is killed by a signal", async () => {
+    const { local } = makeSyncedClones();
+    writeFileSync(join(local, "voyage.md"), "Setting sail from Ithaca.\n");
+    realGit(local, "add", "voyage.md");
+    realGit(local, "commit", "-m", "Add local commit");
+
+    await withGitShim(
+      `case " $* " in
+  *" grep -l -z -E "*)
+    kill -9 $$
+    ;;
+esac
+exec "${REAL_GIT}" "$@"`,
+      async () => {
+        const result = await runSync(makeSyncEnv(local));
+        expect(result.status).toBe("failed");
+        expect(result.reason ?? "").toContain("SIGKILL");
+        expect(result.steps.push).toEqual([]);
+      }
+    );
+  });
+
+  test("pendingState() does not report staged=true when git diff --cached --quiet is killed by a signal", async () => {
+    const { local, peer } = makeSyncedClones();
+    writeFileSync(join(peer, "notes.md"), "Peer edit.\n");
+    realGit(peer, "add", "notes.md");
+    realGit(peer, "commit", "-m", "Peer edit");
+    realGit(peer, "push", "origin", "main");
+
+    // Start a no-commit squash merge with clean index (nothing staged) to exercise merge-state.ts:75.
+    realGit(local, "fetch", "origin", "main");
+    realGit(local, "merge", "--squash", "origin/main");
+    realGit(local, "reset", "HEAD", "--", "notes.md");
+
+    await withGitShim(
+      `case " $* " in
+  *" diff --cached --quiet "*)
+    kill -9 $$
+    ;;
+esac
+exec "${REAL_GIT}" "$@"`,
+      () => {
+        const state = pendingState(local);
+        expect(state.kind).toBe("none");
+      }
+    );
   });
 
   test("pull() returns fetch-failed when git fetch is terminated by a signal", async () => {

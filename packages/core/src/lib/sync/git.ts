@@ -4,6 +4,7 @@
  */
 
 import { existsSync } from "fs";
+import { constants as osConstants } from "os";
 import { join } from "path";
 import { inheritedEnv } from "../../config/env.js";
 
@@ -75,7 +76,15 @@ export function git(root: string, args: string[], rawOrOpts: boolean | GitOption
   const stdoutText = proc.stdout ? new TextDecoder().decode(proc.stdout) : "";
   const stderrText = proc.stderr ? new TextDecoder().decode(proc.stderr).trim() : "";
   const signal = proc.signalCode ?? undefined;
-  const code = proc.exitCode !== null && !signal ? proc.exitCode : 1;
+  const signalNumber = signal
+    ? (osConstants.signals as Record<string, number>)[signal]
+    : undefined;
+  const code =
+    proc.exitCode !== null && !signal
+      ? proc.exitCode
+      : signalNumber !== undefined
+        ? 128 + signalNumber
+        : 128;
   let stderr = stderrText;
   if (code !== 0 && !stderr) {
     if (signal) stderr = `git ${sub ?? "command"} terminated by signal ${signal}`;

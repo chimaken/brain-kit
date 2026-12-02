@@ -95,26 +95,37 @@ describe("doctor --fix and installGitHooks subprocess exit codes (#5146)", () =>
     expect(fixed.stderr).toContain("mcp fix failed");
   }, 60_000);
 
-  test("doctor distinguishes a failing claude mcp list probe from 'brain MCP server not registered'", async () => {
+  test("doctor distinguishes a failing claude mcp list probe from 'brain MCP server not registered' and doctor --fix does not run claude mcp add", async () => {
     const root = makeTempBrain();
     temps.push(root);
     const home = tempDir("odysseus-mcp-probe-home-");
     const bin = tempDir("odysseus-mcp-probe-bin-");
+    const log = join(bin, "claude-calls.log");
     writeFileSync(
       join(bin, "claude"),
-      '#!/bin/sh\necho "daemon crashed" >&2\nexit 2\n'
+      `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\necho "daemon crashed" >&2\nexit 2\n`
     );
     chmodSync(join(bin, "claude"), 0o755);
 
     const env = { HOME: home, PATH: `${bin}:${keylessEnv(root).PATH}` };
     const res = await runCli(root, ["doctor", "--json"], env);
     expect(res.code, res.stderr).toBe(0);
-    const body = JSON.parse(res.stdout) as { checks: Array<{ id: string; status: string; detail: string }> };
+    const body = JSON.parse(res.stdout) as { checks: Array<{ id: string; status: string; detail: string; fix?: string }> };
     const mcp = body.checks.find((c) => c.id === "mcp");
     expect(mcp).toBeDefined();
     expect(mcp!.status).toBe("warn");
     expect(mcp!.detail).not.toBe("brain MCP server not registered");
     expect(mcp!.detail).toContain("could not check MCP registration");
+    expect(mcp!.fix).toBeUndefined();
+
+    // Indeterminate probe failure must not cause `doctor --fix` to mutate MCP registration or re-probe.
+    rmSync(log, { force: true });
+    const fixed = await runCli(root, ["doctor", "--fix", "--json"], env);
+    expect(fixed.code, fixed.stderr).toBe(0);
+    const fixedBody = JSON.parse(fixed.stdout) as { fixesApplied?: string[] };
+    expect(fixedBody.fixesApplied ?? []).not.toContain("mcp");
+    const recorded = readFileSync(log, "utf8").trim().split("\n");
+    expect(recorded).toEqual(["mcp list"]);
   });
 
   test("installGitHooks does not report installed=true when git config core.hooksPath exits non-zero", () => {
