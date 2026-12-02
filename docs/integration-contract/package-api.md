@@ -3,6 +3,27 @@
 Authoritative component of the [integration contract](../integration-contract.md).
 Its [shared scope and versioning policy](../integration-contract.md) apply to every section below.
 
+## Explicitly typed `@schlessera/brain-ui-sdk/schemas` exports (breaking, 0.45.0, #5138)
+
+- Every `*Schema` exported from `@schlessera/brain-ui-sdk/schemas` (protocol,
+  safety, track and trust-rule schemas) is now explicitly annotated as
+  `z.ZodType<T>` (where `T` is the schema's wire/protocol output type) instead
+  of exporting the inferred Zod builder AST (`ZodObject`,
+  `ZodDiscriminatedUnion`, `ZodEnum`, etc.).
+- **Breaking change:** TypeScript consumers that reached into Zod builder
+  internals on public `./schemas` exports (`.shape`, `.options`, `.extend`,
+  `.omit`, `.pick`) no longer type-check. Validate against the public schema's
+  `.parse()` / `.safeParse()` / `.refine()` methods instead, or import the
+  corresponding TypeScript interface from `@schlessera/brain-ui-sdk/protocol`.
+- Runtime validation semantics, strictness, defaults, refinements and error
+  messages are unchanged, and `packages/ui-sdk/tests/schema-parity.test-d.ts`
+  continues to enforce bidirectional structural parity between the backing
+  definitions and `./protocol.ts`.
+- `@schlessera/brain-ui-sdk/internal` adds three first-party sub-schemas
+  (`activityBackendMcpInitSchema`, `hygieneReviewCountsSchema`,
+  `turnFailureSchema`) for lockstep `@schlessera/brain-ui-server` callers; these
+  are internal implementation sharing with no external compatibility promise.
+
 ## Stable, scoped network approvals (additive, 0.45.0, #4966, #3595, #4967)
 
 - `@schlessera/brain-ui-sdk/protocol` (and `.` / `./client` re-exports) adds

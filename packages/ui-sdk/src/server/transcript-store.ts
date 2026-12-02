@@ -13,7 +13,7 @@ import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 
 import type { ChatSession, SessionHistoryMessage } from "../protocol.js";
-import { serverSessionHistorySchema } from "../schemas.js";
+import { serverSessionHistorySchema } from "../schemas-definitions.js";
 
 export interface TranscriptFailure {
   /** One-based physical line and zero-based byte offset of the first failure. */

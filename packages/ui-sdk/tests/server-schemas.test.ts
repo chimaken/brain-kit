@@ -11,10 +11,8 @@
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
 
-import {
-  parseServerMessage,
-  serverMessageSchema,
-} from "../src/schemas.js";
+import { parseServerMessage } from "../src/schemas.js";
+import { serverMessageSchema } from "../src/schemas-definitions.js";
 import { CONVERSATION_LIMITS, type ServerMessage } from "../src/protocol.js";
 import type { SafetyHistoryProjection } from "../src/safety.js";
 
