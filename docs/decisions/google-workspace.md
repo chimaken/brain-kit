@@ -6,7 +6,8 @@ after three review rounds of the plan in
 Gmail epic (#4201), the Calendar epic (#4220) and later Contacts and Tasks work.
 This is the record the build is held to. The maintainer amended it on
 2026-11-28 (the transport, ruling 2), 2026-11-30 (Google data, ruling 7) and
-2026-12-02 (Google's read approvals, ruling 8).
+2026-12-02 (Google's read approvals, ruling 8, and the same day its session
+grant).
 
 ## The shape
 
@@ -217,10 +218,32 @@ authority by itself ([voice-permission.md](voice-permission.md)).
      each request and passes the choice to Google unchanged: Allow once and
      Deny, and the Always choices Google offers, for the tool, the resource or
      the owner. An Always choice is saved on the owner's Google account and
-     stops Google asking for that tool, resource or owner. brain-kit keeps no
-     read grant of its own.
-   - **In G1b.** The `google` permission kind for reads and the host relay ship
-     with #4207, and the card with #5208. Calendar reads (#4222) reuse both.
+     stops Google asking for that tool, resource or owner.
+   - **A session grant** (amended 2026-12-02,
+     [ruling](https://github.com/schlessera/brain-kit/issues/4201#issuecomment-7349504738)).
+     The card also offers "Allow for this session", which brain-kit keeps for
+     one chat session, principal, brain, account identity and read operation.
+     While it holds, the host answers that operation's requests with Allow
+     once, without a card. It keeps a write's session allowance lifetime: at
+     most 24 hours and never past the host process, at most 100 answered
+     requests, void on a policy-hash change, on disconnect or revocation and on
+     loss of the principal's authority, and never transferred on handoff, fork
+     or import. It is granted only on screen, answers voice reads once granted,
+     and survives taint. It is brain-kit's only read grant.
+   - **A search's own thread reads belong to the search.** Once a search has
+     run, the host answers its hits' thread reads with Allow once. A hit whose
+     search listing holds the whole thread is not read at all.
+   - **Every request is shown.** Google's
+     [elicitation guide](https://developers.google.com/workspace/guides/mcp-elicitation)
+     says the host must render the server's dialog whenever it asks. So each
+     request answered without a card appears in the chat as an answered line,
+     with Google's dialog in its details. The
+     [Workspace AI Tools Addendum](https://workspace.google.com/terms/ai-tools)
+     says nothing about how a request is answered (checked 2026-12-02).
+   - **In G1b.** The `google` permission kind for reads, the host relay and the
+     grant store ship with #4207, the card with #5208, and the answered line
+     and the session's grant list with #5215. Calendar reads (#4222) reuse
+     them all.
    - **Writes are unchanged.** #4211 answers Google's request for a write only
      after the owner has approved that call's own brain-kit card, unedited.
 
