@@ -6,7 +6,7 @@ import { safetyPageSchema, safetyUpdateSchema } from "@schlessera/brain-ui-sdk/s
 import type { Principal } from "../db/principals.js";
 import { sameAccount } from "../middleware/account-partition.js";
 import { assertLive } from "../ws/chat-lifecycle.js";
-import { safetyProjection } from "./safety-store.js";
+import { safetyLocalOverlay, safetyProjectionWithOverlay } from "./safety-store.js";
 import { safetyQueue } from "./safety-queue.js";
 
 type Reason = Unavailable["reason"];
@@ -102,20 +102,13 @@ export class SafetyHistory {
     const {sql,args}=this.scope(identity);
     return (this.db.query(`SELECT COUNT(*) n FROM safety_records r JOIN safety_collections c ON c.id=r.collection_id WHERE ${sql} AND r.detail_pruned=1`).get(...args) as {n:number}).n;
   }
-  private localState(identity:SafetyIdentity):{pending:number;failed:boolean} {
-    const local=safetyQueue(this.db),{sql,args}=this.scope(identity);
-    const rows=this.db.query(`SELECT c.turn_id FROM safety_collections c WHERE ${sql} LIMIT 129`).all(...args) as {turn_id:string}[];
-    if(rows.length>128)throw new SafetyReadUnavailable("capacity");
-    const turns=new Set(rows.map(r=>r.turn_id));
-    const pending=[...local.pending].filter(r=>r.turnId!==null&&turns.has(r.turnId)||"sessionId" in identity&&r.sessionId===identity.sessionId).length;
-    return {pending,failed:local.failed};
+  private checkScopeCapacity(identity:SafetyIdentity):void {
+    const {sql,args}=this.scope(identity);
+    if(this.db.query(`SELECT 1 FROM safety_collections c WHERE ${sql} LIMIT 129`).all(...args).length>128)throw new SafetyReadUnavailable("capacity");
   }
   private projection(identity:SafetyIdentity,attribution=false):SafetyPage["projection"] {
-    const p=safetyProjection(this.db,"turnId" in identity?identity.turnId:null,"sessionId" in identity?identity.sessionId:null);
-    const {pending,failed}=this.localState(identity);
-    if(pending||failed){p.restriction="restricted";p.pendingCount=Math.max(p.pendingCount,pending);
-      if(pending&&!p.reasons.includes("recording_pending"))p.reasons.push("recording_pending");
-      if(failed){p.coverage.state="incomplete";if(!p.reasons.includes("recording_failed"))p.reasons.push("recording_failed");}}
+    this.checkScopeCapacity(identity);
+    const p=safetyProjectionWithOverlay(this.db,"turnId" in identity?identity.turnId:null,"sessionId" in identity?identity.sessionId:null);
     // Display-only, for opted-in readers; enforcement never reads it (#4513).
     return (attribution?{...p,attributionUnknown:this.attributionUnknown(identity)}:p) as SafetyPage["projection"];
   }
@@ -292,7 +285,8 @@ export class SafetyHistory {
     if(snapshotId){const s=this.snapshots.get(snapshotId);if(!s||s.principalId!==principal.id||this.clock()>=s.expiresAt||s.pruned!==this.pruned(identity))throw new SafetyReadUnavailable("expired");
       projection??=s.projection;
       if(this.membership(identity,s.highWater)!==s.membership)throw new SafetyReadUnavailable("gap");}
-    const local=this.localState(identity);
+    this.checkScopeCapacity(identity);
+    const local=safetyLocalOverlay(this.db,"turnId" in identity?identity.turnId:null,"sessionId" in identity?identity.sessionId:null);
     if(projection&&(local.failed&&!projection.reasons.includes("recording_failed")||local.pending>projection.pendingCount))throw new SafetyReadUnavailable("gap");
   }
   /** Shares the host's existing authorization sweep; no per-read timer. */

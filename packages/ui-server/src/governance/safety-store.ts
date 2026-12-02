@@ -602,6 +602,49 @@ export function endSafetyCollection(db:Database,turnId:string,toolReuse:string|n
 export interface SafetyProjection { session:SafetySessionKey|null;evidenceRevision:string;unresolvedCount:number;earliestUnresolvedId:string|null;
  pendingCount:number;restriction:"normal"|"restricted";reasons:string[];
  coverage:{detectorVersion:1;state:"complete"|"incomplete"|"unknown";epochs:{id:string;backendId:string;startSequence:string;endSequence:string|null;mandatory:readonly string[];acknowledged:string[];status:string;reason:string|null}[];exclusions:string[]} }
+/** Pending in-process safety writes belonging to this turn/session scope. */
+export function safetyPendingInScope(db:Database,turnId:string|null,sessionId:string|null,excludedPending:readonly string[]=[]) {
+ const pending=safetyQueue(db).pending;
+ if(!pending.size)return [];
+ const turns=safetyScopeTurns(db,turnId,sessionId);
+ return [...pending].filter(p=>!excludedPending.includes(p.id)&&((p.turnId!==null&&turns.has(p.turnId))||(sessionId!==null&&p.sessionId===sessionId)));
+}
+/** Retained in-process recording loss belonging to this turn/session scope. */
+export function safetyLostInScope(db:Database,turnId:string|null,sessionId:string|null):boolean {
+ const lost=safetyQueue(db).lostTurns;
+ if(!lost.size)return false;
+ if(turnId!==null&&lost.has(turnId))return true;
+ for(const turn of safetyScopeTurns(db,turnId,sessionId))if(lost.has(turn))return true;
+ return false;
+}
+/** In-process pending and loss overlay state for one turn/session scope (#5134). */
+export function safetyLocalOverlay(db:Database,turnId:string|null,sessionId:string|null,excludedPending:readonly string[]=[]):{pending:number;failed:boolean} {
+ const queue=safetyQueue(db);
+ return {
+  pending:safetyPendingInScope(db,turnId,sessionId,excludedPending).length,
+  failed:queue.failed||safetyLostInScope(db,turnId,sessionId),
+ };
+}
+/**
+ * Consistent safety projection merged with in-process pending and loss
+ * overlays (shared by enforcement and history reads, #5134).
+ */
+export function safetyProjectionWithOverlay(db:Database,turnId:string|null,sessionId:string|null,excludedPending:readonly string[]=[]):SafetyProjection {
+ return readSnapshot(db,()=>{
+  const projection=readSafetyProjection(db,turnId,sessionId,excludedPending);
+  const {pending:local,failed:lost}=safetyLocalOverlay(db,turnId,sessionId,excludedPending);
+  if(local||lost){
+   projection.restriction="restricted";
+   projection.pendingCount=Math.max(local,projection.pendingCount);
+   if(local&&!projection.reasons.includes("recording_pending"))projection.reasons.push("recording_pending");
+   if(lost){
+    projection.coverage.state="incomplete";
+    if(!projection.reasons.includes("recording_failed"))projection.reasons.push("recording_failed");
+   }
+  }
+  return projection;
+ });
+}
 /** Count is derived from all compact identities, never a detail page or Activity. */
 export function safetyProjection(db:Database,turnId:string|null,sessionId:string|null,excludedPending:readonly string[]=[]):SafetyProjection {
  // This callback only reads. Use readSnapshot so a held write worker does

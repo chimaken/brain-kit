@@ -8,9 +8,9 @@
  */
 import { retainSafetyLoss, safetyQueue, notifySafetyChanged } from "./safety-queue.js";
 import { prepareSafetyReview, commitSafetyReview, type SafetyReviewBody, type SafetyReviewer, type SafetyReviewReceipt } from "./safety-reviews.js";
-import { beginSafetyCollection, acknowledgeSafety, endSafetyCollection, safetyProjection, reserveSafetyWrite, releaseSafetyWrite, openSafetyObligation, dischargeSafetyObligation,
+import { beginSafetyCollection, acknowledgeSafety, endSafetyCollection, safetyProjection, safetyProjectionWithOverlay, safetyPendingInScope, safetyLostInScope, reserveSafetyWrite, releaseSafetyWrite, openSafetyObligation, dischargeSafetyObligation,
   ensureSafetyEventCollection, recordSafetyFailure, recoverSafetyRecording, migrateSafetyHistory, logSafetyRecording, safetyRecordingStatus, boundedCauseText, causeClass, isObligationLost, SafetyObligationLost,
-  SafetyCapacityExhausted, SafetyRecordingUnavailable, SafetyUnavailable, safetyScopeTurns, type SafetyCapacityScope, type SafetyCollectionInput, type SafetyProjection,
+  SafetyCapacityExhausted, SafetyRecordingUnavailable, SafetyUnavailable, type SafetyCapacityScope, type SafetyCollectionInput, type SafetyProjection,
   type SafetyFailureSite, type SafetyRecovery, type SafetyRecordingStatus } from "./safety-store.js";
 import type { Database } from "bun:sqlite";
 import {assertLive,ChatRetiredError} from "../ws/chat-lifecycle.js";
@@ -212,18 +212,8 @@ export function createGovernanceWrites(db: Database, writer?: SqliteWriter): Gov
   const invoke = procedureCaller(db, { url, setup }, undefined, writer);
   const shared=safetyQueue(db),pendingTaints=shared.pending;
   const snapshot=<T>(read:()=>T):T=>readSnapshot(db,read);
-  const pendingInScope=(turnId:string|null,sessionId:string|null)=>{
-    if(!pendingTaints.size)return [];
-    const turns=safetyScopeTurns(db,turnId,sessionId);
-    return [...pendingTaints].filter(p=>(p.turnId!==null&&turns.has(p.turnId))||(sessionId!==null&&p.sessionId===sessionId));
-  };
-  // Retained in-process loss restricts only the chats it belongs to.
-  const lostInScope=(turnId:string|null,sessionId:string|null)=>{
-    if(!shared.lostTurns.size)return false;
-    if(turnId!==null&&shared.lostTurns.has(turnId))return true;
-    for(const turn of safetyScopeTurns(db,turnId,sessionId))if(shared.lostTurns.has(turn))return true;
-    return false;
-  };
+  const pendingInScope=(turnId:string|null,sessionId:string|null,excludedPending:readonly string[]=[])=>safetyPendingInScope(db,turnId,sessionId,excludedPending);
+  const lostInScope=(turnId:string|null,sessionId:string|null)=>safetyLostInScope(db,turnId,sessionId);
   const brainFailed=()=>shared.failed||!!(db.query("SELECT failed FROM safety_meta WHERE singleton=1").get() as {failed:number}|null)?.failed;
   // A turn begun restricted carries a permanent gap before any delivery:
   // nothing it loses can make its chat look complete, so it keeps running.
@@ -368,14 +358,7 @@ export function createGovernanceWrites(db: Database, writer?: SqliteWriter): Gov
       shared.attribution.delete(turnId);
     },
     safetyFail,
-    safety: (turnId,sessionId,excludedPending=[])=>snapshot(()=>{
-      const projection=safetyProjection(db,turnId,sessionId,excludedPending);
-      const local=pendingInScope(turnId,sessionId).filter(p=>!excludedPending.includes(p.id)).length,lost=shared.failed||lostInScope(turnId,sessionId);
-      if(local||lost){projection.restriction="restricted";projection.pendingCount=Math.max(local,projection.pendingCount);
-        if(local&&!projection.reasons.includes("recording_pending"))projection.reasons.push("recording_pending");
-        if(lost){projection.coverage.state="incomplete";if(!projection.reasons.includes("recording_failed"))projection.reasons.push("recording_failed");}}
-      return projection;
-    }),
+    safety: (turnId,sessionId,excludedPending=[])=>safetyProjectionWithOverlay(db,turnId,sessionId,excludedPending),
     recordingAvailable(turnId,sessionId,excludedPending=[]){
       return snapshot(()=>{
         if(covered(turnId))return true;
