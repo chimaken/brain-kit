@@ -124,7 +124,7 @@ describe("google host-only environment in a real worker", () => {
         entries: attempt(() => fs.readdirSync(${JSON.stringify(home)})), sibling: attempt(() => fs.readdirSync(${JSON.stringify(serverHome)})) }));`;
     const run = (maskPaths: string[]) => {
       const result = Bun.spawnSync(workerCommand({ brainPath: f.brain, command: [process.execPath, "--config=/dev/null", "--no-env-file", "-e", program], env: { PATH: "/usr/bin:/bin" },
-        maintenance: { network: false, credentials: true, home: { path: serverHome, overlay: false }, readPaths: [process.execPath], maskPaths } }),
+        maintenance: { network: false, credentials: true, home: { path: serverHome }, readPaths: [process.execPath], maskPaths } }),
       { env: {}, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 20_000 });
       expect(result.exitCode, result.stderr.toString()).toBe(0);
       return JSON.parse(result.stdout.toString().trim().split("\n").at(-1)!) as { read: string | null; entries: string[] | null; sibling: string[] | null };
@@ -145,7 +145,7 @@ describe("google host-only environment in a real worker", () => {
       console.log(JSON.stringify({ read: attempt(() => fs.readFileSync(${JSON.stringify(join(home, "token.enc"))}, "utf8")), entries: attempt(() => fs.readdirSync(${JSON.stringify(home)})) }));`;
     const run = (maskPaths: string[]) => {
       const result = Bun.spawnSync(workerCommand({ brainPath: f.brain, command: [process.execPath, "--config=/dev/null", "--no-env-file", "-e", program], env: { PATH: "/usr/bin:/bin" },
-        maintenance: { network: false, credentials: true, home: { path: serverHome, overlay: false }, readPaths: [process.execPath], maskPaths } }),
+        maintenance: { network: false, credentials: true, home: { path: serverHome }, readPaths: [process.execPath], maskPaths } }),
       { env: {}, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 20_000 });
       expect(result.exitCode, result.stderr.toString()).toBe(0);
       return JSON.parse(result.stdout.toString().trim().split("\n").at(-1)!) as { read: string | null; entries: string[] | null };

@@ -30,7 +30,7 @@ for (const [path, mode] of directories) { mkdirSync(path, { recursive: true }); 
 function plan(brain: string, serverHome: string, maskPaths: readonly string[]) {
   try {
     const argv = workerCommand({ brainPath: brain, command: [process.execPath, "-e", "0"], env: { PATH: "/usr/bin:/bin" },
-      maintenance: { network: false, credentials: true, home: { path: serverHome, overlay: false }, readPaths: [process.execPath], maskPaths } });
+      maintenance: { network: false, credentials: true, home: { path: serverHome }, readPaths: [process.execPath], maskPaths } });
     return { ok: true as const, tmpfs: argv.flatMap((arg, index) => arg === "--tmpfs" ? [argv[index + 1]!] : []) };
   } catch (error) { return { ok: false as const, error: error instanceof Error ? error.message : String(error) }; }
 }
