@@ -313,11 +313,18 @@ test("${label} batch adopts shared prepared build",()=>{
     expect(ord.generation, "BOTH_BATCHES_ADOPT_SAME_CURRENT_GENERATION").toBe(bro.generation);
     expect(ord.jobs, "PREPARED_SINGLE_WORKSPACE_USES_JOBS_2").toBe(2);
     expect(bro.jobs, "PREPARED_SINGLE_WORKSPACE_USES_JOBS_2_BROWSER").toBe(2);
-    const workerReceipts = readdirSync(reports).filter(name => /^unit-worker-1-build-.*-probe\.json$/.test(name));
-    expect(workerReceipts, "NO_REBUILD_INSIDE_PREPARED_MIXED_WORKER").toEqual([]);
     const preparedReceipts = readdirSync(reports).filter(name => /^unit-prepared-build-.*-probe\.json$/.test(name));
     expect(preparedReceipts, "ONE_PREPARED_BUILD_FOR_MIXED_SELECTION").toHaveLength(1);
-    expect(JSON.parse(readFileSync(join(reports, preparedReceipts[0]!), "utf8")).jobs, "PREPARED_RECEIPT_RECORDS_JOBS_2").toBe(2);
+    const preparedProbe = JSON.parse(readFileSync(join(reports, preparedReceipts[0]!), "utf8"));
+    expect(preparedProbe.jobs, "PREPARED_RECEIPT_RECORDS_JOBS_2").toBe(2);
+    expect(preparedProbe.id).toBe(ord.build);
+    // The read-only overlay lower layer exposes the prepared build's own probe in worker/tmp;
+    // verify the worker itself produced zero additional build probes.
+    const extraWorkerBuilds = readdirSync(reports)
+      .filter(name => /^unit-worker-1-build-.*-probe\.json$/.test(name))
+      .map(name => JSON.parse(readFileSync(join(reports, name), "utf8")))
+      .filter(probe => probe.id !== preparedProbe.id);
+    expect(extraWorkerBuilds, "NO_REBUILD_INSIDE_PREPARED_MIXED_WORKER").toEqual([]);
     const summary = JSON.parse(readFileSync(join(reports, "unit-worker-summary.json"), "utf8"));
     expect(summary.proofPassed).toBe(true);
     expect(summary.cleanupPassed).toBe(true);
@@ -369,9 +376,15 @@ test("batch 1 rebuilds serially after drift",()=>{
     await runUnitWorkers(root, [], undefined, reports, { changed: base, workers: 1 });
     const batch1 = JSON.parse(readFileSync(join(shared, "batch1.json"), "utf8"));
     expect(batch1).toEqual({ kind: "workspace-build", jobs: 1 });
-    const workerReceipts = readdirSync(reports).filter(name => /^unit-worker-1-build-.*-probe\.json$/.test(name));
-    expect(workerReceipts, "BATCH1_REBUILT_ONCE_AFTER_GENERATION_DRIFT").toHaveLength(1);
-    expect(JSON.parse(readFileSync(join(reports, workerReceipts[0]!), "utf8")).jobs).toBe(1);
+    const preparedReceipts = readdirSync(reports).filter(name => /^unit-prepared-build-.*-probe\.json$/.test(name));
+    expect(preparedReceipts).toHaveLength(1);
+    const preparedProbe = JSON.parse(readFileSync(join(reports, preparedReceipts[0]!), "utf8"));
+    const workerRebuilds = readdirSync(reports)
+      .filter(name => /^unit-worker-1-build-.*-probe\.json$/.test(name))
+      .map(name => JSON.parse(readFileSync(join(reports, name), "utf8")))
+      .filter(probe => probe.id !== preparedProbe.id);
+    expect(workerRebuilds, "BATCH1_REBUILT_ONCE_AFTER_GENERATION_DRIFT").toHaveLength(1);
+    expect(workerRebuilds[0]!.jobs).toBe(1);
     passed = true;
   } finally {
     if (passed) rmSync(root, { recursive: true, force: true });
@@ -424,9 +437,13 @@ test("explicit prepared file ${idx}",()=>{
     expect(observations.every(o => o.jobs === 2), "ALL_CHUNKS_ADOPT_JOBS_2_PREPARED_BUILD").toBe(true);
     const preparedReceipts = readdirSync(reports).filter(name => /^unit-prepared-build-.*-probe\.json$/.test(name));
     expect(preparedReceipts, "ONE_PREPARED_BUILD_PROBE").toHaveLength(1);
-    expect(JSON.parse(readFileSync(join(reports, preparedReceipts[0]!), "utf8")).jobs).toBe(2);
-    const workerReceipts = readdirSync(reports).filter(name => /^unit-worker-\d+-build-.*-probe\.json$/.test(name));
-    expect(workerReceipts, "ZERO_PER_WORKER_REBUILDS").toEqual([]);
+    const preparedProbe = JSON.parse(readFileSync(join(reports, preparedReceipts[0]!), "utf8"));
+    expect(preparedProbe.jobs).toBe(2);
+    const extraWorkerBuilds = readdirSync(reports)
+      .filter(name => /^unit-worker-\d+-build-.*-probe\.json$/.test(name))
+      .map(name => JSON.parse(readFileSync(join(reports, name), "utf8")))
+      .filter(probe => probe.id !== preparedProbe.id);
+    expect(extraWorkerBuilds, "ZERO_PER_WORKER_REBUILDS").toEqual([]);
     const summary = JSON.parse(readFileSync(join(reports, "unit-worker-summary.json"), "utf8"));
     expect(summary.proofPassed).toBe(true);
     expect(summary.cleanupPassed).toBe(true);
