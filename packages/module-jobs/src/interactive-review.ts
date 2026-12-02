@@ -3,11 +3,33 @@ import { existsSync } from "fs";
 import type { JobRow, ReviewStatus } from "./types.js";
 import { getReviewQueue, setReviewStatus, deleteJob, formatSalaryRange, parseTags, type ReviewOptions } from "./review.js";
 
-/** Open a URL in the default browser, detecting WSL2 and suppressing output. */
+/**
+ * Validate and open an HTTP(S) URL in the default browser, detecting WSL2 and
+ * suppressing output. Refuses malformed or non-HTTP(S) URLs before spawning.
+ *
+ * `xdg-open`, macOS `open`, and `wslview` do not uniformly accept `--` as an
+ * option terminator (`xdg-open` and `wslview` reject it; `open` treats it
+ * differently), so option injection is prevented by parsing with `new URL()`
+ * and passing the serialized `http://` or `https://` `href`, which can never
+ * begin with `-`.
+ */
 export function openUrl(url: string): void {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error(`Refusing to open invalid URL: ${url}`);
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(`Refusing to open non-HTTP(S) URL (${parsed.protocol}): ${url}`);
+  }
+  const safeUrl = parsed.href;
+  if (safeUrl.startsWith("-")) {
+    throw new Error(`Refusing to open unsafe URL: ${url}`);
+  }
   const isWSL = existsSync("/proc/sys/fs/binfmt_misc/WSLInterop");
   const cmd = isWSL ? "wslview" : process.platform === "darwin" ? "open" : "xdg-open";
-  Bun.spawn([cmd, url], { stdout: "ignore", stderr: "ignore" });
+  Bun.spawn([cmd, safeUrl], { stdout: "ignore", stderr: "ignore" });
 }
 
 // ANSI escape helpers
@@ -437,8 +459,12 @@ export async function runInteractiveReview(
           }
           const url = job.url || job.source_url;
           if (url) {
-            openUrl(url);
-            state.flash = `${CYAN}Opened in browser${RESET}`;
+            try {
+              openUrl(url);
+              state.flash = `${CYAN}Opened in browser${RESET}`;
+            } catch (err) {
+              state.flash = `${RED}${(err as Error).message}${RESET}`;
+            }
           } else {
             state.flash = `${DIM}No URL available${RESET}`;
           }

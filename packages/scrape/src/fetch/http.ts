@@ -133,6 +133,24 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** Maximum headroom above `maxBytes` for curl's `\n%{http_code}\n%{redirect_url}` trailer. */
+const CURL_TRAILER_ALLOWANCE_BYTES = 8 * 1024;
+/** curl exit code for CURLE_FILESIZE_EXCEEDED (`--max-filesize`). */
+const CURL_EXIT_FILESIZE_EXCEEDED = 63;
+
+function assertHttpUrl(url: string): URL {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error(`Invalid URL: ${url}`);
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(`Unsupported URL protocol "${parsed.protocol}": ${url}`);
+  }
+  return parsed;
+}
+
 /**
  * Fetch through a proxy by shelling out to curl.
  *
@@ -152,8 +170,11 @@ async function fetchThroughProxy(
   url: string,
   proxy: string,
   headers: Record<string, string>,
-  timeoutMs: number
-): Promise<{ status: number; body: string; location: string }> {
+  timeoutMs: number,
+  maxBytes?: number
+): Promise<{ status: number; body: Uint8Array; location: string }> {
+  assertHttpUrl(url);
+  if (maxBytes !== undefined) checkMaxBytes(maxBytes, "FetchOptions.maxBytes");
   const args = [
     "curl",
     "-s",
@@ -167,24 +188,63 @@ async function fetchThroughProxy(
     "-A",
     headers["User-Agent"] ?? DEFAULT_USER_AGENT,
   ];
+  if (maxBytes !== undefined) {
+    args.push("--max-filesize", String(maxBytes));
+  }
   for (const [key, value] of Object.entries(headers)) {
     if (key.toLowerCase() === "user-agent") continue; // already set via -A
     args.push("-H", `${key}: ${value}`);
   }
-  args.push(url);
+  args.push("--", url);
 
   const proc = Bun.spawn(args, { stdout: "pipe", stderr: "pipe" });
-  const output = await new Response(proc.stdout).text();
+  const streamLimit = maxBytes === undefined ? undefined : maxBytes + CURL_TRAILER_ALLOWANCE_BYTES;
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  const reader = proc.stdout.getReader();
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      totalBytes += chunk.value.byteLength;
+      if (streamLimit !== undefined && totalBytes > streamLimit) {
+        proc.kill?.();
+        await reader.cancel().catch(() => {});
+        await proc.exited.catch(() => {});
+        throw new BodyTooLargeError("response body", maxBytes!);
+      }
+      chunks.push(chunk.value);
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
   const exitCode = await proc.exited;
   if (exitCode !== 0) {
+    if (exitCode === CURL_EXIT_FILESIZE_EXCEEDED && maxBytes !== undefined) {
+      throw new BodyTooLargeError("response body", maxBytes);
+    }
     const stderr = await new Response(proc.stderr).text();
     throw new Error(`curl failed (exit ${exitCode}): ${stderr.trim()}`);
   }
 
-  const lines = output.split("\n");
-  const location = lines.pop()?.trim() ?? "";
-  const status = Number.parseInt(lines.pop()?.trim() || "0", 10);
-  return { status, body: lines.join("\n"), location };
+  const output = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    output.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  const lastNl = output.lastIndexOf(0x0a);
+  const prevNl = lastNl > 0 ? output.lastIndexOf(0x0a, lastNl - 1) : -1;
+  if (lastNl < 0 || prevNl < 0) {
+    throw new Error(`curl proxy transport error for ${url}: malformed status trailer`);
+  }
+  const decoder = new TextDecoder();
+  const location = decoder.decode(output.subarray(lastNl + 1)).trim();
+  const status = Number.parseInt(decoder.decode(output.subarray(prevNl + 1, lastNl)).trim() || "0", 10);
+  if (!Number.isInteger(status) || status < 200 || status > 599) {
+    throw new Error(`curl proxy transport error for ${url} (HTTP status ${Number.isNaN(status) ? 0 : status})`);
+  }
+  return { status, body: output.subarray(0, prevNl), location };
 }
 
 function originOf(url: string): string {
@@ -336,9 +396,11 @@ export class ScrapeClient {
     opts: FetchOptions,
     headers: Record<string, string>
   ): Promise<Response> {
-    // Before robots.txt or pacing, so a refused address is never contacted for either.
+    // Before robots.txt or pacing, so a refused address or non-HTTP(S) URL is never contacted.
     const pinned: ResolvedAddress | null =
-      this.addressPolicy === "public-only" ? await checkPublicUrl(url, this.lookup) : null;
+      this.addressPolicy === "public-only"
+        ? await checkPublicUrl(url, this.lookup)
+        : (assertHttpUrl(url), null);
     const delayMs = await this.clearToFetch(url, opts);
 
     const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -353,7 +415,7 @@ export class ScrapeClient {
         // same Crawl-delay and per-host spacing as the first attempt did.
         if (attempt > 0) await this.rateLimiter.acquire(hostOf(url), delayMs);
         if (opts.proxy) {
-          const result = await fetchThroughProxy(url, opts.proxy, headers, timeoutMs);
+          const result = await fetchThroughProxy(url, opts.proxy, headers, timeoutMs, opts.maxBytes);
           if (result.status === 429 || result.status >= 500) {
             // Record the status, so a final-attempt failure throws something
             // specific instead of a generic "failed after N retries".
@@ -366,7 +428,7 @@ export class ScrapeClient {
             }
             break;
           }
-          return new Response(result.body, {
+          return new Response(result.body as Uint8Array<ArrayBuffer>, {
             status: result.status,
             statusText: result.status === 200 ? "OK" : `HTTP ${result.status}`,
             headers: result.location ? { location: result.location } : undefined,
@@ -387,11 +449,12 @@ export class ScrapeClient {
         }
 
         if (response.status === 429 || response.status >= 500) {
+          const retryAfter = parseRetryAfterMs(response.headers.get("retry-after"));
+          await response.body?.cancel().catch(() => {});
           lastError = new Error(
             `HTTP ${response.status} from ${url} (after ${attempt + 1} attempts)`
           );
           if (attempt < retries) {
-            const retryAfter = parseRetryAfterMs(response.headers.get("retry-after"));
             await sleep(retryAfter ?? backoffMs(retryDelayMs, attempt));
             continue;
           }
@@ -400,6 +463,7 @@ export class ScrapeClient {
 
         return response;
       } catch (err) {
+        if (err instanceof BodyTooLargeError) throw err;
         lastError = err as Error;
         if (attempt < retries) await sleep(backoffMs(retryDelayMs, attempt));
       }

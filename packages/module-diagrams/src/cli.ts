@@ -1,5 +1,6 @@
-import { resolve } from "node:path";
+import { lstatSync } from "node:fs";
 import type { CommandModule } from "@schlessera/brain";
+import { brainRelativeArgument, safeResolve } from "@schlessera/brain/module";
 import type { DiagramsConfig } from "./module.js";
 import { checkDiagram, type DiagramCheckResult } from "./check.js";
 
@@ -21,8 +22,11 @@ const command: CommandModule<DiagramsConfig> = {
       checked = { schema_version: 1, valid: false, type: null, errors: [{ path: "$", code: "usage", message: HELP }], warnings: [] };
     } else {
       try {
-        const file = args[1] === "-" ? Bun.stdin : Bun.file(resolve(context.root, args[1]!));
-        if (args[1] !== "-" && file.size > 1024 * 1024) throw Error("Diagram input exceeds the 1 MiB parse bound");
+        const absolute = args[1] === "-" ? null : safeResolve(context.root, brainRelativeArgument(context.root, args[1]!));
+        if (args[1] !== "-" && !absolute) throw Error("Input path must remain inside the brain");
+        if (absolute && !lstatSync(absolute).isFile()) throw Error("Input must be a regular file");
+        const file = absolute ? Bun.file(absolute) : Bun.stdin;
+        if (absolute && file.size > 1024 * 1024) throw Error("Diagram input exceeds the 1 MiB parse bound");
         // Stream stdin with the same bound as files, before allocating a whole input.
         const reader = file.stream().getReader(), chunks: Uint8Array[] = []; let size = 0;
         try { for (;;) { const part = await reader.read(); if (part.done) break; size += part.value.byteLength;

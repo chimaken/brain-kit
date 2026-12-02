@@ -1,6 +1,7 @@
 // Anchored `file:line` citations throughout docs/.
 //
 //   bun scripts/check-citations.ts          # report every citation's state
+//   bun scripts/check-citations.ts --write  # shift uniquely anchored drifted ranges for review
 //
 // A document cites code as `path:line`, and a line number goes stale
 // silently: after a PR inserts lines above it, the pointer names the
@@ -21,7 +22,7 @@
 // `CITATION_EXCEPTIONS` with its reason. The END of a range is not checked — a
 // range that grows or shrinks around its first line still passes.
 
-import { existsSync, readdirSync, readFileSync, statSync } from "fs";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "fs";
 import { join, resolve } from "path";
 
 export const ROOT = resolve(import.meta.dir, "..");
@@ -110,6 +111,9 @@ interface Citation {
   fileName?: string;
   /** For `[repo] path:12`: the other repository it cites. */
   repo?: string;
+  /** Exact character span (including backticks) in the original record body, when parsed from a code span. */
+  spanStart?: number;
+  spanEnd?: number;
 }
 
 export type Verdict =
@@ -122,7 +126,7 @@ export type Verdict =
   | { kind: "unanchored"; reason: string }
   | { kind: "unresolved"; reason: string };
 
-/** Fenced blocks blanked to empty lines, so line numbers survive. */
+/** Fenced blocks blanked to same-length spaces, so both line numbers and character offsets survive. */
 function withoutFences(body: string): string {
   const lines = body.split("\n");
   let fence: string | undefined;
@@ -131,11 +135,11 @@ function withoutFences(body: string): string {
       const marker = line.match(/^ {0,3}(`{3,}|~{3,})/)?.[1];
       if (fence) {
         if (marker && marker[0] === fence[0] && marker.length >= fence.length) fence = undefined;
-        return "";
+        return " ".repeat(line.length);
       }
       if (marker) {
         fence = marker;
-        return "";
+        return " ".repeat(line.length);
       }
       return line;
     })
@@ -252,6 +256,8 @@ export function parseCitations(doc: string, body: string): Citation[] {
       path,
       ranges,
       anchor,
+      spanStart: span.index!,
+      spanEnd: span.index! + span[0].length,
     });
   }
   // Citations written in prose, outside any code span.
@@ -280,18 +286,19 @@ export interface Tree {
 
 let workingTree: Tree | undefined;
 
-/** This checkout, read once. */
-function repoTree(): Tree {
-  if (workingTree) return workingTree;
+/** One checkout, read on demand. */
+function repoTree(rootDir: string = ROOT): Tree {
+  if (rootDir === ROOT && workingTree) return workingTree;
   const cache = new Map<string, string[]>();
-  workingTree = {
-    files: walkRepo(),
+  const built: Tree = {
+    files: walkRepo(rootDir),
     lines(file) {
-      if (!cache.has(file)) cache.set(file, readFileSync(join(ROOT, file), "utf8").split("\n"));
+      if (!cache.has(file)) cache.set(file, readFileSync(join(rootDir, file), "utf8").split("\n"));
       return cache.get(file)!;
     },
   };
-  return workingTree;
+  if (rootDir === ROOT) workingTree = built;
+  return built;
 }
 
 /**
@@ -299,15 +306,15 @@ function repoTree(): Tree {
  * output and `node_modules` are not citable and must not make a short path
  * ambiguous.
  */
-function walkRepo(): string[] {
+function walkRepo(rootDir: string = ROOT): string[] {
   const result = Bun.spawnSync(
     ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-    { cwd: ROOT },
+    { cwd: rootDir },
   );
   if (result.exitCode !== 0) throw new Error(`git ls-files failed: ${result.stderr.toString()}`);
   const files = result.stdout.toString().split("\0").filter(Boolean);
   // `--cached` still lists a file deleted in the working tree.
-  return [...new Set(files)].filter((file) => existsSync(join(ROOT, file)));
+  return [...new Set(files)].filter((file) => existsSync(join(rootDir, file)));
 }
 
 /**
@@ -603,12 +610,14 @@ export const CITATION_EXCEPTIONS: Record<string, CitationException> = {
 };
 
 /** Every markdown file under `docs/`, including plans and investigations. */
-function documentationRecords(): string[] {
+function documentationRecords(rootDir: string = ROOT): string[] {
   const found: string[] = [];
   const walk = (dir: string) => {
-    for (const name of readdirSync(join(ROOT, dir))) {
+    const abs = join(rootDir, dir);
+    if (!existsSync(abs)) return;
+    for (const name of readdirSync(abs)) {
       const path = `${dir}/${name}`;
-      if (statSync(join(ROOT, path)).isDirectory()) walk(path);
+      if (statSync(join(rootDir, path)).isDirectory()) walk(path);
       else if (name.endsWith(".md")) found.push(path);
     }
   };
@@ -731,8 +740,151 @@ export function summarize(
   return lines;
 }
 
+export interface CitationRewrite {
+  doc: string;
+  line: number;
+  anchor: string;
+  file: string;
+  before: string;
+  after: string;
+}
+
+/**
+ * Mechanically shift uniquely anchored drifted single-range citations by
+ * `newStart - oldStart` for human review. Never modifies `CITATION_EXCEPTIONS`,
+ * ambiguous multi-match anchors, missing anchors, or non-drifted citations.
+ */
+export function rewriteRecords(
+  records: { doc: string; body: string }[],
+  tree: Tree = repoTree(),
+  exceptions: Record<string, CitationException> = CITATION_EXCEPTIONS,
+): { records: { doc: string; body: string }[]; rewrites: CitationRewrite[]; reportsAfter: Report[] } {
+  const reports = checkRecords(records, tree, exceptions);
+  const byDoc = new Map<string, Report[]>();
+  for (const report of reports) {
+    const list = byDoc.get(report.citation.doc) ?? [];
+    list.push(report);
+    byDoc.set(report.citation.doc, list);
+  }
+
+  const rewrites: CitationRewrite[] = [];
+  const updatedRecords = records.map((record) => {
+    const docReports = byDoc.get(record.doc) ?? [];
+    const edits: Array<{ spanStart: number; spanEnd: number; replacement: string; rewrite: CitationRewrite }> = [];
+    for (const report of docReports) {
+      const { citation, verdict, exception } = report;
+      if (exception || verdict.kind !== "drifted" || verdict.found.length !== 1) continue;
+      if (citation.ranges.length !== 1 || !citation.anchor) continue;
+      if (citation.spanStart === undefined || citation.spanEnd === undefined) continue;
+      const oldRange = citation.ranges[0]!;
+      const newStart = verdict.found[0]!;
+      const delta = newStart - oldRange.start;
+      const rawInner = record.body.slice(citation.spanStart + 1, citation.spanEnd - 1);
+      const tailMatch = /(\d+)(?:-(\d+))?(\s*)$/.exec(rawInner);
+      if (!tailMatch) continue;
+      let replacementRange: string;
+      if (tailMatch[2] !== undefined) {
+        const oldEnd = Number(tailMatch[2]);
+        if (oldEnd < oldRange.start) continue;
+        const fileLength = tree.lines(verdict.file).length;
+        const newEnd = Math.min(oldEnd + delta, fileLength);
+        if (newEnd < newStart) continue;
+        replacementRange = `${newStart}-${newEnd}`;
+      } else {
+        replacementRange = `${newStart}`;
+      }
+      const newInner = rawInner.slice(0, tailMatch.index) + replacementRange + tailMatch[3];
+      if (newInner === rawInner) continue;
+      edits.push({
+        spanStart: citation.spanStart,
+        spanEnd: citation.spanEnd,
+        replacement: `\`${newInner}\``,
+        rewrite: {
+          doc: citation.doc,
+          line: citation.line,
+          anchor: citation.anchor,
+          file: verdict.file,
+          before: citation.text,
+          after: newInner.replace(/:[ \t]*\n\s*(?=\d)/g, ":").replace(/\s+/g, " ").trim(),
+        },
+      });
+    }
+    if (!edits.length) return record;
+    edits.sort((a, b) => b.spanStart - a.spanStart);
+    let body = record.body;
+    for (const edit of edits) {
+      body = body.slice(0, edit.spanStart) + edit.replacement + body.slice(edit.spanEnd);
+    }
+    for (const edit of [...edits].reverse()) rewrites.push(edit.rewrite);
+    return { doc: record.doc, body };
+  });
+
+  const reportsAfter = checkRecords(updatedRecords, tree, exceptions);
+  return { records: updatedRecords, rewrites, reportsAfter };
+}
+
+const USAGE = `Usage: bun scripts/check-citations.ts [--write] [--root <dir>] [--help]
+
+Check anchored \`file:line\` citations under docs/.
+
+Options:
+  --write       Shift uniquely anchored drifted line ranges in place for human review.
+                Skips CITATION_EXCEPTIONS, ambiguous multi-match anchors, unanchored,
+                and unresolved citations.
+                NOTE: --write shifts mechanical drift for review only; it does NOT waive
+                verifying range ends or that cited behavior still matches the record
+                (docs/decisions/README.md, #4263 / #3626).
+  --root <dir>  Check (or rewrite) a repository root other than this checkout.
+  --help, -h    Show this help.`;
+
 if (import.meta.main) {
-  const reports = checkRecords();
-  for (const line of summarize(reports)) console.log(line);
-  if (reports.some(failing) || exceptionMismatches(reports).length > 0) process.exitCode = 1;
+  const args = process.argv.slice(2);
+  let write = false;
+  let rootDir = ROOT;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === "--write") write = true;
+    else if (arg === "--help" || arg === "-h") {
+      console.log(USAGE);
+      process.exit(0);
+    } else if (arg === "--root" && args[i + 1]) {
+      rootDir = resolve(args[++i]!);
+    } else {
+      console.error(`Unknown argument: ${arg}\n\n${USAGE}`);
+      process.exit(2);
+    }
+  }
+  const exceptions = rootDir === ROOT ? CITATION_EXCEPTIONS : {};
+  const tree = repoTree(rootDir);
+  const docs = documentationRecords(rootDir).map((doc) => ({
+    doc,
+    body: readFileSync(join(rootDir, doc), "utf8"),
+  }));
+  if (!write) {
+    const reports = checkRecords(docs, tree, exceptions);
+    for (const line of summarize(reports, exceptions)) console.log(line);
+    if (reports.some(failing) || exceptionMismatches(reports, exceptions).length > 0) process.exitCode = 1;
+  } else {
+    const { records: updated, rewrites, reportsAfter } = rewriteRecords(docs, tree, exceptions);
+    for (let i = 0; i < updated.length; i++) {
+      if (updated[i]!.body !== docs[i]!.body) {
+        writeFileSync(join(rootDir, updated[i]!.doc), updated[i]!.body, "utf8");
+      }
+    }
+    if (rewrites.length > 0) {
+      console.log(`Rewrote ${rewrites.length} uniquely anchored drifted citation(s) for review:`);
+      for (const r of rewrites) {
+        console.log(`  ${r.doc}:${r.line} (\`${r.anchor}\`): \`${r.before}\` -> \`${r.after}\` (${r.file})`);
+      }
+      console.log(
+        "Review note: --write shifts mechanical drift only; verify range ends and that cited behavior still matches the record (docs/decisions/README.md)."
+      );
+    } else {
+      console.log("No uniquely anchored drifted citations to rewrite.");
+    }
+    for (const line of summarize(reportsAfter, exceptions)) console.log(line);
+    if (reportsAfter.some(failing) || exceptionMismatches(reportsAfter, exceptions).length > 0) {
+      process.exitCode = 1;
+    }
+  }
 }

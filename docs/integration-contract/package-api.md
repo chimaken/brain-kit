@@ -1802,6 +1802,11 @@ preconstructed BrowserSession retains the policy state chosen by its caller.
 `RateLimiter.acquire(host, delayMs?, signal?)` and an injected clock's
 `sleep(ms, signal?)` accept cancellation without granting a request or
 letting another waiter overtake a preceding acquisition.
+`BrowserSessionOptions` also accepts an optional `queueTimeoutMs` wait budget
+(additive minor); `createBrowserSession` validates `concurrency` (positive
+integer) and `maxQueue` (non-negative integer or `Infinity`) synchronously,
+rejects `load()` calls and queued waiters after `close()`, and detaches
+`page.close()` so a wedged page teardown cannot retain semaphore capacity.
 
 `pageBudgetMs` bounds the whole page operation after concurrency admission,
 including acquisition, policy waits, navigation and extraction. A refusal
@@ -6402,7 +6407,11 @@ Inference and provider relays share response accounting: observed headers debit
 before redirect/status handling, every observed chunk debits before response
 size checks, and EOF revalidates live admission before completion. Incoming
 bytes beyond the remaining turn allowance consume the available allowance and
-refuse the excess. Files cleanup drains through the same metered reader.
+refuse the excess. A Gemini Files lifecycle response whose body exceeds the
+relay's 1 MiB Files response bound while still within the turn byte allowance
+is refused with HTTP 502, reason `response_too_large`, and a `failed` attempt
+receipt (rather than `upstream_unreachable`). Files cleanup drains through the
+same metered reader.
 
 `WebModelEgress.remainingBytes()` and the reader on governed relay `egress`
 options are optional additive minor-version fields. Existing operation-only

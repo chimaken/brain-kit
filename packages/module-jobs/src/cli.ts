@@ -586,8 +586,13 @@ function cmdOpen(args: string[], jctx: JobsCtx): number {
     console.error("No URL available for this job");
     return 1;
   }
+  try {
+    openUrl(url);
+  } catch (err) {
+    console.error((err as Error).message);
+    return 1;
+  }
   console.log(`Opening: ${url}`);
-  openUrl(url);
   return 0;
 }
 

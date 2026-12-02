@@ -68,3 +68,39 @@ test("the traffic opt-out a relayed turn pins is not the operator's: the title c
   expect(telemetryConfigured(pinned), "ORDINARY_OPT_OUT_RESPECTED").toBe(true);
   expect(telemetryConfigured({ ...pinned, OTEL_LOGS_EXPORTER: "otlp" }, {}), "OPERATOR_TELEMETRY_RESPECTED").toBe(true);
 });
+
+test("malformed OTLP resourceLogs with null or primitive entries are skipped cleanly (#5141)", () => {
+  const evidence = new ClaudeTitleUsageEvidence();
+  expect(() => {
+    evidence.ingest(null);
+    evidence.ingest(42);
+    evidence.ingest({
+      resourceLogs: [
+        null,
+        "primitive",
+        { scopeLogs: null },
+        {
+          scopeLogs: [
+            null,
+            123,
+            {
+              logRecords: [
+                null,
+                "bad-row",
+                { body: null },
+                {
+                  body: { stringValue: "claude_code.api_request" },
+                  attributes: [null, "bad-attr", { key: 99, value: { stringValue: "x" } }, { key: "query_source", value: null }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+  }).not.toThrow();
+
+  evidence.ingest(event("generate_session_title", "req_after_malformed", 7, 11, 0.001));
+  expect(evidence.snapshot().receipts).toHaveLength(1);
+  expect(evidence.snapshot().receipts[0]!.receiptId).toBe("request:req_after_malformed");
+});
