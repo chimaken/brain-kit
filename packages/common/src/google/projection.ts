@@ -288,19 +288,53 @@ export function structuredGmailDraft(record: McpDraft, context: GmailProjectionC
   return { view: "structured", draft_id: record.id, message: record.messageId ? structuredGmailMessage({ ...record, id: record.messageId }, context) : null };
 }
 
+/**
+ * The messages of a read thread when they are all of it, or null: a thread
+ * with no messages, or one reporting more messages than it returned. A search
+ * view lists at most five per thread, and a thread read has been seen to
+ * return fewer than its count (#5122, SQ4).
+ */
+function wholeThread(thread: Pick<McpThread, "messageCount"> & { messages?: readonly McpMessage[] }): readonly McpMessage[] | null {
+  const messages = list(thread?.messages);
+  if (!messages || messages.length === 0) return null;
+  const reported = count(thread.messageCount);
+  return reported !== null && reported > messages.length ? null : messages as readonly McpMessage[];
+}
+
+/**
+ * Every label id on a read thread's messages, or null when the read cannot
+ * establish them: the thread is incomplete (`wholeThread`) or a message
+ * carries no label ids. Hidden-label filtering (#4553) treats null as unknown.
+ */
+export function gmailThreadLabelIds(thread: Pick<McpThread, "messageCount"> & { messages?: readonly McpMessage[] }): string[] | null {
+  const messages = wholeThread(thread);
+  if (!messages) return null;
+  const ids: string[] = [];
+  for (const message of messages) {
+    const own = list(message?.labelIds);
+    if (!own || !own.every(id => typeof id === "string")) return null;
+    ids.push(...own as string[]);
+  }
+  return [...new Set(ids)];
+}
+
 function structuredHit(hit: SearchThread, context: GmailProjectionContext): GmailStructuredSearchHit | null {
   if (!isGmailThreadId(hit?.id)) return null;
-  const messages = hit.messages ?? [];
-  const ids = messages.length > 0 && messages.every(message => Array.isArray(message.labelIds))
-    ? knownLabelIds(messages.flatMap(message => message.labelIds ?? [])) : null;
-  const sizes = messages.map(message => count(message.sizeEstimate));
-  const size = sizes.length && sizes.every((n): n is number => n !== null) ? sizes.reduce((a, b) => a + b, 0) : null;
-  const attachments = messages.map(message => message.attachments ?? message.attachmentIds);
+  // Every aggregate over the messages holds only for a whole thread, except that one
+  // attachment already shows the thread has one.
+  const messages = wholeThread(hit);
+  const ids = knownLabelIds(gmailThreadLabelIds(hit));
+  const sizes = (messages ?? []).map(message => count(message.sizeEstimate));
+  const size = messages && sizes.every((n): n is number => n !== null) ? sizes.reduce((a, b) => a + b, 0) : null;
+  const dates = (messages ?? []).map(message => decimalCount(message.internalDate));
+  const latest = messages && dates.every((n): n is number => n !== null) ? internalDate(String(Math.max(...dates))) : null;
+  const attachments = (list(hit.messages) ?? []).map(message => (message as McpMessage)?.attachments ?? (message as McpMessage)?.attachmentIds);
   return {
     thread_id: hit.id, message_count: count(hit.messageCount),
-    labels: labelsOf(ids, context), latest_internal_date: internalDate(messages.at(-1)?.internalDate),
+    labels: labelsOf(ids, context), latest_internal_date: latest,
     size_bucket: gmailSizeBucket(size), unread: ids ? ids.includes("UNREAD") : null, starred: ids ? ids.includes("STARRED") : null,
-    has_attachment: attachments.some(items => items && items.length > 0) ? true : attachments.length && attachments.every(Array.isArray) ? false : null,
+    has_attachment: attachments.some(items => Array.isArray(items) && items.length > 0) ? true
+      : messages && attachments.every(Array.isArray) ? false : null,
   };
 }
 

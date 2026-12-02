@@ -8,7 +8,9 @@ const format = z.enum(["METADATA_ONLY", "FULL_CONTENT", "PLAIN_TEXT", "MINIMAL"]
 const tools = {
   search_threads: z.strictObject({
     query: GMAIL_SEARCH_INPUT.shape.query, pageSize: z.int().min(1).max(GMAIL_LIMITS.searchMax).default(GMAIL_LIMITS.searchDefault),
-    pageToken: z.string().min(1).optional(), view: z.literal("THREAD_VIEW_IDS_ONLY").default("THREAD_VIEW_IDS_ONLY"),
+    // The spike observed this view; it applies Google's omissions (spam, suspected prompt
+    // injection and others), which the ids-only view's counts may not.
+    pageToken: z.string().min(1).optional(), view: z.literal("THREAD_VIEW_MINIMAL").default("THREAD_VIEW_MINIMAL"),
   }),
   get_thread: z.strictObject({ threadId: z.string().regex(GMAIL_THREAD_ID_PATTERN), messageFormat: format }),
   get_message: z.strictObject({ messageId: z.string().regex(GMAIL_MESSAGE_ID_PATTERN), messageFormat: format }),

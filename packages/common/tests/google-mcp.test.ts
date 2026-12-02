@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,11 +15,12 @@ function setup(scenario?: Scenario, options: Partial<GoogleMcpOptions> = {}) {
   const fake = fakeMcp(scenario);
   open.push(fake);
   const connection: GoogleMcpOptions = {
-    server: "gmail", account: "ithaca", fetch: fake.fetch, accessToken: () => "loom", onRevoked() {}, ...options,
+    server: "gmail", account: "ithaca", fetch: fake.fetch, accessToken: () => "loom", onInvalidToken: () => true, ...options,
   };
   return { fake, connection, client: createGoogleMcpClient(connection) };
 }
-const refusal = (code: string) => ({ ok: false, error: { code } });
+const refusal = (code: string, reason?: string) => ({ ok: false, error: reason === undefined ? { code } : { code, reason } });
+const cancelledRead = refusal("upstream_error", "cancelled");
 const freshTools = () => structuredClone(fixture.tools) as Listed[];
 const extra = { name: "unweave", inputSchema: { type: "object" } };
 const label = { labels: [fixture.label] };
@@ -63,6 +64,7 @@ test("every list and call carries the stateless request layer and mirrored param
       .toEqual([`Bearer loom-${i + 1}`, "2026-07-28", method, params.name ?? null]);
   }
   expect(fake.requests[1]!.headers.get("mcp-param-query")).toBe("=?base64?SXRoYWNhIM6g?=");
+  expect([fake.requests[1]!.params.arguments?.view, fake.requests[2]!.params.arguments?.messageFormat]).toEqual(["THREAD_VIEW_MINIMAL", "MINIMAL"]);
   expect((await client.start()).ok).toBe(true);
 });
 
@@ -128,10 +130,10 @@ test("an offered denial is forwarded and cannot release data", async () => {
   expect(fake.requests.at(-1)?.params.inputResponses).toEqual({ approval_choice: { action: "accept", content: { approval_choice: "DENY_ONCE" } } });
 });
 
-test("revoked bearer is reported before reading its successful-looking body", async () => {
+test("a rejected token goes to the credential before its successful-looking body is read", async () => {
   let reports = 0, reads = 0;
   const { connection, fake } = setup({ steps: { get_message: [{ status: 401 }] } });
-  const client = createGoogleMcpClient({ ...connection, onRevoked: () => { reports++; }, fetch: async (url, init) => {
+  const client = createGoogleMcpClient({ ...connection, onInvalidToken: () => { reports++; return true; }, fetch: async (url, init) => {
     const response = await fake.fetch(url, init);
     if (response.status === 401) {
       const body = response.body!;
@@ -139,33 +141,46 @@ test("revoked bearer is reported before reading its successful-looking body", as
     }
     return response;
   } });
-  expect(await client.execute("gmail.message.get", { messageId: "abc2" })).toMatchObject(refusal("access_revoked"));
+  expect(await client.execute("gmail.message.get", { messageId: "abc2" })).toMatchObject(refusal("unavailable", "revoked"));
   expect([reports, reads, fake.calls.length]).toEqual([1, 0, 1]);
 });
 
-test("only the bearer error parameter can revoke an account", async () => {
-  for (const [challenge, code] of [
-    ['Bearer realm="Ithaca, at sea", error=invalid_token', "access_revoked"],
-    ['Bearer realm="Ithaca", Basic error="invalid_token"', "unavailable"],
-    ['Bearer error_description="invalid_token"', "unavailable"],
+test("only the bearer error parameter reaches the credential", async () => {
+  for (const [challenge, reason] of [
+    ['Bearer realm="Ithaca, at sea", error=invalid_token', "revoked"],
+    ['Bearer realm="Ithaca", Basic error="invalid_token"', "unauthenticated"],
+    ['Bearer error_description="invalid_token"', "unauthenticated"],
   ] as const) {
     let reports = 0;
     const { connection, fake } = setup({ steps: { list_labels: [{ status: 401 }] } });
-    const client = createGoogleMcpClient({ ...connection, onRevoked: () => { reports++; }, fetch: async (url, init) => {
+    const client = createGoogleMcpClient({ ...connection, onInvalidToken: () => { reports++; return true; }, fetch: async (url, init) => {
       const response = await fake.fetch(url, init);
       if (response.status !== 401) return response;
       return new Response(response.body, { status: 401, headers: { "www-authenticate": challenge } });
     } });
-    expect(await client.execute("gmail.labels.list", {})).toMatchObject(refusal(code));
-    expect(reports).toBe(code === "access_revoked" ? 1 : 0);
+    expect(await client.execute("gmail.labels.list", {})).toMatchObject(refusal("unavailable", reason));
+    expect(reports).toBe(reason === "revoked" ? 1 : 0);
   }
 });
 
-test("a slow revocation callback cannot turn a 401 into a transient retry", async () => {
+test("a slow credential answer cannot turn a 401 into a retry", async () => {
   const { client, fake } = setup({ steps: { list_labels: [{ status: 401 }] } },
-    { onRevoked: () => new Promise<void>(() => {}), timeoutMs: 200 });
-  expect(await client.execute("gmail.labels.list", {})).toMatchObject(refusal("access_revoked"));
+    { onInvalidToken: () => new Promise<boolean>(() => {}), timeoutMs: 200 });
+  expect(await client.execute("gmail.labels.list", {})).toMatchObject(refusal("unavailable", "token_rejected"));
   expect(fake.calls).toEqual(["list_labels"]);
+});
+
+test("an expired token the credential refreshed retries a read once and never a write", async () => {
+  let tokens = 0;
+  const { connection, client, fake } = setup({ steps: { list_labels: [{ status: 401 }, {}, { status: 401 }, { status: 401 }, { status: 401 }] } },
+    { accessToken: () => `loom-${++tokens}`, onInvalidToken: () => false });
+  expect((await client.execute("gmail.labels.list", {})).ok).toBe(true);
+  expect(fake.requests.filter(r => r.method === "tools/call").map(r => r.headers.get("authorization"))).toEqual(["Bearer loom-2", "Bearer loom-3"]);
+  expect(await client.execute("gmail.labels.list", {})).toMatchObject(refusal("unavailable", "token_rejected"));
+  const request = createRequester(connection);
+  await expect(request({ method: "tools/call", params: { name: "list_labels", arguments: {} } }, "write", new AbortController().signal))
+    .rejects.toMatchObject({ detail: { code: "unavailable", reason: "token_rejected" } });
+  expect(fake.calls.length).toBe(5);
 });
 
 test("missing or incompatible tool disables only its operations and a new client refreshes discovery", async () => {
@@ -215,30 +230,41 @@ test("already aborted sends nothing and abort in flight closes the request", asy
     onCall: name => { if (name === "get_thread") entered.resolve(); } });
   let inFlight: AbortSignal | null | undefined;
   const client = createGoogleMcpClient({ ...connection, fetch: (url, init) => { inFlight = init.signal; return fake.fetch(url, init); } });
-  expect(await client.execute("gmail.labels.list", {}, AbortSignal.abort())).toMatchObject(refusal("cancelled"));
+  expect(await client.execute("gmail.labels.list", {}, AbortSignal.abort())).toMatchObject(cancelledRead);
   expect(fake.requests.length).toBe(0);
   const running = client.execute("gmail.thread.get", { threadId: "abc1" }, abort.signal);
   await entered.promise;
   abort.abort();
   try {
     expect(inFlight?.aborted).toBe(true);
-    expect(await running).toMatchObject(refusal("cancelled"));
+    expect(await running).toMatchObject(cancelledRead);
     await fake.whenIdle();
     expect(fake.active).toBe(0);
     expect(fake.calls).toEqual(["get_thread"]);
   } finally { gate.resolve(); await running; }
 });
 
-test("search cancellation stops further thread reads and a denied hit is omitted", async () => {
+test("search cancellation stops further thread reads and an unreadable hit is omitted", async () => {
   const hits = { threads: [{ id: "abc1" }, { id: "abc3" }], resultCountEstimate: "2" };
   const abort = new AbortController();
   const cancelledPage = setup({ steps: { search_threads: [{ data: hits }], get_thread: [{ result: prompt() }] } },
     { approve() { abort.abort(); return "ALLOW_ONCE"; } });
-  expect(await cancelledPage.client.execute("gmail.search", { query: "loom" }, abort.signal)).toMatchObject(refusal("cancelled"));
+  expect(await cancelledPage.client.execute("gmail.search", { query: "loom" }, abort.signal)).toMatchObject(cancelledRead);
   expect(cancelledPage.fake.calls).toEqual(["search_threads", "get_thread"]);
-  const { client, fake } = setup({ steps: { search_threads: [{ data: hits }], get_thread: [{ result: prompt() }] } });
-  expect(await client.execute("gmail.search", { query: "loom" })).toMatchObject({ ok: true, value: { threads: [{ id: "abc3" }] } });
-  expect(fake.calls).toEqual(["search_threads", "get_thread", "get_thread"]);
+  for (const unreadable of [{ result: prompt() }, { result: { isError: true, content: [] } }]) {
+    const { client, fake } = setup({ steps: { search_threads: [{ data: hits }], get_thread: [unreadable] } });
+    const result = await client.execute("gmail.search", { query: "loom" });
+    expect(result).toMatchObject({ ok: true, value: { threads: [{ id: "abc3" }] } });
+    expect(result.ok && result.value).not.toHaveProperty("resultCountEstimate");
+    expect(fake.calls).toEqual(["search_threads", "get_thread", "get_thread"]);
+  }
+  // A 404 says the endpoint is gone, not the thread, and a rate limit says nothing about the hit.
+  for (const [failed, code] of [[{ status: 404 }, "transport_incompatible"], [{ status: 429 }, "rate_limited"]] as const) {
+    const { client } = setup({ steps: { search_threads: [{ data: hits }], get_thread: [failed] } });
+    expect(await client.execute("gmail.search", { query: "loom" })).toMatchObject(refusal(code));
+  }
+  const empty = setup({ steps: { search_threads: [{ data: {} }] } });
+  expect(await empty.client.execute("gmail.search", { query: "loom" })).toMatchObject({ ok: true, value: { threads: [] } });
 });
 
 test("a get cannot return another item even when its schema is valid", async () => {
@@ -250,20 +276,24 @@ test("read codecs validate all documented fields and strip undocumented fields",
   const thread = { id: "abc1", messages: [fixture.message], viewUrl: "https://example.com/ithaca", messageCount: 6 };
   const search = { threads: [thread], nextPageToken: "loom", resultCountEstimate: "1",
     omittedContent: { omittedReasonCounts: [{ reason: "SPAM", omittedCount: 1 }] } };
+  // A list Google may leave out (an empty object answers zero items) is empty; any other required field fails.
   const shapes = [
-    ["get_thread", "gmail.thread.get", { threadId: "abc1" }, thread, "messages"],
-    ["get_message", "gmail.message.get", { messageId: "abc2" }, fixture.message, "id"],
-    ["get_draft", "gmail.draft.get", { draftId: "r-12" }, fixture.draft, "id"],
-    ["list_labels", "gmail.labels.list", {}, label, "labels"],
-    ["search_threads", "gmail.search", { query: "loom" }, search, "threads"],
+    ["get_thread", "gmail.thread.get", { threadId: "abc1" }, thread, "messages", true],
+    ["get_message", "gmail.message.get", { messageId: "abc2" }, fixture.message, "id", true],
+    ["get_draft", "gmail.draft.get", { draftId: "r-12" }, fixture.draft, "id", true],
+    ["list_labels", "gmail.labels.list", {}, label, "labels", false],
+    ["search_threads", "gmail.search", { query: "loom" }, search, "threads", false],
   ] as const;
-  for (const [tool, op, args, data, required] of shapes) {
+  for (const [tool, op, args, data, field, required] of shapes) {
     expect<unknown>(outputs[tool].parse({ ...data, loom: "Ithaca" })).toEqual(data);
     const rest: Record<string, unknown> = { ...data };
-    delete rest[required];
-    const { client } = setup({ steps: { [tool]: [{ data: rest }, { data: { ...data, [required]: false } }] } });
-    for (let attempt = 0; attempt < 2; attempt++) expect(await client.execute(op, args)).toMatchObject(refusal("transport_incompatible"));
+    delete rest[field];
+    if (!required) expect<unknown>(outputs[tool].parse(rest)).toEqual({ ...rest, [field]: [] });
+    const steps = [...required ? [{ data: rest }] : [], { data: { ...data, [field]: false } }];
+    const { client } = setup({ steps: { [tool]: steps } });
+    for (let attempt = 0; attempt < steps.length; attempt++) expect(await client.execute(op, args)).toMatchObject(refusal("transport_incompatible"));
   }
+  expect(outputs.list_labels.parse({ labels: [{ ...fixture.label, colorPreset: "LABEL_COLOR_PRESET_LOOM", labelType: "LOOM" }] }).labels).toHaveLength(1);
   const nested = { ...fixture.message, attachments: [{ ...fixture.message.attachments[0], loom: "Ithaca" }] };
   expect(outputs.get_message.parse(nested)).toEqual(fixture.message);
   expect(outputs.get_message.safeParse({ ...fixture.message, plaintextBody: 3 }).success).toBe(false);
@@ -280,13 +310,43 @@ test("response byte cap refuses declared and streamed oversize without truncatio
 });
 
 test("reads retry transient failures once and writes never replay", async () => {
-  const { connection, client, fake } = setup({ steps: { list_labels: [{ status: 503 }, { status: 503 }, { status: 503 }] } });
+  const { connection, client, fake } = setup({ steps: { list_labels: [{ status: 503 }, { status: 503 }, { status: 503 }, { status: 429 }] } });
   expect(await client.execute("gmail.labels.list", {})).toMatchObject(refusal("upstream_error"));
   // Exercise the underlying write request policy. Public write operations remain gated by their codecs.
   const request = createRequester(connection);
   await expect(request({ method: "tools/call", params: { name: "list_labels", arguments: {} } }, "write", new AbortController().signal))
     .rejects.toMatchObject({ detail: { code: "outcome_unknown" } });
   expect(fake.calls).toEqual(["list_labels", "list_labels", "list_labels"]);
+  // A rate limit is not retried at once: the next attempt would meet the same limit.
+  expect(await client.execute("gmail.labels.list", {})).toMatchObject(refusal("rate_limited"));
+  expect(fake.calls.length).toBe(4);
+});
+
+test("a write keeps a refused status definite and an abort after sending unknown", async () => {
+  const entered = Promise.withResolvers<void>();
+  const { connection, fake } = setup({ steps: { list_labels: [{ status: 400 }, { wait: new Promise<void>(() => {}) }] },
+    onCall() { if (fake.calls.length === 2) entered.resolve(); } });
+  const request = createRequester(connection);
+  const write = (signal: AbortSignal) => request({ method: "tools/call", params: { name: "list_labels", arguments: {} } }, "write", signal);
+  await expect(write(new AbortController().signal)).rejects.toMatchObject({ detail: { code: "transport_incompatible", reason: "http_status" } });
+  const abort = new AbortController();
+  const sent = write(abort.signal).then(() => null, error => error);
+  await entered.promise;
+  abort.abort();
+  expect(await sent).toMatchObject({ detail: { code: "outcome_unknown", reason: "cancelled" } });
+  expect(fake.calls.length).toBe(2);
+});
+
+test("the catalog is discovered again once it is a day old", async () => {
+  const { client, fake } = setup();
+  try {
+    setSystemTime(new Date("2026-07-12T09:00:00Z"));
+    for (const at of ["2026-07-12T09:00:00Z", "2026-07-13T08:59:59Z", "2026-07-13T09:00:00Z"]) {
+      setSystemTime(new Date(at));
+      expect((await client.execute("gmail.labels.list", {})).ok).toBe(true);
+    }
+    expect(fake.requests.map(r => r.method)).toEqual(["tools/list", "tools/call", "tools/call", "tools/list", "tools/call"]);
+  } finally { setSystemTime(); }
 });
 
 test("a slow read times out, closes both attempts and releases its slot", async () => {

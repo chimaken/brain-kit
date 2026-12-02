@@ -48,15 +48,22 @@ async function result<T>(work: () => Promise<T>): Promise<McpResult<T>> {
   }
 }
 
+/** Plan §8: the catalog stays in memory and is refreshed well within its 30-day bound. */
+const CATALOG_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
 /** One stateless client and one memory-only catalog for this credential and server. */
 export function createGoogleMcpClient(options: GoogleMcpOptions): GoogleMcpClient {
   const request = createRequester(options);
   const initializing = new Limit(1);
   let catalog: Catalog | undefined;
+  let discoveredAt = 0;
+  const current = () => catalog && Date.now() - discoveredAt < CATALOG_MAX_AGE_MS ? catalog : undefined;
   async function discover(signal: AbortSignal) {
-    if (catalog) return catalog;
+    const known = current();
+    if (known) return known;
     return initializing.run(signal, async () => {
-      if (catalog) return catalog;
+      const known = current();
+      if (known) return known;
       const entries: unknown[] = [];
       const cursors = new Set<string>();
       let cursor: string | undefined;
@@ -70,6 +77,7 @@ export function createGoogleMcpClient(options: GoogleMcpOptions): GoogleMcpClien
         if (cursor) cursors.add(cursor);
       } while (cursor);
       catalog = readCatalog(options.server, entries);
+      discoveredAt = Date.now();
       return catalog;
     });
   }
@@ -115,8 +123,9 @@ export function createGoogleMcpClient(options: GoogleMcpOptions): GoogleMcpClien
   }
 
   async function search(args: Record<string, unknown>, signal: AbortSignal): Promise<McpSearchPage> {
-    // A hit from search alone does not establish a thread's labels. Re-read each hit under
-    // its own approval before exposing it, retaining only the fields from that read.
+    // A hit from search alone does not establish a thread's labels: the search view lists
+    // at most five messages per thread. Re-read each hit under its own approval before
+    // exposing it, retaining only the fields from that read (#4553).
     if (!(await discover(signal)).has("get_thread")) throw incompatible("catalog_mismatch");
     const page = await call("gmail.search", "search_threads", args, signal);
     if (page.threads.length > Number(args.pageSize)) throw incompatible("search_page_size");
@@ -128,7 +137,12 @@ export function createGoogleMcpClient(options: GoogleMcpOptions): GoogleMcpClien
         const thread = await call("gmail.thread.get", "get_thread", parsed.data, signal);
         threads.push(thread);
       } catch (error) {
-        if (!(error instanceof Failure) || !["approval_denied", "not_found"].includes(error.detail.code)) throw error;
+        // A hit whose read is declined or answered with a tool error (a thread that vanished
+        // since the search, among others) cannot establish its labels, so it is left out.
+        // Failures that say nothing about the hit, such as rate limiting, fail the page.
+        const unreadable = error instanceof Failure && (error.detail.code === "approval_denied"
+          || (error.detail.code === "upstream_error" && error.detail.reason === "tool_error"));
+        if (!unreadable) throw error;
       }
     }
     if (threads.length === page.threads.length) return { ...page, threads };

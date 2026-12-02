@@ -31,8 +31,6 @@ const MESSAGES: Readonly<Record<GoogleErrorCode, string>> = Object.freeze({
   recording_unavailable: "The decision could not be recorded, so nothing ran.",
   transport_incompatible: "The Google transport is not the pinned gog release or answered in a shape brain-kit does not read.",
   approval_denied: "Google approval was denied.",
-  cancelled: "The call was cancelled.",
-  access_revoked: "Google access was revoked.",
   outcome_unknown: "The write may or may not have happened at Google; check before trying again.",
 });
 

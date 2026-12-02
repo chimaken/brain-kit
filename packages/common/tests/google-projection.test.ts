@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   contentGmailDraft, contentGmailMessageResult, contentGmailSearch, contentGmailThread, escapeGmailLabelName, GMAIL_LABEL_NAME_ESCAPED_MAX,
-  gmailLabelDirectory, gmailSizeBucket, isNonNegativeInteger, isRfc3339Timestamp, structuredGmailDraft, structuredGmailLabels,
+  gmailLabelDirectory, gmailSizeBucket, gmailThreadLabelIds, isNonNegativeInteger, isRfc3339Timestamp, structuredGmailDraft, structuredGmailLabels,
   structuredGmailMessageResult, structuredGmailSearch, structuredGmailThread,
   type GmailStructuredMessage,
 } from "@schlessera/brain-common/internal/google-operations";
@@ -48,7 +48,7 @@ const messageRecord = (overrides: Partial<McpMessage> = {}): McpMessage => ({
 
 const page = (overrides: Partial<McpSearchPage["threads"][number]> = {}): McpSearchPage => ({
   threads: [{
-    id: THREAD, messageCount: 3, messages: [messageRecord({ labelIds: ["INBOX", "STARRED", "Label_42"], sizeEstimate: 9_000 })], ...overrides,
+    id: THREAD, messageCount: 1, messages: [messageRecord({ labelIds: ["INBOX", "STARRED", "Label_42"], sizeEstimate: 9_000 })], ...overrides,
   }],
   nextPageToken: "CANARY-GOOGLE-PAGE-TOKEN", resultCountEstimate: "201",
 });
@@ -99,13 +99,31 @@ describe("structured projections carry no third-party text", () => {
     expect(result).toEqual({
       view: "structured",
       threads: [{
-        thread_id: THREAD, message_count: 3, labels: [{ id: "INBOX", name: "INBOX" }, { id: "STARRED", name: null }, { id: "Label_42", name: "Suitors" }],
+        thread_id: THREAD, message_count: 1, labels: [{ id: "INBOX", name: "INBOX" }, { id: "STARRED", name: null }, { id: "Label_42", name: "Suitors" }],
         latest_internal_date: DATE, size_bucket: "under_10kb", unread: false, starred: true, has_attachment: true,
       }],
       next_cursor: CURSOR,
       result_size_estimate: 201,
     });
     expect(json(result)).not.toContain("CANARY");
+  });
+
+  test("a thread's labels are the union over all of its messages, or unknown when the read is partial", () => {
+    const first = messageRecord({ id: MESSAGE, labelIds: ["INBOX", "UNREAD"], internalDate: String(Date.parse(DATE) - 60_000), sizeEstimate: 4_000, attachments: [] });
+    const second = messageRecord({ id: SECOND, labelIds: ["Label_42", "INBOX"], sizeEstimate: 7_000, attachments: [] });
+    expect(gmailThreadLabelIds({ messageCount: 2, messages: [first, second] })).toEqual(["INBOX", "UNREAD", "Label_42"]);
+    expect(structuredGmailSearch(page({ messageCount: 2, messages: [second, first] }), { ...context, cursor: null }).threads[0]).toMatchObject({
+      labels: [{ id: "Label_42", name: "Suitors" }, { id: "INBOX", name: "INBOX" }, { id: "UNREAD", name: "UNREAD" }],
+      unread: true, starred: false, latest_internal_date: DATE, size_bucket: "under_100kb", has_attachment: false,
+    });
+    // Fewer messages than the thread reports, or a message without label ids: the hidden one may carry any label.
+    for (const partial of [{ messageCount: 3, messages: [first, second] }, { messageCount: 2, messages: [first, { ...second, labelIds: undefined }] },
+      { messageCount: 0, messages: [] }, { messages: [first, { ...second, labelIds: [3] as never }] }]) {
+      expect(gmailThreadLabelIds(partial)).toBeNull();
+    }
+    const partial = structuredGmailSearch(page({ messageCount: 3, messages: [first, { ...second, attachments: [{ id: "loom" }] }] }), { ...context, cursor: null });
+    expect(partial.threads[0]).toMatchObject({ message_count: 3, labels: [], unread: null, starred: null, latest_internal_date: null, size_bucket: null, has_attachment: true });
+    expect(structuredGmailSearch(page({ messageCount: 3, messages: [first, second] }), { cursor: null }).threads[0]?.has_attachment).toBeNull();
   });
 
   test("text placed in a validated field is dropped, never passed through", () => {

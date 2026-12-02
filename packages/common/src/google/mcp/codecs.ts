@@ -2,6 +2,8 @@ import { z } from "zod";
 
 // The public Gmail MCP read shapes. Object schemas strip undocumented fields at every level.
 // Fields populated only for some views, labels or messages must still have their declared type.
+// Google answers zero matching items with an empty object, so a list may be absent.
+// Enumerations nothing here reads stay strings, so a value Google adds fails no read.
 const text = z.string();
 const strings = z.array(text);
 const integer = z.int();
@@ -23,27 +25,17 @@ const searchThread = z.object({
 });
 const thread = searchThread.extend({ messages: z.array(message) });
 const draft = z.object({ ...mail, messageId: text.optional() });
-const omission = z.object({
-  reason: z.enum(["OMISSION_REASON_UNSPECIFIED", "SPAM", "CONFIDENTIAL", "ENCRYPTED", "SUSPICIOUS_SENDER",
-    "SUSPICIOUS_CONTENT", "PROMPT_INJECTION_SUSPECTED", "DATA_PROTECTION_POLICY"]),
-  omittedCount: integer,
-});
+const omission = z.object({ reason: text, omittedCount: integer });
 const search = z.object({
-  threads: z.array(searchThread), nextPageToken: text.optional(), resultCountEstimate: text.regex(/^\d+$/).optional(),
+  threads: z.array(searchThread).default([]), nextPageToken: text.optional(), resultCountEstimate: text.regex(/^\d+$/).optional(),
   omittedContent: z.object({ omittedReasonCounts: z.array(omission) }).optional(),
 });
-const palette = ["UNSPECIFIED", "BLACK", "DARK_GRAY", "GRAY", "LIGHT_GRAY", "WHITE", "RED", "ORANGE",
-  "YELLOW", "GREEN", "MINT", "TEAL", "BLUE", "PURPLE", "PINK", "DARK_RED", "DARK_ORANGE", "DARK_GREEN",
-  "DARK_BLUE", "DARK_PURPLE", "DARK_PINK", "BROWN"];
 const label = z.object({
   labelId: text.min(1), name: text, color: z.object({ textColor: text.optional(), backgroundColor: text.optional() }).optional(),
   threadsTotal: integer.optional(), threadsUnread: integer.optional(), messagesTotal: integer.optional(), messagesUnread: integer.optional(),
-  colorPreset: z.enum(palette.map(name => `LABEL_COLOR_PRESET_${name}`)).optional(),
-  labelType: z.enum(["LABEL_TYPE_UNSPECIFIED", "SYSTEM", "USER"]).optional(),
-  messageListVisibility: z.enum(["MESSAGE_LIST_VISIBILITY_UNSPECIFIED", "SHOW", "HIDE"]).optional(),
-  labelListVisibility: z.enum(["LABEL_LIST_VISIBILITY_UNSPECIFIED", "LABEL_SHOW", "LABEL_SHOW_IF_UNREAD", "LABEL_HIDE"]).optional(),
+  colorPreset: text.optional(), labelType: text.optional(), messageListVisibility: text.optional(), labelListVisibility: text.optional(),
 });
-export const outputs = { search_threads: search, get_thread: thread, get_message: message, get_draft: draft, list_labels: z.object({ labels: z.array(label) }) };
+export const outputs = { search_threads: search, get_thread: thread, get_message: message, get_draft: draft, list_labels: z.object({ labels: z.array(label).default([]) }) };
 export type McpMessage = z.infer<typeof message>;
 export type McpThread = z.infer<typeof thread>;
 export type McpSearchPage = z.infer<typeof search>;

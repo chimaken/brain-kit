@@ -8,7 +8,13 @@ export interface McpConnection {
   server: McpServer;
   /** Obtain a bearer token before each HTTP request, including discovery and continuations. */
   accessToken: (signal: AbortSignal) => string | Promise<string>;
-  onRevoked: () => void | Promise<void>;
+  /**
+   * Google rejected the token (HTTP 401, Bearer `error="invalid_token"`). That
+   * covers an expired token as well as a revoked one (RFC 6750 §3.1), so the
+   * credential decides: resolve true when it confirms revocation (its refresh
+   * is refused), false when it holds a fresh token. A read then retries once.
+   */
+  onInvalidToken: (signal: AbortSignal) => boolean | Promise<boolean>;
   fetch?: McpFetch;
   /** Deadline per request, including receiving its body. Defaults to 30 s for reads and 60 s for writes. */
   timeoutMs?: number;
@@ -17,8 +23,7 @@ export interface McpConnection {
 }
 
 const messages = {
-  approval_denied: "Google approval was denied.", cancelled: "The call was cancelled.",
-  access_revoked: "Google access was revoked.", forbidden: "Google refused access.", not_found: "The item is unavailable.",
+  approval_denied: "Google approval was denied.", forbidden: "Google refused access.",
   invalid_input: "The call is outside the Google operation catalog or has invalid arguments.",
   outcome_unknown: "The write may have happened. Check before trying again.",
   rate_limited: "Google is rate limiting this account.", transport_incompatible: "The Google transport returned an incompatible shape.",
@@ -32,7 +37,7 @@ export class Failure extends Error {
     this.detail = { code, reason, message: this.message };
   }
 }
-export const cancelled = () => new Failure("cancelled", "aborted");
+export const cancelled = () => new Failure("upstream_error", "cancelled");
 export const incompatible = (reason: string) => new Failure("transport_incompatible", reason);
 export const denied = () => new Failure("approval_denied", "approval");
 
@@ -58,8 +63,8 @@ function headerValue(value: string) {
 }
 
 // A quoted realm or error_description may contain commas. Only the Bearer challenge's
-// error parameter reports revocation; other 401s leave that decision to the credential.
-function revokedBearer(challenge: string | null): boolean {
+// error parameter names a rejected token; any other 401 is an unauthenticated call.
+function invalidToken(challenge: string | null): boolean {
   const bearer = challenge?.match(/^\s*Bearer\s+(.+)$/i);
   if (!bearer) return false;
   const parameters = /\s*([\w-]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^,\s]+))\s*(?:,|$)/gy;
@@ -115,6 +120,7 @@ export function createRequester(connection: McpConnection) {
     const deadline = AbortSignal.any([signal, controller.signal]);
     let response: Response | undefined;
     let sent = false;
+    let verdict: Failure | undefined;
     try {
       if (signal.aborted) throw cancelled();
       const token = await untilAbort(Promise.resolve(connection.accessToken(deadline)), deadline);
@@ -135,15 +141,18 @@ export function createRequester(connection: McpConnection) {
         body: JSON.stringify({ jsonrpc: "2.0", id, method: call.method, params: { ...call.params, _meta: meta } }),
       });
       const { status } = response;
-      if (status === 401 && revokedBearer(response.headers.get("www-authenticate"))) {
-        try { await untilAbort(Promise.resolve(connection.onRevoked()), deadline); }
-        catch { /* The unaccepted credential still cannot produce data. */ }
-        throw new Failure("access_revoked", "invalid_token");
+      if (status === 401 && invalidToken(response.headers.get("www-authenticate"))) {
+        let revoked: boolean | undefined;
+        try { revoked = await untilAbort(Promise.resolve(connection.onInvalidToken(deadline)), deadline); }
+        catch { /* Without the credential's answer this call fails, and nothing is retried. */ }
+        verdict = revoked === true ? new Failure("unavailable", "revoked") : new Failure("unavailable", "token_rejected", revoked === false);
+        throw verdict;
       }
       if (status === 401) throw new Failure("unavailable", "unauthenticated");
       if (status === 403) throw new Failure("forbidden", "http_403");
-      if (status === 404) throw new Failure("not_found", "http_404");
-      if (status === 429) throw new Failure("rate_limited", "http_429", true);
+      // A stateless endpoint has no session to expire: a 404 means the endpoint itself is gone.
+      if (status === 404) throw incompatible("http_404");
+      if (status === 429) throw new Failure("rate_limited", "http_429");
       if (status === 408 || status >= 500) throw new Failure(effect === "write" ? "outcome_unknown" : "upstream_error", "transient_http", true);
       if (!response.ok) throw incompatible("http_status");
       const envelope = await bodyJson(response, cap);
@@ -152,11 +161,12 @@ export function createRequester(connection: McpConnection) {
       }
       return envelope.result;
     } catch (error) {
-      if (signal.aborted) throw cancelled();
-      // HTTP has already settled the credential's status, even if reporting it exhausted the deadline.
-      if (error instanceof Failure && error.detail.code === "access_revoked") throw error;
+      if (signal.aborted) throw effect === "write" && sent ? new Failure("outcome_unknown", "cancelled") : cancelled();
+      // The 401 settled this call, even if asking the credential used up the deadline.
+      if (verdict) throw verdict;
       if (error instanceof Failure && !controller.signal.aborted) {
-        if (effect === "write" && sent && error.detail.code === "transport_incompatible") throw new Failure("outcome_unknown", error.detail.reason!);
+        // A write answered 2xx whose body cannot be read may have happened; a refused status did not.
+        if (effect === "write" && response?.ok && error.detail.code === "transport_incompatible") throw new Failure("outcome_unknown", error.detail.reason!);
         throw error;
       }
       if (!sent) throw new Failure("unavailable", "credential");
