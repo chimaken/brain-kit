@@ -363,9 +363,8 @@ function retainExecutionAdmission(execution: StreamingExecution,
 }
 /**
  * What a child of the boundary is handed: its run's environment without any
- * host-only secret or GOG_*, BRAIN_UI_GOOGLE_* or BRAIN_GOOGLE_* name
- * (#4206), on the host fallback path as in a worker, whatever its caller put
- * in it.
+ * host-only secret or BRAIN_UI_GOOGLE_* or BRAIN_GOOGLE_* name (#4206), on
+ * the host fallback path as in a worker, whatever its caller put in it.
  */
 function childEnv(env: Readonly<Record<string, string | undefined>>): Record<string, string | undefined> {
   return Object.fromEntries(Object.entries(env).filter(([name]) => !isHostOnlyEnv(name)));

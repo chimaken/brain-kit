@@ -23,12 +23,12 @@ inspecting CI on a PR live in the `work-issue` skill's
   redirect is checked before dispatch, and explicit proxies are refused. A
   fetch to Google's Workspace MCP endpoints or its OAuth token endpoint is
   refused by name before that check. Real curl execution is refused, including absolute executable paths and both
-  spawn argument forms. So is any executable named `gog`, whose home holds a
-  Google credential, unless the test registered it as its own fake
-  (`registerFakeGog`, which `packages/common/tests/support/fake-gog.ts`
-  calls): the guard checks the executable and the file it resolves to, the
-  words `env` runs, every word of a shell's `-c` script and Bun Shell
-  templates, so `node:child_process` shell forms are covered too. Attempts
+  spawn argument forms. No test process holds its host's credentials: before
+  any test code loads, the guard drops every host-only name it inherited
+  (ui-sdk's `HOST_ONLY_SECRET_ENV` and `HOST_ONLY_ENV_PREFIXES`, the Google
+  home and token key included) and points each XDG base it inherited at an
+  empty directory of its own, so a `brain google` a test starts finds no
+  standalone home of the host's. Attempts
   are recorded: test hooks fail even when a
   client catches/retries the error. Saved originals and restored spies refer
   to the guarded functions; install mocks after preload and restore them in

@@ -221,6 +221,11 @@ export interface CreateAppOptions {
    * a masked worker and imports the optional `@schlessera/brain` peer.
    */
   computeOverrides?: Partial<Pick<import("./brain/compute-host.js").ComputeHostOptions, "readConfig" | "core" | "serviceOptions" | "driver" | "credential" | "clock" | "workerEnvExtra">>;
+  /**
+   * @internal Test overrides for the host's Google credential (#4206): the
+   * OAuth token endpoint's transport. Production calls Google's endpoint.
+   */
+  googleOverrides?: Pick<import("./google/credential.js").GoogleCredentialOptions, "fetch">;
   /** Tighten ordinary hosted turns to the read-only brain profile. Default: governed. */
   workerProfile?: "governed" | "strict";
   /** @internal `false` starts no host web executor even where pi is configured (#3686). */
@@ -841,12 +846,13 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
     },
     report: message => brainLog.emit({ severityText: "WARN", body: message }) });
   bootCleanup.push(() => { stopApifyReconciler(); apifyHost.close(); apifyLedger?.close(); apifyLedger = undefined; });
-  // The host's Google credential (#4206): the home is checked at first use,
-  // and a home that fails a check makes Google unavailable with its reason,
-  // never this boot. Its masks are in nativeMaskPaths above.
-  const google = createGoogleCredential({ env: googleEnv, layout: googleLayout, masks: googleMasks,
-    report: (message, status) => brainLog.emit({ severityText: status.state === "available" ? "INFO" : "WARN", body: message,
-      attributes: { "google.state": status.state, ...(status.state === "unavailable" ? { "google.reason": status.reason } : {}) } }) });
+  // The host's Google credential (#4206): the home, the key and the token
+  // file are checked at first use, and one that fails a check makes Google
+  // unavailable with its reason, never this boot. Its masks are in
+  // nativeMaskPaths above.
+  const google = createGoogleCredential({ env: googleEnv, layout: googleLayout, masks: googleMasks, ...options.googleOverrides,
+    report: (message, { severity, state, reason }) => brainLog.emit({ severityText: severity, body: message,
+      attributes: { "google.state": state, ...(reason ? { "google.reason": reason } : {}) } }) });
   const safetyHistory = new SafetyHistory(db, principal => { const current=resolvePrincipal(db,principal.id); return !!current && isUsablePrincipal(current,Date.now()); }, () => writer.idle());
   const accountSeed = await accountWrites(db).partitionSeed();
   const accountKeys = createAccountPartitionKeys(db, config.brainPath, authMode, accountSeed);

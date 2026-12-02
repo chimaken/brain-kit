@@ -459,7 +459,7 @@ in common; the host supplies what only it knows.
     timed-out write answers that it may have happened.
 13. **Provenance, then return.** A `content` result records `google_result`
     taint through the host's `untrusted` callback before it returns, as the
-    GitHub read tools do (`const githubTools = createGithubToolsHost`, `packages/ui-server/src/app.ts:834-841`):
+    GitHub read tools do (`const githubTools = createGithubToolsHost`, `packages/ui-server/src/app.ts:839-846`):
     a new member of the `taint` source enum (`taint: kind(1`, `packages/ui-server/src/governance/events.ts:224-234`),
     with the read tools listed in the ingestion detector manifest
     (`hostRemotePages`, `packages/ui-server/src/activity/ingestion-taint.ts:138`).
@@ -867,10 +867,11 @@ client's requests. An in-app connect flow is a later issue (§14 Q10).
   restart.
 - **The token file** holds the refresh token, the client id, the client secret
   where the client type has one, and the account identity. It is encrypted at
-  rest with a key from a new host-only secret, mode 0600 and written atomically
-  (#4206). The access token stays in memory and is refreshed before it expires.
+  rest with a key from a new host-only secret, `BRAIN_UI_GOOGLE_TOKEN_KEY`, mode
+  0600 and written atomically (#4206). The access token stays in memory and is
+  refreshed before it expires.
 - The key secret, the home and `BRAIN_GOOGLE_LEDGER` are on the host-only list
-  (`HOST_ONLY_SECRET_ENV`, `packages/ui-sdk/src/server/subprocess-env.ts:41-44`),
+  (`HOST_ONLY_SECRET_ENV`, `packages/ui-sdk/src/server/subprocess-env.ts:39-42`),
   so no audience or operator extra can admit them. Every `BRAIN_UI_GOOGLE_*` and
   `BRAIN_GOOGLE_*` name is stripped from every subprocess audience.
 - The native proof shows that a real sandboxed worker cannot stat or read the
@@ -946,7 +947,7 @@ Keyless, offline and deterministic.
   the public reference, with Odysseus mail and calendars on `example.com` and the
   pinned `2026-07-12` date, and are never recorded from a live call.
 - **No live Google in tests.** The test preload already refuses non-loopback
-  network (`globalThis.fetch = Object.assign`, `scripts/test-network-guard.ts:496`),
+  network (`globalThis.fetch = Object.assign`, `scripts/test-network-guard.ts:306`),
   and the guard names Google's MCP hosts and OAuth token endpoint explicitly, so
   removing that refusal fails a named test.
 - **Request-layer tables.** Every request carries `_meta` with the elicitation

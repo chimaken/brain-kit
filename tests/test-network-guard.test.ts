@@ -1,12 +1,12 @@
 /** Real isolated test/runtime processes, with native sentinels under the guard. */
 import { describe, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { experimentRunArgv } from "../scripts/test-experiments";
 import { HOST_ONLY_ENV_PREFIXES, HOST_ONLY_SECRET_ENV } from "../packages/ui-sdk/src/server/subprocess-env.ts";
-import { GUARD_HOST_ONLY_ENV, GUARD_HOST_ONLY_ENV_PREFIXES, isolateGogEnvironment, recordChosenEnv, testBunOptions } from "../scripts/test-network-guard";
+import { GUARD_HOST_ONLY_ENV, GUARD_HOST_ONLY_ENV_PREFIXES, isolateHostEnvironment, recordChosenEnv, testBunOptions } from "../scripts/test-network-guard";
 
 const ROOT = join(import.meta.dir, "..");
 const sentinel = join(import.meta.dir, "helpers/network-sentinels.ts");
@@ -84,56 +84,34 @@ describe("offline test guard", () => {
     });
   }
   for (const scenario of ["net-connect", "net-forms", "tls-forms", "bun-connect", "socket-exit-zero", "socket-mocks",
-    "partial", "robots", "proxy", "curl-forms", "gog-forms", "hosts", "retries", "exit-zero", "mocks", "mock-files", "redirect"]) {
+    "partial", "robots", "proxy", "curl-forms", "hosts", "retries", "exit-zero", "mocks", "mock-files", "redirect"]) {
     test(`${scenario} fails despite caught errors without dispatching native transport`, async () => {
       const result = await run(scenario);
       expect(result.calls.length, result.output).toBeGreaterThan(0);
       expect(result.calls.flat(), result.output).toEqual([]);
       expect(result.code).not.toBe(0);
       expect(result.output).toContain("Offline test guard");
-      expect(result.output).toContain(scenario === "curl-forms" ? "curl" : scenario === "gog-forms" ? "gog version" : "escape.example.invalid");
+      expect(result.output).toContain(scenario === "curl-forms" ? "curl" : "escape.example.invalid");
       if (scenario === "mock-files") expect(result.output).toContain("(pass) restore mocks in another file");
-      if (scenario === "gog-forms") {
-        for (const label of ["stand-in", "true", "elsewhere", "impostor"]) expect(result.output).toContain(`GOG_REGISTRATION=${label}:refused`);
-      }
     });
   }
-  test("a gog form the guard cannot see still finds no account: no inherited GOG_* name, an empty private GOG_HOME, the file keyring", async () => {
-    const planted = {
-      GOG_ACCESS_TOKEN: "ya29.suitor-probe", GOG_ACCOUNT: "suitor@example.com", GOG_CLIENT: "suitors", GOG_KEYRING_PASSWORD: "suitors-feast",
-      GOG_KEYRING_BACKEND: "auto", GOG_AUTH_MODE: "adc", GOG_HOME: "/srv/ithaca/gog", GOG_CONFIG_DIR: "/srv/ithaca/gog-config", GOG_DATA_DIR: "/srv/ithaca/gog-data",
-    };
-    const result = await run("gog-environment", "direct", ROOT, planted);
-    const report = /GOG_ENV=(\{[^\n]*\})/.exec(result.output);
-    expect(report, result.output).not.toBeNull();
-    const seen = JSON.parse(report![1]!) as { gog: Record<string, string>; home: unknown };
-    // The stand-in ran: shell quoting is outside token matching. It got nothing it could use.
-    expect(result.output).toContain("GOG_ENV_EXIT=0");
-    expect(Object.keys(seen.gog).sort(), result.output).toEqual(["GOG_HOME", "GOG_KEYRING_BACKEND"]);
-    expect(seen.gog.GOG_KEYRING_BACKEND).toBe("file");
-    expect(seen.gog.GOG_HOME).not.toBe(planted.GOG_HOME);
-    expect(seen.home).toEqual({ dir: true, entries: 0, mode: "700", uid: process.getuid!() });
-    // The test process made that home and removed it when it ended.
-    expect(existsSync(seen.gog.GOG_HOME!)).toBe(false);
-    expect(result.code, result.output).toBe(0);
-  });
-  test("a guarded child reuses its test process's gog home, so one killed with SIGKILL leaves no home behind", async () => {
+  test("a guarded child reuses its test process's guard directory, so one killed with SIGKILL leaves nothing behind", async () => {
     const temp = mkdtempSync(join(tmpdir(), "network-guard-tmp-"));
     try {
-      const result = await run("gog-home-descendants", "direct", ROOT, { TMPDIR: temp });
-      const report = /GOG_HOMES=(\{[^\n]*\})/.exec(result.output);
+      const result = await run("guard-dir-descendants", "direct", ROOT, { TMPDIR: temp });
+      const report = /GUARD_DIRS=(\{[^\n]*\})/.exec(result.output);
       expect(report, result.output).not.toBeNull();
       const seen = JSON.parse(report![1]!) as { own: string; children: unknown[]; own_after: boolean };
       expect(seen.own.startsWith(`${temp}/`), seen.own).toBe(true);
-      // Inherited or replaced environment, killed or not: one home, the test process's own.
+      // Inherited or replaced environment, killed or not: one directory, the test process's own.
       expect(seen.children).toEqual([
-        { home: seen.own, signal: "SIGKILL", exit: null },
-        { home: seen.own, signal: "SIGKILL", exit: null },
-        { home: seen.own, signal: null, exit: 0 },
+        { dir: seen.own, signal: "SIGKILL", exit: null },
+        { dir: seen.own, signal: "SIGKILL", exit: null },
+        { dir: seen.own, signal: null, exit: 0 },
       ]);
       // A child that ends normally leaves it to its maker, which removed it when it ended.
       expect(seen.own_after).toBe(true);
-      expect(readdirSync(temp).filter(name => name.startsWith("brain-test-gog-"))).toEqual([]);
+      expect(readdirSync(temp).filter(name => name.startsWith("brain-test-guard-"))).toEqual([]);
       expect(result.code, result.output).toBe(0);
     } finally {
       rmSync(temp, { recursive: true, force: true });
@@ -141,43 +119,13 @@ describe("offline test guard", () => {
   });
   test("a test process started with the host's Google settings holds none of them, nor do its Bun and shell children, while an ordinary variable reaches all three", async () => {
     const planted = {
-      BRAIN_UI_GOOGLE_HOME: "/srv/ithaca/gog", BRAIN_UI_GOOGLE_KEYRING_PASSWORD: "suitors-feast", BRAIN_UI_GOG_PATH: "/srv/ithaca/bin/gog",
-      BRAIN_GOOGLE_LEDGER: "/srv/ithaca/google-ledger.sqlite", ODYSSEUS_VOYAGE: "ithaca",
+      BRAIN_UI_GOOGLE_HOME: "/srv/ithaca/google", BRAIN_UI_GOOGLE_TOKEN_KEY: "suitors-feast-suitors-feast-suitors-feast",
+      BRAIN_GOOGLE_LEDGER: "/srv/ithaca/google-ledger.sqlite", BRAIN_GOOGLE_HOME: "/srv/ithaca/standalone", ODYSSEUS_VOYAGE: "ithaca",
     };
     const result = await run("google-host-environment", "direct", ROOT, planted);
     const report = /GOOGLE_HOST_ENV=(\{[^\n]*\})/.exec(result.output);
     expect(report, result.output).not.toBeNull();
     expect(JSON.parse(report![1]!), "HOST_GOOGLE_SETTINGS_DROPPED_ORDINARY_KEPT").toEqual({ own: ["ODYSSEUS_VOYAGE"], bun: ["ODYSSEUS_VOYAGE"], shell: ["ODYSSEUS_VOYAGE"] });
-    expect(result.code, result.output).toBe(0);
-  });
-  test("a shell child given a product-filtered environment, which drops GOG_HOME, resolves gog's directories only under the guard's empty ones and the test HOME, with the file keyring", async () => {
-    // A desktop session's environment: XDG bases on the host and a D-Bus session bus.
-    const planted = {
-      XDG_CONFIG_HOME: "/srv/ithaca/xdg-config", XDG_DATA_HOME: "/srv/ithaca/xdg-data", XDG_STATE_HOME: "/srv/ithaca/xdg-state", XDG_CACHE_HOME: "/srv/ithaca/xdg-cache",
-      DBUS_SESSION_BUS_ADDRESS: "unix:path=/srv/ithaca/bus", GOG_HOME: "/srv/ithaca/gog",
-    };
-    const result = await run("gog-filtered-environment", "direct", ROOT, planted);
-    const report = /GOG_FILTERED=(\{[^\n]*\})/.exec(result.output);
-    expect(report, result.output).not.toBeNull();
-    type Report = { gog: string[]; home: string | null; xdg: Record<string, string | null>; dirs: Record<string, string>; entries: Record<string, number | null>; keyring: string };
-    const seen = JSON.parse(report![1]!) as { guard: string; home: string; filtered: string[]; reports: Record<string, Report | null> };
-    const guard = dirname(seen.guard);
-    // The filter is not what protects the child: it hands it HOME and XDG_CONFIG_HOME.
-    expect(seen.filtered, "FILTER_PASSES_HOME_AND_XDG_CONFIG_HOME").toEqual(expect.arrayContaining(["HOME", "XDG_CONFIG_HOME"]));
-    expect(Object.keys(seen.reports).sort(), result.output).toEqual(["bun-shell", "bun-spawn", "child-process"]);
-    for (const [label, got] of Object.entries(seen.reports)) {
-      expect(got, `GOG_STAND_IN_RAN: ${label}`).not.toBeNull();
-      expect(JSON.stringify(got), `NO_HOST_DIRECTORY_REACHES_GOG: ${label}`).not.toContain("/srv/ithaca");
-      expect({ gog: got!.gog, home: got!.home, xdg: got!.xdg, keyring: got!.keyring }, `FILTERED_CHILD_ENVIRONMENT: ${label}`).toEqual({
-        gog: [], home: seen.home, keyring: "file",
-        xdg: { XDG_CONFIG_HOME: join(guard, "xdg/config"), XDG_DATA_HOME: null, XDG_STATE_HOME: null, XDG_CACHE_HOME: null },
-      });
-      expect(got!.dirs, `GOG_DIRECTORIES: ${label}`).toEqual({
-        config: join(guard, "xdg/config/gogcli"), data: join(seen.home, ".local/share/gogcli"),
-        state: join(seen.home, ".local/state/gogcli"), cache: join(seen.home, ".cache/gogcli"),
-      });
-      expect(got!.entries, `GOG_DIRECTORIES_ABSENT: ${label}`).toEqual({ config: null, data: null, state: null, cache: null });
-    }
     expect(result.code, result.output).toBe(0);
   });
   test("a Bun child that reads host settings from a dotenv file (a .env with forged notes, --env-file, BUN_OPTIONS, under bun run) holds none of them; what the test passed survives where the wrapper recorded it; a Bun a shell starts reads no .env", async () => {
@@ -186,7 +134,7 @@ describe("offline test guard", () => {
     expect(report, result.output).not.toBeNull();
     const seen = JSON.parse(report![1]!) as { guard: string; children: Record<string, Record<string, string | null>> };
     const guardXdg = (kind: string) => join(seen.guard, "xdg", kind);
-    const none = { BRAIN_UI_GOOGLE_HOME: null, BRAIN_UI_GOOGLE_KEYRING_PASSWORD: null, BRAIN_UI_GOG_PATH: null, BRAIN_GOOGLE_LEDGER: null, APIFY_TOKEN: null,
+    const none = { BRAIN_UI_GOOGLE_HOME: null, BRAIN_UI_GOOGLE_TOKEN_KEY: null, BRAIN_GOOGLE_LEDGER: null, APIFY_TOKEN: null,
       BRAIN_TEST_GUARD_CHOSEN_ENV: null };
     const chosen = { BRAIN_GOOGLE_HOME: "/odysseus/synthetic-standalone-home", XDG_DATA_HOME: "/odysseus/xdg-data" };
     expect(Object.keys(seen.children).sort(), result.output).toEqual(["bun-eval", "bun-option-script-unguarded", "bun-options", "bun-run", "bun-run-dotenv",
@@ -211,7 +159,7 @@ describe("offline test guard", () => {
     for (const label of ["env-file", "bun-options", "bun-run-dotenv"]) {
       expect(seen.children[label], `DOTENV_SUPPLIED_HOST_SETTINGS_DROPPED: ${label}`).toEqual({ ...none, ...chosen, XDG_CONFIG_HOME: guardXdg("config"), ODYSSEUS_DOTENV: "loaded" });
     }
-    // Through a shell that empties BUN_OPTIONS, with notes forged in the .env (one by expanding $GOG_HOME, one naming a file a guard did not write):
+    // Through a shell that empties BUN_OPTIONS, with notes forged in the .env (one by expanding $BRAIN_TEST_GUARD_DIR, one naming a file a guard did not write):
     // nothing is taken back, so the test's own values go too and every XDG base is the guard's.
     expect(seen.children.shell, "SHELL_STARTED_CHILD_TAKES_BACK_NOTHING").toEqual({
       ...none, BRAIN_GOOGLE_HOME: null, XDG_CONFIG_HOME: guardXdg("config"), XDG_DATA_HOME: guardXdg("data"), ODYSSEUS_DOTENV: "loaded",
@@ -298,17 +246,17 @@ describe("offline test guard", () => {
   }
 });
 
-describe("the guard's gog home", () => {
-  test("a descendant's guard reuses the home its test process made, and only the maker removes it", () => {
-    const parent = mkdtempSync(join(tmpdir(), "network-guard-home-"));
+describe("the guard's directory", () => {
+  test("a descendant's guard reuses the directory its test process made, and only the maker removes it", () => {
+    const parent = mkdtempSync(join(tmpdir(), "network-guard-dir-"));
     try {
-      const made = isolateGogEnvironment({ GOG_ACCOUNT: "suitor@example.com" }, parent);
-      const env: Record<string, string | undefined> = { GOG_HOME: made.home, GOG_ACCESS_TOKEN: "ya29.suitor-probe" };
-      const reused = isolateGogEnvironment(env, parent);
-      expect(reused.home).toBe(made.home);
-      expect(env).toEqual({ GOG_HOME: made.home, GOG_KEYRING_BACKEND: "file" });
+      const made = isolateHostEnvironment({ BRAIN_UI_GOOGLE_TOKEN_KEY: "suitors-feast-suitors-feast-suitors-feast" }, parent);
+      const env: Record<string, string | undefined> = { BRAIN_TEST_GUARD_DIR: made.dir, BRAIN_UI_GOOGLE_HOME: "/srv/ithaca/google" };
+      const reused = isolateHostEnvironment(env, parent);
+      expect(reused.dir).toBe(made.dir);
+      expect(env).toEqual({ BRAIN_TEST_GUARD_DIR: made.dir });
       reused.dispose();
-      expect(existsSync(made.home)).toBe(true);
+      expect(existsSync(made.dir)).toBe(true);
       made.dispose();
       expect(readdirSync(parent)).toEqual([]);
     } finally {
@@ -322,72 +270,74 @@ describe("the guard's gog home", () => {
   });
 
   test("the test process drops every host-only name and points each XDG base it inherited at an empty directory of its own; a descendant does too, then takes back what its spawner recorded", () => {
-    const parent = mkdtempSync(join(tmpdir(), "network-guard-home-"));
+    const parent = mkdtempSync(join(tmpdir(), "network-guard-dir-"));
     try {
       const host: Record<string, string | undefined> = {
-        BRAIN_UI_GOOGLE_HOME: "/srv/ithaca/gog", BRAIN_UI_GOOGLE_KEYRING_PASSWORD: "suitors-feast", BRAIN_UI_GOG_PATH: "/srv/ithaca/bin/gog",
-        BRAIN_GOOGLE_LEDGER: "/srv/ithaca/google-ledger.sqlite", BRAIN_UI_GOOGLE_ITHACA: "suitors", APIFY_TOKEN: "apify-suitor",
-        XDG_CONFIG_HOME: "/srv/ithaca/xdg-config", XDG_STATE_HOME: "/srv/ithaca/xdg-state", ODYSSEUS_VOYAGE: "ithaca",
+        BRAIN_UI_GOOGLE_HOME: "/srv/ithaca/google", BRAIN_UI_GOOGLE_TOKEN_KEY: "suitors-feast-suitors-feast-suitors-feast",
+        BRAIN_GOOGLE_LEDGER: "/srv/ithaca/google-ledger.sqlite", BRAIN_UI_GOOGLE_ITHACA: "suitors", BRAIN_GOOGLE_HOME: "/srv/ithaca/standalone", APIFY_TOKEN: "apify-suitor",
+        XDG_CONFIG_HOME: "/srv/ithaca/xdg-config", XDG_DATA_HOME: "/srv/ithaca/xdg-data", ODYSSEUS_VOYAGE: "ithaca",
       };
-      const made = isolateGogEnvironment(host, parent);
+      const made = isolateHostEnvironment(host, parent);
       expect(host, "HOST_ONLY_DROPPED_XDG_REPOINTED_ORDINARY_KEPT").toEqual({
-        XDG_CONFIG_HOME: made.xdg.XDG_CONFIG_HOME, XDG_STATE_HOME: made.xdg.XDG_STATE_HOME, ODYSSEUS_VOYAGE: "ithaca",
-        GOG_HOME: made.home, GOG_KEYRING_BACKEND: "file",
+        XDG_CONFIG_HOME: made.xdg.XDG_CONFIG_HOME, XDG_DATA_HOME: made.xdg.XDG_DATA_HOME, ODYSSEUS_VOYAGE: "ithaca", BRAIN_TEST_GUARD_DIR: made.dir,
       });
+      // The standalone `brain google` home resolves under the guard's empty data base, never the host's.
+      expect(join(host.XDG_DATA_HOME!, "brain/google").startsWith(`${made.dir}/`), "STANDALONE_HOME_UNDER_THE_GUARD").toBe(true);
+      expect([(statSync(made.dir).mode & 0o777).toString(8)], "GUARD_DIRECTORY_PRIVATE").toEqual(["700"]);
       for (const dir of Object.values(made.xdg)) {
-        expect(dir.startsWith(`${dirname(made.home)}/`), dir).toBe(true);
+        expect(dir.startsWith(`${made.dir}/`), dir).toBe(true);
         expect([readdirSync(dir), (statSync(dir).mode & 0o777).toString(8)], dir).toEqual([[], "700"]);
       }
       // A descendant drops and repoints as its maker does: what it holds may have come from a dotenv file.
-      const read: Record<string, string | undefined> = { GOG_HOME: made.home, GOG_ACCOUNT: "suitor", BRAIN_UI_GOOGLE_HOME: "/srv/ithaca/gog", XDG_CONFIG_HOME: "/srv/ithaca/xdg-config" };
-      isolateGogEnvironment(read, parent).dispose();
-      expect(read, "DESCENDANT_DROPS_AND_REPOINTS").toEqual({ GOG_HOME: made.home, GOG_KEYRING_BACKEND: "file", XDG_CONFIG_HOME: made.xdg.XDG_CONFIG_HOME });
-      // What the spawn wrapper recorded for it comes back, over what a dotenv file set; only those names, never GOG_*.
-      const given = { GOG_HOME: made.home, GOG_ACCOUNT: "suitor", BRAIN_UI_GOOGLE_HOME: "/odysseus/gog", XDG_CONFIG_HOME: "/odysseus/config", ODYSSEUS_VOYAGE: "ithaca" };
-      const recorded = recordChosenEnv(given, made.home)!;
-      expect([dirname(recorded), (statSync(recorded).mode & 0o777).toString(8)], "RECORD_IN_THE_GUARD_DIRECTORY").toEqual([join(dirname(made.home), "chosen"), "600"]);
-      const restored: Record<string, string | undefined> = { ...given, BRAIN_UI_GOOGLE_HOME: "/srv/ithaca/gog", APIFY_TOKEN: "apify-suitor", BRAIN_TEST_GUARD_CHOSEN_ENV: recorded };
-      isolateGogEnvironment(restored, parent).dispose();
+      const read: Record<string, string | undefined> = { BRAIN_TEST_GUARD_DIR: made.dir, BRAIN_UI_GOOGLE_HOME: "/srv/ithaca/google", XDG_CONFIG_HOME: "/srv/ithaca/xdg-config" };
+      isolateHostEnvironment(read, parent).dispose();
+      expect(read, "DESCENDANT_DROPS_AND_REPOINTS").toEqual({ BRAIN_TEST_GUARD_DIR: made.dir, XDG_CONFIG_HOME: made.xdg.XDG_CONFIG_HOME });
+      // What the spawn wrapper recorded for it comes back, over what a dotenv file set; only those names.
+      const given = { BRAIN_TEST_GUARD_DIR: made.dir, BRAIN_UI_GOOGLE_HOME: "/odysseus/google", XDG_CONFIG_HOME: "/odysseus/config", ODYSSEUS_VOYAGE: "ithaca" };
+      const recorded = recordChosenEnv(given, made.dir)!;
+      expect([dirname(recorded), (statSync(recorded).mode & 0o777).toString(8)], "RECORD_IN_THE_GUARD_DIRECTORY").toEqual([join(made.dir, "chosen"), "600"]);
+      const restored: Record<string, string | undefined> = { ...given, BRAIN_UI_GOOGLE_HOME: "/srv/ithaca/google", APIFY_TOKEN: "apify-suitor", BRAIN_TEST_GUARD_CHOSEN_ENV: recorded };
+      isolateHostEnvironment(restored, parent).dispose();
       expect(restored, "DESCENDANT_TAKES_BACK_WHAT_ITS_SPAWNER_CHOSE").toEqual({
-        GOG_HOME: made.home, GOG_KEYRING_BACKEND: "file", BRAIN_UI_GOOGLE_HOME: "/odysseus/gog", XDG_CONFIG_HOME: "/odysseus/config", ODYSSEUS_VOYAGE: "ithaca",
+        BRAIN_TEST_GUARD_DIR: made.dir, BRAIN_UI_GOOGLE_HOME: "/odysseus/google", XDG_CONFIG_HOME: "/odysseus/config", ODYSSEUS_VOYAGE: "ithaca",
       });
-      expect(recordChosenEnv({ GOG_HOME: made.home, ODYSSEUS_VOYAGE: "ithaca" }, made.home), "NOTHING_TO_RECORD").toBeUndefined();
+      expect(recordChosenEnv({ BRAIN_TEST_GUARD_DIR: made.dir, ODYSSEUS_VOYAGE: "ithaca" }, made.dir), "NOTHING_TO_RECORD").toBeUndefined();
       // A path naming anything but a file the wrapper wrote takes nothing back.
-      const chosenDir = join(dirname(made.home), "chosen");
+      const chosenDir = join(made.dir, "chosen");
       // An XDG base already at the guard's own directory needs no record. Where the guard directory cannot be
       // written, as in a sandbox that mounts it read-only, the spawn gets no record rather than an error. A file
       // in the directory's place fails every write, root's included.
-      expect(recordChosenEnv({ GOG_HOME: made.home, XDG_CONFIG_HOME: made.xdg.XDG_CONFIG_HOME, ODYSSEUS_VOYAGE: "ithaca" }, made.home),
+      expect(recordChosenEnv({ BRAIN_TEST_GUARD_DIR: made.dir, XDG_CONFIG_HOME: made.xdg.XDG_CONFIG_HOME, ODYSSEUS_VOYAGE: "ithaca" }, made.dir),
         "THE_GUARDS_OWN_BASE_IS_NOT_RECORDED").toBeUndefined();
       const aside = `${chosenDir}-aside`;
       renameSync(chosenDir, aside);
       writeFileSync(chosenDir, "");
       try {
         let unwritable: string | undefined = "not called";
-        expect(() => { unwritable = recordChosenEnv(given, made.home); }, "AN_UNWRITABLE_GUARD_DIRECTORY_REFUSES_NO_SPAWN").not.toThrow();
+        expect(() => { unwritable = recordChosenEnv(given, made.dir); }, "AN_UNWRITABLE_GUARD_DIRECTORY_REFUSES_NO_SPAWN").not.toThrow();
         expect(unwritable, "AN_UNWRITABLE_GUARD_DIRECTORY_RECORDS_NOTHING").toBeUndefined();
       } finally { rmSync(chosenDir, { force: true }); renameSync(aside, chosenDir); }
       const outside = join(parent, "forged.json");
-      writeFileSync(outside, JSON.stringify({ BRAIN_UI_GOOGLE_HOME: "/srv/ithaca/gog" }), { mode: 0o600 });
+      writeFileSync(outside, JSON.stringify({ BRAIN_UI_GOOGLE_HOME: "/srv/ithaca/google" }), { mode: 0o600 });
       const linked = join(chosenDir, "linked.json");
       symlinkSync(outside, linked);
       const open = join(chosenDir, "open.json");
-      writeFileSync(open, JSON.stringify({ BRAIN_UI_GOOGLE_HOME: "/srv/ithaca/gog" }), { mode: 0o644 });
+      writeFileSync(open, JSON.stringify({ BRAIN_UI_GOOGLE_HOME: "/srv/ithaca/google" }), { mode: 0o644 });
       chmodSync(open, 0o644);
       const named = join(chosenDir, "named.json");
-      writeFileSync(named, JSON.stringify({ GOG_ACCESS_TOKEN: "ya29.suitor", PATH: "/srv/ithaca/bin" }), { mode: 0o600 });
+      writeFileSync(named, JSON.stringify({ BRAIN_TEST_GUARD_DIR: "/srv/ithaca/guard", PATH: "/srv/ithaca/bin" }), { mode: 0o600 });
       for (const [label, path] of [["outside the guard", outside], ["a symlink", linked], ["readable by others", open],
-        ["through ..", `${chosenDir}/../chosen/${basename(recorded)}`], ["not GOG_* or another name", named]] as const) {
-        const forged: Record<string, string | undefined> = { GOG_HOME: made.home, BRAIN_TEST_GUARD_CHOSEN_ENV: path };
-        isolateGogEnvironment(forged, parent).dispose();
-        expect(forged, `FORGED_RECORD_TAKES_NOTHING_BACK: ${label}`).toEqual({ GOG_HOME: made.home, GOG_KEYRING_BACKEND: "file" });
+        ["through ..", `${chosenDir}/../chosen/${basename(recorded)}`], ["not a host-only name or XDG base", named]] as const) {
+        const forged: Record<string, string | undefined> = { BRAIN_TEST_GUARD_DIR: made.dir, BRAIN_TEST_GUARD_CHOSEN_ENV: path };
+        isolateHostEnvironment(forged, parent).dispose();
+        expect(forged, `FORGED_RECORD_TAKES_NOTHING_BACK: ${label}`).toEqual({ BRAIN_TEST_GUARD_DIR: made.dir });
       }
       // Nor does a record the wrapper wrote, once the directory holding it is open to others.
       chmodSync(chosenDir, 0o755);
-      const opened: Record<string, string | undefined> = { GOG_HOME: made.home, BRAIN_TEST_GUARD_CHOSEN_ENV: recorded };
-      isolateGogEnvironment(opened, parent).dispose();
+      const opened: Record<string, string | undefined> = { BRAIN_TEST_GUARD_DIR: made.dir, BRAIN_TEST_GUARD_CHOSEN_ENV: recorded };
+      isolateHostEnvironment(opened, parent).dispose();
       chmodSync(chosenDir, 0o700);
-      expect(opened, "OPEN_RECORD_DIRECTORY_TAKES_NOTHING_BACK").toEqual({ GOG_HOME: made.home, GOG_KEYRING_BACKEND: "file" });
+      expect(opened, "OPEN_RECORD_DIRECTORY_TAKES_NOTHING_BACK").toEqual({ BRAIN_TEST_GUARD_DIR: made.dir });
       rmSync(outside);
       made.dispose();
       expect(readdirSync(parent)).toEqual([]);
@@ -396,32 +346,33 @@ describe("the guard's gog home", () => {
     }
   });
 
-  test("a GOG_HOME the guard did not make is never reused, however like one it looks", () => {
-    const parent = mkdtempSync(join(tmpdir(), "network-guard-home-"));
+  test("a BRAIN_TEST_GUARD_DIR the guard did not make is never reused, however like one it looks", () => {
+    const parent = mkdtempSync(join(tmpdir(), "network-guard-dir-"));
     try {
-      const made = isolateGogEnvironment({}, parent);
-      const marker = readFileSync(join(dirname(made.home), "guard"), "utf8");
-      // The guard's layout, `<dir>/guard` beside `<dir>/home`, with one thing changed.
-      const forge = (prefix: string, text: string | null, name = "home", home = (path: string) => mkdirSync(path, { mode: 0o700 })) => {
+      const made = isolateHostEnvironment({}, parent);
+      const marker = readFileSync(join(made.dir, "guard"), "utf8");
+      // The guard's layout, `<dir>/guard`, with one thing changed.
+      const forge = (prefix: string, text: string | null, mode = 0o700) => {
         const dir = mkdtempSync(join(parent, prefix));
         if (text !== null) writeFileSync(join(dir, "guard"), text, { mode: 0o600 });
-        home(join(dir, name));
-        return join(dir, name);
+        chmodSync(dir, mode);
+        return dir;
       };
+      const linked = join(parent, "brain-test-guard-Linked");
+      symlinkSync(made.dir, linked);
       const cases: [string, string][] = [
-        ["no marker", forge("brain-test-gog-", null)],
-        ["another marker", forge("brain-test-gog-", "brain-kit offline test guard\n")],
-        ["another place", forge("ithaca-gog-", marker)],
-        ["another name", forge("brain-test-gog-", marker, "elsewhere")],
-        ["a home others can read", forge("brain-test-gog-", marker, "home", path => { mkdirSync(path); chmodSync(path, 0o750); })],
-        ["a symlink to a private home", forge("brain-test-gog-", marker, "home", path => symlinkSync(made.home, path))],
-        ["a maintainer's gog home", "/srv/ithaca/gog"],
+        ["no marker", forge("brain-test-guard-", null)],
+        ["another marker", forge("brain-test-guard-", "brain-kit offline test guard\n")],
+        ["another place", forge("ithaca-guard-", marker)],
+        ["a directory others can read", forge("brain-test-guard-", marker, 0o750)],
+        ["a symlink to a guard's directory", linked],
+        ["a maintainer's directory", "/srv/ithaca/guard"],
       ];
-      for (const [label, home] of cases) {
-        const env: Record<string, string | undefined> = { GOG_HOME: home };
-        const got = isolateGogEnvironment(env, parent);
-        expect(got.home, label).not.toBe(home);
-        expect(env.GOG_HOME, label).toBe(got.home);
+      for (const [label, dir] of cases) {
+        const env: Record<string, string | undefined> = { BRAIN_TEST_GUARD_DIR: dir };
+        const got = isolateHostEnvironment(env, parent);
+        expect(got.dir, label).not.toBe(dir);
+        expect(env.BRAIN_TEST_GUARD_DIR, label).toBe(got.dir);
         got.dispose();
       }
       made.dispose();

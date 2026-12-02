@@ -1,0 +1,5 @@
+---
+"@schlessera/brain-common": minor
+---
+
+The Google credential is an encrypted token file (#4206). The internal, Bun-only entry point `@schlessera/brain-common/internal/google-token` seals the refresh token, the OAuth client and the connected account's identity into `token.enc` (scrypt, then AES-256-GCM, with the header authenticated and a fresh salt and IV on every write), writes it atomically with mode 0600 and reads it back, answering a wrong key, a changed byte, another format or a malformed file with its reason rather than an error. Its session holds the access token in memory only, refreshes it against Google's token endpoint once it has less than five minutes left, shares one refresh among concurrent callers, keeps the stored refresh token, and records a refresh Google refuses with `invalid_grant` as revoked, after which no call for that grant contacts Google. A cached token and a revocation both belong to the grant they came from, so a token file that changes or disappears takes effect on the next call. The MCP transport asks the session for a token before each request and, after a 401, whether access was revoked.
