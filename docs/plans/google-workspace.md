@@ -765,8 +765,10 @@ standing choice §6 allows. Bidirectional and zero-width characters in any shown
 value are made visible. Its design is its own `needs: design` task.
 
 **The read-approval card** (ruling 8, #5208) answers Google's approval of a
-read: the operation in brain-kit's words, its arguments rendered inert, the
-recognised choices in Google's order with unknown values omitted, and a line
+read: the operation in brain-kit's words, its arguments rendered inert, every
+choice Google offers in Google's order (brain-kit's label for a choice it knows,
+otherwise Google's own label rendered inert, or the value when Google sent
+none), and a line
 saying that an Always choice is saved on the owner's Google account and stops
 Google asking for that tool, resource or owner. It also offers brain-kit's own
 "Allow for this session" where Google offers Allow once (§7). The host passes the
@@ -990,8 +992,8 @@ Keyless, offline and deterministic.
   or `BRAIN_GOOGLE_*` name, and not the key secret, for any audience or operator
   extra; the token file is never written unencrypted; the native hosted-app
   proof in §10.
-- **Read approvals.** A read Google asks about raises one card; it offers the
-  recognised choices in Google's order and omits an unknown value; the selected
+- **Read approvals.** A read Google asks about raises one card; it offers every
+  choice in Google's order, an unknown one under Google's label or its value; the selected
   value reaches the fake server unchanged; Deny, and a voice turn without a
   grant, return `approval_denied`; the model never sees the request; a `google` request never
   lands in `toolAutoAllow`. A grant answers only its operation and lapses on each
