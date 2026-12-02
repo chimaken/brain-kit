@@ -40,7 +40,7 @@ const releaseObservations = nativeReleaseObservations(ARTIFACTS);
  * (`NATIVE_GOOGLE_HOME_PASSES_ITS_CHECKS`).
  */
 const GOOGLE_FIXTURE = "/google-fixture";
-const GOOGLE_HOME_PLACEMENT = process.env.BRAIN_NATIVE_PROOF_GOOGLE_HOME ?? "worker-mount";
+const GOOGLE_HOME_PLACEMENT = process.env.BRAIN_NATIVE_PROOF_GOOGLE_HOME ?? "own";
 if (!["own", "worker-mount"].includes(GOOGLE_HOME_PLACEMENT)) throw Error("Unknown Google home placement");
 const GOOGLE_KEY = `odysseus-token-key-canary-${randomUUID()}`;
 const GOOGLE_REFRESH = `1//odysseus-refresh-canary-${randomUUID()}`;
