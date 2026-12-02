@@ -311,10 +311,13 @@ test("${label} batch adopts shared prepared build",()=>{
     const bro = JSON.parse(readFileSync(join(shared, "browser.json"), "utf8"));
     expect(ord.build, "BOTH_BATCHES_SHARE_ONE_PREPARED_BUILD").toBe(bro.build);
     expect(ord.generation, "BOTH_BATCHES_ADOPT_SAME_CURRENT_GENERATION").toBe(bro.generation);
+    expect(ord.jobs, "PREPARED_SINGLE_WORKSPACE_USES_JOBS_2").toBe(2);
+    expect(bro.jobs, "PREPARED_SINGLE_WORKSPACE_USES_JOBS_2_BROWSER").toBe(2);
     const workerReceipts = readdirSync(reports).filter(name => /^unit-worker-1-build-.*-probe\.json$/.test(name));
     expect(workerReceipts, "NO_REBUILD_INSIDE_PREPARED_MIXED_WORKER").toEqual([]);
     const preparedReceipts = readdirSync(reports).filter(name => /^unit-prepared-build-.*-probe\.json$/.test(name));
     expect(preparedReceipts, "ONE_PREPARED_BUILD_FOR_MIXED_SELECTION").toHaveLength(1);
+    expect(JSON.parse(readFileSync(join(reports, preparedReceipts[0]!), "utf8")).jobs, "PREPARED_RECEIPT_RECORDS_JOBS_2").toBe(2);
     const summary = JSON.parse(readFileSync(join(reports, "unit-worker-summary.json"), "utf8"));
     expect(summary.proofPassed).toBe(true);
     expect(summary.cleanupPassed).toBe(true);
@@ -322,6 +325,117 @@ test("${label} batch adopts shared prepared build",()=>{
   } finally {
     if (passed) rmSync(root, { recursive: true, force: true });
     else console.error(`Prepared mixed fixture retained for diagnosis: ${root}`);
+  }
+}, 60_000);
+
+test("generation drift in batch 0 of a mixed prepared worker revokes batch 1 copied handoff and rebuilds serially (#4587, #5178)", async () => {
+  const fixture = invocationFixture(dirname(resolve(import.meta.dir, "..")));
+  const { root, write } = fixture;
+  const reports = join(root, "tmp/prepared-mixed-drift-reports"), shared = join(root, "tmp/shared");
+  mkdirSync(shared, { recursive: true });
+  write("scripts/changed-unit-worker.ts", readFileSync(join(import.meta.dir, "../scripts/changed-unit-worker.ts"), "utf8"));
+  write("scripts/runtime-test-builds.ts", readFileSync(join(root, "scripts/runtime-test-builds.ts"), "utf8").replaceAll('["ui-react", "ui-server", "core"]', '["ithaca"]'));
+  const ordinary = "tests/ordinary.test.ts";
+  const browserRuntime = "packages/ui-react/tests/chat-focus-runtime.test.ts";
+  write(ordinary, `import {test,expect} from "bun:test";
+import {cargo} from "../packages/ithaca/src/index";
+import {invocationBuild} from "../scripts/test-invocation";
+test("batch 0 drifts generation",async()=>{
+  expect(cargo).toBe(2);
+  expect(invocationBuild(process.cwd(),["ithaca"])?.build.kind).toBe("workspace-build-copy");
+  const clean=Bun.spawn([process.execPath,"scripts/clean.ts"],{cwd:process.cwd(),stdout:"inherit",stderr:"inherit"});
+  expect(await clean.exited).toBe(0);
+});\n`);
+  write(browserRuntime, `import {test,expect} from "bun:test";
+import {cargo} from "../../troy/src/index";
+import {writeFileSync} from "node:fs";
+import {join} from "node:path";
+import {invocationBuild} from "../../../scripts/test-invocation";
+test("batch 1 rebuilds serially after drift",()=>{
+  expect(cargo).toBe(2);
+  const record=invocationBuild(process.cwd(),["ithaca","troy"]);
+  expect(record,"BATCH1_REBUILT_FRESH_AUTHORITY").toBeDefined();
+  expect(record!.preparedSource,"REBUILT_BATCH1_IS_NOT_COPIED").toBeUndefined();
+  expect(record!.build.kind,"REBUILT_BATCH1_KIND").toBe("workspace-build");
+  expect(record!.build.jobs,"REBUILT_BATCH1_STAYS_SERIAL").toBe(1);
+  writeFileSync(join(${JSON.stringify(shared)},"batch1.json"),JSON.stringify({kind:record!.build.kind,jobs:record!.build.jobs}));
+});\n`);
+  runGit(root, "init", "-q"); runGit(root, "add", "."); runGit(root, "commit", "-qm", "Mixed drift baseline");
+  const base = runGit(root, "rev-parse", "HEAD");
+  write("packages/ithaca/src/index.ts", "export const cargo=2;\n");
+  write("packages/troy/src/index.ts", "export const cargo=2;\n");
+  let passed = false;
+  try {
+    await runUnitWorkers(root, [], undefined, reports, { changed: base, workers: 1 });
+    const batch1 = JSON.parse(readFileSync(join(shared, "batch1.json"), "utf8"));
+    expect(batch1).toEqual({ kind: "workspace-build", jobs: 1 });
+    const workerReceipts = readdirSync(reports).filter(name => /^unit-worker-1-build-.*-probe\.json$/.test(name));
+    expect(workerReceipts, "BATCH1_REBUILT_ONCE_AFTER_GENERATION_DRIFT").toHaveLength(1);
+    expect(JSON.parse(readFileSync(join(reports, workerReceipts[0]!), "utf8")).jobs).toBe(1);
+    passed = true;
+  } finally {
+    if (passed) rmSync(root, { recursive: true, force: true });
+    else console.error(`Prepared mixed drift fixture retained for diagnosis: ${root}`);
+  }
+}, 60_000);
+
+test("explicit-file prepared overlay workers share one --jobs=2 build across dynamic queue chunks (#5178)", async () => {
+  const fixture = invocationFixture(dirname(resolve(import.meta.dir, "..")));
+  const { root, write } = fixture;
+  const reports = join(root, "tmp/prepared-explicit-reports"), shared = join(root, "tmp/shared");
+  mkdirSync(shared, { recursive: true });
+  write("scripts/runtime-test-builds.ts", readFileSync(join(root, "scripts/runtime-test-builds.ts"), "utf8").replaceAll('["ui-react", "ui-server", "core"]', '["ithaca"]'));
+  const files = [
+    "tests/alpha.test.ts",
+    "tests/beta.test.ts",
+    "tests/gamma.test.ts",
+    "tests/delta.test.ts",
+    "packages/ui-react/tests/chat-focus-runtime.test.ts",
+  ];
+  for (const [idx, file] of files.entries()) {
+    const isBrowser = file.startsWith("packages/");
+    const invImport = isBrowser ? "../../../scripts/test-invocation" : "../scripts/test-invocation";
+    const pkgImport = isBrowser ? "../../ithaca/src/index" : "../packages/ithaca/src/index";
+    write(file, `import {test,expect} from "bun:test";
+import {cargo} from ${JSON.stringify(pkgImport)};
+import {writeFileSync} from "node:fs";
+import {join} from "node:path";
+import {invocationBuild} from ${JSON.stringify(invImport)};
+test("explicit prepared file ${idx}",()=>{
+  expect(cargo).toBe(1);
+  const record=invocationBuild(process.cwd(),["ithaca","troy"]);
+  expect(record?.preparedSource,"EXPLICIT_PREPARED_QUEUE_USES_SHARED_BUILD").toBeDefined();
+  expect(record!.build.kind).toBe("workspace-build-copy");
+  expect(record!.build.jobs).toBe(2);
+  writeFileSync(join(${JSON.stringify(shared)},"file-${idx}.json"),JSON.stringify({build:record!.build.id,jobs:record!.build.jobs,generation:record!.build.generation}));
+});\n`);
+  }
+  runGit(root, "init", "-q"); runGit(root, "add", "."); runGit(root, "commit", "-qm", "Explicit prepared fixture");
+  let passed = false;
+  try {
+    await runUnitWorkers(root, files, undefined, reports, { workers: 2, preparedTree: true });
+    const times = JSON.parse(readFileSync(join(reports, "unit-timings.json"), "utf8"));
+    expect(Object.keys(times.files).sort(), "EXPLICIT_PREPARED_EXACT_1X_UNION").toEqual([...files].sort());
+    const validated = validateUnitReports(files, readFileSync(join(reports, "unit-report.xml"), "utf8"), times, false);
+    expect(validated.pass).toBe(files.length);
+    expect(validated.failures).toBe(0);
+    const observations = files.map((_, idx) => JSON.parse(readFileSync(join(shared, `file-${idx}.json`), "utf8")));
+    expect(new Set(observations.map(o => o.build)).size, "ONE_SHARED_PREPARED_BUILD_ID").toBe(1);
+    expect(observations.every(o => o.jobs === 2), "ALL_CHUNKS_ADOPT_JOBS_2_PREPARED_BUILD").toBe(true);
+    const preparedReceipts = readdirSync(reports).filter(name => /^unit-prepared-build-.*-probe\.json$/.test(name));
+    expect(preparedReceipts, "ONE_PREPARED_BUILD_PROBE").toHaveLength(1);
+    expect(JSON.parse(readFileSync(join(reports, preparedReceipts[0]!), "utf8")).jobs).toBe(2);
+    const workerReceipts = readdirSync(reports).filter(name => /^unit-worker-\d+-build-.*-probe\.json$/.test(name));
+    expect(workerReceipts, "ZERO_PER_WORKER_REBUILDS").toEqual([]);
+    const summary = JSON.parse(readFileSync(join(reports, "unit-worker-summary.json"), "utf8"));
+    expect(summary.proofPassed).toBe(true);
+    expect(summary.cleanupPassed).toBe(true);
+    expect(summary.preparedTree.preparationMs).toBeGreaterThan(0);
+    for (const phase of summary.workerPhases) expect(phase.dependencyCopyMs).toBe(0);
+    passed = true;
+  } finally {
+    if (passed) rmSync(root, { recursive: true, force: true });
+    else console.error(`Explicit prepared fixture retained for diagnosis: ${root}`);
   }
 }, 60_000);
 

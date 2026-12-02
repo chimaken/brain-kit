@@ -109,7 +109,7 @@ export function categoryCommands(category: ProofCategory, plan: CheckPlan, root:
   const selected = (files: readonly string[]) => files.filter(file => isDockerTest(file, root) === dockerDrivers);
   if ((category === "unit" || category === "determinism") && !selected(category === "unit" ? unitFiles(plan, root, shard) : determinismFiles(plan, shard)).length) return [];
   if (category === "unit") return [{ name: "complete affected unit and integration suite", argv: unitWorkers === 2 && !dockerDrivers
-    ? [process.execPath, join(root, "scripts/unit-workers.ts"), ...selected(unitFiles(plan, root, shard)).map(file => join(root, file))]
+    ? [process.execPath, join(root, "scripts/unit-workers.ts"), "--prepared-tree", ...selected(unitFiles(plan, root, shard)).map(file => join(root, file))]
     : [process.execPath, "run", "test", ...selected(unitFiles(plan, root, shard)).map(file => join(root, file)),
       "--reporter=junit", "--reporter-outfile=tmp/unit-report.xml", "--timings=tmp/unit-timings.json", "--update-timings"],
     env: { BRAIN_REQUIRE_CHROME: "1" } }];

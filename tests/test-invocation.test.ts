@@ -36,6 +36,7 @@ for (const [name, damage] of Object.entries({
   "missing-package": 'replaceRecord(r=>r.build.packages=[]);',
   "missing-compiler": 'replaceRecord(r=>r.build.packages[0].children=[]);',
   "wrong-schema": 'replaceRecord(r=>r.version=2);',
+  "parallel-non-prepared-jobs": 'replaceRecord(r=>r.build.jobs=2);',
   "replaced-receipt": 'const loc=JSON.parse(process.env.BRAIN_TEST_BUILD_AUTHORITY);writeFileSync("/proc/"+loc.ownerPid+"/fd/"+loc.fd,"{}");',
 })) test(`actual helper rebuilds after ${name} authority`, async () => {
   const { root, write } = fixture();
@@ -325,4 +326,10 @@ test("compiler failure in split-batch parent build exits immediately without sta
   expect(result.output, "NO_BATCH_EVENT_ON_BUILD_FAIL").not.toContain('"event":"batch-start"');
   expect(receipts(root)).toHaveLength(1);
   expect(receipts(root)[0].success).toBe(false);
+});
+
+test("prepareInvocation rejects --jobs=2 for subset builds (#5178)", async () => {
+  const { root } = fixture();
+  const { prepareInvocation } = await import("../scripts/test-invocation");
+  await expect(prepareInvocation(root, ["ithaca"], () => {}, { jobs: 2 })).rejects.toThrow("--jobs=2 is only permitted for single-workspace prepared builds");
 });
