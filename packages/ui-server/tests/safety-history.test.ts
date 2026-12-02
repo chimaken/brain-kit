@@ -245,7 +245,7 @@ test("history projection reflects scoped local lostTurns matching enforcement (#
     const displayed=await f.history.read(f.principal,{sessionId:"ithaca"});
     expect(displayed.projection.restriction,"HISTORY_MATCHES_ENFORCEMENT_LOST_TURNS").toBe(enforced.restriction);
     expect(displayed.projection.coverage.state,"HISTORY_COVERAGE_INCOMPLETE_ON_LOST_TURNS").toBe(enforced.coverage.state);
-    expect(displayed.projection.reasons,"HISTORY_REASONS_INCLUDE_RECORDING_FAILED").toEqual(enforced.reasons);
+    expect([...displayed.projection.reasons],"HISTORY_REASONS_INCLUDE_RECORDING_FAILED").toEqual(enforced.reasons as typeof displayed.projection.reasons);
     // Delivery fence also sees scoped lostTurns against an earlier normal snapshot.
     expect(()=>f.history.delivery(f.principal,before.identity,before.snapshotId),"DELIVERY_FENCES_SCOPED_LOST_TURNS").toThrow("gap");
   }finally{await f.close();}

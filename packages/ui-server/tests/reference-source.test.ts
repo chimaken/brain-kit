@@ -598,7 +598,7 @@ describe("review regressions", () => {
       const penelope = createPrincipal(localDb, { authMethod: "password", label: "Penelope", ttlSeconds: 30 * DAY });
       const { transport, repos } = scripted();
       const pool = referencePoolDouble(join(root, "pool-close-settle"));
-      const sources = createReferenceSources({ db: localDb, pool, transport, brain: BRAIN, log, now: () => clock, limits: { validationMs: 600_000, refreshMs: 300_000 } });
+      const sources = createReferenceSources({ db: localDb, pool, transport, brain: BRAIN, credentials: {}, log, now: () => clock, limits: { validationMs: 600_000, refreshMs: 300_000 } });
       const first = await sources.request({ principalId: penelope.id, repository: PUBLIC, revision: "main" });
       // Advance clock and tip so a second request supersedes the first root while first lease is still held.
       repos.get(PUBLIC)!.tip = "9".repeat(40);
@@ -647,7 +647,7 @@ describe("review regressions", () => {
         }
         return baseResolve(input);
       };
-      const sources = createReferenceSources({ db: localDb, pool, transport, brain: BRAIN, log, now: () => clock, limits: { validationMs: 60_000, refreshMs: 30_000 } });
+      const sources = createReferenceSources({ db: localDb, pool, transport, brain: BRAIN, credentials: {}, log, now: () => clock, limits: { validationMs: 60_000, refreshMs: 30_000 } });
       const lease = await sources.request({ principalId: penelope.id, repository: PUBLIC, revision: "main" });
       lease.release();
       // Lapse validation so bindViews triggers revalidate(), then cancel the bind so revalidation continues in background.

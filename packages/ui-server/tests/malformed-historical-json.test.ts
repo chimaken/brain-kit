@@ -69,7 +69,7 @@ describe("malformed historical JSON containment (#5132)", () => {
         expect(valid.state, "VALID_TURN_STILL_RECOVERED").toBe("partial");
         expect(valid.ended_at).not.toBeNull();
         expect(JSON.parse(valid.missing)).toEqual([{ path: ".", reason: "interrupted_observation" }]);
-        const notice = getSetting<Record<string, unknown>>(second.db, "journal.cleanup.lastFailure");
+        const notice = getSetting<Record<string, unknown> | null>(second.db, "journal.cleanup.lastFailure", null);
         expect(notice, "DURABLE_DIAGNOSTIC_NOTICE_RECORDED").toMatchObject({
           kind: "turn_missing_invalid",
           turnId: "corrupt-turn",
@@ -179,6 +179,7 @@ describe("malformed historical JSON containment (#5132)", () => {
         pool,
         transport,
         brain: "ithaca-brain",
+        credentials: {},
         now: () => clock,
         dependents: rootId => referenceWorktreeDependents(db, rootId),
       });

@@ -1048,7 +1048,8 @@ describe("network approval scopes (#3595)", () => {
       expect(reads.filter(id => id === "session-5131-b"), "SCOPED_NOTIFY_SKIPS_UNRELATED_SESSION").toEqual([]);
       const framesA = capableFrames.filter(m => m.type === "network_grants" && m.sessionId === "session-5131-a");
       expect(framesA.length, "CAPABLE_CLIENT_RECEIVES_UPDATED_GRANTS").toBeGreaterThanOrEqual(1);
-      expect(framesA.at(-1)?.type === "network_grants" ? framesA.at(-1)!.grants[0]?.suspended : undefined).toBe(true);
+      const lastFrameA = framesA.at(-1);
+      expect(lastFrameA?.type === "network_grants" ? lastFrameA.grants[0]?.suspended : undefined).toBe(true);
 
       // 3. Direct sync after a grant expires/revokes reads ONCE (not twice) and prunes the empty session.
       const listedA = await (await h.routes.request("/api/sessions/session-5131-a/network-grants")).json() as { grants: Array<{ grantId: string }> };

@@ -239,7 +239,7 @@ test("stopping a Claude turn worker uses killAsync instead of blocking kill() on
   const { PassThrough, Writable } = await import("node:stream");
   const f = fixture();
   const clock = ticker();
-  const probe = spyOn(internal, "requireWorkerHostAsync").mockResolvedValue(undefined);
+  const probe = spyOn(internal, "requireWorkerHostAsync").mockResolvedValue({ ok: true });
   const sandbox = { brain: f.brain, restricted: false, areas: [], scratchAliasesRemoved: [], home: { mode: "xdg" as const } };
   let syncKills = 0;
   const asyncKills: string[] = [];
