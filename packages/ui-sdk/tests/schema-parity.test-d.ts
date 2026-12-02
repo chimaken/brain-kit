@@ -6,7 +6,9 @@
  * newly exported schema without an entry fails `tsc --noEmit` here.
  */
 import type { z } from "zod";
+import type { TrustRule } from "@schlessera/brain-common/internal/taint-trust";
 import type * as P from "../src/protocol.js";
+import type { SafetyFutureResult, SafetyFutureStatus } from "../src/safety.js";
 import type * as S from "../src/schemas.js";
 import type * as Raw from "../src/schemas-definitions.js";
 import type { Assert, DeepShape, Equal, SchemaEqualsProtocol } from "./type-equality.js";
@@ -225,15 +227,36 @@ interface InputProtocol {
   serverConversationWorkSchema: Merged<P.ServerConversationWork>;
 }
 
-/** Re-exported from the module that defines them; their parity is outside this file (#4825 scope). */
-interface ReExported {
-  safetyFutureStatusSchema: true; safetyFuturePrepareSchema: true; safetyFutureCommitSchema: true; safetyFuturePreparedSchema: true;
-  safetyFutureResultSchema: true; safetyProjectionSchema: true; safetyReviewBodySchema: true; safetyReviewReceiptSchema: true;
-  safetyReviewResponseSchema: true; safetySessionKeySchema: true; safetyPageSchema: true; safetyUpdateSchema: true;
-  safetyCapabilitiesSchema: true; attachmentFileSchema: true; sharedFileMetaSchema: true; TrustRuleSchema: true; TrustedSourcesSchema: true;
+/** Public output types for `InputProtocol` exports whose wire input differs from their parsed output. */
+interface InputPublicProtocol {
+  hygieneReviewStateSchema: P.HygieneReviewState;
+  hygieneReviewReadSchema: P.HygieneReviewRead;
+  serverConversationWorkSchema: P.ServerConversationWork;
 }
 
-type Covered = keyof SchemaProtocol | keyof InputProtocol | keyof ReExported;
+/** Re-exported from the module that defines them; their backing parity is outside this file (#4825 scope), while their public `./schemas` types stay pinned to `z.ZodType<T>` (#5138). */
+interface ReExportedProtocol {
+  safetyFutureStatusSchema: SafetyFutureStatus;
+  safetyFuturePrepareSchema: P.SafetyFuturePrepare;
+  safetyFutureCommitSchema: P.SafetyFutureCommit;
+  safetyFuturePreparedSchema: P.SafetyFuturePrepared;
+  safetyFutureResultSchema: SafetyFutureResult;
+  safetyProjectionSchema: P.SafetyHistoryProjection;
+  safetyReviewBodySchema: P.SafetyReviewBody;
+  safetyReviewReceiptSchema: P.SafetyReviewReceipt;
+  safetyReviewResponseSchema: P.SafetyReviewResponse;
+  safetySessionKeySchema: P.SafetySessionKey;
+  safetyPageSchema: P.SafetyPage;
+  safetyUpdateSchema: P.SafetyUpdate;
+  safetyCapabilitiesSchema: P.SafetyCapabilities;
+  attachmentFileSchema: P.AttachmentFile;
+  sharedFileMetaSchema: P.SharedFileMeta;
+  TrustRuleSchema: TrustRule;
+  TrustedSourcesSchema: TrustRule[];
+}
+
+type PublicProtocol = SchemaProtocol & InputPublicProtocol & ReExportedProtocol;
+type Covered = keyof PublicProtocol;
 /** A schema exported without an entry. Must be `never`. */
 type Unmapped = Exclude<ExportedSchemaName, Covered>;
 /** An entry for a schema that is not exported. Must be `never`. */
@@ -245,20 +268,20 @@ type Drifted =
   | { [K in keyof SchemaProtocol]: SchemaEqualsProtocol<(typeof Raw)[K], SchemaProtocol[K]> extends true ? never : K }[keyof SchemaProtocol]
   | { [K in keyof InputProtocol]: InputEqualsProtocol<(typeof Raw)[K], InputProtocol[K]> extends true ? never : K }[keyof InputProtocol];
 
-/** Every public `./schemas` export whose type still leaks concrete Zod object/union internals (`#5138`). Must be `never`. */
-type Unnarrowed = {
-  [K in ExportedSchemaName]: (typeof S)[K] extends { shape: unknown } | { options: unknown } ? K : never;
-}[ExportedSchemaName];
-
-/** Every public protocol schema whose annotated `z.ZodType<...>` disagrees with its protocol type. Must be `never`. */
+/**
+ * Every public `./schemas` export whose type is not the exact narrowed
+ * `z.ZodType<T>` for its protocol/safety/trust type (#5138). Catches any
+ * leaked concrete Zod builder type (`ZodObject`, `ZodArray`, `ZodPipe`,
+ * `ZodUnion`, `ZodEnum`, primitives) as well as any widened `z.ZodType<unknown>`.
+ * Must be `never`.
+ */
 type PublicTypeMismatch = {
-  [K in keyof SchemaProtocol]: Equal<(typeof S)[K], z.ZodType<SchemaProtocol[K]>> extends true ? never : K;
-}[keyof SchemaProtocol];
+  [K in keyof PublicProtocol]: Equal<(typeof S)[K], z.ZodType<PublicProtocol[K]>> extends true ? never : K;
+}[keyof PublicProtocol];
 
 export type SchemaParityChecks = [
   Assert<Equal<Unmapped, never>>,
   Assert<Equal<Stale, never>>,
   Assert<Equal<Drifted, never>>,
-  Assert<Equal<Unnarrowed, never>>,
   Assert<Equal<PublicTypeMismatch, never>>,
 ];

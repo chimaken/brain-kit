@@ -355,7 +355,8 @@ The backing unannotated definitions live in `packages/ui-sdk/src/schemas-definit
 (and `safety.ts` / `packages/common/src/taint-trust.ts`), and
 `packages/ui-sdk/tests/schema-parity.test-d.ts` checks both directions of
 structural equality between every backing definition and `./protocol.ts` as well
-as asserting that no public `./schemas` export leaks `.shape` or `.options`.
+as asserting that every public `./schemas` export carries the exact narrowed
+`z.ZodType<T>` type (rejecting leaked Zod builder types or widened `unknown`).
 `api-report/ui-sdk.txt` records the explicit `z.ZodType<T>` bindings and every
 protocol/safety type they reach, so any wire-shape change still fails
 `tests/api-surface.test.ts`. First-party internal sub-schemas needed by
