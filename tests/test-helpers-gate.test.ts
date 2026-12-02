@@ -62,13 +62,120 @@ describe("the polling-helper rule", () => {
 
   test("a deadline value, a helper that never sleeps, a method and a comment are not helpers", () => {
     for (const text of [
-      "const until = Date.now() + 45_000;\nwhile (!done) { if (Date.now() > until) throw new Error(); await Bun.sleep(10); }\n",
+      "const until = Date.now() + 45_000;\n",
       "const until = performance.now() + 500;\nawait new Promise(r => setTimeout(r, 1));\n",
       "async function until(page: Page, predicate: string) {\n  await page.waitForFunction(predicate);\n}\nawait new Promise(r => setTimeout(r, 1));\n",
       "const harness = { until: async (check: () => boolean) => { while (!check()) await Bun.sleep(5); } };\n",
       "// async function waitFor(cond) { await Bun.sleep(5); }\n",
       'const note = "function until() { setTimeout(); }";\n',
     ]) expect({ text, sites: names(text) }).toEqual({ text, sites: [] });
+  });
+
+  // A deadline loop under any name, or none (#5045): it sleeps and compares a clock with a bound.
+  const sites = (text: string, file = "packages/ui-server/tests/a.test.ts") => scanSource(file, text).map(({ line, name }) => ({ line, name }));
+
+  test("a sleeping helper under another name fails with its file and line", () => {
+    const wait = [
+      "const ships: string[] = [];",
+      "const wait = async (check: () => boolean) => {",
+      "  const end = Date.now() + 5000;",
+      "  while (!check()) {",
+      '    if (Date.now() > end) throw new Error("no ship");',
+      "    await Bun.sleep(5);",
+      "  }",
+      "};",
+      "",
+    ].join("\n");
+    expect(sites(wait)).toEqual([{ line: 4, name: "wait" }]);
+    expect(sites("async function untilAsync(check: () => boolean) {\n  const start = performance.now();\n  while (!check() && performance.now() - start < 2000) await new Promise(r => setTimeout(r, 5));\n}\n"))
+      .toEqual([{ line: 3, name: "untilAsync" }]);
+    const root = tree({ "packages/ui-server/tests/harbor.test.ts": wait });
+    const gate = runGate(root);
+    expect(gate.code).toBe(1);
+    expect(gate.stderr).toContain("packages/ui-server/tests/harbor.test.ts:4: wait");
+  });
+
+  test("an inline deadline loop fails with its file and line, and the deadline value is not a helper", () => {
+    const inline = 'test("the ship docks", async () => {\n  const until = Date.now() + 45_000;\n  while (!docked) { if (Date.now() > until) throw new Error(); await Bun.sleep(10); }\n});\n';
+    expect(sites(inline)).toEqual([{ line: 3, name: "deadline loop" }]);
+    const root = tree({ "packages/ui-sdk/tests/harbor.test.ts": inline });
+    expect(scanTree(root).findings).toEqual([{ rule: "polling-helper", file: "packages/ui-sdk/tests/harbor.test.ts", line: 3, name: "deadline loop" }]);
+  });
+
+  test("a bound through watchdogMs, a loop that counts attempts and a clock with no sleep pass", () => {
+    for (const text of [
+      "const deadline = Date.now() + watchdogMs(5000);\nwhile (!docked) { if (Date.now() > deadline) throw new Error(); await Bun.sleep(5); }\n",
+      "const start = Date.now();\nwhile (!docked && Date.now() - start < watchdogMs(5000)) await Bun.sleep(5);\n",
+      "for (let i = 0; i < 200 && !docked; i++) await Bun.sleep(5);\n",
+      "const end = Date.now() + 100;\nwhile (Date.now() < end) spin();\nawait Bun.sleep(5);\n",
+    ]) expect({ text, sites: sites(text) }).toEqual({ text, sites: [] });
+  });
+
+  // The exemption reads the declaration a name resolves to, not any same-named one in the file (#5054).
+  test("an unscaled deadline next to a scaled one of the same name fails with its file and line", () => {
+    const pair = [
+      'test("the fleet sails", async () => {',
+      "  const deadline = Date.now() + watchdogMs(5000);",
+      "  while (!sailed) { if (Date.now() > deadline) throw new Error(); await Bun.sleep(5); }",
+      "});",
+      'test("the fleet docks", async () => {',
+      "  const deadline = Date.now() + 5000;",
+      "  while (!docked) { if (Date.now() > deadline) throw new Error(); await Bun.sleep(5); }",
+      "});",
+      "",
+    ].join("\n");
+    const root = tree({ "packages/ui-sdk/tests/fleet.test.ts": pair });
+    expect(scanTree(root).findings).toEqual([{ rule: "polling-helper", file: "packages/ui-sdk/tests/fleet.test.ts", line: 7, name: "deadline loop" }]);
+    const gate = runGate(root);
+    expect(gate.code).toBe(1);
+    expect(gate.stderr).toContain("packages/ui-sdk/tests/fleet.test.ts:7: deadline loop");
+  });
+
+  test("an inner unscaled deadline that shadows an outer scaled one fails", () => {
+    const shadow = [
+      "const deadline = Date.now() + watchdogMs(5000);",
+      'test("the ship docks", async () => {',
+      "  const deadline = Date.now() + 5000;",
+      "  while (!docked) { if (Date.now() > deadline) throw new Error(); await Bun.sleep(5); }",
+      "});",
+      "",
+    ].join("\n");
+    expect(sites(shadow)).toEqual([{ line: 4, name: "deadline loop" }]);
+    expect(sites("async function wait(deadline: number) {\n  while (!docked) { if (Date.now() > deadline) throw new Error(); await Bun.sleep(5); }\n}\nconst deadline = Date.now() + watchdogMs(5000);\n"))
+      .toEqual([{ line: 2, name: "wait" }]);
+    expect(sites(shadow.replace("Date.now() + 5000", "Date.now() + watchdogMs(5000)"))).toEqual([]);
+  });
+
+  // A clock held in a local, a derived elapsed value, and a check in an inner loop that does not sleep (#5056).
+  const LOCAL_READING = 'test("the ship docks", async () => {\n  const end = Date.now() + 5000;\n  while (!docked) {\n    const now = Date.now();\n    if (now > end) throw new Error();\n    await Bun.sleep(5);\n  }\n});\n';
+  const ELAPSED = 'test("the ship docks", async () => {\n  const start = Date.now();\n  while (!docked) {\n    const elapsed = Date.now() - start;\n    if (elapsed > 5000) throw new Error();\n    await Bun.sleep(5);\n  }\n});\n';
+  const INNER_LOOP = 'test("the fleet docks", async () => {\n  const end = Date.now() + 5000;\n  while (!docked) {\n    for (const ship of fleet) {\n      if (Date.now() > end) throw new Error(ship);\n    }\n    await Bun.sleep(5);\n  }\n});\n';
+
+  test("a clock held in a local, an elapsed value and a check in an inner loop fail with their file and line", () => {
+    const root = tree({ "packages/ui-sdk/tests/local.test.ts": LOCAL_READING, "packages/ui-sdk/tests/elapsed.test.ts": ELAPSED, "packages/ui-sdk/tests/inner.test.ts": INNER_LOOP });
+    expect(scanTree(root).findings).toEqual([
+      { rule: "polling-helper", file: "packages/ui-sdk/tests/elapsed.test.ts", line: 3, name: "deadline loop" },
+      { rule: "polling-helper", file: "packages/ui-sdk/tests/inner.test.ts", line: 3, name: "deadline loop" },
+      { rule: "polling-helper", file: "packages/ui-sdk/tests/local.test.ts", line: 3, name: "deadline loop" },
+    ]);
+    const gate = runGate(root);
+    expect(gate.code).toBe(1);
+    for (const file of ["local", "elapsed", "inner"]) expect(gate.stderr).toContain(`packages/ui-sdk/tests/${file}.test.ts:3: deadline loop`);
+  });
+
+  test("the same shapes with a watchdogMs bound pass, and a sleeping inner loop is the one site", () => {
+    for (const text of [
+      LOCAL_READING.replace("Date.now() + 5000", "Date.now() + watchdogMs(5000)"),
+      ELAPSED.replace("elapsed > 5000", "elapsed > watchdogMs(5000)"),
+      INNER_LOOP.replace("Date.now() + 5000", "Date.now() + watchdogMs(5000)"),
+      "const deadline = Date.now() + watchdogMs(5000);\nwhile (!docked) {\n  const remaining = deadline - Date.now();\n  if (remaining <= 0) throw new Error();\n  await Bun.sleep(5);\n}\n",
+    ]) expect({ text, sites: sites(text) }).toEqual({ text, sites: [] });
+    expect(sites(INNER_LOOP.replace("throw new Error(ship);", "throw new Error(ship);\n      await Bun.sleep(1);"))).toEqual([{ line: 4, name: "deadline loop" }]);
+  });
+
+  test("a named helper whose loop is a deadline loop is one site, at the helper", () => {
+    expect(sites("async function waitFor(check: () => boolean) {\n  const end = Date.now() + 2000;\n  while (Date.now() < end) { if (check()) return; await Bun.sleep(5); }\n}\n"))
+      .toEqual([{ line: 1, name: "waitFor" }]);
   });
 
   test("the shared owners are not refused", () => {
@@ -116,6 +223,32 @@ describe("the boot-config rule", () => {
       `${CALL}({ ...baseEnv, AGENT_BACKEND: "gemini" });\n`,
     ]) expect({ text, sites: scanSource("tests/a.test.ts", text) }).toEqual({ text, sites: [] });
     expect(scanSource("packages/ui-server/tests/helpers/test-config.ts", BOOT)).toEqual([]);
+  });
+});
+
+describe("the git-runner rule", () => {
+  const RUNNER = 'function git(cwd: string, ...args: string[]) {\n  return Bun.spawnSync(["git", "-C", cwd, ...args]);\n}\n';
+
+  test("a new local function git( in a fixture tree fails with the file name", () => {
+    const root = tree({ "packages/core/tests/fixtures/ithaca-repo.ts": `const harbour = "Ithaca";\n${RUNNER}` });
+    expect(scanTree(root).findings).toEqual([{ rule: "git-runner", file: "packages/core/tests/fixtures/ithaca-repo.ts", line: 2, name: "git" }]);
+    const gate = runGate(root);
+    expect(gate.code).toBe(1);
+    expect(gate.stderr).toContain("packages/core/tests/fixtures/ithaca-repo.ts:2: git");
+  });
+
+  test("every refused shape, and what is not a runner", () => {
+    for (const text of [RUNNER, "export async function git(root: string) {}\n", "  const git = (...args: string[]) => run(args);\n", "const git=(...a:string[])=>run(a);\n", "const git: Runner = run;\n"]) {
+      expect({ text, sites: names(text) }).toEqual({ text, sites: ["git"] });
+    }
+    for (const text of ["const gitResult = run;\n", "// function git(cwd) {}\n", "fixture.git = run;\n", "import { git } from './git-fixture';\n"]) {
+      expect({ text, sites: names(text) }).toEqual({ text, sites: [] });
+    }
+  });
+
+  test("the shared owner is not refused", () => {
+    expect(scanSource("packages/core/tests/git-fixture.ts", RUNNER)).toEqual([]);
+    expect(scanSource("packages/core/tests/sync-fixture.ts", RUNNER)).toHaveLength(1);
   });
 });
 

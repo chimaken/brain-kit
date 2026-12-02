@@ -573,8 +573,8 @@ claims host durability for an unacknowledged save.
 > and keeps its slot. The `saving…` delay of 600ms no longer applies: an
 > unacknowledged edit shows the active glyph at once. Only that glyph
 > animates (the amendment above), and reduced motion keeps it still. The
-> line itself remains `DraftSaveLine` for the voice conversation strip,
-> which this amendment does not change. The record is
+> line itself is gone too: the voice conversation strip stopped drawing it
+> in #3735, and its component was removed in #4679. The record is
 > [chat attachments](../chat-attachments.md#what-3155-built-so-far).
 
 **Conflict.** `Compare drafts` shows this device's and the other device's
@@ -916,10 +916,13 @@ Read from the source, not inferred from the drawings:
   (`{showScrollButton && (`, `packages/ui-react/src/components/chat/chat-page.tsx:812-820`).
   It has no 44px box and no accessible name, so it joins `DiscButton`.
 - **`DiscButton`** is a 32px paint in a 44px box, with `tone: ink | mute`
-  and an optional label that expands leftward. It draws exactly three
+  and an optional label that expands leftward. It draws the transcript
   discs: the phone Search disc, New chat below 1280
-  (`{hasMessages && !wide && (`, `packages/ui-react/src/components/chat/chat-page.tsx:703-710`)
-  and scroll-to-latest. It is not used for rail rows, pills or chips. Both
+  (`{hasMessages && !wide && (`, `packages/ui-react/src/components/chat/chat-page.tsx:766-773`),
+  scroll-to-latest and, since
+  [D59](components-and-interactions.md#2026-11-29--d59-the-chat-policy-disc-and-panel-5092)
+  (2026-11-29), the chat policy disc top-left, whose label expands
+  rightward. It is not used for rail rows, pills or chips. Both
   overlay boxes share one vertical range, so #628's resting spacer (`pt-10`
   below an 888px container, not the 880px in the drawings) still clears
   them, and #779's geometry work is untouched.

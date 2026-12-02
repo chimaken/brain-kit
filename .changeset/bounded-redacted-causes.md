@@ -1,0 +1,5 @@
+---
+"@schlessera/brain-ui-server": patch
+---
+
+Safety failure causes now pass one redaction and byte boundary before they are stored or logged (#5085). A credential-shaped value is redacted, every chat failure cause, brain latch, recovery record and recording-log attribute is bounded to its limit in bytes rather than UTF-16 code units, and a stored cause of any earlier JSON shape is bounded when the next failure lands. A backend result report that is refused is recorded by its field names only, never their values. One deep sanitizer now produces every stored or reported cause, keeping known keys only, and the turn teardown log passes the same boundary; cuts fall on a code point boundary. A result still owed at turn end or restart records its call count, never the tool name or call id, and a refused report records its error class and schema paths, never its message. A lost-obligation refusal is pinned on its chat in its own `pinned` field, so later failures never evict it; that holds for a retained in-process loss, a fallback to an active brain latch, and a refusal an earlier release stored in `later`.

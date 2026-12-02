@@ -79,21 +79,36 @@ export interface TrackedCaller {
   call: ProcedureCall;
   /** Settles once every write submitted before it, and any submitted while it waits, has settled. */
   settled(): Promise<void>;
-  /** The latest write's settlement as it is now; it never rejects. */
+  /**
+   * Settles once every write recorded before this call has settled (committed,
+   * failed or not recorded), in whatever order they settle; it never rejects
+   * and never follows a write recorded after it (#5115). The same promise is
+   * returned until the next write is recorded.
+   */
   tail(): Promise<void>;
-  /** Makes `done` the latest settlement, for a write submitted another way. */
+  /** Adds `done`, a write submitted another way (another channel or writer), to the writes `tail()` waits for. */
   record(done: Promise<unknown>): void;
+  /** How many recorded writes have not yet settled. */
+  outstanding(): number;
 }
 
 /**
- * Tracks the writes `forward` submits. The tail holds only the latest call's
- * settlement, and a rejected write does not poison it: the channel settles one
- * caller's calls in submission order, so once the latest has settled, so has
- * every call submitted before it.
+ * Tracks the writes `forward` submits as a set of those still pending: each
+ * joins it when recorded and leaves it when it settles, rejected or not, so
+ * memory is bounded by the writes outstanding, not by the writes ever made.
+ * `tail()` is built from a snapshot of the set when first asked for after a
+ * write is recorded, so a write that stalls holds one reaction per tail, not
+ * one per later write (#5115).
  */
 export function trackedCaller(forward: ProcedureCall): TrackedCaller {
-  let tail: Promise<void> = Promise.resolve();
-  const record = (done: Promise<unknown>) => { tail = done.then(() => {}, () => {}); };
+  const pending = new Set<Promise<void>>();
+  let current: Promise<void> | undefined;
+  const record = (done: Promise<unknown>) => {
+    const settled: Promise<void> = done.then(() => { pending.delete(settled); }, () => { pending.delete(settled); });
+    pending.add(settled);
+    current = undefined;
+  };
+  const tail = () => current ??= Promise.allSettled([...pending]).then(() => {});
   return {
     call<T>(name: string, ...args: unknown[]): Promise<T> {
       let done: Promise<T>;
@@ -101,9 +116,10 @@ export function trackedCaller(forward: ProcedureCall): TrackedCaller {
       record(done);
       return done;
     },
-    settled: () => untilStable(() => tail),
-    tail: () => tail,
+    settled: () => untilStable(tail),
+    tail,
     record,
+    outstanding: () => pending.size,
   };
 }
 

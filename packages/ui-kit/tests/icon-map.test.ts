@@ -23,14 +23,14 @@ describe("icon map", () => {
     expect(unresolved).toEqual([]);
   });
 
-  test("all 113 keys survive, over 107 distinct glyphs", () => {
+  test("all 115 keys survive, over 109 distinct glyphs", () => {
     // Two pairs are aliases — deny/dismiss and settings/filter — and four
     // GitHub keys reuse a session-state glyph (pr-closed/cancel,
     // issue-closed/finished, not-planned/unreachable, review-pending/unproven).
     // They render identically today but mean different things, and collapsing
     // them would leave a future icon set unable to tell them apart.
-    expect(entries.length).toBe(113);
-    expect(new Set(entries.map(([, glyph]) => glyph)).size).toBe(107);
+    expect(entries.length).toBe(115);
+    expect(new Set(entries.map(([, glyph]) => glyph)).size).toBe(109);
     expect(ICONS.loading).toBe(lucide.LoaderCircle);
     expect(ICONS.enlarge).toBe(lucide.Expand);
     expect(ICONS.backspace).toBe(lucide.Delete);

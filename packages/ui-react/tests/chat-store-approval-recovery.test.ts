@@ -98,6 +98,53 @@ describe("a re-delivered approval after a replay", () => {
     expect(shell.toolCalls[0]).toMatchObject({ id: "tool-wax", status: "complete", output: "sealed" });
     expect(messages().at(-1)!.content).toBe("Ears sealed.");
   });
+
+  test("tool_resolution from another device closes a restored card as answered without losing its closure on tool_result", () => {
+    replay([{ role: "user", content: "Row past the Sirens", toolCalls: [] }]);
+    approval("tool-wax", "turn-2");
+    handleServerMessage({
+      type: "tool_resolution",
+      sessionId: SID,
+      toolUseId: "tool-wax",
+      outcome: "granted",
+    } as ServerMessage);
+    expect(messages()[1]!.toolCalls[0]).toMatchObject({
+      id: "tool-wax",
+      restored: true,
+      readOnly: "answered",
+    });
+    handleServerMessage({
+      type: "tool_result",
+      sessionId: SID,
+      turnId: "turn-2",
+      toolUseId: "tool-wax",
+      output: "sealed",
+      isError: false,
+    } as ServerMessage);
+    expect(messages()[1]!.toolCalls[0]).toMatchObject({
+      id: "tool-wax",
+      status: "complete",
+      restored: true,
+      readOnly: "answered",
+    });
+  });
+
+  test("tool_resolution expired closes an unanswered restored card as ended", () => {
+    replay([{ role: "user", content: "Row past the Sirens", toolCalls: [] }]);
+    approval("tool-wax", "turn-2");
+    handleServerMessage({
+      type: "tool_resolution",
+      sessionId: SID,
+      toolUseId: "tool-wax",
+      outcome: "expired",
+      cause: "turn_ended",
+    } as ServerMessage);
+    expect(messages()[1]!.toolCalls[0]).toMatchObject({
+      id: "tool-wax",
+      restored: true,
+      readOnly: "ended",
+    });
+  });
 });
 
 describe("replayed turn ids", () => {

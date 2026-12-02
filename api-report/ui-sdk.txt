@@ -6,6 +6,7 @@
 export "." (./src/index.ts)
   ACTIVITY_COMPUTE_CAPABILITY
   ALLOWED_IMAGE_MEDIA_TYPES
+  APPROVAL_UPDATES_CAPABILITY
   ASK_ANSWER_UPDATE_REQUIRED
   ASK_RECEIPTS_CAPABILITY
   ATTACHMENT_DIR
@@ -300,6 +301,13 @@ export "." (./src/index.ts)
   type ModuleSettingsMigrationPreview
   type ModuleSettingsOption
   type ModuleSettingsSnapshot
+  NETWORK_APPROVAL_SCOPES_CAPABILITY
+  NETWORK_GRANTS_CAPABILITY
+  type NetworkApprovalOffer
+  type NetworkApprovalScope
+  type NetworkGrantView
+  OUTPUT_SPEEDS
+  type OutputSpeed
   PILL_LABEL_MAX_CHARS
   PROFILE_UNAVAILABLE_REASONS
   PROTOCOL_REV
@@ -401,6 +409,7 @@ export "." (./src/index.ts)
   type ServerMessage
   type ServerMessageBlocks
   type ServerMessageLinks
+  type ServerNetworkGrants
   type ServerPong
   type ServerResultMessage
   type ServerRetryReceipt
@@ -425,6 +434,7 @@ export "." (./src/index.ts)
   type SessionAttachmentReadsResponse
   type SessionDraftLimits
   type SessionHistoryMessage
+  type SessionNetworkGrantsResponse
   type SessionRecovery
   type SessionRecoveryLatest
   type SessionRecoveryPending
@@ -497,6 +507,7 @@ export "." (./src/index.ts)
   THINKING_LEVELS
   TRACK_MAX_FILE_BYTES
   type ThinkingLevel
+  type ToolResolutionExpiryCause
   type ToolResolutionOutcome
   type TrackFileSummary
   type TrackFileView
@@ -541,6 +552,7 @@ export "." (./src/index.ts)
   hostStopOutcomeDetail
   isBillingMode
   isFailureOutcome
+  isOutputSpeed
   isPricingRoute
   isProfileUnavailableReason
   isThinkingLevel
@@ -558,6 +570,7 @@ export "./client" (./src/client/index.ts)
   APIFY_OPERATIONS
   APIFY_TOOL_CONTRACTS
   APIFY_TOOL_NAMES
+  APPROVAL_UPDATES_CAPABILITY
   ASK_ANSWER_UPDATE_REQUIRED
   ASK_RECEIPTS_CAPABILITY
   ASK_USER_CONTRACT
@@ -1042,6 +1055,13 @@ export "./client" (./src/client/index.ts)
   type ModelCatalogEntry
   type ModelCatalogResponse
   type ModelUsage
+  NETWORK_APPROVAL_SCOPES_CAPABILITY
+  NETWORK_GRANTS_CAPABILITY
+  type NetworkApprovalOffer
+  type NetworkApprovalScope
+  type NetworkGrantView
+  OUTPUT_SPEEDS
+  type OutputSpeed
   PILL_LABEL_MAX_CHARS
   POLICY_CHANGE_REVIEW_SCHEMA
   PROFILE_UNAVAILABLE_REASONS
@@ -1211,6 +1231,7 @@ export "./client" (./src/client/index.ts)
   type ServerMessage
   type ServerMessageBlocks
   type ServerMessageLinks
+  type ServerNetworkGrants
   type ServerPong
   type ServerResultMessage
   type ServerRetryReceipt
@@ -1235,6 +1256,7 @@ export "./client" (./src/client/index.ts)
   type SessionAttachmentReadsResponse
   type SessionDraftLimits
   type SessionHistoryMessage
+  type SessionNetworkGrantsResponse
   type SessionRecovery
   type SessionRecoveryLatest
   type SessionRecoveryPending
@@ -1323,6 +1345,7 @@ export "./client" (./src/client/index.ts)
   type ToolPayload
   type ToolRenderer
   type ToolRendererRegistry
+  type ToolResolutionExpiryCause
   type ToolResolutionOutcome
   type ToolSemantics
   type TrackFileSummary
@@ -1404,6 +1427,7 @@ export "./client" (./src/client/index.ts)
   isGithubRepositoryName
   isGithubSearchUrl
   isGithubToolName
+  isOutputSpeed
   isPricingRoute
   isProfileUnavailableReason
   isThinkingLevel
@@ -1516,6 +1540,8 @@ export "./internal" (./src/internal.ts)
   type TurnTempPromotionRecord
   type TurnTempPurgeRecord
   UNMANAGED_TURN_STORAGE
+  type UnqualifiedLaunch
+  type UnqualifiedLaunchSite
   VERSION_PROBE_TIMEOUT_MS
   WEB_SEARCH_FALLBACK_ON
   WEB_SEARCH_PROVIDERS
@@ -1546,6 +1572,10 @@ export "./internal" (./src/internal.ts)
   type WorkerNoteFacts
   type WorkerNoteLimit
   type WorkerOutputStorage
+  WorkerPrivateStateError
+  type WorkerPrivateStateEvent
+  type WorkerPrivateStateProvider
+  type WorkerPrivateStateReason
   type WorkerProviderMasks
   WorkerResourceLimitError
   type WorkerSandbox
@@ -1571,6 +1601,7 @@ export "./internal" (./src/internal.ts)
   createCleanupReconciler
   createLimitTracker
   createNativeBrainManagerClient
+  createPrivateSocketDirectory
   createSessionRetirement
   createStateLedger
   createTurnTempPressure
@@ -1596,6 +1627,7 @@ export "./internal" (./src/internal.ts)
   isHostOnlyEnv
   isManagedWorkerStartupView
   isMcpTimingServerName
+  kernelRealpath
   launchAgentWorker
   launchAgentWorkerAsync
   launchLimits
@@ -1614,6 +1646,7 @@ export "./internal" (./src/internal.ts)
   observeClassification
   observeDiagnostic
   observeOutwardPlan
+  onUnqualifiedLaunch
   outputStagingLimit
   outwardAdmissionRefusal
   ownedNames
@@ -1631,6 +1664,7 @@ export "./internal" (./src/internal.ts)
   prepareRecoveredWorkerFiles
   prepareWorkerSandbox
   prepareWorkerSandboxAsync
+  privateStateRefusalOf
   probeNativeMaintenanceWorker
   probeWorkerHost
   processCleanupReconciler
@@ -1642,6 +1676,7 @@ export "./internal" (./src/internal.ts)
   readWebSearchRouting
   recoveredWorkerFile
   recoveredWorkerFiles
+  registerWorkerPrivateState
   relayedProviderKeys
   removeMetadataFile
   removeOwnedArtifact
@@ -1668,6 +1703,7 @@ export "./internal" (./src/internal.ts)
   safetyRecordSchema
   sameAuthority
   sameSafetyAdmission
+  securePrivateSocket
   sessionPromptContext
   sessionPromptContextLocation
   sessionReplay
@@ -1676,11 +1712,14 @@ export "./internal" (./src/internal.ts)
   startInferenceRelay
   startProviderRelay
   stripHostContextFromTitle
+  takeAdmissionWalk
   toolAdmissionSafety
   turnTempLimit
   turnTempSpace
+  unqualifiedLaunches
   validatedEgressProvenance
   verifiedWorkerIdentity
+  walkForAdmission
   webSearchBrief
   webSearchKeySource
   webSearchProvider
@@ -1730,6 +1769,7 @@ export "./package.json" (./package.json) [asset]
 export "./protocol" (./src/protocol.ts)
   ACTIVITY_COMPUTE_CAPABILITY
   ALLOWED_IMAGE_MEDIA_TYPES
+  APPROVAL_UPDATES_CAPABILITY
   ASK_ANSWER_UPDATE_REQUIRED
   ASK_RECEIPTS_CAPABILITY
   ATTACHMENT_DIR
@@ -2016,6 +2056,13 @@ export "./protocol" (./src/protocol.ts)
   type ModelCatalogEntry
   type ModelCatalogResponse
   type ModelUsage
+  NETWORK_APPROVAL_SCOPES_CAPABILITY
+  NETWORK_GRANTS_CAPABILITY
+  type NetworkApprovalOffer
+  type NetworkApprovalScope
+  type NetworkGrantView
+  OUTPUT_SPEEDS
+  type OutputSpeed
   PILL_LABEL_MAX_CHARS
   PROFILE_UNAVAILABLE_REASONS
   PROTOCOL_REV
@@ -2117,6 +2164,7 @@ export "./protocol" (./src/protocol.ts)
   type ServerMessage
   type ServerMessageBlocks
   type ServerMessageLinks
+  type ServerNetworkGrants
   type ServerPong
   type ServerResultMessage
   type ServerRetryReceipt
@@ -2141,6 +2189,7 @@ export "./protocol" (./src/protocol.ts)
   type SessionAttachmentReadsResponse
   type SessionDraftLimits
   type SessionHistoryMessage
+  type SessionNetworkGrantsResponse
   type SessionRecovery
   type SessionRecoveryLatest
   type SessionRecoveryPending
@@ -2213,6 +2262,7 @@ export "./protocol" (./src/protocol.ts)
   THINKING_LEVELS
   TRACK_MAX_FILE_BYTES
   type ThinkingLevel
+  type ToolResolutionExpiryCause
   type ToolResolutionOutcome
   type TrackFileSummary
   type TrackFileView
@@ -2257,6 +2307,7 @@ export "./protocol" (./src/protocol.ts)
   hostStopOutcomeDetail
   isBillingMode
   isFailureOutcome
+  isOutputSpeed
   isPricingRoute
   isProfileUnavailableReason
   isThinkingLevel
@@ -2396,6 +2447,9 @@ export "./schemas" (./src/schemas.ts)
   localExchangeSchema
   messageBlockSchema
   messageSourceSchema
+  networkApprovalOfferSchema
+  networkApprovalScopeSchema
+  networkGrantViewSchema
   parseClientMessage
   parseServerMessage
   parseTrustGithub
@@ -2447,6 +2501,7 @@ export "./schemas" (./src/schemas.ts)
   serverMessageBlocksSchema
   serverMessageLinksSchema
   serverMessageSchema
+  serverNetworkGrantsSchema
   serverPongSchema
   serverResultSchema
   serverRetryReceiptSchema
@@ -2466,10 +2521,12 @@ export "./schemas" (./src/schemas.ts)
   serverUsageSchema
   sessionAttachmentReadsResponseSchema
   sessionDraftLimitsSchema
+  sessionNetworkGrantsResponseSchema
   sessionRecoverySchema
   sessionWorkerProfileSchema
   sharedFileMetaSchema
   stateRoomObservationSchema
+  toolResolutionExpiryCauseSchema
   turnBudgetReceiptSchema
   turnJournalSummarySchema
   turnScopeSummarySchema
@@ -2486,6 +2543,7 @@ export "./server" (./src/server/index.ts)
   APIFY_OPERATIONS
   APIFY_TOOL_CONTRACTS
   APIFY_TOOL_NAMES
+  APPROVAL_UPDATES_CAPABILITY
   ASK_ANSWER_UPDATE_REQUIRED
   ASK_RECEIPTS_CAPABILITY
   ASK_USER_CONTRACT
@@ -2830,6 +2888,7 @@ export "./server" (./src/server/index.ts)
   FILE_SIZE_CAP_BYTES
   FIRST_PARTY_FAILURE_CLASSES
   FOLLOW_UP_QUEUE_CAPABILITY
+  FastOutputUnavailableError
   type FetchContentInput
   type FetchLike
   type FileContentKind
@@ -3059,7 +3118,15 @@ export "./server" (./src/server/index.ts)
   type ModelCatalogEntry
   type ModelCatalogResponse
   type ModelUsage
+  NETWORK_APPROVAL_SCOPES_CAPABILITY
+  NETWORK_GRANTS_CAPABILITY
+  type NetworkApprovalOffer
+  type NetworkApprovalScope
+  type NetworkCardController
+  type NetworkGrantView
   OSM_ATTRIBUTION
+  OUTPUT_SPEEDS
+  type OutputSpeed
   PILL_LABEL_MAX_CHARS
   POLICY_CHANGE_REVIEW_SCHEMA
   PROFILE_UNAVAILABLE_REASONS
@@ -3228,6 +3295,7 @@ export "./server" (./src/server/index.ts)
   type ServerMessage
   type ServerMessageBlocks
   type ServerMessageLinks
+  type ServerNetworkGrants
   type ServerPong
   type ServerResultMessage
   type ServerRetryReceipt
@@ -3255,6 +3323,7 @@ export "./server" (./src/server/index.ts)
   type SessionHistoryRemovalOutcome
   type SessionHistoryRemovalRequest
   type SessionHistoryRemovalResult
+  type SessionNetworkGrantsResponse
   type SessionRecovery
   type SessionRecoveryLatest
   type SessionRecoveryPending
@@ -3349,6 +3418,7 @@ export "./server" (./src/server/index.ts)
   type ToolPayload
   type ToolPermissionApproval
   type ToolPermissionDecisionInput
+  type ToolResolutionExpiryCause
   type ToolResolutionOutcome
   type TrackFileSummary
   type TrackFileView
@@ -3492,6 +3562,7 @@ export "./server" (./src/server/index.ts)
   isGithubRepositoryName
   isGithubSearchUrl
   isGithubToolName
+  isOutputSpeed
   isPricingRoute
   isProfileUnavailableReason
   isSessionUuid
@@ -3919,6 +3990,8 @@ signatures (every public export and the types it is made of)
     }>;
   API_FAILURE_DETAIL (packages/ui-sdk/src/testing/index.ts)
     const API_FAILURE_DETAIL: "model not supported by this runtime";
+  APPROVAL_UPDATES_CAPABILITY (packages/ui-sdk/src/protocol.ts)
+    const APPROVAL_UPDATES_CAPABILITY: "approvalUpdates";
   ASK_ANSWER_UPDATE_REQUIRED (packages/ui-sdk/src/protocol.ts)
     const ASK_ANSWER_UPDATE_REQUIRED: "ASK_ANSWER_UPDATE_REQUIRED";
   ASK_RECEIPTS_CAPABILITY (packages/ui-sdk/src/protocol.ts)
@@ -6892,6 +6965,7 @@ signatures (every public export and the types it is made of)
         concurrentSessions: boolean;
         followUp: boolean;
         historyRemoval?: boolean;
+        fastOutput?: boolean;
     }
   BackendContractHarness (packages/ui-sdk/src/testing/index.ts)
     export interface BackendContractHarness {
@@ -7502,6 +7576,7 @@ signatures (every public export and the types it is made of)
         text: string;
         sessionId?: string;
         providerId?: string;
+        outputSpeed?: OutputSpeed;
         attachments?: ChatImageAttachment[];
         files?: ChatFileAttachment[];
         attachmentRefs?: ChatAttachmentReference[];
@@ -7738,6 +7813,8 @@ signatures (every public export and the types it is made of)
         always?: boolean;
         channel?: ApprovalChannel;
         turnId?: string;
+        revision?: string;
+        networkScope?: NetworkApprovalScope;
     }
   ClientToolDenial (packages/ui-sdk/src/protocol.ts)
     export interface ClientToolDenial {
@@ -7746,6 +7823,7 @@ signatures (every public export and the types it is made of)
         message: string;
         channel?: ApprovalChannel;
         turnId?: string;
+        revision?: string;
     }
   ClientTurnReceipt (packages/ui-sdk/src/protocol.ts)
     export interface ClientTurnReceipt {
@@ -8479,6 +8557,11 @@ signatures (every public export and the types it is made of)
     }>;
   FOLLOW_UP_QUEUE_CAPABILITY (packages/ui-sdk/src/protocol.ts)
     const FOLLOW_UP_QUEUE_CAPABILITY: "followUpQueue";
+  FastOutputUnavailableError (packages/ui-sdk/src/server/backend.ts)
+    export class FastOutputUnavailableError extends BackendRequestError {
+        readonly errorClass: typeof FIRST_PARTY_FAILURE_CLASSES.fast_output_unavailable;
+        constructor(readonly reason: string);
+    }
   FetchContentInput (packages/ui-sdk/src/tool-contracts/web.ts)
     export type FetchContentInput = z.infer<typeof FETCH_CONTENT_INPUT_SCHEMA>;
   FetchLike (packages/geo/src/coastline.ts) recorded in api-report/geo.txt
@@ -8514,7 +8597,7 @@ signatures (every public export and the types it is made of)
         entries: FileEntry[];
     }
   FirstPartyFailureClass (packages/ui-sdk/src/failure-classes.ts)
-    type FirstPartyFailureClass = "authentication_failed" | "oauth_org_not_allowed" | "account_on_hold" | "verification_required" | "billing_error" | "subscription_required" | "host_refused" | "auth_failure" | "settings_conflict" | "session_roster_incompatible" | "rate_limit" | "overloaded" | "server_error" | "invalid_request" | "model_not_found" | "max_output_tokens" | "cloud_credential_error" | "worker_host_unsupported" | "session_too_large" | "worker_resource_limit" | "worker_state_busy" | "worker_state_exceeded" | "worker_state_save_refused" | "journal_capacity" | "journal_unavailable" | "code_receipt_malformed" | "private_state_unverified" | "OperationalStateAliasVerificationUnavailable" | "budget_exceeded" | "budget_unavailable" | "input_safety_unavailable" | "safety_recording_unavailable" | "safety_recording_paused" | "safety_recording_chat_full" | "safety_recording_brain_full" | "unknown";
+    type FirstPartyFailureClass = "authentication_failed" | "oauth_org_not_allowed" | "account_on_hold" | "verification_required" | "billing_error" | "subscription_required" | "host_refused" | "auth_failure" | "settings_conflict" | "session_roster_incompatible" | "fast_output_unavailable" | "rate_limit" | "overloaded" | "server_error" | "invalid_request" | "model_not_found" | "max_output_tokens" | "cloud_credential_error" | "worker_host_unsupported" | "session_too_large" | "worker_resource_limit" | "worker_state_busy" | "worker_state_exceeded" | "worker_state_save_refused" | "journal_capacity" | "journal_unavailable" | "code_receipt_malformed" | "private_state_unverified" | "private_state_exposed" | "OperationalStateAliasVerificationUnavailable" | "budget_exceeded" | "budget_unavailable" | "input_safety_unavailable" | "safety_recording_unavailable" | "safety_recording_paused" | "safety_recording_chat_full" | "safety_recording_brain_full" | "unknown";
   FirstRequestCacheUsage (packages/ui-sdk/src/protocol.ts)
     export interface FirstRequestCacheUsage {
         inputTokens: number | null;
@@ -10349,6 +10432,17 @@ signatures (every public export and the types it is made of)
             active: boolean;
             detail: string;
         };
+        stateBoundary?: {
+            mode: "boundary" | "walk";
+            reason?: string;
+            checkedAt: number | null;
+            lastRefusal?: {
+                at: number;
+                reason: string;
+                path?: string;
+            };
+            ownershipOnly?: string[];
+        };
     } & ({
         available: true;
     } | {
@@ -10357,7 +10451,7 @@ signatures (every public export and the types it is made of)
         detail: string;
     });
   GovernedUnavailableReason (packages/ui-sdk/src/protocol.ts)
-    export type GovernedUnavailableReason = "server_cwd_in_brain" | "database_in_brain" | "private_state_in_brain" | "private_state_unverified" | "worker_host_unavailable";
+    export type GovernedUnavailableReason = "server_cwd_in_brain" | "database_in_brain" | "private_state_in_brain" | "private_state_unverified" | "private_state_exposed" | "worker_host_unavailable";
   GraphBrokenLink (packages/ui-sdk/src/protocol.ts)
     export interface GraphBrokenLink {
         sourcePath: string;
@@ -11453,7 +11547,7 @@ signatures (every public export and the types it is made of)
             message: string;
         }>;
     }
-  ModuleSettingsField (packages/ui-sdk/src/module-settings.ts)
+  ModuleSettingsField (packages/common/src/module-settings-fields.ts)
     export interface ModuleSettingsField {
         key: string;
         kind?: "text" | "number" | "toggle" | "choice" | "multichoice" | "tags" | "weights" | "record" | "list" | "variant";
@@ -11505,7 +11599,7 @@ signatures (every public export and the types it is made of)
         warnings?: string[];
         paths: string[];
     }
-  ModuleSettingsOption (packages/ui-sdk/src/module-settings.ts)
+  ModuleSettingsOption (packages/common/src/module-settings-fields.ts)
     export interface ModuleSettingsOption {
         value: string;
         label: string;
@@ -11548,7 +11642,70 @@ signatures (every public export and the types it is made of)
         changed?: boolean;
         commit?: string | null;
     }
+  NETWORK_APPROVAL_SCOPES_CAPABILITY (packages/ui-sdk/src/protocol.ts)
+    const NETWORK_APPROVAL_SCOPES_CAPABILITY: "networkApprovalScopes";
+  NETWORK_GRANTS_CAPABILITY (packages/ui-sdk/src/protocol.ts)
+    const NETWORK_GRANTS_CAPABILITY: "networkGrants";
+  NetworkApprovalOffer (packages/ui-sdk/src/protocol.ts)
+    export interface NetworkApprovalOffer {
+        transport: "http" | "connect";
+        scheme: "http" | "https" | "connect";
+        host: string;
+        port: number;
+        managedReference?: boolean;
+        scopes: NetworkApprovalScope[];
+        suspendedGrant?: boolean;
+        classes?: string[];
+    }
+  NetworkApprovalScope (packages/ui-sdk/src/protocol.ts)
+    export type NetworkApprovalScope = "once" | "origin" | "session";
+  NetworkCardController (packages/ui-sdk/src/server/backend.ts)
+    export interface NetworkCardController {
+        readonly signal?: AbortSignal;
+        evaluateChange(): "noop" | {
+            action: "update";
+            revision: string;
+            description: string;
+            network?: import("../protocol.js").NetworkApprovalOffer;
+        } | {
+            action: "withdraw";
+            reason: string;
+        } | {
+            action: "settle_allowed";
+            reason: string;
+        };
+        revalidate(expectedRevision?: string): string | null;
+        commitScope?(scope: import("../protocol.js").NetworkApprovalScope | undefined, principalId: string, stillClaimed?: () => boolean): Promise<{
+            ok: true;
+            scope?: import("../protocol.js").NetworkApprovalScope;
+            grantedByGrant?: boolean;
+            onSettled?: () => void;
+            onAborted?: () => Promise<void> | void;
+        } | {
+            ok: false;
+            reason: string;
+            cause: "grant_storage_failed" | "safety_changed" | "operation_cancelled";
+        }>;
+        onGrantedByGrant?(scope: import("../protocol.js").NetworkApprovalScope | undefined, grantedClasses?: readonly string[]): void;
+    }
+  NetworkGrantView (packages/ui-sdk/src/protocol.ts)
+    export interface NetworkGrantView {
+        grantId: string;
+        scope: "origin" | "session";
+        origin?: string;
+        transport?: "http" | "connect";
+        scheme?: "http" | "https" | "connect";
+        host?: string;
+        port?: number;
+        grantedClasses: string[];
+        suspended: boolean;
+        createdAt: number;
+    }
   OSM_ATTRIBUTION (packages/geo/src/coastline.ts) recorded in api-report/geo.txt
+  OUTPUT_SPEEDS (packages/ui-sdk/src/protocol.ts)
+    const OUTPUT_SPEEDS: readonly OutputSpeed[];
+  OutputSpeed (packages/ui-sdk/src/protocol.ts)
+    export type OutputSpeed = "standard" | "fast";
   OutwardActionKind (packages/ui-sdk/src/server/outward-actions.ts)
     export type OutwardActionKind = "git_push" | "gh_write" | "mcp_tool" | "http_write";
   OutwardClassification (packages/ui-sdk/src/server/outward-actions.ts)
@@ -11632,6 +11789,8 @@ signatures (every public export and the types it is made of)
         behavior: "allow";
         updatedInput?: Record<string, unknown>;
         always?: boolean;
+        networkScope?: import("../protocol.js").NetworkApprovalScope;
+        grantedByGrant?: boolean;
     } | {
         behavior: "deny";
         message: string;
@@ -11654,6 +11813,9 @@ signatures (every public export and the types it is made of)
         kind?: "tool" | "command" | "policy" | "actor";
         outsideEnforcedAllowlist?: boolean;
         display?: import("../protocol.js").ApprovalDisplay;
+        revision?: string;
+        origin?: string;
+        network?: import("../protocol.js").NetworkApprovalOffer;
     }
   PermissionScenario (packages/ui-sdk/src/testing/index.ts)
     export type PermissionScenario = "mutation" | "shortcut" | "command";
@@ -14042,7 +14204,7 @@ signatures (every public export and the types it is made of)
         instruction?: string;
     }
   ServerMessage (packages/ui-sdk/src/protocol.ts)
-    export type ServerMessage = ServerSafetyHistory | ServerSafetyUpdate | ServerSafetyUnavailable | ServerScopeDecisionReceipt | ServerHello | ServerRetryReceipt | ServerTextDelta | ServerThinkingDelta | ServerToolUseStart | ServerToolInputDelta | ServerToolUseComplete | ServerToolResult | ServerToolApprovalRequest | ServerResultMessage | ServerError | ServerStatus | ServerSessionInfo | ServerSessionHistory | ServerAskUserRequest | ServerAskUserListRequest | ServerAskUserRankRequest | ServerAskUserFormRequest | ServerAskAnswerReceipt | ServerPong | ServerLocationRequest | ServerMaskRequest | ServerMarkupRequest | ServerActivitySnapshot | ServerActivityDelta | ServerMessageBlocks | ServerMessageLinks | ServerLocalExchangeResult | ServerHandoffDraft | ServerHandoffReceipt | InboxSnapshot | InboxDelta | ServerToolResolution | ServerSessionQueue | ServerDialogueHistory | ServerConversationOpened | ServerLivePersona | ServerConversationClosed | ServerConversationEvent | ServerConversationWork | ServerConversationOutput | ServerConversationPermission | ServerTurnJournal | ServerUsage | ServerChatRetired | ServerAttachmentRead | ServerLiveSettings;
+    export type ServerMessage = ServerSafetyHistory | ServerSafetyUpdate | ServerSafetyUnavailable | ServerScopeDecisionReceipt | ServerHello | ServerRetryReceipt | ServerTextDelta | ServerThinkingDelta | ServerToolUseStart | ServerToolInputDelta | ServerToolUseComplete | ServerToolResult | ServerToolApprovalRequest | ServerResultMessage | ServerError | ServerStatus | ServerSessionInfo | ServerSessionHistory | ServerAskUserRequest | ServerAskUserListRequest | ServerAskUserRankRequest | ServerAskUserFormRequest | ServerAskAnswerReceipt | ServerPong | ServerLocationRequest | ServerMaskRequest | ServerMarkupRequest | ServerActivitySnapshot | ServerActivityDelta | ServerMessageBlocks | ServerMessageLinks | ServerLocalExchangeResult | ServerHandoffDraft | ServerHandoffReceipt | InboxSnapshot | InboxDelta | ServerToolResolution | ServerSessionQueue | ServerDialogueHistory | ServerConversationOpened | ServerLivePersona | ServerConversationClosed | ServerConversationEvent | ServerConversationWork | ServerConversationOutput | ServerConversationPermission | ServerTurnJournal | ServerUsage | ServerChatRetired | ServerAttachmentRead | ServerLiveSettings | ServerNetworkGrants;
   ServerMessageBlocks (packages/ui-sdk/src/protocol.ts)
     export interface ServerMessageBlocks extends SessionScoped {
         type: "message_blocks";
@@ -14054,6 +14216,12 @@ signatures (every public export and the types it is made of)
         type: "message_links";
         sessionId: string;
         links: MessageLink[];
+    }
+  ServerNetworkGrants (packages/ui-sdk/src/protocol.ts)
+    export interface ServerNetworkGrants {
+        type: "network_grants";
+        sessionId: string;
+        grants: NetworkGrantView[];
     }
   ServerPong (packages/ui-sdk/src/protocol.ts)
     export interface ServerPong {
@@ -14170,6 +14338,9 @@ signatures (every public export and the types it is made of)
         kind?: "tool" | "command" | "policy" | "actor";
         rememberable?: boolean;
         display?: ApprovalDisplay;
+        revision?: string;
+        origin?: string;
+        network?: NetworkApprovalOffer;
     }
   ServerToolInputDelta (packages/ui-sdk/src/protocol.ts)
     export interface ServerToolInputDelta extends SessionScoped {
@@ -14184,6 +14355,9 @@ signatures (every public export and the types it is made of)
         outcome: ToolResolutionOutcome;
         channel?: ApprovalChannel;
         reason?: string;
+        expiryCause?: ToolResolutionExpiryCause;
+        networkScope?: NetworkApprovalScope;
+        grantedByGrant?: boolean;
     }
   ServerToolResult (packages/ui-sdk/src/protocol.ts)
     export interface ServerToolResult extends SessionScoped {
@@ -14290,6 +14464,11 @@ signatures (every public export and the types it is made of)
   SessionHistoryRemovalResult (packages/ui-sdk/src/server/backend.ts)
     export interface SessionHistoryRemovalResult {
         outcome: SessionHistoryRemovalOutcome;
+    }
+  SessionNetworkGrantsResponse (packages/ui-sdk/src/protocol.ts)
+    export interface SessionNetworkGrantsResponse {
+        sessionId: string;
+        grants: NetworkGrantView[];
     }
   SessionRecovery (packages/ui-sdk/src/protocol.ts)
     export interface SessionRecovery {
@@ -14490,6 +14669,7 @@ signatures (every public export and the types it is made of)
         attachments?: ChatImageAttachment[];
         sessionId?: string;
         profileId?: string;
+        outputSpeed?: import("../protocol.js").OutputSpeed;
         thinkingLevel?: ThinkingLevel;
         signal: AbortSignal;
         turnBudgetMs?: number;
@@ -15238,6 +15418,8 @@ signatures (every public export and the types it is made of)
         resolve(tool: ToolCallView, backendId: string): ToolRenderer | null;
         reset(): void;
     }
+  ToolResolutionExpiryCause (packages/ui-sdk/src/protocol.ts)
+    export type ToolResolutionExpiryCause = "safety_changed" | "turn_ended" | "grant_storage_failed" | "operation_cancelled";
   ToolResolutionOutcome (packages/ui-sdk/src/protocol.ts)
     export type ToolResolutionOutcome = "granted" | "denied" | "expired" | "unknown";
   ToolSemantics (packages/ui-sdk/src/client/renderers.ts)
@@ -16190,6 +16372,7 @@ signatures (every public export and the types it is made of)
             id: z.ZodString;
             prompt: z.ZodString;
         }, z.core.$loose>>>;
+        outputSpeed: z.ZodOptional<z.ZodCustom<OutputSpeed, OutputSpeed>>;
         profileDraftId: z.ZodOptional<z.ZodString>;
         providerId: z.ZodOptional<z.ZodString>;
         requestId: z.ZodOptional<z.ZodString>;
@@ -16566,6 +16749,7 @@ signatures (every public export and the types it is made of)
             id: z.ZodString;
             prompt: z.ZodString;
         }, z.core.$loose>>>;
+        outputSpeed: z.ZodOptional<z.ZodCustom<OutputSpeed, OutputSpeed>>;
         profileDraftId: z.ZodOptional<z.ZodString>;
         providerId: z.ZodOptional<z.ZodString>;
         requestId: z.ZodOptional<z.ZodString>;
@@ -16587,6 +16771,12 @@ signatures (every public export and the types it is made of)
             card: "card";
             voice: "voice";
         }>>;
+        networkScope: z.ZodOptional<z.ZodEnum<{
+            once: "once";
+            origin: "origin";
+            session: "session";
+        }>>;
+        revision: z.ZodOptional<z.ZodString>;
         toolUseId: z.ZodString;
         turnId: z.ZodOptional<z.ZodString>;
         type: z.ZodLiteral<"tool_approval">;
@@ -16597,6 +16787,7 @@ signatures (every public export and the types it is made of)
             voice: "voice";
         }>>;
         message: z.ZodString;
+        revision: z.ZodOptional<z.ZodString>;
         toolUseId: z.ZodString;
         turnId: z.ZodOptional<z.ZodString>;
         type: z.ZodLiteral<"tool_denial">;
@@ -16766,6 +16957,7 @@ signatures (every public export and the types it is made of)
     }, z.core.$strict>, z.ZodObject<{
         cursor: z.ZodOptional<z.ZodNullable<z.ZodString>>;
         includeAdmissions: z.ZodOptional<z.ZodLiteral<true>>;
+        includeAttribution: z.ZodOptional<z.ZodLiteral<true>>;
         includeEntries: z.ZodOptional<z.ZodLiteral<true>>;
         includeNonDelivery: z.ZodOptional<z.ZodLiteral<true>>;
         limit: z.ZodOptional<z.ZodNumber>;
@@ -16934,6 +17126,7 @@ signatures (every public export and the types it is made of)
     const clientSafetyReadSchema: z.ZodObject<{
         cursor: z.ZodOptional<z.ZodNullable<z.ZodString>>;
         includeAdmissions: z.ZodOptional<z.ZodLiteral<true>>;
+        includeAttribution: z.ZodOptional<z.ZodLiteral<true>>;
         includeEntries: z.ZodOptional<z.ZodLiteral<true>>;
         includeNonDelivery: z.ZodOptional<z.ZodLiteral<true>>;
         limit: z.ZodOptional<z.ZodNumber>;
@@ -16980,6 +17173,12 @@ signatures (every public export and the types it is made of)
             card: "card";
             voice: "voice";
         }>>;
+        networkScope: z.ZodOptional<z.ZodEnum<{
+            once: "once";
+            origin: "origin";
+            session: "session";
+        }>>;
+        revision: z.ZodOptional<z.ZodString>;
         toolUseId: z.ZodString;
         turnId: z.ZodOptional<z.ZodString>;
         type: z.ZodLiteral<"tool_approval">;
@@ -16992,6 +17191,7 @@ signatures (every public export and the types it is made of)
             voice: "voice";
         }>>;
         message: z.ZodString;
+        revision: z.ZodOptional<z.ZodString>;
         toolUseId: z.ZodString;
         turnId: z.ZodOptional<z.ZodString>;
         type: z.ZodLiteral<"tool_denial">;
@@ -21063,6 +21263,8 @@ signatures (every public export and the types it is made of)
     } | null, q: string): boolean;
   isGithubToolName (packages/ui-sdk/src/tool-contracts/github.ts)
     const isGithubToolName: (name: string) => name is GithubToolName;
+  isOutputSpeed (packages/ui-sdk/src/protocol.ts)
+    export function isOutputSpeed(v: unknown): v is OutputSpeed;
   isPricingRoute (packages/ui-sdk/src/protocol.ts)
     export function isPricingRoute(v: unknown): v is PricingRoute;
   isProfileUnavailableReason (packages/ui-sdk/src/protocol.ts)
@@ -21559,6 +21761,57 @@ signatures (every public export and the types it is made of)
         handoff: "handoff";
         typed: "typed";
     }>;
+  networkApprovalOfferSchema (packages/ui-sdk/src/schemas.ts)
+    const networkApprovalOfferSchema: z.ZodObject<{
+        classes: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        host: z.ZodString;
+        managedReference: z.ZodOptional<z.ZodBoolean>;
+        port: z.ZodNumber;
+        scheme: z.ZodEnum<{
+            connect: "connect";
+            http: "http";
+            https: "https";
+        }>;
+        scopes: z.ZodArray<z.ZodEnum<{
+            once: "once";
+            origin: "origin";
+            session: "session";
+        }>>;
+        suspendedGrant: z.ZodOptional<z.ZodBoolean>;
+        transport: z.ZodEnum<{
+            connect: "connect";
+            http: "http";
+        }>;
+    }, z.core.$loose>;
+  networkApprovalScopeSchema (packages/ui-sdk/src/schemas.ts)
+    const networkApprovalScopeSchema: z.ZodEnum<{
+        once: "once";
+        origin: "origin";
+        session: "session";
+    }>;
+  networkGrantViewSchema (packages/ui-sdk/src/schemas.ts)
+    const networkGrantViewSchema: z.ZodObject<{
+        createdAt: z.ZodNumber;
+        grantId: z.ZodString;
+        grantedClasses: z.ZodArray<z.ZodString>;
+        host: z.ZodOptional<z.ZodString>;
+        origin: z.ZodOptional<z.ZodString>;
+        port: z.ZodOptional<z.ZodNumber>;
+        scheme: z.ZodOptional<z.ZodEnum<{
+            connect: "connect";
+            http: "http";
+            https: "https";
+        }>>;
+        scope: z.ZodEnum<{
+            origin: "origin";
+            session: "session";
+        }>;
+        suspended: z.ZodBoolean;
+        transport: z.ZodOptional<z.ZodEnum<{
+            connect: "connect";
+            http: "http";
+        }>>;
+    }, z.core.$loose>;
   parseClientMessage (packages/ui-sdk/src/schemas.ts)
     export function parseClientMessage(raw: string | ArrayBufferView | ArrayBuffer): ParseFrameResult<ClientMessage>;
   parseGithubRepository (packages/ui-sdk/src/tool-contracts/github.ts)
@@ -21782,6 +22035,10 @@ signatures (every public export and the types it is made of)
   safetyFuturePreparedSchema (packages/ui-sdk/src/safety.ts)
     const safetyFuturePreparedSchema: z.ZodObject<{
         currentProjection: z.ZodNullable<z.ZodObject<{
+            attributionUnknown: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                bindingId: z.ZodString;
+                toolUseIds: z.ZodNullable<z.ZodArray<z.ZodString>>;
+            }, z.core.$strict>>>;
             coverage: z.ZodObject<{
                 detectorVersion: z.ZodLiteral<1>;
                 epochs: z.ZodArray<z.ZodObject<{
@@ -21879,6 +22136,10 @@ signatures (every public export and the types it is made of)
   safetyFutureResultSchema (packages/ui-sdk/src/safety.ts)
     const safetyFutureResultSchema: z.ZodObject<{
         currentProjection: z.ZodObject<{
+            attributionUnknown: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                bindingId: z.ZodString;
+                toolUseIds: z.ZodNullable<z.ZodArray<z.ZodString>>;
+            }, z.core.$strict>>>;
             coverage: z.ZodObject<{
                 detectorVersion: z.ZodLiteral<1>;
                 epochs: z.ZodArray<z.ZodObject<{
@@ -21972,6 +22233,10 @@ signatures (every public export and the types it is made of)
             occurrenceId: z.ZodString;
             operationId: z.ZodNullable<z.ZodString>;
             projection: z.ZodNullable<z.ZodObject<{
+                attributionUnknown: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                    bindingId: z.ZodString;
+                    toolUseIds: z.ZodNullable<z.ZodArray<z.ZodString>>;
+                }, z.core.$strict>>>;
                 coverage: z.ZodObject<{
                     detectorVersion: z.ZodLiteral<1>;
                     epochs: z.ZodArray<z.ZodObject<{
@@ -22070,6 +22335,10 @@ signatures (every public export and the types it is made of)
         }, z.core.$strict>]>;
         nextCursor: z.ZodNullable<z.ZodString>;
         projection: z.ZodObject<{
+            attributionUnknown: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                bindingId: z.ZodString;
+                toolUseIds: z.ZodNullable<z.ZodArray<z.ZodString>>;
+            }, z.core.$strict>>>;
             coverage: z.ZodObject<{
                 detectorVersion: z.ZodLiteral<1>;
                 epochs: z.ZodArray<z.ZodObject<{
@@ -22227,6 +22496,10 @@ signatures (every public export and the types it is made of)
     }, z.core.$strict>;
   safetyProjectionSchema (packages/ui-sdk/src/safety.ts)
     const safetyProjectionSchema: z.ZodObject<{
+        attributionUnknown: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            bindingId: z.ZodString;
+            toolUseIds: z.ZodNullable<z.ZodArray<z.ZodString>>;
+        }, z.core.$strict>>>;
         coverage: z.ZodObject<{
             detectorVersion: z.ZodLiteral<1>;
             epochs: z.ZodArray<z.ZodObject<{
@@ -22396,6 +22669,10 @@ signatures (every public export and the types it is made of)
         occurrenceId: z.ZodString;
         operationId: z.ZodNullable<z.ZodString>;
         projection: z.ZodNullable<z.ZodObject<{
+            attributionUnknown: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                bindingId: z.ZodString;
+                toolUseIds: z.ZodNullable<z.ZodArray<z.ZodString>>;
+            }, z.core.$strict>>>;
             coverage: z.ZodObject<{
                 detectorVersion: z.ZodLiteral<1>;
                 epochs: z.ZodArray<z.ZodObject<{
@@ -22461,6 +22738,10 @@ signatures (every public export and the types it is made of)
   safetyReviewResponseSchema (packages/ui-sdk/src/safety.ts)
     const safetyReviewResponseSchema: z.ZodUnion<readonly [z.ZodObject<{
         currentProjection: z.ZodNullable<z.ZodObject<{
+            attributionUnknown: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                bindingId: z.ZodString;
+                toolUseIds: z.ZodNullable<z.ZodArray<z.ZodString>>;
+            }, z.core.$strict>>>;
             coverage: z.ZodObject<{
                 detectorVersion: z.ZodLiteral<1>;
                 epochs: z.ZodArray<z.ZodObject<{
@@ -22509,6 +22790,10 @@ signatures (every public export and the types it is made of)
             occurrenceId: z.ZodString;
             operationId: z.ZodNullable<z.ZodString>;
             projection: z.ZodNullable<z.ZodObject<{
+                attributionUnknown: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                    bindingId: z.ZodString;
+                    toolUseIds: z.ZodNullable<z.ZodArray<z.ZodString>>;
+                }, z.core.$strict>>>;
                 coverage: z.ZodObject<{
                     detectorVersion: z.ZodLiteral<1>;
                     epochs: z.ZodArray<z.ZodObject<{
@@ -22586,6 +22871,10 @@ signatures (every public export and the types it is made of)
             unavailable: "unavailable";
         }>;
         currentProjection: z.ZodNullable<z.ZodObject<{
+            attributionUnknown: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                bindingId: z.ZodString;
+                toolUseIds: z.ZodNullable<z.ZodArray<z.ZodString>>;
+            }, z.core.$strict>>>;
             coverage: z.ZodObject<{
                 detectorVersion: z.ZodLiteral<1>;
                 epochs: z.ZodArray<z.ZodObject<{
@@ -22635,6 +22924,10 @@ signatures (every public export and the types it is made of)
             occurrenceId: z.ZodString;
             operationId: z.ZodNullable<z.ZodString>;
             projection: z.ZodNullable<z.ZodObject<{
+                attributionUnknown: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                    bindingId: z.ZodString;
+                    toolUseIds: z.ZodNullable<z.ZodArray<z.ZodString>>;
+                }, z.core.$strict>>>;
                 coverage: z.ZodObject<{
                     detectorVersion: z.ZodLiteral<1>;
                     epochs: z.ZodArray<z.ZodObject<{
@@ -22737,6 +23030,10 @@ signatures (every public export and the types it is made of)
             turnId: z.ZodString;
         }, z.core.$strict>]>;
         projection: z.ZodObject<{
+            attributionUnknown: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                bindingId: z.ZodString;
+                toolUseIds: z.ZodNullable<z.ZodArray<z.ZodString>>;
+            }, z.core.$strict>>>;
             coverage: z.ZodObject<{
                 detectorVersion: z.ZodLiteral<1>;
                 epochs: z.ZodArray<z.ZodObject<{
@@ -25330,7 +25627,30 @@ signatures (every public export and the types it is made of)
             policy: "policy";
             tool: "tool";
         }>>;
+        network: z.ZodCatch<z.ZodOptional<z.ZodObject<{
+            classes: z.ZodOptional<z.ZodArray<z.ZodString>>;
+            host: z.ZodString;
+            managedReference: z.ZodOptional<z.ZodBoolean>;
+            port: z.ZodNumber;
+            scheme: z.ZodEnum<{
+                connect: "connect";
+                http: "http";
+                https: "https";
+            }>;
+            scopes: z.ZodArray<z.ZodEnum<{
+                once: "once";
+                origin: "origin";
+                session: "session";
+            }>>;
+            suspendedGrant: z.ZodOptional<z.ZodBoolean>;
+            transport: z.ZodEnum<{
+                connect: "connect";
+                http: "http";
+            }>;
+        }, z.core.$loose>>>;
+        origin: z.ZodCatch<z.ZodOptional<z.ZodString>>;
         rememberable: z.ZodOptional<z.ZodBoolean>;
+        revision: z.ZodCatch<z.ZodOptional<z.ZodString>>;
         sessionId: z.ZodOptional<z.ZodString>;
         toolName: z.ZodString;
         toolUseId: z.ZodString;
@@ -28147,6 +28467,18 @@ signatures (every public export and the types it is made of)
             card: "card";
             voice: "voice";
         }>>>;
+        expiryCause: z.ZodCatch<z.ZodOptional<z.ZodEnum<{
+            grant_storage_failed: "grant_storage_failed";
+            operation_cancelled: "operation_cancelled";
+            safety_changed: "safety_changed";
+            turn_ended: "turn_ended";
+        }>>>;
+        grantedByGrant: z.ZodCatch<z.ZodOptional<z.ZodBoolean>>;
+        networkScope: z.ZodCatch<z.ZodOptional<z.ZodEnum<{
+            once: "once";
+            origin: "origin";
+            session: "session";
+        }>>>;
         outcome: z.ZodEnum<{
             denied: "denied";
             expired: "expired";
@@ -28216,6 +28548,10 @@ signatures (every public export and the types it is made of)
             }, z.core.$strict>]>;
             nextCursor: z.ZodNullable<z.ZodString>;
             projection: z.ZodObject<{
+                attributionUnknown: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                    bindingId: z.ZodString;
+                    toolUseIds: z.ZodNullable<z.ZodArray<z.ZodString>>;
+                }, z.core.$strict>>>;
                 coverage: z.ZodObject<{
                     detectorVersion: z.ZodLiteral<1>;
                     epochs: z.ZodArray<z.ZodObject<{
@@ -28386,6 +28722,10 @@ signatures (every public export and the types it is made of)
                 turnId: z.ZodString;
             }, z.core.$strict>]>;
             projection: z.ZodObject<{
+                attributionUnknown: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                    bindingId: z.ZodString;
+                    toolUseIds: z.ZodNullable<z.ZodArray<z.ZodString>>;
+                }, z.core.$strict>>>;
                 coverage: z.ZodObject<{
                     detectorVersion: z.ZodLiteral<1>;
                     epochs: z.ZodArray<z.ZodObject<{
@@ -28979,7 +29319,59 @@ signatures (every public export and the types it is made of)
             }>;
         }, z.core.$loose>;
         type: z.ZodLiteral<"live_settings">;
+    }, z.core.$loose>, z.ZodObject<{
+        grants: z.ZodArray<z.ZodObject<{
+            createdAt: z.ZodNumber;
+            grantId: z.ZodString;
+            grantedClasses: z.ZodArray<z.ZodString>;
+            host: z.ZodOptional<z.ZodString>;
+            origin: z.ZodOptional<z.ZodString>;
+            port: z.ZodOptional<z.ZodNumber>;
+            scheme: z.ZodOptional<z.ZodEnum<{
+                connect: "connect";
+                http: "http";
+                https: "https";
+            }>>;
+            scope: z.ZodEnum<{
+                origin: "origin";
+                session: "session";
+            }>;
+            suspended: z.ZodBoolean;
+            transport: z.ZodOptional<z.ZodEnum<{
+                connect: "connect";
+                http: "http";
+            }>>;
+        }, z.core.$loose>>;
+        sessionId: z.ZodString;
+        type: z.ZodLiteral<"network_grants">;
     }, z.core.$loose>], "type">;
+  serverNetworkGrantsSchema (packages/ui-sdk/src/schemas.ts)
+    const serverNetworkGrantsSchema: z.ZodObject<{
+        grants: z.ZodArray<z.ZodObject<{
+            createdAt: z.ZodNumber;
+            grantId: z.ZodString;
+            grantedClasses: z.ZodArray<z.ZodString>;
+            host: z.ZodOptional<z.ZodString>;
+            origin: z.ZodOptional<z.ZodString>;
+            port: z.ZodOptional<z.ZodNumber>;
+            scheme: z.ZodOptional<z.ZodEnum<{
+                connect: "connect";
+                http: "http";
+                https: "https";
+            }>>;
+            scope: z.ZodEnum<{
+                origin: "origin";
+                session: "session";
+            }>;
+            suspended: z.ZodBoolean;
+            transport: z.ZodOptional<z.ZodEnum<{
+                connect: "connect";
+                http: "http";
+            }>>;
+        }, z.core.$loose>>;
+        sessionId: z.ZodString;
+        type: z.ZodLiteral<"network_grants">;
+    }, z.core.$loose>;
   serverPongSchema (packages/ui-sdk/src/schemas.ts)
     const serverPongSchema: z.ZodObject<{
         probeId: z.ZodString;
@@ -29077,6 +29469,10 @@ signatures (every public export and the types it is made of)
             }, z.core.$strict>]>;
             nextCursor: z.ZodNullable<z.ZodString>;
             projection: z.ZodObject<{
+                attributionUnknown: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                    bindingId: z.ZodString;
+                    toolUseIds: z.ZodNullable<z.ZodArray<z.ZodString>>;
+                }, z.core.$strict>>>;
                 coverage: z.ZodObject<{
                     detectorVersion: z.ZodLiteral<1>;
                     epochs: z.ZodArray<z.ZodObject<{
@@ -29263,6 +29659,10 @@ signatures (every public export and the types it is made of)
                 turnId: z.ZodString;
             }, z.core.$strict>]>;
             projection: z.ZodObject<{
+                attributionUnknown: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                    bindingId: z.ZodString;
+                    toolUseIds: z.ZodNullable<z.ZodArray<z.ZodString>>;
+                }, z.core.$strict>>>;
                 coverage: z.ZodObject<{
                     detectorVersion: z.ZodLiteral<1>;
                     epochs: z.ZodArray<z.ZodObject<{
@@ -30140,7 +30540,30 @@ signatures (every public export and the types it is made of)
             policy: "policy";
             tool: "tool";
         }>>;
+        network: z.ZodCatch<z.ZodOptional<z.ZodObject<{
+            classes: z.ZodOptional<z.ZodArray<z.ZodString>>;
+            host: z.ZodString;
+            managedReference: z.ZodOptional<z.ZodBoolean>;
+            port: z.ZodNumber;
+            scheme: z.ZodEnum<{
+                connect: "connect";
+                http: "http";
+                https: "https";
+            }>;
+            scopes: z.ZodArray<z.ZodEnum<{
+                once: "once";
+                origin: "origin";
+                session: "session";
+            }>>;
+            suspendedGrant: z.ZodOptional<z.ZodBoolean>;
+            transport: z.ZodEnum<{
+                connect: "connect";
+                http: "http";
+            }>;
+        }, z.core.$loose>>>;
+        origin: z.ZodCatch<z.ZodOptional<z.ZodString>>;
         rememberable: z.ZodOptional<z.ZodBoolean>;
+        revision: z.ZodCatch<z.ZodOptional<z.ZodString>>;
         sessionId: z.ZodOptional<z.ZodString>;
         toolName: z.ZodString;
         toolUseId: z.ZodString;
@@ -30160,6 +30583,18 @@ signatures (every public export and the types it is made of)
         channel: z.ZodCatch<z.ZodOptional<z.ZodEnum<{
             card: "card";
             voice: "voice";
+        }>>>;
+        expiryCause: z.ZodCatch<z.ZodOptional<z.ZodEnum<{
+            grant_storage_failed: "grant_storage_failed";
+            operation_cancelled: "operation_cancelled";
+            safety_changed: "safety_changed";
+            turn_ended: "turn_ended";
+        }>>>;
+        grantedByGrant: z.ZodCatch<z.ZodOptional<z.ZodBoolean>>;
+        networkScope: z.ZodCatch<z.ZodOptional<z.ZodEnum<{
+            once: "once";
+            origin: "origin";
+            session: "session";
         }>>>;
         outcome: z.ZodEnum<{
             denied: "denied";
@@ -30448,6 +30883,32 @@ signatures (every public export and the types it is made of)
         maxTextBytes: z.ZodNumber;
         maxTotalBytes: z.ZodNumber;
     }, z.core.$loose>;
+  sessionNetworkGrantsResponseSchema (packages/ui-sdk/src/schemas.ts)
+    const sessionNetworkGrantsResponseSchema: z.ZodObject<{
+        grants: z.ZodArray<z.ZodObject<{
+            createdAt: z.ZodNumber;
+            grantId: z.ZodString;
+            grantedClasses: z.ZodArray<z.ZodString>;
+            host: z.ZodOptional<z.ZodString>;
+            origin: z.ZodOptional<z.ZodString>;
+            port: z.ZodOptional<z.ZodNumber>;
+            scheme: z.ZodOptional<z.ZodEnum<{
+                connect: "connect";
+                http: "http";
+                https: "https";
+            }>>;
+            scope: z.ZodEnum<{
+                origin: "origin";
+                session: "session";
+            }>;
+            suspended: z.ZodBoolean;
+            transport: z.ZodOptional<z.ZodEnum<{
+                connect: "connect";
+                http: "http";
+            }>>;
+        }, z.core.$loose>>;
+        sessionId: z.ZodString;
+    }, z.core.$loose>;
   sessionRecoverySchema (packages/ui-sdk/src/schemas.ts)
     const sessionRecoverySchema: z.ZodObject<{
         backendId: z.ZodNullable<z.ZodString>;
@@ -30541,6 +31002,13 @@ signatures (every public export and the types it is made of)
     export function toolBriefLines(contracts: readonly ToolContract[], available: (contract: ToolContract) => string | false | undefined): string[];
   toolInputJsonSchema (packages/ui-sdk/src/tool-contracts/contract.ts)
     export function toolInputJsonSchema(contract: ToolContract | z.ZodObject): Record<string, unknown>;
+  toolResolutionExpiryCauseSchema (packages/ui-sdk/src/schemas.ts)
+    const toolResolutionExpiryCauseSchema: z.ZodEnum<{
+        grant_storage_failed: "grant_storage_failed";
+        operation_cancelled: "operation_cancelled";
+        safety_changed: "safety_changed";
+        turn_ended: "turn_ended";
+    }>;
   tunnel (packages/common/src/taint-trust.ts)
     const tunnel: z.ZodObject<{
         host: z.ZodString;

@@ -4,9 +4,11 @@ import { isEnvName, PROTECTED_TIER_A } from "@schlessera/brain-ui-sdk/internal";
 import { prepareClientTurnReceipt } from "../client-turn-receipts.js";
 import { withTurnScope } from "../frames.js";
 import { hostStopOf } from "../host-stop.js";
+import { boundedCauseText, failureText } from "../../governance/safety-store.js";
 import type { TurnOutcome } from "./outcome.js";
 import { releaseActive } from "./slot.js";
 import type { TurnRun } from "./types.js";
+import { teardownAdmission, teardownRecorder, teardownShare, teardownWork } from "./turn-state.js";
 
 /**
  * Release everything a turn held, in the order its invariants need: relay
@@ -28,7 +30,7 @@ export async function teardownTurn(run: TurnRun, outcome: TurnOutcome): Promise<
     // The session's next turn reads these hosts back as contacted (G6).
     await held.turnEgress?.settled();
     try { if (!held.turnEgress?.recordingFailure()) egressEnd?.(); } catch { /* A missing timing mark cannot fail cleanup. */ }
-    await host.activity?.governanceWrites?.safetyEnd(turn.turnId).catch(error=>host.log.emit({severityText:"ERROR",body:`safety collection finalization failed: ${String(error)}`}));
+    await host.activity?.governanceWrites?.safetyEnd(turn.turnId).catch(error=>host.log.emit({severityText:"ERROR",body: boundedCauseText(`safety collection finalization failed: ${failureText(error)}`)}));
     host.dialogue.retireTurn(turn.turnId);
     if (held.referenceTurn) host.referenceTools?.end(turn.turnId);
     const budgetFailure = run.stops.budget;
@@ -41,7 +43,7 @@ export async function teardownTurn(run: TurnRun, outcome: TurnOutcome): Promise<
       if (run.abortController.signal.aborted || turn.cancelled || outcome.revoked) {
         const reason = turn.cancelled ? "the turn was cancelled" : outcome.revoked ? "the turn's authority was revoked"
           : budgetFailure ? "the turn's budget stopped it" : "the turn was stopped";
-        void host.computeTools.cancelTurn(turn.turnId, reason).catch(error => host.log.emit({ severityText: "ERROR", body: `compute jobs of a stopped turn were not cancelled: ${String(error)}` }));
+        void host.computeTools.cancelTurn(turn.turnId, reason).catch(error => host.log.emit({ severityText: "ERROR", body: boundedCauseText(`compute jobs of a stopped turn were not cancelled: ${failureText(error)}`) }));
       } else host.computeTools.endTurn(turn.turnId);
     }
     // Apify (#3162): a cancelled, timed-out, host-stopped (#4565) or
@@ -57,13 +59,13 @@ export async function teardownTurn(run: TurnRun, outcome: TurnOutcome): Promise<
       // Observe after backend writers stop, before quarantine and gate release.
       await host.journal?.finish(turn.turnId, lifecycle?.timer("closing"));
       journalEnd?.();
-    } catch (error) { host.log.emit({ severityText: "ERROR", body: `journal final observation failed: ${String(error)}` }); }
+    } catch (error) { host.log.emit({ severityText: "ERROR", body: boundedCauseText(`journal final observation failed: ${failureText(error)}`) }); }
     if (worktreeGeneration) {
       const generationEnd = lifecycle?.timer("closing")("worktree_generation_close");
       // Its workers exited and the final observation is recorded: park what it held.
       host.referenceWorktreeGenerations.delete(turn.turnId);
       try { await host.referenceWorktrees!.closeGeneration(worktreeGeneration.id); await host.referenceWorktrees!.reconcile(); generationEnd?.(); }
-      catch (error) { host.log.emit({ severityText: "ERROR", body: `managed worktree generation close failed; startup recovery retries it: ${String(error)}` }); }
+      catch (error) { host.log.emit({ severityText: "ERROR", body: boundedCauseText(`managed worktree generation close failed; startup recovery retries it: ${failureText(error)}`) }); }
     }
     if (host.scope) {
       const scopeEnd = lifecycle?.timer("closing")("scope_finish");
@@ -85,25 +87,23 @@ export async function teardownTurn(run: TurnRun, outcome: TurnOutcome): Promise<
       }
       reconcileEnd?.();
     }
-    catch (error) { host.log.emit({ severityText: "ERROR", body: `governed reconciliation failed: ${String(error)}` }); }
+    catch (error) { host.log.emit({ severityText: "ERROR", body: boundedCauseText(`governed reconciliation failed: ${failureText(error)}`) }); }
     if (governedHold?.sandbox.profile === "governed") host.governedTurns?.refresh(host.workerLock, turn.turnId);
     // The recorder has written the terminal: from here on the Activity
     // record, not this slot, answers for the request (#964).
     await host.inboxTools?.shares?.end(turn.turnId);
-    turn.shareId = undefined;
+    teardownShare(turn);
     host.budgets?.end(turn.turnId);
-    turn.revision = undefined;
-    turn.startedAt = undefined;
-    turn.backendStarted = false;
+    teardownAdmission(turn);
     // Its catalog writes may confirm after the terminal; the step then ends late.
     const failureEnd = lifecycle?.timer("closing", {}, { lateEnd: true })("failure_recording");
     await failureRecording.finish(turn.sessionId, () => failureEnd?.());
     lifecycle?.finish(outcome.lifecycle, outcome.reason ?? null);
     run.clientReceiptEligible = !!lifecycle && prepareClientTurnReceipt(host, run.turnId, current.principalId, lifecycle.settled);
     clearTimeout(timeoutHandle);
-    turn.recorder = undefined;
+    teardownRecorder(turn);
     work?.settle(outcome.work, { sessionId: turn.sessionId, ...(outcome.reason ? { reason: outcome.reason } : {}) });
-    turn.work = undefined;
+    teardownWork(turn);
     releaseActive(slot);
     // The recorder's writes, terminal included, commit off the event loop
     // (#2814); recovery must see them before the final idle notification,

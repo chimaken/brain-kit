@@ -30,10 +30,19 @@ interface Collection { id: string; turn_id: string; session_id: string | null; p
 interface Session { session_id: string; history_owner_id: string; generation: string; principal_id: string | null;
   classification: string; origin_turn: string | null; backend_id: string | null; principal_account: string | null }
 export class SafetyUnavailable extends Error { constructor(message: string) { super(message); } }
+const OBLIGATION_LOST=Symbol("SafetyObligationLost");
 /** What a capacity refusal spent, so a refusal can say what frees it: `turn`
  * room frees itself (pending writes settle, or only this one record is too
  * big); `chat` room is that chat's for good; `brain` room is the server's. */
 export type SafetyCapacityScope = "turn"|"chat"|"brain";
+/**
+ * A result's obligation could not be reopened after its record went
+ * unacknowledged (#5077). Its cause is pinned on the chat: it is kept in its
+ * own `pinned` field and never evicted by later failures (#5085).
+ */
+export class SafetyObligationLost extends SafetyUnavailable { readonly [OBLIGATION_LOST]=true; }
+/** Only a refusal the host itself created takes the pin: a backend can set a `name`, never this brand (#5103). */
+export function isObligationLost(error:unknown):boolean { return error instanceof SafetyObligationLost&&error[OBLIGATION_LOST]===true; }
 /** A capacity check refused the write. Only this class latches as `capacity`. */
 export class SafetyCapacityExhausted extends SafetyUnavailable {
   constructor(message: string, readonly scope: SafetyCapacityScope) { super(message); }
@@ -68,7 +77,10 @@ export class SafetyRecordingUnavailable extends Error {
   }
 }
 const one = <T>(db: Database, sql: string, ...args: (string | number | null)[]) => db.query(sql).get(...args) as T;
-const collection = (db: Database, turn: string) => one<Collection | null>(db,"SELECT * FROM safety_collections WHERE turn_id=?",turn);
+/** Every safety_collections column enforcement reads; never tool_reuse (#4513). */
+const COLLECTION_COLUMNS = ["id","turn_id","session_id","principal_id","history_owner_id","generation","backend_id","started_at","ended","acknowledged",
+  "gap","failure","policy_hash","start_revision","end_revision","restricted_begin","failure_cause","principal_account"].map(column=>`c.${column}`).join(",");
+const collection = (db: Database, turn: string) => one<Collection | null>(db,`SELECT ${COLLECTION_COLUMNS} FROM safety_collections c WHERE c.turn_id=?`,turn);
 const meta = (db: Database) => one<{revision:string;failed:number;reason:string|null;used_rows:number;used_bytes:number;scope_rows:number;scope_bytes:number}>(db,"SELECT * FROM safety_meta WHERE singleton=1");
 export function advance(db: Database): string {
   const old=BigInt(meta(db).revision);
@@ -81,12 +93,107 @@ export type SafetyFailureSite = "safetyBegin"|"safetyReserve"|"safetyCommit"|"re
 export type SafetyFailureReason = "recording_failed"|"capacity";
 /** A failure's cause: identifiers and error text only, never message content. */
 export interface SafetyFailureCause { errorClass:string; message:string; stack:string|null; site:SafetyFailureSite; turnId:string|null; at:number }
-const clip=(text:string,bytes:number)=>{const buffer=Buffer.from(text);return buffer.length<=bytes?text:buffer.subarray(0,bytes).toString().replace(/�+$/,"");};
+/** Cut at a byte limit on a code point boundary: never a lone surrogate or a split UTF-8 sequence (#5091). */
+const clip=(text:string,bytes:number)=>{
+  const whole=text.toWellFormed(),buffer=Buffer.from(whole);
+  if(buffer.length<=bytes)return whole;
+  let end=bytes;while(end>0&&(buffer[end]!&0xc0)===0x80)end--;
+  return buffer.subarray(0,end).toString();
+};
+/** Credential-shaped values: known key prefixes, bearer tokens, and long opaque runs. */
+const CREDENTIAL=/\b(?:sk|pk|rk|ghp|gho|ghs|ghu|ghr|github_pat|xox[abprs]|AKIA|AIza)[-_A-Za-z0-9]{8,}|\bBearer\s+[^\s"']+|[A-Za-z0-9+/_=]{32,}/g;
+/**
+ * The one boundary every stored or logged safety text passes (#5085, #5091):
+ * a credential-shaped value is redacted and the text is bounded in bytes on
+ * a code point boundary. Every sink uses it: chat causes, the brain latch,
+ * recovery records, recording status, the retained in-process loss, the
+ * recording log and the turn teardown log.
+ */
+export function boundedCauseText(text:unknown,bytes=512):string {
+  const value=typeof text==="string"?text:failureText(text);
+  // Measured in the serialized form every sink writes: JSON-escaped UTF-8 (#5100).
+  let out=clip(value.replace(CREDENTIAL,"[redacted]"),bytes);
+  // Escapes widen a character up to six bytes: cut in proportion until the serialized form fits.
+  for(let size=serializedBytes(out);size>bytes&&out;size=serializedBytes(out)){const raw=Buffer.byteLength(out);out=clip(out,Math.min(raw-1,Math.floor(raw*bytes/size)));}
+  return out;
+}
+/** A text's size as stored and logged: its whole JSON string, quotes included, in UTF-8 bytes (#5103). */
+const serializedBytes=(text:string)=>Buffer.byteLength(JSON.stringify(text));
+/**
+ * A failure as text, without serializing anything unknown (#5103): an
+ * error's own message, a structured rejection's known fields (code, errno,
+ * reason, message), or a scalar. Arrays and other fields are never copied.
+ */
+export function failureText(error:unknown):string {
+  if(error===undefined||error===null)return "";
+  if(error instanceof Error){const own=Object.getOwnPropertyDescriptor(error,"message");return own&&"value" in own&&typeof own.value==="string"?own.value:"";}
+  if(typeof error==="string")return error;
+  if(typeof error==="number"||typeof error==="boolean"||typeof error==="bigint")return String(error);
+  if(typeof error==="object"&&!Array.isArray(error)){
+    const parts=["code","errno","reason","message"].flatMap(key=>{const own=Object.getOwnPropertyDescriptor(error,key);const value=own&&"value" in own?own.value:undefined;return typeof value==="string"||typeof value==="number"?[`${key}=${value}`]:[];});
+    return parts.length?parts.join(" "):"unreadable failure";
+  }
+  return "unreadable failure";
+}
+/**
+ * The error classes a stored or logged cause may name (#5100). Any other
+ * name, such as a backend-supplied `name`, is recorded as `Error`.
+ */
+const CAUSE_CLASSES=new Set(["Error","TypeError","RangeError","SyntaxError","ReferenceError","AggregateError","ZodError","SQLiteError","AbortError","TimeoutError",
+  "SafetyUnavailable","SafetyCapacityExhausted","SafetyObligationLost","SafetyRecordingUnavailable","SafetyReadUnavailable","OwnerSafetyUnavailable",
+  "SqliteWriterClosed","StorageSettlementIndeterminate","GovernanceEventError","ChatRetiredError","BrainDbUnavailableError","EgressAdmissionRefused"]);
+/** An error's class for a stored or logged cause: a known class name, or `Error`. */
+export function causeClass(error:unknown):string {
+  if(typeof error==="string")return CAUSE_CLASSES.has(error)?error:"Error";
+  if(!(error instanceof Error))return "Error";
+  const named=error.constructor?.name;
+  const name=named&&named!=="Error"?named:error.name;
+  // The pin's class is claimed only by the host's own brand, never by a name (#5103).
+  if(name==="SafetyObligationLost")return isObligationLost(error)?name:"Error";
+  return typeof name==="string"&&CAUSE_CLASSES.has(name)?name:"Error";
+}
+/** A stored failure reason as the owner reads it: a known reason, else `recording_failed`. */
+const safetyReason=(reason:unknown):SafetyFailureReason=>reason==="capacity"?"capacity":"recording_failed";
+/** The byte limit of one whole stored cause, serialized. */
+export const CAUSE_BYTES=8192;
+/** The byte limits of a cause's text fields. */
+const CAUSE_TEXT={errorClass:128,message:512,stack:2048,site:64,turnId:128,reason:64} as const;
+/**
+ * The only producer of a stored or reported cause (#5091): known keys only,
+ * every string redacted and bounded, numbers finite, `later` at most four
+ * entries and `pinned` one, both only at the top, and the whole bounded.
+ */
+export function sanitizedCause(value:unknown,top=true):Record<string,unknown>{
+  // An array-shaped cause is walked with the same known-keys rule, never serialized whole (#5103).
+  if(Array.isArray(value)){
+    const items=value.slice(0,16).map(item=>item&&typeof item==="object"&&!Array.isArray(item)?sanitizedCause(item,false):{message:Array.isArray(item)?"":boundedCauseText(item)});
+    if(!items.length)return {message:""};
+    const [first,...rest]=items;
+    return top?sanitizedCause({...first,later:rest},true):first!;
+  }
+  if(!value||typeof value!=="object")return {message:boundedCauseText(value)};
+  const entry=value as Record<string,unknown>,out:Record<string,unknown>={};
+  for(const [key,limit] of Object.entries(CAUSE_TEXT)){
+    const field=entry[key];
+    if(key==="errorClass"&&typeof field==="string")out[key]=causeClass(field);
+    else if(typeof field==="string")out[key]=boundedCauseText(field,limit);
+    else if(field===null&&(key==="stack"||key==="turnId"))out[key]=null;
+  }
+  if(out.message===undefined)out.message="";
+  for(const key of ["at","since","count"])if(typeof entry[key]==="number"&&Number.isFinite(entry[key]))out[key]=entry[key];
+  if(typeof entry.durable==="boolean")out.durable=entry.durable;
+  if(top){
+    if(Array.isArray(entry.later))out.later=entry.later.slice(-4).map(item=>sanitizedCause(item,false));
+    if(entry.pinned!==undefined&&entry.pinned!==null)out.pinned=sanitizedCause(entry.pinned,false);
+  }
+  // The whole is bounded in serialized UTF-8 bytes (#5100): history goes before the first cause or the pin.
+  while(Buffer.byteLength(JSON.stringify(out))>CAUSE_BYTES&&Array.isArray(out.later)&&out.later.length)(out.later as unknown[]).shift();
+  return out;
+}
 export function safetyFailureCause(error:unknown,site:SafetyFailureSite,turnId:string|null,at=Date.now()):SafetyFailureCause {
   const value=error instanceof Error?error:new Error(String(error));
-  const named=value.constructor?.name;
-  return {errorClass:clip(named&&named!=="Error"?named:value.name||"Error",128),message:clip(value.message,512),
-    stack:value.stack?clip(value.stack.split("\n").slice(1,9).map(line=>line.trim()).join("\n"),2048):null,site,turnId,at};
+  return {errorClass:causeClass(value),message:boundedCauseText(value.message),
+    stack:value.stack?boundedCauseText(value.stack.split("\n").slice(1,9).map(line=>line.trim()).join("\n"),2048):null,site,turnId,at};
 }
 /** Honest classification: `capacity` only when a capacity check refused the write. */
 export function safetyFailureReason(error:unknown):SafetyFailureReason {
@@ -95,18 +202,44 @@ export function safetyFailureReason(error:unknown):SafetyFailureReason {
 }
 /** One structured stderr line per latch, restriction or recovery. */
 export function logSafetyRecording(body:string,attributes:Record<string,string|number|null>):void {
+  // Every text attribute passes the same boundary as a stored cause.
+  // An error class attribute names an allowlisted class (#5100).
+  attributes=Object.fromEntries(Object.entries(attributes).map(([key,value])=>[key,typeof value!=="string"?value:key==="error.class"?causeClass(value):boundedCauseText(value)]));
   try{process.stderr.write(`${JSON.stringify({severityText:body.includes("recovered")?"WARN":"ERROR",body,attributes})}\n`);}catch{/* Logging never changes containment. */}
 }
 const causeAttributes=(scope:string,reason:string,cause:SafetyFailureCause)=>({"safety.scope":scope,"safety.reason":reason,"safety.site":cause.site,
   "safety.turn_id":cause.turnId,"error.class":cause.errorClass,"error.message":cause.message});
 
-/** Chat scope: marks only this turn's collection failed, with its first cause.
- * Returns false when the turn has no collection to carry the fact. */
+/** A lost obligation's refusal, chosen by its class alone (#5100). */
+const lostObligation=(entry:unknown)=>!!entry&&typeof entry==="object"&&(entry as {errorClass?:unknown}).errorClass==="SafetyObligationLost";
+/**
+ * A collection's stored cause with `cause` added (#5083, #5085, #5091): the
+ * first cause stays first, later ones are kept in `later`, the newest four,
+ * and a lost obligation's refusal is pinned in `pinned`, never evicted. A
+ * refusal an earlier release left in `later` is moved to `pinned` on this
+ * write. Every entry, of any prior JSON shape, passes `sanitizedCause`.
+ */
+const withCause=(prior:string|null,cause:SafetyFailureCause):string=>{
+  const next=sanitizedCause(cause,false);
+  if(prior===null)return JSON.stringify(sanitizedCause(next));
+  let parsed:unknown;
+  try{parsed=JSON.parse(prior);}catch{parsed=prior;}
+  // The pin is found in the full prior history, before any trimming (#5100).
+  const history=parsed&&typeof parsed==="object"&&!Array.isArray(parsed)?(parsed as {later?:unknown;pinned?:unknown}):{};
+  const earlier=(Array.isArray(history.later)?history.later:[]).find(lostObligation);
+  const {later,pinned,...first}=sanitizedCause(parsed) as {later?:Record<string,unknown>[];pinned?:Record<string,unknown>}&Record<string,unknown>;
+  const kept=later??[];
+  const pin=(lostObligation(pinned)?pinned:undefined)??(earlier?sanitizedCause(earlier,false):undefined)??(lostObligation(next)?next:undefined);
+  return JSON.stringify(sanitizedCause({...first,later:[...kept,next],...(pin?{pinned:pin}:{})}));
+};
+/** Chat scope: marks only this turn's collection failed. Its first cause is
+ * kept first, and each later one is appended (`withCause`), so a later cause
+ * is never lost. Returns false when the turn has no collection to carry the fact. */
 export function failSafetyCollection(db:Database,turnId:string,reason:SafetyFailureReason,cause:SafetyFailureCause):boolean {
   const marked=db.transaction(()=>{
     const c=collection(db,turnId);if(!c)return false;
     db.query(`UPDATE safety_collections SET failure=CASE WHEN failure='capacity' THEN failure ELSE ? END,
-      failure_cause=COALESCE(failure_cause,?) WHERE id=?`).run(reason,JSON.stringify(cause),c.id);
+      failure_cause=? WHERE id=?`).run(reason,withCause(c.failure_cause,cause),c.id);
     advance(db);return true;
   }).immediate();
   if(marked)logSafetyRecording("safety recording failed for one chat",causeAttributes("chat",reason,cause));
@@ -119,9 +252,12 @@ export function latchSafety(db:Database,turnId:string|null,reason:SafetyFailureR
   db.transaction(()=>{
     db.query("UPDATE safety_emergency_reserve SET padding=zeroblob(0) WHERE singleton=1").run();
     db.query("UPDATE safety_meta SET failed=1,reason=CASE WHEN reason='capacity' THEN reason ELSE ? END WHERE singleton=1").run(reason);
+    // Every latch column is the sanitized cause's own field (#5103).
+    const safe=sanitizedCause(cause,false) as {site?:string;turnId?:string|null;errorClass?:string;message:string;stack?:string|null};
     db.query(`INSERT INTO safety_latch(singleton,since,reason,site,turn_id,error_class,message,stack,unscoped,revision) VALUES(1,?,?,?,?,?,?,?,?,?)
-      ON CONFLICT(singleton) DO UPDATE SET count=count+1,unscoped=MAX(unscoped,excluded.unscoped)`).run(cause.at,reason,cause.site,cause.turnId,cause.errorClass,cause.message,cause.stack,unscoped?1:0,meta(db).revision);
-    if(turnId) db.query("UPDATE safety_collections SET failure=CASE WHEN failure='capacity' THEN failure ELSE ? END,failure_cause=COALESCE(failure_cause,?) WHERE turn_id=?").run(reason,JSON.stringify(cause),turnId);
+      ON CONFLICT(singleton) DO UPDATE SET count=count+1,unscoped=MAX(unscoped,excluded.unscoped)`).run(cause.at,safetyReason(reason),safe.site??"safetyFail",safe.turnId??null,safe.errorClass??"Error",safe.message,safe.stack??null,unscoped?1:0,meta(db).revision);
+    // The chat keeps this cause beside any earlier one, pinned when it is a lost obligation (#5091).
+    if(turnId){const c=collection(db,turnId);if(c)db.query("UPDATE safety_collections SET failure=CASE WHEN failure='capacity' THEN failure ELSE ? END,failure_cause=? WHERE id=?").run(reason,withCause(c.failure_cause,cause),c.id);}
     if(BigInt(meta(db).revision)<MAX_REVISION)advance(db);
   }).immediate();
   logSafetyRecording("safety recording latched for the brain",causeAttributes("brain",reason,cause));
@@ -133,7 +269,7 @@ export function recordSafetyFailure(db:Database,turnId:string|null,error:unknown
   try {
     if(turnId&&failSafetyCollection(db,turnId,reason,cause))return "chat";
     if(sessionId&&failSafetySession(db,turnId,sessionId,reason,cause))return "chat";
-  } catch(scoped) { cause.message=clip(`${cause.message}; chat fact failed: ${scoped instanceof Error?scoped.message:String(scoped)}`,512); }
+  } catch(scoped) { cause.message=boundedCauseText(`${cause.message}; chat fact failed: ${boundedCauseText(scoped)}`); }
   // No collection names the chat: the latch itself must remember that every
   // collection needs a gap, durably, so no recovery can clear it narrower.
   latchSafety(db,turnId,reason,cause,!(turnId&&collection(db,turnId)));
@@ -147,7 +283,7 @@ function failSafetySession(db:Database,turnId:string|null,sessionId:string,reaso
     const owned=turnId??`lost_${crypto.randomUUID().replaceAll("-","")}`;
     ensureSafetyEventCollection(db,{sessionId,turnId:owned,at:cause.at} as GovernanceEventRow);
     if(!failSafetyCollection(db,owned,reason,cause))return false;
-    if(!turnId)db.query("UPDATE safety_collections SET ended=1,end_revision=COALESCE(end_revision,?) WHERE turn_id=?").run(advance(db),owned);
+    if(!turnId)db.query("UPDATE safety_collections SET ended=1,end_revision=COALESCE(end_revision,?),tool_reuse=NULL WHERE turn_id=?").run(advance(db),owned);
     return true;
   }).immediate();
 }
@@ -244,8 +380,8 @@ export function beginSafetyCollection(db:Database,input:SafetyCollectionInput):s
   if(input.policyHash!==undefined&&input.policyHash!==null&&!/^[a-f0-9]{64}$/.test(input.policyHash))throw new SafetyUnavailable("Invalid safety policy hash");
   const gap=restricted?"recording_failed":uncollectedOwner?"missing_history_owner_collection":input.sessionId&&!session?.principal_id?"unknown_history_owner":session?.backend_id&&session.backend_id!==input.backendId?"backend_history_not_reconstructed":null;
   // The account comes from the principal's own row, never from the input.
-  db.query(`INSERT INTO safety_collections(id,turn_id,session_id,principal_id,principal_account,history_owner_id,generation,backend_id,started_at,gap,start_revision)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(input.bindingId,input.turnId,input.sessionId,input.principalId,principalAccount(db,input.principalId),owner,generation,input.backendId,input.at,gap,advance(db));
+  db.query(`INSERT INTO safety_collections(id,turn_id,session_id,principal_id,principal_account,history_owner_id,generation,backend_id,started_at,gap,start_revision,tool_reuse)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,'[]')`).run(input.bindingId,input.turnId,input.sessionId,input.principalId,principalAccount(db,input.principalId),owner,generation,input.backendId,input.at,gap,advance(db));
   db.query("UPDATE safety_collections SET policy_hash=?,restricted_begin=? WHERE id=?").run(input.policyHash??null,restricted?1:0,input.bindingId);
   db.query("UPDATE safety_meta SET scope_rows=scope_rows+1,scope_bytes=scope_bytes+2048 WHERE singleton=1").run();
   if(input.sessionId)bindSafetyCollection(db,input.turnId,input.sessionId);
@@ -421,18 +557,33 @@ function gapOwedResults(db:Database,collectionId:string|null,site:SafetyFailureS
   FROM safety_obligations o JOIN safety_collections c ON c.id=o.collection_id WHERE ? IS NULL OR o.collection_id=? GROUP BY o.collection_id`).all(collectionId,collectionId);
  const causes:SafetyFailureCause[]=[];
  for(const row of owed){
-  const cause=safetyFailureCause(new SafetyUnavailable(`A tool result was never recorded: ${row.tool} (${row.tool_use_id})${row.n>1?` and ${row.n-1} more`:""}`),site,row.turn_id);
-  db.query("UPDATE safety_collections SET failure=COALESCE(failure,'recording_failed'),failure_cause=COALESCE(failure_cause,?) WHERE id=?").run(JSON.stringify(cause),row.collection_id);
+  // The tool name and call id are the backend's values: only their count is recorded (#5091).
+  const cause=safetyFailureCause(new SafetyUnavailable(`A tool result was never recorded (${row.n} call${row.n>1?"s":""}; tool and call id not recorded)`),site,row.turn_id);
+  const prior=(db.query("SELECT failure_cause FROM safety_collections WHERE id=?").get(row.collection_id) as {failure_cause:string|null}|null)?.failure_cause??null;
+  // The prior cause is rewritten through the sanitizer, never verbatim (#5100).
+  db.query("UPDATE safety_collections SET failure=COALESCE(failure,'recording_failed'),failure_cause=? WHERE id=?").run(withCause(prior,cause),row.collection_id);
   db.query("DELETE FROM safety_obligations WHERE collection_id=?").run(row.collection_id);
   causes.push(cause);
  }
  return causes;
 }
 const logOwed=(causes:SafetyFailureCause[])=>{for(const cause of causes)logSafetyRecording("safety recording failed for one chat",causeAttributes("chat","recording_failed",cause));};
-export function endSafetyCollection(db:Database,turnId:string):void {
+/** The collector's reuse finding as the column stores it (#4513): at most 8
+ * entry-shaped IDs, or ["*"]; anything else is NULL, never checked. */
+function toolReuseColumn(value:string|null):string|null {
+ if(value===null)return null;
+ try{
+  const ids=JSON.parse(value) as unknown;
+  if(!Array.isArray(ids)||ids.length>8||!ids.every(id=>typeof id==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(id)||id==="*")||ids.includes("*")&&ids.length!==1)return null;
+  return JSON.stringify(ids);
+ }catch{return null;}
+}
+/** `toolReuse`: what the turn's own collector found (#4513); any other end
+ * leaves it NULL, never checked. */
+export function endSafetyCollection(db:Database,turnId:string,toolReuse:string|null=null):void {
  const owed=db.transaction(()=>{const c=collection(db,turnId);if(!c||c.ended)return [];
  // Lost/incomplete hooks leave exposures open and therefore unresolved.
- db.query("UPDATE safety_collections SET ended=1,end_revision=? WHERE id=?").run(advance(db),c.id);
+ db.query("UPDATE safety_collections SET ended=1,end_revision=?,tool_reuse=? WHERE id=?").run(advance(db),toolReuseColumn(toolReuse),c.id);
  // A reservation still open at the end can never commit: an ended epoch
  // refuses late input. Its possibly delivered input becomes this chat's
  // permanent gap, so the chat runs restricted instead of staying pending.
@@ -476,6 +627,42 @@ export function safetyScopeTurns(db:Database,turnId:string|null,sessionId:string
  if(turnId!==null)turns.add(turnId);
  return turns;
 }
+/** Sorted set of unresolved untrusted-input classes (committed + pending `taint` writes in scope, #4966). */
+export function unresolvedTaintClasses(db:Database,turnId:string|null,sessionId:string|null):string[] {
+ const read=()=>{
+  const {scope,args}=safetyScope(db,turnId,sessionId);
+  const rows=db.query<{source:string|null},(string|null)[]>(`SELECT DISTINCT r.source FROM safety_records r JOIN safety_collections c ON c.id=r.collection_id
+   WHERE ${scope} AND ${unresolvedOccurrence} AND r.source IS NOT NULL`).all(...args);
+  const classes=new Set<string>();
+  for(const row of rows)if(row.source)classes.add(row.source);
+  const queue=safetyQueue(db);
+  if(queue.pending.size){
+   const turns=safetyScopeTurns(db,turnId,sessionId);
+   for(const item of queue.pending){
+    if(item.source!==null&&((item.turnId!==null&&turns.has(item.turnId))||(sessionId!==null&&item.sessionId===sessionId))){
+     classes.add(item.source);
+    }
+   }
+  }
+  return [...classes].sort();
+ };
+ return db.inTransaction?read():Database.prototype.transaction.call(db,read).deferred() as string[];
+}
+
+/** Canonical history generation of the session or turn collection (#3595). */
+export function sessionHistoryGeneration(db:Database,turnId:string|null,sessionId:string|null):string {
+ const s=sessionId?one<Session|null>(db,"SELECT * FROM safety_sessions WHERE session_id=?",sessionId):null;
+ const target=turnId?collection(db,turnId):null;
+ const ownerId=s?.history_owner_id??target?.history_owner_id??null;
+ const owner=sessionId
+  ? one<{generation:number}|null>(db,`SELECT generation FROM dialogue_owners WHERE id=COALESCE((SELECT id FROM dialogue_owners WHERE session_id=?),(SELECT owner_id FROM dialogue_aliases WHERE id=?),?)`,sessionId,ownerId,ownerId)
+  : ownerId
+   ? one<{generation:number}|null>(db,`SELECT generation FROM dialogue_owners WHERE id=COALESCE((SELECT owner_id FROM dialogue_aliases WHERE id=?),?)`,ownerId,ownerId)
+   : null;
+ const safetyGen=target?.generation??s?.generation??"1";
+ return owner?`${safetyGen}:d${owner.generation}`:safetyGen;
+}
+
 /** Last immutable append in the same canonical scope as the aggregate. */
 export function safetyEvidenceSequence(db:Database,turnId:string|null,sessionId:string|null,excludedOccurrenceId:string|readonly string[]|null=null,excludedCollectionStart:string|readonly string[]|null=null):string {
  const {scope,args}=safetyScope(db,turnId,sessionId);
@@ -491,7 +678,8 @@ export function safetyEvidenceSequence(db:Database,turnId:string|null,sessionId:
 }
 function readSafetyProjection(db:Database,turnId:string|null,sessionId:string|null,excludedPending:readonly string[]):SafetyProjection {
  const {s,scope,args}=safetyScope(db,turnId,sessionId);
- const cs=db.query(`SELECT c.* FROM safety_collections c WHERE ${scope} ORDER BY c.rowid`).all(...args) as Collection[];
+ // Explicit columns: enforcement never reads the display-only tool_reuse (#4513).
+ const cs=db.query(`SELECT ${COLLECTION_COLUMNS} FROM safety_collections c WHERE ${scope} ORDER BY c.rowid`).all(...args) as Collection[];
  const epochs=cs.slice(0,128).map(c=>{
    const acknowledged=JSON.parse(c.acknowledged) as string[];
    const complete=!c.gap&&!c.failure&&SAFETY_DETECTORS.every(d=>acknowledged.includes(d));
@@ -523,7 +711,7 @@ function readSafetyProjection(db:Database,turnId:string|null,sessionId:string|nu
 export function recoverSafetyCollections(db:Database):void {
  const owed=db.transaction(()=>{
   const n=one<{n:number}>(db,"SELECT COUNT(*) n FROM safety_collections WHERE ended=0").n;
-  if(n){db.query("UPDATE safety_collections SET gap=COALESCE(gap,'host_restart_unknown'),ended=1,end_revision=? WHERE ended=0").run(advance(db));}
+  if(n){db.query("UPDATE safety_collections SET gap=COALESCE(gap,'host_restart_unknown'),ended=1,end_revision=?,tool_reuse=NULL WHERE ended=0").run(advance(db));}
   // A call that owed its result when the process died may have run: its
   // chat keeps the gap, as if its collection had ended with it owed.
   const owed=gapOwedResults(db,null,"boot-obligation");
@@ -586,7 +774,7 @@ export function migrateSafetyHistory(db:Database):boolean {
     try{db.transaction(()=>{
       ensureSafetyEventCollection(db,{sessionId:r.session_id,turnId,at:r.at,kind:r.kind,payload:r.payload,version:r.schema_version,actor:r.actor,model:r.model,profile:r.profile,dedupeKey:r.dedupe_key});
       failSafetyCollection(db,turnId,reason,cause);
-      db.query("UPDATE safety_collections SET ended=1,end_revision=COALESCE(end_revision,?) WHERE turn_id=?").run(advance(db),turnId);
+      db.query("UPDATE safety_collections SET ended=1,end_revision=COALESCE(end_revision,?),tool_reuse=NULL WHERE turn_id=?").run(advance(db),turnId);
      }).immediate();}
     catch(scoped){
       if(scoped instanceof ChatRetiredError){after=r.id;continue;}
@@ -638,12 +826,15 @@ export interface SafetyRecordingStatus { latched:boolean; since:number|null; rea
 export function safetyRecordingStatus(db:Database):SafetyRecordingStatus {
  return Database.prototype.transaction.call(db,()=>{
   const m=meta(db),local=safetyQueue(db),durable=latchCause(db),lost=local.lossCause;
-  const cause=durable?{...durable,durable:true}:local.failed&&lost?{reason:"recording_failed",site:lost.site,turnId:lost.turnId,
+  // What the owner reads passes the same sanitizer as what is stored (#5091).
+  const raw=durable?{...durable,durable:true}:local.failed&&lost?{reason:"recording_failed",site:lost.site,turnId:lost.turnId,
    errorClass:lost.errorClass,message:lost.message,stack:null,since:lost.at,count:lost.count,durable:false}:null;
+  const cause=raw?sanitizedCause(raw,false) as unknown as SafetyLatchCause&{durable:boolean}:null;
   const last=one<{at:number;trigger:SafetyRecoveryTrigger;actor:string;cause:string|null;gapped:number}|null>(db,"SELECT * FROM safety_recoveries ORDER BY id DESC LIMIT 1");
-  return {latched:!!m.failed||local.failed,since:cause?.since??null,reason:m.failed?(m.reason??"recording_failed"):local.failed?"recording_failed":null,cause,
+  // Every field copied from a row is allowlisted or bounded (#5103).
+  return {latched:!!m.failed||local.failed,since:cause?.since??null,reason:m.failed?safetyReason(m.reason):local.failed?"recording_failed":null,cause,
    retained:local.failed&&!m.failed,
-   lastRecovery:last?{trigger:last.trigger,actor:last.actor,at:last.at,gapped:last.gapped,cause:last.cause?JSON.parse(last.cause) as SafetyLatchCause:null}:null};
+   lastRecovery:last?{trigger:(["boot","automatic","owner"] as const).find(trigger=>trigger===last.trigger)??"owner",actor:boundedCauseText(last.actor,128),at:Number.isFinite(last.at)?last.at:0,gapped:Number.isFinite(last.gapped)?last.gapped:0,cause:last.cause?sanitizedCause((()=>{try{return JSON.parse(last.cause!);}catch{return last.cause;}})()) as unknown as SafetyLatchCause:null}:null};
  }).deferred() as SafetyRecordingStatus;
 }
 
@@ -683,9 +874,12 @@ export function recoverSafetyRecording(db:Database,options:{trigger?:SafetyRecov
   if(!totals.failed&&!local.failed&&!one<{n:number}>(db,"SELECT COUNT(*) n FROM safety_pending").n)return;
   if(totals.used_rows+totals.scope_rows>=SAFETY_LIMITS.brainRows||totals.used_bytes+totals.scope_bytes>=SAFETY_LIMITS.brainBytes)throw new SafetyCapacityExhausted("Safety capacity must be recovered first","brain");
   const lost=local.lossCause;
-  cause=latchCause(db)??(local.failed?{reason:"recording_failed",site:lost?.site??"retained",turnId:lost?.turnId??null,errorClass:lost?.errorClass??"SafetyUnavailable",
-   message:lost?`${lost.message} (retained in process; its durable notice could not commit)`:"Only this process retained the loss; its durable notice could not commit.",
+  const found=latchCause(db)??(local.failed?{reason:"recording_failed",site:lost?.site??"retained",turnId:lost?.turnId??null,errorClass:lost?.errorClass??"SafetyUnavailable",
+   message:lost?boundedCauseText(`${lost.message} (retained in process; its durable notice could not commit)`):"Only this process retained the loss; its durable notice could not commit.",
    stack:null,since:lost?.at??at,count:lost?.count??1}:null);
+  // The retained pin survives beside a durable latch, and the row, the
+  // response and the log all carry the one sanitized cause (#5100).
+  cause=found?sanitizedCause({...found,...(lost?.pinned?{pinned:lost.pinned}:{})}) as unknown as SafetyLatchCause:null;
   const unscoped=local.unscopedLoss||!!one<{unscoped:number}|null>(db,"SELECT unscoped FROM safety_latch WHERE singleton=1")?.unscoped;
   const gap=(sql:string,...args:string[])=>{gapped+=db.query(`UPDATE safety_collections SET gap=COALESCE(gap,'recording_failed_recovered') WHERE gap IS NULL AND (${sql})`).run(...args).changes;};
   // Reservations on ended epochs could never have released input: the event

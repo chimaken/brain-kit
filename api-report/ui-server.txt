@@ -699,6 +699,12 @@ signatures (every public export and the types it is made of)
                     opaque_bytes: "opaque_bytes";
                 }>;
                 admitMs: z.ZodOptional<z.ZodNumber>;
+                approvalScope: z.ZodOptional<z.ZodEnum<{
+                    legacy: "legacy";
+                    once: "once";
+                    origin: "origin";
+                    session: "session";
+                }>>;
                 bodyMs: z.ZodOptional<z.ZodNumber>;
                 bytes: z.ZodNumber;
                 cacheCreationTokens: z.ZodOptional<z.ZodNumber>;
@@ -758,6 +764,39 @@ signatures (every public export and the types it is made of)
                     not_allowlisted: "not_allowlisted";
                     taint_allowlist: "taint_allowlist";
                 }>;
+            }, z.core.$strict>;
+            version: number;
+        };
+        readonly network_grant: {
+            payload: z.ZodObject<{
+                grantId: z.ZodString;
+                grantedClasses: z.ZodArray<z.ZodString>;
+                historyGeneration: z.ZodString;
+                host: z.ZodOptional<z.ZodString>;
+                origin: z.ZodOptional<z.ZodString>;
+                port: z.ZodOptional<z.ZodNumber>;
+                principalId: z.ZodString;
+                scheme: z.ZodOptional<z.ZodEnum<{
+                    connect: "connect";
+                    http: "http";
+                    https: "https";
+                }>>;
+                scope: z.ZodEnum<{
+                    origin: "origin";
+                    session: "session";
+                }>;
+                toolUseId: z.ZodString;
+                transport: z.ZodOptional<z.ZodEnum<{
+                    connect: "connect";
+                    http: "http";
+                }>>;
+            }, z.core.$strict>;
+            version: number;
+        };
+        readonly network_grant_revoked: {
+            payload: z.ZodObject<{
+                grantId: z.ZodString;
+                principalId: z.ZodString;
             }, z.core.$strict>;
             version: number;
         };
@@ -1045,6 +1084,7 @@ signatures (every public export and the types it is made of)
                 evidenceRevision: z.ZodString;
                 reason: z.ZodEnum<{
                     grant_storage_failed: "grant_storage_failed";
+                    operation_cancelled: "operation_cancelled";
                     safety_changed: "safety_changed";
                     turn_ended: "turn_ended";
                 }>;
@@ -2278,6 +2318,7 @@ signatures (every public export and the types it is made of)
             billingMode?: BillingMode;
             pricingRoute?: PricingRoute;
             principalId?: string;
+            outputSpeed?: "fast";
         }): number | undefined;
         recordStateRoom?(sessionId: string, observation: StateRoomObservation): void;
         readStateRoom?(sessionId: string): StateRoomObservation | undefined;
@@ -2285,6 +2326,7 @@ signatures (every public export and the types it is made of)
         recordTurnFailure?(sessionId: string, backendId: string, record: RecordedTurnFailure): boolean | void | Promise<boolean | void>;
         attachTurnFailures?(sessionId: string, messages: SessionHistoryMessage[]): SessionHistoryMessage[];
         settled?(): Promise<void>;
+        submitted?(): Promise<void>;
         acceptWork?(sessionId: string, requestId: string | null, backendId: string | null, settled?: (stored: boolean) => void): number | null;
         dispatchWork?(sessionId: string, revision: number, turnId: string, backendId: string, startedAt: number): void;
         latestWork?(sessionId: string): work.AcceptedWork | null;
@@ -2292,6 +2334,7 @@ signatures (every public export and the types it is made of)
         recordTurnBoundary?(sessionId: string, backendId: string, boundary: work.TurnBoundary): boolean | void | Promise<boolean | void>;
         attachTurnBoundaries?(sessionId: string, messages: SessionHistoryMessage[]): SessionHistoryMessage[];
         getStoredProviderId(sessionId: string): string | null;
+        getStoredOutputSpeed?(sessionId: string): OutputSpeed | null;
         saveRetryRequest?(sessionId: string, turnId: string, principalId: string, request: ClientChatMessage, prompt: string, failure: TurnFailure): boolean;
         clearRetryRequest?(sessionId: string): void;
         peekRetry?(sessionId: string): retries.RetainedRetry | null;
@@ -2304,7 +2347,7 @@ signatures (every public export and the types it is made of)
         retryReceipt?(sessionId: string, requestId: string, principalId: string): ServerRetryReceipt;
         attachRetryRequest?(sessionId: string, messages: SessionHistoryMessage[]): SessionHistoryMessage[];
         getStoredBackendId(sessionId: string): string | null;
-        persistSessionStub(sessionId: string, promptText: string, providerId: string | null, backendId: string, ownerPrincipalId?: string, creatorTurnId?: string): void;
+        persistSessionStub(sessionId: string, promptText: string, providerId: string | null, backendId: string, ownerPrincipalId?: string, creatorTurnId?: string, outputSpeed?: OutputSpeed): void;
         persistSession(msg: ServerResultMessage, promptText: string, providerId: string | null, backendId: string): void;
         recordMessageSource?(sessionId: string, text: string, source: MessageSource, effort?: {
             thinkingLevel?: ThinkingLevel;
@@ -2615,6 +2658,7 @@ signatures (every public export and the types it is made of)
         readonly liveProviders: LiveProviderRegistry;
         readonly dialogue: DialogueJournal;
         constructor(options: WsHostOptions);
+        broadcastNetworkGrants(sessionId: string): void;
         close(): Promise<void>;
     }
   WsHostOptions (packages/ui-server/src/ws/host.ts)

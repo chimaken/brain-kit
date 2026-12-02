@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
-import { probeBrainCliVersion, type BrainClient } from "../brain/client.js";
+import { IndexUnreadableError, probeBrainCliVersion, type BrainClient } from "../brain/client.js";
 import { brainCommandClass, createHostBoundary, type HostBoundary, type StreamingExecution } from "../brain/host-boundary.js";
 import type { Logger } from "@opentelemetry/api-logs";
 import { subprocessEnv } from "../config/env.js";
@@ -459,6 +459,9 @@ export function createBrainRoutes(deps: BrainRoutesDeps): Hono<AppEnv> {
       await indexing;
       return c.json({ success: true });
     } catch (err) {
+      // The owner's own request reports a CLI failure as it is (#5088): the
+      // run's stderr, which receipts and logs never carry.
+      if (err instanceof IndexUnreadableError && err.ownerDetail !== undefined) return c.json({ error: `brain index failed: ${err.ownerDetail}` }, 500);
       return c.json({ error: err instanceof Error ? err.message : "Indexing failed" }, 500);
     }
   })

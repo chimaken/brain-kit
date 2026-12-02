@@ -252,7 +252,8 @@ The existing ask-user card displays this host operation without a free-text
 answer or model-tool grant. Arrival preserves composer focus; activating an
 answer moves focus to its receipt only while that chat is still active. Limits
 and retained scope facts share the existing under-turn Disclosure, with upfront
-limits in the picker's This chat section. Explicit legacy restricted-voice work
+limits in the chat policy panel's This chat section (moved from the model
+picker by #5097). Explicit legacy restricted-voice work
 stops with a short written/spoken explanation; Pi rejects that explicit posture.
 Live-conversation host work uses ordinary interactive scope decisions (#3071).
 Older clients may ignore the additive facts and decision frames; independent
@@ -800,7 +801,13 @@ terminal is written on its own, once, and emits a lifecycle change. The current
 open phase names are:
 
 - `backend` (#4285/#4286): host `host_probe`, Claude's separate
-  `worker_host_probe`, `worker_launch` and `runtime_to_sdk_init`; Pi's
+  `worker_host_probe`, `worker_launch` and `runtime_to_sdk_init`; new hosted
+  Claude sessions also record `brain_tool_inventory` (#4325), the module
+  inventory helper until its verdict; its worker cleanup runs detached
+  afterwards and is not included. Every new session runs the sandboxed
+  helper alongside independent preparation before `query()`; resumed sessions
+  skip it. The span has no cache attribute and never enters provider-facing
+  history. Pi's
   `preparation` and `worker_spawn`; worker-reported Pi `bootstrap_imports`,
   `resources`, `session` and `initialize`; and host `first_backend_frame`
   and `first_relay_request`. The last two measure from backend invocation
@@ -1082,7 +1089,7 @@ exists or sits behind a qualified native host, so a host that never qualified
 and has no database reports on stderr alone. No module job can carry the
 name: theirs are always `<module>-<entry>`.
 A scheduled `brain sync` run (a `cron` root span with `jobName` `sync`,
-written by the in-process scheduler or the container cron wrapper; additive in
+written only by the container cron wrapper; additive in
 0.40.0, #290) carries `brain.sync.agent`: `not-invoked`, `invoked`, or
 `unknown` when the run ended without a readable `brain sync --json` result.
 It may also carry `brain.sync.run_status` (the result's `run.status`),
@@ -1187,6 +1194,43 @@ Rules a consumer may rely on:
   original link until it reloads the conversation.
 
 No wire revision or required field changes.
+
+<a id="per-session-output-speed-additive-4310"></a>
+
+### Per-session output speed (additive, #4310)
+
+`chat_message.outputSpeed?: "standard" | "fast"` chooses the speed of a NEW
+conversation only. Like `providerId`, it is ignored on a message that resumes
+a session: the host stores the speed a session started with and runs every
+turn of it at that speed, so its provider request shape and cache never
+change mid-session. Absent on a new conversation means `standard`; a session
+that predates the field keeps the runtime's own default. An invalid value is
+rejected by frame validation. `fast` is the provider's faster output mode.
+Each fast run is priced at the fast rate as both its list and effective cost,
+on a subscription too, where it is usage beyond the plan: the host prices a
+fast session's Claude usage from the pinned runtime's fast-rate table, never
+from its standard catalog, and a Claude model without a fast rate is unpriced,
+never zero. Live budget accounting uses the same fast rates, so every dollar
+cap holds; an independent relayed provider completion keeps its own rate. A
+fast session that its backend, profile, account or upstream cannot serve is
+refused before any model request with `failure.errorClass:
+"fast_output_unavailable"`, whose message names the reason; it is never run at
+standard speed. The route is the one the runtime actually uses. On a relayed
+turn the relay qualifies it, and a settings conflict there refuses the turn at
+any speed with its existing class. On a direct turn the runtime itself runs
+under a first-party-only provider policy that the host pins, and the turn is
+admitted only on positive proof that the policy is in force; a runtime that
+reports no such policy, a pin that only project or user settings supply,
+settings errors, or a refused provider at startup refuses the session
+(`not_first_party`). A host whose admin managed tier
+replaces that policy therefore refuses direct fast sessions by name. The
+network path and TLS trust (for example `HTTPS_PROXY`, `NODE_EXTRA_CA_CERTS`)
+are not judged, on a direct turn as through the relay. A fast turn during which the runtime served any response at
+standard speed (a usage report of `standard`, or a final fast-mode state other
+than `on`, such as `cooldown` after a rate limit) ends with an error result
+carrying that class instead of a plain success; its output and usage are
+kept. A standard session whose native settings turn fast output on is refused
+with `settings_conflict`.
 
 <a id="per-message-reasoning-effort-additive-543"></a>
 
@@ -1340,6 +1384,13 @@ SessionHistoryMessage.failure?: TurnFailure   // on the assistant message the fa
   resume is refused before SDK startup, with the original roster and context
   unchanged. A compatible authority can resume it, or the owner can start a new
   conversation. It carries no authentication action.
+  `fast_output_unavailable` (additive, #4310) means a fast session could not
+  be served at fast speed: its backend has no fast mode, its upstream is not
+  the provider's first-party origin, or the runtime reported fast output off
+  (with its own reason, for example `model_not_allowed` or
+  `extra_usage_disabled`). The turn is refused before any model request and
+  never runs at standard speed. A fast turn the runtime dropped to standard
+  speed mid-turn also ends with this class. It carries no `authAction`.
   `settings_conflict` means the native runtime could not honor a retained host
   setting before prompt release, including an unreadable or rejected native
   settings-control request after successful initialization. It carries no `authAction`, emits no
@@ -1399,6 +1450,10 @@ SessionHistoryMessage.failure?: TurnFailure   // on the assistant message the fa
   alias check could not finish. `OperationalStateAliasVerificationUnavailable`
   identifies its retained status diagnostic and persistent boot refusal. Both
   are registered so reviewed diagnostics preserve their named causes.
+  `private_state_exposed` (#4301) identifies a turn refused because a launched
+  worker's mount table made host private state reachable; its wire code is
+  `PRIVATE_STATE_EXPOSED`. The refusal happens before the payload starts and
+  clears with the alias, with no restart.
   `input_safety_unavailable` identifies refusal because the runtime's input
   collector is unqualified or unavailable, including externally configured Pi
   extensions. It is a registered host safety failure, not a provider error or
@@ -3761,7 +3816,14 @@ the final-page subscription replays from the pinned watermark.
 Local pending input and recording-loss latches can change without a committed
 revision, including when the failure notice itself rolls back. A subscription
 whose projection changes at an unchanged revision emits `gap` and requires a
-fresh snapshot. Final delivery also rejects a view that omits newly pending
+fresh snapshot. The one exception is the opted-in, display-only
+`attributionUnknown` field (#4513): when only it changes, the subscription
+sends `safety_update` with `fromRevision` equal to `toRevision`, no records and
+the new projection. A client adopts that field and keeps the rest of its
+aggregate; this is not a gap. A subscription starts from the field its
+snapshot's final page delivered; when responses of that page differed (a
+retried page), it receives one such update as soon as it starts, carrying the
+current field. Final delivery also rejects a view that omits newly pending
 input or known local recording loss. A same-revision restrictive update is not
 an ordinary duplicate: clients retain the more restrictive aggregate and
 resynchronize; a same-revision normal frame cannot loosen that state.
@@ -3828,6 +3890,14 @@ normal command outcome and carry their cause in this optional metadata. No
 existing outcome or reason enum gains a value. This ships in a minor.
 
 ### Historical admission evidence (additive, #3609)
+
+A server advertising `sessionSafetyAttribution:true` accepts
+`includeAttribution:true` on `safety_read`. This opts the snapshot, all its
+pages and its subscription into the projection's optional
+`attributionUnknown` field (#4513): per binding, the tool-use IDs under which
+the host saw differently named calls, or `null` when it could not check every
+ID of that turn. A turn never checked reports nothing. Older readers never
+receive the field. The client takes attribution only from it.
 
 A server advertising `sessionSafetyNonDelivery:true` accepts
 `includeNonDelivery:true` on `safety_read`. This opts the snapshot, all its
@@ -3930,3 +4000,83 @@ after the policy lock and refresh waits. Expired or concurrently pruned receipts
 return JSON null without needing another write to prune storage. Authority and
 session fences still apply before delivery. The UI sequences focus reads so an older
 success or failure cannot replace a newer rule-presence result.
+
+<a id="stable-scoped-network-approvals-and-expiry-attribution-additive-0450-4966-1763-3595"></a>
+
+## Stable, scoped network approvals and expiry attribution (additive, 0.45.0, #4966, #1763, #3595)
+
+Three optional capability booleans are added to `client_hello.capabilities` and
+`server_hello.capabilities` (`PROTOCOL_REV` stays 5; older clients and servers
+ignore unknown fields):
+
+- `approvalUpdates` (#4966): the client handles in-place `tool_approval_request`
+  updates carrying the same `toolUseId` and an updated opaque `revision` string.
+- `networkApprovalScopes` (#3595): the client supports `network.scopes` on
+  `tool_approval_request` and sending `networkScope` (`"once" | "origin" | "session"`)
+  on `tool_approval`.
+- `networkGrants` (#3595): the client accepts `network_grants` frames reporting
+  active standing grants for a session.
+
+### In-place network card updates and arming (#4966)
+
+A `tool_approval_request` for `toolName: "Network"` may carry optional
+`revision` (opaque revision string computed from the card's origin, method,
+restriction state, sorted taint classes, coverage state and non-pending loss
+reasons), `origin` (canonical origin key string, e.g.
+`https://host:port` or `managed:connect://host:port`), and `network`
+(`NetworkApprovalOffer`: `{ transport, scheme, host, port, scopes,
+managedReference?, suspendedGrant?, classes? }`). When a new taint class
+arrives while a `Network` card is waiting, the host updates the pending card in
+place and broadcasts an updated `tool_approval_request` with the same
+`toolUseId`, new `revision` string, updated `description` and updated `network`
+offer. `tool_approval` and `tool_denial` accept optional `revision` (and
+`tool_approval` accepts optional `networkScope`). The host enforces a 500 ms
+arming window after each revision update: a reply whose echoed `revision` does
+not match the card's current `revision`, or a revisionless reply arriving during
+the arming window, is refused without settling the card and the host redelivers
+the current `tool_approval_request`.
+
+If the waiting proxy connection closes before the user answers, the host
+records `safety_admission_expired` with `reason: "operation_cancelled"` and
+emits `tool_resolution` with `outcome: "expired"` and
+`expiryCause: "operation_cancelled"`.
+
+### Truthful approval expiry attribution (#1763)
+
+`tool_resolution.outcome` (`"granted" | "denied" | "expired" | "unknown"`)
+and Activity span outcomes distinguish non-denial endings from explicit user
+denials:
+
+- Approval deadline expiry resolves with `outcome: "expired"` on
+  `tool_resolution` and `outcome: "timeout"` on the Activity permission span.
+- Host stop, safety-change withdrawal, turn end, orphan connection close, or
+  grant-storage failure resolves with `outcome: "expired"` (and optional
+  `expiryCause`: `"safety_changed" | "turn_ended" | "grant_storage_failed" |
+  "operation_cancelled"`) on `tool_resolution`, and `outcome: "cancelled"` on
+  the Activity permission span.
+- Only an explicit user denial emits `outcome: "denied"`.
+- Roadblock extraction does not count `timeout` or `cancelled` permission
+  expiries as user `permission_denied` denials.
+
+### Scoped network approvals and standing grants (#3595)
+
+Interactive tainted-destination `Network` cards offer `scopes: ["once",
+"origin", "session"]` when safety coverage is complete (`coverage.state ===
+"complete"`) and the turn is bound to a persisted session with grant storage, or
+`["once"]` only for `managedReference` GitHub acquisitions, unbound turns, and
+sessions with incomplete or legacy safety coverage. The host refuses an
+unadvertised `networkScope` on `tool_approval` without settling the card and
+redelivers the current `tool_approval_request`. Settling a card emits
+`tool_resolution` with optional `networkScope` and, for sibling cards or
+subsequent connections covered by a standing grant, `grantedByGrant: true`.
+
+Approving with `origin` or `session` (only permitted while safety coverage is
+complete) persists a `network_grant` governance event bound to the session and
+its `historyGeneration`, and pushes `{ type: "network_grants", sessionId,
+grants }` (`ServerNetworkGrants`) only to connections that advertised
+`networkGrants` and belong to the session's account. Grants suspend
+automatically (`suspended: true`, never auto-applied) whenever a new taint class
+arrives that was not in `grantedClasses` or session safety coverage is not
+complete, never bypass `network.deny` or voice restrictions, and can be revoked
+through the HTTP grant routes (affecting later connections only). Nothing here
+enters provider history.
