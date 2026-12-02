@@ -1,0 +1,7 @@
+[
+{"version":1,"repository":"schlessera/brain-kit","collectedAt":"2026-12-01T14:49:43.442Z","run":46660654525,"attempt":1,"createdAt":"2026-12-01T13:50:31Z","conclusion":"skipped","cancelled":[],"problem":null},
+{"version":1,"repository":"schlessera/brain-kit","collectedAt":"2026-12-01T14:49:41.085Z","run":46665657198,"attempt":1,"createdAt":"2026-12-01T14:17:20Z","conclusion":"success","cancelled":[],"problem":null},
+{"version":1,"repository":"schlessera/brain-kit","collectedAt":"2026-12-01T15:50:56.709Z","run":46673422009,"attempt":1,"createdAt":"2026-12-01T14:57:45Z","conclusion":"skipped","cancelled":[],"problem":null},
+{"version":1,"repository":"schlessera/brain-kit","collectedAt":"2026-12-01T15:50:55.893Z","run":46677535659,"attempt":1,"createdAt":"2026-12-01T15:18:38Z","conclusion":"skipped","cancelled":[],"problem":null},
+{"version":1,"repository":"schlessera/brain-kit","collectedAt":"2026-12-01T16:51:13.273Z","run":46683856342,"attempt":1,"createdAt":"2026-12-01T15:50:06Z","conclusion":"success","cancelled":[],"problem":null}
+]
