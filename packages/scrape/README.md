@@ -41,6 +41,14 @@ const outcomes = await runAdapters({
 });
 ```
 
+A request's `timeoutMs` (30 seconds by default) bounds each attempt. For
+`getText`, `getPage` and `getJson` the final attempt's deadline also covers
+reading the body, including the body of a non-2xx response quoted in the
+error: a body that stalls is cancelled, which closes its connection, and the
+call rejects with `response body not read within N ms` without retrying. A
+stalled source therefore cannot hold up the adapters after it. `get` returns
+the `Response` with its body unread, and reading it has no deadline.
+
 ## Politeness
 
 Enforced by default, because this is a library and the consumer who never

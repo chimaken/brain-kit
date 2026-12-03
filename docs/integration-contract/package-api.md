@@ -1795,6 +1795,20 @@ such a `RobotsCacheOptions.maxBytes` when it is built. Before, `NaN` and
 one. `0` reads only an empty body. Every valid value keeps its meaning; ships
 in a patch.
 
+<a id="scrape-body-deadline-1817"></a>
+
+## Body reads within the request deadline (#1817)
+
+`ScrapeClient.getJson`, `getPage` and `getText` now read a response body
+within the final attempt's `timeoutMs`, which before stopped at the response
+headers. A body still arriving at the deadline, including the body of a
+non-2xx response they quote in their error, is cancelled and the call rejects
+with `response body not read within N ms` (a non-2xx error keeps its status
+and names the timeout in place of the body). A body timeout is not retried.
+`get` still returns its `Response` with an unread body that has no deadline.
+`FetchOptions.timeoutMs` gains documentation for both. A behaviour correction;
+ships in a patch.
+
 <a id="browser-scraping-navigation-policy"></a>
 
 ## Browser scraping navigation policy

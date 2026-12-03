@@ -62,6 +62,13 @@ export interface ScrapeClientOptions {
 export interface FetchOptions {
   /** Proxy URL; forces the curl path (see `fetchThroughProxy`). */
   proxy?: string;
+  /**
+   * Milliseconds one attempt may take; default 30 seconds. For `getJson`,
+   * `getPage` and `getText` the final attempt's deadline also covers reading
+   * its body, the body of a non-2xx response included: a body still arriving
+   * then is cancelled and the call rejects, with no retry. `get` returns its
+   * `Response` before the body is read, and that body has no deadline.
+   */
   timeoutMs?: number;
   retries?: number;
   retryDelayMs?: number;
@@ -88,6 +95,20 @@ export interface FetchOptions {
    */
   maxBytes?: number;
 }
+
+/**
+ * Hands the final attempt's deadline from `get` to the helper that reads its
+ * body, so `timeoutMs` bounds the body as well as the headers (#1817). `get`
+ * fills it only when a helper passed one: its own `Response` stays unread and
+ * unbounded. A subclass that overrides `get` and forwards its options keeps it.
+ */
+const BODY_DEADLINE = Symbol("bodyDeadline");
+interface BodyDeadline {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  clear?: () => void;
+}
+type HelperOptions = FetchOptions & { [BODY_DEADLINE]?: BodyDeadline };
 
 /** A text body, and the URL the response was actually served from. */
 export interface FetchedPage {
@@ -278,16 +299,33 @@ function forAnotherOrigin(headers: Record<string, string>): Record<string, strin
 }
 
 /**
- * The error for a non-2xx response, carrying its body as the diagnostic. With
- * `maxBytes` set, a body past the bound is not read further and the error
- * says so in its place.
+ * Read a helper's body as text, within `maxBytes` when set and within the
+ * request's deadline when `get` handed one over. A body still arriving at the
+ * deadline is cancelled, which closes its connection.
  */
-async function httpFailure(response: Response, url: string, maxBytes: number | undefined): Promise<Error> {
+async function readBody(response: Response, maxBytes: number | undefined, deadline: BodyDeadline): Promise<string> {
+  const { signal, timeoutMs } = deadline;
+  try {
+    return await readBoundedText(response, maxBytes ?? Number.POSITIVE_INFINITY, { signal });
+  } catch (error) {
+    if (signal?.aborted && !(error instanceof BodyTooLargeError)) {
+      throw new Error(`response body not read within ${timeoutMs} ms`);
+    }
+    throw error;
+  }
+}
+
+/**
+ * The error for a non-2xx response, carrying its body as the diagnostic. A
+ * body past `maxBytes`, or one still arriving at the request's deadline, is
+ * not read further and the error says so in its place.
+ */
+async function httpFailure(response: Response, url: string, maxBytes: number | undefined, deadline: BodyDeadline): Promise<Error> {
   let detail: string;
-  if (maxBytes === undefined) detail = await response.text();
-  else {
-    try { detail = await readBoundedText(response, maxBytes); }
-    catch (error) { if (!(error instanceof BodyTooLargeError)) throw error; detail = `(${error.message})`; }
+  try { detail = await readBody(response, maxBytes, deadline); }
+  catch (error) {
+    if (!(error instanceof BodyTooLargeError) && !deadline.signal?.aborted) throw error;
+    detail = `(${(error as Error).message})`;
   }
   return new Error(`HTTP ${response.status} from ${url}: ${detail}`);
 }
@@ -444,11 +482,13 @@ export class ScrapeClient {
             signal: controller.signal,
             redirect: "manual",
           }, pinned);
-        } finally {
+        } catch (error) {
           clearTimeout(timer);
+          throw error;
         }
 
         if (response.status === 429 || response.status >= 500) {
+          clearTimeout(timer);
           const retryAfter = parseRetryAfterMs(response.headers.get("retry-after"));
           await response.body?.cancel().catch(() => {});
           lastError = new Error(
@@ -461,6 +501,15 @@ export class ScrapeClient {
           break;
         }
 
+        // A helper reads this body next: its deadline runs on until it has.
+        // A redirect hop's deadline is replaced by the next hop's.
+        const deadline = (opts as HelperOptions)[BODY_DEADLINE];
+        if (deadline) {
+          deadline.clear?.();
+          Object.assign(deadline, { signal: controller.signal, timeoutMs, clear: () => clearTimeout(timer) });
+        } else {
+          clearTimeout(timer);
+        }
         return response;
       } catch (err) {
         if (err instanceof BodyTooLargeError) throw err;
@@ -472,16 +521,16 @@ export class ScrapeClient {
     throw lastError ?? new Error(`Failed to fetch ${url} after ${retries} retries`);
   }
 
-  /** GET and parse JSON, throwing on a non-2xx. */
+  /**
+   * GET and parse JSON, throwing on a non-2xx. `timeoutMs` bounds the final
+   * attempt's headers and body together; a body still arriving at the
+   * deadline is cancelled and the call rejects without a retry.
+   */
   async getJson<T = unknown>(url: string, opts: FetchOptions = {}): Promise<T> {
-    if (opts.maxBytes !== undefined) checkMaxBytes(opts.maxBytes, "FetchOptions.maxBytes");
-    const response = await this.get(url, {
+    return JSON.parse((await this.read(url, {
       ...opts,
       headers: { Accept: "application/json", ...opts.headers },
-    });
-    if (!response.ok) throw await httpFailure(response, url, opts.maxBytes);
-    if (opts.maxBytes === undefined) return response.json() as Promise<T>;
-    return JSON.parse(await readBoundedText(response, opts.maxBytes)) as T;
+    })).body) as T;
   }
 
   /**
@@ -489,13 +538,25 @@ export class ScrapeClient {
    *
    * The primitive `getText` delegates to, so a test double that overrides one
    * of them covers both rather than leaving the other reaching the network.
+   * `timeoutMs` bounds the body as `getJson` describes.
    */
   async getPage(url: string, opts: FetchOptions = {}): Promise<FetchedPage> {
+    return this.read(url, opts);
+  }
+
+  /** `get`, then the body within `maxBytes` and the final attempt's deadline. */
+  private async read(url: string, opts: FetchOptions): Promise<FetchedPage> {
     if (opts.maxBytes !== undefined) checkMaxBytes(opts.maxBytes, "FetchOptions.maxBytes");
-    const response = await this.get(url, opts);
-    if (!response.ok) throw await httpFailure(response, url, opts.maxBytes);
-    const body = opts.maxBytes === undefined ? await response.text() : await readBoundedText(response, opts.maxBytes);
-    return { body, url: response.url || url };
+    const deadline: BodyDeadline = {};
+    const withDeadline: HelperOptions = { ...opts, [BODY_DEADLINE]: deadline };
+    try {
+      const response = await this.get(url, withDeadline);
+      if (!response.ok) throw await httpFailure(response, url, opts.maxBytes, deadline);
+      const body = await readBody(response, opts.maxBytes, deadline);
+      return { body, url: response.url || url };
+    } finally {
+      deadline.clear?.();
+    }
   }
 
   /** GET and read the body as text, throwing on a non-2xx. */
