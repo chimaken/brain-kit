@@ -6,7 +6,7 @@ import { advanceOutputGeneration, ensureWorkspaceLease } from "./workspace-lease
 // Most packages' tsconfig.build.json extends the root tsconfig, whose
 // customConditions ["bun"] resolve cross-package imports to the sibling's
 // src/, so their build order is not load-bearing. The tsc -b pilot packages
-// (#5255: common, geo, render-template, scrape, ui-render-puppeteer, core,
+// (#5255: common, apify, geo, render-template, scrape, ui-render-puppeteer, core,
 // ui-sdk) clear that condition and read their siblings' emitted .d.ts through
 // project references instead; each package builds with `tsc -b`, which builds
 // a referenced project first when it is out of date. What consumers get from

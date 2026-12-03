@@ -16,6 +16,7 @@
   },
   "include": ["src/**/*.ts"],
   "references": [
+    { "path": "../apify/tsconfig.build.json" },
     { "path": "../common/tsconfig.build.json" },
     { "path": "../geo/tsconfig.build.json" },
     { "path": "../render-template/tsconfig.build.json" }
