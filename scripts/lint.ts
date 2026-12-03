@@ -28,6 +28,7 @@ const LINTS = [
   "check-import-cycles.ts", // runtime import cycles between the source files of a package (#4816)
   "check-sqlite-prepare.ts", // ui-server db.prepare() with fixed SQL text, which recompiles on every call, outside its allow list (#4808)
   "check-oxlint.ts", // oxlint correctness pass (ruleset in .oxlintrc.json)
+  "check-oxfmt.ts", // oxfmt formatting pass over the staged rollout scope (.oxfmtrc.json, #5137)
   "check-ci-workflows.ts", // Single GitHub provider, safe fork execution and no active Depot definitions (#1320)
 ];
 

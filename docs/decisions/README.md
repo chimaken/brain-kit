@@ -118,6 +118,7 @@ somebody already learn the hard way?*
 | [renderer-budgets.md](renderer-budgets.md) | Why queue waiting, browser acquisition and rendering have separate deadlines, the cold-start measurements behind their defaults, and who owns late resources and shutdown. |
 | [travel-module.md](travel-module.md) | Why travel owns journeys, trips and places, canonical visit identity and unknown values, and the explicit lossless speaking configuration migration. |
 | [frontmatter-parsing.md](frontmatter-parsing.md) | Why every frontmatter parse goes through one cache-free helper, copied into each package that parses, with a lint gate instead of a convention. |
+| [code-formatting.md](code-formatting.md) | Why the repository adopts `oxfmt` via a staged directory rollout starting with high-risk security/runtime directories, paired with citation sync and `.git-blame-ignore-revs`. |
 
 ## Writing one
 
