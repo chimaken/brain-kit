@@ -4,7 +4,9 @@ import { readFileSync } from "node:fs";
 /** Control only the probe's registered primary deadline; cleanup and child IO stay native. */
 export function registeredVersionDeadline(kind: "host" | "maintenance" = "host") {
   const file = kind === "host" ? "version-probe.ts" : "maintenance-worker.ts";
-  const source = readFileSync(new URL(`../../src/server/${file}`, import.meta.url), "utf8").split("\n");
+  // The maintenance worker moved to the host runtime (#5256); the version probe stayed in the SDK.
+  const sourcePath = kind === "host" ? `../../src/server/${file}` : `../../../host-runtime/src/server/${file}`;
+  const source = readFileSync(new URL(sourcePath, import.meta.url), "utf8").split("\n");
   const isPrimarySite = (line: string, index: number) =>
     kind === "host"
       ? line.includes("timer = setTimeout(() => resolve({ timedOut: true }), VERSION_PROBE_TIMEOUT_MS)")
