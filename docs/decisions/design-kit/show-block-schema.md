@@ -15,7 +15,7 @@ and relationships with [other subjects](../design-kit.md#subjects).
 
 **Question.** D44 put the bridge tools in every prompt and priced `show_block`
 at 5270 of their 7335 tokens, and its input schema is emitted flat, with no
-`$defs` and no `$ref` (`BLOCK_SCHEMA`, `packages/ui-sdk/src/tool-contracts/blocks.ts:698-701`).
+`$defs` and no `$ref` (`BLOCK_SCHEMA`, `packages/ui-sdk/src/tool-contracts/blocks.ts`).
 #155 asked where those characters go, whether a shared-definition form is
 reachable through the path the schema actually takes, and what a reduction
 would do to D44's arithmetic. This entry is keyless: no `count_tokens` call and
@@ -158,7 +158,7 @@ same limits list "`allOf` with `$ref`" as unsupported under strict tool use,
 and that is precisely the form Zod's draft-7 output takes. It does not apply
 today; it would the day anyone makes `show_block` strict. The pi backend is a
 second serialisation: it converts through `toolInputJsonSchema`
-(`toolInputJsonSchema`, `packages/ui-sdk/src/tool-contracts/contract.ts:101-109`),
+(`toolInputJsonSchema`, `packages/ui-sdk/src/tool-contracts/contract.ts`),
 which uses Zod's default
 draft-2020-12 target, so the same ids would put `$defs` into every schema pi
 sends to its providers. And registry ids are process-global, so an id any
@@ -243,7 +243,7 @@ config were empty, account credential files were never copied, automatic
 memory was disabled, and no other subscription measurement overlapped.
 The same execution hook bounded Read/Glob/Grep to the staged fixture and
 denied delegation and other tools in every arm (`optionsFor`,
-`scripts/measure-show-block.ts:398-466`). This permission restriction and the
+`scripts/measure-show-block.ts`). This permission restriction and the
 one-tool MCP server remain measurement divergences from production. The
 actual installed CLI denied a controlled outside Read and admitted an inside
 Read under bypassPermissions; removing its hook exposed the sentinel and
@@ -279,7 +279,7 @@ equivalence or bound regressions on other prompts.
 flat $1.3931550, shared $1.3425880, trimmed $1.2856818. The complementary review
 adds $0.079636. These use actual modelUsage tokens and cache-write TTL counts,
 not SDK fallback dollar estimates (`priceSonnet55Usage`,
-`scripts/measure-sonnet55-cost.ts:28-51`), against the
+`scripts/measure-sonnet55-cost.ts`), against the
 [official Sonnet 5.5 rates](https://platform.claude.com/docs/en/models/sonnet-5-5/overview)
 as published on 2026-10-07, when the table gave $0.20 per million cache reads;
 the current rate is $0.10 (#1239). These totals are unchanged.

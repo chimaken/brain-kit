@@ -62,9 +62,9 @@ const MAY_NAME_THE_PRIVATE_REPO = [
  *   version time, from carrying a reference past this test.
  */
 const RECORDED: Record<string, string> = {
-  "scripts/check-citations.ts": "3921257dff08bfbc",
+  "scripts/check-citations.ts": "c058587f17903e00",
   "scripts/sync-project.ts": "4b5aaec7ab747855",
-  "tests/decision-citations.test.ts": "aa6c36c0657d0b6a",
+  "tests/decision-citations.test.ts": "04c2741f9267c2d7",
   "tests/project-blockers.test.ts": "84dc8b0154e79476",
   "tests/labels.test.ts": "396f8dde5e38d075",
   "tests/project-sync-main.test.ts": "67116a2297046d31",

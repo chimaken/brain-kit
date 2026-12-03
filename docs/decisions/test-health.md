@@ -39,7 +39,7 @@ follows is in [ci-utility.md](ci-utility.md) and
   enumerated fields.
 - **A batch stays inside one group and lands as one pull request.** Hosted
   proof for a test edit is priced by the workspaces it touches, not by the
-  number of files (`const packageCode`, `scripts/ci-plan.ts:371-372`): any path
+  number of files (`const packageCode`, `scripts/ci-plan.ts`): any path
   under a package's `tests/` selects that package and its reverse dependants.
   One changed test in a package costs the same confirmation as thirty, so
   small pull requests are the most expensive way to land this work. A large
@@ -64,7 +64,7 @@ follows is in [ci-utility.md](ci-utility.md) and
   belong in a document in the tree, and a run must be able to record itself
   without landing a pull request. The write is the compare-and-swap push that
   the integration reservation already uses
-  (`export class GitReservationStore`, `scripts/integration-reservation.ts:103-146`).
+  (`export class GitReservationStore`, `scripts/integration-reservation.ts`).
 - **Test-health landings may take lane capacity from product work for now.**
   Brittle and slow tests were the larger bottleneck at the time of the ruling.
   The cadence and the landing caps are configuration

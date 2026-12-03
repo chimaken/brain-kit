@@ -29,15 +29,15 @@ issues, not in this document.
 
 Brain-kit source was checked at `76192ea488c96569a22a8b1ac87006940d0607e2`.
 The existing provider catalog only configures Pi's upstream search extension
-(`WEB_SEARCH_PROVIDERS`, `packages/ui-sdk/src/server/web-search.ts:53-152`).
+(`WEB_SEARCH_PROVIDERS`, `packages/ui-sdk/src/server/web-search.ts`).
 It is not an Apify adapter. Existing policy has turn/session/day budgets,
 egress, outward rules and recipient restrictions, but no discovery or Actor grant
-fields (`GovernancePolicySchema`, `packages/common/src/governance-policy.ts:101-130`).
+fields (`GovernancePolicySchema`, `packages/common/src/governance-policy.ts`).
 Name-based permission admission cannot distinguish different Actors supplied to
 one execution tool (`decideToolPermission`,
-`packages/ui-sdk/src/server/permission-gate.ts:64-89`). Provider accounting is
+`packages/ui-sdk/src/server/permission-gate.ts`). Provider accounting is
 already attributed and settled on the host (`observeProvider`,
-`packages/ui-server/src/brain/turn-budgets.ts:514-562`).
+`packages/ui-server/src/brain/turn-budgets.ts`).
 
 The official [Apify MCP source](https://github.com/apify/apify-mcp-server/tree/2ba58ba29ecf050874cd2186effa375c5cf6ec60)
 was inspected at commit `2ba58ba29ecf050874cd2186effa375c5cf6ec60`.
@@ -421,7 +421,7 @@ both chat backends; none widens it.
   anything is sent.
 - **One robots.txt checker, owned by core.** A robots-authorized profile's
   targets are checked before the start request by core's checker
-  (`createApifySitePermission`, `packages/core/src/lib/apify/site-permission.ts:60-70`),
+  (`createApifySitePermission`, `packages/core/src/lib/apify/site-permission.ts`),
   built on the scrape package's `RobotsCache`, its identifying User-Agent and
   its `public-only` address policy, under the
   [scraping politeness](scraping-politeness.md) rules: a real `Disallow`
@@ -432,7 +432,7 @@ both chat backends; none widens it.
   share the checker the way the jobs and travel modules share the polite
   client. ui-server gets no scrape edge; it loads the checker through its
   optional core peer on the first such run (`coreSitePermission`,
-  `packages/ui-server/src/apify/site-permission.ts:34-42`), and a host without
+  `packages/ui-server/src/apify/site-permission.ts`), and a host without
   core refuses every robots-authorized run as `site_permission_unproven`.
 
 ## Owner presentation (#3163)

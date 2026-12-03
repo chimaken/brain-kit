@@ -57,7 +57,7 @@ SDK conversion without adding a public embedding-provider seam.
 
 The image CLI preserves `bytes`, `costIsEstimate`, `costUsd`, `model`, `note`,
 `output`, `outputs`, `provider`, `reason` and `renamed`
-(`const payload`, `packages/module-images/src/cli.ts:490-501`). Its help example
+(`const payload`, `packages/module-images/src/cli.ts`). Its help example
 is abbreviated; it is not the complete machine contract. Internal image raw
 usage does not imply that this envelope exposes it.
 
@@ -92,9 +92,9 @@ providers refused rather than treated as first-party evidence.
 
 The current inference relay already strips inbound credentials, selects its
 fixed origin/routes and invokes host credentials for each dispatch
-(`startInferenceRelay`, `packages/ui-sdk/src/server/inference-relay.ts:95-360`).
+(`startInferenceRelay`, `packages/ui-sdk/src/server/inference-relay.ts`).
 Its event has outcome/status, not provider usage
-(`InferenceRelayEvent`, `packages/ui-sdk/src/server/inference-relay.ts:77-84`).
+(`InferenceRelayEvent`, `packages/ui-sdk/src/server/inference-relay.ts`).
 For these CLI consumers, the host would supply a non-secret transport projection
 and keep real keys outside the worker. A fixture key reaching a loopback upstream
 is not proof of that credential-free projection.
@@ -111,7 +111,7 @@ missing usage means unknown spend, not zero spend.
 Embedding and generation routes can be constrained to known methods and model
 paths. Video requires more: the native Files lifecycle follows a provider upload
 URL, sends bytes, polls an owned handle and deletes it with a fresh cleanup
-deadline (`withVideoFiles`, `packages/core/src/providers/completions/video.ts:21-83`).
+deadline (`withVideoFiles`, `packages/core/src/providers/completions/video.ts`).
 The host must validate upload destinations and retain a private registry of
 handles created by that turn. It must not accept worker-selected arbitrary
 upload URLs or general GET/DELETE access. #1673's POST-only relay did not cover
@@ -141,7 +141,7 @@ usage stay unknown; never infer tokens from payload bytes or vector length.
 The current shared inference/egress counter measures application or opaque
 transport bytes. These units stay separate from provider token, character,
 image or time units. Activity's current token pricing uses input/output/cache
-classes (`priceUsage`, `packages/ui-server/src/activity/store.ts:1134-1164`);
+classes (`priceUsage`, `packages/ui-server/src/activity/store.ts`);
 it cannot silently price image modalities or enterprise billable characters as
 ordinary tokens. Image model-table costs remain estimates; unknown model/rate
 combinations remain unknown. No live invoice or price validation is implied by
@@ -160,7 +160,7 @@ Budget coverage excluded provider/tool spend until #1673; it now names the
 relayed CLI providers, where the host wires its Apify ledger (#3307) the
 Apify runs it admitted, and the hosted external compute jobs it admitted
 (#3108), and nothing else
-(`TURN_BUDGET_COVERAGE`, `packages/ui-server/src/brain/turn-budgets.ts:67-68`).
+(`TURN_BUDGET_COVERAGE`, `packages/ui-server/src/brain/turn-budgets.ts`).
 Only qualified recorded units may advance that disclosure. Before activation,
 prove refusal before the next dispatch once the applicable known budget is
 exhausted, alongside native cancellation/cleanup and deduplication. Exact advance

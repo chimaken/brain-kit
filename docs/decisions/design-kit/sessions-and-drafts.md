@@ -315,7 +315,7 @@ acknowledges nothing.
 
 **The stored record holds identifiers only**, under the root's own prefix:
 `${storagePrefix}:trackers:v1`, through the root's `storageKey`
-(`const prefix = options.storagePrefix`, `packages/ui-react/src/root.ts:182-188`).
+(`const prefix = options.storagePrefix`, `packages/ui-react/src/root.ts`).
 There is no global key.
 
 ```ts
@@ -359,7 +359,7 @@ event deletes the whole set. Draft content never enters this record (§5).
   null, no time is printed.
 - **`lastActiveAt` and `lastTouched` are never read.** A newer
   `lastActiveAt` can mean that a new turn started
-  (`export interface ChatSession`, `packages/ui-sdk/src/protocol.ts:1753-1783`),
+  (`export interface ChatSession`, `packages/ui-sdk/src/protocol.ts`),
   and `lastTouched` is LRU bookkeeping for buffer eviction.
 
 **Merging snapshots and live frames.**
@@ -382,7 +382,7 @@ active; Chat is in the foreground with no panel or other view over it;
 `document.visibilityState` is `visible`; history has a message whose
 host-proven `turnId` equals `latest.turnId`; and that message's last line is
 in the viewport at the bottom, by the same `< 20px` test the transcript uses
-(`const handleScroll`, `packages/ui-react/src/components/chat/chat-page.tsx:319-323`),
+(`const handleScroll`, `packages/ui-react/src/components/chat/chat-page.tsx`),
 with the scroll disc not drawn. An older key never clears a newer tracker.
 Selecting the session, being scrolled up, a hidden tab, a background buffer
 and the bottom of a replay without the linked turn do not count.
@@ -913,12 +913,12 @@ Read from the source, not inferred from the drawings:
   `cost`. Those props are **new**, and chips get a 44px minimum under a
   coarse pointer (#945).
 - The scroll-to-bottom disc is a bare 32px button with only a `title`
-  (`{showScrollButton && (`, `packages/ui-react/src/components/chat/chat-page.tsx:812-820`).
+  (`{showScrollButton && (`, `packages/ui-react/src/components/chat/chat-page.tsx`).
   It has no 44px box and no accessible name, so it joins `DiscButton`.
 - **`DiscButton`** is a 32px paint in a 44px box, with `tone: ink | mute`
   and an optional label that expands leftward. It draws the transcript
   discs: the phone Search disc, New chat below 1280
-  (`{hasMessages && !wide && (`, `packages/ui-react/src/components/chat/chat-page.tsx:766-773`),
+  (`{hasMessages && !wide && (`, `packages/ui-react/src/components/chat/chat-page.tsx`),
   scroll-to-latest and, since
   [D59](components-and-interactions.md#2026-11-29--d59-the-chat-policy-disc-and-panel-5092)
   (2026-11-29), the chat policy disc top-left, whose label expands
@@ -1221,10 +1221,10 @@ makes its own keys live as a Tab to it would.
 
 **Where it lives.** The store records a press of the destination already
 shown, with no DOM (`pressDestination`,
-`packages/ui-react/src/stores/ui-state.ts:254-265`). The mounted destination
+`packages/ui-react/src/stores/ui-state.ts`). The mounted destination
 answers it (`useDestinationPress`,
-`packages/ui-react/src/hooks/use-destination-press.ts:18-33`) with the shared
-reveal (`focusFirst`, `packages/ui-react/src/lib/destination-start.ts:46-58`).
+`packages/ui-react/src/hooks/use-destination-press.ts`) with the shared
+reveal (`focusFirst`, `packages/ui-react/src/lib/destination-start.ts`).
 The cells are `packages/ui-react/tests/browser/destination-press.pointer.tsx`,
 run in the kit's `rail-fine` and `rail-coarse` projects (with pure-keyboard
 chord cases running once in `rail-fine`).
