@@ -105,7 +105,7 @@ describe("runLoadedModules", () => {
     const message = (failure as Error).message;
     expect(message).toContain(`bun ${ENTRY} hang`);
     expect(message).toContain("was killed");
-  }, watchdogMs(30_000));
+  }, 30_000);
 
   test("settles within the watchdog when a descendant still holds the child's output open", async () => {
     const pidFile = join(tempDir("odysseus-loaded-modules-"), "descendant.pid");
@@ -132,5 +132,5 @@ describe("runLoadedModules", () => {
     } finally {
       if (descendant) process.kill(descendant, "SIGKILL");
     }
-  }, watchdogMs(30_000));
+  }, 30_000);
 });

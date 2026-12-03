@@ -1,8 +1,7 @@
 /** FULL write-worker commits for Settings identities and operation-bound publication proofs. */
 import type { Database } from "bun:sqlite";
-import type { WriteProcedures } from "../db/write-worker.js";
 export const url = import.meta.url;
-export function setup(db: Database): WriteProcedures {
+export function setup(db: Database) {
   return {
     insert(row: { requestId: string; brainId: string; principalId: string; authority: string; expires: number; retain: number; payload: string; receipt: string }, now: number) {
       return db.transaction(() => {

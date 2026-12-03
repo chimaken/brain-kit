@@ -89,7 +89,7 @@ export function createInboxRuntime(db: Database, deps: {
     try {
       assertInboxRecoveryReady(db);
       await ready;
-      pass.recovered = await write<number>("recover", now());
+      pass.recovered = await write("recover", now());
       await write("sweep", now());
       await cleanup?.sweep();
       await write("heartbeat", now());

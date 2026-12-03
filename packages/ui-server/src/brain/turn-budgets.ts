@@ -7,7 +7,7 @@ import { priceUsage, type RollupPricing } from "../activity/store.js";
 import { priceProviderAttempt } from "../pricing/provider-pricing.js";
 import type { ProviderRelayReceipt } from "@schlessera/brain-ui-sdk/internal";
 import type { BudgetObservation, TurnBudgetReceipt } from "@schlessera/brain-ui-sdk/protocol";
-import { procedureCaller, trackedCaller, type SqliteWriter, type WriteProcedures } from "../db/write-worker.js";
+import { procedureCaller, trackedCaller, type SqliteWriter } from "../db/write-worker.js";
 import type { ApifyInferenceSpend } from "@schlessera/brain-common/internal/apify";
 export class BudgetUnavailable extends Error {
   constructor() { super("Inference budget accounting became unavailable. The turn stopped; review any partial work before continuing."); }
@@ -248,7 +248,7 @@ export function budgetLedger(db: Database) {
       return result;
     },
     /** `policy` is the active turn's, or null for a run that belongs to no active turn. */
-    observeProvider(turnId: string | null, policy: EffectiveGovernancePolicy | null, attempt: ProviderRelayReceipt, priced: PricedAttempt, now: number, apify: ApifyReading = null): BudgetObservationResult | undefined {
+    observeProvider(turnId: string | null, policy: EffectiveGovernancePolicy | null, attempt: Omit<ProviderRelayReceipt, "key" | "family" | "operation"> & { family: ProviderRelayReceipt["family"] | "web"; operation: ProviderRelayReceipt["operation"] | "web" }, priced: PricedAttempt, now: number, apify: ApifyReading = null): BudgetObservationResult | undefined {
       return db.transaction(() => {
         const inserted = db.query(`INSERT INTO provider_relay_usage (attempt_id, turn_id, day_start, observed_at, family, operation, origin, model,
           outcome, status, usage, cost_usd, pricing_estimate, tokens) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
@@ -297,7 +297,7 @@ export interface ComputeReservation { verdict: "ok" | "exceeded"; receipt: TurnB
 
 /** The write worker imports this module and runs the ledger's writes there (#2850). */
 export const url = import.meta.url;
-export function setup(db: Database): WriteProcedures {
+export function setup(db: Database) {
   const ledger = budgetLedger(db);
   return { begin: ledger.begin, bind: ledger.bind, observe: ledger.observe, warnings: ledger.warnings, backstop: ledger.backstop, observeProvider: ledger.observeProvider,
     reserveCompute: ledger.reserveCompute, settleCompute: ledger.settleCompute };
@@ -378,7 +378,7 @@ export function createTurnBudgets(db: Database, pricing: RollupPricing, clock: (
       active.set(id, { policy, sessionId: sessionId ?? null, route, providerPricing,
         pricing: speed === "fast" ? frozen(pricingForSpeed(pricing, speed)) : providerPricing });
       const now = clock();
-      const result = await call<TurnBudgetReceipt>("begin", id, sessionId ?? null, policy, now, apifyReading(id, now));
+      const result = await call("begin", id, sessionId ?? null, policy, now, apifyReading(id, now));
       const blocked = result.scopes.find(item => item.blocked && item.scope !== "turn");
       if (blocked)
         throw new BudgetExceeded(blocked, "admission");
@@ -388,7 +388,7 @@ export function createTurnBudgets(db: Database, pricing: RollupPricing, clock: (
     bind(id: string, sessionId: string): Promise<void> {
       const bound = active.get(id);
       if (bound) bound.sessionId = sessionId;
-      return call<void>("bind", id, sessionId).catch((error: unknown) => {
+      return call("bind", id, sessionId).catch((error: unknown) => {
         const turn = active.get(id);
         if (turn) turn.failed ??= error;
         throw error;
@@ -404,7 +404,7 @@ export function createTurnBudgets(db: Database, pricing: RollupPricing, clock: (
       if (!turn)
         return undefined;
       const now = clock();
-      return call<BudgetObservationResult>("observe", id, turn.policy, measure(turn, usage), now, apifyReading(id, now));
+      return call("observe", id, turn.policy, measure(turn, usage), now, apifyReading(id, now));
     },
     /** The list price the receipt of this report will carry, known before it commits. */
     listPrice(id: string, usage: TurnUsage): number | null {
@@ -416,13 +416,13 @@ export function createTurnBudgets(db: Database, pricing: RollupPricing, clock: (
       const turn = current(id);
       if (!turn) return Promise.reject(new Error("Turn has no frozen budget admission"));
       const now = clock();
-      return call<BudgetObservation[]>("warnings", id, turn.policy, now, apifyReading(id, now));
+      return call("warnings", id, turn.policy, now, apifyReading(id, now));
     },
     backstop(id: string): Promise<TurnBudgetReceipt> {
       const turn = current(id);
       if (!turn) return Promise.reject(new Error("Turn has no frozen budget admission"));
       const now = clock();
-      return call<TurnBudgetReceipt>("backstop", id, turn.policy, now, apifyReading(id, now));
+      return call("backstop", id, turn.policy, now, apifyReading(id, now));
     },
     saved(id: string): TurnBudgetReceipt | undefined {
       // Presentation must not turn a missing accounting receipt into a failed journal observation.
@@ -470,7 +470,7 @@ export function createTurnBudgets(db: Database, pricing: RollupPricing, clock: (
       const turn = turnId !== null ? active.get(turnId) : undefined;
       const priced = priceProviderAttempt(attempt, turn?.providerPricing ?? pricing);
       const now = clock();
-      return call<BudgetObservationResult | undefined>("observeProvider", turnId, turn?.policy ?? null, attempt,
+      return call("observeProvider", turnId, turn?.policy ?? null, attempt,
         { costUsd: priced.costUsd, estimate: priced.estimate, tokens: priced.tokens }, now, turn ? apifyReading(turnId, now) : null);
     },
     /**
@@ -483,9 +483,9 @@ export function createTurnBudgets(db: Database, pricing: RollupPricing, clock: (
     observeWebProvider(turnId: string, attempt: { attemptId: string; host: string }): Promise<BudgetObservationResult | undefined> {
       const turn = active.get(turnId);
       const now = clock();
-      const recorded = { attemptId: attempt.attemptId, family: "web", operation: "web", origin: `https://${attempt.host}`, model: null,
-        outcome: "dispatched", status: 0, usage: null, inlineMedia: false };
-      return call<BudgetObservationResult | undefined>("observeProvider", turnId, turn?.policy ?? null, recorded,
+      const recorded = { attemptId: attempt.attemptId, family: "web" as const, operation: "web" as const, origin: `https://${attempt.host}`, model: null,
+        outcome: "dispatched" as const, status: 0, usage: null, inlineMedia: false };
+      return call("observeProvider", turnId, turn?.policy ?? null, recorded,
         { costUsd: null, estimate: null, tokens: null }, now, turn ? apifyReading(turnId, now) : null);
     },
     /**
@@ -501,10 +501,10 @@ export function createTurnBudgets(db: Database, pricing: RollupPricing, clock: (
         if (!turn) throw new Error("Turn has no frozen budget admission");
         await settled();
         const now = clock();
-        return call<ComputeReservation>("reserveCompute", jobId, turnId, sessionId, usd, turn.policy, now, apifyReading(turnId, now));
+        return call("reserveCompute", jobId, turnId, sessionId, usd, turn.policy, now, apifyReading(turnId, now));
       },
       settle(jobId: string, actualUsd: number | null): Promise<boolean> {
-        return call<boolean>("settleCompute", jobId, actualUsd, clock());
+        return call("settleCompute", jobId, actualUsd, clock());
       },
     },
     /**

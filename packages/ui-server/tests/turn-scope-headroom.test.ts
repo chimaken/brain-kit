@@ -95,3 +95,81 @@ test("headroom never overrides voice, free-space floor, ended authority or disco
     } finally { f.close(); }
   }
 });
+
+test("turn-scope stop paths use killAsync instead of blocking kill() (#5140)", async () => {
+  const db = createUiDb(":memory:");
+  db.query("INSERT INTO sessions(id,title,created_at,last_active_at) VALUES ('ithaca','Voyage',0,0)").run();
+  let ticks = 0;
+  const timer = setInterval(() => { ticks++; }, 1);
+  let syncKills = 0;
+  const asyncKills: string[] = [];
+  let killTicks = 0;
+  let current = true;
+  let periodic!: NonNullable<Parameters<TurnJournal["onObservation"]>[1]>;
+  const journal = {
+    onObservation(_cb: unknown, lifecycle: typeof periodic) { periodic = lifecycle; return () => {}; },
+    observe: async () => {},
+  } as unknown as TurnJournal;
+  const scope = createTurnScope(db, {
+    brainPath: "/",
+    journal,
+    now: () => 0,
+    connected: () => true,
+    changed: () => {},
+    space: () => ({ total: 20 * 1024 ** 3, free: 10 * 1024 ** 3 }),
+  });
+  let releaseKill!: () => void;
+  const killDone = new Promise<void>(resolve => { releaseKill = resolve; });
+  try {
+    await scope.begin("voyage", {
+      sessionId: "ithaca",
+      principalId: "athena",
+      origin: "interactive",
+      profile: "governed",
+      source: "policy",
+      hardTimeoutMs: 600_000,
+      policy: resolveGovernancePolicy({ schema_version: 1, scope: { max_files_changed: 10, max_bytes_written: 1000, max_minutes: 1 } }),
+      current: () => current,
+      stop: () => { current = false; },
+    });
+    const worker = {
+      freeze() { return true; },
+      resume() { return true; },
+      kill() { syncKills++; releaseKill(); },
+      killAsync: async (sig: NodeJS.Signals = "SIGKILL") => {
+        asyncKills.push(sig);
+        const before = ticks;
+        await Bun.sleep(30);
+        killTicks += ticks - before;
+        releaseKill();
+      },
+      exited: new Promise<number>(() => {}),
+    };
+    scope.workerStarted("voyage", worker);
+    // Periodic observation failure stops and kills workers via killAsync without blocking the loop.
+    periodic.before();
+    periodic.after(false);
+    await killDone;
+    expect(syncKills, "TURN_SCOPE_NEVER_CALLS_SYNC_KILL").toBe(0);
+    expect(asyncKills, "TURN_SCOPE_USES_KILL_ASYNC_ONCE").toEqual(["SIGKILL"]);
+    expect(killTicks, "TURN_SCOPE_KILL_ASYNC_LEAVES_EVENT_LOOP_FREE").toBeGreaterThan(0);
+
+    // Late workerStarted on an inactive turn also uses killAsync (not sync kill).
+    let lateDone!: () => void;
+    const lateKilled = new Promise<void>(resolve => { lateDone = resolve; });
+    scope.workerStarted("voyage", {
+      freeze() { return true; },
+      resume() { return true; },
+      kill() { syncKills++; lateDone(); },
+      killAsync: async (sig: NodeJS.Signals = "SIGKILL") => { asyncKills.push(sig); lateDone(); },
+      exited: new Promise<number>(() => {}),
+    });
+    await lateKilled;
+    expect(syncKills, "TURN_SCOPE_LATE_WORKER_NEVER_CALLS_SYNC_KILL").toBe(0);
+    expect(asyncKills).toEqual(["SIGKILL", "SIGKILL"]);
+  } finally {
+    clearInterval(timer);
+    scope.close();
+    db.close();
+  }
+});

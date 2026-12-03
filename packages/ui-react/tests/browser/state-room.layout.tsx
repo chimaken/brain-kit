@@ -46,7 +46,14 @@ function unmount() {
   if (renderer) flushSync(() => renderer!.unmount());
   root?.dispose(); host?.remove(); renderer = undefined; root = undefined; host = undefined;
 }
-afterEach(() => { unmount(); document.documentElement.dataset.theme = previousTheme ?? "dark"; vi.unstubAllGlobals(); });
+afterEach(async () => {
+  await root?.localWork?.restoring();
+  unmount();
+  localStorage.removeItem("brain-ui:notice-client");
+  sessionStorage.removeItem("brain-ui:work-tab:root:odysseus-state-room");
+  document.documentElement.dataset.theme = previousTheme ?? "dark";
+  vi.unstubAllGlobals();
+});
 afterAll(async () => { styles.remove(); await page.viewport(viewport.width, viewport.height); });
 async function mount(width = 1280, theme = "dark", storage: Storage | null = null, height = 800) {
   await page.viewport(width, height);

@@ -3,7 +3,8 @@ import * as fs from "node:fs";
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { invocationChild } from "../scripts/test-invocation-child";
+import { DEADLINE_FACTOR_ENV } from "../scripts/test-deadlines";
+import { INVOCATION_DRAIN_CAP_MS, invocationChild } from "../scripts/test-invocation-child";
 import { processIdentity } from "../scripts/workspace-lease.mjs";
 
 test("a process disappearing during a procfs read cannot fail a completed invocation", async () => {
@@ -102,4 +103,76 @@ console.log("Odysseus stdout");console.error("Penelope stderr");process.exitCode
     if (descendant && processIdentity(descendant.pid)?.start === descendant.start) process.kill(descendant.pid, "SIGKILL");
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("process-group drain cap stays at 1000 ms unloaded and scales with BRAIN_TEST_DEADLINE_FACTOR", async () => {
+  async function runDrain(factor: string | undefined, releaseAfterMs: number) {
+    const previous = process.env[DEADLINE_FACTOR_ENV];
+    if (factor === undefined) delete process.env[DEADLINE_FACTOR_ENV];
+    else process.env[DEADLINE_FACTOR_ENV] = factor;
+    const child = invocationChild([process.execPath, "-e", "process.exitCode=0;"]);
+    let now = 1_000_000;
+    let dateSpy: ReturnType<typeof spyOn> | undefined;
+    let sleepSpy: ReturnType<typeof spyOn> | undefined;
+    let readdirSpy: ReturnType<typeof spyOn> | undefined;
+    let readFileSpy: ReturnType<typeof spyOn> | undefined;
+    try {
+      await child.ready;
+      expect(await child.exited).toBe(0);
+      await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()]);
+      const nativeReaddir = fs.readdirSync;
+      const nativeRead = fs.readFileSync;
+      // Find the live anchor PID from /proc before releasing it, then simulate
+      // a lingering group member on virtual time so the test never sleeps.
+      let anchorPid = 0;
+      for (const name of nativeReaddir("/proc")) {
+        if (!/^\d+$/.test(name)) continue;
+        try {
+          const cmd = nativeRead(`/proc/${name}/cmdline`, "utf8");
+          if (cmd.includes("--anchor") && cmd.includes("process.exitCode=0;")) { anchorPid = Number(name); break; }
+        } catch {}
+      }
+      expect(anchorPid, "LOCATED_LIVE_ANCHOR").toBeGreaterThan(0);
+      const fakePid = "999999";
+      const fakeStat = `${fakePid} (odysseus) S 1 ${anchorPid} ${anchorPid} 0 -1 0 0 0 0 0 0 0 0 20 0 1 0 1`;
+      dateSpy = spyOn(Date, "now").mockImplementation(() => now);
+      sleepSpy = spyOn(Bun, "sleep").mockImplementation((async (ms: number | Date) => {
+        now += typeof ms === "number" ? ms : 10;
+      }) as typeof Bun.sleep);
+      readdirSpy = spyOn(fs, "readdirSync").mockImplementation(((path: fs.PathLike, options?: unknown) => {
+        if (path === "/proc") return now - 1_000_000 < releaseAfterMs ? [fakePid] : [];
+        return Reflect.apply(nativeReaddir, fs, [path, options]);
+      }) as typeof fs.readdirSync);
+      readFileSpy = spyOn(fs, "readFileSync").mockImplementation(((path: fs.PathOrFileDescriptor, options?: Parameters<typeof fs.readFileSync>[1]) => {
+        if (path === `/proc/${fakePid}/stat`) return fakeStat;
+        return Reflect.apply(nativeRead, fs, [path, options]);
+      }) as typeof fs.readFileSync);
+      await child.finish();
+      return { ok: true as const, elapsed: now - 1_000_000 };
+    } catch (error) {
+      return { ok: false as const, elapsed: now - 1_000_000, message: error instanceof Error ? error.message : String(error) };
+    } finally {
+      dateSpy?.mockRestore();
+      sleepSpy?.mockRestore();
+      readdirSpy?.mockRestore();
+      readFileSpy?.mockRestore();
+      if (previous === undefined) delete process.env[DEADLINE_FACTOR_ENV];
+      else process.env[DEADLINE_FACTOR_ENV] = previous;
+      await child.finish().catch(() => {});
+    }
+  }
+
+  // Unloaded: 1,500 ms exceeds the 1,000 ms cap and still fails loudly.
+  const unloaded = await runDrain(undefined, INVOCATION_DRAIN_CAP_MS + 500);
+  expect(unloaded, "UNLOADED_DRAIN_REFUSES_PAST_1000MS").toMatchObject({ ok: false, message: "Invocation process group cleanup incomplete" });
+  expect(unloaded.elapsed).toBe(INVOCATION_DRAIN_CAP_MS);
+
+  // Loaded (factor=2 -> 2,000 ms): clearing at 1,500 ms succeeds.
+  const scaledOk = await runDrain("2", INVOCATION_DRAIN_CAP_MS + 500);
+  expect(scaledOk, "SCALED_DRAIN_WAITS_UP_TO_FACTOR_CAP").toEqual({ ok: true, elapsed: INVOCATION_DRAIN_CAP_MS + 500 });
+
+  // Loaded (factor=2 -> 2,000 ms): still fails loudly past 2,000 ms.
+  const scaledFail = await runDrain("2", INVOCATION_DRAIN_CAP_MS * 2 + 500);
+  expect(scaledFail, "SCALED_DRAIN_STILL_REFUSES_PAST_SCALED_CAP").toMatchObject({ ok: false, message: "Invocation process group cleanup incomplete" });
+  expect(scaledFail.elapsed).toBe(INVOCATION_DRAIN_CAP_MS * 2);
 });

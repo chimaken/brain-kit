@@ -72,6 +72,7 @@ for (const phase of ["new acquisition", "resumed acquisition", "before prompt"] 
       exitWorker = () => kill("SIGKILL");
       // Hold the owned real process alive after cancellation's signal request.
       child.kill = () => { killed.resolve(); };
+      child.killAsync = async () => { killed.resolve(); };
       child.turnTemp = { root, space: () => ({ total: 0, free: 0 }), close() { throw new Error("PI_SYNC_CLOSE_ON_ASYNC_LIFECYCLE"); },
         async closeAsync() { closeCalls++; closing.resolve(); await closed.promise; if (refuseClose) throw cleanupRefusal; await turnTemp?.closeAsync(); } };
       child.released = async () => { releaseCalls++; releasing.resolve(); await released.promise; await release(); };

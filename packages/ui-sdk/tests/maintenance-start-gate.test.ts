@@ -13,7 +13,6 @@ import { WorkerHostError } from "../src/server/worker-launcher";
 import { probeWorkerHost } from "../src/server/worker-launcher";
 import { createOutputStagingStorage } from "./helpers/worker-copy-output";
 import { createFixtureWorkerStartupView } from "./helpers/worker-startup-view-fixture";
-import { watchdogMs } from "../../../scripts/test-deadlines.js";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const BUN = realpathSync(process.execPath);
@@ -49,13 +48,13 @@ describe("L2 runMaintenanceWorker", () => {
     expect(read.stdout.trim(), "G1_STDIN_WHOLE").toBe(String(64 * 64 * 1024));
     const unread = await runMaintenanceWorker({ ...command(f, sh("exit 0")), stdin: input(), timeoutMs: 20_000 });
     expect(unread, "G1_UNREAD_STDIN_DOES_NOT_HANG").toMatchObject({ exitCode: 0, killed: false });
-  }, watchdogMs(60_000));
+  }, 60_000);
 
   test("G2: the gate consumes none of the payload's stdin, even a line that reads like its own", async () => {
     const f = fixture();
     const result = await runMaintenanceWorker({ ...command(f, sh("sleep 0.2; cat")), stdin: "go\nPenelope weaves\n", timeoutMs: 20_000 });
     expect(result.stdout, "G2_STDIN_INTACT").toBe("go\nPenelope weaves\n");
-  }, watchdogMs(30_000));
+  }, 30_000);
 
   test("G3: an abort during the awaited launch and one after it kill the worker and settle", async () => {
     const f = fixture();
@@ -67,13 +66,13 @@ describe("L2 runMaintenanceWorker", () => {
     setTimeout(() => late.abort(), 500);
     await expect(after, "G3_ABORT_AFTER_LAUNCH").rejects.toThrow();
     expect(performance.now() - started).toBeLessThan(15_000);
-  }, watchdogMs(60_000));
+  }, 60_000);
 
   test("G4: the output cap kills the worker and reports killed", async () => {
     const f = fixture();
     const result = await runMaintenanceWorker({ ...command(f, [BUN, "-e", "process.stdout.write(Buffer.alloc(4*1024*1024, 111)); await Bun.sleep(30000)"]), outputBytes: 1024, timeoutMs: 60_000 });
     expect(result.killed, "G4_OUTPUT_CAP_KILLS").toBe(true);
-  }, watchdogMs(60_000));
+  }, 60_000);
 
   test("G7: released() settles once the worker's stdio is released", async () => {
     const f = fixture();
@@ -81,7 +80,7 @@ describe("L2 runMaintenanceWorker", () => {
     const [stdout] = await Promise.all([new Response(worker.stdout).text(), new Response(worker.stderr).text(), worker.input(""), worker.exited]);
     await worker.released();
     expect(stdout, "G7_OUTPUT").toBe("Telemachus");
-  }, watchdogMs(30_000));
+  }, 30_000);
 
   test("G11: with an output workspace (the nsenter path) the worker starts and writes its stage", async () => {
     const f = fixture();
@@ -92,7 +91,7 @@ describe("L2 runMaintenanceWorker", () => {
     expect(result.exitCode, result.stderr).toBe(0);
     expect(result.stdout, "G11_OUTPUT_WORKSPACE_STARTS").toBe("Odysseus sails for Ithaca.\n");
     expect(readFileSync(join(storage.root, "landfall"), "utf8"), "G11_OUTPUT_WORKSPACE_WRITTEN").toBe("ithaca");
-  }, watchdogMs(30_000));
+  }, 30_000);
 });
 
 describe("both paths", () => {
@@ -103,7 +102,7 @@ describe("both paths", () => {
       const options = { ...command(f, argv), timeoutMs: 20_000 };
       expect((await runMaintenanceWorker(options)).exitCode, `G6_L2_${code}`).toBe(code);
     }
-  }, watchdogMs(120_000));
+  }, 120_000);
 
   test("G8: the temp reservation and the startup view are released on success, on spawn refusal and on a sandbox setup failure", async () => {
     const f = fixture();
@@ -115,7 +114,7 @@ describe("both paths", () => {
       await expect(runMaintenanceWorker({ ...base, command: ["odysseus"] }), "G8_SPAWN_REFUSAL").rejects.toThrow();
     }
     expect(existsSync(f.startupView.root), "G8_CALLER_VIEW_KEPT").toBe(true);
-  }, watchdogMs(120_000));
+  }, 120_000);
 
   test("G8b: a sandbox setup failure reports bubblewrap's own exit code and stderr, never a throw, 20 times", async () => {
     const f = fixture();
@@ -135,7 +134,7 @@ describe("both paths", () => {
       expect(result.exitCode, "G8B_SETUP_FAILURE_EXIT").not.toBe(0);
       expect(result.stderr, "G8B_SETUP_FAILURE_STDERR").toContain("bwrap");
     }
-  }, watchdogMs(240_000));
+  }, 240_000);
 
   test("G9: no descriptor leaks after 200 launches", async () => {
     const f = fixture();
@@ -146,14 +145,14 @@ describe("both paths", () => {
     for (let i = 0; i < 200; i++) await runMaintenanceWorker(options);
     await Bun.sleep(200);
     expect(openFds(), "G9_NO_DESCRIPTOR_LEAK").toBeLessThanOrEqual(before);
-  }, watchdogMs(240_000));
+  }, 240_000);
 
   test("G13: eight concurrent launches all start and all release", async () => {
     const f = fixture();
     const results = await Promise.all(Array.from({ length: 8 }, (_, i) => runMaintenanceWorker({ ...command(f, sh(`printf ${i}`)),
       tempLimits: { allowanceBytes: 4 * 1024 * 1024, budgetBytes: 64 * 1024 * 1024 }, timeoutMs: 30_000 })));
     expect(results.map(result => result.stdout), "G13_CONCURRENT_START").toEqual(["0", "1", "2", "3", "4", "5", "6", "7"]);
-  }, watchdogMs(60_000));
+  }, 60_000);
 });
 
 /** Stop the launch's outer process as soon as it is spawned: bubblewrap never reports, the gate's PID wait stalls. */
@@ -177,7 +176,7 @@ describe("L2 gate lifecycle (#5016 review r1)", () => {
     expect(worker.gate?.timedOut, "G5_GATE_STOPPED_UNRELEASED").toBe(true);
     await Promise.all([new Response(worker.stdout).text(), new Response(worker.stderr).text(), worker.input(""), worker.exited]);
     await worker.released();
-  }, watchdogMs(30_000));
+  }, 30_000);
 
   test("G14 (F1, F13): an abort while the PID wait stalls rejects at once with its own reason, null included", async () => {
     const f = fixture();
@@ -189,7 +188,7 @@ describe("L2 gate lifecycle (#5016 review r1)", () => {
       expect(rejected, "G14_ABORT_REASON_AS_GIVEN").toEqual({ error: reason });
       expect(performance.now() - started, "G14_ABORT_DURING_PID_WAIT_IS_PROMPT").toBeLessThan(3_000);
     }
-  }, watchdogMs(60_000));
+  }, 60_000);
 
   test("G15 (F1, F4): a deadline while the PID wait stalls stops the launch with SIGKILL, as the caller's timer does: killed, 137", async () => {
     const f = fixture();
@@ -198,14 +197,14 @@ describe("L2 gate lifecycle (#5016 review r1)", () => {
     const result = await runMaintenanceWorker({ ...command(f, sh("printf ran")), timeoutMs: 300 });
     expect(result, "G15_STALLED_DEADLINE_IS_SIGKILL").toMatchObject({ killed: true, exitCode: 137, stdout: "" });
     expect(performance.now() - started, "G15_DEADLINE_DURING_PID_WAIT_IS_PROMPT").toBeLessThan(3_000);
-  }, watchdogMs(60_000));
+  }, 60_000);
 
   test("G16 (F2): a gate that fails while bubblewrap lives throws WorkerHostError itself, after stopping it", async () => {
     const f = fixture();
     stallSetup();
     const rejected = await runMaintenanceWorker({ ...command(f, sh("printf ran")), timeoutMs: 0 }).catch(error => error);
     expect(rejected instanceof WorkerHostError, `G16_LIVE_GATE_FAILURE_IS_WORKER_HOST_ERROR: ${rejected?.name}`).toBe(true);
-  }, watchdogMs(60_000));
+  }, 60_000);
 
   test("G17 (F10): the gate runs outside the payload's rlimits; the payload keeps them", async () => {
     const f = fixture();
@@ -214,20 +213,20 @@ describe("L2 gate lifecycle (#5016 review r1)", () => {
     cleanups.push(() => { if (saved === undefined) delete process.env.BRAIN_UI_WORKER_LIMITS; else process.env.BRAIN_UI_WORKER_LIMITS = saved; });
     const result = await runMaintenanceWorker({ ...command(f, sh('printf "%s" "$(ulimit -n)"')), timeoutMs: 20_000 });
     expect(result, `G17_GATE_OUTSIDE_PAYLOAD_LIMITS: ${result.stderr}`).toMatchObject({ exitCode: 0, stdout: "8" });
-  }, watchdogMs(30_000));
+  }, 30_000);
 
   test("G18 (F11): a missing payload executable keeps prlimit's own diagnostic", async () => {
     const f = fixture();
     const result = await runMaintenanceWorker({ ...command(f, ["/usr/bin/odysseus-oar"]), timeoutMs: 20_000 });
     expect(result.exitCode).not.toBe(0);
     expect(result.stderr, "G18_PRLIMIT_DIAGNOSTIC_KEPT").toContain("prlimit: failed to execute");
-  }, watchdogMs(30_000));
+  }, 30_000);
 
   test("G19 (F12): the gate overwrites no variable of the payload's environment", async () => {
     const f = fixture();
     const result = await runMaintenanceWorker({ ...command(f, sh('printf "%s" "$go"')), env: { PATH: "/usr/bin:/bin", go: "old" }, credentials: true, network: false, timeoutMs: 20_000 });
     expect(result.stdout, `G19_ENV_UNCHANGED: ${result.stderr}`).toBe("old");
-  }, watchdogMs(30_000));
+  }, 30_000);
 });
 
 const restores: (() => void)[] = [];
@@ -280,7 +279,7 @@ describe("L2 gate (#5016 review r2): the payload starts exactly as main's bubble
     expect(environmentOf(gated.stdout), "F29_ENVIRONMENT_AS_UNGATED").toEqual(environmentOf(ungated.stdout));
     expect(environmentOf(gated.stdout), "F29_IFS_KEPT").toContain("IFS=odysseus");
     expect(environmentOf(gated.stdout)).toContain(`ODYSSEUS=${env.ODYSSEUS}`);
-  }, watchdogMs(30_000));
+  }, 30_000);
 
   test("F34: nothing the caller's environment selects runs before release: the loader sees it exactly as often as ungated", async () => {
     const f = fixture();
@@ -291,7 +290,7 @@ describe("L2 gate (#5016 review r2): the payload starts exactly as main's bubble
     const ungated = runMaintenanceWorkerSync(launch);
     expect(count(ungated.stderr), ungated.stderr).toBeGreaterThan(0);
     expect(count(gated.stderr), `F34_NO_CALLER_ENVIRONMENT_BEFORE_RELEASE: ${gated.stderr}`).toBe(count(ungated.stderr));
-  }, watchdogMs(30_000));
+  }, 30_000);
 
   test("F30: with every rlimit off, a missing executable exits as main's bubblewrap did: 1 and its execvp diagnostic", async () => {
     const f = fixture();
@@ -305,7 +304,7 @@ describe("L2 gate (#5016 review r2): the payload starts exactly as main's bubble
       expect(ungated, "the ungated launch is main's").toMatchObject({ exitCode: 1, stderr: `bwrap: execvp ${argv[0]}: No such file or directory\n` });
       expect({ exitCode: gated.exitCode, stderr: gated.stderr }, `F30_MISSING_EXECUTABLE_AS_UNGATED: ${argv[0]}`).toEqual({ exitCode: ungated.exitCode, stderr: ungated.stderr });
     }
-  }, watchdogMs(30_000));
+  }, 30_000);
 });
 
 describe("L2 gate lifecycle (#5016 review r2)", () => {
@@ -319,7 +318,7 @@ describe("L2 gate lifecycle (#5016 review r2)", () => {
     await Promise.all([new Response(worker.stdout).text(), new Response(worker.stderr).text(), worker.input(""), worker.exited]);
     await worker.released();
     expect(await descriptorsBackTo(baseline), "F25_DESCRIPTORS_RELEASED").toBe(baseline);
-  }, watchdogMs(30_000));
+  }, 30_000);
 
   test("F26: an abort or a deadline while a silent bubblewrap is given time to exit wins over the gate failure", async () => {
     const f = fixture();
@@ -333,7 +332,7 @@ describe("L2 gate lifecycle (#5016 review r2)", () => {
     patchStatus(() => ({ *childPidSteps() { yield* []; Bun.sleepSync(400); throw new Error("Odysseus lost the status line"); } }));
     const result = await runMaintenanceWorker({ ...command(f, sh("printf ran")), timeoutMs: 200 }).catch(error => error);
     expect(result, `F26_DEADLINE_DURING_SUPERVISOR_WAIT: ${result?.name}`).toMatchObject({ killed: true, exitCode: 137, stdout: "" });
-  }, watchdogMs(60_000));
+  }, 60_000);
 
   test("F27: an abort reason that reads like an unconfirmed cleanup is returned as given and never skips the cleanup", async () => {
     const f = fixture();
@@ -351,7 +350,7 @@ describe("L2 gate lifecycle (#5016 review r2)", () => {
     expect(await descriptorsBackTo(baseline), "F27_DESCRIPTORS_RELEASED").toBe(baseline);
     const next = await runMaintenanceWorker(one);
     expect(next, `F27_RESERVATION_RELEASED: ${next.stderr}`).toMatchObject({ exitCode: 0, stdout: "ran" });
-  }, watchdogMs(60_000));
+  }, 60_000);
 
   test("F28: a stopped launch is frozen and its children enumerated before any kill, on a deadline and on an abort", async () => {
     const f = fixture();
@@ -364,14 +363,14 @@ describe("L2 gate lifecycle (#5016 review r2)", () => {
     setTimeout(() => controller.abort("Penelope recalls the ship"), 300);
     await runMaintenanceWorker({ ...command(f, sh("printf ran")), signal: controller.signal, timeoutMs: 60_000 }).catch(() => undefined);
     expect(aborted[0], `F28_ABORT_FROZEN_BEFORE_KILLED: ${aborted}`).not.toBe("SIGKILL");
-  }, watchdogMs(60_000));
+  }, 60_000);
 
   test("F31: a gate write that fails while bubblewrap lives throws WorkerHostError", async () => {
     const f = fixture();
     patchStatus(real => ({ release() { real.closeWriter(); throw new Error("Odysseus's gate write failed"); } }));
     const rejected = await runMaintenanceWorker({ ...command(f, sh("printf ran")), timeoutMs: 20_000 }).catch(error => error);
     expect(rejected instanceof WorkerHostError, `F31_GATE_WRITE_FAILURE_IS_WORKER_HOST_ERROR: ${rejected?.name}`).toBe(true);
-  }, watchdogMs(30_000));
+  }, 30_000);
 
   test("F32: a timeout Bun's timer clamps to 1 ms stops the launch as main's timer did", async () => {
     const f = fixture();
@@ -379,7 +378,7 @@ describe("L2 gate lifecycle (#5016 review r2)", () => {
     const result = await runMaintenanceWorker({ ...command(f, sh("sleep 20")), timeoutMs: 2 ** 31 });
     expect(result.killed, "F32_CLAMPED_TIMEOUT_KILLS").toBe(true);
     expect(performance.now() - started).toBeLessThan(10_000);
-  }, watchdogMs(30_000));
+  }, 30_000);
 
   test("F33: a wall-clock jump during setup neither kills the launch nor shortens its timeout", async () => {
     const f = fixture();
@@ -390,7 +389,7 @@ describe("L2 gate lifecycle (#5016 review r2)", () => {
     watchSpawn({ after: () => { offset = 10 * 24 * 60 * 60 * 1000; } });
     const result = await runMaintenanceWorker({ ...command(f, sh("printf ran")), timeoutMs: 60_000 });
     expect(result, `F33_MONOTONIC_DEADLINE: ${result.stderr}`).toMatchObject({ exitCode: 0, killed: false, stdout: "ran" });
-  }, watchdogMs(30_000));
+  }, 30_000);
 });
 
 describe("L2 gate (#5016 review r3)", () => {
@@ -413,7 +412,7 @@ describe("L2 gate (#5016 review r3)", () => {
     restoreSpies();
     // The next launch is unaffected.
     expect(await runMaintenanceWorker({ ...command(f, sh("printf ran")), timeoutMs: 20_000 }), "F62_NEXT_LAUNCH_RUNS").toMatchObject({ exitCode: 0, stdout: "ran" });
-  }, watchdogMs(30_000));
+  }, 30_000);
 
   test("F55, F56: a variable name without a NAME=VALUE form, or a command whose first word holds '=', is refused before spawn", async () => {
     const f = fixture();
@@ -425,5 +424,5 @@ describe("L2 gate (#5016 review r3)", () => {
     cleanups.push(() => { if (saved === undefined) delete process.env.BRAIN_UI_WORKER_LIMITS; else process.env.BRAIN_UI_WORKER_LIMITS = saved; });
     const badCommand = await runMaintenanceWorker({ ...command(f, ["/srv/ithaca/oar=ship"]), timeoutMs: 20_000 }).catch(error => error);
     expect(badCommand instanceof WorkerHostError, `F55_COMMAND_WITH_EQUALS_REFUSED: ${badCommand?.name}`).toBe(true);
-  }, watchdogMs(30_000));
+  }, 30_000);
 });

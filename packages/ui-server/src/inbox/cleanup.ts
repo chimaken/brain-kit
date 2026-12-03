@@ -1,5 +1,4 @@
 import type { Database } from "bun:sqlite";
-import type { InboxQueueItem } from "@schlessera/brain-ui-sdk/protocol";
 import { createInboxStore } from "./store.js";
 import { inboxLifecycleWrites } from "./lifecycle-writes.js";
 import { removeStagedArrival } from "../share/staging-fs.js";
@@ -33,7 +32,7 @@ export function createInboxCleanup(db: Database, brainRoot: string, options: { n
     for (const { id } of rows) {
       if (closed || request?.signal?.aborted) { report.cancelled = true; break; }
       request?.assertAuthorized?.();
-      const item = await write<InboxQueueItem | null>("claimCleanup", id, now());
+      const item = await write("claimCleanup", id, now());
       if (!item || item.type !== "cleanup_pending") { report.deferred++; continue; }
       request?.assertAuthorized?.(); request?.signal?.throwIfAborted();
       await request?.onItem?.({ id, state: "running", reason: null });

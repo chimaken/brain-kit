@@ -258,7 +258,12 @@ export function CommandPalette(p: CommandPaletteProps) {
   const mono10: CSSProperties = { flex: "none", font: `500 10px/1 ${font.mono}`, color: color.inkMute };
   const footText: CSSProperties = { font: `400 9.5px/1.4 ${font.mono}`, color: color.inkMute };
 
-  let idx = -1;
+  const groupOffsets: number[] = [];
+  let rowCount = 0;
+  for (const g of src) {
+    groupOffsets.push(rowCount);
+    rowCount += (g.items || []).length;
+  }
 
   return (
     <div ref={root} style={box} role="group" aria-label="Command palette" onKeyDown={onDialogKeyDown}>
@@ -326,6 +331,7 @@ export function CommandPalette(p: CommandPaletteProps) {
       >
         {src.map((g, gi) => {
           const labelId = `${baseId}-g${gi}`;
+          const groupOffset = groupOffsets[gi]!;
           return (
             <div
               key={`${g.label}-${gi}`}
@@ -346,7 +352,7 @@ export function CommandPalette(p: CommandPaletteProps) {
                 {g.label}
               </div>
               {(g.items || []).map((it, ii) => {
-                idx += 1;
+                const idx = groupOffset + ii;
                 const off = Boolean(it.why);
                 const on = idx === sel;
                 // A disabled row is an option in the listbox — it is announced,

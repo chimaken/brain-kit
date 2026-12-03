@@ -66,6 +66,13 @@ export function installGitHooks(
     hooks.push(name);
   }
 
-  Bun.spawnSync(["git", "-C", root, "config", "core.hooksPath", ".githooks"]);
+  const configProc = Bun.spawnSync(["git", "-C", root, "config", "core.hooksPath", ".githooks"]);
+  if (configProc.exitCode !== 0 || configProc.signalCode) {
+    const stderr = configProc.stderr ? new TextDecoder().decode(configProc.stderr).trim() : "";
+    const reason = configProc.signalCode
+      ? `git config core.hooksPath terminated by signal ${configProc.signalCode}`
+      : stderr || `git config core.hooksPath exited with code ${configProc.exitCode ?? "unknown"}`;
+    return { installed: false, hooks, hooksPath: null, skipped: reason };
+  }
   return { installed: true, hooks, hooksPath: ".githooks" };
 }

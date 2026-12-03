@@ -57,7 +57,7 @@ type Work = Pick<ReferenceWorktreeCleanup, "work" | "changedPaths" | "unverified
 type Inventory = ReturnType<ReferenceWorktrees["inventory"]>[number];
 /** What a worktree's host state says is wrong with it. */
 type Kind = "retained" | "unknown" | "cleanup-failed";
-interface Detected { kind: Kind; finding: Finding; item: Inventory }
+export interface Detected { kind: Kind; finding: Finding; item: Inventory }
 interface FindingRow {
   id: string; worktree_id: string; kind: Kind; state: "open" | "dismissed" | "snoozed" | "resolved"; fingerprint: string; fields_json: string;
   first_seen: number; last_seen: number; disposition_fingerprint: string | null; disposition_fields_json: string | null; disposed_at: number | null;
@@ -72,7 +72,7 @@ export const REFERENCE_WORKTREE_REMOVAL_HANDLER = "delete-worktree";
 const PATH_PREFIX = "reference-worktree://";
 const sha1 = (text: string) => createHash("sha1").update(text).digest("hex");
 const isoDay = (at: number) => new Date(at).toISOString().slice(0, 10);
-const factsOf = (row: ReferenceWorktreeRow) => row.cleanup ? JSON.parse(row.cleanup) as ReferenceWorktreeCleanup : null;
+const factsOf = (item: Inventory) => item.view.cleanup;
 
 const TITLES: Record<Kind, string> = {
   "retained": "A released managed worktree still holds unfinished work",
@@ -81,11 +81,11 @@ const TITLES: Record<Kind, string> = {
 };
 
 /** Which finding a worktree's host state is, if any. A live holder, a clean worktree or a removal under way is none. */
-function kindOf({ row, cleanup, holderLive }: Inventory): Kind | null {
+function kindOf({ row, view, cleanup, holderLive }: Inventory): Kind | null {
   // A removal whose outcome is not yet read back is unknown, never gone.
   if (cleanup) return cleanup.state === "failed" || cleanup.state === "interrupted" ? "cleanup-failed" : cleanup.state === "started" ? "unknown" : null;
   if ((row.state !== "released" && row.state !== "expired") || holderLive === true) return null;
-  const facts = factsOf(row);
+  const facts = view.cleanup;
   if (!facts || holderLive === null || facts.owner !== "none" || facts.work === "unknown" || facts.unverifiedPaths !== 0) return "unknown";
   return facts.work === "unpreserved" ? "retained" : null;
 }
@@ -99,7 +99,7 @@ function kindOf({ row, cleanup, holderLive }: Inventory): Kind | null {
  * `fresh` replaces the recorded owner and work with a just-made assessment.
  */
 export function referenceWorktreeCandidate(item: Inventory, kind: Kind, fresh?: Work): Candidate {
-  const { row, cleanup, holderLive } = item, facts = factsOf(row);
+  const { row, cleanup, holderLive } = item, facts = factsOf(item);
   const owner = fresh ? "none" : facts?.owner ?? "unassessed", work = fresh ?? facts;
   return {
     category: REFERENCE_WORKTREE_HYGIENE_CATEGORY, path: `${PATH_PREFIX}${row.id}`, evidence: "", message: TITLES[kind],
@@ -163,7 +163,7 @@ export function createReferenceWorktreeHygiene(options: { db: Database; worktree
    * source. The owner principal reviews it like any other finding.
    */
   function display({ kind, item }: Detected) {
-    const { row, view, cleanup } = item, facts = factsOf(row), visible = view.domain === "public";
+    const { row, view, cleanup } = item, facts = factsOf(item), visible = view.domain === "public";
     const work = typeof facts?.changedPaths === "number" ? `${facts.changedPaths} changed path${facts.changedPaths === 1 ? "" : "s"}` : "work not established";
     const source = visible ? `${view.repository}@${view.revision} ${view.commit.slice(0, 12)}` : "private source";
     const removal = kind === "cleanup-failed"
@@ -186,7 +186,7 @@ export function createReferenceWorktreeHygiene(options: { db: Database; worktree
     return sha1(`${fingerprint}\n${row.root_uuid ?? ""}\n${work?.digest ?? ""}`).slice(0, 32);
   }
   function diff({ item }: Detected) {
-    const { row, view } = item, facts = factsOf(row), visible = view.domain === "public";
+    const { row, view } = item, facts = factsOf(item), visible = view.domain === "public";
     const lines = [`worktree ${row.id}`, visible ? `${view.repository}@${view.revision} ${view.commit}` : "private source",
       `${facts?.changedPaths ?? "unknown"} changed paths since its starting commit`,
       ...(visible ? (facts?.sample ?? []).map(path => `  ${path}`) : [])];
@@ -269,7 +269,7 @@ export function createReferenceWorktreeHygiene(options: { db: Database; worktree
       await worktrees.reassess(current.item.row.id, { remove: false });
       const fresh = (await reconcile()).get(id);
       if (!fresh || fresh.finding.fingerprint !== expected) return { status: "stale", id, reason: "The worktree changed; refresh the finding." };
-      return { status: "preview", id, diff: diff(fresh), previewToken: previewToken(fresh.finding.fingerprint, fresh.item.row, factsOf(fresh.item.row)) };
+      return { status: "preview", id, diff: diff(fresh), previewToken: previewToken(fresh.finding.fingerprint, fresh.item.row, factsOf(fresh.item)) };
     }
     const token = flag("--expect-preview"), core = await options.core();
     // The worktree service checks this against a fresh assessment immediately
@@ -303,7 +303,7 @@ export function createReferenceWorktreeHygiene(options: { db: Database; worktree
     const [finding] = (await options.core()).canonicalFindings([referenceWorktreeCandidate(item, kind)]).values();
     if (finding!.id !== findingId) return { status: "gone" };
     if (finding!.fingerprint !== fingerprint || row.fingerprint !== fingerprint) return { status: "changed" };
-    const facts = factsOf(item.row), principal = resolvePrincipal(db, item.row.principal_id);
+    const facts = factsOf(item), principal = resolvePrincipal(db, item.row.principal_id);
     return { status: "details", details: {
       // A revoked or expired principal reads as removed: its label is not shown after its access ended.
       owner: principal && isUsablePrincipal(principal, now()) ? { label: principal.label, kind: principal.kind === "agent" ? "agent" : "device" } : null,

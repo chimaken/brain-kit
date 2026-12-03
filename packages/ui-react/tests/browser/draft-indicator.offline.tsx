@@ -32,7 +32,7 @@ class FixtureSocket {
   deliver(frame: unknown) { flushSync(() => this.onmessage?.({ data: JSON.stringify(frame) } as MessageEvent)); }
 }
 
-const scenes: { host: HTMLDivElement; renderer: Root; root: BrainUiRoot; disposed: boolean }[] = [];
+const scenes: { host: HTMLDivElement; renderer: Root; root: BrainUiRoot; prefix?: string; disposed: boolean }[] = [];
 let styles: HTMLStyleElement;
 let viewport: { width: number; height: number };
 let themeBefore: string | undefined;
@@ -60,7 +60,20 @@ function restoreOnline() {
   onLine = null;
 }
 afterEach(async () => {
-  for (const s of scenes.splice(0)) if (!s.disposed) { flushSync(() => s.renderer.unmount()); s.root.dispose(); s.host.remove(); }
+  for (const s of scenes.splice(0)) {
+    if (!s.disposed) {
+      flushSync(() => s.renderer.unmount());
+      await s.root.localWork?.restoring();
+      s.root.dispose();
+      s.host.remove();
+    }
+    if (s.prefix) {
+      for (const key of Object.keys(localStorage)) {
+        if (key.startsWith(`${s.prefix}:`)) localStorage.removeItem(key);
+      }
+      sessionStorage.removeItem(`brain-ui:work-tab:root:${s.prefix}`);
+    }
+  }
   vi.unstubAllGlobals();
   restoreOnline();
   document.documentElement.dataset.theme = themeBefore;
@@ -106,7 +119,7 @@ async function mount(fixture: SnapshotHost, options: { width?: number; height?: 
   host.style.cssText = `width:${Math.min(width, 900)}px;background:var(--bk-color-canvas);color:var(--bk-color-ink)`;
   document.body.append(host);
   const renderer = createRoot(host);
-  const scene = { host, renderer, root, disposed: false };
+  const scene = { host, renderer, root, prefix: options.device?.prefix, disposed: false };
   scenes.push(scene);
   flushSync(() => renderer.render(<BrainUiProvider root={root}>
     <Composer send={(msg) => root.connection.send(msg)} />

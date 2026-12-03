@@ -1,8 +1,8 @@
 /** Finding dispositions keep their reads and writes in one worker transaction (#2999). */
 import type { Database } from "bun:sqlite";
-import type { createReferenceWorktreeHygiene } from "./reference-worktree-hygiene.js";
+import type { Detected as DetectedFinding } from "./reference-worktree-hygiene.js";
 
-type Detected = Awaited<ReturnType<ReturnType<typeof createReferenceWorktreeHygiene>["reconcile"]>>;
+type Detected = Map<string, DetectedFinding>;
 interface FindingRow {
   id: string; worktree_id: string; kind: "retained" | "unknown" | "cleanup-failed"; state: "open" | "dismissed" | "snoozed" | "resolved"; fingerprint: string; fields_json: string;
   first_seen: number; last_seen: number; disposition_fingerprint: string | null; disposition_fields_json: string | null; disposed_at: number | null;

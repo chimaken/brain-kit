@@ -1,10 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
-import { readFileSync, readdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { consumerProbe, invocationFixture } from "./helpers/test-invocation-fixture";
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
-function fixture() { const value = invocationFixture(); roots.push(value.root); return value; }
+function fixture(options?: { mutableCompiler?: boolean }) { const value = invocationFixture(undefined, options); roots.push(value.root); return value; }
 async function run(root: string, args = ["owner.ts"], env: NodeJS.ProcessEnv = {}) {
   const child = Bun.spawn([process.execPath, ...args], { cwd: root, env: { ...process.env, ...env }, stdout: "pipe", stderr: "pipe" });
   const [code, out, err] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
@@ -35,6 +36,7 @@ for (const [name, damage] of Object.entries({
   "missing-package": 'replaceRecord(r=>r.build.packages=[]);',
   "missing-compiler": 'replaceRecord(r=>r.build.packages[0].children=[]);',
   "wrong-schema": 'replaceRecord(r=>r.version=2);',
+  "parallel-non-prepared-jobs": 'replaceRecord(r=>r.build.jobs=2);',
   "replaced-receipt": 'const loc=JSON.parse(process.env.BRAIN_TEST_BUILD_AUTHORITY);writeFileSync("/proc/"+loc.ownerPid+"/fd/"+loc.fd,"{}");',
 })) test(`actual helper rebuilds after ${name} authority`, async () => {
   const { root, write } = fixture();
@@ -182,7 +184,7 @@ for (const flag of ["--help", "-h"]) test(`${flag} prints usage without preparin
 });
 
 test("fresh standalone invocations consume effective config alias and installed compiler changes", async () => {
-  const { root, write } = fixture();
+  const { root, write } = fixture({ mutableCompiler: true });
   const { renameSync, symlinkSync, writeFileSync } = await import("node:fs");
   renameSync(join(root, "tsconfig.json"), join(root, "effective.json")); symlinkSync("effective.json", join(root, "tsconfig.json"));
   write("consumer.test.ts", consumerProbe + `import {test} from "bun:test";test("fresh consumer",async()=>{await hook();expect(consume(),"STANDALONE_COMPILER_CHANGE_REACHES_CONSUMER").toBe(Number(process.env.EXPECTED));expect(readFileSync(join(root,"packages/ithaca/dist/index.js"),"utf8").includes("?."),"STANDALONE_ALIAS_REACHES_OUTPUT").toBe(process.env.MODERN==="1");});`);
@@ -199,4 +201,135 @@ test("replacing a checkout at the same pathname revokes the live build receipt",
   const { root, write } = fixture(); roots.push(`${root}.previous`);
   write("probe.ts", consumerProbe + `expect(invocationBuild(root,["ithaca"])).toBeDefined();renameSync(root,root+".previous");cpSync(root+".previous",root,{recursive:true});source(2);await hook();expect(consume(),"REPLACED_CHECKOUT_REBUILDS_CONSUMER").toBe(2);`);
   const result = await run(root); expect(result.code, result.output).toBe(0); expect(receipts(root)).toHaveLength(2);
+});
+
+test("invocationFixture leaves no sibling staging directory inside a custom container under bun test (#5191)", async () => {
+  const container = mkdtempSync(join(tmpdir(), "odysseus-container-5191-"));
+  const testDir = mkdtempSync(join(tmpdir(), "odysseus-runner-5191-"));
+  roots.push(container, testDir);
+  const helper = resolve(import.meta.dir, "helpers/test-invocation-fixture.ts");
+  const testFile = join(testDir, "container-clean.test.ts");
+  writeFileSync(
+    testFile,
+    `import { test } from "bun:test";\nimport { rmSync } from "node:fs";\nimport { invocationFixture } from ${JSON.stringify(helper)};\ntest("creates only its own root in container", () => {\n  const f = invocationFixture(${JSON.stringify(container)});\n  rmSync(f.root, { recursive: true, force: true });\n});\n`,
+  );
+  const child = Bun.spawn([process.execPath, "test", testFile], { stdout: "pipe", stderr: "pipe" });
+  const [code, out, err] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+  expect(code, out + err).toBe(0);
+  expect(readdirSync(container), "CONTAINER_HAS_NO_STRAY_STAGE_DIR").toEqual([]);
+  expect(() => rmdirSync(container), "CONTAINER_RMDIR_SUCCEEDS").not.toThrow();
+});
+
+const nestedProbe = consumerProbe
+  .replaceAll('from "./', 'from "../')
+  .replace("const root=import.meta.dir;", 'const root=join(import.meta.dir,"..");');
+
+test("mixed split-batch full preparation builds once across batches, merges reports, and strips handoff env (#5162)", async () => {
+  const { root, write } = fixture();
+  const body = `import {test,expect} from "bun:test";` + nestedProbe +
+    `test("adopted",async()=>{expect(process.env.BRAIN_TEST_SPLIT_BATCH_BUILD,"SPLIT_HANDOFF_ENV_STRIPPED").toBeUndefined();` +
+    `expect(invocationBuild(root,["ithaca"]),"SPLIT_BATCH_LIVE_AUTHORITY").toBeDefined();` +
+    `await hook();expect(consume(),"SPLIT_BATCH_OUTPUT_CURRENT").toBe(1);});`;
+  // One ordinary test (batch 0) and one Docker-classified test (batch 1) exercise the
+  // exact split-batch coordinator loop in scripts/test.ts without mocking isolation.
+  write("tests/ordinary.test.ts", body);
+  write("tests/browser-determinism-container.test.ts", body);
+  const result = await run(root, [
+    "run", "test", "--internal-full-preparation",
+    "tests/ordinary.test.ts", "tests/browser-determinism-container.test.ts",
+    "--reporter=junit", "--reporter-outfile=tmp/unit-report.xml", "--timings=tmp/unit-timings.json", "--update-timings",
+  ]);
+  expect(result.code, result.output).toBe(0);
+  expect(receipts(root), "SPLIT_BATCH_SINGLE_BUILD").toHaveLength(1);
+  expect(result.output.match(/"event":"build-adopted"/g), "BOTH_BATCHES_ADOPTED").toHaveLength(2);
+  expect(result.output, "NO_SPLIT_HANDOFF_REJECTION").not.toContain('"event":"split-batch-handoff-rejected"');
+  expect(result.output.match(/"disposition":"attested"/g), "BOTH_HOOKS_ATTESTED").toHaveLength(4);
+  const timings = JSON.parse(readFileSync(join(root, "tmp/unit-timings.json"), "utf8")) as { files: Record<string, number> };
+  expect(Object.keys(timings.files).sort(), "MERGED_SPLIT_TIMINGS").toEqual([
+    "tests/browser-determinism-container.test.ts", "tests/ordinary.test.ts",
+  ]);
+  const xml = readFileSync(join(root, "tmp/unit-report.xml"), "utf8");
+  expect(xml).toContain("tests/ordinary.test.ts");
+  expect(xml).toContain("tests/browser-determinism-container.test.ts");
+});
+
+test("generation drift during batch 0 revokes batch 1 handoff and forces batch 1 to rebuild cleanly (#5162)", async () => {
+  const { root, write } = fixture();
+  write("tests/ordinary.test.ts", `import {test,expect} from "bun:test";` + nestedProbe +
+    `test("mutates dist",async()=>{expect(invocationBuild(root,["ithaca"])).toBeDefined();` +
+    `source(2);const c=Bun.spawn([process.execPath,"scripts/clean.ts"],{cwd:root,stdout:"inherit",stderr:"inherit"});expect(await c.exited).toBe(0);});`);
+  write("tests/browser-determinism-container.test.ts", `import {test,expect} from "bun:test";` + nestedProbe +
+    `test("sees fresh rebuild",async()=>{expect(invocationBuild(root,["ithaca"]),"BATCH1_REBUILT_AUTHORITY").toBeDefined();` +
+    `expect(consume(),"BATCH1_REBUILT_AFTER_DRIFT").toBe(2);});`);
+  const result = await run(root, [
+    "run", "test", "--internal-full-preparation",
+    "tests/ordinary.test.ts", "tests/browser-determinism-container.test.ts",
+  ]);
+  expect(result.code, result.output).toBe(0);
+  expect(result.output, "DRIFT_REJECTED_HANDOFF").toContain('"event":"split-batch-handoff-rejected"');
+  expect(receipts(root), "PARENT_BUILD_PLUS_BATCH1_REBUILD").toHaveLength(2);
+});
+
+test("tampered, stale, or replayed split-batch handoff fails closed and rebuilds (#5162)", async () => {
+  const { root, write } = fixture();
+  const { prepareSplitBatchBuild } = await import("../scripts/test-invocation");
+  write("packages/ithaca/dist/index.js", "export const cargo = 0;\n");
+  write("probe.test.ts", `import {test,expect} from "bun:test";` + consumerProbe +
+    `test("rebuilds when handoff invalid",async()=>{expect(process.env.BRAIN_TEST_SPLIT_BATCH_BUILD).toBeUndefined();` +
+    `expect(consume(),"STALE_DIST_NEVER_TRUSTED").toBe(1);});`);
+
+  // 1. Malformed / forged handoff env fails closed and rebuilds.
+  for (const [label, envValue] of [
+    ["malformed-json", "{"],
+    ["wrong-root", JSON.stringify({ version: 1, socket: ".sb-00000000-0000-0000-0000-000000000000.sock", root: "/tmp/other", nonce: "00000000-0000-0000-0000-000000000000", ticket: "00000000-0000-0000-0000-000000000000", ownerPid: process.pid, ownerStart: "1", sha256: "0".repeat(64) })],
+    ["missing-socket", JSON.stringify({ version: 1, socket: ".sb-00000000-0000-0000-0000-000000000000.sock", root, nonce: "00000000-0000-0000-0000-000000000000", ticket: "00000000-0000-0000-0000-000000000000", ownerPid: 99999999, ownerStart: "1", sha256: "0".repeat(64) })],
+  ] as const) {
+    write("packages/ithaca/dist/index.js", "export const cargo = 0;\n");
+    const res = await run(root, ["run", "test", "--internal-full-preparation", "probe.test.ts"], { BRAIN_TEST_SPLIT_BATCH_BUILD: envValue });
+    expect(res.code, `${label}: ${res.output}`).toBe(0);
+    expect(res.output, `REJECTED_${label}`).toContain('"event":"split-batch-handoff-rejected"');
+  }
+
+  // 2. Single-use ticket: first child adopts, second child replaying the exact same ticket fails closed and rebuilds.
+  const beforeReceipts = receipts(root).length;
+  const host = await prepareSplitBatchBuild(root, () => {});
+  try {
+    expect(host.code).toBe(0);
+    expect(host.attested).toBe(true);
+    const ticketEnv = host.issueTicket();
+    const first = await run(root, ["run", "test", "--internal-full-preparation", "probe.test.ts"], ticketEnv);
+    expect(first.code, first.output).toBe(0);
+    expect(first.output, "FIRST_USE_ADOPTED").toContain('"event":"build-adopted"');
+    expect(receipts(root), "NO_EXTRA_BUILD_ON_FIRST_USE").toHaveLength(beforeReceipts + 1);
+
+    // Replaying the exact same ticket must be rejected and trigger a fresh rebuild.
+    const replay = await run(root, ["run", "test", "--internal-full-preparation", "probe.test.ts"], ticketEnv);
+    expect(replay.code, replay.output).toBe(0);
+    expect(replay.output, "REPLAYED_TICKET_REJECTED").toContain('"event":"split-batch-handoff-rejected"');
+    expect(receipts(root), "REPLAY_REBUILDS").toHaveLength(beforeReceipts + 2);
+  } finally {
+    host.dispose();
+  }
+});
+
+test("compiler failure in split-batch parent build exits immediately without starting any batch (#5162)", async () => {
+  const { root, write } = fixture();
+  write("packages/ithaca/src/index.ts", "export const cargo: string = 1;\n");
+  write("tests/ordinary.test.ts", 'import {test} from "bun:test";test("no",()=>console.log("BATCH_STARTED"));');
+  write("tests/browser-determinism-container.test.ts", 'import {test} from "bun:test";test("no",()=>console.log("BATCH_STARTED"));');
+  const result = await run(root, [
+    "run", "test", "--internal-full-preparation",
+    "tests/ordinary.test.ts", "tests/browser-determinism-container.test.ts",
+  ]);
+  expect(result.code, result.output).not.toBe(0);
+  expect(result.output, "NO_BATCH_STARTED_ON_BUILD_FAIL").not.toContain("BATCH_STARTED");
+  expect(result.output, "NO_BATCH_EVENT_ON_BUILD_FAIL").not.toContain('"event":"batch-start"');
+  expect(receipts(root)).toHaveLength(1);
+  expect(receipts(root)[0].success).toBe(false);
+});
+
+test("prepareInvocation rejects --jobs=2 for subset builds (#5178)", async () => {
+  const { root } = fixture();
+  const { prepareInvocation } = await import("../scripts/test-invocation");
+  await expect(prepareInvocation(root, ["ithaca"], () => {}, { jobs: 2 })).rejects.toThrow("--jobs=2 is only permitted for single-workspace prepared builds");
 });

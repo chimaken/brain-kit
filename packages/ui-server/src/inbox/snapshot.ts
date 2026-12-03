@@ -1,6 +1,7 @@
 /** Complete operational backup. Content Markdown and brain.db are never opened. */
 import { isWithin } from "@schlessera/brain-common/internal/safe-path";
 import { Database } from "bun:sqlite";
+import { readSnapshot } from "../db/write-worker.js";
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, constants, existsSync, fsyncSync } from "node:fs";
 import { link, lstat, open, readdir, realpath, rename, rm } from "node:fs/promises";
@@ -51,7 +52,7 @@ function image(db: Database): Buffer {
   // sqlite3_deserialize cannot open WAL images. Normalize only this copy, as
   // documented by https://www.sqlite.org/c3ref/deserialize.html; live WAL stays intact.
   const normalized = (bytes: Buffer) => { bytes[18] = bytes[19] = 1; return bytes; };
-  return db.transaction(() => {
+  return readSnapshot(db, () => {
     const bytes = normalized(db.serialize());
     const journal = journalAttached(db) ? (db.query(`SELECT type, name, tbl_name, sql FROM ${JOURNAL_SCHEMA}.sqlite_schema WHERE name GLOB 'turn_journal_*' AND sql IS NOT NULL ORDER BY rowid`).all() as (SchemaRow & { sql: string })[]).filter(row => !derivedJournalIndex(row)) : [];
     if (!journal.length) return bytes;
@@ -72,7 +73,7 @@ function image(db: Database): Buffer {
       })();
       return normalized(copy.serialize());
     } finally { copy.close(); }
-  })();
+  });
 }
 type SchemaRow = { type: string; name: string; tbl_name: string; sql: string | null };
 /** Exact derived indices only; reused names cannot hide altered schema or triggers. */

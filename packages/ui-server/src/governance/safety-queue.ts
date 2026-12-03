@@ -8,22 +8,47 @@ type PendingSafety = {id:string;occurrenceId:string|null;turnId:string|null;sess
  * `closed`: its end began, so it observes nothing more. `ending`: that end
  * is committing. Display-only, memory-only. */
 type ToolAttributionTracker = {names:Map<string,string|null>;reused:Set<string>;all:boolean;closed:boolean;ending?:boolean};
-const queues=new WeakMap<Database,{generation:bigint;pending:Set<PendingSafety>;bytes:number;failed:boolean;inflight:number;
+/** First cause of a loss only this process holds, kept for the recovery audit. */
+export interface SafetyLossCause {
+  errorClass: string;
+  message: string;
+  site: string;
+  turnId: string | null;
+  at: number;
+  count: number;
+  /** A lost obligation's refusal among the retained losses, never replaced by a later one (#5091). */
+  pinned?: { errorClass: string; message: string; at: number };
+}
+/** Serializable snapshot of connection-local ingestion state passed to the write worker during recovery (#5135). */
+export interface SafetyLocalRecoveryState {
+  failed: boolean;
+  latchRevision: string | null;
+  lostTurns: string[];
+  unscopedLoss: boolean;
+  lossCause: SafetyLossCause | null;
+  pendingTurns: (string | null)[];
+  inflight: number;
+}
+export interface SafetyRecoveryRunner {
+  offloop: boolean;
+  migrate(): Promise<boolean>;
+  recover(options: { trigger?: "boot" | "automatic" | "owner"; actor?: string }, localState: SafetyLocalRecoveryState): Promise<unknown>;
+}
+const queues=new WeakMap<Database,{generation:bigint;lossEpoch:number;brainLossEpoch:number;pending:Set<PendingSafety>;bytes:number;failed:boolean;inflight:number;
 
  /** The safety revision when this process latched in memory; null when unreadable. */
  latchRevision:string|null;
- lostTurns:Set<string>;unscopedLoss:boolean;listeners:Set<()=>void>;recovery:{timer:ReturnType<typeof setTimeout>|null;attempt:number};
+ lostTurns:Set<string>;lostTurnEpochs:Map<string,number>;unscopedLoss:boolean;listeners:Set<(sessionId?:string|null)=>void>;
+ recovery:{timer:ReturnType<typeof setTimeout>|null;attempt:number;inFlight:boolean;reschedule:boolean;run?:SafetyRecoveryRunner};
  /** First cause of a loss only this process holds, kept for the recovery audit. */
- lossCause:{errorClass:string;message:string;site:string;turnId:string|null;at:number;count:number;
-  /** A lost obligation's refusal among the retained losses, never replaced by a later one (#5091). */
-  pinned?:{errorClass:string;message:string;at:number}}|null;
+ lossCause:SafetyLossCause|null;
  /** Each turn's tool-result records under way; its collection's end waits for them. */
  recording:Map<string,Set<Promise<void>>>;
  /** Each open turn's tool-name tracker (#4513); its end writes it once. */
  attribution:Map<string,ToolAttributionTracker>}>();
 export function safetyQueue(db:Database){
  let queue=queues.get(db);
- if(!queue){queue={generation:0n,pending:new Set(),bytes:0,failed:false,inflight:0,latchRevision:null,lostTurns:new Set(),unscopedLoss:false,listeners:new Set(),recovery:{timer:null,attempt:0},lossCause:null,recording:new Map(),attribution:new Map()};queues.set(db,queue);}
+ if(!queue){queue={generation:0n,lossEpoch:0,brainLossEpoch:0,pending:new Set(),bytes:0,failed:false,inflight:0,latchRevision:null,lostTurns:new Set(),lostTurnEpochs:new Map(),unscopedLoss:false,listeners:new Set(),recovery:{timer:null,attempt:0,inFlight:false,reschedule:false},lossCause:null,recording:new Map(),attribution:new Map()};queues.set(db,queue);}
  return queue;
 }
 
@@ -33,10 +58,10 @@ export function safetyReadVersion(db:Database):string {
  const external=db.query("PRAGMA data_version").get() as {data_version:number};
  return JSON.stringify([row.revision,row.changes,external.data_version,db.inTransaction,safetyQueue(db).generation.toString()]);
 }
-export function notifySafetyChanged(db:Database):void {
+export function notifySafetyChanged(db:Database,sessionId?:string|null):void {
  safetyQueue(db).generation++;
  for(const listener of [...safetyQueue(db).listeners]) {
-  try { listener(); } catch { /* The synchronous dispatch read still fails closed. */ }
+  try { listener(sessionId); } catch { /* The synchronous dispatch read still fails closed. */ }
  }
 }
 
@@ -46,10 +71,15 @@ export function notifySafetyChanged(db:Database):void {
  * until automatic recovery commits conservative gaps for every affected epoch. */
 export function retainSafetyLoss(db:Database,turnId:string|null,brainWide=false):void {
  const queue=safetyQueue(db),was=queue.failed;
- if(turnId===null||(!queue.lostTurns.has(turnId)&&queue.lostTurns.size>=4096)){queue.unscopedLoss=true;queue.failed=true;}
- else queue.lostTurns.add(turnId);
- if(brainWide)queue.failed=true;
+ const epoch=++queue.lossEpoch;
+ if(turnId===null||(!queue.lostTurns.has(turnId)&&queue.lostTurns.size>=4096)){queue.unscopedLoss=true;queue.failed=true;queue.brainLossEpoch=epoch;}
+ else{queue.lostTurns.add(turnId);queue.lostTurnEpochs.set(turnId,epoch);}
+ if(brainWide){queue.failed=true;queue.brainLossEpoch=epoch;}
  // Unreadable: recovery then treats every open producer as predating it.
  if(queue.failed&&!was){try{queue.latchRevision=(db.query("SELECT revision FROM safety_meta WHERE singleton=1").get() as {revision:string}|null)?.revision??null;}catch{queue.latchRevision=null;}}
- notifySafetyChanged(db);
+ let sessionId:string|undefined;
+ if(!queue.failed&&!queue.unscopedLoss&&turnId!==null){
+  try{sessionId=(db.query("SELECT session_id FROM safety_collections WHERE turn_id=?").get(turnId) as {session_id:string|null}|null)?.session_id??undefined;}catch{sessionId=undefined;}
+ }
+ notifySafetyChanged(db,sessionId);
 }

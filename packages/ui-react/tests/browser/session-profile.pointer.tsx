@@ -25,6 +25,7 @@ const viewport = { width: innerWidth, height: innerHeight };
 afterEach(async () => {
   if (renderer) flushSync(() => renderer!.unmount());
   renderer = undefined; ui?.dispose(); ui = undefined; vi.unstubAllGlobals(); host?.remove(); host = undefined;
+  localStorage.removeItem("brain-ui:notice-client");
   if (originalTheme === undefined) delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = originalTheme;
   await page.viewport(viewport.width, viewport.height);

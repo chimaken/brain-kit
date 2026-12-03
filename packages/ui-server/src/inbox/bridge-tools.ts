@@ -1,5 +1,6 @@
 /** Concrete bridge over the same intake/store/resolver used by the UI. */
 import type { Database } from "bun:sqlite";
+import { readSnapshot } from "../db/write-worker.js";
 import type { BackendBridge } from "@schlessera/brain-ui-sdk/server";
 import { INBOX_ADD_INPUT_SCHEMA, INBOX_GET_INPUT_SCHEMA, INBOX_LIST_INPUT_SCHEMA, RESOLVE_ACTION_INPUT_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { V1ResolutionEffect } from "@schlessera/brain-ui-sdk/protocol";
@@ -78,17 +79,17 @@ export function createInboxBridgeTools(db: Database, intake: InboxIntake, resolv
       return {
         inboxList: async input => {
           const parsed = INBOX_LIST_INPUT_SCHEMA.parse(input);
-          return db.transaction(() => {
+          return readSnapshot(db, () => {
             authorizeRead("inbox_list");
             const scoped = scope(parsed.threadId), snapshot = store.snapshot();
             const items = store.orderedItems().map(row => row.item)
               .filter(item => item.queue === parsed.view && (!scoped || item.threadId === scoped)).slice(0, parsed.limit);
             return { items, threads: snapshot.threads.filter(thread => items.some(item => item.threadId === thread.id)) };
-          })();
+          });
         },
         inboxGet: async input => {
           const parsed = INBOX_GET_INPUT_SCHEMA.parse(input);
-          return db.transaction(() => {
+          return readSnapshot(db, () => {
             authorizeRead("inbox_get");
             const item = store.getItem(parsed.itemId);
             if (!item) throw new Error("Inbox item is unavailable");
@@ -96,7 +97,7 @@ export function createInboxBridgeTools(db: Database, intake: InboxIntake, resolv
             const thread = store.getThread(item.threadId);
             if (!thread) throw new Error("Inbox thread is unavailable");
             return { item, thread };
-          })();
+          });
         },
         inboxAdd: async input => {
           const parsed = INBOX_ADD_INPUT_SCHEMA.parse(input), principal = authorize();

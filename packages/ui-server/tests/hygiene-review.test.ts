@@ -1,7 +1,10 @@
-import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { afterAll, afterEach, expect, test } from "bun:test";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
+import { runCliInProcess } from "../../core/tests/cli-in-process-runner";
+import { until } from "../../../tests/helpers/until";
+import type { BrainClient } from "../src/brain/client.js";
 import { createUiDb } from "../src/db/client.js";
 import { createPrincipal, revokePrincipal } from "../src/db/principals.js";
 import { createNativeAppFixture } from "./helpers/native-app-fixture.js";
@@ -21,25 +24,79 @@ import { completeJsonLines } from "./helpers/json-lines.js";
 
 const { createFixtureBrainClient: createBrainClient } = installNativeBrainClientFixtures();
 
+// Serialize overlapping in-process CLI calls (from Promise.all concurrency tests)
+// because runCliInProcess swaps process-wide console/env descriptors per call (#5170).
+let inProcessQueue: Promise<unknown> = Promise.resolve();
+function runSerializedInProcess(root: string, args: string[]) {
+  const next = inProcessQueue.then(() =>
+    runCliInProcess(root, args, { HOME: root, BRAIN_ROOT: root, GIT_CONFIG_NOSYSTEM: "1" })
+  );
+  inProcessQueue = next.then(() => undefined, () => undefined);
+  return next;
+}
+
+const processBefore = { log: console.log, error: console.error, brainRoot: process.env.BRAIN_ROOT };
+afterAll(() => {
+  expect({ log: console.log, error: console.error, brainRoot: process.env.BRAIN_ROOT }, "IN_PROCESS_CLI_RESTORES_THE_PROCESS").toEqual(processBefore);
+});
+
+const VALID_CONFIG_JSON = JSON.stringify({ taxonomy: { types: { note: { dir: "journeys", orphanExempt: true, staleDays: 10000 } } } }) + "\n";
+
+function createInProcessHygieneClient(root: string): BrainClient {
+  return {
+    async hygiene(args: readonly string[], opts?: { signal?: AbortSignal }) {
+      if (opts?.signal?.aborted) throw opts.signal.reason ?? new DOMException("Aborted", "AbortError");
+      const fullArgs = ["hygiene", "--json", ...args];
+      appendFileSync(join(root, "argv.jsonl"), JSON.stringify(fullArgs) + "\n");
+      const mode = existsSync(join(root, "fault.txt")) ? readFileSync(join(root, "fault.txt"), "utf8") : "";
+      if (fullArgs.includes("resolve") && !fullArgs.includes("--dry-run") && mode) {
+        const id = fullArgs.at(-1)!;
+        return {
+          status: mode,
+          id,
+          code: mode === "check_failed" ? "fixture-post-check" : undefined,
+          reason: mode === "refused" ? "fixture-refusal" : undefined,
+        };
+      }
+      const result = await runSerializedInProcess(root, fullArgs);
+      if (result.code !== 0 && result.code !== 1) {
+        throw new Error(`brain hygiene failed (exit ${result.code}): ${result.stderr}`);
+      }
+      let parsed: unknown;
+      try { parsed = JSON.parse(result.stdout); } catch {
+        throw new Error(`brain hygiene returned unreadable output (exit ${result.code}): ${result.stderr}`);
+      }
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error(`brain hygiene failed (exit ${result.code}): ${result.stderr}`);
+      }
+      return parsed;
+    },
+  } as unknown as BrainClient;
+}
+
 const clean: Array<() => void | Promise<void>> = [];
 afterEach(async () => { for (const fn of clean.splice(0).reverse()) await fn(); });
-function setup(body = "Odysseus sees [[Eumaeus hut]].", missingTitle = false) {
+function setup(body = "Odysseus sees [[Eumaeus hut]].", missingTitle = false, options: { subprocess?: boolean } = {}) {
   const directory = mkdtempSync(join(tmpdir(), "brain-hygiene-review-"));
   clean.push(() => rmSync(directory, { force: true, recursive: true }));
   const root = join(directory, "brain"); mkdirSync(root);
-  mkdirSync(join(root, "scripts")); mkdirSync(join(root, "journeys"));
-  // Every workspace dependency except .bin: brainCliCommand prefers
-  // node_modules/.bin/brain, which exists only in a built-then-installed
-  // workspace, so linking the whole tree made this suite run the real CLI
-  // instead of its fixture depending on build state (#1536).
-  const workspaceModules = resolve(import.meta.dir, "../../../node_modules");
-  mkdirSync(join(root, "node_modules"));
-  for (const entry of readdirSync(workspaceModules)) {
-    if (entry !== ".bin") symlinkSync(join(workspaceModules, entry), join(root, "node_modules", entry));
+  mkdirSync(join(root, "journeys"));
+  if (options.subprocess) {
+    mkdirSync(join(root, "scripts"));
+    // Every workspace dependency except .bin: brainCliCommand prefers
+    // node_modules/.bin/brain, which exists only in a built-then-installed
+    // workspace, so linking the whole tree made this suite run the real CLI
+    // instead of its fixture depending on build state (#1536).
+    const workspaceModules = resolve(import.meta.dir, "../../../node_modules");
+    mkdirSync(join(root, "node_modules"));
+    for (const entry of readdirSync(workspaceModules)) {
+      if (entry !== ".bin") symlinkSync(join(workspaceModules, entry), join(root, "node_modules", entry));
+    }
+    writeFileSync(join(root, "scripts/brain-cli.ts"), `import ${JSON.stringify(resolve(import.meta.dir, "fixtures/hygiene-cli.ts"))};\n`);
   }
-  writeFileSync(join(root, "scripts/brain-cli.ts"), `import ${JSON.stringify(resolve(import.meta.dir, "fixtures/hygiene-cli.ts"))};\n`);
-  // Minimal supported config, no providers or module inference.
-  writeFileSync(join(root, "brain.config.ts"), 'export default { taxonomy: { types: { note: { dir: "journeys", orphanExempt: true, staleDays: 10000 } } } };\n');
+  // Minimal supported config as JSON so in-process reloads reflect on-disk edits
+  // without ESM module-cache retention (#5170).
+  writeFileSync(join(root, "brain.config.json"), VALID_CONFIG_JSON);
   writeFileSync(join(root, "journeys/return-to-ithaca.md"), `---\n${missingTitle ? "" : "title: Return to Ithaca\n"}type: note\ncreated: 2026-07-12\nupdated: 2026-07-12\ntags: [voyage]\n---\n${body}\n`);
   utimesSync(join(root, "journeys/return-to-ithaca.md"), new Date("2026-07-12T12:00:00Z"), new Date("2026-07-12T12:00:00Z"));
   if (body === "Odysseus sees [[Eumaeus hut]].") {
@@ -49,7 +106,7 @@ function setup(body = "Odysseus sees [[Eumaeus hut]].", missingTitle = false) {
   }
   const db = createUiDb(join(root, "../ui.sqlite")); clean.push(() => db.close());
   const principal = createPrincipal(db, { authMethod: "password", label: "Odysseus", ttlSeconds: 86400 });
-  const brain = createBrainClient({ brainPath: root, exec: {} });
+  const brain = options.subprocess ? createBrainClient({ brainPath: root, exec: {} }) : createInProcessHygieneClient(root);
   const review = createHygieneReview(db, { brain });
   const store = createInboxStore(db);
   const argv = () => completeJsonLines<string[]>(join(root, "argv.jsonl"));
@@ -181,8 +238,8 @@ test("failed or unauthorized Resume preserves the retirement; configuration reco
   const failing = createHygieneReview(f.db, { brain: { ...f.brain, hygiene: async () => { throw new Error("CLI unavailable"); } } });
   await expect(failing.command(f.principal.id, "resume")).rejects.toThrow("CLI unavailable");
   expect(f.review.read()).toEqual(retired); expect(pending(f)).toHaveLength(0);
-  const config = join(f.root, "brain.config.ts"), before = readFileSync(config, "utf8");
-  writeFileSync(config, 'throw new Error("unknown schemaa");\n');
+  const config = join(f.root, "brain.config.json"), before = readFileSync(config, "utf8");
+  writeFileSync(config, '{"unknown":"schemaa"}\n');
   const blocked = await f.review.command(f.principal.id, "resume");
   expect(blocked.review.status).toBe("blocked");
   expect(blocked.review.pauseReason).toEqual(retired.review.pauseReason);
@@ -311,7 +368,7 @@ test("two connections confirm one real CLI repair, next appears once and replay 
   for (const ws of sockets) stream.handleSubscribe(ws, { type: "inbox_subscribe", view: "actions" }, auth as never);
   await Promise.all(sockets.map(ws => stream.handleDecision!(ws, request(item), auth as never)));
   // Async concrete method is structurally typed as void for existing embedded streams.
-  for (let i = 0; i < 500 && f.store.getItem(item.id)?.status !== "resolved"; i++) await Bun.sleep(10);
+  await until(() => f.store.getItem(item.id)?.status === "resolved", "hygiene review decision to resolve");
   stream.pump();
   expect(f.applies()).toHaveLength(1); expect(f.store.getItem(item.id)?.status).toBe("resolved");
   expect(pending(f)).toHaveLength(1);
@@ -359,10 +416,10 @@ test("Later uses exactly the same server-derived due time in the Action and hygi
 
 test("configuration blocker and empty backlog return counts without any Action", async () => {
   const f = setup("Odysseus returned.");
-  writeFileSync(join(f.root, "brain.config.ts"), 'throw new Error("unknown schemaa");\n');
+  writeFileSync(join(f.root, "brain.config.json"), '{"unknown":"schemaa"}\n');
   const blocked = await f.review.command(f.principal.id, "start");
   expect(blocked.review.status).toBe("blocked"); expect(blocked.review.blocker?.kind).toBe("configuration"); expect(f.store.snapshot().items).toHaveLength(0);
-  writeFileSync(join(f.root, "brain.config.ts"), 'export default { taxonomy: { types: { note: { dir: "journeys", orphanExempt: true, staleDays: 10000 } } } };\n');
+  writeFileSync(join(f.root, "brain.config.json"), VALID_CONFIG_JSON);
   const empty = await f.review.command(f.principal.id, "start");
   expect(empty.review.status).toBe("complete"); expect(empty.review.counts?.eligibleRemaining).toBe(0); expect(empty.action).toBeNull();
 });
@@ -392,12 +449,12 @@ test("HTTP review and preview reject extra authority/input fields and expose the
 });
 
 test("killed process after content write recovers with check and never runs resolve twice", async () => {
-  const f = setup(), item = (await f.review.command(f.principal.id, "start")).action!, ready = join(f.root, "written.flag");
+  const f = setup(undefined, false, { subprocess: true }), item = (await f.review.command(f.principal.id, "start")).action!, ready = join(f.root, "written.flag");
   const native = createNativeAppFixture(f.root); clean.push(native.close);
   const child = Bun.spawn([process.execPath, resolve(import.meta.dir, "fixtures/hygiene-review-worker.ts"), f.root, f.principal.id, item.id, ready, JSON.stringify(native.nativeBrain)], { stdout: "pipe", stderr: "pipe" });
   clean.push(async () => { child.kill(); await child.exited; });
   const errors = new Response(child.stderr).text();
-  for (let i = 0; i < 1000 && !existsSync(ready) && child.exitCode === null; i++) await Bun.sleep(10);
+  await until(() => existsSync(ready) || child.exitCode !== null, "repair crash point or worker exit", 10_000).catch(() => {});
   expect(existsSync(ready), child.exitCode !== null ? await errors : "repair crash point not reached").toBe(true);
   expect(f.applies()).toHaveLength(1);
   const written = readFileSync(join(f.root, item.hygiene!.finding.path as string), "utf8");
@@ -468,7 +525,7 @@ test("due hygiene snoozes cannot create a second pending review card through the
 });
 
 test("createApp mounts authenticated review operations and invokes no backend through start, pause or resume", async () => {
-  const f = setup();
+  const f = setup(undefined, false, { subprocess: true });
   const { createFixtureApp: createApp } = await import("./helpers/native-app-fixture.js");
   const { resolveServerConfig } = await import("../src/config/env.js");
   const { createStaticBackendRegistry } = await import("../src/agent/backend.js");
@@ -578,7 +635,7 @@ test("refresh of a gone finding or unavailable checks stays pending without clai
   const before = readFileSync(path, "utf8"), logs = logBytes(f.root);
   const gone = await f.review.command(f.principal.id, "refresh");
   expect(gone.action?.id).toBe(old.id); expect(gone.action?.hygiene?.outcome).toMatchObject({ status: "stale", reason: "finding-not-detected" });
-  writeFileSync(join(f.root, "brain.config.ts"), 'throw new Error("unknown schemaa");\n');
+  writeFileSync(join(f.root, "brain.config.json"), '{"unknown":"schemaa"}\n');
   const blocked = await f.review.command(f.principal.id, "refresh");
   expect(blocked.action?.id).toBe(old.id); expect(blocked.action?.hygiene?.outcome?.status).toBe("refused");
   expect(blocked.review).toMatchObject({ position: 1, fixed: 0, dismissed: 0, snoozed: 0 });

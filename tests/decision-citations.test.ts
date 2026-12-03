@@ -9,7 +9,9 @@
 // `experiments/decision-citations.test.ts`, which the experiment tier runs
 // before every publish. The convention is in `docs/decisions/README.md`.
 
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "path";
 import {
   checkRecords,
@@ -442,5 +444,138 @@ describe("parseCitations", () => {
   test("does not take a span joined by anything but a comma for an anchor", () => {
     const [citation] = parseCitations("x.md", "`enforcementHook` in `src/hooks.ts:2`");
     expect(citation.anchor).toBeUndefined();
+  });
+});
+
+describe("--write mechanical drift shifting (#5158)", () => {
+  const tempDirs: string[] = [];
+  afterEach(() => {
+    for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("rewriteRecords shifts uniquely anchored ranges by exact delta and skips exceptions, multi-match, and non-drifted", async () => {
+    const mod = await import("../scripts/check-citations.ts") as Record<string, unknown>;
+    expect(typeof mod.rewriteRecords, "REWRITE_RECORDS_EXPORTED").toBe("function");
+    const rewriteRecords = mod.rewriteRecords as (
+      records: { doc: string; body: string }[],
+      tree: Tree,
+      exceptions: Record<string, string | { reason: string; occurrences: number }>
+    ) => {
+      records: { doc: string; body: string }[];
+      rewrites: Array<{ doc: string; line: number; anchor: string; file: string; before: string; after: string }>;
+      reportsAfter: ReturnType<typeof checkRecords>;
+    };
+
+    const shiftedSource = [
+      "// header",
+      "// line 2 added",
+      "// line 3 added",
+      "// line 4 added",
+      "export function enforcementHook() {",
+      '  return "ask";',
+      "}",
+      "",
+      "export function mutatingHook() {}",
+      "const duplicateAnchor = 1;",
+      "const duplicateAnchor = 2;",
+    ].join("\n");
+
+    const doc = [
+      "Unique range: (`enforcementHook`, `src/hooks.ts:2-4`).",
+      "Unique continuation: (`mutatingHook`, `:6`).",
+      "Ambiguous: (`duplicateAnchor`, `src/hooks.ts:1`).",
+      "Excepted: (`enforcementHook`, `src/hooks.ts:2`).",
+      "Already anchored: (`enforcementHook`, `src/hooks.ts:5`).",
+    ].join("\n");
+
+    const result = rewriteRecords(
+      [{ doc: "docs/decisions/x.md", body: doc }],
+      tree({ "src/hooks.ts": shiftedSource }),
+      { "docs/decisions/x.md|src/hooks.ts:2": "pinned historical exception" }
+    );
+
+    expect(result.rewrites, "ONLY_UNIQUELY_ANCHORED_NON_EXCEPTED_DRIFT_REWRITTEN").toEqual([
+      {
+        doc: "docs/decisions/x.md",
+        line: 1,
+        anchor: "enforcementHook",
+        file: "src/hooks.ts",
+        before: "src/hooks.ts:2-4",
+        after: "src/hooks.ts:5-7",
+      },
+      {
+        doc: "docs/decisions/x.md",
+        line: 2,
+        anchor: "mutatingHook",
+        file: "src/hooks.ts",
+        before: ":6",
+        after: ":9",
+      },
+    ]);
+
+    expect(result.records[0]!.body).toBe(
+      [
+        "Unique range: (`enforcementHook`, `src/hooks.ts:5-7`).",
+        "Unique continuation: (`mutatingHook`, `:9`).",
+        "Ambiguous: (`duplicateAnchor`, `src/hooks.ts:1`).",
+        "Excepted: (`enforcementHook`, `src/hooks.ts:2`).",
+        "Already anchored: (`enforcementHook`, `src/hooks.ts:5`).",
+      ].join("\n")
+    );
+  });
+
+  test("CLI --write shifts drifted files on disk, prints review summary, and exits 0 only when no failures remain", () => {
+    const dir = mkdtempSync(join(tmpdir(), "brain-citations-write-"));
+    tempDirs.push(dir);
+    mkdirSync(join(dir, "docs/decisions"), { recursive: true });
+    mkdirSync(join(dir, "src"), { recursive: true });
+    writeFileSync(
+      join(dir, "src/voyage.ts"),
+      ["// 1", "// 2", "// 3", "export function sailHome() {", "  return 'Ithaca';", "}"].join("\n") + "\n"
+    );
+    const docPath = join(dir, "docs/decisions/voyage.md");
+    writeFileSync(docPath, "See (`sailHome`, `src/voyage.ts:1-3`).\n");
+
+    const init = Bun.spawnSync(["git", "init", "--quiet"], { cwd: dir });
+    expect(init.exitCode).toBe(0);
+
+    // Without --write: strictly read-only, exits 1 because drifted.
+    const dryRun = Bun.spawnSync([process.execPath, join(ROOT, "scripts/check-citations.ts"), "--root", dir], {
+      cwd: ROOT,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(dryRun.exitCode, "READ_ONLY_EXITS_1_ON_DRIFT").toBe(1);
+    expect(readFileSync(docPath, "utf8"), "READ_ONLY_NEVER_MODIFIES_DOC").toBe(
+      "See (`sailHome`, `src/voyage.ts:1-3`).\n"
+    );
+
+    // With --write: rewrites uniquely anchored range, prints review list, exits 0.
+    const writeRun = Bun.spawnSync(
+      [process.execPath, join(ROOT, "scripts/check-citations.ts"), "--write", "--root", dir],
+      { cwd: ROOT, stdout: "pipe", stderr: "pipe" }
+    );
+    const out = writeRun.stdout.toString();
+    expect(writeRun.exitCode, `WRITE_MODE_EXITS_0: ${out} ${writeRun.stderr.toString()}`).toBe(0);
+    expect(readFileSync(docPath, "utf8")).toBe("See (`sailHome`, `src/voyage.ts:4-6`).\n");
+    expect(out).toContain("docs/decisions/voyage.md:1");
+    expect(out).toContain("src/voyage.ts:1-3");
+    expect(out).toContain("src/voyage.ts:4-6");
+    expect(out).toContain("review");
+
+    // Add an ambiguous citation and verify --write exits non-zero when unrewritten failures remain.
+    writeFileSync(
+      join(dir, "src/voyage.ts"),
+      ["// 1", "export function sailHome() {}", "export function sailHome() {}"].join("\n") + "\n"
+    );
+    writeFileSync(docPath, "See (`sailHome`, `src/voyage.ts:1`).\n");
+    const ambigRun = Bun.spawnSync(
+      [process.execPath, join(ROOT, "scripts/check-citations.ts"), "--write", "--root", dir],
+      { cwd: ROOT, stdout: "pipe", stderr: "pipe" }
+    );
+    expect(ambigRun.exitCode, "AMBIGUOUS_REMAINING_EXITS_1").toBe(1);
+    expect(readFileSync(docPath, "utf8"), "AMBIGUOUS_NOT_MODIFIED").toBe(
+      "See (`sailHome`, `src/voyage.ts:1`).\n"
+    );
   });
 });

@@ -22,8 +22,13 @@ export function premise() {
   return mode;
 }
 
-export async function mount(ctx: TestContext, width: number, request: (url: string, init?: RequestInit) => Promise<Response>) {
-  premise();
+export async function mount(
+  ctx: TestContext,
+  width: number,
+  request: (url: string, init?: RequestInit) => Promise<Response>,
+  options: { checkPointerPremise?: boolean } = {},
+) {
+  if (options.checkPointerPremise !== false) premise();
   const viewport = { width: innerWidth, height: innerHeight };
   const theme = document.documentElement.dataset.theme;
   const outer = await commands.formViewport(width, 800);

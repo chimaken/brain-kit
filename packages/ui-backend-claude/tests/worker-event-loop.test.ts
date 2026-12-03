@@ -234,3 +234,62 @@ test("Claude resolves one SDK environment per turn while XDG planning receives n
     expect(builds, "TURN_ENVIRONMENT_RESOLVED_ONCE_PER_TURN").toBe(2);
   } finally { prepare.mockRestore(); probe.mockRestore(); f.cleanup(); }
 });
+
+test("stopping a Claude turn worker uses killAsync instead of blocking kill() on abort, SDK kill, and workerStarted failure (#5140)", async () => {
+  const { PassThrough, Writable } = await import("node:stream");
+  const f = fixture();
+  const clock = ticker();
+  const probe = spyOn(internal, "requireWorkerHostAsync").mockResolvedValue({ ok: true });
+  const sandbox = { brain: f.brain, restricted: false, areas: [], scratchAliasesRemoved: [], home: { mode: "xdg" as const } };
+  let syncKills = 0;
+  const asyncKills: string[] = [];
+  let pendingKillTicks = 0;
+  let exitWorker!: (code: number) => void;
+  const launch = spyOn(internal, "launchAgentWorkerAsync").mockImplementation(async () => {
+    const stdout = new PassThrough(), stderr = new PassThrough();
+    const stdin = new Writable({ write(_c, _e, cb) { cb(); } });
+    const exited = new Promise<number>(resolve => { exitWorker = resolve; });
+    return {
+      stdin, stdout, stderr, exited,
+      state: { root: f.root, closeAsync: async () => {} },
+      freeze: () => true,
+      resume: () => true,
+      kill: () => { syncKills++; stdout.end(); stderr.end(); exitWorker(137); },
+      killAsync: async (sig: NodeJS.Signals = "SIGTERM") => {
+        asyncKills.push(sig);
+        const before = clock.ticks();
+        await Bun.sleep(40);
+        pendingKillTicks += clock.ticks() - before;
+        stdout.end(); stderr.end();
+        exitWorker(137);
+      },
+      limitReport: () => ({ hits: [], fatal: false }),
+      released: async () => {},
+    } as never;
+  });
+  try {
+    // 1. Deferred abort / SDK kill path (worker-spawn.ts:230 + deferred-worker-spawn.ts:30,33).
+    const turnAbort = new AbortController();
+    const spawner = createWorkerSpawn(f.brain, {}, turnAbort.signal, undefined, sandbox, undefined, undefined, {});
+    const child = spawner.spawn({ command: "/bin/sh", args: ["-c", "sleep 10"], env: { CLAUDE_CONFIG_DIR: f.config, HOME: f.home },
+      signal: new AbortController().signal } as never);
+    // Wait for deferred launch to settle before killing so child?.kill delegates into worker-spawn.ts.
+    await Bun.sleep(25);
+    child.kill("SIGKILL");
+    await spawner.finish();
+    expect(syncKills, "CLAUDE_WORKER_SPAWN_NEVER_CALLS_SYNC_KILL").toBe(0);
+    expect(asyncKills, "CLAUDE_WORKER_SPAWN_USES_KILL_ASYNC").toEqual(["SIGKILL"]);
+    expect(pendingKillTicks, "CLAUDE_KILL_ASYNC_LEAVES_EVENT_LOOP_FREE").toBeGreaterThan(0);
+
+    // 2. Throwing workerStarted callback (worker-spawn.ts:306).
+    asyncKills.length = 0;
+    const spawner2 = createWorkerSpawn(f.brain, {}, new AbortController().signal, undefined, sandbox, undefined, undefined, {}, undefined,
+      () => { throw new Error("Odysseus workerStarted refused"); });
+    const child2 = spawner2.spawn({ command: "/bin/sh", args: ["-c", "sleep 10"], env: { CLAUDE_CONFIG_DIR: f.config, HOME: f.home },
+      signal: new AbortController().signal } as never);
+    child2.on("error", () => {});
+    await spawner2.finish().catch(() => {});
+    expect(syncKills, "CLAUDE_WORKER_STARTED_FAILURE_NEVER_CALLS_SYNC_KILL").toBe(0);
+    expect(asyncKills, "CLAUDE_WORKER_STARTED_FAILURE_USES_KILL_ASYNC").toEqual(["SIGKILL"]);
+  } finally { launch.mockRestore(); probe.mockRestore(); clock.stop(); f.cleanup(); }
+});

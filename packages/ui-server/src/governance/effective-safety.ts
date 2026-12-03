@@ -1,6 +1,7 @@
 /** One live read for enforcement; ordinary governance remains turn-bound. */
 import { sameAuthority, type AdmissionSafety } from "@schlessera/brain-ui-sdk/internal";
-import { Database } from "bun:sqlite";
+import type { Database } from "bun:sqlite";
+import { readSnapshot } from "../db/write-worker.js";
 import type { GovernanceWrites } from "./event-writes.js";
 import { safetyEvidenceSequence, safetyProjection, safetyScopeTurns } from "./safety-store.js";
 import { safetyQueue, safetyReadVersion } from "./safety-queue.js";
@@ -91,7 +92,7 @@ export function createEffectiveSafety(db: Database, options: {
         }
         return {...value,recordingAvailable};
       };
-      return db.inTransaction ? snapshot() : Database.prototype.transaction.call(db,snapshot).deferred() as ReturnType<AdmissionSafety["read"]>;
+      return readSnapshot(db, snapshot);
     },
     *pendingRecording(before, signal = options.signal, excludedPending) {
       if (signal?.aborted) return;

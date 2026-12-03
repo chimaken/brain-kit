@@ -11,7 +11,6 @@ import { STORAGE_EVENT_EVIDENCE_LIMIT, STORAGE_EVENT_LIMITS, readStorageEvents, 
 import { createStorageCoordinator } from "../src/storage/coordinator.js";
 import { createStorageMaintenance } from "../src/storage/maintenance.js";
 import { httpContractApp } from "./helpers/http-contract-app.js";
-import { watchdogMs } from "../../../scripts/test-deadlines.ts";
 
 const cleanup: Array<() => void | Promise<void>> = [];
 afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close(); });
@@ -494,7 +493,7 @@ test("every buffered event time is its first real evidence across interleaved in
     expect(events.map(event => [event.kind, event.phase, (event.at - start) / 1000, ...(event.kind === "refusal" ? [names.get(event.target)] : [])]), `STORAGE_EVENTS_FIRST_EVIDENCE ${row.name}`).toEqual(row.expected);
   }
   console.log("STORAGE_EVENTS_FIRST_EVIDENCE_MS", Math.round(performance.now() - began));
-}, watchdogMs(120_000));
+}, 120_000);
 
 test("a late refusal between buffered successes is resolved by the first success after it", () => {
   const f = fixture(); f.observe(start, 500_000_000);
@@ -601,7 +600,7 @@ test("the timeline from buffered writes of one or two writers equals the one-rep
   }
   console.log("STORAGE_EVENTS_ORACLE_COVERAGE", JSON.stringify(coverage));
   expect(Math.min(...Object.values(coverage))).toBeGreaterThan(20);
-}, watchdogMs(120_000));
+}, 120_000);
 
 test("more owner reports in one write than the evidence cap pause refusal and pressure events instead of guessing", () => {
   const fill = (count: number) => {

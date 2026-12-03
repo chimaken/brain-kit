@@ -227,7 +227,18 @@ export function createWorkerSpawn(brainPath: string, config: ExecWrapperConfig, 
         const afterExit = () => { setTimeout(done, 2_000).unref?.(); };
         void worker.exited.then(afterExit, afterExit);
       });
-      const kill = (sig: NodeJS.Signals): boolean => { killed = true; signalCode = sig; worker.kill(sig); return true; };
+      let sigkillSent = false;
+      const kill = (sig: NodeJS.Signals): boolean => {
+        killed = true;
+        signalCode = sig;
+        if (sigkillSent) return true;
+        if (sig === "SIGKILL") sigkillSent = true;
+        try {
+          if (worker.killAsync) void worker.killAsync(sig).catch(() => { /* Exit is still awaited. */ });
+          else worker.kill(sig);
+        } catch { /* Exit is still awaited. */ }
+        return true;
+      };
       const abort = () => kill("SIGKILL");
       signal.addEventListener("abort", abort, { once: true });
       if (signal.aborted || immediateSignal.aborted) abort();

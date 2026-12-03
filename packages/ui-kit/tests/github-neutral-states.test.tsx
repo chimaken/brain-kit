@@ -56,7 +56,7 @@ describe("a preview with no verified poster", () => {
 
 describe("a preview's draft provenance (#4154 review)", () => {
   test("every preview says Brain drafted it, whoever would post it; a posted comment does not", () => {
-    for (const element of [<GitHubComment body="Filed #401." preview />, <GitHubComment author={telemachus} body="Filed #401." preview />]) {
+    for (const element of [<GitHubComment key="anon" body="Filed #401." preview />, <GitHubComment key="authored" author={telemachus} body="Filed #401." preview />]) {
       const doc = draw(element);
       expect(doc.body.textContent, "KIT_PREVIEW_DRAFT_PROVENANCE").toContain("Brain's draft · not posted");
     }
@@ -68,8 +68,8 @@ describe("a preview's draft provenance (#4154 review)", () => {
 describe("a target with no verified kind", () => {
   test("reads repository #number, claims neither kind and has no link, whatever URL it is handed", () => {
     for (const element of [
-      <GitHubRef kind={null} repo="ithaca/hall" number={388} />,
-      <GitHubRef kind={null} repo="ithaca/hall" number={388} htmlUrl={ISSUE_URL} />,
+      <GitHubRef key="plain" kind={null} repo="ithaca/hall" number={388} />,
+      <GitHubRef key="with-url" kind={null} repo="ithaca/hall" number={388} htmlUrl={ISSUE_URL} />,
     ]) {
       const doc = draw(element);
       expect(doc.querySelector("[data-github-ref]")!.textContent, "KIT_UNKNOWN_KIND_TEXT").toBe("ithaca/hall #388");

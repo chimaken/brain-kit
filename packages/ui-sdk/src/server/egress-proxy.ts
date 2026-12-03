@@ -16,29 +16,49 @@ import { safetySnapshotRefusal, type AdmissionSafety, type AdmissionSafetySnapsh
 
 /** A readable may emit its last data and end together. Hold both in order,
  * applying backpressure while this connection waits for another writer. */
-function guardedStream(source: { pause(): unknown; resume(): unknown }, wait: () => Iterable<Promise<void>>) {
+export function guardedStream(
+  source: { pause(): unknown; resume(): unknown },
+  wait: () => Iterable<Promise<void>>,
+  onFailure?: (error: unknown) => void,
+) {
   let queued: Array<() => void> | undefined;
   const resume = () => { if (!queued) source.resume(); };
+  const fail = (error: unknown) => {
+    queued = undefined;
+    onFailure?.(error);
+  };
   const on = <Args extends unknown[]>(handle: (...args: Args) => void) => async (...args: Args) => {
     if (queued) { queued.push(() => handle(...args)); return; }
-    for (const pending of wait()) {
-      if (!queued) {
-        queued = [() => handle(...args)];
-        source.pause();
+    try {
+      for (const pending of wait()) {
+        if (!queued) {
+          queued = [() => handle(...args)];
+          source.pause();
+        }
+        await pending;
       }
-      await pending;
+    } catch (error) {
+      fail(error);
+      return;
     }
-    if (!queued) { handle(...args); return; }
+    if (!queued) {
+      try { handle(...args); } catch (error) { fail(error); }
+      return;
+    }
     const ready = queued;
     queued = undefined;
     resume();
-    for (const deliver of ready) deliver();
+    for (const deliver of ready) {
+      try { deliver(); } catch (error) { fail(error); return; }
+    }
   };
   // Close follows queued data/FIN, but a disconnect without buffered data
   // still cancels a pending admission immediately.
   const afterQueued = (handle: () => void) => () => {
     if (queued) queued.push(handle);
-    else handle();
+    else {
+      try { handle(); } catch (error) { fail(error); }
+    }
   };
   return { on, resume, afterQueued };
 }
@@ -812,7 +832,12 @@ export async function startEgressProxy(options: EgressProxyOptions) {
       if (op.outcome() === "completed" && upstream.writableEnded) upstream.destroySoon();
       else upstream.destroy();
     }, { once: true });
-    const fromClient = guardedStream(client, op.pendingRecording);
+    const failTunnel = () => {
+      op.finish("denied", "egress_unavailable");
+      client.destroy();
+      upstream?.destroy();
+    };
+    const fromClient = guardedStream(client, op.pendingRecording, failTunnel);
     client.once("close", fromClient.afterQueued(() => op.finish(stopped || !connected ? "cancelled" : "completed")));
     const upstreamFailed=()=>{
       const prior=op.outcome();op.finish("failed","upstream_unreachable");
@@ -828,7 +853,8 @@ export async function startEgressProxy(options: EgressProxyOptions) {
       if (!await settleWorker(op) || !await op.admit() || client.destroyed) {
         refuseConnect();return;
       }
-      for (const pending of op.pendingRecording()) await pending;
+      try { for (const pending of op.pendingRecording()) await pending; }
+      catch { op.finish("denied", "egress_unavailable"); refuseConnect(); return; }
       if (client.destroyed || !await op.recheckBeforeDispatch() || client.destroyed || !op.prepare().ok) {
         refuseConnect();return;
       }
@@ -837,7 +863,7 @@ export async function startEgressProxy(options: EgressProxyOptions) {
       const sent=op.dispatch(()=>{upstream=track(connect({host:address?.address??op.dialHost,port:Number(target.port||80)}));});
       if(!sent.ok){refuseConnect();return;}
       const tunnel = upstream!;
-      const fromTunnel = guardedStream(tunnel, op.pendingRecording);
+      const fromTunnel = guardedStream(tunnel, op.pendingRecording, failTunnel);
       tunnel.once("connect", fromTunnel.on(() => {
         if (stopped || op.signal.aborted || client.destroyed || !op.charge(0).ok) { tunnel.destroy(); return; }
         connected = true;
@@ -876,7 +902,8 @@ export async function startEgressProxy(options: EgressProxyOptions) {
     };
     void (async () => {
       if (!await settleWorker(op) || !await op.admit() || response.destroyed) { refuse(); return; }
-      for (const pending of op.pendingRecording()) await pending;
+      try { for (const pending of op.pendingRecording()) await pending; }
+      catch { op.finish("denied", "egress_unavailable"); refuse(); return; }
       if (response.destroyed || !await op.recheckBeforeDispatch() || response.destroyed) { refuse(); return; }
       if(!op.receiveHead(`${request.method} ${request.url} HTTP/${request.httpVersion}`,request.rawHeaders).ok){refuse();return;}
       const outgoingHeaders = { ...headers(request), host: target.host, connection: "close" };
@@ -892,13 +919,20 @@ export async function startEgressProxy(options: EgressProxyOptions) {
         catch(error){if(error instanceof TransportHandoffFailed){upstreamFailed();return false;}}
         outgoing?.destroy();if(!response.headersSent)refuse();else response.destroy();return false;
       };
-      for (const pending of op.pendingRecording()) await pending;
+      try { for (const pending of op.pendingRecording()) await pending; }
+      catch { op.finish("denied", "egress_unavailable"); refuse(); return; }
       if (response.destroyed || !await op.recheckBeforeDispatch() || response.destroyed) { refuse(); return; }
+      const failHttp = () => {
+        op.finish("denied", "egress_unavailable");
+        outgoing?.destroy();
+        if (!response.headersSent) refuse();
+        else response.destroy();
+      };
       const responseEvents = guardedStream({
         pause: () => outgoing.socket?.pause(), resume: () => outgoing.socket?.resume(),
-      }, op.pendingRecording);
+      }, op.pendingRecording, failHttp);
       const acceptResponse = responseEvents.on((incoming: IncomingMessage) => {
-        const fromOrigin = guardedStream(incoming, op.pendingRecording);
+        const fromOrigin = guardedStream(incoming, op.pendingRecording, () => { incoming.destroy(); failHttp(); });
         if (!op.receiveHead(`HTTP/${incoming.httpVersion} ${incoming.statusCode} ${incoming.statusMessage}`,incoming.rawHeaders).ok) {
           refuse(); incoming.destroy(); outgoing.destroy(); return;
         }
@@ -937,7 +971,7 @@ export async function startEgressProxy(options: EgressProxyOptions) {
       op.signal.addEventListener("abort", () => { outgoing.destroy(); if (op.outcome() === "cancelled") response.destroy(); }, { once: true });
       outgoing.once("error",upstreamFailed);
       response.once("close", () => outgoing.destroy());
-      const fromWorker = guardedStream(request, op.pendingRecording);
+      const fromWorker = guardedStream(request, op.pendingRecording, failHttp);
       request.on("data", fromWorker.on((chunk: Buffer) => { if (!op.receive(chunk.length + 16).ok) { outgoing.destroy(); if (!response.headersSent) refuse(); else response.destroy(); return; } let accepted=false;if(!sendUpstream(()=>{accepted=outgoing.write(chunk);}))return;if(!accepted)request.pause(); }));
       outgoing.on("drain", fromWorker.resume);
       request.once("end", fromWorker.on(() => { if (!op.charge(0).ok) { outgoing.destroy(); if (!response.headersSent) refuse(); else response.destroy(); return; } sendUpstream(()=>{outgoing.end();}); }));

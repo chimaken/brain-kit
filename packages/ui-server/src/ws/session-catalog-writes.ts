@@ -15,7 +15,6 @@ import { openDialogue, appendDialogue, bindDialogue, closeDialogue } from "./dia
 import type { Database } from "bun:sqlite";
 import type { BillingMode, ClientChatMessage, LocalExchange, OutputSpeed, TurnFailure, MessageSource, PricingRoute, SharedFileMeta, StateRoomObservation, ThinkingLevel } from "@schlessera/brain-ui-sdk/protocol";
 
-import type { WriteProcedures } from "../db/write-worker.js";
 import { createActivityStore, priceUsage, type ActivityStore, type RollupPricing } from "../activity/store.js";
 import { workerActivity, type ActivityWriteOptions } from "../activity/store-writes.js";
 import { createModelPricing } from "../pricing/model-pricing.js";
@@ -141,7 +140,7 @@ export function accountClaudeUsage(db: Database, store: ActivityStore, catalogPr
 }
 
 /** Worker side: every procedure is one of the catalog's synchronous writers, run on the write connection. */
-export function setup(db: Database, options: SessionCatalogWriteOptions = {}): WriteProcedures {
+export function setup(db: Database, options: SessionCatalogWriteOptions = {}) {
   // Built on first use, as the catalog's own accounting was.
   let accounting: { store: ActivityStore; pricing: () => RollupPricing } | undefined;
   const account = () => accounting ??= (() => {

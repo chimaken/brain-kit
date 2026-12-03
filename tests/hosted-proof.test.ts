@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { BROWSER_DETERMINISM_REPORT, browserDeterminismPairs, categoryCommands, completeUnitReport, DETERMINISM_REPORT, determinismFiles, proofProblems, PROOF_JOBS, unitFiles } from "../scripts/ci-proof";
+import { BROWSER_DETERMINISM_REPORT, browserDeterminismPairs, categoryCommands, completeUnitReport, DETERMINISM_REPORT, determinismFiles, needsChromeWarmup, proofProblems, PROOF_JOBS, unitFiles } from "../scripts/ci-proof";
 import { browserDeterminismShards, determinismShards, planChecks, proofSelections, unitShards, workspaces, type ProofCadence, type Workspace } from "../scripts/ci-plan";
 import { discoverTests } from "../scripts/test-shards";
 import { BROWSER_DETERMINISM_PARTITIONS, DETERMINISM_PARTITIONS } from "../scripts/proof-shards";
@@ -12,7 +12,7 @@ import { POST_MERGE_CATEGORIES } from "../scripts/red-main";
 
 const ROOT = resolve(import.meta.dir, "..");
 const directories: string[] = [];
-test("only hosted single-workspace pack and browser builds opt into two compilers", async () => {
+test("only hosted single-workspace pack, browser, and prepared unit builds opt into two compilers", async () => {
   const plan = planChecks(["package.json"], workspaces(ROOT));
   for (const category of ["browser", "layout", "endurance"] as const) {
     const commands = categoryCommands(category, plan, ROOT);
@@ -24,6 +24,14 @@ test("only hosted single-workspace pack and browser builds opt into two compiler
     expect(categoryCommands(category, plan, ROOT).some(command => command.argv.includes("--jobs=2"))).toBe(false);
   }
   expect(await Bun.file(join(ROOT, "scripts/unit-workers.ts")).text()).not.toContain("--jobs=2");
+  // #5178 Q1+Q2: hosted 2-worker unit shards opt into one shared prepared overlay tree (--jobs=2 in unit-prepared-tree.ts).
+  const hostedUnit = categoryCommands("unit", plan, ROOT, "1/4", 2)[0]!;
+  expect(hostedUnit.argv.slice(1, 3), "HOSTED_UNIT_SHARDS_USE_PREPARED_TREE").toEqual([
+    join(ROOT, "scripts/unit-workers.ts"),
+    "--prepared-tree",
+  ]);
+  expect(await Bun.file(join(ROOT, "scripts/unit-prepared-tree.ts")).text()).toContain("jobs: 2");
+  expect(await Bun.file(join(ROOT, "scripts/unit-queue-worker.ts")).text()).not.toContain("--jobs=2");
 });
 afterEach(() => { for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 function receipt(selected = true): { changeset: { result: string; outputs: Record<string, string> } } & Record<string, { result: string; outputs?: Record<string, string> }> {
@@ -161,7 +169,7 @@ test("hosted global commands retain the full local inventory and real offline na
   expect(categoryCommands("unit", plan, ROOT, "1/4", 1)[0]!.argv).not.toContain(join(ROOT, "scripts/unit-workers.ts"));
   expect(() => categoryCommands("unit", plan, ROOT, "1/4", 4)).toThrow("supports 1 or 2 workers");
   expect(unit.argv.filter(arg => arg.endsWith(".test.ts")).length).toBeGreaterThan(100);
-  expect(categoryCommands("layout", plan, ROOT, "1/2").at(-1)!.argv.at(-1)).toBe("--shard=1/2");
+  expect(categoryCommands("layout", plan, ROOT, "1/3").at(-1)!.argv.at(-1)).toBe("--shard=1/3");
 });
 
 
@@ -439,4 +447,28 @@ test("the completed unit inventory merges the ordinary and current-head Docker r
   const merged = await completeUnitReport(root, files, checkout, "1/1", false);
   expect(merged.files, "MERGED_UNIT_INVENTORY_INCLUDES_DOCKER").toEqual(files);
   expect(merged.tests).toBe(2);
+});
+
+test("Chrome cold-start warm-up runs only on non-docker unit/determinism runs containing Chrome-driving tests (#5175)", () => {
+  const chromeFree = ["tests/ci-disk.test.ts", "packages/common/tests/frontmatter-parse.test.ts"];
+  const browserRuntime = ["tests/ci-disk.test.ts", "packages/ui-react/tests/chat-focus-runtime.test.ts"];
+  const puppeteerTest = ["packages/ui-render-puppeteer/tests/phase-budgets.test.ts"];
+  const docRenderTest = ["tests/document-render.test.ts"];
+  const dockerOnly = ["tests/workspace-lease.test.ts"];
+
+  expect(needsChromeWarmup("unit", browserRuntime, true, ROOT), "DOCKER_DRIVERS_SKIP_CHROME_WARMUP").toBe(false);
+  expect(needsChromeWarmup("determinism", browserRuntime, true, ROOT), "DOCKER_DRIVERS_DETERMINISM_SKIP_CHROME_WARMUP").toBe(false);
+  expect(needsChromeWarmup("unit", chromeFree, false, ROOT), "CHROME_FREE_UNIT_SKIPS_WARMUP").toBe(false);
+  expect(needsChromeWarmup("determinism", chromeFree, false, ROOT), "CHROME_FREE_DETERMINISM_SKIPS_WARMUP").toBe(false);
+  expect(needsChromeWarmup("unit", dockerOnly, false, ROOT), "DOCKER_ONLY_FILES_SKIP_WARMUP").toBe(false);
+  expect(needsChromeWarmup("browser", browserRuntime, false, ROOT), "NON_UNIT_CATEGORY_SKIPS_WARMUP").toBe(false);
+
+  expect(needsChromeWarmup("unit", browserRuntime, false, ROOT), "BROWSER_RUNTIME_UNIT_WARMS_CHROME").toBe(true);
+  expect(needsChromeWarmup("determinism", browserRuntime, false, ROOT), "BROWSER_RUNTIME_DETERMINISM_WARMS_CHROME").toBe(true);
+  expect(needsChromeWarmup("determinism", puppeteerTest, false, ROOT), "PUPPETEER_TEST_WARMS_CHROME").toBe(true);
+  expect(needsChromeWarmup("determinism", docRenderTest, false, ROOT), "RENDER_TEST_WARMS_CHROME").toBe(true);
+  expect(needsChromeWarmup("unit", ["tests/missing-nonexistent-file.test.ts"], false, ROOT), "UNREADABLE_TEST_FAILS_CLOSED_TO_WARMUP").toBe(true);
+
+  const proofSource = readFileSync(join(ROOT, "scripts/ci-proof.ts"), "utf8");
+  expect(proofSource, "CLI_GATES_COLD_START_ON_NEEDS_CHROME_WARMUP").toContain("needsChromeWarmup(category, selectedFiles, dockerDrivers, root)");
 });

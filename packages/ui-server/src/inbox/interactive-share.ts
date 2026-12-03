@@ -6,9 +6,6 @@ import { procedureCaller } from "../db/write-worker.js";
 import { inboxWriter } from "./write-runtime.js";
 import * as writes from "./interactive-share-writes.js";
 
-interface Binding { item_id: string; completion_json: string | null }
-type Application = { kind: "ordinary" } | { kind: "replay"; result: BrainApplicationResult } | { kind: "reserved"; id: string };
-
 export function createInteractiveShares(db: Database, root: string) {
   const call = procedureCaller(db, writes, { root }, inboxWriter(db));
   const authorize = (current: () => boolean) => {
@@ -17,18 +14,18 @@ export function createInteractiveShares(db: Database, root: string) {
   return {
     start(principalId: string, runId: string, sessionId: string | undefined, stagingId: string | undefined, current: () => boolean) {
       authorize(current);
-      return call<void>("start", principalId, runId, sessionId, stagingId);
+      return call("start", principalId, runId, sessionId, stagingId);
     },
     resolveSession(principalId: string, stagingId: string, requested: string | undefined, current: () => boolean) {
       authorize(current);
-      return call<string | undefined>("resolveSession", principalId, stagingId, requested);
+      return call("resolveSession", principalId, stagingId, requested);
     },
-    bind: (runId: string, sessionId: string) => call<void>("bind", runId, sessionId),
-    end: (runId: string) => call<void>("end", runId),
+    bind: (runId: string, sessionId: string) => call("bind", runId, sessionId),
+    end: (runId: string) => call("end", runId),
     async apply(principalId: string, runId: string, sessionId: string | undefined, current: () => boolean, input: BrainApplicationInput,
       apply: () => Promise<BrainApplicationResult>): Promise<BrainApplicationResult> {
       authorize(current);
-      const reserved = await call<Application>("reserveApplication", principalId, runId, sessionId, input);
+      const reserved = await call("reserveApplication", principalId, runId, sessionId, input);
       if (reserved.kind === "replay") return reserved.result;
       authorize(current);
       const result = await apply();
@@ -43,7 +40,7 @@ export function createInteractiveShares(db: Database, root: string) {
       assertVisible?.(input.files.flatMap(file => file.disposition === "retained" ? [file.sourcePath, file.path] : [file.sourcePath]));
       if (!sessionId) throw new Error("Share completion requires a named bound session");
       authorize(current);
-      const initial = await call<Binding>("completion", principalId, runId, sessionId);
+      const initial = await call("completion", principalId, runId, sessionId);
       if (initial.completion_json) {
         if (initial.completion_json !== JSON.stringify(input)) throw new Error("Completion replay differs from the committed disposition");
         return { itemId: initial.item_id, status: "done", replay: true };
@@ -58,7 +55,7 @@ export function createInteractiveShares(db: Database, root: string) {
       if (input.files.some(f => f.disposition === "discarded") && !await approve()) throw new Error("The exact binary discard was not approved; originals remain recoverable");
       return lock.withLock(BRAIN_LOCK_KEY, () => {
         authorize(current);
-        return call<CompleteShareResult>("complete", principalId, runId, sessionId, input);
+        return call("complete", principalId, runId, sessionId, input);
       });
     },
   };

@@ -13,8 +13,8 @@ import { localUnitWorkerCount } from "./unit-workers";
 const ROOT = resolve(import.meta.dir, "..");
 
 /** The complete unit tier's files, exactly as `bun run test` received them:
- * the selected root consumers, and with none named, what it discovers under its
- * default roots (`testArgv`, scripts/test.ts). */
+ * the selected explicit unit inventory, and with none named, what it discovers
+ * under its default roots (`testArgv`, scripts/test.ts). */
 export function localUnitInventory(plan: CheckPlan, root = ROOT): string[] {
   return plan.unitTests?.length ? [...plan.unitTests] : discoverTests(root, DEFAULT_ROOTS);
 }

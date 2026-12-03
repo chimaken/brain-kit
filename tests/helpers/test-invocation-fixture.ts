@@ -1,10 +1,22 @@
 /** Real compiler/output/Node consumers in private, byte-owned checkouts. */
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { BUILD_INPUTS, copyScriptClosure, TEST_RUNNER_INPUTS } from "./script-closure";
 const source = resolve(import.meta.dir, "../..");
-export function invocationFixture(parent = tmpdir()) {
+
+/** Minimal runtime files `tsc` needs (omits typescript.js, *.d.ts APIs, DOM libs, and locales). */
+let cachedMinimalTypescriptFiles: string[] | undefined;
+function minimalTypescriptFiles(tsDir: string): string[] {
+  if (cachedMinimalTypescriptFiles) return cachedMinimalTypescriptFiles;
+  const files = ["package.json", "bin/tsc", "lib/tsc.js", "lib/_tsc.js"];
+  for (const name of readdirSync(join(tsDir, "lib"))) {
+    if (/^lib(?:\.(?:es[\w.]+|decorators(?:\.legacy)?))?\.d\.ts$/.test(name)) files.push(`lib/${name}`);
+  }
+  return cachedMinimalTypescriptFiles = files;
+}
+
+export function invocationFixture(parent = tmpdir(), _options: { mutableCompiler?: boolean } = {}) {
   const root = mkdtempSync(join(parent, "odysseus-test-invocation-"));
   function write(path: string, bytes: string) { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), bytes); }
   write("package.json", JSON.stringify({ name: "odysseus-invocation", private: true, type: "module", scripts: { test: "bun scripts/test.ts --timeout 30000" } }));
@@ -12,9 +24,20 @@ export function invocationFixture(parent = tmpdir()) {
   write(".gitignore", "node_modules/\npackages/*/dist/\ntmp/\n");
   write("tsconfig.json", JSON.stringify({ compilerOptions: { target: "ES2019", module: "ESNext", moduleResolution: "Bundler", types: [], skipLibCheck: true } }));
   copyScriptClosure(root, ["scripts/build.ts", "scripts/clean.ts", "scripts/test.ts"],
-    [...BUILD_INPUTS, ...TEST_RUNNER_INPUTS, { file: "scripts/unit-worker-entry.sh", reason: "the unit worker entry unit-workers.ts runs by path" }], source);
+    [
+      ...BUILD_INPUTS,
+      ...TEST_RUNNER_INPUTS,
+      { file: "scripts/unit-worker-entry.sh", reason: "the unit worker entry unit-workers.ts runs by path" },
+      { file: "scripts/unit-queue-worker.ts", reason: "the dynamic queue worker unit-workers.ts runs by path" },
+    ], source);
   for (const file of ["packages/core/tests/cli-harness.ts", "packages/ui-react/tests/fixtures/runtime-package-build.ts", "packages/ui-react/tests/fixtures/runtime-hook-phases.ts"]) write(file, readFileSync(join(source, file), "utf8"));
-  cpSync(join(source, "node_modules/typescript"), join(root, "node_modules/typescript"), { recursive: true });
+  const tsDir = join(source, "node_modules/typescript");
+  for (const rel of minimalTypescriptFiles(tsDir)) {
+    const dest = join(root, "node_modules/typescript", rel);
+    mkdirSync(dirname(dest), { recursive: true });
+    copyFileSync(join(tsDir, rel), dest);
+  }
+  chmodSync(join(root, "node_modules/typescript/bin/tsc"), 0o755);
   write("node_modules/.bin/tsc", `#!${process.execPath}\nconst child=Bun.spawn([process.execPath,new URL("../typescript/bin/tsc",import.meta.url).pathname,...process.argv.slice(2)],{stdout:"inherit",stderr:"inherit"});process.exitCode=await child.exited;\n`);
   chmodSync(join(root, "node_modules/.bin/tsc"), 0o755);
   for (const name of ["ithaca", "troy"]) {

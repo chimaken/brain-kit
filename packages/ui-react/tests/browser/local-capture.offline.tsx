@@ -15,6 +15,7 @@
  */
 import { afterEach, beforeAll, afterAll, expect, test, vi, type TestContext } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
+import { watchdogMs } from "../../../../scripts/test-deadlines.js";
 import { flushSync } from "react-dom";
 import { installFaultNetwork, type FaultNetwork } from "./offline/fault-network.ts";
 import { createRoot, type Root } from "react-dom/client";
@@ -80,6 +81,7 @@ afterAll(() => {
 });
 afterEach(() => {
   navigator.mediaDevices.getUserMedia = realGetUserMedia;
+  localStorage.removeItem("brain-ui:notice-client");
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   FixtureAsr.started = 0;
@@ -219,7 +221,12 @@ test("offline, a tap records on the device: the sink gets ordered chunks and the
   expect(await commands.requestLog(), "no request on the browser's network").toEqual([]);
   // The log could see one: a request now shows up in it.
   await fetch("/__local-capture-probe").catch(() => undefined);
-  expect((await commands.requestLog()).some((url) => url.endsWith("/__local-capture-probe")), "the request log observes the page").toBe(true);
+  await expect
+    .poll(async () => (await commands.requestLog()).some((url) => url.endsWith("/__local-capture-probe")), {
+      timeout: watchdogMs(5_000),
+      message: "the request log observes the page",
+    })
+    .toBe(true);
   expect(s.net.requests.at(-1)?.url, "and so does the in-page spy").toMatch(/\/__local-capture-probe$/);
   new WebSocket("ws://local-capture.invalid/");
   expect(s.net.sockets.slice(before.sockets).filter((socket) => socket.url !== s.ui.wsUrl()).length, "and a socket of anyone else's").toBe(1);
