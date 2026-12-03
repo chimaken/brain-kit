@@ -90,9 +90,17 @@ B="packages/core/tsconfig.build.json packages/ui-sdk/tsconfig.build.json"
 for p in $P; do rm -rf packages/$p/dist packages/$p/tsconfig.build.tsbuildinfo; done
 /usr/bin/time -v node_modules/.bin/tsc -b $B                         # cold
 /usr/bin/time -v node_modules/.bin/tsc -b $B                         # no-op
-printf '\n// probe\n' >> packages/common/src/safe-path.ts
-/usr/bin/time -v node_modules/.bin/tsc -b --verbose $B               # body edit
-git checkout -- packages/common/src/safe-path.ts
+C=packages/common/src/safe-path.ts
+U=packages/ui-sdk/src/server/bridge-tools/show-block.ts
+printf '\n// probe\n' >> $C
+/usr/bin/time -v node_modules/.bin/tsc -b --verbose $B               # body edit, common
+git checkout -- $C && node_modules/.bin/tsc -b $B
+printf '\nexport const pilotProbe = 1;\n' >> $C
+/usr/bin/time -v node_modules/.bin/tsc -b --verbose $B               # API edit, common
+git checkout -- $C && node_modules/.bin/tsc -b $B
+printf '\n// probe\n' >> $U
+/usr/bin/time -v node_modules/.bin/tsc -b --verbose $B               # body edit, ui-sdk
+git checkout -- $U && node_modules/.bin/tsc -b $B
 node_modules/.bin/tsc -b --extendedDiagnostics $B                    # per-project detail
 # Today's baseline: check out main's tsconfig.build.json for the seven
 # packages, delete their dist/, then run `tsc -p` on each in the order above.
