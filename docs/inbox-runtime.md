@@ -135,7 +135,7 @@ may be in flight, settlement charges that completed spend **plus one frozen
 operation estimate** as the single-request allowance. A larger backend-reported
 cost remains fully charged. Settlement never clips known spend to the original
 reservation or day cap (`settleInboxBudgetRun`,
-`packages/ui-server/src/inbox/budget.ts:281-350`).
+`packages/ui-server/src/inbox/budget.ts`).
 
 At a completed tool-response boundary the sequential restricted runtime has
 no inference in flight, so its allowance is zero. A tool result or new response
@@ -143,7 +143,7 @@ start clears that boundary: Claude can send a continuation before its next
 `message_start` arrives. The absence of response headers or partial usage
 does not establish that the request was free. The existing offline
 installed-runtime test (`test("an escalated API turn retains completed response usage without a final provider result"`,
-`tests/autonomous-dispatch.test.ts:62-73`) holds the continuation open before
+`tests/autonomous-dispatch.test.ts`) holds the continuation open before
 any usage arrives. It observes $0.000008 completed spend and charges Claude
 $0.062008, including the $0.062 allowance; pi stops at the completed boundary
 and charges $0.000008 in the same fixture. These are fixture accounting values,

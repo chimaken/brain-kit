@@ -62,13 +62,13 @@ grants authority nor guarantees every effect can be undone).
   behind a policy allow-list and one exact-payload card per use, voice never
   approving, autonomous turns with no write surface.
 - **G5 and G6.** Mail and calendar effects are outward
-  (`MCP tools whose descriptors declare an external effect`, `governed-writable-workers.md:4241-4242`);
+  (`MCP tools whose descriptors declare an external effect`, `governed-writable-workers.md`);
   an outward action raises a card unless a rule lists it
-  (`An outward action raises the existing approval card`, `governed-writable-workers.md:4245-4246`)
+  (`An outward action raises the existing approval card`, `governed-writable-workers.md`)
   and is journaled as irreversible
-  (`Each outward action is recorded with its attribution`, `governed-writable-workers.md:4258-4259`);
+  (`Each outward action is recorded with its attribution`, `governed-writable-workers.md`);
   and a tainted session asks for every outward action even when a rule allows it
-  (`every outward action asks, even if`, `governed-writable-workers.md:4473`).
+  (`every outward action asks, even if`, `governed-writable-workers.md`).
   This plan amends both, narrowly, by the maintainer's 2026-11-17 ruling (§14):
   structured reads do not taint, and own-account reversible Google writes are a
   separate class with their own rules. Everything else applies as written.
@@ -85,14 +85,14 @@ grants authority nor guarantees every effect can be undone).
   kept in trusted host storage, listable and revocable.
 - **The roster never depends on configuration.** Host tools are in every
   interactive roster and decide availability at call time
-  (`tool list never depends on configuration (provider-history.md)`, `packages/ui-backend-claude/src/sdk-options.ts:52`;
-  `Never in an autonomous roster`, `sdk-options.ts:606-611`); provider
+  (`tool list never depends on configuration (provider-history.md)`, `packages/ui-backend-claude/src/sdk-options.ts`;
+  `Never in an autonomous roster`, `sdk-options.ts`); provider
   history is append-only ([provider-history.md](../decisions/provider-history.md)).
 - **Every bridge tool is always loaded** ([D44](../decisions/design-kit/tool-loading.md)):
   deferral was measured to cost more than it saves.
 - **Session-safety coverage** ([session-safety-reviews.md](../decisions/session-safety-reviews.md)):
   coverage is per-epoch detector acknowledgement, and every safety occurrence
-  without a verdict restricts (`const aggregate = one`, `packages/ui-server/src/governance/safety-store.ts:1833-1855`).
+  without a verdict restricts (`const aggregate = one`, `packages/ui-server/src/governance/safety-store.ts`).
   So a structured read records no occurrence: the collector's obligation for
   the call is discharged with nothing to record, as for any result with nothing
   to record. A content read records `google_result` taint (§6).
@@ -383,7 +383,7 @@ in common; the host supplies what only it knows.
      live-admission rule requires at every last dispatch point (#3602).
 9. **Card need and posture.** A call that is not admitted needs a card. An
    interactive turn shows it. Voice cannot grant, so a needed card refuses
-   before it is shown, as GitHub writes do (`if (ctx.posture !== "interactive")`, `packages/ui-server/src/github/host.ts:584-587`);
+   before it is shown, as GitHub writes do (`if (ctx.posture !== "interactive")`, `packages/ui-server/src/github/host.ts`);
    a call standing admission already admitted, a session allowance included,
    runs in voice too (ruling 6). Autonomous turns refuse (§10).
 10. **Routing (G2).** A read or search sends model-chosen text to Google, and a
@@ -397,7 +397,7 @@ in common; the host supplies what only it knows.
     an unedited allow admits, once. A reversible card offers "Allow always for
     <entity>" in an untainted session and "Allow for the rest of this session"
     in a tainted one; an irreversible card offers neither. The `google` kind
-    never enters `toolAutoAllow` (`const remembers =`, `packages/ui-server/src/ws/handlers/tool-permission.ts:87-91`
+    never enters `toolAutoAllow` (`const remembers =`, `packages/ui-server/src/ws/handlers/tool-permission.ts`
     excludes only `actor`, `command` and `policy` today, so the exclusion is new
     and tested); its standing choices go to the Google ledger, as `actor` goes to
     the Apify ledger. After the card, the host re-checks the turn's authority and
@@ -408,10 +408,11 @@ in common; the host supplies what only it knows.
     never retried. A timed-out write answers that it may have happened.
 13. **Provenance, then return.** A `content` result records `google_result`
     taint through the host's `untrusted` callback before it returns, as the
-    GitHub read tools do (`const githubTools = createGithubToolsHost`, `packages/ui-server/src/app.ts:831-838`):
-    a new member of the `taint` source enum (`taint: kind(`, `packages/ui-server/src/governance/events.ts:404-429`),
+    GitHub read tools do (`const githubTools = createGithubToolsHost`, `packages/ui-server/src/app.ts`):
+    a new member of the `taint` source enum (`taint: kind(`, `packages/ui-server/src/governance/events.ts`),
     with the read tools listed in the ingestion detector manifest
-    (`hostRemotePages`, `packages/ui-server/src/activity/ingestion-taint.ts:138`).
+    (`hostRemotePages`, [ingestion-taint.ts at 868834929f](https://github.com/schlessera/brain-kit/blob/868834929ff0ca938e4a6cc4a87f6994e3e48a6b/packages/ui-server/src/activity/ingestion-taint.ts#L138),
+    a list #4976 later removed).
     A failure to record it withholds the result. A `structured` result records
     no safety occurrence; the call's collector obligation is discharged with
     nothing to record. An audit line for every Google call goes to a separate
@@ -706,7 +707,7 @@ rule. It has no session, so no taint and no remembered approvals: a local
 `brain approve` would be one command the local agent could run itself. Core MCP
 `brain_google_*` tools are not part of v1; when they come, every hosted session
 disallows the in-worker copies, as it does for compute and Apify
-(`IN_WORKER_COMPUTE_TOOLS`, `sdk-options.ts:54`).
+(`IN_WORKER_COMPUTE_TOOLS`, `sdk-options.ts`).
 
 ### Connecting an account
 
@@ -746,7 +747,7 @@ users, which suits a personal instance. A Google Workspace owner can use an
   with a status reason; it never fails the boot.
 - `BRAIN_UI_GOOGLE_KEYRING_PASSWORD`: host-only. It, the home and
   `BRAIN_GOOGLE_LEDGER` join the host-only list
-  (`HOST_ONLY_SECRET_ENV`, `packages/ui-sdk/src/server/subprocess-env.ts:31-35`), so
+  (`HOST_ONLY_SECRET_ENV`, `packages/ui-sdk/src/server/subprocess-env.ts`), so
   no audience or operator extra can admit them.
 - `BRAIN_UI_GOG_PATH`: the pinned binary, which no worker can write.
 - Every `GOG_*` name is stripped from every subprocess audience, so a `GOG_*`
@@ -758,7 +759,7 @@ users, which suits a personal instance. A Google Workspace owner can use an
   PID namespace and `/proc`).
 - A worker's own `gog` finds no home and no keyring. Its connection to
   `gmail.googleapis.com` is already outward and waits on a Network card
-  (`MAIL_SUBMISSION_HOSTS`, `packages/ui-server/src/brain/turn-egress.ts:77-92`),
+  (`MAIL_SUBMISSION_HOSTS`, `packages/ui-server/src/brain/turn-egress.ts`),
   and reaches Google unauthenticated if allowed. A worker's `brain google` finds
   no credential and answers `unavailable`.
 
@@ -786,7 +787,7 @@ Keyless, offline and deterministic.
   shaped from real gog 0.48 output by the live shape check, never copied from it.
 - **No real gog in tests.** The test network guard refuses to spawn any
   executable named `gog` that is not a registered fake, as it refuses `curl`
-  (`for (const key of ["spawn", "spawnSync"]`, `scripts/test-network-guard.ts:132-138`).
+  (`for (const key of ["spawn", "spawnSync"]`, `scripts/test-network-guard.ts`).
 - **Discipline tables.** Every catalog operation's argv uses only snapshot flags;
   reads carry `--readonly`; everything but the host send path carries
   `--gmail-no-send`; every call carries `--enable-commands-exact` for exactly its
@@ -868,8 +869,8 @@ needs G2's write engine and lands after it.
 ### Branch mechanics
 
 The maintainer chose integration branches on 2026-11-17. The repo's merge helper
-(`scripts/integrate.ts`) admits only `main`-based candidates (`candidate`,
-`scripts/integrate.ts:49-55`), while CI's candidate proof and the review receipt
+(`scripts/integrate.ts`) admits only `main`-based candidates (`An open ordinary exact-main candidate is required`,
+`scripts/integrate.ts`), while CI's candidate proof and the review receipt
 accept any base. G0 records this as a ruled exception to the stack rules in
 `docs/process/github.md`:
 

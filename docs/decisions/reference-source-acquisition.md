@@ -7,7 +7,7 @@ over the [reference pool](reference-pool-accounting.md). It uses the
 [owner-managed grants](reference-source-grants.md) as its only private
 authority. This record names the concrete choices the rulings left to
 implementation. The service is `createReferenceSources`
-(`createReferenceSources`, `packages/ui-server/src/brain/reference-source.ts:208-1742`),
+(`createReferenceSources`, `packages/ui-server/src/brain/reference-source.ts`),
 created at host start when the native manager reports a reference pool, and
 closed with the app. The agent tool that requests source arrived with
 [#2432](https://github.com/schlessera/brain-kit/issues/2432)
@@ -57,7 +57,7 @@ exact published commit, and `refreshedAt`, the last successful refresh. Both
 default to five minutes and are configured separately
 (`BRAIN_UI_REFERENCE_VALIDATION_SECONDS`,
 `BRAIN_UI_REFERENCE_REFRESH_SECONDS`). Nothing runs on a timer
-(`operate`, `packages/ui-server/src/brain/reference-source.ts:772-872`).
+(`operate`, `packages/ui-server/src/brain/reference-source.ts`).
 
 - Inside both windows a request reuses the published source without any
   network call.
@@ -160,18 +160,18 @@ default to five minutes and are configured separately
 
 Acquisition reserves a pool root before any work. The root is a snapshot of
 the previous root, so a refresh fetches only new objects. Then
-(`acquire`, `packages/ui-server/src/brain/reference-source.ts:1143-1253`):
+(`acquire`, `packages/ui-server/src/brain/reference-source.ts`):
 
 1. The host writes fixed Git metadata into the root: no hooks, no fsmonitor,
    fsck on transfer, no repository-controlled configuration.
 2. The **network transport** fetches one ref into it. It is the only worker
    that may hold a credential: the granted host variable, delivered through a
    fixed credential helper, with one allowed protocol and no redirects
-   (`async fetch({ repository, ref, token, root, signal, wire })`, `packages/ui-server/src/brain/reference-transport.ts:498-563`).
+   (`async fetch({ repository, ref, token, root, signal, wire })`, `packages/ui-server/src/brain/reference-transport.ts`).
 3. A separate **checkout worker** has no credential and no network. It checks
    out the commit and evaluates the repository's attributes. No filter or
    hook is configured, so none runs
-   (`async checkout({ root, commit, signal })`, `packages/ui-server/src/brain/reference-transport.ts:565-601`).
+   (`async checkout({ root, commit, signal })`, `packages/ui-server/src/brain/reference-transport.ts`).
 4. The live grant is read again, the root is sealed, the grant is read
    again, and only then is the root published.
 
@@ -189,9 +189,9 @@ reclamation is observed.
 ## Fixed GitHub wire and identity authority (#3613)
 
 The concrete access owner (`createGitHubReferenceAccess`,
-`packages/ui-server/src/brain/github-reference-access.ts:44-379`) uses the
+`packages/ui-server/src/brain/github-reference-access.ts`) uses the
 fixed transport (`createGitHubReferenceWire`,
-`packages/ui-server/src/brain/github-reference-wire.ts:39-505`).
+`packages/ui-server/src/brain/github-reference-wire.ts`).
 
 The host-only GitHub access service binds one canonical repository and short
 branch/tag to a bounded acquisition. Anonymous metadata precedes a private
@@ -296,7 +296,7 @@ blob to 4 MiB, verifies its complete Git object hash, then returns at most
 64 KiB with the actual byte range and SHA-256 digest. The host validates that
 envelope and exact base64 bytes again; cancellation after the worker returns
 still withholds the result
-(`readBlob`, `packages/ui-server/src/brain/reference-transport.ts:317-375`).
+(`readBlob`, `packages/ui-server/src/brain/reference-transport.ts`).
 
 Git pathspec syntax is disabled, so punctuation in a filename remains literal.
 Symlinks, gitlinks and directories never become blob reads. Checkout edits or
@@ -347,9 +347,9 @@ observation remains independent.
 
 At most `BRAIN_UI_REFERENCE_ACQUISITIONS` (default two) acquisitions or
 refreshes run across the host
-(`admit`, `packages/ui-server/src/brain/reference-source.ts:620-660`). Requests
+(`admit`, `packages/ui-server/src/brain/reference-source.ts`). Requests
 for the same legacy source in the same domain join one operation
-(`function join`, `packages/ui-server/src/brain/reference-source.ts:665-733`).
+(`function join`, `packages/ui-server/src/brain/reference-source.ts`).
 Each principal's private source is its own domain, so two principals requesting
 the same private repository at once run two operations, each with its own
 credential and view. Admitted operations finish independently: a stalled one
@@ -371,7 +371,7 @@ superseded root is released when the last reader of that source releases.
 When the pool refuses a reservation for capacity, the service withdraws the
 least recently used source that has no reader, no running operation and no
 worktree dependency, then retries. If nothing is eligible it refuses with
-`capacity` (`evictOne`, `packages/ui-server/src/brain/reference-source.ts:957-987`).
+`capacity` (`evictOne`, `packages/ui-server/src/brain/reference-source.ts`).
 There is no idle expiry.
 
 ## Revocation and recovery
@@ -384,7 +384,7 @@ removes the name and moves every one of those roots out of the view
 (`poolWithdraw`), so no reader reaches them by name or identity. Storage is
 released once readers finish. An acquisition of the same source waits for the
 withdrawal to finish
-(`revoke`, `packages/ui-server/src/brain/reference-source.ts:2486-2527`).
+(`revoke`, `packages/ui-server/src/brain/reference-source.ts`).
 
 The catalog lives in the UI database and is disposable bookkeeping. At start, a
 recorded source survives only if its sealed root still exists and, when
@@ -397,7 +397,7 @@ and validation timestamp still match, preserving another owner's renewal or
 replacement after the initial scan.
 Every other owned source root is
 released: interrupted staging, superseded or withdrawn roots, roots the
-catalog lost, and deletions interrupted in `deleting` (`recover`, `packages/ui-server/src/brain/reference-source.ts:2550-2627`).
+catalog lost, and deletions interrupted in `deleting` (`recover`, `packages/ui-server/src/brain/reference-source.ts`).
 
 ## Evidence
 

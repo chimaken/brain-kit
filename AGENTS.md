@@ -128,15 +128,21 @@ on, links to or describes them.
 - Modules own content domains (types, skills, one CLI namespace) and are
   declared with `defineModule({ name, configSchema, setup })`. Run
   `brain module lint` before submitting one.
-- Cite code from docs and source comments as an anchor followed by its range:
-  (`enforcementHook`, `packages/ui-backend-claude/src/permission-hooks.ts:289-330`),
-  starting on the anchor's line. A PR that moves lines under a citation should
-  fix it when it can (`git grep -n '<file>.ts:' -- docs packages`), but drift
-  never blocks a merge or turns main red: it is a **release check**.
-  `experiments/decision-citations.test.ts` fails the experiment tier until
-  every citation under `docs/` holds; before versioning, repair drift with
-  `bun scripts/check-citations.ts`. The rules are in
-  [docs/decisions/README.md](docs/decisions/README.md#citing-code).
+- Cite code from docs and source comments by symbol and path, never by line:
+  (`enforcementHook`, `packages/ui-backend-claude/src/permission-hooks.ts`).
+  `bun run lint` checks every citation under `docs/` on every PR: the file must
+  exist and contain the anchor, and a `path:line` into a live file fails
+  (`bun scripts/check-citations.ts --write` converts one whose anchor is still
+  there). Historical evidence is a GitHub permalink pinned to a full
+  40-character commit SHA. The rules are in
+  [docs/decisions/README.md](docs/decisions/README.md#citing-code)
+  ([Re-ruling 1](docs/decisions/symbol-citations.md)).
+- A decision record is one ruling in one short file (about 200 lines), never
+  edited after it merges; supersede it with a new file. Umbrella records such
+  as `docs/decisions/governed-writable-workers.md` are frozen archives that take
+  no new sections, and current behaviour belongs in living specs and the
+  current-state integration contract
+  ([Re-ruling 2](docs/decisions/short-immutable-records.md)).
 
 ## Testing expectations
 

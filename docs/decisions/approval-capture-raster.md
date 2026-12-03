@@ -29,7 +29,7 @@ are directly observable in the originals.
 
 The changed pixels lie on the dotted text decoration of the actual
 `.brain-file-link`, not on the kit's `PathRef` border. The relevant CSS starts
-at `.brain-file-link` (`.brain-file-link`, `packages/ui-react/src/theme.css:476-488`).
+at `.brain-file-link` (`.brain-file-link`, `packages/ui-react/src/theme.css`).
 This locates the visible difference; it does not identify the native paint
 mechanism that produced it.
 
@@ -95,8 +95,8 @@ raster trigger remains unknown; neither clearing a cache nor changing a
 rounding policy is justified by these data.
 
 The exact comparison remains enabled
-(`compareCaptures`, `scripts/captures/verify.ts:17-38`). Three identical local
-frames remain required (`captureRuntime`, `scripts/captures/runtime.ts:15-137`).
+(`compareCaptures`, `scripts/captures/verify.ts`). Three identical local
+frames remain required (`captureRuntime`, `scripts/captures/runtime.ts`).
 No tolerance, pixel baseline, recipe, output or approval assertion changed.
 An unchanged-checkout verification attempt can show that a particular run
 passes; it must not be described as repairing this mismatch.
@@ -135,7 +135,7 @@ materialize an initial surface screenshot, rebuild the link's inline fragment
 through the same display cycle, and restore the original style attribute before
 checking visibility or accepting screenshots. The helper rejects changed final
 text, geometry, font, colour, decoration, display, transform or opacity
-(`refreshRuntimeLinkPaint`, `scripts/captures/runtime-paint.ts:4-44`). An initial
+(`refreshRuntimeLinkPaint`, `scripts/captures/runtime-paint.ts`). An initial
 headless rAF alone does not reliably materialize the first surface, so the
 unaccepted priming screenshot is necessary. No final CSS, browser flag, product
 behaviour, tolerance, pixel baseline or comparison assertion changes. This is

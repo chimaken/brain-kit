@@ -20,6 +20,14 @@ same-commit update of the index or relevant authoritative component. How they ar
 
 The reasoning is in [decisions/contract-versioning.md](decisions/contract-versioning.md).
 
+**The contract describes the current state** ([Re-ruling 2](decisions/short-immutable-records.md),
+2026-12-03). A contract change edits the affected component in place so it says
+what is true now, and its changeset names the change and its version; the
+reasoning goes in a short decision record. New dated per-PR sections are not
+added. The dated sections below are a frozen history of changes before that
+ruling, folded into the components as they are next touched. Code is cited by
+symbol and path, never by line ([Re-ruling 1](decisions/symbol-citations.md)).
+
 ## Explicitly typed `@schlessera/brain-ui-sdk/schemas` exports (breaking, 0.45.0, #5138)
 
 Every `*Schema` exported from `@schlessera/brain-ui-sdk/schemas` is now
