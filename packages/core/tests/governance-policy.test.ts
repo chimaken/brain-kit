@@ -189,7 +189,7 @@ const GOOGLE_DEFAULTS: EffectiveGovernancePolicy["google"] = {
 };
 const GOOGLE_BLOCK = `google:
   enabled: true
-  account: ithaca
+  account: odysseus@example.com
   services: [gmail]
   modes: { read: allow, reversible: ask, irreversible: ask }
   operations: { gmail.draft.delete: deny, gmail.modify: allow, gmail.trash: ask }
@@ -203,14 +203,14 @@ const GOOGLE_BLOCK = `google:
 test("Google stays disabled without a google block, and an empty block resolves to the defaults (#4204)", () => {
   expect(parse("profiles: { interactive: governed }").effective.google, "GOOGLE_ABSENT_DISABLED").toEqual(GOOGLE_DEFAULTS);
   expect(parse("google: {}").effective.google, "GOOGLE_EMPTY_DEFAULTS").toEqual(GOOGLE_DEFAULTS);
-  expect(parse("google: { enabled: false, account: ithaca }").effective.google).toEqual({ ...GOOGLE_DEFAULTS, account: "ithaca" });
+  expect(parse("google: { enabled: false, account: odysseus@example.com }").effective.google).toEqual({ ...GOOGLE_DEFAULTS, account: "odysseus@example.com" });
 });
 
 test("a full google block resolves exactly as written (#4204)", () => {
   const parsed = parse(GOOGLE_BLOCK);
   expect(parsed.ok, parsed.errors.join(" ")).toBe(true);
   expect(parsed.effective.google).toEqual({
-    enabled: true, account: "ithaca", services: ["gmail"], modes: { read: "allow", reversible: "ask", irreversible: "ask" },
+    enabled: true, account: "odysseus@example.com", services: ["gmail"], modes: { read: "allow", reversible: "ask", irreversible: "ask" },
     operations: { "gmail.draft.delete": "deny", "gmail.modify": "allow", "gmail.trash": "ask" },
     gmail: { send_to: ["self", "*@example.com", "penelope@example.com"], max_recipients: 5, hidden_labels: ["Label_7", "CATEGORY_PROMOTIONS"] },
     standalone: { reversible: "allow" }, limits: { items_per_call: 10, reversible_per_turn: 40 },
@@ -245,13 +245,21 @@ test("google refuses irreversible allow, allow on an irreversible operation and 
   }
 });
 
-test("google account names a gog alias, never auto and never an address (#4204)", () => {
-  for (const account of ["auto", "AUTO", "Auto", "penelope@example.com", "", "-ithaca", "ithaca house", "i".repeat(65)]) {
+test("google account names one plain address, never auto, an alias, a display name or a list (#4204)", () => {
+  for (const account of ["auto", "AUTO", "Auto", "ithaca", "household.mail", "self", "*@example.com", "Odysseus <odysseus@example.com>",
+    "odysseus@example.com, penelope@example.com", "odysseus@example.com (king)", "\"odysseus king\"@example.com", "odysseus@", "@example.com", ""]) {
     const parsed = parse(`google: { enabled: true, account: ${JSON.stringify(account)} }`);
     expect(parsed.ok, `GOOGLE_ACCOUNT_REFUSED: ${account}`).toBe(false);
     expect(parsed.errors.join(" "), `GOOGLE_ACCOUNT_PATH: ${account}`).toContain("at google.account");
   }
-  for (const account of ["ithaca", "household.mail", "odysseus_2", "I"]) expect(parse(`google: { account: ${account} }`).ok, `GOOGLE_ACCOUNT_ACCEPTED: ${account}`).toBe(true);
+  for (const yaml of ["[odysseus@example.com]", "[odysseus@example.com, penelope@example.com]", "{ address: odysseus@example.com }"]) {
+    expect(parse(`google: { account: ${yaml} }`).errors.join(" "), `GOOGLE_ACCOUNT_NOT_A_STRING: ${yaml}`).toContain("at google.account");
+  }
+  for (const account of ["odysseus@example.com", "telemachus+ithaca@example.org", "Penelope@Ithaca.Example.COM"]) {
+    const parsed = parse(`google: { account: ${account} }`);
+    expect(parsed.ok, `GOOGLE_ACCOUNT_ACCEPTED: ${account}`).toBe(true);
+    expect(parsed.effective.google.account, `GOOGLE_ACCOUNT_AS_WRITTEN: ${account}`).toBe(account);
+  }
 });
 
 test("google send_to takes only self, *@domain and plain addresses, at their index (#4204)", () => {
