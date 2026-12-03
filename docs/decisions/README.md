@@ -22,6 +22,7 @@ somebody already learn the hard way?*
 | [short-immutable-records.md](short-immutable-records.md) | Why each ruling is one short file that is never edited, umbrella records are frozen, and current behaviour lives in living specs and a current-state contract. |
 | [daemon-rule-package-split.md](daemon-rule-package-split.md) | Why the local CLI and core never need a daemon while the optional governed mode's root storage service ships in its own host-runtime package, and why Apify leaves `brain-common` (Re-ruling 7). |
 | [ci-build-cache-removal.md](ci-build-cache-removal.md) | Why the dormant isolated CI build cache was deleted rather than qualified, and what replaces it. Supersedes isolated-ci-build.md. |
+| [tsc-build-references.md](tsc-build-references.md) | Why build configs drop the `"bun"` condition and read siblings' emitted `.d.ts` through incremental `tsc -b` project references, what the three-package pilot measured on TypeScript 6.0.3, and what the repo-wide rollout must adjust. |
 | [isolated-ci-build.md](isolated-ci-build.md) | Superseded historical record: the dormant fixed CI build operation, its activation deferral and ordinary-build fallback. |
 | [tag-aliases.md](tag-aliases.md) | No-go for the tested semantic alias pipeline: Jev recognizes the aliases, but candidate retrieval misses one found by the shipped audit skill. |
 | [example-corpus.md](example-corpus.md) | Odysseus as the sole example world across core, CLI, docs and presentation; separate technical representations and historical evidence. |
