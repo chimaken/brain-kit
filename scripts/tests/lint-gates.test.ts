@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { IN_PROCESS, runLints } from "../lint";
+import { listTree, parse, withSourceCache } from "../lib/source";
 import { git } from "../../packages/core/tests/git-fixture";
 
 const SCRIPTS = resolve(import.meta.dir, "..");
@@ -31,6 +32,8 @@ const PLANTED: Record<string, { files: Record<string, string>; needles: string[]
   "check-sqlite-prepare.ts": { files: { "packages/ui-server/src/ledger.ts": 'export const crew = (db: { prepare(sql: string): unknown }) => db.prepare("SELECT name FROM crew");\n' }, needles: ["packages/ui-server/src/ledger.ts:1:"] },
   "check-import-cycles.ts": { files: { "packages/core/src/ithaca.ts": 'import { troy } from "./troy";\nexport const ithaca = () => troy;\n',
     "packages/core/src/troy.ts": 'import { ithaca } from "./ithaca";\nexport const troy = () => ithaca;\n' }, needles: ["packages/core/src/ithaca.ts\n  packages/core/src/troy.ts"] },
+  // Joined so that this file holds no tmp-path site of its own.
+  "check-test-helpers.ts": { files: { "tests/raft.test.ts": `import { join } from "node:path";\nimport { tmpdir } from "node:os";\nexport const deck = ${["join(tmp", 'dir(), "raft")'].join("")};\n` }, needles: ["tests/raft.test.ts:3:"] },
 };
 const SUPPORT: Record<string, string> = {
   "packages/core/package.json": JSON.stringify({ name: "@fixture/core", exports: { ".": { bun: "./src/index.ts" } } }),
@@ -90,6 +93,40 @@ test.each(Object.keys(PLANTED))("%s: a planted violation fails the aggregate wit
   expect(text(together.out), "AGGREGATE_STDOUT_IS_THE_STANDALONE_STDOUT").toBe(`\n== ${gate}\n${alone.out}`);
   expect(text(together.err), "AGGREGATE_STDERR_IS_THE_STANDALONE_STDERR").toBe(alone.err);
 }, 60_000);
+
+test("every AST gate in one run, sharing one listing and one parse per file, reports what each standalone gate reports (#5258)", async () => {
+  const gates = Object.keys(PLANTED);
+  const together = await inProcess(gates);
+  expect(together.failed, "AGGREGATE_FAILS").toBe(true);
+  const text = (lines: string[]) => lines.map(line => `${line}\n`).join("");
+  const alone = gates.map(standalone);
+  expect(text(together.out), "SHARED_RUN_STDOUT_IS_EVERY_STANDALONE_STDOUT").toBe(gates.map((gate, at) => `\n== ${gate}\n${alone[at]!.out}`).join(""));
+  expect(text(together.err), "SHARED_RUN_STDERR_IS_EVERY_STANDALONE_STDERR").toBe(alone.map(run => run.err).join(""));
+}, 120_000);
+
+describe("one listing and one parse per run (#5258)", () => {
+  test("inside a run each root is listed once and each text parsed once per kind; a changed text is parsed again", async () => {
+    await withSourceCache(async () => {
+      const first = listTree(root);
+      first.push("packages/core/src/added-by-a-caller.ts");
+      writeFileSync(join(root, "packages/core/src/late.ts"), "export const late = 1;\n");
+      try {
+        expect(listTree(root), "ONE_LISTING_PER_RUN").not.toContain("packages/core/src/late.ts");
+        expect(listTree(root), "CALLERS_CANNOT_CHANGE_THE_SHARED_LISTING").not.toContain("packages/core/src/added-by-a-caller.ts");
+      } finally { rmSync(join(root, "packages/core/src/late.ts")); }
+      const ship = parse("ship.ts", "export const oars = 12;\n");
+      expect(parse("ship.ts", "export const oars = 12;\n"), "ONE_PARSE_PER_TEXT").toBe(ship);
+      expect(parse("ship.ts", "export const oars = 13;\n"), "CHANGED_TEXT_PARSED_AGAIN").not.toBe(ship);
+    });
+  });
+
+  test("outside a run nothing is kept", () => {
+    expect(parse("ship.ts", "export const oars = 12;\n"), "NO_PARSE_KEPT").not.toBe(parse("ship.ts", "export const oars = 12;\n"));
+    writeFileSync(join(root, "packages/core/src/late.ts"), "export const late = 1;\n");
+    try { expect(listTree(root), "NO_LISTING_KEPT").toContain("packages/core/src/late.ts"); }
+    finally { rmSync(join(root, "packages/core/src/late.ts")); }
+  });
+});
 
 test("a gate that throws fails the run without stopping the gates after it", async () => {
   const gates = ["check-env-access.ts", "check-raw-buttons.ts"];

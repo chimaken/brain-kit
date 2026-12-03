@@ -21,6 +21,7 @@
 import { existsSync, readFileSync } from "fs";
 import { resolve } from "path";
 import ts from "typescript";
+import { declarationOf } from "./lib/scope";
 import { parse, treeFiles } from "./lib/source";
 
 export interface Site {
@@ -222,38 +223,6 @@ function enclosingName(node: ts.Node, fallback = "deadline loop"): string {
     return fallback;
   }
   return fallback;
-}
-
-const binds = (name: ts.BindingName, text: string): boolean => ts.isIdentifier(name)
-  ? name.text === text
-  : name.elements.some((element) => !ts.isOmittedExpression(element) && binds(element.name, text));
-
-/** The declaration of `name` that `scope` itself holds: a parameter, a loop or catch binding, or a statement of a block. */
-function declaredIn(scope: ts.Node, name: string): ts.Node | undefined {
-  const inList = (list: ts.VariableDeclarationList) => list.declarations.find((declaration) => binds(declaration.name, name));
-  if (ts.isFunctionLike(scope)) return scope.parameters.find((parameter) => binds(parameter.name, name));
-  if (ts.isForStatement(scope) || ts.isForInStatement(scope) || ts.isForOfStatement(scope)) {
-    return scope.initializer && ts.isVariableDeclarationList(scope.initializer) ? inList(scope.initializer) : undefined;
-  }
-  if (ts.isCatchClause(scope)) return scope.variableDeclaration && binds(scope.variableDeclaration.name, name) ? scope.variableDeclaration : undefined;
-  const statements = ts.isBlock(scope) || ts.isSourceFile(scope) || ts.isModuleBlock(scope) ? scope.statements
-    : ts.isCaseBlock(scope) ? scope.clauses.flatMap((clause) => [...clause.statements]) : [];
-  for (const statement of statements) {
-    if (ts.isVariableStatement(statement)) {
-      const found = inList(statement.declarationList);
-      if (found) return found;
-    } else if ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) && statement.name?.text === name) return statement;
-  }
-  return undefined;
-}
-
-/** The declaration a name reads: the nearest enclosing scope that declares it, so an inner one shadows an outer one. */
-function declarationOf(name: ts.Identifier): ts.Node | undefined {
-  for (let scope = name.parent; scope; scope = scope.parent) {
-    const found = declaredIn(scope, name.text);
-    if (found) return found;
-  }
-  return undefined;
 }
 
 /** Names a node reads, leaving out property names such as `deadline` in `state.deadline`. */
@@ -551,12 +520,12 @@ export function scanTree(root: string, baseline: readonly BaselineEntry[] = read
   return { findings, miscounted, problems: baselineProblems(baseline, rules) };
 }
 
-if (import.meta.main) {
-  const root = resolve(process.argv[2] ?? process.cwd());
+/** The gate as `bun run lint` runs it in process: prints what the standalone run prints and returns its exit code. */
+export function lintGate(root: string): number {
   const { findings, miscounted, problems } = scanTree(root);
   if (findings.length === 0 && miscounted.length === 0 && problems.length === 0) {
     console.log("No test file holds a new local copy of a shared test helper.");
-    process.exit(0);
+    return 0;
   }
   for (const rule of RULES) {
     const mine = findings.filter((site) => site.rule === rule.id);
@@ -570,5 +539,7 @@ if (import.meta.main) {
   }
   for (const problem of problems) console.error(`  ${problem}`);
   console.error(`\n${findings.length + miscounted.length + problems.length} finding(s). A copy that must stay local goes in ${BASELINE} with its reason.`);
-  process.exit(1);
+  return 1;
 }
+
+if (import.meta.main) process.exit(lintGate(resolve(process.argv[2] ?? process.cwd())));

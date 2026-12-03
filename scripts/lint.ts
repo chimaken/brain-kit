@@ -8,6 +8,7 @@
 
 import { existsSync } from "fs";
 import { join, resolve } from "path";
+import { withSourceCache } from "./lib/source";
 
 const ROOT = resolve(import.meta.dir, "..");
 
@@ -35,14 +36,18 @@ const LINTS = [
 
 /**
  * The AST gates run in this process: one TypeScript load and one parser entry
- * (`scripts/lib/source.ts`) instead of one process each (#4673). Each exports
- * `lintGate(root)`, which prints what its standalone run prints and returns its
- * exit code. Every other gate keeps its own process.
+ * (`scripts/lib/source.ts`) instead of one process each (#4673), sharing one
+ * listing of the tree and one parse of each file for the whole run (#5258,
+ * `withSourceCache`). Each exports `lintGate(root)`, which prints what its
+ * standalone run prints and returns its exit code. Every other gate keeps its
+ * own process: none of them parses TypeScript, and oxlint and oxfmt run their
+ * own binaries.
  */
 export const IN_PROCESS = new Set([
   "check-env-access.ts", "check-frontmatter-parse.ts", "check-inline-containment.ts", "check-module-casts.ts",
   "check-kit-purity.ts", "check-raw-buttons.ts", "check-root-stores.ts", "check-layer-direction.ts",
   "check-unused-exports.ts", "check-import-cycles.ts", "check-icon-imports.ts", "check-sqlite-prepare.ts",
+  "check-test-helpers.ts",
 ]);
 
 type Gate = { lintGate(root: string): number };
@@ -50,6 +55,10 @@ type Gate = { lintGate(root: string): number };
 /** Runs `lints` against `root` in order and returns whether any failed; a gate that throws fails without stopping the run. */
 export async function runLints(root: string, lints: readonly string[] = LINTS,
   load: (path: string) => Promise<Gate> = path => import(path)): Promise<boolean> {
+  return withSourceCache(() => runEach(root, lints, load));
+}
+
+async function runEach(root: string, lints: readonly string[], load: (path: string) => Promise<Gate>): Promise<boolean> {
   let failed = false;
   for (const lint of lints) {
     const path = join(ROOT, "scripts", lint);
