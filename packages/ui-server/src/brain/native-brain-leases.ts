@@ -8,7 +8,6 @@ import { NativeBrainManagerError, REFERENCE_POOL_CHECKPOINT_BYTES, type createNa
 import { processAlive, SELF } from "./writer-gate.js";
 import { openSqliteWriter, type SqliteWriter } from "../db/write-worker.js";
 import * as nativeLeaseStore from "./native-lease-store.js";
-import { reviveNativeLeaseError, type NativeLeaseOwner } from "./native-lease-store.js";
 
 type Client = ReturnType<typeof createNativeBrainManagerClient>;
 type PoolLease = { id: string; purpose: "source" | "worktree" | "staging" | "checkpoint"; from_id: string | null; allowance: number; state: "creating" | "held" | "releasing" };
@@ -94,9 +93,9 @@ export async function createNativeBrainLeaseManager(raw: Client, options: {
   const generation = randomUUID();
   // Every durable intent commits on the write worker, off the event loop (#2814).
   const writer = openSqliteWriter(db);
-  const leases = writer.channel<NativeLeaseOwner>(nativeLeaseStore, { generation, boot, pidNamespace }, reviveNativeLeaseError);
+  const leases = writer.channel(nativeLeaseStore, { generation, boot, pidNamespace });
   try { await leases.ready; } catch (error) { await writer.close(); db.close(); throw error; }
-  const run = (sql: string, ...params: SQLQueryBindings[]) => leases.call<number>("run", sql, params);
+  const run = (sql: string, ...params: SQLQueryBindings[]) => leases.call("run", sql, params);
   let closed = false;
   const pending = new Set<Promise<unknown>>();
   function operation<T>(run: () => Promise<T>): Promise<T> {
@@ -143,7 +142,7 @@ export async function createNativeBrainLeaseManager(raw: Client, options: {
     }); },
     prepareStage(id, checkpointId, allowanceBytes, signal) { return operation(async () => {
       signal?.throwIfAborted();
-      const lowerUuid = await leases.call<string>("stageIntent", id, checkpointId, allowanceBytes);
+      const lowerUuid = await leases.call("stageIntent", id, checkpointId, allowanceBytes);
       const stage = await raw.prepareStage(id, checkpointId, allowanceBytes, signal);
       if (stage.id !== id || stage.checkpointId !== checkpointId || stage.checkpointUuid !== lowerUuid || stage.sourceUuid !== options.brainUuid || stage.allowanceBytes !== allowanceBytes) throw new NativeBrainManagerError("unknown", "Native stage reply does not match its durable lease identity.");
       await run("UPDATE native_root_leases SET state='sealed' WHERE id=? AND owner_pid=? AND owner_start=? AND owner_generation=? AND state='creating'", id, SELF.pid, SELF.start, generation);

@@ -2583,6 +2583,15 @@
 
 .bk-form-keys { flex-basis: 100%; font: 400 10.5px/1.5 "JetBrains Mono",monospace; color: var(--bk-color-ink-mute); }
 
+/* A grouped question keeps the existing option paint with a full touch target (#5159). */
+.bk-ask-group [data-group-option] > .bk-row {
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+.bk-ask-group .bk-field {
+  min-height: 44px;
+}
+
 /* ── The shared row above the composer (D52 §3, #949) ─────────────────────
  *
  * `ComposerRow` is a two-column grid with an 8px gutter, over the composer's

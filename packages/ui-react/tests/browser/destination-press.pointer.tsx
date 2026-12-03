@@ -132,6 +132,7 @@ type Scene = { ui: BrainUiRoot; host: HTMLDivElement; width: number; signal: Abo
 
 let styles: HTMLStyleElement | undefined;
 let viewport: { width: number; height: number };
+let outerViewport: { width: number; height: number } | undefined;
 let sized: string | undefined;
 
 beforeAll(async () => {
@@ -143,12 +144,17 @@ beforeAll(async () => {
 afterAll(async () => {
   styles?.remove();
   await page.viewport(viewport.width, viewport.height);
+  if (outerViewport) {
+    await commands.formViewport(outerViewport.width - 100, outerViewport.height - 120);
+    outerViewport = undefined;
+  }
 });
 afterEach(async () => {
   await commands.htmlPreviewFixture(null);
   await commands.rankTouch("touchCancel", []);
   document.documentElement.dataset.theme = "dark";
   history.replaceState(null, "", location.pathname + location.search);
+  localStorage.removeItem("brain-ui:notice-client");
   vi.unstubAllGlobals();
 });
 
@@ -188,7 +194,8 @@ async function mount(ctx: TestContext, start: Start, width: number, height: numb
   if (sized !== `${width}x${height}`) {
     sized = undefined;
     await page.viewport(width, height);
-    await commands.formViewport(width, height);
+    const previous = await commands.formViewport(width, height);
+    outerViewport ??= previous;
     sized = `${width}x${height}`;
   }
   ctx.signal.throwIfAborted();
@@ -441,8 +448,10 @@ const STARTS = Object.keys(SPECS) as Start[];
 for (const theme of ["dark", "light"] as const) for (const width of WIDTHS) for (const start of STARTS) {
   // The tree is hidden under an open file only below `laptop:`.
   if (start === "files-tree" && width >= 900) continue;
-  // The phone has no chord; the rail widths are pressed both ways.
-  for (const how of width < 480 ? ["pointer"] as const : ["pointer", "chord"] as const) {
+  // The phone has no chord; on rail widths pointer runs in fine + coarse and
+  // pure-keyboard chords run once in rail-fine (#5189).
+  const ways = width < 480 || inject("railPointer") !== "fine" ? (["pointer"] as const) : (["pointer", "chord"] as const);
+  for (const how of ways) {
     test(`D52 N3 at ${width} (${theme}): ${start} pressed again by ${how}`, async (ctx) => {
       const mode = pointer();
       const coldFiles = theme === "dark" && width === 320 && start === "files";
@@ -567,22 +576,24 @@ for (const width of [320, 900] as const) {
 
 // A chord still reaches a destination behind a modal, but focus stays in the
 // modal: the one-time credential dialog over Settings, and over Chat, where
-// the composer would otherwise take it.
-for (const width of [480, 900, 1440] as const) for (const start of ["settings", "chat"] as const) {
-  test(`D52 N3 at ${width}: ${start} pressed by chord under a modal keeps focus in it`, async (ctx) => {
-    pointer();
-    const s = await mount(ctx, start, width, HEIGHT, "dark");
-    await expect.poll(() => SPECS[start].ready(s), { message: `${start} has its content` }).toBe(true);
-    s.ui.stores.principal.setState({ oneTimeCredential: { id: "agent-eumaeus", label: "Eumaeus's swineherd hut", expiresAt: T0 + 30 * 86_400_000, cookie: "fixture-cookie" } });
-    let modal: HTMLElement | null = null;
-    await expect.poll(() => (modal = document.querySelector<HTMLElement>('[aria-modal="true"]')) !== null, { message: "the modal is open" }).toBe(true);
-    await expect.poll(() => moving(), { interval: 16, message: "entrances have settled" }).toBe(false);
-    const inside = modal!.querySelector<HTMLElement>("button, [role='button'], [tabindex='0']")!;
-    inside.focus();
-    expect(document.activeElement, "focus starts in the modal").toBe(inside);
-    s.signal.throwIfAborted();
-    await userEvent.keyboard(`{Meta>}${SPECS[start].index + 1}{/Meta}`);
-    await settle(s);
-    expect(modal!.contains(document.activeElement), `${start}: focus stays in the modal`).toBe(true);
-  });
+// the composer would otherwise take it. Pure keyboard: run once in rail-fine (#5189).
+if (inject("railPointer") === "fine") {
+  for (const width of [480, 900, 1440] as const) for (const start of ["settings", "chat"] as const) {
+    test(`D52 N3 at ${width}: ${start} pressed by chord under a modal keeps focus in it`, async (ctx) => {
+      pointer();
+      const s = await mount(ctx, start, width, HEIGHT, "dark");
+      await expect.poll(() => SPECS[start].ready(s), { message: `${start} has its content` }).toBe(true);
+      s.ui.stores.principal.setState({ oneTimeCredential: { id: "agent-eumaeus", label: "Eumaeus's swineherd hut", expiresAt: T0 + 30 * 86_400_000, cookie: "fixture-cookie" } });
+      let modal: HTMLElement | null = null;
+      await expect.poll(() => (modal = document.querySelector<HTMLElement>('[aria-modal="true"]')) !== null, { message: "the modal is open" }).toBe(true);
+      await expect.poll(() => moving(), { interval: 16, message: "entrances have settled" }).toBe(false);
+      const inside = modal!.querySelector<HTMLElement>("button, [role='button'], [tabindex='0']")!;
+      inside.focus();
+      expect(document.activeElement, "focus starts in the modal").toBe(inside);
+      s.signal.throwIfAborted();
+      await userEvent.keyboard(`{Meta>}${SPECS[start].index + 1}{/Meta}`);
+      await settle(s);
+      expect(modal!.contains(document.activeElement), `${start}: focus stays in the modal`).toBe(true);
+    });
+  }
 }

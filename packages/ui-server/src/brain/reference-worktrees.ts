@@ -188,10 +188,28 @@ export function createReferenceWorktrees(options: {
   function warn(body: string, error: unknown) {
     options.log?.emit({ severityText: "WARN", body: `${body}: ${error instanceof Error ? error.message : String(error)}` });
   }
+  /** Parse one worktree's cleanup JSON safely: a corrupt cell never aborts reads or qualifies for auto-removal (#5132). */
+  function parseCleanup(row: Pick<WorktreeRow, "id" | "cleanup">): ReferenceWorktreeCleanup | null {
+    if (!row.cleanup) return null;
+    try {
+      const parsed: unknown = JSON.parse(row.cleanup);
+      if (
+        parsed
+        && typeof parsed === "object"
+        && !Array.isArray(parsed)
+        && (!("sample" in parsed) || (parsed as { sample?: unknown }).sample === undefined || (Array.isArray((parsed as { sample?: unknown }).sample) && ((parsed as { sample: unknown[] }).sample.every(item => typeof item === "string"))))
+      ) return parsed as ReferenceWorktreeCleanup;
+      warn(`malformed reference worktree cleanup record (${row.id})`, new Error("Cleanup record is not a valid JSON object"));
+      return null;
+    } catch (error) {
+      warn(`malformed reference worktree cleanup record (${row.id})`, error);
+      return null;
+    }
+  }
   function view(row: WorktreeRow): ReferenceWorktree {
     return { id: row.id, domain: row.domain === "public" ? "public" : "private", repository: row.repository, revision: row.revision, commit: row.base_commit ?? "",
       state: row.state === "creating" ? "active" : row.state, allowanceBytes: row.allowance, createdAt: row.created_at, accessedAt: row.accessed_at,
-      expiresAt: row.accessed_at + inactivity, releasedAt: row.released_at, generation: row.holder, cleanup: row.cleanup ? JSON.parse(row.cleanup) : null };
+      expiresAt: row.accessed_at + inactivity, releasedAt: row.released_at, generation: row.holder, cleanup: parseCleanup(row) };
   }
   /** A principal sees only its own worktrees; another principal's identity reads as missing. */
   function owned(id: string, principalId: string): WorktreeRow {
@@ -663,7 +681,8 @@ export function createReferenceWorktrees(options: {
       AND NOT EXISTS (SELECT 1 FROM reference_worktree_cleanups c WHERE c.worktree_id = w.id)`).all() as { id: string }[];
     for (const { id } of clean) await serial(id, async () => {
       const row = worktree(id);
-      if (row && (row.state === "released" || row.state === "expired") && !row.holder && !cleanupOf(id) && row.cleanup && (JSON.parse(row.cleanup) as ReferenceWorktreeCleanup).eligible)
+      const cleanup = row ? parseCleanup(row) : null;
+      if (row && (row.state === "released" || row.state === "expired") && !row.holder && !cleanupOf(id) && cleanup?.eligible === true)
         await removeClean(row, signal);
     });
     await settleAll(signal);

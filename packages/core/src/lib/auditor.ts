@@ -885,12 +885,14 @@ export function audit(
   // ---------------------------------------------------------------
   for (const { text, paths } of findRepeatedText(docs)) {
     const shown = paths.slice(0, 3).join(", ") + (paths.length > 3 ? ", …" : "");
+    const snippet = `${text.slice(0, 80)}${text.length > 80 ? "…" : ""}`;
     issues.push({
       path: "(corpus)",
       severity: "info",
       category: "repeated-text",
-      message: `A paragraph appears in ${paths.length} documents (${shown}): "${text.slice(0, 80)}${text.length > 80 ? "…" : ""}"`,
+      message: `A paragraph appears in ${paths.length} documents (${shown}): "${snippet}"`,
       suggestion: "Keep the text in one document and link to it from the others; each copy is embedded on its own",
+      evidence: snippet,
     });
   }
 
@@ -904,6 +906,7 @@ export function audit(
       category: "duplicate-title",
       message: `Title "${doc.title}" is also the title of ${others.join(", ")}`,
       suggestion: "Give each a title that says how it differs; search results and links show titles, not paths",
+      evidence: doc.title.trim(),
     });
   }
 
@@ -977,6 +980,7 @@ export function audit(
         category: "type-mismatch",
         message: `Document type "${doc.type}" expected in ${expectedDirs.join(" or ")}, found at ${doc.path}`,
         suggestion: `Move to ${expectedDirs[0]} or change type`,
+        evidence: doc.type,
       });
     }
   }
@@ -1004,6 +1008,7 @@ export function audit(
       category: "budget",
       message: `~${tokens} tokens, over the ${maxTokens}-token budget for canonical "${key}"`,
       suggestion: `Move finished or reference material out of ${doc.path}, or raise taxonomy.canonicalPolicy.${key}.maxTokens`,
+      evidence: key,
     });
   }
 
@@ -1039,6 +1044,7 @@ export function audit(
         category: "past-date",
         message: `${where} names ${date}, before today (${today}): ${text}`,
         suggestion: "Finish, reschedule or remove the item if that date has passed",
+        evidence: `${date}: ${text}`,
       });
     }
   }
@@ -1051,12 +1057,14 @@ export function audit(
   // Drift it could not look for is not drift that went away.
   if (factsUnread) opts.onCheckFailed?.("fact-drift");
   for (const { doc, key, found, canonical, source } of drift) {
+    const displayFound = found === "" ? '""' : found;
     issues.push({
       path: doc.path,
       severity: "warning",
       category: "fact-drift",
-      message: `${key}: found ${found === "" ? '""' : found}, canonical ${canonical}`,
+      message: `${key}: found ${displayFound}, canonical ${canonical}`,
       suggestion: `Update it to match ${source}, or add ${key} to facts_ignore if it is right as a record of the past`,
+      evidence: `${key}=${displayFound}`,
     });
   }
 
@@ -1123,6 +1131,7 @@ export async function auditWithModules(
           severity: "warning",
           category: "module-hygiene",
           message: `hygiene check from module "${mod.manifest.name}" failed: ${e instanceof Error ? e.message : String(e)}`,
+          evidence: mod.manifest.name,
         };
         opts.onModuleIssue?.(failure, mod.manifest.name);
         issues.push(failure);

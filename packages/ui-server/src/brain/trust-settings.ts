@@ -11,7 +11,7 @@ import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter"
 import { openGovernancePolicyAnchored, verifyGovernancePolicyAnchored, parseGovernancePolicy, TrustedSourcesSchema, TrustRuleSchema,
   TRUST_RUNTIME_CAPABILITIES, GovernancePolicyReadError, type TrustRule, type AnchoredGovernancePolicy } from "@schlessera/brain-common/internal/governance-policy";
 import { BRAIN_LOCK_KEY, type KeyedLock } from "@schlessera/brain-ui-sdk/server";
-import { procedureCaller, type SqliteWriter } from "../db/write-worker.js";
+import { procedureCaller, readSnapshot, type SqliteWriter } from "../db/write-worker.js";
 import { publishProtectedPolicy } from "./policy-publication.js";
 import * as writes from "./trust-settings-writes.js";
 import type { createTrustGitHubIdentity, TrustGitHubIdentity } from "./trust-github-identity.js";
@@ -261,7 +261,7 @@ export function createTrustSettings(options: {
   const project = async (): Promise<Projection> => {
     const old = projection(), value = observePolicy();
     if (value.kind === "unavailable") {
-      const instances = await call<Record<string,string>>("projection", brain, old.revision, JSON.stringify(old.rules), old.policyHash, "policy_unavailable");
+      const instances = await call("projection", brain, old.revision, JSON.stringify(old.rules), old.policyHash, "policy_unavailable");
       const next = withInstances({ ...old, error: "policy_unavailable" },instances);
       retained = next; retainedFor = value; return freshProjection();
     }
@@ -269,7 +269,7 @@ export function createTrustSettings(options: {
     const changed = JSON.stringify(old.rules) !== JSON.stringify(rules);
     if (changed && BigInt(old.revision) >= MAX_TRUST_REVISION) throw new TrustSettingsError("capacity", 503);
     const next = { revision: changed ? String(BigInt(old.revision) + 1n) : old.revision, rules, policyHash, error: null };
-    const instances = await call<Record<string,string>>("projection", brain, next.revision, JSON.stringify(rules), policyHash, null);
+    const instances = await call("projection", brain, next.revision, JSON.stringify(rules), policyHash, null);
     retained = withInstances(next,instances); retainedFor = value;
     // Publish this durable revision to this reader's fences before returning.
     const current = freshProjection(); flush(); return current;
@@ -332,7 +332,7 @@ export function createTrustSettings(options: {
           .get(brain,principal,now(),occurrenceId,session.sessionId,session.historyOwnerId,session.historyGeneration,JSON.stringify(present)) as {request_id:string}|null;
         if (!select()) return null;
         const p = await refresh();
-        return options.db.transaction(() => {
+        return readSnapshot(options.db, () => {
           const selected = select(p.error ? [] : p.rules.map(rule=>rule.id));
           if (!selected) { authority(principal); return null; }
           try {
@@ -343,7 +343,7 @@ export function createTrustSettings(options: {
             if (!(error instanceof TrustSettingsError) || error.code !== "unavailable" || error.status !== 404) throw error;
             authority(principal); return null;
           }
-        }).deferred();
+        });
       });
     },
     /** Internal binding; ordinary Settings commits cannot publish a combined review. */
@@ -419,7 +419,7 @@ export function createTrustSettings(options: {
           rule: change.action === "remove" ? null : change.rule, ...(safetyReview ? { safetyReview } : {}), ...(githubIdentity ? { githubIdentity } : {}) };
         const receipt: Receipt = { version: 1, requestId, operationId, stage: "prepared", publication: "not_published", ruleId,
           publishedTrustRevision: null, currentRule: "unknown", enforcement: "unavailable", reason: null };
-        const inserted = await call<string>("insert", { requestId, brainId: brain, principalId: principal, authority: auth, expires: now() + 900000, retain: now() + 86400000,
+        const inserted = await call("insert", { requestId, brainId: brain, principalId: principal, authority: auth, expires: now() + 900000, retain: now() + 86400000,
           payload: JSON.stringify(payload), receipt: JSON.stringify(receipt) }, now());
         if (inserted === "capacity") throw new TrustSettingsError("capacity", 503);
         await options.checkpoint?.("prepared"); return requestId;

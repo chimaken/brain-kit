@@ -100,8 +100,8 @@ test("a queued review sees adopted provisional input before its reservation comm
     // real FULL writer. The local overlay must restrict before SQL exists.
     const delayedWriter: SqliteWriter = { ...f.writer, channel(module, options, revive) {
       const channel = f.writer.channel(module, options, revive);
-      return { ...channel, call<T>(name: string, ...args: unknown[]): Promise<T> {
-        return name === "safetyReserve" ? submitReservation.promise.then(() => channel.call<T>(name, ...args)) : channel.call<T>(name, ...args);
+      return { ...channel, call(name, ...args) {
+        return name === "safetyReserve" ? submitReservation.promise.then(() => channel.call(name, ...args)) : channel.call(name, ...args);
       } };
     } };
     const queuedWrites = createGovernanceWrites(f.db, delayedWriter);
@@ -316,13 +316,13 @@ test("durable reservation and duplicate reviewers serialize across independent F
 test("expiry, bounded receipt retention and pruning never accept an old or arbitrary handle", async () => {
   const f = await fixture(); try {
     const value = f.body(await f.add("A"));
-    const prepared = await f.channel.call<SafetyReviewReceipt>("safetyPrepareReview", value, f.actor, 1000);
-    const expired = await f.channel.call<SafetyReviewReceipt>("safetyCommitReview", prepared.requestId!, value, f.actor, 901000, false);
+    const prepared = await f.channel.call("safetyPrepareReview", value, f.actor, 1000);
+    const expired = await f.channel.call("safetyCommitReview", prepared.requestId!, value, f.actor, 901000, false);
     expect(expired.reason, "REVIEW_EXPIRED_HANDLE_CANNOT_MUTATE").toBe("request_expired");
-    expect(await f.channel.call<SafetyReviewReceipt>("safetyCommitReview", prepared.requestId!, value, f.actor, 902000, false)).toEqual(expired);
-    const later = await f.channel.call<SafetyReviewReceipt>("safetyPrepareReview", value, f.actor, 86400000 + 901000);
+    expect(await f.channel.call("safetyCommitReview", prepared.requestId!, value, f.actor, 902000, false)).toEqual(expired);
+    const later = await f.channel.call("safetyPrepareReview", value, f.actor, 86400000 + 901000);
     expect(f.db.query("SELECT 1 FROM safety_review_requests WHERE id=?").get(prepared.requestId!)).toBeNull();
-    expect((await f.channel.call<SafetyReviewReceipt>("safetyCommitReview", prepared.requestId!, value, f.actor, 86400000 + 901001, false)).reason,
+    expect((await f.channel.call("safetyCommitReview", prepared.requestId!, value, f.actor, 86400000 + 901001, false)).reason,
       "REVIEW_PRUNED_HANDLE_NEVER_RECREATES_REQUEST").toBe("unavailable");
     expect(later.requestId!).not.toBe(prepared.requestId!);
     expect(f.state().unresolvedCount).toBe(1);
@@ -342,7 +342,7 @@ async function holdReviewWriter(f: Awaited<ReturnType<typeof fixture>>, millisec
 test("a review expiring in the FULL writer queue cannot commit a verdict", async () => {
   const f = await fixture(); try {
     const value = f.body(await f.add("A")), issuedAt = Date.now() - 899000;
-    const prepared = await f.channel.call<SafetyReviewReceipt>("safetyPrepareReview", value, f.actor, issuedAt);
+    const prepared = await f.channel.call("safetyPrepareReview", value, f.actor, issuedAt);
     const hold = await holdReviewWriter(f, 1400);
     expect(Date.now()).toBeLessThan(issuedAt + 900000);
     const committing = f.writes.safetyCommitReview(prepared.requestId!, value, f.actor);
@@ -377,16 +377,16 @@ test("decision time and terminal receipt retention start after queued commit exe
     const row = f.db.query("SELECT terminal_at FROM safety_review_requests WHERE id=?").get(prepared.requestId!) as { terminal_at: number };
     expect(decision.decided_at, "REVIEW_DECISION_USES_EXECUTION_TIME").toBeGreaterThanOrEqual(hold.earliestCompletion);
     expect(row.terminal_at, "REVIEW_RETENTION_USES_TERMINAL_TIME").toBeGreaterThanOrEqual(decision.decided_at);
-    expect(await f.channel.call<SafetyReviewReceipt>("safetyCommitReview", prepared.requestId!, value, f.actor, row.terminal_at + 86400000 - 1, false)).toEqual(committed);
-    expect((await f.channel.call<SafetyReviewReceipt>("safetyCommitReview", prepared.requestId!, value, f.actor, row.terminal_at + 86400000, false)).reason).toBe("request_expired");
+    expect(await f.channel.call("safetyCommitReview", prepared.requestId!, value, f.actor, row.terminal_at + 86400000 - 1, false)).toEqual(committed);
+    expect((await f.channel.call("safetyCommitReview", prepared.requestId!, value, f.actor, row.terminal_at + 86400000, false)).reason).toBe("request_expired");
   } finally { await f.close(); }
 });
 
 test("a terminal receipt expiring in the FULL writer queue cannot replay success", async () => {
   const f = await fixture(); try {
     const value = f.body(await f.add("A")), terminalAt = Date.now() - 86400000 + 1000;
-    const prepared = await f.channel.call<SafetyReviewReceipt>("safetyPrepareReview", value, f.actor, terminalAt - 1);
-    await f.channel.call<SafetyReviewReceipt>("safetyCommitReview", prepared.requestId!, value, f.actor, terminalAt, false);
+    const prepared = await f.channel.call("safetyPrepareReview", value, f.actor, terminalAt - 1);
+    await f.channel.call("safetyCommitReview", prepared.requestId!, value, f.actor, terminalAt, false);
     const hold = await holdReviewWriter(f, 1400);
     expect(Date.now()).toBeLessThan(terminalAt + 86400000);
     const replaying = f.writes.safetyCommitReview(prepared.requestId!, value, f.actor);
@@ -399,13 +399,13 @@ test("a terminal receipt expiring in the FULL writer queue cannot replay success
 test("terminal receipt retention includes work after the verdict decision", async () => {
   const f = await fixture(); try {
     const value = f.body(await f.add("A"));
-    const prepared = await f.channel.call<SafetyReviewReceipt>("safetyPrepareReview", value, f.actor, 1000);
-    const committed = await f.channel.call<SafetyReviewReceipt>("safetyCommitReview", prepared.requestId!, value, f.actor, [2000, 3000], false);
+    const prepared = await f.channel.call("safetyPrepareReview", value, f.actor, 1000);
+    const committed = await f.channel.call("safetyCommitReview", prepared.requestId!, value, f.actor, [2000, 3000], false);
     expect(committed.verdict).toBe("committed");
     expect(f.db.query("SELECT decided_at FROM safety_decisions").get()).toEqual({ decided_at: 2000 });
     expect(f.db.query("SELECT terminal_at FROM safety_review_requests WHERE id=?").get(prepared.requestId!), "REVIEW_TERMINAL_TIME_INCLUDES_PROJECTION_WORK")
       .toEqual({ terminal_at: 3000 });
-    expect(await f.channel.call<SafetyReviewReceipt>("safetyCommitReview", prepared.requestId!, value, f.actor, 3000 + 86400000 - 1, false)).toEqual(committed);
+    expect(await f.channel.call("safetyCommitReview", prepared.requestId!, value, f.actor, 3000 + 86400000 - 1, false)).toEqual(committed);
   } finally { await f.close(); }
 });
 

@@ -10,7 +10,7 @@
  */
 import type { Database } from "bun:sqlite";
 
-import { procedureCaller, type SqliteWriter, type WireError, type WriteProcedures } from "./write-worker.js";
+import { procedureCaller, registerWireErrors, type SqliteWriter } from "./write-worker.js";
 import {
   createPrincipal, isLastSeenStale, isUsablePrincipal, PRINCIPAL_PRUNE_INTERVAL_MS, PrincipalCreatorNotUsableError,
   PrincipalCredentialNotFoundError, PrincipalLimitError, prunePrincipals, resolveAmbientPrincipal, resolvePrincipal,
@@ -19,7 +19,7 @@ import {
 
 export const url = import.meta.url;
 
-export function setup(db: Database): WriteProcedures {
+export function setup(db: Database) {
   return {
     touch: (id: string, now: number) => touchLastSeen(db, id, now),
     prune: (now: number) => prunePrincipals(db, now),
@@ -30,15 +30,11 @@ export function setup(db: Database): WriteProcedures {
 }
 
 /** A refusal keeps its class across the worker. */
-function revive(error: WireError): Error | undefined {
-  const as = <E extends Error>(made: E) => Object.assign(made, { message: error.message });
-  switch (error.name) {
-    case "PrincipalLimitError": return as(new PrincipalLimitError());
-    case "PrincipalCredentialNotFoundError": return as(new PrincipalCredentialNotFoundError(""));
-    case "PrincipalCreatorNotUsableError": return as(new PrincipalCreatorNotUsableError(undefined));
-    default: return undefined;
-  }
-}
+registerWireErrors({
+  PrincipalLimitError: () => new PrincipalLimitError(),
+  PrincipalCredentialNotFoundError: () => new PrincipalCredentialNotFoundError(""),
+  PrincipalCreatorNotUsableError: () => new PrincipalCreatorNotUsableError(undefined),
+});
 
 export interface PrincipalWrites {
   /** Records that `id` was seen at `now`, at most once a minute; never waits. */
@@ -68,7 +64,7 @@ export function registerPrincipalWrites(db: Database, writer: SqliteWriter): Pri
 }
 
 function createPrincipalWrites(db: Database, writer?: SqliteWriter): PrincipalWrites {
-  const call = procedureCaller(db, { url, setup }, undefined, writer, revive);
+  const call = procedureCaller(db, { url, setup }, undefined, writer);
   // A touch submitted and not yet settled: the next request does not submit another.
   const touching = new Set<string>();
   let lastPrunedAt: number | undefined;
@@ -91,8 +87,8 @@ function createPrincipalWrites(db: Database, writer?: SqliteWriter): PrincipalWr
       const existing = resolvePrincipal(db, ambientPrincipalId(source, identity));
       if (existing && existing.label === label && existing.kind === "ambient" && existing.authMethod === "ambient" && isUsablePrincipal(existing, Date.now()))
         return touch(existing, Date.now());
-      return call<Principal>("ambient", source, identity, label);
+      return call("ambient", source, identity, label);
     },
-    login: input => call<Principal>("login", input, Date.now()),
+    login: input => call("login", input, Date.now()),
   };
 }

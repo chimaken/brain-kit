@@ -619,3 +619,64 @@ test("Pi handoff keeps legacy alias refusal without inventing a writable area",a
  await createPiBackend({brainPath:brain,sessionDir,loadExtensions:false}).startTurn({prompt:"Summarise Ithaca.",signal:new AbortController().signal,enforceAllowedTools:true,noGrantSurface:true,autonomous:{origin:"autonomous",persistence:"none",allowedTools:[],systemPromptAppend:"Summarise the voyage."},bridge:{emit(){},checkpointPermission(){},requestPermission:async()=>({behavior:"deny",message:"no tools"})}});
  expect(receivedInit.sandboxNote,"PI_HANDOFF_PRESERVES_ACTUAL_LEGACY_REFUSAL").toContain("hard-linked to files outside workspaces/");expect(receivedInit.sandboxNote).not.toContain("is writable: clone, fetch and commit");
 });
+
+test("Pi worker-launch and worker-session stop paths use killAsync without blocking the host event loop (#5140)", async () => {
+  let ticks = 0;
+  const timer = setInterval(() => { ticks++; }, 1);
+  let syncKills = 0;
+  const asyncKills: string[] = [];
+  let killTicks = 0;
+  launch.mockImplementation(async () => {
+    const stdout = new PassThrough(), stderr = new PassThrough();
+    const exited = Promise.withResolvers<number>();
+    const stdin = new Writable({ write(chunk, _encoding, callback) {
+      const message = JSON.parse(String(chunk));
+      if (message.type === "init") sendPipe(stdout, { type: "ready", sessionId: message.sessionId, levels: [], cost: 0 });
+      else if (message.type === "prompt") sendPipe(stdout, { type: "done", cost: 0 });
+      callback();
+    } });
+    const stop = () => { stdout.end(); stderr.end(); exited.resolve(0); };
+    children.push(stop);
+    return {
+      stdin, stdout, stderr, exited: exited.promise,
+      kill: () => { syncKills++; stop(); },
+      killAsync: async (sig: NodeJS.Signals = "SIGKILL") => {
+        asyncKills.push(sig);
+        const before = ticks;
+        await Bun.sleep(30);
+        killTicks += ticks - before;
+        stop();
+      },
+      limitReport: () => ({ hits: [], fatal: false }),
+      released: async () => {},
+    } as never;
+  });
+  try {
+    // 1. worker-launch.ts:273 cleanup after throwing workerStarted callback.
+    await expect(openPiWorkerSession({ brainPath: brain }, sessionDir, {
+      caps: {} as never,
+      workerStarted() { throw new Error("Odysseus Pi workerStarted refused"); },
+    })).rejects.toThrow("Odysseus Pi workerStarted refused");
+    expect(syncKills, "PI_LAUNCH_CLEANUP_NEVER_CALLS_SYNC_KILL").toBe(0);
+    expect(asyncKills, "PI_LAUNCH_CLEANUP_USES_KILL_ASYNC").toEqual(["SIGKILL"]);
+    expect(killTicks, "PI_LAUNCH_KILL_ASYNC_LEAVES_EVENT_LOOP_FREE").toBeGreaterThan(0);
+
+    // 2. worker-session.ts prompt teardown + abort/dispose idempotency.
+    asyncKills.length = 0; killTicks = 0;
+    const { session } = await openPiWorkerSession({ brainPath: brain }, sessionDir, { caps: {} as never });
+    await session.prompt("Sail to Ithaca.");
+    session.dispose();
+    expect(syncKills, "PI_SESSION_TEARDOWN_NEVER_CALLS_SYNC_KILL").toBe(0);
+    expect(asyncKills, "PI_SESSION_TEARDOWN_SIGNALS_ONCE_VIA_KILL_ASYNC").toEqual(["SIGKILL"]);
+    expect(killTicks, "PI_SESSION_KILL_ASYNC_LEAVES_EVENT_LOOP_FREE").toBeGreaterThan(0);
+
+    // 3. worker-session.ts pre-prompt abort path.
+    asyncKills.length = 0;
+    const { session: idleSession } = await openPiWorkerSession({ brainPath: brain }, sessionDir, { caps: {} as never });
+    await idleSession.abort();
+    expect(syncKills, "PI_SESSION_ABORT_NEVER_CALLS_SYNC_KILL").toBe(0);
+    expect(asyncKills, "PI_SESSION_ABORT_USES_KILL_ASYNC").toEqual(["SIGKILL"]);
+  } finally {
+    clearInterval(timer);
+  }
+});

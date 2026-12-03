@@ -19,7 +19,7 @@ import { DRAFT, HALL, HALL_REPLY, HALL_TEXT, MISSING, SWINE, createIthacaMcp, it
 const cleanups: (() => void)[] = [];
 afterEach(() => { for (const cleanup of cleanups.splice(0).reverse()) cleanup(); });
 
-const POLICY = (hidden: string[] = []): GooglePolicy => resolveGooglePolicy({ enabled: true, account: "ithaca", services: ["gmail"], gmail: { hidden_labels: hidden } });
+const POLICY = (hidden: string[] = []): GooglePolicy => resolveGooglePolicy({ enabled: true, account: "odysseus@example.com", services: ["gmail"], gmail: { hidden_labels: hidden } });
 
 function harness(options: { principal?: GooglePrincipalKind; untrusted?: (event: { tool: string; detail: string }) => Promise<void>; scenario?: Record<string, Step> } = {}) {
   const fake = createIthacaMcp(options.scenario);
@@ -217,7 +217,7 @@ test("label names come from the label list, so a result names labels only where 
   expect(labelsIn(admittedDraft), "GOOGLE_NAMES_ADMITTED_DRAFT").toContainEqual({ id: "Label_12", name: "Ithaca/Household" });
   const listed = h.fake.callsOf("list_labels").length;
   expect(listed, "GOOGLE_NAMES_ADMITTED_READ_THE_LIST").toBe(1);
-  const denied = h.turn({ policy: resolveGooglePolicy({ enabled: true, account: "ithaca", services: ["gmail"], operations: { "gmail.labels.list": "deny" } }) });
+  const denied = h.turn({ policy: resolveGooglePolicy({ enabled: true, account: "odysseus@example.com", services: ["gmail"], operations: { "gmail.labels.list": "deny" } }) });
   const reads = [
     ["search", "brain_google_gmail_search", { query: "in:inbox" }],
     ["thread", "brain_google_gmail_read", { target: "thread", id: HALL }],

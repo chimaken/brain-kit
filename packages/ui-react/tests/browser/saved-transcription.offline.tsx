@@ -21,8 +21,15 @@ import { deepgramDiscovery } from "../fixtures/dictation-discovery.js";
 const TEXT = "Odysseus asks Penelope about the loom order.";
 const bytes = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3]);
 let styles: HTMLStyleElement;
+let outerViewport: { width: number; height: number } | undefined;
 beforeAll(async () => { styles = document.createElement("style"); styles.textContent = await commands.formConsumerStyles(); document.head.append(styles); });
-afterAll(() => styles.remove());
+afterAll(async () => {
+  styles.remove();
+  if (outerViewport) {
+    await commands.formViewport(outerViewport.width - 100, outerViewport.height - 120);
+    outerViewport = undefined;
+  }
+});
 async function settled() {
   await expect.poll(() => document.getAnimations().some(a => a.playState === "running" && a.effect?.getComputedTiming().endTime !== Infinity)).toBe(false);
 }
@@ -88,7 +95,8 @@ function fixture(ctx: TestContext, backendUrl?: string) {
     try {
       await settleRecovery();
       await root.recordings!.stop("interrupted");
-    } finally { root.dispose(); net.restore(); vi.restoreAllMocks(); }
+      await root.localWork?.restoring();
+    } finally { root.dispose(); sessionStorage.removeItem("brain-ui:work-tab:root:ithaca"); net.restore(); vi.restoreAllMocks(); }
   })();
   ctx.onTestFinished(cleanup);
   return { root, host, net, uploads, providers, discover: (value: VoiceProvidersResponse) => { discovery = value; }, seed, mount, cleanup, settleRecovery, available: (v: boolean) => { available = v; }, drop: (v: boolean) => { drop = v; }, hold: () => { hold = true; }, fail: (v: boolean) => { fail = v; }, reject: () => { reject = true; }, release: () => release?.() };
@@ -102,7 +110,7 @@ async function confirm(c: ReturnType<typeof fixture>, retry = false) {
 for (const theme of ["dark", "light"]) for (const width of [320, 1280]) test(`consent, progress, durable review and account boundary at ${width}px ${theme}`, async ctx => {
   const previousTheme = document.documentElement.dataset.theme;
   ctx.onTestFinished(() => { if (previousTheme === undefined) delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = previousTheme; });
-  await commands.formViewport(width, 900); await page.viewport(width, 900); document.documentElement.dataset.theme = theme;
+  const previousOuter = await commands.formViewport(width, 900); outerViewport ??= previousOuter; await page.viewport(width, 900); document.documentElement.dataset.theme = theme;
   const c = fixture(ctx); const row = await c.seed(); c.mount(); await expand(c); await confirm(c);
   await new Promise(resolve => setTimeout(resolve, 100));
   expect(c.net.requests.filter(r => r.method === "PUT"), "no HTTP upload before consent").toHaveLength(0);
@@ -315,7 +323,7 @@ test("the effective service names itself in the confirmation and in the upload",
 });
 
 for (const width of [320, 1280]) test(`a dictation service without saved audio offers an explicit, unsaved choice at ${width}px`, async ctx => {
-  await commands.formViewport(width, 900); await page.viewport(width, 900);
+  const previousOuter = await commands.formViewport(width, 900); outerViewport ??= previousOuter; await page.viewport(width, 900);
   const c = fixture(ctx); c.discover(effectiveBeta([BETA, ALPHA, GAMMA]));
   await c.seed(); c.mount(); await expand(c);
   await tap(button(c.host, "Transcribe recording"));

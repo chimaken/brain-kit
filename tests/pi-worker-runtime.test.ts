@@ -1,26 +1,73 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
-async function probe(scenario: string): Promise<any> {
+async function runProbeCommand(probeArgs: readonly string[], defaultHome: boolean): Promise<any> {
   const root = mkdtempSync(join(tmpdir(), "brain-pi-worker-"));
   try {
     const home = join(root, "home");
-    const defaultHome = scenario === "default-home-state" || scenario.startsWith("cached-package-");
     if (defaultHome) mkdirSync(home);
     const child = Bun.spawn(["bwrap", "--unshare-net", "--bind", "/", "/", "--proc", "/proc", "--dev", "/dev",
       // Only the outer fixture can see this owned fictional default HOME.
       // The actual Pi worker still masks /root read-only, as it normally does.
       ...(defaultHome ? ["--tmpfs", "/root", "--bind", home, "/root"] : []),
       process.execPath, "--preload", join(ROOT, "scripts/test-network-child-preload.ts"),
-      join(import.meta.dir, "fixtures/pi-worker-probe.ts"), scenario, root], {
+      join(import.meta.dir, "fixtures/pi-worker-probe.ts"),
+      ...probeArgs.map(arg => arg === "__ROOT__" ? root : arg)], {
       cwd: ROOT, env: { PATH: process.env.PATH!, LANG: "C.UTF-8", ...(defaultHome ? { HOME: "/root" } : {}) }, stdout: "pipe", stderr: "pipe" });
     const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
     expect(code, err || out).toBe(0);
     return JSON.parse(out.trim().split("\n").at(-1)!);
   } finally { rmSync(root, { recursive: true, force: true }); }
+}
+
+function probe(scenario: string): Promise<any> {
+  const defaultHome = scenario === "default-home-state" || scenario.startsWith("cached-package-");
+  return runProbeCommand([scenario, "__ROOT__"], defaultHome);
+}
+
+// Pre-inference refusal scenarios share an outer bwrap + Bun process per small
+// chunk (up to 4 scenarios), running at most 2 independent chunks per wave so
+// each refusal keeps full bwrap isolation while avoiding 19 cold outer boots.
+interface RefusalChunk {
+  readonly id: string;
+  readonly defaultHome: boolean;
+  readonly scenarios: readonly string[];
+}
+const REFUSAL_WAVES: readonly (readonly RefusalChunk[])[] = [
+  [
+    { id: "cached-package-1", defaultHome: true, scenarios: ["cached-package-state", "cached-package-missing"] },
+    { id: "cached-package-2", defaultHome: true, scenarios: ["cached-package-version", "cached-package-offline-missing"] },
+  ],
+  [
+    { id: "extensions-1", defaultHome: false, scenarios: ["external-extension", "forge-bridge", "forge-policy", "forge-answer"] },
+    { id: "extensions-2", defaultHome: false, scenarios: ["forge-malformed", "forge-revoked", "forge-replay", "forge-identity"] },
+  ],
+  [
+    { id: "extensions-3", defaultHome: false, scenarios: ["forge-overflow", "forge-transcript", "forge-readbase-path"] },
+    { id: "extensions-4", defaultHome: false, scenarios: ["forge-readbase-replay", "forge-committed"] },
+  ],
+  [
+    { id: "host-pre-worker", defaultHome: false, scenarios: ["failed-host", "pre-aborted"] },
+  ],
+];
+const refusalChunks = new Map<string, Promise<Record<string, any>>>();
+function probeRefusal(scenario: string): Promise<any> {
+  for (const wave of REFUSAL_WAVES) {
+    const owner = wave.find(chunk => chunk.scenarios.includes(scenario));
+    if (!owner) continue;
+    for (const chunk of wave) {
+      if (!refusalChunks.has(chunk.id)) {
+        const pending = runProbeCommand(["--batch", "__ROOT__", ...chunk.scenarios], chunk.defaultHome);
+        void pending.catch(() => {});
+        refusalChunks.set(chunk.id, pending);
+      }
+    }
+    return refusalChunks.get(owner.id)!.then(results => results[scenario]);
+  }
+  return probe(scenario);
 }
 const golden = "---\ntype: policy\n---\nAthena alone reviews the crew policy.\n";
 function policyUnchanged(r: any): void {
@@ -29,6 +76,10 @@ function policyUnchanged(r: any): void {
 }
 
 describe("ordinary pi isolated worker", () => {
+  afterAll(async () => {
+    await Promise.allSettled(refusalChunks.values());
+    refusalChunks.clear();
+  });
   function unsupportedConfiguration(r: any): void {
     expect(r.failure, "PI_EXTERNAL_EXTENSION_REFUSED_BEFORE_INFERENCE").toContain("Pi input collection is not qualified");
     expect(r.calls, "PI_EXTERNAL_EXTENSION_HAS_NO_INFERENCE").toBe(0);
@@ -44,7 +95,7 @@ describe("ordinary pi isolated worker", () => {
   }
   for (const scenario of ["cached-package-state", "cached-package-missing", "cached-package-version", "cached-package-offline-missing"]) {
     test(`${scenario} refuses before inference without changing parent resources`, async () => {
-      const r = await probe(scenario);
+      const r = await probeRefusal(scenario);
       // A missing, stale or loaded package is unqualified input coverage.
       // Loader failures and successfully loaded extensions fail the same fence.
       unsupportedConfiguration(r);
@@ -136,7 +187,7 @@ describe("ordinary pi isolated worker", () => {
     expect(r.histories[0].some((m: any) => m.toolCalls.some((t: any) => t.output?.includes('"indexStatus":"pending"')))).toBe(true);
   });
   test.each(["external-extension", "forge-bridge", "forge-policy", "forge-answer", "forge-malformed", "forge-revoked", "forge-replay", "forge-identity", "forge-overflow", "forge-transcript", "forge-readbase-path", "forge-readbase-replay", "forge-committed"])("%s: external extension configuration refuses before inference or host effects", async scenario => {
-    const r = await probe(scenario);
+    const r = await probeRefusal(scenario);
     unsupportedConfiguration(r);
     expect(JSON.stringify(r.frames)).not.toContain("Calypso keeps the hidden route");
   });
@@ -157,7 +208,7 @@ describe("ordinary pi isolated worker", () => {
     expect(r.running).toEqual([]);
   });
   test("a failed host probe refuses before any curated worker starts", async () => {
-    const r = await probe("failed-host");
+    const r = await probeRefusal("failed-host");
     policyUnchanged(r);
     expect(r.calls).toBe(0);
     expect(r.hostPids).toEqual([]);
@@ -174,7 +225,7 @@ describe("ordinary pi isolated worker", () => {
     expect(r.running).toEqual([]);
   });
   test("an already cancelled turn starts neither a worker nor inference", async () => {
-    const r = await probe("pre-aborted");
+    const r = await probeRefusal("pre-aborted");
     policyUnchanged(r);
     expect(r.calls).toBe(0);
     expect(r.hostPids, "PI_PREABORT_NO_WORKER").toHaveLength(0);

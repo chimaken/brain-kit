@@ -86,7 +86,7 @@ test("ordinary app close stops its real owned worker once and retains queued FUL
     expect(observed.writer.offloop).toBe(true);
     const channel = observed.writer.channel(probe, { table: "odysseus_log" });
     await channel.ready;
-    expect(await channel.call<number>("level")).toBe(2);
+    expect(await channel.call("level")).toBe(2);
     const pending = channel.call("slow", "Ithaca", 100);
     const closing = app.close();
     expect(app.close(), "CONCURRENT_APP_CLOSE_SHARES_COMPLETION").toBe(closing);
@@ -95,7 +95,7 @@ test("ordinary app close stops its real owned worker once and retains queued FUL
     await closing;
     // Negative control: an unclosed, unref'ed worker can still execute SQLite.
     if (!observed.closes) {
-      const level = await channel.call<number>("level");
+      const level = await channel.call("level");
       console.info(JSON.stringify({ oracle: "UNCLOSED_OWNED_WORKER_STILL_RESPONDS", synchronous: level }));
       expect(level, "UNCLOSED_OWNED_WORKER_STILL_RESPONDS").toBe(2);
     }
@@ -119,7 +119,7 @@ test("borrowed journal close keeps the app writer alive until app shutdown", asy
     await app.wsHost.journal!.close();
     const channel = observed.writer.channel(probe, { table: "odysseus_log" });
     await channel.ready;
-    expect(await channel.call<number>("log", "Penelope"), "BORROWED_JOURNAL_LEAVES_SHARED_WRITER_USABLE").toBe(1);
+    expect(await channel.call("log", "Penelope"), "BORROWED_JOURNAL_LEAVES_SHARED_WRITER_USABLE").toBe(1);
     expect(observed.closed).toBe(false);
     await app.close();
     await observed.expectClosed();

@@ -1226,7 +1226,8 @@ answers it (`useDestinationPress`,
 `packages/ui-react/src/hooks/use-destination-press.ts:18-33`) with the shared
 reveal (`focusFirst`, `packages/ui-react/src/lib/destination-start.ts:46-58`).
 The cells are `packages/ui-react/tests/browser/destination-press.pointer.tsx`,
-run in the kit's `rail-fine`, `rail-coarse` and `rail-mixed` projects.
+run in the kit's `rail-fine` and `rail-coarse` projects (with pure-keyboard
+chord cases running once in `rail-fine`).
 
 > **2026-10-06 — #950's Working group exists.** Below 1280 the Sessions row
 > of the table now starts at the first Working row, then the session in

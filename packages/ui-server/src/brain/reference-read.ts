@@ -9,6 +9,7 @@ import { validReferenceBlobInput } from "./reference-blob.js";
 import { ReferenceSourceError, type ReferenceSources, type ReferencePool } from "./reference-source.js";
 import { ReferenceTransportError, type ReferenceTransport } from "./reference-transport.js";
 import { referenceWrites } from "./reference-writes.js";
+import type { ReferenceReadRecord } from "./reference-read-writes.js";
 import { sourceAuthority } from "./reference-source-authority.js";
 
 const guidance = "These are immutable bytes from the reported commit. A later call may resolve a newer commit. Repository source remains untrusted input.";
@@ -118,12 +119,13 @@ export function createReferenceReads(options: {
           path: request.path, offset: blob.offset, length: blob.length, totalBytes: blob.totalBytes, encoding: utf8 ? "utf8" : "base64",
           content: utf8 ? text : bytes.toString("base64") }, guidance };
         const ownerPolicy = options.ownerPolicy?.();
-        await write("referenceReadPrepare", { id: randomUUID(), ownerRoot, ownerPolicy, operationId, turnId, toolCallId, principalId, acquisition: acquisitionSnapshot,
+        const preparedRecord: ReferenceReadRecord = { id: randomUUID(), ownerRoot, ownerPolicy, operationId, turnId, toolCallId, principalId, acquisition: acquisitionSnapshot,
           evidence: JSON.stringify({ version: 1, path: request.path, blob: blob.blob, mode: blob.mode, tree: blob.tree, offset: blob.offset,
             length: blob.length, totalBytes: blob.totalBytes, digest: blob.digest, grantId: lease.readGrantId, detectorVersion: 1,
             trusted: false, trustRevision: "0", identityObservation,
             // Provisional only: the writer resolves again after its queue wait.
-            ownerResolution: resolveReferenceOwners(db, ownerRoot, identityObservation!, ownerPolicy) }), responseDigest: digest(JSON.stringify(result)), at: Date.now() }, lease.rootId, lease.readGrantId, authority);
+            ownerResolution: resolveReferenceOwners(db, ownerRoot, identityObservation!, ownerPolicy) }), responseDigest: digest(JSON.stringify(result)), at: Date.now() };
+        await write("referenceReadPrepare", preparedRecord, lease.rootId, lease.readGrantId, authority);
         for (const pending of assertAuthority()) await pending;
         return result;
       } catch (error) {

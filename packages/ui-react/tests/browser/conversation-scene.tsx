@@ -64,8 +64,8 @@ export async function scene(ctx: TestContext, width = 390, shell = false, theme:
   flushSync(() => renderer.render(<BrainUiProvider root={ui}>{shell ? <AppShell><ChatPage /></AppShell> : <ChatPage />}</BrainUiProvider>));
   const release = ui.connection.connect();
   let disposed = false;
-  const dispose = () => { if (disposed) return; disposed = true; flushSync(() => renderer.unmount()); release(); ui.dispose(); network.restore(); host.remove(); if (options.retained) for (const key of Object.keys(localStorage)) if (key.startsWith(prefix + ":")) localStorage.removeItem(key); };
-  ctx.onTestFinished(dispose);
+  const dispose = () => { if (disposed) return; disposed = true; flushSync(() => renderer.unmount()); release(); ui.dispose(); network.restore(); host.remove(); localStorage.removeItem("brain-ui:notice-client"); if (options.retained) { for (const key of Object.keys(localStorage)) if (key.startsWith(prefix + ":")) localStorage.removeItem(key); sessionStorage.removeItem(`brain-ui:work-tab:root:${prefix}`); } };
+  ctx.onTestFinished(async () => { await ui.localWork?.restoring(); dispose(); if (options.retained) sessionStorage.removeItem(`brain-ui:work-tab:root:${prefix}`); });
   await expect.poll(() => ui.stores.connection.getState().wsStatus).toBe("connected");
   const socket = network.socket()!;
   const deliver = (message: ServerMessage & { turnId?: string }) => socket.deliver(message);

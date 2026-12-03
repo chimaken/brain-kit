@@ -118,6 +118,15 @@ export async function openPiWorkerSession(backend: CreatePiBackendOptions, sessi
     startupStarted, turnContext, prepared });
   const { closeTurnTemp, releases, claimTurnTempClose, teardown, diagnostic, reportLimitHits, limitEnded, send, stdioReleased } = superviseWorker({ child, reservation,
     turnTemp, env, turnContext, admission, answerText: () => receipts.answerText() });
+  let killSent = false;
+  function killWorkerOnce(): void {
+    if (killSent) return;
+    killSent = true;
+    try {
+      if (child.killAsync) void child.killAsync("SIGKILL").catch(() => { /* Exit is still awaited. */ });
+      else child.kill("SIGKILL");
+    } catch { /* Exit is still awaited. */ }
+  }
   function live(): void {
     if (!state.active || state.ended || !turnContext.bridge || !turnContext.signal || turnContext.signal.aborted) {
       throw new Error("Pi worker RPC refused: turn is inactive, cancelled or revoked.");
@@ -130,7 +139,7 @@ export async function openPiWorkerSession(backend: CreatePiBackendOptions, sessi
     nativeVersions.cancelPending();
     state.ended = true;
     ready.reject(state.error); done.reject(state.error);
-    child.kill("SIGKILL");
+    killWorkerOnce();
   }
   // Extension code runs on every tool event and can write at any time (#2834):
   // only a worker that loads none can prove a call's execution path. A
@@ -207,7 +216,7 @@ export async function openPiWorkerSession(backend: CreatePiBackendOptions, sessi
       state.ownedPrompt = preparedPrompt ? { ...preparedPrompt, images: Boolean(options?.images?.length) } : undefined;
       try { send({ type: "prompt", text: state.ownedPrompt?.text ?? text, options }); await done.promise; }
       finally {
-        child.stdin.end(); child.kill("SIGKILL");
+        child.stdin.end(); killWorkerOnce();
         await teardown(async () => {
           try { await child.exited; await received; await receipts.promote({ turnTemp, sandbox, closeTurnTemp }); }
           finally { try { await closeTurnTemp(); } finally { await stdioReleased(); } }
@@ -220,7 +229,7 @@ export async function openPiWorkerSession(backend: CreatePiBackendOptions, sessi
       // and the runner must join even if the first abort already set it (#2880).
       return aborting ??= (async () => {
         if (!state.active) {
-          state.ended = true; claimTurnTempClose(); child.stdin.end(); child.kill("SIGKILL");
+          state.ended = true; claimTurnTempClose(); child.stdin.end(); killWorkerOnce();
           await teardown(async () => {
             try { await child.exited; await received; }
             finally { try { await closeTurnTemp(); } finally { await stdioReleased(); } }
@@ -229,13 +238,13 @@ export async function openPiWorkerSession(backend: CreatePiBackendOptions, sessi
         }
         if (state.ended) return;
         send({ type: "abort" });
-        const deadline = setTimeout(() => { state.ended = true; done.resolve(); child.kill("SIGKILL"); }, 1000);
+        const deadline = setTimeout(() => { state.ended = true; done.resolve(); killWorkerOnce(); }, 1000);
         try { await done.promise.catch(() => {}); }
-        finally { clearTimeout(deadline); child.kill("SIGKILL"); await child.exited; }
+        finally { clearTimeout(deadline); killWorkerOnce(); await child.exited; }
       })().catch((error: unknown) => { aborting = undefined; throw error; });
     },
     getSessionStats: () => ({ cost: state.cost }),
-    dispose() { state.ended = true; child.stdin.end(); child.kill("SIGKILL"); },
+    dispose() { state.ended = true; child.stdin.end(); killWorkerOnce(); },
   };
   return { session, turnContext };
 }

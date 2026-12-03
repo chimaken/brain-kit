@@ -771,11 +771,11 @@ for (const recoverable of [true, false]) test(`startup receipt recovery defers o
     const channel = writer.channel.bind(writer);
     intercepted = spyOn(writer, "channel").mockImplementation((module, options, revive) => {
       const real = channel(module, options, revive);
-      return { ...real, call<T>(name: string, ...args: unknown[]): Promise<T> {
+      return { ...real, call(name, ...args) {
         if (name === "statements" && (args[0] as { sql: string }[]).some(entry => entry.sql.startsWith("UPDATE turn_journal_code_receipts SET receipt="))) {
           reached++; return Promise.reject(refusal);
         }
-        return real.call<T>(name, ...args);
+        return real.call(name, ...args);
       } };
     });
     journal = createTurnJournal(f.db, { nativeManager: f.native.manager, brainPath: f.brain, dbPath: f.dbPath, objectsRoot: join(f.root, "objects"), writer });
@@ -804,9 +804,9 @@ for (const stage of ["startup", "history", "capacity", "admission"] as const) te
     const channel = writer.channel.bind(writer);
     intercepted = spyOn(writer, "channel").mockImplementation((module, options, revive) => {
       const real = channel(module, options, revive);
-      return { ...real, call<T>(name: string, ...args: unknown[]): Promise<T> {
+      return { ...real, call(name, ...args) {
         if (pressure > 0 && name === "reserveBatch") { pressure--; refused = true; return Promise.reject(new JournalCapacityError()); }
-        return real.call<T>(name, ...args);
+        return real.call(name, ...args);
       } };
     });
     journal = createTurnJournal(f.db, { nativeManager: f.native.manager, brainPath: f.brain, dbPath: f.dbPath, objectsRoot: join(f.root, "objects"), codeChanges: { maintenance: f.maintenance }, writer });

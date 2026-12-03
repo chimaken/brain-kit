@@ -188,21 +188,27 @@ interface ChatPolicyControlProps {
   style?:CSSProperties;
 }
 
+const EMPTY_OUTCOMES:Readonly<Record<string,SafetyReviewProgress>>={};
+
 /** The disc, its panel and the one live region that announces a state change. */
 export function ChatPolicyControl(p:ChatPolicyControlProps) {
   const root=useBrainUiRoot();
   const {facts,entries,projection,state,allowed,auth,scope}=useChatPolicyFacts();
   // Review results outlive their rows: closing the panel or a live verdict
-  // unmounts a row while its review is still in flight. A row drawn again
-  // shows the result and offers no second Accept; an unknown result stays
-  // visible on the accepted input until the owner refreshes.
-  const [outcomes,setOutcomes]=useState<{scope:string;map:Readonly<Record<string,SafetyReviewProgress>>}>({scope,map:{}});
-  const outcomeMap=outcomes.scope===scope?outcomes.map:{};
-  const report=useCallback((id:string,value:SafetyReviewProgress|null)=>setOutcomes(current=>{
-    const map={...(current.scope===scope?current.map:{})};
-    if(value&&value.stage!=="review")map[id]=value;else delete map[id];
-    return {scope,map};
-  }),[scope]);
+  // unmounts a row while its review is still in flight. Keying by scope ensures
+  // a settling reviewer from a previous chat never overwrites the active chat's
+  // outcomes and stays visible if the owner returns to that chat (#5142).
+  const [outcomes,setOutcomes]=useState<Readonly<Record<string,Readonly<Record<string,SafetyReviewProgress>>>>>({});
+  const outcomeMap=outcomes[scope]??EMPTY_OUTCOMES;
+  const reportForScope=useCallback((targetScope:string,id:string,value:SafetyReviewProgress|null)=>setOutcomes(current=>{
+    const existing=current[targetScope];
+    if(value&&value.stage!=="review")return {...current,[targetScope]:{...existing,[id]:value}};
+    if(!existing||!(id in existing))return current;
+    const nextScope={...existing};delete nextScope[id];
+    if(Object.keys(nextScope).length===0){const next={...current};delete next[targetScope];return next;}
+    return {...current,[targetScope]:nextScope};
+  }),[]);
+  const report=useCallback((id:string,value:SafetyReviewProgress|null)=>reportForScope(scope,id,value),[reportForScope,scope]);
   const profile=useChatProfileSlot()?.value??null;
   const strict=profile?.chat.profile==="strict";
   const disc=useRef<HTMLButtonElement>(null),heading=useRef<HTMLHeadingElement>(null),initial=useRef<HTMLElement|null>(null);
@@ -311,9 +317,9 @@ export function ChatPolicyControl(p:ChatPolicyControlProps) {
         {CHAT_RESTRICTION_EFFECTS.map(effect=><li key={effect}>{effect}</li>)}
       </ul>:undefined}
       review={unresolved.length?<ol className="m-0 list-none p-0" aria-label="Inputs to review">
-        {visible.map(entry=><li key={entry.occurrence.id}><ReviewRow entry={entry} toolName={toolName(entry)} unattributed={unknownAttribution(attribution,entry)}
+        {visible.map(entry=><li key={`${scope}:${entry.occurrence.id}`}><ReviewRow scope={scope} entry={entry} toolName={toolName(entry)} unattributed={unknownAttribution(attribution,entry)}
           rowRef={register(entry.occurrence.id)} highlighted={entry.occurrence.id===focusId} canShow={p.canShow(entry.occurrence.turnId)} onShow={()=>show(entry)}
-          outcome={outcomeMap[entry.occurrence.id]??null} report={report}
+          outcome={outcomeMap[entry.occurrence.id]??null} reportForScope={reportForScope}
           onCommit={()=>{after.current={id:entry.occurrence.id,order:unresolved.map(e=>e.occurrence.id),tick:root.stores.safety.getState().refreshTick,focused:false,reading:false};}}/></li>)}
         {unresolved.length>visible.length&&<li><Button label={`Show more inputs (${unresolved.length-visible.length} remaining)`} tone="quiet" size="sm" onClick={()=>setShown(visible.length+20)}/></li>}
       </ol>:allowed&&state.status==="ready"?<p className="m-0 px-2 text-xs text-muted-foreground">Nothing to review.</p>:undefined}
@@ -321,7 +327,7 @@ export function ChatPolicyControl(p:ChatPolicyControlProps) {
         onToggle={event=>setAcceptedOpen(event.currentTarget.open)}>
         <summary className="flex min-h-11 cursor-pointer items-center">{acceptedLine}</summary>
         {historyOpen&&<ol className="m-0 list-none space-y-2 p-0 pb-2">
-          {historyVisible.map(entry=><li key={entry.occurrence.id}><AcceptedRow entry={entry} toolName={toolName(entry)} unattributed={unknownAttribution(attribution,entry)}
+          {historyVisible.map(entry=><li key={`${scope}:${entry.occurrence.id}`}><AcceptedRow entry={entry} toolName={toolName(entry)} unattributed={unknownAttribution(attribution,entry)}
             rowRef={register(entry.occurrence.id)} highlighted={entry.occurrence.id===focusId} canShow={p.canShow(entry.occurrence.turnId)} onShow={()=>show(entry)}
             outcome={outcomeMap[entry.occurrence.id]??null} report={report}/></li>)}
           {resolved.length>historyVisible.length&&<li><Button label={`Show more history (${resolved.length-historyVisible.length} remaining)`} tone="quiet" size="sm" onClick={()=>setHistoryShown(historyVisible.length+20)}/></li>}
@@ -430,26 +436,30 @@ function useFutureRuleStatus(occurrenceId:string,applies:boolean) {
 }
 
 /** One input to review, with Accept, the in-place confirmation and Show in chat. */
-function ReviewRow({entry,toolName,unattributed,rowRef,highlighted,canShow,onShow,onCommit,outcome,report}:{entry:SafetyEvidence;toolName?:string|null;unattributed?:"id"|"turn";rowRef:(node:HTMLElement|null)=>void;highlighted:boolean;outcome:SafetyReviewProgress|null;report(id:string,value:SafetyReviewProgress|null):void;canShow:boolean;onShow():void;onCommit():void}) {
+function ReviewRow({scope,entry,toolName,unattributed,rowRef,highlighted,canShow,onShow,onCommit,outcome,reportForScope}:{scope:string;entry:SafetyEvidence;toolName?:string|null;unattributed?:"id"|"turn";rowRef:(node:HTMLElement|null)=>void;highlighted:boolean;outcome:SafetyReviewProgress|null;reportForScope(targetScope:string,id:string,value:SafetyReviewProgress|null):void;canShow:boolean;onShow():void;onCommit():void}) {
   const root=useBrainUiRoot(),state=useStore(root.stores.safety),auth=useStore(root.authLock.state,s=>s.phase);
   const [confirming,setConfirming]=useState(false),[future,setFuture]=useState(false),[recipient,setRecipient]=useState(false),[prepared,setPrepared]=useState<SafetyFuturePrepared|null>(null);
   const [local,setLocal]=useState<SafetyReviewProgress|null>(null);
   const progress=local??outcome;
   const occurrenceId=entry.occurrence.id;
-  const setProgress=(value:SafetyReviewProgress|null)=>{setLocal(value);report(occurrenceId,value);};
+  const setProgress=useCallback((value:SafetyReviewProgress|null)=>{setLocal(value);reportForScope(scope,occurrenceId,value);},[occurrenceId,reportForScope,scope]);
   const reviewer=useRef<ReturnType<typeof createSafetyReviewer>|null>(null);
+  const activeScope=useRef(scope);
+  const mounted=useRef(true);
+  const prepareToken=useRef<symbol|null>(null);
   // A live verdict can move this input to Accepted before the commit response
-  // arrives. The reviewer outlives the row until its review settles, so the
-  // receipt is checked and the post-commit read still runs.
+  // arrives. The reviewer outlives the row until its review settles, reporting
+  // exclusively into its captured scope so a later chat's outcomes stay intact.
   useEffect(()=>{
+    mounted.current=true;
+    activeScope.current=scope;
     let unmounted=false,busy=false;
-    const r=createSafetyReviewer(root,value=>{busy=value.stage==="pending";report(occurrenceId,value);if(unmounted){if(!busy)r.dispose();return;}setLocal(value);});
+    const r=createSafetyReviewer(root,value=>{busy=value.stage==="pending";reportForScope(scope,occurrenceId,value);if(unmounted){if(!busy)r.dispose();return;}setLocal(value);});
     reviewer.current=r;
-    return ()=>{unmounted=true;reviewer.current=null;if(!busy)r.dispose();};
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[root]);
+    return ()=>{unmounted=true;mounted.current=false;prepareToken.current=null;reviewer.current=null;if(!busy)r.dispose();};
+  },[root,reportForScope,scope,occurrenceId]);
   useEffect(()=>{if(state.status!=="ready"||!state.capabilities?.review||auth!=="active")setConfirming(false);},[state.status,state.capabilities?.review,auth]);
-  useEffect(()=>{if(auth!=="active"){setPrepared(null);setProgress(null);setConfirming(false);}},[auth]);
+  useEffect(()=>{if(auth!=="active"){prepareToken.current=null;setPrepared(null);setProgress(null);setConfirming(false);}},[auth,setProgress]);
   const r=entry.occurrence,session=state.identity&&"sessionId" in state.identity?state.identity:null;
   const readable=state.status==="ready"&&!!session,owner=state.capabilities?.review===true&&auth==="active";
   const savedRule=useFutureRuleStatus(r.id,r.detector==="proxy_input"&&!!r.provenance);
@@ -461,7 +471,7 @@ function ReviewRow({entry,toolName,unattributed,rowRef,highlighted,canShow,onSho
   const origin=destination??"this source";
   const epoch=state.projection?.coverage.epochs.find(epoch=>epoch.id===r.epochId);
   const arriving=entry.exposure==="open"&&epoch?.endSequence===null;
-  const start=()=>{setConfirming(true);setFuture(false);setRecipient(false);setPrepared(null);};
+  const start=()=>{prepareToken.current=null;setConfirming(true);setFuture(false);setRecipient(false);setPrepared(null);};
   return <RowShell id={r.id} rowRef={rowRef} highlighted={highlighted}>
     <p className="m-0 text-foreground">{source}{destination?` · ${destination}`:""}</p>
     <p className="m-0 text-muted-foreground"><When at={r.observedAt}/>{action?` · ${action}`:""}</p>
@@ -484,15 +494,15 @@ function ReviewRow({entry,toolName,unattributed,rowRef,highlighted,canShow,onSho
       {futureAvailable&&<label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={future} onChange={e=>{setFuture(e.target.checked);if(!e.target.checked)setRecipient(false);}}/> Also trust {origin} from now on</label>}
       {future&&state.capabilities?.recipientRules&&<label className="flex min-h-11 items-center gap-2 pl-6"><input type="checkbox" checked={recipient} onChange={e=>setRecipient(e.target.checked)}/> Allow sending data while restricted</label>}
       <div className="flex flex-wrap items-center gap-2">
-        <Button label={future?"Review rule":"Accept this input"} size="sm" onClick={()=>{if(future)void reviewer.current?.prepareFuture(r.id,recipient).then(p=>setPrepared(p??null));else{onCommit();void reviewer.current?.markSafe(r.id);}}}/>
-        <Button label="Cancel" tone="quiet" size="sm" onClick={()=>setConfirming(false)}/>
+        <Button label={future?"Review rule":"Accept this input"} size="sm" onClick={()=>{if(future){const token=Symbol(),prepareScope=scope;prepareToken.current=token;void reviewer.current?.prepareFuture(r.id,recipient).then(p=>{if(mounted.current&&prepareToken.current===token&&activeScope.current===prepareScope)setPrepared(p??null);});}else{onCommit();void reviewer.current?.markSafe(r.id);}}}/>
+        <Button label="Cancel" tone="quiet" size="sm" onClick={()=>{prepareToken.current=null;setConfirming(false);}}/>
       </div>
     </div>}
     {prepared&&progress?.stage==="review"&&canReview&&<div className="space-y-1" role="group" aria-label="Exact future rule review">
       <p className="m-0">Exact target: {origin}. Other inputs keep their own state. Recipient permission: {recipient?"allow sending data while restricted":"off"}.</p>
       <pre className="max-h-48 overflow-auto whitespace-pre-wrap">{prepared.review.diff}</pre>
       <Button label={recipient?"Save rule, allow sending while restricted, and accept this input":"Save source rule and accept this input"} size="sm" onClick={()=>{onCommit();void reviewer.current?.commitFuture();}}/>
-      <Button label="Cancel rule review" tone="quiet" size="sm" onClick={()=>{reviewer.current?.cancelFuture();setPrepared(null);setProgress(null);setConfirming(false);}}/>
+      <Button label="Cancel rule review" tone="quiet" size="sm" onClick={()=>{prepareToken.current=null;reviewer.current?.cancelFuture();setPrepared(null);setProgress(null);setConfirming(false);}}/>
     </div>}
     {progress&&<p className="m-0" role="status">{progress.message}</p>}
     {(unknown||progress?.stage==="refused"||progress?.stage==="partial")&&readable&&!busy&&<Button label="Refresh safety evidence" tone="quiet" size="sm" onClick={()=>{setProgress(null);setConfirming(false);state.refresh();}}/>}

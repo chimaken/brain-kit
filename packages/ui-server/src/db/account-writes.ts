@@ -1,6 +1,6 @@
 /** Account/security administration on the shared FULL write worker (#3002). */
 import type { Database } from "bun:sqlite";
-import { procedureCaller, type SqliteWriter, type WireError } from "./write-worker.js";
+import { procedureCaller, registerWireErrors, type SqliteWriter } from "./write-worker.js";
 import { createPrincipal, revokePrincipal, revokeAllPrincipals, revokeByCredential, PrincipalLimitError,
   PrincipalCredentialNotFoundError, PrincipalCreatorNotUsableError, type CreatePrincipalInput } from "./principals.js";
 import { createReferenceGrant, revokeReferenceGrant, ReferenceRepositoryError, ReferenceGrantPrincipalError,
@@ -47,21 +47,15 @@ export function setup(db: Database) {
   };
 }
 
-function revive(error: WireError): Error | undefined {
-  const as = <E extends Error>(made: E) => Object.assign(made, { message: error.message });
-  switch (error.name) {
-    case "PrincipalLimitError": return as(new PrincipalLimitError());
-    case "PrincipalCredentialNotFoundError": return as(new PrincipalCredentialNotFoundError(""));
-    case "PrincipalCreatorNotUsableError": return as(new PrincipalCreatorNotUsableError(undefined));
-    case "ReferenceRepositoryError": return new ReferenceRepositoryError(error.message);
-    case "ReferenceGrantPrincipalError": return as(new ReferenceGrantPrincipalError());
-    case "ReferenceGrantDuplicateError": return as(new ReferenceGrantDuplicateError());
-    case "ReferenceGrantLimitError": return as(new ReferenceGrantLimitError());
-    case "TypeError": return new TypeError(error.message);
-    case "RangeError": return new RangeError(error.message);
-    default: return undefined;
-  }
-}
+registerWireErrors({
+  PrincipalLimitError: () => new PrincipalLimitError(),
+  PrincipalCredentialNotFoundError: () => new PrincipalCredentialNotFoundError(""),
+  PrincipalCreatorNotUsableError: () => new PrincipalCreatorNotUsableError(undefined),
+  ReferenceRepositoryError: error => new ReferenceRepositoryError(error.message),
+  ReferenceGrantPrincipalError: () => new ReferenceGrantPrincipalError(),
+  ReferenceGrantDuplicateError: () => new ReferenceGrantDuplicateError(),
+  ReferenceGrantLimitError: () => new ReferenceGrantLimitError(),
+});
 
 type Procedures = ReturnType<typeof setup>;
 type AccountWrites = { [K in keyof Procedures]: (...args: Parameters<Procedures[K]>) => Promise<ReturnType<Procedures[K]>> };
@@ -81,7 +75,7 @@ export function registerAccountWrites(db: Database, writer: SqliteWriter): Accou
 }
 
 function createAccountWrites(db: Database, writer?: SqliteWriter): AccountWrites {
-  const call = procedureCaller(db, { url, setup }, undefined, writer, revive);
+  const call = procedureCaller(db, { url, setup }, undefined, writer);
   return {
     createPrincipal: input => call("createPrincipal", input),
     revokePrincipal: (id, now) => call("revokePrincipal", id, now),

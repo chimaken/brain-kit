@@ -167,8 +167,11 @@ describe("a Bun test file fits half a determinism partition (#4842)", () => {
   });
 
   test("an exemption removed while its file is still above the bound fails", () => {
-    const { "packages/ui-react/tests/association-signout-runtime.test.ts": _, ...fewer } = EXEMPT;
-    expect(weightBound(reviewed(), fewer, 300, 2).unexempt).toEqual(["packages/ui-react/tests/association-signout-runtime.test.ts: 194.306 s > 150 s"]);
+    const file = "packages/ui-react/tests/association-signout-runtime.test.ts";
+    const costs = reviewed();
+    const { [file]: _, ...fewer } = EXEMPT;
+    expect(costs[file]).toBeGreaterThan(150);
+    expect(weightBound(costs, fewer, 300, 2).unexempt).toEqual([`${file}: ${costs[file]} s > 150 s`]);
   });
 
   test("an exemption whose file dropped to the bound or disappeared is stale", () => {

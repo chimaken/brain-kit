@@ -26,7 +26,7 @@ import { realpathSync, rmSync, statSync } from "node:fs";
 import { invocationChild } from "./test-invocation-child";
 import { createInvokingTestHome } from "./test-home";
 import { runtimeBrowserSelection, runtimeBuildSelection } from "./runtime-test-builds";
-import { acceptsSpeechDelegation, clearInvocation, prepareCopiedInvocation, prepareInvocation, takePreparedTree } from "./test-invocation";
+import { acceptsSpeechDelegation, adoptSplitBatchBuild, clearInvocation, prepareCopiedInvocation, prepareCopiedSplitBatchHost, prepareInvocation, prepareSplitBatchBuild, takePreparedTree, takeSplitBatchBuild, type SplitBatchHost } from "./test-invocation";
 import { ensureWorkspaceLease, workspaceTestAccess } from "./workspace-lease.mjs";
 import { ensureHostAdmission } from "./host-admission.mjs";
 import { FILE_COST_SECONDS } from "./test-shards";
@@ -281,8 +281,8 @@ if (import.meta.main) {
   }
   const root = resolve(import.meta.dir, "..");
   const batches = await testCommandBatches(argv, process.cwd());
-  const run = async (command: string[], observe?: (stderr: string) => void) => {
-    const child = invocationChild(command, { stdin: "inherit" });
+  const run = async (command: string[], observe?: (stderr: string) => void, env?: NodeJS.ProcessEnv) => {
+    const child = invocationChild(command, { stdin: "inherit", ...(env ? { env } : {}) });
     const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
     const listeners = signals.map(signal => () => { void child.stop(signal); });
     signals.forEach((signal, index) => process.on(signal, listeners[index]!));
@@ -310,17 +310,42 @@ if (import.meta.main) {
     for (const batch of batches) for (const flag of ["--reporter-outfile", "--timings"]) {
       const path = optionValue(batch.argv, flag); if (path) rmSync(path, { force: true });
     }
-    for (const [index, batch] of batches.entries()) {
-      console.error(JSON.stringify({ kind: "test-invocation", event: "batch-start", pid: process.pid, batch: index }));
-      code = await run([process.execPath, "--no-env-file", import.meta.path,
-        ...(fullPreparation && index === 0 ? ["--internal-full-preparation"] : []),
-        ...(delegatedSpeech ? ["--internal-external-speech"] : []), ...batch.argv], output => {
-        const changed = batch.argv.some(arg => /^--changed(?:=|$)/.test(arg)) ? /^--changed: .*$/m.exec(output)?.[0] ?? "" : "";
-        const assignment = batch.argv.some(arg => /^--shard(?:=|$)/.test(arg)) ? /^--shard=\d+\/\d+: running (\d+)\/\d+ test files?$/m.exec(output) : null;
-        const empty = assignment?.[1] === "0" || /^--changed: (?:no changed files, nothing to run|\d+ changed files?, but no test files are affected)\.?$/.test(changed);
-        completed.push({ argv: batch.argv, empty });
-      });
-      if (code) break;
+    let splitHost: SplitBatchHost | undefined;
+    const preparedSplitTree = fullPreparation && !unsupported && workspaceTestAccess() === "write" ? takePreparedTree(root) : undefined;
+    if (preparedSplitTree) {
+      splitHost = prepareCopiedSplitBatchHost(root, preparedSplitTree);
+    } else if (fullPreparation && !unsupported && workspaceTestAccess() === "write" && process.platform === "linux") {
+      let buildChild: ReturnType<typeof invocationChild> | undefined;
+      let buildCancelled: NodeJS.Signals | undefined;
+      const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+      const listeners = signals.map(signal => () => { buildCancelled = signal; if (buildChild) void buildChild.stop(signal); });
+      signals.forEach((signal, index) => process.on(signal, listeners[index]!));
+      try {
+        splitHost = await prepareSplitBatchBuild(root, child => { buildChild = child; if (buildCancelled) void child.stop(buildCancelled); });
+      } finally {
+        signals.forEach((signal, index) => process.off(signal, listeners[index]!));
+      }
+      if (splitHost.code !== 0 || buildCancelled) {
+        splitHost.dispose();
+        process.exit(buildCancelled ? 128 + (constants.signals[buildCancelled] ?? 0) : splitHost.code);
+      }
+    }
+    try {
+      for (const [index, batch] of batches.entries()) {
+        console.error(JSON.stringify({ kind: "test-invocation", event: "batch-start", pid: process.pid, batch: index }));
+        const batchEnv = splitHost?.attested ? { ...process.env, ...splitHost.issueTicket() } : undefined;
+        code = await run([process.execPath, "--no-env-file", import.meta.path,
+          ...(fullPreparation && (index === 0 || splitHost?.attested) ? ["--internal-full-preparation"] : []),
+          ...(delegatedSpeech ? ["--internal-external-speech"] : []), ...batch.argv], output => {
+          const changed = batch.argv.some(arg => /^--changed(?:=|$)/.test(arg)) ? /^--changed: .*$/m.exec(output)?.[0] ?? "" : "";
+          const assignment = batch.argv.some(arg => /^--shard(?:=|$)/.test(arg)) ? /^--shard=\d+\/\d+: running (\d+)\/\d+ test files?$/m.exec(output) : null;
+          const empty = assignment?.[1] === "0" || /^--changed: (?:no changed files, nothing to run|\d+ changed files?, but no test files are affected)\.?$/.test(changed);
+          completed.push({ argv: batch.argv, empty });
+        }, batchEnv);
+        if (code) break;
+      }
+    } finally {
+      splitHost?.dispose();
     }
     await mergeBatchReports(argv, completed);
     process.exit(code);
@@ -355,12 +380,14 @@ if (import.meta.main) {
     const paths = testPaths(argv);
     const borrowed = !unsupported && workspaceTestAccess() === "write" && delegatedSpeech && acceptsSpeechDelegation(root, paths);
     const preparedTree = takePreparedTree(root);
+    const splitBatch = takeSplitBatchBuild(root);
     if (!borrowed) clearInvocation();
     if (fullPreparation && workspaceTestAccess() !== "write") throw new Error("Read-only verification cannot prepare workspace output");
     const directories = runtimeBuildSelection(root, process.cwd(), paths);
     if (!help && !borrowed && !unsupported && workspaceTestAccess() === "write" && (fullPreparation || directories.length)) {
+      const adopted = !preparedTree && splitBatch ? adoptSplitBatchBuild(root, splitBatch) : undefined;
       const preparation = preparedTree ? prepareCopiedInvocation(root, preparedTree) :
-        await prepareInvocation(root, fullPreparation ? undefined : directories, started);
+        adopted ?? await prepareInvocation(root, fullPreparation ? undefined : directories, started);
       dispose = preparation.dispose;
       if (preparation.code !== 0) { result = preparation.code; throw new Error(`Test invocation preparation failed (${result})`); }
     }

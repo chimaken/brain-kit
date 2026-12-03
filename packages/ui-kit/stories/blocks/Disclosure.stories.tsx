@@ -119,7 +119,7 @@ export const Controlled = meta.story({
  * both props rather than an imperative handle.
  */
 export const Accordion = meta.story({
-  render: () => {
+  render: function AccordionStory() {
     const sections = [
       { id: "trace", label: "6 steps · 4 files touched · 2.4s", icon: "steps" as const },
       { id: "files", label: "4 files read · 3 of them cited", icon: "file" as const },

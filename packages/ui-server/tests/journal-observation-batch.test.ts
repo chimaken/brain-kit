@@ -152,12 +152,12 @@ test("the real journal capture commits its actual owner pins before publication 
   const db = createUiDb(":memory:"), native = createNativeJournalFixture(brain, root), writer = openSqliteWriter(db), channel = writer.channel.bind(writer), seen = new Set<string>();
   const intercepted = spyOn(writer, "channel").mockImplementation((module, options, revive) => {
     const real = channel(module, options, revive);
-    return { ...real, call<T>(name: string, ...args: unknown[]): Promise<T> {
+    return { ...real, call(name, ...args) {
       if (name === "finishBatch") for (const entry of args[0] as { hash: string; turnIds: string[] }[]) {
         expect(entry.turnIds, "REAL_CAPTURE_KEEPS_ITS_ACTUAL_OWNER").toEqual(["voyage"]);
         expect(db.query("SELECT turn_id FROM turn_journal_object_refs WHERE hash=?").all(entry.hash), "REAL_CAPTURE_PINS_OWNER_BEFORE_COMPLETION_IS_SUBMITTED").toEqual([{ turn_id: "voyage" }]); seen.add(entry.hash);
       }
-      return real.call<T>(name, ...args);
+      return real.call(name, ...args);
     } };
   });
   const journal = createTurnJournal(db, { brainPath: brain, dbPath: ":memory:", objectsRoot: join(root, "objects"), nativeManager: native.manager, writer });

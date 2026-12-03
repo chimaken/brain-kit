@@ -6,16 +6,16 @@
  * writes. An event the journal records inside its own transaction stays
  * there (`brain/journal-store.ts`).
  */
-import { retainSafetyLoss, safetyQueue, notifySafetyChanged } from "./safety-queue.js";
+import { retainSafetyLoss, safetyQueue, notifySafetyChanged, type SafetyLocalRecoveryState, type SafetyRecoveryRunner } from "./safety-queue.js";
 import { prepareSafetyReview, commitSafetyReview, type SafetyReviewBody, type SafetyReviewer, type SafetyReviewReceipt } from "./safety-reviews.js";
-import { beginSafetyCollection, acknowledgeSafety, endSafetyCollection, safetyProjection, reserveSafetyWrite, releaseSafetyWrite, openSafetyObligation, dischargeSafetyObligation,
+import { beginSafetyCollection, acknowledgeSafety, endSafetyCollection, safetyProjection, safetyProjectionWithOverlay, safetyPendingInScope, safetyLostInScope, reserveSafetyWrite, releaseSafetyWrite, openSafetyObligation, dischargeSafetyObligation,
   ensureSafetyEventCollection, recordSafetyFailure, recoverSafetyRecording, migrateSafetyHistory, logSafetyRecording, safetyRecordingStatus, boundedCauseText, causeClass, isObligationLost, SafetyObligationLost,
-  SafetyCapacityExhausted, SafetyRecordingUnavailable, SafetyUnavailable, safetyScopeTurns, type SafetyCollectionInput, type SafetyProjection,
-  type SafetyFailureSite, type SafetyRecovery, type SafetyRecordingStatus } from "./safety-store.js";
-import { Database } from "bun:sqlite";
+  SafetyCapacityExhausted, SafetyRecordingUnavailable, SafetyUnavailable, type SafetyCapacityScope, type SafetyCollectionInput, type SafetyProjection,
+  type SafetyFailureSite, type SafetyRecovery, type SafetyRecoveryTrigger, type SafetyRecordingStatus } from "./safety-store.js";
+import type { Database } from "bun:sqlite";
 import {assertLive,ChatRetiredError} from "../ws/chat-lifecycle.js";
 
-import { procedureCaller, type SqliteWriter, type WriteProcedures } from "../db/write-worker.js";
+import { appWritePhase, procedureCaller, readSnapshot, registerWireErrors, SqliteWriterClosed, type SqliteWriter } from "../db/write-worker.js";
 import { replaySteeringEvents } from "../brain/journal-governance.js";
 import { bindTurnEvents, governanceEventRow, insertGovernanceEvent, type GovernanceEventInput, type GovernanceEventRow } from "./events.js";
 import { recordTurnRoadblocks, type RoadblockAttribution, type TurnTrace } from "./roadblocks.js";
@@ -24,7 +24,13 @@ import { sessionTaint, type SessionTaint } from "./session-taint.js";
 export const url = import.meta.url;
 
 /** Worker side: every procedure is one of the synchronous writers, run on the write connection. */
-export function setup(db: Database): WriteProcedures {
+registerWireErrors({
+  SafetyUnavailable: error => new SafetyUnavailable(error.message),
+  SafetyCapacityExhausted: error => new SafetyCapacityExhausted(error.message, (error.fields.scope as SafetyCapacityScope) ?? "brain"),
+  ChatRetiredError: () => new ChatRetiredError(),
+});
+
+export function setup(db: Database) {
   const retired=(turnId:string)=>!!db.query("SELECT 1 FROM safety_retired_turns WHERE turn_id=?").get(turnId);
   // Writes the failure at the narrowest scope that takes it and tells the app
   // side which one did, on the error itself: `chat`, `brain`, or `unrecorded`.
@@ -79,6 +85,9 @@ export function setup(db: Database): WriteProcedures {
     // after every event submitted before it has committed.
     roadblocks: (attribution: RoadblockAttribution, trace: TurnTrace) => recordTurnRoadblocks(db, attribution, trace),
     replaySteering: () => replaySteeringEvents(db),
+    safetyMigrateHistory: () => migrateSafetyHistory(db),
+    safetyRecover: (options: { trigger?: SafetyRecoveryTrigger; actor?: string }, localState: SafetyLocalRecoveryState) =>
+      recoverSafetyRecording(db, { ...options, localState, log: false }),
   };
 }
 
@@ -124,7 +133,7 @@ export interface GovernanceWrites {
   /** The brain-wide recorder state the owner sees on `/api/status` (#3810). */
   recordingStatus(): SafetyRecordingStatus;
   /** Owner fallback for automatic recovery, with the strict quiescence precondition. */
-  recoverRecording(actor:string): SafetyRecovery;
+  recoverRecording(actor:string): Promise<SafetyRecovery>;
   /**
    * The session's first taint (G6) as admission must see it: the committed
    * one, else one submitted and not yet committed. A pending taint has no row
@@ -205,30 +214,45 @@ export function refusalSettlement(error: unknown): Promise<void> | undefined {
 export function createGovernanceWrites(db: Database, writer?: SqliteWriter): GovernanceWrites {
   const invoke = procedureCaller(db, { url, setup }, undefined, writer);
   const shared=safetyQueue(db),pendingTaints=shared.pending;
-  const snapshot=<T>(read:()=>T):T=>db.inTransaction?read():Database.prototype.transaction.call(db,read).deferred() as T;
-  const pendingInScope=(turnId:string|null,sessionId:string|null)=>{
-    if(!pendingTaints.size)return [];
-    const turns=safetyScopeTurns(db,turnId,sessionId);
-    return [...pendingTaints].filter(p=>(p.turnId!==null&&turns.has(p.turnId))||(sessionId!==null&&p.sessionId===sessionId));
+  const recoveryRunner: SafetyRecoveryRunner = {
+    offloop: Boolean(writer?.offloop),
+    migrate: () => invoke("safetyMigrateHistory"),
+    recover: (options, localState) => invoke("safetyRecover", options, localState),
   };
-  // Retained in-process loss restricts only the chats it belongs to.
-  const lostInScope=(turnId:string|null,sessionId:string|null)=>{
-    if(!shared.lostTurns.size)return false;
-    if(turnId!==null&&shared.lostTurns.has(turnId))return true;
-    for(const turn of safetyScopeTurns(db,turnId,sessionId))if(shared.lostTurns.has(turn))return true;
-    return false;
-  };
+  if (writer !== undefined || !shared.recovery.run) shared.recovery.run = recoveryRunner;
+  const snapshot=<T>(read:()=>T):T=>readSnapshot(db,read);
+  const pendingInScope=(turnId:string|null,sessionId:string|null,excludedPending:readonly string[]=[])=>safetyPendingInScope(db,turnId,sessionId,excludedPending);
+  const lostInScope=(turnId:string|null,sessionId:string|null)=>safetyLostInScope(db,turnId,sessionId);
   const brainFailed=()=>shared.failed||!!(db.query("SELECT failed FROM safety_meta WHERE singleton=1").get() as {failed:number}|null)?.failed;
   // A turn begun restricted carries a permanent gap before any delivery:
   // nothing it loses can make its chat look complete, so it keeps running.
   const covered=(turnId:string|null)=>turnId!==null&&!!db.query("SELECT 1 FROM safety_collections WHERE turn_id=? AND restricted_begin=1").get(turnId);
   const retired=(turnId:string)=>!!db.query("SELECT 1 FROM safety_retired_turns WHERE turn_id=?").get(turnId);
+  const sessionOfTurn=(turnId:string|null):string|undefined=>{
+    if(turnId===null)return undefined;
+    try{return (db.query("SELECT session_id FROM safety_collections WHERE turn_id=?").get(turnId) as {session_id:string|null}|null)?.session_id??undefined;}
+    catch{return undefined;}
+  };
+  const sessionHint=(name:string,args:readonly unknown[]):string|undefined=>{
+    if(name==="record"||name==="safetyReserve"||name==="safetyCommit")return (args[0] as GovernanceEventRow).sessionId??undefined;
+    if(name==="safetyBegin")return (args[0] as SafetyCollectionInput).sessionId??undefined;
+    if(name==="safetyPrepareReview")return (args[0] as SafetyReviewBody).session.sessionId;
+    if(name==="safetyCommitReview")return (args[1] as SafetyReviewBody).session.sessionId;
+    if(name==="bind")return args[1] as string;
+    if(name==="safetyReady"||name==="safetyOblige"||name==="safetyDischarge"||name==="safetyEnd")return sessionOfTurn(args[0] as string);
+    return undefined;
+  };
+  const scopedNotify=(sessionId?:string)=>{
+    let target=sessionId;
+    try{if(brainFailed())target=undefined;}catch{target=undefined;}
+    notifySafetyChanged(db,target);
+  };
   // Any worker write can latch the brain (a failed end, a commit, a peer):
   // whichever does, recovery is scheduled from here.
   const watchLatch=()=>{try{if(!shared.recovery.timer&&brainFailed())scheduleSafetyRecovery(db);}catch{/* A closed or broken store schedules nothing. */}};
-  const call:typeof invoke=<T>(name:string,...args:unknown[])=>{
+  const call: typeof invoke = (name, ...args) => {
     shared.inflight++;
-    return invoke<T>(name,...args).finally(()=>{shared.inflight--;watchLatch();notifySafetyChanged(db);});
+    return invoke(name, ...args).finally(() => { shared.inflight--; watchLatch(); scopedNotify(sessionHint(name, args)); });
   };
   const retainedForBrain=(turnId:string|null,notice:unknown,cause?:unknown)=>{
     const original=cause??notice;
@@ -248,11 +272,11 @@ export function createGovernanceWrites(db: Database, writer?: SqliteWriter): Gov
     if(counted)retainSafetyLoss(db,turnId,turnId!==null&&!db.query("SELECT 1 FROM safety_collections WHERE turn_id=?").get(turnId));
     const wire=cause instanceof Error?{name:cause.constructor?.name&&cause.constructor.name!=="Error"?cause.constructor.name:cause.name,message:cause.message,stack:cause.stack,obligationLost:isObligationLost(cause)}
       :cause===undefined?undefined:{name:"Error",message:String(cause)};
-    return call<"chat"|"brain"|null>("safetyFail",turnId,wire).then(scope=>{
+    return call("safetyFail",turnId,wire).then(scope=>{
       // The chat now carries the durable fact; its in-process copy is redundant.
-      if(scope==="chat"&&turnId)shared.lostTurns.delete(turnId);
+      if(scope==="chat"&&turnId){shared.lostTurns.delete(turnId);shared.lostTurnEpochs.delete(turnId);}
       if(scope==="brain")scheduleSafetyRecovery(db);
-      notifySafetyChanged(db);
+      scopedNotify(scope==="chat"?sessionOfTurn(turnId):undefined);
     },notice=>{
       // Neither the chat nor the brain fact committed: the store cannot take
       // a write. Restrict the brain in-process until recovery commits one.
@@ -292,10 +316,10 @@ export function createGovernanceWrites(db: Database, writer?: SqliteWriter): Gov
     const pending = {id:reservation,occurrenceId:input.kind==="taint"?payload.occurrence?.id??null:payload.occurrenceId??null, turnId: row.turnId, sessionId: row.sessionId, source: input.kind==="taint"?(input as GovernanceEventInput<"taint">).payload.source:null, bytes };
 
     pendingTaints.add(pending); shared.bytes += bytes;
-    notifySafetyChanged(db);
+    scopedNotify(row.sessionId??undefined);
     let reserved=false;
-    const stored = call<void>("safetyReserve",row,reservation,bytes,!!options.beforeDelivery)
-      .then(()=>{reserved=true;return call<{id:number;recorded:boolean;discharged?:boolean}>("safetyCommit",row,reservation,options.discharge??null);});
+    const stored = call("safetyReserve",row,reservation,bytes,!!options.beforeDelivery)
+      .then(()=>{reserved=true;return call("safetyCommit",row,reservation,options.discharge??null);});
     return stored.catch(error => {
       if((error as {code?:string})?.code==="chat_retired")throw error;
       // Already permanently gapped before delivery: this loss changes nothing.
@@ -304,7 +328,7 @@ export function createGovernanceWrites(db: Database, writer?: SqliteWriter): Gov
       if(!reserved&&options.beforeDelivery)throw new SafetyRecordingUnavailable(brainFailed(),error);
       contained(error,row.turnId);
       throw error;
-    }).finally(() => { pendingTaints.delete(pending); shared.bytes -= bytes; notifySafetyChanged(db); });
+    }).finally(() => { pendingTaints.delete(pending); shared.bytes -= bytes; scopedNotify(row.sessionId??undefined); });
   };
   watchLatch();
   return {
@@ -319,7 +343,7 @@ export function createGovernanceWrites(db: Database, writer?: SqliteWriter): Gov
     },
     async safetyBegin(input){
       const paused=brainFailed();
-      try{return await call<string>("safetyBegin",{...input,restricted:paused});}
+      try{return await call("safetyBegin",{...input,restricted:paused});}
       catch(error){
         if((error as {code?:string})?.code==="chat_retired")throw error;
         // Before any delivery: refuse this turn alone, retryable, latch nothing.
@@ -331,7 +355,7 @@ export function createGovernanceWrites(db: Database, writer?: SqliteWriter): Gov
     },
     safetyReady: (turnId,backendId,version)=>call("safetyReady",turnId,backendId,version),
     async safetyOblige(turnId,obligationId,toolUseId,tool){
-      try{await call<void>("safetyOblige",turnId,obligationId,toolUseId,tool);}
+      try{await call("safetyOblige",turnId,obligationId,toolUseId,tool);}
       catch(error){
         if((error as {code?:string})?.code==="chat_retired")throw error;
         // Before the call runs: the backend refuses it, and nothing latches.
@@ -357,19 +381,12 @@ export function createGovernanceWrites(db: Database, writer?: SqliteWriter): Gov
       // failed end leaves it, and the collection open, for the restart.
       const tracker=shared.attribution.get(turnId);
       if(tracker){tracker.closed=true;tracker.ending=true;}
-      try{await call<void>("safetyEnd",turnId,shared.unscopedLoss||shared.lostTurns.has(turnId),tracker?(tracker.all?'["*"]':JSON.stringify([...tracker.reused])):null);}
+      try{await call("safetyEnd",turnId,shared.unscopedLoss||shared.lostTurns.has(turnId),tracker?(tracker.all?'["*"]':JSON.stringify([...tracker.reused])):null);}
       finally{if(tracker)tracker.ending=false;}
       shared.attribution.delete(turnId);
     },
     safetyFail,
-    safety: (turnId,sessionId,excludedPending=[])=>snapshot(()=>{
-      const projection=safetyProjection(db,turnId,sessionId,excludedPending);
-      const local=pendingInScope(turnId,sessionId).filter(p=>!excludedPending.includes(p.id)).length,lost=shared.failed||lostInScope(turnId,sessionId);
-      if(local||lost){projection.restriction="restricted";projection.pendingCount=Math.max(local,projection.pendingCount);
-        if(local&&!projection.reasons.includes("recording_pending"))projection.reasons.push("recording_pending");
-        if(lost){projection.coverage.state="incomplete";if(!projection.reasons.includes("recording_failed"))projection.reasons.push("recording_failed");}}
-      return projection;
-    }),
+    safety: (turnId,sessionId,excludedPending=[])=>safetyProjectionWithOverlay(db,turnId,sessionId,excludedPending),
     recordingAvailable(turnId,sessionId,excludedPending=[]){
       return snapshot(()=>{
         if(covered(turnId))return true;
@@ -398,49 +415,109 @@ export function createGovernanceWrites(db: Database, writer?: SqliteWriter): Gov
       });
     },
     bind: async (turnId, sessionId) => {
-      const bound = await call<number>("bind", turnId, sessionId);
+      const bound = await call("bind", turnId, sessionId);
       for (const pending of pendingTaints) if (pending.turnId === turnId) pending.sessionId = sessionId;
       return bound;
     },
-    roadblocks: (attribution, trace) => call<number>("roadblocks", attribution, trace),
-    replaySteering: () => call<number>("replaySteering"),
+    roadblocks: (attribution, trace) => call("roadblocks", attribution, trace),
+    replaySteering: () => call("replaySteering"),
     recordingStatus: () => safetyRecordingStatus(db),
     recoverRecording(actor){
-      const result=recoverSafetyRecording(db,{trigger:"owner",actor});
-      notifySafetyChanged(db);return result;
+      const runner=writer?recoveryRunner:shared.recovery.run??recoveryRunner;
+      if(appWritePhase(db)==="serving"&&db.filename&&db.filename!==":memory:"&&!runner.offloop)
+        return Promise.reject(new SafetyUnavailable("Safety write worker is unavailable for serving-phase recovery"));
+      return runWorkerSafetyRecovery(db,runner,{trigger:"owner",actor});
     },
   };
 }
 
+async function runWorkerSafetyRecovery(
+  db:Database,
+  runner:SafetyRecoveryRunner,
+  options:{trigger:SafetyRecoveryTrigger;actor:string},
+):Promise<SafetyRecovery> {
+  const local=safetyQueue(db),brainEpoch=local.brainLossEpoch;
+  const capturedTurnEpochs=new Map<string,number>();
+  for(const turnId of local.lostTurns)capturedTurnEpochs.set(turnId,local.lostTurnEpochs.get(turnId)??0);
+  const localState:SafetyLocalRecoveryState={
+    failed:local.failed,
+    latchRevision:local.latchRevision,
+    lostTurns:[...capturedTurnEpochs.keys()],
+    unscopedLoss:local.unscopedLoss,
+    lossCause:local.lossCause,
+    pendingTurns:[...local.pending].map(p=>p.turnId),
+    inflight:local.inflight,
+  };
+  if(options.trigger!=="automatic"&&(localState.pendingTurns.length||localState.inflight))
+    throw new SafetyUnavailable("Stop all safety producers before recovery");
+  const result=await runner.recover(options,localState) as SafetyRecovery;
+  if(result.recovered){
+    // Clear each turn whose durable gap this recovery committed; preserve any turn whose loss arrived concurrently (#5135).
+    for(const [turnId,capturedEpoch] of capturedTurnEpochs){
+      if((local.lostTurnEpochs.get(turnId)??0)===capturedEpoch){
+        local.lostTurns.delete(turnId);
+        local.lostTurnEpochs.delete(turnId);
+      }
+    }
+    if(local.brainLossEpoch===brainEpoch){
+      local.failed=false;local.latchRevision=null;local.unscopedLoss=false;local.lossCause=null;
+    }else if(local.failed){
+      scheduleSafetyRecovery(db);
+    }
+    const c=result.cause;
+    logSafetyRecording("safety recording recovered for the brain",{"safety.scope":"brain","safety.trigger":result.trigger,"safety.actor":result.actor,"safety.gapped":result.gapped,
+      "safety.reason":c?.reason??null,"safety.site":c?.site??null,"error.class":c?.errorClass??null,"error.message":c?.message??null});
+  }
+  notifySafetyChanged(db);
+  return result;
+}
+
 /**
  * Automatic recovery of the brain-wide recorder (#3812). Needs no judgment:
- * it commits the permanent gaps and clears the latch, so it keeps trying,
- * backing off to once a minute, and never stops at a retry count.
+ * it commits the permanent gaps and clears the latch through the write worker
+ * (#5135), so it keeps trying, backing off to once a minute, and never stops
+ * at a retry count or falls back to serving-phase app writes.
  */
 export function scheduleSafetyRecovery(db:Database):void {
   const queue=safetyQueue(db),state=queue.recovery;
   if(state.timer)return;
+  if(state.inFlight){state.reschedule=true;return;}
   const delay=Math.min(60000,250*2**Math.min(state.attempt,8));
   state.timer=setTimeout(()=>{
     state.timer=null;
-    if(!attemptSafetyRecovery(db)){state.attempt++;scheduleSafetyRecovery(db);}
-    else state.attempt=0;
+    state.inFlight=true;
+    state.reschedule=false;
+    void attemptSafetyRecovery(db).then(done=>{
+      state.inFlight=false;
+      if(!done){state.attempt++;scheduleSafetyRecovery(db);}
+      else{
+        state.attempt=0;
+        if(state.reschedule){state.reschedule=false;scheduleSafetyRecovery(db);}
+      }
+    },()=>{
+      state.inFlight=false;
+      state.attempt++;
+      scheduleSafetyRecovery(db);
+    });
   },delay);
   (state.timer as {unref?:()=>void}).unref?.();
 }
-/** One automatic attempt. True once nothing brain-wide remains to recover. */
-export function attemptSafetyRecovery(db:Database):boolean {
+/** One automatic attempt through the write worker. True once nothing brain-wide remains to recover. */
+export async function attemptSafetyRecovery(db:Database):Promise<boolean> {
   const queue=safetyQueue(db);
   try{
     const failed=queue.failed||!!(db.query("SELECT failed FROM safety_meta WHERE singleton=1").get() as {failed:number}|null)?.failed;
     if(!failed)return true;
+    const runner=queue.recovery.run;
+    if(!runner||(appWritePhase(db)==="serving"&&db.filename&&db.filename!==":memory:"&&!runner.offloop))return false;
     // A legacy row without its record or its gap must not be cleared over.
-    if(!migrateSafetyHistory(db))return false;
-    recoverSafetyRecording(db,{trigger:"automatic",actor:"host"});
-    notifySafetyChanged(db);
-    return true;
+    if(!(await runner.migrate()))return false;
+    await runWorkerSafetyRecovery(db,runner,{trigger:"automatic",actor:"host"});
+    const stillFailed=queue.failed||!!(db.query("SELECT failed FROM safety_meta WHERE singleton=1").get() as {failed:number}|null)?.failed;
+    return !stillFailed;
   }catch(error){
-    // A closed database ends this host's attempts; anything else is retried.
+    // A closed database or explicitly closed writer ends this host's attempts; anything else is retried.
+    if(error instanceof SqliteWriterClosed&&error.message==="The SQLite write worker is closed.")return true;
     return error instanceof Error&&/closed database|Cannot use a closed/i.test(error.message);
   }
 }

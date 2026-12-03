@@ -79,15 +79,22 @@ function beforeTerminator(args: string[]): string[] {
 
 // Commands that write only under a flag, or only without one: `brain tags`
 // reports, and rewrites frontmatter only with --apply and no --dry-run;
-// `brain hygiene` writes under `reconcile` without --dry-run, and under
-// `dismiss` and `snooze`;
+// `brain doctor` writes only with --fix;
+// `brain hygiene` writes under `reconcile` and `media` without --dry-run,
+// and under `dismiss`, `snooze`, `keep-copy`, and `unkeep`;
 // `brain registry` rewrites index tables unless --check;
 // `brain config media` edits the config unless --dry-run.
 const MUTATING_WITH_FLAGS: Record<string, (args: string[]) => boolean> = {
   config: (args) => args[0] === "media" && !args.includes("--dry-run"),
+  doctor: (args) => args.includes("--fix"),
   geo: (args) => args[0] === "map",
   tags: (args) => args.includes("--apply") && !args.includes("--dry-run"),
-  hygiene: (args) => (args[0] === "reconcile" && !args.includes("--dry-run")) || args[0] === "dismiss" || args[0] === "snooze",
+  hygiene: (args) =>
+    ((args[0] === "reconcile" || args[0] === "media") && !args.includes("--dry-run")) ||
+    args[0] === "dismiss" ||
+    args[0] === "snooze" ||
+    args[0] === "keep-copy" ||
+    args[0] === "unkeep",
   registry: (args) => !args.includes("--check"),
 };
 
@@ -227,7 +234,8 @@ async function main(argv: string[]): Promise<number> {
   const hygieneNext = hygienePositionals[0] === "next";
   // An invalid config blocks commands that depend on a correct taxonomy.
   const configBlockerCheck = hygienePositionals[0] === "check" && hygienePositionals[1] === "configuration-blocker";
-  const hygieneRepairWrite = (["resolve", "undo", "propagation"].includes(hygienePositionals[0]) && hygieneArgs?.flags["dry-run"] !== true) ||
+  const hygieneRepairWrite = (["resolve", "undo", "propagation", "media"].includes(hygienePositionals[0]) && hygieneArgs?.flags["dry-run"] !== true) ||
+    ["keep-copy", "unkeep"].includes(hygienePositionals[0]) ||
     (hygienePositionals[0] === "check" && !configBlockerCheck);
   if (configError && !TOLERATE_CONFIG_ERROR.has(command) && !hygieneNext && !configBlockerCheck) {
     console.error(`Invalid brain.config:\n${configError}`);

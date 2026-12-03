@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode, type RefObject, type Ref } from "react";
 
+import { assignRef } from "../internal/assign-ref.js";
 import { warnOnceDevelopment } from "../internal/dev.js";
 import { inertOutside, keepModalLive } from "../internal/inert-outside.js";
 import { isTopmost, registerOverlay } from "../internal/overlay-stack.js";
@@ -201,8 +202,7 @@ export function Overlay(p: OverlayProps) {
       }} />
     <div ref={node => {
       surface.current = node;
-      if (typeof p.surfaceRef === "function") p.surfaceRef(node);
-      else if (p.surfaceRef) p.surfaceRef.current = node;
+      assignRef(p.surfaceRef, node);
     }} className="bk-overlay-surface">
       <div className="bk-overlay-swipe-zone" aria-hidden="true" />
       {p.title && p.variant !== "fullscreen" ? p.variant === "panel" ?

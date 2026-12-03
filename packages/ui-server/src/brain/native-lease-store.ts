@@ -7,7 +7,7 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import { NativeBrainManagerError } from "@schlessera/brain-ui-sdk/internal";
 
-import type { WireError, WriteProcedures } from "../db/write-worker.js";
+import { registerWireError } from "../db/write-worker.js";
 import { SELF } from "./writer-gate.js";
 
 export const url = import.meta.url;
@@ -18,11 +18,9 @@ export interface NativeLeaseOwner { generation: string; boot: string; pidNamespa
 type Lease = { kind: "checkpoint" | "stage" | "tree"; checkpoint_uuid: string | null; stage_lower_id: string | null; stage_allowance: number | null; owner_pid: number; owner_start: string; owner_generation: string; owner_boot: string; owner_pid_namespace: string; state: "creating" | "sealed" | "deleting" };
 type PoolLease = { purpose: string; from_id: string | null; allowance: number; state: "creating" | "held" | "releasing" };
 
-export function reviveNativeLeaseError(wire: WireError): Error | undefined {
-  return wire.name === "NativeBrainManagerError" ? new NativeBrainManagerError(wire.fields.code as never, wire.message) : undefined;
-}
+registerWireError("NativeBrainManagerError", wire => new NativeBrainManagerError(wire.fields.code as never, wire.message));
 
-export function setup(db: Database, owner: NativeLeaseOwner): WriteProcedures {
+export function setup(db: Database, owner: NativeLeaseOwner) {
   const row = (id: string) => db.query("SELECT * FROM native_root_leases WHERE id=?").get(id) as Lease | null;
   const poolRow = (id: string) => db.query("SELECT * FROM native_pool_leases WHERE id=?").get(id) as PoolLease | null;
   const mine = (lease: Lease) => lease.owner_pid === SELF.pid && lease.owner_start === SELF.start && lease.owner_generation === owner.generation && lease.owner_boot === owner.boot && lease.owner_pid_namespace === owner.pidNamespace;
