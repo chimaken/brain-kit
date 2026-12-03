@@ -7,7 +7,8 @@ export const snapshotName = '.website-source.json';
 // product build adds its lease and a per-build receipt under tmp/
 // (scripts/workspace-lease.mjs, scripts/build-receipt.ts); website/scripts/build.ts
 // writes the demo bundle, its transport, its library file and its HTML route.
-const generated = [snapshotName, '**/node_modules/**', '**/dist/**', '**/.astro/**', '**/.git/**', 'website/.impeccable/review/**', 'website/test-results/**', 'website/public/assets/demo/**', 'website/public/assets/shares/**', 'website/public/assets/previews/**', 'website/public/assets/product.css', 'website/public/assets/fonts.css', 'website/public/demo/transport.js', 'website/public/demo/library.json', 'website/public/demo/api/**', 'tmp/workspace-operation/**', 'tmp/build-*-probe.json', 'tmp/build-*-probe.json.writing'];
+// Composite packages' tsc -b build info sits beside their build config (#5255).
+const generated = [snapshotName, '**/node_modules/**', '**/dist/**', 'packages/*/tsconfig.build.tsbuildinfo', '**/.astro/**', '**/.git/**', 'website/.impeccable/review/**', 'website/test-results/**', 'website/public/assets/demo/**', 'website/public/assets/shares/**', 'website/public/assets/previews/**', 'website/public/assets/product.css', 'website/public/assets/fonts.css', 'website/public/demo/transport.js', 'website/public/demo/library.json', 'website/public/demo/api/**', 'tmp/workspace-operation/**', 'tmp/build-*-probe.json', 'tmp/build-*-probe.json.writing'];
 async function sourceInputPaths(root: string) {
   const paths: string[] = [];
   async function walk(directory = '') {
