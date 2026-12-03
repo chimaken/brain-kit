@@ -19,6 +19,7 @@ export type {
   SessionHistoryRemovalResult,
   PermissionDecision,
   PermissionRequest,
+  GooglePermissionRequest,
   NetworkCardController,
   AskUserResult,
   AskUserListResult,

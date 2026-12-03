@@ -56,6 +56,9 @@ import { createTurnRevertRoutes } from "./routes/turn-revert.js";
 import { createGoogleCredential } from "./google/credential.js";
 import { createGoogleToolsHost, googlePrincipalKind } from "./google/host.js";
 import { governancePolicyReaderFor } from "./brain/governance-policy.js";
+import { createGoogleReadGrants } from "./google/read-grants.js";
+import { createGoogleReadApprovals, type GoogleReadApprovalStorage } from "./google/read-approvals.js";
+import { createGoogleReadGrantRoutes } from "./routes/google-read-grants.js";
 import { createGoogleDetailRoutes } from "./routes/google-details.js";
 import { googleHostLayout, googleWorkerMasks } from "./google/home.js";
 import { ambientExecConfig, apifyLedgerPath, apifyTokenSource, computeConfigForDbPath, githubToolsTokenSource, googleHostEnv, referenceCredentialValues, resolveComputeConfig, resolveServerConfig, resolveWebSearchEnv, subprocessEnv, type ServerConfig } from "./config/env.js";
@@ -150,7 +153,7 @@ import { createHygieneReview } from "./inbox/hygiene-review.js";
 import { createMediaEffects } from "./inbox/media-effects.js";
 import { createHygieneReviewRoutes } from "./routes/hygiene-review.js";
 import { createInboxStream } from "./inbox/stream.js";
-import { isUsablePrincipal, prunePrincipals, resolvePrincipal } from "./db/principals.js";
+import { isUsablePrincipal, prunePrincipals, resolvePrincipal, type Principal } from "./db/principals.js";
 import {
   getAutoAllowedTools,
   getBillingOverrides,
@@ -917,7 +920,22 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   // account and never the owner of the host's Google credential. The
   // session's G6 taint commits before any content view reaches a turn, and a
   // record that is not made withholds it; a structured view records nothing.
-  const googleTools = createGoogleToolsHost({ credential: google, fetch: options.googleMcpFetch, principal: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()),
+  const googleReadGrants = createGoogleReadGrants(db, writer, body => brainLog.emit({ severityText: "WARN", body })), googleEpoch = crypto.randomUUID();
+  const googleBrain = realpathSync(config.brainPath);
+  const googlePolicyHash = () => governancePolicyReaderFor(config.brainPath).load().hash ?? "missing";
+  const googleOwner = (principal: Principal) => googlePrincipalKind(resolvePrincipal(db, principal.id), authMode, Date.now()) === "owner";
+  // Old epochs are unusable even if cleanup fails; the next read reconciles again.
+  await googleReadGrants.clearOldEpochs(googleEpoch).catch(() => brainLog.emit({ severityText: "WARN", body: "Old Google read grants could not be removed; old epochs remain unusable." }));
+  const googleReadStorage: GoogleReadApprovalStorage = { store: googleReadGrants, brainId: googleBrain, hostEpoch: googleEpoch,
+    policyHash: googlePolicyHash, answered: answer => host.clients.broadcast({ type: "google_read_answered", sessionId: answer.sessionId,
+      turnId: answer.turnId, answer }, undefined, undefined, principalId => {
+        const principal = resolvePrincipal(db, principalId), chat = resolveChat(db, { sessionId: answer.sessionId });
+        return !!principal && googleOwner(principal) && !("refused" in chat) && chatOwnedBy(db, chat, principalId);
+      }) };
+  const googleReadContext = createGoogleReadApprovals({ credential: google,
+    principal: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()), storage: googleReadStorage, now: Date.now,
+    report: body => brainLog.emit({ severityText: "WARN", body }) });
+  const googleTools = createGoogleToolsHost({ readApprovals: googleReadStorage, credential: google, fetch: options.googleMcpFetch, principal: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()),
     untrusted: async (turn, event) => {
       const collection=db.query("SELECT id,policy_hash FROM safety_collections WHERE turn_id=?").get(turn.turnId) as {id:string;policy_hash:string|null}|null;
       const observed=occurrence(collection?.id??crypto.randomUUID(),"compute_input",null,"finalized");
@@ -978,7 +996,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
     apify: apifyHost,
     githubTools,
     google,
-    googleTools,
+    googleTools, googleOwner, googleReadGrants,
     sessionProfiles,
     maintenance: boundary.maintenance,
     budgets,
@@ -1315,7 +1333,11 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
     createBrainRoutes({ syncingRoots: new Map(), activity: activity.store, policyReviews: syncPolicyReviews, brain, brainPath: config.brainPath, exec: config.exec, keyterms, brainCliMinimum, log: brainLog, boundary })
   );
   app.route("/api", createSessionProfileRoutes(sessionProfiles));
-  app.route("/api", createSessionRoutes({ registry, db, labels: host.labels !== null, prepareHistory: (id, messages) => host.prepareHistory(id, messages),
+  app.route("/api", createSessionRoutes({ registry, db, googleReadAnswers: (id, principalId) => {
+    const principal = principalId ? resolvePrincipal(db, principalId) : null;
+    const chat = resolveChat(db, { sessionId: id });
+    return principal && googleOwner(principal) && !("refused" in chat) && chatOwnedBy(db, chat, principal.id) ? googleReadGrants.answers(id) : [];
+  }, labels: host.labels !== null, prepareHistory: (id, messages) => host.prepareHistory(id, messages),
     settled: () => host.historySettled(), retired: target => host.catalog.chatRetired?.(target) === true }));
   // GitHub detail pages and avatars for the chat components (#3796): display
   // data under the tools' dedicated credential, never provider context.
@@ -1339,6 +1361,11 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
       return (await registry.getBackendForSession(stored?.backendId ?? null)).getHistory(sessionId);
     },
     settled: () => host.historySettled() }));
+  app.route("/api", createGoogleReadGrantRoutes({ brainId: googleBrain, store: googleReadGrants,
+    authorized: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()) === "owner",
+    owns: (id, sessionId) => { const chat = resolveChat(db, { sessionId }); return !("refused" in chat) && chatOwnedBy(db, chat, id) && !host.catalog.chatRetired?.({ sessionId }); },
+    context: (principalId, sessionId) => googleReadContext.context({ principalId, sessionId: () => sessionId,
+      policy: () => governancePolicyReaderFor(config.brainPath).load().policy.google, policyHash: googlePolicyHash }) }));
   // Explicit local chat deletion (#3230), on a catalog that can retire chats.
   if (host.catalog.retireChat && host.catalog.cleanChatStore) {
     const chatDeletion = host.chatDeletion = createChatDeletion({ catalog: host.catalog, backends: () => registry.getBackends(),

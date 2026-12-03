@@ -1964,32 +1964,53 @@ and invalid-token callbacks. The encrypted token file is under
 subprocess environment receives the home or key. An unusable credential
 answers `unavailable` with its reason and never stops the host.
 
-**Google approval.** Until the read card lands (#4207/#5208), the host's
-approval callback returns null, ending the call locally without a continuation.
-The model sees `error: { code: "approval_denied", reason: "approval", message:
-"Google approval was denied." }`; it sees none of Google's approval request
-text. This also applies in voice. While any label is hidden, a thread, message or
-draft read whose approval is denied, its own or its label pre-read's, answers
-`not_found` instead, as a missing target does; a search or label-list read
-still answers `approval_denied`. The transport omits individual search hits
-whose auxiliary thread reads need approval, so a search can return a shorter
-page without exposing those hits.
+**Google approval.** The host relays each of Google's read approval requests
+on a `google` permission card
+([wire contract](wire.md#google-read-approvals-additive-4207)). Only the owner
+answers it, and the value they choose goes to Google unchanged with the
+request state. Google's dialog is bounded owner display data and never model
+input: the model sees only the read's result or `error: { code:
+"approval_denied", reason: "approval", message: "Google approval was denied."
+}`. A card that expires or is withdrawn, and a turn that cannot show one (voice
+included) without a grant, send Google nothing, and so does an answer given
+after the turn, its owner's authority, its chat, the brain's policy or the
+Google credential changed while the card waited. While any label is hidden, a
+thread, message or draft read whose approval is denied, its own or its label
+pre-read's, answers `not_found` instead, as a missing target does; a search or
+label-list read still answers `approval_denied`.
+
+The card's session choice sends `ALLOW_ONCE` and keeps a session grant, scoped
+to the session, principal, brain, account identity and operation. It lasts at
+most 24 hours, never past the host process, and answers at most 100 later
+requests; a policy-hash change, a credential or account change and the loss of
+the principal's authority void it. It survives taint and answers voice reads.
+A search's own `get_thread` requests are answered `ALLOW_ONCE` without a card,
+because the search already ran; a model's `gmail.thread.get` still needs its
+own card or grant. Each request answered without a card records and emits one
+session-only `google_read_answered` item. The display-only message-body route
+still sends Google no answer.
 
 **Audit.** Every call the host decides, returned or refused, records one governance event
 `google_call` ([governance events](../http-api.md)) with the tool, the
 operation, the view of a returned result, the outcome and a refusal's code and
-reason. It holds nothing Google returned, is never safety evidence, and a
+reason. Optional `approvals` entries carry only `tool`, `answeredBy`
+(`card`, `grant`, `search` or `none`), `choice` (the value sent or null) and a
+host-owned `reason` (or null). No Google message, question or label enters
+this event. It holds no mail content, is never safety evidence, and a
 failure to record it changes no answer. A call the backend runtime or the
 toolkit handler refuses for its input never reaches the host and records
 none.
 
 Both backends' fixed system brief, the append each interactive session retains
 once, gains one line: Gmail goes through these tools, under the backend's
-visible names; `gog`, `curl` and WebFetch cannot act as the user on Google;
-the `structured` view keeps a session untainted; and when the tools answer
-`unavailable` or `policy_denied`, the model is to tell the user and stop. A
-session retained before #4207 keeps its earlier append byte for byte, and
-lists the six tools from its next turn.
+visible names; `curl`, WebFetch and shell commands cannot act as the user on
+Google; the `structured` view keeps a session untainted, and `content` is for
+reading what was written; a read may wait for the owner's approval; notes take
+facts, a summary and short quotes from mail, and a whole mail only when the
+owner asks for it and approves its card; and when the tools answer
+`unavailable`, `policy_denied` or `approval_denied`, the model reports it and
+stops. A session retained before a change to this line keeps its earlier
+append byte for byte, and lists the six tools from its next turn.
 
 ## Host-owned web tools (additive, 0.45.0, #3685)
 

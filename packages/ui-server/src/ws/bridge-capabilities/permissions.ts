@@ -43,7 +43,7 @@ export function createPermissions(ctx: BridgeContext, self: () => BackendBridge)
     try {
       hostSnapshot=bridge.admissionSafety?.read();
       // Policy and actor cards represent host operations, not backend input.
-      safety=req.kind==='policy'||req.kind==='actor'||networkCard?bridge.admissionSafety:toolAdmissionSafety(bridge,req.toolUseId,req.toolName);snapshot=safety?.read();
+      safety=req.kind==='policy'||req.kind==='actor'||req.kind==='google'||networkCard?bridge.admissionSafety:toolAdmissionSafety(bridge,req.toolUseId,req.toolName);snapshot=safety?.read();
       const before=snapshot;
       if (!networkCard) {
         let waited=false;
@@ -99,7 +99,7 @@ export function createPermissions(ctx: BridgeContext, self: () => BackendBridge)
     // enforced posture forbids is answering from the store (here) and
     // adding to it (dispatch.ts) — not knowing what is in it.
     const remembered =
-      req.kind !== "actor" && req.kind !== "command" && req.kind !== "policy" && host.toolPermissions?.isAutoAllowed(req.toolName) === true;
+      req.kind !== "google" && req.kind !== "actor" && req.kind !== "command" && req.kind !== "policy" && host.toolPermissions?.isAutoAllowed(req.toolName) === true;
     if (remembered && req.outsideEnforcedAllowlist) {
       // Body stays constant and the reason rides as an attribute, matching
       // the refusal dispatch.ts records on the write side. A reason spliced

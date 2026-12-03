@@ -51,6 +51,9 @@ afterEach(() => { testHome?.dispose(); testHome = undefined; });
  * bullet after the GitHub bullet in the retained append; allowlists and the
  * autonomous modes stay byte-identical.
  * #4307/#4308 re-record new hosted selections and the fixed batching brief.
+ * #4207's read approvals re-record only that Gmail bullet in the same four
+ * modes' retained append: no `gog`, the owner's approval, the note rule and
+ * `approval_denied`. Rosters, allowlists and autonomous modes stay byte-identical.
  * Regenerate it only for a reviewed, intended change to
  * the roster, allowlist or system prompt, and say so in the PR.
  */

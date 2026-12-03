@@ -32,10 +32,12 @@ export function ithacaMail(): Record<string, Step> {
   };
 }
 
-export function createIthacaMcp(overrides: Record<string, Step> = {}) {
+export function createIthacaMcp(overrides: Record<string, Step | Step[]> = {}) {
   const mail = { ...ithacaMail(), ...overrides };
-  const fake = fakeMcp({ respond: (name, args) => mail[`${name} ${args.threadId ?? args.messageId ?? args.draftId}`]
-    ?? mail[name] ?? { result: { isError: true } } });
+  const fake = fakeMcp({ respond: (name, args) => {
+    const step = mail[`${name} ${args.threadId ?? args.messageId ?? args.draftId}`] ?? mail[name];
+    return (Array.isArray(step) ? step.shift() : step) ?? { result: { isError: true } };
+  } });
   return { ...fake, callsOf: (name: string) => fake.requests.filter(request => request.method === "tools/call" && request.params.name === name) };
 }
 

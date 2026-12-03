@@ -291,3 +291,52 @@ export const GMAIL_MESSAGE_BODY_SCHEMA = z.strictObject({
 export type GmailMessageBody = z.infer<typeof GMAIL_MESSAGE_BODY_SCHEMA>;
 
 export const GOOGLE_DETAIL_ERROR_RESPONSE_SCHEMA = z.strictObject({ error: GOOGLE_ERROR_SCHEMA });
+
+
+/** Display-only Google dialog limits, in UTF-16 code units; cuts preserve code points. */
+export const GOOGLE_READ_APPROVAL_LIMITS = Object.freeze({
+  choices: 16, choiceChars: 128, messageChars: 4096, questionChars: 512,
+  labelChars: 256, queryChars: 2048, idChars: 256, formatChars: 64,
+});
+export const GOOGLE_READ_OPERATIONS = ["gmail.search", "gmail.thread.get", "gmail.message.get", "gmail.draft.get", "gmail.labels.list"] as const;
+export const GOOGLE_READ_APPROVAL_SCHEMA = z.strictObject({
+  request: z.literal("read"),
+  operation: z.enum(GOOGLE_READ_OPERATIONS),
+  tool: z.enum(["search_threads", "get_thread", "get_message", "get_draft", "list_labels"]),
+  arguments: z.strictObject({
+    query: untrusted(GOOGLE_READ_APPROVAL_LIMITS.queryChars).optional(),
+    pageSize: z.number().int().min(1).max(25).optional(),
+    threadId: untrusted(GOOGLE_READ_APPROVAL_LIMITS.idChars).optional(),
+    messageId: untrusted(GOOGLE_READ_APPROVAL_LIMITS.idChars).optional(),
+    draftId: untrusted(GOOGLE_READ_APPROVAL_LIMITS.idChars).optional(),
+    messageFormat: untrusted(GOOGLE_READ_APPROVAL_LIMITS.formatChars).optional(),
+  }),
+  argumentsTruncated: z.boolean().optional(),
+  choices: z.array(z.string().min(1).max(GOOGLE_READ_APPROVAL_LIMITS.choiceChars)).min(1).max(GOOGLE_READ_APPROVAL_LIMITS.choices),
+  labels: z.array(untrusted(GOOGLE_READ_APPROVAL_LIMITS.labelChars)).max(GOOGLE_READ_APPROVAL_LIMITS.choices).optional(),
+  labelsTruncated: z.array(z.boolean()).max(GOOGLE_READ_APPROVAL_LIMITS.choices).optional(),
+  message: untrusted(GOOGLE_READ_APPROVAL_LIMITS.messageChars).optional(),
+  messageTruncated: z.boolean().optional(),
+  question: untrusted(GOOGLE_READ_APPROVAL_LIMITS.questionChars).optional(),
+  questionTruncated: z.boolean().optional(),
+  sessionGrant: z.boolean(),
+}).refine(value => (value.labels === undefined || value.labels.length === value.choices.length)
+  && (value.labelsTruncated === undefined || value.labelsTruncated.length === value.labels?.length)
+  && (!value.sessionGrant || value.choices.includes("ALLOW_ONCE")), "Invalid Google read approval choices");
+/** Untrusted display data. Never tool input, provider history or an audit payload. */
+export type GoogleReadApproval = z.infer<typeof GOOGLE_READ_APPROVAL_SCHEMA>;
+
+/** Sent as tool_approval.updatedInput; the host checks membership in the pending card. */
+export const GOOGLE_READ_ANSWER_SCHEMA = z.strictObject({ choice: z.string().min(1).max(GOOGLE_READ_APPROVAL_LIMITS.choiceChars) });
+
+export const GOOGLE_READ_ANSWERED_SCHEMA = z.strictObject({
+  id: z.string().min(1).max(200), sessionId: z.string().min(1).max(2048), turnId: z.string().min(1).max(2048),
+  at: z.number().int().nonnegative(),
+  operation: z.enum(GOOGLE_READ_OPERATIONS),
+  tool: GOOGLE_READ_APPROVAL_SCHEMA.shape.tool,
+  choice: z.literal("ALLOW_ONCE"),
+  answeredBy: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("grant"), id: z.string().min(1).max(200) }), z.strictObject({ kind: z.literal("search") })]),
+  approval: GOOGLE_READ_APPROVAL_SCHEMA,
+});
+/** A session-only chat item, replayed by id, never a provider message. */
+export type GoogleReadAnswered = z.infer<typeof GOOGLE_READ_ANSWERED_SCHEMA>;

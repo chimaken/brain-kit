@@ -1861,3 +1861,35 @@ hop-by-hop filtering. The Node proxy meters `rawHeaders`, its actual HTTP start
 line and framing; Fetch relays meter all unfiltered header pairs exposed by
 Fetch with a runtime framing allowance. The bound is not an exact TLS/wire-byte
 measurement and does not reconstruct formatting that Fetch does not expose.
+
+
+## Google read grants (additive, #4207)
+
+Both routes are internal UI transport for the chat's read-grant list (#5215):
+the [HTTP inventory](../http-api.md) classes them `I`, so their raw paths and
+payloads carry no compatibility guarantee, while the authority rules below are
+security properties. Both require the current Google owner and ownership of the session.
+They return `Cache-Control: private, no-store`; missing authentication is 401,
+non-owner is 403, unavailable or unowned session is 404, and a storage failure
+is a scoped 503. They never create authority.
+
+| Method and path | Request | Response |
+| --- | --- | --- |
+| `GET /api/sessions/:id/google/read-grants` | none | `{ grants: [{ id, operation, grantedAt, expiresAt, answeredCount, limit: 100 }] }` |
+| `POST /api/sessions/:id/google/read-grants/end` | strict JSON `{ id: string }` | `{ ended: boolean }`; malformed input is 400 |
+
+Times are epoch milliseconds. Only live grants are listed. A grant binds the
+session, principal, brain, account identity and operation. It expires after
+24 hours or 100 automatic answers, at host restart, policy-hash change,
+disconnect, reconnection or authority loss. Taint does not end a read grant.
+A grant is created only by an on-screen read card, before its `ALLOW_ONCE`
+answer is dispatched; the initial card answer does not consume an automatic
+answer. Concurrent requests reserve from the 100-answer limit atomically.
+A failed/uncertain dispatch is not refunded. Deletion scrubs grants, and
+handoff, fork and import carry none.
+
+`GET /api/sessions/:id` additionally returns `googleReadAnswers`, a separate
+array of `GoogleReadAnswered` records (see [wire](wire.md#google-read-approvals-additive-4207)).
+Only the current Google owner who owns the chat receives the records;
+other callers receive an empty array. They never join `messages` or provider
+history. WebSocket session resume replays the corresponding frames by stable id.

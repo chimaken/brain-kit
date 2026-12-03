@@ -949,6 +949,8 @@ export const DOWNSCALE_MAX_EDGE = 1568;
 export type ApprovalChannel = "card" | "voice";
 
 export interface ClientToolApproval {
+  /** Google read grant, only with an offered ALLOW_ONCE choice. */
+  forSession?: boolean;
   type: "tool_approval";
   toolUseId: string;
   updatedInput?: Record<string, unknown>;
@@ -1039,6 +1041,7 @@ export type ServerMessage =
   | ServerToolUseComplete
   | ServerToolResult
   | ServerToolApprovalRequest
+  | ServerGoogleReadAnswered
   | ServerResultMessage
   | ServerError
   | ServerStatus
@@ -1403,7 +1406,7 @@ export interface ServerToolApprovalRequest extends SessionScoped {
    * "command" — a destructive-pattern confirmation for an otherwise
    * auto-allowed tool (bash); always per-use, never rememberable.
    */
-  kind?: "tool" | "command" | "policy" | "actor";
+  kind?: "tool" | "command" | "policy" | "actor" | "google";
   /**
    * Whether the host will keep an "always allow" given on this card (rev 4,
    * additive). Sent as `false` when the host will refuse to remember the
@@ -5004,4 +5007,10 @@ export interface ClientDialogueRead {
 export interface ServerDialogueHistory extends DialoguePage {
   type: "dialogue_history";
   requestId?: string;
+}
+
+/** Display only; id deduplicates live delivery and session-resume replay. */
+export interface ServerGoogleReadAnswered extends SessionScoped {
+  type: "google_read_answered";
+  answer: import("./tool-contracts/google.js").GoogleReadAnswered;
 }

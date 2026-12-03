@@ -940,7 +940,7 @@ signatures (every public export and the types it is made of)
         isError?: boolean;
         hostStop?: HostStopCause;
         status: "streaming" | "pending_approval" | "approved" | "denied" | "complete";
-        approvalKind?: "tool" | "command" | "policy" | "actor";
+        approvalKind?: "tool" | "command" | "policy" | "actor" | "google";
         approvalRememberable?: false;
         approvalDescription?: string;
         approvalDisplay?: ApprovalDisplay;

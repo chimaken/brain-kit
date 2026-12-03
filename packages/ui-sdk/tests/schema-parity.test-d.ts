@@ -118,6 +118,7 @@ interface SchemaProtocol {
   sessionNetworkGrantsResponseSchema: P.SessionNetworkGrantsResponse;
   serverNetworkGrantsSchema: P.ServerNetworkGrants;
   serverToolApprovalRequestSchema: P.ServerToolApprovalRequest;
+  serverGoogleReadAnsweredSchema: P.ServerGoogleReadAnswered;
   stateRoomObservationSchema: P.StateRoomObservation;
   serverResultSchema: P.ServerResultMessage;
   serverErrorSchema: P.ServerError;

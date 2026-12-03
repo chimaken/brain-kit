@@ -1,0 +1,360 @@
+/** Offline read approval relay, using the real MCP client and session database. */
+import { afterEach, expect, spyOn, test } from "bun:test";
+import { resolveGooglePolicy } from "@schlessera/brain-common/internal/google-operations";
+import { GOOGLE_READ_APPROVAL_LIMITS, GOOGLE_READ_APPROVAL_SCHEMA, type GoogleReadApproval, type GoogleReadAnswered } from "@schlessera/brain-ui-sdk/tool-contracts";
+import type { PermissionDecision, PermissionRequest } from "@schlessera/brain-ui-sdk/server";
+import { fakeMcp, prompt } from "../../common/tests/support/google-mcp.js";
+import { createGoogleToolsHost, type GoogleCallAudit, type GoogleToolsTurn } from "../src/google/host.js";
+import { createGoogleReadGrants, GOOGLE_READ_ANSWER_REPLAY_LIMIT } from "../src/google/read-grants.js";
+import { createUiDb } from "../src/db/client.js";
+import { createPrincipal } from "../src/db/principals.js";
+import type { GoogleAvailabilityStatus } from "../src/google/credential.js";
+import { HALL, HALL_REPLY, ithacaMail } from "./fixtures/google-host-fixture.js";
+
+const dispose: Array<() => void | Promise<void>> = [];
+afterEach(async () => { for (const close of dispose.splice(0).reverse()) await close(); });
+const POLICY = resolveGooglePolicy({ enabled: true, account: "odysseus@example.com", services: ["gmail"] });
+const AT = Date.parse("2026-07-12T09:00:00Z");
+const CHOICES = ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "ALLOW_RESOURCE_ALWAYS", "ALLOW_OWNER_ALWAYS", "LOOM_CUSTOM", "DENY_ONCE"];
+const LABELS = ["One voyage", "Every voyage", "This loom", "This household", "Penelope's custom choice", "Keep weaving"];
+
+function harness(options: { dialog?: ReturnType<typeof prompt>; incompleteSearch?: boolean } = {}) {
+  const db = createUiDb(":memory:"); dispose.push(() => db.close());
+  const owner = createPrincipal(db, { authMethod: "password", label: "Odysseus", ttlSeconds: 86400 * 365 });
+  const store = createGoogleReadGrants(db);
+  const state = { now: AT, hash: "ithaca-policy", epoch: "ithaca-host", owner: true, current: true, tainted: false,
+    status: { state: "available", reason: null, detail: null, home: { path: "/ithaca/google", check: "ok" }, token: { present: true, opens: true },
+      account: { email: "odysseus@example.com", subject: "ithaca-account" }, scopes: [], connectedAt: "2026-07-12T08:00:00Z", revoked: false } as GoogleAvailabilityStatus };
+  const cards: PermissionRequest[] = [], events: GoogleReadAnswered[] = [], audits: GoogleCallAudit[] = [];
+  let decide: (card: PermissionRequest) => Promise<PermissionDecision> = async () => ({ behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" } });
+  const mail = ithacaMail();
+  if (options.incompleteSearch) mail.search_threads = { data: { threads: [{ id: HALL }] } };
+  const counts = new Map<string, number>();
+  const fake = fakeMcp({ respond: (name, args) => {
+    const response = mail[`${name} ${args.threadId ?? args.messageId ?? args.draftId}`] ?? mail[name];
+    if (name === "list_labels") return response;
+    const key = `${name}:${args.threadId ?? args.messageId ?? args.query}`;
+    const n = counts.get(key) ?? 0; counts.set(key, n + 1);
+    return n % 2 === 0 ? { result: options.dialog ?? prompt(CHOICES, LABELS) } : response;
+  } }); dispose.push(() => fake.stop());
+  const host = () => createGoogleToolsHost({ credential: { status: async () => structuredClone(state.status), accessToken: async () => "loom", onInvalidToken: async () => false },
+    fetch: fake.fetch, principal: () => state.owner ? "owner" : "none", now: () => state.now, untrusted: async () => {}, audit: (_scope, event) => { audits.push(event); },
+    readApprovals: { store, brainId: "ithaca", hostEpoch: state.epoch, policyHash: () => state.hash, answered: answer => events.push(answer) } });
+  let tools = host();
+  const turn = (overrides: Partial<GoogleToolsTurn> = {}): GoogleToolsTurn => {
+    const hash = state.hash;
+    return { turnId: "turn-ithaca", sessionId: () => "session-ithaca", principalId: owner.id, posture: "interactive", policy: () => POLICY,
+      policyHash: () => hash, routing: async () => null, tainted: () => state.tainted, isCurrent: () => state.current,
+      requestPermission: async request => { cards.push(structuredClone(request)); return decide(request); }, ...overrides };
+  };
+  const read = (overrides: Partial<GoogleToolsTurn> = {}) => tools.call(turn(overrides), { tool: "brain_google_gmail_read", input: { target: "thread", id: HALL, view: "structured" } });
+  const search = (overrides: Partial<GoogleToolsTurn> = {}) => tools.call(turn(overrides), { tool: "brain_google_gmail_search", input: { query: "from:penelope", view: "structured" } });
+  const resetPrompts = () => counts.clear();
+  const rows = () => db.query("SELECT * FROM google_read_grants").all() as { id: string; answered_count: number }[];
+  const answers = () => fake.requests.filter(r => r.params.inputResponses).map(r => r.params);
+  return { db, owner, store, state, cards, events, audits, fake, tools, turn, read, search, resetPrompts, rows, answers,
+    decide: (next: typeof decide) => { decide = next; }, restart: async () => { state.epoch = "ithaca-host-next"; tools = host(); await store.clearOldEpochs(state.epoch); } };
+}
+
+for (const choice of CHOICES) test(`google read card relays ${choice} unchanged with requestState`, async () => {
+  const h = harness();
+  h.decide(async () => choice === "DENY_ONCE" ? { behavior: "deny", message: "Keep the loom closed", userDenied: true }
+    : { behavior: "allow", updatedInput: { choice } });
+  const result = await h.read();
+  expect(h.cards, "GOOGLE_ONE_READ_CARD").toHaveLength(1);
+  expect(h.cards[0], "GOOGLE_DIALOG_UNCHANGED").toMatchObject({ kind: "google", input: { request: "read", operation: "gmail.thread.get", tool: "get_thread",
+    arguments: { threadId: HALL, messageFormat: "FULL_CONTENT" }, choices: CHOICES, labels: LABELS, message: "Penelope waits at the loom", question: "Loom", sessionGrant: true } });
+  expect(h.answers(), "GOOGLE_CHOICE_AND_STATE").toEqual([expect.objectContaining({ requestState: " loom / 12 ", inputResponses: { approval_choice: { action: "accept", content: { approval_choice: choice } } } })]);
+  expect(result, "GOOGLE_READ_OUTCOME").toMatchObject(choice === "DENY_ONCE" ? { ok: false, error: { code: "approval_denied" } } : { ok: true });
+  expect(JSON.stringify(result), "GOOGLE_DIALOG_NOT_MODEL").not.toContain("Penelope waits at the loom");
+  expect(JSON.stringify(result), "GOOGLE_LABEL_NOT_MODEL").not.toContain("Penelope's custom choice");
+  expect(h.audits[0]?.approvals, "GOOGLE_METADATA_AUDIT").toEqual([{ tool: "get_thread", answeredBy: "card", choice, reason: null }]);
+  expect(JSON.stringify(h.audits), "GOOGLE_AUDIT_NO_DIALOG").not.toContain("Penelope waits at the loom");
+});
+
+test("google dialog is bounded on code points, flags cuts and never shows a page token", async () => {
+  const dialog = prompt(CHOICES, LABELS.map(() => "x".repeat(255) + "\u{1f6f6}"));
+  dialog.inputRequests.approval_choice.params.message = "x".repeat(4095) + "\u{1f6f6}";
+  dialog.inputRequests.approval_choice.params.requestedSchema.properties.approval_choice.title = "q".repeat(511) + "\u{1f6f6}";
+  const h = harness({ dialog }); await h.search();
+  const card = h.cards[0]!.input as GoogleReadApproval;
+  expect(card, "GOOGLE_BOUNDED_DIALOG").toMatchObject({ message: "x".repeat(4095), messageTruncated: true, question: "q".repeat(511), questionTruncated: true,
+    labels: CHOICES.map(() => "x".repeat(255)), labelsTruncated: CHOICES.map(() => true) });
+  expect(GOOGLE_READ_APPROVAL_SCHEMA.safeParse(card).success, "GOOGLE_CARD_VALID").toBe(true);
+  const result = await h.tools.call(h.turn(), { tool: "brain_google_gmail_search", input: { query: "from:penelope", view: "structured" } });
+  expect(result.ok).toBe(true);
+  const cursor = result.ok && result.result.kind === "search" ? result.result.next_cursor : null;
+  expect(typeof cursor).toBe("string");
+  await h.tools.call(h.turn(), { tool: "brain_google_gmail_search", input: { query: "from:penelope", cursor: cursor!, view: "structured" } });
+  expect(h.cards).toHaveLength(3);
+  expect(h.cards[2]!.input.arguments, "GOOGLE_PAGE_TOKEN_HIDDEN").toEqual({ query: "from:penelope", pageSize: 10 });
+});
+
+for (const [label, choices] of [["too many", Array.from({ length: 17 }, (_, i) => `LOOM_${i}`)], ["too long", ["x".repeat(129)]]] as const)
+  test(`google ${label} choices fail closed without a card or answer`, async () => {
+    const h = harness({ dialog: prompt([...choices]) });
+    expect(await h.read(), "GOOGLE_OVERSIZED_CHOICES_DENIED").toMatchObject({ ok: false, error: { code: "approval_denied" } });
+    expect(h.cards, "GOOGLE_OVERSIZED_CHOICES_NO_CARD").toEqual([]); expect(h.answers()).toEqual([]);
+    expect(h.audits[0]?.approvals?.[0]?.reason, "GOOGLE_OVERSIZED_AUDIT").toBe("invalid_payload");
+    expect(GOOGLE_READ_APPROVAL_LIMITS.choiceChars).toBe(128);
+  });
+
+for (const mode of ["voice", "no surface", "stale", "expired"] as const) test(`google ${mode} read sends no approval answer`, async () => {
+  const h = harness();
+  if (mode === "expired") h.decide(async () => ({ behavior: "deny", message: "Turn ended" }));
+  const overrides: Partial<GoogleToolsTurn> = mode === "voice" ? { posture: "voice" } : mode === "no surface" ? { requestPermission: undefined } : mode === "stale" ? { isCurrent: () => false } : {};
+  expect(await h.read(overrides), "GOOGLE_NO_CARD_DENIED").toMatchObject({ ok: false, error: { code: "approval_denied" } });
+  expect(h.cards, "GOOGLE_NO_CARD").toHaveLength(mode === "expired" ? 1 : 0);
+  expect(h.answers(), "GOOGLE_NO_RETRY").toEqual([]);
+});
+
+test("google session grant answers only its operation, survives taint and answers voice", async () => {
+  const h = harness(); h.decide(async () => ({ behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" }, forSession: true }));
+  expect(await h.read()).toMatchObject({ ok: true });
+  expect(h.rows()).toHaveLength(1);
+  h.state.tainted = true;
+  const voice = await h.read({ posture: "voice" });
+  expect(voice, "GOOGLE_VOICE_USES_GRANT").toMatchObject({ ok: true });
+  expect(JSON.stringify(voice), "GOOGLE_ANSWERED_DIALOG_NOT_MODEL").not.toContain("Penelope waits at the loom");
+  expect(h.cards, "GOOGLE_GRANT_NO_CARD").toHaveLength(1);
+  expect(h.events, "GOOGLE_ONE_ANSWERED_EVENT").toHaveLength(1);
+  expect(h.events[0], "GOOGLE_GRANT_EVENT").toMatchObject({ operation: "gmail.thread.get", choice: "ALLOW_ONCE", answeredBy: { kind: "grant", id: h.rows()[0]!.id },
+    approval: { message: "Penelope waits at the loom", labels: LABELS } });
+  expect(h.store.answers("session-ithaca"), "GOOGLE_ANSWER_RELOAD").toEqual(h.events);
+  expect(await h.search()).toMatchObject({ ok: true });
+  expect(h.cards, "GOOGLE_OTHER_OPERATION_NEEDS_CARD").toHaveLength(2);
+});
+
+for (const lapse of ["24 hours", "host process", "policy hash", "disconnect", "account mismatch", "authority loss", "reconnection", "end grant"] as const)
+  test(`google read grant lapses on ${lapse}`, async () => {
+    const h = harness(); h.decide(async () => ({ behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" }, forSession: true }));
+    await h.read(); expect(h.rows()).toHaveLength(1);
+    h.decide(async () => ({ behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" } }));
+    if (lapse === "24 hours") h.state.now += 86_400_000;
+    if (lapse === "host process") await h.restart();
+    if (lapse === "policy hash") h.state.hash = "ithaca-policy-next";
+    if (lapse === "end grant") await h.store.end("session-ithaca", h.owner.id, "ithaca", h.rows()[0]!.id);
+    if (lapse === "reconnection") h.state.status.connectedAt = "2026-07-12T10:00:00Z";
+    if (lapse === "disconnect" || lapse === "account mismatch" || lapse === "authority loss") {
+      if (lapse === "disconnect") h.state.status.state = "unavailable";
+      if (lapse === "account mismatch") h.state.status.account!.email = "penelope@example.com";
+      if (lapse === "authority loss") h.state.owner = false;
+      expect(await h.read()).toMatchObject({ ok: false });
+      h.state.status.state = "available"; h.state.status.account!.email = "odysseus@example.com"; h.state.owner = true;
+    }
+    expect(await h.read(), "GOOGLE_LAPSE_READ_STILL_USABLE").toMatchObject({ ok: true });
+    expect(h.cards, "GOOGLE_LAPSE_REQUIRES_CARD").toHaveLength(2);
+    expect(h.events, "GOOGLE_LAPSED_NOT_ANSWERED_BY_GRANT").toEqual([]);
+  });
+
+test("google grant reserves at most 100 answers under concurrent reads", async () => {
+  const h = harness(); h.decide(async () => ({ behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" }, forSession: true }));
+  await h.read();
+  const c = { sessionId: "session-ithaca", principalId: h.owner.id, brainId: "ithaca", accountIdentity: (h.db.query("SELECT account_identity FROM google_read_grants").get() as { account_identity: string }).account_identity,
+    hostEpoch: "ithaca-host", policyHash: h.state.hash, now: h.state.now, authorized: true };
+  const reservations = await Promise.all(Array.from({ length: 101 }, () => h.store.reserve(c, "gmail.thread.get")));
+  expect(reservations.filter(Boolean), "GOOGLE_ATOMIC_LIMIT").toHaveLength(100);
+  expect(h.rows()[0]!.answered_count, "GOOGLE_ANSWER_LIMIT").toBe(100);
+  expect(await h.read({ posture: "voice" }), "GOOGLE_EXHAUSTED_VOICE").toMatchObject({ ok: false, error: { code: "approval_denied" } });
+});
+
+test("google search owns its hit approvals but a model thread read still raises a card", async () => {
+  const h = harness({ incompleteSearch: true });
+  expect(await h.search()).toMatchObject({ ok: true });
+  expect(h.cards, "GOOGLE_SEARCH_ONLY_ONE_CARD").toHaveLength(1);
+  expect(h.cards[0]!.input.operation).toBe("gmail.search");
+  expect(h.events, "GOOGLE_SEARCH_ONE_ANSWERED").toHaveLength(1);
+  expect(h.events[0], "GOOGLE_SEARCH_EVENT").toMatchObject({ operation: "gmail.search", tool: "get_thread", answeredBy: { kind: "search" }, choice: "ALLOW_ONCE" });
+  expect(h.audits[0]?.approvals?.map(x => x.answeredBy)).toEqual(["card", "search"]);
+  expect(await h.read()).toMatchObject({ ok: true });
+  expect(h.cards, "GOOGLE_MODEL_THREAD_NEEDS_CARD").toHaveLength(2);
+  expect(h.cards[1]!.input.operation).toBe("gmail.thread.get");
+});
+
+test("google grant storage failure refuses only that read before any answer", async () => {
+  const h = harness(); h.decide(async () => ({ behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" }, forSession: true }));
+  const fault = spyOn(h.store, "grant").mockRejectedValue(new Error("The loom ledger is full"));
+  expect(await h.read(), "GOOGLE_GRANT_FAILURE_DENIED").toMatchObject({ ok: false, error: { code: "approval_denied" } });
+  expect(h.answers(), "GOOGLE_FAILED_GRANT_NO_RETRY").toEqual([]);
+  expect(h.audits[0]?.approvals?.[0]?.reason).toBe("grant_storage_failed");
+  fault.mockRestore(); h.resetPrompts();
+  expect(await h.read(), "GOOGLE_GRANT_RECOVERS").toMatchObject({ ok: true });
+});
+
+test("google concurrent turns retain their own cards and choices", async () => {
+  const h = harness();
+  const [a, b] = await Promise.all([
+    h.read({ turnId: "turn-hall", requestPermission: async () => ({ behavior: "allow", updatedInput: { choice: "ALLOW_TOOL_ALWAYS" } }) }),
+    h.tools.call(h.turn({ turnId: "turn-loom", requestPermission: async () => ({ behavior: "deny", message: "Keep weaving", userDenied: true }) }),
+      { tool: "brain_google_gmail_read", input: { target: "message", id: HALL_REPLY, view: "structured" } }),
+  ]);
+  expect(a).toMatchObject({ ok: true }); expect(b).toMatchObject({ ok: false, error: { code: "approval_denied" } });
+  expect(h.answers().map(p => [p.name, p.inputResponses]), "GOOGLE_CONCURRENT_ISOLATION").toEqual(expect.arrayContaining([
+    ["get_thread", { approval_choice: { action: "accept", content: { approval_choice: "ALLOW_TOOL_ALWAYS" } } }],
+    ["get_message", { approval_choice: { action: "accept", content: { approval_choice: "DENY_ONCE" } } }],
+  ]));
+});
+
+
+test("google answered-record failure sends nothing and the next read recovers", async () => {
+  const h = harness(); h.decide(async () => ({ behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" }, forSession: true }));
+  await h.read();
+  const fault = spyOn(h.store, "recordAnswer").mockRejectedValue(new Error("The loom ledger is full"));
+  expect(await h.read(), "GOOGLE_EVENT_FAILURE_DENIED").toMatchObject({ ok: false, error: { code: "approval_denied" } });
+  expect(h.answers(), "GOOGLE_EVENT_FAILURE_NO_ANSWER").toHaveLength(1);
+  expect(h.events).toEqual([]);
+  fault.mockRestore(); h.resetPrompts();
+  expect(await h.read()).toMatchObject({ ok: true }); expect(h.events).toHaveLength(1);
+});
+
+test("google display-only message body never raises or answers a read card", async () => {
+  const h = harness();
+  expect(await h.tools.messageBody(h.owner.id, POLICY, HALL_REPLY), "GOOGLE_DISPLAY_APPROVAL_DENIED").toMatchObject({ ok: false, error: { code: "approval_denied" } });
+  expect(h.cards).toEqual([]); expect(h.answers()).toEqual([]);
+});
+
+for (const answer of [{ choice: "UNKNOWN", forSession: false }, { choice: "ALLOW_TOOL_ALWAYS", forSession: true }])
+  test(`google host rejects an invalid returned choice ${answer.choice}`, async () => {
+    const h = harness(); h.decide(async () => ({ behavior: "allow", updatedInput: { choice: answer.choice }, forSession: answer.forSession }));
+    expect(await h.read(), "GOOGLE_INVALID_HOST_ANSWER_DENIED").toMatchObject({ ok: false, error: { code: "approval_denied" } });
+    expect(h.answers()).toEqual([]); expect(h.rows()).toEqual([]);
+  });
+
+
+test("google denied host read under hidden-label policy reads as a miss, as a missing target does (plan §5)", async () => {
+  const h = harness();
+  h.decide(async () => ({ behavior: "deny", message: "Keep weaving", userDenied: true }));
+  const policy = resolveGooglePolicy({ enabled: true, account: "odysseus@example.com", services: ["gmail"], gmail: { hidden_labels: ["Label_Hidden"] } });
+  expect(await h.read({ policy: () => policy }), "GOOGLE_HIDDEN_POLICY_DENIAL_IS_A_MISS").toMatchObject({ ok: false, error: { code: "not_found", reason: null } });
+});
+
+for (const stage of ["grant", "recordAnswer"] as const) test(`google credential loss during ${stage} sends no answer and keeps no authority or dialog`, async () => {
+  const h = harness(); h.decide(async () => ({ behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" }, forSession: true }));
+  if (stage === "recordAnswer") await h.read();
+  const original = h.store[stage].bind(h.store);
+  const fault = spyOn(h.store, stage).mockImplementation(async (...args: unknown[]) => {
+    await (original as (...args: unknown[]) => Promise<void>)(...args);
+    h.state.status.state = "unavailable";
+  });
+  try {
+    expect(await h.read(), "GOOGLE_RACE_DENIED").toMatchObject({ ok: false, error: { code: "approval_denied" } });
+    expect(h.answers(), "GOOGLE_RACE_NO_RETRY").toHaveLength(stage === "grant" ? 0 : 1);
+    expect(h.rows(), "GOOGLE_RACE_NO_GRANT").toEqual([]);
+    expect(h.events, "GOOGLE_RACE_NO_LIVE_DIALOG").toEqual([]);
+    expect(h.store.answers("session-ithaca"), "GOOGLE_RACE_NO_REPLAY_DIALOG").toEqual([]);
+  } finally { fault.mockRestore(); }
+});
+
+test("google uncertain grant commit is withdrawn before another read", async () => {
+  const h = harness(); h.decide(async () => ({ behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" }, forSession: true }));
+  const original = h.store.grant.bind(h.store);
+  const fault = spyOn(h.store, "grant").mockImplementation(async (...args) => { await original(...args); throw new Error("The loom ledger reply was lost"); });
+  const cleanup = spyOn(h.store, "end").mockRejectedValue(new Error("The loom ledger is busy"));
+  try {
+    expect(await h.read()).toMatchObject({ ok: false, error: { code: "approval_denied" } });
+    fault.mockRestore(); cleanup.mockRestore(); h.resetPrompts();
+    expect(await h.read({ posture: "voice" }), "GOOGLE_UNCERTAIN_GRANT_NOT_USED").toMatchObject({ ok: false, error: { code: "approval_denied" } });
+    expect(h.answers()).toEqual([]); expect(h.events).toEqual([]);
+  } finally { fault.mockRestore(); cleanup.mockRestore(); }
+});
+
+
+for (const change of ["expiry", "turn end"] as const) test(`google ${change} during answer recording sends nothing without invalidating unrelated grants`, async () => {
+  const h = harness(); h.decide(async () => ({ behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" }, forSession: true }));
+  await h.read();
+  const original = h.store.recordAnswer.bind(h.store);
+  const fault = spyOn(h.store, "recordAnswer").mockImplementation(async answer => {
+    await original(answer);
+    if (change === "expiry") h.state.now += 86_400_000;
+    else h.state.current = false;
+  });
+  try {
+    expect(await h.read(), "GOOGLE_LATE_STATE_REFUSES").toMatchObject({ ok: false, error: { code: "approval_denied" } });
+    expect(h.answers(), "GOOGLE_LATE_STATE_NO_RETRY").toHaveLength(1);
+    expect(h.events).toEqual([]); expect(h.store.answers("session-ithaca")).toEqual([]);
+    expect(h.rows(), "GOOGLE_TURN_LOCAL_REFUSAL_PRESERVES_GRANTS").toHaveLength(1);
+  } finally { fault.mockRestore(); }
+});
+
+// After the owner answers, the host checks the turn again before anything reaches Google (plan §6).
+for (const forSession of [false, true]) for (const change of ["turn end", "authority loss", "policy hash", "credential identity", "chat"] as const)
+  test(`google ${change} while the card waits sends nothing${forSession ? " and keeps no grant" : ""}`, async () => {
+    const h = harness();
+    let session = "session-ithaca";
+    h.decide(async () => {
+      if (change === "turn end") h.state.current = false;
+      if (change === "authority loss") h.state.owner = false;
+      if (change === "policy hash") h.state.hash = "ithaca-policy-next";
+      if (change === "credential identity") h.state.status.connectedAt = "2026-07-12T10:00:00Z";
+      if (change === "chat") session = "session-ithaca-fork";
+      return { behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" }, forSession };
+    });
+    expect(await h.read({ sessionId: () => session }), "GOOGLE_POST_CARD_RECHECK").toMatchObject({ ok: false, error: { code: "approval_denied" } });
+    expect(h.cards).toHaveLength(1);
+    expect(h.answers(), "GOOGLE_POST_CARD_NO_ANSWER").toEqual([]);
+    expect(h.rows(), "GOOGLE_POST_CARD_NO_GRANT").toEqual([]);
+  });
+
+for (const missing of ["chat id", "policy edited mid-turn"] as const)
+  test(`google read without grant context (${missing}) still raises its card, without the session choice`, async () => {
+    const h = harness();
+    const overrides: Partial<GoogleToolsTurn> = missing === "chat id" ? { sessionId: () => null } : { policyHash: () => "ithaca-policy-older" };
+    expect(await h.read(overrides), "GOOGLE_CARD_WITHOUT_CONTEXT").toMatchObject({ ok: true });
+    expect(h.cards).toHaveLength(1);
+    expect(h.cards[0]!.input, "GOOGLE_NO_SESSION_CHOICE").toMatchObject({ sessionGrant: false });
+    expect(h.answers()).toHaveLength(1);
+    h.resetPrompts(); h.decide(async () => ({ behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" }, forSession: true }));
+    expect(await h.read(overrides), "GOOGLE_UNOFFERED_SESSION_CHOICE_DENIED").toMatchObject({ ok: false, error: { code: "approval_denied" } });
+    expect(h.rows()).toEqual([]);
+  });
+
+// The host's policy is re-read after the card even when no grant context was formed.
+for (const missing of ["chat id", "policy edited mid-turn", "no turn hash", "grant storage failing"] as const)
+  for (const edited of [false, true])
+    test(`google card without grant context (${missing}) ${edited ? "refuses a policy edit while it waits" : "is answered when nothing changes"}`, async () => {
+      const h = harness();
+      const overrides: Partial<GoogleToolsTurn> = missing === "chat id" ? { sessionId: () => null }
+        : missing === "policy edited mid-turn" ? { policyHash: () => "ithaca-policy-older" }
+        : missing === "no turn hash" ? { policyHash: undefined } : {};
+      const fault = missing === "grant storage failing" ? spyOn(h.store, "reconcile").mockRejectedValue(new Error("The loom ledger is busy")) : null;
+      try {
+        h.decide(async () => {
+          if (edited) h.state.hash = "ithaca-policy-next";
+          return { behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" } };
+        });
+        const result = await h.read(overrides);
+        expect(h.cards).toHaveLength(1);
+        expect(h.cards[0]!.input).toMatchObject({ sessionGrant: false });
+        if (edited) {
+          expect(result, "GOOGLE_CONTEXTLESS_POLICY_RECHECK").toMatchObject({ ok: false, error: { code: "approval_denied" } });
+          expect(h.answers(), "GOOGLE_CONTEXTLESS_NO_ANSWER").toEqual([]);
+        } else {
+          expect(result, "GOOGLE_CONTEXTLESS_UNCHANGED").toMatchObject({ ok: true });
+          expect(h.answers()).toHaveLength(1);
+        }
+        expect(h.rows()).toEqual([]);
+      } finally { fault?.mockRestore(); }
+    });
+
+test("google turn whose policy names no account voids no grant", async () => {
+  const h = harness(); h.decide(async () => ({ behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" }, forSession: true }));
+  await h.read(); expect(h.rows()).toHaveLength(1);
+  expect(await h.read({ policy: () => null })).toMatchObject({ ok: false });
+  expect(h.rows(), "GOOGLE_ACCOUNTLESS_TURN_KEEPS_GRANTS").toHaveLength(1);
+});
+
+test("google answered records: an unreadable one is skipped, and replay keeps the newest", async () => {
+  const h = harness({ incompleteSearch: true });
+  await h.search(); expect(h.events).toHaveLength(1);
+  const insert = h.db.query("INSERT INTO google_read_answers (id,session_id,turn_id,at,answer_json) VALUES(?,?,?,?,?)");
+  insert.run("loom-torn", "session-ithaca", "turn-ithaca", AT, "{not json");
+  expect(h.store.answers("session-ithaca"), "GOOGLE_UNREADABLE_ANSWER_SKIPPED").toEqual(h.events);
+  const valid = h.events[0]!;
+  for (let i = 0; i < GOOGLE_READ_ANSWER_REPLAY_LIMIT + 100; i++) {
+    const answer = { ...valid, id: `loom-${String(i).padStart(3, "0")}`, at: AT + 60_000 + i };
+    insert.run(answer.id, answer.sessionId, answer.turnId, answer.at, JSON.stringify(answer));
+  }
+  const replay = h.store.answers("session-ithaca");
+  expect(replay, "GOOGLE_REPLAY_BOUNDED").toHaveLength(GOOGLE_READ_ANSWER_REPLAY_LIMIT);
+  expect(replay.at(-1)!.id, "GOOGLE_REPLAY_NEWEST").toBe(`loom-${GOOGLE_READ_ANSWER_REPLAY_LIMIT + 99}`);
+});

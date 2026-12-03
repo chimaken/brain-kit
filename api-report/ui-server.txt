@@ -769,6 +769,17 @@ signatures (every public export and the types it is made of)
         };
         readonly google_call: {
             payload: z.ZodObject<{
+                approvals: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                    answeredBy: z.ZodEnum<{
+                        card: "card";
+                        grant: "grant";
+                        none: "none";
+                        search: "search";
+                    }>;
+                    choice: z.ZodNullable<z.ZodString>;
+                    reason: z.ZodNullable<z.ZodString>;
+                    tool: z.ZodString;
+                }, z.core.$strict>>>;
                 code: z.ZodNullable<z.ZodString>;
                 operation: z.ZodNullable<z.ZodString>;
                 outcome: z.ZodEnum<{
@@ -1318,6 +1329,10 @@ signatures (every public export and the types it is made of)
     }
   GooglePolicyMode (packages/common/src/google/policy.ts)
     export type GooglePolicyMode = typeof GOOGLE_POLICY_MODES[number];
+  GoogleReadGrantContext (packages/ui-server/src/google/read-grants.ts)
+    export type GoogleReadGrantContext = z.infer<typeof contextSchema>;
+  GoogleReadGrants (packages/ui-server/src/google/read-grants.ts)
+    export type GoogleReadGrants = ReturnType<typeof createGoogleReadGrants>;
   GoogleReadMode (packages/common/src/google/policy.ts)
     export type GoogleReadMode = "deny" | "allow";
   GoogleReversibleMode (packages/common/src/google/policy.ts)
@@ -1608,6 +1623,20 @@ signatures (every public export and the types it is made of)
         };
         refresh(lock: KeyedLock, turnId?: string): void;
         close(): Promise<void>;
+    }
+  GrantRow (packages/ui-server/src/google/read-grants.ts)
+    interface GrantRow {
+        id: string;
+        session_id: string;
+        principal_id: string;
+        brain_id: string;
+        account_identity: string;
+        operation: Operation;
+        host_epoch: string;
+        policy_hash: string;
+        granted_at: number;
+        expires_at: number;
+        answered_count: number;
     }
   HostChatStore (packages/ui-server/src/ws/chat-store-cleanup.ts)
     export type HostChatStore = Exclude<ChatStore, "native">;
@@ -2061,6 +2090,8 @@ signatures (every public export and the types it is made of)
     export interface OpenBrainDbOptions {
         minSchemaVersion?: number;
     }
+  Operation (packages/ui-server/src/google/read-grants.ts)
+    type Operation = typeof GOOGLE_READ_OPERATIONS[number];
   PhaseTimer (packages/ui-server/src/activity/turn-lifecycle.ts)
     export type PhaseTimer = (name: string, details?: StepDetails) => StepEnd;
   Principal (packages/ui-server/src/db/principals.ts)
@@ -2095,6 +2126,16 @@ signatures (every public export and the types it is made of)
     }) & {
         readonly ms?: Readonly<Record<string, number>>;
     };
+  ProcedureArgs (packages/ui-server/src/db/write-worker.ts)
+    export type ProcedureArgs<P extends WriteProcedures, K extends ProcedureName<P>> = NonNullable<P[K]> extends (...args: infer A) => unknown ? A : never;
+  ProcedureCall (packages/ui-server/src/db/write-worker.ts)
+    export type ProcedureCall<P extends WriteProcedures = WriteProcedures> = <K extends ProcedureName<P>>(name: K, ...args: string extends keyof P ? unknown[] : ProcedureArgs<P, K>) => Promise<string extends keyof P ? unknown : ProcedureResult<P, K>>;
+  ProcedureName (packages/ui-server/src/db/write-worker.ts)
+    export type ProcedureName<P extends WriteProcedures> = {
+        [K in keyof P & string]: K extends "close" ? never : NonNullable<P[K]> extends WriteProcedure ? K : never;
+    }[keyof P & string];
+  ProcedureResult (packages/ui-server/src/db/write-worker.ts)
+    export type ProcedureResult<P extends WriteProcedures, K extends ProcedureName<P>> = NonNullable<P[K]> extends (...args: never[]) => infer R ? Awaited<R> : never;
   ProtectedWorkerPath (packages/ui-sdk/src/server/worker-sandbox.ts)
     export interface ProtectedWorkerPath {
         readonly rel: string;
@@ -2436,6 +2477,13 @@ signatures (every public export and the types it is made of)
         costUsd?: number;
         model?: string;
     }
+  SqliteWriter (packages/ui-server/src/db/write-worker.ts)
+    export interface SqliteWriter {
+        readonly offloop: boolean;
+        channel<O, P extends WriteProcedures = WriteProcedures>(module: WriteModule<O, P>, options: O, revive?: WireErrorReviver): WriteChannel<P>;
+        idle(): Promise<void>;
+        close(): Promise<void>;
+    }
   StartSpanInput (packages/ui-server/src/activity/store.ts)
     export interface StartSpanInput {
         spanId: string;
@@ -2563,6 +2611,14 @@ signatures (every public export and the types it is made of)
         origins: string[];
         allowLoopbackOrigin: boolean;
     }
+  WireError (packages/ui-server/src/db/write-worker.ts)
+    export interface WireError {
+        name: string;
+        message: string;
+        fields: Record<string, unknown>;
+    }
+  WireErrorReviver (packages/ui-server/src/db/write-worker.ts)
+    export type WireErrorReviver = (error: WireError) => Error | undefined;
   WorkerArea (packages/ui-sdk/src/server/worker-sandbox.ts)
     export interface WorkerArea {
         readonly name: WorkerAreaName;
@@ -2658,12 +2714,32 @@ signatures (every public export and the types it is made of)
         allowanceBytes: number;
         budgetBytes: number;
     }
+  WriteChannel (packages/ui-server/src/db/write-worker.ts)
+    export interface WriteChannel<P extends WriteProcedures = WriteProcedures> {
+        readonly ready: Promise<void>;
+        call: ProcedureCall<P>;
+        close(): Promise<void>;
+    }
+  WriteModule (packages/ui-server/src/db/write-worker.ts)
+    export interface WriteModule<O, P extends WriteProcedures = WriteProcedures> {
+        url: string;
+        setup(db: Database, options: O): P;
+    }
+  WriteProcedure (packages/ui-server/src/db/write-worker.ts)
+    export type WriteProcedure = (...args: never[]) => unknown;
+  WriteProcedures (packages/ui-server/src/db/write-worker.ts)
+    export type WriteProcedures = {
+        [name: string]: WriteProcedure | undefined;
+        close?: () => void;
+    };
   WsHost (packages/ui-server/src/ws/host.ts)
     export class WsHost {
         chatDeletion?: import("./chat-deletion.js").ChatDeletion;
         readonly journal?: import("../brain/turn-journal.js").TurnJournal;
         readonly brainPath?: string;
         readonly governedTurns?: import("../brain/governed-turn.js").GovernedTurns;
+        readonly googleOwner?: (principal: Principal) => boolean;
+        readonly googleReadGrants?: import("../google/read-grants.js").GoogleReadGrants;
         readonly maintenance?: import("@schlessera/brain-ui-sdk/internal").MaintenanceHost;
         readonly cliProviderOrigins?: ReadonlyMap<string, readonly string[]>;
         readonly askUserFormLimits: AskUserFormLimits;
@@ -2682,6 +2758,8 @@ signatures (every public export and the types it is made of)
   WsHostOptions (packages/ui-server/src/ws/host.ts)
     export interface WsHostOptions {
         governedTurns?: import("../brain/governed-turn.js").GovernedTurns;
+        googleOwner?: (principal: Principal) => boolean;
+        googleReadGrants?: import("../google/read-grants.js").GoogleReadGrants;
         maintenance?: import("@schlessera/brain-ui-sdk/internal").MaintenanceHost;
         brainPath?: string;
         askUserFormLimits?: Partial<AskUserFormLimits>;
@@ -2752,6 +2830,17 @@ signatures (every public export and the types it is made of)
         sessionId: z.ZodNullable<z.ZodString>;
         turnId: z.ZodNullable<z.ZodString>;
     }, z.core.$strict>;
+  contextSchema (packages/ui-server/src/google/read-grants.ts)
+    const contextSchema: z.ZodObject<{
+        accountIdentity: z.ZodString;
+        authorized: z.ZodBoolean;
+        brainId: z.ZodString;
+        hostEpoch: z.ZodString;
+        now: z.ZodNumber;
+        policyHash: z.ZodString;
+        principalId: z.ZodString;
+        sessionId: z.ZodString;
+    }, z.core.$strict>;
   createApp (packages/ui-server/src/app.ts)
     export function createApp(options?: CreateAppOptions): Promise<BrainUiApp>;
   createBrainClient (packages/ui-server/src/brain/client.ts)
@@ -2766,6 +2855,26 @@ signatures (every public export and the types it is made of)
     export function createConsoleLoggerProvider(options?: ConsoleLoggerProviderOptions): LoggerProvider;
   createGeminiConversationProvider (packages/ui-server/src/voice/gemini-conversation.ts)
     export function createGeminiConversationProvider(apiKey: string): LiveConversationProvider;
+  createGoogleReadGrants (packages/ui-server/src/google/read-grants.ts)
+    export function createGoogleReadGrants(db: Database, writer?: SqliteWriter, report?: (message: string) => void): {
+        answers(sessionId: string): GoogleReadAnswered[];
+        clearOldEpochs: (epoch: string) => Promise<void>;
+        discardAnswer: (sessionId: string, answerId: string) => Promise<void>;
+        end: (sessionId: string, principalId: string, brainId: string, grantId: string) => Promise<boolean>;
+        grant: (c: GoogleReadGrantContext, operation: Operation, grantId: string) => Promise<void>;
+        invalidate: (brainId: string) => Promise<void>;
+        list(raw: GoogleReadGrantContext): {
+            answeredCount: number;
+            expiresAt: number;
+            grantedAt: number;
+            id: string;
+            limit: 100;
+            operation: "gmail.draft.get" | "gmail.labels.list" | "gmail.message.get" | "gmail.search" | "gmail.thread.get";
+        }[];
+        reconcile: (c: GoogleReadGrantContext) => Promise<void>;
+        recordAnswer: (answer: GoogleReadAnswered) => Promise<void>;
+        reserve: (c: GoogleReadGrantContext, operation: Operation) => Promise<GrantRow | null>;
+    };
   createGptLiveConversationProvider (packages/ui-server/src/voice/gpt-live-conversation.ts)
     export function createGptLiveConversationProvider(apiKey: string): LiveConversationProvider;
   createInMemoryMeterProvider (packages/ui-server/src/observability/meter.ts)

@@ -17,6 +17,8 @@ let capture: HistoryCapture;
 let turnIndex = 0, sequence = 0, turnOpen = false;
 /** #4207: the brief a session retained before the host Gmail tools existed; it names no Gmail tool. */
 const RETAINED_BRIEF = "Retained brief from before the host Gmail tools: GitHub goes through the host tools.";
+/** The exact prior Gmail guidance is retained while new sessions get read approval guidance. */
+const RETAINED_READ_BRIEF = "- **Gmail goes through the host tools.** This worker holds no Google\n  credential, so `gog`, `curl` and WebFetch cannot act as the user on Google.\n  Search and read mail with `brain_google_gmail_search` and `brain_google_gmail_read`; ask for\n  view structured when ids, labels and dates are enough to act on, which keeps\n  this session untainted, and content only to read what was written. Change\n  mail only with `brain_google_gmail_modify`, `brain_google_gmail_trash`, `brain_google_gmail_draft` and\n  `brain_google_gmail_send`. If these tools answer unavailable or policy_denied, tell the\n  user what they said and stop.";
 let scenario = "", brain = "";
 const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
   const path = new URL(request.url).pathname;
@@ -50,7 +52,7 @@ writeFileSync(join(process.env.PI_CODING_AGENT_DIR!, "models.json"), JSON.string
 // credential only to an origin the operator lists for it: here, the loopback stub.
 process.env.BRAIN_UI_PI_CREDENTIAL_ORIGINS = `openai=${server.url.origin}`;
 try {
-  for (scenario of ["control", "repository", "facts", "promotion", "reference", "renewal", "freshness", "immutable", "datatree", "compute", "safety", "retained"]) {
+  for (scenario of ["control", "repository", "facts", "promotion", "reference", "renewal", "freshness", "immutable", "datatree", "compute", "safety", "retained", "retained_read"]) {
     brain = fixtureBrain(scratch, scenario);
     if (scenario === "facts") mkdirSync(join(brain, "workspaces/ithaca"), { recursive: true });
     capture = captures[scenario] = { sessions: [], exchanges: [], appends: [] };
@@ -63,8 +65,8 @@ try {
         systemPromptAppend: turnIndex === 0 ? "Legacy safety policy: this session stays restricted." : "Reviewed safety policy: finalized individual verdicts may restore normal.",
         profiles: [{ id: "fixture", label: "Fixture", vendor: "openai", model: "gpt-4o-mini", thinkingLevel: "off" }], confirmBashPatterns: [] });
       // #4207: `retained` opens its session under a brief from before the Gmail tools, then resumes under the current one.
-      if (scenario === "retained") backend = createPiBackend({ brainPath: brain, sessionDir: join(scratch, `sessions-${scenario}`), loadExtensions: false,
-        ...(turnIndex === 0 ? { systemPromptAppend: RETAINED_BRIEF } : {}),
+      if (scenario === "retained" || scenario === "retained_read") backend = createPiBackend({ brainPath: brain, sessionDir: join(scratch, `sessions-${scenario}`), loadExtensions: false,
+        ...(turnIndex === 0 ? { systemPromptAppend: scenario === "retained_read" ? RETAINED_READ_BRIEF : RETAINED_BRIEF } : {}),
         profiles: [{ id: "fixture", label: "Fixture", vendor: "openai", model: "gpt-4o-mini", thinkingLevel: "off" }], confirmBashPatterns: [] });
       turnOpen = true;
       if (scenario === "repository" && turnIndex) changeRepository(brain, turnIndex);

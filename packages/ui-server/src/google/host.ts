@@ -46,6 +46,9 @@
  * The table is bounded and its entries expire; a restart forgets them, and
  * the model searches again.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { PermissionDecision, PermissionRequest } from "@schlessera/brain-ui-sdk/server";
+import { createGoogleReadApprovals, type GoogleReadApprovalAudit, type GoogleReadApprovalStorage } from "./read-approvals.js";
 import { randomBytes } from "node:crypto";
 import { createGoogleMcpClient, createGmailReads, gmailFetchFailure, gmailMismatch, type GoogleMcpClient, type McpFetch, type McpMessage } from "@schlessera/brain-common/internal/google-mcp";
 import {
@@ -87,7 +90,7 @@ export interface GoogleToolsTurn {
   readonly signal?: AbortSignal;
   readonly principalId: string;
   readonly sessionId: () => string | null;
-  /** How the turn runs. Voice never grants, and reads need no grant (ruling 6). */
+  /** Voice cannot raise a card, but can use a read grant given on screen. */
   readonly posture: "interactive" | "voice";
   /** The turn's frozen admitted policy's `google` block; null when the turn runs under no governance policy. */
   readonly policy: () => GooglePolicy | null | undefined;
@@ -98,9 +101,14 @@ export interface GoogleToolsTurn {
   readonly routing: (recipient: typeof GOOGLE_RECIPIENT) => Promise<RecipientRoutingRefusal | null>;
   /** Whether the session has ingested untrusted input; a failing read counts as tainted. */
   readonly tainted: () => boolean;
+  readonly policyHash?: () => string | null;
+  readonly requestPermission?: (request: PermissionRequest) => Promise<PermissionDecision>;
+  readonly isCurrent?: () => boolean;
+  readonly toolName?: (name: string) => string;
 }
 
 interface GoogleToolsHostOptions {
+  readApprovals?: GoogleReadApprovalStorage;
   /** The host's credential: the account's transport, or why Google is unavailable. */
   credential: Pick<GoogleCredential, "accessToken" | "onInvalidToken" | "status">;
   /** Test transport; production uses Google’s fixed MCP endpoint. */
@@ -143,6 +151,7 @@ export interface GoogleCallAudit {
   outcome: "returned" | "refused";
   code: GoogleError["code"] | null;
   reason: string | null;
+  approvals?: GoogleReadApprovalAudit[];
 }
 
 export interface GoogleToolsHost {
@@ -188,7 +197,7 @@ async function turnFacts(options: GoogleToolsHostOptions, turn: GoogleToolsTurn)
   let tainted = true;
   try { tainted = turn.tainted(); } catch { /* Unknown taint is tainted. */ }
   return { principal, posture: turn.posture, tainted, routing: routed ?? "allowed",
-    // No host card yet; Google read approvals end locally in the MCP callback.
+    // This is the policy card, not Google's independent read approval.
     card_available: false, turn_reversible_items: 0 };
 }
 
@@ -214,8 +223,11 @@ function cut(text: string, max: number): string {
 
 export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleToolsHost {
   const now = options.now ?? Date.now;
+  const approvalScope = new AsyncLocalStorage<{ turn?: GoogleToolsTurn; audit: GoogleReadApprovalAudit[] }>();
   /** A failing log never changes an answer: the message is built inside the guard, so an error that cannot be shown is dropped too. */
   const report = (message: () => string) => { try { options.report?.(message()); } catch { /* Dropped. */ } };
+  const approvals = createGoogleReadApprovals({ credential: options.credential, principal: options.principal, storage: options.readApprovals, now,
+    report: message => report(() => message) });
   const shown = (error: unknown) => error instanceof Error ? error.message : String(error);
   const cursorTtl = options.cursorTtlMs ?? GOOGLE_CURSOR_TTL_MS;
   const labelTtl = options.labelTtlMs ?? GOOGLE_LABEL_TTL_MS;
@@ -250,8 +262,11 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         transport = createGoogleMcpClient({ account, server: "gmail", fetch: options.fetch,
           accessToken: signal => options.credential.accessToken(signal, account),
           onInvalidToken: signal => options.credential.onInvalidToken(signal, account),
-          // No read card yet (#4207/#5208): end locally, without sending an answer.
-          approve: () => null });
+          // Google's read approval (#4207): the owner's card, a session grant, or the search the read belongs to.
+          approve: (request, signal) => {
+            const scope = approvalScope.getStore();
+            return approvals.approve(request, scope?.turn, scope?.audit ?? [], signal);
+          } });
         clients.clear();
         clients.set(account, transport);
       }
@@ -285,6 +300,8 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
       if (!isGmailReadToolName(tool)) return refusal(tool, WRITES_UNAVAILABLE);
       const { operation, input } = parsed.call;
       try {
+        // Clear invalid grants even when this call is refused before transport.
+        try { await approvals.context(turn); } catch { /* The callback refuses unproven grant storage. */ }
         const facts = await turnFacts(options, turn);
         let policy: GooglePolicy | null | undefined;
         // A policy the turn cannot give is one the decision cannot read.
@@ -329,6 +346,7 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
 
   return {
     async call(turn, call) {
+      const approvalAudit: GoogleReadApprovalAudit[] = [];
       let tool: string = GMAIL_TOOL_NAMES.search;
       let parsed: ReturnType<typeof parseGoogleToolCall> | null = null;
       let result: GoogleToolResult;
@@ -336,7 +354,7 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
       try {
         tool = call.tool;
         parsed = parseGoogleToolCall(tool, call.input);
-        result = await run(turn, tool, parsed);
+        result = await approvalScope.run({ turn, audit: approvalAudit }, () => run(turn, tool, parsed!));
       } catch (error) {
         report(() => `Gmail tool ${String(tool)} failed: ${shown(error)}`);
         result = refusal(isGmailToolName(tool) ? tool : GMAIL_TOOL_NAMES.search, { code: "upstream_error", reason: null, message: "The Gmail read failed." });
@@ -347,15 +365,17 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         try { sessionId = turn.sessionId(); } catch { /* Unbound. */ }
         return { turnId: turn.turnId, sessionId, actor: turn.posture };
       }, () => ({ tool, operation: parsed?.ok ? parsed.call.operation : null, view: answer.ok ? answer.result.view : null,
-        outcome: answer.ok ? "returned" : "refused", code: answer.ok ? null : answer.error.code, reason: answer.ok ? null : answer.error.reason }));
+        outcome: answer.ok ? "returned" : "refused", code: answer.ok ? null : answer.error.code, reason: answer.ok ? null : answer.error.reason,
+        ...(approvalAudit.length ? { approvals: approvalAudit } : {}) }));
       return answer;
     },
 
     async messageBody(principalId, policy, messageId, sessionId = null) {
-      const result = await body(principalId, policy, messageId);
+      const approvalAudit: GoogleReadApprovalAudit[] = [];
+      const result = await approvalScope.run({ audit: approvalAudit }, () => body(principalId, policy, messageId));
       await audited(() => ({ turnId: null, sessionId, actor: "user" }), () => ({ tool: GOOGLE_MESSAGE_BODY_ROUTE, operation: "gmail.message.get",
         view: result.ok ? "content" : null, outcome: result.ok ? "returned" : "refused", code: result.ok ? null : result.error.code,
-        reason: result.ok ? null : result.error.reason }));
+        reason: result.ok ? null : result.error.reason, ...(approvalAudit.length ? { approvals: approvalAudit } : {}) }));
       return result;
     },
   };
