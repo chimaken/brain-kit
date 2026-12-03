@@ -28,23 +28,23 @@ and of the ordinary chat/task model.
   and so does the saved-audio upload, before claiming a receipt
   (the upload `PUT` in `routes/transcriptions.ts` at `a63e564`).
 - The browser already keys clients by provider id
-  (`createAsrClientRegistry`, `packages/ui-sdk/src/client/asr.ts:41-60`;
-  `registerAsrClients`, `packages/ui-react/src/voice/asr-clients.ts:16-41`).
+  (`createAsrClientRegistry`, `packages/ui-sdk/src/client/asr.ts`;
+  `registerAsrClients`, `packages/ui-react/src/voice/asr-clients.ts`).
 - The recordings tray discloses the provider it read from `GET /voice/capabilities`
-  (`useEffect`, `packages/ui-react/src/components/voice/recordings-tray.tsx:124-134`),
+  (`useEffect`, `packages/ui-react/src/components/voice/recordings-tray.tsx`),
   but the upload names no provider
-  (`const response`, `packages/ui-react/src/lib/recordings.ts:775-777`). A host
+  (`const response`, `packages/ui-react/src/lib/recordings.ts`). A host
   that changed provider between the two would transcribe with a service the
   user was not shown. A retry is checked against the attempt id, not against
   the provider that made the attempt
-  (`claim(`, `packages/ui-server/src/voice/transcription-store.ts:63-75`).
+  (`claim(`, `packages/ui-server/src/voice/transcription-store.ts`).
   Selection makes both gaps reachable, so this design closes them.
 - A PCM AudioWorklet capture already exists for live conversation
-  (`openConversationMicrophone`, `packages/ui-react/src/voice/conversation-pcm.ts:4-60`).
+  (`openConversationMicrophone`, `packages/ui-react/src/voice/conversation-pcm.ts`).
   Deepgram's dictation client sends MediaRecorder Opus, which Gemini does not
   accept.
 - Settings has no Voice pane yet
-  (`SECTIONS`, `packages/ui-react/src/components/settings/settings-panel.tsx:27-36`).
+  (`SECTIONS`, `packages/ui-react/src/components/settings/settings-panel.tsx`).
   #3616 names it **Voice** (ruling L3) and owns its live-service group.
 
 ## 2. Upstream facts and what still needs qualification
@@ -253,7 +253,7 @@ Content-Type: application/json
 - The value is stored in the operational settings KV as `voice.dictation`
   (`{ defaultProvider: string | null, smart: boolean, revision: number }`).
   The reader is total: a corrupt or invalid row reads as `{ null, true, 0 }`
-  (`getSetting`, `packages/ui-server/src/db/settings.ts:27-42`).
+  (`export function getSetting`, `packages/ui-server/src/db/settings.ts`).
   `defaultProvider: null` clears the saved choice.
 - Writes need a human owner. This route enforces that itself; it does not
   assume the Models route's guard. Any authenticated human session may read.

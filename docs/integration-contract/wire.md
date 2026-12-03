@@ -21,8 +21,8 @@ actor, model and policy hash are nullable observed facts. `sharedAttribution`
 states that overlapping writable windows share observations. `observedAt`
 names the retained window observation, not a guessed receipt time.
 The type is defined by (`TurnJournalSummary`,
-`packages/ui-sdk/src/turn-journal.ts:2-29`); validation uses
-(`turnJournalSummarySchema`, `packages/ui-sdk/src/schemas-definitions.ts:1200-1219`).
+`packages/ui-sdk/src/turn-journal.ts`); validation uses
+(`turnJournalSummarySchema`, `packages/ui-sdk/src/schemas-definitions.ts`).
 `actor` additionally accepts `user` for a server-recorded history operation.
 Optional `kind` is `turn` or `revert`; a revert may name its original
 `sourceTurnId`. These facts do not create an assistant message or an inference
@@ -55,7 +55,7 @@ reports the paths observed so far, a lower bound, and an empty partial reports
 summary retained before this field, or sent by an older server, omits it or
 reports `null`: the count is unknown, never zero, and a client names the
 `changedFiles` figure as recorded entries rather than files. The count is
-(`const KEPT_CHANGE`, `packages/ui-server/src/brain/turn-journal.ts:104-107`).
+(`const KEPT_CHANGE`, `packages/ui-server/src/brain/turn-journal.ts`).
 
 **Configuration coverage set (additive, #3257).** Untraced configuration inputs
 are a property of the brain's configuration, so the host stores each distinct
@@ -131,8 +131,8 @@ previous observation rather than adding it. The frame never opens a message,
 reopens run state or moves focus. Older clients may ignore it. The same optional
 `budget` is retained on `TurnJournalSummary` and replayed with the existing
 single below-turn disclosure. The additive types and validation are
-(`ServerUsage`, `packages/ui-sdk/src/protocol.ts:4236-4242`) and
-(`serverUsageSchema`, `packages/ui-sdk/src/schemas-definitions.ts:2285-2287`).
+(`ServerUsage`, `packages/ui-sdk/src/protocol.ts`) and
+(`serverUsageSchema`, `packages/ui-sdk/src/schemas-definitions.ts`).
 
 Budget list-price inference cost is separate from the journal's billing-aware
 `costUsd`. Unpriced totals remain null; known lower bounds, estimated rates,
@@ -2956,7 +2956,7 @@ reviewed server-held bytes; changed input requires a new proposal.
 the host verified for the card and nothing else. Today it has one member,
 `github`, on a `brain_github_issue_comment` card:
 `{ poster: { login, is_bot } | null, target: { kind: "issue" | "pull_request", html_url } | null }`
-(`GithubApprovalDisplay`, `packages/ui-sdk/src/protocol.ts:1324-1327`).
+(`GithubApprovalDisplay`, `packages/ui-sdk/src/protocol.ts`).
 `poster` is the account the host's GitHub tools credential posts as, resolved
 for that same credential; `target` is the kind of the object at the card's own
 repository and number, read from GitHub for exactly that repository and
@@ -2970,7 +2970,7 @@ number, with its `html_url` validated by the contract or `null`.
   fact is unknown. A client shows its neutral state ("The host's GitHub
   account"; `repository #number` with no kind and no link) and the approval
   works as before. Clients validate the shape
-  (`approvalDisplaySchema`, `packages/ui-sdk/src/schemas-definitions.ts:1453-1458`);
+  (`approvalDisplaySchema`, `packages/ui-sdk/src/schemas-definitions.ts`);
   a fact that fails it reads as `null`, never as a refused card.
 - **Re-delivery.** A pending card re-delivered after a reconnect carries the
   host's facts for it again; a client replaces what it had.

@@ -39,7 +39,7 @@ and each closed before the measured runs:
 
 - **The brain has to live outside the operator's home directory, not only
   outside a checkout.** `settingSources: ["project"]`,
-  `packages/ui-backend-claude/src/sdk-options.ts:329`, makes the CLI walk up
+  `packages/ui-backend-claude/src/sdk-options.ts`, makes the CLI walk up
   from the cwd, and at every ancestor it reads `.claude/CLAUDE.md`,
   `.claude/skills/` and `.claude/agents/`. A brain anywhere under a home
   directory therefore loads `~/.claude/CLAUDE.md` as *project* instructions,
@@ -72,7 +72,7 @@ fifth `trend` turn and run 2's fourth each looked for git history. Both ran
 `find / -maxdepth 3 -iname "*.git" -type d` and got back repositories
 elsewhere on the host. The saved `escapedBrain` flag is `false` on both,
 because the rule (`export function escapesBrain`,
-`scripts/measure-show-block-server.ts:280`) looked only for `~/` and `/home/`
+`scripts/measure-show-block-server.ts`) looked only for `~/` and `/home/`
 paths when these turns ran. A bare `/` never matched that pattern. This brain
 lived under `/tmp`, so a path elsewhere outside `/home` would not have matched
 either. #360 closed the gap. So the

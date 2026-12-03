@@ -25,12 +25,12 @@ public design or its fixtures. Fictional examples use the Odysseus world.
 - Taint recording retains every independently observed signal and reads a
   durable revisioned aggregate, including pending/failure and explicit unknown
   coverage (`safetyProjection`,
-  `packages/ui-server/src/governance/safety-store.ts:1649-1658`). Legacy rows prove
+  `packages/ui-server/src/governance/safety-store.ts`). Legacy rows prove
   their own event, never a complete history. Owner review transport and its
   mutation capability remain disabled by this foundation.
 - Tool ingestion collects input and output signals independently (`inputTaintSignals`,
-  `packages/ui-server/src/activity/ingestion-taint.ts:164-184`;
-  `outputTaintSignals`, `packages/ui-server/src/activity/ingestion-taint.ts:244-377`).
+  `packages/ui-server/src/activity/ingestion-taint.ts`;
+  `outputTaintSignals`, `packages/ui-server/src/activity/ingestion-taint.ts`).
   Workspace paths taint regardless of repository ownership. Awaited backend
   hooks commit before tool dispatch/result delivery. Normal Claude collection
   uses the SDK PostToolUse structured tool_response; collector readiness disables
@@ -45,36 +45,36 @@ public design or its fixtures. Fictional examples use the Odysseus world.
   tool definition or any previously delivered provider history.
 - The turn proxy records each admitted non-provider connection and terminal
   exposure observation (`prepareTurnEgress`,
-  `packages/ui-server/src/brain/turn-egress.ts:220-725`). Relay admissions join
+  `packages/ui-server/src/brain/turn-egress.ts`). Relay admissions join
 
   this proxy's submitted terminal observations and its own announced session
   binding before reading fresh safety (`settleTurnSessionBinding`,
-  `packages/ui-server/src/ws/bridge-session-binding.ts:15-32`), without excluding
+  `packages/ui-server/src/ws/bridge-session-binding.ts`), without excluding
   independent pending input. A raw CONNECT reveals
   only an authority and opaque bytes, not a repository path or inner protocol
-  (`startEgressProxy`, `packages/ui-sdk/src/server/egress-proxy.ts:734-1394`).
+  (`startEgressProxy`, `packages/ui-sdk/src/server/egress-proxy.ts`).
 - Outward decisions read session taint at admission (`prepareOutwardPlan`,
-  `packages/ui-sdk/src/server/outward-policy.ts:89-200`). Existing historical
+  `packages/ui-sdk/src/server/outward-policy.ts`). Existing historical
   steering attribution must remain attribution at the time of a write.
 - Governance policy is protected Markdown, validated by a strict schema
-  (`GovernancePolicySchema`, `packages/common/src/governance-policy.ts:132-161`).
+  (`GovernancePolicySchema`, `packages/common/src/governance-policy.ts`).
   The privileged proposal writer already provides exact-base review,
   descriptor-bound publication, authority rechecks and crash receipts
-  (`createPolicyProposals`, `packages/ui-server/src/brain/policy-proposal.ts:164-442`).
+  (`createPolicyProposals`, `packages/ui-server/src/brain/policy-proposal.ts`).
 - Private reference access already matches canonical repository prefixes and
   live principal grants; that is access authority, not content trust
   ([reference-source grants](../decisions/reference-source-grants.md)). Its
   fixed Git transport separates network acquisition from credential-free,
   network-free checkout (`createReferenceTransport`,
-  `packages/ui-server/src/brain/reference-transport.ts:220-601`).
+  `packages/ui-server/src/brain/reference-transport.ts`).
 - The Security and Devices & agents surfaces already exist; policy facts are
   currently read-only (`AgentPolicyGroup`,
-  `packages/ui-react/src/components/settings/agent-policy-group.tsx:8-51`).
+  `packages/ui-react/src/components/settings/agent-policy-group.tsx`).
 
 The original source review used main
 `35217d283b849b5ef81700d5d4c2ec7486405d12`; the current collection path retains
 input **and** output signals (`if(!safetyHooked&&ingestion)`,
-`packages/ui-server/src/activity/recorder.ts:384`). These collectors provide the internal coverage/projection foundation. The
+`packages/ui-server/src/activity/recorder.ts`). These collectors provide the internal coverage/projection foundation. The
 read-only history DTOs and recovery follow the [authoritative wire contract](../integration-contract/wire.md#session-safety-history-additive-3604); public
 review and Settings mutation remain prospective. The earlier design
 comment also inspected local #3595 work; this document does not assume that
@@ -333,7 +333,7 @@ Attach to the exact tool/message entry only with authoritative correlation;
 otherwise use a separate turn-scoped network event, without blaming the nearest
 message. Examples of accessible names are **Safety restrictions: 2 unresolved
 triggers** and **Marked safe by you: show details**. Reuse the kit's icon map
-(`ICONS`, `packages/ui-kit/src/primitives/Icon.tsx:151-213`).
+(`ICONS`, `packages/ui-kit/src/primitives/Icon.tsx`).
 
 The transcript uses a compact safety notice, not an assistant-generated message
 or modal interruption. It records every new trigger even when another trigger

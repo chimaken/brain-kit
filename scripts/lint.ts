@@ -30,6 +30,7 @@ const LINTS = [
   "check-oxlint.ts", // oxlint correctness pass (ruleset in .oxlintrc.json)
   "check-oxfmt.ts", // oxfmt formatting pass over the staged rollout scope (.oxfmtrc.json, #5137)
   "check-ci-workflows.ts", // Single GitHub provider, safe fork execution and no active Depot definitions (#1320)
+  "check-citations.ts", // symbol-only code citations under docs/, no live `path:line`, no private repository (#5246)
 ];
 
 /**

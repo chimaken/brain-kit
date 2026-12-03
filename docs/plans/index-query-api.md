@@ -28,7 +28,7 @@ injected `ctx.db` uses throughout package source, then traced each connection.
 | Public brain-template | No direct SQL reader at `b78b355444b9ee1e819b85f43582d06b6957e3bd`. README names the disposable index. | No consumer migration invented. Reaudit generated source before retirement. |
 | Public brain-hosting-template | No direct SQL reader at `262444c3bbe9c18456afa70a2554ee5046a31101`. Its privilege decision describes ownership of the index. | Shell dependencies may need an approved core peer; generated-host ownership remains in that public repository. Reaudit before retirement. |
 
-Sources: (`openBrainDb`, `packages/ui-server/src/db/brain-db.ts:75-97`); graph meta ([pre-migration `getGraphMeta`](https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/graph/reader.ts#L437-L471)), edges ([pre-migration `DISTINCT_EDGES_SQL`](https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/graph/reader.ts#L253-L258)), neighborhood ([pre-migration `getNeighborhood`](https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/graph/reader.ts#L525-L540)),
+Sources: (`openBrainDb`, `packages/ui-server/src/db/brain-db.ts`); graph meta ([pre-migration `getGraphMeta`](https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/graph/reader.ts#L437-L471)), edges ([pre-migration `DISTINCT_EDGES_SQL`](https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/graph/reader.ts#L253-L258)), neighborhood ([pre-migration `getNeighborhood`](https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/graph/reader.ts#L525-L540)),
 discovery ([pre-migration `getDiscovery`](https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/graph/reader.ts#L542-L617)) and maintenance ([pre-migration `getMaintenance`](https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/graph/reader.ts#L619-L673)); voice ([pre-migration `buildKeyterms`](https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/voice/keyterm-builder.ts#L390-L437)) and content
 extraction ([pre-migration `extractFromContent`](https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/voice/keyterm-builder.ts#L257-L272)); pi ([historical native graph](https://github.com/schlessera/brain-kit/blob/fe5c75162882cd1f67af2cb808de37094ebea38d/packages/ui-backend-pi/src/brain-access.ts#L280-L367)); jobs ([pre-#699 opportunity query](https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/module-jobs/src/pipeline.ts#L151-L170)); raw module context ([pre-#699 hygiene context](https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/core/src/lib/module-types.ts#L12-L17)).
 
@@ -64,7 +64,7 @@ The maintainer selected **A, a lazy optional core peer**, on 2026-10-03 in
 [#696's package ruling](https://github.com/schlessera/brain-kit/issues/696#issuecomment-5967816497).
 UI-server consumes the concrete `@schlessera/brain/queries` subpath of package
 `@schlessera/brain`. Core supplies normal source, default JavaScript and type
-exports (`"./queries"`, `packages/core/package.json:50-54`), with no forced
+exports (`"./queries"`, `packages/core/package.json`), with no forced
 condition, new package or dependency on the UI protocol. Importing the entry
 initializes neither config/modules nor providers, vectors, agents or the CLI.
 
@@ -82,7 +82,7 @@ Resolve the module lazily when needed and cache its functions once per app.
 Validate the **actual imported package/subpath identity**, its compatible
 version range and required callable operations before use. Graph requires the
 five `readGraph*` operations below; vocabulary requires `readVoiceVocabulary`.
-Core's exported package metadata (`"./package.json"`, `packages/core/package.json:49`)
+Core's exported package metadata (`"./package.json"`, `packages/core/package.json`)
 identifies the same resolved installation; a separate `brain` binary on PATH
 cannot establish its identity or capabilities. #697 derives and documents the
 concrete range from releases shipping the required query features, verifies
@@ -152,7 +152,7 @@ callback, `.sql`/`.prepare`/`.execute` escape or native handle. It holds neither
 a persistent connection nor a transaction spanning callbacks. Each synchronous
 operation opens/closes its own core-owned read snapshot. Module callbacks may
 return synchronously or asynchronously; core keeps awaiting them and reporting
-failed checks (`const found = await check`, `packages/core/src/lib/auditor.ts:1099-1112`).
+failed checks (`const found = await check`, `packages/core/src/lib/auditor.ts`).
 A typed query failure must propagate into that lifecycle rather than being
 converted to an empty candidate list or successful hygiene result.
 
@@ -183,9 +183,9 @@ that root. Every return is `QueryResult<T>`.
 | `listIndexDocuments` | `type?: string`, `tag?: string`, `status?: string`, `relevance?: string`, `limit?: number` | `ListedDocument[]` |
 | `findIndexDocuments` | `type?: string`, `excludeStatus?: string`, `pathSuffix?: string` | `DocumentCandidate[]` |
 
-Source: (`readGraphMeta`, `packages/core/src/queries/index.ts:12-14`), through
-(`findIndexDocuments`, `packages/core/src/queries/index.ts:185-213`); exported
-results (`export type Direction`, `packages/core/src/queries/types.ts:2-109`).
+Source: (`readGraphMeta`, `packages/core/src/queries/index.ts`), through
+(`findIndexDocuments`, `packages/core/src/queries/index.ts`); exported
+results (`export type Direction`, `packages/core/src/queries/types.ts`).
 #534's public export inventory and #537's module-author inventory include the
 bound context and every signature-reachable option/result type, including
 nested results: `QueryResult`, `QueryCode`, `Snapshot`, `Root` (standalone),
@@ -220,7 +220,7 @@ predicate. `status.md` alone admits near-names; `/status.md` misses the root and
 nested case variants. Neither safely narrows this selection. Do not alter the
 suffix contract or use bounded `listIndexDocuments` (default 20, maximum 100).
 `findIndexDocuments` returns the complete path-ordered set in one snapshot,
-without a cap/pagination loss (`findIndexDocuments`, `packages/core/src/queries/index.ts:185-213`).
+without a cap/pagination loss (`findIndexDocuments`, `packages/core/src/queries/index.ts`).
 
 Read source frontmatter under the callback root and retain existing stage,
 staleness and taxonomy rules. The module's parsed config and separate jobs
@@ -256,7 +256,7 @@ neighborhood depth 1/both capped at 3 and 1,500 nodes; discovery out/depth 8;
 maintenance 180 days (1..3650). General subgraphs cap at 5,000 nodes and 20,000
 edges using current ranking/tie behavior ([pre-migration `MAX_NODES`](https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/graph/reader.ts#L33-L40)). API integer/direction inputs
 are validated; invalid input is explicit rather than SQL coercion. Adapters
-retain the current HTTP parameter validation before queries (`createGraphRoutes`, `packages/ui-server/src/routes/graph.ts:70-77`).
+retain the current HTTP parameter validation before queries (`createGraphRoutes`, `packages/ui-server/src/routes/graph.ts`).
 
 Graph nodes are markdown only; edges are distinct resolved document pairs,
 exclude self-links and non-markdown endpoints ([pre-migration `DISTINCT_EDGES_SQL`](https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/graph/reader.ts#L253-L258)). ID 0 is the virtual root,
@@ -269,20 +269,20 @@ resolved; direction affects an explicit root, not precomputed default distances.
 Preserve existing maintenance ordering, unresolved link text and stale cutoff.
 
 Core CLI graph helpers have different defaults, fields and cap behavior
-(`getClusterGraph`, `packages/core/src/lib/graph/queries.ts:142-159`). They may share private mechanics, but their public CLI `--json`
+(`getClusterGraph`, `packages/core/src/lib/graph/queries.ts`). They may share private mechanics, but their public CLI `--json`
 shapes/defaults remain unchanged. Pi and MCP link walking default to depth 1/both.
 Pi and the supported link-walk query clamp depth to 1..4; core MCP's own cap is 5.
 It is a different result from the drawn graph: unresolved text is preserved and cycle/deduplication behavior
 stays consistent with the supported tools. Audit the pi/core parity instead of
-blindly replacing one with the other (`walkLinks`, `packages/core/src/lib/link-walk.ts:42-48`) and the [historical pi graph](https://github.com/schlessera/brain-kit/blob/fe5c75162882cd1f67af2cb808de37094ebea38d/packages/ui-backend-pi/src/brain-access.ts#L280-L367).
+blindly replacing one with the other (`walkLinks`, `packages/core/src/lib/link-walk.ts`) and the [historical pi graph](https://github.com/schlessera/brain-kit/blob/fe5c75162882cd1f67af2cb808de37094ebea38d/packages/ui-backend-pi/src/brain-access.ts#L280-L367).
 
 ## Index compatibility, errors and lifetime
 
 Core owns feature compatibility tables: supported old layouts and each required
 column/table, the maximum understood layout, metadata validation and disposable
 schema detection. Minimum schema numbers are internal choices; they are not
-caller parameters. Current baseline is 3 (`MIN_BRAIN_SCHEMA_VERSION`, `packages/ui-server/src/db/brain-db.ts:24`) and core writes its one source
-(`SCHEMA_VERSION`, `packages/core/src/lib/db.ts:21`). A newer unknown schema must fail `incompatible_index` unless core has
+caller parameters. Current baseline is 3 (`MIN_BRAIN_SCHEMA_VERSION`, `packages/ui-server/src/db/brain-db.ts`) and core writes its one source
+(`SCHEMA_VERSION`, `packages/core/src/lib/db.ts`). A newer unknown schema must fail `incompatible_index` unless core has
 an explicit compatible-layout rule. A high claimed version with missing required
 structures is corrupt/incompatible, never trusted because its number is high.
 Normal additive old layouts remain usable where the requested feature exists.
@@ -308,7 +308,7 @@ mid-query failure and success. Compatibility/availability does not masquerade
 as a valid empty result. No caller holds a handle, transaction or statement.
 
 The indexer currently opens/writes the existing database; `--force` is not a
-promise of atomic file replacement (`indexAll`, `packages/core/src/lib/indexer/run.ts:162-172`). A read transaction provides one
+promise of atomic file replacement (`indexAll`, `packages/core/src/lib/indexer/run.ts`). A read transaction provides one
 committed SQLite snapshot, not a promise that every stage of a multi-stage index
 run is a single publication. Compare graph provenance against newest indexed
 data to report stale state. A rename/replacement can happen externally: an
@@ -339,8 +339,8 @@ an unexplained regression blocks migration until diagnosed. Record host/runtime,
 corpus size and methodology so a reviewer can compare. No network/paid models.
 
 Verification must use the actual CLI-produced fixture index, not a handcrafted
-schema that copies the reader's assumptions (`ui-server's readers run`, `tests/brain-db-contract.test.ts:211-254`). Existing table
-assertions (`REQUIRED_COLUMNS`, `tests/brain-db-contract.test.ts:59-72`) stay until final retirement.
+schema that copies the reader's assumptions (`ui-server's readers run`, `tests/brain-db-contract.test.ts`). Existing table
+assertions (`REQUIRED_COLUMNS`, `tests/brain-db-contract.test.ts`) stay until final retirement.
 
 Verification ownership is explicit; documenting a requirement completes none
 of these implementation criteria:

@@ -169,8 +169,8 @@ interactive work. Voice shows its policy read-only; dictation is interactive.
 The current worker never changes profile because a later save succeeded.
 Unknown enforcement facts remain unknown, and requested preference is separate
 from the actual admitted worker, including fallback
-(`createSessionProfiles`, `packages/ui-server/src/ws/session-profiles.ts:16-119`;
-`begin`, `packages/ui-server/src/brain/governed-turn.ts:239-750`).
+(`createSessionProfiles`, `packages/ui-server/src/ws/session-profiles.ts`;
+`async function begin(`, `packages/ui-server/src/brain/governed-turn.ts`).
 
 **Where a turn falls back to `strict`.** The launcher refuses to start
 `governed` when a protected path is a symlink, a hardlinked file
@@ -180,9 +180,9 @@ runs under `strict` and its capabilities note says why. Falling back to
 still holds.
 
 **Voice.** Ruling 1 makes voice `governed` too. Voice keeps its narrower
-membership (`VOICE_ALLOWED_TOOLS`, `packages/ui-backend-claude/src/tool-policy.ts:120`):
+membership (`VOICE_ALLOWED_TOOLS`, `packages/ui-backend-claude/src/tool-policy.ts`):
 no Bash, no raw `Write`/`Edit`, no archive, and approval returns false
-(`const apply = createBrainApplication`, `packages/ui-server/src/ws/bridge-capabilities/application.ts:25-38`).
+(`const apply = createBrainApplication`, `packages/ui-server/src/ws/bridge-capabilities/application.ts`).
 A voice turn therefore writes only through curated capture and update, now
 with a journal behind it. The writable mount gives voice no tool it lacked.
 Pi still refuses voice turns.
@@ -213,7 +213,7 @@ server and a read-only `brain policy check --json` command share it.
 **Why that location:**
 
 - `context/policies/` is already denied to the application route
-  (`if (folded[0] === "context"`, `packages/ui-server/src/brain/application.ts:99`).
+  (`if (folded[0] === "context"`, `packages/ui-server/src/brain/application.ts`).
 - R34 already placed policy there.
 - Scheduled-task definitions set the precedent of host-parsed Markdown under
   `context/`.
@@ -289,8 +289,8 @@ An activation click would add friction and no protection.
 
 **Reader and admission identity (#1650).** The schema and data-only reader live
 in the shared internal common helper, consumed by core and the server
-(`GovernancePolicySchema`, `packages/common/src/governance-policy.ts:101-130`;
-`parseGovernancePolicy`, `packages/common/src/governance-policy.ts:176-209`).
+(`GovernancePolicySchema`, `packages/common/src/governance-policy.ts`;
+`parseGovernancePolicy`, `packages/common/src/governance-policy.ts`).
 This preserves the server's optional core peer (#1744).
 The hash identifies the complete UTF-8 file bytes, including prose and
 line endings; the body still has no policy semantics. This preserves a simple
@@ -302,7 +302,7 @@ Mixed command lists retain their valid entries and report skipped sources;
 nonempty entirely invalid lists refuse under the existing confirmation ruling.
 
 Admission captures and freezes one effective policy/hash after acquiring the
-writer gate (`createGovernedTurns`, `packages/ui-server/src/brain/governed-turn.ts:131-587`),
+writer gate (`createGovernedTurns`, `packages/ui-server/src/brain/governed-turn.ts`),
 records it for strict and governed turns in host operational state,
 and passes its protection list to the existing launcher/manifest. The journal
 consumes that captured identity rather than rereading the file. Invalid edits
@@ -343,11 +343,11 @@ protected by the policy admitted for this turn; no change was applied." The
 hosted bridge hands inbox staging the list it captured at admission; an
 autonomous turn's application takes it from the policy the turn was admitted
 under (`protectedPaths: protectedPaths(policy.policy)`,
-`packages/ui-server/src/inbox/autonomous-turn.ts:315`), where it previously
+`packages/ui-server/src/inbox/autonomous-turn.ts`), where it previously
 had none, so an approved autonomous write to a protected path now refuses.
 One check serves every host writer, the application route and image masks
 included (`createProtectedTargetCheck`,
-`packages/ui-server/src/brain/protected-target.ts:109-129`). A target refuses
+`packages/ui-server/src/brain/protected-target.ts`). A target refuses
 when it, an ancestor or a descendant is protected, compared both as named and
 where every link on the way leads, so a link into a protected folder and a
 protected path that is itself a link both count. The application route and
@@ -361,7 +361,7 @@ the same places, where links lead included. Inbox staging is judged at each dire
 it publishes, and before every compensation removes anything: its own
 partial or published arrival, and an earlier arrival that the call
 reconciles (`conversation: (input`,
-`packages/ui-server/src/inbox/intake.ts:212-216`). A call refused before
+`packages/ui-server/src/inbox/intake.ts`). A call refused before
 staging leaves no receipt and no item. Links are read at each change, so a
 link a governed worker swaps in between two changes stops the next one; one
 swapped in between a check and its own system call is not covered, because
@@ -381,7 +381,7 @@ their own, keep repository-controlled code off the host
 Each case below was reproduced on a disposable fixture:
 
 - **The config's dependencies.** The host imports `brain.config.ts`
-  (`export async function loadUserConfig`, `packages/core/src/lib/config.ts:660`).
+  (`export async function loadUserConfig`, `packages/core/src/lib/config.ts`).
   The config can import local helpers and local module entries, and those
   files are not on any fixed list.
 - **Bun startup.** A newly created `bunfig.toml` preload runs before any
@@ -511,11 +511,11 @@ before application-lock admission, acquires its own complete native checkpoint
 asynchronously and runs a credential-free, read-only Git query. It releases
 that input after the worker drains, without creating or publishing a writable
 stage (`createScratchIgnoreQuery`,
-`packages/ui-server/src/brain/scratch-mask-query.ts:12-79`). Exit 1 means the
+`packages/ui-server/src/brain/scratch-mask-query.ts`). Exit 1 means the
 directory is not ignored. Launch failure, another exit or timeout means the
 rule could not be verified; the mask remains refused without forwarding worker
 stderr or claiming that the ignore file needs repair (`assertScratchMaskAsync`,
-`packages/ui-sdk/src/server/bridge-tools/mask.ts:282-307`).
+`packages/ui-sdk/src/server/bridge-tools/mask.ts`).
 
 **Credentials never reach a process that evaluates repository inputs.** A
 read-only host does not stop sandboxed code from stealing a credential it was
@@ -535,7 +535,7 @@ in host-owned transports instead:
 Host Git tokens are stripped from maintenance and agent worker environments,
 including provider-credentialed maintenance. Every strip site uses the same
 credential names (`HOST_GIT_CREDENTIAL_ENV`,
-`packages/ui-sdk/src/server/subprocess-env.ts:265-268`). The mirror transport
+`packages/ui-sdk/src/server/subprocess-env.ts`). The mirror transport
 and host skills installer retain their dedicated credentials and generic fallback.
 
 **Interim exposure.** Until the mirror and the relays land, a maintenance
@@ -549,7 +549,7 @@ maintenance worker no longer receives the keys the provider relay carries
 (`GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and keys the operator
 lists for it), and the brain's `.env*` files are masked as they are for a
 credential-free worker. Its `brain` CLI reaches those providers through its own
-relay (`providerRelayFor`, `packages/ui-server/src/brain/host-boundary.ts:859-868`).
+relay (`providerRelayFor`, `packages/ui-server/src/brain/host-boundary.ts`).
 What remains is narrower and stated in the status: keys the relay does not
 carry (the `jev` reranker's, a `brain sync` agent runner's login) and every
 key on a host without managed native storage, where there is no relay. Since
@@ -695,8 +695,8 @@ automatic load from the working directory, which the mask already closes; the
 lists the keys each first-party command reads. The launcher withholds every
 provider credential in the subprocess descriptor from a governed or strict
 turn worker, except what its backend declares for its own inference and what
-an operator admits (`const turnProfile`,
-`packages/ui-sdk/src/server/worker-launcher.ts:733-743`). A relayed turn keeps no
+an operator admits (`const credentials = input.turnProfile`,
+`packages/ui-sdk/src/server/worker-environment.ts`). A relayed turn keeps no
 key. An unrelayed one keeps only its runtime's own inference credential, under
 the 2026-10-22 ruling that hosts without managed native storage keep today's
 inference credentials; pi resolves its own credentials there, so it keeps all
@@ -720,7 +720,7 @@ the key and forwards it as the turn's own egress (G5). A key goes only to its
 built-in first-party origin, or to an exact origin the operator lists for that
 key in `BRAIN_UI_CLI_PROVIDER_ORIGINS`, under the 2026-10-23 ruling on #1673;
 the backends' origin rulings grant the CLI nothing by analogy
-(`startProviderRelay`, `packages/ui-sdk/src/server/provider-relay.ts:461-467`).
+(`startProviderRelay`, `packages/ui-sdk/src/server/provider-relay.ts`).
 The inference relay's placeholder is not a key: the launcher names a key that
 holds it as withheld, so a relayed Claude API-key turn's `anthropic-haiku`
 reaches the host's key instead of failing authentication. The `jev` reranker
@@ -746,7 +746,7 @@ makes in the brain.
   It lives in `.brain-index/` with its sidecars. While provider folders exist,
   writers retain that directory as a whole (see "The index directory" under
   G2), but its contents stay writable. SQLite coordinates writers across processes
-  (`PRAGMA busy_timeout`, `packages/core/src/lib/db.ts:111`). The host never
+  (`PRAGMA busy_timeout`, `packages/core/src/lib/db.ts`). The host never
   takes authority from it.
 - **`CLAUDE.md`, `AGENTS.md`, `.claude/skills/`, `.agents/`.** Changing them as
   you go is exactly the flexibility ruling 1 restores. The journal records
@@ -1185,7 +1185,7 @@ worker's command starts, the server opens that tmpfs from outside through the
 sandbox's `/proc/<pid>/root`. It waits until the path is a tmpfs of exactly
 the allowance on another device than the server's own `/tmp`, and keeps the
 descriptor
-(`function* openPrivateTurnTempSteps`, `packages/ui-sdk/src/server/worker-launcher.ts:1226-1254`).
+(`function openPrivateTurnTempSteps`, `packages/ui-sdk/src/server/worker-launcher.ts`).
 Every later read goes through that descriptor, after the worker's namespace
 is gone as well, and never enters another mount, so runtime state below
 `/tmp` is never read as turn temp. The allowance (256 MiB by default,
@@ -1193,14 +1193,14 @@ is gone as well, and never enters another mount, so runtime state below
 against its own budget, and a turn that cannot reserve it is refused as
 `worker_state_busy` (docs/hosting/agent-workers.md). The `turn_temp` tool
 reports usage and purges paths through the same descriptor
-(`export function purgeTurnTemp`, `packages/ui-sdk/src/server/worker-turn-temp.ts:625-636`).
+(`export function purgeTurnTemp`, `packages/ui-sdk/src/server/worker-turn-temp.ts`).
 The restricted envelope gets the same sized `/tmp` and promotes nothing.
 After the worker exits, the backend
 rewrites the answer text the turn appended to its saved transcript, and only
 that text. It looks at Markdown link and image destinations and reference
 definitions outside code. A file is promoted once per turn however often it
 is linked, up to 128 MiB per file, 256 MiB and 64 files per turn
-(`export function createTurnTempPromoter`, `packages/ui-sdk/src/server/worker-turn-temp.ts:155-167`).
+(`export function createTurnTempPromoter`, `packages/ui-sdk/src/server/worker-turn-temp.ts`).
 The copy goes to `.brain/scratch/turns/<turnId>/` under a name the reader's
 file links accept, so the rewritten link is brain-relative and is pinned like
 any other scratch link. Each result reaches the server as a `promotion` or
@@ -1223,10 +1223,10 @@ Live blocks still use streamed-text offsets; the client and server share
 the span rebasing function and discard ambiguous overlaps as plain Markdown.
 
 **Pinning.** A link into `.brain/scratch/` pins the target. Prune skips pinned
-files (`export function pruneScratch`, `packages/core/src/lib/scratch.ts:645`).
+files (`export function pruneScratch`, `packages/core/src/lib/scratch.ts`).
 A pin is released when every conversation that links the file is deleted or
 falls out of retention. If the scratch area still exceeds its size limit
-(`SCRATCH_MAX_BYTES`, `scratch.ts:62`) after unpinned files are pruned, the
+(`SCRATCH_MAX_BYTES`, `scratch.ts`) after unpinned files are pruned, the
 overage is reported. Pinned files are never deleted. A writer that prunes
 after writing into scratch also passes the paths it just produced, protected
 for that one call (`pinnedPaths`), so retained pins over the cap cannot make it
@@ -1291,7 +1291,7 @@ check still runs synchronously before the commit. Past that bound it refuses
 with nothing written, as `application_failed` for an application or a mask,
 since a long hold is not revocation. A principal that really lost authority
 refuses `authority_revoked` at once, waiting or not (`export async function retryHeld`,
-`packages/ui-server/src/brain/authority-hold.ts:125-138`).
+`packages/ui-server/src/brain/authority-hold.ts`).
 
 **Conversation intake waits out a hold at every write (#2869, maintainer,
 2026-10-25).** A turn's `inbox_add` stages its arrival, publishes it, commits
@@ -1310,7 +1310,7 @@ own effect: it waits for a hold on brain writes whatever the turn's authority,
 and when it cannot run within the bound or after cancellation it removes
 nothing and leaves its `cleanup` receipt for reconciliation. A committed
 receipt is never compensated (`function writeBoundary`,
-`packages/ui-server/src/inbox/intake.ts:113-127`).
+`packages/ui-server/src/inbox/intake.ts`).
 
 **A pause the policy observation raises is a no-publication outcome (#2870,
 maintainer, 2026-10-25).** Policy publication runs inside its own journal
@@ -1328,7 +1328,7 @@ replacement and the deadline publish nothing and record no policy-updated
 event; a no-publication attempt records none either. Real observation and
 storage failures keep their existing handling, and a publication that
 committed before its report failed stays `unknown` and is never retried
-(`const held`, `packages/ui-server/src/brain/policy-proposal.ts:258-437`).
+(`const held`, `packages/ui-server/src/brain/policy-proposal.ts`).
 
 Every retained turn has one initially collapsed receipt. Known no-change is
 zero; legacy/unknown detail and unknown cost/limits remain explicitly unknown.
@@ -1344,7 +1344,7 @@ principal authority remain the caller's responsibility. The policy publisher
 creates, writes, fsyncs and removes its operation-owned staging name entirely
 inside that synchronous callback, between the two serialized observations
 (`await options.observeUserPolicy`,
-`packages/ui-server/src/brain/policy-proposal.ts:371-394`). First publication
+`packages/ui-server/src/brain/policy-proposal.ts`). First publication
 also removes the temporary hardlink before the final observation. No filename
 prefix is ignored; a similarly named real agent change is still retained.
 Failed staging preserves the original policy, while failed recording after
@@ -1506,7 +1506,7 @@ rather than guessing.
 
 The alternative was precise attribution: a snapshot around every mutating tool
 call, under a brain-wide lock. That is what the lock design rejected
-(`export function bashLockKey`, `packages/ui-sdk/src/server/lock-keys.ts:57`):
+(`export function bashLockKey`, `packages/ui-sdk/src/server/lock-keys.ts`):
 one session's long build would block every other session's tools.
 
 **Revert.** The user reverts from the turn's history entry. Revert is a server
@@ -1565,10 +1565,10 @@ classification:
 
 - In Claude, the parent-side mutating hook takes `GIT_LOCK_KEY` or
   `BRAIN_LOCK_KEY` (`export function lockKeyForTool`,
-  `packages/ui-backend-claude/src/tool-policy.ts:246`). The parent process is
+  `packages/ui-backend-claude/src/tool-policy.ts`). The parent process is
   shared across sessions, so the lock is too.
 - Pi takes its lock inside the worker (`brain: createBrainAccess(init.dataTree ? WORKER_DATA_ROOT : init.backend.brainPath), lock: init.sharedLock ?`,
-  `packages/ui-backend-pi/src/worker-entry.ts:139`). Under `governed`, pi's tool
+  `packages/ui-backend-pi/src/worker-entry.ts`). Under `governed`, pi's tool
   lock must instead be the server's keyed lock, acquired over the worker RPC.
   Otherwise two pi sessions can interleave `git add` and `git commit`.
 
@@ -1580,9 +1580,9 @@ classification:
   `strict`.
 - **Native tools return under `governed`.** In Claude the
   `Write`/`Edit`/`NotebookEdit` disallow is lifted
-  (`disallowedTools`, `packages/ui-backend-claude/src/sdk-options.ts:405`). In
+  (`disallowedTools`, `packages/ui-backend-claude/src/sdk-options.ts`). In
   pi, the direct tools and a `bash` whose working directory is the brain root
-  return (`export function bashTool`, `packages/ui-backend-pi/src/file-tools.ts:152`).
+  return (`export function bashTool`, `packages/ui-backend-pi/src/file-tools.ts`).
 - **Approvals do not change.** Confirmation patterns and destructive-operation
   approvals still run in the permission hooks. The journal adds the ability to
   undo; it removes no approval.
@@ -1597,18 +1597,18 @@ external editor throughout a native tool's execution.
 The parent observes the worker's resolved mount sources, including strict
 startup copies and writable area aliases; it does not substitute newer
 canonical bytes for a frozen view (`createWorkerFileObserver`,
-`packages/ui-sdk/src/server/worker-file-observer.ts:25`). A failed or changing
+`packages/ui-sdk/src/server/worker-file-observer.ts`). A failed or changing
 read cannot establish a new version. Claude's native `file_unchanged` response
 also preserves the previous observation: it supplied no new bytes
 (`const finishNativeFile`,
-`packages/ui-backend-claude/src/permission-hooks.ts:155`).
+`packages/ui-backend-claude/src/permission-hooks.ts`).
 
 Claude keeps these observations in its backend-owned session map
 (`fileVersionsBySession: new Map()`,
-`packages/ui-backend-claude/src/turn-runner.ts:104`). Pi keeps them in its
+`packages/ui-backend-claude/src/turn-runner.ts`). Pi keeps them in its
 backend-owned session runtime across fresh per-turn workers
 (`const nativeFileVersions`,
-`packages/ui-backend-pi/src/session-runtime.ts:21`); internal RPC reports
+`packages/ui-backend-pi/src/session-runtime.ts`); internal RPC reports
 observation phases for the actual granted native operation, not a supplied hash
 or authority. Both also retain observations in host-private records and restore them before
 resumed native tools run. Claude keeps these records beside its transcript
@@ -1618,7 +1618,7 @@ the canonical brain root and native session identity; filenames contain only a
 SHA-256 identity. Atomic replacement, file and directory fsync, private modes,
 regular-file validation and a 16 MiB per-session metadata bound protect the
 record (`saveNativeObservations`,
-`packages/ui-sdk/src/server/native-observation-storage.ts:116-142`).
+`packages/ui-sdk/src/server/native-observation-storage.ts`).
 Saves wait on the file system off the hosted server's event loop, land in call
 order, and complete before the tool they guard proceeds (#2416).
 
@@ -1650,13 +1650,13 @@ from worker transcripts, and no extension of the observed-shell guarantee.
 
 **Where the next request waited.** The bridge never awaits an observation: it
 starts one per result and carries on
-(`void host.journal?.toolEnded`, `packages/ui-server/src/ws/bridge-capabilities/emission.ts:273`).
+(`void host.journal?.toolEnded`, `packages/ui-server/src/ws/bridge-capabilities/emission.ts`).
 The wait is the observation's hold. `held` takes it synchronously, before it
 queues the capture
-(`function held<T>`, `packages/ui-server/src/brain/turn-journal.ts:1143-1230`),
+(`function held<T>`, `packages/ui-server/src/brain/turn-journal.ts`),
 and the scope monitor's hold freezes every active turn's productive workers
-until the capture completes (`before() {`,
-`packages/ui-server/src/brain/turn-scope.ts:193-201`). Pi's agent loop runs in
+until the capture completes (`[...turn.workers].map((worker) => freeze(worker))`,
+`packages/ui-server/src/brain/turn-scope.ts`). Pi's agent loop runs in
 its worker, so a frozen worker cannot send its next provider request until the
 resume. On the native fixture the gap between a result and the next request
 tracked the hold, not the bridge call.
@@ -1665,7 +1665,7 @@ tracked the hold, not the bridge call.
 proven read-only, no other call of an active turn is still running, and no
 active turn has run a call whose effects may outlast it
 (`toolEnded(turnId: string, toolUseId: string)`,
-`packages/ui-server/src/brain/turn-journal.ts:2205-2219`). Admission, turn end,
+`packages/ui-server/src/brain/turn-journal.ts`). Admission, turn end,
 the 15-second timer, scope-limit observations, approved policy writes and
 removal coverage observe exactly as before.
 
@@ -1673,7 +1673,7 @@ removal coverage observe exactly as before.
 ran through the server-only `StartTurnRequest.toolExecution`, and the host
 classifies that evidence together with the call's name
 (`export function toolObservation`,
-`packages/ui-server/src/brain/tool-observation.ts:61-69`). A call without
+`packages/ui-server/src/brain/tool-observation.ts`). A call without
 evidence is unproven.
 
 | Calls | Where they run | Evidence | Result |
@@ -1682,34 +1682,34 @@ evidence is unproven.
 | Host bridge writers: the application route (`brain_add`, `brain_update`, `brain_archive`, strict `write_file` and `edit_file`), `inbox_add`, `resolve_action`, `complete_share`, `request_image_mask`, `propose_policy_change`, reference tools | In the host's handler; their writes finish before the result | Same | Observed |
 | Pi `read_file` (direct worker read) | The curated `readFileSync` in the worker | The governed `read_start` and `read_end` RPCs for that call, and no lock | Not observed |
 | Pi `write_file`, `edit_file` (direct worker writers) | The curated write under its path lock | The lock RPC plus `write_check` and `write_end` | Observed |
-| `bash`, `grep`, `brain_search`, `brain_context`, `brain_read`, `brain_list`, `brain_graph`, `brain_read_many`, extension and subagent tools, anything else | A subprocess, or brain-owned code: `brain.config.ts` evaluated in the worker by the first index query (`async function ensureContext`, `packages/ui-backend-pi/src/brain-access.ts:175`), which stays loaded. Index readers also run a host index barrier first, which can write `.brain-index/` | None | Observed, and every later result of the turn is observed too |
+| `bash`, `grep`, `brain_search`, `brain_context`, `brain_read`, `brain_list`, `brain_graph`, `brain_read_many`, extension and subagent tools, anything else | A subprocess, or brain-owned code: `brain.config.ts` evaluated in the worker by the first index query (`async function ensureContext`, `packages/ui-backend-pi/src/brain-access.ts`), which stays loaded. Index readers also run a host index barrier first, which can write `.brain-index/` | None | Observed, and every later result of the turn is observed too |
 | Every Claude tool | Built-ins run in the worker next to project settings hooks and the brain's own MCP server, which can run brain-owned code on any tool event | None reported; no proof condition holds for a journaled Claude turn ([#2875](#claude-tool-execution-evidence--2026-11-15-2875)) | Observed, as before |
 
 The pi backend reports evidence only from its own record of each call's RPCs.
 A call that names two tools, takes the write lock as a read, or reports only
 part of its read proves nothing (`export function provenToolExecution`,
-`packages/ui-backend-pi/src/worker-session.ts:30-38`). It reports nothing at
+`packages/ui-backend-pi/src/worker-session.ts`). It reports nothing at
 all for a worker that loads extensions. Extension handlers run on every tool
 event, bridge reads included, and can write at any time
-(`const extensionFree`, `packages/ui-backend-pi/src/worker-session.ts:143`).
+(`const extensionFree`, `packages/ui-backend-pi/src/worker-session.ts`).
 With extensions loaded every result is observed as before.
 
 Whether a worker loaded any is read from the worker's own loader, not only
 from its configuration (#2874). The curated default
 (`export function discoversPiExtensions`,
-`packages/ui-backend-pi/src/extension-inspection.ts:64-66`) loads none. A
+`packages/ui-backend-pi/src/extension-inspection.ts`) loads none. A
 worker with discovery on counts every extension, extension load error and
 extension runner path its session holds (`export function loadedPiExtensions`,
-`packages/ui-backend-pi/src/native-session-runtime.ts:136-139`) and sends
+`packages/ui-backend-pi/src/native-session-runtime.ts`) and sends
 that count in its `ready` frame, before the prompt and before any
 model-directed code runs. The host accepts a count of zero as extension-free
 and any other count as unproven, whatever the configuration said; a worker
 that sends no count keeps the configuration's answer
 (`function createExecutionProof`,
-`packages/ui-backend-pi/src/worker-session.ts:257-263`). An installed or
+`packages/ui-backend-pi/src/worker-session.ts`). An installed or
 repo-local extension is counted, and the managed worker then refuses the turn
 anyway (`function unqualifiedResources`,
-`packages/ui-backend-pi/src/native-session-runtime.ts:143-145`).
+`packages/ui-backend-pi/src/native-session-runtime.ts`).
 
 The count cannot change during the turn. In pi 0.99.2 the loaded set changes
 only in `AgentSession.reload()`, which reloads the settings and the resource
@@ -1722,7 +1722,7 @@ settings file or a package changes only what a later worker loads. A worker
 whose set can change, which is any worker with an extension loaded, proves
 nothing. The guard before each model request rechecks the set as a backstop
 (`export function installPiToolSafety`,
-`packages/ui-backend-pi/src/tool-safety.ts:27-42`).
+`packages/ui-backend-pi/src/tool-safety.ts`).
 
 The worker's reports are evidence only while it has run nothing but
 curated code. Once it admits a call outside the provable set (`bash`, `grep`,
@@ -1817,13 +1817,13 @@ worker does:
 - **Only interactive turns are journaled, and they load project
   configuration.** Evidence is wired only into the session-run turn request
   for a governed turn with a journal (`export function turnRequest`,
-  `packages/ui-server/src/ws/session-run/backend-entry.ts:219-234`). That turn
+  `packages/ui-server/src/ws/session-run/backend-entry.ts`). That turn
   is never a restricted autonomous one. It runs with `settingSources:
   ["project"]` and without `strictMcpConfig`
-  (`const sdkOptions: Options`, `packages/ui-backend-claude/src/sdk-options.ts:406-422`).
+  (`const sdkOptions: Options`, `packages/ui-backend-claude/src/sdk-options.ts`).
   Only the restricted envelope reads no settings and uses no project MCP
   configuration (`function applyTurnSettings`,
-  `packages/ui-backend-claude/src/sdk-options.ts:615-624`), and no journaled
+  `packages/ui-backend-claude/src/sdk-options.ts`), and no journaled
   turn uses that envelope. Without `strictMcpConfig`, the SDK applies project
   `.mcp.json`, plugin and on-disk agent-frontmatter MCP servers (the installed
   `sdk.d.ts`, `strictMcpConfig`).
@@ -1833,7 +1833,7 @@ worker does:
   evaluates `brain.config.ts` and its modules, opens `brain.db`, registers
   module tools, and advances compute jobs it started for as long as it lives
   (`export async function startMcpServer`,
-  `packages/core/src/mcp-server.ts:551-623`). That is the Claude counterpart of
+  `packages/core/src/mcp-server.ts`). That is the Claude counterpart of
   a pi worker with extensions loaded, which reports nothing.
 - **The CLI reloads configuration during the session.** The bundled CLI has
   a settings change detector that watches the settings files for additions,
@@ -1855,7 +1855,7 @@ worker does:
 - **Protection does not cover every input.** `.claude/settings.json`,
   `.claude/settings.local.json` and `.mcp.json` are tier B, which the policy
   may release (`export const PROTECTED_TIER_B`,
-  `packages/common/src/protected-paths.ts:25-34`). `.claude/skills/`,
+  `packages/common/src/protected-paths.ts`). `.claude/skills/`,
   `.claude/agents/` and the scripts a hook command runs are not protected.
   Code a turn writes there itself is covered: the call that writes it is
   unproven, so every later result of that turn is observed. A change by
@@ -1872,7 +1872,7 @@ test fails if any of them reports evidence
 host, evidence reported for a Claude tool name classifies as unproven, because
 the classified names are the pi and bridge names
 (`export function toolObservation`,
-`packages/ui-server/src/brain/tool-observation.ts:61-69`). The schedule test
+`packages/ui-server/src/brain/tool-observation.ts`). The schedule test
 covers both points.
 
 **Not measured.** No Claude read qualifies, so
@@ -1960,12 +1960,12 @@ semantics. Historical reads use the existing aggregation; restart rebuilds
 active state from durable history rather than trusting a cached total.
 Receipt-only operation writes preserve every cursor; operation changes reset
 only the changed turns. An admitted `(turn_id,path,sequence)` index bounds
-same-path history reads. New writes keep a first after-version per `(turn_id,path,peer_id)` and one first-conflict boundary per `(turn_id,path)` in admitted journal tables. Solo successors perform no version-history query. Shared writes use primary-key point lookups; they never copy a growing conflict list into change rows. History preserves every stored legacy conflict list, including its order and empty lists. A new writer stores its own first per-path baseline as the boundary between legacy and relation-backed rows. For new rows, it materializes the existing per-row `conflict` field from the single durable path relation when serving details, so released clients can keep reading `selected.conflict`. Durable storage remains linear; the existing repeated response size is preserved for compatibility. Operational backups preserve both relation tables and every row, compare their exact canonical definitions when present, accept older images without either table, and refuse a partial pair or altered schema. If the table admission cannot fit, historical reads and expiry remain available and only a new observation refuses until room returns. Table creation and every relation update use the existing FULL accounted writer; no unconditional startup migration allocates their pages. Admitted permanent capacity triggers (`JOURNAL_CONFLICT_GUARDS`, `packages/ui-server/src/db/journal-database.ts:129-134`) protect these tables on every open connection, including one opened before their admission. Backups preserve and validate a complete canonical trigger set, accept earlier images without the set, and refuse partial or altered sets. Capacity failure keeps the previous history readable, records the ordinary journal-capacity result on the uncertain observation, and retries admission automatically after ordinary expiry frees room.
+same-path history reads. New writes keep a first after-version per `(turn_id,path,peer_id)` and one first-conflict boundary per `(turn_id,path)` in admitted journal tables. Solo successors perform no version-history query. Shared writes use primary-key point lookups; they never copy a growing conflict list into change rows. History preserves every stored legacy conflict list, including its order and empty lists. A new writer stores its own first per-path baseline as the boundary between legacy and relation-backed rows. For new rows, it materializes the existing per-row `conflict` field from the single durable path relation when serving details, so released clients can keep reading `selected.conflict`. Durable storage remains linear; the existing repeated response size is preserved for compatibility. Operational backups preserve both relation tables and every row, compare their exact canonical definitions when present, accept older images without either table, and refuse a partial pair or altered schema. If the table admission cannot fit, historical reads and expiry remain available and only a new observation refuses until room returns. Table creation and every relation update use the existing FULL accounted writer; no unconditional startup migration allocates their pages. Admitted permanent capacity triggers (`JOURNAL_CONFLICT_GUARDS`, `packages/ui-server/src/db/journal-database.ts`) protect these tables on every open connection, including one opened before their admission. Backups preserve and validate a complete canonical trigger set, accept earlier images without the set, and refuse partial or altered sets. Capacity failure keeps the previous history readable, records the ordinary journal-capacity result on the uncertain observation, and retries admission automatically after ordinary expiry frees room.
 
 A governed admission that needs no data tree hands its unused startup view to
 a bounded background release owner. The durable native lease remains the same
 through handoff and deletion, so startup recovery still finds an interrupted
-release. Two active qualifying views (`STARTUP_QUALIFICATION_BACKLOG`, `packages/ui-server/src/brain/native-startup-releases.ts:6`) and two reserved/pending releases (`STARTUP_RELEASE_BACKLOG`, `packages/ui-server/src/brain/native-startup-releases.ts:4`) mean at most **four healthy ordinary admission/unused checkpoints** are pinned at once. Deliberately retained strict/data-tree/private-index consumers keep their existing independently admitted lifetimes; they are not unused cleanup backlog. Qualification admission waits before acquiring a writer gate or creating its checkpoint. Every created startup checkpoint has exactly one owner: its qualifying admission, its retaining consumer, or the retried release owner. Failed admissions retain ownership through their own cleanup attempt; a failed deletion transfers immediately to the retry owner.
+release. Two active qualifying views (`STARTUP_QUALIFICATION_BACKLOG`, `packages/ui-server/src/brain/native-startup-releases.ts`) and two reserved/pending releases (`STARTUP_RELEASE_BACKLOG`, `packages/ui-server/src/brain/native-startup-releases.ts`) mean at most **four healthy ordinary admission/unused checkpoints** are pinned at once. Deliberately retained strict/data-tree/private-index consumers keep their existing independently admitted lifetimes; they are not unused cleanup backlog. Qualification admission waits before acquiring a writer gate or creating its checkpoint. Every created startup checkpoint has exactly one owner: its qualifying admission, its retaining consumer, or the retried release owner. Failed admissions retain ownership through their own cleanup attempt; a failed deletion transfers immediately to the retry owner.
 
 Only the final governed branch with no data tree selects an admission release slot, after boundary, profile, provider masks and peer folder plans resolve. Empty provider path sets mask nothing; strict fallback and data-tree consumers take no admission release slot. If release capacity is full, the qualifying admission keeps its bounded view but releases its writer gate before waiting. It reacquires the gate, rechecks the current policy and compares the returned folder plan with the sandbox's plan. If a peer added a folder, admission refuses for a fresh retry before policy recording or worker launch. The checkpoint-refresh path makes the same comparison. No qualification-slot or release-slot wait holds a writer gate or shared hold. Strict and private-index consumers delete their own views at `end()`, as do failed admissions and replaced refresh views. These excluded cleanups never reserve or wait for an ordinary release slot. Only a failed deletion transfers, synchronously and without blocking `end()`, to the retried owner. That owner's excluded retry attempts have their own two-attempt execution bound and do not wait behind ordinary release slots. Failed excluded views remain charged by their existing native leases until deletion confirms; they are outside the four healthy ordinary-view bound. Admission observes cancellation without abandoning a created view. Observations request capacity first and
 join a release in `observe_reserve` only after a positive native capacity refusal;
@@ -1990,8 +1990,8 @@ keep their existing checkpoint lifetime.
 > existing index workflow.
 
 **Why.** Every governed turn queues an automatic index refresh after it
-(`host.governedTurns?.refresh(host.workerLock)`,
-`packages/ui-server/src/ws/session-run/teardown.ts:74`). The refresh usually finishes
+(`host.governedTurns?.refresh(host.workerLock`,
+`packages/ui-server/src/ws/session-run/teardown.ts`). The refresh usually finishes
 while the next turn runs, so that turn's finish observation found a rewritten
 `brain.db` and copied a whole new version of it into retained objects, inside
 the observation's worker hold. #2831 measured 36 versions of a ~120 MB index in
@@ -2004,7 +2004,7 @@ from Markdown, and restoring an old copy over a newer one only makes it stale.
 below), and a `.brain-index/.maintenance-<uuid>` publication copy,
 by journal-relative path in the brain root's own capture, named from the shared
 index location constants (`export function journalMetadataOnlyPath`,
-`packages/ui-server/src/brain/native-journal-policy.ts:39-40`). Another name
+`packages/ui-server/src/brain/native-journal-policy.ts`). Another name
 inside `.brain-index/`, another root's `.brain-index/` (a workspace or a
 managed worktree) and a similarly named file elsewhere stay ordinary content
 with retained bytes.
@@ -2012,11 +2012,11 @@ with retained bytes.
 **What the journal records.** Observation and before-version capture classify
 these versions as metadata-only and never open them for retention
 (`const retained = (entry`,
-`packages/ui-server/src/brain/native-journal-capture.ts:88-89`). A version keeps
+`packages/ui-server/src/brain/native-journal-capture.ts`). A version keeps
 kind, mode, size and its ignored flag, carries `metadataOnly: true` and records
 its opaque change stamp, with no content hash and no symlink target. Two
 versions of equal size are told apart by that stamp, as ignored ones are
-(`const identity`, `packages/ui-server/src/brain/turn-journal.ts:180-183`),
+(`const identity`, `packages/ui-server/src/brain/turn-journal.ts`),
 so every observed refresh remains a recorded change. A metadata-only version is an intentional
 observation state: it adds no `missing` entry and does not make the turn
 partial. Removal coverage never treats the family as eligible, and history
@@ -2028,16 +2028,16 @@ stays now counts its largest size once too, rather than each version.
 **History.** History presents every index-family version as metadata-only
 however it was recorded, so a version an earlier release retained is no
 longer read
-(`const presented`, `packages/ui-server/src/brain/turn-journal.ts:167-178`).
+(`const presented`, `packages/ui-server/src/brain/turn-journal.ts`).
 The reader groups these entries as the search index, recorded by size and
 timestamps only, with no review action. Preview reports `metadata_only` and
 download has nothing to serve. History revert and Undo read that same
 presentation and exclude the family as `metadata_only`, so a version retained
 by an earlier release is not restored either
-(`reason = "metadata_only"`, `packages/ui-server/src/brain/turn-revert.ts:110`).
+(`reason = "metadata_only"`, `packages/ui-server/src/brain/turn-revert.ts`).
 The operation's ordinary index refresh rebuilds it, so that exclusion alone
 does not make the operation partial
-(`const partial`, `packages/ui-server/src/brain/turn-revert.ts:473-478`). The bytes
+(`const partial`, `packages/ui-server/src/brain/turn-revert.ts`). The bytes
 earlier releases retained for these versions are purged at the journal's next
 open (#2903, below).
 
@@ -2077,7 +2077,7 @@ keeps beside the index; it carries no authoritative content either.
 the sidecars SQLite may create beside it, and the journal's family is
 `INDEX_FAMILY` plus that list under `.brain-index/`
 (`export const INDEX_FAMILY_PATHS`,
-`packages/ui-server/src/brain/native-journal-policy.ts:14-17`). Observation,
+`packages/ui-server/src/brain/native-journal-policy.ts`). Observation,
 before-version capture, removal coverage, history, preview, download and
 revert therefore treat it exactly as the index. A similarly named file,
 `.brain-index/brain.db.embedding-lock.db.bak` or `notes/brain.db.embedding-lock.db`,
@@ -2085,11 +2085,11 @@ keeps its bytes.
 
 **The purge.** It runs once, on the journal's write worker, when the journal
 opens, after interrupted turns have been ended
-(`while (await ledger.call`, `packages/ui-server/src/brain/turn-journal.ts:520`),
+(`while (await ledger.call`, `packages/ui-server/src/brain/turn-journal.ts`),
 in at most two accounted commits whose progress is recorded in
 `turn_journal_allocation.index_purge`
 (`purgeIndexVersions(): IndexPurgeResult`,
-`packages/ui-server/src/brain/journal-store.ts:315-367`):
+`packages/ui-server/src/brain/journal-store.ts`):
 
 1. Every recorded index-family version, in history and in revert records, is
    rewritten to the metadata-only form a new one has: kind, mode, size and the
@@ -2158,7 +2158,7 @@ loses nothing. Publication still refuses a wal-index that is a link or a
 directory. Every write to the index changes the database or its WAL, and
 those two keep the full stale-input refusal, so a concurrent writer is still
 refused (`const WAL_INDEX`,
-`packages/ui-sdk/src/server/worker-native-output.ts:465-486`). A refusal of a
+`packages/ui-sdk/src/server/worker-native-output.ts`). A refusal of a
 changed stage file before or during its copy now names the inspected and the
 found stamp, so a recurrence identifies what changed.
 
@@ -2187,7 +2187,7 @@ migrations before accounting can admit them.
 **Admission before storage.** The upgrade runs on the journal write worker,
 through the same `BEGIN IMMEDIATE`, `synchronous=FULL` accounting as its data
 writes (`function ensureIndex`,
-`packages/ui-server/src/brain/journal-accounting.ts:313-353`). Under that lock,
+`packages/ui-server/src/brain/journal-accounting.ts`). Under that lock,
 it reserves a conservative allowance for index records, b-tree fill/interior
 pages and schema/pointer-map overhead, plus the WAL capacity over the enlarged
 file and all existing WAL debt, objects and reservations. It assumes no reuse
@@ -2217,7 +2217,7 @@ attempts it without making recovery depend on success. Ordinary collection
 tries before deleting, runs the existing integrity-checked path if it was
 refused, and retries after the freed object bytes make room
 (`collectObjects(): void`,
-`packages/ui-server/src/brain/journal-store.ts:288-293`). Freeing rows alone
+`packages/ui-server/src/brain/journal-store.ts`). Freeing rows alone
 does not credit persistent pages: they remain charged until reclamation is
 observed. Every pin and reservation keeps its object throughout success,
 refusal, failure and restart, and foreign keys remain enabled on every ordinary
@@ -2253,14 +2253,14 @@ recorded.
 **One identity inspector per manager.** The manager starts one
 `python3 -I -S` interpreter and sends it each inspection as one JSON line
 (`export function createNativeIdentityInspector`,
-`packages/ui-sdk/src/server/native-identity-inspector.ts:79-254`). The root
+`packages/ui-sdk/src/server/native-identity-inspector.ts`). The root
 and loop-device programs are byte-identical to the ones each fresh launch ran,
 which a test pins by hash. The interpreter compiles them once and runs one in
 fresh globals per request, with the path as its only argument, and answers
 with the program's output, its exit status and the traceback a fresh launch
 printed, without the loop's own frame. The manager turns a failure into the
 same refusal a failed launch produced (`async function inspection`,
-`packages/ui-sdk/src/server/native-brain-manager.ts:511-524`). Every
+`packages/ui-sdk/src/server/native-brain-manager.ts`). Every
 `qualify` and `verifyOwned` still inspects the live path on every operation;
 nothing is cached between requests. An interrupted, timed-out, oversized or
 malformed exchange, or one with an interpreter that died, kills the
@@ -2297,7 +2297,7 @@ brain and every managed worktree, has its own owner, and each owner keeps at
 most `NATIVE_RELEASE_BACKLOG`, two, previous checkpoints retained, whether
 queued or failed. An observation makes room before it takes its own
 checkpoint (`async function reserveRelease`,
-`packages/ui-server/src/brain/native-journal-observer.ts:605-615`): it waits
+`packages/ui-server/src/brain/native-journal-observer.ts`): it waits
 inside the hold for the oldest queued release, or, when failed releases fill
 the bound, retries the oldest one inside the hold, as every release ran
 before. If that retry fails, the observation is refused before it takes a
@@ -2305,7 +2305,7 @@ checkpoint, so the bound is never exceeded. Each retained checkpoint is charged 
 it holds that the live root no longer has: the bytes of every file version
 replaced or removed since it was taken
 (`releases(): NativeJournalReleaseAccounting`,
-`packages/ui-server/src/brain/native-journal-observer.ts:990-993`).
+`packages/ui-server/src/brain/native-journal-observer.ts`).
 Directory and other metadata extents are not counted. The store's free space,
 which the `free_space_floor` scope limit reads, counts the actual extents until
 each release completes. Shutdown waits for every queued release, retries
@@ -2459,7 +2459,7 @@ The brain's git history stays the durable record of its content.
 **Source of truth:**
 
 - **Per-response usage events.** Claude reports `CompletedResponseUsage`
-  (`export class CompletedResponseUsage`, `packages/ui-backend-claude/src/usage.ts:11`)
+  (`export class CompletedResponseUsage`, `packages/ui-backend-claude/src/usage.ts`)
   at `message_stop`. Pi reports usage at `message_end`.
 - **General completed usage** is now reported for ordinary turns; autonomous
   Queue accounting keeps its separate sidechannel. The host stamps the
@@ -2467,7 +2467,7 @@ The brain's git history stays the durable record of its content.
 - **The Activity recorder and its rollups** price those events under the
   [cost-tracking rules](cost-tracking.md). An unknown price is never counted as
   zero. The session total that counts unknown as zero
-  (`msg.costUsd ?? 0`, `packages/ui-server/src/ws/session-catalog.ts:529`)
+  (`msg.costUsd ?? 0`, `packages/ui-server/src/ws/session-catalog.ts`)
   must not feed any budget.
 
 **Enforcement:**
@@ -2475,12 +2475,12 @@ The brain's git history stays the durable record of its content.
 - **At admission.** A turn is refused before launch, with the class
   `budget_exceeded`, when its session or day is already at a block limit. The
   check uses the same shape as the Queue's `admit`
-  (`function admit`, `packages/ui-server/src/inbox/budget.ts:199`).
+  (`function admit`, `packages/ui-server/src/inbox/budget.ts`).
 - **During the turn.** The server aborts the turn when a usage event crosses a
   block limit.
 - **In Claude, as a backstop.** `maxBudgetUsd` is passed as well. The SDK maps
   it to `error_max_budget_usd` (`case "error_max_budget_usd"`,
-  `stream-adapter.ts:464`).
+  `stream-adapter.ts`).
 - **Unpriced models.** The unknown portion has no invented USD price. A
   known priced lower bound may still reach a USD stop; otherwise token
   fallback is the enforceable alternative. Unknown is never treated as zero,
@@ -2506,7 +2506,7 @@ the Gemini Files lifecycle a local video needs, whose upload, poll and delete
 attempts are recorded at zero cost because the Files API is free.
 Each upstream attempt is recorded once, with the units the provider reported,
 and counts toward the turn, conversation and UTC-day scopes
-(`observeProvider`, `packages/ui-server/src/brain/turn-budgets.ts:514-562`).
+(`observeProvider`, `packages/ui-server/src/brain/turn-budgets.ts`).
 The receipt's coverage names the relayed providers. Pricing follows the
 [cost-tracking rules](cost-tracking.md#relayed-cli-provider-requests-1673):
 unpriced tokens count toward the token stops, and missing usage is unknown and
@@ -2514,7 +2514,7 @@ never blocks by itself. An attempt is recorded as unknown spend just before it
 leaves and completed when it settles, so a crash leaves it disclosed. Before
 each request, and again just before dispatch, the relay asks whether any scope
 is blocked and refuses with `budget_exceeded` if one is
-(`providerAdmission`, `packages/ui-server/src/brain/turn-budgets.ts:850-859`).
+(`providerAdmission`, `packages/ui-server/src/brain/turn-budgets.ts`).
 A request that crosses a block does not stop the turn by itself, under the
 ruling: each further relayed request is refused, and the agent's next
 completed response, which sees the same scopes, stops the turn as any usage
@@ -2567,7 +2567,7 @@ rows remain historical inputs with explicit legacy attribution. Completed
 responses contribute once to their server-observed UTC day; legacy history
 uses its recorded start day. A terminal rollup never adds the live ledger a
 second time. The concrete ledger is (`createTurnBudgets`,
-`packages/ui-server/src/brain/turn-budgets.ts:660-882`).
+`packages/ui-server/src/brain/turn-budgets.ts`).
 Known priced lower bounds survive an unpriced model joining;
 unknown usage alone never blocks. A token fallback remains enforceable.
 
@@ -2676,7 +2676,7 @@ limits from the same policy inputs and states independent hard limits.
 
 **What exists.** The audit trail is the Activity span record: tool name, the
 full input up to its cap, output and approval decisions
-(`"tool_input"`, `packages/ui-server/src/activity/recorder.ts:368`).
+(`"tool_input"`, `packages/ui-server/src/activity/recorder.ts`).
 
 **What changes:**
 
@@ -2696,7 +2696,7 @@ so nothing in them can be recorded or limited.
 **The design.** A `governed` or `strict` worker gets `--unshare-net` and a
 server-owned egress proxy, bind-mounted as a Unix socket in the same way as
 the inference relay. The relay's `observe` hook already exists but is not
-connected (`observe?(event`, `packages/ui-sdk/src/server/inference-relay.ts:66`).
+connected (`observe?(event`, `packages/ui-sdk/src/server/inference-relay.ts`).
 Inside the worker, a small loopback listener forwards to the socket, and
 `HTTPS_PROXY`, `HTTP_PROXY` and `ALL_PROXY` point at it.
 
@@ -2738,7 +2738,7 @@ unrecorded.
 embedding provider and headless Chromium all pass through the proxy in a real
 governed worker. SSH uses a first-party CONNECT helper that the worker
 bootstrap sets as Git's `ProxyCommand` (`sshProxy`,
-`packages/ui-sdk/src/server/egress-worker-entry.ts:41-53`). Pi inference
+`packages/ui-sdk/src/server/egress-worker-entry.ts`). Pi inference
 through the relay passes as of 2026-10-23. The socket walk passes now that all of
 `/var` is masked: before that, a host socket under `/var/snap` accepted a
 connection. The results are in
@@ -2752,12 +2752,12 @@ by default, but only on a host with managed native storage
 The relay needs the startup view that the native manager acquired with its
 stage operations; a turn admitted without one keeps its current network
 (`isManagedWorkerStartupView`,
-`packages/ui-sdk/src/server/worker-startup-view.ts:50-54`). Worker-host status
+`packages/ui-sdk/src/server/worker-startup-view.ts`). Worker-host status
 reports which applies as `governed.egress`. Making the relay work without
 managed storage is follow-up work. Each connection is recorded as a governance event, and a recording
 failure ends the turn. Without a governance recorder the policy still applies
 and only the records are absent (`prepareTurnEgress`,
-`packages/ui-server/src/brain/turn-egress.ts:220-725`). The note says egress is
+`packages/ui-server/src/brain/turn-egress.ts`). The note says egress is
 recorded only when the backend actually routed the worker through the proxy.
 API-key Claude profiles (2026-10-22) and pi turns (2026-10-23) are routed
 too. A pi turn whose credential the relay cannot carry is refused rather than
@@ -2770,7 +2770,7 @@ a filesystem socket that is visible through the read-only host root: a Docker
 socket, a session bus, an SSH agent or a host proxy. Each of those is an
 unrecorded way out, and some reach privileged host effects. The launcher
 already masks `.git` in restricted workers for exactly this reason
-(`function maskedGit`, `packages/ui-sdk/src/server/worker-launcher.ts:434`).
+(`function maskedGit`, `packages/ui-sdk/src/server/worker-launcher.ts`).
 
 `governed` and `strict` workers therefore mask the host's runtime and state
 directories with empty read-only tmpfs mounts. Maintenance workers share the
@@ -2788,7 +2788,7 @@ The worker's private `/tmp` and the other host masks remain in place.
 
 After the masks, the launcher re-binds only the explicit runtime inputs the
 worker needs, read-only, with the same resolution the restricted envelope uses
-(`export function restrictedReadPaths`, `packages/ui-sdk/src/server/worker-launcher.ts:3575`):
+(`export function restrictedReadPaths`, `packages/ui-sdk/src/server/worker-launcher.ts`):
 
 - the Bun executable;
 - the backend entry's package, its `node_modules` chains and linked workspace
@@ -2812,7 +2812,7 @@ such ancestor with empty tmpfs instead; it never binds that ancestor's real
 contents. Search permission uses the helper's primary shared group class when
 that group owns the directory, including when only the other class has execute
 permission. Existing canonical aliases and nested masks fold into that cover
-(`maintenanceMounts`, `packages/ui-sdk/src/server/worker-launcher.ts:624-705`).
+(`maintenanceMounts`, `packages/ui-sdk/src/server/worker-launcher.ts`).
 
 This supports disjoint private-state layouts, including a nested operational
 database below a server-owned `0700` parent. New ancestor coverage that would
@@ -2838,16 +2838,16 @@ owner prepares each concrete command; the synchronous launcher consumes its
 private plan once, bound to the stage/checkpoint, keeper identity, command and
 stage generation. Stale, foreign, closed or unprepared protected inputs refuse
 before payload (`prepareNativeMaintenanceMasks`,
-`packages/ui-sdk/src/server/worker-native-output.ts:235-267`),
+`packages/ui-sdk/src/server/worker-native-output.ts`),
 (`consumeNativeMaintenanceMasks`,
-`packages/ui-sdk/src/server/worker-native-output.ts:290-305`).
+`packages/ui-sdk/src/server/worker-native-output.ts`).
 
 Configured-helper credential-free maintenance uses the same verified launcher
 as agent workers. It retains one execution view and binds the owned stage drain
 before setup can spawn a worker, so setup failure also preserves unresolved
 cleanup authority. Credentialed and no-helper maintenance keep their existing
 paths (`launchMaintenanceWorker`,
-`packages/ui-sdk/src/server/maintenance-worker.ts:406-526`).
+`packages/ui-sdk/src/server/maintenance-worker.ts`).
 
 The frozen Git adapter is concrete first-party input. Its bounded installer
 places only its fixed files in an initially absent private control directory
@@ -2855,7 +2855,7 @@ inside the existing attested stage. Each consumer sees the fixed Git target
 read-only; its writable stage alias is concealed and the control directory is
 excluded even from default-scope publication. This changes no source modes,
 manager reader authority or helper protocol (`prepareMaintenanceGitInput`,
-`packages/ui-sdk/src/server/maintenance-worker.ts:173-216`). Required lower Git
+`packages/ui-sdk/src/server/maintenance-worker.ts`). Required lower Git
 metadata must still support the actual consumer operations; safe.directory is
 an exact host-selected-root check, not permission to write an unmapped inode.
 For the three fixed Git mask targets, originally absent directories are created
@@ -2865,7 +2865,7 @@ publication also checks live absence and excludes only those exact validated
 empty directories. Protected descendants and unregistered changes still refuse.
 Partial installation poisons the disposable stage; cleanup retains the existing
 owned drain (`validateGitScaffolds`,
-`packages/ui-sdk/src/server/worker-native-output.ts:769-792`).
+`packages/ui-sdk/src/server/worker-native-output.ts`).
 
 ### Owned runtime placement beneath `/tmp` — 2026-10-14
 
@@ -2888,9 +2888,9 @@ and subdirectories through retained aliases. It does not restore unrelated
 host-temp siblings or make runtime bytes writable.
 
 The concrete checks and mounts are in (`validateRuntimePlacement`,
-`packages/ui-sdk/src/server/worker-launcher.ts:1410-1421`),
-(`temporaryRuntimeMounts`, `packages/ui-sdk/src/server/worker-launcher.ts:1422-1475`)
-and (`runtimeMaskOverlays`, `packages/ui-sdk/src/server/worker-launcher.ts:1478-1507`).
+`packages/ui-sdk/src/server/worker-launcher.ts`),
+(`temporaryRuntimeMounts`, `packages/ui-sdk/src/server/worker-launcher.ts`)
+and (`runtimeMaskOverlays`, `packages/ui-sdk/src/server/worker-launcher.ts`).
 Alias restoration recognizes names already supplied by a read-only bind or an
 explicit system-view symlink. It does not mount a canonical executable over an
 existing alias such as `/bin/sh`; missing owned temporary paths still receive
@@ -3015,13 +3015,13 @@ coordinator. The server checks the handle's mount ID against the worker's own
 mount table: it must be the top mount at the brain path. It then runs the
 unchanged comparison of brain, pins, empty masks and the private index
 relative to the handle (`function requireWorkerBrainMount`,
-`packages/ui-sdk/src/server/worker-protection.ts:662-673`;
+`packages/ui-sdk/src/server/worker-protection.ts`;
 `export function verifyWorkerFolderMounts`,
-`packages/ui-sdk/src/server/worker-protection.ts:677-743`).
+`packages/ui-sdk/src/server/worker-protection.ts`).
 The server returns the handle before release, and the coordinator refuses to
 release the start gate, or open a second view, while one is held
 (`if operation == 'release':`,
-`packages/ui-sdk/src/server/worker-identity-program.ts:206-226`).
+`packages/ui-sdk/src/server/worker-identity-program.ts`).
 
 The view grants observation of exactly what the gated worker sees at its own
 brain path, and nothing the server cannot already read: the live brain, the
@@ -3045,7 +3045,7 @@ A peer whose plan only lacks a root is waited for, up to
 are planned only once a turn has translated it under the current policy hash,
 so writers admitted before that translation predate them, and every later
 writer inherits them from the held plan
-(`waitForPeerFolderPlans`, `packages/ui-server/src/brain/writer-gate.ts:630-645`).
+(`waitForPeerFolderPlans`, `packages/ui-server/src/brain/writer-gate.ts`).
 The translation is recorded in the UI database, so after the first one under a
 policy hash, writers in every process, the cron runner's and a restarted
 server's included, plan its folders without waiting (#2836).
@@ -3160,12 +3160,12 @@ every turn without a proven recipient:
   build costs 28-36 s on 2,000 notes, so hosted admission keeps one complete
   build as a base and reuses it while it provably equals a clean build of the
   turn's final startup view (`createPrivateIndexCache`,
-  `packages/ui-server/src/brain/private-index-cache.ts:489-951`):
+  `packages/ui-server/src/brain/private-index-cache.ts`):
   - *Identity.* A base is keyed by the brain's canonical path, the policy
     hash, the masked folders, the proven recipient, the operational mask
     paths, the build's argv, the runtime version and the change stamps of any
     absolute file the argv names (`privateIndexCacheKey`,
-    `packages/ui-server/src/brain/private-index-cache.ts:115-129`). Any change
+    `packages/ui-server/src/brain/private-index-cache.ts`). Any change
     to one is another base. The default command is the brain's own CLI, which
     the delta covers.
   - *Freshness.* A base retains the native checkpoint it was built from. The
@@ -3186,7 +3186,7 @@ every turn without a proven recipient:
     else (a file changed, removed, moved into a masked folder, given a second
     name, or any other new file) takes a clean build
     (`classifyPrivateIndexChanges`,
-    `packages/ui-server/src/brain/private-index-cache.ts:264-342`). Nothing
+    `packages/ui-server/src/brain/private-index-cache.ts`). Nothing
     is ever deleted from a base: a deleted row's bytes survive in SQLite free
     pages, FTS5 segments and the WAL, so text that leaves the masked view only
     ever leaves through a clean build. Physical non-disclosure is not claimed
@@ -3213,7 +3213,7 @@ every turn without a proven recipient:
     After each post-turn index refresh, every kept base is brought to a fresh
     checkpoint of the live brain, in its key's chain, so a turn admitted
     meanwhile waits for it and then reuses it (`advanceBase`,
-    `packages/ui-server/src/brain/private-index-cache.ts:802-891`). It
+    `packages/ui-server/src/brain/private-index-cache.ts`). It
     reconciles exactly as admission does, with the same classifier and stamp
     check: an unchanged view rebinds the base; new notes are added by the
     incremental index in a staging directory beside the bases, which must
@@ -3338,7 +3338,7 @@ every turn without a proven recipient:
     auto-memory folder (`memory/`, shared by every session of the brain) and,
     when resuming, that session's own transcript
     (`settings.push`,
-    `packages/ui-backend-claude/src/worker-state.ts:190-195`). Other
+    `packages/ui-backend-claude/src/worker-state.ts`). Other
     sessions' transcripts are never copied; only their names are read, so a
     worker cannot export into them. The settings files copied with them
     (`settings.json`, `.claude.json` and, without host inference,
@@ -3347,7 +3347,7 @@ every turn without a proven recipient:
     document's text there.
   - Pi resumes that session's own entries
     (`readPiSession`,
-    `packages/ui-backend-pi/src/worker-session.ts:75-81`), together with
+    `packages/ui-backend-pi/src/worker-session.ts`), together with
     that session's fixed system-prompt append. Its stored native file
     observations are content hashes, not text. Pi has no memory folder; its
     worker receives only `settings.json` (with `auth.json` and `models.json`
@@ -3372,7 +3372,7 @@ every turn without a proven recipient:
   - **Auto-memory.** A denied Claude worker gets no saved project
     `memory/`, and no note it writes is saved, neither a new name nor a
     replacement of an existing one (`omitMemory`,
-    `packages/ui-backend-claude/src/worker-state.ts:285-285`). Its notes stay
+    `packages/ui-backend-claude/src/worker-state.ts`). Its notes stay
     in its tmpfs and are discarded with it, so no note can collide with a
     saved one and refuse the turn's transcript. The decision is taken from
     the host's actual masks (`sandbox.providerMasks.folders`), never from a
@@ -3382,10 +3382,10 @@ every turn without a proven recipient:
   - **Continuation.** A denied turn may continue a conversation only when
     the host's lineage proves every folder it masks was masked from every
     contributing turn (`lineages`,
-    `packages/ui-server/src/brain/governed-turn.ts:394-414`). The lineage is
+    `packages/ui-server/src/brain/governed-turn.ts`). The lineage is
     one row per conversation in the exposure record (`session_masked_lineage`,
     migration 064, `narrowMasked`,
-    `packages/ui-server/src/brain/provider-exposure.ts:80-87`). It starts
+    `packages/ui-server/src/brain/provider-exposure.ts`). It starts
     only for a genuinely fresh conversation whose first turn masked folders,
     or for a handoff from a conversation that has one, which starts from what
     its source kept masked. Every later admitted turn of it, on an allowed
@@ -3410,7 +3410,7 @@ every turn without a proven recipient:
   - **The handoff summary.** Drafting a handoff summary refuses when the
     policy has provider rules and the source chat's lineage does not cover
     every provider folder, before its history is read (`unprovenHistory`,
-    `packages/ui-server/src/ws/handoff.ts:311-314`). The run has no proven
+    `packages/ui-server/src/ws/handoff.ts`). The run has no proven
     recipient, so every provider folder is denied to it. A policy with a type
     selector always refuses: the type's folders follow the current taxonomy,
     which this check does not translate, and a remembered translation may be
@@ -3434,14 +3434,14 @@ every turn without a proven recipient:
   Source inspection finds these retained copies a masked document's text can
   reach:
   - `query_activity` (`runActivityQuery`,
-    `packages/ui-server/src/activity/query.ts:20-181`): run failure reasons
+    `packages/ui-server/src/activity/query.ts`): run failure reasons
     (`failureReason`, an error's message or a stderr tail), span outcome
     reasons and tool spans of a single run (`scope=run`), subagent transcript
     excerpts, notification intent titles (`scope=inbox`) and
     roadblock signatures (`scope=roadblocks`). `running` and `rollups`
     return labels and counts that may also name documents.
   - `inbox_list` and `inbox_get` (`inboxList`,
-    `packages/ui-server/src/inbox/bridge-tools.ts:78-99`): each item's stored
+    `packages/ui-server/src/inbox/bridge-tools.ts`): each item's stored
     payload, titles, details and option labels, and its thread.
 
   None of these fields records which documents its text came from. A run from
@@ -3460,9 +3460,9 @@ every turn without a proven recipient:
   #2741 option C).** #2698 left autonomous turns out. Their bridge still
   serves `inbox_list` and `inbox_get` when the exact roster allows them,
   scoped to the turn's origin thread (`inboxList: async`,
-  `packages/ui-server/src/inbox/bridge-tools.ts:78-99`), and the dispatcher
+  `packages/ui-server/src/inbox/bridge-tools.ts`), and the dispatcher
   embeds the thread's text in the first message (`async function context`,
-  `packages/ui-server/src/inbox/dispatcher.ts:163-185`). Source inspection
+  `packages/ui-server/src/inbox/dispatcher.ts`). Source inspection
   finds these retained thread inputs:
   - the triggering arrival's staged title, text and text attachments, read
     from `.brain-ui/inbox/<staging id>/` (`stagedArrival`), which a governed
@@ -3477,18 +3477,18 @@ every turn without a proven recipient:
   provenance shows every item and checkpoint of its origin thread compatible
   with those masks, checked once the masks are exact and before any thread
   text is read into the prompt (`admission = await admitOriginThread`,
-  `packages/ui-server/src/inbox/autonomous-turn.ts:380`). The dispatcher's
+  `packages/ui-server/src/inbox/autonomous-turn.ts`). The dispatcher's
   context is built afterwards, from the admission's arrival read and in the
   transaction that revalidates it, and both reads revalidate in their own
   transaction before building any payload (`function authorizeRead`,
-  `packages/ui-server/src/inbox/bridge-tools.ts:68-72`). Host code records
+  `packages/ui-server/src/inbox/bridge-tools.ts`). Host code records
   the evidence in `inbox_provenance`, in the transaction that writes the item
   or checkpoint, bound to a digest of its text (`export function
-  recordInboxProvenance`, `packages/ui-server/src/inbox/provenance.ts:93-117`).
+  recordInboxProvenance`, `packages/ui-server/src/inbox/provenance.ts`).
   Compatible evidence is exactly: a person's arrival through the
   authenticated share or queue route, outside any turn, also bound to a
   digest of the staged bytes intake read (`const evidence = author`,
-  `packages/ui-server/src/inbox/intake.ts:178`); text the server composed
+  `packages/ui-server/src/inbox/intake.ts`); text the server composed
   from no brain content or model output (schedule instructions, cleanup and
   lifecycle notices); text an autonomous run wrote (escalations, yields)
   whose admitted masks hid every folder now masked; and, since #2816, an
@@ -3496,7 +3496,7 @@ every turn without a proven recipient:
   bytes the same way, whose born-masked lineage hid every folder now masked.
   That record takes the lineage's folders from the host's own row for the
   adding turn (`function turnLineage`,
-  `packages/ui-server/src/inbox/provenance.ts:80-85`), which exists only
+  `packages/ui-server/src/inbox/provenance.ts`), which exists only
   while that turn was the last to start or narrow it, so it covers every
   turn of the conversation up to and including the one that wrote the text.
   The bridge names the turn it was built for; the model supplies only the
@@ -3509,7 +3509,7 @@ every turn without a proven recipient:
   run's budget reservation (`provider_admission`), which is where the run's
   own records take their hidden folders from
   (`export async function admitOriginThread`,
-  `packages/ui-server/src/inbox/provenance.ts:160-191`).
+  `packages/ui-server/src/inbox/provenance.ts`).
 
   Everything else is refused, never assumed compatible: a legacy item or
   checkpoint with no record, an arrival a conversation added through
@@ -3545,7 +3545,7 @@ strict checkpoint view (option B) and refusing every such selector (option A)
 were rejected.
 
 "Maps exactly" is defined as follows (`translateProviderTypes`,
-`packages/ui-server/src/brain/governance-policy.ts:226-255`):
+`packages/ui-server/src/brain/governance-policy.ts`):
 
 - **Paths.** `F/**` and `F/**/*` with a literal `F` map onto `F`; under
   Bun.Glob both match every file at any depth below `F`, hidden files
@@ -3565,7 +3565,7 @@ were rejected.
   stores that value whatever its path. The taxonomy alone therefore does not
   bound a type. Admission also reads the turn's immutable view, data only, for
   `.md` files outside the masked folders whose frontmatter declares the type
-  (`strayTypedDocuments`, `packages/ui-server/src/brain/provider-types.ts:214-286`).
+  (`strayTypedDocuments`, `packages/ui-server/src/brain/provider-types.ts`).
   It counts hidden and excluded folders, `node_modules` and uppercase `.MD`,
   and skips only `.git` and `.brain-index/`. A `.md` symbolic link counts as
   the file it resolves to, as the indexer reads it, unless that file is in a
@@ -3580,7 +3580,7 @@ The taxonomy is code in `brain.config.ts` and its modules, so the host does
 not load it. The brain's own CLI reports it (`brain config check --json`)
 from a credential-free strict worker on the startup view with the literal
 folders masked (`readProviderTaxonomy`,
-`packages/ui-server/src/brain/provider-types.ts:161-199`). That worker sees
+`packages/ui-server/src/brain/provider-types.ts`). That worker sees
 selected documents outside the literal folders, so it writes into a throwaway
 directory that is deleted before the private index is created. Its answer is
 parsed as untrusted data: a malformed or oversized answer refuses every type
@@ -3604,13 +3604,13 @@ that runs in it can rewrite that account. The load set is therefore not
 computed. It is enforced by what the worker can see: the brain path is an
 empty tmpfs with only the policy's protected paths bound back read-only
 (`WorkerProviderMasks.visible`; `if (masks.visible)`,
-`packages/ui-sdk/src/server/worker-protection.ts:406-438`). An import, a
+`packages/ui-sdk/src/server/worker-protection.ts`). An import, a
 local module, a `tsconfig.json` alias or a data file outside them is simply
 absent, so the configuration loads only from what no governed turn can
 change, or does not load, and its own error, which names the file, becomes
 every type's refusal. Two cases are judged on the host first, by name
 (`taxonomyProtection`,
-`packages/ui-server/src/brain/provider-types.ts:93-143`): a policy that
+`packages/ui-server/src/brain/provider-types.ts`): a policy that
 releases a tier B name the load reads (`brain.config.ts`,
 `brain.config.json`, `package.json`, `bun.lock`, `node_modules`), and a CLI
 that is a brain file outside the protected paths, such as the
@@ -3641,7 +3641,7 @@ cut. A protected name that does not exist is not mounted in a governed worker,
 so a turn can create it, and its end quarantines it; until then it is no proof
 of the owner, so the view is compared with the start manifest of every
 governed turn open or ended since admission began (`appearedInView`,
-`packages/ui-server/src/brain/governed-manifest.ts:220-241`). A brain path
+`packages/ui-server/src/brain/governed-manifest.ts`). A brain path
 whose canonical path differs (a link; a trailing slash is not a difference)
 refuses, because the worker's runtime read paths can restore the live brain
 under its real name, outside the empty brain path.
@@ -3680,7 +3680,7 @@ index refresh or a cron job, retains them and the next turn's peer check
 passes. Admission records that translation in the UI database, one row per
 canonical brain holding the exact policy hash and its folders, so it reaches
 the cron runner's process and survives a restart (#2836;
-`function recordedTypeFolders`, `packages/ui-server/src/brain/writer-gate.ts:234-246`).
+`function recordedTypeFolders`, `packages/ui-server/src/brain/writer-gate.ts`).
 The host never translates it itself: only admission does, under its worker
 boundary. A missing, unreadable or other-hash record plans no type folder, and
 a stale one only retains an extra folder. Admission still refuses a peer
@@ -3709,7 +3709,7 @@ which the private index is built from and a strict worker runs on, plus the
 live brain for a governed worker. It refuses through
 `ProviderPolicyRefusedError`, naming up to three outside names with the masked
 file each aliases and counting the rest (`providerHardlinks`,
-`packages/ui-server/src/brain/provider-hardlinks.ts:39-120`). It uses the same
+`packages/ui-server/src/brain/provider-hardlinks.ts`). It uses the same
 `providerMaskedFolders` set as the masks. In practice the leak is on the
 checkpoint: a governed turn already falls back to strict when a retained
 folder holds any multiply linked file (`checkTree`), and a Btrfs checkpoint
@@ -3755,7 +3755,7 @@ is the turn's recipient. The maintainer ruled three things on #2695:
    `BRAIN_UI_CLAUDE_OAUTH_ORIGINS` or `BRAIN_UI_PI_CREDENTIAL_ORIGINS` (they
    authorize a credential, not data), routers, and multi-vendor clouds such as
    Bedrock and Vertex unless an operator names them (`export function
-   providerRecipient`, `packages/ui-server/src/brain/provider-recipients.ts:98-106`).
+   providerRecipient`, `packages/ui-server/src/brain/provider-recipients.ts`).
 2. **History, option A.** A conversation's provider history keeps what its
    turns read, so the server records, per conversation, which recipient each
    turn showed which provider folders. A later turn whose recipient the
@@ -3775,11 +3775,11 @@ The backend supplies the origin before admission through the optional
 Claude from the profile's route, pi from the profile's declared model or a
 resumed session's last model over its `models.json` entry. Admission names the
 recipient only when it can record what the turn is shown (`const recipient =`,
-`packages/ui-server/src/brain/governed-turn.ts:348-351`). A turn whose startup
+`packages/ui-server/src/brain/governed-turn.ts`). A turn whose startup
 view is not on managed native storage, where the relay runs, is refused before
 this (#3314). The turn's relay is
 then held to that origin: it refuses to start toward any other
-(`if (options.recipientOrigin`, `packages/ui-sdk/src/server/inference-relay.ts:103-105`),
+(`if (options.recipientOrigin`, `packages/ui-sdk/src/server/inference-relay.ts`),
 pi refuses a changed endpoint before its credential is read, and a turn that
 has a recipient but no relay refuses to start. A model change inside a turn
 cannot leave the one relay socket the worker has.
@@ -3791,7 +3791,7 @@ when a peer renames that folder, so a denied folder inside another provider
 folder masks the outer folder whole: a policy allowing `me/**` but denying
 `me/letters/**` hides all of `me/` from that recipient, which loses data but
 leaks nothing (`export function providerDeniedFolders`,
-`packages/ui-server/src/brain/governance-policy.ts:283-297`). An unproven
+`packages/ui-server/src/brain/governance-policy.ts`). An unproven
 recipient is allowed nothing, which is the denied-turn set above. A turn
 allowed every folder gets no folder masks, `.git`, the real
 `.brain-index/` and the real `.brain-cache/` (#2725). Its `providerMasks` stays present with no folders and no
@@ -3811,7 +3811,7 @@ conversation is named after admission, so its rows carry the turn until the
 session id binds them. A turn conflicts with an earlier record when a folder
 it would mask overlaps a folder that record showed, and that folder was not
 itself hidden then (`export function exposureConflicts`,
-`packages/ui-server/src/brain/governance-policy.ts:341-359`). A handoff's first
+`packages/ui-server/src/brain/governance-policy.ts`). A handoff's first
 turn is judged against its source's records and copies them into the new
 conversation. The handoff summary is drafted on the source's autonomous
 route, which has no proven recipient, so a conversation with any record gets
@@ -3862,7 +3862,7 @@ list.
 
 **Where the switch happens.** Neither the worker nor the exec wrapper can make
 it. The exec wrapper runs inside the worker
-(`export function createWorkerSpawn`, `packages/ui-backend-claude/src/worker-spawn.ts:96`).
+(`export function createWorkerSpawn`, `packages/ui-backend-claude/src/worker-spawn.ts`).
 An unprivileged user namespace cannot change its outside uid, and bubblewrap
 cannot either. The uid therefore changes *before* `bwrap` starts, through a
 helper the host provides:
@@ -3874,11 +3874,11 @@ helper the host provides:
 
 - **brain-kit owns the launcher seam** (#1677). An optional host-supplied
   identity helper sits in front of `bwrap`. It follows the exec wrapper's
-  rules (`export const EXEC_WRAPPER_ENV`, `packages/ui-sdk/src/server/exec-wrapper.ts:42`):
+  rules (`export const EXEC_WRAPPER_ENV`, `packages/ui-sdk/src/server/exec-wrapper.ts`):
   an absolute path in argv position 0, and the worker as its own process
   group. `kill(2)` across uids returns `EPERM`, so every signal goes through
   the kill helper. The helper's protocol
-  (`<killer> <pgid> <TERM|KILL|INT>`, `packages/ui-sdk/src/server/exec-wrapper.ts:56`)
+  (`<killer> <pgid> <TERM|KILL|INT>`, `packages/ui-sdk/src/server/exec-wrapper.ts`)
   gains `STOP` and `CONT`. A scope cap without a delegated cgroup stops and
   resumes the worker through them (see "Scope caps"). Signalling the process
   group is not enough. `bwrap --new-session` puts the payload in a session and
@@ -3907,9 +3907,9 @@ helper the host provides:
 workspaces, turn temp, runtime state and the relay sockets through a common
 group, with setgid directories. Setgid sets only the group, though, and the kit
 creates its per-turn objects with private modes today. Runtime state
-(`export function createClaudeWorkerState`, `packages/ui-backend-claude/src/worker-state.ts:136`)
+(`export function createClaudeWorkerState`, `packages/ui-backend-claude/src/worker-state.ts`)
 and the inference relay
-(`export function startInferenceRelay`, `packages/ui-sdk/src/server/inference-relay.ts:95`)
+(`export function startInferenceRelay`, `packages/ui-sdk/src/server/inference-relay.ts`)
 both use `0700` directories and `0600` files or sockets. With a helper configured,
 the kit therefore creates these with explicit group ownership and group modes:
 
@@ -3922,7 +3922,7 @@ before mounting them: both belong to the server, helper mode uses its primary
 GID and exact `0750`/`0660` modes, and no-helper mode retains exact
 `0700`/`0600`. Missing endpoints, aliases, non-sockets, foreign ownership and
 wider modes refuse before payload execution
-(`function restrictedMounts`, `packages/ui-sdk/src/server/worker-launcher.ts:462-517`).
+(`function restrictedMounts`, `packages/ui-sdk/src/server/worker-launcher.ts`).
 This compatibility check does not change default autonomous admission or add
 another route.
 
@@ -3950,7 +3950,7 @@ rewrite. The collector imports no brain code, gains no network, and cannot
 select a new input root. The host binds its root receipt to the retained
 checkpoint and revalidates the original view, command and output identity
 before consuming it (`privateGitSources`,
-`packages/ui-server/src/brain/maintenance-git.ts:69-175`).
+`packages/ui-server/src/brain/maintenance-git.ts`).
 
 Attribute bytes round-trip UTF-8 exactly; aliases, unsupported types, unreadable
 inputs and bound/depth/entry overflow refuse instead of inventing absent
@@ -3959,7 +3959,7 @@ actual configuration query keeps the same host-resolved runtime and cleared
 worker environment; the existing adapter supplies the immutable hooks and
 attributes to later Git consumers. Credentialed and no-helper preparation keep
 their existing paths (`collectMaintenanceGitSources`,
-`packages/ui-server/src/brain/maintenance-git-source.ts:144-383`).
+`packages/ui-server/src/brain/maintenance-git-source.ts`).
 
 The attributes freeze writes the empty tree and every `.gitattributes` blob
 and tree in one launch of a fixed first-party program, without network and
@@ -3968,7 +3968,7 @@ prepares. Each launch
 re-prepares that adapter input, so freezing one object per launch multiplied a
 maintenance run's preparation several times over. The single launch's deadline
 is the sum of the per-object launches it replaced (`Work-tree attribute bytes come`,
-`packages/ui-server/src/brain/maintenance-git.ts:285-326`;
+`packages/ui-server/src/brain/maintenance-git.ts`;
 [#2622](https://github.com/schlessera/brain-kit/issues/2622)).
 
 **Server-owned strict output — 2026-10-22.** A strict worker can publish a
@@ -3987,7 +3987,7 @@ records the directory's path and the exact metadata it observed
 withholds; every other failure still refuses. The server then reads only
 those withheld directories, under its own identity, from the same retained
 checkpoint root (`collectOwnedGitAttributes`,
-`packages/ui-server/src/brain/maintenance-git-source.ts:467-603`):
+`packages/ui-server/src/brain/maintenance-git-source.ts`):
 
 - The root must be the checkpoint whose identity the worker receipt is bound
   to. Each withheld path is walked by descriptor, without following aliases
@@ -4060,11 +4060,11 @@ An ordinary group-shared directory was accessible, but the worker's private
 mount and namespace links through `/proc/<pid>` were denied. Changing the
 private directory to `0770` did not remove that process-access barrier. The
 current launcher opens mounts directly (`function openPrivateState`,
-`packages/ui-sdk/src/server/worker-launcher.ts:2410-2465`;
-`function* openPrivateTurnTempSteps`,
-`packages/ui-sdk/src/server/worker-launcher.ts:1226-1252`) before population and
+`packages/ui-sdk/src/server/worker-launcher.ts`;
+`function openPrivateTurnTempSteps`,
+`packages/ui-sdk/src/server/worker-launcher.ts`) before population and
 start-gate release (`function* launchAgentWorkerSteps`,
-`packages/ui-sdk/src/server/worker-launcher.ts:2553-2697`). Group modes and a uid
+`packages/ui-sdk/src/server/worker-launcher.ts`). Group modes and a uid
 switch alone therefore cannot implement the selected cross-uid lifecycle.
 
 **Authority and launch.** One trusted external supervisor owns each worker
@@ -4096,7 +4096,7 @@ Trusted control channels, transferred mount handles, launch authorization and
 helper privileges never reach the agent payload or its descendants. Descriptor
 transfer in the trusted broker must preserve the payload's existing descriptor
 filter (`// Close every non-protocol descriptor explicitly.`,
-`packages/ui-sdk/src/server/worker-entry.ts:66-68`). Shared brain/scratch/workspace
+`packages/ui-sdk/src/server/worker-entry.ts`). Shared brain/scratch/workspace
 ownership and the specified group modes remain required, but do not substitute
 for verified mount access or private-file recovery.
 
@@ -4228,9 +4228,9 @@ end-of-turn cleanup that the awaited close above could not confirm.
   never hold the process open.
 
 The owner is the reconciler
-(`export function createCleanupReconciler`, `packages/ui-sdk/src/server/cleanup-reconciler.ts:75-196`), and the turn
+(`export function createCleanupReconciler`, `packages/ui-sdk/src/server/cleanup-reconciler.ts`), and the turn
 hands its refusal over where it awaits the close
-(`const close = async`, `packages/ui-backend-claude/src/worker-spawn.ts:282-293`).
+(`const close = async`, `packages/ui-backend-claude/src/worker-spawn.ts`).
 Pi supervision and post-launch callback failures use the same owner. A failed
 SDK launch whose cleanup is unconfirmed exposes its original retryable close
 to the backend, which transfers it and the reservation to this reconciler
@@ -4253,11 +4253,11 @@ the path's existing cancellation or failure outcome.
 to pi cancellation before `prompt()`. The pool owns a late new or resumed
 acquisition until its awaited abort finishes, then disposes it and preserves
 the accepted cancellation (`cancelAcquiredSession`,
-`packages/ui-backend-pi/src/session-pool.ts:177-184`). After acquisition the
+`packages/ui-backend-pi/src/session-pool.ts`). After acquisition the
 runner awaits abort when cancellation prevents prompting. The signal handler
 may already have requested it, so the worker session shares one abort promise:
 `ended` revokes work but does not confirm teardown (`abort()`,
-`packages/ui-backend-pi/src/worker-session.ts:218-236`). Its inactive path
+`packages/ui-backend-pi/src/worker-session.ts`). Its inactive path
 awaits exit and protocol consumption, the awaited turn-temp close above, then
 stdio release even if exit or cleanup refuses. Failed cleanup keeps the
 reservation charged and remains retryable. Disposal and Stop signalling keep
@@ -4268,12 +4268,12 @@ rule to the loser of two concurrent resumes of one session. The pool decides
 busy or reuse, and claims a reused entry, before it waits. It then awaits the
 losing worker's shared inactive abort, disposes it and re-raises the original
 outcome (`releaseLosingSession`,
-`packages/ui-backend-pi/src/session-pool.ts:151-158`). A refused cleanup is
+`packages/ui-backend-pi/src/session-pool.ts`). A refused cleanup is
 logged as a warning and cannot replace the busy refusal; the reservation stays
 charged and the abort stays retryable. That inactive abort, like a prompted
 turn's teardown, still waits for stdio release after its turn-temp close, so the
 supervision hands a refused close to the reconciler only once that teardown ends
-(`const teardown`, `packages/ui-backend-pi/src/worker-launch.ts:343-350`). The
+(`const teardown`, `packages/ui-backend-pi/src/worker-launch.ts`). The
 reconciler's timed retry cannot make a second attempt inside it.
 
 ### Outward actions (G5)
@@ -4373,7 +4373,7 @@ outward host skips the card only while every classified call in progress is a
 visible read, or an approved outward action that names that host. A GitHub
 write names the GitHub API hosts, and a push or HTTP write names its target's
 host. Any unknown or opaque call in progress withholds the exception
-(`createOutwardCalls`, `packages/ui-server/src/brain/turn-egress.ts:180-214`).
+(`createOutwardCalls`, `packages/ui-server/src/brain/turn-egress.ts`).
 A background process left by an earlier call can still connect inside such a
 window; the proxy records it either way.
 
@@ -4387,7 +4387,7 @@ listen on other ports: `gmail.googleapis.com`, `graph.microsoft.com`,
 `smtp.sendgrid.net`, `api.mailgun.net`, `api.eu.mailgun.net`,
 `smtp.mailgun.org`, `smtp.eu.mailgun.org`, `api.postmarkapp.com`,
 `smtp.postmarkapp.com`, `api.resend.com` and `smtp.resend.com`
-(`MAIL_SUBMISSION_PORTS`, `packages/ui-server/src/brain/turn-egress.ts:76-92`).
+(`MAIL_SUBMISSION_PORTS`, `packages/ui-server/src/brain/turn-egress.ts`).
 Microsoft Graph and Exchange Online carry more than mail, so their reads by
 an opaque script also wait on the card. The coordinator chose this list for
 #1665; the maintainer may override it.
@@ -4417,7 +4417,7 @@ and a documented "no GitHub here" were both rejected. The rest of the ruling:
   approves a write, and autonomous turns have no write surface.
 - **The Network card stays.** An unclassified connection to an outward GitHub
   host keeps its `Network` approval card (`approveOutward`,
-  `packages/ui-server/src/brain/turn-egress.ts:1389-1401`); it is not refused
+  `packages/ui-server/src/brain/turn-egress.ts`); it is not refused
   outright. The hosted report behind #3791 was a compound shell command that
   ended in `curl` to `api.github.com`. The classifier reads such a command as
   opaque, so no visible-read exception covers it. Its `CONNECT` was held for
@@ -4432,7 +4432,7 @@ and a documented "no GitHub here" were both rejected. The rest of the ruling:
   card. If no client is connected when the card is raised, the card is held,
   logged as waiting for a reconnect, and sent to the next client that
   connects. Only the turn's own timeout bounds that wait
-  (`resendPendingInteractive`, `packages/ui-server/src/ws/resend.ts:13-16`).
+  (`resendPendingInteractive`, `packages/ui-server/src/ws/resend.ts`).
   No separate notification exists for a held card. A visible, classified
   read, such as `gh issue view` or a plain `curl` GET, still connects without
   a card under the exception above, but it reaches GitHub unauthenticated.
@@ -4441,7 +4441,7 @@ and a documented "no GitHub here" were both rejected. The rest of the ruling:
   WebFetch cannot act as the user on GitHub. When the tools answer
   `unavailable` or `policy_denied`, the model is to report what they said and
   stop rather than fall back (`githubToolsLine`,
-  `packages/ui-sdk/src/server/system-prompt.ts:323-329`). The line lives in the
+  `packages/ui-sdk/src/server/system-prompt.ts`). The line lives in the
   append each session retains once (the tools are in every interactive
   roster), not in the per-turn sandbox note, so it never moves between turns.
   A session retained before #3799 keeps its earlier append byte for byte.
@@ -4543,16 +4543,16 @@ outside the brain and the strict area root counts any such segment); a
 fetching or unclassified Bash call (only on a turn without the egress proxy
 since 2026-11-03, see below); and any MCP tool whose server is not
 brain-kit's own `brain` or `brain-ui`
-(`inputTaintSource`, `packages/ui-server/src/activity/ingestion-taint.ts:99-109`).
+(`inputTaintSource`, `packages/ui-server/src/activity/ingestion-taint.ts`).
 The fixed list of external-content MCP sources is therefore "every other MCP
 server", following the rule above that erring towards taint costs only tighter
 rules (maintainer ruling, 2026-10-22). Historically the first source was the
 session's one `taint` event; the collection supersession above now records
 every signal. A write that fails stops the turn rather than leaving its
 outward rules loose. Binding, duplicate checks and the write share a SQLite transaction
-(`recordFirstTaint`, `packages/ui-server/src/governance/session-taint.ts:32-38`).
+(`recordFirstTaint`, `packages/ui-server/src/governance/session-taint.ts`).
 The hosted server runs that transaction on its write worker
-(`insertGovernanceEvent`, `packages/ui-server/src/governance/events.ts:646-650`;
+(`insertGovernanceEvent`, `packages/ui-server/src/governance/events.ts`;
 [#2850](https://github.com/schlessera/brain-kit/issues/2850)). A taint counts
 for admission from the moment it is submitted, and a connection's first byte
 waits for its taint's commit.
@@ -4563,7 +4563,7 @@ applies, every classified outward action asks, its card says why, and its
 `outward_action` event carries `tainted: true`. Taint is read when a call is
 admitted; a call the model issued before an untrusted result arrived was not
 composed from it (`prepareOutwardPlan`,
-`packages/ui-sdk/src/server/outward-policy.ts:89-161`). Steering writes use the
+`packages/ui-sdk/src/server/outward-policy.ts`). Steering writes use the
 existing journal attribution below.
 
 Tainted egress is enforced only where the turn proxy runs: governed and strict
@@ -4577,7 +4577,7 @@ charges only after admission); otherwise it is refused and recorded as an
 `egress_denial` with reason `taint_allowlist` (an interactive turn asks first
 since 2026-11-03, see [below](#tainted-destinations-ask)). The taint list
 narrows and never widens: deny and `allowlist` mode still apply first (`prepareTurnEgress`,
-`packages/ui-server/src/brain/turn-egress.ts:220-725`). Hosts without managed
+`packages/ui-server/src/brain/turn-egress.ts`). Hosts without managed
 native storage have no proxy, so the Bash classifier remains their shell rule
 and nothing narrows their egress.
 
@@ -4594,10 +4594,10 @@ proxy already taints at the first admitted connection other than the
 inference relay, before its first byte, whatever program made it. That turn
 now records neither `fetching_command` nor `unclassified_command`: once the
 proxy is up, the host tells the turn's recorder
-(`recorder?.setEgressProxied();`, `packages/ui-server/src/ws/run-session.ts:747`),
+(`recorder?.setEgressProxied();`, `packages/ui-server/src/ws/session-run/backend-entry.ts`),
 and its shell calls skip the classifier
 (`const command = shellProxied ? null : commandTaintSource(tool, input);`,
-`packages/ui-server/src/activity/ingestion-taint.ts:101`). A `curl` on such a
+`packages/ui-server/src/activity/ingestion-taint.ts`). A `curl` on such a
 turn taints through the proxy's `egress_connection` record. Every non-shell
 source (web tools, other MCP servers, untrusted areas, marked files) still
 taints there. A turn without the proxy keeps the classifier unchanged
@@ -4622,18 +4622,18 @@ turn's connection passes deny, `allowlist` mode and the byte ceiling but
 matches neither `taint.egress.allow` nor a contacted host, the proxy asks
 through the turn's tool-permission card (`toolName: "Network"`, `kind:
 "command"`, never remembered as a tool grant) before refusing
-(`const narrowing`, `packages/ui-sdk/src/server/egress-proxy.ts:1123-1128`). The
+(`const narrowing`, `packages/ui-sdk/src/server/egress-proxy.ts`). The
 card names the destination, the session's first taint source and the
 consequence of allowing it
-(`taintedDestinationDescription`, `packages/ui-server/src/brain/turn-egress.ts:121-126`).
+(`taintedDestinationDescription`, `packages/ui-server/src/brain/turn-egress.ts`).
 Concurrent connections to the same host share one card. An allowed
 connection's admission adds its host to the turn's contacted hosts, and its
 charged `egress_connection` record carries the host into the session's later
 turns, so it is not asked for again; a different host still asks
-(`const approveTainted`, `packages/ui-server/src/brain/turn-egress.ts:698-715`).
+(`const approveTainted`, `packages/ui-server/src/brain/turn-egress.ts`).
 A decline refuses: the record stays an `egress_denial` with reason
 `taint_allowlist`, and the 403 carries a short reason the tool can print (`function describeRefusal`,
-`packages/ui-sdk/src/server/egress-proxy.ts:556-617`). Stopping the turn while the
+`packages/ui-sdk/src/server/egress-proxy.ts`). Stopping the turn while the
 card is pending cancels the connection, and a late allow admits nothing. Voice turns, which have no
 grant surface, and autonomous turns, which have no turn proxy, refuse without
 a card as before; deny and `allowlist` mode still refuse first. Maintainer
@@ -4650,9 +4650,9 @@ anything sent to a host the session already reached. The policy setting
 heuristics #3434 measured ([the plan](../plans/extraction-classifier.md)) on
 each call a tainted session makes, at the per-call admission every backend
 awaits with the call's full input (`wrap`,
-`packages/ui-server/src/brain/turn-extraction.ts:280-313`). The signals and
+`packages/ui-server/src/brain/turn-extraction.ts`). The signals and
 bands are pure (`classify`,
-`packages/ui-server/src/governance/extraction-classifier.ts:830-845`); their
+`packages/ui-server/src/governance/extraction-classifier.ts`); their
 session state (shingle hashes of the files read, the hosts the tainting
 content named, each site's earlier payloads) is in-memory host state, never
 recorded or sent to a provider. `block` refuses the call with the reason as
@@ -4662,7 +4662,7 @@ voice refuses instead. `allow` relaxes only the #3430 card, only for the hosts
 a readable call (a WebFetch, a visible curl/wget or `gh` read) names, and only
 while that call is in progress; an opaque or unattributable call in progress
 withholds it, because the proxy cannot tell which process opened a connection
-(`relaxes`, `packages/ui-server/src/brain/turn-extraction.ts:377-381`). Deny,
+(`relaxes`, `packages/ui-server/src/brain/turn-extraction.ts`). Deny,
 `allowlist` mode, the byte ceiling, the outward-host card and the outward
 action cards never consult it. A session this process did not observe from
 its first turn, or whose state outgrew its bounds, never allows. The setting
@@ -4678,16 +4678,16 @@ pagination cursors, which score in a band from 0.2 to below 0.35. With
 `taint.judge.mode: jev` (default `off`, effective only beside
 `classifier: heuristics`), an interactive turn puts a call in that band to Jev
 instead of showing its card (`let band: Band`,
-`packages/ui-server/src/brain/turn-extraction.ts:210-220`). Jev is
+`packages/ui-server/src/brain/turn-extraction.ts`). Jev is
 shown the outgoing request with its body cut at 2,000 characters, the wording
 of what tainted the session and the overlap score, never the conversation,
 the tainting content or a file the session read. The model is pinned to
 `jev-1.13.0`, the one #3434 measured, and an answer from any other model is no
 answer. `benign` admits the call and `extraction` refuses it only at or above
 the floor, 0.9 by default and configurable from 0.5 to 1 (`judgeBand`,
-`packages/ui-server/src/governance/extraction-judge.ts:98-100`). Every other
+`packages/ui-server/src/governance/extraction-judge.ts`). Every other
 outcome leaves the card (`createExtractionJudge`,
-`packages/ui-server/src/governance/extraction-judge.ts:165-234`). That covers
+`packages/ui-server/src/governance/extraction-judge.ts`). That covers
 `suspicious`, an answer below the floor, no answer, a timeout, the host
 client's open breaker and a missing key. The request is its own G2 data flow.
 TypeSafe is the recipient `typesafe` under the web providers' routing rule, so
@@ -4697,7 +4697,7 @@ charge, sends nothing either. Each request is recorded as a `typesafe`
 attempt with operation `extraction_judge` against the turn, its conversation
 and its UTC day, with the tokens TypeSafe reports. No rate is held for it, so
 its cost is unknown, never zero (`turnExtractionJudge`,
-`packages/ui-server/src/brain/turn-extraction-judge.ts:30-68`). Voice turns
+`packages/ui-server/src/brain/turn-extraction-judge.ts`). Voice turns
 never call it and keep refusing; autonomous turns have no turn proxy and so
 no classifier. Answers stay host state: a judged call reaches the conversation
 only as its card or its refusal, whose text is the heuristics' reason. The
@@ -4717,19 +4717,19 @@ with a status text and a body that name it: the deny list, `allowlist` mode,
 the byte ceiling, an unapproved outward host, or a tainted session's host
 outside its allow-list, with the session's first taint source and what the
 user can do (`function describeRefusal`,
-`packages/ui-sdk/src/server/egress-proxy.ts:556-617`; the source wording,
-`cause: () =>`, `packages/ui-server/src/brain/turn-egress.ts:1121-1124`). The status
+`packages/ui-sdk/src/server/egress-proxy.ts`; the source wording,
+`cause: () =>`, `packages/ui-server/src/brain/turn-egress.ts`). The status
 line carries the reason because `curl -v`, `git` and `egress-connect` print
 only that line for a refused CONNECT. The provider relay passes the proxy's
 reason through as the refusal body's `error.message` and an additive
 `error.reason`, using the `egress_denial` reason words plus
 `outward_not_approved` (`const refuse`,
-`packages/ui-sdk/src/server/provider-relay.ts:574-600`). The OpenAI image
+`packages/ui-sdk/src/server/provider-relay.ts`). The OpenAI image
 provider no longer appends its account hint to a relay refusal
-(`const relayRefusal`, `packages/module-images/src/providers/openai.ts:258-259`).
+(`const relayRefusal`, `packages/module-images/src/providers/openai.ts`).
 A cancelled connection keeps its bare 403. The system prompt's turn-lifecycle
 section names these causes and what the user can do (`A blocked connection
-says why`, `packages/ui-sdk/src/server/system-prompt.ts:168`). Since #3246,
+says why`, `packages/ui-sdk/src/server/system-prompt.ts`). Since #3246,
 a validated provider-relay request is never narrowed by taint, so a relay
 refusal never has the taint cause.
 
@@ -4741,11 +4741,11 @@ admitted file-tool read of it as untrusted input: a `Read`, `Edit`, `Grep`,
 reader, whose normalized brain-relative path is marked, or a search whose
 output names it, records `taint` with `source: "user_marked"` as the session's
 first source (`fileSource`,
-`packages/ui-server/src/activity/ingestion-taint.ts:85-90`). An untrusted area
+`packages/ui-server/src/activity/ingestion-taint.ts`). An untrusted area
 still names its own source first, and an absolute path outside the brain's
 host path is not matched against marks. A mark is looked up when the call
 completes; a lookup that fails counts as marked
-(`const marked: MarkedLookup`, `packages/ui-server/src/activity/recorder.ts:248-254`).
+(`const marked: MarkedLookup`, `packages/ui-server/src/activity/recorder.ts`).
 Shell reads are covered only by the Bash rules above, which do not apply on a
 turn behind the egress proxy (the known gap above); reads are never
 blocked, and a session that read the file before it was marked is not
@@ -4753,10 +4753,10 @@ tainted retroactively.
 
 The marks are host records in the UI database, never `brain.db` or
 frontmatter, so they survive a restart and `brain index --force`
-(`untrustedMarkOperations`, `packages/ui-server/src/files/untrusted-marks.ts:51-63`).
+(`untrustedMarkOperations`, `packages/ui-server/src/files/untrusted-marks.ts`).
 The maintainer settled five rules on 2026-10-23, and the host enforces each of
 them on direct requests (`mountUntrustedMarks`,
-`packages/ui-server/src/routes/files.ts:317-383`):
+`packages/ui-server/src/routes/files.ts`):
 
 - **Rename and move (B).** A mark is keyed by its brain-relative path. A file
   that moves or disappears keeps its old-path record, which is listed as
@@ -4767,7 +4767,7 @@ them on direct requests (`mountUntrustedMarks`,
   file may mark it; marking grants no further access. Only the owner may clear
   a mark, including a retained missing one. The owner is the human owner the
   storage and history routes already admit, an `owner` or `ambient` principal
-  (`isHumanOwner`, `packages/ui-server/src/routes/files.ts:145-147`); no
+  (`isHumanOwner`, `packages/ui-server/src/routes/files.ts`); no
   role is added. Clearing stops new sessions being tainted by that file and
   never removes a session's recorded taint.
 - **Visible scope (A).** Files views only: a toolbar control, viewer and tree
@@ -4789,10 +4789,10 @@ within its first second, before any tool ran, and WebFetch and the brain CLI's
 relayed providers were then refused any new host. A relayed turn now pins the
 runtime's traffic opt-out in its environment and its flag settings
 (`RELAYED_TURN_TRAFFIC_ENV`,
-`packages/ui-backend-claude/src/relayed-turn-traffic.ts:10-12`). It also skips
+`packages/ui-backend-claude/src/relayed-turn-traffic.ts`). It also skips
 WebFetch's domain check, so on the turn proxy the host's egress policy is the
 only check on a fetch (`RELAYED_TURN_SETTINGS`,
-`packages/ui-backend-claude/src/relayed-turn-traffic.ts:18`). The runtime then
+`packages/ui-backend-claude/src/relayed-turn-traffic.ts`). The runtime then
 sends only relayed inference, and WebSearch runs inside that inference. The
 taint rule is unchanged: any other worker connection still taints, including
 one a tool opens to the vendor's host. A relayed provider request (#1673) is
@@ -4800,7 +4800,7 @@ the turn's own egress and taints as before. #3246 superseded this the same day
 (below). The host's own opt-out does not
 count as the operator's, so title usage is still observed
 (`telemetryConfigured`,
-`packages/ui-backend-claude/src/relayed-turn-traffic.ts:26-30`).
+`packages/ui-backend-claude/src/relayed-turn-traffic.ts`).
 
 **Provider-relay requests neither taint nor narrow — 2026-11-02
 ([#3246](https://github.com/schlessera/brain-kit/issues/3246)).** The brain
@@ -4819,11 +4819,11 @@ authorization, the byte ceilings, budget admission, cancellation and
 accounting. It keeps its own `egress_connection` record, which carries
 `provider: true` and never `inference: true`. The exemption belongs to the operation, never to a
 hostname. Only the relay's validated routes reach the proxy's provider
-admission (`relayed`, `packages/ui-sdk/src/server/egress-proxy.ts:2127-2128`), and
+admission (`relayed`, `packages/ui-sdk/src/server/egress-proxy.ts`), and
 worker HTTP and `CONNECT` traffic cannot claim it, even to a provider's host
-(`narrowed`, `packages/ui-sdk/src/server/egress-proxy.ts:1122`). Turn egress
+(`narrowed`, `packages/ui-sdk/src/server/egress-proxy.ts`). Turn egress
 records neither a taint nor a contacted host for the operation
-(`admitted`, `packages/ui-server/src/brain/turn-egress.ts:1219-1233`). So in a
+(`admitted`, `packages/ui-server/src/brain/turn-egress.ts`). So in a
 tainted session, the worker's own traffic stays narrowed away from the
 provider's host.
 
@@ -4831,9 +4831,9 @@ A later turn rebuilds its contacted hosts from the session's earlier
 `egress_connection` records, and a provider record there would look like a
 worker's. So the maintainer added the optional `provider: true` tag, mirroring
 `inference: true`, on the record of every validated provider-relay operation
-(`observe`, `packages/ui-sdk/src/server/egress-proxy.ts:860-888`). The rebuild
+(`observe({ outcome, reason, dispatched })`, `packages/ui-sdk/src/server/egress-proxy.ts`). The rebuild
 excludes those records (`contactedHosts`,
-`packages/ui-server/src/governance/session-taint.ts:50-62`), so a provider
+`packages/ui-server/src/governance/session-taint.ts`), so a provider
 request never gives the worker's own `CONNECT` a contacted-host pass, in the
 same turn or a later one. Records written before the tag existed stay
 unmarked, so they can still count for a session that already has them. That is
@@ -4860,7 +4860,7 @@ and allowlist rules, and the exact origins in `BRAIN_UI_CLI_PROVIDER_ORIGINS`.
 The capabilities note states the taint sources, these rules, whether this
 turn's egress is narrowed or explicitly not enforced, and the session's first
 recorded source once it is tainted (`workerOutwardNote`,
-`packages/ui-sdk/src/server/outward-policy.ts:268-272`). The note is a sandbox
+`packages/ui-sdk/src/server/outward-policy.ts`). The note is a sandbox
 fact, so a change reaches the model once, at the end of the next turn's
 message ([provider history](provider-history.md)).
 
@@ -4874,9 +4874,9 @@ files, `.claude/`, `.agents/`, `.pi/`, `.mcp.json`, and
 `context/scheduled-tasks/`. The finite configuration seed mapping is consumer-qualified:
 
 - The core CLI loads `brain.config.ts` or `brain.config.json` at the canonical
-  brain cwd (`loadUserConfig`, `packages/core/src/lib/config.ts:660-694`).
+  brain cwd (`loadUserConfig`, `packages/core/src/lib/config.ts`).
   Host commands bind that cwd to the selected brain (`function hostSpawn`,
-  `packages/ui-server/src/brain/host-boundary.ts:1017-1028`).
+  `packages/ui-server/src/brain/host-boundary.ts`).
 - Bun startup uses root `bunfig.toml` and `package.json`; retained literal
   preload/module inputs can identify a nested module's nearest package scope.
   The inventory walks parent directories only within the originating journal
@@ -4885,7 +4885,7 @@ files, `.claude/`, `.agents/`, `.pi/`, `.mcp.json`, and
   [module resolution](https://bun.sh/docs/runtime/module-resolution) and
   [startup configuration](https://bun.sh/docs/runtime/bunfig) rules.
 - Claude's project MCP location is root `.mcp.json`; its cwd is the selected
-  brain (`const sdkOptions`, `packages/ui-backend-claude/src/sdk-options.ts:313-330`).
+  brain (`const sdkOptions`, `packages/ui-backend-claude/src/sdk-options.ts`).
   Existing instruction, skills, `.claude/`, `.agents/`, `.pi/` and scheduled-task
   surfaces remain unchanged. Their retained module references can likewise
   identify package metadata within that same scope.
@@ -4900,12 +4900,12 @@ unsupported commands and unobserved working directories remain coverage
 limitations; this finite mapping never claims arbitrary shell/runtime coverage.
 Ignored, oversized, unreadable and opaque genuine inputs remain named as
 classification limitations (`nativeJournalSteeringInputs`,
-`packages/ui-server/src/brain/journal-steering.ts:198-215`).
+`packages/ui-server/src/brain/journal-steering.ts`).
 
 The journal follows only data-only references with a supported input role;
 quoted strings and file extensions do not establish consumption. Seed selection
 is now consumer-qualified independently of reference classification (#2028). The finite mapping is in
-(`steeringReferences`, `packages/ui-server/src/brain/journal-reference-roles.ts:29-210`):
+(`steeringReferences`, `packages/ui-server/src/brain/journal-reference-roles.ts`):
 
 | Consumer | Followed input role | Resolution and limits |
 | --- | --- | --- |
@@ -4919,16 +4919,16 @@ is now consumer-qualified independently of reference classification (#2028). The
 | Local JS/TS inputs | Literal module imports/exports/requires identified by Bun's parser | File-relative bounded resolution, including genuine text/extensionless resources. Runtime resource reads, computed imports and package resolution remain unknown. |
 
 This mapping was checked against core's (`loadModules`,
-`packages/core/src/lib/module-loader.ts:114-122`), (`importManifest`,
-`packages/core/src/lib/module-loader.ts:221-253`), Pi's (`build`,
-`packages/ui-backend-pi/src/session-resources.ts:93-137`) and the installed
+`packages/core/src/lib/module-loader.ts`), (`importManifest`,
+`packages/core/src/lib/module-loader.ts`), Pi's (`async function build(`,
+`packages/ui-backend-pi/src/session-resources.ts`) and the installed
 Pi 0.99.2 package-manager/settings consumers and Claude SDK 0.3.293 settings
 schema. Nothing imports or evaluates repository configuration on the host.
 Followed JSON resources do not acquire configuration-consumer semantics merely
 from a basename; configuration roles belong to known seeds. Both retained-object
 and sealed-root readers share classification and the
 1 MiB input bound (`nativeJournalSteeringInputs`,
-`packages/ui-server/src/brain/journal-steering.ts:198-215`). Ignored, unreadable,
+`packages/ui-server/src/brain/journal-steering.ts`). Ignored, unreadable,
 oversized, unsupported or ambiguous inputs are named as coverage limitations;
 unknown never fabricates a consumed path or a claim of complete runtime coverage.
 
@@ -4936,12 +4936,12 @@ The resolved disposable index and its `-wal`, `-shm`, `-journal` sidecars are
 excluded by exact journal-relative identity before reference lookup. Core's
 current identity is `<root>/.brain-index/brain.db` (see "The index directory"
 under G2), established by (`initContext`,
-`packages/core/src/lib/context.ts:36-52`); core has no configurable index-location
+`packages/core/src/lib/context.ts`); core has no configurable index-location
 field. Internal callers may supply an already resolved identity without
 executing configuration. This excludes no unrelated same-basename resource.
 The inventory preserves scope boundaries, policy exclusions and bounded
 readers (`steeringInventory`,
-`packages/ui-server/src/brain/journal-steering.ts:29-194`).
+`packages/ui-server/src/brain/journal-steering.ts`).
 
 The maintainer selected role classification over an index-only exception,
 script-extension whitelist or their combination (#2026): none of those
@@ -4977,7 +4977,7 @@ attribution. If an existing same-session/turn taint event precedes an agent
 observation, the journal retains its source ID with that change. Replay never
 infers taint from a later event, and absence of evidence does not assert complete
 untrusted-input detection. User history operations are not tainted agent writes
-(`async function observe`, `packages/ui-server/src/brain/turn-journal.ts:1702-1936`).
+(`async function observe`, `packages/ui-server/src/brain/turn-journal.ts`).
 
 Claude auto-memory persists outside the authoritative brain. Its validated
 native copy-out wraps each changed direct `.md` note in host journal retention:
@@ -4998,10 +4998,10 @@ and receipt finalization. Staged raw versions remain under the same aggregate
 cap, active pins and completed-turn retention/collection. This is the external
 memory completion of the earlier 0.42.0 steering slice, not a widening of memory
 providers or a claim of capturing intervening external writes. The copy-out
-boundary is `const write`, `packages/ui-backend-claude/src/worker-state.ts:210-224`;
+boundary is `const write`, `packages/ui-backend-claude/src/worker-state.ts`;
 retention/finalization is `persistClaudeMemory`,
-`packages/ui-server/src/brain/turn-journal.ts:2613-2700`; destination-bound recovery
-is `const target`, `packages/ui-server/src/brain/turn-revert.ts:326-362`.
+`packages/ui-server/src/brain/turn-journal.ts`; destination-bound recovery
+is `const target`, `packages/ui-server/src/brain/turn-revert.ts`.
 
 ### Concurrent edits
 
@@ -5034,11 +5034,11 @@ exclusive "mine" or "theirs" ownership. A conflict requires two distinct
 observed after-versions sharing an overlapping turn; one version remains shared
 attribution. User choices use the existing authenticated history operation,
 comparing current raw state with the reviewed latest observation before effects
-(`resolveSelection`, `packages/ui-server/src/brain/turn-revert.ts:135-197`).
+(`resolveSelection`, `packages/ui-server/src/brain/turn-revert.ts`).
 Keep both creates the other version beside the selected file with sync's
 numbered `-remote` convention, using exclusive descriptor-rooted creation,
 existing CAS leases and explicit coverage for its final generated name
-(`createJournalSibling`, `packages/ui-server/src/brain/revert-files.ts:196-286`).
+(`createJournalSibling`, `packages/ui-server/src/brain/revert-files.ts`).
 The same user journal records both effects and enables stale-safe Undo; index
 refresh follows. Nothing here promises atomic merging or recovers an
 unobserved overwritten version.
@@ -5072,7 +5072,7 @@ and the enforcement cannot drift.
 
 The delivered host note (#1654) receives history availability through the
 existing resolved sandbox. The shared renderer is
-(`workerSandboxNote`, `packages/ui-sdk/src/server/worker-sandbox.ts:841-963`).
+(`workerSandboxNote`, `packages/ui-sdk/src/server/worker-sandbox.ts`).
 Journaling is stated as active only after this
 turn's real observation window is admitted; user restoration additionally
 requires the concrete mounted history service and a non-voice turn. Missing
@@ -5182,7 +5182,7 @@ model. Historical stored events are retained without reclassification.
 both backends. It keeps each call's tool, input, result and denial, and at
 turn end it classifies them together with the turn's other governance events
 (`export function classifyRoadblocks`,
-`packages/ui-server/src/governance/roadblocks.ts:700-703`). Each episode is stored
+`packages/ui-server/src/governance/roadblocks.ts`). Each episode is stored
 as one `roadblock` event; the
 [HTTP specification](../http-api.md#governance-event-kinds) gives its fields.
 The choices that shape the report:
@@ -5234,7 +5234,7 @@ The endpoint ranks roadblock signatures across sessions by frequency and by
 waste, each with its suggested remedy class and example turns. #1672 implements
 four separate rankings (count, measured tokens, measured cost, time) through
 one retained-event aggregation (`export function queryRoadblockReport`,
-`packages/ui-server/src/governance/roadblock-report.ts:37-139`). Mixed remedies are
+`packages/ui-server/src/governance/roadblock-report.ts`). Mixed remedies are
 reported as guidance/capability/abandoned counts. The default actionable view
 excludes abandoned episodes before grouping, ranking, totals and example turns;
 `remedy=all` includes them and a named remedy selects only that class. This
