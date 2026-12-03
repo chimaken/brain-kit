@@ -43,6 +43,11 @@ function useBackendId(): string {
   );
 }
 
+/** The collapsed summary row. Under a coarse pointer a safety mark reaches
+ * 8px past its paint (#5243), so a row carrying one keeps 8px clear of the
+ * answer text above and below it. */
+const SUMMARY_ROW = "flex min-w-0 items-center any-pointer-coarse:has-[[data-safety-indicator]]:py-[8px]";
+
 export function ToolCallTimeline({
   toolCalls,
   onApproval,
@@ -78,7 +83,7 @@ export function ToolCallTimeline({
 
   if (effectiveCollapsed) {
     return (
-      <div className="flex min-w-0 items-center"><TimelineSummaryRow
+      <div className={SUMMARY_ROW}><TimelineSummaryRow
         toolCalls={toolCalls}
         backendId={backendId}
         onExpand={() => setCollapsed(false)}
@@ -130,7 +135,7 @@ export function ToolCallTimelineCell({
       marginTop: first ? undefined : 0,
       marginBottom: toolIndex === toolCalls.length - 1 ? undefined : 0,
     }}>
-      {first && effectiveCollapsed && <div className="flex min-w-0 items-center"><TimelineSummaryRow toolCalls={toolCalls} backendId={backendId} onExpand={onExpand} /><ToolSafetyIndicator turnId={turnId} toolCalls={toolCalls}/></div>}
+      {first && effectiveCollapsed && <div className={SUMMARY_ROW}><TimelineSummaryRow toolCalls={toolCalls} backendId={backendId} onExpand={onExpand} /><ToolSafetyIndicator turnId={turnId} toolCalls={toolCalls}/></div>}
       {first && !effectiveCollapsed && !live && !hasPending && (
         <TextButton tone="meta" label="Hide steps" glyph={<ChevronDown />} onClick={onCollapse} style={{ marginBottom: 4 }} />
       )}
@@ -295,11 +300,17 @@ function ToolCallEntryView({
   const Input = renderer.Input;
   const Output = renderer.Output;
 
-  if (toolCall.policyChange) return <div data-tool-call={toolCall.id}><ToolSafetyIndicator turnId={turnId} toolCalls={ownCall}/><PolicyChangeCard toolCall={toolCall} onApproval={onApproval} /></div>;
+  // A coarse pointer's 8px mark reach (#5243) needs 8px clear of the card
+  // below and the step above; nothing is added when there is no mark.
+  if (toolCall.policyChange) return <div data-tool-call={toolCall.id}><div className="any-pointer-coarse:has-[[data-safety-indicator]]:py-[8px]"><ToolSafetyIndicator turnId={turnId} toolCalls={ownCall}/></div><PolicyChangeCard toolCall={toolCall} onApproval={onApproval} /></div>;
   return (
     <div className="relative" data-tool-call={toolCall.id}>
-      {/* Header row */}
-      <div className="flex min-w-0 items-center">
+      {/* Header row. Under a coarse pointer a safety mark reaches 8px past
+          its 28px paint (#5243). Below it, 8px of padding: what follows may
+          be the next cell's rail, which owns the gap. Above it, 8px less the
+          step gap above (at least 2px), so the reach stops at the step
+          above, and two marked steps meet at no less than 16px. */}
+      <div className="flex min-w-0 items-center any-pointer-coarse:has-[[data-safety-indicator]]:pt-[max(2px,calc(8px_-_0.375rem))] any-pointer-coarse:has-[[data-safety-indicator]]:pb-[8px]">
       {/* The dot's anchor: exactly the button's box, but not the button, so
           the dot stays a passive mark with no press state. `w-full` sizes it
           as the button was sized on its own: capped at the row, never below
