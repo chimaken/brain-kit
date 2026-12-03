@@ -8,12 +8,12 @@
  * (docs/decisions/public-export-boundary.md). The machine surface it serves
  * is documented in docs/integration-contract/cli.md and mcp.md.
  */
-export * from "./apify/authority.js";
-export * from "./apify/canonical.js";
-export * from "./apify/consent.js";
-export * from "./apify/ledger.js";
-export * from "./apify/profiles.js";
-export * from "./apify/runs.js";
-export * from "./apify/operations.js";
+export * from "./authority.js";
+export * from "./canonical.js";
+export * from "./consent.js";
+export * from "./ledger.js";
+export * from "./profiles.js";
+export * from "./runs.js";
+export * from "./operations.js";
 
-export * from "./apify/credentials.js";
+export * from "./credentials.js";

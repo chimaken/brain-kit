@@ -1,6 +1,6 @@
 /**
  * Data routing (G2) for one tool recipient (#3687), by the rules Apify's
- * consent applies (`routingGate`, `packages/common/src/apify/consent.ts`):
+ * consent applies (`routingGate`, `packages/apify/src/consent.ts`):
  * nothing leaves for a recipient from a conversation that has shown it a
  * provider folder the policy does not let it receive. A recipient no rule
  * restricts is admitted; one whose exposure cannot be judged here is refused,

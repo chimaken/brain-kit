@@ -15,7 +15,7 @@ import type { ApifySettingsRead } from "@schlessera/brain-ui-sdk/protocol";
 import { parseGovernancePolicy } from "@schlessera/brain-common/internal/governance-policy";
 import {
   createApifyAuthority, governanceApifyPolicy, type ApifyAuthority, type ApifyLedger, type ApifyRunRow,
-} from "@schlessera/brain-common/internal/apify";
+} from "@schlessera/brain-apify/internal";
 import type { AppEnv } from "../src/app-env.js";
 import type { Principal } from "../src/db/principals.js";
 import { createUiDb } from "../src/db/client.js";

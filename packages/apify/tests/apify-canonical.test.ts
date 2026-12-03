@@ -5,7 +5,7 @@
  */
 import { expect, test } from "bun:test";
 
-import { canonicalJson, sha256 } from "../src/apify/canonical";
+import { canonicalJson, sha256 } from "../src/canonical";
 
 test("pins the output on the inputs where the three canonicalisers differ", () => {
   expect(canonicalJson({ b: 1, a: undefined })).toBe(`{"a":null,"b":1}`);

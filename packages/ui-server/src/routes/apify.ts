@@ -16,7 +16,7 @@ import type { AppEnv } from "../app-env.js";
 import { isHumanOwner } from "../db/principals.js";
 import { readJsonBody } from "../middleware/body-limit.js";
 import { requireJson } from "../middleware/origin.js";
-import { ApifyAuthorityError, type ApifyAuthority } from "@schlessera/brain-common/internal/apify";
+import { ApifyAuthorityError, type ApifyAuthority } from "@schlessera/brain-apify/internal";
 import {
   apifySettingsRead, ApifySettingsError, parseApifyPolicyChange, readApifyPolicy, readApifySpend,
   type ApifyPolicyEdits, type ApifySpendSource,

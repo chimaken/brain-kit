@@ -130,6 +130,7 @@ stack, and the `brain` CLI/MCP surface. These are the product.
 
 ```
 packages/common              @schlessera/brain-common — internal: env descriptor core, cache-free frontmatter parser
+packages/apify               @schlessera/brain-apify — internal: Apify control plane shared by core and the server
 packages/geo                 @schlessera/brain-geo — shared geo services, track measurements and static maps
 packages/core                @schlessera/brain — CLI, MCP server, search, index, config, skills
 packages/module-diagrams     @schlessera/brain-module-diagrams — diagram scaffold and upstream review tooling

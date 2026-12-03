@@ -19,13 +19,14 @@ Everything below is the part that does *not* change every week.
 
 ## Where this stands
 
-Twenty packages version in lockstep under `@schlessera/brain-*`. Published
+21 packages version in lockstep under `@schlessera/brain-*`. Published
 packages remain independently consumable:
 
 | Package | What it is |
 | --- | --- |
 | `brain-geo` | Shared geo services, track measurements and static maps |
 | `brain-common` | Internal helpers shared by the packages (env descriptor core, cache-free frontmatter parser); no compatibility promise |
+| `brain-apify` | Internal Apify control plane shared by core and the hosted server (operation catalog, authority, consent, ledger, runs); no compatibility promise |
 | `brain` | Core: CLI, MCP server, hybrid search, indexer, config/taxonomy, skills |
 | `brain-module-jobs` / `-speaking` / `-travel` / `-finance` / `-images` / `-video` / `-diagrams` | First-party content modules |
 | `brain-ui-sdk` | Chat-UI wire protocol, runtime schemas, `AgentBackend`/`SpeechProvider` seams |
