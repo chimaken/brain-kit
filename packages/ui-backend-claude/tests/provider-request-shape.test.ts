@@ -86,6 +86,8 @@ test("#4325: static core reads survive non-blocking startup and graph discovery 
     "brain_apify_availability", "brain_apify_approvals", "brain_apify_revoke", "brain_apify_discover", "brain_apify_inspect",
     "brain_apify_prepare", "brain_apify_run", "brain_apify_status", "brain_apify_results", "brain_apify_abort",
     "brain_github_issue_read", "brain_github_issue_search", "brain_github_issue_create", "brain_github_issue_comment", "read_attachment",
+    "brain_google_gmail_search", "brain_google_gmail_read", "brain_google_gmail_modify", "brain_google_gmail_trash", "brain_google_gmail_draft",
+    "brain_google_gmail_send",
     "brain_add", "brain_update", "brain_archive", "write_file", "edit_file",
     "apply_staged_changes", "brain_read_base",
   ];
