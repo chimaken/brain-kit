@@ -30,6 +30,14 @@ type ApprovalsSliceSlice = Pick<ChatState,
   | "revokeRestoredApprovals"
 >;
 
+/**
+ * How a Google read card closed without an answer from this screen (#5208):
+ * a decision elsewhere, an expiry, or an outcome the host does not know.
+ */
+function googleClosure(outcome: ServerToolResolution["outcome"]): "answered" | "ended" | "unlisted" {
+  return outcome === "granted" || outcome === "denied" ? "answered" : outcome === "expired" ? "ended" : "unlisted";
+}
+
 /** Human-readable short origin label (distinguishes non-default ports & CONNECT tunnels). */
 export function formatNetworkOriginLabel(
   origin: string | undefined,
@@ -199,15 +207,22 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
         }
       }
       // Also settle ordinary tool cards if the host resolved them (e.g. expired/unknown) without a tool_result.
+      // A Google read card answered here is reconciled too (#5208): an answer the host never took is not claimed.
       for (const k of candidateKeys) {
         const buf = k === null ? state.draft : state.buffers[k];
-        if (!buf?.messages.some((m) => m.toolCalls.some((t) => t.id === msg.toolUseId && (t.status === "pending_approval" || t.approvalSending)))) {
+        if (!buf?.messages.some((m) => m.toolCalls.some((t) => t.id === msg.toolUseId && (t.status === "pending_approval" || t.approvalSending || (t.approvalKind === "google" && t.googleAnswer))))) {
           continue;
         }
         mutateToolHolder(k, msg.toolUseId, (holder) => ({
           ...holder,
           toolCalls: holder.toolCalls.map((t) => {
             if (t.id !== msg.toolUseId) return t;
+            if (t.approvalKind === "google" && t.googleAnswer) {
+              // A card choice reaches the host as an allow, so granted and denied both mean it was answered.
+              if (msg.outcome === "granted" || msg.outcome === "denied") return t;
+              const { googleAnswer: _dropped, ...rest } = t;
+              return { ...rest, status: "denied" as const, googleClosed: googleClosure(msg.outcome) };
+            }
             // A restored card not answered from this page keeps its D52 §4 R3
             // closure semantics (`answered on another device` / `ended with the turn`).
             if (t.restored && !t.approvalSending) {
@@ -224,9 +239,7 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
               approvalSending: false,
               ...(msg.outcome === "granted" ? { startedAt: Date.now() } : {}),
               // A Google read card keeps how it closed for its one-line state (#5208).
-              ...(t.approvalKind === "google"
-                ? { googleClosed: msg.outcome === "granted" || msg.outcome === "denied" ? ("answered" as const) : ("ended" as const) }
-                : {}),
+              ...(t.approvalKind === "google" ? { googleClosed: googleClosure(msg.outcome) } : {}),
             };
           }),
         }));

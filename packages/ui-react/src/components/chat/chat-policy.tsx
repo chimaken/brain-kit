@@ -176,13 +176,13 @@ function useChatPolicyFacts(){
 }
 
 /**
- * The open chat has read input its owner did not write (#5208): its policy
- * holds inputs to review, or the host reports it restricted. A card shown
- * in it carries the taint banner. Unknown is not claimed either way.
+ * The open chat is restricted (#5208): the host's own taint predicate
+ * (`sessionTaint`), read from the last projection this client holds, which
+ * a refresh or a disconnect keeps. A card shown in it carries the banner.
+ * With no projection at all, nothing is claimed.
  */
 export function useActiveChatTainted():boolean {
-  const {facts}=useChatPolicyFacts();
-  return facts.state==="review"||facts.state==="restricted";
+  return useChatPolicyFacts().facts.restricted;
 }
 
 const byObserved=(a:SafetyEvidence,b:SafetyEvidence)=>a.occurrence.observedAt-b.occurrence.observedAt||(BigInt(a.occurrence.sequence)<BigInt(b.occurrence.sequence)?-1:1);

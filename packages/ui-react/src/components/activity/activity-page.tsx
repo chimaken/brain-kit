@@ -33,6 +33,7 @@ import { EmptyState, FilterRow, InlineToast, Label } from "@schlessera/brain-ui-
 import { cn } from "../../lib/utils.js";
 import { ApprovalCard, approvalOutcome } from "./approval-card.js";
 import type { GoogleReadChoice } from "../../lib/tool-approval.js";
+import { useActiveChatTainted } from "../chat/chat-policy.js";
 import { useUIStore } from "../../stores/ui-store.js";
 import { formatRelativeTime } from "../chat/tool-views.js";
 import { RollupCards } from "./activity-rollups.js";
@@ -101,6 +102,9 @@ export function ActivityPage() {
   const approvalTools = useChatStore(useShallow((s) => pendingApprovals(s).map((a) => a.tool)));
   const approvals = useMemo(() => approvalTools.map((tool, i) => ({ key: approvalKeys[i]!, tool })), [approvalKeys, approvalTools]);
   const resolveToolApproval = useChatStore((s) => s.resolveToolApproval);
+  // Safety facts are held for the open chat only: a Google card from another chat claims no taint (#5208).
+  const activeSessionId = useChatStore((s) => s.activeSessionId);
+  const activeTainted = useActiveChatTainted();
   /**
    * The lens the reader picked, or — until they pick one — the one that has
    * something in it: what needs you, else what is running, else what is
@@ -736,6 +740,7 @@ export function ActivityPage() {
                           key={tool.id}
                           tool={tool}
                           origin={key ? `session ${key.slice(0, 8)}` : "this conversation"}
+                          tainted={key !== null && key === activeSessionId && activeTainted}
                           keys={keys}
                           onDecide={(approved, always, networkScope, google) => decideApproval(key, tool.id, approved, always, networkScope, google)}
                         />

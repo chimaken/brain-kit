@@ -952,7 +952,7 @@ signatures (every public export and the types it is made of)
             choice: string;
             forSession?: boolean;
         };
-        googleClosed?: "answered" | "ended";
+        googleClosed?: "answered" | "ended" | "unlisted";
         restored?: true;
         approvalTurnId?: string;
         readOnly?: RestoredApprovalClosure;

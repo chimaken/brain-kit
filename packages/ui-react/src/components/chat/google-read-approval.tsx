@@ -49,9 +49,11 @@ export function GoogleReadApproval({ toolCall, onApproval }: { toolCall: ToolCal
     );
   }
 
-  const closed = toolCall.googleAnswer ? undefined
-    : toolCall.readOnly ? (toolCall.readOnly === "answered" ? "answered" : "ended")
-      : toolCall.googleClosed ?? (pending ? undefined : toolCall.status === "approved" ? "answered" : "ended");
+  // How a card closed without an answer from here: a restored card's host fact
+  // (D52 §4 R3), a live card's resolution, or, for a card that can no longer be
+  // answered for a reason not recorded (a voice-held card), nothing claimed.
+  const closed = toolCall.googleAnswer || pending ? undefined
+    : toolCall.readOnly ?? toolCall.googleClosed ?? (toolCall.status === "pending_approval" ? "unlisted" : toolCall.status === "approved" ? "answered" : "ended");
   return (
     <div ref={card} data-approval-card={pending ? "" : undefined} data-google-read-row="" data-tool-use-id={toolCall.id} tabIndex={-1} className="rounded-[14px] outline-none">
       <GoogleReadApprovalCard

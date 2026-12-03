@@ -226,7 +226,7 @@ export interface ToolCall {
    * (#5208): answered on another one, or closed before anyone answered.
    * The choice is not known, so the card's line names none.
    */
-  googleClosed?: "answered" | "ended";
+  googleClosed?: "answered" | "ended" | "unlisted";
   /**
    * The host re-delivered this pending approval after the transcript was
    * rebuilt from history (#964, D52 §4 R3): it is the original request,

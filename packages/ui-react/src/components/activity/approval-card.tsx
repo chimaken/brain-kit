@@ -34,6 +34,8 @@ interface ApprovalCardProps {
   /** Where it came from, for the foot line. */
   origin: string;
   keys: boolean;
+  /** The card's chat is known to be restricted: a Google read card carries the banner (#5208). */
+  tainted?: boolean;
   onDecide: (approved: boolean, always?: boolean, networkScope?: NetworkApprovalScope, google?: GoogleReadChoice) => void;
 }
 
@@ -181,7 +183,7 @@ export function ApprovalCard(p: ApprovalCardProps) {
     return (
       <div data-approval-card="" tabIndex={-1} className="flex flex-col gap-1 rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
         {request.success ? (
-          <GoogleReadApprovalCard request={request.data} onAnswer={sending ? undefined : (answer) => decide(cardOf(), true, undefined, undefined, answer)} />
+          <GoogleReadApprovalCard request={request.data} tainted={p.tainted} onAnswer={sending ? undefined : (answer) => decide(cardOf(), true, undefined, undefined, answer)} />
         ) : (
           <Button label="Don't allow" icon="deny" tone="danger" size="sm" center block={false} disabled={sending} style={DENY_MOUNT} onClick={() => decide(cardOf(), false)} />
         )}
