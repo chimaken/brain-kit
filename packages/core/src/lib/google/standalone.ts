@@ -1,8 +1,17 @@
-/** Standalone status only until #4208 supplies OAuth PKCE connect and the token store. */
-import type { GoogleError, GooglePolicy } from "@schlessera/brain-common/internal/google-operations";
+/** Standalone glue over the same token session, MCP reads, decisions and projections as the host. */
+import { chmodSync, existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+import {
+  decideGoogleCall, googleAccountsMatch, isGoogleAccountAddress, parseGoogleToolCall,
+  type GoogleError, type GooglePolicy, type GoogleDecisionFacts,
+} from "@schlessera/brain-common/internal/google-operations";
+import { createGmailReads, createGoogleMcpClient, type McpFetch } from "@schlessera/brain-common/internal/google-mcp";
+import { createGoogleTokenReader, createGoogleTokenSession, GOOGLE_TOKEN_FILE, googleTokenKeyProblem, type GoogleTokenFetch } from "@schlessera/brain-common/internal/google-token";
 import { resolveEnv } from "../../config/env.js";
 import { checkGovernancePolicy, type GovernancePolicyCheck } from "../governance-policy.js";
 import { checkGoogleHome, selectGoogleHome, type GoogleHomeSelection } from "./home.js";
+import { connectGoogleOAuth, GoogleConnectError, googleReadScopes, googleScopeDifference, type GoogleOAuthDeps } from "./oauth.js";
+import { googleApproval, googleTerminal, type GoogleTerminal } from "./approval.js";
 
 export type GoogleReadCommand = "gmail.search" | "gmail.thread.get" | "gmail.message.get" | "gmail.draft.get" | "gmail.labels.list";
 export type GoogleCliOperation = "status" | "connect" | GoogleReadCommand;
@@ -11,63 +20,137 @@ export type GoogleEnvelope =
   | { ok: false; operation: GoogleCliOperation; error: GoogleError };
 
 export interface GoogleStatus {
-  state: "unavailable";
-  reason: string;
+  state: "available" | "unavailable";
+  reason: string | null;
   boundary: "standalone" | "host";
   statement: string | null;
-  home: { path: string; source: GoogleHomeSelection["source"]; exists: boolean; ok: boolean; reason: string | null };
+  home: { path: string; source: GoogleHomeSelection["source"]; exists: boolean; ok: boolean; reason: string | null; hostCheck: "not_checked" | null };
+  token: { path: string; present: boolean; opens: boolean; reason: string | null };
+  account: { email: string; subject?: string } | null;
+  scopes: { granted: string[] | null; required: string[]; missing: string[]; broader: string[]; warning: string | null };
+  connectedAt: string | null;
   policy: {
     status: GovernancePolicyCheck["status"]; enabled: boolean; account: string | null; services: string[];
     read: GooglePolicy["modes"]["read"]; standalone_reversible: GooglePolicy["standalone"]["reversible"];
   };
 }
-
 export const GOOGLE_STANDALONE_STATEMENT =
   "A local agent with shell access runs as you and is inside this boundary: it can read your token store. " +
   "brain google enforces policy only for calls made through brain google.";
 
 export interface StandaloneGoogleOptions {
   root: string;
-  /** Read in core's one chokepoint; tests pass their own. */
   env?: Readonly<Record<string, string | undefined>>;
+  oauth?: GoogleOAuthDeps;
+  fetch?: McpFetch;
+  tokenFetch?: GoogleTokenFetch;
+  terminal?: GoogleTerminal | null;
+  stderr?: (line: string) => void;
 }
 export interface GoogleConnectInput {
-  address?: string;
-  write: boolean;
-  remote: boolean;
-  authUrl?: string;
-  credentials?: string;
+  address?: string; write: boolean; remote: boolean; authUrl?: string; credentials?: string;
 }
 export interface StandaloneGoogle {
   status(): Promise<GoogleEnvelope>;
   connect(input: GoogleConnectInput): Promise<GoogleEnvelope>;
   read(operation: GoogleReadCommand, input: unknown): Promise<GoogleEnvelope>;
 }
-
-const CONNECT_UNAVAILABLE: GoogleError = {
-  code: "unavailable", reason: "connect_unavailable",
-  message: "Google connect and standalone Gmail reads are unavailable until #4208 implements OAuth PKCE connect and the standalone token store.",
-};
+const FACTS: GoogleDecisionFacts = { principal: "owner", posture: "standalone", tainted: false, routing: "allowed", card_available: false, turn_reversible_items: 0 };
+const refusal = (operation: GoogleCliOperation, reason: string, message: string): GoogleEnvelope => ({ ok: false, operation, error: { code: "unavailable", reason, message } });
 
 export function createStandaloneGoogle(options: StandaloneGoogleOptions): StandaloneGoogle {
   const env = options.env ? resolveEnv(options.env as NodeJS.ProcessEnv) : resolveEnv();
+  const selection = selectGoogleHome(env.google), reader = createGoogleTokenReader();
+  const key = selection.kind === "host" ? env.google.hostTokenKey : env.google.tokenKey;
+  const keyName = selection.kind === "host" ? "BRAIN_UI_GOOGLE_TOKEN_KEY" : "BRAIN_GOOGLE_TOKEN_KEY";
+  const stderr = options.stderr ?? console.error;
+  const homeCheck = () => checkGoogleHome(selection.path, options.root, { rootUid: env.google.rootUid });
+  function usableHome() {
+    const check = homeCheck();
+    if (!check.ok) throw new GoogleConnectError(check.reason, check.detail);
+    const problem = googleTokenKeyProblem(key);
+    if (problem) throw new GoogleConnectError(problem, `${keyName} is ${problem === "token_key_unset" ? "not set" : "shorter than 32 characters"}. Generate one with \`openssl rand -base64 32\`, set it, and connect the account.`);
+    return check;
+  }
+  async function inspect() {
+    const check = checkGovernancePolicy(options.root), policy = check.effective.google;
+    const home = homeCheck(), problem = googleTokenKeyProblem(key);
+    const loaded = home.ok && !problem ? await reader.read(home.path, key!) : null;
+    const record = loaded?.ok ? loaded.record : null;
+    const required = googleReadScopes(policy.services), diff = googleScopeDifference(record?.scopes ?? [], required);
+    const reason = !check.ok ? "policy_invalid" : !policy.enabled ? "not_enabled" : policy.account === null ? "no_account"
+      : !policy.services.includes("gmail") ? "service_not_enabled" : !home.ok ? home.reason : problem
+        ?? (loaded && !loaded.ok ? loaded.reason : null)
+        ?? (record && !googleAccountsMatch(policy.account, record.account.email) ? "account_mismatch" : null)
+        ?? (diff.missing.length ? "scopes_missing" : null);
+    const data: GoogleStatus = {
+      state: reason ? "unavailable" : "available", reason, boundary: selection.kind,
+      statement: selection.kind === "standalone" ? GOOGLE_STANDALONE_STATEMENT : "This CLI checks home placement and permissions only. It does not check the host's worker masks, mounts or boot-time home identity; the server checks those on every call.",
+      home: { path: selection.path, source: selection.source, exists: existsSync(selection.path), ok: home.ok, reason: home.ok ? null : home.reason, hostCheck: selection.kind === "host" ? "not_checked" : null },
+      token: { path: join(selection.path, GOOGLE_TOKEN_FILE), present: home.ok && existsSync(join(selection.path, GOOGLE_TOKEN_FILE)), opens: record !== null,
+        reason: !home.ok ? home.reason : problem ?? (loaded && !loaded.ok ? loaded.reason : null) },
+      account: record?.account ?? null, scopes: { granted: record?.scopes ?? null, required, ...diff,
+        warning: diff.broader.length ? "The token grants scopes beyond the policy's read-only needs. Reconnect with the read-only scopes." : null },
+      connectedAt: record?.connectedAt ?? null,
+      policy: { status: check.status, enabled: policy.enabled, account: policy.account, services: [...policy.services], read: policy.modes.read, standalone_reversible: policy.standalone.reversible },
+    };
+    return { data, record };
+  }
+  const session = createGoogleTokenSession({
+    load: async () => {
+      const { data, record } = await inspect();
+      return data.state === "available" && record ? { ok: true, record } : { ok: false, reason: data.reason ?? "token_missing" };
+    }, ...(options.tokenFetch ? { fetch: options.tokenFetch } : {}),
+  });
   return {
-    async status() {
-      const check = checkGovernancePolicy(options.root), policy = check.effective.google;
-      const selection = selectGoogleHome(env.google);
-      const home = checkGoogleHome(selection.path, options.root, { rootUid: env.google.rootUid });
-      const reason = !check.ok ? "policy_invalid" : !policy.enabled ? "not_enabled" : policy.account === null ? "no_account"
-        : !policy.services.includes("gmail") ? "service_not_enabled" : !home.ok ? home.reason : "connect_unavailable";
-      const data: GoogleStatus = {
-        state: "unavailable", reason, boundary: selection.kind,
-        statement: selection.kind === "standalone" ? GOOGLE_STANDALONE_STATEMENT : null,
-        home: { path: selection.path, source: selection.source, exists: home.ok && home.exists, ok: home.ok, reason: home.ok ? null : home.reason },
-        policy: { status: check.status, enabled: policy.enabled, account: policy.account, services: [...policy.services],
-          read: policy.modes.read, standalone_reversible: policy.standalone.reversible },
-      };
-      return { ok: true, operation: "status", data };
+    async status() { return { ok: true, operation: "status", data: (await inspect()).data }; },
+    async connect(input) {
+      if (input.write) return refusal("connect", "write_scopes_undecided", "Write scopes are not decided yet (#4213, #4214). Connect read-only without --write.");
+      try {
+        const check = checkGovernancePolicy(options.root), policy = check.effective.google;
+        if (!check.ok) return refusal("connect", "policy_invalid", "The governance policy could not be read.");
+        const address = input.address ?? policy.account;
+        if (!address) return refusal("connect", "no_account", "Give an address or set google.account in the governance policy.");
+        if (!isGoogleAccountAddress(address)) return refusal("connect", "account_invalid", "The Google account must be one plain address.");
+        const home = usableHome();
+        if (!home.exists) { mkdirSync(home.path, { recursive: true, mode: 0o700 }); chmodSync(home.path, 0o700); }
+        usableHome();
+        const existing = await reader.read(home.path, key!);
+        const data = await connectGoogleOAuth(input, { home: home.path, key: key!, address, scopes: googleReadScopes(policy.services),
+          ...(existing.ok ? { existing: existing.record } : {}), deps: { ...options.oauth, stderr }, checkHome: () => { usableHome(); } });
+        return { ok: true, operation: "connect", data };
+      } catch (error) {
+        return error instanceof GoogleConnectError ? refusal("connect", error.reason, error.message)
+          : refusal("connect", "connect_failed", "Google connect could not finish. Check the home and client file, then start again.");
+      }
     },
-    async connect() { return { ok: false, operation: "connect", error: { ...CONNECT_UNAVAILABLE } }; },
-    async read(operation) { return { ok: false, operation, error: { ...CONNECT_UNAVAILABLE } }; },
+    async read(operation, input) {
+      const check = checkGovernancePolicy(options.root), policy = check.effective.google;
+      if (!check.ok) return refusal(operation, "policy_invalid", "The governance policy could not be read.");
+      const tool = operation === "gmail.search" ? "brain_google_gmail_search" : "brain_google_gmail_read";
+      const parsed = parseGoogleToolCall(tool, input);
+      if (!parsed.ok) return { ok: false, operation, error: parsed.error };
+      const gate = decideGoogleCall({ ...policy, gmail: { ...policy.gmail, hidden_labels: [] } }, { operation, input: parsed.call.input }, FACTS);
+      if (gate.outcome !== "admitted") return { ok: false, operation, error: gate.outcome === "refused" ? gate.error : { code: "policy_denied", reason: "needs_card", message: "This call needs an approval surface." } };
+      const { data } = await inspect();
+      if (data.state !== "available") return refusal(operation, data.reason!, "The Google credential is unavailable. Run brain google status for the reason.");
+      const transport = createGoogleMcpClient({ account: policy.account!, server: "gmail", fetch: options.fetch,
+        accessToken: signal => session.accessToken(signal), onInvalidToken: signal => session.onInvalidToken(signal),
+        approve: googleApproval(options.terminal === undefined ? googleTerminal : options.terminal, stderr) });
+      const reads = createGmailReads();
+      const names = decideGoogleCall(policy, { operation: "gmail.labels.list", input: { target: "labels" } }, FACTS).outcome === "admitted";
+      if (parsed.call.tool === "brain_google_gmail_search") {
+        const search = parsed.call.input;
+        if (search.cursor !== undefined) return { ok: false, operation, error: { code: "invalid_input", reason: "cursor", message: "Standalone searches have no persistent cursor. Search again without --cursor." } };
+        const [page, labels] = await Promise.all([
+          transport.execute("gmail.search", { query: search.query, ...(search.limit !== undefined ? { pageSize: search.limit } : {}) }), reads.labelsOf(transport, names),
+        ]);
+        if (!page.ok) return { ok: false, operation, error: page.error };
+        return { ok: true, operation, data: reads.searchResult(policy, search, page.value, labels, null) };
+      }
+      if (parsed.call.tool !== "brain_google_gmail_read") return refusal(operation, "unlisted_operation", "This is not a Gmail read.");
+      const result = await reads.read(transport, policy, parsed.call.input, FACTS, operation, names);
+      return "kind" in result ? { ok: true, operation, data: result } : { ok: false, operation, error: result };
+    },
   };
 }

@@ -101,9 +101,14 @@ function deriveKey(key: string, salt: Buffer): Promise<Buffer> {
  * the caller made it, and nothing is written.
  */
 export async function sealGoogleToken(record: GoogleTokenRecord, key: string): Promise<string> {
+  return sealGoogleEnvelope(googleTokenRecordSchema.parse(record), key);
+}
+
+/** Internal encrypted JSON envelope, also used by the single-use OAuth attempt. */
+export async function sealGoogleEnvelope(value: unknown, key: string): Promise<string> {
   const problem = googleTokenKeyProblem(key);
   if (problem) throw new Error(`The Google token key cannot be used (${problem}).`);
-  const plaintext = Buffer.from(JSON.stringify(googleTokenRecordSchema.parse(record)), "utf8");
+  const plaintext = Buffer.from(JSON.stringify(value), "utf8");
   const salt = randomBytes(SALT_BYTES), iv = randomBytes(IV_BYTES);
   const head = { v: 1 as const, kdf: { ...GOOGLE_TOKEN_KDF, salt: salt.toString("base64") }, alg: "A256GCM" as const, iv: iv.toString("base64") };
   const derived = await deriveKey(key, salt);
@@ -125,6 +130,17 @@ export async function sealGoogleToken(record: GoogleTokenRecord, key: string): P
  * fails authentication `token_key_mismatch`.
  */
 export async function openGoogleToken(text: string, key: string): Promise<GoogleTokenOpened> {
+  const opened = await openGoogleEnvelope(text, key);
+  if (!opened.ok) return opened;
+  const record = opened.value;
+  if (record === null || typeof record !== "object" || Array.isArray(record)) return { ok: false, reason: "token_malformed" };
+  if ((record as { version?: unknown }).version !== 1) return { ok: false, reason: "token_unsupported" };
+  const valid = googleTokenRecordSchema.safeParse(record);
+  return valid.success ? { ok: true, record: valid.data } : { ok: false, reason: "token_malformed" };
+}
+
+/** Opens encrypted JSON; its caller validates its own record schema before use. */
+export async function openGoogleEnvelope(text: string, key: string): Promise<{ ok: true; value: unknown } | { ok: false; reason: GoogleTokenOpenFailure }> {
   try {
     if (googleTokenKeyProblem(key)) return { ok: false, reason: "token_key_mismatch" };
     let parsed: unknown;
@@ -157,10 +173,7 @@ export async function openGoogleToken(text: string, key: string): Promise<Google
     let record: unknown;
     try { record = JSON.parse(plaintext.toString("utf8")); } catch { return { ok: false, reason: "token_malformed" }; }
     finally { plaintext.fill(0); }
-    if (record === null || typeof record !== "object" || Array.isArray(record)) return { ok: false, reason: "token_malformed" };
-    if ((record as { version?: unknown }).version !== 1) return { ok: false, reason: "token_unsupported" };
-    const valid = googleTokenRecordSchema.safeParse(record);
-    return valid.success ? { ok: true, record: valid.data } : { ok: false, reason: "token_malformed" };
+    return { ok: true, value: record };
   } catch {
     return { ok: false, reason: "token_malformed" };
   }

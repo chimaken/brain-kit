@@ -5,24 +5,30 @@ import type { CoreCommand } from "../types.js";
 
 const USAGE = `brain google <command> [--json]
 
-  status                                           Report the policy and Google home
+  status                                           Report policy, home, identity and scopes
   connect [address] [--write] [--remote [--auth-url URL]] [--credentials FILE]
-                                                   Unavailable until OAuth connect (#4208)
-  gmail search <query…> [--view V] [--limit N] [--cursor C]
+                                                   Connect a Desktop OAuth client read-only
+  gmail search <query…> [--view V] [--limit N]
   gmail read thread|message|draft <id> [--view V]
   gmail labels
 
-Connect and standalone Gmail reads are unavailable until #4208 implements
-OAuth PKCE connect and the standalone token store. No credential is read or
-written by these commands. Status reports the policy and home placement;
-it cannot report a connected account or granted scopes yet.
+Connect prints an authorization URL on stderr; open it in your browser.
+--remote saves a ten-minute attempt; finish with --remote --auth-url URL.
+--credentials reads a Desktop client JSON; reconnect can reuse its saved client.
+--write refuses until the write scopes are decided. Reads use the governance
+policy and structured or content views (default content). Google approvals
+use the controlling terminal and decline without one. Search returns one page;
+--cursor refuses because host cursors require a server conversation.
 
 The home is BRAIN_UI_GOOGLE_HOME when set, else BRAIN_GOOGLE_HOME,
 else $XDG_DATA_HOME/brain/google, else ~/.local/share/brain/google.
-A local agent with shell access is inside the standalone boundary.
+Set BRAIN_UI_GOOGLE_TOKEN_KEY for the host home, or BRAIN_GOOGLE_TOKEN_KEY
+for standalone (at least 32 characters). A local agent with shell access
+is inside the standalone boundary; this CLI has no session taint.
 
-Every command prints { ok, operation, data } or { ok: false, operation, error:
-{ code, reason, message } } and exits 0 or 1.`;
+With --json, commands print { ok, operation, data } or { ok: false, operation,
+error: { code, reason, message } }. Otherwise successes print their data and
+refusals print their message on stderr. Commands exit 0 or 1.`;
 
 /** A test's standalone service factory. */
 export const googleCommandDeps: { create: (root: string) => StandaloneGoogle } = {

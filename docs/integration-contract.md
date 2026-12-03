@@ -67,13 +67,12 @@ This ships in a minor.
 
 ## Google commands (additive, 0.46.0, #4208)
 
-`brain google status`, `connect` and `gmail search|read|labels` print the
-envelope `{ ok, operation, data }` or `{ ok: false, operation, error: { code,
-reason, message } }` and exit `0` or `1`. Status reports policy and home
-placement, without binary, connection or scope claims. Connect and Gmail
-reads answer `unavailable` / `connect_unavailable` until #4208 implements
-OAuth PKCE connect and the standalone token store. `brain doctor` gains the
-`google-home` check. See
+`brain google status`, `connect` and `gmail search|read|labels` print
+`{ ok, operation, data }` or `{ ok: false, operation, error: { code, reason,
+message } }` with `--json` and exit `0` or `1`. Status reports local policy,
+home, token, identity and scope facts. Connect runs Desktop OAuth PKCE and
+stores a sealed token; reads enforce the common policy and projections over
+Workspace MCP. `brain doctor` checks the standalone home's placement. See
 [the CLI component](integration-contract/cli.md#google-commands-additive-0460-4208).
 This ships in a minor; no breaking ruling is required.
 

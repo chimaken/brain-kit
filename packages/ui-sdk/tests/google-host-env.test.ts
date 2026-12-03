@@ -18,7 +18,7 @@ const CANARY = "penelope-unweaves-the-shroud-by-night";
 /** The listed names, and unlisted names under each host-only prefix: the standalone CLI's home and two the host does not know. */
 const GOOGLE_NAMES = [
   "BRAIN_UI_GOOGLE_HOME", "BRAIN_UI_GOOGLE_TOKEN_KEY", "BRAIN_GOOGLE_LEDGER",
-  "BRAIN_UI_GOOGLE_ITHACA", "BRAIN_GOOGLE_HOME", "BRAIN_GOOGLE_ITHACA",
+  "BRAIN_UI_GOOGLE_ITHACA", "BRAIN_GOOGLE_HOME", "BRAIN_GOOGLE_TOKEN_KEY", "BRAIN_GOOGLE_ITHACA",
 ] as const;
 const AUDIENCES = ["cron", "agent", "brainCli"] as const;
 const hostEnv = (): Record<string, string> => ({

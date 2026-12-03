@@ -1,0 +1,191 @@
+import { afterEach, expect, spyOn, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { chmodSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { openGoogleEnvelope, readGoogleTokenFile, sealGoogleEnvelope } from "@schlessera/brain-common/internal/google-token";
+import { GOOGLE_PENDING_FILE, googleReadScopes } from "../src/lib/google/oauth.ts";
+import { createStandaloneGoogle } from "../src/lib/google/standalone.ts";
+import { googleFixture, GOOGLE_TEST_KEY, GOOGLE_TEST_NOW, GOOGLE_TEST_SCOPES } from "./support/google.ts";
+
+const dispose: (() => unknown)[] = [];
+afterEach(() => { for (const close of dispose.splice(0).reverse()) close(); });
+const jwt = (claims: Record<string, unknown> = {}) => `e30.${Buffer.from(JSON.stringify({ iss: "https://accounts.google.com", aud: "ithaca-desktop", exp: GOOGLE_TEST_NOW / 1000 + 3600,
+  email_verified: true, email: "odysseus@example.com", sub: "ithaca-owner", ...claims })).toString("base64url")}.loom-signature`;
+function harness(options: { claims?: Record<string, unknown>; body?: Record<string, unknown>; redirect?: (url: URL) => void; remote?: boolean } = {}) {
+  const f = googleFixture(); dispose.push(f.dispose);
+  const urls: URL[] = [], output: string[] = [], forms: URLSearchParams[] = [];
+  const callbacks: Promise<unknown>[] = [];
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
+    if (new URL(request.url).pathname === "/authorize") {
+      const authorize = new URL(request.url), url = new URL(authorize.searchParams.get("redirect_uri")!);
+      url.search = new URLSearchParams({ state: authorize.searchParams.get("state")!, code: "loom-auth-code" }).toString();
+      options.redirect?.(url);
+      return Response.redirect(url.href, 302);
+    }
+    forms.push(new URLSearchParams(await request.text()));
+    return Response.json({ refresh_token: "loom-refresh-token", access_token: "loom-access-token", id_token: jwt(options.claims),
+      scope: GOOGLE_TEST_SCOPES.join(" "), ...options.body });
+  } }); dispose.push(() => server.stop(true));
+  const newService = () => f.service({ oauth: { now: () => GOOGLE_TEST_NOW, authorizationEndpoint: new URL("/authorize", server.url).href, tokenEndpoint: new URL("/token", server.url).href },
+    stderr: line => { output.push(line); const url = new URL(line); urls.push(url); if (!options.remote) callbacks.push(fetch(url).then(response => response.text())); } });
+  const service = newService();
+  const run = async () => { const result = await service.connect({ write: false, remote: !!options.remote, credentials: f.credentials }); await Promise.all(callbacks); output.push(JSON.stringify(result)); return result; };
+  return { ...f, service, newService, run, urls, output, forms };
+}
+
+test("connect loopback: PKCE, state, offline consent, one redirect, sealed token and no secret output", async () => {
+  const bound: string[] = [];
+  const listen = Server.prototype.listen;
+  const spy = spyOn(Server.prototype, "listen").mockImplementation(function (this: Server, ...args: unknown[]) {
+    this.once("listening", () => bound.push((this.address() as AddressInfo).address));
+    return Reflect.apply(listen, this, args);
+  });
+  dispose.push(() => spy.mockRestore());
+  const h = harness();
+  const result = await h.run();
+  expect(bound).toEqual(["127.0.0.1"]);
+  expect(result).toMatchObject({ ok: true, operation: "connect", data: { account: "odysseus@example.com", scopes: GOOGLE_TEST_SCOPES, home: h.home, connectedAt: "2026-07-12T09:00:00.000Z" } });
+  const auth = h.urls[0]!, form = h.forms[0]!;
+  expect(Object.fromEntries(auth.searchParams)).toMatchObject({ response_type: "code", access_type: "offline", prompt: "consent", code_challenge_method: "S256", login_hint: "odysseus@example.com", scope: GOOGLE_TEST_SCOPES.join(" ") });
+  expect(auth.searchParams.get("state")!.length).toBeGreaterThanOrEqual(32);
+  expect(form.get("code_verifier")!.length).toBeGreaterThanOrEqual(43);
+  expect(auth.searchParams.get("code_challenge")).toBe(createHash("sha256").update(form.get("code_verifier")!).digest("base64url"));
+  expect(Object.fromEntries(form)).toMatchObject({ grant_type: "authorization_code", code: "loom-auth-code", client_id: "ithaca-desktop", client_secret: "loom-client-secret", redirect_uri: auth.searchParams.get("redirect_uri") });
+  expect(auth.searchParams.get("redirect_uri")).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+  await expect(fetch(auth.searchParams.get("redirect_uri")!)).rejects.toThrow();
+  const stored = await readGoogleTokenFile(h.home, GOOGLE_TEST_KEY);
+  expect(stored).toMatchObject({ ok: true, record: { refreshToken: "loom-refresh-token", account: { email: "odysseus@example.com", subject: "ithaca-owner" } } });
+  expect(statSync(join(h.home, "token.enc")).mode & 0o777).toBe(0o600);
+  for (const secret of ["loom-refresh-token", "loom-access-token", "loom-client-secret", "loom-auth-code", form.get("code_verifier")!, jwt()]) expect(h.output.join("\n")).not.toContain(secret);
+});
+
+for (const [label, change, reason] of [
+  ["wrong state", (url: URL) => url.searchParams.set("state", "not-the-state"), "state_mismatch"],
+  ["denied", (url: URL) => url.searchParams.set("error", "loom-secret-error"), "oauth_denied"],
+  ["no code", (url: URL) => url.searchParams.delete("code"), "code_missing"],
+] as const) test(`connect refuses ${label} and closes loopback without exchange`, async () => {
+  const h = harness({ redirect: change });
+  expect(await h.run()).toMatchObject({ ok: false, error: { reason } });
+  expect(h.forms).toEqual([]);
+  expect(existsSync(join(h.home, "token.enc"))).toBe(false);
+  await expect(fetch(h.urls[0]!.searchParams.get("redirect_uri")!)).rejects.toThrow();
+  expect(h.output.join("\n")).not.toContain("loom-secret-error");
+});
+
+for (const [label, body, claims, reason] of [
+  ["missing scope", { scope: "openid email" }, {}, "scopes_missing"],
+  ["broader scope", { scope: [...GOOGLE_TEST_SCOPES, "https://www.googleapis.com/auth/gmail.modify"].join(" ") }, {}, "scopes_broader"],
+  ["no refresh token", { refresh_token: null }, {}, "refresh_token_missing"],
+  ["no ID token", { id_token: null }, {}, "identity_invalid"],
+  ["issuer", {}, { iss: "https://ithaca.example.com" }, "identity_issuer"],
+  ["array issuer", {}, { iss: ["https://accounts.google.com"] }, "identity_issuer"],
+  ["audience", {}, { aud: "another-client" }, "identity_audience"],
+  ["extra audience", {}, { aud: ["ithaca-desktop", "another-client"] }, "identity_audience"],
+  ["expiry", {}, { exp: GOOGLE_TEST_NOW / 1000 }, "identity_expired"],
+  ["unverified email", {}, { email_verified: false }, "identity_unverified"],
+  ["missing email", {}, { email: null }, "identity_unverified"],
+  ["another account", {}, { email: "penelope@example.com" }, "account_mismatch"],
+] as const) test(`connect refuses ${label} and stores nothing`, async () => {
+  const h = harness({ body, claims });
+  const result = await h.run();
+  expect(result).toMatchObject({ ok: false, error: { reason } });
+  expect(existsSync(join(h.home, "token.enc"))).toBe(false);
+  for (const secret of ["loom-refresh-token", "loom-access-token", "loom-client-secret", "loom-auth-code", jwt(claims)]) expect(h.output.join("\n")).not.toContain(secret);
+});
+
+test("connect accepts URL-form email scope and normalized domain identity", async () => {
+  const h = harness({ body: { scope: "https://www.googleapis.com/auth/gmail.readonly openid https://www.googleapis.com/auth/userinfo.email" }, claims: { email: "odysseus@EXAMPLE.COM", aud: ["ithaca-desktop"], iss: "accounts.google.com" } });
+  expect(await h.run()).toMatchObject({ ok: true });
+});
+
+test("connect write refuses before OAuth; client and key guards never contact endpoints", async () => {
+  const h = harness({ remote: true });
+  expect(await h.service.connect({ write: true, remote: true })).toMatchObject({ ok: false, error: { reason: "write_scopes_undecided", message: expect.stringContaining("not decided") } });
+  expect(await h.service.connect({ write: false, remote: true })).toMatchObject({ ok: false, error: { reason: "credentials_required" } });
+  writeFileSync(h.credentials, JSON.stringify({ web: { client_id: "ithaca-desktop", client_secret: "loom-client-secret" } }));
+  expect(await h.run()).toMatchObject({ ok: false, error: { reason: "credentials_invalid" } });
+  for (const key of ["", "short"]) expect(await createStandaloneGoogle({ root: h.root, env: { ...h.env, BRAIN_GOOGLE_TOKEN_KEY: key } }).connect({ write: false, remote: true, credentials: h.credentials }))
+    .toMatchObject({ ok: false, error: { reason: key ? "token_key_short" : "token_key_unset", message: expect.stringContaining("openssl rand -base64 32") } });
+  expect(h.forms).toEqual([]); expect(h.urls).toEqual([]);
+});
+
+test("remote connect seals a single-use attempt, completes in a fresh service and reuses the saved client", async () => {
+  const h = harness({ remote: true });
+  expect(await h.run()).toMatchObject({ ok: true, data: { state: "pending" } });
+  const pendingFile = join(h.home, GOOGLE_PENDING_FILE), sealed = readFileSync(pendingFile, "utf8");
+  expect(statSync(pendingFile).mode & 0o777).toBe(0o600);
+  const opened = await openGoogleEnvelope(sealed, GOOGLE_TEST_KEY);
+  expect(opened.ok).toBe(true);
+  expect(sealed).not.toContain("loom-client-secret");
+  const auth = h.urls[0]!, redirected = new URL(auth.searchParams.get("redirect_uri")!);
+  await expect(fetch(redirected)).rejects.toThrow();
+  redirected.search = new URLSearchParams({ state: auth.searchParams.get("state")!, code: "loom-auth-code" }).toString();
+  const service = h.newService();
+  expect(await service.connect({ write: false, remote: true, authUrl: redirected.href })).toMatchObject({ ok: true, data: { account: "odysseus@example.com" } });
+  expect(existsSync(pendingFile)).toBe(false);
+  expect(await service.connect({ write: false, remote: true, authUrl: redirected.href })).toMatchObject({ ok: false, error: { reason: "pending_missing" } });
+  expect(h.forms).toHaveLength(1);
+  expect(await service.connect({ write: false, remote: true })).toMatchObject({ ok: true, data: { state: "pending" } });
+  expect(h.urls[1]!.searchParams.get("state")).not.toBe(auth.searchParams.get("state"));
+  expect(h.urls[1]!.searchParams.get("code_challenge")).not.toBe(auth.searchParams.get("code_challenge"));
+});
+
+for (const expired of [true, false]) test(`remote connect consumes ${expired ? "expired" : "wrong-state"} attempts`, async () => {
+  const h = harness({ remote: true }); await h.run();
+  if (expired) {
+    const path = join(h.home, GOOGLE_PENDING_FILE), opened = await openGoogleEnvelope(readFileSync(path, "utf8"), GOOGLE_TEST_KEY);
+    if (!opened.ok) throw Error("fixture failed to open");
+    writeFileSync(path, await sealGoogleEnvelope({ ...opened.value as object, expires: GOOGLE_TEST_NOW }, GOOGLE_TEST_KEY), { mode: 0o600 });
+  }
+  const auth = h.urls[0]!, url = new URL(auth.searchParams.get("redirect_uri")!); url.search = "state=wrong&code=loom-auth-code";
+  expect(await h.service.connect({ write: false, remote: true, authUrl: url.href })).toMatchObject({ ok: false, error: { reason: expired ? "pending_expired" : "state_mismatch" } });
+  expect(existsSync(join(h.home, GOOGLE_PENDING_FILE))).toBe(false);
+  expect(h.forms).toEqual([]);
+});
+
+test("Calendar scope calculation includes only the three planned read scopes", () => {
+  expect(googleReadScopes(["gmail", "calendar"])).toEqual([
+    "https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+    "https://www.googleapis.com/auth/calendar.events.freebusy", "https://www.googleapis.com/auth/calendar.events.readonly", "openid", "email",
+  ]);
+});
+
+test("connect creates a private missing home and refuses a home inside the brain before OAuth", async () => {
+  const f = googleFixture(); dispose.push(f.dispose);
+  const missing = join(f.base, "new-home"), output: string[] = [];
+  const service = createStandaloneGoogle({ root: f.root, env: { ...f.env, BRAIN_GOOGLE_HOME: missing }, stderr: line => output.push(line) });
+  expect(await service.connect({ write: false, remote: true, credentials: f.credentials })).toMatchObject({ ok: true, data: { state: "pending", home: missing } });
+  expect(statSync(missing).mode & 0o777).toBe(0o700);
+  expect(output).toHaveLength(1);
+  const unsafe = createStandaloneGoogle({ root: f.root, env: { ...f.env, BRAIN_GOOGLE_HOME: join(f.root, "google") }, stderr: line => output.push(line) });
+  expect(await unsafe.connect({ write: false, remote: true, credentials: f.credentials })).toMatchObject({ ok: false, error: { reason: "home_inside_brain" } });
+  expect(output).toHaveLength(1);
+  expect(existsSync(join(f.root, "google"))).toBe(false);
+});
+
+test("remote completion refuses another redirect origin and consumes the attempt", async () => {
+  const h = harness({ remote: true }); await h.run();
+  const url = new URL("http://127.0.0.1:1/"); url.search = new URLSearchParams({ state: h.urls[0]!.searchParams.get("state")!, code: "loom-auth-code" }).toString();
+  expect(await h.service.connect({ write: false, remote: true, authUrl: url.href })).toMatchObject({ ok: false, error: { reason: "redirect_invalid" } });
+  expect(h.forms).toEqual([]); expect(existsSync(join(h.home, GOOGLE_PENDING_FILE))).toBe(false);
+});
+
+test("remote completion refuses a changed account and a pending record from the token domain", async () => {
+  const h = harness({ remote: true }); await h.run();
+  const auth = h.urls[0]!, url = new URL(auth.searchParams.get("redirect_uri")!); url.search = new URLSearchParams({ state: auth.searchParams.get("state")!, code: "loom-auth-code" }).toString();
+  expect(await h.service.connect({ write: false, remote: true, address: "penelope@example.com", authUrl: url.href })).toMatchObject({ ok: false, error: { reason: "pending_changed" } });
+  await h.token();
+  writeFileSync(join(h.home, GOOGLE_PENDING_FILE), readFileSync(join(h.home, "token.enc")), { mode: 0o600 });
+  expect(await h.service.connect({ write: false, remote: true, authUrl: url.href })).toMatchObject({ ok: false, error: { reason: "pending_invalid" } });
+  expect(h.forms).toEqual([]);
+});
+
+test("remote completion refuses a non-private pending file and consumes it", async () => {
+  const h = harness({ remote: true }); await h.run();
+  const auth = h.urls[0]!, url = new URL(auth.searchParams.get("redirect_uri")!); url.search = new URLSearchParams({ state: auth.searchParams.get("state")!, code: "loom-auth-code" }).toString();
+  const pending = join(h.home, GOOGLE_PENDING_FILE); chmodSync(pending, 0o640);
+  expect(await h.service.connect({ write: false, remote: true, authUrl: url.href })).toMatchObject({ ok: false, error: { reason: "pending_invalid" } });
+  expect(h.forms).toEqual([]); expect(existsSync(pending)).toBe(false);
+});

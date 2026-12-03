@@ -1,0 +1,58 @@
+import { afterEach, expect, test } from "bun:test";
+import { fakeMcp, prompt } from "../../common/tests/support/google-mcp.ts";
+import { googleFixture, googlePolicy, fakeTokenFetch } from "./support/google.ts";
+import type { McpApproval } from "@schlessera/brain-common/internal/google-mcp";
+const dispose: (() => unknown)[] = [];
+afterEach(() => { for (const close of dispose.splice(0).reverse()) close(); });
+async function harness(scenario: Parameters<typeof fakeMcp>[0] = {}) {
+  const f = googleFixture(), fake = fakeMcp(scenario); dispose.push(f.dispose, fake.stop); await f.token();
+  return { ...f, fake };
+}
+
+test("Google terminal approval preserves display names and passes the selected value unchanged", async () => {
+  const h = await harness({ steps: { get_message: [{ result: prompt(["ITHACA_ONCE", "DENY_ONCE"], ["Allow at the loom", "Decline"]) }] } });
+  const seen: McpApproval[] = [];
+  const service = h.service({ fetch: h.fake.fetch, tokenFetch: fakeTokenFetch, terminal: { async choose(request) { seen.push(request); return "ITHACA_ONCE"; } } });
+  expect(await service.read("gmail.message.get", { target: "message", id: "abc2", view: "structured" })).toMatchObject({ ok: true, data: { kind: "message", view: "structured" } });
+  expect(seen).toMatchObject([{ message: "Penelope waits at the loom", question: "Loom", choices: ["ITHACA_ONCE", "DENY_ONCE"], labels: ["Allow at the loom", "Decline"] }]);
+  expect(h.fake.requests.find(request => request.params.inputResponses)?.params.inputResponses).toEqual({ approval_choice: { action: "accept", content: { approval_choice: "ITHACA_ONCE" } } });
+});
+
+test("Google approval without a terminal declines with no retry", async () => {
+  const h = await harness({ steps: { get_message: [{ result: prompt() }] } });
+  const service = h.service({ fetch: h.fake.fetch, tokenFetch: fakeTokenFetch, terminal: null });
+  expect(await service.read("gmail.message.get", { target: "message", id: "abc2" })).toMatchObject({ ok: false, error: { code: "approval_denied" } });
+  expect(h.fake.calls.filter(name => name === "get_message")).toHaveLength(1);
+  expect(h.fake.requests.filter(request => request.params.inputResponses)).toEqual([]);
+});
+
+test("Google search thread approvals are auto-answered once and printed; no persistent cursor escapes", async () => {
+  const h = await harness({ steps: { search_threads: [{ result: prompt() }, { data: { threads: [{ id: "abc1" }], nextPageToken: "loom-page-token" } }], get_thread: [{ result: prompt() }] } });
+  const seen: McpApproval[] = [], lines: string[] = [];
+  const service = h.service({ fetch: h.fake.fetch, tokenFetch: fakeTokenFetch, stderr: line => lines.push(line), terminal: { async choose(request) { seen.push(request); return "ALLOW_ONCE"; } } });
+  expect(await service.read("gmail.search", { query: "from:penelope", view: "structured" })).toMatchObject({ ok: true, data: { kind: "search", next_cursor: null } });
+  expect(seen.map(request => request.tool)).toEqual(["search_threads"]);
+  expect(lines).toEqual(["Google approval: gmail.search get_thread — answered Allow once."]);
+  expect(h.fake.requests.filter(request => request.params.inputResponses).map(request => request.params.inputResponses))
+    .toEqual([1, 2].map(() => ({ approval_choice: { action: "accept", content: { approval_choice: "ALLOW_ONCE" } } })));
+  const count = h.fake.requests.length;
+  expect(await service.read("gmail.search", { query: "from:penelope", cursor: "gc_123456789012345678901234" })).toMatchObject({ ok: false, error: { code: "invalid_input", reason: "cursor" } });
+  expect(h.fake.requests).toHaveLength(count);
+});
+
+test("standalone uses the host hidden-label and content projection path", async () => {
+  const h = await harness(); googlePolicy(h.root, "  gmail:\n    hidden_labels: [INBOX]\n");
+  const service = h.service({ fetch: h.fake.fetch, tokenFetch: fakeTokenFetch });
+  expect(await service.read("gmail.message.get", { target: "message", id: "abc2" })).toMatchObject({ ok: false, error: { code: "not_found", reason: null } });
+  expect(await service.read("gmail.search", { query: "from:penelope", view: "structured" })).toMatchObject({ ok: true, data: { threads: [] } });
+  googlePolicy(h.root);
+  expect(await service.read("gmail.message.get", { target: "message", id: "abc2" })).toMatchObject({ ok: true, data: { kind: "message", view: "content" } });
+});
+
+test("standalone identity mismatch refuses the read before refresh or MCP discovery", async () => {
+  const h = await harness(); await h.token({ account: { email: "penelope@example.com" } });
+  let refreshes = 0;
+  const service = h.service({ fetch: h.fake.fetch, tokenFetch: async () => { refreshes++; return fakeTokenFetch(); } });
+  expect(await service.read("gmail.labels.list", { target: "labels" })).toMatchObject({ ok: false, error: { code: "unavailable", reason: "account_mismatch" } });
+  expect([refreshes, h.fake.requests.length]).toEqual([0, 0]);
+});

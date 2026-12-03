@@ -45,6 +45,8 @@ export interface EnvVarSpec {
 }
 
 export const ENV_VARS: readonly EnvVarSpec[] = [
+  { name: "BRAIN_GOOGLE_TOKEN_KEY", description: "Secret sealing the standalone Google token and pending OAuth attempt. At least 32 characters; generate with `openssl rand -base64 32`. Never passed to workers.", required: false },
+  { name: "BRAIN_UI_GOOGLE_TOKEN_KEY", description: "Host token key used by brain google when BRAIN_UI_GOOGLE_HOME is set. At least 32 characters, used verbatim.", required: false },
   { name: "BRAIN_STORAGE_GIT_ROOTS", description: "Trusted storage inventory allowlist: JSON array of up to 16 absolute external Git store roots. Request flags cannot expand it.", default: "no external Git stores", required: false },
   { name: "BRAIN_WORKER_DATA_ROOT", description: "Internal data root for maintenance and hosted turn workers, supplied by the trusted worker launch together with BRAIN_WORKER_CONFIG_ROOT; not an operator input.", required: false },
   { name: "BRAIN_WITHHELD_KEYS", description: "Internal: comma-separated names (never values) of the provider keys the server withheld from this governed or strict agent worker. A command that needs one names the provider with a `provider_unavailable` notice and degrades where it can; set by the worker launcher, not an operator input.", default: "no key is withheld; a missing key keeps the ordinary keyless behaviour", required: false },
@@ -247,6 +249,8 @@ export interface CoreEnv {
    */
   google: {
     hostHome: string | undefined;
+    tokenKey: string | undefined;
+    hostTokenKey: string | undefined;
     home: string | undefined;
     /** XDG_DATA_HOME as given, undefined when unset or blank (a relative value is the caller's to ignore). */
     dataHome: string | undefined;
@@ -299,6 +303,8 @@ export function resolveEnv(env: NodeJS.ProcessEnv = process.env): CoreEnv {
     apifyToken: env.APIFY_TOKEN?.trim() || undefined,
     apifyLedger: env.BRAIN_APIFY_LEDGER?.trim() || undefined,
     google: {
+      tokenKey: env.BRAIN_GOOGLE_TOKEN_KEY,
+      hostTokenKey: env.BRAIN_UI_GOOGLE_TOKEN_KEY,
       hostHome: env.BRAIN_UI_GOOGLE_HOME?.trim() || undefined,
       home: env.BRAIN_GOOGLE_HOME?.trim() || undefined,
       dataHome: env.XDG_DATA_HOME?.trim() || undefined,

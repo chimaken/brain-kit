@@ -21,6 +21,8 @@ import { spawn as spawnChild } from "node:child_process";
 import { chmodSync, closeSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { createGoogleToolsHost } from "../src/google/host.js";
+import { resolveGooglePolicy } from "@schlessera/brain-common/internal/google-operations";
 import { createGoogleMcpClient } from "@schlessera/brain-common/internal/google-mcp";
 import * as envelope from "../../common/src/google/token/envelope.ts";
 import { GOOGLE_TOKEN_FILE, GoogleTokenError, writeGoogleTokenFile, type GoogleTokenFetch, type GoogleTokenRecord } from "@schlessera/brain-common/internal/google-token";
@@ -1122,4 +1124,23 @@ describe("google and the cron runner", () => {
     expect(emitted, "TOKEN_KEY_NEVER_EMITTED").not.toContain(KEY);
     expect(emitted, "STANDALONE_HOME_NEVER_EMITTED").not.toContain("BRAIN_GOOGLE_HOME");
   });
+});
+
+
+test("host call refuses a sealed token for another policy account before requests and recovers on reconnect", async () => {
+  const place = layout();
+  await connect(place.home, { account: { email: "penelope@example.com" } });
+  const token = endpoint(granted(ACCESS));
+  const { google } = credential(place.home, place.homeLayout, { fetch: token.fetch });
+  const fake = fakeMcp(); cleanups.push(fake.stop);
+  const host = createGoogleToolsHost({ credential: google, fetch: fake.fetch, principal: () => "owner", untrusted: async () => {} });
+  const policy = resolveGooglePolicy({ enabled: true, account: "odysseus@example.com", services: ["gmail"] });
+  const turn = { turnId: "ithaca", principalId: "odysseus", sessionId: () => "ithaca", posture: "interactive" as const, policy: () => policy, routing: async () => null, tainted: () => false };
+  expect(await google.status()).toMatchObject({ state: "available", account: { email: "penelope@example.com" } });
+  expect(await host.call(turn, { tool: "brain_google_gmail_read", input: { target: "labels", view: "structured" } }))
+    .toMatchObject({ ok: false, error: { code: "unavailable", reason: "account_mismatch" } });
+  expect(await host.messageBody("odysseus", policy, "abc2")).toMatchObject({ ok: false, error: { reason: "account_mismatch" } });
+  expect([token.calls.length, fake.requests.length]).toEqual([0, 0]);
+  await connect(place.home);
+  expect(await host.call(turn, { tool: "brain_google_gmail_read", input: { target: "labels", view: "structured" } })).toMatchObject({ ok: true });
 });
