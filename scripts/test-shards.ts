@@ -11,7 +11,7 @@
  * archived (archive/measurements commit d96d8541a493, #4705); they never described
  * a complete refresh or passing unfinished files.
  */
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import measuredCosts from "./test-shard-costs.json";
 
@@ -19,8 +19,21 @@ export const FILE_COST_SECONDS: Readonly<Record<string, number>> = measuredCosts
 const SMALL_FILE_SECONDS = 0.1;
 const comparePaths = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 
+/**
+ * The tooling test root: tests of `scripts/` and the CI workflows (#5258,
+ * docs/decisions/tooling-test-root.md). Global plans and `bun run test` run
+ * it; a plan for package changes leaves it out, so tooling tests never ride
+ * along on product proof.
+ */
+export const TOOLING_ROOT = "scripts/tests";
+
+/** Every Bun test root: the packages, root product invariants and tooling. */
+export const TEST_ROOTS: readonly string[] = ["packages", "tests", TOOLING_ROOT];
+
 // Verified against bun-v1.4.2 src/runtime/cli/test/Scanner.rs.
-/** Bun 1.4.2 Scanner.rs's directory exclusions and test-name suffixes. */
+/** Bun 1.4.2 Scanner.rs's directory exclusions and test-name suffixes. A root
+ * that does not exist contributes nothing, as `bun test ./missing` runs the
+ * other roots: a checkout or fixture without the tooling root still runs. */
 export function discoverTests(cwd: string, roots: readonly string[]): string[] {
   const files: string[] = [];
   const visit = (dir: string) => {
@@ -33,7 +46,7 @@ export function discoverTests(cwd: string, roots: readonly string[]): string[] {
       }
     }
   };
-  for (const root of roots) visit(root);
+  for (const root of roots) if (existsSync(join(cwd, root))) visit(root);
   return files.sort(comparePaths);
 }
 

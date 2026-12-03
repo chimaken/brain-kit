@@ -606,8 +606,8 @@ boundary, the reasons and the file- and assertion-level inventory are in
   contract, the native runtime, an offline boundary or release/CI tooling
   stays in product proof, whatever experiment it came from. Split a mixed file:
   move each product block verbatim into a product test and keep its assertions.
-- **Discovery.** `bun run test` passes `./packages ./tests` to Bun as directory
-  roots, so `experiments/` is excluded by construction from the default run,
+- **Discovery.** `bun run test` passes `./packages ./tests ./scripts/tests` to
+  Bun as directory roots, so `experiments/` is excluded by construction from the default run,
   every `check:pr` mode and hosted unit shards. New files in either domain are
   discovered without a list.
 - **Running it.** `bun run test:experiments` runs the complete tier offline
@@ -629,6 +629,47 @@ boundary, the reasons and the file- and assertion-level inventory are in
   `bun.lock`, experiment inventory and Bun version it covered. A failing
   experiment test is a finding to fix or file, not a skip.
 
+## The tooling test root
+
+Tests whose subject is a script under `scripts/` or a workflow under
+`.github/` live in `scripts/tests/`. Root `tests/` keeps the tests that run
+product package code and the repository-wide invariants a package or
+documentation change can break: leakage, the contract and API surface, the
+seam list, the release manifest, labels, citations, environment parity,
+dependency edges, documentation paths and the like. When the subject is
+unclear, a test stays in `tests/`
+([the decision](../decisions/tooling-test-root.md)).
+
+- **When it runs.** A global plan, which any change under `scripts/`, `tests/`
+  or `.github/workflows/`, a root manifest, lockfile or configuration file
+  selects, runs the whole root, and so does a bare `bun run test`. A plan for
+  package changes leaves it out of the package floor, the reverse reference
+  closure over `tests/` and the import-graph consumers, so a tooling test
+  never rides along on product proof. The fast tooling tests a plan names
+  itself (the `tooling` group of `FAST_TESTS`, `scripts/ci-plan.ts`) still run in its unit
+  inventory. A changed tooling test is a leaf and repeats under load like any
+  other changed test. `TOOLING_ROOT` (`scripts/test-shards.ts`) names the root
+  once.
+- **What it costs you.** A product change that breaks a tooling test is found
+  by the next global run, not by the product PR. If a product change can break
+  your test, it belongs in `tests/`.
+- **Running it.** `bun run test ./scripts/tests` or a single file, with the
+  same offline preload and timeout as every other root; the root carries its
+  own `bunfig.toml` for a run from inside it.
+
+## Consolidating and pruning tests
+
+A redundant or implementation-coupled test may be consolidated or removed with
+a concise coverage justification: name the retained tests that still make its
+claims. The per-assertion obligation map and a killed mutation on the retained
+owner are required only when the test that goes guards security or a
+containment boundary. A new or strengthened invariant still needs its mutation
+([Re-ruling 3](../decisions/tooling-test-root.md)). Every test that disappears
+is still declared, by title and executed case count, so nothing goes by
+accident. The `test-health` audit enforces this in its worksheet
+(`validateWorksheet`, `scripts/test-health/worksheet.ts`); a removal outside the
+audit states the same justification in its PR.
+
 ## The skill tooling tier
 
 Tests of the scripts behind the repo-local agent skills live under
@@ -636,8 +677,9 @@ Tests of the scripts behind the repo-local agent skills live under
 `scripts/test-health.ts` and its modules, `scripts/issue-queue.ts` and
 `scripts/pr-status.ts`.
 
-They are deliberately not product proof. Default discovery walks `./packages`
-and `./tests`, so every `check:pr` mode, the hosted unit shards that accompany
+They are deliberately not product proof. Default discovery walks `./packages`,
+`./tests` and `./scripts/tests`, never `./scripts/skill-tests`, so every
+`check:pr` mode, the hosted unit shards that accompany
 each package change, and the release's experiment tier exclude them by
 construction. A failure there never blocks a product change or a release. The
 `test-health` skill runs the tier as its first step and stops its own run when
@@ -821,7 +863,7 @@ in the [CI and merge reference](../../.agents/skills/work-issue/references/ci-an
   explains when feedback is skipped and how to enable it. Bun includes
   committed, staged, unstaged and untracked changes; no affected test files
   prints its reason and succeeds with `--pass-with-no-tests`. Directory roots
-  remain `./packages ./tests`, and the optional changed value uses `=`. This
+  remain `./packages ./tests ./scripts/tests`, and the optional changed value uses `=`. This
   feedback misses spawned commands and inputs read from disk or named as
   strings; complete hosted discovery remains the required proof. Full/all
   modes retain their existing suites without this extra step. Every worker

@@ -292,7 +292,7 @@ bun run release        # build, publish, `changeset tag`, publish the template
   which versions are already live and skips them, so the run continues where it
   stopped. Nothing gets commented out of `scripts/publish.ts` — that was the old
   runbook, and hand-editing release tooling mid-release is how a restored list
-  gets forgotten. `tests/release-resume.test.ts` guards the skip.
+  gets forgotten. `scripts/tests/release-resume.test.ts` guards the skip.
 - Publishes go out back to back, in dependency order, and the whole set is
   confirmed against the registry afterwards. Confirming between publishes used
   to stretch a run over enough minutes for the npm web-login session to

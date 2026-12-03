@@ -637,20 +637,146 @@
   },
   {
     "rule": "git-runner",
-    "file": "tests/build-repeat-observation.test.ts",
+    "file": "scripts/tests/build-repeat-observation.test.ts",
     "count": 1,
     "reason": "follow-up slice of #4837: local Git runners in the root tests"
   },
   {
     "rule": "git-runner",
-    "file": "tests/candidate-admission.test.ts",
+    "file": "scripts/tests/candidate-admission.test.ts",
     "count": 1,
     "reason": "follow-up slice of #4837: local Git runners in the root tests"
   },
   {
     "rule": "git-runner",
-    "file": "tests/changed-unit-workers.test.ts",
+    "file": "scripts/tests/changed-unit-workers.test.ts",
     "count": 3,
+    "reason": "follow-up slice of #4837: local Git runners in the root tests"
+  },
+  {
+    "rule": "git-runner",
+    "file": "scripts/tests/check-receipt.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4837: local Git runners in the root tests"
+  },
+  {
+    "rule": "git-runner",
+    "file": "scripts/tests/ci-archive.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4837: local Git runners in the root tests"
+  },
+  {
+    "rule": "git-runner",
+    "file": "scripts/tests/ci-epochs.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4837: local Git runners in the root tests"
+  },
+  {
+    "rule": "git-runner",
+    "file": "scripts/tests/ci-event-publish.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4837: local Git runners in the root tests"
+  },
+  {
+    "rule": "git-runner",
+    "file": "scripts/tests/ci-evidence-report.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4837: local Git runners in the root tests"
+  },
+  {
+    "rule": "git-runner",
+    "file": "scripts/tests/ci-plan.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4837: local Git runners in the root tests"
+  },
+  {
+    "rule": "git-runner",
+    "file": "scripts/tests/ci-red-main.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4837: local Git runners in the root tests"
+  },
+  {
+    "rule": "git-runner",
+    "file": "scripts/tests/ci-throughput.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4837: local Git runners in the root tests"
+  },
+  {
+    "rule": "git-runner",
+    "file": "scripts/tests/ci-workflows.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4837: local Git runners in the root tests"
+  },
+  {
+    "rule": "git-runner",
+    "file": "scripts/tests/diagram-export-source.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4837: local Git runners in the root tests"
+  },
+  {
+    "rule": "git-runner",
+    "file": "scripts/tests/first-party-source-pins.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4837: local Git runners in the root tests"
+  },
+  {
+    "rule": "git-runner",
+    "file": "scripts/tests/integration-reservation.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4837: local Git runners in the root tests"
+  },
+  {
+    "rule": "git-runner",
+    "file": "scripts/tests/invisible-characters.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4837: local Git runners in the root tests"
+  },
+  {
+    "rule": "git-runner",
+    "file": "scripts/tests/local-checks.test.ts",
+    "count": 2,
+    "reason": "follow-up slice of #4837: local Git runners in the root tests"
+  },
+  {
+    "rule": "git-runner",
+    "file": "scripts/tests/proof-system-lane.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4837: local Git runners in the root tests"
+  },
+  {
+    "rule": "git-runner",
+    "file": "scripts/tests/proof-system.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4837: local Git runners in the root tests"
+  },
+  {
+    "rule": "git-runner",
+    "file": "scripts/tests/red-main-incident.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4837: local Git runners in the root tests"
+  },
+  {
+    "rule": "git-runner",
+    "file": "scripts/tests/red-main.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4837: local Git runners in the root tests"
+  },
+  {
+    "rule": "git-runner",
+    "file": "scripts/tests/review-receipt.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4837: local Git runners in the root tests"
+  },
+  {
+    "rule": "git-runner",
+    "file": "scripts/tests/test-invocation-workers.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4837: local Git runners in the root tests"
+  },
+  {
+    "rule": "git-runner",
+    "file": "scripts/tests/visual-runner.test.ts",
+    "count": 1,
     "reason": "follow-up slice of #4837: local Git runners in the root tests"
   },
   {
@@ -661,73 +787,7 @@
   },
   {
     "rule": "git-runner",
-    "file": "tests/check-receipt.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4837: local Git runners in the root tests"
-  },
-  {
-    "rule": "git-runner",
-    "file": "tests/ci-archive.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4837: local Git runners in the root tests"
-  },
-  {
-    "rule": "git-runner",
-    "file": "tests/ci-epochs.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4837: local Git runners in the root tests"
-  },
-  {
-    "rule": "git-runner",
-    "file": "tests/ci-event-publish.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4837: local Git runners in the root tests"
-  },
-  {
-    "rule": "git-runner",
-    "file": "tests/ci-evidence-report.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4837: local Git runners in the root tests"
-  },
-  {
-    "rule": "git-runner",
-    "file": "tests/ci-plan.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4837: local Git runners in the root tests"
-  },
-  {
-    "rule": "git-runner",
-    "file": "tests/ci-red-main.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4837: local Git runners in the root tests"
-  },
-  {
-    "rule": "git-runner",
-    "file": "tests/ci-throughput.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4837: local Git runners in the root tests"
-  },
-  {
-    "rule": "git-runner",
-    "file": "tests/ci-workflows.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4837: local Git runners in the root tests"
-  },
-  {
-    "rule": "git-runner",
     "file": "tests/contract-gate.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4837: local Git runners in the root tests"
-  },
-  {
-    "rule": "git-runner",
-    "file": "tests/diagram-export-source.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4837: local Git runners in the root tests"
-  },
-  {
-    "rule": "git-runner",
-    "file": "tests/first-party-source-pins.test.ts",
     "count": 1,
     "reason": "follow-up slice of #4837: local Git runners in the root tests"
   },
@@ -763,67 +823,7 @@
   },
   {
     "rule": "git-runner",
-    "file": "tests/integration-reservation.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4837: local Git runners in the root tests"
-  },
-  {
-    "rule": "git-runner",
-    "file": "tests/invisible-characters.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4837: local Git runners in the root tests"
-  },
-  {
-    "rule": "git-runner",
-    "file": "tests/local-checks.test.ts",
-    "count": 2,
-    "reason": "follow-up slice of #4837: local Git runners in the root tests"
-  },
-  {
-    "rule": "git-runner",
-    "file": "tests/proof-system-lane.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4837: local Git runners in the root tests"
-  },
-  {
-    "rule": "git-runner",
-    "file": "tests/proof-system.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4837: local Git runners in the root tests"
-  },
-  {
-    "rule": "git-runner",
-    "file": "tests/red-main-incident.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4837: local Git runners in the root tests"
-  },
-  {
-    "rule": "git-runner",
-    "file": "tests/red-main.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4837: local Git runners in the root tests"
-  },
-  {
-    "rule": "git-runner",
-    "file": "tests/review-receipt.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4837: local Git runners in the root tests"
-  },
-  {
-    "rule": "git-runner",
     "file": "tests/test-git-maintenance.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4837: local Git runners in the root tests"
-  },
-  {
-    "rule": "git-runner",
-    "file": "tests/test-invocation-workers.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4837: local Git runners in the root tests"
-  },
-  {
-    "rule": "git-runner",
-    "file": "tests/visual-runner.test.ts",
     "count": 1,
     "reason": "follow-up slice of #4837: local Git runners in the root tests"
   },
@@ -1939,26 +1939,86 @@
   },
   {
     "rule": "polling-helper",
-    "file": "tests/browser-determinism.test.ts",
+    "file": "scripts/tests/browser-determinism.test.ts",
     "count": 1,
     "reason": "follow-up slice of #4835: the root tests, deadline loops the structural match found (#5045)"
   },
   {
     "rule": "polling-helper",
-    "file": "tests/browser-inventory-process.test.ts",
+    "file": "scripts/tests/browser-inventory-process.test.ts",
     "count": 1,
     "reason": "existing attempt-count sleep loop; convert to until() or watchdogMs when touched (#5168)"
   },
   {
     "rule": "polling-helper",
-    "file": "tests/build-concurrency.test.ts",
+    "file": "scripts/tests/build-concurrency.test.ts",
     "count": 3,
     "reason": "follow-up slice of #4835: the root tests, deadline loops the structural match found (#5045)"
   },
   {
     "rule": "polling-helper",
-    "file": "tests/ci-runner.test.ts",
+    "file": "scripts/tests/ci-runner.test.ts",
     "count": 1,
+    "reason": "follow-up slice of #4835: the root tests, deadline loops the structural match found (#5045)"
+  },
+  {
+    "rule": "polling-helper",
+    "file": "scripts/tests/host-admission.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4835: root tests/"
+  },
+  {
+    "rule": "polling-helper",
+    "file": "scripts/tests/integration-command.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4835: the root tests, deadline loops the structural match found (#5045)"
+  },
+  {
+    "rule": "polling-helper",
+    "file": "scripts/tests/native-event-log.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4835: the root tests, deadline loops the structural match found (#5045)"
+  },
+  {
+    "rule": "polling-helper",
+    "file": "scripts/tests/test-determinism.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4835: the root tests, deadline loops the structural match found (#5045)"
+  },
+  {
+    "rule": "polling-helper",
+    "file": "scripts/tests/test-home.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4835: the root tests, deadline loops the structural match found (#5045)"
+  },
+  {
+    "rule": "polling-helper",
+    "file": "scripts/tests/test-invocation-child.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4835: the root tests, deadline loops the structural match found (#5045)"
+  },
+  {
+    "rule": "polling-helper",
+    "file": "scripts/tests/test-invocation-lifetime.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4835: root tests/"
+  },
+  {
+    "rule": "polling-helper",
+    "file": "scripts/tests/test-script.test.ts",
+    "count": 2,
+    "reason": "follow-up slice of #4835: the root tests, deadline loops the structural match found (#5045)"
+  },
+  {
+    "rule": "polling-helper",
+    "file": "scripts/tests/unit-memory.test.ts",
+    "count": 2,
+    "reason": "follow-up slice of #4835: the root tests, deadline loops the structural match found (#5045)"
+  },
+  {
+    "rule": "polling-helper",
+    "file": "scripts/tests/workspace-lease.test.ts",
+    "count": 3,
     "reason": "follow-up slice of #4835: the root tests, deadline loops the structural match found (#5045)"
   },
   {
@@ -1969,55 +2029,7 @@
   },
   {
     "rule": "polling-helper",
-    "file": "tests/host-admission.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4835: root tests/"
-  },
-  {
-    "rule": "polling-helper",
-    "file": "tests/integration-command.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4835: the root tests, deadline loops the structural match found (#5045)"
-  },
-  {
-    "rule": "polling-helper",
-    "file": "tests/native-event-log.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4835: the root tests, deadline loops the structural match found (#5045)"
-  },
-  {
-    "rule": "polling-helper",
     "file": "tests/planning-observer.test.ts",
-    "count": 2,
-    "reason": "follow-up slice of #4835: the root tests, deadline loops the structural match found (#5045)"
-  },
-  {
-    "rule": "polling-helper",
-    "file": "tests/test-determinism.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4835: the root tests, deadline loops the structural match found (#5045)"
-  },
-  {
-    "rule": "polling-helper",
-    "file": "tests/test-home.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4835: the root tests, deadline loops the structural match found (#5045)"
-  },
-  {
-    "rule": "polling-helper",
-    "file": "tests/test-invocation-child.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4835: the root tests, deadline loops the structural match found (#5045)"
-  },
-  {
-    "rule": "polling-helper",
-    "file": "tests/test-invocation-lifetime.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4835: root tests/"
-  },
-  {
-    "rule": "polling-helper",
-    "file": "tests/test-script.test.ts",
     "count": 2,
     "reason": "follow-up slice of #4835: the root tests, deadline loops the structural match found (#5045)"
   },
@@ -2029,20 +2041,8 @@
   },
   {
     "rule": "polling-helper",
-    "file": "tests/unit-memory.test.ts",
-    "count": 2,
-    "reason": "follow-up slice of #4835: the root tests, deadline loops the structural match found (#5045)"
-  },
-  {
-    "rule": "polling-helper",
     "file": "tests/worker-state-tmpfs.test.ts",
     "count": 1,
-    "reason": "follow-up slice of #4835: the root tests, deadline loops the structural match found (#5045)"
-  },
-  {
-    "rule": "polling-helper",
-    "file": "tests/workspace-lease.test.ts",
-    "count": 3,
     "reason": "follow-up slice of #4835: the root tests, deadline loops the structural match found (#5045)"
   },
   {
@@ -2131,6 +2131,12 @@
   },
   {
     "rule": "tmp-path",
+    "file": "scripts/tests/measurement-fixture-lifetime.test.ts",
+    "count": 1,
+    "reason": "checks a fixture brain's path against its mkdtemp prefix"
+  },
+  {
+    "rule": "tmp-path",
     "file": "tests/generated-audio-input.test.ts",
     "count": 1,
     "reason": "the fake-microphone staging directory, shared on purpose (#2615)"
@@ -2140,11 +2146,5 @@
     "file": "tests/helpers/planning-observer.ts",
     "count": 1,
     "reason": "a deliberate shared planning-observer location outside GitHub Actions"
-  },
-  {
-    "rule": "tmp-path",
-    "file": "tests/measurement-fixture-lifetime.test.ts",
-    "count": 1,
-    "reason": "checks a fixture brain's path against its mkdtemp prefix"
   }
 ]

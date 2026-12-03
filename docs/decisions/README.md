@@ -17,11 +17,13 @@ somebody already learn the hard way?*
 | [github-actions-ci.md](github-actions-ci.md) | GitHub Actions as the sole CI provider, with preserved automatic/local guarantees and safe fork execution. |
 | [ci-utility.md](ci-utility.md) | Complete affected hosted proof, cheap local feedback and concurrent ready-PR scheduling without removing tests or blocking unrelated merges. |
 | [ci-evidence.md](ci-evidence.md) | Permanent append-only CI measurements, monthly versioned records, pinned-issue delivery, daily/weekly cadence and job-scoped publication permissions. |
+| [tooling-test-root.md](tooling-test-root.md) | Why tests of `scripts/` and the workflows run from their own root only when the tooling changes, and why pruning a redundant test needs only a coverage justification outside security and containment. Supersedes the removal proof of test-health.md. |
 | [test-health.md](test-health.md) | Why existing tests are kept in shape by a recurring scripted audit that lands unreviewed per-package batches behind mechanical proof, with its ledger on a separate ref and a full-pass wrapper that adds only scale. |
 | [symbol-citations.md](symbol-citations.md) | Why code is cited by symbol and path rather than line, checked by `bun run lint` on every PR, with commit-pinned permalinks for history. Supersedes the line-range citation rule. |
 | [short-immutable-records.md](short-immutable-records.md) | Why each ruling is one short file that is never edited, umbrella records are frozen, and current behaviour lives in living specs and a current-state contract. |
 | [daemon-rule-package-split.md](daemon-rule-package-split.md) | Why the local CLI and core never need a daemon while the optional governed mode's root storage service ships in its own host-runtime package, and why Apify leaves `brain-common` (Re-ruling 7). |
 | [ci-build-cache-removal.md](ci-build-cache-removal.md) | Why the dormant isolated CI build cache was deleted rather than qualified, and what replaces it. Supersedes isolated-ci-build.md. |
+| [tsc-build-references.md](tsc-build-references.md) | Why build configs drop the `"bun"` condition and read siblings' emitted `.d.ts` through incremental `tsc -b` project references, what the three-package pilot measured on TypeScript 6.0.3, and what the repo-wide rollout must adjust. |
 | [isolated-ci-build.md](isolated-ci-build.md) | Superseded historical record: the dormant fixed CI build operation, its activation deferral and ordinary-build fallback. |
 | [tag-aliases.md](tag-aliases.md) | No-go for the tested semantic alias pipeline: Jev recognizes the aliases, but candidate retrieval misses one found by the shipped audit skill. |
 | [example-corpus.md](example-corpus.md) | Odysseus as the sole example world across core, CLI, docs and presentation; separate technical representations and historical evidence. |
@@ -29,6 +31,7 @@ somebody already learn the hard way?*
 | [public-website.md](public-website.md) | Why the product site uses static Astro, canonical Markdown with stable routes and verified automatic repository-controlled GitHub Pages updates. |
 | [public-visitor-paths.md](public-visitor-paths.md) | Why outbound visitor paths coexist with optional Buttondown release signup, and how the selected form, confirmation, cleanup and manual sending remain separate from launch authorization. |
 | [subject-baseline-isolation.md](subject-baseline-isolation.md) | Why incumbent composed-story pixels use a separate browser after failure captures were measured to change the actual mono fallback. |
+| [deterministic-baseline-raster.md](deterministic-baseline-raster.md) | Why every Chromium browser project draws grayscale text and the subject baselines are captured at full painted scale, after both flipped between `browser_determinism` passes (#5291). |
 | [visual-fonts.md](visual-fonts.md) | Why every native browser project loads and verifies checksum-pinned design faces before baseline comparisons. |
 | [contact-card-facts.md](contact-card-facts.md) | Why complete ContactCard fact keys share a capped growing column, how supplied minimum widths behave, and why glyph measurements and fitting captures govern the layout. |
 | [approval-capture-raster.md](approval-capture-raster.md) | The original one-channel underline mismatch, bounded native non-reproduction controls and why strict equality and causal limits remain. |

@@ -6,13 +6,14 @@ import { join } from "node:path";
 import type { API } from "./proof-api";
 import type { Checkout } from "./proof-inputs";
 import { unitPartitionLimit } from "./proof-shards";
+import { TOOLING_ROOT } from "./test-shards";
 
 export interface UnitEvidenceAPI extends API {
   archive(id: number): Promise<{ digest: string; files: Record<string, string> }>;
 }
 const SHA = /^[a-f0-9]{40}$/;
 const same = (a: string[], b: string[]) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
-const validPath = (file: string) => /^(packages|tests)\//.test(file) && !file.split("/").some(p => p === ".." || p.startsWith(".") || p.toLowerCase() === "node_modules") && /(?:\.test|\.spec|_test|_spec)\.(?:[cm]?[jt]s|[jt]sx)$/i.test(file);
+const validPath = (file: string) => (/^(packages|tests)\//.test(file) || file.startsWith(`${TOOLING_ROOT}/`)) && !file.split("/").some(p => p === ".." || p.startsWith(".") || p.toLowerCase() === "node_modules") && /(?:\.test|\.spec|_test|_spec)\.(?:[cm]?[jt]s|[jt]sx)$/i.test(file);
 
 /** Name expensive omissions explicitly; zero elapsed observations retain a positive default. */
 export function assertWeightedLongFiles(milliseconds: Readonly<Record<string, number>>, costs: Readonly<Record<string, number>>, thresholdSeconds = 30): void {

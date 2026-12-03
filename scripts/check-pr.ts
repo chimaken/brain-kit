@@ -58,7 +58,7 @@ export function localChecks(plan: CheckPlan, full = false, mergeBase?: string, i
         `ip link set lo up && bun --no-env-file scripts/${script}.ts --out tmp/${script}.json`] });
     checks.push({ name: "native delegation, capabilities and measurement isolation",
       argv: ["unshare", "--user", "--map-current-user", "--keep-caps", "--net", "sh", "-c",
-        "ip link set lo up && exec setpriv --inh-caps=-all --ambient-caps=-all --bounding-set=-all sh -c 'bun --no-env-file scripts/measure-claude-delegation.ts --out tmp/delegation-probe.json && bun --no-env-file scripts/measure-claude-capability.ts > tmp/capability-probe.json && bun --no-env-file scripts/measure-claude-haiku.ts > tmp/haiku-probe.json && bun --no-env-file run test ./tests/measurement-isolation.test.ts ./experiments/turn-surface-runtime-placement.test.ts'"] });
+        "ip link set lo up && exec setpriv --inh-caps=-all --ambient-caps=-all --bounding-set=-all sh -c 'bun --no-env-file scripts/measure-claude-delegation.ts --out tmp/delegation-probe.json && bun --no-env-file scripts/measure-claude-capability.ts > tmp/capability-probe.json && bun --no-env-file scripts/measure-claude-haiku.ts > tmp/haiku-probe.json && bun --no-env-file run test ./scripts/tests/measurement-isolation.test.ts ./experiments/turn-surface-runtime-placement.test.ts'"] });
     checks.push({ name: "native managed hosted admission", argv: [bun, "scripts/prove-native-host.ts"] });
     checks.push({ name: "native separate-UID worker identity", argv: [bun, "scripts/prove-worker-identity.ts"] });
     checks.push({ name: "native reference pool allocation", argv: [bun, "scripts/prove-reference-pool.ts"] });
