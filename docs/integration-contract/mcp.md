@@ -488,8 +488,8 @@ errors; dry-run forms and read-only commands remain available. Since #1460, a
 dry-run form is one whose handler suppresses its writes under the flag
 (`brain archive --dry-run`, `brain tags --apply --dry-run`, the `hygiene` and
 `config media` previews, `brain storage pack --dry-run`, `brain sync stash
---dry-run`). A `--dry-run` the command ignores (`brain index --dry-run`,
-`brain process --all --dry-run`) is refused like the write it runs, and so is a
+--dry-run`). A `--dry-run` the command ignores, as `index` and `process` do, is
+refused like the write it runs, and so is a
 `--dry-run` after a bare `--`, which is a literal argument. The same
 classification decides the refusal to modify a directory with no brain.config,
 read as the command parses: flags may come before the subcommand
