@@ -131,7 +131,7 @@ is optional (`--changed`) takes it only as `--changed=<ref>`.
 
 Tests that exercise only a measurement or eval harness live under
 `experiments/`, not `tests/`. Default discovery, `check:pr` and hosted CI never
-select them; release preparation runs all of them with `bun run test:experiments`
+select them; `bun run test:experiments` runs all of them on demand
 (see [Releasing](#releasing)), and `bun run test experiments/<file>` runs one
 through the same offline guard while you work on it. A test belongs there only
 when everything it asserts is about the harness. A test that protects shipped
@@ -187,7 +187,7 @@ bun run check:pr --base origin/main --full  # optional complete affected local f
 bun run check:pr --all                      # complete local release/diagnostic inventory
 ```
 
-None of these runs the `experiments/` tier; release preparation does.
+None of these runs the `experiments/` tier; `bun run test:experiments` does, on demand.
 
 Preflight includes committed, staged, unstaged and untracked changes. It runs
 lint/leakage, environment documentation, changeset checks and affected fast
@@ -553,19 +553,20 @@ An export that only first-party packages need belongs in the owning package's
 ## Releasing
 
 `bun run version` (changesets), then the post-version build, typecheck and
-tests, then `bun run test:experiments`, then `bun run release`. The step-by-step
+tests, then `bun run release`. The step-by-step
 checklist is the repo-local `release` skill (`.agents/skills/release/`), which
 agents load automatically; what follows is why it says what it says.
 
-The experiment tier runs at release time rather than on every PR because its
-tests prove harnesses, not what ships (#1386). It still has to pass on the
-exact candidate: `bun run test:experiments` writes
-`tmp/experiment-tier-receipt.json` only after a complete run with no failure,
-skip or todo, and `scripts/publish.ts` refuses to publish unless that receipt
-names the current working-tree content, `bun.lock` hash, experiment inventory
-and Bun version. That is why it runs after `bun run version`: the lock refresh
-there changes the candidate. The build, typecheck, product test, packaging and
-runtime requirements of a release are unchanged.
+The experiment tier gates neither a PR nor a release, because its tests prove
+harnesses, not what ships (#1386;
+[Re-ruling 9](docs/decisions/experiment-release-decoupling.md)). Run it on
+demand: `bun run test:experiments` writes `tmp/experiment-tier-receipt.json`
+only after a complete run with no failure, skip or todo, naming the
+working-tree content, `bun.lock` hash, experiment inventory and Bun version it
+covered. The build, typecheck, product test, packaging and runtime
+requirements of a release are unchanged. `scripts/publish.ts` checks that
+Changesets runs, through the executing Bun, before it publishes the first
+package, so a release can no longer go out untagged for want of `bunx`.
 
 `bun run version` chains `rm bun.lock && bun install` after `changeset version`,
 and that second half is not optional: bun resolves `workspace:*` pins from the

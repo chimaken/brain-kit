@@ -622,14 +622,12 @@ boundary, the reasons and the file- and assertion-level inventory are in
   with `OWNED_CLAUDE_NESTED_WORKER_HOST_REQUIRED`, the probe's cause and the
   current AppArmor label when available. Use a qualified isolated proof host;
   neither a skipped placement nor disabling either boundary supplies proof.
-- **The release gate.** Release preparation runs the tier after
-  `bun run version` and before `bun run release` (the
-  [release skill](../../.agents/skills/release/SKILL.md) has the sequence).
+- **No release gate.** The tier runs on demand and does not gate
+  `bun run release` ([Re-ruling 9](../decisions/experiment-release-decoupling.md)).
   Only a run with no failure, skip or todo that executed every inventoried file
-  writes `tmp/experiment-tier-receipt.json`; `scripts/publish.ts` refuses to
-  publish unless it names the current working-tree content, `bun.lock`,
-  experiment inventory and Bun version. A failing experiment test is a failing
-  release check, not a skip.
+  writes `tmp/experiment-tier-receipt.json`, naming the working-tree content,
+  `bun.lock`, experiment inventory and Bun version it covered. A failing
+  experiment test is a finding to fix or file, not a skip.
 
 ## The skill tooling tier
 
@@ -882,7 +880,7 @@ in the [CI and merge reference](../../.agents/skills/work-issue/references/ci-an
   artifact. Optional `check:pr --full` runs complete affected local proof;
   `--all` retains every local release/diagnostic category. The one exception
   to default discovery is [the experiment tier](#the-experiment-tier), which
-  release preparation runs instead of PR proof. Scheduled
+  runs on demand instead of in PR proof. Scheduled
   exhaustive CI is additional coverage, not a replacement for selected
   pre-merge proof.
 - Drafts run cheap gates, plus the `determinism` job when the change adds or

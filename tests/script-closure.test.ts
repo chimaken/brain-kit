@@ -51,6 +51,6 @@ describe("script closure", () => {
     expect(runner).toContain("scripts/test-network-guard.ts");
     const build = scriptClosure(["scripts/build.ts"], BUILD_INPUTS);
     expect(build).toContain("scripts/build-execution.ts");
-    expect(build).toContain("scripts/ci-build-consumers.ts");
+    expect(build.filter(file => file.startsWith("scripts/ci-build-")), "the removed isolated build cache stays out of the build").toEqual([]);
   });
 });
