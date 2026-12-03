@@ -1,7 +1,9 @@
 # Decisions
 
-Why things are the way they are. One file per body of work, each carrying the
-alternatives that were rejected and the measurements that decided between them.
+Why things are the way they are. One short file per ruling, each carrying the
+alternatives that were rejected and the measurements that decided between them
+([short immutable records](short-immutable-records.md)). The older umbrella
+records that grew one section per change are frozen as history.
 
 A decision record is not a status file. Nothing here says what is done or what
 is next — that is the issue tracker's job, and
@@ -16,6 +18,8 @@ somebody already learn the hard way?*
 | [ci-utility.md](ci-utility.md) | Complete affected hosted proof, cheap local feedback and concurrent ready-PR scheduling without removing tests or blocking unrelated merges. |
 | [ci-evidence.md](ci-evidence.md) | Permanent append-only CI measurements, monthly versioned records, pinned-issue delivery, daily/weekly cadence and job-scoped publication permissions. |
 | [test-health.md](test-health.md) | Why existing tests are kept in shape by a recurring scripted audit that lands unreviewed per-package batches behind mechanical proof, with its ledger on a separate ref and a full-pass wrapper that adds only scale. |
+| [symbol-citations.md](symbol-citations.md) | Why code is cited by symbol and path rather than line, checked by `bun run lint` on every PR, with commit-pinned permalinks for history. Supersedes the line-range citation rule. |
+| [short-immutable-records.md](short-immutable-records.md) | Why each ruling is one short file that is never edited, umbrella records are frozen, and current behaviour lives in living specs and a current-state contract. |
 | [ci-build-cache-removal.md](ci-build-cache-removal.md) | Why the dormant isolated CI build cache was deleted rather than qualified, and what replaces it. Supersedes isolated-ci-build.md. |
 | [isolated-ci-build.md](isolated-ci-build.md) | Superseded historical record: the dormant fixed CI build operation, its activation deferral and ordinary-build fallback. |
 | [tag-aliases.md](tag-aliases.md) | No-go for the tested semantic alias pipeline: Jev recognizes the aliases, but candidate retrieval misses one found by the shipped audit skill. |
@@ -144,7 +148,16 @@ What makes these useful is the part most records leave out:
   than either half: the container privilege record (now in brain-hosting-template)
   exists because `hardening.md`'s decision 8 was written before the spike ran.
 
-Keep them append-only. Supersede an entry; do not rewrite one.
+**One ruling, one short file, never edited after it merges**
+([Re-ruling 2](short-immutable-records.md)). Aim for about 200 lines. A later
+ruling that changes it is a new file that says what it supersedes, plus a dated
+supersession pointer at the top of the old one; typo and link fixes are the only
+other edits. Do not add a section to an umbrella record such as
+[governed-writable-workers.md](governed-writable-workers.md) or
+[ci-utility.md](ci-utility.md): those are frozen archives. What they describe
+as current behaviour moves, piece by piece, into living specs (the guides under
+`docs/` and the current-state [integration contract](../integration-contract.md)),
+which are edited in place to say what is true now rather than logging each PR.
 
 These files are inside the leakage gate, like the whole tree. Repo-relative
 paths, and attribute a ruling to "the maintainer" rather than by name.
@@ -186,80 +199,55 @@ logs. When the record lives in another public repository, make the correction
 there or link a concrete counterpart issue; do not copy it back into this tree.
 Keep any necessary citation exception narrow and explained. A note or immutable
 link does not exempt the rest of the record from the citation checks below.
-The checker reads line fragments in links too: a commit-pinned historical
-permalink needs its own exact exception, verified against that commit's source.
+A link with a line fragment passes the checker only as a GitHub permalink
+pinned to a full 40-character commit SHA, which needs no exception.
 
 ## Citing code
 
-A `path:line` citation goes stale silently. When a PR inserts lines above cited
-code, the pointer comes to name the neighbouring code, and a reader who follows
-it is told something confidently wrong. So name what you point at, and let the
-range follow it:
+([Re-ruling 1](symbol-citations.md).) A `path:line` citation goes stale
+silently: when a PR inserts lines above cited code, the pointer comes to name
+the neighbouring code, and a reader who follows it is told something
+confidently wrong. So name the symbol and the file, and no line:
 
 ```md
-(`enforcementHook`, `packages/ui-backend-claude/src/permission-hooks.ts:289-330`)
+(`enforcementHook`, `packages/ui-backend-claude/src/permission-hooks.ts`)
 ```
 
-- **The anchor** is the code span immediately before the citation, joined to it
-  by a comma. It is text from the **first line** of the cited range: a
-  declaration's name, a `case "tool_denial"`, a distinctive comment phrase. The
-  range starts on that line. Pick text that appears few times in the file,
-  because it is what the next reader searches for when the number is wrong.
-- **A list** of ranges in one citation needs every element to start on its
-  anchor. When the elements share no text, split the list into separate
-  anchored citations. A citation that is only a colon and a line number
-  continues the file cited before it.
+- **The anchor** is the code span immediately before the path, joined to it by
+  a comma: a declaration's name, a `case "tool_denial"`, a distinctive phrase.
+  Pick text that appears few times in the file (`async function send(` rather
+  than `send`), because it is what the next reader searches for.
 - **A shortened path** (`permission-hooks.ts`) is fine when exactly one file in
   the tree ends with it, or when the record names that file in full somewhere.
   Otherwise write the full path.
-- **Verify a range by its anchor, not by arithmetic.** Arithmetic is what
-  produced the drift.
+- **Historical "before" evidence** is a GitHub permalink pinned to a full
+  40-character commit SHA, `https://github.com/schlessera/brain-kit/blob/<sha>/<path>`,
+  with a line fragment if useful. It never
+  drifts, so it needs no exception. When a change removes or reverses the code
+  a record describes, link it that way; do not re-point the citation at code
+  the record never described.
 
-**A PR that moves lines under a citation owns that citation.** That includes
-citations in source comments and in other records, not only the record the PR
-is editing, and it applies even when everything the PR changed is correct.
-Before merging a change to a file, look for what cites it:
+**`bun run lint` checks every citation under `docs/` on every PR**
+(`scripts/check-citations.ts`). A symbol-only citation passes while its file
+exists and contains its anchor, so moving code within a file never fails a
+merge, and renaming or deleting the symbol, or moving the file, does. It fails:
 
-```sh
-git grep -n 'permission-hooks.ts:' -- docs packages
-```
+- **A `path:line` into a live tree file**, in a code span or in prose, and a
+  line fragment in any link that is not a pinned permalink.
+  `bun scripts/check-citations.ts --write` converts each line citation whose
+  file still contains its anchor; repair the rest by hand.
+- **An anchor its file no longer contains**, and a path it cannot resolve.
+- **A citation into a private repository**, in any spelling, including a
+  pinned permalink, whatever an exception says: a public record never cites a
+  repository outside the open-source project. `[brain-hosting-template]
+  path:line` and `[brain-template] path:line` cite the project's other public
+  repositories; they are accepted and not verified.
 
-**Citations are checked at release, not at merge** (maintainer ruling,
-2026-11-03). Any PR that moves lines in a cited file drifts other PRs'
-citations, so failing every merge on drift turned main red for documentation
-alone. `experiments/decision-citations.test.ts` fails when a citation anywhere
-under `docs/` no longer starts on its anchor, names no anchor, or names a file
-it cannot find. It runs in the experiment tier, which `bun run release`
-requires on the exact tree it publishes, so no release ships a drifted record.
-`tests/decision-citations.test.ts` still runs on every merge, but only for the
-checker's own rules and the one tree-wide rule that cannot drift: no citation
-into a private repository. `bun scripts/check-citations.ts` prints the full
-report on its own, including where each drifted anchor now is; run it before
-versioning and fix what it reports. What it does **not** check:
-
-- **The end of a range.** A range that grows or shrinks around its first line
-  still passes.
-- **Source comments and repository-root documentation.** They follow the
-  same convention, and the grep above is the check. All Markdown under
-  `docs/`, including plans and historical investigations, is checked.
-- **Citations inside fenced code blocks**, which are examples and command
-  output, not pointers.
-- **A line named in words** ("line 12 of `auth.ts`"), or a second line number
-  in plain text after a citation. Write each line as its own citation.
-- **Citations into another repository.** `[brain-hosting-template] path:line`
-  or `[brain-template] path:line`: the public repositories of the project,
-  which this tree cannot read, so the citation is accepted and not verified.
-  A citation of any other repository fails, and no exception can excuse it:
-  a public record never cites a repository outside the open-source project.
-- **Citations it cannot resolve.** A dependency's installed source, a
-  quotation, and code the record describes as it was before the change it
-  decided. Each of these is listed in `CITATION_EXCEPTIONS` in
-  `scripts/check-citations.ts` with its reason. An unlisted one fails the
-  test, and so does an entry that no longer matches a citation.
-
-When a later change removes or reverses the code a record describes, do not
-re-point the citation at code the record never described. List it as an
-exception, saying what happened to the code.
-
-Pair that exception with the local dated note and verified historical link
-described above, so the reader can see what the old citation meant.
+What it does not check: whether the record's claim about the code still holds;
+citations inside fenced code blocks, which are examples and command output;
+and source comments and repository-root documentation, which follow the same
+convention without a gate. A line citation it cannot resolve (a dependency's
+installed source, a quotation, code a record describes as it was before the
+change it decided) fails unless `CITATION_EXCEPTIONS` in
+`scripts/check-citations.ts` lists it with its reason; an entry that no longer
+matches a citation fails too. Prefer a pinned permalink to a new exception.
