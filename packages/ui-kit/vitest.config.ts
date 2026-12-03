@@ -28,6 +28,22 @@ import { requestLog, startRequestLog } from "./tests/visual/request-log.ts";
 import { grantMicrophone } from "./tests/visual/microphone-permission.ts";
 import { formViewport, formConsumerStyles, htmlPreviewFixture, overlayImageFixture, overlayImageRelease, codeHighlightFailure, codeHighlightFailureCount } from "./tests/visual/form-browser.ts";
 import { browserIsolationSnapshot, browserIsolationCheckViewport, browserIsolationRestoreMotion } from "./tests/visual/browser-isolation-command.ts";
+
+/**
+ * Every Chromium browser draws text with grayscale antialiasing (#5291).
+ * Otherwise Chromium chooses LCD subpixel or grayscale text per composited
+ * layer, from the layer's opacity, transform and raster history, so the same
+ * glyphs can come out in either mode depending on what the compositor did
+ * before a capture. In `browser_determinism`, a second pass of
+ * `subjects.visual.tsx` in the same browser drew two phone screens' text with
+ * LCD colour fringes where the first pass and the baselines were grayscale:
+ * 8,053 pixels apart, at a tolerance of about 240. With LCD text off there is
+ * one mode whatever the layer tree does, and every baseline is taken in it.
+ * WebKit takes no Chromium flags and keeps the bare provider.
+ */
+const CHROMIUM_TEXT_ARGS = ["--disable-lcd-text"];
+const chromiumProvider = (options: NonNullable<Parameters<typeof playwright>[0]> = {}) =>
+  playwright({ ...options, launchOptions: { ...options.launchOptions, args: [...CHROMIUM_TEXT_ARGS, ...(options.launchOptions?.args ?? [])] } });
 import { dictationThemeStyles, dictationMotion } from "./tests/visual/dictation-motion.ts";
 import { moduleSettingsScreenshot, moduleSettingsImportGate } from "./tests/visual/module-settings-browser.ts";
 import { dictationPointer } from "./tests/visual/dictation-pointer.ts";
@@ -80,7 +96,7 @@ const storyProject = (name: string, theme: string) => ({
     browser: {
       enabled: true,
       commands: { consumerParityViewport, artifactParityRoute },
-      provider: playwright({}),
+      provider: chromiumProvider({}),
       headless: true,
       instances: [{ browser: "chromium" as const }],
     },
@@ -155,7 +171,7 @@ const railProject = (mode: "fine" | "coarse" | "mixed") => ({
     browser: {
       enabled: true,
       commands: { sheetInput, rankTouch, rankTap, formViewport, formConsumerStyles, htmlPreviewFixture, overlayImageFixture, overlayImageRelease, buttonPointer, focusCapture, overlayMouse, destinationPaint, destinationMotion, destinationSafeArea, destinationFilesImportGate, dictationMotion },
-      provider: playwright({
+      provider: chromiumProvider({
         launchOptions: { args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-audio-capture=${fakeMicrophoneFile()}`, "--autoplay-policy=no-user-gesture-required", `--blink-settings=availablePointerTypes=${mode === "mixed" ? 6 : mode === "coarse" ? 2 : 4},primaryPointerType=${mode === "coarse" ? 2 : 4}`] },
         contextOptions: { reducedMotion: "reduce" },
       }),
@@ -206,7 +222,7 @@ export default mergeConfig(
             browser: {
               enabled: true, screenshotFailures: false,
               commands: { diagramRasterComparison, diagramRepaintParity, diagramFontStyles, diagramArtifact, mermaidScreenComparison, diagramCapture, diagramFixture, overlayMouse, mermaidMedia, mermaidOutput, formConsumerStyles, formViewport },
-              provider: playwright({ contextOptions: { reducedMotion: "reduce" }, launchOptions: { args: fullRasterChromiumArgs } }),
+              provider: chromiumProvider({ contextOptions: { reducedMotion: "reduce" }, launchOptions: { args: fullRasterChromiumArgs } }),
               headless: true,
               instances: [{ browser: "chromium" }],
             },
@@ -252,7 +268,7 @@ export default mergeConfig(
               // when this config loads; the fake UI grants the permission.
               // Audio contexts start without a gesture, as the injected
               // microphone and the tone check need.
-              provider: playwright({
+              provider: chromiumProvider({
                 launchOptions: { args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-audio-capture=${fakeMicrophoneFile()}`, "--autoplay-policy=no-user-gesture-required"] },
                 contextOptions: { reducedMotion: "reduce" },
               }),
@@ -278,7 +294,7 @@ export default mergeConfig(
               // when this config loads; the fake UI grants the permission.
               // Audio contexts start without a gesture, as the injected
               // microphone and the tone check need.
-              provider: playwright({
+              provider: chromiumProvider({
                 launchOptions: { args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-audio-capture=${fakeMicrophoneFile()}`, "--autoplay-policy=no-user-gesture-required"] },
                 contextOptions: { reducedMotion: "reduce" },
               }),
@@ -309,7 +325,7 @@ export default mergeConfig(
               commands: { sheetInput, startRequestLog, requestLog, rankTouch, statusCapture, rankFooterFonts, rankFooterDrag, rankFooterCapture, formViewport, formConsumerStyles, buttonPointer, buttonCapture, focusCapture, ghostMedia, ghostPixels, ghostMaskPixels, ghostTrace, canvasEncodingLoad, dictationMotion },
               // Chromium's own web-test mode retains native encoding without
               // waiting for idle periods that can exceed a functional poll (#940).
-              provider: playwright({ launchOptions: { args: ["--enable-blink-features=NoIdleEncodingForWebTests"] } }),
+              provider: chromiumProvider({ launchOptions: { args: ["--enable-blink-features=NoIdleEncodingForWebTests"] } }),
               headless: true,
               instances: [{ browser: "chromium" }],
             },
@@ -326,7 +342,7 @@ export default mergeConfig(
             browser: {
               enabled: true,
               commands: { sheetInput, formViewport, formConsumerStyles, dictationPointer, dictationThemeStyles, dictationMotion, rankTouch },
-              provider: playwright({}),
+              provider: chromiumProvider({}),
               headless: true,
               instances: [{ browser: "chromium" }],
             },
@@ -343,7 +359,7 @@ export default mergeConfig(
             browser: {
               enabled: true,
               commands: { formViewport },
-              provider: playwright({}),
+              provider: chromiumProvider({}),
               headless: true,
               instances: [{ browser: "chromium" }],
             },
@@ -359,7 +375,7 @@ export default mergeConfig(
             browser: {
               enabled: true,
               commands: { formViewport, formConsumerStyles, moduleSettingsScreenshot, moduleSettingsImportGate },
-              provider: playwright({}),
+              provider: chromiumProvider({}),
               headless: true,
               instances: [{ browser: "chromium" }],
             },
@@ -373,7 +389,7 @@ export default mergeConfig(
             browser: {
               enabled: true,
               commands: { rankTouch, rankFooterFonts, rankFooterDrag, rankFooterCapture },
-              provider: playwright({ contextOptions: { hasTouch: true } }),
+              provider: chromiumProvider({ contextOptions: { hasTouch: true } }),
               headless: true,
               instances: [{ browser: "chromium" }],
             },
@@ -390,7 +406,7 @@ export default mergeConfig(
             browser: {
               enabled: true,
               commands: { dictationPointer, formViewport, formConsumerStyles, rankTouch, rankTap },
-              provider: playwright({ contextOptions: { reducedMotion: "reduce" } }),
+              provider: chromiumProvider({ contextOptions: { reducedMotion: "reduce" } }),
               headless: true,
               instances: [{ browser: "chromium" }],
             },
