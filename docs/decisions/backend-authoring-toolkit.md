@@ -65,12 +65,12 @@ by the package-wide inventory in [the public export boundary](public-export-boun
 sharing a server entry point with the toolkit does not classify them implicitly.
 
 The public permission implementation is the gate (`decideToolPermission`,
-`packages/ui-sdk/src/server/permission-gate.ts:64-97`), request construction
-(`createToolPermissionRequest`, `packages/ui-sdk/src/server/permission-gate.ts:208-219`),
-bridge operation (`requestToolPermission`, `packages/ui-sdk/src/server/permission-gate.ts:257-308`)
+`packages/ui-sdk/src/server/permission-gate.ts`), request construction
+(`createToolPermissionRequest`, `packages/ui-sdk/src/server/permission-gate.ts`),
+bridge operation (`requestToolPermission`, `packages/ui-sdk/src/server/permission-gate.ts`)
 and edited-input check (`checkEditedApproval`,
-`packages/ui-sdk/src/server/permission-gate.ts:151-183`). Pattern compilation is
-shared (`compileConfirmPatterns`, `packages/ui-sdk/src/server/confirm-patterns.ts:97-133`).
+`packages/ui-sdk/src/server/permission-gate.ts`). Pattern compilation is
+shared (`compileConfirmPatterns`, `packages/ui-sdk/src/server/confirm-patterns.ts`).
 
 ## Mask fallback containment
 

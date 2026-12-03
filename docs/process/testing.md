@@ -504,7 +504,7 @@ const watchdog = setTimeout(stopChildren, watchdogMs(27_000));
 `watchdogMs` works in Bun and Vitest browser specs. It multiplies by
 `BRAIN_TEST_DEADLINE_FACTOR`, which
 `scripts/test-determinism.ts` sets to the gate's factor of eight
-(`DETERMINISM_PARTITIONS.deadlineFactor`, `scripts/proof-shards.ts`) for the
+(`deadlineFactor` of `DETERMINISM_PARTITIONS`, `scripts/proof-shards.ts`) for the
 tests it repeats. The browser repetition runner sets its own factor of three
 (`BROWSER_DETERMINISM_PARTITIONS.deadlineFactor`) in each project's `test.env`,
 which Vitest exposes as `import.meta.env` in a spec. In ordinary runs the
@@ -1072,29 +1072,29 @@ The other consumer screenshot destinations have these explicit boundaries:
   `packages/ui-react/.vitest-attachments/artifact-recovery/capture-*`, preserving
   the original scratch captures and fixture teardown. Unique directories keep
   repeated names from replacing earlier evidence (`artifactRecoveryCapture`,
-  `packages/ui-react/tests/fixtures/artifact-recovery-capture.ts:5-12`). The
+  `packages/ui-react/tests/fixtures/artifact-recovery-capture.ts`). The
   existing unit-worker attachment handoff and unit artifact upload collect
   these copies even after a later assertion fails and the fixture is removed.
 - Opt-in external captures stay **local-only**: `BRAIN_ARTIFACT_SCREENSHOTS`
   directs additional artifact captures to a caller-chosen directory
   (`if (process.env.BRAIN_ARTIFACT_SCREENSHOTS)`,
-  `packages/ui-react/tests/artifact-recovery-runtime.test.ts:333-333`), while
+  `packages/ui-react/tests/artifact-recovery-runtime.test.ts`), while
   `BRAIN_REVIEW_CAPTURES` does the same for association/signout review
   (`if (process.env.BRAIN_REVIEW_CAPTURES)`,
-  `packages/ui-react/tests/association-signout-runtime.test.ts:231-231`;
+  `packages/ui-react/tests/association-signout-runtime.test.ts`;
   `if (process.env.BRAIN_REVIEW_CAPTURES)`,
-  `packages/ui-react/tests/association-signout-runtime.test.ts:265-265`). Hosted
+  `packages/ui-react/tests/association-signout-runtime.test.ts`). Hosted
   proof sets neither variable. These are optional manual review exports;
   collectors do not search arbitrary external directories.
 - Standalone navigation/software diagnostics stay **local-only**. The manual
   navigation probe writes `navigation-*.png` to its caller-supplied output or
   `/tmp/brain-navigation-recovery` (`const output`,
-  `scripts/probes/navigation-recovery/harness.ts:22-22`;
-  `await p.screenshot`, `scripts/probes/navigation-recovery/navigation.ts:124-130`).
+  `scripts/probes/navigation-recovery/harness.ts`;
+  `await p.screenshot`, `scripts/probes/navigation-recovery/navigation.ts`).
   It is outside default test discovery and is not invoked by hosted proof.
   The selected software-identity tests still run normally; their
   `/tmp/brain-kit-software-*.png` exports occur only after every case assertion
-  has passed (`expect(result.values)`, `tests/stats-answer-render.test.tsx:192-197`).
+  has passed (`expect(result.values)`, `tests/stats-answer-render.test.tsx`).
   Those successful-state review conveniences cannot diagnose an earlier failed
   assertion and are not automatic failure screenshots. Keep their local paths;
   do not collect broad `/tmp` contents as hosted failure evidence.

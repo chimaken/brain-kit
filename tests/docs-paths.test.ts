@@ -77,11 +77,11 @@ const DOC_FILES = [
  * Their links are a different matter: a broken link between two records is a
  * plain defect, so the link test below covers every document.
  *
- * Every docs/ document's `path:line` citations are checked by a different rule
- * in `tests/decision-citations.test.ts`: each names an anchor that its range
- * must start on, or is a listed exception. That test tracks the current tree
- * on purpose, because re-pointing a citation changes how the record points,
- * not what it says.
+ * Every docs/ document's code citations are checked by a different rule,
+ * `scripts/check-citations.ts` in `bun run lint`: each names an anchor its file
+ * still contains, by symbol and path, or is a commit-pinned permalink or a
+ * listed exception. That check tracks the current tree on purpose, because
+ * re-pointing a citation changes how the record points, not what it says.
  */
 const CITATION_EXEMPT_DIRS = new Set(["plans", "brainstorms", "decisions"]);
 

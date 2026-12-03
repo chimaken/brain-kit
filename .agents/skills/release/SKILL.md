@@ -164,11 +164,9 @@ bun run check:pr --all
 ## The experiment tier
 
 Tests that exercise only measurement and eval harnesses live under
-`experiments/`, outside `bun run test`, `check:pr` and hosted CI. So does the
-release check that every code citation under `docs/` still starts on its
-anchor (`experiments/decision-citations.test.ts`): merges do not fail on
-citation drift, so run `bun scripts/check-citations.ts` before versioning and
-fix everything it reports in the release PR.
+`experiments/`, outside `bun run test`, `check:pr` and hosted CI. Code
+citations under `docs/` are not a release step: `bun run lint` checks them on
+every PR ([symbol-only citations](../../../docs/decisions/symbol-citations.md)).
 
 The tier does not gate `bun run release`
 ([Re-ruling 9](../../../docs/decisions/experiment-release-decoupling.md)): it

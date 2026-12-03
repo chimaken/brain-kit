@@ -7,7 +7,7 @@ commit. It builds on the [acquisition service](reference-source-acquisition.md)
 and the pool's [checkpoints and access generations](reference-pool-accounting.md#worktree-checkpoints-and-access-generations-2430).
 This record names the concrete choices the rulings left to implementation. The
 service is `createReferenceWorktrees`
-(`createReferenceWorktrees`, `packages/ui-server/src/brain/reference-worktrees.ts:252-1265`),
+(`createReferenceWorktrees`, `packages/ui-server/src/brain/reference-worktrees.ts`),
 created with the acquisition service. The agent tools that call it arrived with
 [#2432](https://github.com/schlessera/brain-kit/issues/2432) ([agent tools](#agent-tools)). Hygiene findings,
 review and cleanup arrived with [#2431](https://github.com/schlessera/brain-kit/issues/2431)
@@ -19,7 +19,7 @@ A request names the principal, a repository and a branch or tag, like a source
 request. The service asks the acquisition service for that source, so its
 authority, freshness and private boundary all apply, and then snapshots the
 sealed source root it was given
-(`async function allocate`, `packages/ui-server/src/brain/reference-worktrees.ts:805-879`).
+(`async function allocate`, `packages/ui-server/src/brain/reference-worktrees.ts`).
 The worktree's starting commit is the commit that source reported, and it never
 moves with the source. A read-only baseline checkpoint is taken at once. Each
 worktree gets the pool's per-operation allowance. A worktree belongs to one
@@ -54,7 +54,7 @@ restricted (autonomous) turn holds no worktree. The generation records the
 owning process (PID, start time, boot and PID namespace).
 
 Access makes a worktree available to one open generation
-(`function access(input`, `packages/ui-server/src/brain/reference-worktrees.ts:990-1015`):
+(`function access(input`, `packages/ui-server/src/brain/reference-worktrees.ts`):
 
 1. The generation must be open in this process for a running turn, and belong
    to the requesting principal.
@@ -96,10 +96,10 @@ own generation and its turn no longer runs; that record is process-wide, so
 every service instance in the process reads the same evidence. Closing a
 service ends the registration of the generations it opened. Any other case,
 such as an owner in another PID namespace, is **unknown**
-(`function live`, `packages/ui-server/src/brain/reference-worktrees.ts:364-369`).
+(`function live`, `packages/ui-server/src/brain/reference-worktrees.ts`).
 
 Reconciliation runs at startup and when a generation closes, never on a timer
-(`async function reconcile`, `packages/ui-server/src/brain/reference-worktrees.ts:1159-1211`).
+(`async function reconcile`, `packages/ui-server/src/brain/reference-worktrees.ts`).
 After three days without explicit activity, a worktree expires:
 
 - with a live holder it stays `active` and held, however long the turn runs;
@@ -116,8 +116,8 @@ unknown; what happens next is in [hygiene and cleanup](#hygiene-and-cleanup).
 Each governed or strict turn whose journal is recording opens one worker
 generation, and every worker of that turn binds the generation's root-owned
 directory whole at `/tmp/brain-worktrees`, inside the turn's own `/tmp`
-(`// Managed worktrees (#2430): a journaled turn's workers bind one empty generation.`, `packages/ui-server/src/ws/session-run/admission.ts:196-208`;
-`// Managed worktrees (#2430): the whole access generation`, `packages/ui-sdk/src/server/worker-launcher.ts:1610-1635`).
+(`// Managed worktrees (#2430): a journaled turn's workers bind one empty generation.`, `packages/ui-server/src/ws/session-run/admission.ts`;
+`// Managed worktrees (#2430): the whole access generation`, `packages/ui-sdk/src/server/worker-launcher.ts`).
 A granted worktree appears there as `/tmp/brain-worktrees/<worktree id>/` on the
 worker's next path lookup; the worker cannot create entries beside it, and a
 restricted worker never binds a generation. Nothing returns a host path to the
@@ -187,7 +187,7 @@ still requires a fresh capture equal to `tree_after`; no live grant is required.
 ## Guidance
 
 Workers with a bound generation receive fixed guidance in the existing sandbox
-note (`const WORKTREE_GUIDANCE`, `packages/ui-sdk/src/server/worker-sandbox.ts:791-796`):
+note (`const WORKTREE_GUIDANCE`, `packages/ui-sdk/src/server/worker-sandbox.ts`):
 shared source is read-only and moves, a worktree starts at a reported commit
 that never moves, where to work, that edits are journaled and scope-counted,
 that only explicit access or renewal resets the three-day clock, that expiry
@@ -198,7 +198,7 @@ arrive only in the results that grant access.
 ## Cleanup eligibility facts
 
 Release and expiry record durable facts for hygiene review
-(`async function assessWork`, `packages/ui-server/src/brain/reference-worktrees.ts:443-520`):
+(`async function assessWork`, `packages/ui-server/src/brain/reference-worktrees.ts`):
 the reason, the holder (`none`, `live` or `unknown`) and whether work remains
 (`none`, `unpreserved` or `unknown`). Work is read from a fresh read-only
 checkpoint and a metadata delta against the baseline. Nothing of the worktree
@@ -226,17 +226,17 @@ source and worktrees to agents through two bridge tools, `reference_source` and
 once in the SDK and registered identically by both backends
 ([MCP contract](../integration-contract/mcp.md#reference-source-and-managed-worktree-tools-additive-0440-2432)).
 The host side is `createReferenceTools`
-(`createReferenceTools`, `packages/ui-server/src/brain/reference-tools.ts:90-403`).
+(`createReferenceTools`, `packages/ui-server/src/brain/reference-tools.ts`).
 
 **The turn is the authority.** Before a governed or strict turn's workers
 start, the host records its principal and what those workers bind: the public
 view, the principal's private view and the turn's worker generation, if one
 opened
-(`// Reference tools (#2432): the turn's workers bind the principal's source`, `packages/ui-server/src/ws/session-run/admission.ts:209-215`).
+(`// Reference tools (#2432): the turn's workers bind the principal's source`, `packages/ui-server/src/ws/session-run/admission.ts`).
 A call carries only a repository, a revision or a worktree identity. The bridge
 adds the turn's own principal, and a call for a turn the host did not prepare,
 or under another principal, refuses
-(`async call(`, `packages/ui-server/src/brain/reference-tools.ts:288-448`).
+(`async call(`, `packages/ui-server/src/brain/reference-tools.ts`).
 Every operation then runs through the acquisition and worktree services, which
 check grants, validation and ownership again; a tool never repeats or skips
 their rules. Once the turn ends, its record is gone and its bridge holds
@@ -245,10 +245,10 @@ nothing.
 **Shared source is read through views.** Each such turn's workers bind the
 public view and their principal's private view whole and read-only at
 `/tmp/brain-reference/public` and `/tmp/brain-reference/private`
-(`// Shared reference source (#2432)`, `packages/ui-sdk/src/server/worker-launcher.ts:1643-1654`).
+(`// Shared reference source (#2432)`, `packages/ui-sdk/src/server/worker-launcher.ts`).
 A view the domain has not published to yet is opened empty first, so the turn
 sees its own first acquisition
-(`async bindable(`, `packages/ui-server/src/brain/reference-source.ts:2731-2769`).
+(`async bindable(`, `packages/ui-server/src/brain/reference-source.ts`).
 A refresh renames the name a later lookup resolves, so reads stay live and
 nothing pins a revision. A view is the domain's authorized cache: its names are
 published under that domain's authority and withdrawn when the authority is
@@ -277,7 +277,7 @@ access and their rosters do not name the tools.
 fixed roster with fixed descriptions; a turn without a handler refuses at call
 time. Lifecycle and freshness facts arrive only in the result of the call that
 produced them, and the sandbox note's reference guidance is fixed text
-(`const REFERENCE_GUIDANCE`, `packages/ui-sdk/src/server/worker-sandbox.ts:788-789`),
+(`const REFERENCE_GUIDANCE`, `packages/ui-sdk/src/server/worker-sandbox.ts`),
 so no earlier system prompt, tool or message changes
 ([provider history](provider-history.md)).
 
@@ -291,7 +291,7 @@ source. Managed GitHub sources are withheld without network access: their
 validation needs an explicit request on the new turn's proxy and budget.
 These rules cover sources a running turn reads; a running reader keeps its
 existing mount
-(`async function settleView`, `packages/ui-server/src/brain/reference-source.ts:2236-2319`):
+(`async function settleView`, `packages/ui-server/src/brain/reference-source.ts`):
 
 - a source with less than the bind margin of validation left counts as
   lapsed: a minute, or half of a shorter configured lifetime, so it does not
@@ -305,7 +305,7 @@ existing mount
   one kept only for a worktree or staging whose publication reply was lost.
 
 Withholding takes a source's name and roots out of the view
-(`function suspendSource`, `packages/ui-server/src/brain/reference-source.ts:2010-2054`).
+(`function suspendSource`, `packages/ui-server/src/brain/reference-source.ts`).
 Its cache and charge stay, and the next request that validates it publishes it
 again. A running reader keeps its bind of the view and the files it has open;
 its later lookups of a withheld name fail until a request validates the source.
@@ -324,7 +324,7 @@ withheld rather than checked again; withholding takes only short pool calls,
 so the bind converges whatever the cache size. A bind that still cannot be
 admitted, because a pool change stays unconfirmed, refuses, and the turn runs
 without shared source views
-(`function admissible`, `packages/ui-server/src/brain/reference-source.ts:2384-2400`).
+(`function admissible`, `packages/ui-server/src/brain/reference-source.ts`).
 The margin covers the moments between admission and the workers' mounts.
 
 Suspension, restoration, withdrawal and publication of one source run one at a
@@ -358,7 +358,7 @@ lost host database loses these dispositions together with the worktrees'
 ownership records; no brain content is lost.
 
 **Detection.** A worktree is one finding at most
-(`function kindOf`, `packages/ui-server/src/brain/reference-worktree-hygiene.ts:162-181`):
+(`function kindOf`, `packages/ui-server/src/brain/reference-worktree-hygiene.ts`):
 
 - `retained`: released or expired, held by no generation, with unpreserved work;
 - `unknown`: its holder's liveness, its owner or its work cannot be established,
@@ -375,7 +375,7 @@ liveness, the work (state, counts and a digest of every changed path's type,
 mode, size, link target and file bytes, or its absence; times are left out
 because a worker can set them), any removal failure, and the state and last
 explicit activity
-(`export function referenceWorktreeCandidate`, `packages/ui-server/src/brain/reference-worktree-hygiene.ts:191-214`).
+(`export function referenceWorktreeCandidate`, `packages/ui-server/src/brain/reference-worktree-hygiene.ts`).
 The time of an assessment is not in it, so a fresh assessment of unchanged work
 is the same evidence. One assessment hashes at most 64 MiB of changed files,
 read without blocking the server; a larger or sparse file is named instead by its
@@ -394,7 +394,7 @@ consent to remove anything, and nothing reads it as such.
 **Privacy and authority.** Inbox Actions replicate to every usable principal,
 so the card of a private worktree carries only its opaque identity, state and
 counts: no repository, revision, commit, changed path or principal
-(`function display(`, `packages/ui-server/src/brain/reference-worktree-hygiene.ts:297-361`).
+(`function display(`, `packages/ui-server/src/brain/reference-worktree-hygiene.ts`).
 A public worktree's card names its source and up to 16 changed paths. The owner
 principal is an authorized reader and reviewer of a delegated agent's worktree
 findings, as of any other finding; review authority stays with owner and ambient
@@ -436,7 +436,7 @@ selects undone copy.
 Markdown findings and the host's by core's ordinal rules (severity, known
 urgency, age, identity), and every operation that names a host finding goes to
 the host, never to the CLI
-(`async function cli(args`, `packages/ui-server/src/inbox/hygiene-review.ts:57-69`).
+(`async function cli(args`, `packages/ui-server/src/inbox/hygiene-review.ts`).
 A retained or failed worktree offers one repair, `delete-worktree`; an unknown
 one offers none and stays kept and charged, and "check again" assesses it
 afresh, after a failed removal too. Selection assesses its winner again before
@@ -456,7 +456,7 @@ atomically with grants
 [pool accounting](reference-pool-accounting.md)), so a grant that lands between
 the last check and the release fails the removal instead of losing the grant. The worktree
 service is the only executor, through one effect
-(`async function removeWorktree`, `packages/ui-server/src/brain/reference-worktrees.ts:612-680`).
+(`async function removeWorktree`, `packages/ui-server/src/brain/reference-worktrees.ts`).
 Immediately before it, with no await between the last check and submission of the receipt:
 
 1. the worktree is released or expired, and no removal of it was already
@@ -492,13 +492,13 @@ without another release, which would fail or leave a tombstone identity. The
 lease owner holds a release's lease again when the pool never committed it (the
 root is still writable or sealed), so a failed removal stays assessable; it never
 does so over a newer release of the same identity
-(`async function settle(`, `packages/ui-server/src/brain/reference-worktrees.ts:688-743`).
+(`async function settle(`, `packages/ui-server/src/brain/reference-worktrees.ts`).
 Capacity is credited only when the pool reports the worktree `reclaimed`:
 until then its source root stays protected from eviction.
 
 **Automatic removal.** Release, expiry and the close of a holding generation
 remove a worktree only when its fresh assessment shows no holder and no work
-(`function removeClean`, `packages/ui-server/src/brain/reference-worktrees.ts:565-574`).
+(`function removeClean`, `packages/ui-server/src/brain/reference-worktrees.ts`).
 Reconciliation retries a clean worktree whose removal could not run. Nothing is
 archived or purged speculatively, and a worktree whose work or owner is
 unknown is never removed automatically. Arbitrary repositories and shared

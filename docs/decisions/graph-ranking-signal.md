@@ -2,7 +2,7 @@
 
 Search ranks on text and vectors alone. The index already computes in-degree,
 PageRank and root distance for every document (`computeMetrics`,
-`packages/core/src/lib/graph/metrics.ts:59-110`), but only for the drawn graph.
+`packages/core/src/lib/graph/metrics.ts`), but only for the drawn graph.
 The question behind #419 is whether a graph signal should also move search
 results, and in particular whether a document one link away from the
 current-focus document should rank higher.
@@ -25,8 +25,8 @@ question does not come back without evidence, and it agrees with the ruling.
 `packages/core/fixtures/corpus/evals/retrieval.jsonl`, full-text lane,
 heuristic reranker, clock pinned to the set's `now` (2026-07-12). It then
 re-ranks each result list with a multiplicative boost on the documents one
-link away from `context/current-focus.md`, in either direction (`boost`,
-`scripts/measure-graph-boost.ts:60-65`). The boost multiplies the final
+link away from `context/current-focus.md`, in either direction (`export function boost(`,
+`scripts/measure-graph-boost.ts`). The boost multiplies the final
 score, after the reranker, which is where a shipped boost would sit; placed
 there it would apply the same way in every mode. The script refuses to report
 unless its unboosted baseline reproduces `evals/expected-ranks.json` exactly:
@@ -118,7 +118,7 @@ follow-up task is not met, and none is filed.
 3. **PageRank over a ranking graph without structural links (rejected, not
    built).** The same PageRank the graph view computes, but over a graph that
    drops every link to an `_index.md`. The graph the index builds treats every
-   resolved link alike (`loadLinkGraph`, `packages/core/src/lib/graph/build.ts:29-82`),
+   resolved link alike (`loadLinkGraph`, `packages/core/src/lib/graph/build.ts`),
    so this would need a second graph beside the one the hosted UI reads through
    the `graph_*` tables. That table surface is
    contract-bound and stays unchanged. Global centrality also answers "what is

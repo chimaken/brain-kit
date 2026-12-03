@@ -96,12 +96,12 @@ The explicitly prepared ordinary egress proxy follows that same helper
 selection. Its directory and socket remain owned by the server and use its
 shared primary group, with exact `0750`/`0660` modes; a setgid temporary parent
 cannot choose another IPC group (`const separateIdentity`,
-`packages/ui-sdk/src/server/egress-proxy.ts:762-774`). Without a helper they retain
+`packages/ui-sdk/src/server/egress-proxy.ts`). Without a helper they retain
 owner-only `0700`/`0600` modes. Before mounting the proxy, the launcher checks
 canonical paths, server ownership, the expected helper group, exact modes and
 socket type. Missing entries, symlinks and widened permissions refuse before
 the payload starts (`if (input.egress)`,
-`packages/ui-sdk/src/server/worker-launcher.ts:888-923`). This does not select
+`packages/ui-sdk/src/server/worker-launcher.ts`). This does not select
 the ordinary inference route or enable the proxy by default.
 
 Native output stages use the existing manager's active stage identity. The
@@ -871,7 +871,7 @@ the host root, `/home`, `/etc`, `/run`, `/var`, `/tmp` or an ancestor of the
 brain. No host home, stored login or `/run` socket is visible.
 
 The worker's only route out is the server-owned inference relay
-(`export function startInferenceRelay(`, `packages/ui-sdk/src/server/inference-relay.ts:95-360`).
+(`export function startInferenceRelay(`, `packages/ui-sdk/src/server/inference-relay.ts`).
 It is a Unix socket in a private `0700` directory, bind-mounted read-only at
 `/run/brain-inference`. It forwards only `POST` to the provider's inference
 routes, such as `/v1/messages` and `/v1/messages/count_tokens` for Anthropic,
@@ -1148,7 +1148,7 @@ root-owned files and connect to root-owned and abstract Unix sockets.
 
 Native storage accepts the server's fixed UID/GID, including UID 0 under this
 same warning (`validateNativeBrainManagerConfig`,
-`packages/ui-sdk/src/server/native-brain-manager.ts:130-206`). This does not give
+`packages/ui-sdk/src/server/native-brain-manager.ts`). This does not give
 the worker capabilities or remove its masks, filesystem filter or read-only
 root `/proc`. The host still has to qualify for user namespaces. Since Linux
 5.12, mapping a child namespace to parent UID 0 requires `CAP_SETFCAP` at the
@@ -1401,7 +1401,7 @@ its working directory. No first-party code reads `.env` any other way. The
 launcher binds `/dev/null` over every present `.env*` name at the brain root,
 and over the file an `.env*` link leads to, after every other mount, so no
 later bind can restore it (`maintenanceEnvMasks`,
-`packages/ui-sdk/src/server/maintenance-env-masks.ts:92-100`). The worker cannot
+`packages/ui-sdk/src/server/maintenance-env-masks.ts`). The worker cannot
 open them: a read fails with `EACCES`, so Bun loads nothing and `cat .env`
 prints nothing. A new `.env*` name is a protected tier A path, so a turn
 cannot create one in the brain either.
@@ -1446,11 +1446,11 @@ they run in a maintenance worker, not the turn's.
 in a fixed token, for example
 `[provider_unavailable provider=gemini capability=embeddings key=GEMINI_API_KEY degraded_to=keyword_search]`
 (`providerUnavailableNotice`,
-`packages/common/src/provider-unavailable.ts:64-72`). The turn recorder reads
+`packages/common/src/provider-unavailable.ts`). The turn recorder reads
 each tool result for the token and writes one `provider_unavailable`
 governance event per distinct token, with the call's command, at most 20 per
 turn (`providerUnavailablePayloads`,
-`packages/ui-server/src/governance/provider-unavailable.ts:32-44`). As with the
+`packages/ui-server/src/governance/provider-unavailable.ts`). As with the
 roadblock classifier, the source is the tool output the host already relays:
 output that hides it (`2>/dev/null`) leaves no record, and text the agent
 prints or fetches can produce one. The record is a diagnostic and grants
@@ -1748,10 +1748,10 @@ other than brain-kit's own, and Bash calls that visibly fetch content or that
 the classifier cannot rule out as network-free. Static `ls` and `brain search`
 calls remain clean; shell substitutions, redirections, scripts and unknown
 wrappers do not borrow that exemption
-(`commandTaintSource`, `packages/ui-server/src/activity/command-taint.ts:2-27`).
+(`commandTaintSource`, `packages/ui-server/src/activity/command-taint.ts`).
 The first source is kept as a session `taint` governance event, using the same
 SQLite transaction for the existing-source check and write
-(`recordFirstTaint`, `packages/ui-server/src/governance/session-taint.ts:32-38`).
+(`recordFirstTaint`, `packages/ui-server/src/governance/session-taint.ts`).
 The recorder waits for a tool result and excludes known denied calls; failed
 calls can still return untrusted partial output. It records the source kind
 and tool name, without copying command text or content into the payload. If
@@ -1807,10 +1807,10 @@ JeV, for turn workers.
 | Reranked search / JeV (unqualified by this audit) | Configured `apiKeyEnv`, default `TYPESAFE_API_KEY` | Configured `baseUrl`, default `https://api.typesafe.ai/v1/systemone`; POST JSON | Separate usage-bearing direct request; no CLI relay coverage inferred |
 
 The factories and concrete recipient provenance are implemented at
-(`geminiEmbeddings`, `packages/core/src/providers/embeddings/gemini.ts:59-221`),
-(`geminiCompletions`, `packages/core/src/providers/completions/gemini.ts:56-134`),
-(`anthropicCompletions`, `packages/core/src/providers/completions/anthropic.ts:63-147`)
-and (`jevReranker`, `packages/core/src/providers/rerankers/jev.ts:231-272`).
+(`geminiEmbeddings`, `packages/core/src/providers/embeddings/gemini.ts`),
+(`geminiCompletions`, `packages/core/src/providers/completions/gemini.ts`),
+(`anthropicCompletions`, `packages/core/src/providers/completions/anthropic.ts`)
+and (`jevReranker`, `packages/core/src/providers/rerankers/jev.ts`).
 Configured model labels, endpoint overrides and key-variable names select native
 routing; none grants permission to release a host-held credential.
 

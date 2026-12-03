@@ -31,13 +31,13 @@ places.
 
 1. **In a voice turn, by design.** The voice posture removes `Bash` and
    `Skill` (`export const VOICE_ALLOWED_TOOLS`,
-   `packages/ui-backend-claude/src/tool-policy.ts:120-156`), for the reasons
+   `packages/ui-backend-claude/src/tool-policy.ts`), for the reasons
    in [voice-permission.md](voice-permission.md#the-voice-posture): 192 of
    192 measured approvals came from `Bash`, and a skill without `Bash` fails
    partway. What the posture keeps (`brain_*`, `Read`, `Glob`, `Grep`)
    reads markdown. The jobs review queue is not markdown. It lives in the
    module's own SQLite file (`const dbPath`,
-   `packages/module-jobs/src/cli.ts:58`). "Anything new in my job queue
+   `packages/module-jobs/src/cli.ts`). "Anything new in my job queue
    above 70?" therefore has no answer by voice. The agent can say it cannot
    help, or it can make something up.
 2. **In a client with no shell at all.** [mcp.md](../mcp.md) names desktop
@@ -49,7 +49,7 @@ places.
 Before this ruling a module could contribute taxonomy, skills, one CLI word,
 hygiene checks, index rules, excludes and cron, but no tools
 (`export interface ModuleContribution`,
-`packages/core/src/lib/module-types.ts:147-175`).
+`packages/core/src/lib/module-types.ts`).
 
 ## Alternatives rejected
 
@@ -63,7 +63,7 @@ hygiene checks, index rules, excludes and cron, but no tools
   tool's name. A module cannot choose its prefix.
 - **Expose every CLI subcommand automatically.** The CLI's argument parsing
   is not a schema (`function makeArgs`,
-  `packages/module-jobs/src/cli.ts:87-106`), and its human output is not a
+  `packages/module-jobs/src/cli.ts`), and its human output is not a
   result. An automatic bridge would ship interactive commands (`jobs
   triage`), mutating ones and TTY-only ones with no schema and no
   annotations. A tool is declared one at a time, deliberately.
@@ -79,7 +79,7 @@ hygiene checks, index rules, excludes and cron, but no tools
 - **Unload or hide a tool when its module goes dormant, mid-process.** #527
   excludes runtime unloading. `brain.config.ts` is loaded with a dynamic
   `import()` (`const mod = await import(tsPath)`,
-  `packages/core/src/lib/config.ts:673`), and a process caches that import,
+  `packages/core/src/lib/config.ts`), and a process caches that import,
   so a running server cannot reliably see a config change anyway. Promising
   it would be promising something the loader cannot deliver.
 
@@ -168,7 +168,7 @@ export function defineModuleTool<C, I, O>(tool: ModuleTool<C, I, O>): ModuleTool
   produces `mcp__brain__jobs_review`, so 64 leaves headroom under 128.
 - **Collisions are impossible by construction and still checked.** Module
   names are unique at load (`if (seenNames.has(manifest.name))`,
-  `packages/core/src/lib/module-loader.ts:127-130`), local names are keys of
+  `packages/core/src/lib/module-loader.ts`), local names are keys of
   one record, and `brain` is reserved. Registration nevertheless checks
   every composed name against the names already registered, core's first,
   then modules in config order. On a duplicate it fails with
@@ -181,8 +181,8 @@ export function defineModuleTool<C, I, O>(tool: ModuleTool<C, I, O>): ModuleTool
 
 | When | What | On failure |
 | --- | --- | --- |
-| Load (every command) | The `tools` record: local-name regex, and the module-name rules of §2 when `tools` is non-empty; values are functions | A load error, the same as any invalid contribution (`const contributionSchema`, `packages/core/src/lib/module-loader.ts:27-84`). The CLI reports an invalid config. `brain mcp` starts in its existing degraded mode with no modules loaded (`const configWarning = configError`, `packages/core/src/mcp-server.ts:556-558`). |
-| `brain mcp` start | Each import resolves. The definition parses: description, zod 4 object schemas, the annotation rules of §1. Canonical names do not collide. | **That module's tools, all of them, are not registered.** Nothing else changes. Core tools and other modules' tools are served. The failure goes to stderr and into the `warnings` of the core tools that return them, the channel the config warning already uses (`toolWarnings: (...warnings)`, `packages/core/src/mcp-server.ts:589-593`). A module never contributes half its tools. |
+| Load (every command) | The `tools` record: local-name regex, and the module-name rules of §2 when `tools` is non-empty; values are functions | A load error, the same as any invalid contribution (`const contributionSchema`, `packages/core/src/lib/module-loader.ts`). The CLI reports an invalid config. `brain mcp` starts in its existing degraded mode with no modules loaded (`const configWarning = configError`, `packages/core/src/mcp-server.ts`). |
+| `brain mcp` start | Each import resolves. The definition parses: description, zod 4 object schemas, the annotation rules of §1. Canonical names do not collide. | **That module's tools, all of them, are not registered.** Nothing else changes. Core tools and other modules' tools are served. The failure goes to stderr and into the `warnings` of the core tools that return them, the channel the config warning already uses (`toolWarnings: (...warnings)`, `packages/core/src/mcp-server.ts`). A module never contributes half its tools. |
 | `brain module lint <name>` | Everything `brain mcp` checks, plus §9 | A lint error, so the module's author sees it before a user does |
 
 One module's bug does not take `brain_search` away from a voice client. That
@@ -194,7 +194,7 @@ catch them.
 ### 4. Registration and discovery
 
 - `brain mcp` (`export const mcpCommand`,
-  `packages/core/src/cli/commands/mcp.ts:5-20`) registers core's eight tools
+  `packages/core/src/cli/commands/mcp.ts`) registers core's eight tools
   first, then each loaded module's tools in config order, then each
   module's tools in the order its record declares them. `tools/list`
   therefore returns them in a stable order.
@@ -222,7 +222,7 @@ catch them.
   error and never a malformed success.
 - A thrown error becomes `{ isError: true, content: [{ type: "text", text:
   "Error: <message>" }] }`, the shape core's `errorResult` returns
-  (`const errorResult`, `packages/core/src/mcp-server.ts:152-155`).
+  (`const errorResult`, `packages/core/src/mcp-server.ts`).
 - A tool caps its own result size and states the cap in its description, as
   `brain_search` does with `limit`. Core adds no generic cap. The right
   bound depends on the operation, and a silent truncation would be worse
@@ -236,7 +236,7 @@ catch them.
   `destructiveHint`.
 - **No backend allows a module tool unless it names it.** The Claude backend
   auto-allows by exact name (`export const DEFAULT_ALLOWED_TOOLS`,
-  `packages/ui-backend-claude/src/tool-policy.ts:27-80`). A module tool
+  `packages/ui-backend-claude/src/tool-policy.ts`). A module tool
   arrives as `mcp__brain__<module>_<local>`, so it raises an approval card
   in text chat and is denied in a voice turn. That is the fail-closed
   default. A brain owner can allow one through the existing profile
@@ -250,13 +250,13 @@ catch them.
 - **A mutating module tool must be serialized before any backend allows it.**
   The Claude backend's awaited hook covers every `mcp__brain__` name
   (`export const MUTATING_TOOL_MATCHER`,
-  `packages/ui-backend-claude/src/tool-policy.ts:188`).
+  `packages/ui-backend-claude/src/tool-policy.ts`).
   Only the five core reads and `jobs_review` are exempt
   (`const BRAIN_READ_TOOLS`,
-  `packages/ui-backend-claude/src/tool-policy.ts:192-199`).
+  `packages/ui-backend-claude/src/tool-policy.ts`).
   Every other brain tool takes the core document writers' brain lock
   (`export function lockKeyForTool`,
-  `packages/ui-backend-claude/src/tool-policy.ts:246-268`).
+  `packages/ui-backend-claude/src/tool-policy.ts`).
   An approved call reacquires that same key after its approval wait. This
   serialization policy does not admit a tool or trust its own annotation.
 - A tool is not an escape from containment. It resolves paths with
@@ -315,7 +315,7 @@ A module that stops shipping a documented tool is making a breaking change.
 ### 9. Lint and documentation checks
 
 `brain module lint <name>` gains these checks
-(`function moduleLint`, `packages/core/src/cli/commands/module.ts:108-159`):
+(`function moduleLint`, `packages/core/src/cli/commands/module.ts`):
 
 - `tool-load`: every declared tool imports, and its definition passes §1
   and §3.
@@ -339,7 +339,7 @@ first-party tool gets a row.
 
 **The workflow it enables.** A brain owner has enabled `module-jobs` and uses
 the hosted PWA by voice. The daily cron has already scraped and scored
-(`cron: [{ name: "scrape"`, `packages/module-jobs/src/module.ts:77`). They
+(`cron: [{ name: "scrape"`, `packages/module-jobs/src/module.ts`). They
 ask "anything new in my job queue above 70?". The voice turn calls
 `mcp__brain__jobs_review` with `{ min_score: 70 }` and reads back titles,
 companies and scores. The same call works from a desktop MCP client with no
@@ -347,11 +347,11 @@ shell.
 
 **The operation it shares.** `brain jobs review --json` parses flags,
 calls the shared `reviewJobs` operation, and prints `{ jobs }`
-(`function cmdReview`, `packages/module-jobs/src/cli.ts:300-337`). The query
+(`function cmdReview`, `packages/module-jobs/src/cli.ts`). The query
 is `getReviewQueue` (`export function getReviewQueue`,
-`packages/module-jobs/src/review.ts:12-49`). The exported operation
+`packages/module-jobs/src/review.ts`). The exported operation
 (`export function reviewJobs`,
-`packages/module-jobs/src/review-operation.ts:19-40`) is called by both
+`packages/module-jobs/src/review-operation.ts`) is called by both
 surfaces. It takes typed options (`status`, `minScore`, `limit`, `source`), validates them, opens the
 database, runs the query and closes the database. The CLI keeps its flags
 and its `--json` envelope exactly. Two defects in the shared path get fixed
@@ -361,7 +361,7 @@ once, for both surfaces:
   `Number(...)` unchecked. The shared function requires a positive integer;
   the query now binds its limit as a parameter.
 - The database helper creates by default (`export function openDatabase`,
-  `packages/module-jobs/src/db.ts:94-104`).
+  `packages/module-jobs/src/db.ts`).
   A read must not create `jobs.db`. The shared function returns an empty
   queue when the file does not exist and opens with `create: false`. Opening
   an existing database can still run the module's schema migration, as it
@@ -372,7 +372,7 @@ once, for both surfaces:
 | | |
 | --- | --- |
 | Annotations | `readOnlyHint: true`, `openWorldHint: false` |
-| Inputs | `status?`: one of `REVIEW_STATUSES` or `"all"`, default `"queued"` (`export const REVIEW_STATUSES`, `packages/module-jobs/src/types.ts:29-37`). `min_score?`: a number. `limit?`: an integer from 1, default 20, capped at 50. `source?`: one of `ALL_SOURCES`. |
+| Inputs | `status?`: one of `REVIEW_STATUSES` or `"all"`, default `"queued"` (`export const REVIEW_STATUSES`, `packages/module-jobs/src/types.ts`). `min_score?`: a number. `limit?`: an integer from 1, default 20, capped at 50. `source?`: one of `ALL_SOURCES`. |
 | Result | `{ jobs: JobSummary[] }`, the same rows in the same order as `brain jobs review --json` for the same filters, each projected to the fields a spoken or chat answer uses: `id`, `title`, `company`, `location`, `remote_type`, `salary_raw`, `salary_min`, `salary_max`, `salary_currency`, `source`, `published_at`, `review_status`, `relevance_score`, `tags` (parsed to `string[]`), `url`. |
 
 The projection is the one exception to "same envelope". A row carries the
@@ -413,7 +413,7 @@ failed.
 
 - **The pi backend.** It does not use `brain mcp`. It builds its brain tools
   in-process with its own names (`export const TOOL_RISK`,
-  `packages/ui-backend-pi/src/tools.ts:120`), and it keeps `bash`, so
+  `packages/ui-backend-pi/src/tools.ts`), and it keeps `bash`, so
   `brain jobs review` is reachable there already. Serving module tools on pi
   would need collision rules against pi's flat namespace (`read_file`,
   `ask_user` and `web_search` all parse as `<module>_<local>`). It needs its
