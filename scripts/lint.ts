@@ -76,8 +76,7 @@ async function runEach(root: string, lints: readonly string[], load: (path: stri
         console.error(`scripts/${lint} threw: ${error instanceof Error ? error.stack ?? error.message : String(error)}`);
         failed = true;
       }
-      // One gate's trees are garbage once it returns; collect them before the next parses.
-      Bun.gc(true);
+      // No forced collection between gates: the run's shared parses stay live (#5258).
       continue;
     }
     const run = Bun.spawnSync(["bun", path, root], {
