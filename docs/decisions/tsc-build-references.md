@@ -52,8 +52,11 @@ ways:
 2. The `--jobs=2` scheduler counts a referenced project as a dependency, so two
    concurrent compilers never emit the same project.
 3. It deletes the build info together with `dist/`, and so does `bun run
-   clean`. The build info sits beside the config, outside the published
-   `dist/`, and `.gitignore` covers it.
+   clean`. Before the first compile it also deletes the build info of every
+   selected package and of every project they reference. Otherwise core's
+   `tsc -b` would trust `ui-render-puppeteer`'s previous run before the
+   builder reaches that package. The build info sits beside the config,
+   outside the published `dist/`, and `.gitignore` covers it.
 
 ## Measurements
 

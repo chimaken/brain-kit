@@ -64,6 +64,34 @@ describe("composite build configs (#5255)", () => {
     expect(existsSync(join(root, "packages/ithaca/dist/index.js")), "REBUILD_EMITTED").toBe(true);
   });
 
+  test("a serial build rebuilds a later-listed reference whose dist is gone but whose build info survived", async () => {
+    const { root, run } = compositeWorkspace();
+    expect((await run(["ithaca"], 1)).code).toBe(0);
+    rmSync(join(root, "packages/ithaca/dist"), { recursive: true, force: true });
+    expect(existsSync(join(root, "packages/ithaca/tsconfig.build.tsbuildinfo")), "STALE_BUILD_INFO_LEFT").toBe(true);
+    const result = await run(["telemachus", "ithaca"], 1);
+    expect(result.code, `STALE_REFERENCE_REBUILT: ${result.out}`).toBe(0);
+    expect(existsSync(join(root, "packages/telemachus/dist/index.js")), "DEPENDENT_EMITTED").toBe(true);
+  });
+
+  test("a serial build rebuilds a later-listed reference whose stale declarations its build info still vouches for", async () => {
+    const { root, run } = compositeWorkspace();
+    expect((await run(["ithaca"], 1)).code).toBe(0);
+    writeFileSync(join(root, "packages/ithaca/dist/index.d.ts"), "export declare const harbour: string;\n");
+    const result = await run(["telemachus", "ithaca"], 1);
+    expect(result.code, `STALE_DECLARATIONS_REBUILT: ${result.out}`).toBe(0);
+    expect(readFileSync(join(root, "packages/ithaca/dist/index.d.ts"), "utf8"), "REFERENCE_REEMITTED").toContain("island");
+  });
+
+  test("a build of only the dependent rebuilds an unselected reference whose build info outlived its dist", async () => {
+    const { root, run } = compositeWorkspace();
+    expect((await run(["ithaca"], 1)).code).toBe(0);
+    rmSync(join(root, "packages/ithaca/dist"), { recursive: true, force: true });
+    const result = await run(["telemachus"], 1);
+    expect(result.code, `UNSELECTED_REFERENCE_REBUILT: ${result.out}`).toBe(0);
+    expect(existsSync(join(root, "packages/ithaca/dist/index.d.ts")), "REFERENCE_EMITTED").toBe(true);
+  });
+
   test("--jobs=2 waits for a referenced project before building its dependent", async () => {
     const { run } = compositeWorkspace();
     const result = await run(["telemachus", "ithaca"], 2);

@@ -122,6 +122,14 @@ export async function executeBuild(root: string, packages: PublishablePackage[],
   const referencedDirs = (pkg: PublishablePackage): string[] =>
     (buildConfig(pkg.dir).references ?? []).map(ref => basename(dirname(resolve(root, "packages", pkg.dir, ref.path))));
 
+  // Every selected package is rebuilt, so its build info, and that of every
+  // project it references, is stale. Clear it before the first compile: a
+  // dependent's tsc -b builds a reference that publish order puts later, and
+  // must not trust that reference's previous run (#5255).
+  for (const dir of new Set(packages.flatMap(pkg => [pkg.dir, ...referencedDirs(pkg)]))) {
+    rmSync(resolve(root, "packages", dir, "tsconfig.build.tsbuildinfo"), { force: true });
+  }
+
   let code = 0;
   try {
     if (jobs === 1) {
