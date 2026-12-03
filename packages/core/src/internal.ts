@@ -1,10 +1,11 @@
 /**
  * First-party implementation sharing between brain-kit packages: the
- * native-handle search/context/write helpers pi uses, and the path-safety,
- * scratch, generated-region and taxonomy helpers the modules use. Not a
- * supported API: no compatibility guarantee, and consumers must use the same
- * lockstep version (docs/decisions/public-export-boundary.md). Content-index
- * reads use @schlessera/brain/queries instead of this entry.
+ * native-handle search/context/write helpers the pi backend uses, and the
+ * index, hygiene, governance-policy and compute helpers the hosted server
+ * uses. Modules never import this entry; they use @schlessera/brain/module.
+ * Not a supported API: no compatibility guarantee, and consumers must use the
+ * same lockstep version (docs/decisions/public-export-boundary.md).
+ * Content-index reads use @schlessera/brain/queries instead of this entry.
  */
 export { archiveDocument } from "./lib/archiver.js";
 export { assembleContext } from "./lib/context-assembler.js";
@@ -34,16 +35,13 @@ export {
 } from "./lib/ops/read-many.js";
 export { updateDocument } from "./lib/frontmatter-edit.js";
 export type { FrontmatterValue } from "./lib/frontmatter-edit.js";
-export { inertGeneratedText, rewriteGeneratedRegion, splitFrontmatterBlock } from "./lib/generated-regions.js";
-export { runRegistry } from "./lib/index-registry.js";
 export { getMarkdownFiles } from "./lib/indexer.js";
 export type { IngestOutcome } from "./lib/ingestion.js";
 export { rerankSetup, resolveEmbeddingProvider } from "./lib/registry.js";
-export { WriteRefusedError, resolveWritable, safeResolve, writeFileSafely } from "./lib/safe-path.js";
-export { SCRATCH_DIR, assertScratchWritable, isInScratch, isWriteRefusal, pruneScratch, scratchName, writeScratchFile } from "./lib/scratch.js";
+export { safeResolve, writeFileSafely } from "./lib/safe-path.js";
+export { SCRATCH_DIR, pruneScratch, writeScratchFile } from "./lib/scratch.js";
 export { isIsoDate } from "./lib/search-engine.js";
 export type { SearchResponse } from "./lib/search-engine.js";
-export { collectStats } from "./lib/stats.js";
 export type { CollectStatsOptions } from "./lib/stats.js";
 export { buildTaxonomy } from "./lib/taxonomy.js";
 // Host-only managed-worktree findings (#2431) reuse the hygiene identity, fingerprint and selection rules.
@@ -54,19 +52,14 @@ export { SEARCH_SORTS } from "./lib/types.js";
 export type { IngestInput, SearchOptions } from "./lib/types.js";
 export type { ValidationIssue } from "./lib/validate.js";
 
-// Shared by the opt-in video module; these remain first-party implementation APIs.
-export { getContext } from "./lib/context.js";
-export { resolveCompletionProvider } from "./lib/registry.js";
-export { GEMINI_FLASH_MODEL } from "./lib/llm-defaults.js";
-export { checkGovernancePolicy, parseGovernancePolicy, resolveGovernancePolicy, GovernancePolicySchema, GOVERNANCE_POLICY_PATH, BUILTIN_GOVERNANCE_POLICY } from "./lib/governance-policy.js";
+// First-party implementation APIs like the rest of this entry.
+export { checkGovernancePolicy, parseGovernancePolicy, resolveGovernancePolicy, GOVERNANCE_POLICY_PATH, BUILTIN_GOVERNANCE_POLICY } from "./lib/governance-policy.js";
 export type { GovernancePolicyInput, EffectiveGovernancePolicy, GovernancePolicyCheck } from "./lib/governance-policy.js";
-export { geminiCompletions } from "./providers/completions/gemini.js";
 
-export { collectModuleRenderers } from "./lib/module-renderers.js";
 export type { ResolvedModuleRenderer } from "./lib/module-renderers.js";
 
 // External compute lifecycle for the `brain compute` CLI, MCP and hosted admission (#3105).
-export { createComputeService, computeJobView, ComputeStateError, computeBrainKey, resolveComputeStateDir, COMPUTE_JOB_ID } from "./lib/compute/index.js";
+export { createComputeService } from "./lib/compute/index.js";
 export type {
   ComputeService,
   ComputeHealthReport,
@@ -83,7 +76,7 @@ export type {
   ComputeRunRequest,
   ComputeServiceOptions,
 } from "./lib/compute/index.js";
-export { COMPUTE_PROVIDERS, loadComputePackage, resolveComputeInstance } from "./lib/registry.js";
+export { COMPUTE_PROVIDERS, resolveComputeInstance } from "./lib/registry.js";
 // The operation set and driver a host admits hosted jobs through (#3108).
 export {
   COMPUTE_TOOL_NAMES,
@@ -91,9 +84,6 @@ export {
   computeRequestInput,
   computeJobInput,
   createComputeOps,
-  createComputeDriver,
-  jobOutput,
-  jobSettled,
 } from "./lib/ops/compute.js";
 export type {
   ComputeOps,
@@ -112,3 +102,5 @@ export type {
   ComputeJobInput,
 } from "./lib/ops/compute.js";
 export type { ComputeBuiltin, ResolvedComputeInstance } from "./lib/registry.js";
+
+export { brainReadDefinitions, BRAIN_READ_DEFINITION_VERSION } from "./mcp-read-definitions.js";

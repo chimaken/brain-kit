@@ -65,6 +65,7 @@ function human(envelope: GoogleEnvelope): void {
 }
 
 export const googleCommand: CoreCommand = {
+  flags: { boolean: ["write", "remote"], value: ["auth-url", "credentials", "view", "limit", "cursor"] },
   summary: "Google Workspace: status, connect and Gmail reads under the governance policy",
   helpBlock: USAGE,
   async run(args, cli) {

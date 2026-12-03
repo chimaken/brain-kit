@@ -1,10 +1,10 @@
-import { Overlay, Button, IconButton, Callout, Composer as KitComposer, ModelPicker, ListRow, type ComposerState, type ModelPickerProps } from "@schlessera/brain-ui-kit";
+import { Overlay, Button, IconButton, Callout, Composer as KitComposer, ModelPicker, ListRow, type ComposerState } from "@schlessera/brain-ui-kit";
 import { TrackChip } from "./track-chip.js";
 import { FileChip } from "./file-chip.js";
 import type { PendingTrack } from "../../lib/track-uploads.js";
 import type { QueuedFile } from "../../lib/attachment-queue.js";
 import type { AttachmentFile } from "@schlessera/brain-ui-sdk/protocol";
-import { X } from "lucide-react";
+import { X } from "../icons.js";
 import { useId } from "react";
 import { useMediaQuery } from "../../hooks/use-media-query.js";
 import type { ClipboardEvent, DragEvent, KeyboardEvent, ReactNode, RefObject } from "react";
@@ -130,7 +130,6 @@ export interface ComposerViewProps {
   onDismissUploadNotice?: () => void;
   attachErrors: string[];
   provider: ComposerProvider | null;
-  chatProfile?: ModelPickerProps["chat"];
   /** The container's ref: it focuses the field after a recall or a voice edit. */
   frameRef: RefObject<HTMLDivElement | null>;
   /** The container's ref for the provider popover's outside-click dismissal. */
@@ -240,7 +239,7 @@ export function ComposerView(p: ComposerViewProps) {
           if (button && button !== document.activeElement) event.preventDefault();
         }}>
           <div data-capture-message="" className="min-w-0 flex-1"><Callout tone="amber" variant="boxed" icon="mic" text={p.captureNotice} /></div>
-          {p.onDismissCaptureNotice && <Button label="Dismiss" ariaLabel="Dismiss capture notice" tone="quiet" size="sm" block={false} reach onClick={p.onDismissCaptureNotice} />}
+          {p.onDismissCaptureNotice && <span data-capture-dismiss="" className="contents"><Button label="Dismiss" ariaLabel="Dismiss capture notice" tone="quiet" size="sm" block={false} reach onClick={p.onDismissCaptureNotice} /></span>}
         </div>
       )}
       {p.uploadNotice && (
@@ -285,7 +284,7 @@ export function ComposerView(p: ComposerViewProps) {
       {/* The provider list, anchored above the field: the chip that opens it
           sits in the kit's hint line, so the list is the frame's. */}
       {p.provider?.menuOpen && <ModelPicker id={pickerId} containerRef={p.providerMenuRef}
-        chat={p.chatProfile} models={p.provider.options} selectedModelId={p.provider.selectedId} modelLocked={p.provider.locked}
+        models={p.provider.options} selectedModelId={p.provider.selectedId} modelLocked={p.provider.locked}
         phone={!pointer} defaultEffort={p.provider.defaultEffort} effortLevels={p.provider.effortLevels}
         selectedEffort={p.provider.selectedEffort ?? null} onModel={p.onProviderSelect}
         {...(p.provider.lockedAction ? { lockedAction: p.provider.lockedAction } : {})}
@@ -316,7 +315,7 @@ export function ComposerView(p: ComposerViewProps) {
         providerDetailExplanation={p.provider?.effortExplanation}
         providerExpanded={p.provider?.menuOpen}
         providerControls={pickerId}
-        onProvider={p.provider && (!p.provider.locked || p.provider.effortLevels?.length || p.provider.lockedAction || p.chatProfile) ? p.onProviderToggle : undefined}
+        onProvider={p.provider && (!p.provider.locked || p.provider.effortLevels?.length || p.provider.lockedAction) ? p.onProviderToggle : undefined}
         onChange={p.onChange}
         onSend={p.onSend}
         onStop={p.onStop}

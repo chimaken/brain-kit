@@ -7,11 +7,15 @@ import { checkpointGrepMatches, grepCheckpointDirectory, grepNotePath, type Grep
 import { isMarkedUntrusted } from "../files/untrusted-marks.js";
 import { createCausalAdmissionSafety } from "./causal-admission.js";
 import { occurrence } from "./occurrence.js";
-import type { GovernanceWrites } from "./event-writes.js";
-import { SafetyRecordingUnavailable } from "./safety-store.js";
+import { acceptRecordReply, readRecordingGap, type GovernanceWrites } from "./event-writes.js";
+import { SafetyObligationLost, SafetyRecordingUnavailable, boundedCauseText, causeClass } from "./safety-store.js";
 import { safetyQueue } from "./safety-queue.js";
 import type { ReferenceTools } from "../brain/reference-tools.js";
 
+/** The host's own fixed refusal texts for a backend result report: kept verbatim, since they carry no backend value (#5100). */
+const HOST_REFUSALS=new Set(["Malformed safety result","Replayed pi worker RPC","Pi worker sent a message after turn completion"]);
+/** The keys the host's own result-report schema declares (the Pi worker's rpc frame and its result input); a test holds them to that schema (#5103). */
+export const HOST_REPORT_KEYS:ReadonlySet<string>=new Set(["type","id","method","toolCallId","toolName","input","output","segments","outputStatus","failed","complete","exitCode","stderr","truncated"]);
 export function createSafetyCollector(db:Database,writes:GovernanceWrites,options:{turnId:string;bindingId:string;backendId:string;
  sessionId:()=>string|null;actor?:"interactive"|"voice";brainPath?:string;shellProxied:()=>boolean;signal:AbortSignal;onReady?:()=>void;stop?:(error:Error)=>void;policyHash?:string|null;
  grepCheckpoint?:GrepCheckpoint;referenceReads?:Pick<ReferenceTools,"observeResult">}):NonNullable<BackendBridge["inputSafety"]> {
@@ -37,6 +41,23 @@ export function createSafetyCollector(db:Database,writes:GovernanceWrites,option
  // under one tool name, and never allowed.
  const ambiguous=(call:{tools:Map<string,number>}|undefined)=>!!call&&(call.tools.size>1||[...call.tools.values()].some(n=>n>1));
  const once=(call:{tools:Map<string,number>;allowed:boolean}|undefined)=>!!call&&!call.allowed&&call.tools.size===1&&[...call.tools.values()][0]===1;
+ // Every tool name observed under each id, from any hook, result or loss
+ // report, nested calls included (#4513). Synchronous and memory-only: no
+ // database access, no promise. History serves it live; the collection's
+ // end writes it once. A fallback name (an empty or "unknown" tool name for
+ // a report that lost its own) is no name; an id that can carry no entry
+ // join is not tracked. Past 2000 ids or 8 reused ones, the whole turn is
+ // unknown.
+ const tracker={names:new Map<string,string|null>(),reused:new Set<string>(),all:false,closed:false};
+ safetyQueue(db).attribution.set(options.turnId,tracker);
+ const observeName=(toolUseId:string,tool:string|undefined)=>{
+  if(tracker.closed||tracker.all||!tool||tool==="unknown"||!/^[A-Za-z0-9_-]{1,128}$/.test(toolUseId))return;
+  const first=tracker.names.get(toolUseId);
+  if(first===undefined){if(tracker.names.size<2000)tracker.names.set(toolUseId,tool);else tracker.all=true;return;}
+  if(first===null||first===tool)return;
+  tracker.names.set(toolUseId,null);
+  if(tracker.reused.size<8)tracker.reused.add(toolUseId);else tracker.all=true;
+ };
  const operation=(tool:string):Operation=>({generation:Symbol(),tool,inputHashes:new Set<string>(),id:crypto.randomUUID(),occurrences:[],inputOccurrences:[],resultStarted:false,done:false,admitted:false,signals:[],owed:false,refused:false,uncertain:false});
  const base=()=>({turnId:options.turnId,sessionId:options.sessionId(),actor:options.actor??"interactive" as const,model:null,profile:null});
  const marked=(path:string)=>isMarkedUntrusted(db,path);
@@ -97,11 +118,34 @@ export function createSafetyCollector(db:Database,writes:GovernanceWrites,option
   try{
    for(const name of new Set([tool,operations.get(toolUseId)?.tool]))if(name)
     await options.referenceReads?.observeResult(options.turnId,toolUseId,name,"",false);
-  }catch(observation){return fail(new AggregateError([error,observation],"Reference result uncertainty could not commit"));}
+  }catch(observation){
+   // The stored cause keeps the refusal first, then the observation's failure
+   // (#5083), and a lost obligation keeps its class, so its cause stays pinned (#5085).
+   const text=(value:unknown)=>value instanceof Error?value.message:String(value);
+   const message=`${text(error)}; reference result uncertainty could not commit (${text(observation)})`;
+   return fail(error instanceof SafetyObligationLost?Object.assign(new SafetyObligationLost(message),{errors:[error,observation]}):new AggregateError([error,observation],message));
+  }
   return fail(error);
+ };
+/** A refused report's error by its allowlisted class, its schema paths and,
+  * only when it is one of the host's own fixed texts, its message. Backend
+  * values, such as a quoted rejected field or a writable `name`, are never
+  * kept (#5085, #5091, #5100). */
+ const refusedReport=(cause:unknown)=>{
+  const name=cause instanceof Error?causeClass(cause):"unreadable report";
+  const issues=(cause as {issues?:unknown}|null)?.issues;
+  // The message is read once, from an own data property, and that one value is checked and kept (#5103).
+  const own=cause instanceof Error?Object.getOwnPropertyDescriptor(cause,"message"):undefined;
+  const message=own&&"value" in own&&typeof own.value==="string"?own.value:undefined;
+  if(!Array.isArray(issues))return message!==undefined&&HOST_REFUSALS.has(message)?`${name}: ${message}`:name;
+  // A key the host's own report schema declares keeps its name; an array index its number; anything else is a value (#5103).
+  const part=(segment:unknown)=>typeof segment==="number"&&Number.isSafeInteger(segment)?String(segment):typeof segment==="string"&&HOST_REPORT_KEYS.has(segment)?segment:"*";
+  const path=(issue:unknown)=>{const parts=(issue as {path?:unknown}|null)?.path;return Array.isArray(parts)&&parts.length?parts.map(part).join("."):"(report)";};
+  return `${name} at ${[...new Set(issues.map(path))].slice(0,16).join(", ")}`;
  };
  const collector:NonNullable<BackendBridge["inputSafety"]>={
   forAdmission(toolUseId,tool,root){
+   observeName(toolUseId,tool);
    const cached=views.get(toolUseId);
    if(cached){if(cached.tool!==tool||cached.root!==root)throw new Error("Causal admission identity changed");return cached.view;}
    if(views.size>=2000)throw new Error("Causal admission capacity exceeded");
@@ -124,7 +168,7 @@ export function createSafetyCollector(db:Database,writes:GovernanceWrites,option
   // nothing on rejection. The obligation is the host's own record, so it
   // holds whatever the runtime delivers: cancellation, abort, a result hook
   // the runtime skips, or process death all leave the gap.
-  begin(toolUseId,tool,input){const current=operations.get(toolUseId);if(current)current.generation=Symbol();return serial(toolUseId,async()=>{
+  begin(toolUseId,tool,input){observeName(toolUseId,tool);const current=operations.get(toolUseId);if(current)current.generation=Symbol();return serial(toolUseId,async()=>{
    assertLive();
    // Refused: the runtime never runs it, and refusing again is no failure.
    if(operations.get(toolUseId)?.refused)throw new Error("Safety operation was refused; the call does not run");
@@ -163,6 +207,7 @@ export function createSafetyCollector(db:Database,writes:GovernanceWrites,option
   // tools, never a record; the turn's end waits for a record under way),
   // and any failure leaves its chat a permanent gap.
   result(toolUseId,tool,output,finalized,segments,outputStatus){
+   observeName(toolUseId,tool);
    const started=operations.get(toolUseId);if(started)started.resultStarted=true;
    const reject=(error:unknown)=>rejectReadResult(toolUseId,tool,error);
    return recording(serial(toolUseId,async()=>{
@@ -204,8 +249,30 @@ export function createSafetyCollector(db:Database,writes:GovernanceWrites,option
     // the call still owed between them, and gap a recorded result.
     for(const [index,id] of op.occurrences.entries()){
      const last=index===op.occurrences.length-1&&op.owed&&!op.uncertain;
-     const stored=await writes.record({...base(),kind:"taint_exposure",dedupeKey:id,payload:{occurrenceId:id,state}},last?{discharge:op.id}:undefined);
-     if(last&&stored.discharged)op.owed=false;
+     // The writer's reply is accepted like every other (#5038): a malformed
+     // or missing one, a loss outside a recording gap, or a write that
+     // rejects, throws here, so the result is neither done nor discharged.
+     let stored:Awaited<ReturnType<typeof writes.record>>;
+     try{
+      stored=await writes.record({...base(),kind:"taint_exposure",dedupeKey:id,payload:{occurrenceId:id,state}},last?{discharge:op.id}:undefined);
+      acceptRecordReply(stored,{gapped:readRecordingGap(db,options.turnId)===true});
+     }catch(error){
+      // The worker commits this record's discharge with it, so any outcome
+      // short of a valid acknowledgment, a rejection after the commit
+      // included, leaves the obligation unknown: open it again (idempotent)
+      // so the end still gaps this result (#5077).
+      if(last)await writes.safetyOblige(options.turnId,op.id,toolUseId,tool).catch(reopen=>{
+       // A reopen that cannot be stored is never silent: the refusal names
+       // it, and the chat's durable failure records it as its cause.
+       // The diagnosis comes first and the write error is clipped, so the
+       // 512-byte durable cause always says the obligation was lost.
+       // Cut in bytes on a code point boundary, never mid-surrogate (#5091).
+       const text=(value:unknown,limit:number)=>boundedCauseText(value,limit);
+       throw new SafetyObligationLost(`Safety result obligation could not be reopened (${text(reopen,160)}) after its record was not acknowledged (${text(error,160)})`);
+      });
+      throw error;
+     }
+     if(last&&stored.discharged===true)op.owed=false;
     }
     op.done=true;op.outputHash=outputHash;
     if(conflicting)throw new Error("Conflicting safety result delivery");
@@ -220,6 +287,7 @@ export function createSafetyCollector(db:Database,writes:GovernanceWrites,option
   // new admission and proves nothing. An id the collector cannot track keeps
   // no count, so no refusal discharges it.
   admitting(toolUseId,toolName=""){
+   observeName(toolUseId,toolName);
    let call=calls.get(toolUseId);
    if(!call){if(calls.size>=2000)return;calls.set(toolUseId,call={tools:new Map(),allowed:false});}
    if(call.tools.has(toolName)||call.tools.size<2)call.tools.set(toolName,(call.tools.get(toolName)??0)+1);
@@ -290,8 +358,10 @@ export function createSafetyCollector(db:Database,writes:GovernanceWrites,option
   },true);},
   // A result the backend could not hand over (a refused or malformed report):
   // its chat keeps a permanent gap. Resolves once that gap is durable.
-  lost(toolUseId,tool,cause){return recording((async()=>{
-   const loss=new Error(`Safety result for ${tool} (${toolUseId}) was not recorded: ${cause instanceof Error?cause.message:String(cause)}`);
+  lost(toolUseId,tool,cause){observeName(toolUseId,tool);return recording((async()=>{
+   // The report's own fields are unchecked: the stored cause names fields
+   // only, never their values (#5085).
+   const loss=new Error(`Safety result was not recorded: the backend's report was refused (${refusedReport(cause)})`);
    try{await rejectReadResult(toolUseId,tool,loss);}catch(error){if(error!==loss)throw error;}
   })());},
  };

@@ -3,6 +3,40 @@
 Authoritative component of the [integration contract](../integration-contract.md).
 Its [shared scope and versioning policy](../integration-contract.md) apply to every section below.
 
+## Stable, scoped network approvals (additive, 0.45.0, #4966, #3595, #4967)
+
+- `@schlessera/brain-ui-sdk/protocol` (and `.` / `./client` re-exports) adds
+  `APPROVAL_UPDATES_CAPABILITY`, `NETWORK_APPROVAL_SCOPES_CAPABILITY`,
+  `NETWORK_GRANTS_CAPABILITY`, `NetworkApprovalScope`, `NetworkApprovalOffer`,
+  `NetworkGrantView`, `SessionNetworkGrantsResponse`,
+  `ToolResolutionExpiryCause`, `ServerNetworkGrants` (member of `ServerMessage`
+  and `ConsumerServerMessage`), capability flag constants advertised in
+  `ClientHello.capabilities` and `ServerHello.capabilities`, and optional fields
+  on `ServerToolApprovalRequest`, `ClientToolApproval`, `ClientToolDenial` and
+  `ServerToolResolution`.
+- `@schlessera/brain-ui-sdk/schemas` exports `networkApprovalScopeSchema`,
+  `networkApprovalOfferSchema`, `networkGrantViewSchema`,
+  `sessionNetworkGrantsResponseSchema`, `serverNetworkGrantsSchema` and
+  `toolResolutionExpiryCauseSchema`, and validates the additive fields on
+  approval and capability frames.
+- `@schlessera/brain-ui-sdk/client` advertises `approvalUpdates`,
+  `networkApprovalScopes` and `networkGrants` in `client_hello` and accepts
+  the extended `ClientToolApproval` / `ClientToolDenial` frames via
+  `BrainUiClient.send`.
+- `@schlessera/brain-ui-sdk/server` exports `NetworkCardController` (whose
+  optional `signal` aborts orphaned waits), and adds optional `revision`,
+  `origin`, `network` and `networkCard` on `PermissionRequest` and
+  `networkScope` / `grantedByGrant` on `PermissionDecision`.
+- `@schlessera/brain-ui-kit` exports presentational `NetworkApprovalCard`
+  (`NetworkApprovalCardProps`, `NetworkApprovalState`,
+  `NetworkApprovalScopeChoice`, `defaultNetworkOutcomeLabel`) and
+  `ApprovalStack` (`ApprovalStackProps`).
+- `@schlessera/brain-ui-react` adds `BrainApi.listNetworkGrants(sessionId)` and
+  `BrainApi.revokeNetworkGrant(sessionId, grantId)`, extends approval state
+  with in-place revision updates, arming-window protection, sending state,
+  origin grouping and truthful expiry receipts. No existing export is removed
+  or narrowed.
+
 ## Event-loop-free worker checks (internal #2416)
 
 The SDK's `/internal` entry adds `probeWorkerHostAsync`,
@@ -329,6 +363,28 @@ session's row. A custom catalog that ignores the argument keeps today's
 behaviour, so typed-only chats stay undeletable. Semantics are in the
 [HTTP](../http-api.md#explicit-chat-deletion-additive-3230) component.
 
+<a id="per-session-output-speed-additive-4310"></a>
+
+## Per-session output speed (additive, #4310)
+
+`@schlessera/brain-ui-sdk/protocol` exports `OutputSpeed` (`"standard" |
+"fast"`), `OUTPUT_SPEEDS` and `isOutputSpeed`. `StartTurnRequest` adds optional
+`outputSpeed`: the session's fixed speed, which the host stores when the
+session starts and passes unchanged on every turn of it, resumes included;
+absent is a session that predates the choice. `BackendCapabilities` adds
+optional `fastOutput?: boolean`. A host refuses a fast session for a backend
+without it before the backend starts. `@schlessera/brain-ui-sdk/server`
+exports `FastOutputUnavailableError`, a `BackendRequestError` with
+`errorClass: "fast_output_unavailable"` and a named `reason`, which a backend
+throws instead of running a fast session at another speed. The Claude backend
+advertises the capability: it serves fast output only through a first-party
+upstream, pins the speed as a flag setting, and refuses before prompt release
+unless the runtime reports fast output on. A direct fast turn also runs under
+the runtime's own first-party provider policy (`managedSettings.allowedProviders`)
+and is admitted only when the runtime reports that policy in force; a relayed
+turn's route is qualified by the relay. The pi backend refuses fast
+sessions.
+
 ## Native history removal (additive, #3229)
 
 `BackendCapabilities` adds optional `historyRemoval?: boolean`, and
@@ -444,7 +500,7 @@ and draws nothing for it on a `plain` surface. Omitted, the row is unchanged.
 `StatusIndicator`, there. The indicator replaces the save line that was under
 the field
 ([the D52 amendment](../decisions/design-kit/sessions-and-drafts.md)).
-`DraftSaveLine`'s behaviour is unchanged where it is still used.
+The save line itself was removed once nothing drew it (#4679).
 
 `BrainUiConnection.drafts` gains `checkSave(draftId)`. It is Check again for a
 draft save whose answer was lost: one `GET /api/drafts/:draftId`, never a save.
@@ -907,7 +963,9 @@ private member is.
 
 Entry points named `/internal` (`@schlessera/brain/internal`,
 `@schlessera/brain/internal/graph`, `@schlessera/brain/internal/apify` (additive, #3162),
+`@schlessera/brain/internal/read-definitions` (additive, #4325: the read tools' static definitions, loading no database),
 `@schlessera/brain-common/internal/apify` and `@schlessera/brain-common/internal/apify-operations` (additive, #3162),
+`@schlessera/brain-common/internal/module-settings-fields` (additive, #4716),
 `@schlessera/brain-scrape/internal`, `@schlessera/brain-render-template/internal`,
 `@schlessera/brain-ui-kit/internal`, `@schlessera/brain-ui-sdk/internal`,
 `@schlessera/brain-ui-sdk/internal/client`, `@schlessera/brain-ui-server/internal`,
@@ -1770,6 +1828,15 @@ the helpers read the whole body as before, and `get` always returns its
 `Response` unread and unbounded, with its final `url`. The default
 robots.txt fetcher refuses a body over its `maxBytes` through the same
 reader. Additive; ships in a minor.
+
+Valid bounds (#4963): `maxBytes` is a whole number of bytes, `0` or more.
+`getJson`, `getPage` and `getText` refuse any other value (`NaN`, `Infinity`,
+a negative or a fractional number) with a `RangeError` that names
+`FetchOptions.maxBytes`, before any request is made, and `RobotsCache` refuses
+such a `RobotsCacheOptions.maxBytes` when it is built. Before, `NaN` and
+`Infinity` read the whole body and a negative bound refused every non-empty
+one. `0` reads only an empty body. Every valid value keeps its meaning; ships
+in a patch.
 
 <a id="browser-scraping-navigation-policy"></a>
 
@@ -6016,9 +6083,9 @@ The live trust projection retains last-valid rules on invalid policy, reports
 an error, and increments its decimal uint64 revision only for trust-list changes.
 Exhausted revisions refuse both new reviews and publication of retained reviews
 before any protected policy write; request revisions above uint64 also refuse.
-The composed host shares its live trust revision with proxy and backend admission. The protected policy proposal publisher refreshes the same projection under the shared brain lock before reporting updated; qualified turn preparation refreshes it too. A synchronous anchored trust-list check refuses stale disk/projection matches during that refresh gap. Invalid policy retains last-valid rules with an error. Ordinary turn budgets, commands and profiles retain their admitted snapshots.
+The composed host shares its live trust revision with proxy and backend admission. The protected policy proposal publisher refreshes the same projection while it holds the shared brain lock, before reporting updated; qualified turn preparation refreshes it too. A synchronous anchored trust-list check never serves stale disk/projection matches during that refresh gap. When stable verified `trusted_sources` differ from the durable projection, such as after a hand edit or sync during an active turn, a live read serves a restricted view rather than refusing (#4352). It keeps the durable revision and policy hash and only the rules the edit left byte-identical. It keeps a source instance only where that rule's selector and `incomingContent` are unchanged. So a removed, retargeted or disabled source fails its own fence with `source_trust_changed`, an added or edited rule authorizes nothing until projected, and unrelated sources, recipients and model relays continue. A read whose anchored verification itself changed still refuses (`stale_revision`). Either case schedules one background reconciliation per reader under the trust projection lock. It waits at most ten seconds and retries by timer one second after a failure, and no turn waits on it. Each reader notifies its own subscribers whenever the view it serves changes: on the restricted view, and when any reader's durable projection lands. While a turn subscribes, the reader also checks the policy's metadata generation every second. An edit is therefore fenced and reconciled without another admission, a Settings read, a new turn or a restart. An owner-policy snapshot is never taken from a restricted view. Invalid policy retains last-valid rules with an error. Ordinary turn budgets, commands and profiles retain their admitted snapshots.
 
-`OriginTrust.refresh` returns without the brain lock when the observed policy hash equals the durable projection's hash and the projection carries no error; otherwise it queues the lock as before, cancellable on turn abort.
+`OriginTrust.refresh` returns without taking a lock when the observed policy hash equals the durable projection's hash and the projection carries no error. Otherwise it queues the trust projection lock (`trust-projection`), never the brain lock (`BRAIN_LOCK_KEY`), cancellable on turn abort, so a changed policy is projected while an index holds the brain lock (#4404). Every durable trust projection write holds the trust projection lock. Lock order: a holder of the brain lock may take the trust projection lock; a holder of the trust projection lock never waits for the brain lock. Settings list, read, prepare, snapshot and repository-approval reads take it inside the brain lock for their refresh only. A Settings commit holds it from its base check through publication and its own post-publication projection, so no other refresh writes a revision between them and the publication proof's `expectedTrustRevision + 1` stays exact. The policy proposal publisher takes it only for its post-publication refresh; a turn refresh that projects the published bytes first leaves that refresh unchanged.
 
 The HTTP boundary admits at most 32 concurrent requests per principal and 256
 for the served brain, including lock waiters; excess requests return retryable
@@ -6262,21 +6329,24 @@ There is no retry queue or persisted mutation authority. A lost commit response
 remains unknown until a new read; reconnect and reload never send a verdict.
 
 The React transcript renders host-owned sidecars independently of chat message
-objects. An explicit turn/tool correlation places a 44px safety indicator on
-that entry and on its collapsed run. Uncorrelated input has a named turn event.
-Persistent details expose source, observation time, provenance, finalization and
-individual human verdicts. The narrow review is **Only this trigger**; a safe
-shield means **Marked safe by you**, never objective verification or removal of
-provider context. Standing-rule choices remain absent. Receipt projections
-never replace newer live evidence; only complete, zero-unresolved, healthy
-coverage can display **Normal policy restored**. Auth loss, selection changes
+objects. Since D59 (#5092) the chat's policy state is a disc at the top-left of
+the transcript, and every review happens in the one chat policy panel it opens.
+An explicit turn/tool correlation places a 44px safety mark on that entry and
+on its collapsed run; tapping it opens the panel at that entry's inputs.
+Uncorrelated input is listed in the panel. The panel exposes source,
+observation time, provenance, finalization and individual human verdicts. The
+default review accepts only that input; an accepted input reads **Accepted by
+you**, never objective verification or removal of provider context, and the
+wire verdict stays `safe`. Receipt projections never replace newer live
+evidence; only complete, zero-unresolved, healthy coverage shows **Normal
+policy**. Auth loss, selection changes
 and retirement discard pending authority. Any retained detail during a same-chat
 refresh is read-only until the new snapshot completes.
 
 
 Transport loss retains already read evidence as **last read**, with review
 capability, pending request authority and normal-policy claims removed. The
-notice and entry indicators keep their geometry while the same owner obtains
+disc and the entry marks keep their geometry while the same owner obtains
 a fresh snapshot. This display cache is partitioned by the host's opaque
 principal key, active session and auth epoch; a missing principal key creates
 a new partition at every hello. It grants no authority. New principals, auth
@@ -6380,7 +6450,7 @@ approval changes are `safety_changed`, denied recipient/destination policy is
 client cancellation is `cancelled`. Their statuses are 403, 403, 503 and 499
 respectively; disconnected transports may have no response status. Inference/provider uploads, headers, streams and managed GitHub
 wire metering consume this result. `OriginTrust.refresh(signal?)` cancels a
-queued brain-lock acquisition on turn abort; it never releases another holder. `OriginTrust.refresh` returns without the brain lock when the observed policy hash equals the durable projection's hash and the projection carries no error; otherwise it queues the lock as before, cancellable on turn abort.
+queued trust-projection-lock acquisition on turn abort; it never releases another holder and never waits for the brain lock.
 Turn startup rechecks abort before creating egress resources and normal turn
 teardown releases its own governed hold and concurrency slot.
 
@@ -6441,6 +6511,23 @@ relay uploads/responses share the same saturating allowance accounting.
 Preparation and exposure notifications are separate: proxy `preparing` and
 provider relay `preparing` run before the last send fence; `committed` and
 provider `observe({outcome:"dispatched",...})` report an actual transport start.
+A provider attempt receipt of any outcome follows only such a start (#4370):
+an ordinary relay, Files or Files-cleanup attempt refused at preparation, at
+the final charge/egress fence, at `dispatch(send)` or by a synchronous request
+constructor throw publishes no `dispatched` and no terminal receipt, so the
+host books no usage for it. Its caller refusal and `refused` diagnostic are
+unchanged. A started attempt still reports `dispatched` and exactly one
+terminal outcome under its `attemptId`, including when the dispatch fails after
+its request started and when a host `pendingRecording()` wait rejects after its
+response headers or during a body read (503 where no response was sent yet,
+terminal `cancelled`, never `failed`). A recording wait that rejects at the final fence,
+before the request starts, keeps its earlier answer: 502 with
+`upstream_unreachable` to `refused`, and no receipt; the Files cleanup DELETE
+keeps its `failed`/`upstream_unreachable` proxy record there. Each post-dispatch recording check and
+the header, body or end charge after it run in one synchronous segment, with no
+await between them, on the headers, Files answer, empty body and stream
+fences. Observers that counted those pre-dispatch `cancelled`
+receipts now see none.
 Relayed operations expose `prepare()` and `dispatch(send)` in place of this
 change's provisional `commit()` method. A pending terminal decision during a
 synchronous transport handoff joins its final dispatched fact before audit only
@@ -6459,8 +6546,11 @@ A synchronous transport-handoff throw is classified by the same caller path
 as an asynchronous upstream rejection. A synchronous throw publishes no
 dispatched fact or contacted-host grant. Dispatch does not abort or store an
 admission refusal before the caller classifies
-that transport error. Both report failed upstream attempts (502 before response
-headers), with provider receipt status 0 when no upstream response was seen.
+that transport error. Both answer the caller as failed upstream attempts (502
+before response headers). Only the asynchronous rejection, whose request
+started, publishes provider receipts: `dispatched`, then `failed` with status 0
+when no upstream response was seen. A synchronous constructor throw publishes
+none (#4370, above).
 The final fence and transport invocation remain synchronous. Proxy HTTP and
 CONNECT use their ordinary upstream-failure handler for either failure order.
 
@@ -6493,6 +6583,58 @@ durable commit. A false result or failed write refuses that operation with
 available. No trusted source fact or terminal exposure is published for a
 missing occurrence. Legacy recorder adapters await their write result; an
 otherwise unacknowledged trusted write must be present in the safety ledger.
+
+On a turn whose collection began restricted, the occurrence writer tolerates
+a lost occurrence or terminal exposure with `{id:0, recorded:false}`: that
+permanent gap already records the loss, and it stays visible (#4351). There
+an ordinary untrusted proxy input proceeds under the restricted recipient
+policy it already passed, without source trust. A tolerated terminal-exposure
+loss stops neither its operation nor the turn. A source-trusted input still
+needs its durable occurrence, and any other lost write, including a refused
+write such as a full recording queue, a lost connection audit or any loss
+outside a permanent gap, keeps its containment. Such a turn raises no
+approval card and uses none it holds, because a card's marker cannot see the
+losses it tolerates (maintainer ruling on #4351, 2026-11-27). A connection
+that would need a Network card, an ordinary destination or a managed GitHub
+fetch, or an outward card is refused without one as `egress_connection`
+`reason: "recording_gap"`, with a 403 whose refusal `cause` is
+`recording_gap`. The proxy reads its `recordingGap()` option whenever a card
+would be raised, Network or outward, before invoking that approval callback,
+so no host callback can raise or answer a card there. It asks the new
+synchronous `outwardCovered()` option first: an outward host that a call in
+progress already covers needs no card and still connects. Covered traffic binds
+to no card's evidence marker; the proxy asks `outwardCovered()` again before
+every send, and a connection that lost its cover is refused, as
+`recording_gap` on a gapped turn and otherwise as `safety_changed` so a retry
+can ask. Both checks run before any card's evidence marker is read. A
+destination that comes to need a Network card before dispatch, such as one
+whose standing recipient rule was withdrawn, is refused as `recording_gap`.
+The extraction classifier (`taint.classifier: heuristics`) reads the same
+predicate: an `ask` verdict raises no card and refuses the call, an answer
+that arrives after the gap opened is not used, and an `allow` never counts a
+new host as contacted. A call such a card approved stays bound to it: the
+proxy's new `hostCard()` option names its hosts, compared in the proxy's
+canonical form, and the proxy binds a connection to that card when it is
+admitted, for the connection's whole life. Its connections, even to an
+already-contacted host and after the call ended, are refused as
+`recording_gap` before dispatch once a gap opens. A gap the host cannot read,
+or a stored `restricted_begin` other than exactly 0 or 1, is unknown, not a
+gap: card paths refuse as `egress_unavailable` (503) without new-turn advice.
+Only the writer's exact `{id:0, recorded:false}` acknowledges a tolerated
+loss. A positive id is a durable replay and keeps its evidence: never a
+tolerated loss, on the hosted writer as on a legacy recorder. One strict
+parser reads every reply, at the hosted writer, the legacy recorder adapter,
+the audit check and the tool-result collector's terminal record (#5038): a non-negative integer `id` with a boolean `recorded`,
+`true`, or, from a legacy recorder only, no reply at all. Any other reply,
+bare `false`, `{id:0}` without `recorded`, a non-boolean `recorded` or an
+explicit `{error}` reply included, is malformed: a 503 for an occurrence, a
+stopped turn for a terminal exposure, with or without a gap. A card pending when the gap appeared,
+or answered before it, is never used: its connection, of either kind, is
+refused as `recording_gap` before dispatch. Allow-listed and already-contacted
+destinations need no card and still connect, and a new turn restores
+approvals. An unreadable gap raises no card. A managed GitHub acquisition
+refused this way tells its caller about the gap and that a new turn restores
+approvals.
 
 Network approval markers exclude only the approved operation’s own occurrence
 and, when it creates the turn’s first collection, that same collection-start
@@ -6683,3 +6825,68 @@ until 1.0:
   `first_request_cache` activity event: a non-negative safe integer, or `null`.
 
 Wire frames, activity events and provider requests are unchanged.
+
+<a id="catalog-submitted-writes-additive-0450-3763"></a>
+
+## Catalog submitted writes (additive, 0.45.0, #3763)
+
+`SessionCatalog` gains optional `submitted(): Promise<void>`. It settles once
+every catalog write submitted before the call has settled, whatever order they
+settle in. That includes the governance events and bindings the catalog
+records, a chat retirement from the moment it is requested, and the failure
+write a synchronously refused governance event starts (#5115). It never
+follows a write submitted after the call, while `settled()` keeps following
+later writes until the catalog is quiet. Settled means committed, failed or not
+recorded: a rejected insert or a governance recorder that answers
+`{ id: 0, recorded: false }` settles with no row to read, so a reader still
+checks what it reads.
+
+The host captures `submitted()` when a turn announces its session. That turn's
+binding wait (its approvals, host relays and the worker's own proxied
+connections) therefore does not wait for catalog writes submitted after the
+announcement. Two cases still delay it, up to the admission bound, after which
+the connection is refused:
+- An earlier write that stalls on the shared writer.
+- A taint event submitted before the announcement. It writes in two steps, a
+  reservation and then a commit, and the commit is queued only when the
+  reservation returns, so a write queued after the announcement can run
+  between the two steps.
+
+A catalog without `submitted()` falls back to `settled()`, which waits for
+every write, later ones included. A catalog with neither gives the host
+nothing to wait on. On a host that records safety, a connection is then
+admitted only once its turn's binding has committed, and refused as
+`session_binding_unavailable` until then. No route, wire frame or other export
+changes; `api-report/` records the added member.
+
+<a id="chat-policy-disc-and-panel-additive-0450-5094"></a>
+
+## Chat policy disc and panel (additive, 0.45.0, #5094)
+
+`@schlessera/brain-ui-kit` exports the presentational pieces of the chat
+policy indicator ([D59](../decisions/design-kit/components-and-interactions.md#2026-11-29--d59-the-chat-policy-disc-and-panel-5092)):
+
+- `ChatPolicyState` (`normal`, `review`, `recording`, `restricted`,
+  `unknown`), `CHAT_POLICY_GLYPH`, and `chatPolicyTitle(state, { count?,
+  strict? })` and `chatPolicyName(...)`, the state words and the disc's
+  accessible name ("Chat policy: restricted for this chat, 2 inputs to
+  review").
+- `PolicyDisc` (`PolicyDiscProps`: `state`, `count?`, `strict?`, `expanded`,
+  `controls?`, `onClick`, `style?`), forwarding its button ref.
+- `ChatPolicyPanel` (`ChatPolicyPanelProps`): `open`, `phone` (a bottom sheet
+  below 480px, otherwise a popover anchored to `anchor`), `state`, `count?`,
+  `strict?`, `title?`, `reason?`, the slots `effects?`, `review?`,
+  `accepted?`, `chat?` and `footer?`, `headingRef?`, `initialFocus?`,
+  `returnFocus?` (read on close; `null` leaves focus to the consumer) and
+  `onClose(reason)`. Escape and an outside press request close. Focus that
+  was in the panel, or on nothing, returns to `anchor` unless `returnFocus`
+  says otherwise; focus the user moved to another control stays there.
+- `ChatProfileGroup` (`ChatProfileGroupProps`: `chat`) and
+  `ChatProfileFacts`, the This chat radio group and Limits disclosure that
+  `ModelPicker` draws for `chat`. `ModelPickerProps.chat?` is now typed as
+  `ChatProfileFacts`, the same shape, and its DOM is unchanged.
+
+`DiscButtonProps` gains optional `tone: "amber"`, `anchor: "start"`, `badge?`,
+`pip?`, `ring?` (`pending` or `dashed`), `expanded?`, `controls?` and
+`buttonRef?` (the button element). `DiscButton` stays a function component. Omitting them draws the existing discs
+unchanged. `IconName` gains `policy-recording` and `policy-restricted`.

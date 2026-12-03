@@ -107,6 +107,80 @@ export const FOLLOW_UP_QUEUE_CAPABILITY = "followUpQueue";
  */
 export const ACTIVITY_COMPUTE_CAPABILITY = "activityCompute";
 
+/**
+ * `server_hello` capability (additive, #4966): the host updates pending
+ * Network taint approval cards in place under the same `toolUseId` with a new
+ * `revision`, accepts `revision` echoes on approval replies, and emits
+ * `operation_cancelled` expiry causes.
+ */
+export const APPROVAL_UPDATES_CAPABILITY = "approvalUpdates";
+
+/**
+ * `server_hello` capability (additive, #3595): tainted Network approval cards
+ * advertise `once`, `origin` and `session` scopes and replies may select one
+ * via `networkScope`.
+ */
+export const NETWORK_APPROVAL_SCOPES_CAPABILITY = "networkApprovalScopes";
+
+/**
+ * `server_hello` / `client_hello` capability (additive, #3595): the host
+ * serves `GET /api/sessions/:id/network-grants` and
+ * `DELETE /api/sessions/:id/network-grants/:grantId`, and pushes
+ * `network_grants` frames to connections declaring the flag.
+ */
+export const NETWORK_GRANTS_CAPABILITY = "networkGrants";
+
+/** Host-advertised scope choices for a tainted Network approval (#3595). */
+export type NetworkApprovalScope = "once" | "origin" | "session";
+
+/** Why a pending approval expired on the host (additive, #4966). */
+export type ToolResolutionExpiryCause =
+  | "safety_changed"
+  | "turn_ended"
+  | "grant_storage_failed"
+  | "operation_cancelled";
+
+/** Structured host offer on a tainted Network approval request (additive, #3595). */
+export interface NetworkApprovalOffer {
+  transport: "http" | "connect";
+  scheme: "http" | "https" | "connect";
+  host: string;
+  port: number;
+  managedReference?: boolean;
+  scopes: NetworkApprovalScope[];
+  /** True when a standing origin/session grant was suspended by a new untrusted-input class. */
+  suspendedGrant?: boolean;
+  /** Untrusted-input classes active when this card revision was built. */
+  classes?: string[];
+}
+
+/** One active network grant for a chat session (#3595). */
+export interface NetworkGrantView {
+  grantId: string;
+  scope: "origin" | "session";
+  origin?: string;
+  transport?: "http" | "connect";
+  scheme?: "http" | "https" | "connect";
+  host?: string;
+  port?: number;
+  grantedClasses: string[];
+  suspended: boolean;
+  createdAt: number;
+}
+
+/** `GET /api/sessions/:id/network-grants` (#3595). */
+export interface SessionNetworkGrantsResponse {
+  sessionId: string;
+  grants: NetworkGrantView[];
+}
+
+/** Server → Client (additive, #3595): active network grants for one session changed. */
+export interface ServerNetworkGrants {
+  type: "network_grants";
+  sessionId: string;
+  grants: NetworkGrantView[];
+}
+
 /** `error.code` for an ask answer the host refused because it carried no `submissionId`. */
 export const ASK_ANSWER_UPDATE_REQUIRED = "ASK_ANSWER_UPDATE_REQUIRED";
 
@@ -227,6 +301,14 @@ export interface ClientChatMessage {
    * to the profile they started on.
    */
   providerId?: string;
+  /**
+   * Output speed for a NEW conversation (#4310). Like `providerId`, only
+   * honored when starting one: a resumed session keeps the speed it started
+   * with, and this field is ignored there. Absent means `standard`. A host
+   * whose backend, profile or upstream cannot serve `fast` refuses the turn
+   * with `fast_output_unavailable`; it never falls back to standard.
+   */
+  outputSpeed?: OutputSpeed;
   attachments?: ChatImageAttachment[];
   /** Server validates these staged file references and derives their measurements. */
   files?: ChatFileAttachment[];
@@ -880,6 +962,10 @@ export interface ClientToolApproval {
   channel?: ApprovalChannel;
   /** Echo of the request's turnId (rev 2, additive) for host-side correlation. */
   turnId?: string;
+  /** Echo of the card's `revision` (additive, #4966); stale revisions are not applied. */
+  revision?: string;
+  /** Explicit scope chosen on a tainted Network card (additive, #3595). */
+  networkScope?: NetworkApprovalScope;
 }
 
 export interface ClientToolDenial {
@@ -890,6 +976,8 @@ export interface ClientToolDenial {
   channel?: ApprovalChannel;
   /** Echo of the request's turnId (rev 2, additive) for host-side correlation. */
   turnId?: string;
+  /** Echo of the card's `revision` (additive, #4966); stale revisions are not applied. */
+  revision?: string;
 }
 
 export interface ClientCancelRequest {
@@ -988,7 +1076,8 @@ export type ServerMessage =
   | ServerUsage
   | ServerChatRetired
   | ServerAttachmentRead
-  | ServerLiveSettings;
+  | ServerLiveSettings
+  | ServerNetworkGrants;
 
 /**
  * The frames `BrainUiClient` hands its consumer: every {@link ServerMessage}
@@ -1335,6 +1424,12 @@ export interface ServerToolApprovalRequest extends SessionScoped {
    * card shows its neutral state instead and the approval works as before.
    */
   display?: ApprovalDisplay;
+  /** Card revision hash for in-place Network card updates (additive, #4966). */
+  revision?: string;
+  /** Canonical origin grouping key (`[managed:]scheme://host:port`, additive, #4966). */
+  origin?: string;
+  /** Host-advertised scopes and destination tuple for a tainted Network card (additive, #3595). */
+  network?: NetworkApprovalOffer;
 }
 
 /** Host-verified facts an approval card may show (#4154). Display only. */
@@ -1783,6 +1878,22 @@ export interface SetBillingOverridesRequest {
   billing: Record<string, BillingMode>;
 }
 
+/**
+ * A session's output speed (#4310). Chosen once when a conversation starts
+ * and fixed for its whole life: a resumed session keeps the speed it started
+ * with, because a different speed is a different provider request shape and
+ * cache. `fast` is the provider's faster output mode, priced as real spend
+ * at its own rate on every billing mode.
+ */
+export type OutputSpeed = "standard" | "fast";
+
+export const OUTPUT_SPEEDS: readonly OutputSpeed[] = ["standard", "fast"];
+
+/** THE membership check for {@link OutputSpeed} at validation boundaries. */
+export function isOutputSpeed(v: unknown): v is OutputSpeed {
+  return typeof v === "string" && (OUTPUT_SPEEDS as readonly string[]).includes(v);
+}
+
 /** Reasoning-effort levels (mirror of the pi SDK's ThinkingLevel union). */
 export type ThinkingLevel =
   | "off"
@@ -1953,7 +2064,7 @@ export interface WorkerLimitsStatus {
 }
 
 /** Why `governed` cannot run on a server (#1648). */
-export type GovernedUnavailableReason = "server_cwd_in_brain" | "database_in_brain" | "private_state_in_brain" | "private_state_unverified" | "worker_host_unavailable";
+export type GovernedUnavailableReason = "server_cwd_in_brain" | "database_in_brain" | "private_state_in_brain" | "private_state_unverified" | "private_state_exposed" | "worker_host_unavailable";
 
 export type GovernedStatus = {
   hostExecution: "worker" | "host";
@@ -1971,6 +2082,17 @@ export type GovernedStatus = {
    * those turns keep their current network and `detail` says so.
    */
   egress?: { active: boolean; detail: string };
+  /**
+   * How turn admission proves host private state stays out of the brain, and
+   * what launch qualification last saw (#4301). `mode: "walk"` is today's
+   * alias walk on every admission; `checkedAt` is the last admission check
+   * (epoch ms), `null` before the first. `lastRefusal` is the last launch this
+   * process refused for private state; `ownershipOnly` lists live names that
+   * were reported but released because the sandbox's UIDs cannot open them.
+   * Diagnostics only: no admission or launch reads them.
+   */
+  stateBoundary?: { mode: "boundary" | "walk"; reason?: string; checkedAt: number | null;
+    lastRefusal?: { at: number; reason: string; path?: string }; ownershipOnly?: string[] };
 }
   & ({ available: true } | { available: false; reason: GovernedUnavailableReason; detail: string });
 
@@ -2785,6 +2907,12 @@ export interface ServerToolResolution extends SessionScoped {
   /** Channel of the decision that settled it, when one did. */
   channel?: ApprovalChannel;
   reason?: string;
+  /** Host cause when `outcome === "expired"` (additive, #4966). Absent on provisional replies. */
+  expiryCause?: ToolResolutionExpiryCause;
+  /** Host-confirmed network scope when granted on a tainted Network card (additive, #3595). */
+  networkScope?: NetworkApprovalScope;
+  /** True when settled by a sibling or standing network grant (additive, #3595). */
+  grantedByGrant?: boolean;
 }
 
 /**

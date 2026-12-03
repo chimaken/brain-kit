@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createFixtureApp } from "./helpers/native-app-fixture";
@@ -8,7 +8,8 @@ import { testServerConfig } from "./helpers/test-config";
 import { createRecordingObservability } from "../src/observability";
 import { makeFakeBackend } from "./helpers/fake-backend";
 import { privateMaintenanceTest } from "./helpers/private-maintenance-test";
-import { MIN_BRAIN_CLI_VERSION } from "../src/brain/client";
+import { installFakeBrain } from "./helpers/fake-brain-cli";
+import { reserveMaintenanceTemp } from "@schlessera/brain-ui-sdk/internal";
 // Real createApp wiring, databases and password verification; the explicit
 // offline storage fixture does not claim native filesystem qualification.
 test("createApp isolates login and passkey option buckets (#1364)", async () => {
@@ -47,6 +48,9 @@ test("createApp isolates login and passkey option buckets (#1364)", async () => 
   }
 });
 
+/** One maintenance allowance for the two-app fixture; its budget holds eight. */
+const MAINTENANCE_ALLOWANCE = 8 * 1024 * 1024;
+
 test("two differently configured apps isolate exec wrappers and login/passkey buckets (#2752)", async () => {
   if (await privateMaintenanceTest(import.meta.path, "two differently configured apps isolate exec wrappers and login/passkey buckets (#2752)")) return;
   const root = mkdtempSync(join(tmpdir(), "odysseus-two-apps-"));
@@ -57,13 +61,7 @@ test("two differently configured apps isolate exec wrappers and login/passkey bu
       { name: "pylos", password: "Telemachus sails to Pylos" },
     ].map(async ({ name, password }) => {
       const brainPath = join(root, name);
-      const binDir = join(brainPath, "node_modules", ".bin");
-      mkdirSync(binDir, { recursive: true });
-      const bin = join(binDir, "brain");
-      writeFileSync(bin, `#!/usr/bin/env bun\n` +
-        `if (process.argv.includes("--version")) console.log("${MIN_BRAIN_CLI_VERSION}");\n` +
-        `else console.log(JSON.stringify({ results: [], warnings: [] }));\n`);
-      chmodSync(bin, 0o755);
+      installFakeBrain(brainPath, { body: "console.log(JSON.stringify({ results: [], warnings: [] }));" });
       const wrapper = join(brainPath, `${name}.sh`);
       // Log only searches: boot pruning has its own concurrent maintenance
       // output and must not overwrite this request's wrapper evidence.
@@ -74,6 +72,10 @@ test("two differently configured apps isolate exec wrappers and login/passkey bu
         AUTH_MODE: "password", BRAIN_UI_PASSWORD_HASH: await Bun.password.hash(password),
         COOKIE_SECRET: `odysseus-${name}-fixture-secret-0123456789abcdef`,
         TRUST_PROXY: "1", BRAIN_UI_EXEC_WRAPPER: wrapper,
+        // Room for a concurrent maintenance command beside a search: both
+        // apps' boot prunes share this budget with the searches, and the
+        // budget's busy refusal is not what this test is about (#5078).
+        BRAIN_UI_MAINTENANCE_TEMP_BYTES: String(MAINTENANCE_ALLOWANCE), BRAIN_UI_MAINTENANCE_TEMP_BUDGET_BYTES: String(8 * MAINTENANCE_ALLOWANCE),
       }) };
     }));
     // Both real app instances stay alive in this process; only native storage
@@ -98,12 +100,17 @@ test("two differently configured apps isolate exec wrappers and login/passkey bu
     expect((await request(1, "brain/search?q=foreign-cookie", undefined, cookies[0])).status,
       "APP_B_REJECTS_APP_A_SESSION").toBe(401);
 
-    for (const index of [0, 1, 0]) {
-      const response = await request(index, `brain/search?q=${fixtures[index].name}`, undefined, cookies[index]);
-      const body = await response.text();
-      expect(response.status, `${fixtures[index].name}: authenticated CLI search: ${body}`).toBe(200);
-      expect(JSON.parse(body)).toEqual({ results: [], warnings: [] });
-    }
+    // A maintenance command still holds its allowance, as either app's boot
+    // prune can on a loaded host: the searches still run (#5078).
+    const concurrent = reserveMaintenanceTemp({ allowanceBytes: MAINTENANCE_ALLOWANCE, budgetBytes: 8 * MAINTENANCE_ALLOWANCE });
+    try {
+      for (const index of [0, 1, 0]) {
+        const response = await request(index, `brain/search?q=${fixtures[index].name}`, undefined, cookies[index]);
+        const body = await response.text();
+        expect(response.status, `${fixtures[index].name}: authenticated CLI search: ${body}`).toBe(200);
+        expect(JSON.parse(body)).toEqual({ results: [], warnings: [] });
+      }
+    } finally { concurrent.release(); }
     for (const [index, fixture] of fixtures.entries()) {
       const other = fixtures[1 - index];
       const lines = existsSync(fixture.log) ? readFileSync(fixture.log, "utf8").split("\n") : [];

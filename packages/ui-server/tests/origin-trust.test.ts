@@ -16,7 +16,7 @@ import { queryGovernanceEvents } from "../src/governance/events.js";
 import { occurrence } from "../src/governance/occurrence.js";
 import { safetyProjection, pruneSafetyDetail } from "../src/governance/safety-store.js";
 import { prepareTurnEgress } from "../src/brain/turn-egress.js";
-import { originTrustMatch, type OriginTrust } from "../src/brain/origin-trust.js";
+import { originTrustMatchSnapshot, type OriginTrust } from "../src/brain/origin-trust.js";
 import { connectedSafetySession } from "./helpers/connected-safety.js";
 function get(socketPath: string, target: string): Promise<number> {
   return new Promise((resolve, reject) => { const r = request({ socketPath, path: target }, response => {
@@ -28,22 +28,27 @@ function trust(rule: TrustRule) {
   const live: OriginTrust = { revision: () => revision, read: () => ({revision,rules,policyHash,ruleInstances}), subscribe: cb => {listeners.add(cb);return () => {listeners.delete(cb);};} };
   return { live, publish(next:TrustRule[]) {const old=new Map(rules.map(r=>[r.id,JSON.stringify([r.selector,r.incomingContent])]));revision=String(BigInt(revision)+1n);ruleInstances=Object.fromEntries(next.map(r=>[r.id,old.get(r.id)===JSON.stringify([r.selector,r.incomingContent])?ruleInstances[r.id]??revision:revision]));rules=next;policyHash=revision.padStart(64,"0");for(const cb of listeners)cb();}, remove(notify=true) { rules=[];ruleInstances={};revision=String(BigInt(revision)+1n);policyHash="b".repeat(64);if(notify)for(const cb of listeners)cb(); } };
 }
-async function fixture(recipient = false, policy: GovernancePolicyInput = {schema_version:1}, response?: () => Response, full = false, listenHost = "127.0.0.1", legacy = false) {
+/** `commitReply` replaces the write worker's safetyCommit reply after the real commit, for malformed-reply cells. */
+async function fixture(recipient = false, policy: GovernancePolicyInput = {schema_version:1}, response?: () => Response, full = false, listenHost = "127.0.0.1", legacy = false, commitReply?: () => unknown) {
   const root=full?mkdtempSync(join(tmpdir(),"odysseus-origin-trust-")):null;
   const db = createUiDb(root?join(root,"ui.db"):":memory:"); connectedSafetySession(db,"voyage","turn-voyage");
-  const writer=full?openSqliteWriter(db):undefined;
+  const real=full?openSqliteWriter(db):undefined;
+  const writer=real&&commitReply?{...real,channel:(...args:Parameters<typeof real.channel>)=>{const channel=real.channel(...args);
+    return {...channel,call:async(name:string,...rest:unknown[])=>{const result=await channel.call(name,...rest);return name==="safetyCommit"?commitReply():result;}} as typeof channel;}} as typeof real:real;
   const writes = createGovernanceWrites(db,writer); let asks = 0, hits = 0;
   let decide: BackendBridge["requestPermission"] = async () => ({behavior:"deny",message:"Athena declines"});
+  // How the host reports a denied card: an owner denial unless a test says it was withdrawn.
+  let refusal: (toolUseId: string) => false | "superseded" | "expired" | "unconfirmed" = () => false;
   const origin = Bun.serve({hostname:listenHost,port:0,fetch(){hits++;return response?.() ?? new Response("Ithaca");}});
   const rule: TrustRule = {id:"ithaca",label:"Ithaca",incomingContent:true,recipientWhileRestricted:recipient,
     selector:{kind:"web_origin",scheme:"http",host:origin.url.hostname,port:origin.port!}};
   const t=trust(rule);const controller=new AbortController();
   const bridge={emit(){},requestPermission:async(...args: Parameters<BackendBridge["requestPermission"]>)=>{asks++;return decide(...args);},admissionSafety:createEffectiveSafety(db,{turnId:"turn-voyage",sessionId:()=>"voyage",policyHash:null,writes,trust:t.live,authority:()=>({current:true,epoch:"0"})})} as unknown as BackendBridge;
-  const proxy=await prepareTurnEgress({policy:resolveGovernancePolicy(policy),trust:t.live,controller,turnId:"turn-voyage",sessionId:()=>"voyage",model:()=>null,profile:"governed",origin:"interactive",governanceDb:db,governanceWrites:legacy?undefined:writes,record:legacy?event=>writes.record(event):writes.record,
-    bridge});
+  const proxy=await prepareTurnEgress({policy:resolveGovernancePolicy(policy),trust:t.live,controller,turnId:"turn-voyage",sessionId:()=>"voyage",model:()=>null,profile:"governed",origin:"interactive",governanceDb:db,governanceWrites:legacy?undefined:writes,record:event=>writes.record(event),
+    networkRefusal:toolUseId=>refusal(toolUseId),bridge});
   const epoch=(db.query("SELECT id FROM safety_collections WHERE turn_id='turn-voyage'").get() as {id:string}).id;
-  const taint=()=>writes.firstTaint({kind:"taint",turnId:"turn-voyage",sessionId:"voyage",actor:"interactive",profile:"governed",model:null,payload:{source:"web_search",tool:null,detail:null,occurrence:occurrence(epoch,"tool_web_input",crypto.randomUUID(),"finalized")}});
-  return {db,writes,writer,origin,proxy,t,taint,controller,bridge,decide(value: BackendBridge["requestPermission"]) { decide=value; },asks:()=>asks,hits:()=>hits,async close(){proxy.stop();origin.stop(true);await proxy.settled();await writer?.close();db.close();if(root)rmSync(root,{recursive:true,force:true});}};
+  const taint=(source: "web_search" | "web_fetch" = "web_search")=>writes.firstTaint({kind:"taint",turnId:"turn-voyage",sessionId:"voyage",actor:"interactive",profile:"governed",model:null,payload:{source,tool:null,detail:null,occurrence:occurrence(epoch,"tool_web_input",crypto.randomUUID(),"finalized")}});
+  return {db,writes,writer,origin,proxy,t,taint,controller,bridge,decide(value: BackendBridge["requestPermission"]) { decide=value; },refuse(value: typeof refusal) { refusal=value; },asks:()=>asks,hits:()=>hits,async close(){proxy.stop();origin.stop(true);await proxy.settled();await writer?.close();db.close();if(root)rmSync(root,{recursive:true,force:true});}};
 }
 test("verified future input retains its decision without creating an unresolved trigger or recipient grant",async()=>{
  const f=await fixture();try{
@@ -118,10 +123,10 @@ test("removing incoming trust leaves its historical decision and makes a later i
  const f=await fixture();try{expect(await get(f.proxy.socketPath,f.origin.url.href)).toBe(200);await f.proxy.settled();f.t.remove();expect(await get(f.proxy.socketPath,f.origin.url.href)).toBe(200);await f.proxy.settled();expect(safetyProjection(f.db,"turn-voyage","voyage").unresolvedCount,"REMOVAL_APPLIES_ONLY_TO_FUTURE_INPUT").toBe(1);const rows=queryGovernanceEvents(f.db,{kinds:["taint"],limit:10});expect(rows.map(e=>(e.payload as any).occurrence.admission.trusted).sort()).toEqual([false,true]);}finally{await f.close();}
 });
 
-test("review: an approved card cannot survive independent input during its occurrence write",async()=>{
- const f=await fixture(false,{schema_version:1},undefined,true);let entered!:()=>void,release!:()=>void;const reached=new Promise<void>(r=>{entered=r;}),held=new Promise<void>(r=>{release=r;});const original=f.writes.firstTaint;
- try{await f.taint();f.decide(async()=>({behavior:"allow"}));f.writes.firstTaint=async(...args)=>{if(args[0].payload.source==="egress_connection"){entered();await held;}return original(...args);};
- const pending=get(f.proxy.socketPath,f.origin.url.href);await reached;await f.taint();release();expect(await pending,"STALE_APPROVAL_AFTER_INDEPENDENT_WRITE_REFUSES_DISPATCH").toBe(403);expect(f.hits()).toBe(0);
+test("review: an approved card cannot survive independent new-class input during its occurrence write",async()=>{
+ const f=await fixture(false,{schema_version:1},undefined,true);let entered!:()=>void,release!:()=>void;const reached=new Promise<void>(r=>{entered=r;}),held=new Promise<void>(r=>{release=r;});const original=f.writes.firstTaint;let cardCount=0;
+ try{await f.taint("web_search");f.decide(async()=>++cardCount===1?{behavior:"allow"}:{behavior:"deny",message:"Athena declines the new class"});f.writes.firstTaint=async(...args)=>{if(args[0].payload.source==="egress_connection"){entered();await held;}return original(...args);};
+ const pending=get(f.proxy.socketPath,f.origin.url.href);await reached;await f.taint("web_fetch");release();expect(await pending,"STALE_APPROVAL_AFTER_INDEPENDENT_WRITE_REFUSES_DISPATCH").toBe(403);expect(f.hits()).toBe(0);
  }finally{release();await f.close();}
 });
 for(const trusted of [false,true])test(`review: a card remains usable across only its own durable occurrence write (trusted ${trusted})`,async()=>{
@@ -136,19 +141,14 @@ test("review: outward cards cannot survive independent input even on a taint-all
  const f=await fixture(false,{schema_version:1,taint:{egress:{allow:["127.0.0.1"]}},outward:{hosts:["127.0.0.1"]}},undefined,true);let entered!:()=>void,release!:()=>void;const reached=new Promise<void>(r=>{entered=r;}),held=new Promise<void>(r=>{release=r;});const original=f.writes.firstTaint;
  try{await f.taint();f.decide(async()=>({behavior:"allow"}));f.writes.firstTaint=async(...args)=>{if(args[0].payload.source==="egress_connection"){entered();await held;}return original(...args);};const pending=get(f.proxy.socketPath,f.origin.url.href);await reached;await f.taint();release();expect(await pending,"STALE_OUTWARD_CARD_CANNOT_BORROW_TAINT_ALLOWLIST").toBe(403);expect(f.hits()).toBe(0);}finally{release();await f.close();}
 });
-test("review: independent pending input also withdraws a card on a permanently restricted turn",async()=>{
- const f=await fixture(false,{schema_version:1},undefined,true);let entered!:()=>void,release!:()=>void;const reached=new Promise<void>(r=>{entered=r;}),held=new Promise<void>(r=>{release=r;});const original=f.writes.firstTaint;let slow:Promise<unknown>|undefined,pendingTaint:Promise<unknown>|undefined;
- try{f.db.query("UPDATE safety_collections SET restricted_begin=1,gap='uninstrumented_backend_input' WHERE turn_id='turn-voyage'").run();await f.taint();f.decide(async()=>({behavior:"allow"}));
-  f.writes.firstTaint=async(...args)=>{const result=await original(...args);if(args[0].payload.source==="egress_connection"){entered();await held;}return result;};
-  const pending=get(f.proxy.socketPath,f.origin.url.href);await reached;const probe=await import('./fixtures/write-worker-probe');const channel=f.writer!.channel(probe,{table:'origin_pending_hold'});await channel.ready;const active=new Int32Array(new SharedArrayBuffer(4));slow=channel.call('slow','Calypso',400,active);await Atomics.waitAsync(active,0,0).value;
-  pendingTaint=f.taint();expect(f.writes.safety('turn-voyage','voyage').pendingCount).toBeGreaterThan(0);release();expect(await pending,'PENDING_INPUT_WITHDRAWS_CARD_WITHOUT_NORMALIZING_AWAY_OTHER_SIGNALS').toBe(403);expect(f.hits()).toBe(0);
- }finally{release();await slow;await pendingTaint;await f.close();}
-});
-test("review2: a later revision cannot join a hostname's earlier pending Network card",async()=>{
- const f=await fixture();const answers:Array<(v:PermissionDecision)=>void>=[];let firstReady!:()=>void,secondReady!:()=>void;const firstCard=new Promise<void>(r=>{firstReady=r;}),secondRequest=new Promise<void>(r=>{secondReady=r;});let first:Promise<number>|undefined,second:Promise<number>|undefined;const safety=f.bridge.admissionSafety!,read=safety.read;
- try{delete f.bridge.admissionSafety;await f.taint();f.decide(()=>new Promise(r=>{answers.push(r);firstReady();}));first=get(f.proxy.socketPath,f.origin.url.href);await firstCard;await f.taint();let announced=false;safety.read=()=>{const value=read();if(!announced){announced=true;queueMicrotask(secondReady);}return value;};second=get(f.proxy.socketPath,f.origin.url.href);await secondRequest;
- const cards=f.asks();answers[0]!({behavior:'allow'});expect(await first).toBe(403);if(cards===1){expect(await second,'OLDER_CARD_ANSWER_CANNOT_DISPATCH_A_LATER_CONTEXT').toBe(403);}else{expect(f.hits()).toBe(0);answers[1]!({behavior:'deny',message:'Athena declines the new context'});expect(await second).toBe(403);}expect(cards,'NEW_EVIDENCE_REQUIRES_A_NEW_NETWORK_CARD').toBe(2);
- }finally{f.bridge.admissionSafety=safety;safety.read=read;for(const answer of answers)answer({behavior:'deny',message:'Closed'});await Promise.allSettled([first,second]);await f.close();}
+test("review2: a later new-class revision requires distinct authority on its Network card",async()=>{
+ const f=await fixture();const answers:Array<(v:PermissionDecision)=>void>=[];let firstReady!:()=>void,secondReady!:()=>void;const firstCard=new Promise<void>(r=>{firstReady=r;}),secondCard=new Promise<void>(r=>{secondReady=r;});let first:Promise<number>|undefined,second:Promise<number>|undefined;const safety=f.bridge.admissionSafety!;
+ try{delete f.bridge.admissionSafety;await f.taint("web_search");f.decide(()=>new Promise(r=>{answers.push(r);if(answers.length===1)firstReady();else if(answers.length===2)secondReady();}));first=get(f.proxy.socketPath,f.origin.url.href);await firstCard;await f.taint("web_fetch");second=get(f.proxy.socketPath,f.origin.url.href);await secondCard;
+ const cards=f.asks();expect(cards,'NEW_EVIDENCE_REQUIRES_A_NEW_NETWORK_CARD').toBe(2);answers[0]!({behavior:'allow'});answers[1]!({behavior:'deny',message:'Athena declines the new context'});
+ // First card approved before the new class must ask again and is denied when the replacement card is declined.
+ await new Promise(r=>setTimeout(r,20));while(answers.length>2)answers.pop()!({behavior:'deny',message:'Athena declines replacement'});
+ expect(await first).toBe(403);expect(await second).toBe(403);expect(f.hits()).toBe(0);
+ }finally{f.bridge.admissionSafety=safety;for(const answer of answers)answer({behavior:'deny',message:'Closed'});await Promise.allSettled([first,second]);await f.close();}
 });
 for(const pruned of [false,true])test(`review2: forks inherit unresolved input only, regardless of pruning (${pruned})`,async()=>{
  const f=await fixture();try{expect(await get(f.proxy.socketPath,f.origin.url.href)).toBe(200);await f.proxy.settled();if(pruned)pruneSafetyDetail(f.db,Number.MAX_SAFE_INTEGER);expect(f.writes.safety(null,'voyage').unresolvedCount).toBe(0);
@@ -156,37 +156,39 @@ for(const pruned of [false,true])test(`review2: forks inherit unresolved input o
  await f.taint();if(pruned)pruneSafetyDetail(f.db,Number.MAX_SAFE_INTEGER);await f.writes.safetyBegin({turnId:'fork-unresolved',bindingId:crypto.randomUUID(),sessionId:null,principalId:'odysseus',backendId:'claude',sourceSessionId:'voyage',at:3});expect(f.writes.safety('fork-unresolved',null).unresolvedCount).toBe(1);
  }finally{await f.close();}
 });
-test('review2: unchanged context still shares one pending destination card',async()=>{
- const f=await fixture();const answers:Array<(v:PermissionDecision)=>void>=[];let firstReady!:()=>void,secondReady!:()=>void;const firstCard=new Promise<void>(r=>{firstReady=r;}),secondRequest=new Promise<void>(r=>{secondReady=r;});let first:Promise<number>|undefined,second:Promise<number>|undefined;const safety=f.bridge.admissionSafety!,read=safety.read;
- try{await f.taint();f.decide(()=>new Promise(r=>{answers.push(r);firstReady();}));first=get(f.proxy.socketPath,f.origin.url.href);await firstCard;let announced=false;safety.read=()=>{const value=read();if(!announced){announced=true;queueMicrotask(secondReady);}return value;};second=get(f.proxy.socketPath,f.origin.url.href);await secondRequest;expect(f.asks(),'UNCHANGED_CONTEXT_COALESCES_ONE_PENDING_CARD').toBe(1);answers[0]!({behavior:'deny',message:'Athena declines'});expect(await first).toBe(403);expect(await second).toBe(403);
- }finally{safety.read=read;for(const answer of answers)answer({behavior:'deny',message:'Closed'});await Promise.allSettled([first,second]);await f.close();}
+test('review2: concurrent same-origin connections raise distinct per-connection cards with the same canonical origin (#4966/#3595)',async()=>{
+ const f=await fixture();const answers:Array<(v:PermissionDecision)=>void>=[];const origins:string[]=[];let bothReady!:()=>void;const ready=new Promise<void>(r=>{bothReady=r;});let first:Promise<number>|undefined,second:Promise<number>|undefined;
+ try{await f.taint();f.decide((req)=>new Promise(r=>{origins.push(req.origin ?? '');answers.push(r);if(answers.length===2)bothReady();}));first=get(f.proxy.socketPath,f.origin.url.href);second=get(f.proxy.socketPath,f.origin.url.href);await ready;expect(f.asks(),'PER_CONNECTION_CARDS_FOR_EXPLICIT_SCOPES').toBe(2);expect(new Set(origins).size,'SHARED_CANONICAL_ORIGIN_KEY').toBe(1);for(const answer of answers)answer({behavior:'deny',message:'Athena declines'});expect(await first).toBe(403);expect(await second).toBe(403);
+ }finally{for(const answer of answers)answer({behavior:'deny',message:'Closed'});await Promise.allSettled([first,second]);await f.close();}
 });
 
-for(const phase of ['none','card','commit'] as const)test(`shared Network card with real FULL writer excludes only peer reservations (independent ${phase})`,async()=>{
+for(const phase of ['none','card','commit'] as const)test(`concurrent Network cards with real FULL writer exclude own reservations and fence new-class pending input (independent ${phase})`,async()=>{
  const f=await fixture(false,{schema_version:1},undefined,true);const independent=phase!=='none';
  const committed=Promise.withResolvers<void>(),releaseAdmissions=Promise.withResolvers<void>();let commits=0;
- const card=Promise.withResolvers<void>(),answer=Promise.withResolvers<PermissionDecision>(),secondEntered=Promise.withResolvers<void>();
- const safety=f.bridge.admissionSafety!,read=safety.read.bind(safety),firstTaint=f.writes.firstTaint;
+ const bothCards=Promise.withResolvers<void>(),answers:Array<(v:PermissionDecision)=>void>=[];
+ const firstTaint=f.writes.firstTaint;
  const otherDb=new Database(f.db.filename),otherWriter=openSqliteWriter(otherDb),otherWrites=createGovernanceWrites(f.db,otherWriter);
  const gate=new Int32Array(new SharedArrayBuffer(4)),entered=new Int32Array(new SharedArrayBuffer(4));
  let held:Promise<unknown>|undefined,pendingInput:Promise<unknown>|undefined,first:Promise<number>|undefined,second:Promise<number>|undefined,peak=0;
  try{
-  await f.taint();
+  await f.taint("web_search");
   f.writes.firstTaint=(...args)=>{const pending=firstTaint(...args);peak=Math.max(peak,f.writes.safety('turn-voyage','voyage').pendingCount);return phase==='commit'?pending.then(async result=>{if(++commits===2)committed.resolve();await releaseAdmissions.promise;return result;}):pending;};
-  f.decide(()=>{card.resolve();return answer.promise;});first=get(f.proxy.socketPath,f.origin.url.href);await card.promise;
-  let announced=false;safety.read=(...args)=>{const state=read(...args);if(!announced){announced=true;queueMicrotask(secondEntered.resolve);}return state;};
-  second=get(f.proxy.socketPath,`${f.origin.url.href}again`);await secondEntered.promise;safety.read=read;
-  expect(f.asks(),'REAL_WRITER_PEERS_SHARE_EXACTLY_ONE_CARD').toBe(1);
-  if(phase==='commit'){answer.resolve({behavior:'allow'});await committed.promise;}
+  f.decide(()=>{if(answers.length>=2)return Promise.resolve({behavior:'deny',message:'Athena declines new class'});return new Promise(r=>{answers.push(r);if(answers.length===2)bothCards.resolve();});});
+  first=get(f.proxy.socketPath,f.origin.url.href);
+  second=get(f.proxy.socketPath,`${f.origin.url.href}again`);
+  await bothCards.promise;
+  expect(f.asks(),'REAL_WRITER_PEERS_RAISE_PER_CONNECTION_CARDS').toBe(2);
+  if(phase==='commit'){for(const a of answers)a({behavior:'allow'});await committed.promise;}
   if(independent){
    const probe=await import('./fixtures/pending-safety-writer');const channel=otherWriter.channel(probe,undefined);await channel.ready;
    held=channel.call('hold',entered,gate,watchdogMs(15000));
    if(!Atomics.load(entered,0))await Atomics.waitAsync(entered,0,0,watchdogMs(15000)).value;
    expect(Atomics.load(entered,0),'INDEPENDENT_WRITER_IS_HELD_WITHOUT_BLOCKING_PEERS').toBe(1);
-   pendingInput=otherWrites.firstTaint({kind:'taint',turnId:'turn-voyage',sessionId:'voyage',actor:'interactive',profile:'governed',model:null,payload:{source:'web_search',tool:null,detail:'Odysseus reads a separate harbour notice'}});
+   pendingInput=otherWrites.firstTaint({kind:'taint',turnId:'turn-voyage',sessionId:'voyage',actor:'interactive',profile:'governed',model:null,payload:{source:'web_fetch',tool:null,detail:'Odysseus reads a separate harbour notice'}});
    expect(f.writes.safety('turn-voyage','voyage').pendingCount).toBe(1);
   }
-  answer.resolve({behavior:'allow'});releaseAdmissions.resolve();
+  if(phase!=='commit')for(const a of answers)a({behavior:'allow'});
+  releaseAdmissions.resolve();
   expect(await Promise.all([first,second]),independent?'INDEPENDENT_PENDING_INPUT_IS_NOT_A_CARD_PEER':'APPROVED_FULL_WRITER_PEERS_BOTH_DISPATCH').toEqual(independent?[403,403]:[200,200]);
   expect(f.hits()).toBe(independent?0:2);
   if(!independent)expect(peak,'REAL_PEER_WRITE_RESERVATIONS_OVERLAPPED').toBeGreaterThanOrEqual(2);
@@ -194,7 +196,7 @@ for(const phase of ['none','card','commit'] as const)test(`shared Network card w
   const rows=queryGovernanceEvents(f.db,{kinds:['egress_connection'],limit:10});expect(rows).toHaveLength(2);
   for(const row of rows)expect(row.payload).toMatchObject(independent?{outcome:'denied',dispatched:false}:{outcome:'completed',dispatched:true});
  }finally{
-  safety.read=read;answer.resolve({behavior:'deny',message:'Athena closes the fixture'});releaseAdmissions.resolve();Atomics.store(gate,0,1);Atomics.notify(gate,0);
+  for(const a of answers)a({behavior:'deny',message:'Athena closes the fixture'});releaseAdmissions.resolve();Atomics.store(gate,0,1);Atomics.notify(gate,0);
   await Promise.allSettled([held,pendingInput,first,second]);await otherWriter.close();otherDb.close();await f.close();
  }
 });
@@ -218,8 +220,8 @@ test('review4: IPv6 Settings selector reaches an exact real opaque tunnel',async
 test('review4: exact DNS parent never authorizes its subdomain',()=>{
  const t=trust({id:'ithaca',label:'Ithaca',incomingContent:true,recipientWhileRestricted:true,selector:{kind:'web_origin',scheme:'https',host:'ithaca.example.org',port:443}});
  const destination={host:'ithaca.example.org',port:443,method:'GET',protocol:'https:'};
- expect(originTrustMatch(t.live,destination,'recipientWhileRestricted','0')).not.toBeNull();
- expect(originTrustMatch(t.live,{...destination,host:'sub.ithaca.example.org'},'recipientWhileRestricted','0'),'DNS_SUBDOMAIN_NEVER_INHERITS_PARENT_TRUST').toBeNull();
+ expect(originTrustMatchSnapshot(t.live.read(),destination,'recipientWhileRestricted','0')).not.toBeNull();
+ expect(originTrustMatchSnapshot(t.live.read(),{...destination,host:'sub.ithaca.example.org'},'recipientWhileRestricted','0'),'DNS_SUBDOMAIN_NEVER_INHERITS_PARENT_TRUST').toBeNull();
 });
 
 test('review6: explicit recipient approval survives independently of a source-only rule',async()=>{
@@ -230,9 +232,9 @@ test('review6: explicit recipient approval survives independently of a source-on
 
 
 for(const restricted of [false,true])test(`review7: streaming counters avoid history scans (restricted ${restricted})`,async()=>{
- const f=await fixture();try{if(restricted)await f.taint();f.decide(async()=>({behavior:'allow'}));const op=f.proxy.managedReference(new URL('https://github.com/'),new AbortController().signal);expect(await op.admit()).toBe(true);
+ const f=await fixture();try{if(restricted)await f.taint("web_search");f.decide(async()=>({behavior:'allow'}));const op=f.proxy.managedReference(new URL('https://github.com/'),new AbortController().signal);expect(await op.admit()).toBe(true);
  const query=f.db.query.bind(f.db);let scans=0;const spy=spyOn(f.db,'query').mockImplementation(((...args:Parameters<typeof f.db.query>)=>{if(String(args[0]).includes('FROM safety_records'))scans++;return Reflect.apply(query,f.db,args);}) as typeof f.db.query);
- try{expect(op.charge(1).ok).toBe(true);scans=0;for(let i=0;i<32;i++)expect(op.charge(1).ok).toBe(true);expect(scans,'STABLE_APPROVED_CHUNKS_NEVER_SCAN_HISTORY').toBe(0);await f.taint();expect(op.charge(1).ok,'NEW_INPUT_STILL_WITHDRAWS_CACHED_APPROVAL').toBe(false);}finally{spy.mockRestore();op.finish('cancelled');}
+ try{expect(op.charge(1).ok).toBe(true);scans=0;for(let i=0;i<32;i++)expect(op.charge(1).ok).toBe(true);expect(scans,'STABLE_APPROVED_CHUNKS_NEVER_SCAN_HISTORY').toBe(0);await f.taint("web_fetch");expect(op.charge(1).ok,'NEW_INPUT_STILL_WITHDRAWS_CACHED_APPROVAL').toBe(false);}finally{spy.mockRestore();op.finish('cancelled');}
  }finally{await f.close();}
 });
 
@@ -335,4 +337,493 @@ test('review31: the legacy recorder adapter awaits and preserves a negative comm
 for(const outcome of ['missing','rejected','replay'] as const)test(`review31: egress audit commit ${outcome} preserves truthful recording health`,async()=>{
  const f=await fixture(true,{schema_version:1},undefined,false,'127.0.0.1',true);const original=f.writes.record;
  try{f.writes.record=async(...args)=>{if(args[0].kind==='egress_connection'){if(outcome==='missing')return {id:0,recorded:false};if(outcome==='rejected')throw new Error('Odysseus audit unavailable');const result=await original(...args);return {...result,recorded:false};}return original(...args);};await get(f.proxy.socketPath,f.origin.url.href).catch(()=>0);await f.proxy.settled();expect(f.controller.signal.aborted,'AUDIT_NEGATIVE_RESULTS_ARE_NOT_SUCCESSFUL_COMMITS').toBe(outcome!=='replay');expect(Boolean(f.proxy.recordingFailure())).toBe(outcome!=='replay');}finally{await f.close();}
+});
+
+// #4351: on a turn that began restricted, the writer tolerates a lost
+// occurrence or terminal exposure ({id:0,recorded:false}): the permanent gap
+// already covers it. Ordinary traffic keeps its restricted recipient policy;
+// source trust still needs a durable occurrence.
+const permanentGap = (db: Database, failing: "source" | "exposure" | "audit") => {
+  db.query("UPDATE safety_collections SET restricted_begin=1,gap='uninstrumented_backend_input' WHERE turn_id='turn-voyage'").run();
+  const when = failing === "source" ? "NEW.kind='taint' AND json_extract(NEW.payload,'$.source')='egress_connection'"
+    : failing === "exposure" ? "NEW.kind='taint_exposure'" : "NEW.kind='egress_connection'";
+  db.exec(`CREATE TRIGGER ithaca_permanent_gap BEFORE INSERT ON governance_events WHEN ${when} BEGIN SELECT RAISE(FAIL,'Odysseus store unavailable'); END`);
+};
+for (const recipient of ["allowlisted", "card-needing"] as const) test(`#4351: a tolerated occurrence loss on a gapped turn admits ${recipient} untrusted traffic only under its recipient policy`, async () => {
+  const f = await fixture(false, recipient === "allowlisted" ? { schema_version: 1, taint: { egress: { allow: ["127.0.0.1"] } } } : { schema_version: 1 }, undefined, true);
+  let untrustedHits = 0;
+  const untrusted = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch() { untrustedHits++; return new Response("Troy"); } });
+  const outcomes: boolean[] = [];
+  const original = f.writes.firstTaint;
+  try {
+    permanentGap(f.db, "source");
+    f.writes.firstTaint = async (...args) => { const result = await original(...args); outcomes.push(result); return result; };
+    f.decide(async () => ({ behavior: "allow" }));
+    const status = await get(f.proxy.socketPath, untrusted.url.href).catch(() => 0);
+    await f.proxy.settled();
+    // A destination that would need a Network card is refused without one
+    // (maintainer ruling on #4351); the allow-listed one needs none.
+    expect(status, "GAPPED_UNTRUSTED_TRAFFIC_KEEPS_ITS_RECIPIENT_POLICY").toBe(recipient === "allowlisted" ? 200 : 403);
+    if (recipient === "card-needing") expect(queryGovernanceEvents(f.db, { kinds: ["egress_connection"], limit: 10 })[0]?.payload).toMatchObject({ reason: "recording_gap", dispatched: false });
+    expect(untrustedHits).toBe(recipient === "allowlisted" ? 1 : 0);
+    expect(f.asks()).toBe(0);
+    expect(outcomes).toEqual(recipient === "allowlisted" ? [false] : []);
+    expect(f.controller.signal.aborted, "GAPPED_UNTRUSTED_TRAFFIC_KEEPS_THE_TURN").toBe(false);
+    expect(f.proxy.recordingFailure()).toBeUndefined();
+    const connections = queryGovernanceEvents(f.db, { kinds: ["egress_connection"], limit: 10 });
+    for (const connection of connections) expect(connection.payload).not.toHaveProperty("trustedSource");
+    expect(queryGovernanceEvents(f.db, { kinds: ["taint_exposure"], limit: 10 })).toHaveLength(0);
+    const projection = safetyProjection(f.db, "turn-voyage", "voyage");
+    expect(projection.restriction, "PERMANENT_GAP_STAYS_VISIBLE").toBe("restricted");
+    expect(projection.coverage.state).toBe("incomplete");
+    // The same lost write never stands in for a trusted source's occurrence.
+    if (recipient === "allowlisted") {
+      expect(await get(f.proxy.socketPath, f.origin.url.href).catch(() => 0), "GAPPED_TRUSTED_SOURCE_STILL_503").toBe(503);
+      expect(f.hits()).toBe(0);
+      await f.proxy.settled();
+      expect(f.controller.signal.aborted).toBe(false);
+    }
+  } finally { f.db.exec("DROP TRIGGER IF EXISTS ithaca_permanent_gap"); untrusted.stop(true); await f.close(); }
+});
+test("#4351: a tolerated terminal-exposure loss on a gapped turn stops neither the turn nor later traffic", async () => {
+  const f = await fixture(false, { schema_version: 1, taint: { egress: { allow: ["127.0.0.1"] } } }, undefined, true);
+  let untrustedHits = 0;
+  const untrusted = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch() { untrustedHits++; return new Response("Troy"); } });
+  try {
+    permanentGap(f.db, "exposure");
+    expect(await get(f.proxy.socketPath, untrusted.url.href)).toBe(200);
+    await f.proxy.settled();
+    expect(f.controller.signal.aborted, "TOLERATED_TERMINAL_LOSS_KEEPS_THE_TURN").toBe(false);
+    expect(f.proxy.recordingFailure()).toBeUndefined();
+    expect(await get(f.proxy.socketPath, untrusted.url.href), "TOLERATED_TERMINAL_LOSS_KEEPS_LATER_TRAFFIC").toBe(200);
+    await f.proxy.settled();
+    expect(untrustedHits).toBe(2);
+    expect(f.controller.signal.aborted).toBe(false);
+    // The first source occurrence stays durable and immutable. Its lost
+    // terminal exposure fails the collection, so the second connection's
+    // occurrence is a tolerated loss as well, and it still proceeds.
+    const sources = queryGovernanceEvents(f.db, { kinds: ["taint"], limit: 10 }).filter(event => (event.payload as { source?: string }).source === "egress_connection");
+    expect(sources).toHaveLength(1);
+    expect((sources[0]!.payload as { occurrence: { exposure: string } }).occurrence.exposure).toBe("open");
+    expect(queryGovernanceEvents(f.db, { kinds: ["taint_exposure"], limit: 10 })).toHaveLength(0);
+    const projection = safetyProjection(f.db, "turn-voyage", "voyage");
+    expect(projection.restriction, "PERMANENT_GAP_STAYS_VISIBLE").toBe("restricted");
+    expect(projection.coverage.state).toBe("incomplete");
+  } finally { f.db.exec("DROP TRIGGER IF EXISTS ithaca_permanent_gap"); untrusted.stop(true); await f.close(); }
+});
+test("#4351: a lost connection audit on a gapped turn keeps its existing containment", async () => {
+  const f = await fixture(false, { schema_version: 1, taint: { egress: { allow: ["127.0.0.1"] } } }, undefined, true);
+  const untrusted = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("Troy") });
+  try {
+    permanentGap(f.db, "audit");
+    await get(f.proxy.socketPath, untrusted.url.href).catch(() => 0);
+    await f.proxy.settled();
+    expect(f.controller.signal.aborted, "UNTOLERATED_AUDIT_LOSS_STILL_STOPS_THE_TURN").toBe(true);
+    expect(f.proxy.recordingFailure()).toBeDefined();
+  } finally { f.db.exec("DROP TRIGGER IF EXISTS ithaca_permanent_gap"); untrusted.stop(true); await f.close(); }
+});
+for (const lost of ["taint", "taint_exposure"] as const) test(`#4351: outside a permanent gap a lost untrusted ${lost} keeps its existing containment`, async () => {
+  const f = await fixture(false, { schema_version: 1, taint: { egress: { allow: ["127.0.0.1"] } } }, undefined, false, "127.0.0.1", true);
+  let untrustedHits = 0;
+  const untrusted = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch() { untrustedHits++; return new Response("Troy"); } });
+  const original = f.writes.record;
+  try {
+    f.writes.record = async (...args) => args[0].kind === lost ? { id: 0, recorded: false } : original(...args);
+    const status = await get(f.proxy.socketPath, untrusted.url.href).catch(() => 0);
+    await f.proxy.settled();
+    if (lost === "taint") {
+      expect(status, "UNGAPPED_LOST_OCCURRENCE_STILL_503").toBe(503);
+      expect(untrustedHits).toBe(0);
+      expect(f.controller.signal.aborted).toBe(false);
+    } else {
+      expect(status).toBe(200);
+      expect(f.controller.signal.aborted, "UNGAPPED_LOST_TERMINAL_EXPOSURE_STILL_STOPS_THE_TURN").toBe(true);
+      expect(f.proxy.recordingFailure()).toBeDefined();
+    }
+  } finally { untrusted.stop(true); await f.close(); }
+});
+
+test("#4351: a refused occurrence write on a gapped turn is never a tolerated loss", async () => {
+  const f = await fixture(false, { schema_version: 1, taint: { egress: { allow: ["127.0.0.1"] } } }, undefined, true);
+  let untrustedHits = 0;
+  const untrusted = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch() { untrustedHits++; return new Response("Troy"); } });
+  try {
+    f.db.query("UPDATE safety_collections SET restricted_begin=1,gap='uninstrumented_backend_input' WHERE turn_id='turn-voyage'").run();
+    // The writer refuses outright when its recording queue is full: ingestion must stop.
+    f.writes.firstTaint = async () => { throw new Error("Safety occurrence write capacity exceeded; ingestion must stop"); };
+    expect(await get(f.proxy.socketPath, untrusted.url.href).catch(() => 0), "GAPPED_REFUSED_WRITE_STILL_503").toBe(503);
+    expect(untrustedHits).toBe(0);
+  } finally { untrusted.stop(true); await f.close(); }
+});
+
+// #4351, maintainer ruling 2026-11-27: a turn with a permanent recording gap
+// raises no approval card and uses none it holds, because a card's marker
+// cannot see the losses such a turn tolerates. Allow-listed and
+// already-contacted destinations need no card and still connect; a new turn
+// restores approvals.
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+const gappedTurn = (f: Fixture) => f.db.query("UPDATE safety_collections SET restricted_begin=1,gap='uninstrumented_backend_input' WHERE turn_id='turn-voyage'").run();
+const lastConnection = (f: Fixture) => queryGovernanceEvents(f.db, { kinds: ["egress_connection"], limit: 10 })[0]?.payload;
+const untrustedOrigin = () => {
+  let hits = 0;
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch() { hits++; return new Response("Troy"); } });
+  return { url: server.url.href, hits: () => hits, stop: () => server.stop(true) };
+};
+
+test("#4351: a gapped turn refuses a card-needing destination without raising a card", async () => {
+  const f = await fixture(false, { schema_version: 1 }, undefined, true);
+  const troy = untrustedOrigin();
+  try {
+    gappedTurn(f);
+    await f.taint();
+    f.decide(async () => ({ behavior: "allow" }));
+    expect(await get(f.proxy.socketPath, troy.url).catch(() => 0)).toBe(403);
+    await f.proxy.settled();
+    expect(f.asks(), "GAPPED_TURN_RAISES_NO_CARD").toBe(0);
+    expect(troy.hits()).toBe(0);
+    expect(lastConnection(f), "GAPPED_TURN_NAMES_ITS_REFUSAL").toMatchObject({ outcome: "denied", reason: "recording_gap", dispatched: false });
+    expect(f.controller.signal.aborted).toBe(false);
+  } finally { troy.stop(); await f.close(); }
+});
+
+test("#4351: a gapped turn refuses a managed GitHub fetch that needs a card", async () => {
+  const f = await fixture(false, { schema_version: 1 }, undefined, true);
+  try {
+    gappedTurn(f);
+    await f.taint();
+    f.decide(async () => ({ behavior: "allow" }));
+    const op = f.proxy.managedReference(new URL("https://github.com/"), new AbortController().signal);
+    expect(await op.admit(), "GAPPED_TURN_REFUSES_A_MANAGED_FETCH").toBe(false);
+    expect(f.asks()).toBe(0);
+    expect(op.reason()).toBe("recording_gap");
+    await f.proxy.settled();
+    expect(lastConnection(f)).toMatchObject({ managedReference: true, reason: "recording_gap", dispatched: false });
+  } finally { await f.close(); }
+});
+
+for (const route of ["allow-listed", "already contacted"] as const) test(`#4351: a gapped turn still connects an ${route} destination without a card`, async () => {
+  const f = await fixture(false, route === "allow-listed" ? { schema_version: 1, taint: { egress: { allow: ["127.0.0.1"] } } } : { schema_version: 1 }, undefined, true);
+  const troy = untrustedOrigin();
+  try {
+    await f.taint();
+    f.decide(async () => ({ behavior: "allow" }));
+    // Reached once under an answered card before the gap: the host is contacted.
+    if (route === "already contacted") { expect(await get(f.proxy.socketPath, troy.url)).toBe(200); expect(f.asks()).toBe(1); }
+    gappedTurn(f);
+    expect(await get(f.proxy.socketPath, troy.url), "GAPPED_TURN_KEEPS_DESTINATIONS_THAT_NEED_NO_CARD").toBe(200);
+    expect(f.asks(), "NO_CARD_ON_THE_GAPPED_TURN").toBe(route === "allow-listed" ? 0 : 1);
+    expect(troy.hits()).toBe(route === "allow-listed" ? 1 : 2);
+  } finally { troy.stop(); await f.close(); }
+});
+
+for (const answer of ["withdrawn", "answered late"] as const) test(`#4351: a turn that becomes gapped while its card is pending never uses the card (${answer})`, async () => {
+  const f = await fixture(false, { schema_version: 1 }, undefined, true);
+  const troy = untrustedOrigin();
+  try {
+    await f.taint();
+    // The gap arrives while the card waits. The host withdraws the card, or
+    // the owner's answer lands after the gap and the host cannot confirm it.
+    f.decide(async () => { gappedTurn(f); return answer === "withdrawn" ? { behavior: "deny", message: "The card expired" } : { behavior: "allow" }; });
+    f.refuse(() => answer === "withdrawn" ? "superseded" : "unconfirmed");
+    expect(await get(f.proxy.socketPath, troy.url).catch(() => 0)).toBe(403);
+    await f.proxy.settled();
+    expect(f.asks(), "NO_REPLACEMENT_CARD_ON_THE_GAPPED_TURN").toBe(1);
+    expect(troy.hits()).toBe(0);
+    expect(lastConnection(f), "PENDING_CARD_ON_A_NEWLY_GAPPED_TURN_IS_NEVER_USED").toMatchObject({ reason: "recording_gap", dispatched: false });
+  } finally { troy.stop(); await f.close(); }
+});
+
+test("#4351: a turn that becomes gapped between an answered card and its dispatch refuses the dispatch", async () => {
+  const f = await fixture(false, { schema_version: 1 }, undefined, true);
+  try {
+    await f.taint();
+    f.decide(async () => ({ behavior: "allow" }));
+    // A managed acquisition writes nothing between its answer and its dispatch.
+    const op = f.proxy.managedReference(new URL("https://github.com/"), new AbortController().signal);
+    expect(await op.admit()).toBe(true);
+    gappedTurn(f);
+    const prepared = op.prepare();
+    const sent = prepared.ok ? op.dispatch(() => {}) : prepared;
+    expect(sent.ok).toBe(false);
+    expect(op.reason(), "GAP_BEFORE_DISPATCH_REFUSES_AN_ANSWERED_CARD").toBe("recording_gap");
+  } finally { await f.close(); }
+});
+
+const OUTWARD: GovernancePolicyInput = { schema_version: 1, taint: { egress: { allow: ["127.0.0.1"] } }, outward: { hosts: ["127.0.0.1"] } };
+test("#4351: a gapped turn refuses an outward destination without raising its card", async () => {
+  const f = await fixture(false, OUTWARD, undefined, true);
+  const troy = untrustedOrigin();
+  try {
+    gappedTurn(f);
+    f.decide(async () => ({ behavior: "allow" }));
+    expect(await get(f.proxy.socketPath, troy.url).catch(() => 0), "GAPPED_TURN_REFUSES_AN_OUTWARD_DESTINATION").toBe(403);
+    await f.proxy.settled();
+    expect(f.asks(), "GAPPED_TURN_RAISES_NO_OUTWARD_CARD").toBe(0);
+    expect(troy.hits()).toBe(0);
+    expect(lastConnection(f), "GAPPED_OUTWARD_REFUSAL_IS_NAMED").toMatchObject({ reason: "recording_gap", dispatched: false });
+  } finally { troy.stop(); await f.close(); }
+});
+test("#4351: an outward card is never used once the turn becomes gapped while it is pending", async () => {
+  const f = await fixture(false, OUTWARD, undefined, true);
+  const troy = untrustedOrigin();
+  try {
+    f.decide(async () => { gappedTurn(f); return { behavior: "allow" }; });
+    expect(await get(f.proxy.socketPath, troy.url).catch(() => 0)).toBe(403);
+    await f.proxy.settled();
+    expect(f.asks()).toBe(1);
+    expect(troy.hits()).toBe(0);
+    expect(lastConnection(f), "OUTWARD_ANSWER_AFTER_THE_GAP_IS_REFUSED").toMatchObject({ reason: "recording_gap", dispatched: false });
+  } finally { troy.stop(); await f.close(); }
+});
+test("#4351: an outward card answered before the gap is not used at dispatch", async () => {
+  const f = await fixture(false, { schema_version: 1 }, undefined, true);
+  try {
+    f.decide(async () => ({ behavior: "allow" }));
+    // An untainted managed fetch of a GitHub API host needs only its outward
+    // card, and it writes nothing between that answer and its dispatch.
+    const op = f.proxy.managedReference(new URL("https://api.github.com/"), new AbortController().signal);
+    expect(await op.admit()).toBe(true);
+    expect(f.asks()).toBe(1);
+    gappedTurn(f);
+    const prepared = op.prepare();
+    const sent = prepared.ok ? op.dispatch(() => {}) : prepared;
+    expect(sent.ok).toBe(false);
+    expect(op.reason(), "GAP_BEFORE_DISPATCH_REFUSES_AN_ANSWERED_OUTWARD_CARD").toBe("recording_gap");
+  } finally { await f.close(); }
+});
+test("#4351: a gapped turn still connects an outward host a classified call covers, without a card", async () => {
+  const f = await fixture(false, OUTWARD, undefined, true);
+  const troy = untrustedOrigin();
+  try {
+    gappedTurn(f);
+    f.decide(async () => ({ behavior: "allow" }));
+    // A visible read in progress covers the outward host: it needs no card.
+    f.proxy.bridge.activity?.({ kind: "outward_classification", toolUseId: "toolu-odysseus-read", decision: "allow",
+      classification: { kind: "read", opaque: false, actions: [] } } as never);
+    expect(await get(f.proxy.socketPath, troy.url).catch(() => 0), "GAPPED_TURN_KEEPS_COVERED_OUTWARD_TRAFFIC").toBe(200);
+    expect(f.asks()).toBe(0);
+    expect(troy.hits()).toBe(1);
+  } finally { troy.stop(); await f.close(); }
+});
+const classifiedRead = (f: Fixture, toolUseId = "toolu-odysseus-read") => f.proxy.bridge.activity?.({ kind: "outward_classification", toolUseId, decision: "allow",
+  classification: { kind: "read", opaque: false, actions: [] } } as never);
+test("#4351: covered outward traffic on a gapped turn is refused as recording_gap when its call ends before dispatch", async () => {
+  const f = await fixture(false, OUTWARD, undefined, true);
+  const troy = untrustedOrigin();
+  const original = f.writes.firstTaint;
+  try {
+    gappedTurn(f);
+    classifiedRead(f);
+    // The covering call returns its result while the connection's occurrence commits.
+    f.writes.firstTaint = async (...args) => { const result = await original(...args);
+      if (args[0].payload.source === "egress_connection") f.proxy.bridge.emit({ type: "tool_result", toolUseId: "toolu-odysseus-read", content: "", isError: false } as never);
+      return result; };
+    expect(await get(f.proxy.socketPath, troy.url).catch(() => 0), "COVER_LOST_BEFORE_DISPATCH_NEVER_DISPATCHES").toBe(403);
+    await f.proxy.settled();
+    expect(f.asks()).toBe(0);
+    expect(troy.hits()).toBe(0);
+    expect(lastConnection(f), "COVER_LOST_ON_A_GAPPED_TURN_IS_A_GAP_REFUSAL").toMatchObject({ reason: "recording_gap", dispatched: false });
+  } finally { troy.stop(); await f.close(); }
+});
+test("#4351: covered outward traffic keeps connecting when its own occurrence write is lost on a gapped turn", async () => {
+  const f = await fixture(false, OUTWARD, undefined, true);
+  const troy = untrustedOrigin();
+  try {
+    permanentGap(f.db, "source");
+    classifiedRead(f);
+    expect(await get(f.proxy.socketPath, troy.url).catch(() => 0), "COVERED_OUTWARD_BINDS_TO_NO_CARD_MARKER").toBe(200);
+    expect(f.asks()).toBe(0);
+    expect(troy.hits()).toBe(1);
+    expect(f.controller.signal.aborted).toBe(false);
+  } finally { f.db.exec("DROP TRIGGER IF EXISTS ithaca_permanent_gap"); troy.stop(); await f.close(); }
+});
+// #4351: only the writer's exact {id:0, recorded:false} acknowledges a
+// tolerated loss on a gapped turn; any other negative reply is no acknowledgment.
+for (const reply of ["exact", "no id", "negative id", "text id", "recorded null", "bare false", "no recorded"] as const) for (const lost of ["taint", "taint_exposure"] as const)
+  test(`#4351: a gapped turn's ${lost} reply (${reply}) is tolerated only when it is the exact acknowledgment`, async () => {
+    const f = await fixture(false, { schema_version: 1, taint: { egress: { allow: ["127.0.0.1"] } } }, undefined, false, "127.0.0.1", true);
+    const troy = untrustedOrigin();
+    const original = f.writes.record;
+    const answer = reply === "exact" ? { id: 0, recorded: false } : reply === "no id" ? { recorded: false } : reply === "negative id" ? { id: -1, recorded: false }
+      : reply === "text id" ? { id: "0", recorded: false } : reply === "recorded null" ? { id: 0, recorded: null } : reply === "no recorded" ? { id: 0 } : false;
+    try {
+      gappedTurn(f);
+      f.writes.record = async (...args) => args[0].kind === lost && (lost === "taint_exposure" || (args[0].payload as { source?: string }).source === "egress_connection") ? answer as never : original(...args);
+      const status = await get(f.proxy.socketPath, troy.url).catch(() => 0);
+      await f.proxy.settled();
+      if (reply === "exact") {
+        expect(status, "EXACT_ACKNOWLEDGMENT_IS_TOLERATED").toBe(200);
+        expect(f.controller.signal.aborted).toBe(false);
+      } else if (lost === "taint") {
+        // No occurrence acknowledgment: the connection refuses as before.
+        expect(status, "MALFORMED_OCCURRENCE_REPLY_REFUSES").toBe(503);
+        expect(troy.hits()).toBe(0);
+      } else expect(f.controller.signal.aborted, "MALFORMED_TERMINAL_REPLY_STOPS_THE_TURN").toBe(true);
+    } finally { troy.stop(); await f.close(); }
+  });
+
+// #4351: an unreadable gap is unknown, not a gap: a card path fails closed as
+// unavailable, with no new-turn advice.
+test("#4351: an unreadable gap refuses a card-needing destination as egress_unavailable, not recording_gap", async () => {
+  const f = await fixture(false, { schema_version: 1 }, undefined, true);
+  const troy = untrustedOrigin();
+  try {
+    await f.taint();
+    f.decide(async () => ({ behavior: "allow" }));
+    const query = f.db.query.bind(f.db);
+    const unreadable = spyOn(f.db, "query").mockImplementation(((sql: string) => {
+      // Only turn egress reads the gap with this statement.
+      if (sql === "SELECT restricted_begin FROM safety_collections WHERE turn_id=?") throw new Error("Odysseus ledger unreadable");
+      return query(sql);
+    }) as never);
+    let status: number;
+    try { status = await get(f.proxy.socketPath, troy.url).catch(() => 0); } finally { unreadable.mockRestore(); }
+    await f.proxy.settled();
+    expect(status, "UNKNOWN_GAP_IS_UNAVAILABLE").toBe(503);
+    expect(f.asks(), "UNKNOWN_GAP_RAISES_NO_CARD").toBe(0);
+    expect(troy.hits()).toBe(0);
+    expect(lastConnection(f), "UNKNOWN_GAP_IS_NOT_A_GAP_REFUSAL").toMatchObject({ reason: "egress_unavailable", dispatched: false });
+  } finally { troy.stop(); await f.close(); }
+});
+// #4351: a positive id is a durable replay. It keeps its evidence on a
+// gapped turn: never a tolerated loss.
+for (const source of ["untrusted", "trusted"] as const) test(`#4351: a replayed ${source} occurrence on a gapped turn keeps its durable evidence`, async () => {
+  const f = await fixture(true, { schema_version: 1, taint: { egress: { allow: ["127.0.0.1"] } } }, undefined, false, "127.0.0.1", true);
+  const troy = untrustedOrigin();
+  const original = f.writes.record;
+  try {
+    gappedTurn(f);
+    f.writes.record = async (...args) => {
+      if (args[0].kind === "taint" && (args[0].payload as { source?: string }).source === "egress_connection") { await original(...args); return { id: 7, recorded: false }; }
+      return original(...args);
+    };
+    const status = await get(f.proxy.socketPath, source === "trusted" ? f.origin.url.href : troy.url).catch(() => 0);
+    await f.proxy.settled();
+    expect(status, "REPLAY_KEEPS_ITS_DURABLE_EVIDENCE").toBe(200);
+    expect(queryGovernanceEvents(f.db, { kinds: ["taint_exposure"], limit: 10 }), "REPLAY_RECORDS_ITS_TERMINAL_STATE").toHaveLength(1);
+    expect(f.controller.signal.aborted).toBe(false);
+  } finally { troy.stop(); await f.close(); }
+});
+// #4351: restricted_begin is exactly 0 or 1; any other value is unknown.
+test("#4351: a malformed restricted_begin is unknown and refuses a card-needing destination as egress_unavailable", async () => {
+  const f = await fixture(false, { schema_version: 1 }, undefined, true);
+  const troy = untrustedOrigin();
+  try {
+    await f.taint();
+    f.db.query("UPDATE safety_collections SET restricted_begin=2 WHERE turn_id='turn-voyage'").run();
+    f.decide(async () => ({ behavior: "allow" }));
+    expect(await get(f.proxy.socketPath, troy.url).catch(() => 0), "MALFORMED_GAP_IS_UNAVAILABLE").toBe(503);
+    await f.proxy.settled();
+    expect(f.asks()).toBe(0);
+    expect(troy.hits()).toBe(0);
+    expect(lastConnection(f)).toMatchObject({ reason: "egress_unavailable", dispatched: false });
+  } finally { troy.stop(); await f.close(); }
+});
+// #4351: the hosted writer keeps a replay's id end to end. The connection's
+// occurrence is written twice: the second write is a real duplicate.
+for (const source of ["untrusted", "trusted"] as const) test(`#4351: a ${source} occurrence replayed through the hosted writer on a gapped turn keeps its durable evidence`, async () => {
+  const f = await fixture(true, { schema_version: 1, taint: { egress: { allow: ["127.0.0.1"] } } }, undefined, true);
+  const troy = untrustedOrigin();
+  const original = f.writes.firstTaint;
+  const replies: boolean[] = [];
+  try {
+    gappedTurn(f);
+    f.writes.firstTaint = async (...args) => {
+      if (args[0].payload.source !== "egress_connection") return original(...args);
+      await original(...args);
+      const replay = await original(...args);
+      replies.push(replay);
+      return replay;
+    };
+    const status = await get(f.proxy.socketPath, source === "trusted" ? f.origin.url.href : troy.url).catch(() => 0);
+    await f.proxy.settled();
+    expect(replies, "HOSTED_REPLAY_IS_DURABLE").toEqual([true]);
+    expect(status, "HOSTED_REPLAY_KEEPS_ITS_DURABLE_EVIDENCE").toBe(200);
+    expect(queryGovernanceEvents(f.db, { kinds: ["taint_exposure"], limit: 10 }), "HOSTED_REPLAY_RECORDS_ITS_TERMINAL_STATE").toHaveLength(1);
+    expect(f.controller.signal.aborted).toBe(false);
+  } finally { troy.stop(); await f.close(); }
+});
+// #4351: one strict reply parser for every caller. A worker reply other than
+// {id:0, recorded:false} never resolves as a tolerated loss.
+for (const reply of [{ id: 0 }, { id: 0, recorded: "false" }, null] as const) test(`#4351: a malformed write-worker reply (${JSON.stringify(reply)}) on a gapped turn refuses the occurrence`, async () => {
+  const f = await fixture(false, { schema_version: 1, taint: { egress: { allow: ["127.0.0.1"] } } }, undefined, true, "127.0.0.1", false, () => reply);
+  const troy = untrustedOrigin();
+  try {
+    gappedTurn(f);
+    expect(await get(f.proxy.socketPath, troy.url).catch(() => 0), "MALFORMED_WORKER_REPLY_REFUSES_THE_OCCURRENCE").toBe(503);
+    expect(troy.hits()).toBe(0);
+  } finally { troy.stop(); await f.close(); }
+});
+// An explicit error reply is no acknowledgment, with or without a gap.
+for (const gapped of [false, true]) for (const lost of ["taint", "taint_exposure"] as const) test(`#4351: an explicit error reply for a ${lost} is malformed (${gapped ? "gapped" : "no gap"})`, async () => {
+  const f = await fixture(false, { schema_version: 1, taint: { egress: { allow: ["127.0.0.1"] } } }, undefined, false, "127.0.0.1", true);
+  const troy = untrustedOrigin();
+  const original = f.writes.record;
+  try {
+    if (gapped) gappedTurn(f);
+    f.writes.record = async (...args) => args[0].kind === lost && (lost === "taint_exposure" || (args[0].payload as { source?: string }).source === "egress_connection") ? { error: "write failed" } as never : original(...args);
+    const status = await get(f.proxy.socketPath, troy.url).catch(() => 0);
+    await f.proxy.settled();
+    if (lost === "taint") { expect(status, "ERROR_REPLY_REFUSES_THE_OCCURRENCE").toBe(503); expect(troy.hits()).toBe(0); }
+    else expect(f.controller.signal.aborted, "ERROR_REPLY_STOPS_THE_TURN").toBe(true);
+  } finally { troy.stop(); await f.close(); }
+});
+// #5038: only a legacy recorder may return no reply. A hosted writer's
+// undefined terminal reply is no acknowledgment and stops the turn.
+for (const legacy of [false, true]) test(`#5038: an undefined terminal-exposure reply ${legacy ? "from a legacy recorder passes" : "from a hosted writer stops the turn"}`, async () => {
+  const f = await fixture(false, { schema_version: 1, taint: { egress: { allow: ["127.0.0.1"] } } }, undefined, false, "127.0.0.1", legacy);
+  const troy = untrustedOrigin();
+  const original = f.writes.record;
+  try {
+    f.writes.record = async (...args) => args[0].kind === "taint_exposure" ? undefined as never : original(...args);
+    expect(await get(f.proxy.socketPath, troy.url)).toBe(200);
+    await f.proxy.settled();
+    expect(f.controller.signal.aborted, legacy ? "LEGACY_VOID_REPLY_IS_NO_LOSS" : "HOSTED_UNDEFINED_REPLY_STOPS_THE_TURN").toBe(!legacy);
+  } finally { troy.stop(); await f.close(); }
+});
+// #5038: the hosted writer accepts a tolerated loss only under a recording gap.
+for (const gapped of [false, true]) test(`#5038: a hosted tolerated-loss reply is ${gapped ? "accepted under a recording gap" : "malformed without one"}`, async () => {
+  const f = await fixture(false, { schema_version: 1 }, undefined, true, "127.0.0.1", false, () => ({ id: 0, recorded: false }));
+  try {
+    if (gapped) gappedTurn(f);
+    const reply = await f.taint().then(value => value, (error: Error) => error);
+    if (gapped) expect(reply, "GAPPED_LOSS_IS_TOLERATED").toBe(false);
+    else expect(reply, "UNGAPPED_LOSS_REPLY_REJECTS").toBeInstanceOf(Error);
+  } finally { await f.close(); }
+});
+// #5038: a hosted turn stopped by an unacknowledged audit leaves another chat usable.
+test("#5038: an undefined hosted terminal reply stops only its own turn", async () => {
+  const f = await fixture(false, { schema_version: 1, taint: { egress: { allow: ["127.0.0.1"] } } }, undefined, false, "127.0.0.1", false);
+  const troy = untrustedOrigin();
+  const original = f.writes.record;
+  connectedSafetySession(f.db, "penelope", "turn-penelope");
+  const controller = new AbortController();
+  const other = await prepareTurnEgress({ policy: resolveGovernancePolicy({ schema_version: 1, taint: { egress: { allow: ["127.0.0.1"] } } }), controller, turnId: "turn-penelope",
+    sessionId: () => "penelope", model: () => null, profile: "governed", origin: "interactive", governanceDb: f.db, governanceWrites: f.writes, record: event => f.writes.record(event),
+    bridge: { emit() {}, requestPermission: async () => ({ behavior: "deny", message: "Penelope declines" }) } as unknown as BackendBridge });
+  try {
+    f.writes.record = async (...args) => args[0].kind === "taint_exposure" && args[0].turnId === "turn-voyage" ? undefined as never : original(...args);
+    expect(await get(f.proxy.socketPath, troy.url)).toBe(200);
+    await f.proxy.settled();
+    expect(f.controller.signal.aborted, "HOSTED_UNDEFINED_REPLY_STOPS_ITS_TURN").toBe(true);
+    expect(await get(other.socketPath, troy.url), "OTHER_CHAT_STILL_CONNECTS").toBe(200);
+    await other.settled();
+    expect(controller.signal.aborted, "OTHER_CHAT_TURN_KEEPS_RUNNING").toBe(false);
+    expect(other.recordingFailure()).toBeUndefined();
+  } finally { f.writes.record = original; other.stop(); troy.stop(); await f.close(); }
+});
+// #5077: firstTaint judges a reply under the turn captured at submission.
+test("#5077: a loss reply is judged by the gap of the turn it was submitted for, not a reused input's later turn", async () => {
+  const f = await fixture(false, { schema_version: 1 }, undefined, true, "127.0.0.1", false, () => ({ id: 0, recorded: false }));
+  try {
+    // A second, gapped turn the caller's input object is reused for.
+    connectedSafetySession(f.db, "penelope", "turn-penelope");
+    f.db.query("UPDATE safety_collections SET restricted_begin=1,gap='uninstrumented_backend_input' WHERE turn_id='turn-penelope'").run();
+    const epoch = (f.db.query("SELECT id FROM safety_collections WHERE turn_id='turn-voyage'").get() as { id: string }).id;
+    const input = { kind: "taint" as const, turnId: "turn-voyage", sessionId: "voyage", actor: "interactive" as const, profile: "governed" as const, model: null,
+      payload: { source: "web_search" as const, tool: null, detail: null, occurrence: occurrence(epoch, "tool_web_input", crypto.randomUUID(), "finalized") } };
+    const pending = f.writes.firstTaint(input).then(value => value, (error: Error) => error);
+    input.turnId = "turn-penelope";
+    expect(await pending, "LOSS_JUDGED_BY_THE_SUBMITTED_TURN").toBeInstanceOf(Error);
+  } finally { await f.close(); }
 });

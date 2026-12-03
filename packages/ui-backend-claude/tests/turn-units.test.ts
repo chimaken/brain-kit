@@ -13,7 +13,7 @@ import { request } from "node:http";
 import { EgressAdmissionRefused, startEgressProxy } from "../../ui-sdk/src/server/egress-proxy";
 import type { Query, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { BackendActivityEvent, ServerMessage, StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
-import { WorkerHostError, type WorkerLimitReport } from "@schlessera/brain-ui-sdk/internal";
+import { WorkerHostError, WorkerPrivateStateError, type WorkerLimitReport } from "@schlessera/brain-ui-sdk/internal";
 
 import { DEFAULT_PROFILES, type InferenceProfile } from "../src/profiles";
 import { StreamAdapter } from "../src/stream-adapter";
@@ -160,6 +160,11 @@ describe("TurnTerminal", () => {
 
   test("a thrown worker host error names the turn; anything else is a diagnostic", async () => {
     expect(thrownTurnFailure(new Error("boom"))).toEqual({ diagnostic: { code: "CLAUDE_ERROR", message: "boom" } });
+    // A launch refused for host private state (#4301), also through the launch-cleanup wrapper's cause.
+    const exposed = new WorkerPrivateStateError("private_state_exposed", "turn journal is reachable at /opt/aeolus");
+    for (const err of [exposed, Object.assign(new Error("maintenance_worker_launch_cleanup_pending"), { cause: exposed })])
+      expect(thrownTurnFailure(err), "CLAUDE_PRIVATE_STATE_EXPOSED").toEqual({ refusal: { code: "PRIVATE_STATE_EXPOSED", message: exposed.message,
+        failure: { errorClass: "private_state_exposed", message: exposed.message } } });
     const hostError = new WorkerHostError("no host");
     const named = thrownTurnFailure(hostError);
     expect(named.refusal).toEqual({ code: "CLAUDE_ERROR", message: hostError.message,
@@ -365,7 +370,7 @@ describe("runTurnStream", () => {
       if (thrown) throw thrown;
     })();
   }
-  function run(messages: unknown[], options: { thrown?: Error; sessionId?: string; frames?: ServerMessage[] } = {}) {
+  function run(messages: unknown[], options: { thrown?: Error; sessionId?: string; frames?: ServerMessage[]; outputSpeed?: "fast" | "standard" } = {}) {
     const sink = bridge();
     const abortController = new AbortController();
     const frames = new TurnFrames(sink.bridge, options.sessionId ?? null);
@@ -381,6 +386,7 @@ describe("runTurnStream", () => {
       turnLock: { acquireForTool: async () => ({ ok: true }), releaseForTool: () => {}, close: () => {} },
       limits: new WorkerLimitReporter(() => {}), observeAnswerText: undefined, abortController, ackGrace: {},
       adoptSessionId: (id) => adopted.push(id),
+      ...(options.outputSpeed ? { outputSpeed: options.outputSpeed } : {}),
     };
     return { done: runTurnStream(inputs), frames: sink.frames, adopted, terminal };
   }
@@ -394,6 +400,42 @@ describe("runTurnStream", () => {
     expect(turn.frames[0]).toMatchObject({ type: "session_info", sessionId: "s1", isNew: true });
     expect(turn.frames.filter((frame) => frame.type === "result")).toHaveLength(1);
     expect(turn.frames.at(-1)).toMatchObject({ type: "result", durationMs: 5 });
+  });
+
+  // #4310 F7: a fast turn that the runtime dropped to standard speed is never a plain success.
+  test("a fast turn that fell back to standard speed is reported as fast_output_unavailable, keeping its usage", async () => {
+    const assistant = (speed: string) => ({ type: "assistant", session_id: "s1", parent_tool_use_id: null,
+      message: { id: "m1", type: "message", role: "assistant", model: "claude-opus-5-5", content: [{ type: "text", text: "Odysseus sails." }],
+        stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1, speed } } });
+    const init = { type: "system", subtype: "init", session_id: "s1" };
+    for (const [label, messages] of [
+      ["standard response", [init, assistant("standard"), { ...sdkResult, fast_mode_state: "on" }]],
+      ["cooldown result", [init, assistant("fast"), { ...sdkResult, fast_mode_state: "cooldown" }]],
+    ] as const) {
+      const turn = run([...messages], { outputSpeed: "fast" });
+      await turn.done;
+      const result = turn.frames.find((frame) => frame.type === "result");
+      expect(result, `FAST_FALLBACK_${label}_NOT_SUCCESS`).toMatchObject({ outcome: "error", isError: true,
+        failure: { errorClass: "fast_output_unavailable" } });
+    }
+    const served = run([init, assistant("fast"), { ...sdkResult, fast_mode_state: "on" }], { outputSpeed: "fast" });
+    await served.done;
+    expect(served.frames.find((frame) => frame.type === "result"), "FAST_SERVED_IS_SUCCESS").toMatchObject({ outcome: "success" });
+    const standard = run([init, assistant("standard"), { ...sdkResult, fast_mode_state: "off" }], { outputSpeed: "standard" });
+    await standard.done;
+    expect(standard.frames.find((frame) => frame.type === "result"), "STANDARD_SESSION_UNCHANGED").toMatchObject({ outcome: "success" });
+  });
+
+  // #4310 (ruling 2026-11-27): the runtime's provider policy refusing a direct
+  // fast turn at startup is named fast_output_unavailable, not a failed handshake.
+  test("a provider-policy startup refusal of a fast turn is named fast_output_unavailable", async () => {
+    const refusal = { ...sdkResult, subtype: "error_during_execution", is_error: true, errors: ["Ithaca's provider is not allowed."], startup_failure_reason: "provider_not_allowed" };
+    const turn = run([{ type: "system", subtype: "init", session_id: "s1" }, refusal], { outputSpeed: "fast" });
+    await turn.done;
+    const result = { ...turn.frames.find((frame) => frame.type === "result") } as { failure?: { errorClass?: string; message?: string } };
+    expect(result.failure?.errorClass, "PROVIDER_REFUSAL_NAMED").toBe("fast_output_unavailable");
+    expect(result.failure?.message, "PROVIDER_REFUSAL_REASON").toContain("first-party provider policy");
+    expect(turn.terminal.refused?.failure?.errorClass, "PROVIDER_REFUSAL_OUTRANKS_HANDSHAKE_FAILURE").toBe("fast_output_unavailable");
   });
 
   test("a stream that ends without a result fails the turn", async () => {

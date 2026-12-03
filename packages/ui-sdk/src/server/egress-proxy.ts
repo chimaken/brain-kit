@@ -5,7 +5,8 @@ import { chargeReceivedBytes } from "./egress-accounting.js";
 import { createServer, request as httpRequest, type IncomingMessage } from "node:http";
 import { BlockList, connect, isIP, type Socket } from "node:net";
 import { lookup as dnsLookup } from "node:dns/promises";
-import { chmodSync, chownSync, mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
+import { createPrivateSocketDirectory, securePrivateSocket } from "./private-socket-dir.js";
 import { tmpdir } from "node:os";
 import { safetyRecordSchema } from "../safety.js";
 import { createEgressOperation, TransportHandoffFailed } from "./egress-operation.js";
@@ -90,6 +91,8 @@ export interface EgressRecord extends Partial<Record<InferenceTimingMark | "loop
   managedReference?: true;
   /** Explicit Network card approval, independent of source trust. */
   recipientApproved?: true;
+  /** Scope of the Network card approval that admitted this connection (#3595). */
+  approvalScope?: "once" | "origin" | "session" | "legacy";
   /** False for charged preparation that never crossed the dispatch boundary. */
   dispatched?: boolean;
   failureReason?: EgressFailureReason;
@@ -122,6 +125,16 @@ export interface EgressProxyOptions {
   outwardPorts?: readonly number[];
   /** Host authority for this connection. An observation of a tool is not a grant. */
   approveOutward?(destination: { host: string; port: number; method: string }, signal: AbortSignal): Promise<boolean>;
+  /**
+   * Synchronous: an outward destination that needs no card, because a call
+   * already in progress covers it (#4351). The proxy asks this first and
+   * invokes `approveOutward` only when it answers false, so only a
+   * destination that needs a card meets `recordingGap()`. Covered traffic
+   * binds to no card marker; the proxy asks again before every send, and a
+   * connection that lost its cover is refused, as `recording_gap` on a gapped
+   * turn. A throw counts as not covered.
+   */
+  outwardCovered?(destination: { host: string; port: number; method: string }): boolean;
   observe(record: EgressRecord): void;
   /**
    * Untrusted-input narrowing (G6). While `tainted()` holds, a destination
@@ -135,7 +148,15 @@ export interface EgressProxyOptions {
     /** Immutable evidence/authority marker; excludes inputs admitted under this exact shared card. */
     approvalRevision?(connectionId?: string, kind?: "network" | "outward"): string;
     recipient?(destination: { host: string; port: number; method: string; protocol: string; managedReference: boolean }): boolean | Extract<EgressRecipientAuthority,{kind:"rule"}>["admission"];
-    approve?(destination: { host: string; port: number; method: string; protocol: string; managedReference: boolean }, signal: AbortSignal, connectionId?: string, replacement?:boolean): Promise<boolean | "superseded" | "expired" | "unconfirmed">;
+    /** Active standing origin/session grant for this destination, or suspended when a new class arrived (#3595). */
+    standingGrant?(destination: { host: string; port: number; method: string; protocol: string; managedReference: boolean }): { kind: "standing"; scope: "origin" | "session"; grantId: string } | { kind: "suspended"; scope: "origin" | "session"; grantId: string; newClasses: readonly string[] } | null;
+    /** Notifies the host once when a connection proceeds under a standing grant (#3595). */
+    onStandingGrantApplied?(info: { connectionId: string; destination: { host: string; port: number; method: string; protocol: string; managedReference: boolean }; scope: "origin" | "session"; grantId: string }): void;
+    /** Checks a Network taint grant's class set, authority, trust and recording health (#4966). */
+    grantCurrent?(connectionId: string, destination: { host: string; port: number; method: string; protocol: string; managedReference: boolean }, scope: "once" | "origin" | "session" | "legacy" | undefined): "ok" | "new_class" | "refuse";
+    /** True when the only unresolved taint class is `egress_connection` (a clean-session peer race, #4966 RC8). */
+    cleanRaceOnly?(): boolean;
+    approve?(destination: { host: string; port: number; method: string; protocol: string; managedReference: boolean }, signal: AbortSignal, connectionId?: string, replacement?:boolean): Promise<boolean | "once" | "origin" | "session" | "legacy" | "recheck" | "superseded" | "expired" | "unconfirmed">;
     /** What tainted the session, as "it …" completes it, for a refusal's message (#3431). */
     cause?(): string | null };
   /**
@@ -145,9 +166,36 @@ export interface EgressProxyOptions {
    * `call_not_admitted` when it is an {@link EgressAdmissionRefused}.
    */
   admitted?(destination: { host: string; port: number; method: string; inference: boolean; provider: boolean; managedReference: boolean; connectionId: string; protocol?: string }): unknown;
+  /**
+   * Awaited before a worker connection's first admission snapshot, so state
+   * the host is still committing for its own turn, such as its announced
+   * session binding, cannot change the scope under that snapshot (#3763).
+   * A reason refuses the connection; host relays settle in their own wrapper.
+   */
+  settleAdmission?(signal: AbortSignal): Promise<string | null>;
+  /**
+   * True while the turn carries a permanent recording gap (#4351). The proxy
+   * reads it whenever a card would be raised, Network or outward, before
+   * invoking that approval callback, and raises no card while it holds; an
+   * answer that arrives once it holds is not used, and a card-approved
+   * connection not yet dispatched is refused at dispatch. Each such
+   * connection is refused as `recording_gap`. Destinations that need no card
+   * (allow-listed, already contacted, or outward and `outwardCovered`) still
+   * connect. A throw refuses as `egress_unavailable`.
+   */
+  recordingGap?(): boolean;
+  /**
+   * Synchronous: a card the host raised outside the proxy (the extraction
+   * classifier's) covers this destination's call (#4351). Read once when the
+   * connection is admitted and bound to it for its whole life, such a
+   * connection counts as card-approved for the dispatch gap check, whatever
+   * lets it through the recipient check, even an already-contacted host.
+   * `host` is in the proxy's canonical form (`canonicalEgressHost`).
+   */
+  hostCard?(host: string): boolean;
   /** Synchronous notification only after final admission, immediately before dispatch. */
   preparing?(destination: { host: string; port: number; method: string; protocol: string; connectionId: string; inference: boolean; provider: boolean; managedReference: boolean; recipientApproved: boolean }): void;
-  committed?(destination: { host: string; port: number; method: string; protocol: string; connectionId: string; inference: boolean; provider: boolean; managedReference: boolean; recipientApproved: boolean; recipientAuthority: EgressRecipientAuthority }): void;
+  committed?(destination: { host: string; port: number; method: string; protocol: string; connectionId: string; inference: boolean; provider: boolean; managedReference: boolean; recipientApproved: boolean; approvalScope?: "once" | "origin" | "session" | "legacy"; recipientAuthority: EgressRecipientAuthority }): void;
   signal?: AbortSignal;
   /**
    * Destination address policy (#3687). When set, the proxy resolves every
@@ -230,7 +278,7 @@ function matches(host: string, patterns: readonly string[]): boolean {
  */
 export interface EgressRefusal {
   cause: "denied_host" | "not_allowlisted" | "byte_cap" | "taint_allowlist" | "outward_not_approved" | "private_destination" | "destination_port"
-    | "call_not_admitted" | "safety_changed" | "egress_unavailable";
+    | "call_not_admitted" | "safety_changed" | "egress_unavailable" | "recording_gap";
   message: string;
 }
 function describeRefusal(reason: string | undefined, host: string, denied: boolean, tainted: string | null | undefined): EgressRefusal | undefined {
@@ -239,6 +287,8 @@ function describeRefusal(reason: string | undefined, host: string, denied: boole
     case "egress_unavailable": return { cause: "egress_unavailable", message: "Blocked: this turn's network admission is unavailable because safety recording could not be verified." };
     case "network_approval_expired": return { cause: "taint_allowlist", message: "The destination approval expired before the owner answered. No connection was made." };
     case "network_approval_unconfirmed": return { cause: "taint_allowlist", message: "The host could not confirm approval for this connection. No connection was made." };
+    case "recording_gap": return { cause: "recording_gap",
+      message: `Blocked: this turn's safety recording has a permanent gap, so it cannot ask to approve a connection to ${host}. Allow-listed and already-reached hosts still work. Do not retry it in this turn; tell the user, who can continue in a new turn.` };
     case "taint_not_approved": return { cause: "taint_allowlist",
       message: "Blocked: this session read untrusted content, this host is outside its allow-list, and the user declined the connection. Do not retry it; say what you needed it for." };
     case "taint_not_allowed": return { cause: "taint_allowlist",
@@ -268,6 +318,7 @@ const REFUSAL_STATUS: Readonly<Record<EgressRefusal["cause"], string>> = {
   private_destination: "Forbidden - not a public web address", destination_port: "Forbidden - destination port not allowed",
   call_not_admitted: "Forbidden - not admitted for this call",
   safety_changed: "Forbidden - safety or authority changed", egress_unavailable: "Service Unavailable - safety recording unavailable",
+  recording_gap: "Forbidden - recording gap, no approval in this turn",
 };
 
 /**
@@ -306,11 +357,7 @@ export async function startEgressProxy(options: EgressProxyOptions) {
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid outward port");
   }
   const separateIdentity = Boolean(workerIdentityHelper());
-  const dir = mkdtempSync(join(tmpdir(), "brain-egress-"));
-  try {
-    if (separateIdentity) chownSync(dir, process.getuid!(), process.getgid!());
-    chmodSync(dir, separateIdentity ? 0o750 : 0o700);
-  } catch (error) { rmSync(dir, { recursive: true, force: true }); throw error; }
+  const dir = createPrivateSocketDirectory(join(tmpdir(), "brain-egress-"), separateIdentity);
   const socketPath = join(dir, "proxy.sock");
   const inputCurrent = (id: string) => { try { return options.inputCurrent?.(id) !== false; } catch { return false; } };
   const connections = new Set<Socket>();
@@ -353,6 +400,10 @@ export async function startEgressProxy(options: EgressProxyOptions) {
     const dialHost = url.hostname.startsWith("[") ? url.hostname.slice(1, -1) : url.hostname;
     const host = canonicalEgressHost(dialHost), port = Number(url.port || (url.protocol === "https:" ? "443" : "80"));
     let bytes = 0, granted = false;
+    let approvalScope: "once" | "origin" | "session" | "legacy" | undefined;
+    let standingApplied: { scope: "origin" | "session"; grantId: string } | null = null;
+    let dispatchedByStandingGrant = false;
+    let standingNotified = false;
     /** The checked address this connection is pinned to, under a destination policy. */
     let pinned: { address: string; family: number } | undefined;
     let finalOutcome: EgressRecord["outcome"] | undefined, finalReason: string | undefined;
@@ -367,9 +418,10 @@ export async function startEgressProxy(options: EgressProxyOptions) {
       abort:()=>controller.abort(),
       observe({outcome,reason,dispatched}) {
         lifecycles.delete(lifecycle);
+        const effectiveScope = approvalScope ?? (dispatchedByStandingGrant ? standingApplied?.scope : undefined);
         // Records never contain request headers, content, credentials or query strings.
         try { options.observe({connectionId,...(inference?{inference:true}:{}),...(provider?{provider:true}:{}),...(managedReference?{managedReference:true}:{}),method,host,port,dispatched,
-          ...(failure?{failureReason:failure.reason}:{}),...(dispatched&&granted?{recipientApproved:true}:{}),...(method==="CONNECT"?{}:{path:url.pathname}),bytes,
+          ...(failure?{failureReason:failure.reason}:{}),...(dispatched&&(granted||dispatchedByStandingGrant)?{recipientApproved:true,...(effectiveScope?{approvalScope:effectiveScope}:{})}:{}),...(method==="CONNECT"?{}:{path:url.pathname}),bytes,
           accounting:method==="CONNECT"?"opaque_bytes":"http_wire_bound",...(inference ? { ...marks, ...usage } : {}),durationMs:performance.now()-started,outcome,...(reason?{reason}:{})}); } catch { /* A recorder cannot keep a connection alive. */ }
       },
     });
@@ -391,9 +443,14 @@ export async function startEgressProxy(options: EgressProxyOptions) {
     const receive=(count:number):EgressChargeResult=>chargeReceivedBytes(count,{remaining:()=>Math.max(0,options.maxBytes-usedBytes),charge:bytes=>{const result=charge(bytes);return result.ok?undefined:result;}})??{ok:true};
     const receiveHead=(first:string,rawHeaders:readonly string[]):EgressChargeResult=>readReceivedHead(first,rawHeaders,{remaining:()=>Math.max(0,options.maxBytes-usedBytes),charge:bytes=>{const result=charge(bytes);return result.ok?undefined:result;}})??{ok:true};
     /** One approval wait; cancelling this connection or the turn resolves it as refused. */
-    const approval = async (ask: ((destination: { host: string; port: number; method: string; protocol: string; managedReference: boolean }, signal: AbortSignal) => Promise<boolean | "superseded" | "expired" | "unconfirmed">) | undefined) => {
+    type ApprovalAnswer = boolean | "once" | "origin" | "session" | "legacy" | "recheck" | "superseded" | "expired" | "unconfirmed";
+    /** `mark` reads the card's evidence marker, only once the gap check let the card through. */
+    const approval = async (ask: ((destination: { host: string; port: number; method: string; protocol: string; managedReference: boolean }, signal: AbortSignal) => Promise<ApprovalAnswer>) | undefined, mark?: () => void) => {
       if (!ask || !lifecycle.active()) return false;
-      let answer: boolean | "superseded" | "expired" | "unconfirmed" = "unconfirmed";
+      // A gapped turn raises no card of any kind, whatever the host's callback would answer (#4351).
+      if (gapRefused()) return false;
+      mark?.();
+      let answer: ApprovalAnswer = "unconfirmed";
       let cancelled: (() => void) | undefined;
       try {
         const cancellation = new Promise<false>(resolve => {
@@ -404,10 +461,14 @@ export async function startEgressProxy(options: EgressProxyOptions) {
         answer = await Promise.race([ask({ host, port, method, protocol: url.protocol, managedReference }, controller.signal), cancellation]);
       } catch { /* A failed approval denies. */ }
       finally { if (cancelled) controller.signal.removeEventListener("abort", cancelled); }
-      return controller.signal.aborted || stopped ? false : answer;
+      if (controller.signal.aborted || stopped) return false;
+      // Whatever the answer, a card answered once the gap appeared is never used.
+      return gapRefused() ? false : answer;
     };
     // An approval of this destination outside the taint allow-list (#3430).
-    let outwardApproved = false, grantRevision: string | undefined, outwardRevision: string | undefined;
+    let outwardApproved = false, outwardByCoverage = false, grantRevision: string | undefined, outwardRevision: string | undefined;
+    const isOutwardTarget = () => matches(host, options.outwardHosts) || options.outwardPorts?.includes(port) === true;
+    const allowPendingWrites = () => !inference && !provider && !managedReference && !outwardApproved && !isOutwardTarget() && Boolean(options.taint?.grantCurrent);
     const readSafety = () => {
       try { return options.admissionSafety?.read(options.pendingReservations?.(connectionId)); }
       catch (error) {
@@ -417,6 +478,7 @@ export async function startEgressProxy(options: EgressProxyOptions) {
       }
     };
     function* pendingRecording() {
+      if (allowPendingWrites() && (granted || dispatchedByStandingGrant)) return;
       try {
         yield* options.admissionSafety?.pendingRecording?.(snapshot, controller.signal,
           () => options.pendingReservations?.(connectionId)) ?? [];
@@ -426,73 +488,160 @@ export async function startEgressProxy(options: EgressProxyOptions) {
     const grantCurrent = (own = false) => {
       if (!granted && !outwardApproved) return true;
       try {
-        // After handoff, an explicit Network answer is the standing session grant.
-        const sessionGrant=granted&&lifecycle.dispatched()&&options.taint?.contacted(host);
-        return (!granted||sessionGrant||grantRevision===approvalRevision(own))&&(!outwardApproved||outwardRevision===approvalRevision(own,true));
+        if (outwardApproved && outwardRevision !== approvalRevision(own, true)) return false;
+        if (!granted) return true;
+        if (options.taint?.grantCurrent) {
+          // Already-dispatched connections authorized by a Network card keep
+          // streaming across later taint classes (#3595/#4966); recording,
+          // authority, byte-cap and source-trust checks still run in maySendNow.
+          if (lifecycle.dispatched()) return true;
+          return options.taint.grantCurrent(connectionId, recipient, approvalScope) === "ok";
+        }
+        // Fallback path without grantCurrent: after handoff, an explicit Network
+        // answer is a standing grant only when recorded in contacted(host).
+        const sessionGrant = lifecycle.dispatched() && options.taint?.contacted(host);
+        return Boolean(sessionGrant) || grantRevision === approvalRevision(own);
       } catch { return false; }
     };
     // A marker can change because recording or authority disappeared while a
     // card was pending. Classify that live failure before a generic stale card.
-    const refuseStaleApproval = () => {
-      try { if (!refuseSafety(readSafety(),snapshot)) finish("denied","safety_changed"); }
-      catch { finish("denied","egress_unavailable"); }
+    const refuseStaleApproval = (allowPending = false) => {
+      try { if (!refuseSafety(readSafety(), snapshot, allowPending)) finish("denied", "safety_changed"); }
+      catch { finish("denied", "egress_unavailable"); }
     };
     const recipient = { host, port, method, protocol: url.protocol, managedReference };
+    const hostCarded = () => { try { return options.hostCard?.(host) === true; } catch { return true; } };
+    // Bound once at admission, for the connection's whole life: a call that
+    // ends later never unbinds its card (#4351).
+    let cardBound = false;
+    const outwardCovered = () => { try { return options.outwardCovered?.({host,port,method}) === true; } catch { return false; } };
+    /** A permanent recording gap refuses a connection that needs, or holds, an unused card (#4351). */
+    const gapRefused = () => {
+      let gap: boolean;
+      try { gap = options.recordingGap?.() === true; } catch { finish("denied", "egress_unavailable"); return true; }
+      if (gap) finish("denied", "recording_gap");
+      return gap;
+    };
     // Checked again after an approval wait, during which another connection may taint the session.
     // Inference/provider relays retain G5. Managed references retain ordinary
     // G6 recipient narrowing; repository trust never grants outbound authority.
     const recipientDecision = (final = false): EgressRecipientAuthority | null => {
-      if(granted)return {kind:"approval"};
-      if(inference||provider)return {kind:"allowance"};
-      const rule=options.taint?.recipient?.(recipient);
-      if(rule)return typeof rule === "object" ? {kind:"rule",admission:rule} : {kind:"allowance"};
-      if(!options.taint?.tainted(final?connectionId:undefined)||matches(host,options.taint.allow)||options.taint.contacted(host))return {kind:"allowance"};
+      if (granted) { standingApplied = null; return { kind: "approval" }; }
+      if (inference || provider) { standingApplied = null; return { kind: "allowance" }; }
+      const rule = options.taint?.recipient?.(recipient);
+      if (rule) { standingApplied = null; return typeof rule === "object" ? { kind: "rule", admission: rule } : { kind: "allowance" }; }
+      // Check clean / allowlisted / legacy contacted BEFORE standing grants so clean or
+      // allowlisted traffic never consumes a standing grant or emits a false grant receipt (#3595).
+      if (!options.taint?.tainted(final ? connectionId : undefined) || matches(host, options.taint.allow) || (!managedReference && options.taint.contacted(host))) {
+        standingApplied = null;
+        return { kind: "allowance" };
+      }
+      if (!managedReference) {
+        const standing = options.taint?.standingGrant?.(recipient);
+        if (standing?.kind === "standing") {
+          standingApplied = { scope: standing.scope, grantId: standing.grantId };
+          return { kind: "allowance" };
+        }
+      }
+      standingApplied = null;
       return null;
     };
     const narrowed = (final = false) => recipientDecision(final) === null;
-    const narrowing = async () => {
-      for (const pending of pendingRecording()) await pending;
-      if (options.admissionSafety?.pendingRecording) {
-        if (!lifecycle.active() || refuseSafety(readSafety(), snapshot)) return false;
-      }
-      if (!narrowed()) return true;
-      const ask = options.taint?.approve;
-      if (!ask) { finish("denied","taint_not_allowed"); return false; }
-      const askNetwork = (replacement:boolean) => {
-        grantRevision = approvalRevision();
-        return approval((destination, signal) => ask(destination, signal, connectionId, replacement));
-      };
-      let beforeCard = readSafety();
-      let answer = await askNetwork(false);
-      while (answer === "superseded") {
-        const current = readSafety();
-        // The host withdrew this card. A new card can ask about new evidence
-        // for the same pending connection only while its authority still holds.
-        if (!snapshot || !beforeCard || !current || !lifecycle.active() || lifecycle.dispatched() ||
-            refuseSafety(current, snapshot) || current.trustRevision !== snapshot.trustRevision || current.trustRevision !== beforeCard.trustRevision ||
-            current.evidenceRevision === beforeCard.evidenceRevision || !narrowed()) {
-          refuseStaleApproval(); return false;
+    const narrowing = async (final = false) => {
+      const allowPending = allowPendingWrites();
+      for (let attempts = 0; attempts < 8; attempts++) {
+        for (const pending of pendingRecording()) await pending;
+        if (options.admissionSafety?.pendingRecording) {
+          if (!lifecycle.active() || refuseSafety(readSafety(), snapshot, allowPending)) return false;
         }
-        if (usedBytes >= options.maxBytes) { finish("denied", "max_bytes_per_turn"); return false; }
-        beforeCard = current;
-        answer = await askNetwork(true);
+        if (!narrowed(final)) {
+          return true;
+        }
+        const ask = options.taint?.approve;
+        if (!ask) { finish("denied", "taint_not_allowed"); return false; }
+        // No card on a gapped turn, before any snapshot for one is read (#4351).
+        if (gapRefused()) return false;
+        const beforeCard = readSafety();
+        const answer = await approval(
+          (destination, signal) => ask(destination, signal, connectionId, attempts > 0),
+          () => { grantRevision = approvalRevision(); }
+        );
+        if (answer === "recheck") {
+          if (gapRefused()) return false;
+          if (!lifecycle.active() || refuseSafety(readSafety(), snapshot, allowPending)) return false;
+          continue;
+        }
+        if (answer === "superseded") {
+          if (gapRefused()) return false;
+          // Legacy fallback for unit tests that supply a bare approve callback without networkCard.
+          const current = readSafety();
+          if (!snapshot || !beforeCard || !current || !lifecycle.active() || lifecycle.dispatched() ||
+              refuseSafety(current, snapshot, allowPending) || current.trustRevision !== snapshot.trustRevision ||
+              current.trustRevision !== beforeCard.trustRevision || current.evidenceRevision === beforeCard.evidenceRevision ||
+              !narrowed(final)) {
+            refuseStaleApproval(allowPending); return false;
+          }
+          if (usedBytes >= options.maxBytes) { finish("denied", "max_bytes_per_turn"); return false; }
+          continue;
+        }
+        const allowed = answer === true || answer === "legacy" || answer === "once" || answer === "origin" || answer === "session";
+        if (!allowed) {
+          finish(stopped ? "cancelled" : "denied", answer === "expired" ? "network_approval_expired"
+            : answer === "unconfirmed" ? "network_approval_unconfirmed" : "taint_not_approved");
+          return false;
+        }
+        granted = true;
+        approvalScope = answer === true ? "legacy" : answer;
+        if (options.taint?.grantCurrent) {
+          const verdict = options.taint.grantCurrent(connectionId, recipient, approvalScope);
+          if (verdict === "new_class" && !lifecycle.dispatched()) {
+            granted = false; approvalScope = undefined;
+            continue;
+          }
+          if (verdict !== "ok") { refuseStaleApproval(allowPending); return false; }
+        } else if (!grantCurrent()) {
+          refuseStaleApproval(allowPending); return false;
+        }
+        return true;
       }
-      granted = answer === true;
-      if (granted && !grantCurrent()) { refuseStaleApproval(); return false; }
-      if (!granted) finish(stopped ? "cancelled" : "denied", answer === "expired" ? "network_approval_expired"
-        : answer === "unconfirmed" ? "network_approval_unconfirmed" : "taint_not_approved");
-      return granted;
+      refuseStaleApproval(allowPending);
+      return false;
     };
-    const refuseSafety = (current: AdmissionSafetySnapshot | undefined, before?: AdmissionSafetySnapshot) => {
+    const refuseSafety = (current: AdmissionSafetySnapshot | undefined, before?: AdmissionSafetySnapshot, allowPending = false) => {
+      if (allowPending && current) {
+        if (!current.recordingAvailable) {
+          if (!current.recordingPending && current.operationRecordingAvailable === true) {
+            finish("denied", egressChargeRefusal({ ok: false, reason: "safety_changed" }, "Network").reason);
+            return true;
+          }
+          if (!current.recordingPending || current.operationRecordingAvailable === false) {
+            finish("denied", egressChargeRefusal({ ok: false, reason: "unavailable" }, "Network").reason);
+            return true;
+          }
+        }
+        if (before && !(current.authorityCurrent && current.scope === before.scope && current.policyHash === before.policyHash && current.authorityEpoch === before.authorityEpoch)) {
+          finish("denied", egressChargeRefusal({ ok: false, reason: "safety_changed" }, "Network").reason);
+          return true;
+        }
+        if (!current.authorityCurrent) {
+          finish("denied", egressChargeRefusal({ ok: false, reason: "safety_changed" }, "Network").reason);
+          return true;
+        }
+        return false;
+      }
       const reason = current && !current.recordingAvailable && current.operationRecordingAvailable !== true ? "unavailable" : safetySnapshotRefusal(current,before) ? "safety_changed" : undefined;
       if (!reason) return false;
       finish("denied",egressChargeRefusal({ok:false,reason},"Network").reason); return true;
     };
     const admitDestination = () => lifecycle.admit(async () => {
       if (!lifecycle.active()) return false;
+      const allowPending = allowPendingWrites();
+      cardBound = hostCarded();
       snapshot = readSafety();
       for (const pending of pendingRecording()) await pending;
-      if (!lifecycle.active() || refuseSafety(snapshot?.recordingAvailable === false ? readSafety() : snapshot, snapshot)) return false;
+      const settledSnapshot = snapshot?.recordingAvailable === false ? readSafety() : snapshot;
+      if (!lifecycle.active() || refuseSafety(settledSnapshot, snapshot, allowPending)) return false;
+      if (settledSnapshot) snapshot = settledSnapshot;
       if (stopped || options.signal?.aborted) { finish("cancelled", "turn_cancelled"); return false; }
       if (matches(host, options.deny) || options.mode === "allowlist" && !matches(host, options.allow)) { finish("denied", "destination_not_allowed"); return false; }
       if (usedBytes >= options.maxBytes) { finish("denied", "max_bytes_per_turn"); return false; }
@@ -511,25 +660,65 @@ export async function startEgressProxy(options: EgressProxyOptions) {
         pinned = addresses[0];
       }
       if (!await narrowing() || !lifecycle.active()) return false;
-      if (matches(host, options.outwardHosts) || options.outwardPorts?.includes(port)) {
-        outwardRevision = approvalRevision(false,true);
-        const approveOutward=options.approveOutward;
-        if ((await approval(approveOutward ? ({host,port,method},signal)=>approveOutward({host,port,method},signal) : undefined)) !== true) { finish(stopped ? "cancelled" : "denied", "outward_not_approved"); return false; }
-        outwardApproved = true;
-        if (!grantCurrent()) { refuseStaleApproval(); return false; }
+      if (isOutwardTarget()) {
+        // Covered by a call in progress: no card, so no gap refusal and no
+        // card marker; its authority is the live coverage, rechecked at each send (#4351).
+        if (outwardCovered()) outwardByCoverage = true;
+        else {
+          const approveOutward = options.approveOutward;
+          if ((await approval(approveOutward ? ({ host, port, method }, signal) => approveOutward({ host, port, method }, signal) : undefined, () => { outwardRevision = approvalRevision(false, true); })) !== true) {
+            finish(stopped ? "cancelled" : "denied", "outward_not_approved"); return false;
+          }
+          outwardApproved = true;
+          if (!grantCurrent()) { refuseStaleApproval(); return false; }
+        }
       }
       if (!await narrowing() || !lifecycle.active()) return false;
       // A recorder failure aborts the turn through its own signal; it cannot admit.
       try {
         for (const pending of pendingRecording()) await pending;
         if (options.admissionSafety?.pendingRecording) {
-          if (!lifecycle.active() || refuseSafety(readSafety(), snapshot)) return false;
+          if (!lifecycle.active() || refuseSafety(readSafety(), snapshot, allowPending)) return false;
+        }
+        // Re-check narrowing right before recording admission so a sibling
+        // losing the clean-session race asks a card before committing taint (#4966 RC8).
+        if (!inference && !provider && !granted && narrowed()) {
+          if (!await narrowing() || !lifecycle.active()) return false;
         }
         if (!await lifecycle.effect(() => options.admitted?.({ host, port, method, inference, provider, managedReference, connectionId, protocol:url.protocol }))) return false;
       } catch (error) { if (error instanceof EgressAdmissionRefused && error.reason === "source_trust_changed") revokeInput(); else if (error instanceof EgressAdmissionRefused) finish("denied", error.reason); else finish("failed", "proxy_error"); return false; }
+      // If a concurrent first connection tainted the session while admitted() ran,
+      // or a new class arrived before first byte, ask a card instead of refusing without one (#4966 RC8).
+      if (!inference && !provider) {
+        const wasGranted = granted;
+        const needsNewClassCard = wasGranted && options.taint?.grantCurrent?.(connectionId, recipient, approvalScope) === "new_class";
+        if (needsNewClassCard) { granted = false; approvalScope = undefined; }
+        if (needsNewClassCard || narrowed(true)) {
+          // If this connection entered admitted() on a clean session (no prior card)
+          // and a non-egress untrusted input arrived during admitted()'s commit wait,
+          // refuse the stale clean admission rather than opening a card after the fact;
+          // only a concurrent clean-session egress peer race (RC8) asks a card here (#4966).
+          if (!wasGranted && snapshot && !snapshot.restricted && options.taint?.cleanRaceOnly?.() === false) {
+            refuseStaleApproval(allowPending);
+            return false;
+          }
+          if (!await narrowing(true) || !lifecycle.active()) return false;
+        }
+      }
       if (stopped || controller.signal.aborted) { finish("cancelled", "turn_cancelled"); return false; }
       return true;
     });
+    const recheckBeforeDispatch = async (): Promise<boolean> => {
+      if (!lifecycle.active() || lifecycle.dispatched() || inference || provider || outwardApproved) return lifecycle.active();
+      if ((granted || cardBound) && gapRefused()) return false;
+      const needsNewClassCard = granted && options.taint?.grantCurrent?.(connectionId, recipient, approvalScope) === "new_class";
+      if (needsNewClassCard) { granted = false; approvalScope = undefined; }
+      if (needsNewClassCard || narrowed(true)) {
+        if (!options.taint?.approve) return true;
+        return await narrowing(true);
+      }
+      return true;
+    };
     const admit = !inference ? admitDestination : async () => {
       const first = !firstAdmissionStarted;
       if (first) { firstAdmissionStarted = true; firstAdmissionPending = true; }
@@ -548,12 +737,23 @@ export async function startEgressProxy(options: EgressProxyOptions) {
       if (!lifecycle.active() || stopped || controller.signal.aborted) { finish("cancelled", "turn_cancelled"); return null; }
       const stateRefusal=lifecycle.sendRefusal(count,options.maxBytes-usedBytes);
       if (stateRefusal) { finish(stateRefusal==="turn_cancelled"?"cancelled":"denied",stateRefusal);return null; }
+      const allowPending = allowPendingWrites();
+      // Before any other recheck, so a gap is always named as one (#4351).
+      if ((granted || outwardApproved || cardBound) && !lifecycle.dispatched() && gapRefused()) return null;
+      // Covered outward traffic that lost its cover would need a card: on a
+      // gapped turn that is a gap refusal, otherwise a fresh decision.
+      if (outwardByCoverage && !outwardCovered()) { if (!gapRefused()) refuseStaleApproval(); return null; }
       const current = readSafety();
-      if (refuseSafety(current,snapshot)) return null;
-      if (!grantCurrent(true)) { refuseStaleApproval(); return null; }
+      if (refuseSafety(current, snapshot, allowPending)) return null;
+      if (!grantCurrent(true)) { refuseStaleApproval(allowPending); return null; }
       if (!inputCurrent(connectionId)) { revokeInput(); return null; }
-      const authority=recipientDecision(true);
-      if (!authority) { finish("denied", "taint_not_allowed"); return null; }
+      // Already-dispatched connections authorized by a standing network grant keep streaming;
+      // revoking a standing grant or a new taint class affects later connections only (#3595).
+      const authority = lifecycle.dispatched() && dispatchedByStandingGrant
+        ? ({ kind: "allowance" } as const)
+        : recipientDecision(true);
+      // It now needs a Network card: on a gapped turn that is a gap refusal (#4351).
+      if (!authority) { if (!(options.taint?.approve && gapRefused())) finish("denied", "taint_not_allowed"); return null; }
       usedBytes += count; bytes += count;
       return authority;
       } catch { finish("denied", "egress_unavailable"); return null; }
@@ -565,7 +765,18 @@ export async function startEgressProxy(options: EgressProxyOptions) {
     const dispatch = (send:()=>void): EgressChargeResult => {
       const prepared=prepare();if(!prepared.ok)return prepared;
       let authority:EgressRecipientAuthority|null=null;
-      try{return lifecycle.dispatch(options.maxBytes-usedBytes,()=>Boolean(authority=maySendNow(0)),send,()=>options.committed?.({...recipient,connectionId,inference,provider,recipientApproved:granted,recipientAuthority:authority!}))?{ok:true}:failure??{ok:false,reason:"cancelled"};}
+      try{return lifecycle.dispatch(options.maxBytes-usedBytes,()=>Boolean(authority=maySendNow(0)),send,()=>{
+        const applied = !granted ? standingApplied : null;
+        if (applied) {
+          dispatchedByStandingGrant = true;
+          if (!standingNotified) {
+            standingNotified = true;
+            try { options.taint?.onStandingGrantApplied?.({ connectionId, destination: recipient, ...applied }); } catch { /* Receipt emission cannot break an admitted connection. */ }
+          }
+        }
+        const effectiveScope = approvalScope ?? applied?.scope;
+        options.committed?.({...recipient,connectionId,inference,provider,recipientApproved:granted,...(effectiveScope?{approvalScope:effectiveScope}:{}),recipientAuthority:authority!});
+      })?{ok:true}:failure??{ok:false,reason:"cancelled"};}
       catch(error){if(error instanceof TransportHandoffFailed)throw error;finish("failed","upstream_unreachable");throw new Error("Egress transport could not start");}
     };
     /** Why this connection was refused, for the tool that made it; undefined while admitted or for a bare refusal. */
@@ -575,8 +786,16 @@ export async function startEgressProxy(options: EgressProxyOptions) {
       if (finalReason === "taint_not_allowed") try { cause = options.taint?.cause?.(); } catch { /* The message names no cause. */ }
       return describeRefusal(finalReason, host, matches(host, options.deny), cause);
     };
-    return { pendingRecording, observeUsage, mark, host, dialHost, finish, ownCleanup:lifecycle.ownCleanup, charge, receive, receiveHead, admit, prepare, dispatch, refusal, failure:()=>failure, signal: controller.signal, outcome: () => finalOutcome, reason: () => finalReason, pinned: () => pinned };
+    return { pendingRecording, observeUsage, mark, host, dialHost, finish, ownCleanup:lifecycle.ownCleanup, charge, receive, receiveHead, admit, recheckBeforeDispatch, prepare, dispatch, refusal, failure:()=>failure, signal: controller.signal, outcome: () => finalOutcome, reason: () => finalReason, pinned: () => pinned };
   }
+  /** A worker connection joins the host's pending state for its turn before its first snapshot (#3763). */
+  const settleWorker = async (op: { signal: AbortSignal; finish(outcome: EgressRecord["outcome"], reason?: string): void }) => {
+    if (!options.settleAdmission) return true;
+    let refusal: string | null;
+    try { refusal = await options.settleAdmission(op.signal); } catch { refusal = "session_binding_unavailable"; }
+    if (refusal === null) return true;
+    op.finish(refusal === "turn_cancelled" ? "cancelled" : "denied", refusal); return false;
+  };
   server.on("connect", (request, client, head) => {
     client.on("error", () => {});
     let target: URL;
@@ -606,10 +825,13 @@ export async function startEgressProxy(options: EgressProxyOptions) {
           : "HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
     };
     void (async () => {
-      if (!await op.admit() || client.destroyed || !op.prepare().ok) {
+      if (!await settleWorker(op) || !await op.admit() || client.destroyed) {
         refuseConnect();return;
       }
       for (const pending of op.pendingRecording()) await pending;
+      if (client.destroyed || !await op.recheckBeforeDispatch() || client.destroyed || !op.prepare().ok) {
+        refuseConnect();return;
+      }
       if (!op.receive(head.length).ok) { refuseConnect(); return; }
       const address = op.pinned();
       const sent=op.dispatch(()=>{upstream=track(connect({host:address?.address??op.dialHost,port:Number(target.port||80)}));});
@@ -642,7 +864,9 @@ export async function startEgressProxy(options: EgressProxyOptions) {
     } catch { response.writeHead(400); response.end(); return; }
     const op = operation(request.method ?? "GET", target);
     op.signal.addEventListener("abort", () => { if (response.headersSent) response.destroy(); }, { once: true });
-    response.once("close", () => op.finish(stopped ? "cancelled" : response.writableFinished ? "completed" : "cancelled"));
+    const onRequestEnd = () => op.finish(stopped ? "cancelled" : response.writableFinished ? "completed" : "cancelled");
+    response.once("close", onRequestEnd);
+    request.socket?.once("close", onRequestEnd);
     const refuse = () => {
       if(response.destroyed||response.writableEnded)return;
       if(response.headersSent){response.destroy();return;}
@@ -651,8 +875,9 @@ export async function startEgressProxy(options: EgressProxyOptions) {
       else { response.writeHead(403); response.end(); }
     };
     void (async () => {
-      if (!await op.admit() || response.destroyed) { refuse(); return; }
+      if (!await settleWorker(op) || !await op.admit() || response.destroyed) { refuse(); return; }
       for (const pending of op.pendingRecording()) await pending;
+      if (response.destroyed || !await op.recheckBeforeDispatch() || response.destroyed) { refuse(); return; }
       if(!op.receiveHead(`${request.method} ${request.url} HTTP/${request.httpVersion}`,request.rawHeaders).ok){refuse();return;}
       const outgoingHeaders = { ...headers(request), host: target.host, connection: "close" };
       const address = op.pinned();
@@ -668,6 +893,7 @@ export async function startEgressProxy(options: EgressProxyOptions) {
         outgoing?.destroy();if(!response.headersSent)refuse();else response.destroy();return false;
       };
       for (const pending of op.pendingRecording()) await pending;
+      if (response.destroyed || !await op.recheckBeforeDispatch() || response.destroyed) { refuse(); return; }
       const responseEvents = guardedStream({
         pause: () => outgoing.socket?.pause(), resume: () => outgoing.socket?.resume(),
       }, op.pendingRecording);
@@ -721,8 +947,7 @@ export async function startEgressProxy(options: EgressProxyOptions) {
   server.on("clientError", (_error, socket) => socket.destroy());
   try {
     await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(socketPath, () => { server.removeListener("error", reject); resolve(); }); });
-    if (separateIdentity) chownSync(socketPath, process.getuid!(), process.getgid!());
-    chmodSync(socketPath, separateIdentity ? 0o660 : 0o600);
+    securePrivateSocket(dir, socketPath, separateIdentity);
   } catch (error) { server.close(); rmSync(dir, { recursive: true, force: true }); throw error; }
   const stop = () => {
     if (stopped) return;

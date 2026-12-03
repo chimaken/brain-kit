@@ -77,6 +77,30 @@ OAuth PKCE connect and the standalone token store. `brain doctor` gains the
 [the CLI component](integration-contract/cli.md#google-commands-additive-0460-4208).
 This ships in a minor; no breaking ruling is required.
 
+## Stable, scoped network approvals and truthful expiry attribution (additive, 0.45.0, #4966, #1763, #3595, #4967)
+
+Tainted-destination `Network` approval cards stay open across parallel
+connections and further occurrences of already-shown taint classes, update in
+place with a new `revision` digest and 500 ms arming window when a new taint
+class arrives, and expire with `operation_cancelled` if their waiting
+connection closes before the user answers. Approval expiry attribution now
+distinguishes `timeout`, `host_stopped` and safety/turn expiry from explicit
+user `denied` across `tool_resolution` (`outcome: "expired"`, optional
+`expiryCause`), Activity spans (`outcome: "timeout" | "cancelled"`) and
+roadblock accounting. Interactive `Network` cards support explicit
+`once`, `origin` and `session` scopes (managed GitHub acquisitions keep `once`
+only), backed by persisted per-session `network_grant` records that suspend on
+any new taint class and are inspectable/revocable via
+`GET /api/sessions/:id/network-grants` and
+`DELETE /api/sessions/:id/network-grants/:grantId`. Governance events add
+`network_grant` and `network_grant_revoked`, plus optional `approvalScope` on
+`egress_connection` and `operation_cancelled` on `safety_admission_expired`.
+`@schlessera/brain-ui-kit` adds `NetworkApprovalCard` and `ApprovalStack`.
+See [the wire component](integration-contract/wire.md#stable-scoped-network-approvals-and-expiry-attribution-additive-0450-4966-1763-3595),
+[the HTTP component](integration-contract/http.md#session-network-grants-additive-0450-3595)
+and [the package API](integration-contract/package-api.md#stable-scoped-network-approvals-additive-0450-4966-3595-4967).
+This ships in a minor.
+
 ## Turn rule helpers (additive, 0.45.0, #4721)
 
 `@schlessera/brain-ui-sdk/server` exports the `@experimental` backend toolkit
@@ -135,6 +159,40 @@ only when that count is reached. Inputs that returned
 return a ratio; wherever a result was returned before it is exactly the same.
 Both limit values, every output field and every reason are unchanged. See
 [the package API](integration-contract/package-api.md#shared-geo-library-additive-525).
+This ships in a minor.
+
+## Per-session fast output (additive, 0.45.0, #4310)
+
+`chat_message.outputSpeed?: "standard" | "fast"` chooses a NEW conversation's
+output speed. The host stores it with the session, and every turn of that
+session runs at it, resumes included. A resumed session ignores the field.
+`fast` is priced as real spend at the fast rate on every billing mode and is
+never priced from standard rates. A route, profile or backend that cannot
+serve it refuses the turn with failure class `fast_output_unavailable`; the
+route is the effective one the runtime uses: qualified by the relay on a
+relayed turn, and on a direct turn enforced by the runtime's own first-party
+provider policy, which must be proven in force. It never falls back to standard, and a turn the runtime dropped to standard
+speed mid-turn ends with that class instead of a plain success. The SDK gains `OutputSpeed`, `OUTPUT_SPEEDS`,
+`isOutputSpeed`, `StartTurnRequest.outputSpeed`,
+`BackendCapabilities.fastOutput` and `FastOutputUnavailableError`. See
+[the wire component](integration-contract/wire.md#per-session-output-speed-additive-4310)
+and [the package API](integration-contract/package-api.md#per-session-output-speed-additive-4310).
+
+## Coverage excerpt line ranges (additive, 0.45.0, #3683)
+
+A scoped `brain_context` coverage excerpt may carry `lines: [start, end]`,
+the 1-based source file lines it holds, both inclusive. Only a search excerpt
+widened to a folded chunk's span carries it: a hit whose best chunk is made of
+whole sections, a short one merged into its neighbour, and whose match no
+single section holds. The span is read from the chunk's source lines, which
+the index now records (`chunks.start_line`, `chunks.end_line`, schema 17,
+additive); a piece of a split section records none and keeps its snippet.
+Any search hit whose file changed since the last index run now keeps its
+snippet instead of growing from the changed file.
+Every other excerpt has no field, so a reader must treat it as optional.
+`budgetExhausted` is now also true when such a span, or a hit's section, did
+not fit and the hit kept its snippet. See
+[the MCP component](integration-contract/mcp.md#scoped-context-additive-0450-3644).
 This ships in a minor.
 
 ## Storage events timeline (additive, 0.45.0, #4541)
