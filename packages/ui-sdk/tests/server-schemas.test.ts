@@ -138,6 +138,17 @@ const SAMPLES: ServerMessage[] = [
   { type: "local_exchange_result", sessionId: "s1", exchangeId: "x1", saved: false, reason: "No store." },
   { type: "handoff_draft", handoffId: "h-ithaca-01-p1", state: "ready", text: "Odysseus is sailing home.", runId: "r1", costUsd: 0.03 },
   { type: "handoff_receipt", handoffId: "h-ithaca-01", state: "created", sessionId: "s2" },
+  {
+    type: "google_read_answered",
+    sessionId: "s1",
+    turnId: "turn-1",
+    answer: {
+      id: "answered-loom", sessionId: "s1", turnId: "turn-1", at: 1783846800000, operation: "gmail.search", tool: "search_threads",
+      choice: "ALLOW_ONCE", answeredBy: { kind: "grant", id: "grant-loom" },
+      approval: { request: "read", operation: "gmail.search", tool: "search_threads", arguments: { query: "from:penelope", pageSize: 10 },
+        choices: ["ALLOW_ONCE", "DENY_ONCE"], labels: ["This voyage", "Keep weaving"], question: "Read the letter?", sessionGrant: true },
+    },
+  },
   { type: "tool_resolution", toolUseId: "t1", outcome: "expired", sessionId: "s1", turnId: "turn-1", expiryCause: "turn_ended", reason: "Turn timed out" },
   {
     type: "network_grants",
