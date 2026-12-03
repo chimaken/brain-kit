@@ -172,7 +172,7 @@ function printSubgraph(nodes: number, edges: number): void {
 export const graphCommand: CoreCommand = {
   summary: "Inspect and rebuild the derived wiki-link graph",
   flags: {
-    boolean: ["dry-run", "no-isolates"],
+    boolean: ["no-isolates"],
     value: ["center", "community", "depth", "direction", "mode", "root", "stale-days"],
   },
   helpBlock: HELP,

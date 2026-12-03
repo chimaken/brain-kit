@@ -484,7 +484,16 @@ results through its existing tool-error path.
 
 CLI commands encountering `EROFS` exit 2. On Linux, known write forms also
 refuse a read-only brain mount before entering handlers which collect per-file
-errors; dry-run forms and read-only commands remain available. Since #2038,
+errors; dry-run forms and read-only commands remain available. Since #1460, a
+dry-run form is one whose handler suppresses its writes under the flag
+(`brain archive --dry-run`, `brain tags --apply --dry-run`, the `hygiene` and
+`config media` previews, `brain storage pack --dry-run`, `brain sync stash
+--dry-run`). A `--dry-run` the command ignores (`brain index --dry-run`,
+`brain process --all --dry-run`) is refused like the write it runs, and so is a
+`--dry-run` after a bare `--`, which is a literal argument. The same
+classification decides the refusal to modify a directory with no brain.config,
+read as the command parses: flags may come before the subcommand
+(`brain hygiene --json reconcile` is a reconcile). Since #2038,
 `brain render` checks that its input is inside the brain and exists before this
 refusal: an outside or missing input is a usage error (exit 1), even on a
 read-only brain. Stdin (`-`) and reference forms have no input path to check.
