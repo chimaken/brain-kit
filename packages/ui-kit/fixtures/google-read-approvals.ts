@@ -77,7 +77,7 @@ export const labelsList: GoogleReadRequest = {
 export const unknownChoiceLabelled: GoogleReadRequest = {
   ...threadRead,
   choices: ["ALLOW_ONCE", "ALLOW_DOMAIN_ALWAYS", "DENY_ONCE"],
-  labels: ["Allow", "Always allow mail from ‮example.ithaca", "Don't allow"],
+  labels: ["Allow", "Always allow mail from \u202Eexample.ithaca", "Don't allow"],
 };
 
 /** A value Brain does not know and Google sent no labels at all: the raw value is the label. */
@@ -116,11 +116,11 @@ export const messageLong: GoogleReadRequest = {
   ].join("\n"),
 };
 
-/** A message carrying a link, an image, a tag and a right-to-left override: all of it stays text. */
+/** A message carrying a link, an image, a tag, a right-to-left override in bold and a right-to-left mark outside it: all of it stays text. */
 export const messageHostile: GoogleReadRequest = {
   ...threadRead,
   message:
-    "Read the thread **Invoice for the shroud wool ‮txt.exe** · see [the ledger](https://ithaca-steward.example/ledger) ![seal](https://ithaca-steward.example/seal.png) <img src=\"https://ithaca-steward.example/pixel.png\">",
+    "Read the thread **Invoice for the shroud wool \u202Etxt.exe** · see\u200F [the ledger](https://ithaca-steward.example/ledger) ![seal](https://ithaca-steward.example/seal.png) <img src=\"https://ithaca-steward.example/pixel.png\">",
 };
 
 /** No message from Google at all. */

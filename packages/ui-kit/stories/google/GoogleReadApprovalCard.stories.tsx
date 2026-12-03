@@ -122,7 +122,7 @@ export const UnknownChoiceLabelled = meta.story({
     );
     const button = [...canvasElement.querySelectorAll<HTMLElement>("[data-google-choices] [data-bk-button]")][2]!;
     await expect(button.textContent).toContain("‹U+202E›");
-    await expect(button.textContent).not.toContain("‮");
+    await expect(button.textContent).not.toContain("\u202E");
   },
 });
 export const UnknownChoiceLabelledNarrow = UnknownChoiceLabelled.extend({ ...narrow });
@@ -213,8 +213,9 @@ export const MessageHostile = meta.story({
     await expect(message.textContent).toContain("[the ledger](https://ithaca-steward.example/ledger)");
     await expect(message.textContent).toContain("![seal](https://ithaca-steward.example/seal.png)");
     await expect(message.textContent).toContain("<img src=");
-    await expect(message.querySelector("[data-hidden-char]")?.textContent).toContain("U+202E");
-    await expect(message.textContent).not.toContain("‮");
+    await expect([...message.querySelectorAll("[data-hidden-char]")].map((el) => el.getAttribute("data-hidden-char"))).toEqual(["‹U+202E›", "‹U+200F›"]);
+    await expect(message.textContent).not.toContain("\u202E");
+    await expect(message.textContent).not.toContain("\u200F");
     await expect(message.querySelector("strong")?.textContent, "bold is kept").toContain("Invoice for the shroud wool");
   },
 });

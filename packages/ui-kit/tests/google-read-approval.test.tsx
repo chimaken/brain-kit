@@ -46,9 +46,11 @@ describe("Google's message is inert (D2)", () => {
     expect(text).toContain('<img src="https://ithaca-steward.example/pixel.png">');
   });
 
-  test("a direction-changing character is drawn as its marker and never reaches the page", () => {
-    expect(message.querySelector("[data-hidden-char]")?.getAttribute("data-hidden-char"), "GOOGLE_MESSAGE_BIDI_VISIBLE").toBe("‹U+202E›");
-    expect(message.textContent, "GOOGLE_MESSAGE_BIDI_REMOVED").not.toContain("‮");
+  test("each direction-changing character, in bold or not, is drawn as its marker and never reaches the page", () => {
+    expect([...message.querySelectorAll("[data-hidden-char]")].map((el) => el.getAttribute("data-hidden-char")), "GOOGLE_MESSAGE_BIDI_VISIBLE")
+      .toEqual(["‹U+202E›", "‹U+200F›"]);
+    expect(message.textContent, "GOOGLE_MESSAGE_BIDI_REMOVED").not.toContain("\u202E");
+    expect(message.textContent).not.toContain("\u200F");
   });
 
   test("bold is the one markup it keeps, and the text is inside an untrusted block labelled as Google's", () => {
@@ -106,7 +108,7 @@ describe("every choice, in Google's order, one tap each (D5, D6)", () => {
     const doc = draw(<GoogleReadApprovalCard request={unknownChoiceLabelled} onAnswer={() => {}} />);
     const shown = [...doc.querySelectorAll("[data-google-choices] [data-bk-button]")][2]!.textContent ?? "";
     expect(shown, "UNKNOWN_LABEL_BIDI_VISIBLE").toContain("‹U+202E›");
-    expect(shown).not.toContain("‮");
+    expect(shown).not.toContain("\u202E");
     expect(choices(draw(<GoogleReadApprovalCard request={unknownChoiceBare} onAnswer={() => {}} />))).toEqual([
       "Allow once", "Allow for this session, Brain", "ALLOW_TEAM_ALWAYS, Google's words", "Don't allow",
     ]);
