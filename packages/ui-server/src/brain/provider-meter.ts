@@ -24,13 +24,23 @@ export function maintenanceProviderMeter(options: {
       if (!budgets) return { allowed: false, message: new BudgetUnavailable().message };
       try {
         const blocked = await budgets.providerAdmission(turnId, policy.load().policy);
-        return blocked ? { allowed: false, message: new BudgetExceeded(blocked, "mid_turn").message } : { allowed: true };
-      } catch { return { allowed: false, message: new BudgetUnavailable().message }; }
+        return blocked
+          ? { allowed: false, message: new BudgetExceeded(blocked, "mid_turn").message }
+          : { allowed: true };
+      } catch {
+        return { allowed: false, message: new BudgetUnavailable().message };
+      }
     },
     observe(turnId: string | null, attempt: ProviderRelayReceipt) {
-      const failed = (error: unknown) => options.report(`a relayed provider request could not be recorded: ${error instanceof Error ? error.message : String(error)}`);
-      try { options.budgets()?.observeProvider(turnId, attempt).catch(failed); }
-      catch (error) { failed(error); }
+      const failed = (error: unknown) =>
+        options.report(
+          `a relayed provider request could not be recorded: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      try {
+        options.budgets()?.observeProvider(turnId, attempt).catch(failed);
+      } catch (error) {
+        failed(error);
+      }
     },
   };
 }

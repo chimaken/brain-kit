@@ -20,7 +20,11 @@ export type BrainSyncAgent =
 
 /** The fields of `brain sync --json` read here; the run envelope carries more. */
 export interface BrainSyncOutput {
-  run: { status: "complete" | "needs-judgment" | "failed"; report: string; [field: string]: unknown };
+  run: {
+    status: "complete" | "needs-judgment" | "failed";
+    report: string;
+    [field: string]: unknown;
+  };
   agent: BrainSyncAgent;
 }
 
@@ -47,7 +51,8 @@ function readAgent(value: unknown): BrainSyncAgent | null {
     isRecord(value.runtime) &&
     typeof value.runtime.name === "string" &&
     value.runtime.name !== "" &&
-    (value.runtime.version === null || (typeof value.runtime.version === "string" && value.runtime.version !== ""))
+    (value.runtime.version === null ||
+      (typeof value.runtime.version === "string" && value.runtime.version !== ""))
   ) {
     runtime = { name: value.runtime.name, version: value.runtime.version };
   } else return null;
@@ -75,7 +80,12 @@ export function parseSyncResult(stdout: string): BrainSyncOutput | null {
   }
   if (!isRecord(parsed) || !isRecord(parsed.run)) return null;
   const { run } = parsed;
-  if (typeof run.status !== "string" || !RUN_STATUSES.has(run.status) || typeof run.report !== "string") return null;
+  if (
+    typeof run.status !== "string" ||
+    !RUN_STATUSES.has(run.status) ||
+    typeof run.report !== "string"
+  )
+    return null;
   const agent = readAgent(parsed.agent);
   if (!agent) return null;
   return { run: run as BrainSyncOutput["run"], agent };

@@ -5,23 +5,47 @@
  * artifacts without following a link or touching anything else.
  * Policy: docs/decisions/chat-history-deletion.md.
  */
-import { closeSync, constants, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmdirSync, unlinkSync, writeSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fsyncSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmdirSync,
+  unlinkSync,
+  writeSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { BackendRequestError } from "./backend.js";
-import type { SessionHistoryRemovalOutcome, SessionHistoryRemovalRequest, SessionHistoryRemovalResult } from "./backend.js";
+import type {
+  SessionHistoryRemovalOutcome,
+  SessionHistoryRemovalRequest,
+  SessionHistoryRemovalResult,
+} from "./backend.js";
 
 const MAX_OPERATION = 2048;
 const TOMBSTONE_BYTES = 4096;
 
 /** Unknown dominates partial; removed only when every part was. */
-export function combineRemovalOutcomes(outcomes: readonly SessionHistoryRemovalOutcome[]): SessionHistoryRemovalOutcome {
+export function combineRemovalOutcomes(
+  outcomes: readonly SessionHistoryRemovalOutcome[],
+): SessionHistoryRemovalOutcome {
   if (outcomes.includes("unknown")) return "unknown";
-  return outcomes.every(outcome => outcome === "removed") ? "removed" : "partial";
+  return outcomes.every((outcome) => outcome === "removed") ? "removed" : "partial";
 }
 
 function syncDirectory(path: string): void {
   const fd = openSync(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
-  try { fsyncSync(fd); } finally { closeSync(fd); }
+  try {
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
 }
 const realDirectory = (path: string) => {
   const info = lstatSync(path);
@@ -30,9 +54,11 @@ const realDirectory = (path: string) => {
 /** Every entry below a directory is a plain file with one name or a real directory. */
 function ownedTree(path: string): boolean {
   for (const name of readdirSync(path)) {
-    const child = join(path, name), info = lstatSync(child);
-    if (info.isDirectory()) { if (!ownedTree(child)) return false; }
-    else if (!info.isFile() || info.nlink !== 1) return false;
+    const child = join(path, name),
+      info = lstatSync(child);
+    if (info.isDirectory()) {
+      if (!ownedTree(child)) return false;
+    } else if (!info.isFile() || info.nlink !== 1) return false;
   }
   return true;
 }
@@ -54,16 +80,23 @@ function removeTree(path: string): void {
  * or remain reachable through, something this chat does not own.
  */
 export function removeOwnedArtifact(root: string, name: string): SessionHistoryRemovalOutcome {
-  if (!name || name.includes("/") || name.includes("\\") || name === "." || name === "..") throw new Error("Invalid owned artifact name");
+  if (!name || name.includes("/") || name.includes("\\") || name === "." || name === "..")
+    throw new Error("Invalid owned artifact name");
   if (!existsSync(root)) {
     // A missing root holds nothing, unless it is a dangling link.
-    try { lstatSync(root); } catch { return "removed"; }
+    try {
+      lstatSync(root);
+    } catch {
+      return "removed";
+    }
     return "partial";
   }
   if (!realDirectory(root)) return "partial";
   const path = join(root, name);
   let info;
-  try { info = lstatSync(path); } catch (error) {
+  try {
+    info = lstatSync(path);
+  } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return "removed";
     throw error;
   }
@@ -83,9 +116,17 @@ export function ownedNames(root: string, owned: (name: string) => boolean): stri
 }
 
 /** A host-owned metadata file and any temp copy its atomic writer left behind. */
-export function removeMetadataFile(location: { dir: string; name: string }): SessionHistoryRemovalOutcome {
-  const temps = ownedNames(location.dir, name => name.startsWith(`${location.name}.`) && name.endsWith(".tmp"));
-  return combineRemovalOutcomes([location.name, ...temps].map(name => removeOwnedArtifact(location.dir, name)));
+export function removeMetadataFile(location: {
+  dir: string;
+  name: string;
+}): SessionHistoryRemovalOutcome {
+  const temps = ownedNames(
+    location.dir,
+    (name) => name.startsWith(`${location.name}.`) && name.endsWith(".tmp"),
+  );
+  return combineRemovalOutcomes(
+    [location.name, ...temps].map((name) => removeOwnedArtifact(location.dir, name)),
+  );
 }
 
 export interface SessionRetirementOptions {
@@ -117,15 +158,23 @@ export interface RemovalRun {
 export function createSessionRetirement(options: SessionRetirementOptions) {
   const retired = new Set<string>();
   const holders = new Map<string, { count: number; idle: Array<() => void> }>();
-  const jobs = new Map<string, { operationId: string; done: Promise<SessionHistoryRemovalOutcome> }>();
+  const jobs = new Map<
+    string,
+    { operationId: string; done: Promise<SessionHistoryRemovalOutcome> }
+  >();
 
   function tombstone(sessionId: string): string | undefined {
     let path: string;
     // Storage that cannot be resolved holds no tombstone; the in-memory fence still applies.
-    try { path = join(options.directory(), sessionId); } catch { return undefined; }
+    try {
+      path = join(options.directory(), sessionId);
+    } catch {
+      return undefined;
+    }
     let fd: number;
-    try { fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }
-    catch (error) {
+    try {
+      fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
       // Unreadable or aliased: still a fence, with no operation to match.
       return "";
@@ -134,7 +183,11 @@ export function createSessionRetirement(options: SessionRetirementOptions) {
       const info = lstatSync(path);
       if (!info.isFile() || info.size > TOMBSTONE_BYTES) return "";
       return readFileSync(fd, "utf8");
-    } catch { return ""; } finally { closeSync(fd); }
+    } catch {
+      return "";
+    } finally {
+      closeSync(fd);
+    }
   }
   function isRetired(sessionId: string): boolean {
     if (retired.has(sessionId)) return true;
@@ -147,32 +200,53 @@ export function createSessionRetirement(options: SessionRetirementOptions) {
     const root = options.directory();
     let missing = root;
     const create: string[] = [];
-    while (!existsSync(missing)) { create.unshift(missing); missing = dirname(missing); }
-    if (!realDirectory(missing)) throw new BackendRequestError("Chat retirement storage is redirected");
+    while (!existsSync(missing)) {
+      create.unshift(missing);
+      missing = dirname(missing);
+    }
+    if (!realDirectory(missing))
+      throw new BackendRequestError("Chat retirement storage is redirected");
     for (const dir of create) {
-      try { mkdirSync(dir, { mode: 0o700 }); }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
-      if (!realDirectory(dir)) throw new BackendRequestError("Chat retirement storage is redirected");
+      try {
+        mkdirSync(dir, { mode: 0o700 });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      }
+      if (!realDirectory(dir))
+        throw new BackendRequestError("Chat retirement storage is redirected");
       syncDirectory(dirname(dir));
     }
-    const fd = openSync(join(root, sessionId), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
-    try { writeSync(fd, operationId); fsyncSync(fd); } finally { closeSync(fd); }
+    const fd = openSync(
+      join(root, sessionId),
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+      0o600,
+    );
+    try {
+      writeSync(fd, operationId);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
     syncDirectory(root);
   }
   function drained(sessionId: string): Promise<void> {
     const entry = holders.get(sessionId);
-    return entry ? new Promise(resolve => entry.idle.push(resolve)) : Promise.resolve();
+    return entry ? new Promise((resolve) => entry.idle.push(resolve)) : Promise.resolve();
   }
 
   return {
     isRetired,
     /** For a list path: drop retired sessions, read after the list's own await. */
-    filter<T extends { id: string }>(sessions: readonly T[]): T[] { return sessions.filter(session => !isRetired(session.id)); },
+    filter<T extends { id: string }>(sessions: readonly T[]): T[] {
+      return sessions.filter((session) => !isRetired(session.id));
+    },
     /** Hold a session open for a turn or reader. Refuses a retired one; release once its last write or publication is done. */
     hold(sessionId: string): () => void {
-      if (isRetired(sessionId)) throw new BackendRequestError(`Cannot resume unknown session: ${sessionId}`);
+      if (isRetired(sessionId))
+        throw new BackendRequestError(`Cannot resume unknown session: ${sessionId}`);
       const entry = holders.get(sessionId) ?? { count: 0, idle: [] };
-      entry.count++; holders.set(sessionId, entry);
+      entry.count++;
+      holders.set(sessionId, entry);
       let released = false;
       return () => {
         if (released) return;
@@ -182,16 +256,26 @@ export function createSessionRetirement(options: SessionRetirementOptions) {
         for (const resolve of entry.idle.splice(0)) resolve();
       };
     },
-    async remove(req: SessionHistoryRemovalRequest, run: RemovalRun): Promise<SessionHistoryRemovalResult> {
-      if (typeof req?.operationId !== "string" || !req.operationId || req.operationId.length > MAX_OPERATION ||
-          typeof req.sessionId !== "string" || !options.validSessionId(req.sessionId))
+    async remove(
+      req: SessionHistoryRemovalRequest,
+      run: RemovalRun,
+    ): Promise<SessionHistoryRemovalResult> {
+      if (
+        typeof req?.operationId !== "string" ||
+        !req.operationId ||
+        req.operationId.length > MAX_OPERATION ||
+        typeof req.sessionId !== "string" ||
+        !options.validSessionId(req.sessionId)
+      )
         throw new BackendRequestError("Invalid session history removal request");
       const { operationId, sessionId } = req;
       let job = jobs.get(sessionId);
-      if (job && job.operationId !== operationId) throw new BackendRequestError("Another removal owns this session");
+      if (job && job.operationId !== operationId)
+        throw new BackendRequestError("Another removal owns this session");
       if (!job) {
         const recorded = tombstone(sessionId);
-        if (recorded !== undefined && recorded !== operationId) throw new BackendRequestError("Another removal owns this session");
+        if (recorded !== undefined && recorded !== operationId)
+          throw new BackendRequestError("Another removal owns this session");
         // Fence first, synchronously: nothing admitted after this line can hold the session.
         retired.add(sessionId);
         if (recorded === undefined) writeTombstone(sessionId, operationId);
@@ -201,24 +285,31 @@ export function createSessionRetirement(options: SessionRetirementOptions) {
             await run.release?.(sessionId);
             const outcome = run.remove(sessionId);
             if (outcome !== "removed") return outcome;
-            return await run.stillListed(sessionId) ? "partial" : "removed";
-          } catch { return "unknown"; }
+            return (await run.stillListed(sessionId)) ? "partial" : "removed";
+          } catch {
+            return "unknown";
+          }
         })();
         job = { operationId, done };
         jobs.set(sessionId, job);
         const settled = job;
-        void done.finally(() => { if (jobs.get(sessionId) === settled) jobs.delete(sessionId); });
+        void done.finally(() => {
+          if (jobs.get(sessionId) === settled) jobs.delete(sessionId);
+        });
       }
       const signal = req.signal;
       if (!signal) return { outcome: await job.done };
       if (signal.aborted) return { outcome: "partial" };
       let onAbort: (() => void) | undefined;
-      const aborted = new Promise<SessionHistoryRemovalOutcome>(resolve => {
+      const aborted = new Promise<SessionHistoryRemovalOutcome>((resolve) => {
         onAbort = () => resolve("partial");
         signal.addEventListener("abort", onAbort, { once: true });
       });
-      try { return { outcome: await Promise.race([job.done, aborted]) }; }
-      finally { signal.removeEventListener("abort", onAbort!); }
+      try {
+        return { outcome: await Promise.race([job.done, aborted]) };
+      } finally {
+        signal.removeEventListener("abort", onAbort!);
+      }
     },
   };
 }

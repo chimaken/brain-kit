@@ -29,15 +29,15 @@ issues, not in this document.
 
 Brain-kit source was checked at `76192ea488c96569a22a8b1ac87006940d0607e2`.
 The existing provider catalog only configures Pi's upstream search extension
-(`WEB_SEARCH_PROVIDERS`, `packages/ui-sdk/src/server/web-search.ts:52-153`).
+(`WEB_SEARCH_PROVIDERS`, `packages/ui-sdk/src/server/web-search.ts:53-152`).
 It is not an Apify adapter. Existing policy has turn/session/day budgets,
 egress, outward rules and recipient restrictions, but no discovery or Actor grant
 fields (`GovernancePolicySchema`, `packages/common/src/governance-policy.ts:101-130`).
 Name-based permission admission cannot distinguish different Actors supplied to
 one execution tool (`decideToolPermission`,
-`packages/ui-sdk/src/server/permission-gate.ts:63-93`). Provider accounting is
+`packages/ui-sdk/src/server/permission-gate.ts:64-89`). Provider accounting is
 already attributed and settled on the host (`observeProvider`,
-`packages/ui-server/src/brain/turn-budgets.ts:223-237`).
+`packages/ui-server/src/brain/turn-budgets.ts:514-562`).
 
 The official [Apify MCP source](https://github.com/apify/apify-mcp-server/tree/2ba58ba29ecf050874cd2186effa375c5cf6ec60)
 was inspected at commit `2ba58ba29ecf050874cd2186effa375c5cf6ec60`.

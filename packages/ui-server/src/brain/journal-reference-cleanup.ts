@@ -15,4 +15,7 @@ WHERE turn_id = ?1 AND hash NOT IN (
 )`;
 
 /** Older or near-cap stores can finish notes without admitting receipt tables. */
-export const FINISH_REFERENCE_CLEANUP_WITHOUT_CODE = FINISH_REFERENCE_CLEANUP.replace("    SELECT pack_hash AS h FROM turn_journal_code_receipts WHERE turn_id = ?1\n    UNION ALL\n", "");
+export const FINISH_REFERENCE_CLEANUP_WITHOUT_CODE = FINISH_REFERENCE_CLEANUP.replace(
+  "    SELECT pack_hash AS h FROM turn_journal_code_receipts WHERE turn_id = ?1\n    UNION ALL\n",
+  "",
+);

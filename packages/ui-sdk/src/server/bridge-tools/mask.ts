@@ -1,12 +1,22 @@
 import { randomBytes } from "crypto";
-import { closeSync, constants, existsSync, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, realpathSync, renameSync, rmSync, writeSync } from "fs";
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fchmodSync,
+  fstatSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeSync,
+} from "fs";
 import type { Stats } from "fs";
 import { basename, dirname, extname, join, parse, relative, resolve, sep } from "path";
 
-import type {
-  ImageMaskPayload,
-  RequestImageMaskInput,
-} from "../../tool-contracts/index.js";
+import type { ImageMaskPayload, RequestImageMaskInput } from "../../tool-contracts/index.js";
 import type { BackendBridge } from "../backend.js";
 import { isWithin } from "@schlessera/brain-common/internal/safe-path";
 import { BRAIN_SCRATCH_DIR } from "@schlessera/brain-common/internal/worker-areas";
@@ -23,15 +33,12 @@ import { privateStateRefusalOf } from "../worker-private-state.js";
 export interface ImageMaskHandlerOptions {
   brainPath: string;
   maintenance?: import("../maintenance-worker.js").MaintenanceHost;
-  maskFilename(
-    submittedImagePath: string,
-    canonicalImagePath: string
-  ): string;
+  maskFilename(submittedImagePath: string, canonicalImagePath: string): string;
   reportMaskPath(
     brainPath: string,
     maskPath: string,
     absoluteMaskPath: string,
-    canonicalMaskPath: string
+    canonicalMaskPath: string,
   ): string;
 }
 
@@ -48,12 +55,10 @@ export interface ImageMaskHandlerOptions {
 export async function handleRequestImageMask(
   input: RequestImageMaskInput,
   bridge: BackendBridge,
-  options: ImageMaskHandlerOptions
+  options: ImageMaskHandlerOptions,
 ): Promise<ImageMaskPayload> {
   if (!bridge.requestMask) {
-    throw new Error(
-      "The host does not support request_image_mask in this session."
-    );
+    throw new Error("The host does not support request_image_mask in this session.");
   }
   const imageAbs = resolveInRepo(options.brainPath, input.imagePath);
   if (!imageAbs) {
@@ -65,9 +70,7 @@ export async function handleRequestImageMask(
   if (!rootReal) {
     throw new Error(`Cannot write a mask for ${input.imagePath}`);
   }
-  const canonicalImagePath = relative(rootReal, imageAbs)
-    .split(sep)
-    .join("/");
+  const canonicalImagePath = relative(rootReal, imageAbs).split(sep).join("/");
   const maskRel = options.maskFilename(input.imagePath, canonicalImagePath);
   const absoluteMaskPath = resolve(rootReal, maskRel);
   // The mask's directory is canonicalized (contained, through no link that
@@ -83,12 +86,18 @@ export async function handleRequestImageMask(
     throw new Error(`Cannot write a mask for ${input.imagePath}`);
   }
   if (bridge.applyImageMask) {
-    const result = await bridge.applyImageMask({ imagePath: input.imagePath, maskPath: maskRel, png });
+    const result = await bridge.applyImageMask({
+      imagePath: input.imagePath,
+      maskPath: maskRel,
+      png,
+    });
     if (!result.ok) throw new Error(result.message);
   } else if (maskInScratch(rootReal, maskRel, maskAbs)) {
     // Beside a draft in the scratch area: the scratch rules, then the host's
     // prune, the way the CLI's own writers prune after a write (#310).
-    await runWorkerStepsAsync(assertScratchMaskSteps(rootReal, maskRel, maskAbs, options.maintenance));
+    await runWorkerStepsAsync(
+      assertScratchMaskSteps(rootReal, maskRel, maskAbs, options.maintenance),
+    );
     await runWorkerStepsAsync(writeScratchMaskSteps(rootReal, maskAbs, png, options.maintenance));
     await bridge.pruneScratch?.([relative(rootReal, maskAbs).split(sep).join("/")]);
   } else {
@@ -99,12 +108,7 @@ export async function handleRequestImageMask(
   // Claude reports the submitted lexical path through internal symlinks; pi
   // reports from the absolute filename and the configured (possibly symlinked)
   // root. Neither rule may select the filesystem write target.
-  const maskPath = options.reportMaskPath(
-    options.brainPath,
-    maskRel,
-    absoluteMaskPath,
-    maskAbs
-  );
+  const maskPath = options.reportMaskPath(options.brainPath, maskRel, absoluteMaskPath, maskAbs);
   return {
     maskPath,
     imagePath: input.imagePath,
@@ -145,37 +149,62 @@ function isSymlink(path: string): boolean {
  * As steps, so a tool call awaits the maintenance worker instead of holding
  * the server's event loop while a loaded host starts it (#2790).
  */
-function* scratchIgnoredSteps(rootReal: string, maintenance?: import("../maintenance-worker.js").MaintenanceHost, noun: ScratchNoun = "mask"): WorkerSteps<boolean> {
+function* scratchIgnoredSteps(
+  rootReal: string,
+  maintenance?: import("../maintenance-worker.js").MaintenanceHost,
+  noun: ScratchNoun = "mask",
+): WorkerSteps<boolean> {
   requireScratchDescriptors();
   // Creating the directory is a write too: a scratch/.brain replacement must
   // not redirect even this setup step outside the held directory chain.
   const directory = openMaskDirectory(join(rootReal, SCRATCH_DIR), noun);
-  try { directory.verify(); } finally { directory.close(); }
+  try {
+    directory.verify();
+  } finally {
+    directory.close();
+  }
   // Git reads the brain's configuration and ignore files, so it answers from
   // a maintenance worker (#1648); one that cannot run refuses the mask.
   const inRepo =
     existsSync(join(rootReal, ".git")) ||
-    (yield* brainGitSteps(rootReal, ["rev-parse", "--git-dir"], { ...maintenance, tempKind: "scratch_query" })) === 0;
+    (yield* brainGitSteps(rootReal, ["rev-parse", "--git-dir"], {
+      ...maintenance,
+      tempKind: "scratch_query",
+    })) === 0;
   const query = ["check-ignore", "-q", "--no-index", "--", SCRATCH_DIR];
-  return scratchIgnoreResult({ exitCode: yield* brainGitSteps(rootReal, query, { ...maintenance, tempKind: "scratch_query", ...(!inRepo ? { emptyRepository: true } : {}) }), killed: false });
+  return scratchIgnoreResult({
+    exitCode: yield* brainGitSteps(rootReal, query, {
+      ...maintenance,
+      tempKind: "scratch_query",
+      ...(!inRepo ? { emptyRepository: true } : {}),
+    }),
+    killed: false,
+  });
 }
 
 function scratchIgnoreUnavailable(): Error {
-  return new Error("Cannot verify the .brain/scratch/ directory ignore rule: the maintenance worker is unavailable. Check the server's native storage and worker configuration, then try again.");
+  return new Error(
+    "Cannot verify the .brain/scratch/ directory ignore rule: the maintenance worker is unavailable. Check the server's native storage and worker configuration, then try again.",
+  );
 }
 
 function scratchIgnoreResult(result: { exitCode: number; killed: boolean }): boolean {
-  if (result.killed) throw new Error("Cannot verify the .brain/scratch/ directory ignore rule: the maintenance query timed out. Check the server's worker health, then try again.");
+  if (result.killed)
+    throw new Error(
+      "Cannot verify the .brain/scratch/ directory ignore rule: the maintenance query timed out. Check the server's worker health, then try again.",
+    );
   if (result.exitCode === 0) return true;
   if (result.exitCode === 1) return false;
   if (result.exitCode === 127) throw scratchIgnoreUnavailable();
-  throw new Error("Cannot verify the .brain/scratch/ directory ignore rule: the maintenance query failed. Check the server's worker health and Git configuration, then try again.");
+  throw new Error(
+    "Cannot verify the .brain/scratch/ directory ignore rule: the maintenance query failed. Check the server's worker health and Git configuration, then try again.",
+  );
 }
 
 function refuseNonignoredScratch(noun: ScratchNoun = "mask"): never {
   throw new Error(
     `${SCRATCH_DIR}/ is not gitignored as a directory, so a ${noun} written there could be committed to the brain. ` +
-      "Run `brain doctor --fix` to add it to .gitignore, then try again."
+      "Run `brain doctor --fix` to add it to .gitignore, then try again.",
   );
 }
 
@@ -185,12 +214,14 @@ function scratchDir(rootReal: string, noun: ScratchNoun = "mask"): string {
   for (const path of [dirname(dir), dir]) {
     if (isSymlink(path)) {
       throw new Error(
-        `${SCRATCH_DIR}/ is redirected by a symlink (${relative(rootReal, path)}), so no ${noun} is written there.`
+        `${SCRATCH_DIR}/ is redirected by a symlink (${relative(rootReal, path)}), so no ${noun} is written there.`,
       );
     }
   }
   if (existsSync(dir) && realpathSync(dir) !== dir) {
-    throw new Error(`${SCRATCH_DIR}/ resolves to ${realpathSync(dir)}, so no ${noun} is written there.`);
+    throw new Error(
+      `${SCRATCH_DIR}/ resolves to ${realpathSync(dir)}, so no ${noun} is written there.`,
+    );
   }
   return dir;
 }
@@ -207,16 +238,32 @@ export function maskInScratch(rootReal: string, maskRel: string, maskAbs: string
  * does not exclude. A mask asked for outside scratch, and landing outside
  * it, is not its business.
  */
-export function assertScratchMask(rootReal: string, maskRel: string, maskAbs: string, maintenance?: import("../maintenance-worker.js").MaintenanceHost): void {
+export function assertScratchMask(
+  rootReal: string,
+  maskRel: string,
+  maskAbs: string,
+  maintenance?: import("../maintenance-worker.js").MaintenanceHost,
+): void {
   runWorkerStepsSync(assertScratchMaskSteps(rootReal, maskRel, maskAbs, maintenance));
 }
 
-function* assertScratchMaskSteps(rootReal: string, maskRel: string, maskAbs: string, maintenance?: import("../maintenance-worker.js").MaintenanceHost, noun: ScratchNoun = "mask"): WorkerSteps<void> {
+function* assertScratchMaskSteps(
+  rootReal: string,
+  maskRel: string,
+  maskAbs: string,
+  maintenance?: import("../maintenance-worker.js").MaintenanceHost,
+  noun: ScratchNoun = "mask",
+): WorkerSteps<void> {
   if (!assertScratchMaskDirectory(rootReal, maskRel, maskAbs, noun)) return;
   if (!(yield* scratchIgnoredSteps(rootReal, maintenance, noun))) refuseNonignoredScratch(noun);
 }
 
-function assertScratchMaskDirectory(rootReal: string, maskRel: string, maskAbs: string, noun: ScratchNoun = "mask"): boolean {
+function assertScratchMaskDirectory(
+  rootReal: string,
+  maskRel: string,
+  maskAbs: string,
+  noun: ScratchNoun = "mask",
+): boolean {
   if (!maskInScratch(rootReal, maskRel, maskAbs)) return false;
   const dir = scratchDir(rootReal, noun);
   if (!under(dir, maskAbs)) {
@@ -232,13 +279,28 @@ function assertScratchMaskDirectory(rootReal: string, maskRel: string, maskAbs: 
 export type ScratchNoun = "mask" | "markup layer";
 
 /** Hosted queries await their own complete native input; fallback hosts retain their synchronous reader. */
-export async function assertScratchMaskAsync(rootReal: string, maskRel: string, maskAbs: string, maintenance?: import("../maintenance-worker.js").MaintenanceHost, signal?: AbortSignal, noun: ScratchNoun = "mask"): Promise<void> {
+export async function assertScratchMaskAsync(
+  rootReal: string,
+  maskRel: string,
+  maskAbs: string,
+  maintenance?: import("../maintenance-worker.js").MaintenanceHost,
+  signal?: AbortSignal,
+  noun: ScratchNoun = "mask",
+): Promise<void> {
   if (!assertScratchMaskDirectory(rootReal, maskRel, maskAbs, noun)) return;
-  if (!maintenance?.scratchIgnoreQuery) return runWorkerStepsAsync(assertScratchMaskSteps(rootReal, maskRel, maskAbs, maintenance, noun));
+  if (!maintenance?.scratchIgnoreQuery)
+    return runWorkerStepsAsync(
+      assertScratchMaskSteps(rootReal, maskRel, maskAbs, maintenance, noun),
+    );
   let result: { exitCode: number; killed: boolean };
-  try { result = await maintenance.scratchIgnoreQuery(signal); }
+  try {
+    result = await maintenance.scratchIgnoreQuery(signal);
+  }
   // A private-state refusal keeps its cause and diagnostic (#4301).
-  catch (error) { if (privateStateRefusalOf(error)) throw error; throw scratchIgnoreUnavailable(); }
+  catch (error) {
+    if (privateStateRefusalOf(error)) throw error;
+    throw scratchIgnoreUnavailable();
+  }
   signal?.throwIfAborted();
   // The directory may have changed while the native worker was running.
   assertScratchMaskDirectory(rootReal, maskRel, maskAbs, noun);
@@ -248,7 +310,9 @@ export async function assertScratchMaskAsync(rootReal: string, maskRel: string, 
 /** Scratch fallback never substitutes a path-only write on an unqualified host. */
 function requireScratchDescriptors(): void {
   if (process.platform !== "linux") {
-    throw new Error("Scratch mask fallback requires Linux descriptor paths; provide bridge.applyImageMask on another host.");
+    throw new Error(
+      "Scratch mask fallback requires Linux descriptor paths; provide bridge.applyImageMask on another host.",
+    );
   }
 }
 
@@ -259,8 +323,11 @@ function openMaskDirectory(directory: string, noun: ScratchNoun = "mask") {
   const parts = relative(root, absolute).split(sep).filter(Boolean);
   const chain: Array<{ fd: number; visible: string; dev: number; ino: number }> = [];
   const flags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
-  const changed = () => new Error(`${absolute} is no longer a directory of its own, so no ${noun} is written there.`);
-  const close = () => { for (const entry of chain.reverse()) closeSync(entry.fd); };
+  const changed = () =>
+    new Error(`${absolute} is no longer a directory of its own, so no ${noun} is written there.`);
+  const close = () => {
+    for (const entry of chain.reverse()) closeSync(entry.fd);
+  };
   try {
     let visible = root;
     let at = root;
@@ -270,10 +337,13 @@ function openMaskDirectory(directory: string, noun: ScratchNoun = "mask") {
         visible = join(visible, segment);
       }
       let fd: number;
-      try { fd = openSync(at, flags); }
-      catch (error) {
+      try {
+        fd = openSync(at, flags);
+      } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-        try { mkdirSync(at); } catch (mkdirError) {
+        try {
+          mkdirSync(at);
+        } catch (mkdirError) {
           if ((mkdirError as NodeJS.ErrnoException).code !== "EEXIST") throw mkdirError;
         }
         fd = openSync(at, flags);
@@ -281,14 +351,23 @@ function openMaskDirectory(directory: string, noun: ScratchNoun = "mask") {
       try {
         const info = fstatSync(fd);
         chain.push({ fd, visible, dev: info.dev, ino: info.ino });
-      } catch (error) { closeSync(fd); throw error; }
+      } catch (error) {
+        closeSync(fd);
+        throw error;
+      }
     }
     return {
       at: `/proc/self/fd/${chain.at(-1)!.fd}`,
       verify() {
         for (const entry of chain) {
           const current = lstatSync(entry.visible, { throwIfNoEntry: false });
-          if (!current?.isDirectory() || current.isSymbolicLink() || current.dev !== entry.dev || current.ino !== entry.ino) throw changed();
+          if (
+            !current?.isDirectory() ||
+            current.isSymbolicLink() ||
+            current.dev !== entry.dev ||
+            current.ino !== entry.ino
+          )
+            throw changed();
         }
       },
       close,
@@ -314,15 +393,21 @@ function writeAnchoredMaskFile(maskAbs: string, png: Uint8Array): void {
     temporary = true;
     directory.verify();
     const entry = lstatSync(target, { throwIfNoEntry: false });
-    if (entry?.isSymbolicLink()) throw new Error(`${maskAbs} is a symlink, so no mask is written through it.`);
-    if (entry?.isDirectory()) throw new Error(`${maskAbs} is a directory, so no mask is written there.`);
+    if (entry?.isSymbolicLink())
+      throw new Error(`${maskAbs} is a symlink, so no mask is written through it.`);
+    if (entry?.isDirectory())
+      throw new Error(`${maskAbs} is a directory, so no mask is written there.`);
     renameSync(tmp, target);
     temporary = false;
     // A swap at rename cannot redirect the syscall; still refuse a stale
     // visible destination rather than return a successful lexical mask path.
     directory.verify();
   } finally {
-    try { if (temporary) rmSync(tmp, { force: true }); } finally { directory.close(); }
+    try {
+      if (temporary) rmSync(tmp, { force: true });
+    } finally {
+      directory.close();
+    }
   }
 }
 
@@ -331,7 +416,12 @@ function writeAnchoredMaskFile(maskAbs: string, png: Uint8Array): void {
  * takes that file's exact mode first (the port of core's `writeExclusive`),
  * so a mask never becomes readable more widely than the one it replaces.
  */
-function writeMaskExclusive(tmp: string, png: Uint8Array, existing: Stats | undefined, anchored = false): void {
+function writeMaskExclusive(
+  tmp: string,
+  png: Uint8Array,
+  existing: Stats | undefined,
+  anchored = false,
+): void {
   const mode = existing?.isFile() ? existing.mode & 0o7777 : undefined;
   const fd = openSync(tmp, "wx", mode);
   try {
@@ -358,7 +448,8 @@ function writeMaskExclusive(tmp: string, png: Uint8Array, existing: Stats | unde
 export function writeMaskFile(maskAbs: string, png: Uint8Array): void {
   if (process.platform === "linux") return writeAnchoredMaskFile(maskAbs, png);
   const parts = resolve(maskAbs).split(sep);
-  if (parts.some((part, i) => part === ".brain" && parts[i + 1] === "scratch")) requireScratchDescriptors();
+  if (parts.some((part, i) => part === ".brain" && parts[i + 1] === "scratch"))
+    requireScratchDescriptors();
   // Ordinary non-scratch toolkit writes retain their existing behavior on
   // platforms without Linux descriptor paths. Hosted scratch already needs
   // Linux maintenance workers; it never uses this path-only branch.
@@ -371,15 +462,18 @@ export function writeMaskFile(maskAbs: string, png: Uint8Array): void {
       return false;
     }
   };
-  const swapped = () => new Error(`${parent} is not a directory of its own, so no mask is written there.`);
+  const swapped = () =>
+    new Error(`${parent} is not a directory of its own, so no mask is written there.`);
   if (!genuine()) throw swapped();
   const tmp = join(parent, `.${basename(maskAbs)}.${randomBytes(4).toString("hex")}.tmp`);
   writeMaskExclusive(tmp, png, lstatSync(maskAbs, { throwIfNoEntry: false }));
   try {
     if (!genuine()) throw swapped();
     const entry = lstatSync(maskAbs, { throwIfNoEntry: false });
-    if (entry?.isSymbolicLink()) throw new Error(`${maskAbs} is a symlink, so no mask is written through it.`);
-    if (entry?.isDirectory()) throw new Error(`${maskAbs} is a directory, so no mask is written there.`);
+    if (entry?.isSymbolicLink())
+      throw new Error(`${maskAbs} is a symlink, so no mask is written through it.`);
+    if (entry?.isDirectory())
+      throw new Error(`${maskAbs} is a directory, so no mask is written there.`);
     renameSync(tmp, maskAbs);
   } catch (error) {
     if (genuine()) rmSync(tmp, { force: true });
@@ -400,35 +494,46 @@ export function writeMaskFile(maskAbs: string, png: Uint8Array): void {
  * into an inode a hard link shares with a file elsewhere. A mask replaces an
  * earlier mask of the same name, as it always did.
  */
-export function writeScratchMask(rootReal: string, maskAbs: string, png: Uint8Array, maintenance?: import("../maintenance-worker.js").MaintenanceHost): void {
+export function writeScratchMask(
+  rootReal: string,
+  maskAbs: string,
+  png: Uint8Array,
+  maintenance?: import("../maintenance-worker.js").MaintenanceHost,
+): void {
   runWorkerStepsSync(writeScratchMaskSteps(rootReal, maskAbs, png, maintenance));
 }
 
-function* writeScratchMaskSteps(rootReal: string, maskAbs: string, png: Uint8Array, maintenance?: import("../maintenance-worker.js").MaintenanceHost): WorkerSteps<void> {
+function* writeScratchMaskSteps(
+  rootReal: string,
+  maskAbs: string,
+  png: Uint8Array,
+  maintenance?: import("../maintenance-worker.js").MaintenanceHost,
+): WorkerSteps<void> {
   requireScratchDescriptors();
   const dir = scratchDir(rootReal);
   if (!(yield* scratchIgnoredSteps(rootReal, maintenance))) {
-    throw new Error(`${SCRATCH_DIR}/ is not gitignored as a directory; run \`brain doctor --fix\`.`);
+    throw new Error(
+      `${SCRATCH_DIR}/ is not gitignored as a directory; run \`brain doctor --fix\`.`,
+    );
   }
   const absolute = resolve(maskAbs);
   const rel = relative(rootReal, absolute);
-  if (!under(dir, absolute)) throw new Error(`${rel} is outside ${SCRATCH_DIR}/, so no mask is written there.`);
-  if (absolute === dir) throw new Error(`${SCRATCH_DIR}/ is a directory, so no mask is written there.`);
+  if (!under(dir, absolute))
+    throw new Error(`${rel} is outside ${SCRATCH_DIR}/, so no mask is written there.`);
+  if (absolute === dir)
+    throw new Error(`${SCRATCH_DIR}/ is a directory, so no mask is written there.`);
   writeAnchoredMaskFile(absolute, png);
 }
 
 export function claudeMaskFilename(
   submittedImagePath: string,
-  _canonicalImagePath: string
+  _canonicalImagePath: string,
 ): string {
   const extension = extname(submittedImagePath);
   return `${submittedImagePath.slice(0, submittedImagePath.length - extension.length)}-mask.png`;
 }
 
-export function piMaskFilename(
-  _submittedImagePath: string,
-  canonicalImagePath: string
-): string {
+export function piMaskFilename(_submittedImagePath: string, canonicalImagePath: string): string {
   // Faithful port, quirk included: pi built the destination by compiling the
   // extension into a RegExp, so an extension carrying regex syntax does not
   // match its own filename and the extension is KEPT ("x.png+" wrote
@@ -444,18 +549,16 @@ export function claudeReportedMaskPath(
   brainPath: string,
   maskPath: string,
   _absoluteMaskPath: string,
-  _canonicalMaskPath: string
+  _canonicalMaskPath: string,
 ): string {
-  return relative(brainPath, resolve(brainPath, maskPath))
-    .split(sep)
-    .join("/");
+  return relative(brainPath, resolve(brainPath, maskPath)).split(sep).join("/");
 }
 
 export function piReportedMaskPath(
   brainPath: string,
   _maskPath: string,
   absoluteMaskPath: string,
-  _canonicalMaskPath: string
+  _canonicalMaskPath: string,
 ): string {
   // Preserve pi's pre-consolidation reporting rule exactly. BrainAccess.root
   // retains the configured path, so a symlinked repo root makes the canonical

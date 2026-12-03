@@ -456,7 +456,7 @@ its policy:
   that may admit fewer workers than the session cap. Both are validated
   (positive whole multiples of 4096 bytes, a budget of at least one allowance,
   a product that is a safe integer; `export function resolveWorkerStateLimits`,
-  `packages/ui-sdk/src/server/worker-state-limits.ts:109-139`); an invalid value
+  `packages/ui-sdk/src/server/worker-state-limits.ts:137-185`); an invalid value
   refuses the boot by name. The reservation is logical admission, not
   allocated RAM.
 - When the budget cannot take another allowance, the turn is **refused
@@ -468,7 +468,7 @@ its policy:
 **Admission.** One ledger per server process, shared by every Claude backend
 instance through a process-global slot, so recreating a backend never forgets
 a running worker (`export function createStateLedger`,
-`packages/ui-sdk/src/server/worker-state-budget.ts:63-110`). Reserve and
+`packages/ui-sdk/src/server/worker-state-budget.ts:71-142`). Reserve and
 release are synchronous; every exit path releases. The supported envelope is
 one server process per budget: a second server process on the same host has
 its own ledger, so the operator splits the host's headroom between them with
@@ -507,13 +507,13 @@ sessions.
 before the runtime starts and read it after the worker is gone, while the
 tmpfs is reachable only inside the worker. The launcher does both from the
 host (`function* launchAgentWorkerSteps`,
-`packages/ui-sdk/src/server/worker-launcher.ts:1364-1622`):
+`packages/ui-sdk/src/server/worker-launcher.ts:2553-2985`):
 
 1. It finds the sandbox's first process from the kernel's record of
    bubblewrap's only child, then opens the tmpfs root through
    `/proc/<pid>/root` and keeps that directory descriptor
    (`function openPrivateState`,
-   `packages/ui-sdk/src/server/worker-launcher.ts:1138-1162`). bubblewrap's
+   `packages/ui-sdk/src/server/worker-launcher.ts:2410-2461`). bubblewrap's
    process exists before its mounts do, so the open is accepted only once the
    path is its own mount (a device other than its parent's), a tmpfs of
    exactly the allowance, and empty; until then it would name the host's
@@ -523,7 +523,7 @@ host (`function* launchAgentWorkerSteps`,
    code: the absolute `/bin/sh` reads one line from the worker's stdin with
    its `read` builtin, which only the server writes, and then becomes the
    command; closed stdin or any other line ends the worker unstarted
-   (`const STATE_GATE`, `packages/ui-sdk/src/server/worker-launcher.ts:59`).
+   (`const STATE_GATE`, `packages/ui-sdk/src/server/worker-launcher.ts:140-144`).
    The gate runs no `PATH` lookup, so nothing in the worker's environment or
    the brain can stand in for it, and the shell reads a pipe a byte at a time,
    so the runtime's own input is untouched. The server copies the snapshot in
@@ -702,7 +702,7 @@ as fd 4 after the bootstrap's descriptor filter. bubblewrap passes it into the
 sandbox, where the trusted absolute `/bin/sh` reads one line from it, requires
 exactly `go`, closes fd 4 and only then execs the payload. EOF, a partial line
 or any other line ends the sandbox with exit 125. `release()` writes `go\n`
-(`const START_GATE`, `packages/ui-sdk/src/server/worker-launcher.ts:70`).
+(`const START_GATE`, `packages/ui-sdk/src/server/worker-launcher.ts:156-160`).
 
 **Why.** bubblewrap proceeds past `--block-fd` on EOF: its sandbox child reads
 one byte and ignores the result. That child arms `PR_SET_PDEATHSIG` only after
@@ -786,7 +786,7 @@ bubblewrap but not its sandbox child, as above.
 trusted absolute `/bin/sh` that reads one complete `go` line from stdin and
 refuses end-of-file or anything else with exit 125
 (`function identityStartGate`,
-`packages/ui-sdk/src/server/worker-launcher.ts:81`). That covers launches with
+`packages/ui-sdk/src/server/worker-launcher.ts:205-208`). That covers launches with
 and without runtime state. The server writes that line only after the
 coordinator has confirmed its release, and it holds stdin's only writer. So the
 payload starts only when both holders have authorised it. If either dies before

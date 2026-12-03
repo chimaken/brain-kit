@@ -276,7 +276,7 @@ assert nonempty geometry and every layer's cache transfer. No live service was u
 
 The SDK wrapper delegates to the concrete shared client and returns the same
 three address fields or null (`reverseGeocode`,
-`packages/ui-sdk/src/server/reverse-geocode.ts:34-61`). Configured endpoints retain
+`packages/ui-sdk/src/server/reverse-geocode.ts:34-56`). Configured endpoints retain
 their role; canonical configuration takes precedence and legacy `enabled:false`
 still prevents any request. The former comment assumed occasional single-user
 location use qualified for public Nominatim. Frequency alone cannot establish

@@ -50,13 +50,18 @@ export interface SpeechProvider {
 }
 
 /** @experimental Result of the optional saved-audio method. */
-export interface SavedAudioTranscription { text: string }
+export interface SavedAudioTranscription {
+  text: string;
+}
 
 /** @experimental A definitive provider response, or an ambiguous outcome.
  * Retry classification is derived by the host, never supplied as a boolean.
  * Use outcome_unknown if dispatch might have succeeded without a valid reply. */
 export class SpeechTranscriptionError extends Error {
-  constructor(readonly reason: TranscriptionFailureReason, readonly providerStatus?: number) {
+  constructor(
+    readonly reason: TranscriptionFailureReason,
+    readonly providerStatus?: number,
+  ) {
     super(`Saved-audio transcription failed: ${reason}`);
     this.name = "SpeechTranscriptionError";
   }

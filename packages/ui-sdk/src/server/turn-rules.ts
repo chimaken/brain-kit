@@ -29,9 +29,17 @@ export function autonomousYieldLatch(options: {
   return (key) => {
     if (yielded || options.aborted()) return;
     yielded = true;
-    try { options.onYield(key); }
-    catch { options.emit({ type: "error", code: "AUTONOMOUS_YIELD_FAILED", message: "Autonomous yield checkpoint failed." }); }
-    finally { options.abort(); }
+    try {
+      options.onYield(key);
+    } catch {
+      options.emit({
+        type: "error",
+        code: "AUTONOMOUS_YIELD_FAILED",
+        message: "Autonomous yield checkpoint failed.",
+      });
+    } finally {
+      options.abort();
+    }
   };
 }
 

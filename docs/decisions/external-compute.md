@@ -30,12 +30,12 @@ Brain-kit source was read at `a62db8f27a22fd2df744308e9b1ee12bc50f3da2`.
   path-to-recipient restrictions (`export const GovernancePolicySchema`,
   `packages/common/src/governance-policy.ts:101-130`). Turn budgets refuse
   admission once any scope is blocked, but reserve nothing in advance
-  (`async providerAdmission`, `packages/ui-server/src/brain/turn-budgets.ts:377-382`).
+  (`async providerAdmission`, `packages/ui-server/src/brain/turn-budgets.ts:850-859`).
   The Queue budget is the existing reserve-then-settle ledger
   (`export function createInboxBudget`, `packages/ui-server/src/inbox/budget.ts:149-154`).
 - Host operational state lives beside the server database and is masked from
   workers (`export interface OperationalStateLayout`,
-  `packages/ui-server/src/brain/operational-state.ts:102-106`). Core has no
+  `packages/ui-server/src/brain/operational-state.ts:157-160`). Core has no
   state directory outside the brain checkout today.
 - [apify-capability.md](apify-capability.md) is the nearest precedent: a paid
   remote executor with host-held credentials, durable dispatch intent, opaque
@@ -638,7 +638,7 @@ maintainer ruled on four more questions on 2026-11-02.
 - **Configuration as data.** The host reads `brain config check --json`'s new
   `compute` summary in a credential-free strict worker that sees only the
   policy's protected paths, once per turn, as it reads the taxonomy
-  (`readHostedComputeConfig`, `packages/ui-server/src/brain/compute-host.ts:980-992`). A
+  (`readHostedComputeConfig`, `packages/ui-server/src/brain/compute-host.ts:1463-1478`). A
   provider value is reported by id only. A job keeps the instance
   configuration it was admitted under, so its driver never reaches another
   account however the brain changes later.

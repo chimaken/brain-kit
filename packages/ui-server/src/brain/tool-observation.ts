@@ -22,8 +22,18 @@ type ToolObservation = "read" | "write" | "unproven";
  * Activity, a Git object) or ask the client, and write nothing in the brain
  * root. None of them reads the index, so no index barrier flushes before them.
  */
-const HOST_READS: ReadonlySet<string> = new Set(["brain_read_base", "query_activity", "inbox_list", "inbox_get", "show_block",
-  "ask_user", "ask_user_list", "ask_user_rank", "ask_user_form", "get_current_location"]);
+const HOST_READS: ReadonlySet<string> = new Set([
+  "brain_read_base",
+  "query_activity",
+  "inbox_list",
+  "inbox_get",
+  "show_block",
+  "ask_user",
+  "ask_user_list",
+  "ask_user_rank",
+  "ask_user_form",
+  "get_current_location",
+]);
 
 /**
  * Host bridge handlers that write, all before their result returns: the
@@ -31,12 +41,30 @@ const HOST_READS: ReadonlySet<string> = new Set(["brain_read_base", "query_activ
  * markup (#3975), policy and reference tools. Evidence for any other name, whatever the
  * backend reports, proves nothing about what the call ran.
  */
-const HOST_WRITES: ReadonlySet<string> = new Set(["brain_add", "brain_update", "brain_archive", "apply_staged_changes", "write_file", "edit_file",
-  "inbox_add", "resolve_action", "complete_share", "request_image_mask", "request_image_markup", "propose_policy_change", "reference_source", "reference_worktree"]);
+const HOST_WRITES: ReadonlySet<string> = new Set([
+  "brain_add",
+  "brain_update",
+  "brain_archive",
+  "apply_staged_changes",
+  "write_file",
+  "edit_file",
+  "inbox_add",
+  "resolve_action",
+  "complete_share",
+  "request_image_mask",
+  "request_image_markup",
+  "propose_policy_change",
+  "reference_source",
+  "reference_worktree",
+]);
 
-export function toolObservation(name: string | null, path: ToolExecutionPath | undefined): ToolObservation {
+export function toolObservation(
+  name: string | null,
+  path: ToolExecutionPath | undefined,
+): ToolObservation {
   if (name === null || path === undefined) return "unproven";
-  if (path === "host_bridge") return HOST_READS.has(name) ? "read" : HOST_WRITES.has(name) ? "write" : "unproven";
+  if (path === "host_bridge")
+    return HOST_READS.has(name) ? "read" : HOST_WRITES.has(name) ? "write" : "unproven";
   if (path === "worker_read") return name === "read_file" ? "read" : "unproven";
   return name === "write_file" || name === "edit_file" ? "write" : "unproven";
 }

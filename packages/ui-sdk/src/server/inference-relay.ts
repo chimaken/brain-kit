@@ -1,6 +1,11 @@
 import { inferenceUsageObserver } from "./inference-usage.js";
 import { chargeReceivedBytes, relayAllowance } from "./egress-accounting.js";
-import { readRelayResponse, readRelayRequestHead, RELAY_REQUEST_STRIPPED, RELAY_RESPONSE_STRIPPED } from "./relay-response.js";
+import {
+  readRelayResponse,
+  readRelayRequestHead,
+  RELAY_REQUEST_STRIPPED,
+  RELAY_RESPONSE_STRIPPED,
+} from "./relay-response.js";
 /**
  * The one network path out of a restricted (autonomous) worker (#676).
  *
@@ -18,7 +23,13 @@ import { createPrivateSocketDirectory, securePrivateSocket } from "./private-soc
 import { workerIdentityHelper } from "./worker-identity.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { captureEgressFailure, egressChargeRefusal, type InferenceTimingMark, type startEgressProxy, type EgressChargeFailure } from "./egress-proxy.js";
+import {
+  captureEgressFailure,
+  egressChargeRefusal,
+  type InferenceTimingMark,
+  type startEgressProxy,
+  type EgressChargeFailure,
+} from "./egress-proxy.js";
 import { INFERENCE_RELAY_PLACEHOLDER } from "@schlessera/brain-common/internal/provider-unavailable";
 import { observeDiagnostic } from "./startup-timing.js";
 
@@ -32,8 +43,11 @@ export const MAX_INFERENCE_REQUEST_BYTES = 32 * 1024 * 1024;
 
 /** These fixed messages also classify stored provider errors as host refusals. */
 function inferenceRefusalMessage(failure: EgressChargeFailure): string {
-  return failure.reason === "budget" ? "Inference egress limit exceeded"
-    : failure.reason === "cancelled" ? "Inference request cancelled" : "Inference network admission refused";
+  return failure.reason === "budget"
+    ? "Inference egress limit exceeded"
+    : failure.reason === "cancelled"
+      ? "Inference request cancelled"
+      : "Inference network admission refused";
 }
 
 export interface InferenceRelayOptions {
@@ -42,9 +56,12 @@ export interface InferenceRelayOptions {
   /** Exact paths below the upstream base path that carry inference. */
   routes: readonly string[];
   /** Server-held headers, resolved for each dispatch after inbound credentials are removed. */
-  credentials: Readonly<Record<string, string>> | ((signal: AbortSignal, target: URL) => Promise<Readonly<Record<string, string>>>);
+  credentials:
+    | Readonly<Record<string, string>>
+    | ((signal: AbortSignal, target: URL) => Promise<Readonly<Record<string, string>>>);
   /** Concrete turn proxy: share its destination admission, application-byte ceiling and audit. */
-  egress?: Pick<Awaited<ReturnType<typeof startEgressProxy>>, "inference"> & Partial<Pick<Awaited<ReturnType<typeof startEgressProxy>>, "remainingBytes">>;
+  egress?: Pick<Awaited<ReturnType<typeof startEgressProxy>>, "inference"> &
+    Partial<Pick<Awaited<ReturnType<typeof startEgressProxy>>, "remainingBytes">>;
   /** Called for every request, forwarded or refused. Values are never logged. */
   observe?(event: InferenceRelayEvent): void;
   /** Host receipt of an authorized route, before egress admission or reading its body. Observability only. */
@@ -84,13 +101,16 @@ export function startInferenceRelay(options: InferenceRelayOptions): InferenceRe
     throw new Error("The inference upstream must not carry credentials, a query or a fragment");
   }
   if (options.recipientOrigin !== undefined && upstream.origin !== options.recipientOrigin) {
-    throw new Error(`The inference upstream ${upstream.origin} is not the recipient this turn was admitted for (${options.recipientOrigin})`);
+    throw new Error(
+      `The inference upstream ${upstream.origin} is not the recipient this turn was admitted for (${options.recipientOrigin})`,
+    );
   }
   const base = upstream.pathname.replace(/\/+$/, "");
-  const routes = new Set(options.routes.map(route => `${base}${route}`));
+  const routes = new Set(options.routes.map((route) => `${base}${route}`));
   const validateCredentials = (credentials: Readonly<Record<string, string>>): void => {
     for (const [name, value] of Object.entries(credentials)) {
-      if (!value || /[\r\n]/.test(value) || !/^[a-z0-9-]+$/i.test(name)) throw new Error("Invalid relay credential header");
+      if (!value || /[\r\n]/.test(value) || !/^[a-z0-9-]+$/i.test(name))
+        throw new Error("Invalid relay credential header");
     }
   };
   if (typeof options.credentials !== "function") validateCredentials(options.credentials);
@@ -98,9 +118,27 @@ export function startInferenceRelay(options: InferenceRelayOptions): InferenceRe
   const separateIdentity = Boolean(workerIdentityHelper());
   const dir = createPrivateSocketDirectory(join(tmpdir(), "brain-inference-"), separateIdentity);
   const socketPath = join(dir, "relay.sock");
-  const refuse = (method: string, path: string, status: number, reason: string, denialReason?: string): Response => {
-    observeDiagnostic(() => options.observe?.({ method, path, outcome: "refused", status, reason, ...(denialReason ? { denialReason } : {}) }));
-    return Response.json({ type: "error", error: { type: "brain_inference_refused", message: reason } }, { status });
+  const refuse = (
+    method: string,
+    path: string,
+    status: number,
+    reason: string,
+    denialReason?: string,
+  ): Response => {
+    observeDiagnostic(() =>
+      options.observe?.({
+        method,
+        path,
+        outcome: "refused",
+        status,
+        reason,
+        ...(denialReason ? { denialReason } : {}),
+      }),
+    );
+    return Response.json(
+      { type: "error", error: { type: "brain_inference_refused", message: reason } },
+      { status },
+    );
   };
   let server: ReturnType<typeof Bun.serve>;
   try {
@@ -116,23 +154,58 @@ export function startInferenceRelay(options: InferenceRelayOptions): InferenceRe
       async fetch(request) {
         const url = new URL(request.url);
         const path = url.pathname;
-        if (request.method !== "POST") return refuse(request.method, path, 405, "Only inference requests are relayed");
-        if (!routes.has(path)) return refuse(request.method, path, 403, "This path is not an authorized inference route");
+        if (request.method !== "POST")
+          return refuse(request.method, path, 405, "Only inference requests are relayed");
+        if (!routes.has(path))
+          return refuse(
+            request.method,
+            path,
+            403,
+            "This path is not an authorized inference route",
+          );
         observeDiagnostic(() => options.received?.(path));
         const target = new URL(upstream.origin);
-        target.pathname = path; target.search = url.search;
+        target.pathname = path;
+        target.search = url.search;
         const operation = options.egress?.inference(request.method, target, request.signal);
         const mark = (name: InferenceTimingMark) => observeDiagnostic(() => operation?.mark(name));
-        const signal = operation ? AbortSignal.any([request.signal, operation.signal]) : request.signal;
+        const signal = operation
+          ? AbortSignal.any([request.signal, operation.signal])
+          : request.signal;
         const denied = (reason: string, status = 403): Response => {
           operation?.finish("denied", reason);
-          return refuse(request.method, path, status, reason === "max_bytes_per_turn" ? "Inference egress limit exceeded" : "Inference request refused", operation?.reason?.() ?? reason);
+          return refuse(
+            request.method,
+            path,
+            status,
+            reason === "max_bytes_per_turn"
+              ? "Inference egress limit exceeded"
+              : "Inference request refused",
+            operation?.reason?.() ?? reason,
+          );
         };
-        const allowance=relayAllowance(operation,options.egress?.remainingBytes?.bind(options.egress),MAX_INFERENCE_REQUEST_BYTES);
-        const chargeFailure=allowance.charge;
-        const receivedFailure=(count:number)=>chargeReceivedBytes(count,{charge:chargeFailure,remaining:allowance.remaining});
-        const chargeDenied = (failure: EgressChargeFailure) => { const detail = egressChargeRefusal(failure,"Inference"); return refuse(request.method,path,detail.status,inferenceRefusalMessage(failure),operation?.reason?.() ?? detail.reason); };
-        const admitFailure = async ():Promise<EgressChargeFailure|undefined> => operation && !await operation.admit() ? operation.failure() ?? {ok:false,reason:"unavailable"} : undefined;
+        const allowance = relayAllowance(
+          operation,
+          options.egress?.remainingBytes?.bind(options.egress),
+          MAX_INFERENCE_REQUEST_BYTES,
+        );
+        const chargeFailure = allowance.charge;
+        const receivedFailure = (count: number) =>
+          chargeReceivedBytes(count, { charge: chargeFailure, remaining: allowance.remaining });
+        const chargeDenied = (failure: EgressChargeFailure) => {
+          const detail = egressChargeRefusal(failure, "Inference");
+          return refuse(
+            request.method,
+            path,
+            detail.status,
+            inferenceRefusalMessage(failure),
+            operation?.reason?.() ?? detail.reason,
+          );
+        };
+        const admitFailure = async (): Promise<EgressChargeFailure | undefined> =>
+          operation && !(await operation.admit())
+            ? (operation.failure() ?? { ok: false, reason: "unavailable" })
+            : undefined;
         const waitRecording = async (): Promise<boolean> => {
           try {
             for (const pending of operation?.pendingRecording?.() ?? []) await pending;
@@ -142,102 +215,135 @@ export function startInferenceRelay(options: InferenceRelayOptions): InferenceRe
             return false;
           }
         };
-        const initialAdmissionFailure=await admitFailure();
+        const initialAdmissionFailure = await admitFailure();
         if (initialAdmissionFailure) return chargeDenied(initialAdmissionFailure);
         mark("admitMs");
-        if (!await waitRecording()) return chargeDenied(operation?.failure() ?? { ok: false, reason: "unavailable" });
+        if (!(await waitRecording()))
+          return chargeDenied(operation?.failure() ?? { ok: false, reason: "unavailable" });
         const initialDecision = operation?.charge(0);
         if (initialDecision && !initialDecision.ok) return chargeDenied(initialDecision);
-        const requestHead=readRelayRequestHead(`${request.method} ${url.pathname}${url.search} HTTP/1.1`,request.headers,{charge:chargeFailure,remaining:allowance.remaining});
-        if(requestHead.failure)return chargeDenied(requestHead.failure);
+        const requestHead = readRelayRequestHead(
+          `${request.method} ${url.pathname}${url.search} HTTP/1.1`,
+          request.headers,
+          { charge: chargeFailure, remaining: allowance.remaining },
+        );
+        if (requestHead.failure) return chargeDenied(requestHead.failure);
         const declared = Number(request.headers.get("content-length") ?? "0");
-        if (declared > MAX_INFERENCE_REQUEST_BYTES) return denied("inference_request_too_large", 413);
+        if (declared > MAX_INFERENCE_REQUEST_BYTES)
+          return denied("inference_request_too_large", 413);
         // Do not allocate an unbounded arrayBuffer before checking the ceiling.
         // Charge each received body chunk before retaining or forwarding it.
         const chunks: Uint8Array[] = [];
         let length = 0;
         const reader = request.body?.getReader();
-        const cancelBody = () => { void reader?.cancel().catch(() => {}); };
+        const cancelBody = () => {
+          void reader?.cancel().catch(() => {});
+        };
         signal.addEventListener("abort", cancelBody, { once: true });
         if (signal.aborted) cancelBody();
         try {
-          if (reader) for (;;) {
-            const next = await reader.read();
-            if (!await waitRecording()) {
-              await reader.cancel().catch(() => {});
-              return chargeDenied(operation?.failure() ?? { ok: false, reason: "unavailable" });
+          if (reader)
+            for (;;) {
+              const next = await reader.read();
+              if (!(await waitRecording())) {
+                await reader.cancel().catch(() => {});
+                return chargeDenied(operation?.failure() ?? { ok: false, reason: "unavailable" });
+              }
+              if (next.done) break;
+              length += next.value.byteLength;
+              const failure = receivedFailure(next.value.byteLength + 16);
+              if (length > MAX_INFERENCE_REQUEST_BYTES || failure) {
+                await reader.cancel().catch(() => {});
+                return failure ? chargeDenied(failure) : denied("inference_request_too_large", 413);
+              }
+              chunks.push(next.value);
             }
-            if (next.done) break;
-            length += next.value.byteLength;
-            const failure = receivedFailure(next.value.byteLength + 16);
-            if (length > MAX_INFERENCE_REQUEST_BYTES || failure) {
-              await reader.cancel().catch(() => {});
-              return failure ? chargeDenied(failure) : denied("inference_request_too_large",413);
-            }
-            chunks.push(next.value);
-          }
         } catch {
-          const cause=captureEgressFailure(signal,operation);
-          operation?.finish(cause.outcome,"request_body_failed");
-          return cause.failure?chargeDenied(cause.failure):refuse(request.method,path,cause.status,"Inference request interrupted");
-        } finally { signal.removeEventListener("abort", cancelBody); reader?.releaseLock(); }
+          const cause = captureEgressFailure(signal, operation);
+          operation?.finish(cause.outcome, "request_body_failed");
+          return cause.failure
+            ? chargeDenied(cause.failure)
+            : refuse(request.method, path, cause.status, "Inference request interrupted");
+        } finally {
+          signal.removeEventListener("abort", cancelBody);
+          reader?.releaseLock();
+        }
         mark("bodyMs");
         const body = new Uint8Array(length);
         let offset = 0;
-        for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.byteLength; }
+        for (const chunk of chunks) {
+          body.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
         const headers = new Headers();
-        for (const [name, value] of request.headers) if (!RELAY_REQUEST_STRIPPED.has(name.toLowerCase())) headers.set(name, value);
+        for (const [name, value] of request.headers)
+          if (!RELAY_REQUEST_STRIPPED.has(name.toLowerCase())) headers.set(name, value);
         let credentials: Readonly<Record<string, string>>;
         if (signal.aborted) {
-          const cause=captureEgressFailure(signal,operation);
-          operation?.finish(cause.outcome,"client_disconnected");
-          return chargeDenied(cause.failure ?? {ok:false,reason:"cancelled"});
+          const cause = captureEgressFailure(signal, operation);
+          operation?.finish(cause.outcome, "client_disconnected");
+          return chargeDenied(cause.failure ?? { ok: false, reason: "cancelled" });
         }
         try {
-          credentials = typeof options.credentials === "function" ? await options.credentials(signal, new URL(target)) : options.credentials;
+          credentials =
+            typeof options.credentials === "function"
+              ? await options.credentials(signal, new URL(target))
+              : options.credentials;
           validateCredentials(credentials);
           mark("credentialMs");
           if (signal.aborted) {
-            const cause=captureEgressFailure(signal,operation);
-            operation?.finish(cause.outcome,"client_disconnected");
-            return chargeDenied(cause.failure ?? {ok:false,reason:"cancelled"});
+            const cause = captureEgressFailure(signal, operation);
+            operation?.finish(cause.outcome, "client_disconnected");
+            return chargeDenied(cause.failure ?? { ok: false, reason: "cancelled" });
           }
           for (const [name, value] of Object.entries(credentials)) headers.set(name, value);
         } catch {
           // A resolver error may carry a provider reply, credential or host path.
-          const cause=captureEgressFailure(signal,operation);
-          operation?.finish(cause.outcome,"inference_credentials_unavailable");
-          return cause.failure?chargeDenied(cause.failure):refuse(request.method,path,cause.status,"Inference credentials unavailable");
+          const cause = captureEgressFailure(signal, operation);
+          operation?.finish(cause.outcome, "inference_credentials_unavailable");
+          return cause.failure
+            ? chargeDenied(cause.failure)
+            : refuse(request.method, path, cause.status, "Inference credentials unavailable");
         }
         // HTTP application framing before provider TLS: never describe this as
         // measured TLS ciphertext/handshake bytes. Include every observable
         // query/header byte plus a conservative runtime framing allowance.
-        if (!await waitRecording()) return chargeDenied(operation?.failure() ?? { ok: false, reason: "unavailable" });
-        const requestChargeFailure = requestHead.forward(`${request.method} ${path}${url.search} HTTP/1.1`,headers);
+        if (!(await waitRecording()))
+          return chargeDenied(operation?.failure() ?? { ok: false, reason: "unavailable" });
+        const requestChargeFailure = requestHead.forward(
+          `${request.method} ${path}${url.search} HTTP/1.1`,
+          headers,
+        );
         if (requestChargeFailure) return chargeDenied(requestChargeFailure);
         // Body/credential waits may have crossed an input-recording failure.
         // Re-enter the concrete host admission at the last dispatch boundary.
-        const finalAdmissionFailure=await admitFailure();
+        const finalAdmissionFailure = await admitFailure();
         if (finalAdmissionFailure) return chargeDenied(finalAdmissionFailure);
         const dispatchDecision = operation?.prepare();
         if (dispatchDecision && !dispatchDecision.ok) return chargeDenied(dispatchDecision);
-        if (!await waitRecording()) return chargeDenied(operation?.failure() ?? { ok: false, reason: "unavailable" });
+        if (!(await waitRecording()))
+          return chargeDenied(operation?.failure() ?? { ok: false, reason: "unavailable" });
         let response: Response;
         try {
           // Never follow a redirect: the upstream must not choose another host.
           signal.throwIfAborted();
-          let pending!:Promise<Response>;
-          const send=()=>{mark("dispatchMs");pending=fetch(target,{method:"POST",headers,body,redirect:"manual",signal});};
-          const decision=operation?operation.dispatch(send):(send(),{ok:true as const});
-          if(!decision.ok)return chargeDenied(decision);
-          response=await pending;
+          let pending!: Promise<Response>;
+          const send = () => {
+            mark("dispatchMs");
+            pending = fetch(target, { method: "POST", headers, body, redirect: "manual", signal });
+          };
+          const decision = operation ? operation.dispatch(send) : (send(), { ok: true as const });
+          if (!decision.ok) return chargeDenied(decision);
+          response = await pending;
         } catch {
-          const cause=captureEgressFailure(signal,operation);
-          operation?.finish(cause.outcome,"upstream_unreachable");
-          return cause.failure?chargeDenied(cause.failure):refuse(request.method,path,cause.status,"Inference upstream unreachable");
+          const cause = captureEgressFailure(signal, operation);
+          operation?.finish(cause.outcome, "upstream_unreachable");
+          return cause.failure
+            ? chargeDenied(cause.failure)
+            : refuse(request.method, path, cause.status, "Inference upstream unreachable");
         }
         mark("headersMs");
-        if (!await waitRecording()) {
+        if (!(await waitRecording())) {
           await response.body?.cancel().catch(() => {});
           return chargeDenied(operation?.failure() ?? { ok: false, reason: "unavailable" });
         }
@@ -245,68 +351,143 @@ export function startInferenceRelay(options: InferenceRelayOptions): InferenceRe
         const responseWaits = operation?.pendingRecording
           ? function* () {
               for (const pending of operation.pendingRecording!()) {
-                yield pending.catch((error) => { recordingLost = true; throw error; });
+                yield pending.catch((error) => {
+                  recordingLost = true;
+                  throw error;
+                });
               }
             }
           : undefined;
-        const incoming=readRelayResponse(response,{charge:chargeFailure,remaining:allowance.remaining,pendingRecording:responseWaits});
-        if(incoming.headerFailure){await incoming.cancel().catch(()=>{});return chargeDenied(incoming.headerFailure);}
+        const incoming = readRelayResponse(response, {
+          charge: chargeFailure,
+          remaining: allowance.remaining,
+          pendingRecording: responseWaits,
+        });
+        if (incoming.headerFailure) {
+          await incoming.cancel().catch(() => {});
+          return chargeDenied(incoming.headerFailure);
+        }
         if (response.status >= 300 && response.status < 400) {
           operation?.finish("failed", "upstream_redirected");
           await response.body?.cancel().catch(() => {});
-          return refuse(request.method, path, 502, "Inference upstream redirected; redirects are not followed");
+          return refuse(
+            request.method,
+            path,
+            502,
+            "Inference upstream redirected; redirects are not followed",
+          );
         }
-        observeDiagnostic(() => options.observe?.({ method: request.method, path, outcome: "forwarded", status: response.status }));
+        observeDiagnostic(() =>
+          options.observe?.({
+            method: request.method,
+            path,
+            outcome: "forwarded",
+            status: response.status,
+          }),
+        );
         const out = new Headers();
-        for (const [name, value] of response.headers) if (!RELAY_RESPONSE_STRIPPED.has(name.toLowerCase())) out.set(name, value);
+        for (const [name, value] of response.headers)
+          if (!RELAY_RESPONSE_STRIPPED.has(name.toLowerCase())) out.set(name, value);
         if (!response.body) {
-          const failure=incoming.fence();if(failure)return chargeDenied(failure);
+          const failure = incoming.fence();
+          if (failure) return chargeDenied(failure);
           operation?.finish("completed");
           return new Response(null, { status: response.status, headers: out });
         }
         const upstreamReader = incoming;
         let observeUsage: ((chunk: Uint8Array) => void) | undefined;
-        observeDiagnostic(() => { observeUsage = inferenceUsageObserver(usage => observeDiagnostic(() => operation?.observeUsage(usage))); });
+        observeDiagnostic(() => {
+          observeUsage = inferenceUsageObserver((usage) =>
+            observeDiagnostic(() => operation?.observeUsage(usage)),
+          );
+        });
         let firstReadAttempted = false;
         let released = false;
-        const release = () => { if (!released) { released = true; upstreamReader.release(); } };
+        const release = () => {
+          if (!released) {
+            released = true;
+            upstreamReader.release();
+          }
+        };
         const output = new ReadableStream<Uint8Array>({
           async pull(controller) {
-            let next:Awaited<ReturnType<typeof upstreamReader.read>>;
-            try { next=await upstreamReader.read(); if (!firstReadAttempted) { firstReadAttempted = true; mark("firstChunkMs"); } }
-            catch {
+            let next: Awaited<ReturnType<typeof upstreamReader.read>>;
+            try {
+              next = await upstreamReader.read();
+              if (!firstReadAttempted) {
+                firstReadAttempted = true;
+                mark("firstChunkMs");
+              }
+            } catch {
               if (recordingLost) {
                 operation?.finish("denied", "egress_unavailable");
                 release();
-                controller.error(new Error(inferenceRefusalMessage(operation?.failure() ?? { ok: false, reason: "unavailable" })));
+                controller.error(
+                  new Error(
+                    inferenceRefusalMessage(
+                      operation?.failure() ?? { ok: false, reason: "unavailable" },
+                    ),
+                  ),
+                );
                 return;
               }
-              const cause=captureEgressFailure(signal,operation);
-              operation?.finish(cause.outcome,"upstream_response_failed");
-              release();controller.error(new Error(cause.failure?inferenceRefusalMessage(cause.failure):"Inference response interrupted"));return;
-            }
-            if (!await waitRecording()) {
+              const cause = captureEgressFailure(signal, operation);
+              operation?.finish(cause.outcome, "upstream_response_failed");
               release();
-              controller.error(new Error(inferenceRefusalMessage(operation?.failure() ?? { ok: false, reason: "unavailable" })));
+              controller.error(
+                new Error(
+                  cause.failure
+                    ? inferenceRefusalMessage(cause.failure)
+                    : "Inference response interrupted",
+                ),
+              );
               return;
             }
-            const failure=next.deliver(()=>{
-              if(next.done){controller.close();operation?.finish("completed");release();}
-              else { controller.enqueue(next.value); observeDiagnostic(() => observeUsage?.(next.value)); }
+            if (!(await waitRecording())) {
+              release();
+              controller.error(
+                new Error(
+                  inferenceRefusalMessage(
+                    operation?.failure() ?? { ok: false, reason: "unavailable" },
+                  ),
+                ),
+              );
+              return;
+            }
+            const failure = next.deliver(() => {
+              if (next.done) {
+                controller.close();
+                operation?.finish("completed");
+                release();
+              } else {
+                controller.enqueue(next.value);
+                observeDiagnostic(() => observeUsage?.(next.value));
+              }
             });
-            if(failure){release();controller.error(new Error(inferenceRefusalMessage(failure)));}
+            if (failure) {
+              release();
+              controller.error(new Error(inferenceRefusalMessage(failure)));
+            }
           },
           async cancel() {
             operation?.finish("cancelled", "client_disconnected");
-            await upstreamReader.cancel().catch(() => {}); release();
+            await upstreamReader.cancel().catch(() => {});
+            release();
           },
         });
         return new Response(output, { status: response.status, headers: out });
       },
     });
-  } catch (error) { rmSync(dir, { recursive: true, force: true }); throw error; }
-  try { securePrivateSocket(dir, socketPath, separateIdentity); }
-  catch (error) { void server.stop(true); throw error; }
+  } catch (error) {
+    rmSync(dir, { recursive: true, force: true });
+    throw error;
+  }
+  try {
+    securePrivateSocket(dir, socketPath, separateIdentity);
+  } catch (error) {
+    void server.stop(true);
+    throw error;
+  }
   let stopped = false;
   return {
     dir,
@@ -321,4 +502,7 @@ export function startInferenceRelay(options: InferenceRelayOptions): InferenceRe
 }
 
 /** Anthropic Messages routes, the only ones a Claude or pi Anthropic turn needs. */
-export const ANTHROPIC_INFERENCE_ROUTES = Object.freeze(["/v1/messages", "/v1/messages/count_tokens"]);
+export const ANTHROPIC_INFERENCE_ROUTES = Object.freeze([
+  "/v1/messages",
+  "/v1/messages/count_tokens",
+]);

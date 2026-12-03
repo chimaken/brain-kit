@@ -5,8 +5,17 @@
  */
 import { createHash } from "node:crypto";
 import {
-  appendFileSync, closeSync, existsSync, fsyncSync, linkSync, mkdirSync,
-  openSync, readdirSync, readFileSync, unlinkSync, writeFileSync,
+  appendFileSync,
+  closeSync,
+  existsSync,
+  fsyncSync,
+  linkSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -50,7 +59,7 @@ export type TranscriptRecord = TranscriptMetaRecord | TranscriptMessageRecord;
 
 export type TranscriptDiagnostic =
   | { sessionId: string; status: "missing" }
-  | {
+  | ({
       sessionId: string;
       sourceVersion: string;
       prefixBytes: number;
@@ -58,7 +67,7 @@ export type TranscriptDiagnostic =
     } & (
       | { status: "healthy"; complete: true; failure?: never }
       | { status: "quarantined"; complete: false; failure: TranscriptFailure }
-    );
+    ));
 
 export class TranscriptCorruptionError extends Error {
   readonly code: "TRANSCRIPT_CORRUPT";
@@ -93,22 +102,30 @@ export interface RecoverableTranscriptStore extends TranscriptStore {
 
 const count = z.number().int().nonnegative();
 const failureSchema = z.looseObject({
-  line: z.number().int().positive(), byteOffset: count,
+  line: z.number().int().positive(),
+  byteOffset: count,
   position: z.enum(["final", "interior"]),
   reason: z.enum(["invalid-json", "invalid-record", "invalid-utf8", "missing-meta"]),
 });
 const recoverySchema = z.looseObject({
-  sourceSessionId: z.string().min(1), sourceVersion: z.string().regex(/^[a-f0-9]{64}$/),
-  prefixBytes: count, prefixRecords: z.number().int().positive(), failure: failureSchema,
+  sourceSessionId: z.string().min(1),
+  sourceVersion: z.string().regex(/^[a-f0-9]{64}$/),
+  prefixBytes: count,
+  prefixRecords: z.number().int().positive(),
+  failure: failureSchema,
 });
 const metaSchema = z.looseObject({
-  kind: z.literal("meta"), id: z.string().min(1), title: z.string().nullable(),
-  createdAt: z.number().finite().nonnegative(), recovery: recoverySchema.optional(),
+  kind: z.literal("meta"),
+  id: z.string().min(1),
+  title: z.string().nullable(),
+  createdAt: z.number().finite().nonnegative(),
+  recovery: recoverySchema.optional(),
 });
 // Reuse history validation but refuse normalization: a verified raw record
 // cannot retain a malformed field the wire reader would silently discard.
 const messageSchema = z.looseObject({
-  kind: z.literal("message"), ts: z.number().finite().nonnegative(),
+  kind: z.literal("message"),
+  ts: z.number().finite().nonnegative(),
   message: serverSessionHistorySchema.shape.messages.element,
   costUsd: z.number().finite().nonnegative().optional(),
 });
@@ -136,26 +153,33 @@ function inspect(sessionId: string, bytes: Buffer): Inspection {
     const next = newline < 0 ? end : end + 1;
     let reason: TranscriptFailure["reason"] | undefined;
     let text: string | undefined;
-    try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(offset, end)); }
-    catch { reason = "invalid-utf8"; }
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(offset, end));
+    } catch {
+      reason = "invalid-utf8";
+    }
     if (text?.trim()) {
       let value: unknown;
-      try { value = JSON.parse(text); }
-      catch { reason = "invalid-json"; }
+      try {
+        value = JSON.parse(text);
+      } catch {
+        reason = "invalid-json";
+      }
       if (!reason) {
-        const valid = records.length === 0
-          ? validRawRecord(metaSchema, value) && (value as TranscriptMetaRecord).id === sessionId
-          : validRawRecord(messageSchema, value);
+        const valid =
+          records.length === 0
+            ? validRawRecord(metaSchema, value) && (value as TranscriptMetaRecord).id === sessionId
+            : validRawRecord(messageSchema, value);
         if (valid) {
           if (records.length === 0) metaEnd = next;
           records.push(value as TranscriptRecord);
-        }
-        else reason = "invalid-record";
+        } else reason = "invalid-record";
       }
     }
     if (reason) {
       const position = bytes.subarray(next).some((byte) => ![9, 10, 13, 32].includes(byte))
-        ? "interior" : "final";
+        ? "interior"
+        : "final";
       failure = { line, byteOffset: offset, position, reason };
       break;
     }
@@ -166,13 +190,19 @@ function inspect(sessionId: string, bytes: Buffer): Inspection {
     failure = { line: 1, byteOffset: 0, position: "final", reason: "missing-meta" };
     offset = 0;
   }
-  return { bytes, metaEnd, diagnostic: {
-    sessionId,
-    sourceVersion: hash(bytes), prefixBytes: offset, records,
-    ...(failure
-      ? { status: "quarantined" as const, complete: false as const, failure }
-      : { status: "healthy" as const, complete: true as const }),
-  } };
+  return {
+    bytes,
+    metaEnd,
+    diagnostic: {
+      sessionId,
+      sourceVersion: hash(bytes),
+      prefixBytes: offset,
+      records,
+      ...(failure
+        ? { status: "quarantined" as const, complete: false as const, failure }
+        : { status: "healthy" as const, complete: true as const }),
+    },
+  };
 }
 
 export function createTranscriptStore(dir: string): RecoverableTranscriptStore {
@@ -184,8 +214,9 @@ export function createTranscriptStore(dir: string): RecoverableTranscriptStore {
     return join(dir, `${id}.jsonl`);
   };
   const read = (id: string): Inspection | undefined => {
-    try { return inspect(id, readFileSync(fileOf(id))); }
-    catch (error) {
+    try {
+      return inspect(id, readFileSync(fileOf(id)));
+    } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
       throw error;
     }
@@ -197,8 +228,10 @@ export function createTranscriptStore(dir: string): RecoverableTranscriptStore {
     }
     return snapshot;
   };
-  const ids = () => readdirSync(dir).filter((entry) => entry.endsWith(".jsonl"))
-    .map((entry) => entry.slice(0, -6));
+  const ids = () =>
+    readdirSync(dir)
+      .filter((entry) => entry.endsWith(".jsonl"))
+      .map((entry) => entry.slice(0, -6));
   const assertVersion = (id: string, version: string) => {
     if (read(id)?.diagnostic.sourceVersion !== version) {
       throw new TranscriptRecoveryError("SOURCE_CHANGED");
@@ -206,14 +239,21 @@ export function createTranscriptStore(dir: string): RecoverableTranscriptStore {
   };
   const syncDirectory = () => {
     const fd = openSync(dir, "r");
-    try { fsyncSync(fd); } finally { closeSync(fd); }
+    try {
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
   };
 
   return {
     create(opts = {}) {
       const id = crypto.randomUUID();
       const meta: TranscriptMetaRecord = {
-        kind: "meta", id, title: opts.title ?? null, createdAt: nextTs(),
+        kind: "meta",
+        id,
+        title: opts.title ?? null,
+        createdAt: nextTs(),
       };
       if (!validRawRecord(metaSchema, meta)) throw new Error("Invalid transcript metadata");
       writeFileSync(fileOf(id), `${JSON.stringify(meta)}\n`, { flag: "wx" });
@@ -223,7 +263,9 @@ export function createTranscriptStore(dir: string): RecoverableTranscriptStore {
       const snapshot = admitted(sessionId);
       if (!snapshot) throw new Error(`Unknown transcript session: ${sessionId}`);
       const record: TranscriptMessageRecord = {
-        kind: "message", ts: nextTs(), message,
+        kind: "message",
+        ts: nextTs(),
+        message,
         ...(opts.costUsd !== undefined ? { costUsd: opts.costUsd } : {}),
       };
       if (!validRawRecord(messageSchema, record)) throw new Error("Invalid transcript message");
@@ -240,7 +282,9 @@ export function createTranscriptStore(dir: string): RecoverableTranscriptStore {
         const messages = rest as TranscriptMessageRecord[];
         const metadata = meta as TranscriptMetaRecord;
         sessions.push({
-          id: metadata.id, title: metadata.title, createdAt: metadata.createdAt,
+          id: metadata.id,
+          title: metadata.title,
+          createdAt: metadata.createdAt,
           lastActiveAt: messages.at(-1)?.ts ?? metadata.createdAt,
           totalCostUsd: messages.reduce((sum, message) => sum + (message.costUsd ?? 0), 0),
           numTurns: messages.filter((message) => message.message.role === "user").length,
@@ -249,15 +293,22 @@ export function createTranscriptStore(dir: string): RecoverableTranscriptStore {
       return sessions.sort((a, b) => b.lastActiveAt - a.lastActiveAt);
     },
     history(sessionId) {
-      return (admitted(sessionId)?.diagnostic.records.slice(1) as TranscriptMessageRecord[] | undefined)
-        ?.map((record) => record.message) ?? [];
+      return (
+        (
+          admitted(sessionId)?.diagnostic.records.slice(1) as TranscriptMessageRecord[] | undefined
+        )?.map((record) => record.message) ?? []
+      );
     },
     diagnose(sessionId) {
       return read(sessionId)?.diagnostic ?? { sessionId, status: "missing" };
     },
     quarantined() {
-      return ids().map((id) => read(id)?.diagnostic)
-        .filter((diagnostic): diagnostic is Inspection["diagnostic"] => diagnostic?.status === "quarantined");
+      return ids()
+        .map((id) => read(id)?.diagnostic)
+        .filter(
+          (diagnostic): diagnostic is Inspection["diagnostic"] =>
+            diagnostic?.status === "quarantined",
+        );
     },
     recover(sessionId, opts) {
       const source = read(sessionId);
@@ -265,16 +316,24 @@ export function createTranscriptStore(dir: string): RecoverableTranscriptStore {
         throw new TranscriptRecoveryError("SOURCE_CHANGED");
       }
       const diagnostic = source.diagnostic;
-      if (diagnostic.status !== "quarantined" || !diagnostic.records.length || !diagnostic.failure) {
+      if (
+        diagnostic.status !== "quarantined" ||
+        !diagnostic.records.length ||
+        !diagnostic.failure
+      ) {
         throw new TranscriptRecoveryError("NOT_RECOVERABLE");
       }
       const id = `recovered-${hash(`${sessionId}:${opts.sourceVersion}`)}`;
       const originalMeta = diagnostic.records[0] as TranscriptMetaRecord;
       const meta: TranscriptMetaRecord = {
-        ...originalMeta, id, title: `Recovered: ${originalMeta.title ?? sessionId}`,
+        ...originalMeta,
+        id,
+        title: `Recovered: ${originalMeta.title ?? sessionId}`,
         recovery: {
-          sourceSessionId: sessionId, sourceVersion: opts.sourceVersion,
-          prefixBytes: diagnostic.prefixBytes, prefixRecords: diagnostic.records.length,
+          sourceSessionId: sessionId,
+          sourceVersion: opts.sourceVersion,
+          prefixBytes: diagnostic.prefixBytes,
+          prefixRecords: diagnostic.records.length,
           failure: diagnostic.failure,
         },
       };
@@ -282,13 +341,17 @@ export function createTranscriptStore(dir: string): RecoverableTranscriptStore {
       const prefix = source.bytes.subarray(0, diagnostic.prefixBytes);
       const messageBytes = prefix.subarray(source.metaEnd);
       const payload = Buffer.concat([Buffer.from(`${JSON.stringify(meta)}\n`), messageBytes]);
-      const completePayload = payload.at(-1) === 10 ? payload : Buffer.concat([payload, Buffer.from("\n")]);
+      const completePayload =
+        payload.at(-1) === 10 ? payload : Buffer.concat([payload, Buffer.from("\n")]);
       if (inspect(id, completePayload).diagnostic.status !== "healthy") {
         throw new TranscriptRecoveryError("NOT_RECOVERABLE");
       }
       const existing = () => {
         const recovered = admitted(id);
-        if (!recovered || !recovered.bytes.subarray(0, completePayload.length).equals(completePayload)) {
+        if (
+          !recovered ||
+          !recovered.bytes.subarray(0, completePayload.length).equals(completePayload)
+        ) {
           throw new TranscriptRecoveryError("RECOVERY_CONFLICT");
         }
         assertVersion(sessionId, opts.sourceVersion);
@@ -304,15 +367,17 @@ export function createTranscriptStore(dir: string): RecoverableTranscriptStore {
         writeFileSync(fd, completePayload);
         fsyncSync(fd);
         assertVersion(sessionId, opts.sourceVersion);
-        try { linkSync(staging, fileOf(id)); }
-        catch (error) {
+        try {
+          linkSync(staging, fileOf(id));
+        } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
           return existing();
         }
         // Also catch a source edit racing the publication call. The original
         // remains untouched; discard only this operation's newly linked copy.
-        try { assertVersion(sessionId, opts.sourceVersion); }
-        catch (error) {
+        try {
+          assertVersion(sessionId, opts.sourceVersion);
+        } catch (error) {
           unlinkSync(fileOf(id));
           syncDirectory();
           throw error;

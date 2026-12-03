@@ -58,7 +58,7 @@ which is the largest thing this answer changes.
 ## The question
 
 The permission bridge asks the user to approve a tool call before it runs
-(`requestToolPermission`, `packages/ui-sdk/src/server/permission-gate.ts:255-298`).
+(`requestToolPermission`, `packages/ui-sdk/src/server/permission-gate.ts:257-308`).
 In chat the user is
 looking at a card: the transcript copy in
 (`export function ToolPermissionCard`,
@@ -322,7 +322,7 @@ postures are expected to differ.
 
 **The announcement is form B, and it never reads the payload.** It is derived
 from the confirm pattern that matched, which is a closed set of six
-(`DEFAULT_CONFIRM_BASH_PATTERNS`, `confirm-patterns.ts:55-88`),
+(`DEFAULT_CONFIRM_BASH_PATTERNS`, `confirm-patterns.ts:55-86`),
 so each pattern carries the effect it has in words:
 
 | pattern | spoken as |
@@ -621,7 +621,7 @@ matters because a reader cannot otherwise tell a live hazard from a fixed one.
 
 **Closed, by #141 (`42a4d86`), which closed #124.** A turn now declares
 `StartTurnRequest.enforceAllowedTools`
-(`enforceAllowedTools?: boolean`, `packages/ui-sdk/src/server/backend.ts:684`)
+(`enforceAllowedTools?: boolean`, `packages/ui-sdk/src/server/backend.ts:976`)
 — the declaration this record asked for, by that name — and under it:
 
 - The input-rewrite hooks no longer grant. `createAgentHook` and `createRtkHook`
