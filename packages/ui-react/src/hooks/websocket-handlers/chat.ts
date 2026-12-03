@@ -24,6 +24,7 @@ type ChatFrame =
   | "tool_input_delta"
   | "tool_use_complete"
   | "tool_approval_request"
+  | "google_read_answered"
   | "tool_result"
   | "ask_user_request"
   | "ask_user_list_request"
@@ -302,6 +303,8 @@ export function runStateForFrame(msg: ServerMessage): "streaming" | "queued" | "
 }
 
 export const chatFrameHandlers = {
+  // The display-only Google answered item is rendered by #5215.
+  google_read_answered() {},
   text_delta: (msg, context) => {
     // Opening the bubble stays immediate — the first token should show a
     // message starting, and every later delta needs isStreaming to be true.

@@ -397,6 +397,7 @@ export "." (./src/index.ts)
   type ServerConversationWork
   type ServerDialogueHistory
   type ServerError
+  type ServerGoogleReadAnswered
   type ServerHandoffDraft
   type ServerHandoffReceipt
   type ServerHello
@@ -939,6 +940,11 @@ export "./client" (./src/client/index.ts)
   GOOGLE_DETAIL_ERROR_RESPONSE_SCHEMA
   GOOGLE_ERROR_CODES
   GOOGLE_ERROR_SCHEMA
+  GOOGLE_READ_ANSWERED_SCHEMA
+  GOOGLE_READ_ANSWER_SCHEMA
+  GOOGLE_READ_APPROVAL_LIMITS
+  GOOGLE_READ_APPROVAL_SCHEMA
+  GOOGLE_READ_OPERATIONS
   GOOGLE_RESULT_SCHEMAS
   GOOGLE_TOOL_CONTRACTS
   GOOGLE_TOOL_NAMES
@@ -999,6 +1005,8 @@ export "./client" (./src/client/index.ts)
   type GmailTrashInput
   type GmailWriteToolName
   type GoogleErrorCode
+  type GoogleReadAnswered
+  type GoogleReadApproval
   type GoogleToolCall
   type GoogleToolError
   type GoogleToolName
@@ -1276,6 +1284,7 @@ export "./client" (./src/client/index.ts)
   type ServerDialogueHistory
   type ServerError
   type ServerFrameHandlers
+  type ServerGoogleReadAnswered
   type ServerHandoffDraft
   type ServerHandoffReceipt
   type ServerHello
@@ -2211,6 +2220,7 @@ export "./protocol" (./src/protocol.ts)
   type ServerConversationWork
   type ServerDialogueHistory
   type ServerError
+  type ServerGoogleReadAnswered
   type ServerHandoffDraft
   type ServerHandoffReceipt
   type ServerHello
@@ -2548,6 +2558,7 @@ export "./schemas" (./src/schemas.ts)
   serverConversationWorkSchema
   serverDialogueHistorySchema
   serverErrorSchema
+  serverGoogleReadAnsweredSchema
   serverHandoffDraftSchema
   serverHandoffReceiptSchema
   serverHelloSchema
@@ -3041,6 +3052,11 @@ export "./server" (./src/server/index.ts)
   GOOGLE_DETAIL_ERROR_RESPONSE_SCHEMA
   GOOGLE_ERROR_CODES
   GOOGLE_ERROR_SCHEMA
+  GOOGLE_READ_ANSWERED_SCHEMA
+  GOOGLE_READ_ANSWER_SCHEMA
+  GOOGLE_READ_APPROVAL_LIMITS
+  GOOGLE_READ_APPROVAL_SCHEMA
+  GOOGLE_READ_OPERATIONS
   GOOGLE_RESULT_SCHEMAS
   GOOGLE_TOOL_CONTRACTS
   GOOGLE_TOOL_NAMES
@@ -3103,6 +3119,9 @@ export "./server" (./src/server/index.ts)
   type GmailTrashInput
   type GmailWriteToolName
   type GoogleErrorCode
+  type GooglePermissionRequest
+  type GoogleReadAnswered
+  type GoogleReadApproval
   type GoogleToolCall
   type GoogleToolError
   type GoogleToolName
@@ -3399,6 +3418,7 @@ export "./server" (./src/server/index.ts)
   type ServerConversationWork
   type ServerDialogueHistory
   type ServerError
+  type ServerGoogleReadAnswered
   type ServerHandoffDraft
   type ServerHandoffReceipt
   type ServerHello
@@ -3949,6 +3969,11 @@ export "./tool-contracts" (./src/tool-contracts/index.ts)
   GOOGLE_DETAIL_ERROR_RESPONSE_SCHEMA
   GOOGLE_ERROR_CODES
   GOOGLE_ERROR_SCHEMA
+  GOOGLE_READ_ANSWERED_SCHEMA
+  GOOGLE_READ_ANSWER_SCHEMA
+  GOOGLE_READ_APPROVAL_LIMITS
+  GOOGLE_READ_APPROVAL_SCHEMA
+  GOOGLE_READ_OPERATIONS
   GOOGLE_RESULT_SCHEMAS
   GOOGLE_TOOL_CONTRACTS
   GOOGLE_TOOL_NAMES
@@ -4006,6 +4031,8 @@ export "./tool-contracts" (./src/tool-contracts/index.ts)
   type GmailTrashInput
   type GmailWriteToolName
   type GoogleErrorCode
+  type GoogleReadAnswered
+  type GoogleReadApproval
   type GoogleToolCall
   type GoogleToolError
   type GoogleToolName
@@ -6983,7 +7010,7 @@ signatures (every public export and the types it is made of)
     } | {
         kind: "permission_denied";
         toolUseId: string;
-        requestKind: "tool" | "command" | "policy" | "actor";
+        requestKind: "tool" | "command" | "policy" | "actor" | "google";
         reason: string;
     } | {
         kind: "outward_classification";
@@ -7986,6 +8013,7 @@ signatures (every public export and the types it is made of)
     }
   ClientToolApproval (packages/ui-sdk/src/protocol.ts)
     export interface ClientToolApproval {
+        forSession?: boolean;
         type: "tool_approval";
         toolUseId: string;
         updatedInput?: Record<string, unknown>;
@@ -11487,6 +11515,120 @@ signatures (every public export and the types it is made of)
         message: z.ZodString;
         reason: z.ZodNullable<z.ZodString>;
     }, z.core.$strict>;
+  GOOGLE_READ_ANSWERED_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_READ_ANSWERED_SCHEMA: z.ZodObject<{
+        answeredBy: z.ZodDiscriminatedUnion<[z.ZodObject<{
+            id: z.ZodString;
+            kind: z.ZodLiteral<"grant">;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"search">;
+        }, z.core.$strict>], "kind">;
+        approval: z.ZodObject<{
+            arguments: z.ZodObject<{
+                draftId: z.ZodOptional<z.ZodString>;
+                messageFormat: z.ZodOptional<z.ZodString>;
+                messageId: z.ZodOptional<z.ZodString>;
+                pageSize: z.ZodOptional<z.ZodNumber>;
+                query: z.ZodOptional<z.ZodString>;
+                threadId: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>;
+            argumentsTruncated: z.ZodOptional<z.ZodBoolean>;
+            choices: z.ZodArray<z.ZodString>;
+            labels: z.ZodOptional<z.ZodArray<z.ZodString>>;
+            labelsTruncated: z.ZodOptional<z.ZodArray<z.ZodBoolean>>;
+            message: z.ZodOptional<z.ZodString>;
+            messageTruncated: z.ZodOptional<z.ZodBoolean>;
+            operation: z.ZodEnum<{
+                "gmail.draft.get": "gmail.draft.get";
+                "gmail.labels.list": "gmail.labels.list";
+                "gmail.message.get": "gmail.message.get";
+                "gmail.search": "gmail.search";
+                "gmail.thread.get": "gmail.thread.get";
+            }>;
+            question: z.ZodOptional<z.ZodString>;
+            questionTruncated: z.ZodOptional<z.ZodBoolean>;
+            request: z.ZodLiteral<"read">;
+            sessionGrant: z.ZodBoolean;
+            tool: z.ZodEnum<{
+                get_draft: "get_draft";
+                get_message: "get_message";
+                get_thread: "get_thread";
+                list_labels: "list_labels";
+                search_threads: "search_threads";
+            }>;
+        }, z.core.$strict>;
+        at: z.ZodNumber;
+        choice: z.ZodLiteral<"ALLOW_ONCE">;
+        id: z.ZodString;
+        operation: z.ZodEnum<{
+            "gmail.draft.get": "gmail.draft.get";
+            "gmail.labels.list": "gmail.labels.list";
+            "gmail.message.get": "gmail.message.get";
+            "gmail.search": "gmail.search";
+            "gmail.thread.get": "gmail.thread.get";
+        }>;
+        sessionId: z.ZodString;
+        tool: z.ZodEnum<{
+            get_draft: "get_draft";
+            get_message: "get_message";
+            get_thread: "get_thread";
+            list_labels: "list_labels";
+            search_threads: "search_threads";
+        }>;
+        turnId: z.ZodString;
+    }, z.core.$strict>;
+  GOOGLE_READ_ANSWER_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_READ_ANSWER_SCHEMA: z.ZodObject<{
+        choice: z.ZodString;
+    }, z.core.$strict>;
+  GOOGLE_READ_APPROVAL_LIMITS (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_READ_APPROVAL_LIMITS: Readonly<{
+        choiceChars: 128;
+        choices: 16;
+        formatChars: 64;
+        idChars: 256;
+        labelChars: 256;
+        messageChars: 4096;
+        queryChars: 2048;
+        questionChars: 512;
+    }>;
+  GOOGLE_READ_APPROVAL_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_READ_APPROVAL_SCHEMA: z.ZodObject<{
+        arguments: z.ZodObject<{
+            draftId: z.ZodOptional<z.ZodString>;
+            messageFormat: z.ZodOptional<z.ZodString>;
+            messageId: z.ZodOptional<z.ZodString>;
+            pageSize: z.ZodOptional<z.ZodNumber>;
+            query: z.ZodOptional<z.ZodString>;
+            threadId: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>;
+        argumentsTruncated: z.ZodOptional<z.ZodBoolean>;
+        choices: z.ZodArray<z.ZodString>;
+        labels: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        labelsTruncated: z.ZodOptional<z.ZodArray<z.ZodBoolean>>;
+        message: z.ZodOptional<z.ZodString>;
+        messageTruncated: z.ZodOptional<z.ZodBoolean>;
+        operation: z.ZodEnum<{
+            "gmail.draft.get": "gmail.draft.get";
+            "gmail.labels.list": "gmail.labels.list";
+            "gmail.message.get": "gmail.message.get";
+            "gmail.search": "gmail.search";
+            "gmail.thread.get": "gmail.thread.get";
+        }>;
+        question: z.ZodOptional<z.ZodString>;
+        questionTruncated: z.ZodOptional<z.ZodBoolean>;
+        request: z.ZodLiteral<"read">;
+        sessionGrant: z.ZodBoolean;
+        tool: z.ZodEnum<{
+            get_draft: "get_draft";
+            get_message: "get_message";
+            get_thread: "get_thread";
+            list_labels: "list_labels";
+            search_threads: "search_threads";
+        }>;
+    }, z.core.$strict>;
+  GOOGLE_READ_OPERATIONS (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_READ_OPERATIONS: readonly ["gmail.search", "gmail.thread.get", "gmail.message.get", "gmail.draft.get", "gmail.labels.list"];
   GOOGLE_RESULT_SCHEMAS (packages/ui-sdk/src/tool-contracts/google.ts)
     const GOOGLE_RESULT_SCHEMAS: {
         readonly brain_google_gmail_draft: z.ZodObject<{
@@ -12443,6 +12585,15 @@ signatures (every public export and the types it is made of)
     export type GmailWriteToolName = Exclude<GmailToolName, GmailReadToolName>;
   GoogleErrorCode (packages/common/src/google/catalog.ts)
     export type GoogleErrorCode = typeof GOOGLE_ERROR_CODES[number];
+  GooglePermissionRequest (packages/ui-sdk/src/server/backend.ts)
+    export type GooglePermissionRequest = Omit<PermissionRequest, "kind" | "input"> & {
+        kind: "google";
+        input: import("../tool-contracts/google.js").GoogleReadApproval;
+    };
+  GoogleReadAnswered (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GoogleReadAnswered = z.infer<typeof GOOGLE_READ_ANSWERED_SCHEMA>;
+  GoogleReadApproval (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GoogleReadApproval = z.infer<typeof GOOGLE_READ_APPROVAL_SCHEMA>;
   GoogleToolCall (packages/ui-sdk/src/tool-contracts/google.ts)
     export type GoogleToolCall = {
         tool: typeof GMAIL_TOOL_NAMES.search;
@@ -13866,11 +14017,13 @@ signatures (every public export and the types it is made of)
         behavior: "allow";
         updatedInput?: Record<string, unknown>;
         always?: boolean;
+        forSession?: boolean;
         networkScope?: import("../protocol.js").NetworkApprovalScope;
         grantedByGrant?: boolean;
     } | {
         behavior: "deny";
         message: string;
+        userDenied?: boolean;
     };
   PermissionProbe (packages/ui-sdk/src/testing/index.ts)
     export interface PermissionProbe {
@@ -13887,7 +14040,7 @@ signatures (every public export and the types it is made of)
         toolName: string;
         input: Record<string, unknown>;
         description?: string;
-        kind?: "tool" | "command" | "policy" | "actor";
+        kind?: "tool" | "command" | "policy" | "actor" | "google";
         outsideEnforcedAllowlist?: boolean;
         display?: import("../protocol.js").ApprovalDisplay;
         revision?: string;
@@ -16205,6 +16358,11 @@ signatures (every public export and the types it is made of)
     } & {
         onAny?: (frame: ConsumerServerMessage) => void;
     };
+  ServerGoogleReadAnswered (packages/ui-sdk/src/protocol.ts)
+    export interface ServerGoogleReadAnswered extends SessionScoped {
+        type: "google_read_answered";
+        answer: import("./tool-contracts/google.js").GoogleReadAnswered;
+    }
   ServerHandoffDraft (packages/ui-sdk/src/protocol.ts)
     export interface ServerHandoffDraft {
         type: "handoff_draft";
@@ -16281,7 +16439,7 @@ signatures (every public export and the types it is made of)
         instruction?: string;
     }
   ServerMessage (packages/ui-sdk/src/protocol.ts)
-    export type ServerMessage = ServerSafetyHistory | ServerSafetyUpdate | ServerSafetyUnavailable | ServerScopeDecisionReceipt | ServerHello | ServerRetryReceipt | ServerTextDelta | ServerThinkingDelta | ServerToolUseStart | ServerToolInputDelta | ServerToolUseComplete | ServerToolResult | ServerToolApprovalRequest | ServerResultMessage | ServerError | ServerStatus | ServerSessionInfo | ServerSessionHistory | ServerAskUserRequest | ServerAskUserListRequest | ServerAskUserRankRequest | ServerAskUserFormRequest | ServerAskAnswerReceipt | ServerPong | ServerLocationRequest | ServerMaskRequest | ServerMarkupRequest | ServerActivitySnapshot | ServerActivityDelta | ServerMessageBlocks | ServerMessageLinks | ServerLocalExchangeResult | ServerHandoffDraft | ServerHandoffReceipt | InboxSnapshot | InboxDelta | ServerToolResolution | ServerSessionQueue | ServerDialogueHistory | ServerConversationOpened | ServerLivePersona | ServerConversationClosed | ServerConversationEvent | ServerConversationWork | ServerConversationOutput | ServerConversationPermission | ServerTurnJournal | ServerUsage | ServerChatRetired | ServerAttachmentRead | ServerLiveSettings | ServerNetworkGrants;
+    export type ServerMessage = ServerSafetyHistory | ServerSafetyUpdate | ServerSafetyUnavailable | ServerScopeDecisionReceipt | ServerHello | ServerRetryReceipt | ServerTextDelta | ServerThinkingDelta | ServerToolUseStart | ServerToolInputDelta | ServerToolUseComplete | ServerToolResult | ServerToolApprovalRequest | ServerGoogleReadAnswered | ServerResultMessage | ServerError | ServerStatus | ServerSessionInfo | ServerSessionHistory | ServerAskUserRequest | ServerAskUserListRequest | ServerAskUserRankRequest | ServerAskUserFormRequest | ServerAskAnswerReceipt | ServerPong | ServerLocationRequest | ServerMaskRequest | ServerMarkupRequest | ServerActivitySnapshot | ServerActivityDelta | ServerMessageBlocks | ServerMessageLinks | ServerLocalExchangeResult | ServerHandoffDraft | ServerHandoffReceipt | InboxSnapshot | InboxDelta | ServerToolResolution | ServerSessionQueue | ServerDialogueHistory | ServerConversationOpened | ServerLivePersona | ServerConversationClosed | ServerConversationEvent | ServerConversationWork | ServerConversationOutput | ServerConversationPermission | ServerTurnJournal | ServerUsage | ServerChatRetired | ServerAttachmentRead | ServerLiveSettings | ServerNetworkGrants;
   ServerMessageBlocks (packages/ui-sdk/src/protocol.ts)
     export interface ServerMessageBlocks extends SessionScoped {
         type: "message_blocks";
@@ -16412,7 +16570,7 @@ signatures (every public export and the types it is made of)
         toolName: string;
         input: Record<string, unknown>;
         description?: string;
-        kind?: "tool" | "command" | "policy" | "actor";
+        kind?: "tool" | "command" | "policy" | "actor" | "google";
         rememberable?: boolean;
         display?: ApprovalDisplay;
         revision?: string;
@@ -18850,6 +19008,7 @@ signatures (every public export and the types it is made of)
             card: "card";
             voice: "voice";
         }>>;
+        forSession: z.ZodOptional<z.ZodBoolean>;
         networkScope: z.ZodOptional<z.ZodEnum<{
             once: "once";
             origin: "origin";
@@ -19252,6 +19411,7 @@ signatures (every public export and the types it is made of)
             card: "card";
             voice: "voice";
         }>>;
+        forSession: z.ZodOptional<z.ZodBoolean>;
         networkScope: z.ZodOptional<z.ZodEnum<{
             once: "once";
             origin: "origin";
@@ -26435,6 +26595,73 @@ signatures (every public export and the types it is made of)
         turnId: z.ZodOptional<z.ZodString>;
         type: z.ZodLiteral<"error">;
     }, z.core.$loose>;
+  serverGoogleReadAnsweredSchema (packages/ui-sdk/src/schemas.ts)
+    const serverGoogleReadAnsweredSchema: z.ZodObject<{
+        answer: z.ZodObject<{
+            answeredBy: z.ZodDiscriminatedUnion<[z.ZodObject<{
+                id: z.ZodString;
+                kind: z.ZodLiteral<"grant">;
+            }, z.core.$strict>, z.ZodObject<{
+                kind: z.ZodLiteral<"search">;
+            }, z.core.$strict>], "kind">;
+            approval: z.ZodObject<{
+                arguments: z.ZodObject<{
+                    draftId: z.ZodOptional<z.ZodString>;
+                    messageFormat: z.ZodOptional<z.ZodString>;
+                    messageId: z.ZodOptional<z.ZodString>;
+                    pageSize: z.ZodOptional<z.ZodNumber>;
+                    query: z.ZodOptional<z.ZodString>;
+                    threadId: z.ZodOptional<z.ZodString>;
+                }, z.core.$strict>;
+                argumentsTruncated: z.ZodOptional<z.ZodBoolean>;
+                choices: z.ZodArray<z.ZodString>;
+                labels: z.ZodOptional<z.ZodArray<z.ZodString>>;
+                labelsTruncated: z.ZodOptional<z.ZodArray<z.ZodBoolean>>;
+                message: z.ZodOptional<z.ZodString>;
+                messageTruncated: z.ZodOptional<z.ZodBoolean>;
+                operation: z.ZodEnum<{
+                    "gmail.draft.get": "gmail.draft.get";
+                    "gmail.labels.list": "gmail.labels.list";
+                    "gmail.message.get": "gmail.message.get";
+                    "gmail.search": "gmail.search";
+                    "gmail.thread.get": "gmail.thread.get";
+                }>;
+                question: z.ZodOptional<z.ZodString>;
+                questionTruncated: z.ZodOptional<z.ZodBoolean>;
+                request: z.ZodLiteral<"read">;
+                sessionGrant: z.ZodBoolean;
+                tool: z.ZodEnum<{
+                    get_draft: "get_draft";
+                    get_message: "get_message";
+                    get_thread: "get_thread";
+                    list_labels: "list_labels";
+                    search_threads: "search_threads";
+                }>;
+            }, z.core.$strict>;
+            at: z.ZodNumber;
+            choice: z.ZodLiteral<"ALLOW_ONCE">;
+            id: z.ZodString;
+            operation: z.ZodEnum<{
+                "gmail.draft.get": "gmail.draft.get";
+                "gmail.labels.list": "gmail.labels.list";
+                "gmail.message.get": "gmail.message.get";
+                "gmail.search": "gmail.search";
+                "gmail.thread.get": "gmail.thread.get";
+            }>;
+            sessionId: z.ZodString;
+            tool: z.ZodEnum<{
+                get_draft: "get_draft";
+                get_message: "get_message";
+                get_thread: "get_thread";
+                list_labels: "list_labels";
+                search_threads: "search_threads";
+            }>;
+            turnId: z.ZodString;
+        }, z.core.$strict>;
+        sessionId: z.ZodOptional<z.ZodString>;
+        turnId: z.ZodOptional<z.ZodString>;
+        type: z.ZodLiteral<"google_read_answered">;
+    }, z.core.$loose>;
   serverHandoffDraftSchema (packages/ui-sdk/src/schemas.ts)
     const serverHandoffDraftSchema: z.ZodObject<{
         costUsd: z.ZodOptional<z.ZodNumber>;
@@ -27715,6 +27942,7 @@ signatures (every public export and the types it is made of)
         kind: z.ZodOptional<z.ZodEnum<{
             actor: "actor";
             command: "command";
+            google: "google";
             policy: "policy";
             tool: "tool";
         }>>;
@@ -27747,6 +27975,71 @@ signatures (every public export and the types it is made of)
         toolUseId: z.ZodString;
         turnId: z.ZodOptional<z.ZodString>;
         type: z.ZodLiteral<"tool_approval_request">;
+    }, z.core.$loose>, z.ZodObject<{
+        answer: z.ZodObject<{
+            answeredBy: z.ZodDiscriminatedUnion<[z.ZodObject<{
+                id: z.ZodString;
+                kind: z.ZodLiteral<"grant">;
+            }, z.core.$strict>, z.ZodObject<{
+                kind: z.ZodLiteral<"search">;
+            }, z.core.$strict>], "kind">;
+            approval: z.ZodObject<{
+                arguments: z.ZodObject<{
+                    draftId: z.ZodOptional<z.ZodString>;
+                    messageFormat: z.ZodOptional<z.ZodString>;
+                    messageId: z.ZodOptional<z.ZodString>;
+                    pageSize: z.ZodOptional<z.ZodNumber>;
+                    query: z.ZodOptional<z.ZodString>;
+                    threadId: z.ZodOptional<z.ZodString>;
+                }, z.core.$strict>;
+                argumentsTruncated: z.ZodOptional<z.ZodBoolean>;
+                choices: z.ZodArray<z.ZodString>;
+                labels: z.ZodOptional<z.ZodArray<z.ZodString>>;
+                labelsTruncated: z.ZodOptional<z.ZodArray<z.ZodBoolean>>;
+                message: z.ZodOptional<z.ZodString>;
+                messageTruncated: z.ZodOptional<z.ZodBoolean>;
+                operation: z.ZodEnum<{
+                    "gmail.draft.get": "gmail.draft.get";
+                    "gmail.labels.list": "gmail.labels.list";
+                    "gmail.message.get": "gmail.message.get";
+                    "gmail.search": "gmail.search";
+                    "gmail.thread.get": "gmail.thread.get";
+                }>;
+                question: z.ZodOptional<z.ZodString>;
+                questionTruncated: z.ZodOptional<z.ZodBoolean>;
+                request: z.ZodLiteral<"read">;
+                sessionGrant: z.ZodBoolean;
+                tool: z.ZodEnum<{
+                    get_draft: "get_draft";
+                    get_message: "get_message";
+                    get_thread: "get_thread";
+                    list_labels: "list_labels";
+                    search_threads: "search_threads";
+                }>;
+            }, z.core.$strict>;
+            at: z.ZodNumber;
+            choice: z.ZodLiteral<"ALLOW_ONCE">;
+            id: z.ZodString;
+            operation: z.ZodEnum<{
+                "gmail.draft.get": "gmail.draft.get";
+                "gmail.labels.list": "gmail.labels.list";
+                "gmail.message.get": "gmail.message.get";
+                "gmail.search": "gmail.search";
+                "gmail.thread.get": "gmail.thread.get";
+            }>;
+            sessionId: z.ZodString;
+            tool: z.ZodEnum<{
+                get_draft: "get_draft";
+                get_message: "get_message";
+                get_thread: "get_thread";
+                list_labels: "list_labels";
+                search_threads: "search_threads";
+            }>;
+            turnId: z.ZodString;
+        }, z.core.$strict>;
+        sessionId: z.ZodOptional<z.ZodString>;
+        turnId: z.ZodOptional<z.ZodString>;
+        type: z.ZodLiteral<"google_read_answered">;
     }, z.core.$loose>, z.ZodObject<{
         costUsd: z.ZodOptional<z.ZodNumber>;
         durationMs: z.ZodNumber;
@@ -32632,6 +32925,7 @@ signatures (every public export and the types it is made of)
         kind: z.ZodOptional<z.ZodEnum<{
             actor: "actor";
             command: "command";
+            google: "google";
             policy: "policy";
             tool: "tool";
         }>>;

@@ -132,7 +132,7 @@ export interface TurnRecorder {
   onApprovalDecision(
     toolUseId: string,
     decision: "allow" | "always_allow" | "deny" | "expire",
-    requestKind: "tool" | "command" | "policy" | "actor",
+    requestKind: "tool" | "command" | "policy" | "actor" | "google",
     principalId?: string,
     channel?: ApprovalChannel,
     expiry?: ApprovalExpiryDetail

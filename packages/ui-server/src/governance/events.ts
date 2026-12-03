@@ -280,6 +280,9 @@ export const GOVERNANCE_EVENT_SCHEMAS = {
     outcome: z.enum(["returned", "refused"]),
     code: z.string().regex(/^[a-z_]{1,64}$/).nullable(),
     reason: z.string().max(64).nullable(),
+    approvals: z.array(z.strictObject({ tool: z.string().min(1).max(64),
+      answeredBy: z.enum(["card", "grant", "search", "none"]), choice: z.string().max(128).nullable(),
+      reason: z.string().max(64).nullable() })).max(128).optional(),
   })),
   /** A provider a worker command needed but could not reach without a key (#1666). */
   provider_unavailable: kind(1, z.strictObject({

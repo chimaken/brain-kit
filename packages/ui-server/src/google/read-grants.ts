@@ -1,0 +1,135 @@
+/** Session-only read authority. Deliberately independent of write allowances and taint. */
+import type { Database } from "bun:sqlite";
+import { z } from "zod";
+import { GOOGLE_READ_OPERATIONS, GOOGLE_READ_ANSWERED_SCHEMA, type GoogleReadAnswered } from "@schlessera/brain-ui-sdk/tool-contracts";
+import { procedureCaller, type SqliteWriter } from "../db/write-worker.js";
+import { assertLive } from "../ws/chat-lifecycle.js";
+
+export const GOOGLE_READ_GRANT_LIMITS = Object.freeze({ lifetimeMs: 24 * 60 * 60_000, requests: 100 });
+const id = z.string().min(1).max(2048);
+const contextSchema = z.strictObject({ sessionId: id, principalId: id, brainId: id, accountIdentity: id,
+  hostEpoch: id, policyHash: id, now: z.number().int().nonnegative(), authorized: z.boolean() });
+export type GoogleReadGrantContext = z.infer<typeof contextSchema>;
+type Operation = typeof GOOGLE_READ_OPERATIONS[number];
+interface GrantRow {
+  id: string; session_id: string; principal_id: string; brain_id: string; account_identity: string;
+  operation: Operation; host_epoch: string; policy_hash: string; granted_at: number; expires_at: number; answered_count: number;
+}
+const scope = (c: GoogleReadGrantContext) => [c.sessionId, c.principalId, c.brainId, c.accountIdentity] as const;
+const where = "session_id=? AND principal_id=? AND brain_id=? AND account_identity=?";
+
+function currentPrincipal(db: Database, c: GoogleReadGrantContext): boolean {
+  return c.authorized && !!db.query(`SELECT 1 FROM principals WHERE id=? AND kind IN ('owner','ambient')
+    AND revoked_at IS NULL AND expires_at>?`).get(c.principalId, c.now);
+}
+
+export const url = import.meta.url;
+export function setup(db: Database) {
+  function reconcile(c: GoogleReadGrantContext): void {
+    db.query(`DELETE FROM google_read_grants WHERE brain_id=? AND
+      (host_epoch<>? OR policy_hash<>? OR account_identity<>? OR expires_at<=?
+      OR (principal_id=? AND ?=0) OR principal_id NOT IN
+        (SELECT id FROM principals WHERE kind IN ('owner','ambient') AND revoked_at IS NULL AND expires_at>?))`)
+      .run(c.brainId, c.hostEpoch, c.policyHash, c.accountIdentity, c.now, c.principalId, +c.authorized, c.now);
+  }
+  return {
+    clearOldEpochs(epoch: string): void {
+      id.parse(epoch); db.query("DELETE FROM google_read_grants WHERE host_epoch<>?").run(epoch);
+    },
+    invalidate(brainId: string): void {
+      id.parse(brainId); db.query("DELETE FROM google_read_grants WHERE brain_id=?").run(brainId);
+    },
+    reconcile(raw: GoogleReadGrantContext): void {
+      const c = contextSchema.parse(raw); db.transaction(() => reconcile(c)).immediate();
+    },
+    grant(raw: GoogleReadGrantContext, operation: Operation, grantId: string): void {
+      const c = contextSchema.parse(raw); z.enum(GOOGLE_READ_OPERATIONS).parse(operation); id.parse(grantId);
+      db.transaction(() => {
+        reconcile(c);
+        if (!currentPrincipal(db, c)) throw new Error("Google read grant requires current owner authority");
+        assertLive(db, [["session", c.sessionId]]);
+        db.query(`INSERT INTO google_read_grants
+          (id,session_id,principal_id,brain_id,account_identity,operation,host_epoch,policy_hash,granted_at,expires_at,answered_count)
+          VALUES(?,?,?,?,?,?,?,?,?,?,0) ON CONFLICT(session_id,principal_id,brain_id,account_identity,operation)
+          DO UPDATE SET id=excluded.id,host_epoch=excluded.host_epoch,policy_hash=excluded.policy_hash,
+            granted_at=excluded.granted_at,expires_at=excluded.expires_at,answered_count=0`)
+          .run(grantId, ...scope(c), operation, c.hostEpoch, c.policyHash, c.now, c.now + GOOGLE_READ_GRANT_LIMITS.lifetimeMs);
+      }).immediate();
+    },
+    reserve(raw: GoogleReadGrantContext, operation: Operation): GrantRow | null {
+      const c = contextSchema.parse(raw); z.enum(GOOGLE_READ_OPERATIONS).parse(operation);
+      return db.transaction(() => {
+        reconcile(c);
+        if (!currentPrincipal(db, c)) return null;
+        assertLive(db, [["session", c.sessionId]]);
+        // One atomic reservation. A failed or uncertain send is never refunded.
+        return db.query<GrantRow, (string | number)[]>(`UPDATE google_read_grants SET answered_count=answered_count+1
+          WHERE ${where} AND operation=? AND host_epoch=? AND policy_hash=? AND expires_at>? AND answered_count<? RETURNING *`)
+          .get(...scope(c), operation, c.hostEpoch, c.policyHash, c.now, GOOGLE_READ_GRANT_LIMITS.requests);
+      }).immediate();
+    },
+    end(sessionId: string, principalId: string, brainId: string, grantId: string): boolean {
+      for (const value of [sessionId, principalId, brainId, grantId]) id.parse(value);
+      return db.query("DELETE FROM google_read_grants WHERE session_id=? AND principal_id=? AND brain_id=? AND id=?")
+        .run(sessionId, principalId, brainId, grantId).changes > 0;
+    },
+    discardAnswer(sessionId: string, answerId: string): void {
+      id.parse(sessionId); id.parse(answerId);
+      db.query("DELETE FROM google_read_answers WHERE session_id=? AND id=?").run(sessionId, answerId);
+    },
+    recordAnswer(raw: GoogleReadAnswered): void {
+      const answer = GOOGLE_READ_ANSWERED_SCHEMA.parse(raw);
+      assertLive(db, [["session", answer.sessionId]]);
+      db.query("INSERT INTO google_read_answers (id,session_id,turn_id,at,answer_json) VALUES(?,?,?,?,?)")
+        .run(answer.id, answer.sessionId, answer.turnId, answer.at, JSON.stringify(answer));
+    },
+  };
+}
+
+/** At most this many answered records are replayed per chat, the newest ones. */
+export const GOOGLE_READ_ANSWER_REPLAY_LIMIT = 500;
+
+export function createGoogleReadGrants(db: Database, writer?: SqliteWriter, report?: (message: string) => void) {
+  const call = procedureCaller(db, { url, setup }, undefined, writer);
+  return {
+    clearOldEpochs: (epoch: string) => call("clearOldEpochs", epoch),
+    invalidate: (brainId: string) => call("invalidate", brainId),
+    reconcile: (c: GoogleReadGrantContext) => call("reconcile", c),
+    grant: (c: GoogleReadGrantContext, operation: Operation, grantId: string) => call("grant", c, operation, grantId),
+    reserve: (c: GoogleReadGrantContext, operation: Operation) => call("reserve", c, operation),
+    end: (sessionId: string, principalId: string, brainId: string, grantId: string) => call("end", sessionId, principalId, brainId, grantId),
+    discardAnswer: (sessionId: string, answerId: string) => call("discardAnswer", sessionId, answerId),
+    recordAnswer: (answer: GoogleReadAnswered) => call("recordAnswer", answer),
+    list(raw: GoogleReadGrantContext) {
+      const c = contextSchema.parse(raw);
+      if (!currentPrincipal(db, c)) return [];
+      assertLive(db, [["session", c.sessionId]]);
+      return db.query<GrantRow, (string | number)[]>(`SELECT * FROM google_read_grants WHERE ${where}
+        AND host_epoch=? AND policy_hash=? AND expires_at>? AND answered_count<? ORDER BY granted_at,id`)
+        .all(...scope(c), c.hostEpoch, c.policyHash, c.now, GOOGLE_READ_GRANT_LIMITS.requests)
+        .map(row => ({ id: row.id, operation: row.operation, grantedAt: row.granted_at, expiresAt: row.expires_at,
+          answeredCount: row.answered_count, limit: GOOGLE_READ_GRANT_LIMITS.requests }));
+    },
+    /**
+     * The chat's newest answered records, oldest first. They are display data only, so a
+     * record that no longer parses is skipped and reported rather than failing the chat.
+     */
+    answers(sessionId: string): GoogleReadAnswered[] {
+      id.parse(sessionId); assertLive(db, [["session", sessionId]]);
+      const rows = db.query<{ id: string; answer_json: string }, [string, number]>(
+        "SELECT id, answer_json FROM google_read_answers WHERE session_id=? ORDER BY at DESC, id DESC LIMIT ?")
+        .all(sessionId, GOOGLE_READ_ANSWER_REPLAY_LIMIT).reverse();
+      const answers: GoogleReadAnswered[] = [];
+      let skipped = 0;
+      for (const row of rows) {
+        let parsed: ReturnType<typeof GOOGLE_READ_ANSWERED_SCHEMA.safeParse> | undefined;
+        try { parsed = GOOGLE_READ_ANSWERED_SCHEMA.safeParse(JSON.parse(row.answer_json)); } catch { parsed = undefined; }
+        if (parsed?.success && parsed.data.id === row.id && parsed.data.sessionId === sessionId) answers.push(parsed.data);
+        else skipped++;
+      }
+      if (skipped) try { report?.(`${skipped} unreadable Google read answer record(s) skipped for a chat`); } catch { /* Dropped. */ }
+      return answers;
+    },
+  };
+}
+export type GoogleReadGrants = ReturnType<typeof createGoogleReadGrants>;

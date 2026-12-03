@@ -1,3 +1,4 @@
+import { GOOGLE_READ_APPROVAL_SCHEMA, GOOGLE_READ_ANSWERED_SCHEMA } from "./tool-contracts/google.js";
 export { safetyFutureStatusSchema, safetyFuturePrepareSchema, safetyFutureCommitSchema, safetyFuturePreparedSchema, safetyFutureResultSchema } from "./safety.js";
 export { safetyProjectionSchema, safetyReviewBodySchema, safetyReviewReceiptSchema, safetyReviewResponseSchema, safetySessionKeySchema, safetyPageSchema, safetyUpdateSchema, safetyCapabilitiesSchema } from "./safety.js";
 import { clientSafetyReadSchema, clientSafetySubscribeSchema, clientSafetyUnsubscribeSchema, serverSafetyHistorySchema, serverSafetyUpdateSchema, serverSafetyUnavailableSchema, safetyCapabilitiesSchema } from "./safety.js";
@@ -113,6 +114,7 @@ import type {
   ServerTextDelta,
   ServerThinkingDelta,
   ServerToolApprovalRequest,
+  ServerGoogleReadAnswered,
   ApprovalDisplay,
   ServerToolInputDelta,
   ServerToolResult,
@@ -515,6 +517,7 @@ export const clientToolApprovalSchema = z.looseObject({
     )
     .optional(),
   always: z.boolean().optional(),
+  forSession: z.boolean().optional(),
   channel: approvalChannelSchema.optional(),
   turnId: id.optional(),
   revision: id.optional(),
@@ -1465,14 +1468,19 @@ export const serverToolApprovalRequestSchema = z.looseObject({
   toolName: z.string(),
   input: z.record(z.string(), z.unknown()),
   description: z.string().optional(),
-  kind: z.enum(["tool", "command", "policy", "actor"]).optional(),
+  kind: z.enum(["tool", "command", "policy", "actor", "google"]).optional(),
   rememberable: z.boolean().optional(),
   display: approvalDisplaySchema.optional().catch(undefined),
   revision: z.string().max(MAX_ID_CHARS).optional().catch(undefined),
   origin: z.string().max(512).optional().catch(undefined),
   network: networkApprovalOfferSchema.optional().catch(undefined),
   ...sessionScoped,
-}) satisfies z.ZodType<ServerToolApprovalRequest>;
+}).refine(value => value.kind !== "google" || GOOGLE_READ_APPROVAL_SCHEMA.safeParse(value.input).success,
+  "Invalid Google approval payload") satisfies z.ZodType<ServerToolApprovalRequest>;
+
+export const serverGoogleReadAnsweredSchema = z.looseObject({
+  type: z.literal("google_read_answered"), answer: GOOGLE_READ_ANSWERED_SCHEMA, ...sessionScoped,
+}) satisfies z.ZodType<ServerGoogleReadAnswered>;
 
 const modelUsageSchema = z.looseObject({
   inputTokens: z.number().optional(),
@@ -2307,6 +2315,7 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
   serverToolUseCompleteSchema,
   serverToolResultSchema,
   serverToolApprovalRequestSchema,
+  serverGoogleReadAnsweredSchema,
   serverResultSchema,
   serverErrorSchema,
   serverStatusSchema,

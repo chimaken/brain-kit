@@ -116,8 +116,8 @@ export interface BackendCapabilities {
 }
 
 export type PermissionDecision =
-  | { behavior: "allow"; updatedInput?: Record<string, unknown>; always?: boolean; networkScope?: import("../protocol.js").NetworkApprovalScope; grantedByGrant?: boolean }
-  | { behavior: "deny"; message: string };
+  | { behavior: "allow"; updatedInput?: Record<string, unknown>; always?: boolean; forSession?: boolean; networkScope?: import("../protocol.js").NetworkApprovalScope; grantedByGrant?: boolean }
+  | { behavior: "deny"; message: string; userDenied?: boolean };
 
 /** @internal Host-only live update / expiry / grant-commit controller for Network taint cards (#4966, #3595). */
 export interface NetworkCardController {
@@ -165,7 +165,7 @@ export interface PermissionRequest {
    * set and may offer "always allow". "command" — a destructive-pattern
    * confirmation for an otherwise auto-allowed tool; never remembered.
    */
-  kind?: "tool" | "command" | "policy" | "actor";
+  kind?: "tool" | "command" | "policy" | "actor" | "google";
   /**
    * This turn declared `enforceAllowedTools` and the tool is NOT on its
    * allowlist. The host must decide the request on its own merits: it may
@@ -593,7 +593,7 @@ export type BackendActivityEvent =
       /** The tool call the refusal belongs to. */
       toolUseId: string;
       /** The request that would have been raised, had anyone been able to answer it. */
-      requestKind: "tool" | "command" | "policy" | "actor";
+      requestKind: "tool" | "command" | "policy" | "actor" | "google";
       /** Why, in the words the model was given. */
       reason: string;
     }
@@ -1147,3 +1147,8 @@ export function assertTurnPosture(
     );
   }
 }
+
+/** Host construction type for a Google read card; mail writes may extend the payload later. */
+export type GooglePermissionRequest = Omit<PermissionRequest, "kind" | "input"> & {
+  kind: "google"; input: import("../tool-contracts/google.js").GoogleReadApproval;
+};

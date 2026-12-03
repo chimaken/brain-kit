@@ -5,7 +5,7 @@ import { providerTools, body, bytes, captureOffline, canonicalMessageContent, ne
 import { TOOL_SCENARIOS } from "../../../tests/fixtures/provider-history-scenarios.js";
 
 /** This backend's own plain-history scenarios; the host-tool ones are shared with the other backend. */
-const PLAIN_SCENARIOS = ["control", "repository", "facts", "posture", "promotion", "title", "datatree", "safety", "budget", "retained"];
+const PLAIN_SCENARIOS = ["control", "repository", "facts", "posture", "promotion", "title", "datatree", "safety", "budget", "retained", "retained_read"];
 
 let captures: Captures;
 beforeAll(async () => { captures = await captureOffline(join(import.meta.dir, "fixtures/provider-history-probe.ts"), { isolateManagedSettings: true }); }, 180_000);
@@ -63,6 +63,8 @@ test("Claude lists the host Gmail tools on every request and the fixed system na
   for (const name of ["control", "repository", "promotion", "datatree"]) for (const exchange of main(captures[name]!)) {
     const text = JSON.stringify(system(exchange));
     expect(text, `GMAIL_TOOLS_NOTE_IN_SYSTEM ${name}`).toContain("Gmail goes through the host tools.");
+    expect(text, "GOOGLE_NEW_BRIEF_READ_APPROVAL").toContain("A read may wait for the owner's approval.");
+    expect(text, "GOOGLE_NEW_BRIEF_DENIAL").toContain("approval_denied");
     expect(text, `GMAIL_TOOLS_NOTE_NAMES ${name}`).toContain("`mcp__brain-ui__brain_google_gmail_search`");
   }
 });
@@ -305,4 +307,19 @@ test("the guard's string equivalence is one non-empty text block with the same t
     ["extra field", { role: "system", content: [{ type: "text", text: "Ithaca", citations: [] }] }]] as const)
     expect(() => history(...pair(resent)), `STRICT_${label}`).toThrow("messages turn 0 -> 0");  // Text blocks are never empty, so an empty string has no block form.
   expect(canonicalMessageContent([{ role: "system", content: "" }]), "EMPTY_STRING_STAYS_AS_SENT").toEqual([{ role: "system", content: "" }]);
+});
+
+
+test("google session retained before read approvals keeps its earlier append byte-identical", () => {
+  const capture = captures.retained_read!;
+  identicalSystemPromptOptions(capture.appends, "GOOGLE_RETAINED_READ_OPTION");
+  for (const [a, b] of pairs(capture)) {
+    identical(body(a).tools, body(b).tools, "GOOGLE_RETAINED_READ_TOOLS");
+    identical(system(a), system(b), "GOOGLE_RETAINED_READ_SYSTEM");
+    history(a, b);
+  }
+  for (const exchange of main(capture)) {
+    expect(JSON.stringify(system(exchange)), "GOOGLE_RETAINED_READ_OLD_TEXT").toContain("`gog`, `curl` and WebFetch cannot act as the user on Google.");
+    expect(JSON.stringify(system(exchange)), "GOOGLE_RETAINED_READ_NO_NEW_TEXT").not.toContain("A read may wait for the owner's approval.");
+  }
 });

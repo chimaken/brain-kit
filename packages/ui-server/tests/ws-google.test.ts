@@ -1,3 +1,6 @@
+import { prompt, type Step } from "../../common/tests/support/google-mcp.js";
+import type { ClientMessage, ServerMessage } from "@schlessera/brain-ui-sdk/protocol";
+import { ithacaMail } from "./fixtures/google-host-fixture.js";
 /**
  * The server's own Gmail tools wiring (#4207; plan docs/plans/google-workspace.md
  * §6, §11 "End to end"): createApp builds the host Gmail tools over the host's
@@ -59,13 +62,14 @@ function googleHome(): string {
 }
 
 async function hostedTurn(backendId: "pi" | "claude", script: (call: Call, bridge: BackendBridge) => Promise<void>,
-  options: { policy?: string; principal?: "owner" | "agent"; exposure?: { visible: string; hidden: string };
-    inspect?: (app: Awaited<ReturnType<typeof createApp>>) => void | Promise<void>; prepare?: (app: Awaited<ReturnType<typeof createApp>>) => void } = {}) {
+  options: { scenario?: Record<string, Step | Step[]>; answer?: (frame: ServerMessage) => ClientMessage | undefined;
+    policy?: string; principal?: "owner" | "agent"; exposure?: { visible: string; hidden: string };
+    inspect?: (app: Awaited<ReturnType<typeof createApp>>, reload: () => Promise<void>, frames: string[]) => void | Promise<void>; prepare?: (app: Awaited<ReturnType<typeof createApp>>) => void } = {}) {
   const root = await mkdtemp(), brain = resolve(root, "brain");
   await createFixtureBrain(ROOT, brain);
   await mkdir(resolve(brain, "context/policies"), { recursive: true });
   await writeFile(resolve(brain, "context/policies/governance.md"), `---\nschema_version: 1\n${options.policy ?? ithacaPolicy()}\n---\nIthaca's Gmail rules.\n`);
-  const fake = createIthacaMcp();
+  const fake = createIthacaMcp(options.scenario);
   cleanups.push(() => fake.stop());
   const names = ["BRAIN_UI_GOOGLE_HOME", "BRAIN_UI_GOOGLE_TOKEN_KEY"] as const;
   const previous = Object.fromEntries(names.map(name => [name, process.env[name]]));
@@ -109,12 +113,20 @@ async function hostedTurn(backendId: "pi" | "claude", script: (call: Call, bridg
     const owner = createPrincipal(app.db, { authMethod: "password", label: "Odysseus Gmail", ttlSeconds: 60 });
     const principal = options.principal === "agent"
       ? createPrincipal(app.db, { authMethod: "delegated", label: "Eurylochus agent", ttlSeconds: 60, createdBy: owner.id }) : owner;
-    const handlers = createWsHandlers(app.wsHost, principal), ws = { send: (text: string) => { sent.push(text); }, close() {}, readyState: 1 } as WSContext;
+    const handlers = createWsHandlers(app.wsHost, principal), ws = { send: (text: string) => {
+      sent.push(text);
+      const answer = options.answer?.(JSON.parse(text) as ServerMessage);
+      if (answer) queueMicrotask(() => { void handlers.onMessage({ data: JSON.stringify(answer) } as MessageEvent, ws); });
+    }, close() {}, readyState: 1 } as WSContext;
     await handlers.onOpen(undefined as never, ws);
     handlers.onMessage({ data: JSON.stringify({ type: "chat_message", text: "Find what Penelope wrote about the suitors", requestId: "gmail-request" }) } as MessageEvent, ws);
     await until(() => finished && !app.isTurnActive(), () => sent, 45_000);
     if (scriptError) throw scriptError;
-    await options.inspect?.(app);
+    await options.inspect?.(app, async () => {
+      const before = sent.length;
+      await handlers.onMessage({ data: JSON.stringify({ type: "session_resume", sessionId: SESSION }) } as MessageEvent, ws);
+      await until(() => sent.slice(before).some(text => { const frame = JSON.parse(text); return frame.type === "error" || (frame.type === "status" && frame.detail === "Session loaded"); }), () => sent.slice(before));
+    }, sent);
     const taint = queryGovernanceEvents(app.db, { kinds: ["taint"], limit: 20 }).sort((a, b) => a.id - b.id);
     const audit = queryGovernanceEvents(app.db, { kinds: ["google_call"], limit: 20 }).sort((a, b) => a.id - b.id);
     return { fake, sent, taint, audit, mcp: () => fake.calls };
@@ -235,4 +247,45 @@ for (const backendId of ["pi", "claude"] as const) test(`a ${backendId} hidden-l
     error: { code: "not_found", reason: null, message: "No such Gmail thread, message or draft was found." } });
   expect(results[1], "GMAIL_APP_HIDDEN_READS_AS_A_MISS").toEqual(results[2]);
   expect(outcome.taint, "GMAIL_APP_HIDDEN_NOTHING_TAINTED").toEqual([]);
+}, 60_000);
+
+
+for (const backendId of ["pi", "claude"] as const) test(`google ${backendId} read approval is a host card, a session grant answers once and reload replays the display event`, async () => {
+  const results: Result[] = [];
+  const mail = ithacaMail()[`get_thread ${HALL}`]!;
+  let replayed: ServerMessage[] = [];
+  const outcome = await hostedTurn(backendId, async call => {
+    results.push(await call("brain_google_gmail_read", { target: "thread", id: HALL, view: "structured" }));
+    results.push(await call("brain_google_gmail_read", { target: "thread", id: HALL, view: "structured" }));
+  }, {
+    scenario: { [`get_thread ${HALL}`]: [{ result: prompt() }, mail, { result: prompt() }, mail] },
+    answer: frame => frame.type === "tool_approval_request" ? { type: "tool_approval", toolUseId: frame.toolUseId, turnId: frame.turnId,
+      updatedInput: { choice: "ALLOW_ONCE" }, forSession: true, channel: "card" } : undefined,
+    inspect: async (app, reload, frames) => {
+      expect(app.db.query("SELECT answered_count FROM google_read_grants").all(), "GOOGLE_WS_GRANT_COUNT").toEqual([{ answered_count: 1 }]);
+      expect(frames.map(text => JSON.parse(text)).filter(frame => frame.type === "google_read_answered"), "GOOGLE_WS_LIVE_EXACTLY_ONCE").toHaveLength(1);
+      const before = frames.length; await reload(); replayed = frames.slice(before).map(text => JSON.parse(text));
+      expect(app.wsHost.googleReadGrants!.answers(SESSION), "GOOGLE_WS_PERSISTED_ANSWER").toHaveLength(1);
+    },
+  });
+  expect(results.map(x => x.ok), "GOOGLE_WS_READS").toEqual([true, true]);
+  expect(JSON.stringify(results), "GOOGLE_WS_DIALOG_NOT_MODEL").not.toContain("Penelope waits at the loom");
+  const cards = outcome.sent.map(text => JSON.parse(text) as ServerMessage).filter(frame => frame.type === "tool_approval_request");
+  expect(cards, "GOOGLE_WS_ONE_CARD").toHaveLength(1);
+  expect(cards[0], "GOOGLE_WS_CARD_NAMES").toMatchObject({ kind: "google", rememberable: false,
+    toolName: backendId === "claude" ? "mcp__brain-ui__brain_google_gmail_read" : "brain_google_gmail_read",
+    input: { request: "read", message: "Penelope waits at the loom", sessionGrant: true } });
+  expect(replayed.filter(frame => frame.type === "google_read_answered"), "GOOGLE_WS_REPLAY").toHaveLength(1);
+  expect(JSON.stringify(outcome.audit), "GOOGLE_WS_AUDIT_NO_DIALOG").not.toContain("Penelope waits at the loom");
+}, 60_000);
+
+test("google WebSocket denial sends DENY_ONCE and returns approval_denied", async () => {
+  const results: Result[] = [];
+  const outcome = await hostedTurn("pi", async call => { results.push(await call("brain_google_gmail_read", { target: "thread", id: HALL, view: "structured" })); }, {
+    scenario: { [`get_thread ${HALL}`]: [{ result: prompt() }, ithacaMail()[`get_thread ${HALL}`]!] },
+    answer: frame => frame.type === "tool_approval_request" ? { type: "tool_denial", toolUseId: frame.toolUseId, turnId: frame.turnId, message: "Keep weaving" } : undefined,
+  });
+  expect(results, "GOOGLE_WS_DENIAL").toEqual([expect.objectContaining({ ok: false, error: expect.objectContaining({ code: "approval_denied" }) })]);
+  expect(outcome.fake.requests.filter(r => r.params.inputResponses).map(r => r.params.inputResponses), "GOOGLE_WS_DENY_SENT")
+    .toEqual([{ approval_choice: { action: "accept", content: { approval_choice: "DENY_ONCE" } } }]);
 }, 60_000);

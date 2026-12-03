@@ -1,3 +1,5 @@
+import { GOOGLE_READ_APPROVAL_SCHEMA, GOOGLE_READ_ANSWER_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
+import type { PendingApproval } from "../turns.js";
 import { approvalRequestFrame, withTurnScope } from "../frames.js";
 import { turnIdMatches, type ClientMessageHandler, type HandlerContext } from "./context.js";
 
@@ -67,6 +69,11 @@ function isStaleOrArmingReply(pending: { request: { revision?: string }; revisio
   return pending.revisionUpdatedAt !== undefined && Date.now() - pending.revisionUpdatedAt < REVISIONLESS_ARMING_WINDOW_MS;
 }
 
+/** Only a currently authorized owner can answer a Google card, including a denial. */
+function mayAnswer(ctx: HandlerContext, pending: PendingApproval): boolean {
+  return pending.request.kind !== "google" || ctx.host.googleOwner?.(ctx.connection.principal) === true;
+}
+
 export const handleToolApproval: ClientMessageHandler<"tool_approval"> = async (ctx, msg) => {
   const { host, connection, requireEcho } = ctx;
   const { coordinator } = host;
@@ -74,6 +81,20 @@ export const handleToolApproval: ClientMessageHandler<"tool_approval"> = async (
   if (!pending || !turnIdMatches(pending, msg.turnId, requireEcho)) {
     replyResolution(ctx, msg.toolUseId, msg.turnId);
     return;
+  }
+  if (!mayAnswer(ctx, pending)) {
+    replyResolution(ctx, msg.toolUseId, msg.turnId);
+    return;
+  }
+  if (pending.request.kind === "google") {
+    const card = GOOGLE_READ_APPROVAL_SCHEMA.safeParse(pending.request.input);
+    const answer = GOOGLE_READ_ANSWER_SCHEMA.safeParse(msg.updatedInput);
+    if (!card.success || !answer.success || !card.data.choices.includes(answer.data.choice)
+      || (msg.forSession && (answer.data.choice !== "ALLOW_ONCE" || !card.data.sessionGrant))) {
+      replyResolution(ctx, msg.toolUseId, msg.turnId);
+      redeliverCard(ctx, pending);
+      return;
+    }
   }
   // Voice may deny; it may never grant (docs/decisions/voice-permission.md).
   if (msg.channel === "voice") {
@@ -149,7 +170,7 @@ export const handleToolApproval: ClientMessageHandler<"tool_approval"> = async (
   const store = host.toolPermissions;
   const remembers =
     store !== null &&
-    pending.request.kind !== "actor" && pending.request.kind !== "command" && pending.request.kind !== "policy" &&
+    pending.request.kind !== "google" && pending.request.kind !== "actor" && pending.request.kind !== "command" && pending.request.kind !== "policy" &&
     !pending.request.outsideEnforcedAllowlist;
   const actorAlways = pending.request.kind === "actor" && !pending.request.outsideEnforcedAllowlist && msg.always === true;
   if (msg.always && remembers) {
@@ -162,7 +183,7 @@ export const handleToolApproval: ClientMessageHandler<"tool_approval"> = async (
         "grant_storage_failed", p => p === claimed);
       return;
     }
-  } else if (msg.always && !actorAlways) {
+  } else if (msg.always && !actorAlways && pending.request.kind !== "google") {
     host.log.emit({
       severityText: "INFO",
       body: "always-allow not remembered",
@@ -181,7 +202,9 @@ export const handleToolApproval: ClientMessageHandler<"tool_approval"> = async (
   coordinator.settleApproval(
     msg.toolUseId,
     pending,
-    msg.updatedInput
+    pending.request.kind === "google"
+      ? { behavior: "allow", updatedInput: msg.updatedInput, ...(msg.always !== undefined ? { always: msg.always } : {}), ...(msg.forSession !== undefined ? { forSession: msg.forSession } : {}) }
+      : msg.updatedInput
       ? { behavior: "allow", updatedInput: msg.updatedInput }
       : { behavior: "allow", ...(actorAlways ? { always: true } : {}) },
     {
@@ -195,13 +218,17 @@ export const handleToolApproval: ClientMessageHandler<"tool_approval"> = async (
 export const handleToolDenial: ClientMessageHandler<"tool_denial"> = (ctx, msg) => {
   const { host, connection, requireEcho } = ctx;
   const waiting = host.coordinator.pendingApprovals.get(msg.toolUseId);
+  if (waiting && !mayAnswer(ctx, waiting)) {
+    replyResolution(ctx, msg.toolUseId, msg.turnId);
+    return;
+  }
   if (waiting && turnIdMatches(waiting, msg.turnId, requireEcho) && isStaleOrArmingReply(waiting, msg.revision)) {
     redeliverCard(ctx, waiting);
     return;
   }
-  const pending = host.coordinator.claimApproval(msg.toolUseId, (p) => turnIdMatches(p, msg.turnId, requireEcho));
+  const pending = host.coordinator.claimApproval(msg.toolUseId, (p) => turnIdMatches(p, msg.turnId, requireEcho) && mayAnswer(ctx, p));
   if (pending) {
-    host.coordinator.settleApproval(msg.toolUseId, pending, { behavior: "deny", message: msg.message }, {
+    host.coordinator.settleApproval(msg.toolUseId, pending, { behavior: "deny", message: msg.message, ...(pending.request.kind === "google" ? { userDenied: true } : {}) }, {
       principalId: connection.authorization.principalId,
       ...(msg.channel ? { channel: msg.channel } : {}),
     });

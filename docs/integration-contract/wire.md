@@ -4081,3 +4081,49 @@ arrives that was not in `grantedClasses` or session safety coverage is not
 complete, never bypass `network.deny` or voice restrictions, and can be revoked
 through the HTTP grant routes (affecting later connections only). Nothing here
 enters provider history.
+
+
+## Google read approvals (additive, #4207)
+
+`tool_approval_request.kind` additionally accepts `google`. Its `input` is
+`GoogleReadApproval` (`@schlessera/brain-ui-sdk/tool-contracts`), validated on
+receipt: `request: "read"`, `operation` (one of the five Gmail reads), `tool`
+(the MCP tool), `arguments`, `choices` in Google's order, optional parallel
+`labels`, optional `message` and `question`, and `sessionGrant: boolean`.
+Display arguments whitelist `query`, `pageSize`, `threadId`, `messageId`,
+`draftId` and `messageFormat`; Google's page token is never included.
+
+`GOOGLE_READ_APPROVAL_LIMITS` bounds choices to 16, each value to 128 UTF-16
+code units, message to 4096, question to 512, each label to 256, query to 2048,
+ids to 256 and format to 64. Display strings are cut at code-point boundaries,
+with `messageTruncated`, `questionTruncated`, parallel `labelsTruncated` or
+`argumentsTruncated` when cut. Choice values are never cut; an oversized choice
+or count refuses the read without a card or answer. Google text is untrusted
+owner display data, never provider history or an audit payload.
+
+Only a current owner can answer. A `google` card is `rememberable: false`,
+never auto-allowed by generic tool grants and never saved to `toolAutoAllow`.
+`tool_approval.updatedInput` is strictly `{ choice: string }`, naming an
+exact offered value. Optional `forSession: true` is accepted only with
+`ALLOW_ONCE` and an offered `sessionGrant`; it commits a session grant before
+sending that value. Invalid replies leave the card pending, return a resolution
+when supported and redeliver the card. `always` has no generic tool authority;
+Google's Always choices are relayed unchanged and belong to its account.
+`tool_denial` sends `DENY_ONCE` only if offered. Expiry, withdrawal and a turn
+without a screen send no answer. A denied host tool read returns
+`approval_denied`, except that while any label is hidden a thread, message or
+draft read whose approval is denied answers `not_found`, as a missing target
+does ([mcp.md](mcp.md)). Voice cannot grant; it can consume an existing
+session grant.
+
+`google_read_answered` is a server frame with `sessionId`, `turnId` and
+`answer: GoogleReadAnswered`. The answer has `id`, `sessionId`, `turnId`, `at`
+(epoch milliseconds), `operation`, `tool`, `choice: "ALLOW_ONCE"`,
+`answeredBy: { kind: "grant", id } | { kind: "search" }`, and `approval`
+(the bounded read payload). Each automatic answer commits one session-owned
+record before dispatch and emits it once live. A reload replays the same ids;
+clients deduplicate by `answer.id`. These are selected answers, not Google
+acceptance receipts. They do not enter canonical dialogue or provider history.
+Only the owner of the chat receives them. Deleting that chat scrubs them;
+handoff, fork and import do not copy them. The card and answered/grant UI are
+separate work (#5208, #5215).

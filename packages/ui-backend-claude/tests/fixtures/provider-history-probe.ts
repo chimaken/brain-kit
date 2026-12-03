@@ -25,6 +25,8 @@ let capture: HistoryCapture;
 let turnIndex = 0, sequence = 0, turnOpen = false;
 /** #4207: the brief a session retained before the host Gmail tools existed; it names no Gmail tool. */
 const RETAINED_BRIEF = "Retained brief from before the host Gmail tools: GitHub goes through the host tools.";
+/** The exact prior Gmail guidance is retained while new sessions get read approval guidance. */
+const RETAINED_READ_BRIEF = "- **Gmail goes through the host tools.** This worker holds no Google\n  credential, so `gog`, `curl` and WebFetch cannot act as the user on Google.\n  Search and read mail with `mcp__brain-ui__brain_google_gmail_search` and `mcp__brain-ui__brain_google_gmail_read`; ask for\n  view structured when ids, labels and dates are enough to act on, which keeps\n  this session untainted, and content only to read what was written. Change\n  mail only with `mcp__brain-ui__brain_google_gmail_modify`, `mcp__brain-ui__brain_google_gmail_trash`, `mcp__brain-ui__brain_google_gmail_draft` and\n  `mcp__brain-ui__brain_google_gmail_send`. If these tools answer unavailable or policy_denied, tell the\n  user what they said and stop.";
 let scenario = "";
 let brain = "";
 const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
@@ -57,7 +59,7 @@ const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) 
 } });
 const restore = replaceNativeStartupAcquisitionForFixture();
 try {
-  for (scenario of ["control", "repository", "facts", "posture", "promotion", "title", "reference", "renewal", "freshness", "immutable", "datatree", "compute", "safety", "retained"]) {
+  for (scenario of ["control", "repository", "facts", "posture", "promotion", "title", "reference", "renewal", "freshness", "immutable", "datatree", "compute", "safety", "retained", "retained_read"]) {
     brain = fixtureBrain(scratch, scenario);
     if (scenario === "facts") mkdirSync(join(brain, "workspaces/ithaca"), { recursive: true });
     capture = captures[scenario] = { sessions: [], exchanges: [], appends: [] };
@@ -74,6 +76,7 @@ try {
       const view = createFixtureWorkerStartupView(brain);
       // #4207: `retained` opens its session under a brief from before the Gmail tools, then resumes under the current one.
       const turn = createClaudeSdkTurn({ backend: { brainPath: brain, ...(scenario === "safety" ? { systemPromptAppend: turnIndex === 0 ? "Legacy safety policy: this session stays restricted." : "Reviewed safety policy: finalized individual verdicts may restore normal." }
+        : scenario === "retained_read" && turnIndex === 0 ? { systemPromptAppend: RETAINED_READ_BRIEF }
         : scenario === "retained" && turnIndex === 0 ? { systemPromptAppend: RETAINED_BRIEF } : {}) }, req: {
         prompt: `Odysseus checks voyage step ${turnIndex}.`, sessionId, signal: controller.signal, turnId: `odysseus-${turnIndex}`,
         workerStartupView: view, workerSandbox: { ...sandbox, ...(scenario === "safety" ? { commandPolicy: { hash: null, deny: [], confirm: [], outwardAllow: [],

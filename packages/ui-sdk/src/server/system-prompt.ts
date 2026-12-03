@@ -319,13 +319,16 @@ export interface GoogleToolsBrief { search: string; read: string; modify: string
  */
 function googleToolsLine(tools: GoogleToolsBrief): string {
   return `- **Gmail goes through the host tools.** This worker holds no Google
-  credential, so \`gog\`, \`curl\` and WebFetch cannot act as the user on Google.
+  credential, so \`curl\`, WebFetch and shell commands cannot act as the user on Google.
   Search and read mail with \`${tools.search}\` and \`${tools.read}\`; ask for
   view structured when ids, labels and dates are enough to act on, which keeps
-  this session untainted, and content only to read what was written. Change
-  mail only with \`${tools.modify}\`, \`${tools.trash}\`, \`${tools.draft}\` and
-  \`${tools.send}\`. If these tools answer unavailable or policy_denied, tell the
-  user what they said and stop.`;
+  this session untainted, and content only to read what was written.
+  A read may wait for the owner's approval. Change mail only with \`${tools.modify}\`,
+  \`${tools.trash}\`, \`${tools.draft}\` and \`${tools.send}\`. Save facts, a summary
+  and short quotes from mail into notes; copy a whole mail only when the owner
+  asks for it and approves its card.
+  If these tools answer unavailable, policy_denied or approval_denied, report
+  what they said and stop.`;
 }
 
 /**
