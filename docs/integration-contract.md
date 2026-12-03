@@ -163,11 +163,11 @@ This ships in a minor.
 ## Google policy block (additive, 0.45.0, #4204)
 
 The governance policy gains an optional top-level `google` block: `enabled`,
-the gog `account` alias (never `auto` or an address), `services`, one mode per
-effect class (`irreversible` takes only `deny` or `ask`), per-operation
-overrides (`allow` refused on an irreversible operation), `gmail.send_to`,
-`gmail.max_recipients`, `gmail.hidden_labels`, `standalone.reversible` and
-`limits`. Absent, Google is disabled. Every object is strict, so a malformed
+`account`, the connected account's address (never `auto`, an alias or a list),
+`services`, one mode per effect class (`irreversible` takes only `deny` or
+`ask`), per-operation overrides (`allow` refused on an irreversible operation),
+`gmail.send_to`, `gmail.max_recipients`, `gmail.hidden_labels`,
+`standalone.reversible` and `limits`. Absent, Google is disabled. Every object is strict, so a malformed
 block makes the policy invalid like any other key, and `brain policy check
 --json` reports `effective.google` and each error with its path. No released
 host tool reads it yet. See [the supported input](supported-inputs.md#governance-policy),

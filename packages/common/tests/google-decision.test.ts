@@ -17,7 +17,7 @@ const EUMAEUS = "eumaeus@pylos.example.org";
 const FINGERPRINT = "c".repeat(64);
 
 const policy = (block: GooglePolicyInput = {}): GooglePolicy =>
-  resolveGooglePolicy({ enabled: true, account: "ithaca", services: ["gmail"], ...block });
+  resolveGooglePolicy({ enabled: true, account: "odysseus@example.com", services: ["gmail"], ...block });
 
 /** Facts for an owner's untainted interactive turn that can show a card and routes to Google. */
 const facts = (overrides: Partial<GoogleDecisionFacts> = {}): GoogleDecisionFacts => ({
@@ -629,14 +629,14 @@ describe("card offers", () => {
 
 describe("availability", () => {
   test("an absent or disabled block leaves Google unavailable", () => {
-    for (const block of [undefined, null, resolveGooglePolicy(), resolveGooglePolicy({ enabled: false, account: "ithaca", services: ["gmail"] })]) {
+    for (const block of [undefined, null, resolveGooglePolicy(), resolveGooglePolicy({ enabled: false, account: "odysseus@example.com", services: ["gmail"] })]) {
       expect(refusal(decideGoogleCall(block, threadRead, facts()))).toMatchObject({ cause: "not_enabled", code: "unavailable" });
     }
   });
 
   test("an enabled block without an account or with the service unlisted is unavailable", () => {
     expect(refusal(decideGoogleCall(resolveGooglePolicy({ enabled: true, services: ["gmail"] }), threadRead, facts()))).toMatchObject({ cause: "no_account", code: "unavailable" });
-    expect(refusal(decideGoogleCall(resolveGooglePolicy({ enabled: true, account: "ithaca" }), threadRead, facts()))).toMatchObject(
+    expect(refusal(decideGoogleCall(resolveGooglePolicy({ enabled: true, account: "odysseus@example.com" }), threadRead, facts()))).toMatchObject(
       { cause: "service_not_enabled", code: "unavailable", message: "Gmail is not enabled: the policy's google.services does not list it." });
   });
 
@@ -648,6 +648,11 @@ describe("availability", () => {
       { ...base, gmail: { ...base.gmail, send_to: "*@example.com" } },
       { ...base, gmail: { ...base.gmail, hidden_labels: undefined } },
       { ...base, account: "auto" },
+      { ...base, account: "ithaca" },
+      { ...base, account: "Odysseus <odysseus@example.com>" },
+      { ...base, account: "odysseus@example.com, penelope@example.com" },
+      { ...base, account: "odysseus@example.com,penelope@example.com" },
+      { ...base, account: ["odysseus@example.com"] },
       { ...base, services: ["gmail", "calendar"] },
       { ...base, operations: { "gmail.filters.create": "allow" } },
       "enabled",
