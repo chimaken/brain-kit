@@ -35,6 +35,7 @@
  */
 
 import type {
+  ActivityTurnLifecycle,
   AskUserAnnotation,
   AskUserListSpec,
   AskUserRankSpec,
@@ -167,6 +168,80 @@ export interface LocationFix {
   timestamp: number;
 }
 
+/** Synchronous final host check, run before an allowance becomes usable. */
+export type InputSafetyAdmissionCheck = () => string | null;
+/** Host-only single-use dispatch handoff; never serialized to workers. */
+export interface InputSafetyDispatchTicket {
+  commit(validate?: InputSafetyAdmissionCheck): void;
+  cancel(): Promise<void>;
+}
+
+/** @experimental Backend toolkit; may change before 1.0. Inputs of {@link admitToolDispatch}. */
+export interface ToolDispatchAdmission {
+  /** The bridge's `inputSafety`; absent on a host without one. */
+  inputSafety: BackendBridge["inputSafety"] | undefined;
+  toolUseId: string;
+  /** The call site's synchronous check: a refusal reason, or `null`. It may throw. */
+  validate: InputSafetyAdmissionCheck;
+  /** The safety recordings still pending for this call, read afresh at each wait. */
+  pending: () => Iterable<Promise<unknown>>;
+  /** False where the call does not dispatch yet and a later admission step
+   * takes its ticket (a Pi `bash` permission): no ticket, no `allowed`. */
+  dispatchesNow: boolean;
+  /** The call site's exposure step (publishing a grant), run synchronously
+   * right after `commit`, with no await in between. It cannot be async: the
+   * type admits no promise. A throw propagates and the committed ticket is
+   * not cancelled. */
+  expose?: () => undefined;
+}
+
+/**
+ * @experimental Backend toolkit; may change before 1.0.
+ *
+ * The host's final admission of one tool call, the last step before the
+ * backend lets it run: wait for pending safety recordings, validate, take a
+ * dispatch ticket (on a host without tickets, `allowed` with the validator),
+ * wait again, validate again, `commit(validate)`, then `expose`. When any step
+ * before the exposure throws, the ticket is cancelled and the error rethrown;
+ * how the refusal is recorded (`refused`, a deny answer) stays with the call
+ * site. A refusal reason is thrown as an `Error` carrying it.
+ */
+export async function admitToolDispatch(admission: ToolDispatchAdmission): Promise<void> {
+  const { inputSafety, toolUseId, validate, pending, dispatchesNow } = admission;
+  const check = () => { const refusal = validate(); if (refusal) throw new Error(refusal); };
+  let ticket: InputSafetyDispatchTicket | undefined;
+  try {
+    for (const recording of pending()) await recording;
+    check();
+    if (dispatchesNow) {
+      ticket = inputSafety?.prepareDispatch ? await inputSafety.prepareDispatch(toolUseId) : undefined;
+      if (!ticket) await inputSafety?.allowed?.(toolUseId, validate);
+    }
+    for (const recording of pending()) await recording;
+    check();
+    ticket?.commit(validate);
+  } catch (error) {
+    try { await ticket?.cancel(); } catch { /* The call site's refusal still denies dispatch. */ }
+    throw error;
+  }
+  admission.expose?.();
+}
+
+/** Host-owned causal view factory for an exact logical tool call. Never a grant. */
+export type InputSafetyAdmissionView = (
+  toolUseId: string,
+  toolName: string,
+  safety: import("./admission-safety.js").AdmissionSafety,
+) => import("./admission-safety.js").AdmissionSafety;
+
+/** Host-only collection status. This is evidence, never dispatch authority. */
+export interface InputSafetyOutputStatus {
+  readonly complete: boolean;
+  readonly exitCode?: number;
+  readonly stderr?: boolean;
+  readonly truncated?: boolean;
+}
+
 /**
  * Host plumbing handed to the backend for one turn. `emit` delivers protocol
  * frames to the client; the request/response methods resolve when the user
@@ -186,11 +261,19 @@ export interface BackendBridge {
   /** @internal Host-owned versioned input collection. Await before executing a
    * tool and before returning its result to the provider. Never a grant. */
   inputSafety?: {
+    /** Host-only causal view for this exact logical call. Cache it per id/tool.
+     * Exclude only its own recorded input, never decisions, results, other
+     * calls, pending/lost evidence or trust/authority changes. Never a grant. */
+    forAdmission?: InputSafetyAdmissionView;
     ready(backendId: string, detectorVersion: number): Promise<void>;
     /** @internal Persist collector loss before refusing unqualified input. */
     unavailable?(): Promise<void>;
     begin(toolUseId: string, toolName: string, input: Readonly<Record<string, unknown>>): Promise<void>;
-    result(toolUseId: string, toolName: string, output: string, finalized: boolean, segments?: readonly string[]): Promise<void>;
+    /** `outputStatus.complete:false` retains an unknown search remainder even when
+     * known rows were delivered. Omission grants no success exemption;
+     * process-qualified search without status remains unknown, and
+     * it is independent of the result's finalized exposure lifecycle. */
+    result(toolUseId: string, toolName: string, output: string, finalized: boolean, segments?: readonly string[], outputStatus?: InputSafetyOutputStatus): Promise<void>;
     /** @internal A tool ran, but its result report was refused before `result`
      * could record it: the turn's chat keeps a permanent gap. Resolves once
      * that gap is durable. */
@@ -219,8 +302,13 @@ export interface BackendBridge {
      * grant, a capability) until it resolves; a backend that calls `refused`
      * must call this too. Rejects when the call's id was refused or its
      * latest `begin` did not complete; the backend then refuses the call
-     * instead. */
-    allowed?(toolUseId: string): Promise<void>;
+     * instead. `validate` runs synchronously inside the serialized step,
+     * before the allowance is marked; a refusal never marks the call allowed. */
+    allowed?(toolUseId: string, validate?: InputSafetyAdmissionCheck): Promise<void>;
+    /** Prepare without recording dispatch. After every final wait/check, commit
+     * synchronously immediately before exposing allowance. Cancel an unused
+     * ticket on refusal; old hosts lacking this method retain conservative gaps. */
+    prepareDispatch?(toolUseId: string): Promise<InputSafetyDispatchTicket>;
   };
   /** Validated, exact-base policy proposal; the server owns its explicit approval and write. */
   proposePolicyChange?(requestId: string, input: import("../tool-contracts/policy.js").PolicyChangeInput): Promise<import("../tool-contracts/policy.js").PolicyChangeReview>;
@@ -494,7 +582,8 @@ export type BackendActivityEvent =
       kind: "policy_confirm";
       toolUseId: string;
       payload: PolicyCommandRecord<"commands.confirm"> & {
-        decision: "approved" | "declined" | "timed_out" | "cancelled";
+        /** `host_stopped`: the host itself stopped the turn while it waited (#4565). */
+        decision: "approved" | "declined" | "timed_out" | "cancelled" | "host_stopped";
       };
     }
   | {
@@ -613,16 +702,23 @@ export type TurnTempPromotionRefusal = "file_too_large" | "turn_too_large" | "no
   | "multiple_links" | "missing" | "io_error" | "scratch_unavailable";
 
 // The subscription auth actions are part of the wire (`TurnFailure.authAction`,
-// #575), so they live beside it; the server entry keeps exporting them.
-export {
-  SUBSCRIPTION_AUTH_INSTRUCTIONS,
-  SUBSCRIPTION_RELOGIN_PROCEDURE,
-  subscriptionAuthAction,
-} from "../protocol.js";
+// #575), so they live beside it; the server entry keeps exporting them, from
+// the protocol module directly, so this module loads no protocol value.
 export type { SubscriptionAuthAction } from "../protocol.js";
 
 /** @experimental Part of the `AgentBackend` seam. */
 export interface StartTurnRequest {
+  /** @internal Host-only startup observations; never serialized or sent to the provider. */
+  startupTiming?: {
+    start(name: string): () => void;
+    /** Duration from the worker's own clock, timestamped at host receipt. */
+    worker(name: string, durationMs: number): void;
+    /** A positive omitted count reports observations not retained by the SDK sampler. */
+    missing(name: string, omitted?: number): void;
+    mcpInit?(servers: NonNullable<ActivityTurnLifecycle["backendMcpInit"]>): void;
+    /** First authorized inference route received, before admission and upstream dispatch. */
+    received(): void;
+  };
   /** @internal Static configured limits, snapshotted once into the session append. */
   sessionBudgetLimits?: string;
   /** @internal Actionable threshold notices, delivered only as owned new tail context. */

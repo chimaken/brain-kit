@@ -25,7 +25,7 @@ interface GoogleDetailRouteDeps {
 
 const SESSION_ID = /^[A-Za-z0-9._:-]{1,256}$/;
 const STATUS: Partial<Record<GoogleErrorCode, 400 | 403 | 404 | 429 | 502 | 503>> = {
-  invalid_input: 400, policy_denied: 403, forbidden: 403, not_found: 404, rate_limited: 429, upstream_error: 502,
+  invalid_input: 400, policy_denied: 403, forbidden: 403, approval_denied: 403, not_found: 404, rate_limited: 429, upstream_error: 502,
   unavailable: 503, transport_incompatible: 503,
 };
 

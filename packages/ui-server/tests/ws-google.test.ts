@@ -6,13 +6,13 @@
  * handlers. A structured search taints nothing and the session's safety
  * projection stays normal with the call's collector obligation discharged; a
  * content read records `google_result` before its text returns, and a failed
- * record withholds it; a routing refusal sends gog nothing; a principal other
+ * record withholds it; a routing refusal sends MCP nothing; a principal other
  * than the owner is refused; a hidden-label thread is absent from search and
  * `not_found` on a read.
  *
- * Keyless and offline: the fake gog from packages/common/tests/support only,
+ * Keyless and offline: the fake MCP server from packages/common/tests/support only,
  * handed to createApp's internal test seam; the credential home is a fresh
- * directory outside every temp area; the keyring password is a sentinel.
+ * directory outside every temp area; the token key is a sentinel.
  */
 import { installFixtureNativeStartupViews } from "./helpers/fixture-native-startup.js";
 installFixtureNativeStartupViews();
@@ -25,9 +25,9 @@ import { join, resolve } from "node:path";
 import type { BackendBridge } from "@schlessera/brain-ui-sdk/server";
 import * as sdk from "@schlessera/brain-ui-sdk/server";
 import { createFixtureBrain } from "../../../scripts/captures/core-fixture.js";
-import { createFakeGog, type FakeGog } from "../../common/tests/support/fake-gog.ts";
 import { createApp } from "../src/app.js";
-import { resolveServerConfig } from "../src/config/env.js";
+import { testServerConfig } from "./helpers/test-config";
+import { until } from "../../../tests/helpers/until";
 import { createStaticBackendRegistry } from "../src/agent/backend.js";
 import { createRecordingObservability } from "../src/observability/index.js";
 import { createWsHandlers } from "../src/ws/connection.js";
@@ -36,11 +36,10 @@ import { makeFakeBackend } from "./helpers/fake-backend.js";
 import { createPrincipal } from "../src/db/principals.js";
 import { GOVERNANCE_EVENT_SCHEMAS, queryGovernanceEvents } from "../src/governance/events.js";
 import { safetyProjection } from "../src/governance/safety-store.js";
-import { HALL, HALL_TEXT, SWINE, ithacaMail, ithacaPolicy } from "./fixtures/google-host-fixture.js";
+import { HALL, HALL_TEXT, SWINE, createIthacaMcp, GOOGLE_TEST_KEY, googleTokenFetch, seedGoogleToken, ithacaPolicy } from "./fixtures/google-host-fixture.js";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const SESSION = "sess-ithaca-gmail";
-const PASSWORD = "penelope-weaves-by-day-and-unweaves-by-night";
 type Result = { ok: boolean; tool: string; result?: Record<string, unknown>; error?: { code: string; reason: string | null; message: string } };
 type Call = (tool: string, input: unknown) => Promise<Result>;
 // The toolkit handler both backends call, read from the namespace so its absence fails an assertion, not the module load.
@@ -49,12 +48,12 @@ const handleGoogleTool = (sdk as Record<string, unknown>).handleGoogleTool as ((
 const cleanups: Array<() => void | Promise<void>> = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
 
-/** A gog home outside every temp area (the repository's own tmp directory), mode 0700. */
-function gogHome(): string {
+/** A Google home outside every temp area (the repository's own tmp directory), mode 0700. */
+function googleHome(): string {
   mkdirSync(join(ROOT, "tmp"), { recursive: true });
   const root = realpathSync(mkdtempSync(join(ROOT, "tmp/odysseus-gmail-home-")));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
-  const home = join(root, "gog-home");
+  const home = join(root, "google-home");
   mkdirSync(home, { mode: 0o700 }); chmodSync(home, 0o700);
   return home;
 }
@@ -66,12 +65,13 @@ async function hostedTurn(backendId: "pi" | "claude", script: (call: Call, bridg
   await createFixtureBrain(ROOT, brain);
   await mkdir(resolve(brain, "context/policies"), { recursive: true });
   await writeFile(resolve(brain, "context/policies/governance.md"), `---\nschema_version: 1\n${options.policy ?? ithacaPolicy()}\n---\nIthaca's Gmail rules.\n`);
-  const fake: FakeGog = createFakeGog(ithacaMail());
-  cleanups.push(() => fake.dispose());
-  const names = ["BRAIN_UI_GOOGLE_HOME", "BRAIN_UI_GOOGLE_KEYRING_PASSWORD", "BRAIN_UI_GOG_PATH"] as const;
+  const fake = createIthacaMcp();
+  cleanups.push(() => fake.stop());
+  const names = ["BRAIN_UI_GOOGLE_HOME", "BRAIN_UI_GOOGLE_TOKEN_KEY"] as const;
   const previous = Object.fromEntries(names.map(name => [name, process.env[name]]));
   for (const name of names) delete process.env[name];
-  Object.assign(process.env, { BRAIN_UI_GOOGLE_HOME: gogHome(), BRAIN_UI_GOOGLE_KEYRING_PASSWORD: PASSWORD });
+  Object.assign(process.env, { BRAIN_UI_GOOGLE_HOME: googleHome(), BRAIN_UI_GOOGLE_TOKEN_KEY: GOOGLE_TEST_KEY });
+  await seedGoogleToken(process.env.BRAIN_UI_GOOGLE_HOME!);
   let finished = false, scriptError: unknown, sequence = 0;
   const backend = makeFakeBackend({ id: backendId, startTurn: async ({ bridge }) => {
     await bridge.inputSafety!.ready(backendId, 1);
@@ -97,10 +97,10 @@ async function hostedTurn(backendId: "pi" | "claude", script: (call: Call, bridg
     }
   } });
   const native = createNativeJournalFixture(brain, root), broker = native.serve();
-  const app = await createApp({ config: resolveServerConfig({ BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath, BRAIN_PATH: brain, DB_PATH: resolve(root, "ui.db"), HOST: "127.0.0.1",
+  const app = await createApp({ config: testServerConfig({ brain, db: resolve(root, "ui.db") }, { BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath,
     AUTH_MODE: "password", NODE_ENV: "test", BRAIN_UI_PASSWORD_HASH: await Bun.password.hash("the bow only Odysseus can string"),
     COOKIE_SECRET: "odysseus-gmail-cookie-secret-0123456789", BRAIN_UI_MODEL_DISCOVERY: "0", BRAIN_UI_PRICING_DISCOVERY: "0" }),
-    registry: createStaticBackendRegistry([backend], backend.id), observability: createRecordingObservability(), googleBinary: fake.binary } as Parameters<typeof createApp>[0]);
+    registry: createStaticBackendRegistry([backend], backend.id), observability: createRecordingObservability(), googleOverrides: { fetch: googleTokenFetch }, googleMcpFetch: fake.fetch } as Parameters<typeof createApp>[0]);
   const sent: string[] = [];
   try {
     if (options.exposure) app.db.query("INSERT INTO session_provider_exposure (turn_id, session_id, recipient, visible, hidden, recorded_at) VALUES (?, ?, ?, ?, ?, ?)")
@@ -112,16 +112,12 @@ async function hostedTurn(backendId: "pi" | "claude", script: (call: Call, bridg
     const handlers = createWsHandlers(app.wsHost, principal), ws = { send: (text: string) => { sent.push(text); }, close() {}, readyState: 1 } as WSContext;
     await handlers.onOpen(undefined as never, ws);
     handlers.onMessage({ data: JSON.stringify({ type: "chat_message", text: "Find what Penelope wrote about the suitors", requestId: "gmail-request" }) } as MessageEvent, ws);
-    const until = Date.now() + 45_000;
-    while (!finished || app.isTurnActive()) {
-      if (Date.now() > until) throw new Error(`turn did not finish: ${sent.join("\n")}`);
-      await Bun.sleep(10);
-    }
+    await until(() => finished && !app.isTurnActive(), () => sent, 45_000);
     if (scriptError) throw scriptError;
     await options.inspect?.(app);
     const taint = queryGovernanceEvents(app.db, { kinds: ["taint"], limit: 20 }).sort((a, b) => a.id - b.id);
     const audit = queryGovernanceEvents(app.db, { kinds: ["google_call"], limit: 20 }).sort((a, b) => a.id - b.id);
-    return { fake, sent, taint, audit, gog: () => fake.calls().map(entry => entry.command) };
+    return { fake, sent, taint, audit, mcp: () => fake.calls };
   } finally {
     await app.close(); broker.close(); await native.close();
     for (const name of names) { if (previous[name] === undefined) delete process.env[name]; else process.env[name] = previous[name]; }
@@ -152,11 +148,11 @@ for (const backendId of ["pi", "claude"] as const) test(`a ${backendId} structur
   expect(outcome.taint, "GMAIL_APP_STRUCTURED_TAINTS_NOTHING").toEqual([]);
   expect(owed, "GMAIL_APP_OBLIGATION_DISCHARGED").toBe(0);
   expect(projection, "GMAIL_APP_PROJECTION_NORMAL").toMatchObject({ restriction: "normal", unresolvedCount: 0, coverage: { state: "complete" } });
-  expect(outcome.gog(), "GMAIL_APP_REACHED_GOG").toContain("gmail.search");
+  expect(outcome.mcp(), "GMAIL_APP_REACHED_MCP").toContain("search_threads");
   expect(outcome.audit.map(event => ({ session: event.sessionId, actor: event.actor, ...(event.payload as Record<string, unknown>) }) as Record<string, unknown>), "GMAIL_APP_AUDIT_LINES").toEqual([
     { session: SESSION, actor: "interactive", tool: "brain_google_gmail_search", operation: "gmail.search", view: "structured", outcome: "returned", code: null, reason: null },
     { session: SESSION, actor: "interactive", tool: "brain_google_gmail_read", operation: "gmail.thread.get", view: "structured", outcome: "returned", code: null, reason: null }]);
-  expect(outcome.sent.join("\n"), "GMAIL_APP_PASSWORD_NEVER_TO_CLIENT").not.toContain(PASSWORD);
+  expect(outcome.sent.join("\n"), "GMAIL_APP_GOOGLE_TEST_KEY_NEVER_TO_CLIENT").not.toContain(GOOGLE_TEST_KEY);
 }, 60_000);
 
 for (const backendId of ["pi", "claude"] as const) test(`a ${backendId} content read records google_result before its text returns`, async () => {
@@ -204,14 +200,14 @@ for (const backendId of ["pi", "claude"] as const) for (const failure of ["rejec
 // G2: journal is kept from google; an earlier turn of this conversation showed it.
 const ROUTED = `${ithacaPolicy()}\nproviders: [{ paths: [journal/**], allow: [anthropic] }]`;
 
-for (const backendId of ["pi", "claude"] as const) test(`a ${backendId} conversation shown a folder kept from google is refused every read, and gog is sent nothing`, async () => {
+for (const backendId of ["pi", "claude"] as const) test(`a ${backendId} conversation shown a folder kept from google is refused every read, and MCP is sent nothing`, async () => {
   const results: Result[] = [];
   const outcome = await hostedTurn(backendId, async call => {
     results.push(await call("brain_google_gmail_search", { query: "from:penelope", view: "structured" }));
     results.push(await call("brain_google_gmail_read", { target: "thread", id: HALL }));
   }, { policy: ROUTED, exposure: { visible: '["journal"]', hidden: "[]" } });
   for (const result of results) expect(result, `GMAIL_APP_ROUTING_RESTRICTED ${result.tool}`).toMatchObject({ ok: false, error: { code: "policy_denied", reason: "recipient_restricted" } });
-  expect(outcome.gog(), "GMAIL_APP_ROUTING_SENDS_NOTHING").toEqual([]);
+  expect(outcome.mcp(), "GMAIL_APP_ROUTING_SENDS_NOTHING").toEqual([]);
   expect(outcome.taint, "GMAIL_APP_ROUTING_NOTHING_TAINTED").toEqual([]);
 }, 60_000);
 
@@ -222,7 +218,7 @@ for (const backendId of ["pi", "claude"] as const) test(`a ${backendId} principa
     results.push(await call("brain_google_gmail_read", { target: "labels" }));
   }, { principal: "agent" });
   for (const result of results) expect(result, `GMAIL_APP_NOT_OWNER ${result.tool}`).toMatchObject({ ok: false, error: { code: "policy_denied", reason: "not_owner" } });
-  expect(outcome.gog(), "GMAIL_APP_NOT_OWNER_SENDS_NOTHING").toEqual([]);
+  expect(outcome.mcp(), "GMAIL_APP_NOT_OWNER_SENDS_NOTHING").toEqual([]);
   expect(outcome.audit.map(event => [event.payload.outcome, event.payload.reason]), "GMAIL_APP_NOT_OWNER_AUDITED").toEqual([["refused", "not_owner"], ["refused", "not_owner"]]);
 }, 60_000);
 

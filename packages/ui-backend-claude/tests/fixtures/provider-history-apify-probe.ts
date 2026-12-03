@@ -1,3 +1,4 @@
+import { watchdogMs } from "../../../../scripts/test-deadlines.js";
 /**
  * Apify through the installed Claude CLI (#3162). The caller confines the SDK,
  * the bundled CLI and every tool to loopback. Three resumed turns call the
@@ -69,7 +70,7 @@ try {
       apifyPolicy(brain, turnIndex === 0 ? null : { enabled: true, discovery: "ask", actors: "ask", limits: APIFY_LIMITS });
       queue = [...SCRIPT[turnIndex]!];
       const controller = new AbortController();
-      const sandbox = prepareFixtureWorkerSandbox(brain, { home, profile: "strict", areas: [] });
+      const sandbox = prepareFixtureWorkerSandbox(brain, { profile: "strict", areas: [] });
       const view = createFixtureWorkerStartupView(brain);
       const turnId = `odysseus-apify-${turnIndex}`;
       const turn = createClaudeSdkTurn({ backend: { brainPath: brain }, req: {
@@ -92,7 +93,7 @@ try {
         turnLock: { acquire: () => undefined, release: () => undefined } as never, log() {},
       });
       capture.appends.push(turn.options.systemPrompt);
-      const timer = setTimeout(() => controller.abort(), 30_000);
+      const timer = setTimeout(() => controller.abort(), watchdogMs(30_000));
       try {
         let success = false;
         for await (const message of query({ prompt: turn.prompt, options: turn.options })) {

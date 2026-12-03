@@ -1,5 +1,14 @@
 # Integration contract — MCP tools
 
+The core definitions for `brain_search`, `brain_context`, `brain_read`,
+`brain_list` and `brain_read_many` include additive metadata
+`_meta: { "anthropic/alwaysLoad": true }`. This is the server's metadata
+guarantee. Whether those definitions are inline in a particular provider request
+depends on the client's support for the hint and when it loads the server;
+non-blocking startup can send a request before loading them. Names, input
+schemas, annotations and result envelopes are unchanged; other clients may
+ignore the metadata.
+
 Authoritative component of the [integration contract](../integration-contract.md).
 Its [shared scope and versioning policy](../integration-contract.md) apply to every section below.
 
@@ -580,6 +589,12 @@ browser. `query_activity`
 (read-only) reads the host's activity record — scopes `running` | `recent` |
 `run` | `rollups` | `inbox` | `roadblocks` (additive in 0.42.0); results are wrapped in a data-only delimiter
 (nonce-suffixed per call) because they can contain free text from past runs.
+Host turn lifecycle envelopes are excluded from every `query_activity` result:
+their milestones, phase arrays, host events and missing-evidence diagnostics
+remain on the owner-facing Activity API and stream. A lifecycle-only run query
+returns its `runId` without the envelope. This also removes the pre-existing
+admission/journal lifecycle fields from recent, full and pruned run queries;
+already recorded provider messages are never rewritten.
 The `roadblocks` scope reads retained governance episodes rather than prunable
 Activity details. Optional `hoursBack` is an integer from 1 to 2160 (default
 24), and `limit` is an integer from 1 to 100 (default 20), applied separately
@@ -1248,7 +1263,7 @@ field is invalid. The result is the envelope `{ ok, operation, data }` or
 violation is an error result without it, as for every core tool. Discovered
 Actor schemas, READMEs and results are returned as data marked
 `untrusted: true`; no tool is ever added or removed for an Actor, and the
-roster is fixed for a server process and for a chat session.
+roster is fixed for a server process and for a chat session. Inspection includes declared input shapes, and the run or status returns an optional `results.bounded_cursor` for the byte-bounded pages, item fragments and omission warnings described in the [CLI contract](cli.md).
 
 On the core server the operator's own policy, `APIFY_TOKEN` and
 `BRAIN_APIFY_LEDGER` apply, as for the CLI; the session is `default` and
@@ -1459,8 +1474,9 @@ text was returned, by the text inside an
 
 Every outcome except `read` and `partial` is a tool error. Text pages open with
 `[page N]`, or `[page N, continued]` when a cursor resumes inside a page. Text
-is cut on a code-point boundary at 65,536 UTF-8 bytes per call and 262,144 per
-turn; past the turn's budget the result is `partial` with an empty text and a
+is cut on a code-point boundary. Claude text-file results allow 40,000 UTF-8
+bytes per call so that the cursor stays inline. Other reads allow 65,536
+bytes per call. All reads share the 262,144-byte turn budget. Past that budget the result is `partial` with an empty text and a
 `next` for a later turn.
 
 Only originals a **message of the calling session** references are readable:
@@ -1761,21 +1777,19 @@ no field names an account, credential, endpoint, principal or session. Each
 result is one JSON document, `{ ok: true, tool, result }` or
 `{ ok: false, tool, error: { code, reason, message } }` (a tool error).
 `code` is one of the catalog's `GOOGLE_ERROR_CODES`: `invalid_input`,
-`unavailable`, `policy_denied`, `approval_declined`, `not_found`, `forbidden`,
+`unavailable`, `policy_denied`, `approval_declined`, `approval_denied`, `not_found`, `forbidden`,
 `rate_limited`, `upstream_error`, `draft_not_displayable`, `draft_locked`,
 `recording_unavailable`, `transport_incompatible` or `outcome_unknown`.
 `reason` is the decision function's cause (`not_owner`, `no_principal`,
 `not_enabled`, `policy_invalid`, `no_account`, `service_not_enabled`,
 `class_denied`, `operation_denied`, `recipient_restricted`,
 `recipient_unproven`, …); a reason the host's credential gives for its
-configuration and home (`home_unset`, `keyring_password_unset`,
-`gog_path_unset`, `account_unset`, `account_invalid`, `home_overlaps_brain`
-and the other `home_*` reasons), with code `unavailable`; the transport's
-coded reason (`auth_required` or `config` with `unavailable` for an account
-the home holds no usable token for; `binary_missing`, `hash_not_pinned`,
-`version_mismatch` and the other pin reasons, `spawn_failed`, `usage` or
-`unexpected_shape` with `transport_incompatible`; `timeout` or `retryable`
-with `upstream_error`); or one of the host's own: `writes_unavailable` (a
+configuration, home and token (`home_unset`, `token_key_unset`,
+`token_missing`, `token_key_mismatch`, `revoked` and other credential reasons),
+with code `unavailable`; or the MCP transport's coded reason (`approval` with
+`approval_denied`, catalog and response-shape failures with
+`transport_incompatible`, cancellation and request failures with
+`upstream_error`); or one of the host's own: `writes_unavailable` (a
 write tool before #4211), `no_host` (no host handler in this turn), `schema`
 (the input did not parse; the toolkit handler's message names the schema's
 field and the rule, never a value or an unknown key the call supplied; a
@@ -1808,7 +1822,8 @@ reaches Google:
    answer the transport does not read, an unrecorded taint) returns no text
    either.
 
-A read needs no approval, so a voice turn reads as a typed one does.
+A read needs no brain-kit card, so a voice turn decides as a typed one does.
+Google's own approval requests are described under **Google approval** below.
 
 **Views.** `structured` carries only host-validated typed values: Gmail-minted
 thread, message and draft ids, label ids from the closed system list or
@@ -1830,7 +1845,8 @@ structured, whatever the view.
 `view`, `threads` (at most 25: `thread_id`, `message_count`, `labels`,
 `latest_internal_date`, `size_bucket`, `unread`, `starred`,
 `has_attachment`, and in `content` the newest message's untrusted from, to,
-cc, subject and snippet), `next_cursor` and `result_size_estimate`. A read
+cc, subject and snippet), `next_cursor` and `result_size_estimate` (Google's
+count, or null; always null while any label is hidden). A read
 returns `kind: "thread"` (`thread_id`, `message_count`, `messages`),
 `"message"` (`message`), `"draft"` (`draft_id`, `message` or null) or
 `"labels"` (`labels`: `id`, `name`, `type`, message and thread totals and
@@ -1847,13 +1863,18 @@ reads its thread to see every message's labels); and the label list leaves the
 hidden labels out. While any label is hidden, a thread, message or draft
 whose labels could not be established reads as a miss too: a fetch that
 failed in a way that may be the target's own (a timeout, a refusal from
-Google, an answer too large or in a shape the codec refuses), an answer for
-another id, a draft with no message, or a thread that could not be read
-(`isTargetIndependentGogFailure` in common, the rule `brain google` uses).
-A failed fetch of the target itself keeps its code only when the failure says
-nothing about the target (the account unavailable or rate limited, the input
-or the binary refused); a failed read of its thread is always a miss. Pagination is Google's: a page is filtered
-after it is read, so a page can come back shorter than `limit`, or empty, with
+Google, a denied approval, an answer too large or in a shape the codec refuses), an answer for
+another id, a draft with no message, a thread that could not be read, or one
+that returned fewer messages than it reports or a message without label ids. A
+failed fetch keeps its code only when the failure says
+nothing about the target: the credential is unavailable, the endpoint is rate limited, or the
+input or catalog is refused. The same rule applies to the auxiliary thread read. A
+search hit whose thread is incomplete or has a message without label ids is
+dropped; the transport omits a hit whose thread read is declined or answered
+with a tool error, and any other failure of that read fails the page. While any
+label is hidden, a search page carries no result estimate: Google's count
+includes hidden threads. Pagination is Google's:
+a page is filtered after it is read, so a page can come back shorter than `limit`, or empty, with
 a `next_cursor`.
 
 **Cursors.** `next_cursor` is minted by the host (`gc_` and 24 base64url
@@ -1869,13 +1890,24 @@ result is withheld (`recording_unavailable`). A `structured` result records no
 safety occurrence: the call's result discharges its collector obligation with
 nothing to record, and the session's safety projection stays as it was.
 
-**Credential and host.** The host runs the pinned gog binary as the account
-alias the policy names, from its own credential home
-(`BRAIN_UI_GOOGLE_HOME`, [supported inputs](../supported-inputs.md)); no
-worker, maintenance or subprocess environment receives the home, the keyring
-password or any `GOG_*` name. A home, binary or account the host cannot use
-answers `unavailable` or `transport_incompatible` with its reason; it never
-stops the host.
+**Credential and host.** Every read uses Google's hosted Gmail MCP server,
+with the policy's configured `account` and the host credential's access-token
+and invalid-token callbacks. The encrypted token file is under
+`BRAIN_UI_GOOGLE_HOME`, sealed with `BRAIN_UI_GOOGLE_TOKEN_KEY`
+([supported inputs](../supported-inputs.md)); no worker, maintenance or
+subprocess environment receives the home or key. An unusable credential
+answers `unavailable` with its reason and never stops the host.
+
+**Google approval.** Until the read card lands (#4207/#5208), the host's
+approval callback returns null, ending the call locally without a continuation.
+The model sees `error: { code: "approval_denied", reason: "approval", message:
+"Google approval was denied." }`; it sees none of Google's approval request
+text. This also applies in voice. While any label is hidden, a thread, message or
+draft read whose approval is denied, its own or its label pre-read's, answers
+`not_found` instead, as a missing target does; a search or label-list read
+still answers `approval_denied`. The transport omits individual search hits
+whose auxiliary thread reads need approval, so a search can return a shorter
+page without exposing those hits.
 
 **Audit.** Every call the host decides, returned or refused, records one governance event
 `google_call` ([governance events](../http-api.md)) with the tool, the

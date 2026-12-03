@@ -7,18 +7,19 @@
  */
 import { randomUUID } from "node:crypto";
 import { safeResolve } from "@schlessera/brain/internal";
-import { BRAIN_APPLICATION_TOOLS, brainApplicationInput, brainReadBaseInput, bashLockKey, BRAIN_LOCK_KEY, isCompletedAutonomousToolCall,
+import { admitToolDispatch, BRAIN_APPLICATION_TOOLS, brainApplicationInput, brainReadBaseInput, bashLockKey, BRAIN_LOCK_KEY, isCompletedAutonomousToolCall,
   type BackendBridge, type compileConfirmPatterns, type KeyedLock } from "@schlessera/brain-ui-sdk/server";
 import type { LaunchedWorker, NativeFileVersions, WorkerSandbox } from "@schlessera/brain-ui-sdk/internal";
 
 import type { SessionCaps } from "./backend-options.js";
 import { createPiBridgeTools, REQUEST_IMAGE_MASK_INPUT_SCHEMA } from "./bridge-tools.js";
 import { decidePiToolPermission } from "./permission-gate.js";
-import { revalidatePiAdmission } from "./tool-admission.js";
-import { safetyAdmissionRefusal } from "@schlessera/brain-ui-sdk/internal";
+import { pendingPiAdmission, revalidatePiAdmission, forgetPiAdmission } from "./tool-admission.js";
+import { workspaceWriteRefusal, safetyAdmissionRefusal } from "@schlessera/brain-ui-sdk/internal";
+
 import { syncPiAuth } from "./session-storage.js";
 import type { TurnContext } from "./turn-context.js";
-import type { PiWorkerMessage } from "./worker-protocol.js";
+import { piOutputStatus, type PiWorkerMessage } from "./worker-protocol.js";
 import type { PiWorkerReceipts } from "./worker-receipts.js";
 import type { CallExecution } from "./worker-session.js";
 
@@ -43,7 +44,7 @@ export interface PiWorkerRpcContext {
   autonomous: boolean;
   canFinalizeSafety?(toolName:string,toolId:string):boolean;
   /** The worker's resolved sandbox; native file observations require a governed one. */
-  sandbox: Pick<WorkerSandbox, "profile">;
+  sandbox: Pick<WorkerSandbox, "profile"> & Partial<WorkerSandbox>;
   /** The host-supplied sandbox, if any; a governed one keeps the native write and edit tools. */
   workerSandbox: WorkerSandbox | undefined;
   observeFile(path: string): ReturnType<NonNullable<LaunchedWorker["observeFile"]>>;
@@ -74,7 +75,7 @@ async function unlock(msg: PiWorkerRpc, _bridge: BackendBridge, { releases }: Pi
 }
 
 /** Takes the shared lock key a granted operation's exact input names. */
-async function lock(msg: PiWorkerRpc, _bridge: BackendBridge, context: PiWorkerRpcContext): Promise<unknown> {
+async function lock(msg: PiWorkerRpc, bridge: BackendBridge, context: PiWorkerRpcContext): Promise<unknown> {
   const { grants, workerLock, brainPath, turn: turnContext, live, releases, executed } = context;
   const grant = grants.get(msg.toolCallId);
   if (!workerLock || !grant || grant.name !== msg.toolName) throw new Error("Pi worker lock has no server permission grant");
@@ -86,13 +87,22 @@ async function lock(msg: PiWorkerRpc, _bridge: BackendBridge, context: PiWorkerR
   const key = msg.toolName === "bash" ? bashLockKey(input.command)
     : fileTool ? target && `path:${target}` : BRAIN_LOCK_KEY;
   if (typeof key !== "string" || msg.input.key !== key || Object.keys(msg.input).length !== 1) throw new Error("Pi worker lock does not match the authorized operation");
-  const release = await workerLock.acquire(key, { signal: turnContext.signal ?? undefined });
+  let release:(()=>void)|undefined,transferred=false;
   try {
+    release=await workerLock.acquire(key,{signal:turnContext.signal??undefined});
+    for (const pending of pendingPiAdmission(turnContext, msg.toolName, msg.toolCallId)) await pending;
+
     live();
-    const stale = revalidatePiAdmission(turnContext, msg.toolName, msg.toolCallId, input);
-    if (stale) { grants.delete(msg.toolCallId); throw new Error(stale); }
-  } catch (error) { release(); throw error; }
-  const lockId = randomUUID(); releases.set(lockId, release); executed(msg).lock = true; return { lockId };
+    const stale=revalidatePiAdmission(turnContext,msg.toolName,msg.toolCallId,input);
+    if(stale)throw new Error(stale);
+    const lockId=randomUUID();releases.set(lockId,release);executed(msg).lock=true;transferred=true;
+    return {lockId};
+  }finally{
+    if(!transferred){
+      release?.();grants.delete(msg.toolCallId);
+      if(msg.toolName==="bash"){forgetPiAdmission(turnContext,msg.toolName,msg.toolCallId);await bridge.inputSafety?.refused?.(msg.toolCallId,true);}
+    }
+  }
 }
 
 /** Records one phase of a granted native file read or write against the worker's file view. */
@@ -107,6 +117,7 @@ async function fileObservation(msg: PiWorkerRpc, _bridge: BackendBridge, context
     || !(msg.toolName === "read_file" ? ["read_start", "read_end"] : ["write_check", "write_end"]).includes(phase as string)) {
     throw new Error("Native file observation has no matching granted operation");
   }
+  const safety = context.turn.bridge?.admissionSafety, before = safety?.read();
   const observed = observeFile(input.path);
   if (!observed) throw new Error("Native file observation is outside the worker file view");
   if (phase === "read_start") await nativeVersions.beginRead(msg.toolCallId, observed.key, observed.version);
@@ -117,7 +128,8 @@ async function fileObservation(msg: PiWorkerRpc, _bridge: BackendBridge, context
     await nativeVersions.beginWrite(observed.key);
   } else await nativeVersions.finishWrite(observed.key, observed.version);
   executed(msg).phases.add(phase as string);
-  const unavailable = safetyAdmissionRefusal(context.turn.bridge?.admissionSafety);
+  for (const pending of safety?.pendingRecording?.(before, context.turn.signal ?? undefined) ?? []) await pending;
+  const unavailable = safetyAdmissionRefusal(safety, before);
   if (unavailable) throw new Error(unavailable);
   return { ok: true };
 }
@@ -144,9 +156,10 @@ async function permission(msg: PiWorkerRpc, bridge: BackendBridge, context: PiWo
   if (!turnContext.autonomous && application && !bridge.applyBrain) return { behavior: "deny", message: "No server application route is available in this turn." };
   if (application && bridge.applyBrain) {
     // Exact application authorization belongs to the server route.
+    const safety = bridge.admissionSafety, before = safety?.read();
     await bridge.inputSafety?.begin(msg.toolCallId,msg.toolName,msg.input);
     live();
-    return permit(msg, bridge, context, { behavior: "allow" }, () => safetyAdmissionRefusal(bridge.admissionSafety));
+    return permit(msg, bridge, context, { behavior: "allow" }, () => safetyAdmissionRefusal(safety, before));
   }
   grants.delete(msg.toolCallId);
   const decision = await decidePiToolPermission({ turn: turnContext, allowedTools, confirmPatterns }, msg.toolName, msg.input, msg.toolCallId);
@@ -157,24 +170,29 @@ async function permission(msg: PiWorkerRpc, bridge: BackendBridge, context: PiWo
     { name: msg.toolName, input: JSON.stringify(input) });
 }
 
-/**
- * Lets one decided call run. The collector's last check comes first; the
- * turn's liveness and the call's standing admission are rechecked after it,
- * and the grant is published last, with no wait between it and the answer.
- * A grant is usable the moment it exists, by any concurrent RPC for the call
- * (a document-base read, a bridge call, a lock, a file observation or a
- * final admission), so one published before the collector's check could run
- * a call that check then refuses (#3812). A refused check denies the call,
- * a stopped turn rejects it, and neither publishes anything.
- */
+/** A permission ticket is not proof that Bash dispatched. Non-Bash routes
+ * perform their serialized final check here. Bash instead records allowance
+ * in its one-use final-admission RPC, after rewrite and lock waits. The grant
+ * is published with no await after its relevant check. */
 async function permit(msg: PiWorkerRpc, bridge: BackendBridge, context: PiWorkerRpcContext, decision: unknown,
   refusal: () => string | null, grant?: { name: string; input: string }): Promise<unknown> {
-  try { await bridge.inputSafety?.allowed?.(msg.toolCallId); }
-  catch (error) { return { behavior: "deny", message: error instanceof Error ? error.message : "Safety recording refused this call." }; }
-  context.live();
-  const refused = refusal();
-  if (refused) return { behavior: "deny", message: refused };
-  if (grant) context.grants.set(msg.toolCallId, grant);
+  const validate=()=>{context.turn.signal?.throwIfAborted();context.live();return refusal();};
+  // A throw from the exposure comes after the commit: it rejects the request
+  // rather than answering a deny.
+  let exposing=false;
+  try {
+    await admitToolDispatch({inputSafety:bridge.inputSafety,toolUseId:msg.toolCallId,validate,
+      pending:()=>pendingPiAdmission(context.turn, msg.toolName, msg.toolCallId),
+      // Bash cannot execute with this permission ticket: it must consume a
+      // separate final-admission RPC after its rewrite and lock waits.
+      dispatchesNow:msg.toolName!=="bash",
+      expose:()=>{
+        exposing=true;
+        context.live();
+        if (grant) { context.grants.set(msg.toolCallId, grant); context.executed(msg).input = JSON.parse(grant.input); }
+      }});
+  }catch(error){if(exposing)throw error;return {behavior:"deny",message:error instanceof Error?error.message:"Safety recording refused this call."};}
+
   return decision;
 }
 
@@ -269,13 +287,25 @@ async function apply(msg: PiWorkerRpc, bridge: BackendBridge, context: PiWorkerR
 /** One handler per worker RPC method. */
 export const PI_WORKER_RPC_HANDLERS: Readonly<Record<PiWorkerRpcMethod, PiWorkerRpcHandler>> = {
   unlock, lock, fileObservation, syncAuth, permission, bridge: bridgeCall, readBase, apply,
-  admission: async (msg, _bridge, context) => {
-    const grant = context.grants.get(msg.toolCallId);
-    if (msg.toolName !== "bash" || !grant || grant.name !== msg.toolName || grant.input !== JSON.stringify(msg.input)) throw new Error("Pi final admission has no exact permission grant");
-    const stale = revalidatePiAdmission(context.turn, msg.toolName, msg.toolCallId, msg.input, true);
-    if (stale) { context.grants.delete(msg.toolCallId); throw new Error(stale); }
+  admission: async (msg,bridge,context) => {
+    for (const pending of pendingPiAdmission(context.turn, msg.toolName, msg.toolCallId)) await pending;
+    context.live();
+    const grant=context.grants.get(msg.toolCallId);
+    if(msg.toolName!=="bash"||!grant||grant.name!==msg.toolName||grant.input!==JSON.stringify(msg.input))throw new Error("Pi final admission has no exact permission grant");
+    // Consume the server ticket before any wait; no concurrent RPC can replay it.
+
     context.grants.delete(msg.toolCallId);
-    return { ok: true };
+    try{
+      const validate=()=>{context.turn.signal?.throwIfAborted();context.live();return revalidatePiAdmission(context.turn,msg.toolName,msg.toolCallId,msg.input);};
+      await admitToolDispatch({inputSafety:bridge.inputSafety,toolUseId:msg.toolCallId,validate,
+        pending:()=>pendingPiAdmission(context.turn, msg.toolName, msg.toolCallId),dispatchesNow:true});
+      forgetPiAdmission(context.turn,msg.toolName,msg.toolCallId);
+      return {ok:true};
+    }catch(error){
+      forgetPiAdmission(context.turn,msg.toolName,msg.toolCallId);
+      await bridge.inputSafety?.refused?.(msg.toolCallId,true);
+      throw error;
+    }
   },
   safetyUnavailable: async(msg,bridge)=>{
     if(msg.toolName||msg.toolCallId||Object.keys(msg.input).length)throw new Error("Malformed safety unavailable notice");
@@ -283,11 +313,19 @@ export const PI_WORKER_RPC_HANDLERS: Readonly<Record<PiWorkerRpcMethod, PiWorker
     throw new Error("Unqualified Pi input transformations");
   },
   safetyResult: async(msg,bridge,context)=>{
-    if(Object.keys(msg.input).some(key=>!["output","segments"].includes(key))||typeof msg.input.output!=="string"||msg.input.segments!==undefined&&(!Array.isArray(msg.input.segments)||(msg.input.segments as unknown[]).some(v=>typeof v!=="string")))throw resultLoss(new Error("Malformed safety result"));
+    if(Object.keys(msg.input).some(key=>!["output","segments","outputStatus","failed"].includes(key))||msg.input.failed!==undefined&&typeof msg.input.failed!=="boolean"||typeof msg.input.output!=="string"||msg.input.segments!==undefined&&(!Array.isArray(msg.input.segments)||(msg.input.segments as unknown[]).some(v=>typeof v!=="string")))throw resultLoss(new Error("Malformed safety result"));
     const execution=context.executed(msg);
     const bounded=execution.name===msg.toolName&&context.canFinalizeSafety?.(msg.toolName,msg.toolCallId)===true;
-    await bridge.inputSafety?.result(msg.toolCallId,msg.toolName,msg.input.output,bounded,msg.input.segments as string[]|undefined);
-    context.live();return {ok:true};
+    const parsed=piOutputStatus.safeParse(msg.input.outputStatus);
+    let status=parsed.success?parsed.data:msg.input.outputStatus===undefined?undefined:{complete:false};
+    if(msg.toolName==="grep"&&(!status||status.exitCode===undefined||status.stderr===undefined||status.truncated===undefined))status={complete:false};
+    const workspaceNote = msg.input.failed === true && context.sandbox.brain && context.sandbox.areas
+      ? workspaceWriteRefusal(context.sandbox as WorkerSandbox, msg.toolName, execution.input, undefined, msg.input.output) : undefined;
+    const output = workspaceNote ? `${msg.input.output}\n\n${workspaceNote}` : msg.input.output;
+    const segments = msg.input.segments as string[] | undefined;
+    await bridge.inputSafety?.result(msg.toolCallId,msg.toolName,output,bounded,workspaceNote && segments ? [...segments,workspaceNote] : segments,status);
+    context.live();return {ok:true,...(workspaceNote ? {workspaceNote} : {})};
+
   },
 };
 

@@ -13,8 +13,8 @@ import { isWithin } from "@schlessera/brain-common/internal/safe-path";
 import { closeSync, existsSync, readFileSync, realpathSync } from "node:fs";
 import { killWorker, registerWorker, workerStopCompletion } from "./maintenance-worker-kill.js";
 import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { basename, dirname, join } from "node:path";
-import { prepareWorkerOutput } from "./worker-output.js";
 import { prepareNativeMaintenanceIndex, authorizeNativeMaintenanceIndex, finishNativeMaintenanceIndex, prepareNativeMaintenanceGit, authorizeNativeMaintenanceGitWriter, finishNativeMaintenanceGit, type NativeMaintenanceGitPreparation, prepareNativeMaintenanceMasks, transferNativeMaintenanceMasks, prepareNativeWorkerOutput, type WorkerOutputStorage } from "./worker-native-output.js";
 import { createWorkerPipes, createWorkerPipesSteps, fifoStream } from "./worker-pipes.js";
 import { MAINTENANCE_HOME, MAINTENANCE_XDG_DIRS, launchAgentWorkerSteps, workerBootstrap, WorkerHostError, type LaunchedWorker, type WorkerLaunch } from "./worker-launcher.js";
@@ -160,7 +160,7 @@ export function maintenanceLaunch(input: MaintenanceCommand): WorkerLaunch {
   const env: Record<string, string> = {};
   // A credential-free command gets plain settings only, whatever its caller passed.
   for (const [key, value] of Object.entries(input.env)) {
-    // Host-only secrets and every GOG_*, BRAIN_UI_GOOGLE_* or BRAIN_GOOGLE_* name never, transports included (#4206).
+    // Host-only secrets and every BRAIN_UI_GOOGLE_* or BRAIN_GOOGLE_* name never, transports included (#4206).
     if (isHostOnlyEnv(key)) continue;
     if (!input.transport && HOST_GIT_CREDENTIAL_ENV.includes(key)) continue;
     if (value !== undefined && (input.credentials || (CREDENTIAL_FREE_ENV as readonly string[]).includes(key))) env[key] = value;
@@ -211,7 +211,7 @@ export function maintenanceLaunch(input: MaintenanceCommand): WorkerLaunch {
       ...(input.credentials && input.maskEnvFiles ? { maskEnvFiles: true } : {}),
       ...(input.credentials && input.providerRelay ? { providerRelay: input.providerRelay } : {}),
       ...(input.githubRelay ? { githubRelay: input.githubRelay } : {}),
-      ...(home ? { home: { path: home, overlay: false } } : {}),
+      ...(home ? { home: { path: home } } : {}),
       readPaths: [process.execPath, ...(input.readPaths ?? [])],
       ...(input.maskPaths ? { maskPaths: input.maskPaths } : {}),
       ...(input.writeFiles ? { writeFiles: input.writeFiles } : {}),
@@ -224,7 +224,7 @@ export function maintenanceLaunch(input: MaintenanceCommand): WorkerLaunch {
 
 export interface MaintenanceWorker {
   /** Writes the command's whole input, then closes its stdin. */
-  input(data: string): Promise<void>;
+  input(data: string | AsyncIterable<Uint8Array>): Promise<void>;
   stdout: ReadableStream<Uint8Array>;
   stderr: ReadableStream<Uint8Array>;
   pid: number;
@@ -300,10 +300,10 @@ function* launchMaintenanceWorkerSteps(input: MaintenanceCommand): WorkerSteps<M
       // These are the launcher's concrete Node pipe streams. Converting them
       // keeps the maintenance stream/abort callers and their EOF drain intact.
       return {
-        input: data => new Promise<void>(resolve => {
-          running.stdin.once("error", () => resolve());
-          running.stdin.end(data, () => resolve());
-        }),
+        async input(data) {
+          try { await pipeline(Readable.from(typeof data === "string" ? [data] : data), running.stdin); }
+          catch { /* A command that exits without consuming its input. */ }
+        },
         stdout: Readable.toWeb(running.stdout) as unknown as ReadableStream<Uint8Array>,
         stderr: Readable.toWeb(running.stderr) as unknown as ReadableStream<Uint8Array>,
         pid: running.pid,
@@ -330,7 +330,8 @@ function* launchMaintenanceWorkerSteps(input: MaintenanceCommand): WorkerSteps<M
           const sink = Bun.file(ends.stdin).writer();
           // A large input's write settles later; await it here so a worker
           // that exits unread fails this try rather than the server.
-          if (data) await sink.write(data);
+          if (typeof data === "string") { if (data) await sink.write(data); }
+          else for await (const chunk of data) await sink.write(chunk);
           await sink.end();
         } catch { /* A command that never reads its input. */ } finally { closeInput(); }
       },
@@ -380,7 +381,7 @@ function* launchMaintenanceWorkerSteps(input: MaintenanceCommand): WorkerSteps<M
 
 /** Runs one maintenance command to completion. An abort or the deadline kills the whole worker. */
 export async function runMaintenanceWorker(input: MaintenanceCommand & {
-  stdin?: string;
+  stdin?: string | AsyncIterable<Uint8Array>;
   signal?: AbortSignal;
   timeoutMs?: number;
 }, beforeLaunch?: () => void): Promise<MaintenanceResult> {
@@ -485,26 +486,6 @@ export function* brainGitSteps(brain: string, args: readonly string[], options: 
     return (yield* runMaintenanceWorkerSteps({ ...options, brainPath: brain, command, ...(parent ? { readPaths: [parent] } : {}), env: { PATH: [dirname(git), "/usr/bin:/bin"].join(":"), GIT_DISCOVERY_ACROSS_FILESYSTEM: "1" },
       credentials: false, tempKind: options.tempKind ?? "git", timeoutMs: options.timeoutMs ?? 10_000 })).exitCode;
   } catch (error) { if (error instanceof WorkerStateError) throw error; return 127; }
-}
-
-/**
- * Whether a credential-free maintenance worker (masks, read-write brain,
- * private network namespace) starts on this host for this brain. The
- * ordinary worker host probe does not cover the private network namespace.
- */
-export function probeMaintenanceWorker(brainPath: string, tempLimits?: WorkerStateLimits, tempDomain?: MaintenanceTempDomain, startupView?: WorkerStartupView): { ok: true } | { ok: false; requirement: string } {
-  let outputs: ReturnType<typeof prepareWorkerOutput> | undefined;
-  try {
-    outputs = prepareWorkerOutput(realpathSync(brainPath), { startupView });
-    const result = runMaintenanceWorkerSync({ brainPath, startupView: outputs.view, output: outputs.output,
-      command: ["/bin/sh", "-c", 'printf "qualified" > "$BRAIN_ROOT/.brain-maintenance-probe"'], env: { PATH: "/usr/bin:/bin" },
-      credentials: false, tempKind: "probe", ...(tempLimits ? { tempLimits } : {}), ...(tempDomain ? { tempDomain } : {}), timeoutMs: 5_000 });
-    if (result.exitCode === 0) return { ok: true };
-    return { ok: false, requirement: `a credential-free maintenance worker could not start (${result.stderr.trim().slice(0, 300) || `exit ${result.exitCode}`})` };
-  } catch (error) {
-    if (error instanceof WorkerStateError) throw error;
-    return { ok: false, requirement: `a credential-free maintenance worker could not start (${error instanceof Error ? error.message : String(error)})` };
-  } finally { outputs?.cleanup(); }
 }
 
 /**

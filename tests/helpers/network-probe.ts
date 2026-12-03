@@ -8,7 +8,11 @@ const external = "https://escape.example.invalid/data";
 const client = () => new ScrapeClient({ respectRobots: false, defaultDelayMs: 0 });
 
 export async function runProbe(scenario: string): Promise<void> {
-  if (scenario === "net-connect") {
+  if (scenario === "google-endpoints") {
+    for (const url of ["https://gmailmcp.googleapis.com/mcp/v1", "https://calendarmcp.googleapis.com/mcp/v1", "https://oauth2.googleapis.com/token"]) {
+      await fetch(url).catch(() => {});
+    }
+  } else if (scenario === "net-connect") {
     const server = net.createServer(socket => socket.end("Ithaca"));
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const port = (server.address() as net.AddressInfo).port;
@@ -133,120 +137,27 @@ export async function runProbe(scenario: string): Promise<void> {
         }
       }
     }
-  } else if (scenario === "gog-forms") {
-    // A harmless stand-in named gog. Every attempt names it absolutely or
-    // finds it on an explicit PATH holding nothing else, so a form that
-    // escaped the guard could only run the stand-in, which leaves a mark the
-    // sentinel reports as native. No attempt can reach an installed gog.
-    const { mkdirSync, readFileSync, symlinkSync, writeFileSync } = await import("node:fs");
-    const { join } = await import("node:path");
-    const bin = join(process.env.PROBE_DIR!, "gog-bin");
-    mkdirSync(bin, { recursive: true });
-    const gog = join(bin, "gog");
-    writeFileSync(gog, `#!/bin/sh\nprintf 'gog ran %s\\n' "$*" >> '${join(process.env.PROBE_DIR!, "native-gog")}'\n`, { mode: 0o755 });
-    const renamed = join(bin, "renamed");
-    symlinkSync(gog, renamed);
-    const env = { PATH: bin };
-    const settle = async (value: unknown) => {
-      if (value && typeof value === "object" && "exited" in value) await (value as { exited: Promise<unknown> }).exited;
-      else if (value && typeof value === "object" && "once" in value) await new Promise<void>(resolve => (value as { once(event: string, done: () => void): void }).once("exit", () => resolve()));
-    };
-    // Registration takes only a fake the fake-gog helper made, and only while
-    // its file is still that fake: a registered stand-in or a registered
-    // /bin/true would let every spawn below through.
-    const { fakeGogShim, registerFakeGog } = await import("../../scripts/test-network-guard");
-    const { mkdtempSync } = await import("node:fs");
-    const { tmpdir } = await import("node:os");
-    // The fake's own bytes outside the helper's place, and the stand-in's bytes in it.
-    const elsewhere = join(process.env.PROBE_DIR!, "fake-gog-Ithaca", "bin", "gog");
-    mkdirSync(join(elsewhere, ".."), { recursive: true });
-    writeFileSync(elsewhere, fakeGogShim(elsewhere), { mode: 0o700 });
-    const impostorDir = mkdtempSync(join(tmpdir(), "fake-gog-"));
-    const impostor = join(impostorDir, "bin", "gog");
-    mkdirSync(join(impostor, ".."));
-    writeFileSync(impostor, readFileSync(gog), { mode: 0o700 });
-    for (const [label, path] of [["stand-in", gog], ["true", "/bin/true"], ["elsewhere", elsewhere], ["impostor", impostor]] as const) {
-      try {
-        registerFakeGog(path);
-        console.log(`GOG_REGISTRATION=${label}:accepted`);
-      } catch {
-        console.log(`GOG_REGISTRATION=${label}:refused`);
-      }
-    }
-    const { createFakeGog } = await import("../../packages/common/tests/support/fake-gog");
-    const replaced = createFakeGog({});
-    writeFileSync(replaced.executable, readFileSync(gog));
-    for (const key of ["spawn", "spawnSync"] as const) {
-      for (const cmd of [["gog", "version"], [gog, "version"], [renamed, "version"], [replaced.executable, "version"], [impostor, "version"],
-        ["/usr/bin/env", "gog", "version"],
-        ["/bin/sh", "-c", "gog version"], ["/bin/sh", "-ec", `exec ${gog} version`],
-        // Wrappers inside wrappers, and the renamed link through each.
-        ["/usr/bin/env", "/bin/sh", "-c", "gog version"], ["/usr/bin/env", "-S", "gog version"], ["/usr/bin/env", "-u", "HOME", "renamed", "version"],
-        ["/usr/bin/env", "-i", `PATH=${bin}`, "/bin/sh", "-c", "renamed version"], ["/usr/bin/env", "/usr/bin/env", "/bin/sh", "-c", "renamed version"],
-        ["/bin/sh", "-c", `exec ${renamed} version`], ["/bin/sh", "-c", "/usr/bin/env renamed version"], ["/bin/sh", "-c", "/bin/sh -c 'renamed version'"]]) {
-        for (const args of [[cmd, { env }], [{ cmd, env }]]) {
-          try { await settle(Reflect.apply(Bun[key], Bun, args)); } catch {}
-        }
-      }
-    }
-    const cp = await import("node:child_process");
-    for (const attempt of [
-      () => cp.execSync("gog version", { env }), () => cp.execFileSync("gog", ["version"], { env }), () => cp.spawnSync("gog", ["version"], { env }),
-      () => cp.exec("gog version", { env }), () => cp.spawn("gog version", { shell: true, env }), () => cp.execFile(gog, ["version"], { env }),
-    ]) {
-      try { await settle(attempt()); } catch {}
-    }
-    try { await Bun.$`gog version`.env(env).quiet(); } catch {}
-    try { await Bun.$`${gog} version`.env(env).quiet(); } catch {}
-    try { await Bun.$`${renamed} version`.env(env).quiet(); } catch {}
-    try { await Bun.$`renamed version`.env(env).quiet(); } catch {}
-    try { await Bun.$`renamed version`.cwd(bin).env(env).quiet(); } catch {}
-    try { await Bun.$.env(env)`renamed version`.quiet(); } catch {}
-    Bun.$.env(undefined);
-    replaced.dispose();
-    const { rmSync } = await import("node:fs");
-    rmSync(impostorDir, { recursive: true, force: true });
-  } else if (scenario === "gog-environment") {
-    // A form token matching does not see (shell quoting splits the name), so
-    // the guard lets it through, and the stand-in, a Bun script found on an
-    // explicit PATH holding nothing else, reports what it was given. What is
-    // under test is that even this finds no account to use.
-    const { mkdirSync, readFileSync, writeFileSync } = await import("node:fs");
-    const { join } = await import("node:path");
-    const bin = join(process.env.PROBE_DIR!, "gog-bin");
-    mkdirSync(bin, { recursive: true });
-    const report = join(process.env.PROBE_DIR!, "gog-env.json");
-    writeFileSync(join(bin, "gog"), `#!${process.execPath}
-import { readdirSync, statSync, writeFileSync } from "node:fs";
-const home = process.env.GOG_HOME ?? "";
-let state = null;
-try { const stats = statSync(home); state = { dir: stats.isDirectory(), entries: readdirSync(home).length, mode: (stats.mode & 0o777).toString(8), uid: stats.uid }; } catch {}
-writeFileSync(${JSON.stringify(report)}, JSON.stringify({ gog: Object.fromEntries(Object.entries(process.env).filter(([name]) => name.startsWith("GOG_"))), home: state }));
-`, { mode: 0o755 });
-    const child = Bun.spawnSync(["/bin/sh", "-c", "go\"\"g version"], { env: { ...process.env, PATH: bin }, stdout: "pipe", stderr: "pipe" });
-    console.log(`GOG_ENV_EXIT=${child.exitCode}`);
-    console.log(`GOG_ENV=${readFileSync(report, "utf8")}`);
-  } else if (scenario === "gog-home-descendants") {
+  } else if (scenario === "guard-dir-descendants") {
     // Children the guard starts, given this process's environment or another,
-    // report the gog home they were given. Two are killed with SIGKILL, which
-    // runs no exit hook; the last exits normally.
+    // report the guard directory they were given. Two are killed with SIGKILL,
+    // which runs no exit hook; the last exits normally.
     const { existsSync } = await import("node:fs");
-    const own = process.env.GOG_HOME!;
+    const own = process.env.BRAIN_TEST_GUARD_DIR!;
     const children = [
       [undefined, 'process.kill(process.pid, "SIGKILL")'],
       [{ PATH: process.env.PATH!, TMPDIR: process.env.TMPDIR! }, 'process.kill(process.pid, "SIGKILL")'],
       [undefined, "process.exit(0)"],
     ].map(([env, exit]) => {
-      const program = `require("node:fs").writeSync(1, process.env.GOG_HOME ?? ""); ${exit}`;
+      const program = `require("node:fs").writeSync(1, process.env.BRAIN_TEST_GUARD_DIR ?? ""); ${exit}`;
       const child = Bun.spawnSync([process.execPath, "-e", program], { ...(env ? { env: env as Record<string, string> } : {}), stdout: "pipe", stderr: "pipe" });
-      return { home: child.stdout.toString(), signal: child.signalCode ?? null, exit: child.exitCode };
+      return { dir: child.stdout.toString(), signal: child.signalCode ?? null, exit: child.exitCode };
     });
-    console.log(`GOG_HOMES=${JSON.stringify({ own, children, own_after: existsSync(own) })}`);
+    console.log(`GUARD_DIRS=${JSON.stringify({ own, children, own_after: existsSync(own) })}`);
   } else if (scenario === "google-host-environment") {
     // Which of the host's Google settings this test process, a Bun child and
     // a shell child it starts with its environment hold, and whether an
     // ordinary variable reached all three.
-    const names = ["BRAIN_UI_GOOGLE_HOME", "BRAIN_UI_GOOGLE_KEYRING_PASSWORD", "BRAIN_UI_GOG_PATH", "BRAIN_GOOGLE_LEDGER", "ODYSSEUS_VOYAGE"];
+    const names = ["BRAIN_UI_GOOGLE_HOME", "BRAIN_UI_GOOGLE_TOKEN_KEY", "BRAIN_GOOGLE_LEDGER", "BRAIN_GOOGLE_HOME", "ODYSSEUS_VOYAGE"];
     const held = (env: Record<string, string | undefined>) => names.filter(name => env[name] !== undefined);
     const fromChild = (cmd: string[]) => held(JSON.parse(Bun.spawnSync(cmd, { stdout: "pipe", stderr: "pipe" }).stdout.toString()));
     const program = `console.log(JSON.stringify(process.env))`;
@@ -265,16 +176,16 @@ writeFileSync(${JSON.stringify(report)}, JSON.stringify({ gog: Object.fromEntrie
     // reports the host-only names and XDG bases it holds. The test passes one
     // synthetic Google value and one XDG base explicitly.
     const { chmodSync, mkdirSync, writeFileSync } = await import("node:fs");
-    const { dirname, join } = await import("node:path");
+    const { join } = await import("node:path");
     const root = join(process.env.PROBE_DIR!, "dotenv");
-    const host = ["BRAIN_UI_GOOGLE_HOME=/srv/ithaca/gog", "BRAIN_UI_GOOGLE_KEYRING_PASSWORD=suitors-feast", "BRAIN_UI_GOG_PATH=/srv/ithaca/bin/gog",
+    const host = ["BRAIN_UI_GOOGLE_HOME=/srv/ithaca/google", "BRAIN_UI_GOOGLE_TOKEN_KEY=suitors-feast-suitors-feast-suitors-feast",
       "BRAIN_GOOGLE_LEDGER=/srv/ithaca/google-ledger.sqlite", "APIFY_TOKEN=apify-suitor", "XDG_CONFIG_HOME=/srv/ithaca/xdg-config", "ODYSSEUS_DOTENV=loaded"];
     for (const dir of ["cwd", "run", "plain"]) mkdirSync(join(root, dir), { recursive: true });
     // A file a guard did not write, shaped like one it did.
     const forged = join(root, "forged-chosen.json");
-    writeFileSync(forged, JSON.stringify({ BRAIN_UI_GOOGLE_KEYRING_PASSWORD: "forged-feast", XDG_CONFIG_HOME: "/srv/ithaca/forged-config" }), { mode: 0o600 });
+    writeFileSync(forged, JSON.stringify({ BRAIN_UI_GOOGLE_TOKEN_KEY: "forged-feast-forged-feast-forged-feast", XDG_CONFIG_HOME: "/srv/ithaca/forged-config" }), { mode: 0o600 });
     chmodSync(forged, 0o600);
-    writeFileSync(join(root, "cwd", ".env"), [...host, "BRAIN_TEST_GUARD_ENV_FILES_OFF=$GOG_HOME", `BRAIN_TEST_GUARD_CHOSEN_ENV=${forged}`, ""].join("\n"));
+    writeFileSync(join(root, "cwd", ".env"), [...host, "BRAIN_TEST_GUARD_ENV_FILES_OFF=$BRAIN_TEST_GUARD_DIR", `BRAIN_TEST_GUARD_CHOSEN_ENV=${forged}`, ""].join("\n"));
     writeFileSync(join(root, "run", ".env"), [...host, ""].join("\n"));
     writeFileSync(join(root, "run", "package.json"), JSON.stringify({ name: "ithaca-dotenv-probe", private: true,
       scripts: { nested: 'exec "$ODYSSEUS_BUN" --preload "$ODYSSEUS_PRELOAD" -e "$ODYSSEUS_REPORT"',
@@ -282,7 +193,7 @@ writeFileSync(${JSON.stringify(report)}, JSON.stringify({ gog: Object.fromEntrie
         unguarded: 'exec "$ODYSSEUS_BUN" -e "$ODYSSEUS_REPORT"' } }));
     const hostFile = join(root, "host.env");
     writeFileSync(hostFile, [...host, ""].join("\n"));
-    const names = ["BRAIN_UI_GOOGLE_HOME", "BRAIN_UI_GOOGLE_KEYRING_PASSWORD", "BRAIN_UI_GOG_PATH", "BRAIN_GOOGLE_LEDGER", "APIFY_TOKEN",
+    const names = ["BRAIN_UI_GOOGLE_HOME", "BRAIN_UI_GOOGLE_TOKEN_KEY", "BRAIN_GOOGLE_LEDGER", "APIFY_TOKEN",
       "XDG_CONFIG_HOME", "XDG_DATA_HOME", "ODYSSEUS_DOTENV", "BRAIN_GOOGLE_HOME", "BRAIN_TEST_GUARD_CHOSEN_ENV"];
     const report = `console.log("DOTENV_CHILD=" + JSON.stringify(Object.fromEntries(${JSON.stringify(names)}.map(name => [name, process.env[name] ?? null]))))`;
     writeFileSync(join(root, "cwd", "dotenv-child.test.ts"), `import { test } from "bun:test";\ntest("reports", () => { ${report}; });\n`);
@@ -309,7 +220,7 @@ writeFileSync(${JSON.stringify(report)}, JSON.stringify({ gog: Object.fromEntrie
     const viaNode = cp.spawnSync("/bin/sh", ["-c", unguarded, process.execPath], { cwd: join(root, "cwd"), env, encoding: "utf8" });
     const viaShell = await Bun.$`${process.execPath} ./dotenv-report.ts`.cwd(join(root, "cwd")).env(env).quiet().nothrow();
     console.log(`DOTENV_CHILDREN=${JSON.stringify({
-      guard: dirname(process.env.GOG_HOME!),
+      guard: process.env.BRAIN_TEST_GUARD_DIR!,
       children: {
         "bun-eval": held([process.execPath, "-e", report], "cwd"),
         "bun-test": held([process.execPath, "test", "./dotenv-child.test.ts"], "cwd"),
@@ -329,53 +240,6 @@ writeFileSync(${JSON.stringify(report)}, JSON.stringify({ gog: Object.fromEntrie
         "bun-options": held([process.execPath, "-e", report], "plain", { BUN_OPTIONS: `--env-file=${hostFile}` }),
       },
     })}`);
-  } else if (scenario === "gog-filtered-environment") {
-    // A shell child given the product-filtered environment of the agent
-    // audience, which drops GOG_HOME and GOG_KEYRING_BACKEND, runs a gog form
-    // token matching does not see. The stand-in reports where gog 0.48.1
-    // would look for its directories and which keyring it would pick in that
-    // environment (internal/config/layout.go `resolveKind`, `defaultBase`;
-    // internal/secrets/backend.go `shouldForceFileBackend`, Linux).
-    const { mkdirSync, readFileSync, writeFileSync } = await import("node:fs");
-    const { join } = await import("node:path");
-    const cp = await import("node:child_process");
-    const { filterSubprocessEnv } = await import("../../packages/ui-sdk/src/server/subprocess-env.ts");
-    const bin = join(process.env.PROBE_DIR!, "gog-bin");
-    mkdirSync(bin, { recursive: true });
-    writeFileSync(join(bin, "gog"), `#!${process.execPath}
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-const env = process.env;
-const absolute = value => typeof value === "string" && value.trim().startsWith("/") ? value.trim() : null;
-const base = (name, fallback) => absolute(env[name]) ?? (env.HOME ? env.HOME + fallback : null);
-const gogHome = absolute(env.GOG_HOME);
-const dirs = gogHome ? { config: gogHome + "/config", data: gogHome + "/data", state: gogHome + "/state", cache: gogHome + "/cache" } : {
-  config: base("XDG_CONFIG_HOME", "/.config") + "/gogcli", data: base("XDG_DATA_HOME", "/.local/share") + "/gogcli",
-  state: base("XDG_STATE_HOME", "/.local/state") + "/gogcli", cache: base("XDG_CACHE_HOME", "/.cache") + "/gogcli",
-};
-let configured = null;
-try { configured = JSON.parse(readFileSync(dirs.config + "/config.json", "utf8")).keyring_backend ?? null; } catch {}
-const backend = (env.GOG_KEYRING_BACKEND ?? "").trim().toLowerCase() || configured || "auto";
-const dbus = Boolean(env.DBUS_SESSION_BUS_ADDRESS) && env.DBUS_SESSION_BUS_ADDRESS !== "disabled:";
-writeFileSync(env.ITHACA_REPORT, JSON.stringify({
-  gog: Object.keys(env).filter(name => name.startsWith("GOG_")).sort(),
-  home: env.HOME ?? null,
-  xdg: Object.fromEntries(["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"].map(name => [name, env[name] ?? null])),
-  dirs, entries: Object.fromEntries(Object.entries(dirs).map(([kind, dir]) => [kind, existsSync(dir) ? readdirSync(dir).length : null])),
-  keyring: backend === "auto" ? (dbus ? "secret-service" : "file") : backend,
-}));
-`, { mode: 0o755 });
-    const filtered = filterSubprocessEnv(process.env, "agent");
-    const reports: Record<string, unknown> = {};
-    const run = async (label: string, start: (env: Record<string, string>) => unknown) => {
-      const report = join(process.env.PROBE_DIR!, `gog-${label}.json`);
-      const env = { ...filtered, PATH: bin, ITHACA_REPORT: report } as Record<string, string>;
-      try { await start(env); } catch { /* the stand-in's report, or its absence, is the evidence */ }
-      try { reports[label] = JSON.parse(readFileSync(report, "utf8")); } catch { reports[label] = null; }
-    };
-    await run("bun-spawn", env => Bun.spawnSync(["/bin/sh", "-c", "go\"\"g version"], { env, stdout: "pipe", stderr: "pipe" }));
-    await run("child-process", env => cp.execFileSync("/bin/sh", ["-c", "go\"\"g version"], { env, stdio: "pipe" }));
-    await run("bun-shell", env => Bun.$`go""g version`.env(env).quiet());
-    console.log(`GOG_FILTERED=${JSON.stringify({ guard: process.env.GOG_HOME, home: process.env.HOME, filtered: Object.keys(filtered).sort(), reports })}`);
   } else if (scenario === "hosts") {
     for (const input of [external, new URL(external), new Request(external),
       "https://localhost.example.invalid/", "http://127.0.0.2/", "http://0.0.0.0/", "file:///etc/hosts"]) {

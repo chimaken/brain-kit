@@ -1,6 +1,7 @@
 /** The governed layout: one resolved list for mounts, note and manifest. */
 import { isWithin } from "@schlessera/brain-common/internal/safe-path";
 import { closeSync, fstatSync, lstatSync, mkdirSync, readdirSync, realpathSync, readFileSync, statSync } from "node:fs";
+import { parseProcStat, type ProcStat } from "./proc-identity.js";
 import { isAbsolute, join, normalize } from "node:path";
 import { INDEX_DIR } from "@schlessera/brain-common/internal/index-location";
 import { CACHE_DIR, LEGACY_SIDECAR_CACHES } from "@schlessera/brain-common/internal/cache-location";
@@ -59,6 +60,10 @@ function checkTree(fd: number, rel: string, count: { value: number }, brain: str
 /** Prepare missing directories through descriptors; never create placeholder files. */
 export function resolveWorkerProtection(brain: string, options: {
   paths?: readonly string[]; appeared?: readonly string[]; folderPaths?: readonly string[];
+  /** Do not create protected ancestors inside an inspection mount. */
+  readOnlyRoots?: readonly string[];
+  /** Inspect status without preparing any path on the live brain. */
+  prepare?: boolean;
 } = {}): { protection: WorkerProtection; reason?: string } {
   const paths: ProtectedWorkerPath[] = [];
   const ancestors = new Set<string>();
@@ -77,21 +82,30 @@ export function resolveWorkerProtection(brain: string, options: {
         throw new Error(scan.unverified ?? (scan.outside.length ? `the brain has hardlinks outside it: ${scan.outside.slice(0, 3).join(", ")}` : "the brain's aliases could not be verified"));
       }
     }
-    for (const rel of names) {
+    protectedName: for (const rel of names) {
       if (!rel || rel.startsWith("/") || rel.split("/").some(part => !part || part === "." || part === "..")) throw new Error("invalid protected path");
       const segments = rel.split("/");
       let fd = openDirectory(at(root, "."));
       try {
         for (let i = 0; i < segments.length - 1; i++) {
           const path = at(fd, segments[i]!);
-          if (!lstatSync(path, { throwIfNoEntry: false })) mkdirSync(path, { mode: 0o755 });
+          if (!lstatSync(path, { throwIfNoEntry: false })) {
+            const ancestor = segments.slice(0, i + 1).join("/");
+            if (options.readOnlyRoots?.some(area => isWithin(area, ancestor)))
+              throw new Error(`${ancestor} is read-only; cannot create a protected-path ancestor`);
+            if (options.prepare === false) {
+              paths.push({ rel, mode: "absent", reason: "protected path is absent; prepared at admission" });
+              continue protectedName;
+            }
+            mkdirSync(path, { mode: 0o755 });
+          }
           const next = openDirectory(path);
           closeSync(fd); fd = next;
           ancestors.add(segments.slice(0, i + 1).join("/"));
         }
         const path = at(fd, segments.at(-1)!);
         let info = lstatSync(path, { throwIfNoEntry: false });
-        if (!info && DIRECTORIES.has(rel)) { mkdirSync(path, { mode: 0o755 }); info = lstatSync(path); }
+        if (!info && DIRECTORIES.has(rel) && options.prepare !== false) { mkdirSync(path, { mode: 0o755 }); info = lstatSync(path); }
         let mode: ProtectedWorkerPath["mode"] = "absent";
         if (info) {
           if (appeared.has(rel)) mode = info.isDirectory() ? "mask_directory" : "mask_file";
@@ -149,7 +163,7 @@ export function resolveWorkerProtection(brain: string, options: {
 }
 
 /** Fixed order: ancestor mount points first, then the protected names. */
-export function protectedWorkerMounts(brain: string, protection: WorkerProtection, retainedFolders: readonly string[] = []): string[] {
+export function protectedWorkerMounts(brain: string, protection: WorkerProtection, retainedFolders: readonly string[] = [], readOnlyRoots: readonly string[] = []): string[] {
   const qualified = qualifiedFolders.get(protection);
   if (retainedFolders.some(root => !qualified?.roots.includes(root)))
     throw new Error("provider folder topology was not qualified by the resolver");
@@ -167,7 +181,7 @@ export function protectedWorkerMounts(brain: string, protection: WorkerProtectio
   }
   const pins = [...new Set([...protection.ancestors, ...folderPins.map(pin => pin.rel)])]
     .sort((a,b) => a.split("/").length - b.split("/").length);
-  const argv = pins.flatMap(rel => ["--bind", join(brain, rel), join(brain, rel)]);
+  const argv = pins.flatMap(rel => [readOnlyRoots.some(root => isWithin(root, rel)) ? "--ro-bind" : "--bind", join(brain, rel), join(brain, rel)]);
   for (const { rel, mode } of protection.paths) {
     const path = join(brain, rel);
     if (mode === "read_only") argv.push("--ro-bind", path, path);
@@ -306,7 +320,7 @@ const outsideOf = (dir: string, path: string) => !isWithin(dir, path) && !isWith
  * reads as empty: the legacy root-level caches under any provider rule, and
  * `.brain-cache/` while any folder is masked (#2725).
  */
-export function dataTreeMounts(brain: string, target: string, tree: WorkerDataTree): string[] {
+export function dataTreeMounts(brain: string, target: string, tree: WorkerDataTree, workspaceSource?: string): string[] {
   for (const dir of [tree.root, tree.index]) {
     const info = lstatSync(dir, { throwIfNoEntry: false });
     if (!isAbsolute(dir) || normalize(dir) !== dir || !info?.isDirectory() || info.isSymbolicLink() || !outsideOf(brain, dir) || !outsideOf(dir, target))
@@ -316,6 +330,7 @@ export function dataTreeMounts(brain: string, target: string, tree: WorkerDataTr
   const index = lstatSync(join(tree.root, INDEX_DIR), { throwIfNoEntry: false });
   if (!index?.isDirectory() || index.isSymbolicLink()) throw new Error(`${INDEX_DIR} is missing from the turn's data tree`);
   const argv = ["--ro-bind", tree.root, target, tree.indexWritable ? "--bind" : "--ro-bind", tree.index, join(target, INDEX_DIR)];
+  if (workspaceSource) argv.push("--ro-bind", workspaceSource, join(target, "workspaces"));
   for (const name of PROVIDER_CACHE_FILES) {
     const info = lstatSync(join(tree.root, name), { throwIfNoEntry: false });
     if (info && tree.masked) argv.push("--ro-bind", "/dev/null", join(target, name));
@@ -325,7 +340,8 @@ export function dataTreeMounts(brain: string, target: string, tree: WorkerDataTr
     ? ["--tmpfs", join(target, CACHE_DIR), "--remount-ro", join(target, CACHE_DIR)] : ["--ro-bind", "/dev/null", join(target, CACHE_DIR)]));
   for (const rel of [...new Set(tree.masked ?? [])].sort()) {
     if (invalidFolder(rel) || isWithin(INDEX_DIR, rel)) throw new Error("invalid provider mask folder");
-    const info = lstatSync(join(tree.root, rel), { throwIfNoEntry: false });
+    const source = workspaceSource && isWithin("workspaces", rel) ? join(workspaceSource, rel.slice("workspaces".length)) : join(tree.root, rel);
+    const info = lstatSync(source, { throwIfNoEntry: false });
     if (info?.isDirectory() && !info.isSymbolicLink()) argv.push("--tmpfs", join(target, rel), "--remount-ro", join(target, rel));
     else if (info) argv.push("--ro-bind", "/dev/null", join(target, rel));
   }
@@ -366,8 +382,8 @@ function mountRecords(pid: number, site: MountSite, since: number): MountRecord[
 function mountReadDetail(pid: number, text: string, since: number): string {
   let state: string;
   try {
-    const fields = readFileSync(`/proc/${pid}/stat`, "utf8").replace(/^.*\) /s, "").split(" ");
-    state = `worker state ${fields[0]} start ${fields[19]}`;
+    const stat = parseProcStat(readFileSync(`/proc/${pid}/stat`, "utf8"));
+    state = `worker state ${stat.state} start ${stat.start}`;
   } catch (error) { state = `worker state unavailable (${code(error)})`; }
   return ` (${Buffer.byteLength(text)} bytes, ${text ? text.split("\n").length : 0} lines, ${state}, after ${Date.now() - since}ms)`;
 }
@@ -404,10 +420,11 @@ export function* verifyWorkerFolderMountsSteps(brain: string, protection: Worker
   if (!qualified || retainedFolders.some(root => !qualified.roots.includes(root)))
     throw new Error("provider folder topology was not qualified by the resolver");
   const identity = () => {
-    const fields = readFileSync(`/proc/${pid}/stat`, "utf8").replace(/^.*\) /s, "").split(" ");
-    if (["Z", "X", "x"].includes(fields[0]!) || !/^\d+$/.test(fields[19] ?? ""))
-      throw new Error("provider folder topology worker identity is unavailable");
-    return fields[19]!;
+    const line = readFileSync(`/proc/${pid}/stat`, "utf8");
+    let stat: ProcStat;
+    try { stat = parseProcStat(line); } catch { throw new Error("provider folder topology worker identity is unavailable"); }
+    if (["Z", "X", "x"].includes(stat.state)) throw new Error("provider folder topology worker identity is unavailable");
+    return stat.start;
   };
   const since = Date.now();
   try {

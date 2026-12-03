@@ -1,3 +1,4 @@
+import { clientTurnServer } from "../ui-react/tests/browser/client-turn-server-command.ts";
 import { recordingProof } from "../ui-react/tests/browser/offline/recording-proof.ts";
 import { conversationServer } from "../ui-react/tests/browser/conversation-server-command.ts";
 import { diagramArtifact, diagramFontStyles, diagramRasterComparison, diagramRepaintParity, fullRasterChromiumArgs } from "../ui-react/tests/browser/diagram-export-command.ts";
@@ -35,7 +36,7 @@ import { buttonPointer, buttonCapture } from "./tests/visual/button-browser.ts";
 import { ghostMedia, ghostPixels, ghostMaskPixels, ghostTrace } from "./tests/visual/ghost-browser.ts";
 import { rankTap, rankTouch } from "./tests/visual/rank-pointer.ts";
 import { sheetInput } from "./tests/visual/sheet-pointer.ts";
-import { overlayMouse, destinationPaint, destinationMotion, destinationSafeArea, destinationFilesImportGate } from "./tests/visual/overlay-pointer.ts";
+import { overlayMouse, parkPointer, destinationPaint, destinationMotion, destinationSafeArea, destinationFilesImportGate } from "./tests/visual/overlay-pointer.ts";
 import { rankFooterFonts, rankFooterDrag, rankFooterCapture } from "./tests/visual/rank-footer-browser.ts";
 import { designFontUsage } from "./tests/visual/design-font-browser.ts";
 import { canvasEncodingLoad } from "./tests/visual/canvas-encoding-load.ts";
@@ -74,7 +75,7 @@ const storyProject = (name: string, theme: string) => ({
   test: {
     name,
     provide: { storyTheme: theme },
-    setupFiles: ["./tests/visual/story-theme-setup.ts"],
+    setupFiles: ["./tests/visual/story-theme-setup.ts", "./tests/visual/story-isolation-setup.ts"],
     browser: {
       enabled: true,
       commands: { consumerParityViewport, artifactParityRoute },
@@ -133,7 +134,21 @@ export default mergeConfig(
       sequence: { sequencer: MeasuredBrowserSequencer },
       provide: { proofWorkerMode: "selected-zero-v1" },
       setupFiles: ["./tests/visual/worker-boundary-setup.ts", "./tests/visual/design-font-setup.ts"],
-      browser: { commands: { designFonts: rankFooterFonts, designFontUsage } },
+      browser: {
+        commands: { designFonts: rankFooterFonts, designFontUsage },
+        // A screenshot mismatch writes its reference, actual and diff images
+        // to `<root>/<attachmentsDir>/<spec dir relative to root>`. A
+        // `../ui-react` spec's directory climbs out of the attachments
+        // directory (packages/ui-kit/ui-react/...), where CI's diagnostic
+        // upload never looks. Name the spec directory from packages/ instead,
+        // so every mismatch lands under .vitest-attachments (#4969).
+        expect: {
+          toMatchScreenshot: {
+            resolveDiffPath: ({ arg, ext, root, attachmentsDir, browserName, platform, testFileDirectory, testFileName }) =>
+              path.resolve(root, attachmentsDir, path.relative(path.resolve(root, ".."), path.resolve(root, testFileDirectory)), testFileName, `${arg}-${browserName}-${platform}${ext}`),
+          },
+        },
+      },
       projects: [
         {
           extends: true,
@@ -175,7 +190,7 @@ export default mergeConfig(
             browser: {
               enabled: true,
               screenshotFailures: false,
-              commands: { safetyServer, recordingProof, rankTap, conversationServer, mermaidMedia, mermaidOutput, mermaidScreenComparison, buttonCapture, overlayMouse, dictationMotion, policyServer, storageServer, hygieneLoop, hygieneServer, hygieneLifecycle, hygieneContextLifecycle, hygieneLifecycleCleanup, hygieneLifecycleFailures, dispatchActions, safetyGapChats, sheetInput, focusCapture, formViewport, formConsumerStyles, rankFooterFonts, codeHighlightFailure, codeHighlightFailureCount, offlineScene, coldCapture, shareReview, transcriptionHttp, startRequestLog, requestLog, grantMicrophone },
+              commands: { clientTurnServer, safetyServer, recordingProof, rankTap, conversationServer, mermaidMedia, mermaidOutput, mermaidScreenComparison, buttonCapture, overlayMouse, parkPointer, dictationMotion, policyServer, storageServer, hygieneLoop, hygieneServer, hygieneLifecycle, hygieneContextLifecycle, hygieneLifecycleCleanup, hygieneLifecycleFailures, dispatchActions, safetyGapChats, sheetInput, focusCapture, formViewport, formConsumerStyles, rankFooterFonts, codeHighlightFailure, codeHighlightFailureCount, offlineScene, coldCapture, shareReview, transcriptionHttp, startRequestLog, requestLog, grantMicrophone },
               // The fake microphone plays the generated 10-second fixture
               // (#1016). Chromium reads the file at launch, so it is written
               // when this config loads; the fake UI grants the permission.
