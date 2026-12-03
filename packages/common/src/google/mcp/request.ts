@@ -1,3 +1,4 @@
+import { GoogleTokenError } from "../credential-error.js";
 import { bytesToBinary } from "../encoding.js";
 import type { GoogleError, GoogleErrorCode } from "../catalog.js";
 import { object, type HeaderParameter } from "./tools.js";
@@ -144,7 +145,11 @@ export function createRequester(connection: McpConnection) {
       if (status === 401 && invalidToken(response.headers.get("www-authenticate"))) {
         let revoked: boolean | undefined;
         try { revoked = await untilAbort(Promise.resolve(connection.onInvalidToken(deadline)), deadline); }
-        catch { /* Without the credential's answer this call fails, and nothing is retried. */ }
+        catch (error) {
+          // The credential's own refusal settles the call with its reason, like the verdict below.
+          if (error instanceof GoogleTokenError) throw (verdict = new Failure("unavailable", error.reason));
+          // Without the credential's answer this call fails, and nothing is retried.
+        }
         verdict = revoked === true ? new Failure("unavailable", "revoked") : new Failure("unavailable", "token_rejected", revoked === false);
         throw verdict;
       }
@@ -169,6 +174,7 @@ export function createRequester(connection: McpConnection) {
         if (effect === "write" && response?.ok && error.detail.code === "transport_incompatible") throw new Failure("outcome_unknown", error.detail.reason!);
         throw error;
       }
+      if (error instanceof GoogleTokenError) throw new Failure("unavailable", error.reason);
       if (!sent) throw new Failure("unavailable", "credential");
       throw new Failure(effect === "write" ? "outcome_unknown" : "upstream_error", controller.signal.aborted ? "timeout" : "connection", true);
     } finally {

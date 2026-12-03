@@ -1851,7 +1851,7 @@ result is one JSON document, `{ ok: true, tool, result }` or
 `class_denied`, `operation_denied`, `recipient_restricted`,
 `recipient_unproven`, …); a reason the host's credential gives for its
 configuration, home and token (`home_unset`, `token_key_unset`,
-`token_missing`, `token_key_mismatch`, `revoked` and other credential reasons),
+`token_missing`, `token_key_mismatch`, `account_mismatch`, `revoked` and other credential reasons),
 with code `unavailable`; or the MCP transport's coded reason (`approval` with
 `approval_denied`, catalog and response-shape failures with
 `transport_incompatible`, cancellation and request failures with

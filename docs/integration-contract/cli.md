@@ -5,31 +5,84 @@ Its [shared scope and versioning policy](../integration-contract.md) apply to ev
 
 ## Google commands (additive, 0.46.0, #4208)
 
-`brain google status`, `connect [address] [--remote] [--write]` and
-`gmail search|read|labels` retain the envelope `{ ok, operation, data }` or
-`{ ok: false, operation, error: { code, reason, message } }` and exit `0` or `1`.
+`brain google status`, `connect [address] [--credentials FILE]
+[--remote [--auth-url URL]] [--write]` and `gmail search|read|labels` return
+`{ ok: true, operation, data }` or
+`{ ok: false, operation, error: { code, reason, message } }` with `--json`, and
+exit `0` or `1`. Without `--json`, successes print the data and refusals print
+the message on stderr. OAuth URLs go to stderr; automatic answered-approval
+lines go only to the controlling terminal and print nothing without one.
+Human and JSON output escape C1 controls, Unicode formatting characters and
+U+2028/U+2029 as JSON-compatible Unicode escapes, preserving parsed values.
 
-`status` is local and reports `{ state: "unavailable", reason, boundary,
-statement, home: { path, source, exists, ok, reason }, policy: { status,
-enabled, account, services, read, standalone_reversible } }`. It checks the
-policy and home placement without evaluating repository configuration or
-reading credentials. It reports no binary pin, connection or scope facts.
-The standalone statement says that a local agent with shell access is inside
-the credential boundary; it is `null` for a host home.
+`status` is local and reports `{ state: "available" | "unavailable", reason,
+boundary, statement, home, token, account, scopes, connectedAt, policy }`:
 
-`connect` and every Gmail read return `unavailable` / `connect_unavailable`:
-"Google connect and standalone Gmail reads are unavailable until #4208
-implements OAuth PKCE connect and the standalone token store." They do not
-read or write a credential, start OAuth, or contact Google. The operation is
-`connect`, `gmail.search`, `gmail.thread.get`, `gmail.message.get`,
-`gmail.draft.get` or `gmail.labels.list`, respectively.
+- `home`: `{ path, source, exists, ok, reason, hostCheck }`. Existence is
+  independent of validity. `hostCheck` is `"not_checked"` for a host home,
+  otherwise `null`; only the server checks worker masks, mounts and boot-time
+  home identity. `ok` reports the CLI placement and permission check only.
+- `token`: `{ path, present, opens, reason }`. A failed home check stops token
+  inspection (`present: false`, `opens: false`, reason names the home failure).
+- `account`: `{ email, subject? }` from the sealed record, or `null`.
+- `scopes`: `{ granted, required, missing, broader, warning }`; `granted` is
+  `null` when the record could not be opened. `email` and Google's
+  `https://www.googleapis.com/auth/userinfo.email` compare as the same scope.
+  Broader grants produce a warning; missing grants make reads unavailable.
+- `connectedAt`: the record's connection timestamp, or `null`.
+- `policy`: `{ status, enabled, account, services, read, standalone_reversible }`.
+
+An identity different from `policy.account` reports `account_mismatch` and
+refuses reads before any request. `statement` explains the standalone shell
+boundary, or the unchecked host rules. Status never contacts Google or
+evaluates repository configuration.
+
+`connect` succeeds with `{ account, scopes, home, connectedAt }`, where
+`account` is the verified address and `scopes` is the granted set. It requests
+Gmail read-only, `openid` and `email`, and only the planned Calendar read scopes
+when that service is enabled. Missing or extra scopes, invalid ID-token claims
+or another address refuse without storing a token. `--write` answers
+`unavailable` / `write_scopes_undecided` before OAuth. A missing client answers
+`credentials_required`; `--credentials` accepts only Desktop `installed` JSON.
+A reconnect may reuse the client in a record that opens. An invalid connect
+address answers `invalid_input` / `account_invalid`. An account mismatch
+names the returned and expected addresses. Failed exchanges report only an
+RFC 6749 §5.2 error code when present, never the description or other fields.
+
+`connect --remote` succeeds with `{ state: "pending", account, home, expiresAt }`.
+`--remote --auth-url URL` consumes the sealed attempt and exchanges the pasted
+redirect's code after validating its state. Pending attempts expire after ten
+minutes and are single-use on success or refusal (`pending_missing`,
+`pending_expired`, `pending_invalid`, `state_mismatch`). No code, token,
+verifier or client secret is returned.
+
+Read operations are `gmail.search`, `gmail.thread.get`, `gmail.message.get`,
+`gmail.draft.get` and `gmail.labels.list`. Their data uses the host's read
+projections, with `kind: "search" | "thread" | "message" | "draft" | "labels"`
+and `view: "content" | "structured"` (default content; labels always
+structured). Policy and hidden-label decisions are shared with the host.
+Search returns one page, `next_cursor: null`; supplied cursors refuse with
+`invalid_input` / `cursor` because host cursors require a server conversation.
+Google approvals use the controlling terminal; without one a request ends as
+`approval_denied`, without retry. A search's own thread requests are answered
+Allow once and reported only on the controlling terminal. Prompts preserve
+message lines, escape untrusted controls, run one at a time and decline after
+five minutes without an answer. Policy refusals use `policy_denied`;
+missing credentials use `unavailable`; unreadable MCP shapes use
+`transport_incompatible`. Standalone has no session taint.
 
 The selected home is `BRAIN_UI_GOOGLE_HOME` when set, otherwise
 `BRAIN_GOOGLE_HOME`, otherwise `$XDG_DATA_HOME/brain/google` (absolute XDG
-paths only), otherwise `~/.local/share/brain/google`. `brain doctor` retains
-the `google-home` placement check. A home must be private and outside the
-brain repository. `BRAIN_GOOGLE_ROOT_UID` can declare the uid root's
-ancestors show as inside a user namespace.
+paths only), otherwise `~/.local/share/brain/google`. The host key is
+`BRAIN_UI_GOOGLE_TOKEN_KEY`; the standalone key is `BRAIN_GOOGLE_TOKEN_KEY`.
+Both require at least 32 characters. Host-home connect requires the same key
+as the server and an already existing home (`home_missing` otherwise);
+only standalone connect creates a missing home. The server fixes its worker
+masks and the home's identity at boot and checks the home's placement on every
+use, so its status is authoritative for a host home. `brain doctor` retains the `google-home`
+placement check: the standalone home must be private and outside every brain
+repository. `BRAIN_GOOGLE_ROOT_UID` can declare the uid root's ancestors show
+as inside a user namespace.
 
 ## External compute (additive, 0.45.0, #3107)
 

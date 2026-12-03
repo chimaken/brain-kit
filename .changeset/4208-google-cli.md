@@ -1,5 +1,8 @@
 ---
 "@schlessera/brain": minor
+"@schlessera/brain-common": minor
+"@schlessera/brain-ui-server": patch
+"@schlessera/brain-ui-sdk": patch
 ---
 
-Adds the `brain google` command envelopes and local `status` reporting for policy and Google home placement, plus `brain doctor`'s `google-home` check. `connect` and standalone Gmail reads return `unavailable` / `connect_unavailable` until #4208 implements OAuth PKCE connect and the standalone token store. Status makes no binary, connection or scope claims. The home is `BRAIN_UI_GOOGLE_HOME` when set, otherwise `BRAIN_GOOGLE_HOME`, otherwise `$XDG_DATA_HOME/brain/google` or `~/.local/share/brain/google`. No gog binary or keyring is used.
+Add the `brain google` command envelopes and `brain doctor` Google-home placement check. Connect a Google account from the CLI with Desktop OAuth PKCE, including a sealed single-use remote flow. Report local identity and scope facts, and run standalone Gmail reads with shared hidden-label checks and terminal approvals. Refuse host and standalone reads when the connected identity differs from the policy account. Verify that the standalone token key remains excluded from worker environments.

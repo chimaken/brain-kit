@@ -1,6 +1,6 @@
 /**
  * The standalone Google glue's own rules (#4208): which home is used, where a
- * home may lie, status and unavailable connect/read envelopes. The commands'
+ * home may lie, status and credential-bound reads. The commands'
  * envelopes are proven through the real bin in cli-contract.test.ts.
  */
 import { afterEach, describe, expect, test } from "bun:test";
@@ -8,7 +8,9 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, write
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkGoogleHome, selectGoogleHome, standaloneGoogleHome, type GoogleHomeOwners } from "../src/lib/google/home.ts";
-import { createStandaloneGoogle } from "../src/lib/google/standalone.ts";
+
+import { googleFixture, GOOGLE_TEST_KEY, GOOGLE_TEST_SCOPES, fakeTokenFetch } from "./support/google.ts";
+import { fakeMcp } from "../../common/tests/support/google-mcp.ts";
 
 const dirs: string[] = [];
 function dir(prefix = "brain-google-unit-"): string {
@@ -29,7 +31,7 @@ const check = (home: string, brainRoot: string, owners: GoogleHomeOwners = {}) =
 const env = (over: Partial<ReturnType<typeof base>> = {}) => ({ ...base(), ...over });
 function base() {
   return {
-    hostHome: undefined as string | undefined,
+    hostHome: undefined as string | undefined, tokenKey: undefined as string | undefined, hostTokenKey: undefined as string | undefined,
     home: undefined as string | undefined,
     dataHome: "/odysseus/data" as string | undefined, userHome: "/odysseus", rootUid: undefined as number | undefined,
   };
@@ -156,27 +158,40 @@ describe("google home ancestry", () => {
   }, 30_000);
 });
 
-describe("standalone Google awaits connect", () => {
-  test("connect and all Gmail reads refuse before reading or creating any credential", async () => {
-    const root = dir(), home = join(dir(), "not-created");
-    const google = createStandaloneGoogle({ root, env: { BRAIN_GOOGLE_HOME: home } });
-    const calls = [await google.connect({ write: false, remote: false }),
-      ...await Promise.all((["gmail.search", "gmail.thread.get", "gmail.message.get", "gmail.draft.get", "gmail.labels.list"] as const)
-        .map(operation => google.read(operation, {})))];
-    for (const result of calls) expect(result).toMatchObject({ ok: false, error: {
-      code: "unavailable", reason: "connect_unavailable", message: expect.stringContaining("#4208"),
-    } });
-    expect(statSync(home, { throwIfNoEntry: false })).toBeUndefined();
+
+describe("Google status and read credential guards", () => {
+  test("status reports existing unsafe home separately from placement and host checks", async () => {
+    const f = googleFixture(); dirs.push(f.base);
+    chmodSync(f.home, 0o750);
+    expect(await f.service().status()).toMatchObject({ ok: true, data: { home: { exists: true, ok: false, reason: "home_permissions" } } });
+    chmodSync(f.home, 0o700);
+    expect(await f.service({ env: { ...f.env, BRAIN_UI_GOOGLE_HOME: f.home, BRAIN_UI_GOOGLE_TOKEN_KEY: GOOGLE_TEST_KEY } }).status())
+      .toMatchObject({ ok: true, data: { boundary: "host", home: { exists: true, ok: true, hostCheck: "not_checked" }, statement: expect.stringContaining("does not check") } });
   });
 
-  test("status reports policy and home without inventing account or scope facts", async () => {
-    const root = dir(), home = dir();
-    const result = await createStandaloneGoogle({ root, env: { BRAIN_GOOGLE_HOME: home, BRAIN_GOOGLE_ROOT_UID: String(ROOT_UID) } }).status();
-    expect(result).toMatchObject({ ok: true, operation: "status", data: {
-      state: "unavailable", reason: "not_enabled", boundary: "standalone",
-      home: { path: home, exists: true, ok: true }, policy: { enabled: false },
-    } });
-    if (!result.ok) throw Error("status refused");
-    expect(Object.keys(result.data as object).sort()).toEqual(["boundary", "home", "policy", "reason", "state", "statement"]);
+  test("status account mismatch and standalone read refuse before any request, and repair recovers", async () => {
+    const f = googleFixture(); dirs.push(f.base);
+    await f.token({ account: { email: "penelope@example.com" } });
+    const fake = fakeMcp();
+    let refreshes = 0;
+    try {
+      const service = f.service({ fetch: fake.fetch, tokenFetch: async () => { refreshes++; return fakeTokenFetch(); } });
+      expect(await service.status()).toMatchObject({ ok: true, data: { state: "unavailable", reason: "account_mismatch", account: { email: "penelope@example.com" }, token: { opens: true } } });
+      expect(await service.read("gmail.labels.list", { target: "labels" })).toMatchObject({ ok: false, error: { code: "unavailable", reason: "account_mismatch" } });
+      expect([refreshes, fake.requests.length]).toEqual([0, 0]);
+      await f.token();
+      expect(await service.read("gmail.labels.list", { target: "labels" })).toMatchObject({ ok: true, data: { kind: "labels", view: "structured" } });
+    } finally { fake.stop(); }
+  });
+
+  test("status opens the token locally, warns on broader scopes, and diagnoses key and missing scopes", async () => {
+    const f = googleFixture(); dirs.push(f.base);
+    await f.token({ scopes: [...GOOGLE_TEST_SCOPES, "https://www.googleapis.com/auth/gmail.modify"] });
+    expect(await f.service().status()).toMatchObject({ ok: true, data: { state: "available", reason: null, token: { present: true, opens: true },
+      scopes: { broader: ["https://www.googleapis.com/auth/gmail.modify"], missing: [], warning: expect.stringContaining("beyond") } } });
+    expect(await f.service({ env: { ...f.env, BRAIN_GOOGLE_TOKEN_KEY: "another-key-with-thirty-two-characters" } }).status())
+      .toMatchObject({ ok: true, data: { reason: "token_key_mismatch", token: { present: true, opens: false } } });
+    await f.token({ scopes: ["openid", "email"] });
+    expect(await f.service().status()).toMatchObject({ ok: true, data: { state: "unavailable", reason: "scopes_missing" } });
   });
 });

@@ -773,7 +773,7 @@ export const ENV_VARS: readonly EnvVarDescriptor[] = [
     name: "BRAIN_UI_GOOGLE_HOME",
     description:
       "Absolute path of the Google home the host's Google tools use: it holds token.enc, the connected account's refresh token, OAuth client and identity, encrypted with BRAIN_UI_GOOGLE_TOKEN_KEY. " +
-      "Nothing in this release writes it: `brain google connect --remote`, which connects an account into it from the host's shell, arrives with the `brain google` CLI (#4208). " +
+      "`brain google connect` writes it from the host's shell, run with the same BRAIN_UI_GOOGLE_TOKEN_KEY as the server; connect never creates the home. " +
       "It must exist before the server starts, as a directory with mode 0700 owned by the user the server runs as, neither inside nor holding the brain, the database directory, a host path workers see " +
       "(the server's HOME, the Bun runtime, the system directories and the /etc files workers bind, /proc, /dev) or a temp area (/tmp, /var/tmp, /dev/shm, TMPDIR). " +
       "It is checked at first use and on every later use, never at boot: a home that fails a check makes the Google tools answer unavailable with the reason, and the server boots and serves chats as usual. " +

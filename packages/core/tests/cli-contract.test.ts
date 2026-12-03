@@ -12,6 +12,12 @@ import { join } from "path";
 
 import { cleanup, keylessEnv, makeTempBrain, runCli } from "./cli-harness";
 import { git, withoutSigning } from "./git-fixture";
+import { googleCommandDeps } from "../src/cli/commands/google.ts";
+import { runCliInProcess } from "./cli-in-process-runner.ts";
+import { createStandaloneGoogle } from "../src/lib/google/standalone.ts";
+import { fakeMcp } from "../../common/tests/support/google-mcp.ts";
+import { googleFixture, googlePolicy, fakeTokenFetch, GOOGLE_TEST_KEY, GOOGLE_TEST_RECORD } from "./support/google.ts";
+import { writeGoogleTokenFile } from "@schlessera/brain-common/internal/google-token";
 import { packageVersion } from "../src/package-version";
 
 let root: string;
@@ -956,7 +962,7 @@ describe("output mode + exit codes", () => {
   });
 });
 
-/** Standalone Google has no credential access until OAuth connect (#4208). */
+/** Google machine envelopes through the bin and the CLI runner with a loopback MCP fake. */
 describe("google", () => {
   let brain: string, home: string;
   const ROOT_UID = String(statSync("/").uid);
@@ -966,7 +972,7 @@ describe("google", () => {
     BRAIN_GOOGLE_HOME: home, BRAIN_UI_GOOGLE_HOME: "", BRAIN_GOOGLE_ROOT_UID: ROOT_UID, ...env,
   });
 
-  test("google status reports policy and home without credential claims or evaluating repository config", async () => {
+  test("google status reports local credential facts without evaluating repository config", async () => {
     writeFileSync(join(brain, "brain.config.ts"), 'throw new Error("must not evaluate config");\n');
     const result = await google(["status"]);
     expect(result.code).toBe(0);
@@ -976,31 +982,58 @@ describe("google", () => {
       home: { path: home, exists: true, ok: true }, policy: { enabled: false },
       statement: expect.stringContaining("inside this boundary"),
     } });
-    expect(Object.keys(out.data).sort()).toEqual(["boundary", "home", "policy", "reason", "state", "statement"]);
+    expect(Object.keys(out.data).sort()).toEqual(["account", "boundary", "connectedAt", "home", "policy", "reason", "scopes", "state", "statement", "token"]);
   });
 
-  test("google connect and Gmail reads return the unavailable envelope pending #4208", async () => {
-    const rows: [string[], string][] = [
-      [["connect"], "connect"], [["connect", "odysseus@example.com", "--remote", "--write", "--credentials", join(home, "absent.json")], "connect"],
-      [["gmail", "search", "from:penelope", "--view", "structured"], "gmail.search"],
-      [["gmail", "read", "thread", "19a0c3d2e4f50601"], "gmail.thread.get"],
-      [["gmail", "read", "message", "19a0c3d2e4f50602"], "gmail.message.get"],
-      [["gmail", "read", "draft", "r-1234567890123456789"], "gmail.draft.get"],
-      [["gmail", "labels"], "gmail.labels.list"],
-    ];
-    for (const [args, operation] of rows) {
-      const result = await google(args);
+  test("google connect and Gmail reads return unavailable envelopes without an account", async () => {
+    for (const [args, operation] of [
+      [["connect"], "connect"], [["gmail", "search", "from:penelope"], "gmail.search"],
+    ] as const) {
+      const result = await google([...args]);
       expect(result.code).toBe(1);
-      expect(JSON.parse(result.stdout)).toEqual({ ok: false, operation, error: {
-        code: "unavailable", reason: "connect_unavailable",
-        message: "Google connect and standalone Gmail reads are unavailable until #4208 implements OAuth PKCE connect and the standalone token store.",
-      } });
+      expect(JSON.parse(result.stdout)).toMatchObject({ ok: false, operation, error: { code: "unavailable", reason: operation === "connect" ? "no_account" : "not_enabled" } });
     }
+  });
+
+  test("google CLI reads use the MCP fake and preserve success and refusal envelopes", async () => {
+    googlePolicy(brain);
+    await writeGoogleTokenFile(home, GOOGLE_TEST_RECORD, GOOGLE_TEST_KEY);
+    const fake = fakeMcp(), saved = googleCommandDeps.create;
+    googleCommandDeps.create = root => createStandaloneGoogle({ terminal: null, root, env: { BRAIN_GOOGLE_HOME: home, BRAIN_GOOGLE_TOKEN_KEY: GOOGLE_TEST_KEY, BRAIN_GOOGLE_ROOT_UID: ROOT_UID },
+      fetch: fake.fetch, tokenFetch: fakeTokenFetch });
+    try {
+      for (const [args, operation, kind] of [
+        [["gmail", "search", "from:penelope"], "gmail.search", "search"],
+        [["gmail", "read", "thread", "abc1"], "gmail.thread.get", "thread"],
+        [["gmail", "read", "message", "abc2"], "gmail.message.get", "message"],
+        [["gmail", "read", "draft", "r-12"], "gmail.draft.get", "draft"],
+        [["gmail", "labels"], "gmail.labels.list", "labels"],
+      ] as const) {
+        const result = await runCliInProcess(brain, ["google", ...args, "--json"]);
+        expect(result.code).toBe(0);
+        expect(JSON.parse(result.stdout)).toMatchObject({ ok: true, operation, data: { kind } });
+        expect(Object.keys(JSON.parse(result.stdout)).sort()).toEqual(["data", "ok", "operation"]);
+      }
+      googlePolicy(brain, "  modes:\n    read: deny\n");
+      const count = fake.requests.length;
+      const denied = await runCliInProcess(brain, ["google", "gmail", "labels", "--json"]);
+      expect(denied.code).toBe(1);
+      expect(JSON.parse(denied.stdout)).toMatchObject({ ok: false, operation: "gmail.labels.list", error: { code: "policy_denied", reason: "class_denied" } });
+      expect(fake.requests).toHaveLength(count);
+      googlePolicy(brain);
+      const bad = fakeMcp({ tools: [] });
+      try {
+        googleCommandDeps.create = root => createStandaloneGoogle({ terminal: null, root, env: { BRAIN_GOOGLE_HOME: home, BRAIN_GOOGLE_TOKEN_KEY: GOOGLE_TEST_KEY, BRAIN_GOOGLE_ROOT_UID: ROOT_UID }, fetch: bad.fetch, tokenFetch: fakeTokenFetch });
+        const result = await runCliInProcess(brain, ["google", "gmail", "labels", "--json"]);
+        expect(result.code).toBe(1);
+        expect(JSON.parse(result.stdout)).toMatchObject({ ok: false, operation: "gmail.labels.list", error: { code: "transport_incompatible", reason: "catalog_mismatch" } });
+      } finally { bad.stop(); }
+    } finally { googleCommandDeps.create = saved; fake.stop(); }
   });
 
   test("google status selects the host home and reports an unsafe standalone home", async () => {
     expect(JSON.parse((await google(["status"], { BRAIN_UI_GOOGLE_HOME: home })).stdout).data)
-      .toMatchObject({ boundary: "host", statement: null, home: { source: "BRAIN_UI_GOOGLE_HOME" } });
+      .toMatchObject({ boundary: "host", statement: expect.stringContaining("does not check"), home: { source: "BRAIN_UI_GOOGLE_HOME", hostCheck: "not_checked" } });
     expect(JSON.parse((await google(["status"], { BRAIN_GOOGLE_HOME: join(brain, "google") })).stdout).data.home)
       .toMatchObject({ ok: false, reason: "home_inside_brain" });
   });
@@ -1011,4 +1044,21 @@ describe("google", () => {
     expect(JSON.parse(result.stdout).checks.find((check: { id: string }) => check.id === "google-home"))
       .toMatchObject({ status: "fail", fix: expect.stringContaining("BRAIN_GOOGLE_HOME") });
   });
+});
+
+for (const mode of ["--json", "--human"]) test(`google CLI ${mode} escapes terminal controls without changing mail values`, async () => {
+  const f = googleFixture(); await f.token();
+  const subject = "Penelope\u001b\u009b\u0007\u202e\u2028\u2029\u{e0001} at the loom";
+  const fake = fakeMcp({ steps: { get_message: [{ data: { id: "abc2", threadId: "abc1", labelIds: ["INBOX"], subject } }] } });
+  const saved = googleCommandDeps.create;
+  googleCommandDeps.create = () => f.service({ fetch: fake.fetch, tokenFetch: fakeTokenFetch, terminal: null });
+  try {
+    const result = await runCliInProcess(f.root, ["google", "gmail", "read", "message", "abc2", mode]);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("\\u009b");
+    expect(result.stdout).toContain("\\u202e");
+    expect(result.stdout).not.toMatch(/[\u0080-\u009f\p{Cf}\u2028\u2029]/u);
+    const parsed = JSON.parse(result.stdout);
+    expect((mode === "--json" ? parsed.data : parsed).message.untrusted.subject).toBe(subject);
+  } finally { googleCommandDeps.create = saved; fake.stop(); f.dispose(); }
 });

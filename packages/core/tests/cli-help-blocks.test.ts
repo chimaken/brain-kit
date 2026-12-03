@@ -3,7 +3,7 @@
  * byte. The snapshot was generated on the tree before core commands loaded
  * lazily (#4793) and committed unchanged, so any change to what help prints
  * or how it exits is a reviewed snapshot diff. #4208 adds the Google command
- * and its temporarily unavailable connect/read help.
+ * and its OAuth connect and Gmail read help.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { cleanup, makeTempBrain, runCli } from "./cli-harness";

@@ -402,31 +402,71 @@ approval can be reused across sessions, subject to current policy and budgets.
 
 ## Google
 
-`brain google status` reports the governance policy and Google home placement.
-`connect` and standalone Gmail reads are unavailable until #4208 implements
-OAuth PKCE connect and the standalone token store. They read and write no
-credential and send no Google request.
+`brain google` connects one Google account and reads Gmail through the same
+policy, hidden-label checks and projections as the hosted tools.
 
-| Command | Current behavior |
+| Command | Behavior |
 |---|---|
-| `google status` | Reports policy and home; no connected-account or scope claims |
-| `google connect [address] [--write] [--remote]` | Refuses with `unavailable` / `connect_unavailable` |
-| `google gmail search <query…>` | The same refusal; accepts `--view`, `--limit` and `--cursor` |
-| `google gmail read thread\|message\|draft <id>` | The same refusal; accepts `--view` |
-| `google gmail labels` | The same refusal |
+| `google status` | Local policy, home and token-file checks, connected identity and granted scopes; warns on broader scopes |
+| `google connect [address] [--credentials FILE] [--remote [--auth-url URL]] [--write]` | OAuth PKCE connect; `--write` refuses while write scopes remain undecided |
+| `google gmail search <query…>` | One page of threads; accepts `--view structured\|content` and `--limit` (default 10, maximum 25) |
+| `google gmail read thread\|message\|draft <id>` | Reads one target; accepts `--view structured\|content` |
+| `google gmail labels` | Structured labels, with hidden labels omitted |
 
 With `--json`, each command prints one `{ ok, operation, data }` or
-`{ ok: false, operation, error }` envelope. Without it, status prints its data
-and a refusal prints its message on stderr. Commands exit `0` or `1`
+`{ ok: false, operation, error }` envelope. Without it, successes print their
+data and refusals print their message on stderr. Commands exit `0` or `1`
 ([the contract](integration-contract/cli.md#google-commands-additive-0460-4208)).
-The refusal names #4208's missing connect flow. The retained connect flags
-`--auth-url` and `--credentials` do not start OAuth or read a file.
+Human and JSON output escape terminal controls, including C1, formatting and
+Unicode line separators. JSON escapes preserve the values after parsing.
+
+**Connect.** Bring your own Desktop OAuth client JSON from Google Cloud,
+created in personal mode and flagged “Use this client for an AI-powered agent”.
+Pass it with `--credentials FILE`; a reconnect can reuse the client from an
+existing token record that opens. The address defaults to `google.account` in
+the governance policy. Connect prints an authorization URL on stderr without
+launching a browser. Open it to consent to Gmail read-only plus `openid` and
+`email`. An invalid address answers `invalid_input` / `account_invalid`. The returned identity must match the requested address; a refusal names both addresses so the policy can be corrected. A missing or
+broader scope grant refuses without storing a token. Calendar's three read
+scopes join when the Calendar increment enables its policy service.
+
+For a remote shell, `connect --remote` prints the URL and saves an encrypted,
+mode-0600 attempt for ten minutes. Finish with
+`connect --remote --auth-url 'http://127.0.0.1:PORT/?state=…&code=…'`, pasting
+the redirected URL even if the browser could not reach that loopback address.
+An attempt is single-use, including refusals. `--write` refuses before OAuth:
+its scopes await the write-tool decisions (#4213, #4214).
+
+**Reads.** The default view is `content`; `structured` withholds mail text.
+Google's approval requests and display choices appear on the controlling
+terminal; without one the CLI declines, without retry. Prompts are serialized
+and decline after five minutes without an answer. Message lines are preserved
+and untrusted terminal controls are escaped. A search's own thread reads are
+answered Allow once and each prints an answered line on the controlling
+terminal only. Without a terminal, these automatic answers print nothing.
+Standalone has no session taint or remembered grants. Search returns one page
+with `next_cursor: null`; `--cursor` refuses because host cursors belong to a
+conversation in server memory. Narrow the query or change `--limit`.
 
 **Standalone boundary.** A local agent with shell access runs as you and can
-read your token store. Policy applies only to calls through `brain google`.
-The home is `BRAIN_GOOGLE_HOME`, by default `$XDG_DATA_HOME/brain/google` or
-`~/.local/share/brain/google`. `BRAIN_UI_GOOGLE_HOME`, when set, takes
-precedence for status. No binary path or keyring password is used.
+read your token store and its key. Policy applies only to calls through
+`brain google`. The home is `BRAIN_GOOGLE_HOME`, by default
+`$XDG_DATA_HOME/brain/google` or `~/.local/share/brain/google`.
+`BRAIN_UI_GOOGLE_HOME`, when set, takes precedence for all commands. Set
+`BRAIN_GOOGLE_TOKEN_KEY` for standalone, or `BRAIN_UI_GOOGLE_TOKEN_KEY` for the
+host home: at least 32 characters. For a standalone home, generate a key with
+`openssl rand -base64 32`. For a host home, run connect with the same
+`BRAIN_UI_GOOGLE_TOKEN_KEY` the server runs with; a different key makes the
+server report `token_key_mismatch`. Connect creates a missing standalone home
+with mode 0700. A host home must already exist before the server boots; connect
+refuses to create it. Connect writes an encrypted,
+mode-0600 token file. No OS keyring is used. Status never contacts Google;
+it reports an identity mismatch as `account_mismatch`, and reads refuse it.
+For a host home, status explicitly reports `hostCheck: "not_checked"`: the CLI
+checks placement and permissions, while only the server can check its worker
+masks, mounts, temp areas and boot-time home identity. The server fixes its
+worker masks and the home's identity at boot and checks the home's placement on
+every use, so its own status is authoritative for a host home.
 
 The home must lie outside every brain repository (`brain doctor` fails
 otherwise), be private to you, and sit below directories only you or root can
