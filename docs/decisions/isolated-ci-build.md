@@ -1,5 +1,9 @@
 # Isolated CI build output reuse
 
+> **2026-12-03 — Superseded by [ci-build-cache-removal.md](ci-build-cache-removal.md)
+> (Re-ruling 5).** The dormant operation this record describes was deleted;
+> the code it cites survives only in git history. Kept as a historical record.
+
 The [2026-10-20 maintainer ruling on #2319](https://github.com/schlessera/brain-kit/issues/2319#issuecomment-6284109466)
 defers activation and retains the dormant operation and producer-context fix.
 It narrows the earlier [fixed-operation ruling](https://github.com/schlessera/brain-kit/issues/2319#issuecomment-6237827676)
