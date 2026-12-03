@@ -133,8 +133,8 @@ on, links to or describes them.
   starting on the anchor's line. A PR that moves lines under a citation should
   fix it when it can (`git grep -n '<file>.ts:' -- docs packages`), but drift
   never blocks a merge or turns main red: it is a **release check**.
-  `experiments/decision-citations.test.ts` fails the experiment tier, and so
-  the publish, until every citation under `docs/` holds; repair drift with
+  `experiments/decision-citations.test.ts` fails the experiment tier until
+  every citation under `docs/` holds; before versioning, repair drift with
   `bun scripts/check-citations.ts`. The rules are in
   [docs/decisions/README.md](docs/decisions/README.md#citing-code).
 
@@ -203,8 +203,11 @@ Verify the squash on main and never push to a merged branch; follow
 **Load the [`release` skill](.agents/skills/release/SKILL.md) before versioning,
 publishing or changing what a release ships.** Its checklist covers lockfile
 refresh, version changeset review and manifest-derived package inventories,
-enforced by `tests/release-manifest.test.ts`. The final `bun run release` needs
-interactive auth and runs from a human's terminal.
+enforced by `tests/release-manifest.test.ts`. Releases stay ad hoc and
+lockstep; the `experiments/` tier runs on demand and does not gate
+`bun run release` ([Re-ruling 9](docs/decisions/experiment-release-decoupling.md)).
+The final `bun run release` needs interactive auth and runs from a human's
+terminal.
 
 ## Working through GitHub
 

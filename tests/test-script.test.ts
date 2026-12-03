@@ -14,7 +14,7 @@ const rootScript = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"))
   scripts: { test: string };
 }).scripts.test;
 
-// `experiments` is the release-time experiment tier (#1386); `experiment-tests`
+// `experiments` is the on-demand experiment tier (#1386); `experiment-tests`
 // is a sibling whose name merely contains "tests", which Bun's bare positional
 // substring filter would select. Neither belongs to default discovery.
 const FIXTURES = ["packages/a", "packages/b", "tests", "other", "experiments", "experiment-tests"] as const;
