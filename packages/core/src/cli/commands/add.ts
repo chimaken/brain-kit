@@ -18,6 +18,11 @@ export const addCommand: CoreCommand = {
   helpBlock: HELP,
   async run(args, cli) {
     const { args: pos, flags } = parseArgs(args);
+    // The global vocabulary accepts --dry-run on every command, but add has no
+    // preview: refuse it before anything is written (#5249).
+    if (flags["dry-run"] === true) {
+      throw new UsageError("brain add has no --dry-run: it always writes the document. Run it without --dry-run to capture.");
+    }
     const content = pos.join(" ");
     if (!content) {
       throw new UsageError('Usage: brain add "<content>" [--type X] [--title X] [--tags a,b] [--smart]');
