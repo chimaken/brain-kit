@@ -1,8 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, readFileSync } from "fs";
 import { dirname, join, relative, resolve } from "path";
 import { fileURLToPath } from "url";
 
-import { safeResolve } from "@schlessera/brain/module";
+import { safeResolve, writeFileSafely } from "@schlessera/brain/module";
 import type { CommandContext, CommandModule } from "@schlessera/brain";
 
 import type { FinanceConfig } from "./module.js";
@@ -70,7 +70,7 @@ function newClient(opts: FinanceOptions, slug: string): number {
     .replaceAll("__PERIOD__", day.slice(0, 7))
     .replaceAll("__TODAY__", day);
   mkdirSync(dir, { recursive: true });
-  writeFileSync(ledgerPath, rendered);
+  writeFileSafely(ledgerPath, rendered, { replace: false });
   console.log(`Created ${relative(opts.root, ledgerPath)} — edit the frontmatter, then run \`brain finance sync\`.`);
   return 0;
 }
