@@ -129,7 +129,7 @@ describe("a symbol-only citation", () => {
   test("a file list, a path or a glob is not an anchor", () => {
     for (const body of [
       "`src/a.ts`, `src/hooks.ts`",
-      "`scripts/ci-*`, `src/hooks.ts`",
+      "`notes/voyage-*`, `src/hooks.ts`",
       "`.git/config`, `src/hooks.ts`",
       "`.mcp.json`, `src/hooks.ts`",
       "`node_modules/`, `src/hooks.ts`",

@@ -102,7 +102,7 @@ function isFileName(span: string): boolean {
 }
 
 /**
- * A span shaped like a path, a directory or a glob (`scripts/ci-*`,
+ * A span shaped like a path, a directory or a glob (`notes/voyage-*`,
  * `.git/config`, `.mcp.json`, `/docs/`, `kit/Side Rail.dc.html`) is an item of
  * a file list, never an anchor. Quoted routes and CSS selectors (`"/ws"`,
  * `.bk-plink-label`) still anchor.
