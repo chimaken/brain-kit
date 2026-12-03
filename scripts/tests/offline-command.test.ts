@@ -105,7 +105,7 @@ test("mixed command reports retain every executed file in the requested aggregat
     expect(xml, "MIXED_JUNIT_RETAINS_ORDINARY_CASE").toContain('name="receipt 0"');
     expect(xml, "MIXED_JUNIT_RETAINS_DOCKER_CASE").toContain('name="receipt 1"');
     expect(xml).toContain('tests="2"');
-    expect(Object.keys(JSON.parse(readFileSync(join(scratch, "timings.json"), "utf8")).files).sort()).toEqual(files);
+    expect(Object.keys(JSON.parse(readFileSync(join(scratch, "timings.json"), "utf8")).files).sort()).toEqual([...files].sort());
   } finally { rmSync(scratch, { recursive: true, force: true }); }
 });
 
