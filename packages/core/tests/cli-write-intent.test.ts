@@ -74,11 +74,17 @@ async function indexedCorpus(): Promise<string> {
 /** Resolved from this process's PATH: the keyless child environment narrows PATH to the test's own tools. */
 const BWRAP = Bun.which("bwrap") ?? "bwrap";
 
-/** The real CLI with the brain bound read-only, network unshared. */
-async function readOnly(root: string, args: string[]) {
+/**
+ * The real CLI with the brain bound read-only, network unshared. With
+ * `writableIndex`, `.brain-index/` is bound writable on top, as in a
+ * provider-restricted turn whose private index is its own mount (#1668).
+ */
+async function readOnly(root: string, args: string[], writableIndex = false) {
+  const index = join(root, ".brain-index");
   const child = Bun.spawn(
     [BWRAP, "--unshare-net", "--die-with-parent", "--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev",
-      "--ro-bind", root, root, process.execPath, resolve("packages/core/src/cli/brain.ts"), ...args],
+      "--ro-bind", root, root, ...(writableIndex ? ["--bind", index, index] : []),
+      process.execPath, resolve("packages/core/src/cli/brain.ts"), ...args],
     { cwd: process.cwd(), env: { ...keylessEnv(root), BRAIN_ROOT: root }, stdout: "pipe", stderr: "pipe" },
   );
   const [stdout, stderr, exit] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
@@ -111,6 +117,8 @@ describe("uninitialized directory (#1460)", () => {
     ["hygiene reconcile -- --dry-run", ["hygiene", "reconcile", "--json", "--", "--dry-run"]],
     ["registry -- --check", ["registry", "--json", "--", "--check"]],
     ["tags --apply -- --dry-run", ["tags", "--apply", "--json", "--", "--dry-run"]],
+    // `next` is refused here in every form, as before: its dry run still builds an index.
+    ["hygiene next --dry-run", ["hygiene", "next", "--dry-run", "--json"]],
   ];
 
   for (const [label, args] of refused) {
@@ -172,6 +180,20 @@ describe("read-only mount (#4933)", () => {
       expect(result.exit, `PREVIEW_RUNS ${label}: ${result.stderr}`).toBe(0);
     }, 60_000);
   }
+
+  // The hygiene previews write no Markdown and refresh only the index, so
+  // they run where the index is writable and the brain is not.
+  const indexPreviews: Array<[string, string[]]> = [
+    ["hygiene next --dry-run", ["hygiene", "next", "--dry-run", "--json"]],
+    ["hygiene reconcile --dry-run", ["hygiene", "reconcile", "--dry-run", "--json"]],
+  ];
+  for (const [label, args] of indexPreviews) {
+    test(`the index-only preview ${label} runs with a writable index under a read-only brain`, async () => {
+      const result = await readOnly(root, args, true);
+      expect(result.stdout, `INDEX_PREVIEW_NOT_REFUSED ${label}`).not.toContain("read_only_brain");
+      expect(result.exit, `INDEX_PREVIEW_RUNS ${label}: ${result.stderr}`).toBe(0);
+    }, 60_000);
+  }
 });
 
 describe("the classification itself", () => {
@@ -190,5 +212,11 @@ describe("the classification itself", () => {
       // storage's own parser has no `--`: `storage pack -- --dry-run` is its usage error, not a write.
       if (command !== "storage") expect(writesBrain(command, [...args, "--", "--dry-run"]), `LITERAL_DRY_RUN ${command}`).toBe(true);
     }
+  });
+
+  test("hygiene next is a preview under --dry-run, like reconcile", () => {
+    expect(writesBrain("hygiene", ["next"]), "NEXT_WRITES").toBe(true);
+    expect(writesBrain("hygiene", ["next", "--finding", "fact-drift-ithaca-0000", "--dry-run"]), "NEXT_DRY_RUN_PREVIEW").toBe(false);
+    expect(writesBrain("hygiene", ["next", "--", "--dry-run"]), "NEXT_LITERAL_DRY_RUN").toBe(true);
   });
 });

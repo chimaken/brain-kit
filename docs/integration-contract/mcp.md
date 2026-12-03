@@ -493,7 +493,10 @@ refused like the write it runs, and so is a
 `--dry-run` after a bare `--`, which is a literal argument. The same
 classification decides the refusal to modify a directory with no brain.config,
 read as the command parses: flags may come before the subcommand
-(`brain hygiene --json reconcile` is a reconcile). Since #2038,
+(`brain hygiene --json reconcile` is a reconcile). One exception keeps its
+earlier rule: `brain hygiene next` is refused there in every form, its
+`--dry-run` preview included, while on a read-only mount that preview runs
+like the other hygiene previews. Since #2038,
 `brain render` checks that its input is inside the brain and exists before this
 refusal: an outside or missing input is a usage error (exit 1), even on a
 read-only brain. Stdin (`-`) and reference forms have no input path to check.

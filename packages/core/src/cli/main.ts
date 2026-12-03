@@ -187,7 +187,9 @@ async function main(argv: string[]): Promise<number> {
   // No config found at all → refuse anything that writes. The fallbacks of
   // resolveRoot (.git ancestor, cwd) would otherwise let e.g. `brain index`
   // create an index in any directory the CLI happens to be invoked from.
-  if (brain.configPath === null && mutates) {
+  // `hygiene next` is refused here in every form, its preview included, as
+  // it always has been; on a read-only mount its preview runs.
+  if (brain.configPath === null && (mutates || hygieneNext)) {
     console.error(
       `No ${CONFIG_FILENAMES.join(" or ")} found from ${process.cwd()} — ` +
         `refusing to modify an uninitialized directory.\n` +
