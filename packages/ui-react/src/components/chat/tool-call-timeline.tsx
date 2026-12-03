@@ -305,7 +305,7 @@ function ToolCallEntryView({
         style={{ "--hv-bg": "var(--bk-hover-veil-strong)" } as CSSProperties}
         onClick={() => setExpanded(!expanded)}
         className={cn(
-          "bk-row relative flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs transition-colors",
+          "bk-row relative flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-xs transition-colors",
           toolCall.isError
             ? "text-destructive/80 hover:text-destructive"
             : "text-muted-foreground hover:text-foreground"
@@ -315,14 +315,15 @@ function ToolCallEntryView({
             weight — a fill sits at 1.3-1.8:1 on paper at any diameter.
             Anchored to the header button, not the entry (#5242): the row
             centres the button when a taller sibling grows it, and the dot
-            must stay on the first text line: 0.375rem padding + (1rem
-            text-xs line - 0.625rem dot) / 2, in rem so it scales with the
-            root font as the padding, line and dot do. */}
+            must stay on the first text line. The button top-aligns its
+            parts, each centred on one line (1lh), so the first line always
+            starts at the padding: 0.375rem padding + 0.5lh - half the
+            0.625rem dot. A taller icon or badge no longer moves the label. */}
         <span
           aria-hidden="true"
           data-timeline-dot=""
           className={cn(
-            "absolute -left-[21px] top-[0.5625rem] h-2.5 w-2.5 rounded-full border-2 border-background",
+            "absolute -left-[21px] top-[calc(0.375rem_+_0.5lh_-_0.3125rem)] h-2.5 w-2.5 rounded-full border-2 border-background",
             toolCall.status === "streaming" && "bg-primary-mark animate-pulse",
             isPending && "bg-primary-mark",
             toolCall.status === "approved" && "bg-accent-mark",
@@ -338,9 +339,7 @@ function ToolCallEntryView({
               : undefined
           }
         />
-        {/* A fixed slot: a renderer icon that ignores its className cannot
-            grow the line the dot sits on (#5242). */}
-        <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center overflow-hidden">
+        <span className="flex min-h-[1lh] shrink-0 items-center">
           <Icon className="h-3.5 w-3.5 shrink-0" />
         </span>
         <span className="font-[family-name:var(--font-mono)] font-medium">
@@ -356,7 +355,7 @@ function ToolCallEntryView({
             {summary}
           </span>
         )}
-        <span className="ml-auto flex shrink-0 items-center gap-2">
+        <span className="ml-auto flex min-h-[1lh] shrink-0 items-center gap-2">
           {/* R3 (D52 §4): the host handed this pending card back after a
               reload; it is the original request, not a new one. */}
           {(isPending || closed) && toolCall.restored && (

@@ -67,10 +67,22 @@ test("the dot stays on the text line at a 24px root font", () => {
   expect(offset("tall").delta, "LARGE_ROOT_TALL_ROW_DOT_ON_TEXT").toBeLessThanOrEqual(1);
 });
 
-test("a renderer icon that ignores its size does not move the text line off the dot", () => {
+test("a renderer icon that ignores its size does not move the text line off the dot, and is drawn whole", () => {
   mount(720, [call("oar", "odyssey_oar")]);
-  expect(host!.querySelector("[data-oar]"), "the premise: the oversized icon renders").not.toBeNull();
+  const oar = host!.querySelector<SVGElement>("[data-oar]")!.getBoundingClientRect();
+  expect([oar.width, oar.height], "the premise: the oversized icon renders at its own size").toEqual([32, 32]);
   expect(offset("oar").delta, "OVERSIZED_ICON_DOT_ON_TEXT").toBeLessThanOrEqual(1);
+  for (const [x, y] of [[oar.left + 2, oar.top + 2], [oar.right - 2, oar.bottom - 2]]) {
+    expect(document.elementFromPoint(x!, y!)?.closest("[data-oar]"), "OVERSIZED_ICON_NOT_CROPPED").not.toBeNull();
+  }
+});
+
+for (const rootPx of [12, 14]) test(`a pending step's approval badge does not move the text line off the dot at a ${rootPx}px root font`, () => {
+  document.documentElement.style.fontSize = `${rootPx}px`;
+  mount(720, [{ ...call("tall", "Read"), status: "pending_approval", output: undefined }], TALL);
+  tallPremise();
+  expect(host!.querySelector('[data-tool-call="tall"] button')!.textContent, "the premise: the badge renders").toContain("Approval needed");
+  expect(offset("tall").delta, "PENDING_BADGE_DOT_ON_TEXT").toBeLessThanOrEqual(1);
 });
 
 test("a header whose label wraps keeps the dot on its first line", () => {
