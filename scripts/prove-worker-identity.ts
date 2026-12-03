@@ -65,8 +65,11 @@ process.exitCode = code;
     if (!text.includes(before) || text.indexOf(before) !== text.lastIndexOf(before)) throw Error("Collector inventory fixture anchor changed");
     return text.replace(before, after);
   };
-  let host = replace(hostSource, 'const entry = Bun.resolveSync("./maintenance-git-source", import.meta.dir), maximum = storage.allowanceBytes;',
-    'const entry = "/fixture-variants/maintenance-git-source-inventory.ts", maximum = storage.allowanceBytes;');
+  let host = replace(
+    hostSource,
+    '  const entry = Bun.resolveSync("./maintenance-git-source", import.meta.dir),\n    maximum = storage.allowanceBytes;',
+    '  const entry = "/fixture-variants/maintenance-git-source-inventory.ts",\n    maximum = storage.allowanceBytes;',
+  );
   host = replace(host, '  if (result.exitCode !== 0 || result.killed) {', `  // Diagnostic variant only: local artifact, never product logs or a receipt contract.
   for (const line of result.stderr.split("\\n")) {
     if (!line.startsWith("LOCAL_FIXTURE_GIT_ROOT ") || Buffer.byteLength(line) > 65536 + 32) continue;

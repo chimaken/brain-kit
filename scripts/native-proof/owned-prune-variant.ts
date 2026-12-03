@@ -20,19 +20,67 @@ export function ownedPruneVariant(cronSource: string, boundarySource: string) {
   const runStart = boundary.indexOf("    async run(execution) {"), runEnd = boundary.indexOf("    async launch(execution) {", runStart);
   if (runStart < 0 || runEnd < 0) throw Error("Owned prune fixture run boundary changed");
   let run = boundary.slice(runStart, runEnd);
-  run = replace("boundary", run, "      return gated(admission, async hold => {", '      return gated(admission, async hold => {\n        fixtureStage("gate:admitted");');
-  run = replace("boundary", run, "          const run = async () => {", '          const run = async () => {\n            fixtureStage("output-lock:admitted");\n            fixtureStage("view:start");');
-  const mark = (before: string, start: string, done: string) => { run = replace("boundary", run, before, `            fixtureStage("${start}");\n${before}\n            fixtureStage("${done}");`); };
-  run = replace("boundary", run, "            const view = await prepareInput(execution.signal);", '            const view = await prepareInput(execution.signal);\n            fixtureStage("view:done");');
-  mark("              outputs = await prepareMaintenanceOutput(brain, { startupView: view, folderPaths: hold?.folderPaths, signal: execution.signal, areas: execution.outputAreas });", "output:start", "output:done");
-  mark("              const git = await prepareMaintenanceGit(launch, outputs, execution.signal, options.log);", "git:start", "git:done");
-  mark(`              const result = await runMaintenanceWorker({ ...launch, startupView: outputs.view, output: outputs.output, ...(git ? { git } : {}), stdin: execution.stdin,
-                ...(execution.signal ? { signal: execution.signal } : {}), ...(execution.timeoutMs ? { timeoutMs: execution.timeoutMs } : {}), ...(execution.outputBytes ? { outputBytes: execution.outputBytes } : {}) },
-              () => { execution.assertAuthorized?.(); execution.onExecute?.(); });`, "worker:start", "worker:done");
-  run = replace("boundary", run, "              if (!result.killed && execution.publish !== false) {", '              if (!result.killed && execution.publish !== false) {\n                fixtureStage("publish:start");');
-  run = replace("boundary", run, "                else await outputs.publish();", '                else await outputs.publish();\n                fixtureStage("publish:done");');
-  run = replace("boundary", run, "            } finally { await relay?.stop(); try { await outputs?.cleanup(); } finally { await view.cleanup(); } }", '            } finally { await relay?.stop(); try { fixtureStage("output-cleanup:start"); await outputs?.cleanup(); fixtureStage("output-cleanup:done"); } finally { fixtureStage("view-cleanup:start"); await view.cleanup(); fixtureStage("view-cleanup:done"); } }');
-  run = replace("boundary", run, "          return outputLock.withLock(brain, () => execution.lock", '          fixtureStage("output-lock:wait");\n          return outputLock.withLock(brain, () => execution.lock');
+  run = replace("boundary", run, "      return gated(admission, async (hold) => {", '      return gated(admission, async (hold) => {\n        fixtureStage("gate:admitted");');
+  run = replace("boundary", run, "            const run = async () => {", '            const run = async () => {\n              fixtureStage("output-lock:admitted");\n              fixtureStage("view:start");');
+  const mark = (before: string, start: string, done: string) => { run = replace("boundary", run, before, `                fixtureStage("${start}");\n${before}\n                fixtureStage("${done}");`); };
+  run = replace("boundary", run, "              const view = await prepareInput(execution.signal);", '              const view = await prepareInput(execution.signal);\n              fixtureStage("view:done");');
+  mark(`                outputs = await prepareMaintenanceOutput(brain, {
+                  startupView: view,
+                  folderPaths: hold?.folderPaths,
+                  signal: execution.signal,
+                  areas: execution.outputAreas,
+                });`, "output:start", "output:done");
+  mark(`                const git = await prepareMaintenanceGit(
+                  launch,
+                  outputs,
+                  execution.signal,
+                  options.log,
+                );`, "git:start", "git:done");
+  mark(`                const result = await runMaintenanceWorker(
+                  {
+                    ...launch,
+                    startupView: outputs.view,
+                    output: outputs.output,
+                    ...(git ? { git } : {}),
+                    stdin: execution.stdin,
+                    ...(execution.signal ? { signal: execution.signal } : {}),
+                    ...(execution.timeoutMs ? { timeoutMs: execution.timeoutMs } : {}),
+                    ...(execution.outputBytes ? { outputBytes: execution.outputBytes } : {}),
+                  },
+                  () => {
+                    execution.assertAuthorized?.();
+                    execution.onExecute?.();
+                  },
+                );`, "worker:start", "worker:done");
+  run = replace("boundary", run, "                if (!result.killed && execution.publish !== false) {", '                if (!result.killed && execution.publish !== false) {\n                  fixtureStage("publish:start");');
+  run = replace("boundary", run, "                  else await outputs.publish();", '                  else await outputs.publish();\n                  fixtureStage("publish:done");');
+  run = replace("boundary", run, `              } finally {
+                await relay?.stop();
+                try {
+                  await outputs?.cleanup();
+                } finally {
+                  await view.cleanup();
+                }
+              }`, `              } finally {
+                await relay?.stop();
+                try {
+                  fixtureStage("output-cleanup:start");
+                  await outputs?.cleanup();
+                  fixtureStage("output-cleanup:done");
+                } finally {
+                  fixtureStage("view-cleanup:start");
+                  await view.cleanup();
+                  fixtureStage("view-cleanup:done");
+                }
+              }`);
+  run = replace("boundary", run, `            return outputLock.withLock(
+              brain,
+              () =>
+                execution.lock`, `            fixtureStage("output-lock:wait");
+            return outputLock.withLock(
+              brain,
+              () =>
+                execution.lock`);
   boundary = boundary.slice(0, runStart) + run + boundary.slice(runEnd);
   return { cron, boundary, substitutions, hashes: { originalCron: hash(cronSource), originalBoundary: hash(boundarySource), variantCron: hash(cron), variantBoundary: hash(boundary) } };
 }

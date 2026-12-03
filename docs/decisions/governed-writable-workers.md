@@ -4718,7 +4718,7 @@ the byte ceiling, an unapproved outward host, or a tainted session's host
 outside its allow-list, with the session's first taint source and what the
 user can do (`function describeRefusal`,
 `packages/ui-sdk/src/server/egress-proxy.ts:556-617`; the source wording,
-`cause: () =>`, `packages/ui-server/src/brain/turn-egress.ts:1070-1072`). The status
+`cause: () =>`, `packages/ui-server/src/brain/turn-egress.ts:1121-1124`). The status
 line carries the reason because `curl -v`, `git` and `egress-connect` print
 only that line for a refused CONNECT. The provider relay passes the proxy's
 reason through as the refusal body's `error.message` and an additive
