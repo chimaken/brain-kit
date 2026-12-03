@@ -37,6 +37,26 @@ const sessionsFn = (infos: SDKSessionInfo[]): typeof sdkListSessions =>
   (async () => infos) as unknown as typeof sdkListSessions;
 
 describe("getHistory normalization", () => {
+  test("non-object content blocks are skipped without throwing, and the rest replays unchanged (#5250)", async () => {
+    const wellFormed = [
+      entry("assistant", [{ type: "thinking", thinking: "Which way home?" }, { type: "text", text: "West." }, { type: "tool_use", id: "oar", name: "Read", input: { path: "ithaca.md" } }]),
+      entry("user", [{ type: "tool_result", tool_use_id: "oar", content: "Rocky", is_error: false }, { type: "image" }, { type: "text", text: "Go on." }]),
+    ];
+    const malformed = [
+      entry("assistant", [null, { type: "thinking", thinking: "Which way home?" }, 7, { type: "text", text: "West." }, { type: "tool_use", id: "oar", name: "Read", input: { path: "ithaca.md" } }]),
+      entry("user", [null, { type: "tool_result", tool_use_id: "oar", content: "Rocky", is_error: false }, "stray", { type: "image" }, { type: "text", text: "Go on." }]),
+    ];
+    // A runtime-written (synthetic) entry is read by the API-error and notice classifiers first.
+    const synthetic = { ...entry("assistant", [null]), message: { model: "<synthetic>", content: [null] } } as unknown as SessionMessage;
+    const expected = await buildSessionHistory("sess", messagesFn(wellFormed), brain);
+    let replayed: Awaited<ReturnType<typeof buildSessionHistory>> | undefined;
+    let failure: unknown;
+    try { replayed = await buildSessionHistory("sess", messagesFn(malformed), brain); } catch (error) { failure = error; }
+    expect(failure, "MALFORMED_BLOCKS_NEVER_THROW").toBeUndefined();
+    expect(replayed, "WELL_FORMED_BLOCKS_REPLAY_UNCHANGED").toEqual(expected);
+    await expect(buildSessionHistory("sess", messagesFn([synthetic]), brain), "MALFORMED_SYNTHETIC_BLOCKS_NEVER_THROW").resolves.toBeDefined();
+  });
+
   test("a tool result of several text blocks replays with the separator it had live", async () => {
     // Live and replay join the same blocks the same way (#4720).
     const blocks = [{ type: "text", text: "first" }, { type: "text", text: "second" }];
