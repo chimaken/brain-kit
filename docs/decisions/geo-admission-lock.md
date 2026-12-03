@@ -1,6 +1,6 @@
 # Geo admission: an OS-reclaimed SQLite lock
 
-**2026-12-03.** Maintainer Re-ruling 8 (epic #5245), implemented in #5252.
+**2026-12-03, maintainer Re-ruling 8 ([epic #5245](https://github.com/schlessera/brain-kit/issues/5245), [#5252](https://github.com/schlessera/brain-kit/issues/5252)).**
 Supersedes the lock paragraph of
 [geo-operations.md, "Service cache and admission"](geo-operations.md#service-cache-and-admission--2026-10-01).
 Everything else in that section stands: one shared response cache, persisted
