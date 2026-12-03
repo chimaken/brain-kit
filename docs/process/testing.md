@@ -646,7 +646,7 @@ unclear, a test stays in `tests/`
   package changes leaves it out of the package floor, the reverse reference
   closure over `tests/` and the import-graph consumers, so a tooling test
   never rides along on product proof. The fast tooling tests a plan names
-  itself (`FAST_TESTS.tooling`, `scripts/ci-plan.ts`) still run in its unit
+  itself (the `tooling` group of `FAST_TESTS`, `scripts/ci-plan.ts`) still run in its unit
   inventory. A changed tooling test is a leaf and repeats under load like any
   other changed test. `TOOLING_ROOT` (`scripts/test-shards.ts`) names the root
   once.
