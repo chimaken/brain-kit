@@ -21,6 +21,7 @@ somebody already learn the hard way?*
 | [test-health.md](test-health.md) | Why existing tests are kept in shape by a recurring scripted audit that lands unreviewed per-package batches behind mechanical proof, with its ledger on a separate ref and a full-pass wrapper that adds only scale. |
 | [symbol-citations.md](symbol-citations.md) | Why code is cited by symbol and path rather than line, checked by `bun run lint` on every PR, with commit-pinned permalinks for history. Supersedes the line-range citation rule. |
 | [short-immutable-records.md](short-immutable-records.md) | Why each ruling is one short file that is never edited, umbrella records are frozen, and current behaviour lives in living specs and a current-state contract. |
+| [daemon-rule-package-split.md](daemon-rule-package-split.md) | Why the local CLI and core never need a daemon while the optional governed mode's root storage service ships in its own host-runtime package, and why Apify leaves `brain-common` (Re-ruling 7). |
 | [ci-build-cache-removal.md](ci-build-cache-removal.md) | Why the dormant isolated CI build cache was deleted rather than qualified, and what replaces it. Supersedes isolated-ci-build.md. |
 | [isolated-ci-build.md](isolated-ci-build.md) | Superseded historical record: the dormant fixed CI build operation, its activation deferral and ordinary-build fallback. |
 | [tag-aliases.md](tag-aliases.md) | No-go for the tested semantic alias pipeline: Jev recognizes the aliases, but candidate retrieval misses one found by the shipped audit skill. |

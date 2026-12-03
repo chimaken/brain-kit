@@ -1,4 +1,4 @@
-import { classifyLink, refusalSentence } from "@schlessera/brain-ui-kit/links";
+import { classifyLink, refusalSentence } from "@schlessera/brain-render-template/links";
 
 import {
   SHOW_BLOCK_INPUT_SCHEMA,

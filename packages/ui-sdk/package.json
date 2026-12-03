@@ -102,7 +102,7 @@
   },
   "dependencies": {
     "@schlessera/brain-common": "workspace:*",
-    "@schlessera/brain-ui-kit": "workspace:*",
+    "@schlessera/brain-render-template": "workspace:*",
     "mdast-util-to-string": "^4.0.0",
     "micromark-util-decode-string": "^2.0.0",
     "remark-gfm": "^4.0.1",
