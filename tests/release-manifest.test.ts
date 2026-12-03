@@ -21,6 +21,7 @@ const ROOT = resolve(import.meta.dir, "..");
 const PACKAGES_DIR = join(ROOT, "packages");
 
 import { ALLOWED_EDGES } from "./allowed-edges";
+import { scriptClosure } from "./helpers/script-closure";
 import {
   TEMPLATE_EXCLUDES,
   templateFilesToPublish,
@@ -622,14 +623,10 @@ describe("the published template", () => {
   });
 });
 
-// Measurement-harness tests run in the experiment tier, outside product proof,
-// and only release preparation runs them (#1386). These pin the wiring that
-// makes that tier a gate rather than a suggestion; tests/experiment-tier.test.ts
-// proves the command and the receipt check behave.
-describe("the experiment tier gates publication", () => {
-  const publish = readFileSync(join(ROOT, "scripts/publish.ts"), "utf8");
-  const main = publish.slice(publish.indexOf("async function main()"));
-
+// Measurement-harness tests run in the experiment tier, outside product proof
+// (#1386), and on demand only: they do not gate publication (Re-ruling 9).
+// tests/experiment-tier.test.ts proves the command and its receipt behave.
+describe("publication is independent of the experiment tier", () => {
   test("the root manifest runs the complete tier with a dedicated command", () => {
     const root = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as Manifest;
     expect(root.scripts?.["test:experiments"]).toBe("bun scripts/test-experiments.ts");
@@ -639,21 +636,75 @@ describe("the experiment tier gates publication", () => {
     expect(CI_YML).not.toContain("test-experiments");
   });
 
-  test("a real publish checks the receipt before any registry probe; --dry-run does not", () => {
-    const dryRun = main.indexOf('args.includes("--dry-run")');
-    const gate = main.indexOf("assertExperimentReceipt(root)");
-    expect(dryRun).toBeGreaterThan(-1);
-    expect(gate).toBeGreaterThan(main.indexOf("process.exit(0);", dryRun));
-    expect(gate).toBeLessThan(main.indexOf("assertPublishArtifacts("));
-    expect(gate).toBeLessThan(main.indexOf("planRelease("));
-    expect(gate).toBeLessThan(main.indexOf('"publish", "--access"'));
+  test("nothing the publisher loads reads the experiment tier or its receipt", () => {
+    const closure = scriptClosure(["scripts/publish.ts"]);
+    expect(closure, "PUBLISH_DOES_NOT_LOAD_THE_EXPERIMENT_TIER").not.toContain("scripts/test-experiments.ts");
+    for (const file of closure) {
+      expect(readFileSync(join(ROOT, file), "utf8"), `${file} reads no experiment receipt`).not.toContain("experiment-tier-receipt");
+    }
   });
 
-  test("the release skill puts the tier after the version lock refresh and before publishing", () => {
+  test("the release skill keeps the tier out of the release sequence", () => {
     const skill = readFileSync(join(ROOT, ".agents/skills/release/SKILL.md"), "utf8");
     const sequence = skill.slice(skill.indexOf("The full sequence:"), skill.indexOf("## Before you version"));
     expect(sequence.indexOf("`bun run version`")).toBeGreaterThan(-1);
-    expect(sequence.indexOf("`bun run test:experiments`")).toBeGreaterThan(sequence.indexOf("`bun run version`"));
-    expect(sequence.indexOf("`bun run release`")).toBeGreaterThan(sequence.indexOf("`bun run test:experiments`"));
+    expect(sequence.indexOf("`bun run release`")).toBeGreaterThan(sequence.indexOf("`bun run version`"));
+    expect(sequence, "TIER_NOT_A_RELEASE_STEP").not.toContain("test:experiments");
+    expect(skill).not.toContain("Release refused: no experiment-tier receipt");
+  });
+});
+
+// `changeset tag` runs after every package is live. The publisher used to look
+// for a standalone `bunx` only then, so a missing one left a published,
+// untagged release (#5247). The tag tooling now runs through the executing Bun
+// and is checked before the first publish.
+describe("the tag step's tooling is checked before anything is published", () => {
+  const publish = readFileSync(join(ROOT, "scripts/publish.ts"), "utf8");
+  const main = publish.slice(publish.indexOf("async function main()"));
+
+  test("the pre-flight runs after --dry-run returns and before the registry or any publish", () => {
+    const preflight = main.indexOf("assertReleaseTooling(root)");
+    expect(preflight, "TOOLING_PREFLIGHT_PRESENT").toBeGreaterThan(-1);
+    expect(preflight).toBeGreaterThan(main.indexOf("process.exit(0);", main.indexOf('args.includes("--dry-run")')));
+    expect(preflight).toBeLessThan(main.indexOf("planRelease("));
+    expect(preflight).toBeLessThan(main.indexOf('"publish", "--access"'));
+    expect(main.indexOf("changesetArgv([\"tag\"])")).toBeGreaterThan(main.indexOf('"publish", "--access"'));
+    expect(publish, "NO_STANDALONE_BUNX").not.toContain("Bun.which(");
+  });
+
+  // Run in a child with no `bunx` and no global `changeset` on PATH, from a
+  // scratch checkout whose only Changesets is its own node_modules/.bin.
+  function tooling(withCli: boolean) {
+    const dir = mkdtempSync(join(tmpdir(), "odysseus-release-tooling-"));
+    try {
+      writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "ithaca-release", private: true, scripts: { changeset: "changeset" } }));
+      if (withCli) {
+        mkdirSync(join(dir, "node_modules/.bin"), { recursive: true });
+        writeFileSync(join(dir, "node_modules/.bin/changeset"), '#!/bin/sh\necho "$@" >> "$(dirname "$0")/../../calls"\n', { mode: 0o755 });
+      }
+      const script = `import { assertReleaseTooling, changesetArgv } from ${JSON.stringify(join(ROOT, "scripts/publish.ts"))};
+assertReleaseTooling(process.cwd());
+const tag = Bun.spawnSync(changesetArgv(["tag"]), { cwd: process.cwd(), stdout: "pipe", stderr: "pipe" });
+process.exit(tag.exitCode);`;
+      const child = Bun.spawnSync([process.execPath, "-e", script], { cwd: dir, stdout: "pipe", stderr: "pipe",
+        env: { ...process.env, PATH: "/usr/bin:/bin" } });
+      const calls = existsSync(join(dir, "calls")) ? readFileSync(join(dir, "calls"), "utf8") : "";
+      return { code: child.exitCode, stderr: child.stderr.toString(), calls };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  test("a local Changesets passes the pre-flight and tags without bunx on PATH", () => {
+    const result = tooling(true);
+    expect(result.code, result.stderr).toBe(0);
+    expect(result.calls, "PREFLIGHT_THEN_TAG_THROUGH_EXECUTING_BUN").toBe("--version\ntag\n");
+  });
+
+  test("a missing Changesets refuses before publishing, naming the remedy", () => {
+    const result = tooling(false);
+    expect(result.code).not.toBe(0);
+    expect(result.stderr, "MISSING_TOOLING_REFUSES_BEFORE_PUBLISH").toContain("Release refused: `bun run changeset --version` exited");
+    expect(result.stderr).toContain("nothing has been published");
   });
 });

@@ -24,11 +24,12 @@ requires its selected release commit to be an ancestor of main.
 
 The full sequence: changeset → `bun run version` → **read the version it
 produced** → `bun run build && bun run typecheck && bun run test` →
-`bun run test:experiments` → commit `chore: version packages to X.Y.Z` → push →
-`bun run release`. The sections below are each step's checks;
+commit `chore: version packages to X.Y.Z` → push → `bun run release`. The
+sections below are each step's checks;
 [Before you version](#before-you-version) adds the complete `check:pr --all`
 proof before the release PR, and
-[The experiment tier](#the-experiment-tier) covers the release-only tests.
+[The experiment tier](#the-experiment-tier) covers the harness tests that run
+on demand and do not gate the release.
 
 ## Before you version
 
@@ -59,7 +60,7 @@ inference call is needed.
    runtime checks leave verification unfinished. The `tests/` directory retains
    the release guards; none are removed to save CI minutes. `--all` does not run
    the measurement-harness tests under `experiments/`; those are the separate
-   [experiment tier](#the-experiment-tier), run after versioning.
+   [experiment tier](#the-experiment-tier), run on demand.
    The pinned browser projects and the container lease test need a running
    Docker daemon, not only the `docker` binary the preflight checks. A stopped
    daemon surfaces late, as `Container did not attempt ownership: failed to
@@ -167,16 +168,20 @@ Tests that exercise only measurement and eval harnesses live under
 release check that every code citation under `docs/` still starts on its
 anchor (`experiments/decision-citations.test.ts`): merges do not fail on
 citation drift, so run `bun scripts/check-citations.ts` before versioning and
-fix everything it reports in the release PR. Release
-preparation runs every one of them, on the post-version candidate:
+fix everything it reports in the release PR.
+
+The tier does not gate `bun run release`
+([Re-ruling 9](../../../docs/decisions/experiment-release-decoupling.md)): it
+proves measurement harnesses, not what ships. Run it on demand, after changing
+a harness or when a release candidate wants the extra evidence:
 
 ```sh
 bun run test:experiments
 ```
 
-Run it after `bun run version` (and after any SDK rollback or other lock edit
-described above), once the post-version build, typecheck and tests pass. It
-needs that build: the workspace bins in `node_modules/.bin` point into the
+On a release candidate, run it after `bun run version` (and after any SDK
+rollback or other lock edit described above), once the post-version build,
+typecheck and tests pass. It needs that build: the workspace bins in `node_modules/.bin` point into the
 packages' `dist/`, and it refuses to start while they dangle. It runs offline through the same wrapper and network guard as `bun run test`,
 needs `python3`, `bwrap`, `unshare`, `setpriv` and `ip` plus permitted
 user/network namespaces, and takes about ten minutes. A missing tool, a
@@ -185,14 +190,11 @@ did not run fails it.
 
 Only a complete clean run writes `tmp/experiment-tier-receipt.json`, naming the
 working-tree content, `bun.lock` hash, experiment file inventory and Bun
-version it tested. `bun run release` refuses to publish unless that receipt
-matches the checkout it is publishing (`Release refused: ... experiment-tier
-receipt`). Committing the same tree keeps it valid; any later change to a
-source file, the lock or the inventory needs a fresh run. A failure is a
-finding to fix or file, never a reason to skip the tier: there is no override.
-Debug one file with `bun run test experiments/<file>`; that records nothing.
-`bun scripts/publish.ts --dry-run` stays a plain listing and is not gated.
-The `bun run release -- --dry-run` wrapper installs and builds first.
+version it tested. Nothing requires the receipt; it records what a clean run
+covered, and any later change to a source file, the lock or the inventory
+makes it stale. A failure is a finding to fix or file, not something to skip
+or edit away. Debug one file with `bun run test experiments/<file>`; that
+records nothing.
 
 **`Experiment tier refused: node_modules is hard-linked to Bun's cache`** (or,
 from a direct `bun run test experiments/…`, about 34 native/paid-harness
@@ -280,10 +282,11 @@ bun run release        # build, publish, `changeset tag`, publish the template
 
 - **Publishing needs interactive npm auth, so it runs from a human's terminal.**
   An agent should prepare the release, verify it, and stop here.
-- **`Release refused: no experiment-tier receipt`** (or a receipt that "does
-  not cover this candidate") means `bun run test:experiments` has not passed on
-  exactly this tree, lock and inventory. Run it, then `bun run release` again;
-  nothing has been published or read from the registry yet.
+- **`Release refused: \`bun run changeset --version\` exited ...`** means the
+  Changesets CLI that tags the release cannot run from this checkout. The
+  publisher checks it before publishing anything, so run `bun install`, then
+  `bun run release` again. It runs `changeset` through the root script with
+  the Bun executing the release, so a standalone `bunx` on `PATH` is not needed.
 - A dead npm token does not say so plainly: it surfaces as a 404 "version does
   not exist" and then a 403 "cannot publish over <previous>".
 - Publishing is ordered so a failure lands as little as possible, and a partial
