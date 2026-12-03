@@ -92,20 +92,30 @@ describe("session demux (handleServerMessage)", () => {
     expect(assistant?.blocks?.[0]?.block).toEqual({ kind: "quote", quote: "Words." });
   });
 
-  test("a replayed google_read_answered record never reopens a finished session (#4207)", () => {
+  test("a Google answered record leaves every session's run state and queue note as it was (#4207)", () => {
     const store = useChatStore.getState();
-    store.setMessages("A", []);
+    useChatStore.setState({ queueNotes: {} });
+    for (const id of ["A", "B", "C"]) store.setMessages(id, []);
     store.setActiveSession("A");
+    // A finished, B running, C queued behind other work with the host's note.
     handleServerMessage({ type: "result", sessionId: "A", turnId: "t1", costUsd: 0, durationMs: 1, numTurns: 1, isError: false } as ServerMessage);
-    expect(useChatStore.getState().runStates["A"]).not.toBe("streaming");
-    handleServerMessage({
-      type: "google_read_answered", sessionId: "A", turnId: "t1",
-      answer: { id: "answered-loom", sessionId: "A", turnId: "t1", at: 1783846800000, operation: "gmail.search", tool: "search_threads",
-        choice: "ALLOW_ONCE", answeredBy: { kind: "search" },
-        approval: { request: "read", operation: "gmail.search", tool: "search_threads", arguments: { query: "from:penelope" },
-          choices: ["ALLOW_ONCE", "DENY_ONCE"], sessionGrant: false } },
-    } as ServerMessage);
-    expect(useChatStore.getState().runStates["A"], "GOOGLE_ANSWERED_NO_RUN_STATE").not.toBe("streaming");
+    handleServerMessage({ type: "text_delta", text: "Sailing.", sessionId: "B", turnId: "t2" } as ServerMessage);
+    handleServerMessage({ type: "status", status: "queued", detail: "Two ahead", sessionId: "C" } as ServerMessage);
+    flushChatDeltas();
+    const before = { runStates: { ...useChatStore.getState().runStates }, queueNotes: { ...useChatStore.getState().queueNotes } };
+    expect(before).toEqual({ runStates: { B: "streaming", C: "queued" }, queueNotes: { C: "Two ahead" } });
+    // Resume replays answered records for finished turns; the live answer arrives mid-turn.
+    for (const [sessionId, turnId] of [["A", "t1"], ["B", "t2"], ["C", "t3"]]) {
+      handleServerMessage({
+        type: "google_read_answered", sessionId, turnId,
+        answer: { id: `answered-${sessionId}`, sessionId, turnId, at: 1783846800000, operation: "gmail.search", tool: "search_threads",
+          choice: "ALLOW_ONCE", answeredBy: { kind: "search" },
+          approval: { request: "read", operation: "gmail.search", tool: "search_threads", arguments: { query: "from:penelope" },
+            choices: ["ALLOW_ONCE", "DENY_ONCE"], sessionGrant: false } },
+      } as ServerMessage);
+    }
+    const after = useChatStore.getState();
+    expect({ runStates: after.runStates, queueNotes: after.queueNotes }, "GOOGLE_ANSWERED_NO_RUN_STATE").toEqual(before);
   });
 
   test("message_links rewrites the turn's links outside code, never reopens a finished session, and leaves other turns alone (#1698)", () => {
