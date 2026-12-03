@@ -39,14 +39,16 @@ afterEach(async () => {
  * renders next. A pointer resting on a turn shows its pill after 300ms, so a
  * capture slower than that drew it (#5304). Park the pointer in the frame's
  * bottom-right corner before the story renders; no turn, and no control of the
- * open sheet, reaches that corner at either width.
+ * open sheet, reaches that corner at either width. The move is forced: the
+ * previous story's sheet stays in the top layer until this story renders, and
+ * it would hold an unforced hover until the test timed out.
  */
 async function parkPointer() {
   const spot = document.createElement("div");
   spot.style.cssText = "position:fixed;right:0;bottom:0;width:4px;height:4px;z-index:2147483647";
   document.body.append(spot);
   try {
-    await userEvent.hover(page.elementLocator(spot));
+    await userEvent.hover(page.elementLocator(spot), { force: true });
   } finally {
     spot.remove();
   }
