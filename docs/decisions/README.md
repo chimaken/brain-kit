@@ -17,6 +17,7 @@ somebody already learn the hard way?*
 | [github-actions-ci.md](github-actions-ci.md) | GitHub Actions as the sole CI provider, with preserved automatic/local guarantees and safe fork execution. |
 | [ci-utility.md](ci-utility.md) | Complete affected hosted proof, cheap local feedback and concurrent ready-PR scheduling without removing tests or blocking unrelated merges. |
 | [ci-evidence.md](ci-evidence.md) | Permanent append-only CI measurements, monthly versioned records, pinned-issue delivery, daily/weekly cadence and job-scoped publication permissions. |
+| [tooling-test-root.md](tooling-test-root.md) | Why tests of `scripts/` and the workflows run from their own root only when the tooling changes, and why pruning a redundant test needs only a coverage justification outside security and containment. Supersedes the removal proof of test-health.md. |
 | [test-health.md](test-health.md) | Why existing tests are kept in shape by a recurring scripted audit that lands unreviewed per-package batches behind mechanical proof, with its ledger on a separate ref and a full-pass wrapper that adds only scale. |
 | [symbol-citations.md](symbol-citations.md) | Why code is cited by symbol and path rather than line, checked by `bun run lint` on every PR, with commit-pinned permalinks for history. Supersedes the line-range citation rule. |
 | [short-immutable-records.md](short-immutable-records.md) | Why each ruling is one short file that is never edited, umbrella records are frozen, and current behaviour lives in living specs and a current-state contract. |

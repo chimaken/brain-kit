@@ -1,5 +1,11 @@
 # Test health: a recurring audit of the existing tests
 
+> **2026-12-03 — Removal proof superseded by
+> [tooling-test-root.md](tooling-test-root.md) (Re-ruling 3).** Removing a
+> redundant test needs a coverage justification; the obligation map and killed
+> mutation remain only for security guards and containment boundaries. Tests
+> of `scripts/` and the workflows moved to `scripts/tests/`. The rest stands.
+
 The automated tests are kept in shape by a recurring, scripted audit rather
 than by occasional clean-up epics. One skill
 ([test-health](../../.agents/skills/test-health/SKILL.md)) audits a few related

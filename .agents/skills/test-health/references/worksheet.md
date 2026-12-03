@@ -76,7 +76,8 @@ prose. The brief ends with a skeleton to start from; its lens verdicts say
 | The finding | Needs | Produced by |
 | --- | --- | --- |
 | Any lens `cannot-fail` finding, or action `strengthen` or `rewrite` | `mutation`: a receipt with verdict `killed`, for the finding's own file | `mutate --out` |
-| Action `remove`, `merge` or `move-tier` | `obligations`: each original assertion and its retained owner, **and** `mutation`: a killed receipt on a member or context file | You, and `mutate --out` |
+| Action `remove`, `merge` or `move-tier` | `guards`: `none`, `security` or `containment`, **and** `coverage`: a sentence or two naming the retained tests (a member or context file path) that still make its claims | You |
+| The same, with `guards` `security` or `containment` (or none declared) | Also `obligations`: each original assertion and its retained owner, **and** `mutation`: a killed receipt on a member or context file | You, and `mutate --out` |
 | Action `deflake` | `after`: at least 10 runs with no failure | `measure --out` |
 | Action `speed-up` | `before` and `after`: both free of failures, after faster | `measure --out` |
 | Action `unskip` | `after`: a passing run | `measure --out` |
@@ -99,8 +100,8 @@ and the batch gate hold the change to them:
 ```json
 { "id": "F4", "file": "packages/ithaca/tests/oars.test.ts", "lens": "overlap", "smell": "duplicate-case",
   "action": "remove", "status": "fixed", "note": "The second count repeats the first with the same input.",
-  "evidence": { "removes": ["the ship > counts the oars again"], "mutation": "receipts/F4.json",
-    "obligations": [{ "claim": "a ship of Odysseus has 12 oars", "owner": "packages/ithaca/tests/oars.test.ts > the ship > counts the oars" }] } }
+  "evidence": { "removes": ["the ship > counts the oars again"], "guards": "none",
+    "coverage": "packages/ithaca/tests/oars.test.ts > the ship > counts the oars asserts the same 12 oars on the same ship." } }
 ```
 
 What is checked, for every file a cluster changed:
