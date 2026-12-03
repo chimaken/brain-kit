@@ -91,7 +91,7 @@ test("mixed command reports retain every executed file in the requested aggregat
   const { root: scratch } = invocationFixture();
   const { testCommandBatches, mergeBatchReports } = await import(join(scratch, "scripts/test.ts")) as typeof import("../test");
   try {
-    mkdirSync(join(scratch, "tests"), { recursive: true });
+    for (const dir of ["tests", "scripts/tests"]) mkdirSync(join(scratch, dir), { recursive: true });
     const files = ["tests/ordinary.test.ts", "scripts/tests/workspace-lease.test.ts"];
     for (const [index, file] of files.entries()) writeFileSync(join(scratch, file), `import {test,expect} from "bun:test";test("receipt ${index}",()=>expect(true).toBe(true));`);
     const argv = ["--reporter=junit", "--reporter-outfile=" + join(scratch, "report.xml"), "--timings=" + join(scratch, "timings.json"), "--update-timings", ...files];
@@ -152,7 +152,7 @@ test("mixed substring selections run each match once and keep ordinary files out
 test("Docker selection resolves both cwd flag forms against Bun's effective directory", async () => {
   const { testCommandBatches } = await import("../test");
   const root = join(import.meta.dir, "../..");
-  for (const flag of [["--cwd", "tests"], ["--cwd=tests"]]) {
+  for (const flag of [["--cwd", "scripts/tests"], ["--cwd=scripts/tests"]]) {
     const batch = await testCommandBatches([...flag, "./workspace-lease.test.ts"], root);
     expect(batch[0]!.docker, "CWD_DRIVER_IS_CLASSIFIED_AT_ITS_EFFECTIVE_PATH").toBe(true);
   }
