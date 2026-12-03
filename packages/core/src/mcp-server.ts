@@ -563,6 +563,22 @@ export function registerApifyTools(server: McpServer, apify: () => StandaloneApi
   }
 }
 
+/**
+ * What the server releases when its transport closes (#5249). Jobs this
+ * server started are advanced while it lives; leases bound them after. The
+ * driver stops first, so no visit starts once the handle is gone, and the
+ * writable `brain.db` handle closes once however often the close fires.
+ */
+export function releaseOnClose(server: McpServer, driver: ComputeDriver, db: Database): void {
+  let closed = false;
+  server.server.onclose = () => {
+    driver.stop();
+    if (closed) return;
+    closed = true;
+    db.close();
+  };
+}
+
 export async function startMcpServer(
   brainContext?: BrainContext,
   configError?: string
@@ -627,8 +643,7 @@ export async function startMcpServer(
   const computeOps = createComputeOps({ root: brain.root, config: brain.config, caller: { kind: "mcp", principal: localPrincipal() } });
   const computeDriver = createComputeDriver(computeOps);
   registerComputeTools(server, computeOps, computeDriver);
-  // Jobs this server started are advanced while it lives; leases bound them after.
-  server.server.onclose = () => computeDriver.stop();
+  releaseOnClose(server, computeDriver, db);
   let apify: StandaloneApify | undefined;
   registerApifyTools(server, () => apify ??= createStandaloneApify({ root: brain.root }));
 
