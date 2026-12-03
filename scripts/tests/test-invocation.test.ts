@@ -223,17 +223,21 @@ test("invocationFixture leaves no sibling staging directory inside a custom cont
 const nestedProbe = consumerProbe
   .replaceAll('from "./', 'from "../')
   .replace("const root=import.meta.dir;", 'const root=join(import.meta.dir,"..");');
+/** The same probe two directories down, where the Docker-classified driver sits (scripts/tests/). */
+const deepProbe = consumerProbe
+  .replaceAll('from "./', 'from "../../')
+  .replace("const root=import.meta.dir;", 'const root=join(import.meta.dir,"../..");');
 
 test("mixed split-batch full preparation builds once across batches, merges reports, and strips handoff env (#5162)", async () => {
   const { root, write } = fixture();
-  const body = `import {test,expect} from "bun:test";` + nestedProbe +
+  const body = (probe: string) => `import {test,expect} from "bun:test";` + probe +
     `test("adopted",async()=>{expect(process.env.BRAIN_TEST_SPLIT_BATCH_BUILD,"SPLIT_HANDOFF_ENV_STRIPPED").toBeUndefined();` +
     `expect(invocationBuild(root,["ithaca"]),"SPLIT_BATCH_LIVE_AUTHORITY").toBeDefined();` +
     `await hook();expect(consume(),"SPLIT_BATCH_OUTPUT_CURRENT").toBe(1);});`;
   // One ordinary test (batch 0) and one Docker-classified test (batch 1) exercise the
   // exact split-batch coordinator loop in scripts/test.ts without mocking isolation.
-  write("tests/ordinary.test.ts", body);
-  write("scripts/tests/browser-determinism-container.test.ts", body);
+  write("tests/ordinary.test.ts", body(nestedProbe));
+  write("scripts/tests/browser-determinism-container.test.ts", body(deepProbe));
   const result = await run(root, [
     "run", "test", "--internal-full-preparation",
     "tests/ordinary.test.ts", "scripts/tests/browser-determinism-container.test.ts",
@@ -258,7 +262,7 @@ test("generation drift during batch 0 revokes batch 1 handoff and forces batch 1
   write("tests/ordinary.test.ts", `import {test,expect} from "bun:test";` + nestedProbe +
     `test("mutates dist",async()=>{expect(invocationBuild(root,["ithaca"])).toBeDefined();` +
     `source(2);const c=Bun.spawn([process.execPath,"scripts/clean.ts"],{cwd:root,stdout:"inherit",stderr:"inherit"});expect(await c.exited).toBe(0);});`);
-  write("scripts/tests/browser-determinism-container.test.ts", `import {test,expect} from "bun:test";` + nestedProbe +
+  write("scripts/tests/browser-determinism-container.test.ts", `import {test,expect} from "bun:test";` + deepProbe +
     `test("sees fresh rebuild",async()=>{expect(invocationBuild(root,["ithaca"]),"BATCH1_REBUILT_AUTHORITY").toBeDefined();` +
     `expect(consume(),"BATCH1_REBUILT_AFTER_DRIFT").toBe(2);});`);
   const result = await run(root, [
