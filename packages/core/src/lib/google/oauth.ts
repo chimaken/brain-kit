@@ -89,6 +89,26 @@ async function takePending(home: string, key: string): Promise<Pending> {
   return parsed.data;
 }
 
+const EXCHANGE_ERRORS = ["invalid_request", "invalid_client", "invalid_grant", "unauthorized_client", "unsupported_grant_type", "invalid_scope"];
+
+/** The token endpoint's JSON body, read up to 64 KiB. */
+async function tokenBody(response: Response): Promise<unknown> {
+  const reader = response.body?.getReader();
+  if (!reader) return refuse("exchange_invalid", "Google returned no token response.");
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const part = await reader.read();
+      if (part.done) break;
+      size += part.value.length;
+      if (size > 64 * 1024) return refuse("exchange_invalid", "Google returned an oversized token response.");
+      chunks.push(part.value);
+    }
+  } finally { await reader.cancel(); reader.releaseLock(); }
+  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+}
+
 async function loopback(timeoutMs: number) {
   const result = Promise.withResolvers<string>();
   // The rejection is consumed by connect after it has printed the URL.
@@ -96,8 +116,10 @@ async function loopback(timeoutMs: number) {
   let received = false;
   const server = createServer((request, response) => {
     if (received) { response.writeHead(409).end("This attempt has ended."); return; }
-    const probe = new URL(request.url ?? "/", "http://127.0.0.1");
-    if (probe.pathname !== "/" || !["state", "code", "error"].some(name => probe.searchParams.has(name))) {
+    // An unparsable target is a probe too: never let it throw out of the handler.
+    const target = request.url ?? "/";
+    const probe = URL.canParse(target, "http://127.0.0.1") ? new URL(target, "http://127.0.0.1") : null;
+    if (!probe || probe.pathname !== "/" || !["state", "code", "error"].some(name => probe.searchParams.has(name))) {
       response.writeHead(404).end("Not found."); return;
     }
     received = true;
@@ -198,26 +220,16 @@ export async function connectGoogleOAuth(input: GoogleConnectInput, context: {
         method: "POST", redirect: "error", signal: controller.signal,
         headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" }, body: form.toString(),
       });
-      const reader = response.body?.getReader();
-      if (!reader) return refuse("exchange_invalid", "Google returned no token response.");
-      const chunks: Uint8Array[] = [];
-      let size = 0;
-      try {
-        for (;;) {
-          const part = await reader.read();
-          if (part.done) break;
-          size += part.value.length;
-          if (size > 64 * 1024) return refuse("exchange_invalid", "Google returned an oversized token response.");
-          chunks.push(part.value);
-        }
-      } finally { await reader.cancel(); reader.releaseLock(); }
-      body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
       if (!response.ok) {
-        // RFC 6749 §5.2 codes only: never echo a description or another response field.
-        const allowed = ["invalid_request", "invalid_client", "invalid_grant", "unauthorized_client", "unsupported_grant_type", "invalid_scope"];
-        const code = typeof body?.error === "string" && allowed.includes(body.error) ? ` (${body.error})` : "";
+        // A refused exchange stays exchange_failed whatever its body holds. Only an
+        // RFC 6749 §5.2 code is named: never a description or another response field.
+        let error: unknown;
+        try { error = (await tokenBody(response) as { error?: unknown } | null)?.error; }
+        catch { /* An absent, oversized or unparsable error body names no code. */ }
+        const code = typeof error === "string" && EXCHANGE_ERRORS.includes(error) ? ` (${error})` : "";
         return refuse("exchange_failed", `Google refused the authorization-code exchange${code}. Start again.`);
       }
+      body = await tokenBody(response) as Record<string, unknown>;
       if (!body || typeof body !== "object" || Array.isArray(body)) return refuse("exchange_invalid", "Google returned an invalid token response.");
     } catch (error) {
       if (error instanceof GoogleConnectError) throw error;

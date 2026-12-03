@@ -146,7 +146,8 @@ export function createRequester(connection: McpConnection) {
         let revoked: boolean | undefined;
         try { revoked = await untilAbort(Promise.resolve(connection.onInvalidToken(deadline)), deadline); }
         catch (error) {
-          if (error instanceof GoogleTokenError) throw new Failure("unavailable", error.reason);
+          // The credential's own refusal settles the call with its reason, like the verdict below.
+          if (error instanceof GoogleTokenError) throw (verdict = new Failure("unavailable", error.reason));
           // Without the credential's answer this call fails, and nothing is retried.
         }
         verdict = revoked === true ? new Failure("unavailable", "revoked") : new Failure("unavailable", "token_rejected", revoked === false);

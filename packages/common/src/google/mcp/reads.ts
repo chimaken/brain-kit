@@ -145,6 +145,7 @@ export function createGmailReads(now: () => number = Date.now, labelTtl = 5 * 60
       return ids !== null && !ids.some(label => hidden.includes(label));
     }) };
     const context = { ...named(labels, hidden), cursor };
+    // Google's counts include hidden threads, on this page or another, so no page carries one while anything is hidden.
     return { kind: "search" as const, ...(input.view === "structured" ? structuredGmailSearch(filtered, context) : contentGmailSearch(filtered, context)) };
   }
   return { read, labelsOf, targetLabels, finalDecision, searchResult };

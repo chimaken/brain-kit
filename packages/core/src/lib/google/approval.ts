@@ -37,7 +37,9 @@ export function createGoogleTerminal(deps: {
   let tail = Promise.resolve();
   async function choose(request: McpApproval, signal: AbortSignal): Promise<string | null> {
     if (signal.aborted) return null;
-    const streams = (deps.open ?? openTerminal)();
+    let streams: ReturnType<NonNullable<typeof deps.open>>;
+    // A terminal that cannot be opened declines, like no terminal at all.
+    try { streams = (deps.open ?? openTerminal)(); } catch { return null; }
     if (!streams) return null;
     const { input, output } = streams;
     const rl = createInterface({ input, output, terminal: true });

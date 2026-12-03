@@ -34,6 +34,15 @@ test("MCP preserves account_mismatch when the credential rejects a 401 refresh",
   expect(fake.requests).toHaveLength(1);
 });
 
+test("MCP keeps the credential's own reason before a request and on a 401 refresh", async () => {
+  const before = setup({}, { accessToken: () => { throw new GoogleTokenError("token_missing"); } });
+  expect(await before.client.execute("gmail.labels.list", {})).toMatchObject(refusal("unavailable", "token_missing"));
+  expect(before.fake.requests).toHaveLength(0);
+  const after = setup({ list: [{ status: 401 }] }, { onInvalidToken: () => { throw new GoogleTokenError("refresh_unavailable"); } });
+  expect(await after.client.execute("gmail.labels.list", {})).toMatchObject(refusal("unavailable", "refresh_unavailable"));
+  expect(after.fake.requests).toHaveLength(1);
+});
+
 test("extra live tools never enter the admitted catalog or receive calls", async () => {
   const tools = [...freshTools(), extra];
   const { fake, client } = setup({ tools, steps: { unweave: [{ data: label }] } });

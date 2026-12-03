@@ -77,8 +77,9 @@ paths only), otherwise `~/.local/share/brain/google`. The host key is
 `BRAIN_UI_GOOGLE_TOKEN_KEY`; the standalone key is `BRAIN_GOOGLE_TOKEN_KEY`.
 Both require at least 32 characters. Host-home connect requires the same key
 as the server and an already existing home (`home_missing` otherwise);
-only standalone connect creates a missing home. The server's status is
-authoritative for its further boot-time placement and identity checks. `brain doctor` retains the `google-home`
+only standalone connect creates a missing home. The server fixes its worker
+masks and the home's identity at boot and checks the home's placement on every
+use, so its status is authoritative for a host home. `brain doctor` retains the `google-home`
 placement check: the standalone home must be private and outside every brain
 repository. `BRAIN_GOOGLE_ROOT_UID` can declare the uid root's ancestors show
 as inside a user namespace.

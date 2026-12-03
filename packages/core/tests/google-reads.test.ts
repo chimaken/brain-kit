@@ -73,13 +73,16 @@ test("automatic search approvals without a terminal emit no answered lines", asy
   const lines: string[] = [];
   const service = h.service({ fetch: h.fake.fetch, tokenFetch: fakeTokenFetch, terminal: null, stderr: line => lines.push(line) });
   const stderr = spyOn(console, "error").mockImplementation(() => {}), stdout = spyOn(console, "log").mockImplementation(() => {});
+  const rawErr = spyOn(process.stderr, "write").mockImplementation(() => true), rawOut = spyOn(process.stdout, "write").mockImplementation(() => true);
   try {
     expect(await service.read("gmail.search", { query: "from:penelope" })).toMatchObject({ ok: true });
     expect(h.fake.requests.some(request => request.params.inputResponses)).toBe(true);
     expect(lines).toEqual([]);
     expect(stderr).not.toHaveBeenCalled();
     expect(stdout).not.toHaveBeenCalled();
-  } finally { stderr.mockRestore(); stdout.mockRestore(); }
+    expect(rawErr).not.toHaveBeenCalled();
+    expect(rawOut).not.toHaveBeenCalled();
+  } finally { stderr.mockRestore(); stdout.mockRestore(); rawErr.mockRestore(); rawOut.mockRestore(); }
 });
 
 test("standalone refuses a parsed operation different from its caller before transport", async () => {

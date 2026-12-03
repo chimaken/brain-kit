@@ -1168,6 +1168,26 @@ test("host session checks the token record after transportFor passed and preserv
   expect(reports.map(item => item.report.reason)).toEqual([null, "account_mismatch"]);
 });
 
+test("host 401 refresh is bound to the policy account: a token file swapped before Google answers is never refreshed", async () => {
+  const place = layout(); await connect(place.home);
+  const token = endpoint(granted(ACCESS));
+  const { google } = credential(place.home, place.homeLayout, { fetch: token.fetch });
+  let requests = 0;
+  const rejecting = async () => {
+    requests++;
+    await connect(place.home, { account: { email: "penelope@example.com" } });
+    return new Response(null, { status: 401, headers: { "www-authenticate": 'Bearer error="invalid_token"' } });
+  };
+  const host = createGoogleToolsHost({ credential: google, fetch: rejecting, principal: () => "owner", untrusted: async () => {} });
+  const policy = resolveGooglePolicy({ enabled: true, account: "odysseus@example.com", services: ["gmail"] });
+  const turn = { turnId: "ithaca", principalId: "odysseus", sessionId: () => "ithaca", posture: "interactive" as const, policy: () => policy, routing: async () => null, tainted: () => false };
+  expect(await host.call(turn, { tool: "brain_google_gmail_read", input: { target: "labels", view: "structured" } }))
+    .toMatchObject({ ok: false, error: { code: "unavailable", reason: "account_mismatch" } });
+  expect(requests).toBe(1);
+  // One refresh for the policy account's first token; none for the account swapped in.
+  expect(token.calls).toHaveLength(1);
+});
+
 test("host account mismatch logs once per state change without addresses and recovers", async () => {
   const place = layout(); await connect(place.home);
   const { google, reports } = credential(place.home, place.homeLayout);

@@ -44,6 +44,30 @@ test("Google terminal serializes concurrent prompts until the first closes", asy
   expect(await second).toBeNull();
 });
 
+test("Google terminal never opens a queued prompt whose call was aborted", async () => {
+  const h = terminal(), aborted = new AbortController();
+  const first = h.tty.choose(request, new AbortController().signal), second = h.tty.choose(request, aborted.signal);
+  await Promise.resolve();
+  aborted.abort();
+  h.opened[0]!.input.write("1\n");
+  expect(await first).toBe("ITHACA_ONCE");
+  expect(await second).toBeNull();
+  expect(h.opened).toHaveLength(1);
+});
+
+test("Google terminal that fails to open declines and leaves the queue usable", async () => {
+  let failures = 1;
+  const input = new PassThrough(), output = new Writable({ write(_chunk, _encoding, done) { done(); } });
+  const tty = createGoogleTerminal({ open() { if (failures-- > 0) throw Error("no terminal"); return { input, output }; } });
+  const signal = new AbortController().signal;
+  const first = tty.choose(request, signal), second = tty.choose(request, signal);
+  // A rejection would reach the MCP client as a failure, not a decline: compare it by value.
+  expect(await first.catch((error: unknown) => error)).toBeNull();
+  await Promise.resolve();
+  input.write("1\n");
+  expect(await second).toBe("ITHACA_ONCE");
+});
+
 test("Google terminal timeout declines and closes the streams", async () => {
   const h = terminal(10);
   const answer = h.tty.choose(request, new AbortController().signal);

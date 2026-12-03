@@ -464,8 +464,9 @@ mode-0600 token file. No OS keyring is used. Status never contacts Google;
 it reports an identity mismatch as `account_mismatch`, and reads refuse it.
 For a host home, status explicitly reports `hostCheck: "not_checked"`: the CLI
 checks placement and permissions, while only the server can check its worker
-masks, mounts, temp areas and boot-time home identity. The server applies these
-further placement rules at boot, so its own status is authoritative for a host home.
+masks, mounts, temp areas and boot-time home identity. The server fixes its
+worker masks and the home's identity at boot and checks the home's placement on
+every use, so its own status is authoritative for a host home.
 
 The home must lie outside every brain repository (`brain doctor` fails
 otherwise), be private to you, and sit below directories only you or root can

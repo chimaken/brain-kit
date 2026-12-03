@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import { renameSync, symlinkSync, chmodSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { connect as rawConnect, type AddressInfo } from "node:net";
 import { openGoogleEnvelope, readGoogleTokenFile, sealGoogleEnvelope } from "@schlessera/brain-common/internal/google-token";
 import { GOOGLE_PENDING_FILE, googleReadScopes } from "../src/lib/google/oauth.ts";
 import { createStandaloneGoogle } from "../src/lib/google/standalone.ts";
@@ -14,7 +14,14 @@ const dispose: (() => unknown)[] = [];
 afterEach(() => { for (const close of dispose.splice(0).reverse()) close(); });
 const jwt = (claims: Record<string, unknown> = {}) => `e30.${Buffer.from(JSON.stringify({ iss: "https://accounts.google.com", aud: "ithaca-desktop", exp: GOOGLE_TEST_NOW / 1000 + 3600,
   email_verified: true, email: "odysseus@example.com", sub: "ithaca-owner", ...claims })).toString("base64url")}.loom-signature`;
-function harness(options: { claims?: Record<string, unknown>; body?: Record<string, unknown>; redirect?: (url: URL) => void; remote?: boolean; status?: number; probes?: boolean } = {}) {
+/** The status line the loopback answers for a raw request target no fetch client would send. */
+const rawStatus = (url: URL, target: string) => new Promise<string>((resolve, reject) => {
+  let text = "";
+  const socket = rawConnect(Number(url.port), "127.0.0.1", () => socket.write(`GET ${target} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n`));
+  socket.on("data", chunk => { text += chunk; }).on("end", () => resolve(text.split("\r\n")[0]!)).on("error", reject);
+});
+function harness(options: { claims?: Record<string, unknown>; body?: Record<string, unknown>; redirect?: (url: URL) => void; remote?: boolean; status?: number; probes?: boolean;
+  exchange?: () => Response } = {}) {
   const f = googleFixture(); dispose.push(f.dispose);
   const urls: URL[] = [], output: string[] = [], forms: URLSearchParams[] = [];
   const callbacks: Promise<unknown>[] = [];
@@ -26,6 +33,7 @@ function harness(options: { claims?: Record<string, unknown>; body?: Record<stri
       if (options.probes) {
         expect((await fetch(new URL("/favicon.ico", url))).status).toBe(404);
         expect((await fetch(new URL("/", url))).status).toBe(404);
+        for (const target of ["//", "//["]) expect(await rawStatus(url, target)).toBe("HTTP/1.1 404 Not Found");
       }
       return Response.redirect(url.href, 302);
     }
@@ -33,7 +41,9 @@ function harness(options: { claims?: Record<string, unknown>; body?: Record<stri
     return Response.json({ refresh_token: "loom-refresh-token", access_token: "loom-access-token", id_token: jwt(options.claims),
       scope: GOOGLE_TEST_SCOPES.join(" "), ...options.body }, { status: options.status ?? 200 });
   } }); dispose.push(() => server.stop(true));
-  const newService = () => f.service({ oauth: { now: () => GOOGLE_TEST_NOW, authorizationEndpoint: new URL("/authorize", server.url).href, tokenEndpoint: new URL("/token", server.url).href },
+  const exchange = options.exchange;
+  const newService = () => f.service({ oauth: { now: () => GOOGLE_TEST_NOW, authorizationEndpoint: new URL("/authorize", server.url).href, tokenEndpoint: new URL("/token", server.url).href,
+    ...(exchange ? { fetch: async () => exchange() } : {}) },
     stderr: line => { output.push(line); const url = new URL(line); urls.push(url); if (!options.remote) callbacks.push(fetch(url).then(response => response.text())); } });
   const service = newService();
   const run = async () => { const result = await service.connect({ write: false, remote: !!options.remote, credentials: f.credentials }); await Promise.all(callbacks); output.push(JSON.stringify(result)); return result; };
@@ -251,7 +261,7 @@ for (const change of ["missing", "extra"] as const) test(`remote completion refu
   expect(h.forms).toEqual([]);
 });
 
-test("connect loopback ignores favicon and bare-root probes before the redirect", async () => {
+test("connect loopback ignores favicon, bare-root and unparsable probes before the redirect", async () => {
   const h = harness({ probes: true });
   expect(await h.run()).toMatchObject({ ok: true });
   expect(h.forms).toHaveLength(1);
@@ -295,6 +305,16 @@ for (const code of ["invalid_request", "invalid_client", "invalid_grant", "unaut
   if (code === "loom-secret-error") expect(JSON.stringify(result)).not.toContain(code);
   else expect(structuredClone(result)).toMatchObject({ error: { message: expect.stringContaining(`(${code})`) } });
   for (const secret of ["loom-secret-description", "loom-other-secret", "loom-refresh-token", "loom-access-token"]) expect(h.output.join("\n")).not.toContain(secret);
+});
+
+for (const [shape, response] of [
+  ["no body", () => new Response(null, { status: 400 })],
+  ["an oversized body", () => new Response(JSON.stringify({ error: "invalid_grant", padding: "loom".repeat(20 * 1024) }), { status: 400 })],
+] as const) test(`connect exchange refused with ${shape} stays exchange_failed and names no code`, async () => {
+  const h = harness({ exchange: response });
+  const result = await h.run();
+  expect(result).toMatchObject({ ok: false, error: { reason: "exchange_failed" } });
+  expect(JSON.stringify(result)).not.toContain("invalid_grant");
 });
 
 test("connect invalid address is invalid_input before OAuth", async () => {

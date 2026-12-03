@@ -86,7 +86,7 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
         ?? (diff.missing.length ? "scopes_missing" : null);
     const data: GoogleStatus = {
       state: reason ? "unavailable" : "available", reason, boundary: selection.kind,
-      statement: selection.kind === "standalone" ? GOOGLE_STANDALONE_STATEMENT : "This CLI checks home placement and permissions only. It does not check the host's worker masks, mounts or boot-time home identity; the server checks those on every call.",
+      statement: selection.kind === "standalone" ? GOOGLE_STANDALONE_STATEMENT : "This CLI checks home placement and permissions only. It does not check the host's worker masks, mounts or boot-time home identity: the server fixes those at boot and checks the home's placement on every use.",
       home: { path: selection.path, source: selection.source, exists: existsSync(selection.path), ok: home.ok, reason: home.ok ? null : home.reason, hostCheck: selection.kind === "host" ? "not_checked" : null },
       token: { path: join(selection.path, GOOGLE_TOKEN_FILE), present: home.ok && existsSync(join(selection.path, GOOGLE_TOKEN_FILE)), opens: record !== null,
         reason: !home.ok ? home.reason : problem ?? (loaded && !loaded.ok ? loaded.reason : null) },
