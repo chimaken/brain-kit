@@ -117,6 +117,10 @@ the interval lost to a pre-dispatch fsync. Configured response-cache directories
 do not partition the default global admission group. FOSSGIS routing and Overpass
 aliases share script connection admission; custom endpoints group by origin.
 
+**Superseded 2026-12-03:** the lock paragraph below is replaced by
+[geo-admission-lock.md](geo-admission-lock.md) (Re-ruling 8, #5252), an
+OS-reclaimed SQLite lock that a crashed owner releases by dying.
+
 A crashed owner's lock fails closed. Automatic stale-file removal or lease expiry
 could admit another request while the first owner remains alive or its network
 operation continues. Recovery requires an exited owner and retained operator
