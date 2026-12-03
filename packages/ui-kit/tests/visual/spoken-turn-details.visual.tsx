@@ -35,9 +35,11 @@ afterEach(async () => {
 
 /**
  * The browser outlives each test and file, and the real pointer belongs to the
- * page: `DetailsHover`, or an earlier file, can leave it where brain's reply
- * renders next. A pointer resting on a turn shows its pill after 300ms, so a
- * capture slower than that drew it (#5304). Park the pointer in the frame's
+ * page: the hover story (`DetailsHover`,
+ * `packages/ui-kit/stories/voice/ChatMarks.stories.tsx`), or an earlier file,
+ * can leave it where brain's reply renders next. A pointer resting on a turn
+ * shows its pill after 300ms (`HOVER_MS`, `packages/ui-kit/src/voice/SpokenTurn.tsx`),
+ * so a capture slower than that drew it (#5304). Park the pointer in the frame's
  * bottom-right corner before the story renders; no turn, and no control of the
  * open sheet, reaches that corner at either width. The move is forced: the
  * previous story's sheet stays in the top layer until this story renders, and
