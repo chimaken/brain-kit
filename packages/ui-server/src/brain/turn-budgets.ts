@@ -6,7 +6,7 @@ import { priceUsage, type RollupPricing } from "../activity/store.js";
 import { priceProviderAttempt } from "../pricing/provider-pricing.js";
 import type { ProviderRelayReceipt } from "@schlessera/brain-ui-sdk/internal";
 import type { BudgetObservation, TurnBudgetReceipt } from "@schlessera/brain-ui-sdk/protocol";
-import { procedureCaller, type SqliteWriter, type WriteProcedures } from "../db/write-worker.js";
+import { procedureCaller, trackedCaller, type SqliteWriter, type WriteProcedures } from "../db/write-worker.js";
 import type { ApifyInferenceSpend } from "@schlessera/brain-common/internal/apify";
 export class BudgetUnavailable extends Error {
   constructor() { super("Inference budget accounting became unavailable. The turn stopped; review any partial work before continuing."); }
@@ -120,10 +120,12 @@ export function budgetLedger(db: Database) {
   CASE WHEN input_tokens IS NULL AND output_tokens IS NULL AND cache_read_tokens IS NULL AND cache_creation_tokens IS NULL THEN NULL
     ELSE COALESCE(input_tokens,0)+COALESCE(output_tokens,0)+COALESCE(cache_read_tokens,0)+COALESCE(cache_creation_tokens,0) END AS tokens
   FROM activity_run_rollups WHERE origin = 'session' AND name = 'invoke_agent'
-    AND (run_id=? OR session_id=? OR (started_at>=? AND started_at<?) OR run_id IN (SELECT turn_id FROM turn_budget_days WHERE day_start=?))`).all(id, sessionId, day, day + DAY, day) as Row[];
+    AND (run_id=? OR session_id=? OR (started_at>=? AND started_at<?) OR run_id IN (SELECT turn_id FROM turn_budget_days WHERE day_start=?))
+    ORDER BY rowid`).all(id, sessionId, day, day + DAY, day) as Row[];
   const rows = (id: string, sessionId: string | null, day: number): Row[] => {
     const merged = new Map(retained(id, sessionId, day).map(row => [row.turn_id, row]));
-    for (const live of db.query("SELECT * FROM turn_budget_usage WHERE turn_id=? OR session_id=? OR (started_at>=? AND started_at<?) OR turn_id IN (SELECT turn_id FROM turn_budget_days WHERE day_start=?)").all(id, sessionId, day, day + DAY, day) as Row[]) {
+    for (const live of db.query(`SELECT turn_id, session_id, started_at, cost_usd, cost_lower_bound, pricing_estimate, tokens FROM turn_budget_usage
+      WHERE turn_id=? OR session_id=? OR (started_at>=? AND started_at<?) OR turn_id IN (SELECT turn_id FROM turn_budget_days WHERE day_start=?) ORDER BY rowid`).all(id, sessionId, day, day + DAY, day) as Row[]) {
       const terminal = merged.get(live.turn_id);
       // Completed-message receipts are per-turn. Resumed SDK terminal totals can include history, so they never override a measured turn. Legacy Activity rows remain the historical source.
       merged.set(live.turn_id, { ...live, legacy: false, session_id: terminal?.session_id ?? live.session_id,
@@ -139,15 +141,19 @@ export function budgetLedger(db: Database) {
       cost_lower_bound: number | null;
       tokens: number | null;
     }>).map(row => [row.turn_id, row]));
+    // Each turn's total over all its days, in one read: the primary key keeps every turn's rows in day order.
+    const totals = new Map(dayRows.size ? (db.query(`SELECT turn_id, SUM(cost_lower_bound) AS cost, SUM(tokens) AS tokens FROM turn_budget_days
+      WHERE turn_id IN (SELECT turn_id FROM turn_budget_days WHERE day_start = ?) GROUP BY turn_id`).all(day) as Array<{
+      turn_id: string;
+      cost: number | null;
+      tokens: number | null;
+    }>).map(row => [row.turn_id, row]) : []);
     return all.filter(row => row.started_at >= day && row.started_at < day + DAY || dayRows.has(row.turn_id)).map(row => {
       const slice = dayRows.get(row.turn_id);
       if (!slice)
         return row;
       // Completed responses use their observation's UTC day. Legacy/final residuals retain Activity's start-day attribution.
-      const slices = db.query("SELECT SUM(cost_lower_bound) AS cost, SUM(tokens) AS tokens FROM turn_budget_days WHERE turn_id = ?").get(row.turn_id) as {
-        cost: number | null;
-        tokens: number | null;
-      };
+      const slices = totals.get(row.turn_id)!;
       return { ...row, cost_lower_bound: slice.cost_lower_bound === null ? null : slice.cost_lower_bound + (utcBudgetDay(row.started_at) === day ? Math.max(0, (row.cost_lower_bound ?? 0) - (slices.cost ?? 0)) : 0),
         tokens: slice.tokens === null ? null : slice.tokens + (utcBudgetDay(row.started_at) === day ? Math.max(0, (row.tokens ?? 0) - (slices.tokens ?? 0)) : 0) };
     });
@@ -321,15 +327,8 @@ export function createTurnBudgets(db: Database, pricing: RollupPricing, clock: (
     failed?: unknown;
   }>();
   const ledger = budgetLedger(db);
-  const submit = procedureCaller(db, { url, setup }, undefined, writer);
   // The latest budget write, until it settles: admission reads after it.
-  let tail: Promise<unknown> = Promise.resolve();
-  const call = <T>(name: string, ...args: unknown[]): Promise<T> => {
-    const done = submit<T>(name, ...args);
-    tail = done.then(() => {}, () => {});
-    return done;
-  };
-  const settled = async () => { let waiting: Promise<unknown>; do { waiting = tail; await waiting; } while (waiting !== tail); };
+  const { call, settled } = trackedCaller(procedureCaller(db, { url, setup }, undefined, writer));
   const current = (id: string) => {
     const turn = active.get(id);
     if (turn?.failed !== undefined) throw turn.failed;
@@ -420,6 +419,21 @@ export function createTurnBudgets(db: Database, pricing: RollupPricing, clock: (
       catch {
         return undefined;
       }
+    },
+    /**
+     * `saved` of many turns for history replay (#4800): one read over the
+     * whole list, each receipt parsed once. A turn whose receipt is missing
+     * or unreadable is left out, as `saved` returns nothing for it.
+     */
+    savedReceipts(ids: readonly string[]): Map<string, TurnBudgetReceipt> {
+      const found = new Map<string, TurnBudgetReceipt>();
+      if (!ids.length) return found;
+      const rows = db.query("SELECT turn_id, receipt FROM turn_budget_usage WHERE turn_id IN (SELECT value FROM json_each(?))").all(JSON.stringify([...new Set(ids)])) as { turn_id: string; receipt: string | null }[];
+      for (const row of rows) {
+        if (!row.receipt) continue;
+        try { found.set(row.turn_id, JSON.parse(row.receipt) as TurnBudgetReceipt); } catch { /* as saved(): presentation never fails on a receipt */ }
+      }
+      return found;
     },
     /**
      * Before each relayed CLI provider request (#1673), once every budget

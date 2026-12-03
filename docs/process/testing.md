@@ -63,6 +63,36 @@ inspecting CI on a PR live in the `work-issue` skill's
   commands and explicitly preloaded child probes. Production invocations keep
   their own policy. The startup-view copier still refuses concurrent changes.
 
+`bun run test` enters a command-scoped Linux network/mount namespace before
+taking its lease or preparing builds. Ordinary commands have only loopback;
+commands selected by `runtimeBuildSelection` also get the route-free browser indicator.
+Nested commands reuse isolation only after checking interfaces, routes and hidden
+managed settings. Mixed ordinary/browser/Docker selections run separately, with
+separate reports merged into the requested JUnit and timing paths. `/etc/claude-code` is covered, inherited provider credentials are
+removed, and HOME/config storage is private. Setup uses unprivileged namespaces
+when UID and GID match. Supplementary groups may display as the overflow group
+inside that namespace; the kernel still uses the caller’s real supplementary
+groups for permission checks. This is a documented reduction: group names shown
+inside the boundary are not the host’s. If unprivileged namespace setup fails before the command starts (including
+mount or loopback setup denied by host policy), the launcher retries with
+passwordless sudo for setup, followed by restoration of
+UID/GID/groups. Both paths remove capabilities. A failed setup
+refuses only that command with exit 125 and `OFFLINE_SETUP_REFUSAL` on stderr;
+the next command retries setup. Descendants inherit the namespaces. This is a
+small test harness, not a filesystem sandbox: the checkout remains available.
+See the [minimal-boundary ruling](https://github.com/schlessera/brain-kit/issues/4313#issuecomment-7164849270).
+
+Docker-driving Bun files run in their own CI step with their original assertions;
+their real containers keep `--network=none`. Browser/layout/endurance commands
+also use network-disabled containers. Online browser projects use an initializer holding only NET_ADMIN,
+SETUID, SETGID and SETPCAP to create an address-only dummy link without routes,
+then restores the caller UID/GID, clears all capability sets and sets
+no_new_privs before Node. Layout/endurance retain their existing offline indicator. The pinned image is unchanged. `runtime_host` keeps its existing native
+container path. No child qualification service or copied source closure is used.
+The runtime proof is `scripts/offline-command-proof.py`: network, managed-settings
+and credential negatives, one mutation each, plus setup refusal and cause logging.
+Run it as root on a disposable runner, naming its test UID/GID/groups.
+
 The shared test preload assigns a fresh disposable `HOME` and
 `CLAUDE_CONFIG_DIR`, including when a caller inherited a real Claude config
 path. Tests that supply their own profile paths must keep them in owned
@@ -753,6 +783,10 @@ in the [CI and merge reference](../../.agents/skills/work-issue/references/ci-an
   that resolved a conflict needs a new review.
   `bun scripts/review-receipt.ts check <pr>` prints the merge path's decision. The review is proof that someone else read the change, not a
   substitute for any check above. An expedited red-main fix is exempt.
+- Local preflight needs Linux, Python 3, `unshare`, `ip` and `setpriv`, with
+  user/network/mount namespaces permitted; if unprivileged user namespaces are
+  unavailable, setup needs root or passwordless `sudo -n`. Supplementary groups
+  alone do not require sudo.
 - Run `bun run check:pr --base origin/main` before opening or marking ready,
   and paste the receipt block it prints into the PR body. Record a check you
   cannot finish with `--check-timeout=<seconds>` or `--skip <check name>`

@@ -22,6 +22,7 @@ import {
 import { GOOGLE_TOKEN_READ_ATTEMPTS, type GoogleTokenFileOperations } from "../src/google/token/file.js";
 import * as envelope from "../src/google/token/envelope.ts";
 import { fakeMcp } from "./support/google-mcp.js";
+import { until } from "../../../tests/helpers/until";
 
 const KEY = "penelope-weaves-by-day-unweaves-by-night-0123";
 const OTHER_KEY = "antinous-courts-the-queen-of-ithaca-0123456789";
@@ -394,8 +395,7 @@ describe("google token: the session", () => {
     const { tokens, loads } = session(dir, google);
     const pending = Array.from({ length: 5 }, () => tokens.accessToken());
     // Every caller has read the file and asked for a refresh before Google answers any.
-    const deadline = Date.now() + 10_000;
-    while (loads.count < 5 && Date.now() < deadline) await Bun.sleep(5);
+    await until(() => loads.count >= 5, () => `${loads.count} of 5 callers read the file`, 10_000);
     await Bun.sleep(5);
     gate.resolve();
     expect(await Promise.all(pending), "EVERY_CALLER_GETS_THE_SHARED_TOKEN").toEqual(Array(5).fill("ya29.shared"));
@@ -407,8 +407,7 @@ describe("google token: the session", () => {
     const controller = new AbortController();
     const aborted = other.tokens.accessToken(controller.signal).then(() => "resolved", (error: unknown) => (error as GoogleTokenError).reason);
     const kept = other.tokens.accessToken();
-    const joined = Date.now() + 10_000;
-    while ((other.loads.count < 2 || late.calls.length < 1) && Date.now() < joined) await Bun.sleep(5);
+    await until(() => other.loads.count >= 2 && late.calls.length >= 1, () => `${other.loads.count} loads, ${late.calls.length} refreshes`, 10_000);
     await Bun.sleep(5);
     expect([other.loads.count, late.calls.length], "BOTH_CALLERS_JOINED_THE_PENDING_REFRESH").toEqual([2, 1]);
     controller.abort();
@@ -536,8 +535,7 @@ describe("google token: the session", () => {
 
   /** Waits until `count()` reaches `at`, so a test acts while a refresh is pending. */
   async function untilCount(count: () => number, at: number) {
-    const deadline = Date.now() + 10_000;
-    while (count() < at && Date.now() < deadline) await Bun.sleep(5);
+    await until(() => count() >= at, () => `${count()} of ${at}`, 10_000);
     expect(count(), "PENDING_STATE_REACHED").toBe(at);
   }
   const reasonOf = (pending: Promise<unknown>) => pending.then(() => "resolved", (error: unknown) => error instanceof GoogleTokenError ? error.reason : `threw ${String(error)}`);

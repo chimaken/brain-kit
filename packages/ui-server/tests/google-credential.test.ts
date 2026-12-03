@@ -30,7 +30,9 @@ import { fakeMcp } from "../../common/tests/support/google-mcp.ts";
 import { createApp } from "../src/app.js";
 import { createStaticBackendRegistry } from "../src/agent/backend.js";
 import { createHostBoundary } from "../src/brain/host-boundary.js";
-import { googleHostEnv, resolveCronConfig, resolveServerConfig, subprocessEnv } from "../src/config/env.js";
+import { googleHostEnv, resolveCronConfig, subprocessEnv } from "../src/config/env.js";
+import { testServerConfig } from "./helpers/test-config";
+import { until } from "../../../tests/helpers/until";
 import { emitEnvironment } from "../src/cron/emit.js";
 import { createPrincipal } from "../src/db/principals.js";
 import {
@@ -686,8 +688,7 @@ describe("google availability probe", () => {
 
   /** Waits until `count()` reaches `at`, so a test acts while an operation is pending. */
   async function untilCount(count: () => number, at: number) {
-    const deadline = Date.now() + 10_000;
-    while (count() < at && Date.now() < deadline) await Bun.sleep(5);
+    await until(() => count() >= at, () => `${count()} of ${at}`, 10_000);
     expect(count(), "PENDING_STATE_REACHED").toBe(at);
   }
 
@@ -910,9 +911,9 @@ describe("google and the host", () => {
     const observability = createRecordingObservability();
     const native = createNativeJournalFixture(brain, root), broker = native.serve();
     try {
-      app = await createApp({ config: resolveServerConfig({ BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath, BRAIN_PATH: brain, DB_PATH: join(root, "ui.db"), HOST: "127.0.0.1",
-        AUTH_MODE: "password", NODE_ENV: "test", BRAIN_UI_PASSWORD_HASH: await Bun.password.hash("the bow only Odysseus can string"),
-        COOKIE_SECRET: "odysseus-google-cookie-secret-0123456789", BRAIN_UI_MODEL_DISCOVERY: "0", BRAIN_UI_PRICING_DISCOVERY: "0" }),
+      app = await createApp({ config: testServerConfig({ brain, db: join(root, "ui.db") }, { BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath,
+        AUTH_MODE: "password", BRAIN_UI_PASSWORD_HASH: await Bun.password.hash("the bow only Odysseus can string"),
+        COOKIE_SECRET: "odysseus-google-cookie-secret-0123456789" }),
         registry: createStaticBackendRegistry([backend], backend.id), observability, ...(fetch ? { googleOverrides: { fetch } } : {}) });
       const sent: string[] = [];
       try {
@@ -920,11 +921,7 @@ describe("google and the host", () => {
         const handlers = createWsHandlers(app.wsHost, principal), ws = { send: (text: string) => { sent.push(text); }, close() {}, readyState: 1 } as WSContext;
         await handlers.onOpen(undefined as never, ws);
         handlers.onMessage({ data: JSON.stringify({ type: "chat_message", text: "Odysseus asks whether Google is connected.", requestId: "google-request" }) } as MessageEvent, ws);
-        const until = Date.now() + 45_000;
-        while (!finished || app.isTurnActive()) {
-          if (Date.now() > until) throw new Error(`turn did not finish: ${sent.join("\n")}`);
-          await Bun.sleep(10);
-        }
+        await until(() => finished && !app.isTurnActive(), () => `turn did not finish: ${sent.join("\n")}`, 45_000);
         if (scriptError) throw scriptError;
         const warnings = observability.logs.find({ severity: "WARN" }).map(log => String(log.body));
         return { frames: sent.map(text => JSON.parse(text) as Record<string, unknown>), maskPaths: [...(app.wsHost.maintenance?.maskPaths ?? [])], warnings,
@@ -1001,7 +998,7 @@ describe("google and the host", () => {
       console.log(JSON.stringify({ read: attempt(() => fs.readFileSync(${JSON.stringify(join(home, GOOGLE_TOKEN_FILE))}, "utf8")), entries: attempt(() => fs.readdirSync(${JSON.stringify(home)})) }));`;
     const run = (maskPaths: readonly string[]) => {
       const result = Bun.spawnSync(workerCommand({ brainPath: f.brain, command: [process.execPath, "--config=/dev/null", "--no-env-file", "-e", program], env: { PATH: "/usr/bin:/bin" },
-        maintenance: { network: false, credentials: true, home: { path: f.serverHome, overlay: false }, readPaths: [process.execPath], maskPaths } }),
+        maintenance: { network: false, credentials: true, home: { path: f.serverHome }, readPaths: [process.execPath], maskPaths } }),
       { env: {}, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 20_000 });
       expect(result.exitCode, result.stderr.toString()).toBe(0);
       return JSON.parse(result.stdout.toString().trim().split("\n").at(-1)!) as { read: string | null; entries: string[] | null };

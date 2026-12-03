@@ -1,27 +1,28 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useStore } from "zustand";
 import type {
   StorageFileEntry,
-  StorageStatus,
   StorageSnapshot,
   StorageTreePage,
   StoragePage,
-  StorageRemovalCapability,
   StorageRemovalReceipt,
   StorageRemovalFile,
   StorageReferenceEvidence,
-  StorageMaintenanceRow,
   StorageMaintenanceReceipt,
   StorageMaintenanceKind,
 } from "@schlessera/brain-ui-sdk/protocol";
 import type { BrainUiRoot } from "../../../root.js";
 import { storageApi } from "../../../lib/storage-api.js";
 import { canonicalPath, type StorageMetric } from "./storage-model.js";
+import { createStorageInventory } from "./storage-inventory.js";
 export const running = (state: string | undefined) =>
   state === "waiting" || state === "running";
 interface InspectedFile {
   entry: StorageFileEntry;
   path: string | null;
   facts: StorageRemovalFile | null;
+  /** The inspection's own coverage: `false` when references were not all checked. */
+  complete: boolean;
   references: StorageReferenceEvidence | null;
   unchecked: string[];
   observedAt: number | null;
@@ -29,23 +30,31 @@ interface InspectedFile {
 }
 export function useStorage(root: BrainUiRoot) {
   const api = useMemo(() => storageApi(root), [root]),
-    lifetime = useRef<AbortController | null>(null),
     posting = useRef(false);
-  const [status, setStatus] = useState<StorageStatus | null>(null),
-    [snapshot, setSnapshot] = useState<StorageSnapshot | null>(null),
-    [error, setError] = useState<string | null>(null),
-    [busy, setBusy] = useState(false);
-  const [capability, setCapability] = useState<StorageRemovalCapability | null>(
-      null
-    ),
-    [maintenance, setMaintenance] = useState<StorageMaintenanceRow[]>([]);
-  const [owner, setOwner] = useState<"all" | "brain" | "app">("all"),
+  // The inventory and its three reads (#4830). One per mount: the pane is
+  // keyed to root and auth epoch by StorageTab.
+  const [inventory] = useState(() => createStorageInventory({ api, authLock: root.authLock }));
+  const status = useStore(inventory, (s) => s.status),
+    snapshot = useStore(inventory, (s) => s.snapshot),
+    error = useStore(inventory, (s) => s.error),
+    capability = useStore(inventory, (s) => s.capability),
+    maintenance = useStore(inventory, (s) => s.maintenance),
+    receipt = useStore(inventory, (s) => s.receipt),
+    announcement = useStore(inventory, (s) => s.announcement);
+  // The store's actions: created with it, so stable for the pane's lifetime.
+  const { setError, setSnapshot, setReceipt, setAnnouncement, acceptStatus, current } = inventory.getState();
+  const [busy, setBusy] = useState(false);
+  const [owner, setOwner] = useState<"all" | "brain" | "app" | "operator">("all"),
     [metric, setMetric] = useState<StorageMetric>("allocated"),
     [parent, setParent] = useState<string | undefined>(),
     [search, setSearch] = useState("");
   const [sort, setSort] = useState<"size" | "name">("size"),
     [direction, setDirection] = useState<"asc" | "desc">("desc"),
     [cursor, setCursor] = useState<string | undefined>();
+  // Find large files keeps its own order: file size, largest first, unless
+  // its own header changes it. The overview's sort and basis never reach it.
+  const [fileSort, setFileSort] = useState<"size" | "name">("size"),
+    [fileDirection, setFileDirection] = useState<"asc" | "desc">("desc");
   const [filtering, setFiltering] = useState(false),
     [larger, setLarger] = useState("5"),
     [where, setWhere] = useState("content"),
@@ -57,78 +66,16 @@ export function useStorage(root: BrainUiRoot) {
   const [inspected, setInspected] = useState<InspectedFile | null>(null),
     [evidence, setEvidence] = useState<Record<string, InspectedFile>>({}),
     [selected, setSelected] = useState<Record<string, InspectedFile>>({});
-  const [receipt, setReceipt] = useState<StorageRemovalReceipt | null>(null),
-    [reviewOpen, setReviewOpen] = useState(false),
+  const [reviewOpen, setReviewOpen] = useState(false),
     [reviewChanged, setReviewChanged] = useState(false),
     [maintenanceReceipt, setMaintenanceReceipt] =
       useState<StorageMaintenanceReceipt | null>(null),
     [maintenanceId, setMaintenanceId] = useState<string | null>(null);
-  const [announcement, setAnnouncement] = useState("");
-  const refreshedReceipts = useRef(new Set<string>());
-  const requestedScan = useRef<string | null>(null);
   const epoch = root.authLock.epoch();
-  const acceptStatus = (next: StorageStatus) => {
-    setStatus(next);
-    if (next.state === "idle" && requestedScan.current && (next.snapshot?.id === requestedScan.current || next.previous?.id === requestedScan.current || next.lastFailure?.scanId === requestedScan.current)) {
-      const requestedScanId = requestedScan.current;
-      requestedScan.current = null;
-      setAnnouncement(next.lastFailure?.scanId === requestedScanId ? "Storage measurement did not complete. Previous observations remain available." : "Storage measurement updated. Existing file selections remain unchanged.");
-    }
-    setSnapshot((previous) => previous ?? next.snapshot);
-  };
-  function current(controller: AbortController) {
-    return (
-      !controller.signal.aborted &&
-      root.authLock.epoch() === epoch &&
-      lifetime.current === controller
-    );
-  }
   useEffect(() => {
-    const controller = new AbortController();
-    lifetime.current = controller;
-    void Promise.allSettled([
-      api.status(controller.signal),
-      api.removal(controller.signal),
-      api.maintenance(controller.signal),
-    ]).then(([inventory, removal, owners]) => {
-      if (!current(controller)) return;
-      if (inventory.status === "fulfilled") acceptStatus(inventory.value);
-      else
-        setError(
-          "Storage inspection is unavailable. Human-owner access is required."
-        );
-      if (removal.status === "fulfilled") {
-        setCapability(removal.value);
-        setReceipt(removal.value.latest);
-      }
-      if (owners.status === "fulfilled")
-        setMaintenance(owners.value.operations);
-    });
-    return () => controller.abort();
-    // The component is keyed to root and auth epoch by StorageTab.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api]);
-  useEffect(() => {
-    if (status?.state !== "scanning") return;
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      void api
-        .status(controller.signal)
-        .then((next) => {
-          if (!controller.signal.aborted) acceptStatus(next);
-        })
-        .catch(() => {
-          if (!controller.signal.aborted)
-            setError(
-              "Measurement response unavailable. Check measurement status."
-            );
-        });
-    }, 750);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [api, status]);
+    inventory.getState().load();
+    return () => inventory.getState().dispose();
+  }, [inventory]);
   const threshold = Number(larger) * 1_000_000,
     validThreshold =
       larger.trim() !== "" && Number.isSafeInteger(threshold) && threshold >= 0;
@@ -143,6 +90,8 @@ export function useStorage(root: BrainUiRoot) {
     search,
     sort,
     direction,
+    fileSort,
+    fileDirection,
     filtering,
     larger,
     where,
@@ -167,9 +116,10 @@ export function useStorage(root: BrainUiRoot) {
             type: "pdf",
             largerThan: threshold,
             search,
-            sort,
-            metric,
-            direction,
+            // Removal is per file, so the mode's basis is file size (D11).
+            sort: fileSort,
+            metric: "logical",
+            direction: fileDirection,
             cursor,
           },
           controller.signal
@@ -226,15 +176,18 @@ export function useStorage(root: BrainUiRoot) {
     search,
     sort,
     direction,
+    fileSort,
+    fileDirection,
     cursor,
     filtering,
     threshold,
     validThreshold,
     where,
     content,
+    setError,
   ]);
   async function action(work: (signal: AbortSignal) => Promise<void>) {
-    const controller = lifetime.current;
+    const controller = inventory.getState().lifetime();
     if (!controller || posting.current) return;
     posting.current = true;
     setBusy(true);
@@ -257,11 +210,18 @@ export function useStorage(root: BrainUiRoot) {
     !signal.aborted && root.authLock.epoch() === epoch;
   async function inspect(entry: StorageFileEntry) {
     if (!snapshot) return;
+    // One request at a time: action() would refuse this inspection, leaving
+    // its sheet open and unverified, so no sheet opens while one is pending.
+    if (posting.current) {
+      setAnnouncement("Another Storage action is still running. Inspect again when it finishes.");
+      return;
+    }
     const path = canonicalPath(entry, snapshot.roots),
       base: InspectedFile = {
         entry,
         path,
         facts: null,
+        complete: false,
         references: null,
         unchecked: [],
         observedAt: null,
@@ -281,6 +241,7 @@ export function useStorage(root: BrainUiRoot) {
         ...base,
         references: links.status === "fulfilled" ? links.value : null,
         facts: record?.files[0] ?? null,
+        complete: record?.complete ?? false,
         unchecked: record?.unchecked ?? [],
         observedAt: record?.observedAt ?? null,
         error:
@@ -289,7 +250,9 @@ export function useStorage(root: BrainUiRoot) {
             : null,
       };
       setEvidence((previous) => ({ ...previous, [entry.id]: result }));
-      setInspected(result);
+      // Only the sheet this inspection opened takes its result: a sheet
+      // closed meanwhile stays closed, and a newer one is never replaced.
+      setInspected((shown) => (shown === base ? result : shown));
     });
   }
   function toggle(file: InspectedFile) {
@@ -314,16 +277,20 @@ export function useStorage(root: BrainUiRoot) {
       (sum, file) => sum + (file.facts?.bytes ?? 0),
       0
     );
+  // Announce a selection change, never the empty selection a pane opens with:
+  // that late "0 selected" would talk over whatever the pane just said.
+  const announcedSelection = useRef(`${selection.length}:${selectedBytes}`);
   useEffect(() => {
-    const timer = setTimeout(
-      () =>
-        setAnnouncement(
-          `${selection.length} selected; ${selectedBytes} bytes file size, not space freed.`
-        ),
-      250
-    );
+    const key = `${selection.length}:${selectedBytes}`;
+    if (announcedSelection.current === key) return;
+    const timer = setTimeout(() => {
+      announcedSelection.current = key;
+      setAnnouncement(
+        `${selection.length} selected; ${selectedBytes} bytes file size, not space freed.`
+      );
+    }, 250);
     return () => clearTimeout(timer);
-  }, [selection.length, selectedBytes]);
+  }, [selection.length, selectedBytes, setAnnouncement]);
   function applyReceipt(next: StorageRemovalReceipt) {
     setReceipt((previous) =>
       previous?.review.id === next.review.id &&
@@ -366,7 +333,7 @@ export function useStorage(root: BrainUiRoot) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [api, receipt]);
+  }, [api, receipt, setReceipt]);
   const overSelectionLimit =
     selectedBytes > (capability?.limits.totalBytes ?? 0);
   const newest =
@@ -496,33 +463,8 @@ export function useStorage(root: BrainUiRoot) {
     };
   }, [api, maintenanceReceipt]);
   useEffect(() => {
-    const done = [
-      receipt &&
-      receipt.state !== "review" &&
-      !running(receipt.state) &&
-      receipt.state !== "unknown"
-        ? receipt.review.id
-        : null,
-      maintenanceReceipt &&
-      !running(maintenanceReceipt.state) &&
-      maintenanceReceipt.state !== "unknown"
-        ? maintenanceReceipt.id
-        : null,
-    ].filter((id): id is string => !!id && !refreshedReceipts.current.has(id));
-    if (!done.length) return;
-    const controller = new AbortController();
-    void Promise.allSettled([
-      api.status(controller.signal),
-      api.maintenance(controller.signal),
-    ]).then(([inventory, owners]) => {
-      if (controller.signal.aborted) return;
-      done.forEach((id) => refreshedReceipts.current.add(id));
-      if (inventory.status === "fulfilled") acceptStatus(inventory.value);
-      if (owners.status === "fulfilled")
-        setMaintenance(owners.value.operations);
-    });
-    return () => controller.abort();
-  }, [api, receipt, maintenanceReceipt]);
+    inventory.getState().receiptsChanged(receipt, maintenanceReceipt);
+  }, [inventory, receipt, maintenanceReceipt]);
   return {
     status,
     snapshot,
@@ -544,6 +486,10 @@ export function useStorage(root: BrainUiRoot) {
     setSort,
     direction,
     setDirection,
+    fileSort,
+    setFileSort,
+    fileDirection,
+    setFileDirection,
     cursor,
     setCursor,
     filtering,
@@ -566,6 +512,8 @@ export function useStorage(root: BrainUiRoot) {
     selectedBytes,
     selected,
     toggle,
+    /** Drops every selected file, as Clear and a confirmed Back to overview do. */
+    clearSelection: () => setSelected({}),
     inspect,
     receipt,
     reviewOpen,
@@ -581,7 +529,7 @@ export function useStorage(root: BrainUiRoot) {
     refresh: () =>
       action(async (signal) => {
         const next = await api.scan(signal);
-        if (guarded(signal)) { requestedScan.current = next.activeScanId; setAnnouncement(""); acceptStatus(next); }
+        if (guarded(signal)) inventory.getState().requestScan(next);
       }),
     copyList: async () => {
       try {

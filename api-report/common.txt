@@ -61,9 +61,7 @@ export "./internal/apify" (./src/internal-apify.ts)
   type ApifyPrepareResult
   type ApifyPricingSummary
   ApifyProfileError
-  ApifyProfileInputError
   type ApifyProfileTarget
-  type ApifyProfiledInput
   type ApifyProposalState
   type ApifyProviderExposure
   type ApifyProviderRouting
@@ -74,6 +72,7 @@ export "./internal/apify" (./src/internal-apify.ts)
   type ApifyRequestMeter
   type ApifyReservation
   type ApifyResponse
+  ApifyResponseTooLarge
   type ApifyResultsPage
   type ApifyRunAccounting
   type ApifyRunCode
@@ -115,7 +114,6 @@ export "./internal/apify" (./src/internal-apify.ts)
   micros
   openApifyLedger
   profileFor
-  profileInput
   qualifyProfile
   sha256
   utcDay
@@ -457,6 +455,7 @@ export "./internal/protected-paths" (./src/protected-paths.ts)
   protectedPaths
 
 export "./internal/provider-relay" (./src/provider-relay.ts)
+  CREDENTIAL_HEADERS
   PROVIDER_RELAY_FAMILY_HEADER
   PROVIDER_RELAY_KEY_HEADER
   PROVIDER_RELAY_ORIGIN_HEADER
@@ -512,6 +511,8 @@ export "./internal/worker-areas" (./src/worker-areas.ts)
   READ_ONLY_BRAIN_RULE
   TURN_TEMP_PLACES
   TURN_TEMP_RULE
+  WORKSPACES_READ_ONLY_REASON
+  WORKSPACES_WRITE_REFUSAL
   brainWorkerPath
   linkRule
   turnTempRule

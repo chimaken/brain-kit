@@ -25,6 +25,7 @@ import {
   setBackendForTests,
   testHost,
 } from "./helpers/test-host";
+import { until as waitFor } from "../../../tests/helpers/until";
 
 /**
  * A backend that keeps its own record of live turns, as the Claude runner
@@ -102,14 +103,6 @@ function client() {
   const ws: WSContext = { send: (data: string) => sent.push(JSON.parse(data) as ServerMessage) };
   addClient(ws);
   return { ws, sent };
-}
-
-async function waitFor(cond: () => boolean): Promise<void> {
-  for (let i = 0; i < 200; i++) {
-    if (cond()) return;
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-  throw new Error("waitFor timed out");
 }
 
 const errors = (sent: ServerMessage[]) =>
@@ -193,7 +186,7 @@ describe("follow-ups sent before the backend has the turn (#1063)", () => {
     let entered = false, release!: () => void, ended = 0, first = true;
     const gate = new Promise<void>(resolve => { release = resolve; });
     Object.defineProperty(host, "governedTurns", { configurable: true, value: {
-      async begin() { if (first) { first = false; entered = true; await gate; } return { sandbox: { profile: "strict" }, policy, async end() { ended++; return null; } }; },
+      async begin() { if (first) { first = false; entered = true; await gate; } return { sandbox: { profile: "strict", areas: [] }, policy, async end() { ended++; return null; } }; },
     } });
     const own = host.coordinator.openAuthorization({ principalId: "test-principal", expiresAt: Date.now() + 60000, valid: true });
     const other = host.coordinator.openAuthorization({ principalId: "penelope-principal", expiresAt: Date.now() + 60000, valid: true });

@@ -10,6 +10,7 @@ import { contactedHosts, recordFirstTaint, sessionTaint, type TaintSource } from
 import type { GovernanceWrites } from "../governance/event-writes.js";
 import { safetyQueue, safetyReadVersion } from "../governance/safety-queue.js";
 import { safetyProjection, safetyEvidenceSequence } from "../governance/safety-store.js";
+import { STORAGE_SETTLEMENT_MS } from "../db/settlement.js";
 import { settleTurnSessionBinding, type SessionBindingRefusal } from "../ws/bridge-session-binding.js";
 import { isMarkedUntrusted } from "../files/untrusted-marks.js";
 import { createTurnExtraction } from "./turn-extraction.js";
@@ -94,6 +95,8 @@ export function createOutwardCalls() {
 export async function prepareTurnEgress(options: {
   trust?: OriginTrust;
   policy: EffectiveGovernancePolicy; policyHash?:string|null; bridge: BackendBridge; controller: AbortController;
+  /** Stops the turn when a record cannot be retained, naming why (#4565); defaults to aborting `controller`. */
+  stop?: (error: Error) => void;
   turnId: string; sessionId: () => string | null; model: () => string | null;
   profile: "governed" | "strict"; origin: "interactive" | "voice";
   /**
@@ -104,6 +107,7 @@ export async function prepareTurnEgress(options: {
   record?(event: GovernanceEventInput): unknown;
   /** The record the session's taint and contacted hosts are read from (G6). Absent: no taint narrowing. */
   governanceDb?: Database;
+  networkRefusal?(toolUseId:string): false | "superseded" | "expired" | "unconfirmed";
   /**
    * Where the session's occurrences commit, and how admission reads it back
    * before that commit lands (#2850). Absent: the taint commits on
@@ -175,7 +179,7 @@ export async function prepareTurnEgress(options: {
     actor: options.origin, profile: options.profile });
   const fail = () => {
     recordingFailure ??= new EgressAdmissionRefused("Turn egress recording is unavailable","egress_unavailable");
-    options.controller.abort(recordingFailure);
+    if (options.stop) options.stop(recordingFailure); else options.controller.abort(recordingFailure);
   };
   const track = (committed: unknown) => {
     const confirm=(result:unknown)=>{
@@ -215,7 +219,7 @@ export async function prepareTurnEgress(options: {
       });
       const reason = record.reason === "destination_not_allowed" ? denied ? "denied_host" : "not_allowlisted"
         : record.reason === "max_bytes_per_turn" ? "byte_cap"
-        : record.reason === "taint_not_allowed" || record.reason === "taint_not_approved" ? "taint_allowlist" : undefined;
+        : ["taint_not_allowed","taint_not_approved","network_approval_expired","network_approval_unconfirmed"].includes(record.reason ?? "") ? "taint_allowlist" : undefined;
       if (reason) track(options.record({ ...base(), kind: "egress_denial", payload: {
         host: record.host, port: record.port, method: record.method, reason, bytes: record.bytes,
       } }));
@@ -269,21 +273,49 @@ export async function prepareTurnEgress(options: {
         writes?.recordingAvailable?.(options.turnId, options.sessionId(),excludedPending) ?? safety?.recordingAvailable,callGeneration]);
       approvalMarkers.set(key,{version,marker}); return marker;
     };
-  const asking = new Map<string, {decision:Promise<boolean>;group:ApprovalGroup}>();
-  const approveTainted = async (destination: { host: string; port: number; method: string; protocol: string; managedReference: boolean }, signal: AbortSignal, connectionId?:string): Promise<boolean> => {
+  type NetworkAnswer = boolean | "superseded" | "expired" | "unconfirmed";
+  const asking = new Map<string, {decision:Promise<NetworkAnswer>;group:ApprovalGroup}>();
+  const approveTainted = async (destination: { host: string; port: number; method: string; protocol: string; managedReference: boolean }, signal: AbortSignal, connectionId?:string, replacement=false): Promise<NetworkAnswer> => {
     const key = JSON.stringify([destination.host, destination.port, destination.method, destination.protocol, destination.managedReference, approvalRevision()]);
     let pending = asking.get(key);
     if (!pending) {
-      const decision = requestToolPermission(options.bridge, { toolUseId: crypto.randomUUID(), toolName: "Network", kind: "command",
+      const toolUseId = crypto.randomUUID();
+      const decision = requestToolPermission(options.bridge, { toolUseId, toolName: "Network", kind: "command",
         input: { ...destination, target: networkAuthority(destination) },
-        description: taintedDestinationDescription(destination, firstTaint()?.source ?? null),
-      }).then(decision => decision.behavior === "allow", () => false).finally(() => asking.delete(key));
+        description: (replacement ? "New safety evidence arrived while the previous request was waiting. " : "") + taintedDestinationDescription(destination, firstTaint()?.source ?? null),
+      }).then(decision => decision.behavior === "allow" ? true : options.networkRefusal?.(toolUseId) ?? false, () => "unconfirmed" as const).finally(() => asking.delete(key));
       pending={decision,group:{members:new Set(),occurrences:new Set(),starts:new Set()}};
       asking.set(key, pending);
     }
     if(connectionId){pending.group.members.add(connectionId);approvalGroups.set(connectionId,pending.group);}
     const allowed = await pending.decision;
-    return allowed && !signal.aborted;
+    const safety = options.bridge.admissionSafety;
+    if (allowed === "superseded" && db && safety && !signal.aborted && currentProjection().pendingCount > 0) {
+      // A new input withdraws the old card before its write commits. Wait only
+      // for this chat's pending write, then let the proxy recheck all authority.
+      let unsubscribe: (() => void) | undefined;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const settled = Promise.withResolvers<void>();
+      const check = () => {
+        try {
+          const now = safety.read();
+          if (signal.aborted || !now.authorityCurrent || now.operationRecordingAvailable === false ||
+              !currentProjection().pendingCount) settled.resolve();
+        } catch { settled.resolve(); }
+      };
+      try {
+        unsubscribe = safety.subscribe(check);
+        signal.addEventListener("abort", check, {once:true});
+        timer = setTimeout(settled.resolve, STORAGE_SETTLEMENT_MS);
+        check();
+        await settled.promise;
+      } finally {
+        clearTimeout(timer);
+        unsubscribe?.();
+        signal.removeEventListener("abort", check);
+      }
+    }
+    return signal.aborted ? false : allowed;
   };
   // The extraction classifier (#4088), off unless the policy turns it on. It
   // needs the session's taint record, so a host that keeps none never runs it.
@@ -370,7 +402,8 @@ export async function prepareTurnEgress(options: {
     if (match && !inputCurrent(destination.connectionId)) throw new EgressAdmissionRefused("Source trust changed before dispatch","source_trust_changed");
   };
   /** Settles once every record submitted so far has committed or failed; `recordingFailure()` is final after it. */
-  const settled = async () => { await proxy.settled(); while (recording.size) await Promise.all([...recording]); };
+  const settleRecords = async () => { while (recording.size) await Promise.all([...recording]); };
+  const settled = async () => { await proxy.settled(); await settleRecords(); };
   const proxy = await startEgressProxy({ pendingReservations, mode: options.policy.egress.mode, allow: options.policy.egress.allow,
     ...(options.bridge.admissionSafety ? { admissionSafety: options.bridge.admissionSafety } : {}),
     deny: options.policy.egress.deny, maxBytes: options.policy.egress.max_bytes_per_turn ?? Number.MAX_SAFE_INTEGER,
@@ -420,16 +453,17 @@ export async function prepareTurnEgress(options: {
       // Join this proxy's terminal records and this bridge's announced
       // session binding before the new snapshot. A concurrent FULL binding
       // must not change a healthy scope underneath its first admission.
-      // Independent pending input still refuses in the unchanged final fences.
+      // Active siblings own their admission effects. The operation's bounded
+      // evidence wait handles those after binding, without joining their requests.
       if (operation.signal.aborted) return false;
       let abort: (() => void) | undefined;
       try {
-        const refusal = await Promise.race([settled().then(() => settleTurnSessionBinding(original, operation.signal)).catch(() => "session_binding_unavailable" as const), new Promise<SessionBindingRefusal>(resolve => {
+        const refusal = await Promise.race([settleRecords().then(() => settleTurnSessionBinding(original, operation.signal)).catch(() => "session_binding_unavailable" as const), new Promise<SessionBindingRefusal>(resolve => {
           abort = () => resolve("turn_cancelled");
           operation.signal.addEventListener("abort", abort, { once: true });
           if (operation.signal.aborted) resolve("turn_cancelled");
         })]);
-        if (refusal !== null) { operation.finish(refusal === "turn_cancelled" ? "cancelled" : "denied", refusal); return false; }
+        if (refusal !== null) { operation.mark("admitMs"); operation.finish(refusal === "turn_cancelled" ? "cancelled" : "denied", refusal); return false; }
         return !operation.signal.aborted && await operation.admit();
       } finally { if (abort) operation.signal.removeEventListener("abort", abort); }
     } };

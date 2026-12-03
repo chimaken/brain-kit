@@ -18,7 +18,11 @@ import { createBrainToolKit, type BrainToolKit } from "../src/tool-kit";
 import { toolLockFromKeyed, type BrainToolDeps } from "../src/tools";
 import { createTurnContext } from "../src/turn-context";
 import { resultText } from "./helpers";
+import {baselineGrepTool} from "./fixtures/grep-before-safety";
 import { makeMockBridge } from "./mock-bridge";
+import { staleAfterTicket } from "./stale-admission";
+import { rememberPiAdmission } from "../src/tool-admission";
+import { existsSync } from "node:fs";
 
 const CTX = {} as never;
 let root: string;
@@ -100,6 +104,18 @@ test("editFileTool writes $ sequences in new_string verbatim, and its remembered
   // kit passes its base check instead of reading the file as changed.
   await run(editFileTool(tools), { path: "notes/ithaca.md", old_string: "as typed", new_string: "as written" });
   expect(readFileSync(join(root, "notes/ithaca.md"), "utf8")).toBe("# Ithaca\n\nOdysseus costs $$5, keeps $& and $' and $` as written.\n");
+});
+
+test("bashTool without a host final-admission route refuses a call whose safety goes stale during the wait after its ticket", async () => {
+  // The fallback final admission validates again after the last pending wait (#4767).
+  const { admissionSafety, inputSafety, log } = staleAfterTicket();
+  const tools = kit({ exec: {} }, { admissionSafety, inputSafety, commitToolAdmission: undefined });
+  const params = { command: "touch ran" };
+  rememberPiAdmission(tools.turn, "bash", "call-1", params, admissionSafety.read(), false, admissionSafety);
+  await expect(run(bashTool(tools), params), "PI_BASH_FALLBACK_STALE_AFTER_WAIT_REFUSES").rejects.toThrow("Safety or authority changed");
+  expect(existsSync(join(root, "ran")), "PI_BASH_FALLBACK_STALE_AFTER_WAIT_DOES_NOT_RUN").toBe(false);
+  // The tool's outer refusal records the same denial again.
+  expect(log, "PI_BASH_FALLBACK_STALE_AFTER_WAIT_IS_REFUSED").toEqual(["prepare call-1", "stale", "cancel", "refused call-1 true", "refused call-1 true"]);
 });
 
 test("bashTool runs one command in the repository and keeps a nonzero exit", async () => {
@@ -187,4 +203,32 @@ test("brainReadBaseTool reads the server base and remembers its whole-document h
   const result = await run(brainReadBaseTool(tools), { path: "notes/ithaca.md" });
   expect(JSON.parse(resultText(result))).toMatchObject({ expectedBaseHash: "d".repeat(64) });
   expect(tools.bases.get(tools.turn.bridge!)?.get("notes/ithaca.md")).toBe("d".repeat(64));
+});
+
+test('grepTool never reports a failed regular expression as an empty search',async()=>{
+ const result=await run(grepTool(kit({exec:{}})),{pattern:'['});
+ expect(resultText(result),'FAILED_GREP_IS_NOT_THE_EMPTY_SENTINEL').not.toBe('No matches.');
+});
+
+test('grepTool prefixes a single file operand with its exact filename',async()=>{
+ const result=await run(grepTool(kit({exec:{}})),{pattern:'Odysseus',path:'notes/ithaca.md'});
+ expect(resultText(result),'SINGLE_FILE_GREP_HAS_A_FILENAME_BOUNDARY').toBe('notes/ithaca.md:3:Odysseus sails home.');
+});
+
+ test('grep model text is byte-identical to ordinary grep directory output',async()=>{
+  const result=await run(grepTool(kit({exec:{}})),{pattern:'Odysseus',path:'notes'});
+  const old=resultText(await run(baselineGrepTool(kit({exec:{}})),{pattern:'Odysseus',path:'notes'}));
+  expect(resultText(result),'MODEL_VISIBLE_GREP_BYTES_MATCH_OLD_FORMAT').toBe(old);
+  expect((result.details as {search:{framedOutput:string}}).search.framedOutput,'EXACT_FILENAME_FRAME_IS_HOST_ONLY').toBe(old.replace(':3:',':\0'+'3:')+'\n');
+  expect(resultText(result)).not.toContain('\0');
+ });
+
+test('grep diagnostics drain without whole-stream buffering',async()=>{
+ const original=Response.prototype.arrayBuffer;let allocations=0;
+ Response.prototype.arrayBuffer=function(){allocations++;return original.call(this);};
+ try{
+  const result=await run(grepTool(kit({exec:{}})),{pattern:'['});
+  expect((result.details as {search:{stderr:boolean}}).search.stderr).toBe(true);
+  expect(allocations,'ONLY_STDOUT_MAY_ALLOCATE_THE_WHOLE_STREAM').toBe(1);
+ }finally{Response.prototype.arrayBuffer=original;}
 });

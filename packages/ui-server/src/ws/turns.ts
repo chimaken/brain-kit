@@ -18,6 +18,7 @@ import type {
   ChatImageAttachment,
   ClientEnvironment,
   DraftRef,
+  HostStopCause,
   LocalExchange,
   MessageSource,
   QueuedFollowUpView,
@@ -259,6 +260,13 @@ export interface RunningTurn {
    */
   timedOutTurnId?: string;
   /**
+   * What made the host itself stop the turn `turnId` (#4565): neither a
+   * cancel nor the time limit. Set by the stopping owner through
+   * `stopTurnForHost`, before its abort, and only when nothing else had
+   * ended the turn first. Keyed like `timedOutTurnId`.
+   */
+  hostStop?: { readonly turnId: string; readonly cause: HostStopCause };
+  /**
    * Terminal disposition of the CURRENT turn's `result` frame, when one has
    * streamed. Backends RESOLVE startTurn for runtime failures (the failure
    * rides the result frame as outcome "error"), so completion accounting must
@@ -310,6 +318,7 @@ export interface PendingApproval {
  */
 interface ToolResolutionRecord {
   outcome: "granted" | "denied" | "expired";
+  expiryCause?: "safety_changed" | "turn_ended" | "grant_storage_failed";
   turnId: string;
   sessionId: string | null;
   channel?: ApprovalChannel;
@@ -836,7 +845,7 @@ export class TurnCoordinator {
     this.#expiringApprovals.add(toolUseId);
     if (p.expire) p.expire(reason, cause);
     else {
-      this.recordApprovalOutcome(toolUseId, { outcome: "expired", turnId: p.turnId, sessionId: p.turn.sessionId, reason });
+      this.recordApprovalOutcome(toolUseId, { outcome: "expired", turnId: p.turnId, sessionId: p.turn.sessionId, expiryCause: cause, reason });
       p.resolve({ behavior: "deny", message: reason });
     }
     return true;
@@ -1087,6 +1096,15 @@ export class TurnCoordinator {
     else turn.pendingCancellationPrincipalIds.push(principalId);
   }
 
+  /** The terminal host receipt distinguishes a superseded card from an owner denial. */
+  networkRefusal(turnId:string,toolUseId:string): false | "superseded" | "expired" | "unconfirmed" {
+    const record = this.#resolvedApprovals.get(toolUseId);
+    if (record?.turnId !== turnId) return "unconfirmed";
+    if (record.outcome === "denied") return false;
+    if (record.outcome !== "expired" || record.expiryCause === "grant_storage_failed") return "unconfirmed";
+    return record.expiryCause === "safety_changed" ? "superseded" : "expired";
+  }
+
   /** Record a settled permission outcome and tell the host. */
   recordApprovalOutcome(toolUseId: string, record: ToolResolutionRecord): void {
     this.#expiringApprovals.delete(toolUseId);
@@ -1125,9 +1143,10 @@ export class TurnCoordinator {
 
   /** Resolve/reject every pending interactive request belonging to one turn. */
   drainPendingForTurn(turn: RunningTurn, reason: string): void {
-    // A drain of an aborted turn ends its interactive requests; every such
-    // caller aborts first. The first one's reason is the one kept.
-    if (turn.abortController?.signal.aborted && this.#drained.get(turn)?.turnId !== turn.turnId)
+    // Timeout drains cards before abort listeners run, so the card and any
+    // later question retain the same terminal reason.
+    const ended = turn.timedOutTurnId === turn.turnId || turn.abortController?.signal.aborted;
+    if (ended && this.#drained.get(turn)?.turnId !== turn.turnId)
       this.#drained.set(turn, { turnId: turn.turnId, reason });
     for (const [id, p] of [...this.#pendingApprovals, ...this.#claimedApprovals]) {
       if (p.turn !== turn) continue;

@@ -128,6 +128,7 @@ signatures (every public export and the types it is made of)
         delayMs?: number;
         userAgent?: string;
         allowDisallowed?: boolean;
+        maxBytes?: number;
     }
   FetchedPage (packages/scrape/src/fetch/http.ts)
     export interface FetchedPage {
@@ -196,6 +197,10 @@ signatures (every public export and the types it is made of)
         maxRedirects?: number;
         addressPolicy?: AddressPolicy;
         lookup?: AddressLookup;
+        maxAgeMs?: number;
+        failureMaxAgeMs?: number;
+        maxEntries?: number;
+        now?: () => number;
     }
   RobotsDisallowedError (packages/scrape/src/politeness/robots.ts)
     export class RobotsDisallowedError extends Error {
