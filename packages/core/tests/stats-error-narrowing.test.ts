@@ -82,3 +82,26 @@ test("corpus size is null when a file cannot be weighed, and skips one that vani
     db.close();
   }
 });
+
+test("db bytes are null when the write-ahead log cannot be weighed, and the main file alone when there is none", async () => {
+  const root = tempDir();
+  const dbPath = join(root, "brain.db");
+  const db = openDatabase(dbPath);
+  const realStat = fs.statSync;
+  let walError: string | null = null;
+  const spy = spyOn(fs, "statSync").mockImplementation(((path: fs.PathLike, options?: unknown) => {
+    if (walError && String(path) === `${dbPath}-wal`) throw Object.assign(new Error(walError), { code: walError });
+    return realStat(path, options as never);
+  }) as typeof fs.statSync);
+  restores.push(() => spy.mockRestore());
+  const bytes = async () =>
+    (await collectStats(db, { root, dbPath, taxonomy: buildTaxonomy({}), config: null })).size.db.bytes;
+  try {
+    walError = "ENOENT";
+    expect(await bytes(), "NO_WAL_IS_MAIN_FILE").toBe(realStat(dbPath).size);
+    walError = "EACCES";
+    expect(await bytes(), "UNWEIGHABLE_WAL_IS_NULL").toBeNull();
+  } finally {
+    db.close();
+  }
+});
