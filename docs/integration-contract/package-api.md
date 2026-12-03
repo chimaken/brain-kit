@@ -727,6 +727,17 @@ Callers keep the gap to each interactive neighbour that the design-kit record
 states. The `.bk-hit` class is usable on any element with a handler, from the
 same stylesheet.
 
+## UI-kit IconButton reach (additive, 0.46.0, #5243)
+
+`IconButtonProps.reach?: boolean` adds the kit's `.bk-hit` class and a
+`data-reach` attribute. A reaching `sm` IconButton keeps its 28px paint under
+`any-pointer: coarse`, where it used to grow to 44px, and its target reaches
+44px on each axis, centred on that paint. Without the prop, or under a fine
+pointer, an IconButton renders and hit-tests exactly as before. A `md`
+IconButton is already 44px and is unchanged. Callers keep the gap to each
+interactive neighbour that the design-kit record states. This ships in a
+minor.
+
 ## UI-kit action accessibility and loading (additive #1756)
 
 `ButtonProps.ariaDescribedBy?: string` forwards the supplied element IDs to
