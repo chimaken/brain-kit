@@ -104,9 +104,29 @@ export function literalValue(value: unknown): boolean {
   const rest = value.replace(ENV_REFERENCE, "");
   return rest.includes("$") || !/^\s*(?:Bearer|Basic|Token)?\s*$/i.test(rest);
 }
+/** A configured header name that can carry a credential. */
+const CREDENTIAL_HEADER = /auth|key|token|secret|cookie/i;
 /** A literal key, or a literal value in a credential-like header, anywhere a provider's credential can live. */
 const literalCredential = (provider: unknown): boolean => credentialSites(record(provider)).some(site =>
-  literalValue(site.apiKey) || Object.entries(record(site.headers) ?? {}).some(([name, value]) => /auth|key|token|secret|cookie/i.test(name) && literalValue(value)));
+  literalValue(site.apiKey) || Object.entries(record(site.headers) ?? {}).some(([name, value]) => CREDENTIAL_HEADER.test(name) && literalValue(value)));
+/**
+ * The resolved headers that cannot carry a secret (#5284): a configured header
+ * under a name that is not credential-like, sent exactly as its configured
+ * literal, with no environment reference or command. The relay keeps these in
+ * the model's answer; every other header value, the key's included, stays a
+ * secret it scrubs.
+ */
+export function publicHeaders(provider: Entry | undefined): (name: string, value: string) => boolean {
+  const literal = new Set<string>();
+  for (const site of credentialSites(provider)) {
+    for (const [name, value] of Object.entries(record(site.headers) ?? {})) {
+      if (typeof value === "string" && !CREDENTIAL_HEADER.test(name) && !value.includes("$") && !isCommand(value)) {
+        literal.add(JSON.stringify([name.toLowerCase(), value]));
+      }
+    }
+  }
+  return (name, value) => literal.has(JSON.stringify([name.toLowerCase(), value]));
+}
 /** Environment variables a `$NAME` or `${NAME}` template reads. */
 const templateNames = (value: unknown): string[] => typeof value === "string"
   ? [...value.matchAll(ENV_REFERENCE)].map(match => match[0].replace(/^\$\{?|\}$/g, "")) : [];
@@ -298,6 +318,7 @@ export async function preparePiHostInference(options: {
     const shape = shapeOf(model, check.type, first?.auth.apiKey);
     const basePath = endpoint.pathname.replace(/\/+$/, "");
     relay = startInferenceRelay({ upstream: model.baseUrl, routes, egress: options.egress, received: options.received,
+      publicHeader: publicHeaders(configured),
       ...(options.recipientOrigin !== undefined ? { recipientOrigin: options.recipientOrigin } : {}),
       credentials: async (signal, target) => {
         const resolved = await runtime.getAuth(model, { signal });
