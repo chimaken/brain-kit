@@ -344,11 +344,10 @@ function ToolCallEntryView({
             : "text-muted-foreground hover:text-foreground"
         )}
       >
-        {/* Centred on the first line; hidden when the icon draws nothing, so
-            it takes no gap, as the bare icon did. */}
-        <span className="flex min-h-[1lh] shrink-0 items-center empty:hidden">
-          <Icon className="h-3.5 w-3.5 shrink-0" />
-        </span>
+        {/* The bare icon, as before, centred on the first line by its top
+            margin: (line - 0.875rem icon) / 2. No wrapper, so an icon that
+            draws nothing or hides itself takes no gap. */}
+        <Icon className="mt-[calc((1lh_-_0.875rem)_/_2)] h-3.5 w-3.5 shrink-0" />
         <span className="font-[family-name:var(--font-mono)] font-medium">
           {label}
         </span>

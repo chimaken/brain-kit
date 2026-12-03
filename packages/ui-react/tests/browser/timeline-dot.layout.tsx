@@ -17,6 +17,7 @@ const sirens: RendererPack = { renderers: [
   { match: "odyssey_oar", label: () => "Oar", icon: Oar },
   { match: "odyssey_log", label: () => "odyssey_inspect_navigation_log" },
   { match: "odyssey_blank", label: () => "Inspect the fleet navigation log", icon: () => null },
+  { match: "odyssey_hidden", label: () => "Inspect the fleet navigation log", icon: ({ className }: { className?: string }) => <svg className={className} style={{ display: "none" }} /> },
   { match: "odyssey_fleet", label: () => "odyssey_inspect_navigation_log_for_the_fleet" },
 ] };
 
@@ -60,6 +61,14 @@ test("the dot centres on the header's text line in a plain row and in a row grow
   tallPremise();
   expect(offset("plain").delta, "PLAIN_ROW_DOT_ON_TEXT").toBeLessThanOrEqual(1);
   expect(offset("tall").delta, "TALL_ROW_DOT_ON_TEXT").toBeLessThanOrEqual(1);
+  // The icon stays centred on the same first line as it was on main.
+  for (const id of ["plain", "tall"]) {
+    const entry = host!.querySelector<HTMLElement>(`[data-tool-call="${id}"]`)!;
+    const icon = entry.querySelector("button > svg")!.getBoundingClientRect();
+    const range = document.createRange(); range.selectNodeContents(entry.querySelector("button .font-medium")!);
+    const line = range.getClientRects()[0]!;
+    expect(Math.abs((icon.top + icon.height / 2) - (line.top + line.height / 2)), "ICON_ON_TEXT_LINE").toBeLessThanOrEqual(0.5);
+  }
   // The dot stays a passive mark: pressing it reaches no control.
   for (const id of ["plain", "tall"]) {
     const dot = host!.querySelector(`[data-tool-call="${id}"] [data-timeline-dot]`)!.getBoundingClientRect();
@@ -119,9 +128,9 @@ test("an unbreakable label never widens the header button past its row", () => {
   expect(button.right, "HEADER_BUTTON_WITHIN_ROW").toBeLessThanOrEqual(row.right + 0.5);
 });
 
-test("a renderer icon that draws nothing takes no space before the label", () => {
-  mount(720, [call("blank", "odyssey_blank")]);
-  const button = host!.querySelector<HTMLElement>('[data-tool-call="blank"] button')!;
+for (const id of ["blank", "hidden"]) test(`a renderer icon that draws nothing (${id}) takes no space before the label`, () => {
+  mount(720, [call(id, `odyssey_${id}`)]);
+  const button = host!.querySelector<HTMLElement>(`[data-tool-call="${id}"] button`)!;
   const label = button.querySelector<HTMLElement>(".font-medium")!;
   // px-2: the label starts at the button's padding, as a bare null icon left it.
   expect(label.getBoundingClientRect().left - button.getBoundingClientRect().left, "NULL_ICON_TAKES_NO_GAP").toBeCloseTo(8, 0);
