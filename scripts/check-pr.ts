@@ -9,6 +9,7 @@ import { ensureHostAdmission } from "./host-admission.mjs";
 import { discoverTests } from "./test-shards";
 import { DEFAULT_ROOTS, offlineCommand } from "./test";
 import { localUnitWorkerCount } from "./unit-workers";
+import { git, gitResult } from "./lib/git";
 
 const ROOT = resolve(import.meta.dir, "..");
 
@@ -275,9 +276,10 @@ if (import.meta.main) {
     const plan = planChecks(changed, workspaces(root), root);
     let mergeBase: string | undefined;
     if (!full && importGraph) {
-      const merge = Bun.spawnSync(["git", "merge-base", base, "HEAD"], { cwd: root, stdout: "pipe", stderr: "pipe" });
-      if (merge.exitCode !== 0) throw new Error(`Cannot determine import-graph feedback merge base: ${new TextDecoder().decode(merge.stderr)}`);
-      mergeBase = new TextDecoder().decode(merge.stdout).trim();
+      mergeBase = git(root, ["merge-base", base, "HEAD"], {
+        trim: true,
+        error: (_args, _code, stderr) => `Cannot determine import-graph feedback merge base: ${stderr}`,
+      });
     }
     const commands = localChecks(plan, full, mergeBase, importGraph, importGraphWorkers);
     const contributionChangeset: Command = { name: "contribution changeset", argv: [process.execPath, "scripts/check-changeset.ts", base] };
@@ -298,7 +300,7 @@ if (import.meta.main) {
       ...localStages(commands.slice(3)),
       ...(full && plan.pack ? [{ name: "packed consumer checks", task: () => checkPackages(root) }] : [])];
     for (const name of skip) if (!steps.flatMap(stepNames).includes(name)) throw new Error(`--skip names no selected check: ${name}`);
-    const head = new TextDecoder().decode(Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd: root, stdout: "pipe" }).stdout).trim();
+    const head = gitResult(root, ["rev-parse", "HEAD"], { trim: true }).stdout;
     const receipt = newReceipt(steps, head, base, all ? "all" : full ? "full" : "focused");
     const save = (value: CheckReceipt) => writeReceipt(resolve(root, receiptPath), value);
     save(receipt);

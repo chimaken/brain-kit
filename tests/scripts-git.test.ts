@@ -53,3 +53,20 @@ test("chdir: flag runs git -C, so an unreachable root fails inside git", () => {
 test("encoding: buffer returns the bytes", () => {
   expect(git(root, ["cat-file", "-p", `:${ITHACA}`], { encoding: "buffer" }).toString(), "BUFFER_OUTPUT").toBe("home\n");
 });
+
+test("inheritEnv: false passes only the explicit environment instead of process.env", () => {
+  const key = "BRAIN_TEST_INHERIT_ENV_PROBE";
+  const previous = process.env[key];
+  process.env[key] = "odysseus-leaked";
+  try {
+    const probe = ["-c", `alias.probe=!printenv ${key} || echo unset`, "probe"];
+    expect(git(root, probe, { trim: true }), "INHERITED_BY_DEFAULT").toBe("odysseus-leaked");
+    expect(
+      git(root, probe, { inheritEnv: false, env: { PATH: process.env.PATH ?? "" }, optionalLocks: false, trim: true }),
+      "CLEAN_ENV_OMITS_PROCESS_ENV",
+    ).toBe("unset");
+  } finally {
+    if (previous === undefined) delete process.env[key];
+    else process.env[key] = previous;
+  }
+});

@@ -9,6 +9,7 @@ import { appendFileSync, copyFileSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { localChecks, requireRuntimeTools } from "./check-pr";
 import { runCommands, type Command } from "./ci-runner";
+import { git } from "./lib/git";
 import type { CheckPlan } from "./ci-plan";
 import { balanceTests, discoverTests } from "./test-shards";
 import { planPartitions, repetitionsFor, selectPartition, type DeterminismPartition, type PartitionPlan } from "./determinism-plan";
@@ -203,9 +204,10 @@ if (import.meta.main) {
       const shard = shardArg?.slice("--shard=".length);
       const unitWorkers = workersArg ? Number(workersArg.slice("--workers=".length)) : 2;
       const plan = await Bun.file(process.env.CI_PLAN_PATH ?? join(root, "tmp/ci-plan.json")).json() as CheckPlan;
-      const identity = Bun.spawnSync(["git", "show", "-s", "--format=%H %T %P", "HEAD"], { cwd: root, stdout: "pipe", stderr: "pipe" });
-      if (identity.exitCode !== 0) throw new Error("Cannot record actual proof checkout");
-      const [sha, tree, ...parents] = new TextDecoder().decode(identity.stdout).trim().split(" ");
+      const [sha, tree, ...parents] = git(root, ["show", "-s", "--format=%H %T %P", "HEAD"], {
+        trim: true,
+        error: () => "Cannot record actual proof checkout",
+      }).split(" ");
       await Bun.write(join(root, "tmp/proof-checkout.json"), JSON.stringify({ category, shard,
         checkout: { sha, tree, parents }, plan, files: category === "unit" ? unitFiles(plan, root, shard) : category === "determinism" ? determinismFiles(plan, shard) :
           category === "browser_determinism" ? browserDeterminismPairs(plan, shard) : undefined }, null, 2));

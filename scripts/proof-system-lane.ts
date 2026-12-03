@@ -11,7 +11,7 @@
  * bounded: at most `MAX_MAIN_RUNS` main-run reads and `MAX_QUALIFICATION_RUNS` run
  * reads per decision. */
 import { classify, type ClassifyOptions } from "./proof-system";
-import { git } from "./lib/git";
+import { git, gitResult } from "./lib/git";
 
 const LANE_GIT = { trim: true, error: (args: readonly string[], _code: number | null, stderr: string) => `git ${args.join(" ")} failed: ${stderr.trim()}` } as const;
 
@@ -189,8 +189,8 @@ export function qualifies(run: QualificationRun, repository: string, head: strin
   if (!run.headSha || !/^[a-f0-9]{40}$/.test(run.headSha)) return `run ${run.id} has no head SHA`;
   if (run.headSha === head) return "head";
   const cwd = options.cwd ?? process.cwd();
-  const ancestor = Bun.spawnSync(["git", "merge-base", "--is-ancestor", run.headSha, head], { cwd, stdout: "pipe", stderr: "pipe" });
-  if (ancestor.exitCode !== 0) return `run ${run.id} ran on ${short(run.headSha)}, which is not an ancestor of the head ${short(head)}`;
+  const ancestor = gitResult(cwd, ["merge-base", "--is-ancestor", run.headSha, head]);
+  if (ancestor.code !== 0) return `run ${run.id} ran on ${short(run.headSha)}, which is not an ancestor of the head ${short(head)}`;
   const after = classify(run.headSha, head, options);
   if (after.proofSystem) return `run ${run.id} ran on ${short(run.headSha)}, and the diff from there to the head is a proof-system change (${after.reasons.map(r => r.path).filter((p, i, all) => all.indexOf(p) === i).join(", ")})`;
   return "ancestor";

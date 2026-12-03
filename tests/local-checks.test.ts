@@ -110,14 +110,14 @@ test("sandbox prerequisite runs the real namespace command three times and rejec
 test("focused and full local CLI refuse setup before downstream proof while plan stays inspection-only", async () => {
   const dir = fixture(), preload = join(dir, "odysseus-refused-setup.ts");
   const owner = resolve(import.meta.dir, ".."), entry = join(dir, "scripts/check-pr.ts");
-  mkdirSync(join(dir, "scripts"));
+  mkdirSync(join(dir, "scripts/lib"), { recursive: true });
   mkdirSync(join(dir, "packages/ithaca"), { recursive: true });
   mkdirSync(join(dir, "tmp"));
   // Keep the actual entry byte-identical; only static imports forward to real
   // helpers. Planning must inspect this tiny Git root, never the worker checkout.
   cpSync(join(owner, "scripts/check-pr.ts"), entry);
   expect(readFileSync(entry)).toEqual(readFileSync(join(owner, "scripts/check-pr.ts")));
-  for (const helper of ["ci-plan", "ci-runner", "check-packages", "check-receipt", "test-shards", "test", "unit-workers"]) {
+  for (const helper of ["ci-plan", "ci-runner", "check-packages", "check-receipt", "test-shards", "test", "unit-workers", "lib/git"]) {
     writeFileSync(join(dir, `scripts/${helper}.ts`), `export * from ${JSON.stringify(join(owner, `scripts/${helper}.ts`))};\n`);
   }
   writeFileSync(join(dir, "scripts/host-admission.mjs"), `export * from ${JSON.stringify(join(owner, "scripts/host-admission.mjs"))};\n`);

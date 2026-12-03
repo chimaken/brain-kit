@@ -59,7 +59,7 @@ import { bunRunner, DEFAULT_BUN_COMMAND, visualRunner, type TestRunner } from ".
 import { groupsOf, makeShards, planRun, rank, remainingIn, resolveGroup, type Cluster, type IssueRef, type Mode, type Shard } from "./test-health/select";
 import { countSignals, scanFiles, scanSource, signalWeight, type FileSignals } from "./test-health/signals";
 import { resolveWorksheet, validateWorksheet, type DraftWorksheet } from "./test-health/worksheet";
-import { git } from "./lib/git";
+import { git, gitResult } from "./lib/git";
 
 const HEALTH_GIT = { error: (args: readonly string[], _code: number | null, stderr: string) => `git ${args[0]}: ${stderr.trim()}` } as const;
 
@@ -378,7 +378,7 @@ function commandRecordCluster(session: Session): unknown {
   });
   // Test accounting: every test a change makes disappear must be one a finding declared.
   const lost: string[] = [], accounting: FileAccounting[] = [];
-  const source = (blob: string | null) => { if (!blob) return ""; try { return Bun.spawnSync(["git", "cat-file", "-p", blob], { cwd: io.root, stdout: "pipe" }).stdout.toString(); } catch { return ""; } };
+  const source = (blob: string | null) => { if (!blob) return ""; try { return gitResult(io.root, ["cat-file", "-p", blob]).stdout; } catch { return ""; } };
   const measured = (side: "before" | "after", file: string): CaseSummary[] | null => {
     const path = sheet.measurements?.[side];
     if (!path) return null;
@@ -420,10 +420,11 @@ function wipPatch(session: Session, file: string, path: string): { wip: WipPatch
   const cap = session.config.profile.wipMaxBytes;
   if (bytes > cap) throw new Error(`--wip ${file} is ${bytes} bytes; the ledger stores patches up to ${cap}`);
   // Git reads the patch, so every path it would apply is checked: a hand-written header and a traditional diff alike.
-  const parsed = Bun.spawnSync(["git", "apply", "--numstat", "-z", "--", resolve(file)], { cwd: session.io.root, stdout: "pipe", stderr: "pipe" });
-  if (parsed.exitCode !== 0) throw new Error(`--wip ${file} is not a git patch: ${parsed.stderr.toString().trim()}`);
+  const parsed = git(session.io.root, ["apply", "--numstat", "-z", "--", resolve(file)], {
+    error: (_args, _code, stderr) => `--wip ${file} is not a git patch: ${stderr.trim()}`,
+  });
   // One NUL-terminated `added\tdeleted\tpath` per file; a rename leaves the path empty and follows with source and target.
-  const fields = parsed.stdout.toString().split("\0");
+  const fields = parsed.split("\0");
   const files = new Set<string>();
   for (let at = 0; at < fields.length; at++) {
     const stat = /^(?:\d+|-)\t(?:\d+|-)\t(.*)$/s.exec(fields[at]!);

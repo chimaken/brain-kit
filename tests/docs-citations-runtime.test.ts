@@ -17,9 +17,10 @@ function fixture(
 ) {
   const directory = mkdtempSync(join(tmpdir(), "docs-citation-proof-"));
   try {
-    mkdirSync(join(directory, "scripts"));
+    mkdirSync(join(directory, "scripts", "lib"), { recursive: true });
     mkdirSync(join(directory, "docs", "decisions"), { recursive: true });
     mkdirSync(join(directory, "src"));
+    writeFileSync(join(directory, "scripts", "lib", "git.ts"), readFileSync(join(ROOT, "scripts/lib/git.ts"), "utf8"));
     const checker = readFileSync(join(ROOT, "scripts/check-citations.ts"), "utf8");
     const parsed = ts.createSourceFile("check-citations.ts", checker, ts.ScriptTarget.Latest, true);
     const declaration = parsed.statements.flatMap((statement) =>

@@ -3,6 +3,7 @@ import { chmodSync, mkdtempSync, mkdirSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { NATIVE_PROOF_IMAGE } from "./prove-native-host.js";
 import { repoArtifactMask } from "./native-proof/repo-artifact-mask.js";
+import { gitResult } from "./lib/git.js";
 
 /** `integrated` runs the app-level proof of #2751 on the same owned volumes, for the named backends. */
 function referencePoolDockerArgs(root: string, artifact: string, apparmor: boolean, bun: string, integrated?: { backends: string[] }, candidate?: string): string[] {
@@ -43,8 +44,8 @@ if (import.meta.main) {
     mkdirSync(output, { recursive: true });
     const artifact = mkdtempSync(join(output, integrated ? "run-integrated-" : "run-pool-")); chmodSync(artifact, 0o755);
     console.log(`Reference pool proof artifacts: ${artifact}`);
-    const head = Bun.spawnSync(["git", "-C", root, "rev-parse", "HEAD"], { stdout: "pipe", stderr: "ignore" }).stdout.toString().trim();
-    const dirty = Bun.spawnSync(["git", "-C", root, "status", "--porcelain", "--untracked-files=no"], { stdout: "pipe", stderr: "ignore" }).stdout.toString().trim() !== "";
+    const head = gitResult(root, ["rev-parse", "HEAD"], { chdir: "flag", trim: true }).stdout;
+    const dirty = gitResult(root, ["status", "--porcelain", "--untracked-files=no"], { chdir: "flag", trim: true }).stdout !== "";
     const candidate = /^[0-9a-f]{40}$/.test(head) ? `${head}${dirty ? "+dirty" : ""}` : undefined;
     const child = Bun.spawn(referencePoolDockerArgs(root, artifact, apparmor, realpathSync(process.execPath), integrated, candidate), { stdin: "ignore", stdout: "inherit", stderr: "inherit" });
     const forward = (signal: NodeJS.Signals) => child.kill(signal);
