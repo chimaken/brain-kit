@@ -1,7 +1,7 @@
-import { APIFY_OPERATIONS, type ApifyEnvelope, type ApifyOperation } from "@schlessera/brain-common/internal/apify-operations";
-import { ApifyAuthorityError } from "@schlessera/brain-common/internal/apify";
-import { ApifyLedgerUnavailable } from "@schlessera/brain-common/internal/apify";
-import { ApifyOperationRefusal } from "@schlessera/brain-common/internal/apify";
+import { APIFY_OPERATIONS, type ApifyEnvelope, type ApifyOperation } from "@schlessera/brain-apify/internal/catalog";
+import { ApifyAuthorityError } from "@schlessera/brain-apify/internal";
+import { ApifyLedgerUnavailable } from "@schlessera/brain-apify/internal";
+import { ApifyOperationRefusal } from "@schlessera/brain-apify/internal";
 import { createStandaloneApify, type StandaloneApify } from "../../lib/apify/standalone.js";
 import { emit, parseArgs, UsageError } from "../io.js";
 import type { CoreCommand } from "../types.js";
@@ -36,8 +36,8 @@ export const apifyCommandDeps: { create: (root: string) => StandaloneApify } = {
 /**
  * A consent reference or run handle that starts with `--`. Both are 32 random
  * bytes in base64url, 43 characters (`reference`,
- * packages/common/src/apify/consent.ts:412; the run handle,
- * packages/common/src/apify/ledger.ts:390), and about one in 4,096 begins with
+ * packages/apify/src/consent.ts; the run handle,
+ * packages/apify/src/ledger.ts), and about one in 4,096 begins with
  * `--`. No flag has this shape, so it is the positional value (#3689).
  */
 const DASHED_REFERENCE = /^--[A-Za-z0-9_-]{41}$/u;

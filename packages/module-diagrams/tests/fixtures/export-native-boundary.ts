@@ -52,10 +52,10 @@ if(process.argv[1]===entry){
  assert(!existsSync(join(root,"settings")),"NATIVE_EXPORT_NO_SETTINGS_OVERRIDE");
  assertNativeExportInput(root,filename);
  assert.equal(realpathSync(join(root,"node_modules")),realpathSync(join(sourceRoot,"node_modules")),"NATIVE_EXPORT_OWNED_RESOLUTION_ROOT");
- for(const [name,packageName]of Object.entries({common:"@schlessera/brain-common",core:"@schlessera/brain",geo:"@schlessera/brain-geo","module-diagrams":"@schlessera/brain-module-diagrams","render-template":"@schlessera/brain-render-template","ui-render-puppeteer":"@schlessera/brain-render-puppeteer"})){
+ for(const [name,packageName]of Object.entries({apify:"@schlessera/brain-apify",common:"@schlessera/brain-common",core:"@schlessera/brain",geo:"@schlessera/brain-geo","module-diagrams":"@schlessera/brain-module-diagrams","render-template":"@schlessera/brain-render-template","ui-render-puppeteer":"@schlessera/brain-render-puppeteer"})){
   const packageRoot=join(sourceRoot,"packages",name),manifest=JSON.parse(readFileSync(join(packageRoot,"package.json"),"utf8"));
   assert.equal(manifest.name,packageName,"NATIVE_EXPORT_FIXED_WORKSPACE_NAMES");
-  const resolved=realpathSync(Bun.resolveSync(packageName+(name==="common"?"/internal/env":""),root));
+  const resolved=realpathSync(Bun.resolveSync(packageName+(name==="common"?"/internal/env":name==="apify"?"/internal":""),root));
   assert(resolved.startsWith(packageRoot+"/"),"NATIVE_EXPORT_OWNED_WORKSPACE_RESOLUTION");
  }
  for(const name of ["BRAIN_WORKER_DATA_ROOT","BRAIN_WORKER_CONFIG_ROOT","BUN_OPTIONS","NODE_OPTIONS","BUN_BIN","BRAIN_UI_CHROME_NO_SANDBOX","PLAYWRIGHT_BROWSERS_PATH"])

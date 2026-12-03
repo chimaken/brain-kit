@@ -59,6 +59,7 @@
     "eval:triage:validate": "bun run evals/triage/validate.ts"
   },
   "dependencies": {
+    "@schlessera/brain-apify": "workspace:*",
     "@schlessera/brain-common": "workspace:*",
     "@opentelemetry/api": "^1.9.1",
     "@opentelemetry/api-logs": "0.221.0",

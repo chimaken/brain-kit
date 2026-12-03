@@ -75,7 +75,7 @@ grants authority nor guarantees every effect can be undone).
 - **Operations live once, in common.** The [Apify front-door
   ruling](../decisions/apify-capability.md#front-doors-and-memberships-3162)
   puts operations, codecs and validated shapes in
-  `@schlessera/brain-common/internal/apify`, because the UI server reaches core
+  `@schlessera/brain-apify/internal`, because the UI server reaches core
   only as an optional peer. CLI and hosted bridge validate the same schemas and
   call the same functions. No new package, module, registry, plugin framework
   or daemon.
@@ -155,7 +155,7 @@ there.
 
 | Piece | Location | Notes |
 | --- | --- | --- |
-| Catalog, input schemas, limits, error codes, effect classifier, address and MIME parsing, structured projections | `packages/common/src/google/` → `@schlessera/brain-common/internal/google-operations` | Pure, like `apify-operations.ts`. |
+| Catalog, input schemas, limits, error codes, effect classifier, address and MIME parsing, structured projections | `packages/common/src/google/` → `@schlessera/brain-common/internal/google-operations` | Pure, like the Apify catalog (`packages/apify/src/catalog.ts`). |
 | Policy block and decision function | `google` key in `packages/common/src/governance-policy.ts`; `packages/common/src/google/decision.ts` | Pure: policy + call + host facts → decision. |
 | Transport (gog) | `packages/common/src/google/gog/` → `@schlessera/brain-common/internal/google-gog` | Pin check, runner, argv builders, codecs, schema snapshot. Bun only. |
 | Common ledger: remembered approvals, sent digests, standalone inverses | `packages/common/src/google/ledger.ts` | SQLite outside worker mounts and the index, shared by host and standalone processes like the Apify ledger. |

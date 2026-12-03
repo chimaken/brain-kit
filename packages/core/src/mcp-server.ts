@@ -28,7 +28,7 @@ import type { EmbeddingProvider } from "./lib/seams.js";
 import { EMBEDDING_DIMENSIONS } from "./lib/llm-defaults.js";
 import { packageVersion } from "./package-version.js";
 import { registerModuleTools } from "./lib/module-mcp-tools.js";
-import { APIFY_DESCRIPTIONS, APIFY_INPUT_SCHEMAS, APIFY_OPERATIONS, APIFY_TOOL_NAMES } from "@schlessera/brain-common/internal/apify-operations";
+import { APIFY_DESCRIPTIONS, APIFY_INPUT_SCHEMAS, APIFY_OPERATIONS, APIFY_TOOL_NAMES } from "@schlessera/brain-apify/internal/catalog";
 import { createStandaloneApify, type StandaloneApify } from "./lib/apify/standalone.js";
 import { cachedStaleness, indexStaleness, staleWarning, type StalenessCache } from "./lib/ops/staleness.js";
 import { coverageNote } from "./lib/context-assembler.js";

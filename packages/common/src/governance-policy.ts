@@ -68,9 +68,14 @@ export function githubWriteAllowance(repositories: readonly string[], repository
 /** Each Apify consent family independently refuses, asks per operation, or admits what policy names (#3160). */
 const apifyMode = z.enum(["deny", "ask", "allow"]);
 export const APIFY_MAX_ACTOR_GRANTS = 64;
-/** The largest single-run cap a grant may name; keeps integer microdollars exact. Shared with the operation schemas. */
-export { APIFY_MAX_RUN_USD } from "./apify-operations.js";
-import { APIFY_MAX_RUN_USD } from "./apify-operations.js";
+/**
+ * The largest single-run cap a grant may name; keeps integer microdollars exact.
+ * The Apify operation catalog (`@schlessera/brain-apify/internal/catalog`)
+ * states the same bound for its input schemas; it cannot import it from here,
+ * because the catalog stays free of Node built-ins for the browser, and a
+ * test in packages/apify holds the two equal.
+ */
+export const APIFY_MAX_RUN_USD = 1_000_000;
 const sha256 = z.string().regex(/^[0-9a-f]{64}$/u, "Use a lowercase hex SHA-256 digest");
 /** YAML reads an unquoted timestamp as a Date; either form names one instant, kept as ISO 8601. */
 const instant = z.union([z.iso.datetime({ offset: true }), z.date()]).transform((value, ctx) => {

@@ -101,6 +101,7 @@
     "prepublishOnly": "bun ../../scripts/check-dist.ts"
   },
   "dependencies": {
+    "@schlessera/brain-apify": "workspace:*",
     "@schlessera/brain-common": "workspace:*",
     "@schlessera/brain-render-template": "workspace:*",
     "mdast-util-to-string": "^4.0.0",

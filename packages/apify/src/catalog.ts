@@ -3,7 +3,7 @@
  * [the contract](../../../docs/decisions/apify-capability.md#selected-stable-machine-operations)).
  *
  * Internal to brain-kit: reached through
- * `@schlessera/brain-common/internal/apify-operations`, with no compatibility
+ * `@schlessera/brain-apify/internal/catalog`, with no compatibility
  * promise for the module itself. The names, input schemas, error codes and
  * envelope it defines are contract surface, documented in
  * docs/integration-contract/cli.md and mcp.md.
@@ -19,7 +19,7 @@
  */
 import { z } from "zod";
 
-/** The largest run cap any grant, proposal or input may name, in USD; the governance policy uses the same bound. */
+/** The largest run cap any grant, proposal or input may name, in USD. The governance policy in brain-common states the same bound; a test holds them equal. */
 export const APIFY_MAX_RUN_USD = 1_000_000;
 
 /** Every operation, in the order discovery leads to execution. */

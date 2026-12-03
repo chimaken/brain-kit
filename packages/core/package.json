@@ -90,6 +90,7 @@
     "prepublishOnly": "bun ../../scripts/check-dist.ts"
   },
   "dependencies": {
+    "@schlessera/brain-apify": "workspace:*",
     "@schlessera/brain-common": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.29.0",
     "@schlessera/brain-geo": "workspace:*",
