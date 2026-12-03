@@ -32,7 +32,7 @@
  */
 import { apifyCredentialRisk } from "./credentials.js";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
-import { checkGovernancePolicy } from "../governance-policy.js";
+import { checkGovernancePolicy } from "@schlessera/brain-common/internal/governance-policy";
 
 /** The host settings key holding {@link ApifyAuthorityRecord}. */
 export const APIFY_AUTHORITY_SETTING = "apify.authority";

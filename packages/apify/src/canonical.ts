@@ -11,7 +11,7 @@ import { realpathSync } from "node:fs";
  * The Apify schema, pricing and input digests and the approval keys hash this
  * text, and recorded consents and ledger rows store those hashes: the rule
  * must not change, or every stored approval stops matching.
- * `packages/common/tests/apify-canonical.test.ts` pins it. A new caller should
+ * `packages/apify/tests/apify-canonical.test.ts` pins it. A new caller should
  * not reuse this lax rule; the schedule canonicaliser's, which refuses
  * anything it cannot represent exactly (`packages/ui-server/src/schedules/canonical.ts`),
  * is the one to copy.

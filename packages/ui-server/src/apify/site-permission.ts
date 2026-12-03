@@ -11,7 +11,7 @@
  * at boot, and a host without core cannot check robots.txt: every such run
  * refuses before anything is started, as it did before this checker existed.
  */
-import { ApifySitePermissionUnavailable, type ApifySitePermission } from "@schlessera/brain-common/internal/apify";
+import { ApifySitePermissionUnavailable, type ApifySitePermission } from "@schlessera/brain-apify/internal";
 
 /** What this module reads from `@schlessera/brain/internal/apify`, stated structurally so no type names the optional peer. */
 interface CoreApify {
