@@ -45,9 +45,9 @@ function offset(id: string) {
 }
 
 // The header row is the button's parent; the dot is never inside it on main.
-const TALL = '[data-tool-call="tall"] > div:has(> button) { min-height: 44px; }';
+const TALL = '[data-tool-call="tall"] > div:has(button) { min-height: 44px; }';
 function tallPremise() {
-  const tall = host!.querySelector<HTMLElement>('[data-tool-call="tall"] > div:has(> button)')!;
+  const tall = host!.querySelector<HTMLElement>('[data-tool-call="tall"] > div:has(button)')!;
   expect(tall.getBoundingClientRect().height, "the premise: the row is taller than its button").toBeGreaterThan(tall.querySelector("button")!.getBoundingClientRect().height + 8);
 }
 
@@ -57,6 +57,11 @@ test("the dot centres on the header's text line in a plain row and in a row grow
   tallPremise();
   expect(offset("plain").delta, "PLAIN_ROW_DOT_ON_TEXT").toBeLessThanOrEqual(1);
   expect(offset("tall").delta, "TALL_ROW_DOT_ON_TEXT").toBeLessThanOrEqual(1);
+  // The dot stays a passive mark: pressing it reaches no control.
+  for (const id of ["plain", "tall"]) {
+    const dot = host!.querySelector(`[data-tool-call="${id}"] [data-timeline-dot]`)!.getBoundingClientRect();
+    expect(document.elementFromPoint(dot.left + dot.width / 2, dot.top + dot.height / 2)?.closest("button, [role=button]") ?? null, "DOT_IS_NOT_A_CONTROL").toBeNull();
+  }
 });
 
 test("the dot stays on the text line at a 24px root font", () => {

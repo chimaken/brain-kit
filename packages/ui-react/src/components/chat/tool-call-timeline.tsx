@@ -300,45 +300,48 @@ function ToolCallEntryView({
     <div className="relative" data-tool-call={toolCall.id}>
       {/* Header row */}
       <div className="flex min-w-0 items-center">
+      {/* The dot's anchor: exactly the button's box, but not the button, so
+          the dot stays a passive mark with no press state. */}
+      <div className="relative min-w-0 flex-1">
+      {/* Timeline dot: a bare mark with no content, so it takes the MARK
+          weight — a fill sits at 1.3-1.8:1 on paper at any diameter.
+          Anchored to the header button's box, not the entry (#5242): the
+          row centres the button when a taller sibling grows it, and the
+          dot must stay on the first text line. The button top-aligns its
+          parts, each centred on one line (1lh), so the first line always
+          starts at the padding: 0.375rem padding + 0.5lh - half the
+          0.625rem dot. `text-xs` gives the dot the button's line height. */}
+      <span
+        aria-hidden="true"
+        data-timeline-dot=""
+        className={cn(
+          "absolute -left-[21px] text-xs top-[calc(0.375rem_+_0.5lh_-_0.3125rem)] h-2.5 w-2.5 rounded-full border-2 border-background",
+          toolCall.status === "streaming" && "bg-primary-mark animate-pulse",
+          isPending && "bg-primary-mark",
+          toolCall.status === "approved" && "bg-accent-mark",
+          toolCall.status === "denied" && "bg-destructive-mark",
+          toolCall.status === "complete" &&
+            (toolCall.isError ? "bg-destructive-mark" : "bg-accent-mark"),
+          (!["streaming", "pending_approval", "approved", "denied", "complete"].includes(toolCall.status)
+            || (toolCall.status === "pending_approval" && !isPending)) && "bg-muted-foreground"
+        )}
+        style={
+          isPending
+            ? { animation: "breathe 2s ease-in-out infinite" }
+            : undefined
+        }
+      />
       <button
         // raw-button: row — tool header with icon, mono label and summary
         style={{ "--hv-bg": "var(--bk-hover-veil-strong)" } as CSSProperties}
         onClick={() => setExpanded(!expanded)}
         className={cn(
-          "bk-row relative flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-xs transition-colors",
+          "bk-row flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-xs transition-colors",
           toolCall.isError
             ? "text-destructive/80 hover:text-destructive"
             : "text-muted-foreground hover:text-foreground"
         )}
       >
-        {/* Timeline dot: a bare mark with no content, so it takes the MARK
-            weight — a fill sits at 1.3-1.8:1 on paper at any diameter.
-            Anchored to the header button, not the entry (#5242): the row
-            centres the button when a taller sibling grows it, and the dot
-            must stay on the first text line. The button top-aligns its
-            parts, each centred on one line (1lh), so the first line always
-            starts at the padding: 0.375rem padding + 0.5lh - half the
-            0.625rem dot. A taller icon or badge no longer moves the label. */}
-        <span
-          aria-hidden="true"
-          data-timeline-dot=""
-          className={cn(
-            "absolute -left-[21px] top-[calc(0.375rem_+_0.5lh_-_0.3125rem)] h-2.5 w-2.5 rounded-full border-2 border-background",
-            toolCall.status === "streaming" && "bg-primary-mark animate-pulse",
-            isPending && "bg-primary-mark",
-            toolCall.status === "approved" && "bg-accent-mark",
-            toolCall.status === "denied" && "bg-destructive-mark",
-            toolCall.status === "complete" &&
-              (toolCall.isError ? "bg-destructive-mark" : "bg-accent-mark"),
-            (!["streaming", "pending_approval", "approved", "denied", "complete"].includes(toolCall.status)
-              || (toolCall.status === "pending_approval" && !isPending)) && "bg-muted-foreground"
-          )}
-          style={
-            isPending
-              ? { animation: "breathe 2s ease-in-out infinite" }
-              : undefined
-          }
-        />
         <span className="flex min-h-[1lh] shrink-0 items-center">
           <Icon className="h-3.5 w-3.5 shrink-0" />
         </span>
@@ -377,6 +380,7 @@ function ToolCallEntryView({
           )}
         </span>
       </button>
+      </div>
       <ToolSafetyIndicator turnId={turnId} toolCalls={ownCall}/>
       </div>
 
