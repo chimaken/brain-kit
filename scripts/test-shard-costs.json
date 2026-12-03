@@ -934,7 +934,7 @@
   "packages/ui-sdk/tests/keyed-lock-priority.test.ts": 0.1,
   "packages/ui-sdk/tests/keyed-lock.test.ts": 0.1,
   "packages/host-runtime/tests/launch-qualification.test.ts": 3.622,
-  "packages/ui-sdk/tests/launch-sites.test.ts": 0.238,
+  "packages/host-runtime/tests/launch-sites.test.ts": 0.238,
   "packages/ui-sdk/tests/loaded-sdk.test.ts": 0.1,
   "packages/host-runtime/tests/maintenance-git-scaffolds.test.ts": 0.239,
   "packages/host-runtime/tests/maintenance-helper-admission.test.ts": 0.687,
