@@ -62,7 +62,7 @@ goes and fetches nothing.
    default-ignorable or bidi-control code point, is refused. Other IDNs are
    not refused wholesale.
 6. **A new package edge: ui-sdk → ui-kit.** The `show_block` handler
-   (`handleShowBlock`, `packages/ui-sdk/src/server/bridge-tools/show-block.ts:29-52`)
+   (`handleShowBlock`, `packages/ui-sdk/src/server/bridge-tools/show-block.ts:29-51`)
    has to call `classifyLink`, and the two packages did not depend on each other. ui-sdk
    takes a workspace dependency on ui-kit, and only on its React-free `links`
    export. That gives one implementation and one test suite. The edge goes
@@ -100,7 +100,7 @@ or PDF are #558.
 found, and what the ruling did not say:
 
 - **Where each part landed.** The handler throws with the reason
-  (`handleShowBlock`, `packages/ui-sdk/src/server/bridge-tools/show-block.ts:29-52`).
+  (`handleShowBlock`, `packages/ui-sdk/src/server/bridge-tools/show-block.ts:29-51`).
   The payload parse on the client stays structural, and the card classifies
   again. The card's link mode calls `classifyLink` itself
   (`LinkCard`, `packages/ui-kit/src/blocks/LinkPreviewCard.tsx:294-512`), and

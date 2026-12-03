@@ -116,7 +116,13 @@ export interface BackendCapabilities {
 }
 
 export type PermissionDecision =
-  | { behavior: "allow"; updatedInput?: Record<string, unknown>; always?: boolean; networkScope?: import("../protocol.js").NetworkApprovalScope; grantedByGrant?: boolean }
+  | {
+      behavior: "allow";
+      updatedInput?: Record<string, unknown>;
+      always?: boolean;
+      networkScope?: import("../protocol.js").NetworkApprovalScope;
+      grantedByGrant?: boolean;
+    }
   | { behavior: "deny"; message: string };
 
 /** @internal Host-only live update / expiry / grant-commit controller for Network taint cards (#4966, #3595). */
@@ -126,7 +132,12 @@ export interface NetworkCardController {
   /** Re-evaluates what a safety or trust change means for this pending Network taint card. */
   evaluateChange():
     | "noop"
-    | { action: "update"; revision: string; description: string; network?: import("../protocol.js").NetworkApprovalOffer }
+    | {
+        action: "update";
+        revision: string;
+        description: string;
+        network?: import("../protocol.js").NetworkApprovalOffer;
+      }
     | { action: "withdraw"; reason: string }
     | { action: "settle_allowed"; reason: string };
   /** Final synchronous revalidation before settling a reply. */
@@ -135,7 +146,7 @@ export interface NetworkCardController {
   commitScope?(
     scope: import("../protocol.js").NetworkApprovalScope | undefined,
     principalId: string,
-    stillClaimed?: () => boolean
+    stillClaimed?: () => boolean,
   ): Promise<
     | {
         ok: true;
@@ -144,10 +155,17 @@ export interface NetworkCardController {
         onSettled?: () => void;
         onAborted?: () => Promise<void> | void;
       }
-    | { ok: false; reason: string; cause: "grant_storage_failed" | "safety_changed" | "operation_cancelled" }
+    | {
+        ok: false;
+        reason: string;
+        cause: "grant_storage_failed" | "safety_changed" | "operation_cancelled";
+      }
   >;
   /** Called synchronously when this card is settled by a sibling or standing grant. */
-  onGrantedByGrant?(scope: import("../protocol.js").NetworkApprovalScope | undefined, grantedClasses?: readonly string[]): void;
+  onGrantedByGrant?(
+    scope: import("../protocol.js").NetworkApprovalScope | undefined,
+    grantedClasses?: readonly string[],
+  ): void;
 }
 
 export interface PermissionRequest {
@@ -203,9 +221,14 @@ export interface AskUserListResult {
   notes?: Record<string, string>;
 }
 
-export interface AskUserFormResult { answers: AskUserFormAnswers }
+export interface AskUserFormResult {
+  answers: AskUserFormAnswers;
+}
 
-export interface AskUserRankResult { order: string[]; unchanged: boolean }
+export interface AskUserRankResult {
+  order: string[];
+  unchanged: boolean;
+}
 
 export interface LocationFix {
   coords: GeoCoords;
@@ -253,20 +276,29 @@ export interface ToolDispatchAdmission {
  */
 export async function admitToolDispatch(admission: ToolDispatchAdmission): Promise<void> {
   const { inputSafety, toolUseId, validate, pending, dispatchesNow } = admission;
-  const check = () => { const refusal = validate(); if (refusal) throw new Error(refusal); };
+  const check = () => {
+    const refusal = validate();
+    if (refusal) throw new Error(refusal);
+  };
   let ticket: InputSafetyDispatchTicket | undefined;
   try {
     for (const recording of pending()) await recording;
     check();
     if (dispatchesNow) {
-      ticket = inputSafety?.prepareDispatch ? await inputSafety.prepareDispatch(toolUseId) : undefined;
+      ticket = inputSafety?.prepareDispatch
+        ? await inputSafety.prepareDispatch(toolUseId)
+        : undefined;
       if (!ticket) await inputSafety?.allowed?.(toolUseId, validate);
     }
     for (const recording of pending()) await recording;
     check();
     ticket?.commit(validate);
   } catch (error) {
-    try { await ticket?.cancel(); } catch { /* The call site's refusal still denies dispatch. */ }
+    try {
+      await ticket?.cancel();
+    } catch {
+      /* The call site's refusal still denies dispatch. */
+    }
     throw error;
   }
   admission.expose?.();
@@ -300,7 +332,11 @@ export interface InputSafetyOutputStatus {
  */
 export interface BackendBridge {
   /** @internal Worker-to-host final admission after local rewrite/lock waits. Never an approval surface. */
-  commitToolAdmission?(toolUseId: string, toolName: string, input: Record<string, unknown>): Promise<void>;
+  commitToolAdmission?(
+    toolUseId: string,
+    toolName: string,
+    input: Record<string, unknown>,
+  ): Promise<void>;
   /** @internal Live host state, never sent to a worker or model provider. */
   admissionSafety?: import("./admission-safety.js").AdmissionSafety;
   /** @internal Host-owned versioned input collection. Await before executing a
@@ -313,12 +349,23 @@ export interface BackendBridge {
     ready(backendId: string, detectorVersion: number): Promise<void>;
     /** @internal Persist collector loss before refusing unqualified input. */
     unavailable?(): Promise<void>;
-    begin(toolUseId: string, toolName: string, input: Readonly<Record<string, unknown>>): Promise<void>;
+    begin(
+      toolUseId: string,
+      toolName: string,
+      input: Readonly<Record<string, unknown>>,
+    ): Promise<void>;
     /** `outputStatus.complete:false` retains an unknown search remainder even when
      * known rows were delivered. Omission grants no success exemption;
      * process-qualified search without status remains unknown, and
      * it is independent of the result's finalized exposure lifecycle. */
-    result(toolUseId: string, toolName: string, output: string, finalized: boolean, segments?: readonly string[], outputStatus?: InputSafetyOutputStatus): Promise<void>;
+    result(
+      toolUseId: string,
+      toolName: string,
+      output: string,
+      finalized: boolean,
+      segments?: readonly string[],
+      outputStatus?: InputSafetyOutputStatus,
+    ): Promise<void>;
     /** @internal A tool ran, but its result report was refused before `result`
      * could record it: the turn's chat keeps a permanent gap. Resolves once
      * that gap is durable. */
@@ -356,10 +403,15 @@ export interface BackendBridge {
     prepareDispatch?(toolUseId: string): Promise<InputSafetyDispatchTicket>;
   };
   /** Validated, exact-base policy proposal; the server owns its explicit approval and write. */
-  proposePolicyChange?(requestId: string, input: import("../tool-contracts/policy.js").PolicyChangeInput): Promise<import("../tool-contracts/policy.js").PolicyChangeReview>;
+  proposePolicyChange?(
+    requestId: string,
+    input: import("../tool-contracts/policy.js").PolicyChangeInput,
+  ): Promise<import("../tool-contracts/policy.js").PolicyChangeReview>;
   /** Host-owned, turn-bound application. Absent means no authoritative route. */
   readBrainBase?(path: string): Promise<{ content: string; expectedBaseHash: string }>;
-  applyBrain?(input: import("./brain-application.js").BrainApplicationInput): Promise<import("./brain-application.js").BrainApplicationResult>;
+  applyBrain?(
+    input: import("./brain-application.js").BrainApplicationInput,
+  ): Promise<import("./brain-application.js").BrainApplicationResult>;
   /**
    * Await before admitting any tool, by its name as the runtime calls it.
    * Resolves once the host's queued index updates cover every application
@@ -372,7 +424,9 @@ export interface BackendBridge {
    */
   awaitIndex?(toolName: string, input?: Readonly<Record<string, unknown>>): Promise<void>;
   /** Narrow, turn-bound PNG mask application; never a general binary writer. */
-  applyImageMask?(input: import("./brain-mask.js").BrainMaskInput): Promise<import("./brain-application.js").BrainApplicationResult>;
+  applyImageMask?(
+    input: import("./brain-mask.js").BrainMaskInput,
+  ): Promise<import("./brain-application.js").BrainApplicationResult>;
   emit(msg: ServerMessage): void;
   /** Synchronous server checkpoint before a no-grant denial; never an approval promise. */
   checkpointPermission?(req: PermissionRequest): void;
@@ -403,7 +457,9 @@ export interface BackendBridge {
    * user closes the editor, the turn is cancelled or any recheck refuses.
    * Absent means the host cannot apply markup, and the tool refuses.
    */
-  requestImageMarkup?(input: import("../tool-contracts/bridge.js").RequestImageMarkupInput): Promise<import("../tool-contracts/bridge.js").ImageMarkupPayload>;
+  requestImageMarkup?(
+    input: import("../tool-contracts/bridge.js").RequestImageMarkupInput,
+  ): Promise<import("../tool-contracts/bridge.js").ImageMarkupPayload>;
   /**
    * Prune scratch after a tool writes. `produced` names canonical, slash-separated
    * brain-relative files that the host MUST retain for this pass, alongside its
@@ -425,44 +481,66 @@ export interface BackendBridge {
    */
   queryActivity?(query: ActivityQuery): Promise<ActivityQueryResult>;
   /** Host-selected scope and provenance; every call rechecks current authority. */
-  inboxList?(input: import("../tool-contracts/inbox.js").InboxListInput): Promise<{ items: import("../protocol.js").InboxItem[]; threads: import("../protocol.js").InboxThread[] }>;
-  inboxGet?(input: import("../tool-contracts/inbox.js").InboxGetInput): Promise<{ item: import("../protocol.js").InboxItem; thread: import("../protocol.js").InboxThread }>;
-  inboxAdd?(input: import("../tool-contracts/inbox.js").InboxAddInput): Promise<{ created: boolean; threadId: string; itemId: string }>;
-  resolveAction?(input: import("../tool-contracts/inbox.js").ResolveActionInput): Promise<{ replay: boolean; followUpId?: string }>;
-  completeShare?(input: import("../tool-contracts/inbox.js").CompleteShareInput): Promise<import("../tool-contracts/inbox.js").CompleteShareResult>;
+  inboxList?(input: import("../tool-contracts/inbox.js").InboxListInput): Promise<{
+    items: import("../protocol.js").InboxItem[];
+    threads: import("../protocol.js").InboxThread[];
+  }>;
+  inboxGet?(input: import("../tool-contracts/inbox.js").InboxGetInput): Promise<{
+    item: import("../protocol.js").InboxItem;
+    thread: import("../protocol.js").InboxThread;
+  }>;
+  inboxAdd?(
+    input: import("../tool-contracts/inbox.js").InboxAddInput,
+  ): Promise<{ created: boolean; threadId: string; itemId: string }>;
+  resolveAction?(
+    input: import("../tool-contracts/inbox.js").ResolveActionInput,
+  ): Promise<{ replay: boolean; followUpId?: string }>;
+  completeShare?(
+    input: import("../tool-contracts/inbox.js").CompleteShareInput,
+  ): Promise<import("../tool-contracts/inbox.js").CompleteShareResult>;
   /**
    * Shared reference source and managed worktrees (#2432). The host binds the
    * principal, turn and worker generation; the call carries only the tool and
    * its parsed input. Immutable reads additionally carry the runtime's actual
    * toolCallId separately from model-authored input. Refusals resolve as `{ ok: false }`.
    */
-  referenceAccess?(call: import("../tool-contracts/reference.js").ReferenceToolCall): Promise<import("../tool-contracts/reference.js").ReferenceToolResult>;
+  referenceAccess?(
+    call: import("../tool-contracts/reference.js").ReferenceToolCall,
+  ): Promise<import("../tool-contracts/reference.js").ReferenceToolResult>;
   /**
    * External compute (#3108). The host binds the caller (principal, session
    * and turn), the turn's frozen policy, posture, approval surface and
    * credentials; the call carries only the tool, its parsed input and the
    * model's call id. Refusals resolve as `{ ok: false, error }`.
    */
-  compute?(call: import("../tool-contracts/compute.js").ComputeToolCall): Promise<import("../tool-contracts/compute.js").ComputeToolResult>;
+  compute?(
+    call: import("../tool-contracts/compute.js").ComputeToolCall,
+  ): Promise<import("../tool-contracts/compute.js").ComputeToolResult>;
   /**
    * One Apify operation (#3162). The host binds principal, session, turn,
    * posture and approvals from the authenticated turn and holds the
    * credential; the call carries the operation's parsed input only.
    */
-  apify?(call: import("../tool-contracts/apify.js").ApifyToolCall): Promise<import("../tool-contracts/apify.js").ApifyToolResult>;
+  apify?(
+    call: import("../tool-contracts/apify.js").ApifyToolCall,
+  ): Promise<import("../tool-contracts/apify.js").ApifyToolResult>;
   /**
    * One host GitHub tool (#3797). The host binds principal, session and turn
    * and holds the dedicated credential; the call carries the tool's parsed
    * input only. Every refusal resolves as `{ ok: false, tool, error }`.
    */
-  github?(call: import("../tool-contracts/github.js").GithubToolCall): Promise<import("../tool-contracts/github.js").GithubToolResult>;
+  github?(
+    call: import("../tool-contracts/github.js").GithubToolCall,
+  ): Promise<import("../tool-contracts/github.js").GithubToolResult>;
   /**
    * Read one composer original the calling session was sent (#3154). The
    * host binds session, principal and turn, re-checks the reference and the
    * digest, and enforces every bound; the call carries the parsed input only.
    * Every refusal resolves as a result with its outcome.
    */
-  readAttachment?(input: import("../tool-contracts/attachment.js").ReadAttachmentInput): Promise<import("../tool-contracts/attachment.js").AttachmentReadResult>;
+  readAttachment?(
+    input: import("../tool-contracts/attachment.js").ReadAttachmentInput,
+  ): Promise<import("../tool-contracts/attachment.js").AttachmentReadResult>;
   /**
    * One host-owned web tool call (#3685): `web_search`, `fetch_content`,
    * `get_search_content` or `source_check`. The host binds principal, session,
@@ -471,7 +549,9 @@ export interface BackendBridge {
    * calling session; the call carries the parsed input and the model's call id
    * only. Every refusal resolves as `{ ok: false, error }`.
    */
-  webAccess?(call: import("../tool-contracts/web.js").WebToolCall): Promise<import("../tool-contracts/web.js").WebToolEnvelope>;
+  webAccess?(
+    call: import("../tool-contracts/web.js").WebToolCall,
+  ): Promise<import("../tool-contracts/web.js").WebToolEnvelope>;
 }
 
 /** A read over the activity record, shaped for model consumption. */
@@ -502,25 +582,38 @@ interface PolicyCommandRecord<L extends "commands.deny" | "commands.confirm"> {
 }
 
 export type BackendActivityEvent =
-  | { /** Host cleanup facts may arrive after the turn ended; no provider-facing content. */
-      kind: "worker_cleanup"; state: "retrying" | "resolved"; bytes: number; turnTempBytes: number;
-      errorClass?: string; message?: string }
-  | { kind: "prompt_prefix"; prefix: import("../protocol.js").PromptPrefixFingerprint; resumed: boolean }
+  | {
+      /** Host cleanup facts may arrive after the turn ended; no provider-facing content. */
+      kind: "worker_cleanup";
+      state: "retrying" | "resolved";
+      bytes: number;
+      turnTempBytes: number;
+      errorClass?: string;
+      message?: string;
+    }
+  | {
+      kind: "prompt_prefix";
+      prefix: import("../protocol.js").PromptPrefixFingerprint;
+      resumed: boolean;
+    }
   | { kind: "first_request_cache"; usage: import("../protocol.js").FirstRequestCacheUsage }
-
   | {
       /** Executing main model, never inferred from helper usage. Scoped to this startTurn bridge. */
       kind: "main_model";
       model: string;
       sessionId: string;
     }
-    | {
+  | {
       /** Supported per-request title provenance, separate from root/child receipts.
        * Reported after worker/exporter shutdown, before the terminal result. */
       kind: "claude_title_usage";
       coverage: "observed" | "partial" | "unknown";
-      receipts: Array<{ receiptId: string; source: "generate_session_title";
-        usage: import("../protocol.js").TurnUsage; costUsd?: number }>;
+      receipts: Array<{
+        receiptId: string;
+        source: "generate_session_title";
+        usage: import("../protocol.js").TurnUsage;
+        costUsd?: number;
+      }>;
     }
   | {
       /** Claude session-cumulative evidence, never a turn receipt or helper classifier. */
@@ -601,9 +694,13 @@ export type BackendActivityEvent =
       kind: "outward_action";
       toolUseId: string;
       payload: {
-        tool: string; input: string; inputTruncated: boolean;
+        tool: string;
+        input: string;
+        inputTruncated: boolean;
         action: "git_push" | "gh_write" | "mcp_tool" | "http_write";
-        target: string | null; historyRewrite: boolean; tainted: boolean;
+        target: string | null;
+        historyRewrite: boolean;
+        tainted: boolean;
         decision: "policy_allowed" | "approved" | "declined" | "refused";
         rule: { list: "outward.allow"; index: number; pattern: string } | null;
       };
@@ -735,8 +832,15 @@ export type BackendActivityEvent =
     };
 
 /** Why a linked turn-temp file was not promoted (#1655). */
-export type TurnTempPromotionRefusal = "file_too_large" | "turn_too_large" | "not_regular_file" | "symlink"
-  | "multiple_links" | "missing" | "io_error" | "scratch_unavailable";
+export type TurnTempPromotionRefusal =
+  | "file_too_large"
+  | "turn_too_large"
+  | "not_regular_file"
+  | "symlink"
+  | "multiple_links"
+  | "missing"
+  | "io_error"
+  | "scratch_unavailable";
 
 // The subscription auth actions are part of the wire (`TurnFailure.authAction`,
 // #575), so they live beside it; the server entry keeps exporting them, from
@@ -765,7 +869,12 @@ export interface StartTurnRequest {
   /** @internal Host-prepared native immutable input owner; non-governed workers retain one reference per child. */
   workerStartupView?: import("./worker-startup-view.js").WorkerStartupView;
   /** @internal Parent-owned lifecycle control; never serialized into a worker. */
-  workerStarted?: (worker: Pick<import("./worker-launcher.js").LaunchedWorker, "freeze" | "resume" | "kill" | "killAsync" | "exited">) => void;
+  workerStarted?: (
+    worker: Pick<
+      import("./worker-launcher.js").LaunchedWorker,
+      "freeze" | "resume" | "kill" | "killAsync" | "exited"
+    >,
+  ) => void;
   /**
    * @internal Server-only evidence of where one call actually ran, reported
    * before its `tool_result` and never serialized into a worker (#2834).
@@ -778,7 +887,16 @@ export interface StartTurnRequest {
    * @internal Host-only observation of validated native memory copy-out, never a worker/client destination.
    * The host may record the note asynchronously; a backend awaits the result before the next note or exit.
    */
-  persistClaudeMemory?: (change: { directory: string; note: string; before: Uint8Array | null; beforeMode: number; after: Uint8Array } | null, save: () => void) => void | Promise<void>;
+  persistClaudeMemory?: (
+    change: {
+      directory: string;
+      note: string;
+      before: Uint8Array | null;
+      beforeMode: number;
+      after: Uint8Array;
+    } | null,
+    save: () => void,
+  ) => void | Promise<void>;
   /** @internal Host-resolved filesystem view, never a client or model grant. */
   workerSandbox?: import("./worker-sandbox.js").WorkerSandbox;
   /**
@@ -936,17 +1054,26 @@ export interface CompletedAutonomousToolCall {
 
 /** Order-insensitive JSON input comparison; receipts only restrict authority. */
 export function isCompletedAutonomousToolCall(
-  mode: AutonomousTurnOptions | undefined, toolName: string, input: unknown
+  mode: AutonomousTurnOptions | undefined,
+  toolName: string,
+  input: unknown,
 ): boolean {
   const canonical = (value: unknown): unknown => {
     if (Array.isArray(value)) return value.map(canonical);
-    if (value && typeof value === "object") return Object.fromEntries(
-      Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([key, entry]) => [key, canonical(entry)])
-    );
+    if (value && typeof value === "object")
+      return Object.fromEntries(
+        Object.entries(value)
+          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+          .map(([key, entry]) => [key, canonical(entry)]),
+      );
     return value;
   };
   const key = JSON.stringify(canonical(input));
-  return mode?.completedToolCalls?.some((call) => call.toolName === toolName && JSON.stringify(canonical(call.input)) === key) ?? false;
+  return (
+    mode?.completedToolCalls?.some(
+      (call) => call.toolName === toolName && JSON.stringify(canonical(call.input)) === key,
+    ) ?? false
+  );
 }
 
 /**
@@ -983,7 +1110,9 @@ export interface SessionHistoryRemovalRequest {
 export type SessionHistoryRemovalOutcome = "removed" | "partial" | "unknown";
 
 /** @experimental Part of the `AgentBackend` seam. */
-export interface SessionHistoryRemovalResult { outcome: SessionHistoryRemovalOutcome }
+export interface SessionHistoryRemovalResult {
+  outcome: SessionHistoryRemovalOutcome;
+}
 
 /** Mid-turn user message for a RUNNING session (capabilities.followUp). */
 export interface FollowUpRequest {
@@ -1015,7 +1144,12 @@ export interface AgentBackend {
    */
   listUnavailableProfiles?(): UnavailableProfile[] | Promise<UnavailableProfile[]>;
   /** Resolve configured authority in the trusted host, before any worker initializes. */
-  brainApplicationPolicy?(req: Pick<StartTurnRequest, "profileId" | "posture" | "autonomous" | "noGrantSurface" | "enforceAllowedTools">): import("./brain-application.js").BrainApplicationPolicy;
+  brainApplicationPolicy?(
+    req: Pick<
+      StartTurnRequest,
+      "profileId" | "posture" | "autonomous" | "noGrantSurface" | "enforceAllowedTools"
+    >,
+  ): import("./brain-application.js").BrainApplicationPolicy;
   /**
    * The exact origin (`scheme://host[:port]`) an ordinary turn on this
    * profile, or resuming this session, sends inference to through the host
@@ -1064,7 +1198,7 @@ export class BackendBusyError extends Error {
     super(
       sessionId
         ? `Backend "${backendId}" already has an active turn for session ${sessionId}`
-        : `Backend "${backendId}" already has an active turn`
+        : `Backend "${backendId}" already has an active turn`,
     );
     this.name = "BackendBusyError";
   }
@@ -1084,9 +1218,12 @@ export class BackendRequestError extends Error {
  * the turn is refused rather than run at standard speed.
  */
 export class FastOutputUnavailableError extends BackendRequestError {
-  readonly errorClass: typeof FIRST_PARTY_FAILURE_CLASSES.fast_output_unavailable = FIRST_PARTY_FAILURE_CLASSES.fast_output_unavailable;
+  readonly errorClass: typeof FIRST_PARTY_FAILURE_CLASSES.fast_output_unavailable =
+    FIRST_PARTY_FAILURE_CLASSES.fast_output_unavailable;
   constructor(readonly reason: string) {
-    super(`fast_output_unavailable: ${reason}. This conversation was started with fast output; start a new standard-speed conversation, or use a profile and upstream that serve fast output.`);
+    super(
+      `fast_output_unavailable: ${reason}. This conversation was started with fast output; start a new standard-speed conversation, or use a profile and upstream that serve fast output.`,
+    );
     this.name = "FastOutputUnavailableError";
   }
 }
@@ -1103,39 +1240,68 @@ export class FastOutputUnavailableError extends BackendRequestError {
  * @experimental
  */
 export function assertTurnPosture(
-  req: Pick<StartTurnRequest, "enforceAllowedTools" | "noGrantSurface" | "autonomous" | "sessionId"> & Partial<Pick<StartTurnRequest, "bridge" | "posture">>,
+  req: Pick<
+    StartTurnRequest,
+    "enforceAllowedTools" | "noGrantSurface" | "autonomous" | "sessionId"
+  > &
+    Partial<Pick<StartTurnRequest, "bridge" | "posture">>,
   supportsAutonomous: boolean = false,
-  supportsRestricted: boolean = false
+  supportsRestricted: boolean = false,
 ): void {
   if (req.autonomous !== undefined) {
-    if (!supportsAutonomous) throw new BackendRequestError("This backend does not support autonomous turns.");
-    if (req.autonomous.containment !== undefined && (req.autonomous.containment !== "restricted" || !supportsRestricted)) {
+    if (!supportsAutonomous)
+      throw new BackendRequestError("This backend does not support autonomous turns.");
+    if (
+      req.autonomous.containment !== undefined &&
+      (req.autonomous.containment !== "restricted" || !supportsRestricted)
+    ) {
       throw new BackendRequestError("This backend cannot run the restricted autonomous envelope.");
     }
-    if (req.sessionId !== undefined || req.autonomous.origin !== "autonomous" ||
-        req.autonomous.persistence !== "none" || !Array.isArray(req.autonomous.allowedTools) ||
-        !req.autonomous.allowedTools.every((name) => typeof name === "string" && name.length > 0) ||
-        typeof req.autonomous.systemPromptAppend !== "string" ||
-        (req.autonomous.onYield !== undefined && typeof req.autonomous.onYield !== "function") ||
-        (req.autonomous.yieldAfterMs !== undefined && (!Number.isFinite(req.autonomous.yieldAfterMs) || req.autonomous.yieldAfterMs <= 0)) ||
-        (req.autonomous.completedToolCalls !== undefined && (!Array.isArray(req.autonomous.completedToolCalls) ||
-          !req.autonomous.completedToolCalls.every((call) => call && typeof call.toolName === "string" && call.input && typeof call.input === "object" && !Array.isArray(call.input)))) ||
-        req.enforceAllowedTools !== true || req.noGrantSurface !== true ||
-        typeof req.bridge?.checkpointPermission !== "function") {
-      throw new BackendRequestError("Autonomous turns require nonpersistence, an explicit tool policy, enforced no-grant posture and a checkpoint bridge; resume is forbidden.");
+    if (
+      req.sessionId !== undefined ||
+      req.autonomous.origin !== "autonomous" ||
+      req.autonomous.persistence !== "none" ||
+      !Array.isArray(req.autonomous.allowedTools) ||
+      !req.autonomous.allowedTools.every((name) => typeof name === "string" && name.length > 0) ||
+      typeof req.autonomous.systemPromptAppend !== "string" ||
+      (req.autonomous.onYield !== undefined && typeof req.autonomous.onYield !== "function") ||
+      (req.autonomous.yieldAfterMs !== undefined &&
+        (!Number.isFinite(req.autonomous.yieldAfterMs) || req.autonomous.yieldAfterMs <= 0)) ||
+      (req.autonomous.completedToolCalls !== undefined &&
+        (!Array.isArray(req.autonomous.completedToolCalls) ||
+          !req.autonomous.completedToolCalls.every(
+            (call) =>
+              call &&
+              typeof call.toolName === "string" &&
+              call.input &&
+              typeof call.input === "object" &&
+              !Array.isArray(call.input),
+          ))) ||
+      req.enforceAllowedTools !== true ||
+      req.noGrantSurface !== true ||
+      typeof req.bridge?.checkpointPermission !== "function"
+    ) {
+      throw new BackendRequestError(
+        "Autonomous turns require nonpersistence, an explicit tool policy, enforced no-grant posture and a checkpoint bridge; resume is forbidden.",
+      );
     }
   }
-  if (req.posture !== undefined &&
-      (req.posture !== "voice" || req.autonomous !== undefined || req.enforceAllowedTools !== true || req.noGrantSurface !== true)) {
+  if (
+    req.posture !== undefined &&
+    (req.posture !== "voice" ||
+      req.autonomous !== undefined ||
+      req.enforceAllowedTools !== true ||
+      req.noGrantSurface !== true)
+  ) {
     throw new BackendRequestError(
-      "A voice-posture turn must declare enforceAllowedTools and noGrantSurface, and cannot be autonomous."
+      "A voice-posture turn must declare enforceAllowedTools and noGrantSurface, and cannot be autonomous.",
     );
   }
   if (req.noGrantSurface === true && req.enforceAllowedTools !== true) {
     throw new BackendRequestError(
       "A turn that declares noGrantSurface must also declare enforceAllowedTools. " +
         "Without enforcement a tool can be admitted before any permission request " +
-        "is raised, so there would be nothing to refuse."
+        "is raised, so there would be nothing to refuse.",
     );
   }
 }

@@ -25,7 +25,7 @@ owner for typed chats created after it.)
 Claude (`removeClaudeSession`, `packages/ui-backend-claude/src/transcript-archive.ts:337-363`)
 and Pi (`removePiSession`, `packages/ui-backend-pi/src/session-storage.ts:101-117`)
 name their owned artifacts; the shared fence
-(`createSessionRetirement`, `packages/ui-sdk/src/server/native-history-removal.ts:117-224`)
+(`createSessionRetirement`, `packages/ui-sdk/src/server/native-history-removal.ts:158-311`)
 writes a content-free tombstone before anything is removed, drains turns and
 readers, and reports `partial` for links, hard links, redirected roots and
 replaced files instead of touching them. The host records the native store
@@ -151,7 +151,7 @@ and [operational recovery](../inbox-recovery.md) remain binding.
 There is no general delete operation: `createSessionRoutes` only lists/reads
 (`createSessionRoutes`, `packages/ui-server/src/routes/sessions.ts:27-175`).
 `AgentBackend` exposes native list/read and read-only storage roots, not deletion
-(`AgentBackend`, `packages/ui-sdk/src/server/backend.ts:832-888`). A storage root
+(`AgentBackend`, `packages/ui-sdk/src/server/backend.ts:1129-1189`). A storage root
 is not removal authority. Future supported package/HTTP/wire changes need their
 actual contract assessment and a CONTRACT commit; additive capability negotiation
 ships in a minor. The approved retention exception is recorded before runtime
@@ -184,9 +184,9 @@ must be tested through their installed runtime, not inferred from directory name
   Runtime in-memory sessions, worker input/state copies and open descriptors
   must be quiescent as well; unlink alone does not stop a holder republishing.
 - **Native-adjacent host files.** Display text mappings and replay receipts include
-  tool inputs/outputs (`sessionReplay`, `packages/ui-sdk/src/server/session-replay.ts:24-78`).
+  tool inputs/outputs (`sessionReplay`, `packages/ui-sdk/src/server/session-replay.ts:57-126`).
   Prompt context retains original user text, the frozen append and delivered facts
-  (`sessionPromptContext`, `packages/ui-sdk/src/server/session-prompt-context.ts:36-97`).
+  (`sessionPromptContext`, `packages/ui-sdk/src/server/session-prompt-context.ts:77-160`).
   These hashed session files are outside the brain and are not fully enumerated
   by the backend's transcript roots. Removal must explicitly include them.
 - **Canonical dialogue and provenance.** `071_session_dialogue.sql` owns
@@ -339,8 +339,8 @@ until genuine settlement, rather than authorizing their replacement
 (`guardSqliteCleanup`, `packages/ui-server/src/db/write-worker.ts:206-234`;
 `close: () => closing ??= guardSqliteCleanup`, `packages/ui-server/src/app.ts:1509-1559`).
 The native lease manager retains its own pending operations and durable unknown
-root outcomes through close (`return { client, writer, recoverDeadOwners`,
-`packages/ui-server/src/brain/native-brain-leases.ts:320-333`). A caller deadline
+root outcomes through close (`recoverDeadOwners,`,
+`packages/ui-server/src/brain/native-brain-leases.ts:773-805`). A caller deadline
 is not proof that native I/O stopped, cleanup succeeded or deletion completed.
 Keep the proposed partial/unknown outcome and identity fence while that cleanup
 remains owned; follow the existing [shutdown ownership contract](../decisions/sqlite-write-worker.md#bounded-caller-waits-retain-real-cleanup-ownership-3185).

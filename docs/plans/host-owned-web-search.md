@@ -57,7 +57,7 @@ loopback SearXNG search/retrieval was exercised; every real catalog provider and
 login/browser mode below is runtime **unverified**.
 
 The curated catalog is the ten providers in (`WEB_SEARCH_PROVIDERS`,
-`packages/ui-sdk/src/server/web-search.ts:52-153`), rather than every provider
+`packages/ui-sdk/src/server/web-search.ts:53-152`), rather than every provider
 upstream happens to support.
 
 | Curated provider / auth mode | MCP | Full extension | Source and qualification limit |

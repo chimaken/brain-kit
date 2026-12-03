@@ -34,9 +34,9 @@ not its entire system prompt.
 | Chat discussion and prior host outcomes | Existing separately labeled historical data, never instructions or a new task | Native handles, internal receipts, budgets, diagnostics and execution authority |
 
 The common source is
-(`BRAIN_INTERACTION_GUIDANCE`, `packages/ui-sdk/src/server/interaction-guidance.ts:4-6`).
+(`BRAIN_INTERACTION_GUIDANCE`, `packages/ui-sdk/src/server/interaction-guidance.ts:4`).
 The section selector is
-(`projectConversationGuidance`, `packages/ui-sdk/src/server/interaction-guidance.ts:17-50`).
+(`projectConversationGuidance`, `packages/ui-sdk/src/server/interaction-guidance.ts:20-67`).
 Normal Claude turns load project settings/instructions; Pi loads both cwd
 instruction files. Live mode does not imply that either backend's entire
 instruction environment has reached the voice service.

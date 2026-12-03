@@ -92,9 +92,9 @@ providers refused rather than treated as first-party evidence.
 
 The current inference relay already strips inbound credentials, selects its
 fixed origin/routes and invokes host credentials for each dispatch
-(`startInferenceRelay`, `packages/ui-sdk/src/server/inference-relay.ts:81-254`).
+(`startInferenceRelay`, `packages/ui-sdk/src/server/inference-relay.ts:95-360`).
 Its event has outcome/status, not provider usage
-(`InferenceRelayEvent`, `packages/ui-sdk/src/server/inference-relay.ts:55-63`).
+(`InferenceRelayEvent`, `packages/ui-sdk/src/server/inference-relay.ts:77-84`).
 For these CLI consumers, the host would supply a non-secret transport projection
 and keep real keys outside the worker. A fixture key reaching a loopback upstream
 is not proof of that credential-free projection.
@@ -160,7 +160,7 @@ Budget coverage excluded provider/tool spend until #1673; it now names the
 relayed CLI providers, where the host wires its Apify ledger (#3307) the
 Apify runs it admitted, and the hosted external compute jobs it admitted
 (#3108), and nothing else
-(`TURN_BUDGET_COVERAGE`, `packages/ui-server/src/brain/turn-budgets.ts:47`).
+(`TURN_BUDGET_COVERAGE`, `packages/ui-server/src/brain/turn-budgets.ts:67-68`).
 Only qualified recorded units may advance that disclosure. Before activation,
 prove refusal before the next dispatch once the applicable known budget is
 exhausted, alongside native cancellation/cleanup and deduplication. Exact advance

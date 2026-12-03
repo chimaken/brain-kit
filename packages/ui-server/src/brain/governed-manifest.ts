@@ -19,7 +19,18 @@
 import { isWithin } from "@schlessera/brain-common/internal/safe-path";
 import type { Database } from "bun:sqlite";
 import {
-  closeSync, constants, cpSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, renameSync, rmSync,
+  closeSync,
+  constants,
+  cpSync,
+  fstatSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readSync,
+  realpathSync,
+  renameSync,
+  rmSync,
 } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
@@ -27,7 +38,10 @@ import type { Logger } from "@opentelemetry/api-logs";
 import { isEnvName, protectedPaths } from "@schlessera/brain-ui-sdk/internal";
 import { processAlive, SELF } from "./writer-gate.js";
 import { procedureCaller, type SqliteWriter } from "../db/write-worker.js";
-import { url as GOVERNED_TURN_WRITES, setup as governedTurnWriteSetup } from "./governed-turn-writes.js";
+import {
+  url as GOVERNED_TURN_WRITES,
+  setup as governedTurnWriteSetup,
+} from "./governed-turn-writes.js";
 
 /** One protected path as it stood. `blocked`: an ancestor was not a real directory, named here. */
 interface ManifestEntry {
@@ -64,7 +78,13 @@ const DIRECTORY = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOL
 const at = (fd: number, name: string) => `/proc/self/fd/${fd}/${name}`;
 
 function kind(info: import("node:fs").Stats): ManifestEntry["type"] {
-  return info.isFile() ? "file" : info.isDirectory() ? "directory" : info.isSymbolicLink() ? "symlink" : "other";
+  return info.isFile()
+    ? "file"
+    : info.isDirectory()
+      ? "directory"
+      : info.isSymbolicLink()
+        ? "symlink"
+        : "other";
 }
 
 function hashFile(path: string, size: number): string {
@@ -80,7 +100,9 @@ function hashFile(path: string, size: number): string {
       hash.update(buffer.subarray(0, read));
     }
     return hash.digest("hex");
-  } finally { closeSync(fd); }
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /**
@@ -92,12 +114,14 @@ function walk(root: string, rel: string): { fds: number[] } | { stop: string; mi
   const fds = [openSync(root, DIRECTORY)];
   const parts = rel.split("/");
   for (let i = 0; i < parts.length - 1; i++) {
-    try { fds.push(openSync(at(fds.at(-1)!, parts[i]!), DIRECTORY)); }
-    catch (error) {
+    try {
+      fds.push(openSync(at(fds.at(-1)!, parts[i]!), DIRECTORY));
+    } catch (error) {
       for (const fd of fds.reverse()) closeSync(fd);
       const code = (error as NodeJS.ErrnoException).code;
       if (code === "ENOENT") return { stop: parts.slice(0, i + 1).join("/"), missing: true };
-      if (code === "ELOOP" || code === "ENOTDIR") return { stop: parts.slice(0, i + 1).join("/"), missing: false };
+      if (code === "ELOOP" || code === "ENOTDIR")
+        return { stop: parts.slice(0, i + 1).join("/"), missing: false };
       throw error;
     }
   }
@@ -106,15 +130,26 @@ function walk(root: string, rel: string): { fds: number[] } | { stop: string; mi
 
 function inspect(root: string, rel: string): ManifestEntry {
   const chain = walk(root, rel);
-  if (!("fds" in chain)) return chain.missing ? { path: rel, exists: false } : { path: rel, exists: false, blocked: chain.stop };
+  if (!("fds" in chain))
+    return chain.missing
+      ? { path: rel, exists: false }
+      : { path: rel, exists: false, blocked: chain.stop };
   try {
     const target = at(chain.fds.at(-1)!, rel.split("/").at(-1)!);
     const info = lstatSync(target, { throwIfNoEntry: false });
     if (!info) return { path: rel, exists: false };
-    const entry: ManifestEntry = { path: rel, exists: true, type: kind(info), dev: info.dev, ino: info.ino };
+    const entry: ManifestEntry = {
+      path: rel,
+      exists: true,
+      type: kind(info),
+      dev: info.dev,
+      ino: info.ino,
+    };
     if (info.isFile()) entry.hash = hashFile(target, info.size);
     return entry;
-  } finally { for (const fd of chain.fds.reverse()) closeSync(fd); }
+  } finally {
+    for (const fd of chain.fds.reverse()) closeSync(fd);
+  }
 }
 
 function envNames(root: string): string[] {
@@ -122,13 +157,26 @@ function envNames(root: string): string[] {
 }
 
 /** The manifest of a brain as it stands now. */
-export function takeManifest(brainPath: string, paths: readonly string[] = protectedPaths()): TurnManifest {
+export function takeManifest(
+  brainPath: string,
+  paths: readonly string[] = protectedPaths(),
+): TurnManifest {
   const root = realpathSync(brainPath);
-  return { protected: [...paths], entries: paths.map(path => inspect(root, path)), env: envNames(root) };
+  return {
+    protected: [...paths],
+    entries: paths.map((path) => inspect(root, path)),
+    env: envNames(root),
+  };
 }
 
 function sameIdentity(before: ManifestEntry, now: ManifestEntry): boolean {
-  return before.exists === now.exists && before.type === now.type && before.dev === now.dev && before.ino === now.ino && before.hash === now.hash;
+  return (
+    before.exists === now.exists &&
+    before.type === now.type &&
+    before.dev === now.dev &&
+    before.ino === now.ino &&
+    before.hash === now.hash
+  );
 }
 
 /**
@@ -137,7 +185,10 @@ function sameIdentity(before: ManifestEntry, now: ManifestEntry): boolean {
  * directories (an ancestor swapped for a link would redirect the protected
  * path below it). Brain-relative; ancestors before their descendants.
  */
-export function appearedSince(brainPath: string, start: TurnManifest): { appeared: string[]; changed: string[] } {
+export function appearedSince(
+  brainPath: string,
+  start: TurnManifest,
+): { appeared: string[]; changed: string[] } {
   const now = takeManifest(brainPath, start.protected);
   const appeared = new Set<string>();
   const changed: string[] = [];
@@ -150,7 +201,13 @@ export function appearedSince(brainPath: string, start: TurnManifest): { appeare
   for (const name of now.env) if (!start.env.includes(name)) appeared.add(name);
   // A quarantined ancestor takes everything below it along.
   const sorted = [...appeared].sort((a, b) => a.length - b.length);
-  return { appeared: sorted.filter((path, i) => !sorted.slice(0, i).some(parent => isWithin(parent, path, { includeRoot: false }))), changed };
+  return {
+    appeared: sorted.filter(
+      (path, i) =>
+        !sorted.slice(0, i).some((parent) => isWithin(parent, path, { includeRoot: false })),
+    ),
+    changed,
+  };
 }
 
 /**
@@ -160,13 +217,27 @@ export function appearedSince(brainPath: string, start: TurnManifest): { appeare
  * created reaches a checkpoint before that turn's end quarantines it, so
  * nothing there proves the owner put it in place.
  */
-export function appearedInView(db: Database, brainPath: string, root: string, since: number): string[] {
+export function appearedInView(
+  db: Database,
+  brainPath: string,
+  root: string,
+  since: number,
+): string[] {
   let brain: string;
-  try { brain = realpathSync(brainPath); } catch { brain = resolve(brainPath); }
-  const rows = db.query("SELECT manifest FROM governed_turn_manifests WHERE brain = ? AND (ended_at IS NULL OR ended_at >= ?)")
+  try {
+    brain = realpathSync(brainPath);
+  } catch {
+    brain = resolve(brainPath);
+  }
+  const rows = db
+    .query(
+      "SELECT manifest FROM governed_turn_manifests WHERE brain = ? AND (ended_at IS NULL OR ended_at >= ?)",
+    )
     .all(brain, since) as { manifest: string }[];
   const names = new Set<string>();
-  for (const row of rows) for (const path of appearedSince(root, JSON.parse(row.manifest) as TurnManifest).appeared) names.add(path);
+  for (const row of rows)
+    for (const path of appearedSince(root, JSON.parse(row.manifest) as TurnManifest).appeared)
+      names.add(path);
   return [...names].sort();
 }
 
@@ -177,14 +248,22 @@ function moveOut(root: string, rel: string, destination: string): void {
   try {
     const source = at(chain.fds.at(-1)!, rel.split("/").at(-1)!);
     mkdirSync(dirname(destination), { recursive: true, mode: 0o700 });
-    try { renameSync(source, destination); }
-    catch (error) {
+    try {
+      renameSync(source, destination);
+    } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
       // Another filesystem: copy without following links, then remove.
-      cpSync(source, destination, { recursive: true, verbatimSymlinks: true, errorOnExist: true, force: false });
+      cpSync(source, destination, {
+        recursive: true,
+        verbatimSymlinks: true,
+        errorOnExist: true,
+        force: false,
+      });
       rmSync(source, { recursive: true, force: true });
     }
-  } finally { for (const fd of chain.fds.reverse()) closeSync(fd); }
+  } finally {
+    for (const fd of chain.fds.reverse()) closeSync(fd);
+  }
 }
 
 /**
@@ -193,10 +272,14 @@ function moveOut(root: string, rel: string, destination: string): void {
  * operator removes the named paths; the next start reconciles again.
  */
 export function assertReconciled(results: readonly Reconciliation[]): void {
-  const failed = results.flatMap(result => result.failed.map(f => `${f.path} (turn ${result.turnId}: ${f.error})`));
+  const failed = results.flatMap((result) =>
+    result.failed.map((f) => `${f.path} (turn ${result.turnId}: ${f.error})`),
+  );
   if (failed.length) {
-    throw new Error(`A governed turn left protected paths in the brain that could not be quarantined: ${failed.join("; ")}. `
-      + "Remove them from the brain, then start again; nothing evaluates the brain until they are gone.");
+    throw new Error(
+      `A governed turn left protected paths in the brain that could not be quarantined: ${failed.join("; ")}. ` +
+        "Remove them from the brain, then start again; nothing evaluates the brain until they are gone.",
+    );
   }
 }
 
@@ -215,25 +298,47 @@ export interface GovernedManifests {
   appearedIn(root: string, since: number): string[];
 }
 
-export function createGovernedManifests(db: Database, options: { brainPath: string; quarantineDir: string; log?: Logger; now?: () => number;
-  /** Where a turn's manifest records commit: the app's write worker (#2850). Absent: on `db`, at once. */
-  writer?: SqliteWriter }): GovernedManifests {
-  const call = procedureCaller(db, { url: GOVERNED_TURN_WRITES, setup: governedTurnWriteSetup }, undefined, options.writer);
+export function createGovernedManifests(
+  db: Database,
+  options: {
+    brainPath: string;
+    quarantineDir: string;
+    log?: Logger;
+    now?: () => number;
+    /** Where a turn's manifest records commit: the app's write worker (#2850). Absent: on `db`, at once. */
+    writer?: SqliteWriter;
+  },
+): GovernedManifests {
+  const call = procedureCaller(
+    db,
+    { url: GOVERNED_TURN_WRITES, setup: governedTurnWriteSetup },
+    undefined,
+    options.writer,
+  );
   let root: string;
-  try { root = realpathSync(options.brainPath); } catch { root = resolve(options.brainPath); }
+  try {
+    root = realpathSync(options.brainPath);
+  } catch {
+    root = resolve(options.brainPath);
+  }
   const now = options.now ?? Date.now;
   const quarantine = (turnId: string, start: TurnManifest): Reconciliation => {
     const result: Reconciliation = { turnId, quarantined: [], changed: [], failed: [] };
     let found: ReturnType<typeof appearedSince>;
-    try { found = appearedSince(root, start); }
-    catch (error) {
-      result.failed.push({ path: ".", error: error instanceof Error ? error.message : String(error) });
+    try {
+      found = appearedSince(root, start);
+    } catch (error) {
+      result.failed.push({
+        path: ".",
+        error: error instanceof Error ? error.message : String(error),
+      });
       return result;
     }
     result.changed = found.changed;
     for (const path of found.appeared) {
       let to = join(options.quarantineDir, turnId, path);
-      for (let n = 1; lstatSync(to, { throwIfNoEntry: false }); n++) to = join(options.quarantineDir, turnId, `${path}.${n}`);
+      for (let n = 1; lstatSync(to, { throwIfNoEntry: false }); n++)
+        to = join(options.quarantineDir, turnId, `${path}.${n}`);
       try {
         mkdirSync(options.quarantineDir, { recursive: true, mode: 0o700 });
         moveOut(root, path, to);
@@ -245,12 +350,19 @@ export function createGovernedManifests(db: Database, options: { brainPath: stri
     if (result.quarantined.length || result.changed.length || result.failed.length) {
       options.log?.emit({
         severityText: result.failed.length ? "ERROR" : "WARN",
-        body: `governed turn ${turnId}: quarantined ${result.quarantined.length} protected path(s) that appeared during the turn`
-          + (result.changed.length ? `; ${result.changed.length} existing protected path(s) changed` : "")
-          + (result.failed.length ? `; ${result.failed.length} could not be moved` : ""),
-        attributes: { "governance.event": "quarantine", "turn.id": turnId,
-          "governance.quarantined": result.quarantined.map(q => q.path).join(","),
-          "governance.changed": result.changed.join(","), "governance.failed": result.failed.map(f => f.path).join(",") },
+        body:
+          `governed turn ${turnId}: quarantined ${result.quarantined.length} protected path(s) that appeared during the turn` +
+          (result.changed.length
+            ? `; ${result.changed.length} existing protected path(s) changed`
+            : "") +
+          (result.failed.length ? `; ${result.failed.length} could not be moved` : ""),
+        attributes: {
+          "governance.event": "quarantine",
+          "turn.id": turnId,
+          "governance.quarantined": result.quarantined.map((q) => q.path).join(","),
+          "governance.changed": result.changed.join(","),
+          "governance.failed": result.failed.map((f) => f.path).join(","),
+        },
       });
     }
     return result;
@@ -260,46 +372,85 @@ export function createGovernedManifests(db: Database, options: { brainPath: stri
     // A path that could not be moved keeps the record open: the next
     // reconciliation tries again, and until then nothing may evaluate the
     // brain (`assertReconciled`).
-    db.query("UPDATE governed_turn_manifests SET ended_at = ?, reconciliation = ? WHERE turn_id = ?")
-      .run(result.failed.length ? null : now(), JSON.stringify(result), turnId);
+    db.query(
+      "UPDATE governed_turn_manifests SET ended_at = ?, reconciliation = ? WHERE turn_id = ?",
+    ).run(result.failed.length ? null : now(), JSON.stringify(result), turnId);
     return result;
   };
   return {
     async begin(turnId, paths) {
       const manifest = takeManifest(root, paths);
-      await call("manifestBegin", turnId, root, SELF.pid, SELF.start, JSON.stringify(manifest), now());
+      await call(
+        "manifestBegin",
+        turnId,
+        root,
+        SELF.pid,
+        SELF.start,
+        JSON.stringify(manifest),
+        now(),
+      );
       return manifest;
     },
     async end(turnId) {
-      const row = db.query("SELECT manifest FROM governed_turn_manifests WHERE turn_id = ? AND brain = ? AND ended_at IS NULL")
+      const row = db
+        .query(
+          "SELECT manifest FROM governed_turn_manifests WHERE turn_id = ? AND brain = ? AND ended_at IS NULL",
+        )
         .get(turnId, root) as { manifest: string } | null;
       if (!row) throw new Error(`no open governed manifest for turn ${turnId}`);
       // Quarantine moves files here; only its record commits on the worker.
       const result = quarantine(turnId, JSON.parse(row.manifest) as TurnManifest);
-      await call("manifestClose", turnId, result.failed.length ? null : now(), JSON.stringify(result));
+      await call(
+        "manifestClose",
+        turnId,
+        result.failed.length ? null : now(),
+        JSON.stringify(result),
+      );
       return result;
     },
     reconcileAbandoned() {
-      const rows = db.query("SELECT turn_id, pid, pid_start, manifest, reconciliation FROM governed_turn_manifests WHERE brain = ? AND ended_at IS NULL ORDER BY started_at")
-        .all(root) as { turn_id: string; pid: number; pid_start: string; manifest: string; reconciliation: string | null }[];
+      const rows = db
+        .query(
+          "SELECT turn_id, pid, pid_start, manifest, reconciliation FROM governed_turn_manifests WHERE brain = ? AND ended_at IS NULL ORDER BY started_at",
+        )
+        .all(root) as {
+        turn_id: string;
+        pid: number;
+        pid_start: string;
+        manifest: string;
+        reconciliation: string | null;
+      }[];
       // A turn whose server died, and any turn that already ended with a path
       // it could not move: that turn is over whoever owns it, and is retried
       // (and refused while it fails) by every process that reconciles.
-      return rows.filter(row => row.reconciliation !== null
-          || (!(row.pid === SELF.pid && row.pid_start === SELF.start) && !processAlive(row.pid, row.pid_start)))
-        .map(row => close(row.turn_id, row.manifest));
+      return rows
+        .filter(
+          (row) =>
+            row.reconciliation !== null ||
+            (!(row.pid === SELF.pid && row.pid_start === SELF.start) &&
+              !processAlive(row.pid, row.pid_start)),
+        )
+        .map((row) => close(row.turn_id, row.manifest));
     },
     hasHistory() {
-      return db.query("SELECT 1 FROM governed_turn_manifests WHERE brain = ? LIMIT 1").get(root) !== null;
+      return (
+        db.query("SELECT 1 FROM governed_turn_manifests WHERE brain = ? LIMIT 1").get(root) !== null
+      );
     },
-    appearedIn(root, since) { return appearedInView(db, options.brainPath, root, since); },
+    appearedIn(root, since) {
+      return appearedInView(db, options.brainPath, root, since);
+    },
     appearedDuringActiveTurns() {
-      const rows = db.query("SELECT pid, pid_start, manifest FROM governed_turn_manifests WHERE brain = ? AND ended_at IS NULL")
+      const rows = db
+        .query(
+          "SELECT pid, pid_start, manifest FROM governed_turn_manifests WHERE brain = ? AND ended_at IS NULL",
+        )
         .all(root) as { pid: number; pid_start: string; manifest: string }[];
       const names = new Set<string>();
       for (const row of rows) {
         if (!processAlive(row.pid, row.pid_start)) continue;
-        for (const path of appearedSince(root, JSON.parse(row.manifest) as TurnManifest).appeared) names.add(path);
+        for (const path of appearedSince(root, JSON.parse(row.manifest) as TurnManifest).appeared)
+          names.add(path);
       }
       return [...names].sort();
     },

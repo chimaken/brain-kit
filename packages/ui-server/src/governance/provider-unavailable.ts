@@ -22,15 +22,25 @@ const MAX_COMMAND = 2000;
 
 /** The command a shell call ran, or the tool's name for any other tool. */
 function commandOf(tool: string, input: unknown): string {
-  const command = input && typeof input === "object" ? (input as { command?: unknown }).command : undefined;
+  const command =
+    input && typeof input === "object" ? (input as { command?: unknown }).command : undefined;
   const text = typeof command === "string" ? command : tool;
   return text.length > MAX_COMMAND ? text.slice(0, MAX_COMMAND) : text;
 }
 
 /** One payload per distinct notice token in `output`. */
-export function providerUnavailablePayloads(tool: string, input: unknown, output: string): GovernanceEventPayload<"provider_unavailable">[] {
+export function providerUnavailablePayloads(
+  tool: string,
+  input: unknown,
+  output: string,
+): GovernanceEventPayload<"provider_unavailable">[] {
   const found = parseProviderUnavailable(output);
   if (!found.length) return [];
   const command = commandOf(tool, input);
-  return found.map(({ provider, capability, degradedTo }) => ({ provider, capability, command, degradedTo }));
+  return found.map(({ provider, capability, degradedTo }) => ({
+    provider,
+    capability,
+    command,
+    degradedTo,
+  }));
 }

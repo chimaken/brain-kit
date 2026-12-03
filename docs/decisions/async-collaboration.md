@@ -71,7 +71,7 @@ requires one enforcement mechanism with different named memberships for voice
 and unattended work. Keep that requirement when implementing availability
 control. Existing mandatory backend conformance supports safe rejection of an
 unsupported restricted request; silently ignoring it is forbidden. The current
-optional inputs are (`enforceAllowedTools?: boolean`, `packages/ui-sdk/src/server/backend.ts:684`) and (`noGrantSurface?: boolean`, `packages/ui-sdk/src/server/backend.ts:708`). These are permission primitives,
+optional inputs are (`enforceAllowedTools?: boolean`, `packages/ui-sdk/src/server/backend.ts:976`) and (`noGrantSurface?: boolean`, `packages/ui-sdk/src/server/backend.ts:1000`). These are permission primitives,
 not a claim of filesystem or network containment.
 
 The ordinary Claude assembly loads project settings and appends bridge tools
@@ -306,7 +306,7 @@ costs or a provider-enforced spend ceiling.
 Narrower per-request relay accounting is not selected for v1. The current
 observer reports method, path, outcome and status, with no trusted token or
 cost bound (`InferenceRelayEvent`,
-`packages/ui-sdk/src/server/inference-relay.ts:55-63`). Completed-response
+`packages/ui-sdk/src/server/inference-relay.ts:77-84`). Completed-response
 snapshots cannot bound a pre-header continuation's input, output, cache usage
 or hidden requests. A smaller fraction, historical average, guessed zero or
 clipping below known spend would invent evidence. Revisit narrower accounting

@@ -15455,7 +15455,7 @@ signatures (every public export and the types it is made of)
     export type TranscriptDiagnostic = {
         sessionId: string;
         status: "missing";
-    } | {
+    } | ({
         sessionId: string;
         sourceVersion: string;
         prefixBytes: number;
@@ -15468,7 +15468,7 @@ signatures (every public export and the types it is made of)
         status: "quarantined";
         complete: false;
         failure: TranscriptFailure;
-    });
+    }));
   TranscriptFailure (packages/ui-sdk/src/server/transcript-store.ts)
     export interface TranscriptFailure {
         line: number;

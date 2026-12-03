@@ -25,7 +25,7 @@ public design or its fixtures. Fictional examples use the Odysseus world.
 - Taint recording retains every independently observed signal and reads a
   durable revisioned aggregate, including pending/failure and explicit unknown
   coverage (`safetyProjection`,
-  `packages/ui-server/src/governance/safety-store.ts:429-434`). Legacy rows prove
+  `packages/ui-server/src/governance/safety-store.ts:1649-1658`). Legacy rows prove
   their own event, never a complete history. Owner review transport and its
   mutation capability remain disabled by this foundation.
 - Tool ingestion collects input and output signals independently (`inputTaintSignals`,
@@ -45,28 +45,28 @@ public design or its fixtures. Fictional examples use the Odysseus world.
   tool definition or any previously delivered provider history.
 - The turn proxy records each admitted non-provider connection and terminal
   exposure observation (`prepareTurnEgress`,
-  `packages/ui-server/src/brain/turn-egress.ts:94-389`). Relay admissions join
+  `packages/ui-server/src/brain/turn-egress.ts:220-725`). Relay admissions join
 
   this proxy's submitted terminal observations and its own announced session
   binding before reading fresh safety (`settleTurnSessionBinding`,
   `packages/ui-server/src/ws/bridge-session-binding.ts:15-32`), without excluding
   independent pending input. A raw CONNECT reveals
   only an authority and opaque bytes, not a repository path or inner protocol
-  (`startEgressProxy`, `packages/ui-sdk/src/server/egress-proxy.ts:264-608`).
+  (`startEgressProxy`, `packages/ui-sdk/src/server/egress-proxy.ts:734-1394`).
 - Outward decisions read session taint at admission (`prepareOutwardPlan`,
-  `packages/ui-sdk/src/server/outward-policy.ts:47-94`). Existing historical
+  `packages/ui-sdk/src/server/outward-policy.ts:89-200`). Existing historical
   steering attribution must remain attribution at the time of a write.
 - Governance policy is protected Markdown, validated by a strict schema
   (`GovernancePolicySchema`, `packages/common/src/governance-policy.ts:132-161`).
   The privileged proposal writer already provides exact-base review,
   descriptor-bound publication, authority rechecks and crash receipts
-  (`createPolicyProposals`, `packages/ui-server/src/brain/policy-proposal.ts:101-254`).
+  (`createPolicyProposals`, `packages/ui-server/src/brain/policy-proposal.ts:164-442`).
 - Private reference access already matches canonical repository prefixes and
   live principal grants; that is access authority, not content trust
   ([reference-source grants](../decisions/reference-source-grants.md)). Its
   fixed Git transport separates network acquisition from credential-free,
   network-free checkout (`createReferenceTransport`,
-  `packages/ui-server/src/brain/reference-transport.ts:122-265`).
+  `packages/ui-server/src/brain/reference-transport.ts:220-601`).
 - The Security and Devices & agents surfaces already exist; policy facts are
   currently read-only (`AgentPolicyGroup`,
   `packages/ui-react/src/components/settings/agent-policy-group.tsx:8-51`).

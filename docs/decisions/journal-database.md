@@ -28,7 +28,7 @@ that no pre-charge covers. The evidence is on the issue.
   `DB_PATH` names one journal.
   Every page in it is the journal's, so the measurement is the file's page
   count and the journal's own WAL, read without walking
-  (`function measure(`, `packages/ui-server/src/brain/journal-accounting.ts:78-92`).
+  (`function measure(`, `packages/ui-server/src/brain/journal-accounting.ts:138-179`).
   Other components' pages and WAL frames are no longer the journal's charge.
 - **The tables move on start.** Migrations up to `063` create journal tables
   in the UI database. Before any later migration, and again after the last,
@@ -66,7 +66,7 @@ that no pre-charge covers. The evidence is on the issue.
   event when the UI file's commit does not survive, is repaired on each start:
   any missing event is rebuilt from its journal row, under the same dedupe
   key, timestamped with the turn's end
-  (`export function replaySteeringEvents`, `packages/ui-server/src/brain/journal-governance.ts:19-43`).
+  (`export function replaySteeringEvents`, `packages/ui-server/src/brain/journal-governance.ts:31-71`).
 - **The operational backup stays whole.** `brain-ui-inbox export` folds the
   journal file's tables back into the UI database image, where releases
   before the split kept them, and refuses the journal file as a destination.
@@ -84,7 +84,7 @@ that no pre-charge covers. The evidence is on the issue.
   could not trace describe the brain's configuration, not a turn, so the journal
   keeps each distinct set once in `turn_journal_configuration_sets`, keyed by
   the SHA-256 of its sorted path list
-  (`export function configurationSet`, `packages/ui-server/src/brain/journal-configuration-sets.ts:11-15`),
+  (`export function configurationSet`, `packages/ui-server/src/brain/journal-configuration-sets.ts:14-17`),
   and a turn row references it. Triggers release a set when its last turn stops
   referencing it, whichever path deletes or re-points the turn. Each turn still
   takes its own inventory, since configuration can change within a turn; only
@@ -93,11 +93,11 @@ that no pre-charge covers. The evidence is on the issue.
   capture took an inventory at all, which it does only for an observation that
   saw a change. Per-turn arrays from earlier releases move into sets at open, a
   bounded batch per accounted commit, because SQLite cannot hash
-  (`migrateConfigurationSets(limit`, `packages/ui-server/src/brain/journal-store.ts:254-262`);
+  (`migrateConfigurationSets(limit`, `packages/ui-server/src/brain/journal-store.ts:381-396`);
   readers understand the arrays until then, and an empty legacy array stays
   "no set recorded". The brain's current set is the one the most recent complete,
   inventoried turn recorded
-  (`configurationCoverage(): ConfigurationCoverageRead`, `packages/ui-server/src/brain/turn-journal.ts:848-854`).
+  (`configurationCoverage(): ConfigurationCoverageRead`, `packages/ui-server/src/brain/turn-journal.ts:2857-2872`).
   The sets table is an ordinary rowid table, as every journal table is: the
   operational backup copies and compares journal rows in rowid order.
 

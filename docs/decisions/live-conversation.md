@@ -54,7 +54,7 @@ This is source/serialization proof, not model obedience or listening proof.
 
 Eleven Realtime v1 Max was evaluated, from documentation only, as a third
 engine behind the existing provider seam (`LiveConversationProvider`,
-`packages/ui-sdk/src/server/conversation.ts:234-239`). The maintainer closed
+`packages/ui-sdk/src/server/conversation.ts:325-328`). The maintainer closed
 #3100 on 2026-11-04 without running the prepared live probe. **No production
 adapter is approved.** The outcome is unresolved, not unsuitable: no live
 session showed a failure.
@@ -148,7 +148,7 @@ tool admission and execution, permissions, cancellation, terminal state and
 resynchronization. Engine task requests are advisory until mapped to committed
 user input. No native search, code-execution or alternate permission loop is
 enabled. Both adapters can delegate through the existing `AgentBackend`
-(`export interface AgentBackend`, `packages/ui-sdk/src/server/backend.ts:826-882`);
+(`export interface AgentBackend`, `packages/ui-sdk/src/server/backend.ts:1129-1189`);
 the host serializes work in a session and uses capability-checked follow-ups.
 
 The [voice-permission decision](voice-permission.md) binds this interface.

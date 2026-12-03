@@ -129,7 +129,7 @@ path through the brain server under these rulings: recognition of playback via
 a live track remains a browser path, and on-device recognition is outside the
 baseline. Thus Deepgram is the only built-in saved-audio implementation;
 external providers may omit the optional method on the existing seam
-(`transcribeRecording?`, `packages/ui-sdk/src/server/speech.ts:40-45`).
+(`transcribeRecording?`, `packages/ui-sdk/src/server/speech.ts:44-49`).
 The server derives the advertised capability from that method, rather than
 trusting a flag disconnected from its executor
 (`speechCapabilities`, `packages/ui-server/src/voice/speech-providers.ts:153-155`).

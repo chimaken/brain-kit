@@ -28,7 +28,10 @@ export interface VersionProbeResult {
 }
 
 /** Run only a version command, with settlement independent of exit, pipe EOF and the killer. */
-export async function probeVersionCommand(argv: readonly string[], options: VersionProbeOptions): Promise<VersionProbeResult> {
+export async function probeVersionCommand(
+  argv: readonly string[],
+  options: VersionProbeOptions,
+): Promise<VersionProbeResult> {
   options.signal?.throwIfAborted();
   const proc = Bun.spawn(wrapCommand(argv, options.exec.wrapper), {
     cwd: options.cwd,
@@ -70,12 +73,16 @@ export async function probeVersionCommand(argv: readonly string[], options: Vers
   });
   const complete = Promise.all([...reads, exit]).then(
     (): Outcome => ({ timedOut: false }),
-    (error: unknown): Outcome => ({ timedOut: false, error })
+    (error: unknown): Outcome => ({ timedOut: false, error }),
   );
   let onAbort: (() => void) | undefined;
-  const aborted = new Promise<Outcome>(resolve => {
+  const aborted = new Promise<Outcome>((resolve) => {
     if (!options.signal) return;
-    onAbort = () => resolve({ timedOut: false, error: options.signal!.reason || new Error("Version probe aborted") });
+    onAbort = () =>
+      resolve({
+        timedOut: false,
+        error: options.signal!.reason || new Error("Version probe aborted"),
+      });
     options.signal.addEventListener("abort", onAbort, { once: true });
     if (options.signal.aborted) onAbort();
   });
@@ -89,7 +96,7 @@ export async function probeVersionCommand(argv: readonly string[], options: Vers
     let cleanupTimer: ReturnType<typeof setTimeout> | undefined;
     const signalled = new Promise<void>((resolve) => {
       try {
-        killWrapped(proc, options.exec, "SIGKILL", message => cleanupWarnings.push(message), {
+        killWrapped(proc, options.exec, "SIGKILL", (message) => cleanupWarnings.push(message), {
           helperTimeoutMs: HELPER_TIMEOUT_MS,
           onComplete: resolve,
         });
@@ -99,23 +106,34 @@ export async function probeVersionCommand(argv: readonly string[], options: Vers
       }
     });
     await Promise.race([
-      Promise.all([signalled, ...reads.map(read => read.catch(() => {})), exit.catch(() => {})]),
-      new Promise<void>(resolve => { cleanupTimer = setTimeout(resolve, CLEANUP_MS); }),
+      Promise.all([signalled, ...reads.map((read) => read.catch(() => {})), exit.catch(() => {})]),
+      new Promise<void>((resolve) => {
+        cleanupTimer = setTimeout(resolve, CLEANUP_MS);
+      }),
     ]);
     clearTimeout(cleanupTimer);
     if (!exited || !eof.every(Boolean)) {
-      cleanupWarnings.push("Probe cleanup unconfirmed after 250 ms; a process or inherited output pipe may still be running. Giving up waiting.");
+      cleanupWarnings.push(
+        "Probe cleanup unconfirmed after 250 ms; a process or inherited output pipe may still be running. Giving up waiting.",
+      );
     }
   }
   // Cancelling reads closes this probe's pipe handles even when a descendant
   // retains its ends. Never await cancellation or an unkillable child's exit.
   cancelled = true;
   for (const reader of readers) {
-    try { void reader.cancel().catch(() => {}); } catch { /* Already released after EOF. */ }
+    try {
+      void reader.cancel().catch(() => {});
+    } catch {
+      /* Already released after EOF. */
+    }
   }
   proc.unref();
   if (outcome.error) {
-    if (cleanupWarnings.length) throw new Error(`${String(outcome.error)}; ${cleanupWarnings.join("; ")}`, { cause: outcome.error });
+    if (cleanupWarnings.length)
+      throw new Error(`${String(outcome.error)}; ${cleanupWarnings.join("; ")}`, {
+        cause: outcome.error,
+      });
     throw outcome.error;
   }
   return {

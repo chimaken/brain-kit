@@ -13,11 +13,7 @@ const AGENT_AND_BRAIN_CLI = Object.freeze([
   "agent",
   "brainCli",
 ]) as readonly SubprocessEnvAudience[];
-const ALL = Object.freeze([
-  "cron",
-  "agent",
-  "brainCli",
-]) as readonly SubprocessEnvAudience[];
+const ALL = Object.freeze(["cron", "agent", "brainCli"]) as readonly SubprocessEnvAudience[];
 
 const SUBPROCESS_ENV_EXTRA_NAME = "BRAIN_UI_SUBPROCESS_ENV_EXTRA";
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -32,7 +28,12 @@ const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
  *
  * @internal First-party implementation; no compatibility guarantee.
  */
-export const HOST_ONLY_SECRET_ENV: readonly string[] = Object.freeze(["APIFY_TOKEN", "BRAIN_APIFY_LEDGER", "BRAIN_UI_GITHUB_TOOLS_TOKEN", "BRAIN_UI_MODULE_GITHUB_TOKEN"]);
+export const HOST_ONLY_SECRET_ENV: readonly string[] = Object.freeze([
+  "APIFY_TOKEN",
+  "BRAIN_APIFY_LEDGER",
+  "BRAIN_UI_GITHUB_TOOLS_TOKEN",
+  "BRAIN_UI_MODULE_GITHUB_TOKEN",
+]);
 const admissible = (name: string) =>
   ENV_NAME.test(name) && name !== SUBPROCESS_ENV_EXTRA_NAME && !HOST_ONLY_SECRET_ENV.includes(name);
 
@@ -202,7 +203,7 @@ export function parseSubprocessEnvExtra(value: string | undefined): string[] {
 export function filterSubprocessEnv(
   env: Readonly<Record<string, string | undefined>>,
   audience: SubprocessEnvAudience,
-  extraNames: readonly string[] = []
+  extraNames: readonly string[] = [],
 ): Record<string, string | undefined> {
   const extras = new Set(extraNames.filter(admissible));
   return Object.fromEntries(
@@ -211,7 +212,7 @@ export function filterSubprocessEnv(
       if (extras.has(name)) return true;
       if (!Object.prototype.hasOwnProperty.call(SUBPROCESS_ENV, name)) return false;
       return SUBPROCESS_ENV[name as keyof typeof SUBPROCESS_ENV].includes(audience);
-    })
+    }),
   );
 }
 
@@ -220,8 +221,15 @@ export function filterSubprocessEnv(
  * the host relays drops them (#1665).
  */
 export const AGENT_INFERENCE_CREDENTIAL_ENV: readonly string[] = Object.freeze(
-  Object.entries(SUBPROCESS_ENV).filter(([name, audience]) => audience.length === 1 && audience[0] === "agent"
-    && /(?:_API_KEY|_AUTH_TOKEN|_OAUTH_TOKEN)$/.test(name)).map(([name]) => name));
+  Object.entries(SUBPROCESS_ENV)
+    .filter(
+      ([name, audience]) =>
+        audience.length === 1 &&
+        audience[0] === "agent" &&
+        /(?:_API_KEY|_AUTH_TOKEN|_OAUTH_TOKEN)$/.test(name),
+    )
+    .map(([name]) => name),
+);
 /**
  * Every provider credential an agent subprocess could be handed: the agent
  * runtimes' inference keys and the keys the `brain` CLI's own providers read.
@@ -230,18 +238,28 @@ export const AGENT_INFERENCE_CREDENTIAL_ENV: readonly string[] = Object.freeze(
  * the CLI's providers come back through metered relays (#1673).
  */
 export const WORKER_PROVIDER_CREDENTIAL_ENV: readonly string[] = Object.freeze(
-  Object.entries(SUBPROCESS_ENV).filter(([name, audience]) => audience.includes("agent")
-    && /(?:_API_KEY|_AUTH_TOKEN|_OAUTH_TOKEN)$/.test(name)).map(([name]) => name));
+  Object.entries(SUBPROCESS_ENV)
+    .filter(
+      ([name, audience]) =>
+        audience.includes("agent") && /(?:_API_KEY|_AUTH_TOKEN|_OAUTH_TOKEN)$/.test(name),
+    )
+    .map(([name]) => name),
+);
 /**
  * The provider credentials a governed or strict turn worker launched with
  * `env` keeps (`keep`, as the backend declares them) and withholds (every
  * other set one). Empty values count as unset. The launcher applies this
  * plan, and the agent's note states it, from the same call.
  */
-export function workerProviderCredentials(env: Readonly<Record<string, string | undefined>>,
-  keep: readonly string[]): { kept: string[]; withheld: string[] } {
-  const set = WORKER_PROVIDER_CREDENTIAL_ENV.filter(name => Boolean(env[name])).sort();
-  return { kept: set.filter(name => keep.includes(name)), withheld: set.filter(name => !keep.includes(name)) };
+export function workerProviderCredentials(
+  env: Readonly<Record<string, string | undefined>>,
+  keep: readonly string[],
+): { kept: string[]; withheld: string[] } {
+  const set = WORKER_PROVIDER_CREDENTIAL_ENV.filter((name) => Boolean(env[name])).sort();
+  return {
+    kept: set.filter((name) => keep.includes(name)),
+    withheld: set.filter((name) => !keep.includes(name)),
+  };
 }
 /** Host Git credentials belong to fixed transports/installers, never repository-evaluating workers. */
 export const HOST_GIT_CREDENTIAL_ENV: readonly string[] = Object.freeze([

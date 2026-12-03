@@ -1,9 +1,10 @@
-import type {
-  BackendBridge,
-  PermissionDecision,
-  PermissionRequest,
-} from "./backend.js";
-import { sameAuthority, sameSafetyAdmission, safetySnapshotRefusal, STALE_SAFETY_ADMISSION } from "./admission-safety.js";
+import type { BackendBridge, PermissionDecision, PermissionRequest } from "./backend.js";
+import {
+  sameAuthority,
+  sameSafetyAdmission,
+  safetySnapshotRefusal,
+  STALE_SAFETY_ADMISSION,
+} from "./admission-safety.js";
 import {
   ARCHIVING_UPDATE_REASON,
   archivesDocument,
@@ -61,10 +62,9 @@ export interface ToolPermissionApproval {
  * @experimental
  */
 export function decideToolPermission(
-  options: ToolPermissionDecisionInput
+  options: ToolPermissionDecisionInput,
 ): ToolPermissionApproval | null {
-  const { toolName, shellToolName, updateToolName, input, allowedTools, confirmPatterns } =
-    options;
+  const { toolName, shellToolName, updateToolName, input, allowedTools, confirmPatterns } = options;
   if (!allowedTools.has(toolName)) {
     return {
       kind: "tool",
@@ -92,8 +92,10 @@ export function decideToolPermission(
 }
 
 /** @experimental */
-export interface EditedApprovalCheckInput
-  extends Omit<ToolPermissionDecisionInput, "input" | "allowedTools"> {
+export interface EditedApprovalCheckInput extends Omit<
+  ToolPermissionDecisionInput,
+  "input" | "allowedTools"
+> {
   /** The input the card showed. */
   originalInput: unknown;
   /** The input the approval came back with (`PermissionDecision.updatedInput`). */
@@ -204,7 +206,7 @@ export interface CreateToolPermissionRequestInput {
  * @experimental
  */
 export function createToolPermissionRequest(
-  options: CreateToolPermissionRequestInput
+  options: CreateToolPermissionRequestInput,
 ): PermissionRequest {
   return {
     toolUseId: options.toolUseId,
@@ -253,9 +255,15 @@ function noGrantSurfaceMessage(request: PermissionRequest): string {
  * @experimental
  */
 export function requestToolPermission(
-  bridge: Pick<BackendBridge, "requestPermission" | "activity" | "checkpointPermission" | "admissionSafety"> | null | undefined,
+  bridge:
+    | Pick<
+        BackendBridge,
+        "requestPermission" | "activity" | "checkpointPermission" | "admissionSafety"
+      >
+    | null
+    | undefined,
   request: PermissionRequest,
-  options: RequestToolPermissionOptions = {}
+  options: RequestToolPermissionOptions = {},
 ): Promise<PermissionDecision> {
   if (options.noGrantSurface) {
     // Durable escalation must precede the shortcut. Failure propagates to the
@@ -292,19 +300,27 @@ export function requestToolPermission(
   return requestGuardedPermission(bridge, request);
 }
 
-async function requestGuardedPermission(bridge: Pick<BackendBridge, "requestPermission" | "admissionSafety">,
-  request: PermissionRequest): Promise<PermissionDecision> {
+async function requestGuardedPermission(
+  bridge: Pick<BackendBridge, "requestPermission" | "admissionSafety">,
+  request: PermissionRequest,
+): Promise<PermissionDecision> {
   let guarded = request;
   const networkCard = request.toolName === "Network" ? request.networkCard : undefined;
   try {
     if (bridge.admissionSafety) {
       const before = bridge.admissionSafety.read();
       if (!networkCard) {
-        for (const pending of bridge.admissionSafety.pendingRecording?.(before, undefined) ?? []) await pending;
+        for (const pending of bridge.admissionSafety.pendingRecording?.(before, undefined) ?? [])
+          await pending;
       }
-      const snapshot = before.recordingAvailable || networkCard ? before : bridge.admissionSafety.read();
+      const snapshot =
+        before.recordingAvailable || networkCard ? before : bridge.admissionSafety.read();
       if (networkCard) {
-        if ((!snapshot.recordingAvailable && (!snapshot.recordingPending || snapshot.operationRecordingAvailable === false)) || !sameAuthority(snapshot, before)) {
+        if (
+          (!snapshot.recordingAvailable &&
+            (!snapshot.recordingPending || snapshot.operationRecordingAvailable === false)) ||
+          !sameAuthority(snapshot, before)
+        ) {
           return Promise.resolve({ behavior: "deny", message: STALE_SAFETY_ADMISSION });
         }
       } else if (safetySnapshotRefusal(snapshot, before)) {
@@ -312,7 +328,9 @@ async function requestGuardedPermission(bridge: Pick<BackendBridge, "requestPerm
       }
       guarded = { ...request, admissionSnapshot: snapshot };
     }
-  } catch { return Promise.resolve({ behavior: "deny", message: STALE_SAFETY_ADMISSION }); }
+  } catch {
+    return Promise.resolve({ behavior: "deny", message: STALE_SAFETY_ADMISSION });
+  }
   let latestNetwork = request.network;
   if (networkCard) {
     const origEval = networkCard.evaluateChange.bind(networkCard);
@@ -337,16 +355,25 @@ async function requestGuardedPermission(bridge: Pick<BackendBridge, "requestPerm
         // Network taint cards own their card-revision & class-set fence (#4966);
         // only authority or non-pending / failed-operation recording loss fails closed here.
         const current = bridge.admissionSafety.read();
-        if ((!current.recordingAvailable && (!current.recordingPending || current.operationRecordingAvailable === false)) || !sameAuthority(current, guarded.admissionSnapshot)) {
+        if (
+          (!current.recordingAvailable &&
+            (!current.recordingPending || current.operationRecordingAvailable === false)) ||
+          !sameAuthority(current, guarded.admissionSnapshot)
+        ) {
           return { behavior: "deny", message: STALE_SAFETY_ADMISSION };
         }
       } else {
         const current = bridge.admissionSafety.read();
-        if (safetySnapshotRefusal(current) || !sameSafetyAdmission(guarded.admissionSnapshot, current))
+        if (
+          safetySnapshotRefusal(current) ||
+          !sameSafetyAdmission(guarded.admissionSnapshot, current)
+        )
           return { behavior: "deny", message: STALE_SAFETY_ADMISSION };
       }
     }
-  } catch { return { behavior: "deny", message: STALE_SAFETY_ADMISSION }; }
+  } catch {
+    return { behavior: "deny", message: STALE_SAFETY_ADMISSION };
+  }
   return snapshotEdit(request, decision, latestNetwork);
 }
 
@@ -363,7 +390,7 @@ async function requestGuardedPermission(bridge: Pick<BackendBridge, "requestPerm
 function snapshotEdit(
   request: PermissionRequest,
   decision: PermissionDecision,
-  currentNetwork: PermissionRequest["network"] = request.network
+  currentNetwork: PermissionRequest["network"] = request.network,
 ): PermissionDecision {
   // Every field is read once and the decision rebuilt, never passed on: an
   // accessor on the decision itself could otherwise answer the check with
@@ -378,10 +405,10 @@ function snapshotEdit(
   if (rawScope !== undefined) {
     const advertised = currentNetwork?.scopes;
     const allowedScope =
-      (rawScope === "once" || rawScope === "origin" || rawScope === "session")
-      && advertised !== undefined
-      && advertised.includes(rawScope)
-      && !(currentNetwork?.managedReference && rawScope !== "once");
+      (rawScope === "once" || rawScope === "origin" || rawScope === "session") &&
+      advertised !== undefined &&
+      advertised.includes(rawScope) &&
+      !(currentNetwork?.managedReference && rawScope !== "once");
     if (!allowedScope) {
       return {
         behavior: "deny",
@@ -390,7 +417,8 @@ function snapshotEdit(
     }
     networkScope = rawScope;
   }
-  const grantedByGrant = (decision as { grantedByGrant?: unknown }).grantedByGrant === true ? true : undefined;
+  const grantedByGrant =
+    (decision as { grantedByGrant?: unknown }).grantedByGrant === true ? true : undefined;
   const extra = {
     ...(networkScope ? { networkScope } : {}),
     ...(grantedByGrant ? { grantedByGrant } : {}),

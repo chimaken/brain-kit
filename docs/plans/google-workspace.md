@@ -92,7 +92,7 @@ grants authority nor guarantees every effect can be undone).
   deferral was measured to cost more than it saves.
 - **Session-safety coverage** ([session-safety-reviews.md](../decisions/session-safety-reviews.md)):
   coverage is per-epoch detector acknowledgement, and every safety occurrence
-  without a verdict restricts (`const aggregate=one`, `packages/ui-server/src/governance/safety-store.ts:477-484`).
+  without a verdict restricts (`const aggregate = one`, `packages/ui-server/src/governance/safety-store.ts:1833-1855`).
   So a structured read records no occurrence: the collector's obligation for
   the call is discharged with nothing to record, as for any result with nothing
   to record. A content read records `google_result` taint (§6).
@@ -409,7 +409,7 @@ in common; the host supplies what only it knows.
 13. **Provenance, then return.** A `content` result records `google_result`
     taint through the host's `untrusted` callback before it returns, as the
     GitHub read tools do (`const githubTools = createGithubToolsHost`, `packages/ui-server/src/app.ts:831-838`):
-    a new member of the `taint` source enum (`taint: kind(1`, `packages/ui-server/src/governance/events.ts:225-235`),
+    a new member of the `taint` source enum (`taint: kind(`, `packages/ui-server/src/governance/events.ts:404-429`),
     with the read tools listed in the ingestion detector manifest
     (`hostRemotePages`, `packages/ui-server/src/activity/ingestion-taint.ts:138`).
     A failure to record it withholds the result. A `structured` result records
@@ -746,7 +746,7 @@ users, which suits a personal instance. A Google Workspace owner can use an
   with a status reason; it never fails the boot.
 - `BRAIN_UI_GOOGLE_KEYRING_PASSWORD`: host-only. It, the home and
   `BRAIN_GOOGLE_LEDGER` join the host-only list
-  (`HOST_ONLY_SECRET_ENV`, `packages/ui-sdk/src/server/subprocess-env.ts:35`), so
+  (`HOST_ONLY_SECRET_ENV`, `packages/ui-sdk/src/server/subprocess-env.ts:31-35`), so
   no audience or operator extra can admit them.
 - `BRAIN_UI_GOG_PATH`: the pinned binary, which no worker can write.
 - Every `GOG_*` name is stripped from every subprocess audience, so a `GOG_*`
@@ -758,7 +758,7 @@ users, which suits a personal instance. A Google Workspace owner can use an
   PID namespace and `/proc`).
 - A worker's own `gog` finds no home and no keyring. Its connection to
   `gmail.googleapis.com` is already outward and waits on a Network card
-  (`MAIL_SUBMISSION_HOSTS`, `packages/ui-server/src/brain/turn-egress.ts:24-26`),
+  (`MAIL_SUBMISSION_HOSTS`, `packages/ui-server/src/brain/turn-egress.ts:77-92`),
   and reaches Google unauthenticated if allowed. A worker's `brain google` finds
   no credential and answers `unavailable`.
 

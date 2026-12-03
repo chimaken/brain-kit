@@ -149,9 +149,9 @@ parallel default, with concurrency 1.
 - **Journal.** No backend proves where `brain_read` ran: Pi's
   (`provenToolExecution`, `packages/ui-backend-pi/src/worker-session.ts:29-37`)
   proves only `read_file`, `write_file` and `edit_file`. So
-  (`toolObservation`, `packages/ui-server/src/brain/tool-observation.ts:37-42`)
+  (`toolObservation`, `packages/ui-server/src/brain/tool-observation.ts:61-69`)
   calls it `unproven`, and
-  (`toolEnded`, `packages/ui-server/src/brain/turn-journal.ts:605-612`)
+  (`toolEnded`, `packages/ui-server/src/brain/turn-journal.ts:2205-2219`)
   observes every result and marks the turn lasting. Four reads made four
   observations, sequential or parallel. One batch call made one. That is a
   real host-side saving, small in time (8.3 ms against 1.4 ms on the fixture).
@@ -223,7 +223,7 @@ decision. #3642 should check it again before adding more description text.
 Every size below is counted in **UTF-16 code units of the serialized JSON
 result**: `JSON.stringify(result).length`. That includes field names,
 metadata, quoting and escaping. It is the unit
-(`brainReadBaseResult`, `packages/ui-sdk/src/server/brain-read-base.ts:58-100`)
+(`brainReadBaseResult`, `packages/ui-sdk/src/server/brain-read-base.ts:84-147`)
 already budgets in. It is also the unit the Claude Agent SDK's 50,000-char
 persistence threshold and its `length / 4` MCP token estimate count. UTF-8
 bytes can reach three times that count and are reported only as measurements.

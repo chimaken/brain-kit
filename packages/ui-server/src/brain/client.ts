@@ -1,11 +1,21 @@
 import { existsSync, lstatSync } from "fs";
 import { Database } from "bun:sqlite";
 import { MIN_BRAIN_SCHEMA_VERSION } from "../db/brain-db.js";
-import { allowedCode, IndexUnreadableError, runFacts, type IndexReadCheck } from "./index-failure.js";
+import {
+  allowedCode,
+  IndexUnreadableError,
+  runFacts,
+  type IndexReadCheck,
+} from "./index-failure.js";
 import { isAbsolute, join } from "path";
 import type { Logger } from "@opentelemetry/api-logs";
 import { ambientExecConfig, subprocessEnv } from "../config/env.js";
-import { MaintenanceTempBusyError, privateStateRefusalOf, VERSION_PROBE_TIMEOUT_MS, type WorkerPrivateStateError } from "@schlessera/brain-ui-sdk/internal";
+import {
+  MaintenanceTempBusyError,
+  privateStateRefusalOf,
+  VERSION_PROBE_TIMEOUT_MS,
+  type WorkerPrivateStateError,
+} from "@schlessera/brain-ui-sdk/internal";
 import {
   probeVersionCommand,
   assertVersionRequirements,
@@ -31,15 +41,35 @@ import { brainCommandClass, createHostBoundary, type HostBoundary } from "./host
  * an agent that failed after its runtime reported itself keeps that report.
  */
 export class BrainMaintenanceUnavailable extends Error {
-  constructor(message: string, readonly reason: "core_upgrade_or_probe_required" | "owner_admission_refused" = "owner_admission_refused") { super(message); }
+  constructor(
+    message: string,
+    readonly reason:
+      | "core_upgrade_or_probe_required"
+      | "owner_admission_refused" = "owner_admission_refused",
+  ) {
+    super(message);
+  }
 }
 export class BrainMaintenanceError extends Error {
-  constructor(message: string, readonly stdout: string, readonly exitCode: number) { super(message); }
+  constructor(
+    message: string,
+    readonly stdout: string,
+    readonly exitCode: number,
+  ) {
+    super(message);
+  }
 }
-export interface MaintenanceRequest { signal?: AbortSignal; assertAuthorized?: () => void; bounded?: boolean }
+export interface MaintenanceRequest {
+  signal?: AbortSignal;
+  assertAuthorized?: () => void;
+  bounded?: boolean;
+}
 export const STORAGE_PACK_CLI_VERSION = "0.44.0";
 export class BrainSyncError extends Error {
-  constructor(message: string, readonly result?: BrainSyncOutput) {
+  constructor(
+    message: string,
+    readonly result?: BrainSyncOutput,
+  ) {
     super(message);
     this.name = "BrainSyncError";
   }
@@ -56,11 +86,25 @@ export interface BrainClient {
   /** argv prefix for invoking the brain CLI inside the repo. */
   cliCommand(): string[];
   /** Additive settings support; older injected clients may omit it. Its signal cancels only before execution admission. */
-  modules?(opts?: { signal?: AbortSignal }): Promise<{ enabled: ConfiguredModule[]; available: unknown[] }>;
-  moduleSettings?(name: string, operation: "get" | "save" | "validate" | "preview" | "migrate" | "enable" | "disable" | "action", options?: { values?: Record<string, unknown>; revision?: string; action?: string }): Promise<unknown>;
+  modules?(opts?: {
+    signal?: AbortSignal;
+  }): Promise<{ enabled: ConfiguredModule[]; available: unknown[] }>;
+  moduleSettings?(
+    name: string,
+    operation:
+      | "get"
+      | "save"
+      | "validate"
+      | "preview"
+      | "migrate"
+      | "enable"
+      | "disable"
+      | "action",
+    options?: { values?: Record<string, unknown>; revision?: string; action?: string },
+  ): Promise<unknown>;
   search(
     query: string,
-    opts?: { type?: string; tag?: string; limit?: number; mode?: string; signal?: AbortSignal }
+    opts?: { type?: string; tag?: string; limit?: number; mode?: string; signal?: AbortSignal },
   ): Promise<BrainSearchResponse>;
   briefing(): Promise<string>;
   stats(): Promise<BrainStats>;
@@ -77,9 +121,12 @@ export interface BrainClient {
   sync(): Promise<BrainSyncResult>;
   add(
     content: string,
-    opts?: { type?: string; title?: string; tags?: string[] }
+    opts?: { type?: string; title?: string; tags?: string[] },
   ): Promise<BrainAddResult>;
-  index(opts?: { force?: boolean; lock?: import("@schlessera/brain-ui-sdk/server").KeyedLock }): Promise<void>;
+  index(opts?: {
+    force?: boolean;
+    lock?: import("@schlessera/brain-ui-sdk/server").KeyedLock;
+  }): Promise<void>;
   validate(): Promise<string>;
   /** Run `brain skills sync` — re-materialize every agent's skill links. */
   skillsSync(): Promise<string>;
@@ -98,7 +145,10 @@ const requeued = new WeakSet<object>();
  * failing (#3461). `close()` beginning ends the wait. A requested index
  * passes unmarked options and still reports busy at once.
  */
-export function requeueWhenBusy<T extends IndexOptions>(opts: T): T { requeued.add(opts); return opts; }
+export function requeueWhenBusy<T extends IndexOptions>(opts: T): T {
+  requeued.add(opts);
+  return opts;
+}
 
 interface ExecResult {
   stdout: string;
@@ -109,11 +159,23 @@ interface ExecResult {
 export { IndexUnreadableError, type IndexReadCheck } from "./index-failure.js";
 
 /** Every numeric field of the documented `brain index --json` success envelope (integration-contract/cli.md). */
-const ENVELOPE_COUNTERS = ["total", "added", "updated", "deleted", "unchanged", "chunks", "embeddings", "assets", "graphMs", "graphNodes"] as const;
+const ENVELOPE_COUNTERS = [
+  "total",
+  "added",
+  "updated",
+  "deleted",
+  "unchanged",
+  "chunks",
+  "embeddings",
+  "assets",
+  "graphMs",
+  "graphNodes",
+] as const;
 
 /** How long a published index may stay locked (WAL recovery by another reader) before the probe stops waiting. */
 const INDEX_BUSY_WAIT_MS = 1000;
-const busy = (error: unknown) => String((error as { code?: unknown } | null)?.code ?? "").startsWith("SQLITE_BUSY");
+const busy = (error: unknown) =>
+  String((error as { code?: unknown } | null)?.code ?? "").startsWith("SQLITE_BUSY");
 
 /**
  * Why the published `.brain-index/brain.db` cannot be read, or null when it
@@ -126,7 +188,11 @@ const busy = (error: unknown) => String((error as { code?: unknown } | null)?.co
  */
 export async function publishedIndexMiss(brainPath: string): Promise<IndexReadCheck | null> {
   let info: import("fs").Stats | undefined;
-  try { info = lstatSync(join(brainPath, ".brain-index", "brain.db"), { throwIfNoEntry: false }); } catch { return "index_missing"; }
+  try {
+    info = lstatSync(join(brainPath, ".brain-index", "brain.db"), { throwIfNoEntry: false });
+  } catch {
+    return "index_missing";
+  }
   if (!info) return "index_missing";
   if (!info.isFile()) return "index_not_regular_file";
   if (info.size === 0) return "index_empty";
@@ -136,14 +202,25 @@ export async function publishedIndexMiss(brainPath: string): Promise<IndexReadCh
       // openBrainDb's own check, inline so a lock is told from a bad schema:
       // its reader returns 0 for any failure, a busy one included.
       db = new Database(join(brainPath, ".brain-index", "brain.db"), { readonly: true });
-      const row = db.query<{ value: string }, []>("SELECT value FROM index_metadata WHERE key = 'schema_version'").get();
-      if (!(Number.parseInt(row?.value ?? "", 10) >= MIN_BRAIN_SCHEMA_VERSION)) return "index_unreadable";
+      const row = db
+        .query<{ value: string }, []>(
+          "SELECT value FROM index_metadata WHERE key = 'schema_version'",
+        )
+        .get();
+      if (!(Number.parseInt(row?.value ?? "", 10) >= MIN_BRAIN_SCHEMA_VERSION))
+        return "index_unreadable";
       db.query("SELECT content FROM documents NOT INDEXED LIMIT 1").get();
       return null;
     } catch (error) {
       if (!busy(error)) return "index_unreadable";
       if (performance.now() >= deadline) return "index_busy";
-    } finally { try { db?.close(); } catch { /* a failed close changes nothing the check saw */ } }
+    } finally {
+      try {
+        db?.close();
+      } catch {
+        /* a failed close changes nothing the check saw */
+      }
+    }
     await Bun.sleep(50);
   }
 }
@@ -154,11 +231,23 @@ export async function publishedIndexMiss(brainPath: string): Promise<IndexReadCh
  * counters are all numbers), and the published database readable. A zero
  * total is a legitimate result: only core knows what its scan excludes.
  */
-export async function unreadableIndex(brainPath: string, stdout: string): Promise<IndexReadCheck | null> {
+export async function unreadableIndex(
+  brainPath: string,
+  stdout: string,
+): Promise<IndexReadCheck | null> {
   let envelope: unknown;
-  try { envelope = JSON.parse(stdout); } catch { return "envelope_unreadable"; }
-  if (envelope === null || typeof envelope !== "object" || Array.isArray(envelope)
-    || !ENVELOPE_COUNTERS.every(key => Number.isFinite((envelope as Record<string, unknown>)[key]))) return "envelope_unreadable";
+  try {
+    envelope = JSON.parse(stdout);
+  } catch {
+    return "envelope_unreadable";
+  }
+  if (
+    envelope === null ||
+    typeof envelope !== "object" ||
+    Array.isArray(envelope) ||
+    !ENVELOPE_COUNTERS.every((key) => Number.isFinite((envelope as Record<string, unknown>)[key]))
+  )
+    return "envelope_unreadable";
   return publishedIndexMiss(brainPath);
 }
 
@@ -167,7 +256,9 @@ function envelopeCode(stdout: string): string | undefined {
   try {
     const parsed = JSON.parse(stdout) as { code?: unknown; error?: { code?: unknown } } | null;
     return allowedCode(parsed?.code ?? parsed?.error?.code);
-  } catch { return undefined; }
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -226,41 +317,87 @@ export function brainCliCommand(brainPath: string): string[] {
  * and adds no mount. Any other relative executable has no admitted path and
  * refuses by name. {@link brainCliCommand} and host calls are unchanged.
  */
-export function workerBrainCliCommand(command: readonly string[]): { ok: true; command: string[] } | { ok: false; detail: string } {
+export function workerBrainCliCommand(
+  command: readonly string[],
+): { ok: true; command: string[] } | { ok: false; detail: string } {
   const [executable, ...rest] = command;
   if (!executable) return { ok: false, detail: "no CLI command was given" };
   if (isAbsolute(executable)) return { ok: true, command: [...command] };
   if (executable === "bun") return { ok: true, command: [process.execPath, ...rest] };
-  return { ok: false, detail: `its executable, ${executable}, is not an absolute path, and only the brain-cli fallback's bun is resolved, to the server's own runtime` };
+  return {
+    ok: false,
+    detail: `its executable, ${executable}, is not an absolute path, and only the brain-cli fallback's bun is resolved, to the server's own runtime`,
+  };
 }
 
 /** The keyword index pass that builds a provider-restricted turn's private index (#1668). */
-export function privateIndexArgv(brainPath: string, command: readonly string[] = brainCliCommand(brainPath)): string[] {
+export function privateIndexArgv(
+  brainPath: string,
+  command: readonly string[] = brainCliCommand(brainPath),
+): string[] {
   return [...command, "index", "--json"];
 }
 
 /** The argv that reports a provider-restricted turn's effective taxonomy, run in a masked worker (#2694). */
-export function taxonomyArgv(brainPath: string, command: readonly string[] = brainCliCommand(brainPath)): string[] {
+export function taxonomyArgv(
+  brainPath: string,
+  command: readonly string[] = brainCliCommand(brainPath),
+): string[] {
   return [...command, "config", "check", "--json"];
 }
 
 /** Probe the selected content CLI, keeping unknown versions warning-only by default. */
-export async function probeBrainCliVersion(brainPath: string, log: Logger, options: { exec: ExecWrapperConfig; minimumVersion?: string; phase?: string; command?: readonly string[]; signal?: AbortSignal;
-  /** @internal Where the CLI runs: in a maintenance worker while the host execution boundary holds (#1648). */
-  boundary?: HostBoundary; admissionSignal?: AbortSignal; outputBytes?: number; assertAuthorized?: () => void;
-  /** The writer gate the probe holds; a caller under its own exclusive hold asks with "none" (#4301 F19). Default "shared". */
-  gate?: "shared" | "none" }): Promise<void | { deferred: WorkerPrivateStateError }> {
+export async function probeBrainCliVersion(
+  brainPath: string,
+  log: Logger,
+  options: {
+    exec: ExecWrapperConfig;
+    minimumVersion?: string;
+    phase?: string;
+    command?: readonly string[];
+    signal?: AbortSignal;
+    /** @internal Where the CLI runs: in a maintenance worker while the host execution boundary holds (#1648). */
+    boundary?: HostBoundary;
+    admissionSignal?: AbortSignal;
+    outputBytes?: number;
+    assertAuthorized?: () => void;
+    /** The writer gate the probe holds; a caller under its own exclusive hold asks with "none" (#4301 F19). Default "shared". */
+    gate?: "shared" | "none";
+  },
+): Promise<void | { deferred: WorkerPrivateStateError }> {
   const phase = options.phase ?? "startup";
-  const requirements = [{ owner: "@schlessera/brain-ui-server", kind: "minimum" as const, declaration: MIN_BRAIN_CLI_VERSION }];
+  const requirements = [
+    {
+      owner: "@schlessera/brain-ui-server",
+      kind: "minimum" as const,
+      declaration: MIN_BRAIN_CLI_VERSION,
+    },
+  ];
   if (options.minimumVersion !== undefined) {
-    validateVersionMinimum(options.minimumVersion, "host versionRequirements.brainCli", `brain CLI during ${phase}`);
-    requirements.push({ owner: "host versionRequirements.brainCli", kind: "minimum", declaration: options.minimumVersion });
+    validateVersionMinimum(
+      options.minimumVersion,
+      "host versionRequirements.brainCli",
+      `brain CLI during ${phase}`,
+    );
+    requirements.push({
+      owner: "host versionRequirements.brainCli",
+      kind: "minimum",
+      declaration: options.minimumVersion,
+    });
   }
   const command = options.command ?? brainCliCommand(brainPath);
-  const action = "bump the brain repo's @schlessera/brain pin to a compatible version before deploying.";
+  const action =
+    "bump the brain repo's @schlessera/brain pin to a compatible version before deploying.";
   function unknown(reason: string, body: string, attributes?: Record<string, string | number>) {
     if (options.minimumVersion !== undefined) {
-      assertVersionRequirements({ identity: "brain CLI", version: null, requirements, phase, action, unknownReason: reason });
+      assertVersionRequirements({
+        identity: "brain CLI",
+        version: null,
+        requirements,
+        phase,
+        action,
+        unknownReason: reason,
+      });
     }
     log.emit({ severityText: "WARN", body, attributes: { reason, ...attributes } });
   }
@@ -270,11 +407,25 @@ export async function probeBrainCliVersion(brainPath: string, log: Logger, optio
     options.admissionSignal?.throwIfAborted();
     if (boundary.isolated()) {
       // The CLI is the brain's own code: answered from a maintenance worker.
-      const answer = await boundary.run({ argv: [...command, "--version"], env: subprocessEnv("brainCli", { NO_COLOR: "1" }),
-        credentials: false, gate: options.gate ?? "shared", purpose: "brain CLI version", admissionSignal: options.admissionSignal, ...(options.signal ? { signal: options.signal } : {}),
-        timeoutMs: VERSION_PROBE_TIMEOUT_MS, ...(options.outputBytes ? { outputBytes: options.outputBytes } : {}), ...(options.assertAuthorized ? { assertAuthorized: options.assertAuthorized } : {}) });
-      result = { stdout: answer.stdout, stderr: answer.stderr, exitCode: answer.timedOut ? null : answer.exitCode,
-        timedOut: answer.timedOut === true, cleanupWarnings: [] };
+      const answer = await boundary.run({
+        argv: [...command, "--version"],
+        env: subprocessEnv("brainCli", { NO_COLOR: "1" }),
+        credentials: false,
+        gate: options.gate ?? "shared",
+        purpose: "brain CLI version",
+        admissionSignal: options.admissionSignal,
+        ...(options.signal ? { signal: options.signal } : {}),
+        timeoutMs: VERSION_PROBE_TIMEOUT_MS,
+        ...(options.outputBytes ? { outputBytes: options.outputBytes } : {}),
+        ...(options.assertAuthorized ? { assertAuthorized: options.assertAuthorized } : {}),
+      });
+      result = {
+        stdout: answer.stdout,
+        stderr: answer.stderr,
+        exitCode: answer.timedOut ? null : answer.exitCode,
+        timedOut: answer.timedOut === true,
+        cleanupWarnings: [],
+      };
     } else {
       result = await probeVersionCommand([...command, "--version"], {
         cwd: brainPath,
@@ -291,20 +442,34 @@ export async function probeBrainCliVersion(brainPath: string, log: Logger, optio
     // later execution; anywhere else the refusal is that call's.
     const refusal = privateStateRefusalOf(error);
     if (refusal && phase === "startup") {
-      log.emit({ severityText: "WARN", body: `brain CLI version check deferred: ${refusal.message}`, attributes: { reason: refusal.reason } });
+      log.emit({
+        severityText: "WARN",
+        body: `brain CLI version check deferred: ${refusal.message}`,
+        attributes: { reason: refusal.reason },
+      });
       return { deferred: refusal };
     }
     if (refusal) throw refusal;
-    unknown(error instanceof Error ? error.message : String(error), "brain CLI version probe failed; continuing");
+    unknown(
+      error instanceof Error ? error.message : String(error),
+      "brain CLI version probe failed; continuing",
+    );
     return;
   }
   for (const warning of result.cleanupWarnings) log.emit({ severityText: "WARN", body: warning });
   if (result.timedOut) {
-    unknown("did not answer --version within 5 s", "brain CLI did not answer --version within 5 s; continuing");
+    unknown(
+      "did not answer --version within 5 s",
+      "brain CLI did not answer --version within 5 s; continuing",
+    );
     return;
   }
   if (result.exitCode !== 0) {
-    unknown(`version probe exited ${result.exitCode}: ${result.stderr.trim()}`, "brain CLI version probe failed; continuing", { "exit.code": String(result.exitCode) });
+    unknown(
+      `version probe exited ${result.exitCode}: ${result.stderr.trim()}`,
+      "brain CLI version probe failed; continuing",
+      { "exit.code": String(result.exitCode) },
+    );
     return;
   }
   const foundText = result.stdout.trim();
@@ -315,13 +480,19 @@ export async function probeBrainCliVersion(brainPath: string, log: Logger, optio
   try {
     validateVersionMinimum(version, "detected version", "brain CLI");
   } catch {
-    unknown(`unparseable version ${JSON.stringify(foundText)}`, "brain CLI returned an unparseable version; continuing", { version: foundText });
+    unknown(
+      `unparseable version ${JSON.stringify(foundText)}`,
+      "brain CLI returned an unparseable version; continuing",
+      { version: foundText },
+    );
     return;
   }
   try {
     assertVersionRequirements({ identity: "brain CLI", version, requirements, phase, action });
   } catch (error) {
-    throw new Error(`brain CLI version ${foundText} is incompatible: version ${MIN_BRAIN_CLI_VERSION} or newer is required; ${error instanceof Error ? error.message : String(error)}`);
+    throw new Error(
+      `brain CLI version ${foundText} is incompatible: version ${MIN_BRAIN_CLI_VERSION} or newer is required; ${error instanceof Error ? error.message : String(error)}`,
+    );
   }
 }
 
@@ -368,26 +539,68 @@ export function createBrainClient(opts: BrainClientOptions): BrainClient {
   const boundary = opts.boundary ?? createHostBoundary({ brainPath, exec });
   const minimumVersion = opts.minimumVersion;
   // A pending automatic index is discarded, not run, once close() begins (#3461).
-  const ends = [opts.closing, opts.shutdown].filter((signal): signal is AbortSignal => signal !== undefined);
+  const ends = [opts.closing, opts.shutdown].filter(
+    (signal): signal is AbortSignal => signal !== undefined,
+  );
   const requeueEnds = ends.length > 1 ? AbortSignal.any(ends) : ends[0];
-  if (minimumVersion !== undefined) validateVersionMinimum(minimumVersion, "host versionRequirements.brainCli", "brain CLI during client construction");
+  if (minimumVersion !== undefined)
+    validateVersionMinimum(
+      minimumVersion,
+      "host versionRequirements.brainCli",
+      "brain CLI during client construction",
+    );
   const log = opts.log ?? { emit() {}, enabled: () => false };
   const searchTimeoutMs = opts.searchTimeoutMs ?? SEARCH_TIMEOUT_MS;
   if (!Number.isFinite(searchTimeoutMs) || searchTimeoutMs <= 0) {
     throw new Error("searchTimeoutMs must be a positive finite number");
   }
 
-  async function execBrain(args: string[], signal?: AbortSignal, input?: string, lock?: import("@schlessera/brain-ui-sdk/server").KeyedLock, maintenance?: MaintenanceRequest & { minimumVersion?: string; admissionSignal?: AbortSignal }): Promise<ExecResult> {
+  async function execBrain(
+    args: string[],
+    signal?: AbortSignal,
+    input?: string,
+    lock?: import("@schlessera/brain-ui-sdk/server").KeyedLock,
+    maintenance?: MaintenanceRequest & { minimumVersion?: string; admissionSignal?: AbortSignal },
+  ): Promise<ExecResult> {
     const { credentials, gate } = brainCommandClass(args);
-    if (opts.shutdown && gate === "shared" && !maintenance?.bounded) signal = signal ? AbortSignal.any([signal, opts.shutdown]) : opts.shutdown;
+    if (opts.shutdown && gate === "shared" && !maintenance?.bounded)
+      signal = signal ? AbortSignal.any([signal, opts.shutdown]) : opts.shutdown;
     signal?.throwIfAborted();
     maintenance?.admissionSignal?.throwIfAborted();
-    if (maintenance?.bounded && !boundary.isolated()) throw new BrainMaintenanceUnavailable("Storage maintenance requires a qualified worker before probing repository code.");
+    if (maintenance?.bounded && !boundary.isolated())
+      throw new BrainMaintenanceUnavailable(
+        "Storage maintenance requires a qualified worker before probing repository code.",
+      );
     const command = brainCliCommand(brainPath);
     const requiredVersion = maintenance?.minimumVersion ?? minimumVersion;
     if (requiredVersion !== undefined) {
-      try { await probeBrainCliVersion(brainPath, log, { exec, minimumVersion: requiredVersion, phase: "invocation", command, signal, boundary, admissionSignal: maintenance?.admissionSignal, ...(maintenance?.bounded ? { outputBytes: 1024 * 1024 } : {}), ...(maintenance?.assertAuthorized ? { assertAuthorized: maintenance.assertAuthorized } : {}) }); }
-      catch (error) { signal?.throwIfAborted(); maintenance?.admissionSignal?.throwIfAborted(); if (privateStateRefusalOf(error)) throw error; if (maintenance?.minimumVersion) throw new BrainMaintenanceUnavailable("Storage packing requires a qualified core CLI at " + maintenance.minimumVersion + " or newer.", "core_upgrade_or_probe_required"); throw error; }
+      try {
+        await probeBrainCliVersion(brainPath, log, {
+          exec,
+          minimumVersion: requiredVersion,
+          phase: "invocation",
+          command,
+          signal,
+          boundary,
+          admissionSignal: maintenance?.admissionSignal,
+          ...(maintenance?.bounded ? { outputBytes: 1024 * 1024 } : {}),
+          ...(maintenance?.assertAuthorized
+            ? { assertAuthorized: maintenance.assertAuthorized }
+            : {}),
+        });
+      } catch (error) {
+        signal?.throwIfAborted();
+        maintenance?.admissionSignal?.throwIfAborted();
+        if (privateStateRefusalOf(error)) throw error;
+        if (maintenance?.minimumVersion)
+          throw new BrainMaintenanceUnavailable(
+            "Storage packing requires a qualified core CLI at " +
+              maintenance.minimumVersion +
+              " or newer.",
+            "core_upgrade_or_probe_required",
+          );
+        throw error;
+      }
       signal?.throwIfAborted();
     }
     // Every brain CLI launch goes through the host boundary, not only the
@@ -398,27 +611,46 @@ export function createBrainClient(opts: BrainClientOptions): BrainClient {
     // with the operator's exec wrapper inside it; otherwise in a host process
     // through the wrapper, as before.
     let entered = false;
-    try { return await boundary.run({
-      argv: [...command, ...args],
-      // Force JSON output when not a TTY
-      env: subprocessEnv("brainCli", { NO_COLOR: "1" }),
-      credentials,
-      gate,
-      purpose: `brain ${args.slice(0, 2).join(" ")}`,
-      ...(args[0] === "index" ? { maintenanceKind: "index" as const } : args[0] === "storage" ? { maintenanceKind: "git" as const } : {}),
-      admissionSignal: maintenance?.admissionSignal,
-      ...(args[0] === "sync" ? { sync: true } : {}),
-      ...(lock ? { lock: { keyed: lock, key: "brain-docs" } } : {}),
-      ...(maintenance?.assertAuthorized ? { assertAuthorized: maintenance.assertAuthorized } : {}),
-      ...(maintenance?.bounded ? { outputBytes: 1024 * 1024, timeoutMs: 5 * 60_000, onExecute: () => { entered = true; } } : {}),
-      ...(input !== undefined ? { stdin: input } : {}),
-      // Search and, at shutdown, every shared run pass a signal. Kill even a CLI
-      // that ignores SIGTERM; abandoning a run must not leave the process alive.
-      ...(signal ? { signal, killSignal: "SIGKILL" as const } : {}),
-    }); } catch (error) {
+    try {
+      return await boundary.run({
+        argv: [...command, ...args],
+        // Force JSON output when not a TTY
+        env: subprocessEnv("brainCli", { NO_COLOR: "1" }),
+        credentials,
+        gate,
+        purpose: `brain ${args.slice(0, 2).join(" ")}`,
+        ...(args[0] === "index"
+          ? { maintenanceKind: "index" as const }
+          : args[0] === "storage"
+            ? { maintenanceKind: "git" as const }
+            : {}),
+        admissionSignal: maintenance?.admissionSignal,
+        ...(args[0] === "sync" ? { sync: true } : {}),
+        ...(lock ? { lock: { keyed: lock, key: "brain-docs" } } : {}),
+        ...(maintenance?.assertAuthorized
+          ? { assertAuthorized: maintenance.assertAuthorized }
+          : {}),
+        ...(maintenance?.bounded
+          ? {
+              outputBytes: 1024 * 1024,
+              timeoutMs: 5 * 60_000,
+              onExecute: () => {
+                entered = true;
+              },
+            }
+          : {}),
+        ...(input !== undefined ? { stdin: input } : {}),
+        // Search and, at shutdown, every shared run pass a signal. Kill even a CLI
+        // that ignores SIGTERM; abandoning a run must not leave the process alive.
+        ...(signal ? { signal, killSignal: "SIGKILL" as const } : {}),
+      });
+    } catch (error) {
       // A launch refused for private state keeps its cause through any preparation step (#4301 F27).
       if (privateStateRefusalOf(error)) throw error;
-      if (maintenance?.bounded && !entered) throw new BrainMaintenanceUnavailable("The owner refused maintenance before its command started.");
+      if (maintenance?.bounded && !entered)
+        throw new BrainMaintenanceUnavailable(
+          "The owner refused maintenance before its command started.",
+        );
       throw error;
     }
   }
@@ -426,7 +658,7 @@ export function createBrainClient(opts: BrainClientOptions): BrainClient {
   function parseJsonOutput<T>(result: ExecResult): T {
     if (result.exitCode !== 0) {
       throw new Error(
-        `brain CLI failed (exit ${result.exitCode}): ${result.stderr || result.stdout}`
+        `brain CLI failed (exit ${result.exitCode}): ${result.stderr || result.stdout}`,
       );
     }
     try {
@@ -443,10 +675,18 @@ export function createBrainClient(opts: BrainClientOptions): BrainClient {
    * names the command that ran. The parsed stdout, or undefined when it is
    * not JSON: each caller keeps its own answer to unreadable output.
    */
-  function jsonResult(result: ExecResult, command: string, options: { allowExit1: boolean }): unknown {
-    if (!(result.exitCode === 0 || options.allowExit1 && result.exitCode === 1))
+  function jsonResult(
+    result: ExecResult,
+    command: string,
+    options: { allowExit1: boolean },
+  ): unknown {
+    if (!(result.exitCode === 0 || (options.allowExit1 && result.exitCode === 1)))
       throw new Error(`brain ${command} failed (exit ${result.exitCode}): ${result.stderr}`);
-    try { return JSON.parse(result.stdout); } catch { return undefined; }
+    try {
+      return JSON.parse(result.stdout);
+    } catch {
+      return undefined;
+    }
   }
 
   return {
@@ -455,26 +695,46 @@ export function createBrainClient(opts: BrainClientOptions): BrainClient {
     },
 
     async modules(options) {
-      const admissionSignal = options?.signal && opts.closing ? AbortSignal.any([options.signal, opts.closing]) : options?.signal ?? opts.closing;
-      return parseJsonOutput(await execBrain(["module", "list", "--json"], undefined, undefined, undefined, { admissionSignal }));
+      const admissionSignal =
+        options?.signal && opts.closing
+          ? AbortSignal.any([options.signal, opts.closing])
+          : (options?.signal ?? opts.closing);
+      return parseJsonOutput(
+        await execBrain(["module", "list", "--json"], undefined, undefined, undefined, {
+          admissionSignal,
+        }),
+      );
     },
 
     async moduleSettings(name, operation, options = {}) {
       if (!/^[a-z][a-z0-9-]{0,30}$/.test(name)) throw new Error("Invalid module name");
-      const args = ["module", operation === "enable" || operation === "disable" ? operation : "settings", name, "--json"];
+      const args = [
+        "module",
+        operation === "enable" || operation === "disable" ? operation : "settings",
+        name,
+        "--json",
+      ];
       if (operation === "save" || operation === "validate") args.push("--stdin");
       if (operation === "validate") args.push("--preview");
       if (operation === "preview" || operation === "migrate") args.push("--migrate");
       if (operation === "preview") args.push("--preview");
       if (options.revision) args.push("--revision", options.revision);
       if (operation === "action") {
-        if (!options.action || !/^[a-z][a-z0-9-]*$/.test(options.action)) throw new Error("Invalid module action");
+        if (!options.action || !/^[a-z][a-z0-9-]*$/.test(options.action))
+          throw new Error("Invalid module action");
         args.push("--action", options.action);
       }
-      const result = await execBrain(args, undefined, (operation === "save" || operation === "validate") ? JSON.stringify(options.values) : undefined);
+      const result = await execBrain(
+        args,
+        undefined,
+        operation === "save" || operation === "validate"
+          ? JSON.stringify(options.values)
+          : undefined,
+      );
       const parsed = jsonResult(result, `module ${args[1]}`, { allowExit1: true });
       if (parsed === undefined) return parseJsonOutput(result);
-      if (result.exitCode !== 0 && !(parsed && typeof parsed === "object" && "status" in parsed)) return parseJsonOutput(result);
+      if (result.exitCode !== 0 && !(parsed && typeof parsed === "object" && "status" in parsed))
+        return parseJsonOutput(result);
       return parsed;
     },
 
@@ -487,9 +747,11 @@ export function createBrainClient(opts: BrainClientOptions): BrainClient {
       args.push("--", query);
 
       const deadline = new AbortController();
-      const timer = setTimeout(() => deadline.abort(
-        new DOMException("Search timed out. Please try again.", "TimeoutError")
-      ), searchTimeoutMs);
+      const timer = setTimeout(
+        () =>
+          deadline.abort(new DOMException("Search timed out. Please try again.", "TimeoutError")),
+        searchTimeoutMs,
+      );
       const signal = searchOpts?.signal
         ? AbortSignal.any([searchOpts.signal, deadline.signal])
         : deadline.signal;
@@ -539,7 +801,10 @@ export function createBrainClient(opts: BrainClientOptions): BrainClient {
       // A preview's scan passes a signal: aborting it kills the CLI (#2781, rev 4 §3.3).
       const result = await execBrain(["hygiene", "--json", ...args], hygieneOpts?.signal);
       const parsed = jsonResult(result, "hygiene", { allowExit1: true });
-      if (parsed === undefined) throw new Error(`brain hygiene returned unreadable output (exit ${result.exitCode}): ${result.stderr}`);
+      if (parsed === undefined)
+        throw new Error(
+          `brain hygiene returned unreadable output (exit ${result.exitCode}): ${result.stderr}`,
+        );
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
         throw new Error(`brain hygiene failed (exit ${result.exitCode}): ${result.stderr}`);
       return parsed;
@@ -566,7 +831,7 @@ export function createBrainClient(opts: BrainClientOptions): BrainClient {
       if (exec.exitCode !== 0) {
         throw new BrainSyncError(
           `brain sync failed (exit ${exec.exitCode}): ${exec.stderr.trim() || message}`,
-          result
+          result,
         );
       }
       return { message, ...(result ? { result } : {}) };
@@ -584,11 +849,19 @@ export function createBrainClient(opts: BrainClientOptions): BrainClient {
         throw new Error(`brain add failed: ${result.stderr}`);
       }
       const parsed = parseJsonOutput<BrainAddResult>(result);
-      if (!parsed || typeof parsed !== "object" || typeof parsed.path !== "string" ||
-          typeof parsed.indexed !== "boolean" || typeof parsed.title !== "string" ||
-          typeof parsed.type !== "string" || (parsed.indexError !== undefined && typeof parsed.indexError !== "string") ||
-          !["created", "appended"].includes(parsed.action)) {
-        throw new Error("Capture completed but its outcome could not be read. Check your files before adding it again.");
+      if (
+        !parsed ||
+        typeof parsed !== "object" ||
+        typeof parsed.path !== "string" ||
+        typeof parsed.indexed !== "boolean" ||
+        typeof parsed.title !== "string" ||
+        typeof parsed.type !== "string" ||
+        (parsed.indexError !== undefined && typeof parsed.indexError !== "string") ||
+        !["created", "appended"].includes(parsed.action)
+      ) {
+        throw new Error(
+          "Capture completed but its outcome could not be read. Check your files before adding it again.",
+        );
       }
       return parsed;
     },
@@ -598,23 +871,38 @@ export function createBrainClient(opts: BrainClientOptions): BrainClient {
       // Full rebuild; indexing is incremental by default since brain 22e82e1.
       if (opts?.force) args.push("--force");
 
-      const run = async (): Promise<{ check: IndexReadCheck; facts: string; code?: string } | null> => {
+      const run = async (): Promise<{
+        check: IndexReadCheck;
+        facts: string;
+        code?: string;
+      } | null> => {
         let result: ExecResult;
         for (;;) {
-          try { result = await execBrain(args, undefined, undefined, opts?.lock); break; }
-          catch (error) {
+          try {
+            result = await execBrain(args, undefined, undefined, opts?.lock);
+            break;
+          } catch (error) {
             // Nothing ran: admission refused before the worker started. Only an
             // automatic caller waits; a requested index still reports busy.
-            if (!opts || !requeued.has(opts) || !(error instanceof MaintenanceTempBusyError)) throw error;
-            log.emit({ severityText: "INFO", body: "automatic index pending: maintenance temporary storage is busy; it runs when the budget frees",
-              attributes: { holders: error.holders.join(", ") } });
+            if (!opts || !requeued.has(opts) || !(error instanceof MaintenanceTempBusyError))
+              throw error;
+            log.emit({
+              severityText: "INFO",
+              body: "automatic index pending: maintenance temporary storage is busy; it runs when the budget frees",
+              attributes: { holders: error.holders.join(", ") },
+            });
             await error.freed(requeueEnds);
           }
         }
         const code = envelopeCode(result.stdout);
         if (result.exitCode !== 0) {
           // The owner's own request reports the failure as it is: the whole stderr, read by that route alone.
-          throw new IndexUnreadableError("exit_nonzero", runFacts(result, code), code, result.stderr);
+          throw new IndexUnreadableError(
+            "exit_nonzero",
+            runFacts(result, code),
+            code,
+            result.stderr,
+          );
         }
         const check = await unreadableIndex(brainPath, result.stdout);
         return check && { check, facts: runFacts(result, code), code };
@@ -624,16 +912,21 @@ export function createBrainClient(opts: BrainClientOptions): BrainClient {
       // second miss fails this update only, and the next refresh tries again.
       const missing = await run();
       if (missing === null) return;
-      log.emit({ severityText: "WARN", body: "brain index left no readable index; retrying once", attributes: { check: missing.check, facts: missing.facts } });
+      log.emit({
+        severityText: "WARN",
+        body: "brain index left no readable index; retrying once",
+        attributes: { check: missing.check, facts: missing.facts },
+      });
       const again = await run();
-      if (again !== null) throw new IndexUnreadableError(again.check, `after one retry; ${again.facts}`, again.code);
+      if (again !== null)
+        throw new IndexUnreadableError(again.check, `after one retry; ${again.facts}`, again.code);
     },
 
     async skillsSync() {
       const result = await execBrain(["skills", "sync"]);
       if (result.exitCode !== 0) {
         throw new Error(
-          `brain skills sync failed (exit ${result.exitCode}): ${result.stderr || result.stdout}`
+          `brain skills sync failed (exit ${result.exitCode}): ${result.stderr || result.stdout}`,
         );
       }
       return result.stdout;
@@ -648,16 +941,33 @@ export function createBrainClient(opts: BrainClientOptions): BrainClient {
     },
 
     async storagePack(opts) {
-      const result = await execBrain(["storage", "pack", "--json"], opts?.signal, undefined, undefined, { ...opts, bounded: true, minimumVersion: STORAGE_PACK_CLI_VERSION });
-      if (result.exitCode !== 0 && result.exitCode !== 2) throw new BrainMaintenanceError("Git packing failed", result.stdout, result.exitCode);
+      const result = await execBrain(
+        ["storage", "pack", "--json"],
+        opts?.signal,
+        undefined,
+        undefined,
+        { ...opts, bounded: true, minimumVersion: STORAGE_PACK_CLI_VERSION },
+      );
+      if (result.exitCode !== 0 && result.exitCode !== 2)
+        throw new BrainMaintenanceError("Git packing failed", result.stdout, result.exitCode);
       return JSON.parse(result.stdout);
     },
     async scratchPrune(opts) {
-      const args = ["scratch", "prune", ...(opts?.pinsFile ? ["--pins-file", opts.pinsFile, "--json"] : opts?.bounded ? ["--json"] : [])];
+      const args = [
+        "scratch",
+        "prune",
+        ...(opts?.pinsFile
+          ? ["--pins-file", opts.pinsFile, "--json"]
+          : opts?.bounded
+            ? ["--json"]
+            : []),
+      ];
       const result = await execBrain(args, opts?.signal, undefined, undefined, opts);
       if (result.exitCode !== 0) {
         throw new BrainMaintenanceError(
-          `brain scratch prune failed (exit ${result.exitCode}): ${result.stderr || result.stdout}`, result.stdout, result.exitCode
+          `brain scratch prune failed (exit ${result.exitCode}): ${result.stderr || result.stdout}`,
+          result.stdout,
+          result.exitCode,
         );
       }
       return result.stdout;
