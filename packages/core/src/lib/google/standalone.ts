@@ -2,7 +2,7 @@
 import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import {
-  decideGoogleCall, googleAccountsMatch, isGoogleAccountAddress, parseGoogleToolCall,
+  decideGoogleCall, googleAccountsMatch, googleOperationOf, isGoogleAccountAddress, parseGoogleToolCall,
   type GoogleError, type GooglePolicy, type GoogleDecisionFacts,
 } from "@schlessera/brain-common/internal/google-operations";
 import { createGmailReads, createGoogleMcpClient, type McpFetch } from "@schlessera/brain-common/internal/google-mcp";
@@ -68,8 +68,9 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
   function usableHome() {
     const check = homeCheck();
     if (!check.ok) throw new GoogleConnectError(check.reason, check.detail);
+    if (selection.kind === "host" && !check.exists) throw new GoogleConnectError("home_missing", "BRAIN_UI_GOOGLE_HOME must exist before the server boots. Create it with the server's required placement and permissions before starting the server.");
     const problem = googleTokenKeyProblem(key);
-    if (problem) throw new GoogleConnectError(problem, `${keyName} is ${problem === "token_key_unset" ? "not set" : "shorter than 32 characters"}. Generate one with \`openssl rand -base64 32\`, set it, and connect the account.`);
+    if (problem) throw new GoogleConnectError(problem, `${keyName} is ${problem === "token_key_unset" ? "not set" : "shorter than 32 characters"}. ${selection.kind === "host" ? "Run connect with the same BRAIN_UI_GOOGLE_TOKEN_KEY the server runs with. A different key makes the server report token_key_mismatch." : "Generate one with `openssl rand -base64 32`, set it, and connect the account."}`);
     return check;
   }
   async function inspect() {
@@ -111,7 +112,7 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
         if (!check.ok) return refusal("connect", "policy_invalid", "The governance policy could not be read.");
         const address = input.address ?? policy.account;
         if (!address) return refusal("connect", "no_account", "Give an address or set google.account in the governance policy.");
-        if (!isGoogleAccountAddress(address)) return refusal("connect", "account_invalid", "The Google account must be one plain address.");
+        if (!isGoogleAccountAddress(address)) return { ok: false, operation: "connect", error: { code: "invalid_input", reason: "account_invalid", message: "The Google account must be one plain address." } };
         const home = usableHome();
         if (!home.exists) { mkdirSync(home.path, { recursive: true, mode: 0o700 }); chmodSync(home.path, 0o700); }
         usableHome();
@@ -130,13 +131,15 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
       const tool = operation === "gmail.search" ? "brain_google_gmail_search" : "brain_google_gmail_read";
       const parsed = parseGoogleToolCall(tool, input);
       if (!parsed.ok) return { ok: false, operation, error: parsed.error };
-      const gate = decideGoogleCall({ ...policy, gmail: { ...policy.gmail, hidden_labels: [] } }, { operation, input: parsed.call.input }, FACTS);
+      const derived = googleOperationOf(parsed.call.tool, parsed.call.input);
+      if (derived !== operation) return { ok: false, operation, error: { code: "invalid_input", reason: "operation_mismatch", message: "The input names a different operation than the call." } };
+      const gate = decideGoogleCall({ ...policy, gmail: { ...policy.gmail, hidden_labels: [] } }, { operation: derived, input: parsed.call.input }, FACTS);
       if (gate.outcome !== "admitted") return { ok: false, operation, error: gate.outcome === "refused" ? gate.error : { code: "policy_denied", reason: "needs_card", message: "This call needs an approval surface." } };
       const { data } = await inspect();
       if (data.state !== "available") return refusal(operation, data.reason!, "The Google credential is unavailable. Run brain google status for the reason.");
       const transport = createGoogleMcpClient({ account: policy.account!, server: "gmail", fetch: options.fetch,
         accessToken: signal => session.accessToken(signal), onInvalidToken: signal => session.onInvalidToken(signal),
-        approve: googleApproval(options.terminal === undefined ? googleTerminal : options.terminal, stderr) });
+        approve: googleApproval(options.terminal === undefined ? googleTerminal : options.terminal) });
       const reads = createGmailReads();
       const names = decideGoogleCall(policy, { operation: "gmail.labels.list", input: { target: "labels" } }, FACTS).outcome === "admitted";
       if (parsed.call.tool === "brain_google_gmail_search") {
@@ -149,7 +152,7 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
         return { ok: true, operation, data: reads.searchResult(policy, search, page.value, labels, null) };
       }
       if (parsed.call.tool !== "brain_google_gmail_read") return refusal(operation, "unlisted_operation", "This is not a Gmail read.");
-      const result = await reads.read(transport, policy, parsed.call.input, FACTS, operation, names);
+      const result = await reads.read(transport, policy, parsed.call.input, FACTS, derived, names);
       return "kind" in result ? { ok: true, operation, data: result } : { ok: false, operation, error: result };
     },
   };

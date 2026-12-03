@@ -16,7 +16,7 @@ import { googleCommandDeps } from "../src/cli/commands/google.ts";
 import { runCliInProcess } from "./cli-in-process-runner.ts";
 import { createStandaloneGoogle } from "../src/lib/google/standalone.ts";
 import { fakeMcp } from "../../common/tests/support/google-mcp.ts";
-import { googlePolicy, fakeTokenFetch, GOOGLE_TEST_KEY, GOOGLE_TEST_RECORD } from "./support/google.ts";
+import { googleFixture, googlePolicy, fakeTokenFetch, GOOGLE_TEST_KEY, GOOGLE_TEST_RECORD } from "./support/google.ts";
 import { writeGoogleTokenFile } from "@schlessera/brain-common/internal/google-token";
 import { packageVersion } from "../src/package-version";
 
@@ -999,8 +999,8 @@ describe("google", () => {
     googlePolicy(brain);
     await writeGoogleTokenFile(home, GOOGLE_TEST_RECORD, GOOGLE_TEST_KEY);
     const fake = fakeMcp(), saved = googleCommandDeps.create;
-    googleCommandDeps.create = root => createStandaloneGoogle({ root, env: { BRAIN_GOOGLE_HOME: home, BRAIN_GOOGLE_TOKEN_KEY: GOOGLE_TEST_KEY, BRAIN_GOOGLE_ROOT_UID: ROOT_UID },
-      fetch: fake.fetch, tokenFetch: fakeTokenFetch, terminal: null });
+    googleCommandDeps.create = root => createStandaloneGoogle({ terminal: null, root, env: { BRAIN_GOOGLE_HOME: home, BRAIN_GOOGLE_TOKEN_KEY: GOOGLE_TEST_KEY, BRAIN_GOOGLE_ROOT_UID: ROOT_UID },
+      fetch: fake.fetch, tokenFetch: fakeTokenFetch });
     try {
       for (const [args, operation, kind] of [
         [["gmail", "search", "from:penelope"], "gmail.search", "search"],
@@ -1023,7 +1023,7 @@ describe("google", () => {
       googlePolicy(brain);
       const bad = fakeMcp({ tools: [] });
       try {
-        googleCommandDeps.create = root => createStandaloneGoogle({ root, env: { BRAIN_GOOGLE_HOME: home, BRAIN_GOOGLE_TOKEN_KEY: GOOGLE_TEST_KEY, BRAIN_GOOGLE_ROOT_UID: ROOT_UID }, fetch: bad.fetch, tokenFetch: fakeTokenFetch });
+        googleCommandDeps.create = root => createStandaloneGoogle({ terminal: null, root, env: { BRAIN_GOOGLE_HOME: home, BRAIN_GOOGLE_TOKEN_KEY: GOOGLE_TEST_KEY, BRAIN_GOOGLE_ROOT_UID: ROOT_UID }, fetch: bad.fetch, tokenFetch: fakeTokenFetch });
         const result = await runCliInProcess(brain, ["google", "gmail", "labels", "--json"]);
         expect(result.code).toBe(1);
         expect(JSON.parse(result.stdout)).toMatchObject({ ok: false, operation: "gmail.labels.list", error: { code: "transport_incompatible", reason: "catalog_mismatch" } });
@@ -1044,4 +1044,21 @@ describe("google", () => {
     expect(JSON.parse(result.stdout).checks.find((check: { id: string }) => check.id === "google-home"))
       .toMatchObject({ status: "fail", fix: expect.stringContaining("BRAIN_GOOGLE_HOME") });
   });
+});
+
+for (const mode of ["--json", "--human"]) test(`google CLI ${mode} escapes terminal controls without changing mail values`, async () => {
+  const f = googleFixture(); await f.token();
+  const subject = "Penelope\u001b\u009b\u0007\u202e\u2028\u2029\u{e0001} at the loom";
+  const fake = fakeMcp({ steps: { get_message: [{ data: { id: "abc2", threadId: "abc1", labelIds: ["INBOX"], subject } }] } });
+  const saved = googleCommandDeps.create;
+  googleCommandDeps.create = () => f.service({ fetch: fake.fetch, tokenFetch: fakeTokenFetch, terminal: null });
+  try {
+    const result = await runCliInProcess(f.root, ["google", "gmail", "read", "message", "abc2", mode]);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("\\u009b");
+    expect(result.stdout).toContain("\\u202e");
+    expect(result.stdout).not.toMatch(/[\u0080-\u009f\p{Cf}\u2028\u2029]/u);
+    const parsed = JSON.parse(result.stdout);
+    expect((mode === "--json" ? parsed.data : parsed).message.untrusted.subject).toBe(subject);
+  } finally { googleCommandDeps.create = saved; fake.stop(); f.dispose(); }
 });

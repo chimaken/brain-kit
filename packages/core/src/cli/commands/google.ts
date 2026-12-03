@@ -1,6 +1,7 @@
 import { GOOGLE_VIEWS, type GoogleView } from "@schlessera/brain-common/internal/google-operations";
 import { createStandaloneGoogle, type GoogleEnvelope, type GoogleReadCommand, type StandaloneGoogle } from "../../lib/google/standalone.js";
-import { emit, parseArgs, UsageError } from "../io.js";
+import { inert } from "../../lib/google/approval.js";
+import { parseArgs, UsageError } from "../io.js";
 import type { CoreCommand } from "../types.js";
 
 const USAGE = `brain google <command> [--json]
@@ -63,12 +64,16 @@ function limitOf(flags: Record<string, string | boolean>): number | undefined {
   return Number(value);
 }
 
+// JSON already escapes C0 controls. Escape the remaining terminal controls as
+// JSON escapes too, preserving the original values when a consumer parses them.
+const safeJson = (value: unknown) => JSON.stringify(value, null, 2).replace(/[\u0080-\u009f\p{Cf}\u2028\u2029]/gu, inert);
+
 function human(envelope: GoogleEnvelope): void {
   if (!envelope.ok) {
-    console.error(`Refused (${envelope.error.code}${envelope.error.reason ? `: ${envelope.error.reason}` : ""}): ${envelope.error.message}`);
+    console.error(`Refused (${envelope.error.code}${envelope.error.reason ? `: ${envelope.error.reason}` : ""}): ${inert(envelope.error.message)}`);
     return;
   }
-  console.log(JSON.stringify(envelope.data, null, 2));
+  console.log(safeJson(envelope.data));
 }
 
 export const googleCommand: CoreCommand = {
@@ -132,7 +137,8 @@ export const googleCommand: CoreCommand = {
       default:
         throw new UsageError(`Unknown brain google command: ${word}. ${USAGE.split("\n")[0]}`);
     }
-    emit(cli.json, envelope, () => human(envelope));
+    if (cli.json) console.log(safeJson(envelope));
+    else human(envelope);
     return envelope.ok ? 0 : 1;
   },
 };

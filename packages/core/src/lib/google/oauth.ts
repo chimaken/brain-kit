@@ -96,6 +96,10 @@ async function loopback(timeoutMs: number) {
   let received = false;
   const server = createServer((request, response) => {
     if (received) { response.writeHead(409).end("This attempt has ended."); return; }
+    const probe = new URL(request.url ?? "/", "http://127.0.0.1");
+    if (probe.pathname !== "/" || !["state", "code", "error"].some(name => probe.searchParams.has(name))) {
+      response.writeHead(404).end("Not found."); return;
+    }
     received = true;
     response.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
     response.end("Google authorization returned. Continue in your terminal.", () => result.resolve(request.url ?? "/"));
@@ -142,7 +146,7 @@ function identity(idToken: unknown, clientId: string, address: string, now: numb
   if (!(audience === clientId || (Array.isArray(audience) && audience.length > 0 && audience.every(value => value === clientId)))) return refuse("identity_audience", "The ID token does not name this OAuth client alone.");
   if (typeof claims.exp !== "number" || !Number.isFinite(claims.exp) || claims.exp * 1000 <= now) return refuse("identity_expired", "The ID token has expired or has no expiry.");
   if (claims.email_verified !== true || !isGoogleAccountAddress(claims.email)) return refuse("identity_unverified", "Google supplied no verified account address.");
-  if (!googleAccountsMatch(address, claims.email)) return refuse("account_mismatch", "The authorized Google account differs from the requested address. Nothing was stored.");
+  if (!googleAccountsMatch(address, claims.email)) return refuse("account_mismatch", `Google returned ${claims.email}; expected ${address}. Update the policy account or connect the expected account. Nothing was stored.`);
   return { email: claims.email, ...(typeof claims.sub === "string" && claims.sub.length > 0 ? { subject: claims.sub } : {}) };
 }
 
@@ -194,7 +198,6 @@ export async function connectGoogleOAuth(input: GoogleConnectInput, context: {
         method: "POST", redirect: "error", signal: controller.signal,
         headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" }, body: form.toString(),
       });
-      if (!response.ok) return refuse("exchange_failed", "Google refused the authorization-code exchange. Start again.");
       const reader = response.body?.getReader();
       if (!reader) return refuse("exchange_invalid", "Google returned no token response.");
       const chunks: Uint8Array[] = [];
@@ -209,6 +212,12 @@ export async function connectGoogleOAuth(input: GoogleConnectInput, context: {
         }
       } finally { await reader.cancel(); reader.releaseLock(); }
       body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      if (!response.ok) {
+        // RFC 6749 §5.2 codes only: never echo a description or another response field.
+        const allowed = ["invalid_request", "invalid_client", "invalid_grant", "unauthorized_client", "unsupported_grant_type", "invalid_scope"];
+        const code = typeof body?.error === "string" && allowed.includes(body.error) ? ` (${body.error})` : "";
+        return refuse("exchange_failed", `Google refused the authorization-code exchange${code}. Start again.`);
+      }
       if (!body || typeof body !== "object" || Array.isArray(body)) return refuse("exchange_invalid", "Google returned an invalid token response.");
     } catch (error) {
       if (error instanceof GoogleConnectError) throw error;

@@ -46,7 +46,6 @@
  * The table is bounded and its entries expire; a restart forgets them, and
  * the model searches again.
  */
-import { GoogleTokenError } from "@schlessera/brain-common/internal/google-token";
 import { randomBytes } from "node:crypto";
 import { createGoogleMcpClient, createGmailReads, gmailFetchFailure, gmailMismatch, type GoogleMcpClient, type McpFetch, type McpMessage } from "@schlessera/brain-common/internal/google-mcp";
 import {
@@ -237,7 +236,7 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
   /** Probe before using cached labels, and build the client with the policy's account. */
   async function transportFor(account: string): Promise<{ ok: true; transport: GoogleMcpClient } | { ok: false; error: GoogleError }> {
     try {
-      const status = await options.credential.status();
+      const status = await options.credential.status(account);
       if (status.state !== "available") {
         clients.clear();
         return { ok: false, error: { code: "unavailable", reason: status.reason, message: `Google is unavailable on this host: ${status.detail}` } };
@@ -249,12 +248,8 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
       let transport = clients.get(account);
       if (!transport) {
         transport = createGoogleMcpClient({ account, server: "gmail", fetch: options.fetch,
-          accessToken: async signal => {
-            const current = await options.credential.status();
-            if (!googleAccountsMatch(account, current.account?.email)) throw new GoogleTokenError("account_mismatch");
-            return options.credential.accessToken(signal);
-          },
-          onInvalidToken: signal => options.credential.onInvalidToken(signal),
+          accessToken: signal => options.credential.accessToken(signal, account),
+          onInvalidToken: signal => options.credential.onInvalidToken(signal, account),
           // No read card yet (#4207/#5208): end locally, without sending an answer.
           approve: () => null });
         clients.clear();

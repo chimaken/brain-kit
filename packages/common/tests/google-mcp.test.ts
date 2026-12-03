@@ -3,6 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createGoogleMcpClient, type GoogleMcpOptions, type McpApproval } from "@schlessera/brain-common/internal/google-mcp";
+import { GoogleTokenError } from "@schlessera/brain-common/internal/google-token";
 import { accountCall } from "../src/google/mcp/concurrency.js";
 import { createRequester } from "../src/google/mcp/request.js";
 import { readCatalog } from "../src/google/mcp/tools.js";
@@ -24,6 +25,14 @@ const cancelledRead = refusal("upstream_error", "cancelled");
 const freshTools = () => structuredClone(fixture.tools) as Listed[];
 const extra = { name: "unweave", inputSchema: { type: "object" } };
 const label = { labels: [fixture.label] };
+
+test("MCP preserves account_mismatch when the credential rejects a 401 refresh", async () => {
+  const { fake, client } = setup({ list: [{ status: 401 }] }, {
+    onInvalidToken: () => { throw new GoogleTokenError("account_mismatch"); },
+  });
+  expect(await client.execute("gmail.labels.list", {})).toMatchObject(refusal("unavailable", "account_mismatch"));
+  expect(fake.requests).toHaveLength(1);
+});
 
 test("extra live tools never enter the admitted catalog or receive calls", async () => {
   const tools = [...freshTools(), extra];

@@ -47,6 +47,7 @@
  * client secret or the key. `status()` never rejects: an exception anywhere
  * in the probe answers `probe_failed`.
  */
+import { googleAccountsMatch } from "@schlessera/brain-common/internal/google-operations";
 import {
   createGoogleTokenReader, createGoogleTokenSession, googleTokenKeyProblem,
   type GoogleTokenEvent, type GoogleTokenFetch, type GoogleTokenReadFailure, type GoogleTokenRecord,
@@ -58,7 +59,7 @@ import { checkGoogleHome, googleHomeAreas, GOOGLE_HOME_REASONS, type GoogleHomeL
 export const GOOGLE_UNAVAILABLE_REASONS = [
   ...GOOGLE_HOME_REASONS,
   "token_key_unset", "token_key_short", "token_missing", "token_unreadable", "token_malformed", "token_unsupported", "token_key_mismatch",
-  "token_changed", "revoked", "probe_failed",
+  "token_changed", "account_mismatch", "revoked", "probe_failed",
 ] as const;
 export type GoogleUnavailableReason = typeof GOOGLE_UNAVAILABLE_REASONS[number];
 
@@ -122,9 +123,10 @@ export interface GoogleCredential {
    * `McpConnection.accessToken`: a bearer token for the next request, after
    * the home is checked and the token file read again, so it belongs to the
    * grant the file holds now. Throws (`GoogleTokenError`, with its reason)
-   * when Google is unavailable; the transport then sends nothing.
+   * when Google is unavailable; the transport then sends nothing. The host
+   * supplies its policy account, checked against this load's exact record.
    */
-  accessToken(signal: AbortSignal): Promise<string>;
+  accessToken(signal: AbortSignal, expectedAccount?: string): Promise<string>;
   /**
    * `McpConnection.onInvalidToken`: Google rejected a token. Forces a
    * refresh of the grant the file holds now, and answers true only when
@@ -133,9 +135,9 @@ export interface GoogleCredential {
    * retried. A false answer hands out no token: the transport's retry asks
    * `accessToken` again, which reads the token file before it returns one.
    */
-  onInvalidToken(signal: AbortSignal): Promise<boolean>;
+  onInvalidToken(signal: AbortSignal, expectedAccount?: string): Promise<boolean>;
   /** The probe: configuration, home, token file and revocation. Reaches no network. Never rejects. */
-  status(): Promise<GoogleAvailabilityStatus>;
+  status(expectedAccount?: string): Promise<GoogleAvailabilityStatus>;
 }
 
 const DETAILS: Readonly<Record<Exclude<GoogleUnavailableReason, GoogleHomeReason | "probe_failed">, string>> = {
@@ -147,6 +149,7 @@ const DETAILS: Readonly<Record<Exclude<GoogleUnavailableReason, GoogleHomeReason
   token_unsupported: "The token file in BRAIN_UI_GOOGLE_HOME was written in a format this host does not read. Connect the account again with this release.",
   token_key_mismatch: "The token file in BRAIN_UI_GOOGLE_HOME does not open with BRAIN_UI_GOOGLE_TOKEN_KEY: the key differs from the one it was written with, or the file was changed. "
     + "Restore the key, or connect the account again.",
+  account_mismatch: "The connected Google account differs from the policy account. Connect the policy account again.",
   token_changed: "The token file changed while a token was being fetched; the next call uses the account it holds now.",
   revoked: "Google refused to refresh the connected account's access: it was revoked, or the grant ended. No Google call runs with this grant; connect the account again from the host's shell, and calls resume with the new one.",
 };
@@ -183,7 +186,7 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
    * the session decides what a revoked grant answers. Current when it
    * completes: nothing is awaited between its last check and its answer.
    */
-  async function inspect(): Promise<{ status: GoogleAvailabilityStatus; record?: GoogleTokenRecord }> {
+  async function inspect(expectedAccount?: string): Promise<{ status: GoogleAvailabilityStatus; record?: GoogleTokenRecord }> {
     // Built where it is used, so nothing in it predates the awaited read below.
     const blank = () => ({ home: { path: env.home ?? null, check: null }, token: null, account: null, scopes: null, connectedAt: null, revoked: session.revoked() });
     const opened = gate();
@@ -201,6 +204,9 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
     const { record } = read;
     const known = { ...blank(), home, token: { present: true, opens: true }, account: { email: record.account.email, subject: record.account.subject ?? null },
       scopes: [...record.scopes], connectedAt: record.connectedAt, revoked: session.revoked(record) };
+    if (expectedAccount !== undefined && !googleAccountsMatch(expectedAccount, record.account.email)) {
+      return { status: { ...known, state: "unavailable", reason: "account_mismatch", detail: DETAILS.account_mismatch } };
+    }
     if (known.revoked) return { status: { ...known, state: "unavailable", reason: "revoked", detail: DETAILS.revoked }, record };
     return { status: { ...known, state: "available", reason: null, detail: null }, record };
   }
@@ -247,8 +253,8 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
   const session = createGoogleTokenSession({
     // The access path reports what it finds as `status()` does, through the same once-per-change line.
     // The session gets exactly this inspection's answer, which is current when it completes.
-    load: async () => {
-      const found = await inspect();
+    load: async expectedAccount => {
+      const found = await inspect(expectedAccount);
       note(found.status);
       return found.record ? { ok: true, record: found.record } : { ok: false, reason: found.status.reason ?? "probe_failed" };
     },
@@ -261,11 +267,11 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
   return {
     maskPaths: masks.paths,
     // The session loads first on every call: the home, the key and the token file, as `inspect` reads them.
-    accessToken: signal => session.accessToken(signal),
-    onInvalidToken: signal => session.onInvalidToken(signal),
-    async status() {
+    accessToken: (signal, expectedAccount) => session.accessToken(signal, expectedAccount),
+    onInvalidToken: (signal, expectedAccount) => session.onInvalidToken(signal, expectedAccount),
+    async status(expectedAccount) {
       let status: GoogleAvailabilityStatus;
-      try { status = (await inspect()).status; }
+      try { status = (await inspect(expectedAccount)).status; }
       catch {
         status = { state: "unavailable", reason: "probe_failed", detail: PROBE_FAILED, home: { path: env.home ?? null, check: null }, token: null,
           account: null, scopes: null, connectedAt: null, revoked: session.revoked() };

@@ -23,7 +23,7 @@ const files = browserFiles.filter(file => !file.startsWith(join(MODULE, "mcp") +
 describe("@schlessera/brain-common/internal/google-operations is pure", () => {
   test("it has the files of the module", () => {
     expect(files.map(file => relative(MODULE, file)).sort()).toEqual(
-      ["address.ts", "catalog.ts", "classify.ts", "decision.ts", "encoding.ts", "ids.ts", "index.ts", "policy.ts", "projection.ts"]);
+      ["address.ts", "catalog.ts", "classify.ts", "credential-error.ts", "decision.ts", "encoding.ts", "ids.ts", "index.ts", "policy.ts", "projection.ts"]);
   });
 
   test("it imports nothing but its own files and zod: no Node built-in, no Bun module", () => {

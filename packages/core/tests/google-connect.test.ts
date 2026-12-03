@@ -1,6 +1,7 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import * as fs from "node:fs";
+import { renameSync, symlinkSync, chmodSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -13,7 +14,7 @@ const dispose: (() => unknown)[] = [];
 afterEach(() => { for (const close of dispose.splice(0).reverse()) close(); });
 const jwt = (claims: Record<string, unknown> = {}) => `e30.${Buffer.from(JSON.stringify({ iss: "https://accounts.google.com", aud: "ithaca-desktop", exp: GOOGLE_TEST_NOW / 1000 + 3600,
   email_verified: true, email: "odysseus@example.com", sub: "ithaca-owner", ...claims })).toString("base64url")}.loom-signature`;
-function harness(options: { claims?: Record<string, unknown>; body?: Record<string, unknown>; redirect?: (url: URL) => void; remote?: boolean } = {}) {
+function harness(options: { claims?: Record<string, unknown>; body?: Record<string, unknown>; redirect?: (url: URL) => void; remote?: boolean; status?: number; probes?: boolean } = {}) {
   const f = googleFixture(); dispose.push(f.dispose);
   const urls: URL[] = [], output: string[] = [], forms: URLSearchParams[] = [];
   const callbacks: Promise<unknown>[] = [];
@@ -22,11 +23,15 @@ function harness(options: { claims?: Record<string, unknown>; body?: Record<stri
       const authorize = new URL(request.url), url = new URL(authorize.searchParams.get("redirect_uri")!);
       url.search = new URLSearchParams({ state: authorize.searchParams.get("state")!, code: "loom-auth-code" }).toString();
       options.redirect?.(url);
+      if (options.probes) {
+        expect((await fetch(new URL("/favicon.ico", url))).status).toBe(404);
+        expect((await fetch(new URL("/", url))).status).toBe(404);
+      }
       return Response.redirect(url.href, 302);
     }
     forms.push(new URLSearchParams(await request.text()));
     return Response.json({ refresh_token: "loom-refresh-token", access_token: "loom-access-token", id_token: jwt(options.claims),
-      scope: GOOGLE_TEST_SCOPES.join(" "), ...options.body });
+      scope: GOOGLE_TEST_SCOPES.join(" "), ...options.body }, { status: options.status ?? 200 });
   } }); dispose.push(() => server.stop(true));
   const newService = () => f.service({ oauth: { now: () => GOOGLE_TEST_NOW, authorizationEndpoint: new URL("/authorize", server.url).href, tokenEndpoint: new URL("/token", server.url).href },
     stderr: line => { output.push(line); const url = new URL(line); urls.push(url); if (!options.remote) callbacks.push(fetch(url).then(response => response.text())); } });
@@ -82,6 +87,7 @@ for (const [label, body, claims, reason] of [
   ["issuer", {}, { iss: "https://ithaca.example.com" }, "identity_issuer"],
   ["array issuer", {}, { iss: ["https://accounts.google.com"] }, "identity_issuer"],
   ["audience", {}, { aud: "another-client" }, "identity_audience"],
+  ["empty audience", {}, { aud: [] }, "identity_audience"],
   ["extra audience", {}, { aud: ["ithaca-desktop", "another-client"] }, "identity_audience"],
   ["expiry", {}, { exp: GOOGLE_TEST_NOW / 1000 }, "identity_expired"],
   ["unverified email", {}, { email_verified: false }, "identity_unverified"],
@@ -92,6 +98,10 @@ for (const [label, body, claims, reason] of [
   const result = await h.run();
   expect(result).toMatchObject({ ok: false, error: { reason } });
   expect(existsSync(join(h.home, "token.enc"))).toBe(false);
+  if (reason === "account_mismatch") {
+    expect(structuredClone(result)).toMatchObject({ error: { message: expect.stringContaining("penelope@example.com") } });
+    expect(structuredClone(result)).toMatchObject({ error: { message: expect.stringContaining("odysseus@example.com") } });
+  }
   for (const secret of ["loom-refresh-token", "loom-access-token", "loom-client-secret", "loom-auth-code", jwt(claims)]) expect(h.output.join("\n")).not.toContain(secret);
 });
 
@@ -106,7 +116,7 @@ test("connect write refuses before OAuth; client and key guards never contact en
   expect(await h.service.connect({ write: false, remote: true })).toMatchObject({ ok: false, error: { reason: "credentials_required" } });
   writeFileSync(h.credentials, JSON.stringify({ web: { client_id: "ithaca-desktop", client_secret: "loom-client-secret" } }));
   expect(await h.run()).toMatchObject({ ok: false, error: { reason: "credentials_invalid" } });
-  for (const key of ["", "short"]) expect(await createStandaloneGoogle({ root: h.root, env: { ...h.env, BRAIN_GOOGLE_TOKEN_KEY: key } }).connect({ write: false, remote: true, credentials: h.credentials }))
+  for (const key of ["", "short"]) expect(await createStandaloneGoogle({ terminal: null, root: h.root, env: { ...h.env, BRAIN_GOOGLE_TOKEN_KEY: key } }).connect({ write: false, remote: true, credentials: h.credentials }))
     .toMatchObject({ ok: false, error: { reason: key ? "token_key_short" : "token_key_unset", message: expect.stringContaining("openssl rand -base64 32") } });
   expect(h.forms).toEqual([]); expect(h.urls).toEqual([]);
 });
@@ -155,11 +165,11 @@ test("Calendar scope calculation includes only the three planned read scopes", (
 test("connect creates a private missing home and refuses a home inside the brain before OAuth", async () => {
   const f = googleFixture(); dispose.push(f.dispose);
   const missing = join(f.base, "new-home"), output: string[] = [];
-  const service = createStandaloneGoogle({ root: f.root, env: { ...f.env, BRAIN_GOOGLE_HOME: missing }, stderr: line => output.push(line) });
+  const service = createStandaloneGoogle({ terminal: null, root: f.root, env: { ...f.env, BRAIN_GOOGLE_HOME: missing }, stderr: line => output.push(line) });
   expect(await service.connect({ write: false, remote: true, credentials: f.credentials })).toMatchObject({ ok: true, data: { state: "pending", home: missing } });
   expect(statSync(missing).mode & 0o777).toBe(0o700);
   expect(output).toHaveLength(1);
-  const unsafe = createStandaloneGoogle({ root: f.root, env: { ...f.env, BRAIN_GOOGLE_HOME: join(f.root, "google") }, stderr: line => output.push(line) });
+  const unsafe = createStandaloneGoogle({ terminal: null, root: f.root, env: { ...f.env, BRAIN_GOOGLE_HOME: join(f.root, "google") }, stderr: line => output.push(line) });
   expect(await unsafe.connect({ write: false, remote: true, credentials: f.credentials })).toMatchObject({ ok: false, error: { reason: "home_inside_brain" } });
   expect(output).toHaveLength(1);
   expect(existsSync(join(f.root, "google"))).toBe(false);
@@ -188,4 +198,108 @@ test("remote completion refuses a non-private pending file and consumes it", asy
   const pending = join(h.home, GOOGLE_PENDING_FILE); chmodSync(pending, 0o640);
   expect(await h.service.connect({ write: false, remote: true, authUrl: url.href })).toMatchObject({ ok: false, error: { reason: "pending_invalid" } });
   expect(h.forms).toEqual([]); expect(existsSync(pending)).toBe(false);
+});
+
+function redirected(h: ReturnType<typeof harness>) {
+  const auth = h.urls.at(-1)!, url = new URL(auth.searchParams.get("redirect_uri")!);
+  url.search = new URLSearchParams({ state: auth.searchParams.get("state")!, code: "loom-auth-code" }).toString();
+  return url;
+}
+for (const [label, change, reason] of [
+  ["duplicate state", (url: URL) => url.searchParams.append("state", url.searchParams.get("state")!), "state_mismatch"],
+  ["duplicate code", (url: URL) => url.searchParams.append("code", "loom-second-code"), "code_missing"],
+  ["wrong path", (url: URL) => { url.pathname = "/loom"; }, "redirect_invalid"],
+  ["hash", (url: URL) => { url.hash = "loom"; }, "redirect_invalid"],
+  ["userinfo", (url: URL) => { url.username = "odysseus"; }, "redirect_invalid"],
+  ["password", (url: URL) => { url.password = "loom"; }, "redirect_invalid"],
+] as const) test(`remote completion refuses ${label} before exchange`, async () => {
+  const h = harness({ remote: true }); await h.run();
+  const url = redirected(h); change(url);
+  expect(await h.service.connect({ write: false, remote: true, authUrl: url.href })).toMatchObject({ ok: false, error: { reason } });
+  expect(h.forms).toEqual([]);
+  expect(existsSync(join(h.home, GOOGLE_PENDING_FILE))).toBe(false);
+});
+
+for (const kind of ["symlink", "oversized", "owner"] as const) test(`remote completion refuses a ${kind} pending file`, async () => {
+  const h = harness({ remote: true }); await h.run();
+  const path = join(h.home, GOOGLE_PENDING_FILE), original = readFileSync(path, "utf8");
+  if (kind === "symlink") { renameSync(path, `${path}.saved`); symlinkSync(`${path}.saved`, path); }
+  if (kind === "oversized") writeFileSync(path, original + " ".repeat(64 * 1024));
+  // Exercise the real read against a foreign-owner stat without requiring chown/root.
+  const fstat = fs.fstatSync;
+  const foreignStat = ((...args: Parameters<typeof fstat>) => {
+    const st = fstat(...args);
+    st.uid = typeof st.uid === "bigint" ? st.uid + 1n : st.uid + 1;
+    return st;
+  }) as typeof fstat;
+  const spy = kind === "owner" ? spyOn(fs, "fstatSync").mockImplementation(foreignStat) : undefined;
+  try {
+    expect(await h.service.connect({ write: false, remote: true, authUrl: redirected(h).href })).toMatchObject({ ok: false, error: { reason: "pending_invalid" } });
+    if (spy) expect(spy).toHaveBeenCalled();
+  } finally { spy?.mockRestore(); }
+  expect(h.forms).toEqual([]);
+  expect(existsSync(path)).toBe(false);
+});
+
+for (const change of ["missing", "extra"] as const) test(`remote completion refuses ${change} pending scopes`, async () => {
+  const h = harness({ remote: true }); await h.run();
+  const path = join(h.home, GOOGLE_PENDING_FILE), opened = await openGoogleEnvelope(readFileSync(path, "utf8"), GOOGLE_TEST_KEY);
+  if (!opened.ok) throw Error("fixture failed to open");
+  const scopes = change === "missing" ? GOOGLE_TEST_SCOPES.slice(1) : [...GOOGLE_TEST_SCOPES, "https://www.googleapis.com/auth/calendar.events.readonly"];
+  writeFileSync(path, await sealGoogleEnvelope({ ...opened.value as object, scopes }, GOOGLE_TEST_KEY));
+  expect(await h.service.connect({ write: false, remote: true, authUrl: redirected(h).href })).toMatchObject({ ok: false, error: { reason: "pending_changed" } });
+  expect(h.forms).toEqual([]);
+});
+
+test("connect loopback ignores favicon and bare-root probes before the redirect", async () => {
+  const h = harness({ probes: true });
+  expect(await h.run()).toMatchObject({ ok: true });
+  expect(h.forms).toHaveLength(1);
+});
+
+test("connect loopback watchdog reports oauth_timeout and closes the listener", async () => {
+  const f = googleFixture(); dispose.push(f.dispose);
+  let url: URL | undefined, exchanges = 0;
+  // Capture the real listener for teardown even if the close guard is mutated.
+  const listen = Server.prototype.listen, servers: Server[] = [];
+  const spy = spyOn(Server.prototype, "listen").mockImplementation(function (this: Server, ...args: unknown[]) {
+    servers.push(this); return Reflect.apply(listen, this, args);
+  });
+  const service = f.service({ oauth: { timeoutMs: 10, fetch: async () => { exchanges++; throw Error("unexpected exchange"); } }, stderr: line => { url = new URL(line); } });
+  try {
+    expect(await service.connect({ write: false, remote: false, credentials: f.credentials })).toMatchObject({ ok: false, error: { reason: "oauth_timeout" } });
+    expect(exchanges).toBe(0);
+    await expect(fetch(url!.searchParams.get("redirect_uri")!)).rejects.toThrow();
+  } finally { spy.mockRestore(); for (const server of servers) { server.closeAllConnections(); server.close(); } }
+});
+
+test("host connect uses the server key guidance and never creates a missing host home", async () => {
+  const f = googleFixture(); dispose.push(f.dispose);
+  for (const key of ["", "short"]) {
+    const service = f.service({ env: { ...f.env, BRAIN_UI_GOOGLE_HOME: f.home, BRAIN_UI_GOOGLE_TOKEN_KEY: key } });
+    const result = await service.connect({ write: false, remote: true, credentials: f.credentials });
+    expect(structuredClone(result)).toMatchObject({ ok: false, error: { reason: key ? "token_key_short" : "token_key_unset", message: expect.stringContaining("same BRAIN_UI_GOOGLE_TOKEN_KEY") } });
+    expect(JSON.stringify(result)).toContain("token_key_mismatch");
+    expect(JSON.stringify(result)).not.toContain("openssl");
+  }
+  const missing = join(f.base, "missing-host");
+  const result = await f.service({ env: { ...f.env, BRAIN_UI_GOOGLE_HOME: missing, BRAIN_UI_GOOGLE_TOKEN_KEY: GOOGLE_TEST_KEY } }).connect({ write: false, remote: true, credentials: f.credentials });
+  expect(result).toMatchObject({ ok: false, error: { reason: "home_missing", message: expect.stringContaining("before the server boots") } });
+  expect(existsSync(missing)).toBe(false);
+});
+
+for (const code of ["invalid_request", "invalid_client", "invalid_grant", "unauthorized_client", "unsupported_grant_type", "invalid_scope", "loom-secret-error"]) test(`connect exchange reports only allowed error code ${code}`, async () => {
+  const h = harness({ status: 400, body: { error: code, error_description: "loom-secret-description", other: "loom-other-secret" } });
+  const result = await h.run();
+  expect(result).toMatchObject({ ok: false, error: { reason: "exchange_failed" } });
+  if (code === "loom-secret-error") expect(JSON.stringify(result)).not.toContain(code);
+  else expect(structuredClone(result)).toMatchObject({ error: { message: expect.stringContaining(`(${code})`) } });
+  for (const secret of ["loom-secret-description", "loom-other-secret", "loom-refresh-token", "loom-access-token"]) expect(h.output.join("\n")).not.toContain(secret);
+});
+
+test("connect invalid address is invalid_input before OAuth", async () => {
+  const h = harness({ remote: true });
+  expect(await h.service.connect({ write: false, remote: true, address: "Odysseus <odysseus@example.com>", credentials: h.credentials }))
+    .toMatchObject({ ok: false, error: { code: "invalid_input", reason: "account_invalid" } });
+  expect(h.forms).toEqual([]); expect(h.urls).toEqual([]);
 });

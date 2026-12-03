@@ -10,7 +10,10 @@ Its [shared scope and versioning policy](../integration-contract.md) apply to ev
 `{ ok: true, operation, data }` or
 `{ ok: false, operation, error: { code, reason, message } }` with `--json`, and
 exit `0` or `1`. Without `--json`, successes print the data and refusals print
-the message on stderr. OAuth URLs and answered-approval lines go to stderr.
+the message on stderr. OAuth URLs go to stderr; automatic answered-approval
+lines go only to the controlling terminal and print nothing without one.
+Human and JSON output escape C1 controls, Unicode formatting characters and
+U+2028/U+2029 as JSON-compatible Unicode escapes, preserving parsed values.
 
 `status` is local and reports `{ state: "available" | "unavailable", reason,
 boundary, statement, home, token, account, scopes, connectedAt, policy }`:
@@ -41,7 +44,10 @@ when that service is enabled. Missing or extra scopes, invalid ID-token claims
 or another address refuse without storing a token. `--write` answers
 `unavailable` / `write_scopes_undecided` before OAuth. A missing client answers
 `credentials_required`; `--credentials` accepts only Desktop `installed` JSON.
-A reconnect may reuse the client in a record that opens.
+A reconnect may reuse the client in a record that opens. An invalid connect
+address answers `invalid_input` / `account_invalid`. An account mismatch
+names the returned and expected addresses. Failed exchanges report only an
+RFC 6749 §5.2 error code when present, never the description or other fields.
 
 `connect --remote` succeeds with `{ state: "pending", account, home, expiresAt }`.
 `--remote --auth-url URL` consumes the sealed attempt and exchanges the pasted
@@ -59,7 +65,9 @@ Search returns one page, `next_cursor: null`; supplied cursors refuse with
 `invalid_input` / `cursor` because host cursors require a server conversation.
 Google approvals use the controlling terminal; without one a request ends as
 `approval_denied`, without retry. A search's own thread requests are answered
-Allow once and reported on stderr. Policy refusals use `policy_denied`;
+Allow once and reported only on the controlling terminal. Prompts preserve
+message lines, escape untrusted controls, run one at a time and decline after
+five minutes without an answer. Policy refusals use `policy_denied`;
 missing credentials use `unavailable`; unreadable MCP shapes use
 `transport_incompatible`. Standalone has no session taint.
 
@@ -67,7 +75,10 @@ The selected home is `BRAIN_UI_GOOGLE_HOME` when set, otherwise
 `BRAIN_GOOGLE_HOME`, otherwise `$XDG_DATA_HOME/brain/google` (absolute XDG
 paths only), otherwise `~/.local/share/brain/google`. The host key is
 `BRAIN_UI_GOOGLE_TOKEN_KEY`; the standalone key is `BRAIN_GOOGLE_TOKEN_KEY`.
-Both require at least 32 characters. `brain doctor` retains the `google-home`
+Both require at least 32 characters. Host-home connect requires the same key
+as the server and an already existing home (`home_missing` otherwise);
+only standalone connect creates a missing home. The server's status is
+authoritative for its further boot-time placement and identity checks. `brain doctor` retains the `google-home`
 placement check: the standalone home must be private and outside every brain
 repository. `BRAIN_GOOGLE_ROOT_UID` can declare the uid root's ancestors show
 as inside a user namespace.

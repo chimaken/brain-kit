@@ -163,7 +163,7 @@ export const ENV_VARS: readonly EnvVarSpec[] = [
     name: "BRAIN_GOOGLE_HOME",
     description:
       "Absolute Google credential home of a standalone `brain google` process (#4208). Never inside a brain " +
-      "repository: `brain doctor` fails when it is. Connect and standalone reads await OAuth support (#4208). A chat worker never receives it.",
+      "repository: `brain doctor` fails when it is. Connect stores an encrypted OAuth token; standalone Gmail reads use it under the governance policy. A chat worker never receives it.",
     default: "$XDG_DATA_HOME/brain/google, else ~/.local/share/brain/google",
     required: false,
   },
@@ -177,7 +177,7 @@ export const ENV_VARS: readonly EnvVarSpec[] = [
   {
     name: "BRAIN_UI_GOOGLE_HOME",
     description:
-      "The chat server's Google token home. Set in an operator's shell, `brain google status` reports it instead of the standalone home (#4208).",
+      "The chat server's Google token home. Set in an operator's shell, every `brain google` command uses it instead of the standalone home, with the server's BRAIN_UI_GOOGLE_TOKEN_KEY. It must exist before server boot; the server's status is authoritative for its placement rules.",
     default: "unset: the standalone home",
     required: false,
   },

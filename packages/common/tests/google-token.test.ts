@@ -648,10 +648,13 @@ describe("google token: the session", () => {
 describe("google token: the module boundary", () => {
   const PACKAGE = resolve(import.meta.dir, "..");
   const TOKEN = join(PACKAGE, "src/google/token");
-  test("google: the token module imports only its own files, zod and Node built-ins, and the operations module never imports it", () => {
+  test("google: the token module imports only its own files, the shared credential error, zod and Node built-ins", () => {
     const transpiler = new Bun.Transpiler({ loader: "ts" });
     const builtins = new Set(builtinModules);
     const outside = readdirSync(TOKEN).filter(name => name.endsWith(".ts")).flatMap(name => transpiler.scanImports(readFileSync(join(TOKEN, name), "utf8")).flatMap(({ path }) => {
+      // Only the session shares its error class with MCP. The operations import
+      // guard also scans that class, keeping the shared definition runtime-free.
+      if (name === "session.ts" && path === "../credential-error.js") return [];
       if (path.startsWith(".")) return dirname(resolve(TOKEN, path)) === TOKEN ? [] : [`${name} -> ${path}`];
       return builtins.has(path.replace(/^node:/, "")) || path === "zod" ? [] : [`${name} -> ${path}`];
     }));

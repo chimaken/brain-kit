@@ -41,17 +41,11 @@
  */
 import type { GoogleTokenRecord } from "./envelope.js";
 import { refreshGoogleAccessToken, type GoogleRefreshFailure, type GoogleTokenFetch } from "./refresh.js";
+import { GoogleTokenError } from "../credential-error.js";
+export { GoogleTokenError } from "../credential-error.js";
 
 /** Refresh when less than this is left. */
 export const GOOGLE_REFRESH_MARGIN_MS = 300_000;
-
-/** Why the session has no token to give. Its message never carries the reason's material, only the reason. */
-export class GoogleTokenError extends Error {
-  constructor(readonly reason: string) {
-    super(`The Google credential is unavailable (${reason}).`);
-    this.name = "GoogleTokenError";
-  }
-}
 
 export type GoogleTokenEvent =
   | { kind: "refreshed" }
@@ -64,8 +58,8 @@ export type GoogleTokenEvent =
   | { kind: "refresh_token_rotated" };
 
 export interface GoogleTokenSessionOptions {
-  /** The record as it is now: the token file, opened. Read on every call. */
-  load(): Promise<{ ok: true; record: GoogleTokenRecord } | { ok: false; reason: string }>;
+  /** The token file, opened on every call. Refuse when it does not name expectedAccount, if supplied. */
+  load(expectedAccount?: string): Promise<{ ok: true; record: GoogleTokenRecord } | { ok: false; reason: string }>;
   /** The token endpoint's transport. Default the global fetch. */
   fetch?: GoogleTokenFetch;
   now?: () => number;
@@ -75,15 +69,15 @@ export interface GoogleTokenSessionOptions {
 }
 
 export interface GoogleTokenSession {
-  /** A bearer token for the next request. Throws {@link GoogleTokenError} when there is none. */
-  accessToken(signal?: AbortSignal): Promise<string>;
+  /** A bearer token for the next request, bound to expectedAccount when supplied. Throws {@link GoogleTokenError} when there is none. */
+  accessToken(signal?: AbortSignal, expectedAccount?: string): Promise<string>;
   /**
    * Google rejected a token: true when the refresh this forces is refused as
    * revoked, false with a fresh token. Throws otherwise. A false answer hands
    * out no token: the transport's retry asks `accessToken` again, which reads
    * the file before it returns one.
    */
-  onInvalidToken(signal?: AbortSignal): Promise<boolean>;
+  onInvalidToken(signal?: AbortSignal, expectedAccount?: string): Promise<boolean>;
   /**
    * Whether a refresh was refused as revoked: for `record`'s grant when one
    * is given, otherwise for the grant the session last loaded. In memory only.
@@ -124,9 +118,9 @@ export function createGoogleTokenSession(options: GoogleTokenSessionOptions): Go
   const tell = (event: GoogleTokenEvent) => { try { options.report?.(event); } catch { /* A failing report never changes the answer. */ } };
 
   /** The file as it is now and its grant; what belongs to other grants is dropped. */
-  async function current(signal: AbortSignal | undefined): Promise<{ record: GoogleTokenRecord; grant: string }> {
+  async function current(signal: AbortSignal | undefined, expectedAccount?: string): Promise<{ record: GoogleTokenRecord; grant: string }> {
     if (signal?.aborted) throw new GoogleTokenError("cancelled");
-    const loaded = await options.load();
+    const loaded = await options.load(expectedAccount);
     if (!loaded.ok) throw new GoogleTokenError(loaded.reason);
     if (signal?.aborted) throw new GoogleTokenError("cancelled");
     // Everything below derives from what was just loaded, with no further await.
@@ -178,8 +172,8 @@ export function createGoogleTokenSession(options: GoogleTokenSessionOptions): Go
   }
 
   return {
-    async accessToken(signal) {
-      const { record, grant } = await current(signal);
+    async accessToken(signal, expectedAccount) {
+      const { record, grant } = await current(signal, expectedAccount);
       if (refused.has(grant)) throw new GoogleTokenError("revoked");
       const hit = cache.get(grant);
       // Nothing is awaited between the load above and this return: a cached
@@ -190,13 +184,13 @@ export function createGoogleTokenSession(options: GoogleTokenSessionOptions): Go
       // The refresh was awaited, so the file may have changed meanwhile: a
       // disconnect, an unsafe home, a reconnect or a refusal decided after
       // this call loaded overrides the token it is about to hand out.
-      const latest = await current(signal);
+      const latest = await current(signal, expectedAccount);
       if (latest.grant !== grant) throw new GoogleTokenError("token_changed");
       if (refused.has(grant)) throw new GoogleTokenError("revoked");
       return outcome.token;
     },
-    async onInvalidToken(signal) {
-      const { record, grant } = await current(signal);
+    async onInvalidToken(signal, expectedAccount) {
+      const { record, grant } = await current(signal, expectedAccount);
       if (refused.has(grant)) return true;
       cache.delete(grant);
       const outcome = await until(refresh(record, grant), signal);

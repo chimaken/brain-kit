@@ -138,6 +138,8 @@ export function createGmailReads(now: () => number = Date.now, labelTtl = 5 * 60
   /** Search visibility and projection; cursor ownership stays with the calling surface. */
   function searchResult(policy: GooglePolicy, input: GmailSearchInput, page: McpSearchPage, labels: McpLabel[] | null, cursor: string | null) {
     const hidden = hiddenOf(policy);
+    // Enforced on results, never on the query (plan §5): a hit whose thread carries a hidden label is absent.
+    // A hit whose thread is incomplete or carries a message without label ids has unknown labels: absent too.
     const filtered = hidden.length === 0 ? page : { threads: page.threads.filter(hit => {
       const ids = hit.messages?.length ? gmailThreadLabelIds(hit) : null;
       return ids !== null && !ids.some(label => hidden.includes(label));

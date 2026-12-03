@@ -1144,3 +1144,42 @@ test("host call refuses a sealed token for another policy account before request
   await connect(place.home);
   expect(await host.call(turn, { tool: "brain_google_gmail_read", input: { target: "labels", view: "structured" } })).toMatchObject({ ok: true });
 });
+
+test("host session checks the token record after transportFor passed and preserves account_mismatch", async () => {
+  const place = layout(); await connect(place.home);
+  const token = endpoint(granted(ACCESS));
+  const { google, reports } = credential(place.home, place.homeLayout, { fetch: token.fetch });
+  const fake = fakeMcp(); cleanups.push(fake.stop);
+  const status = google.status.bind(google);
+  let probes = 0;
+  const host = createGoogleToolsHost({ credential: { ...google, async status(account) {
+    const passed = await status(account);
+    expect(passed.state).toBe("available");
+    probes++;
+    await connect(place.home, { account: { email: "penelope@example.com" } });
+    return passed;
+  } }, fetch: fake.fetch, principal: () => "owner", untrusted: async () => {} });
+  const policy = resolveGooglePolicy({ enabled: true, account: "odysseus@example.com", services: ["gmail"] });
+  const turn = { turnId: "ithaca", principalId: "odysseus", sessionId: () => "ithaca", posture: "interactive" as const, policy: () => policy, routing: async () => null, tainted: () => false };
+  expect(await host.call(turn, { tool: "brain_google_gmail_read", input: { target: "labels", view: "structured" } }))
+    .toMatchObject({ ok: false, error: { code: "unavailable", reason: "account_mismatch" } });
+  expect(probes).toBe(1);
+  expect([token.calls.length, fake.requests.length]).toEqual([0, 0]);
+  expect(reports.map(item => item.report.reason)).toEqual([null, "account_mismatch"]);
+});
+
+test("host account mismatch logs once per state change without addresses and recovers", async () => {
+  const place = layout(); await connect(place.home);
+  const { google, reports } = credential(place.home, place.homeLayout);
+  await google.status("odysseus@example.com");
+  await connect(place.home, { account: { email: "penelope@example.com" } });
+  for (let i = 0; i < 2; i++) {
+    expect(await google.status("odysseus@example.com")).toMatchObject({ reason: "account_mismatch" });
+    await expect(google.accessToken(new AbortController().signal, "odysseus@example.com")).rejects.toMatchObject({ reason: "account_mismatch" });
+  }
+  await connect(place.home);
+  expect(await google.status("odysseus@example.com")).toMatchObject({ state: "available" });
+  expect(reports.map(item => item.report.reason)).toEqual([null, "account_mismatch", null]);
+  expect(reports.map(item => item.message).join("\n")).not.toContain("@example.com");
+  expect(reports[1]).toMatchObject({ message: expect.stringContaining("account_mismatch"), report: { severity: "WARN", state: "unavailable" } });
+});
