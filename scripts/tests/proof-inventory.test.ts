@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { assertInventory, browserDomain, proofInventory, sourceAssertions } from "../scripts/proof-inventory";
+import { assertInventory, browserDomain, proofInventory, sourceAssertions } from "../proof-inventory";
 
 const specs = [
   { project: "ui-react-layout", file: "packages/ui-react/tests/browser/recordings.offline.tsx" },
@@ -23,7 +23,7 @@ test("assertion inventory reports actual source declarations and nested matcher 
 
 
 test("installed Vitest and Bun discovery assign every actual product execution and retain recording assertions", async () => {
-  const inventory = await proofInventory(new URL("..", import.meta.url).pathname);
+  const inventory = await proofInventory(new URL("../..", import.meta.url).pathname);
   const endurance = inventory.rows.filter(row => row.domain === "endurance");
   const recording = endurance.find(row => row.file.endsWith("recordings.endurance.tsx"));
   expect(recording).toBeDefined();

@@ -8,9 +8,9 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { dirname, join, resolve } from "path";
-import { FENCE_ALLOWED, scanSource, scanTree } from "../scripts/check-frontmatter-parse";
+import { FENCE_ALLOWED, scanSource, scanTree } from "../check-frontmatter-parse";
 
-const ROOT = resolve(import.meta.dir, "..");
+const ROOT = resolve(import.meta.dir, "../..");
 const OTHER = "packages/core/src/lib/indexer/parse.ts";
 const HELPER = "packages/common/src/frontmatter-parse.ts";
 const SERIALIZER = "packages/core/src/lib/frontmatter.ts";
@@ -175,7 +175,7 @@ describe("rule 3: fences are found by frontmatterBlock (#2507)", () => {
       mkdirSync(join(root, "packages/core/src/lib"), { recursive: true });
       writeFileSync(join(root, "packages/core/src/lib/planted.ts"), 'export const x = 1;\nconst OPEN = /^---\\n/;\n');
       const child = Bun.spawnSync({
-        cmd: [process.execPath, resolve(import.meta.dir, "../scripts/check-frontmatter-parse.ts"), root],
+        cmd: [process.execPath, resolve(import.meta.dir, "../check-frontmatter-parse.ts"), root],
         stdout: "pipe", stderr: "pipe",
       });
       expect(child.exitCode).toBe(1);
@@ -210,7 +210,7 @@ describe("the tree", () => {
         .toEqual([...files].sort().map(file => ({ file, line: 2, column: 1, rule: 1 })));
       for (const finding of findings) expect(finding.message).toContain("gray-matter loaded outside");
       const child = Bun.spawnSync({
-        cmd: [process.execPath, resolve(import.meta.dir, "../scripts/check-frontmatter-parse.ts"), root],
+        cmd: [process.execPath, resolve(import.meta.dir, "../check-frontmatter-parse.ts"), root],
         stdout: "pipe", stderr: "pipe",
       });
       expect(child.exitCode).toBe(1);

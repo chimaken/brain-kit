@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { constants, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { browserInventory } from "../scripts/proof-inputs";
+import { browserInventory } from "../proof-inputs";
 
 test("real browser discovery needs no workspace build outputs", async () => {
-  const root = resolve(import.meta.dir, "..");
+  const root = resolve(import.meta.dir, "../..");
   const cold = mkdtempSync(join(tmpdir(), "cold-browser-discovery-"));
   const inside = (path: string) => {
     const name = relative(cold, path);

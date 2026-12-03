@@ -2,15 +2,15 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { admit, FEEDBACK_AGGREGATE, feedbackProblems, feedbackRequest, requireLiveDraftHead, yieldReason } from "../scripts/heavy-feedback";
-import { FEEDBACK_GROUP, renderHeavyFeedbackWorkflow, sameWorkflow } from "../scripts/heavy-feedback-workflow";
-import { heavyFeedbackWorkflowProblems } from "../scripts/check-ci-workflows";
-import { requestHeavyFeedback, type GH } from "../scripts/request-heavy-feedback";
-import { verifyIntegrationProof } from "../scripts/integration-proof";
-import { MAX_MS } from "../scripts/integration-reservation";
-import type { API } from "../scripts/proof-api";
+import { admit, FEEDBACK_AGGREGATE, feedbackProblems, feedbackRequest, requireLiveDraftHead, yieldReason } from "../heavy-feedback";
+import { FEEDBACK_GROUP, renderHeavyFeedbackWorkflow, sameWorkflow } from "../heavy-feedback-workflow";
+import { heavyFeedbackWorkflowProblems } from "../check-ci-workflows";
+import { requestHeavyFeedback, type GH } from "../request-heavy-feedback";
+import { verifyIntegrationProof } from "../integration-proof";
+import { MAX_MS } from "../integration-reservation";
+import type { API } from "../proof-api";
 
-const ROOT = resolve(import.meta.dir, "..");
+const ROOT = resolve(import.meta.dir, "../..");
 const REPO = "odysseus/brain-kit";
 const HEAD = "a".repeat(40), BASE = "b".repeat(40);
 const request = { repository: REPO, pr: 7, head: HEAD };

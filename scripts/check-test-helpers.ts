@@ -50,7 +50,7 @@ export interface BaselineEntry {
   reason: string;
 }
 
-const SCANNED = ["packages/*/tests/**/*.{ts,tsx}", "tests/**/*.{ts,tsx}"];
+const SCANNED = ["packages/*/tests/**/*.{ts,tsx}", "tests/**/*.{ts,tsx}", "scripts/tests/**/*.{ts,tsx}"];
 export const BASELINE = "scripts/test-helper-baseline.json";
 
 const lineAt = (text: string, index: number) => text.slice(0, index).split("\n").length;

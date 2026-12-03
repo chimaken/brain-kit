@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, readlink, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { checkout } from "../scripts/proof-inputs";
-import { balanceBrowserSpecs, readBrowserCosts } from "../scripts/browser-shards";
-import { caseReportProblems } from "../scripts/proof-case-report.mjs";
+import { checkout } from "../proof-inputs";
+import { balanceBrowserSpecs, readBrowserCosts } from "../browser-shards";
+import { caseReportProblems } from "../proof-case-report.mjs";
 
 test("real Vitest receipts expand parameter cases, retain project ownership and refuse incomplete evidence", async () => {
-  const root = resolve(import.meta.dir, "..");
+  const root = resolve(import.meta.dir, "../..");
   await mkdir(resolve(root, "tmp"), { recursive: true });
   const dir = await mkdtemp(resolve(root, "tmp/proof-case-fixture-"));
   const output = resolve(dir, "receipt.json");

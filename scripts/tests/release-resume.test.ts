@@ -15,7 +15,7 @@
  */
 import { describe, expect, test } from "bun:test";
 
-import { awaitPublished, planRelease, type ReleaseEntry } from "../scripts/publish.ts";
+import { awaitPublished, planRelease, type ReleaseEntry } from "../publish.ts";
 
 /** The 0.32.0 list, in its dependency-first publish order. */
 const ENTRIES: ReleaseEntry[] = [

@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULT_REPO, gh, realGh, resolveRepository } from "../scripts/lib/gh";
+import { DEFAULT_REPO, gh, realGh, resolveRepository } from "../lib/gh";
 
 let bin = "", path: string | undefined;
 beforeAll(() => {

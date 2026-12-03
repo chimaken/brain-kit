@@ -13,7 +13,7 @@ import {
   parseBlockers,
   reconcileBlocked,
   type BlockerState,
-} from "../scripts/sync-project.ts";
+} from "../sync-project.ts";
 
 const REPO = "schlessera/brain-kit";
 

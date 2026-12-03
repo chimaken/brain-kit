@@ -3,7 +3,7 @@ import { mkdtempSync, readlinkSync, rmSync, statSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-const root = resolve(import.meta.dir, "..");
+const root = resolve(import.meta.dir, "../..");
 const launcher = join(root, "scripts/test-offline.sh");
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 // Match the launcher's prerequisite without loading a host module. Hosts without

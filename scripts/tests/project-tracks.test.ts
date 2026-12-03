@@ -4,7 +4,7 @@
 // children to inherit that track.
 
 import { describe, expect, test } from "bun:test";
-import { TRACKS } from "../scripts/sync-project.ts";
+import { TRACKS } from "../sync-project.ts";
 
 const KIT = "schlessera/brain-kit";
 

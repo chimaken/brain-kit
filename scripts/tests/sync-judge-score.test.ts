@@ -7,7 +7,7 @@ import {
   percentile,
   scoreJudge,
   type JudgeSample,
-} from "../scripts/sync-judge-score";
+} from "../sync-judge-score";
 
 type L = "a" | "b";
 const LABELS = ["a", "b"] as const;

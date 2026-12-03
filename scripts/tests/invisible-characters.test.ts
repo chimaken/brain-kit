@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
 
-import { scanRepo, scanText } from "../scripts/check-invisibles";
+import { scanRepo, scanText } from "../check-invisibles";
 
 // Built numerically so this test file never contains the characters it asserts
 // on — lint scans this test file too.
@@ -75,7 +75,7 @@ describe("repository", () => {
         { file: "untracked.ts", line: 1, column: 1, name: "NUL", codepoint: 0 },
       ]);
       const child = Bun.spawnSync({
-        cmd: [process.execPath, resolve(import.meta.dir, "../scripts/check-invisibles.ts"), root],
+        cmd: [process.execPath, resolve(import.meta.dir, "../check-invisibles.ts"), root],
         stdout: "pipe", stderr: "pipe",
       });
       expect(child.exitCode).toBe(1);

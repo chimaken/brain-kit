@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { emptyRedMain, openRed, type RedFailure } from "../scripts/red-main";
-import { expeditedProblems, expeditedTests, fixProbeTitle, probeReceipt, PROBE_RECEIPT, type ProbeEvidence } from "../scripts/red-main-expedite";
+import { emptyRedMain, openRed, type RedFailure } from "../red-main";
+import { expeditedProblems, expeditedTests, fixProbeTitle, probeReceipt, PROBE_RECEIPT, type ProbeEvidence } from "../red-main-expedite";
 
 const NOW = Date.parse("2026-07-12T00:00:00Z"), BASE = "b".repeat(40), HEAD = "c".repeat(40);
 const failure = (test: string | null, category: RedFailure["category"] = "unit"): RedFailure =>

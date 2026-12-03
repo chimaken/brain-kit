@@ -2,9 +2,9 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import { captureSearchFixture } from "../scripts/captures/core-fixture.ts";
-import { comparableApproval } from "../scripts/captures/verify.ts";
-const root=resolve(import.meta.dir,".."),temporary:string[]=[];
+import { captureSearchFixture } from "../captures/core-fixture.ts";
+import { comparableApproval } from "../captures/verify.ts";
+const root=resolve(import.meta.dir,"../.."),temporary:string[]=[];
 afterEach(async()=>{await Promise.all(temporary.splice(0).map((path)=>rm(path,{recursive:true,force:true})));});
 
 test("actual capture writes dated Markdown and retrieves that same nonempty note via FTS",async()=>{

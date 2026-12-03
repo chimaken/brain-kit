@@ -3,7 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { closureSelects, discoverInputClosure, discoverBrowserClosures, type InputDeclaration } from "../scripts/browser-input-closure";
+import { closureSelects, discoverInputClosure, discoverBrowserClosures, type InputDeclaration } from "../browser-input-closure";
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 function fixture(files: Record<string, string>) {
@@ -64,8 +64,8 @@ test("unsupported computed call and CSS/build input forms retain broad selection
   expect(closureSelects(["unrelated.ts"], closure, true)).toBe(true);
 });
 test("the real config command declarations include every app route and corpus inputs", () => {
-  const root = resolve(import.meta.dir, "..");
-  const declarations = require("../packages/ui-kit/tests/proof-inputs.json") as InputDeclaration[];
+  const root = resolve(import.meta.dir, "../..");
+  const declarations = require("../../packages/ui-kit/tests/proof-inputs.json") as InputDeclaration[];
   const closure = discoverInputClosure(root, ["packages/ui-kit/vitest.config.ts"], declarations);
   // Checks discovery itself; broad fallback cannot make an omitted route pass.
   for (const route of new Bun.Glob("packages/ui-server/src/routes/*.ts").scanSync({ cwd: root })) expect(closure.files).toContain(route);
@@ -305,7 +305,7 @@ test("missing JavaScript still preserves real Bun TypeScript source-extension su
 
 
 test("the browser optimizer eagerly owns the direct Markdown decoder before lazy sharing loads React", () => {
-  const root = resolve(import.meta.dir, "..");
+  const root = resolve(import.meta.dir, "../..");
   const path = "packages/ui-kit/vite.config.ts";
   const ast = ts.createSourceFile(path, readFileSync(join(root, path), "utf8"), ts.ScriptTarget.Latest, true);
   const lists: string[][] = [];

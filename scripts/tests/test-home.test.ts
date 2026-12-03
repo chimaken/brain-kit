@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { claudeHomeSnapshot, createInvokingTestHome, installTestAdmission, installTestHome } from "../scripts/test-home";
+import { claudeHomeSnapshot, createInvokingTestHome, installTestAdmission, installTestHome } from "../test-home";
 
 for (const configPresent of [false, true]) {
   test(`test home restores environment descriptors with config ${configPresent ? "set" : "absent"} and snapshots detect host overwrites`, () => {
@@ -80,15 +80,15 @@ for (const outcome of ["success", "failure", "cancel"] as const) test(`the launc
   let child: ReturnType<typeof Bun.spawn> | undefined;
   try {
     const report = join(root, "report.jsonl");
-    const harness = join(import.meta.dir, "../packages/core/tests/cli-harness.ts");
+    const harness = join(import.meta.dir, "../../packages/core/tests/cli-harness.ts");
     for (const name of ["first", "last"]) {
       writeFileSync(join(root, `${name}.test.ts`), `
 import { expect, test } from "bun:test";
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { keylessEnv } from ${JSON.stringify(harness)};
-import { testLedgerFor } from ${JSON.stringify(join(import.meta.dir, "../scripts/host-admission.mjs"))};
-import { processIdentity } from ${JSON.stringify(join(import.meta.dir, "../scripts/workspace-lease.mjs"))};
+import { testLedgerFor } from ${JSON.stringify(join(import.meta.dir, "../host-admission.mjs"))};
+import { processIdentity } from ${JSON.stringify(join(import.meta.dir, "../workspace-lease.mjs"))};
 const state = globalThis as typeof globalThis & { odysseusHome?: string; odysseusUtility?: string };
 state.odysseusHome ??= process.env.HOME;
 state.odysseusUtility ??= keylessEnv("/odysseus").HOME;
@@ -100,7 +100,7 @@ test("every repetition retains owned storage", async () => {
   expect(existsSync(process.env.BRAIN_HOST_ADMISSION_DIR!), "ADMISSION_SURVIVES_REPETITION").toBe(true);
   const own = testLedgerFor(process.pid, processIdentity(process.pid)!.start);
   expect(process.env.BRAIN_HOST_ADMISSION_DIR, "TEST_PROCESS_OWNS_ADMISSION").toBe(own);
-  const descendant = Bun.spawnSync([process.execPath, "-e", ${JSON.stringify(`console.log((await import(${JSON.stringify(join(import.meta.dir, "../scripts/host-admission.mjs"))})).ledgerDir({}))`)}], { env: { PATH: process.env.PATH! }, stdout: "pipe", stderr: "pipe" });
+  const descendant = Bun.spawnSync([process.execPath, "-e", ${JSON.stringify(`console.log((await import(${JSON.stringify(join(import.meta.dir, "../host-admission.mjs"))})).ledgerDir({}))`)}], { env: { PATH: process.env.PATH! }, stdout: "pipe", stderr: "pipe" });
   expect(descendant.exitCode, descendant.stderr.toString()).toBe(0);
   expect(descendant.stdout.toString().trim(), "ENVIRONMENT_FREE_DESCENDANT_FINDS_TEST_LEDGER").toBe(own);
   mkdirSync(process.env.CLAUDE_CONFIG_DIR!, { recursive: true });
@@ -112,9 +112,9 @@ test("every repetition retains owned storage", async () => {
     }
     // Exercise the package command as a nested child too. Cancellation targets
     // the launcher directly, whose signal/group-drain contract this test proves.
-    const entry = outcome === "cancel" ? [join(import.meta.dir, "../scripts/test.ts")] : ["run", "test"];
+    const entry = outcome === "cancel" ? [join(import.meta.dir, "../test.ts")] : ["run", "test"];
     const launched = Bun.spawn([process.execPath, ...entry, "--rerun-each=4", "--bail=1", join(root, "first.test.ts"), join(root, "last.test.ts")], {
-      cwd: join(import.meta.dir, ".."), stdout: "pipe", stderr: "pipe",
+      cwd: join(import.meta.dir, "../.."), stdout: "pipe", stderr: "pipe",
     });
     child = launched;
     const output = Promise.all([new Response(launched.stdout).text(), new Response(launched.stderr).text(), launched.exited]);

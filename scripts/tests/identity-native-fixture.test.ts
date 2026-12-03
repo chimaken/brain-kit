@@ -2,14 +2,14 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { identityNativeFixture } from "../scripts/prove-worker-identity.ts";
+import { identityNativeFixture } from "../prove-worker-identity.ts";
 
 /**
  * The identity cell rewrites the native fixture by exact text (#2882 moved
  * one of its anchors and only the hosted runtime cell found out). Every
  * composition it selects must still apply to the fixture as it stands.
  */
-const fixture = readFileSync(join(import.meta.dir, "..", "scripts/native-proof/fixture.py"), "utf8");
+const fixture = readFileSync(join(import.meta.dir, "../..", "scripts/native-proof/fixture.py"), "utf8");
 const base = { applicationTimeoutMs: 180_000, sharedGit: false, privateGitInputs: false, applicationQualification: false,
   probeStatePlacement: false, bootPruneCapture: false, omitProbeStatePlacement: false };
 const compositions = {

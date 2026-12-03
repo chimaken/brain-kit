@@ -1,6 +1,6 @@
 // Changed Vitest browser, layout and story specs repeat under CPU load in the
 // pinned container before merge (#4163). Every case is enumerated here against
-// the pure planner and a stand-in Vitest; tests/browser-determinism-container.test.ts
+// the pure planner and a stand-in Vitest; scripts/tests/browser-determinism-container.test.ts
 // proves the seam once, with the real runner, browser and image.
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
@@ -9,11 +9,11 @@ import { dirname, join } from "node:path";
 import {
   BROWSER_BUDGET_SECONDS, DEFAULT_REPETITIONS, FLOOR_REPETITIONS, UNWEIGHTED_PAIR_SECONDS, browserRepetitionsFor, expandSpecs, isRepeatedSpec,
   pairKey, parsePairKey, planBrowserPartitions, planBrowserRepetitions, selectBrowserPartition, type SpecPair,
-} from "../scripts/browser-determinism-plan";
-import { CONFIG_ROOT, REPORT_KIND, judge, launcherArgv, parseArguments, passPlan, runBrowserDeterminism, summaryMarkdown } from "../scripts/browser-determinism";
-import { RESULT_KIND, burnerSource, passCollector, readPassPlan, runPasses, scaleVitestDeadlines, startBurners } from "../scripts/browser-determinism-inside.mjs";
-import { readBrowserCosts } from "../scripts/browser-shards";
-import { BROWSER_DETERMINISM_PARTITIONS } from "../scripts/proof-shards";
+} from "../browser-determinism-plan";
+import { CONFIG_ROOT, REPORT_KIND, judge, launcherArgv, parseArguments, passPlan, runBrowserDeterminism, summaryMarkdown } from "../browser-determinism";
+import { RESULT_KIND, burnerSource, passCollector, readPassPlan, runPasses, scaleVitestDeadlines, startBurners } from "../browser-determinism-inside.mjs";
+import { readBrowserCosts } from "../browser-shards";
+import { BROWSER_DETERMINISM_PARTITIONS } from "../proof-shards";
 
 const scratch: string[] = [];
 afterEach(() => { for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true }); });

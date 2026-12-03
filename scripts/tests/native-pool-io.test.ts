@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { deviceNumbers, parsePoolIo, poolIoDelta } from "../scripts/native-proof/pool-io.ts";
+import { deviceNumbers, parsePoolIo, poolIoDelta } from "../native-proof/pool-io.ts";
 
 // makedev(7, 2429): the reference pool fixture's loop device (scripts/native-proof/reference-pool-fixture.py).
 const POOL_RDEV = (2429 & 0xff) | (7 << 8) | ((2429 & ~0xff) << 12);

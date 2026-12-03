@@ -2,10 +2,10 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { MAX_FILE_BYTES, publishBatch, readArchive, compactArtifacts, GitArchiveStore, MonthFile, parseMonthFile, type ArchiveAPI } from "../scripts/ci-archive";
-import { archiveInputs, type TimingSnapshot } from "../scripts/ci-timings";
-import { evidenceReport } from "../scripts/ci-evidence-report";
-import { archiveWorkflowProblems } from "../scripts/check-ci-workflows";
+import { MAX_FILE_BYTES, publishBatch, readArchive, compactArtifacts, GitArchiveStore, MonthFile, parseMonthFile, type ArchiveAPI } from "../ci-archive";
+import { archiveInputs, type TimingSnapshot } from "../ci-timings";
+import { evidenceReport } from "../ci-evidence-report";
+import { archiveWorkflowProblems } from "../check-ci-workflows";
 
 const repository = "odysseus/chronicle", ref = "refs/heads/brain-ci-metrics";
 const sha = "a".repeat(40), merge = "d".repeat(40), tree = "c".repeat(40);
@@ -156,7 +156,7 @@ test.each([{ shared: false, commits: 2 }, { shared: true, commits: 1 }])("two co
   const f = setup();
   f.add(1, at(60), hour(60)); f.add(2, at(120), hour(120));
   const config = (only: number[]) => JSON.stringify(JSON.parse((f.api(), readFileSync(f.config, "utf8"))).filter((a: { artifact: number }) => only.includes(a.artifact)));
-  const script = join(f.root, "contender.ts"), source = resolve(import.meta.dir, "../scripts/ci-archive.ts");
+  const script = join(f.root, "contender.ts"), source = resolve(import.meta.dir, "../ci-archive.ts");
   // Both writers inspect the same missing ref and wait for each other. Writer 2
   // then pushes only after writer 1's push has landed, so its stale lease, not
   // a ref-lock collision, is what must stop it.
@@ -199,7 +199,7 @@ test("a report from the archive matches the report from the artifacts it holds, 
     for (const [name, value] of Object.entries(files)) { const path = join(raw, artifact, name); mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, JSON.stringify(value)); }
   }
   await compactArtifacts({ store: new GitArchiveStore(one), api: f.api(), repository, branch: "main" });
-  const script = resolve(import.meta.dir, "../scripts/ci-timings.ts");
+  const script = resolve(import.meta.dir, "../ci-timings.ts");
   const report = (out: string, ...args: string[]) => {
     const child = Bun.spawnSync([process.execPath, script, "report", "--repo", repository, "--since", at(0), "--until", at(60), "--out", out, ...args], { cwd: one, stdout: "pipe", stderr: "pipe" });
     return { code: child.exitCode, err: new TextDecoder().decode(child.stderr) };
@@ -227,7 +227,7 @@ test("a report from the archive matches the report from the artifacts it holds, 
 test("an explicit directory backfill is idempotent and the CLI names a refused record with a nonzero exit", () => {
   const f = setup(), one = f.clone("one"), dir = join(f.root, "baseline");
   for (const [name, value] of Object.entries(hour(60))) { mkdirSync(dirname(join(dir, "hourly", name)), { recursive: true }); writeFileSync(join(dir, "hourly", name), JSON.stringify(value)); }
-  const script = resolve(import.meta.dir, "../scripts/ci-timings.ts");
+  const script = resolve(import.meta.dir, "../ci-timings.ts");
   const archive = () => {
     const child = Bun.spawnSync([process.execPath, script, "archive", "--repo", repository, "--dir", dir], { cwd: one, stdout: "pipe", stderr: "pipe" });
     return { code: child.exitCode, result: JSON.parse(new TextDecoder().decode(child.stdout) || "null"), err: new TextDecoder().decode(child.stderr) };
@@ -246,7 +246,7 @@ test("an explicit directory backfill is idempotent and the CLI names a refused r
 });
 
 test("only the archive job holds write authority, and only for contents", () => {
-  const workflow = readFileSync(resolve(import.meta.dir, "../.github/workflows/ci-evidence-archive.yml"), "utf8");
+  const workflow = readFileSync(resolve(import.meta.dir, "../../.github/workflows/ci-evidence-archive.yml"), "utf8");
   expect(archiveWorkflowProblems(workflow)).toEqual([]);
   const problem = (text: string) => archiveWorkflowProblems(text);
   expect(problem(workflow.replace("permissions: {}", "permissions:\n  contents: write")), "WORKFLOW_SCOPE_WRITE_REFUSED")

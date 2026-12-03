@@ -10,6 +10,7 @@ import { unitPartitions } from "./proof-shards";
 import { planPartitions } from "./determinism-plan";
 import { expandSpecs, isRepeatedSpec, planBrowserPartitions, type SpecPair } from "./browser-determinism-plan";
 import { git } from "./lib/git";
+import { TOOLING_ROOT } from "./test-shards";
 
 /** The planner's git reads; a failure names what could not be determined. */
 const PLAN_GIT = { error: "Cannot determine changed files: " } as const;
@@ -27,17 +28,17 @@ export interface Workspace {
 // without real browsers, installed model runtimes or real-time deadline waits.
 export const FAST_TESTS: Readonly<Record<string, readonly string[]>> = {
   tooling: [
-    "tests/ci-plan.test.ts", "tests/ci-runner.test.ts", "tests/browser-input-closure.test.ts",
-    "tests/diagram-export-source.test.ts", // 0.3s tracked native-producer source controls.
-    "tests/diagram-export-installation.test.ts", // 0.03s finite installed input controls.
-    "tests/local-checks.test.ts", "tests/hosted-proof.test.ts", "tests/browser-shards.test.ts",
-    "tests/candidate-proof.test.ts", "tests/proof-inventory.test.ts",
-    "tests/measurement-fixture-lifetime.test.ts", // 0.13s owner/exit regression (#1330).
-    "tests/ci-workflows.test.ts", "tests/heavy-feedback.test.ts", "tests/release-manifest.test.ts", "tests/ci-pack.test.ts",
+    "scripts/tests/ci-plan.test.ts", "scripts/tests/ci-runner.test.ts", "scripts/tests/browser-input-closure.test.ts",
+    "scripts/tests/diagram-export-source.test.ts", // 0.3s tracked native-producer source controls.
+    "scripts/tests/diagram-export-installation.test.ts", // 0.03s finite installed input controls.
+    "scripts/tests/local-checks.test.ts", "scripts/tests/hosted-proof.test.ts", "scripts/tests/browser-shards.test.ts",
+    "scripts/tests/candidate-proof.test.ts", "scripts/tests/proof-inventory.test.ts",
+    "scripts/tests/measurement-fixture-lifetime.test.ts", // 0.13s owner/exit regression (#1330).
+    "scripts/tests/ci-workflows.test.ts", "scripts/tests/heavy-feedback.test.ts", "tests/release-manifest.test.ts", "scripts/tests/ci-pack.test.ts",
     "tests/lockfile.test.ts",
     "tests/changeset-gate.test.ts", "tests/contract-gate.test.ts",
     "tests/decision-citations.test.ts", "tests/dependency-edges.test.ts",
-    "tests/frontmatter-parse-gate.test.ts",
+    "scripts/tests/frontmatter-parse-gate.test.ts",
   ],
   contract: ["tests/api-surface.test.ts", "tests/dependency-edges.test.ts", "tests/decision-citations.test.ts"],
   common: ["packages/common/tests/frontmatter-parse.test.ts"],
@@ -133,11 +134,11 @@ export const FILE_INPUT_TESTS: Readonly<Record<string, readonly RegExp[]>> = {
   "packages/ui-backend-claude/tests/voice-posture.test.ts": [/^docs\/decisions\/voice-permission\.md$/],
   // Workflows still trigger global proof; these additional local invariants
   // record their actual file reads rather than narrowing workflow ownership.
-  "tests/ci-workflows.test.ts": [/^\.github\/workflows\//],
+  "scripts/tests/ci-workflows.test.ts": [/^\.github\/workflows\//],
   "tests/lockfile.test.ts": [/^\.github\/workflows\/ci\.yml$/, /^bun\.lock$/, /^packages\/[^/]+\/package\.json$/],
-  "tests/candidate-admission.test.ts": [/^\.github\/workflows\/ci\.yml$/],
-  "tests/project-sync-main.test.ts": [/^\.github\/workflows\/project-sync\.yml$/],
-  "tests/ci-timings.test.ts": [/^\.github\/workflows\/ci-timings\.yml$/],
+  "scripts/tests/candidate-admission.test.ts": [/^\.github\/workflows\/ci\.yml$/],
+  "scripts/tests/project-sync-main.test.ts": [/^\.github\/workflows\/project-sync\.yml$/],
+  "scripts/tests/ci-timings.test.ts": [/^\.github\/workflows\/ci-timings\.yml$/],
 };
 
 export interface CheckPlan {
@@ -241,8 +242,8 @@ function hasWord(bytes: Buffer, word: string): boolean {
  */
 export function independentTests(root: string, changed: readonly string[], view = new TreeView(root)): string[] | undefined {
   const prose = (path: string) => /\.(md|mdx|txt)$/.test(path) || path === "LICENSE";
-  const candidates = changed.filter(path => !prose(path) || path.startsWith("tests/") || /^packages\/[^/]+\/(src|fixtures|tests|skills|migrations|assets)\//.test(path));
-  if (!candidates.length || candidates.some(path => !(/^(?:packages\/[^/]+\/|tests\/)/.test(path)) || path.split("/").slice(0, -1).some(part => part.startsWith(".") || part.toLowerCase() === "node_modules") ||
+  const candidates = changed.filter(path => !prose(path) || path.startsWith("tests/") || path.startsWith(`${TOOLING_ROOT}/`) || /^packages\/[^/]+\/(src|fixtures|tests|skills|migrations|assets)\//.test(path));
+  if (!candidates.length || candidates.some(path => !(/^(?:packages\/[^/]+\/|tests\/)/.test(path) || path.startsWith(`${TOOLING_ROOT}/`)) || path.split("/").slice(0, -1).some(part => part.startsWith(".") || part.toLowerCase() === "node_modules") ||
     !/(?:\.test|\.spec|_test|_spec)\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path))) return undefined;
   try {
     const tracked = view.tracked(), trackedSet = new Set(tracked);
@@ -321,7 +322,7 @@ export function browserDeterminismPairs(specs: readonly string[], list: () => Sp
  * suffixes and directory exclusions as `discoverTests` (scripts/test-shards.ts).
  */
 export function determinismTests(root: string, changed: readonly string[]): string[] {
-  return [...new Set(changed)].filter(path => /^(?:packages|tests)\//.test(path) &&
+  return [...new Set(changed)].filter(path => (/^(?:packages|tests)\//.test(path) || path.startsWith(`${TOOLING_ROOT}/`)) &&
     /(?:\.test|\.spec|_test|_spec)\.(?:[cm]?[jt]s|[jt]sx)$/i.test(basename(path)) &&
     !path.split("/").slice(0, -1).some(part => part.startsWith(".") || part.toLowerCase() === "node_modules") &&
     lstatSync(join(root, path), { throwIfNoEntry: false })?.isFile() === true).sort();
@@ -345,7 +346,7 @@ function planBeforeBrowserClosures(changed: readonly string[], packages: readonl
   if (leaves) {
     const affected = [...new Set(leaves.filter(file => file.startsWith("packages/")).map(file => file.split("/")[1]!))].sort();
     if (affected.every(dir => packages.some(pkg => pkg.dir === dir))) {
-      const groups = [...affected, ...(leaves.some(file => file.startsWith("tests/")) ? ["tooling"] : [])];
+      const groups = [...affected, ...(leaves.some(file => file.startsWith("tests/") || file.startsWith(`${TOOLING_ROOT}/`)) ? ["tooling"] : [])];
       const tests = [...new Set([...groups.flatMap(dir => FAST_TESTS[dir] ?? []), ...fileTests])].sort();
       return { changed: [...changed].sort(), affected, global: false, typecheck: true,
         tests, unitTests: [...new Set([...leaves, ...tests])].sort(), pack: false,

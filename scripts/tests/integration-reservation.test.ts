@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { assertLease, emptyReservation, GitReservationStore, holderDigest, holderToken, LEASE_MS, MAX_MS, RENEW_MS,
-  parseReservation, reservationServerTime, reservationTransition } from "../scripts/integration-reservation";
+  parseReservation, reservationServerTime, reservationTransition } from "../integration-reservation";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -97,7 +97,7 @@ test("real concurrent acquisition snapshots cannot both publish ownership throug
   };
   git("init", "--bare", remote);
   for (const name of ["one", "two"]) { mkdirSync(join(dir, name)); git("init", join(dir, name)); const result = Bun.spawnSync(["git", "remote", "add", "origin", remote], { cwd: join(dir, name), stdout: "pipe", stderr: "pipe" }); expect(result.exitCode).toBe(0); }
-  const script = join(dir, "contender.ts"), source = resolve(import.meta.dir, "../scripts/integration-reservation.ts");
+  const script = join(dir, "contender.ts"), source = resolve(import.meta.dir, "../integration-reservation.ts");
   writeFileSync(script, `import { existsSync, writeFileSync } from "node:fs";
     import { GitReservationStore, reservationTransition } from ${JSON.stringify(source)};
     const [root, number, barrier]=process.argv.slice(2), store=new GitReservationStore(root), snapshot=store.read();

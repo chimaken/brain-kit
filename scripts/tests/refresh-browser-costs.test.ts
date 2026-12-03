@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
-import { refreshBrowserCosts } from "../scripts/refresh-browser-costs";
-import type { API } from "../scripts/proof-api";
-import { PROOF_SHARDS, shardNumbers } from "../scripts/proof-shards";
+import { refreshBrowserCosts } from "../refresh-browser-costs";
+import type { API } from "../proof-api";
+import { PROOF_SHARDS, shardNumbers } from "../proof-shards";
 
 const sha = "a".repeat(40), parent = "b".repeat(40), tree = "c".repeat(40);
 const image = "mcr.microsoft.com/playwright:v1.63.0-noble";
@@ -104,7 +104,7 @@ test("separate endurance proof never becomes a browser timing weight", async () 
 
 const canonicalImage="mcr.microsoft.com/playwright@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27";
 function canonicalFixture(){
-  const f=fixture(),requests:string[]=[],root=resolve(import.meta.dir,"..");
+  const f=fixture(),requests:string[]=[],root=resolve(import.meta.dir,"../..");
   f.source.content=Buffer.from(readFileSync(resolve(root,"scripts/visual.mjs"),"utf8")).toString("base64");
   const producer={encoding:"base64",content:Buffer.from(readFileSync(resolve(root,"scripts/diagram-export-producer.mjs"),"utf8")).toString("base64")};
   for(let index=0;index<f.logs.length;index++)f.logs[index]=f.logs[index]!.replace(image,canonicalImage);

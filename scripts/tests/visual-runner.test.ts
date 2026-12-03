@@ -2,9 +2,9 @@ import { afterEach, expect, test } from "bun:test";
 import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
-import { diagramSourceSetup, diagramSourceDomains } from "../scripts/diagram-export-source.mjs";
-import { DIAGRAM_EXPORT_SPEC, selectDiagramExportProjects } from "../scripts/diagram-export-producer.mjs";
-import { verifySharedDiagramProducerReceipt } from "../packages/ui-react/tests/browser/diagram-export-command.ts";
+import { diagramSourceSetup, diagramSourceDomains } from "../diagram-export-source.mjs";
+import { DIAGRAM_EXPORT_SPEC, selectDiagramExportProjects } from "../diagram-export-producer.mjs";
+import { verifySharedDiagramProducerReceipt } from "../../packages/ui-react/tests/browser/diagram-export-command.ts";
 
 const roots: string[] = [];
 const node = Bun.which("node");
@@ -38,11 +38,11 @@ async function invoke(
   // actual native exports have separate pinned-container runtime proof.
   for (const file of [...diagramSourceSetup, ...diagramSourceDomains.map(name => `packages/${name}/package.json`)]) {
     await mkdir(dirname(resolve(root, file)), { recursive: true });
-    await copyFile(resolve(import.meta.dir, "..", file), resolve(root, file));
+    await copyFile(resolve(import.meta.dir, "../..", file), resolve(root, file));
   }
   // Host-only modules loaded dynamically outside the container.
-  await copyFile(resolve(import.meta.dir, "../scripts/host-admission.mjs"), resolve(root, "scripts/host-admission.mjs"));
-  await copyFile(resolve(import.meta.dir, "../scripts/browser-shards.mjs"), resolve(root, "scripts/browser-shards.mjs"));
+  await copyFile(resolve(import.meta.dir, "../host-admission.mjs"), resolve(root, "scripts/host-admission.mjs"));
+  await copyFile(resolve(import.meta.dir, "../browser-shards.mjs"), resolve(root, "scripts/browser-shards.mjs"));
   if (options.shardCosts) {
     await writeFile(resolve(root, "scripts/browser-shard-costs.json"), JSON.stringify({ seconds: options.shardCosts }));
   }

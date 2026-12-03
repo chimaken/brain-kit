@@ -187,7 +187,7 @@ that are changed with it.
   (`DETERMINISM_PARTITIONS.capacitySeconds` divided by the repetition floor,
   150 s today) must be split by scenario group: a changed file repeats at least
   twice under load and cannot be split across partitions, so the load gate
-  cannot repeat it within its step. `tests/test-shards.test.ts` enforces the
+  cannot repeat it within its step. `scripts/tests/test-shards.test.ts` enforces the
   bound and names the files still exempt. Prevents `slow-file`.
 - **C2. Pay for setup once.** Build immutable fixtures in `beforeAll` and share
   them read-only. Do not spawn a process per assertion: cover the logic

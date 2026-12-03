@@ -3,9 +3,9 @@ import * as fs from "node:fs";
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEADLINE_FACTOR_ENV } from "../scripts/test-deadlines";
-import { INVOCATION_DRAIN_CAP_MS, invocationChild } from "../scripts/test-invocation-child";
-import { processIdentity } from "../scripts/workspace-lease.mjs";
+import { DEADLINE_FACTOR_ENV } from "../test-deadlines";
+import { INVOCATION_DRAIN_CAP_MS, invocationChild } from "../test-invocation-child";
+import { processIdentity } from "../workspace-lease.mjs";
 
 test("a process disappearing during a procfs read cannot fail a completed invocation", async () => {
   // Linux returns ESRCH when an opened /proc/<pid>/stat loses its process

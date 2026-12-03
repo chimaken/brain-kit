@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { git, gitResult } from "../scripts/lib/git";
+import { git, gitResult } from "../lib/git";
 
 let root = "";
 const ITHACA = "Itháka.md";

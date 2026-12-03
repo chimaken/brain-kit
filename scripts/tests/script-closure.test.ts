@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { BUILD_INPUTS, copyScriptClosure, scriptClosure, TEST_RUNNER_INPUTS } from "./helpers/script-closure";
+import { BUILD_INPUTS, copyScriptClosure, scriptClosure, TEST_RUNNER_INPUTS } from "../../tests/helpers/script-closure";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });

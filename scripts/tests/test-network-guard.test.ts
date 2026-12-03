@@ -4,11 +4,11 @@ import { spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { experimentRunArgv } from "../scripts/test-experiments";
+import { experimentRunArgv } from "../test-experiments";
 
-const ROOT = join(import.meta.dir, "..");
-const sentinel = join(import.meta.dir, "helpers/network-sentinels.ts");
-const probe = join(import.meta.dir, "helpers/network-probe.ts");
+const ROOT = join(import.meta.dir, "../..");
+const sentinel = join(import.meta.dir, "../../tests/helpers/network-sentinels.ts");
+const probe = join(import.meta.dir, "../../tests/helpers/network-probe.ts");
 const shellQuote = (s: string) => "'" + s.replaceAll("'", "'\\''") + "'";
 
 async function run(scenario: string, entry: "direct" | "targeted" | "full" | "package" | "experiments" = "direct", packageDir = ROOT) {

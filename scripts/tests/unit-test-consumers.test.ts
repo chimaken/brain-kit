@@ -2,14 +2,14 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { planChecks, planUnitChecks, TreeView, workspaces } from "../scripts/ci-plan";
-import { unitFiles } from "../scripts/ci-proof";
-import { addUnitImportConsumers, discoverUnitImports, selectUnitImportConsumers, UNIT_PROOF_INPUTS_PATH, type UnitInputDeclaration } from "../scripts/unit-test-consumers";
-import { browserInventory } from "../scripts/proof-inputs";
-import { auditUnitConsumers } from "./helpers/unit-consumer-audit";
-import { observePlanning } from "./helpers/planning-observer";
+import { planChecks, planUnitChecks, TreeView, workspaces } from "../ci-plan";
+import { unitFiles } from "../ci-proof";
+import { addUnitImportConsumers, discoverUnitImports, selectUnitImportConsumers, UNIT_PROOF_INPUTS_PATH, type UnitInputDeclaration } from "../unit-test-consumers";
+import { browserInventory } from "../proof-inputs";
+import { auditUnitConsumers } from "../../tests/helpers/unit-consumer-audit";
+import { observePlanning } from "../../tests/helpers/planning-observer";
 
-const ROOT = resolve(import.meta.dir, "..");
+const ROOT = resolve(import.meta.dir, "../..");
 
 test.each([
   ["packages/ui-server/src/brain/application.ts", "packages/ui-react/tests/share-draft-runtime.test.ts"],

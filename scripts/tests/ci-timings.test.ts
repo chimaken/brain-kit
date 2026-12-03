@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { attributePR, collectAttempt, deduplicate, discoverRuns, markdown, normalizeJob, resourceFromLog, seconds, stats, summarize,
-  type TimingAPI, type TimingSnapshot } from "../scripts/ci-timings";
-import { timingWorkflowProblems } from "../scripts/check-ci-workflows";
+  type TimingAPI, type TimingSnapshot } from "../ci-timings";
+import { timingWorkflowProblems } from "../check-ci-workflows";
 
 const sha = "a".repeat(40), tree = "b".repeat(40);
 const start = "2026-07-12T10:00:00Z", finish = "2026-07-12T10:01:00Z";
@@ -117,7 +117,7 @@ test("parallel elapsed time, total runner time and full-run estimates stay separ
 });
 
 test("collection workflow reads trusted code with a read-only token and no candidate execution", () => {
-  const workflow = readFileSync(new URL("../.github/workflows/ci-timings.yml", import.meta.url), "utf8");
+  const workflow = readFileSync(new URL("../../.github/workflows/ci-timings.yml", import.meta.url), "utf8");
   expect(workflow).toContain("ref: ${{ github.event.repository.default_branch }}");
   expect(workflow).toContain("persist-credentials: false");
   expect(workflow).not.toContain("write"); expect(workflow).not.toContain("secrets.");

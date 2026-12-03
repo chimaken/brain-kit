@@ -2,15 +2,15 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { BROWSER_DETERMINISM_REPORT, browserDeterminismPairs, categoryCommands, completeUnitReport, DETERMINISM_REPORT, determinismFiles, needsChromeWarmup, proofProblems, PROOF_JOBS, unitFiles } from "../scripts/ci-proof";
-import { browserDeterminismShards, determinismShards, planChecks, proofSelections, unitShards, workspaces, type ProofCadence, type Workspace } from "../scripts/ci-plan";
-import { discoverTests } from "../scripts/test-shards";
-import { BROWSER_DETERMINISM_PARTITIONS, DETERMINISM_PARTITIONS } from "../scripts/proof-shards";
-import { planRepetitions } from "../scripts/test-determinism";
-import { localChecks } from "../scripts/check-pr";
-import { POST_MERGE_CATEGORIES } from "../scripts/red-main";
+import { BROWSER_DETERMINISM_REPORT, browserDeterminismPairs, categoryCommands, completeUnitReport, DETERMINISM_REPORT, determinismFiles, needsChromeWarmup, proofProblems, PROOF_JOBS, unitFiles } from "../ci-proof";
+import { browserDeterminismShards, determinismShards, planChecks, proofSelections, unitShards, workspaces, type ProofCadence, type Workspace } from "../ci-plan";
+import { discoverTests } from "../test-shards";
+import { BROWSER_DETERMINISM_PARTITIONS, DETERMINISM_PARTITIONS } from "../proof-shards";
+import { planRepetitions } from "../test-determinism";
+import { localChecks } from "../check-pr";
+import { POST_MERGE_CATEGORIES } from "../red-main";
 
-const ROOT = resolve(import.meta.dir, "..");
+const ROOT = resolve(import.meta.dir, "../..");
 const directories: string[] = [];
 test("only hosted single-workspace pack, browser, and prepared unit builds opt into two compilers", async () => {
   const plan = planChecks(["package.json"], workspaces(ROOT));
@@ -112,7 +112,7 @@ test("affected complete discovery admits new files and reverse dependencies with
     { dir: "ui-server", name: "@fixture/ui-server", dependencies: ["@fixture/core"], files: ["src"] },
     { dir: "module-video", name: "@fixture/video", dependencies: [], files: ["src"] },
   ];
-  for (const file of ["tests/gate.test.ts", "packages/core/tests/new.test.ts", "packages/core/tests/old.test.ts", "packages/ui-server/tests/runtime.test.ts", "packages/module-video/tests/unrelated.test.ts", "experiments/harness.test.ts"]) {
+  for (const file of ["tests/gate.test.ts", "packages/core/tests/new.test.ts", "packages/core/tests/old.test.ts", "packages/ui-server/tests/runtime.test.ts", "packages/module-video/tests/unrelated.test.ts", "experiments/harness.test.ts", "scripts/tests/planner.test.ts"]) {
     mkdirSync(join(dir, file, ".."), { recursive: true }); writeFileSync(join(dir, file), "export {};\n");
   }
   const plan = planChecks(["packages/core/src/index.ts"], packages);
@@ -121,8 +121,11 @@ test("affected complete discovery admits new files and reverse dependencies with
   const partitions = ["1/2", "2/2"].flatMap(shard => unitFiles(plan, dir, shard)).sort();
   expect(partitions).toEqual(files); expect(new Set(partitions).size).toBe(files.length);
   const global = planChecks(["scripts/unknown.ts"], packages);
-  expect(unitFiles(global, dir)).toEqual(discoverTests(dir, ["packages", "tests"]));
+  expect(unitFiles(global, dir)).toEqual(discoverTests(dir, ["packages", "tests", "scripts/tests"]));
   expect(unitFiles(global, dir)).toContain("packages/module-video/tests/unrelated.test.ts");
+  // The tooling root runs in a global plan and never rides along on a package change (#5258).
+  expect(unitFiles(global, dir), "TOOLING_ROOT_GLOBAL").toContain("scripts/tests/planner.test.ts");
+  expect(files, "TOOLING_ROOT_NOT_ON_PACKAGE_CHANGE").not.toContain("scripts/tests/planner.test.ts");
   // The experiment tier runs before a release, not in hosted unit proof (#1386).
   expect(unitFiles(global, dir)).not.toContain("experiments/harness.test.ts");
   expect(() => unitFiles(plan, dir, "3/2")).toThrow("Invalid proof shard");
@@ -135,7 +138,7 @@ test("eight confirmation partitions run the files four main partitions run, each
     const shards = unitShards({ ...plan, cadence });
     return shards.map(shard => unitFiles({ ...plan, cadence }, ROOT, `${shard}/${shards.length}`));
   };
-  const discovered = discoverTests(ROOT, ["packages", "tests"]);
+  const discovered = discoverTests(ROOT, ["packages", "tests", "scripts/tests"]);
   expect(discovered.length).toBeGreaterThan(100);
   for (const [cadence, count] of [["confirmation", 8], ["feedback-heavy", 8], ["integrated", 4], ["exhaustive", 4]] as const) {
     const sets = partitions(cadence);
@@ -162,7 +165,7 @@ test("hosted global commands retain the full local inventory and real offline na
   expect(Object.values(proofSelections(plan, true)).every(value => !value)).toBe(true);
   const cmds = ["unit", "runtime", "runtime_host", "browser", "layout", "captures", "endurance"].flatMap(category => categoryCommands(category as "unit", plan, ROOT));
   const argv = cmds.map(command => command.argv.join(" ")).join("\n");
-  for (const phase of ["test:browser", "test:layout", "test:endurance", "capture:verify", "measure-claude-runtime.ts", "measure-claude-enforcement.ts", "measure-claude-delegation.ts", "measure-claude-capability.ts", "measure-claude-haiku.ts", "tests/measurement-isolation.test.ts", "experiments/turn-surface-runtime-placement.test.ts", "--map-current-user --keep-caps --net", "chat-focus-runtime.test.ts", "external-speech-runtime.test.ts", "scripts/prove-native-host.ts", "scripts/prove-worker-identity.ts"]) expect(argv).toContain(phase);
+  for (const phase of ["test:browser", "test:layout", "test:endurance", "capture:verify", "measure-claude-runtime.ts", "measure-claude-enforcement.ts", "measure-claude-delegation.ts", "measure-claude-capability.ts", "measure-claude-haiku.ts", "scripts/tests/measurement-isolation.test.ts", "experiments/turn-surface-runtime-placement.test.ts", "--map-current-user --keep-caps --net", "chat-focus-runtime.test.ts", "external-speech-runtime.test.ts", "scripts/prove-native-host.ts", "scripts/prove-worker-identity.ts"]) expect(argv).toContain(phase);
   const unit = cmds.find(command => command.name === "complete affected unit and integration suite")!;
   expect(unit.env?.BRAIN_REQUIRE_CHROME).toBe("1");
   expect(unit.argv).toContain(join(ROOT, "scripts/unit-workers.ts"));
@@ -220,7 +223,7 @@ test("root consumer unit proof executes exactly selected consumers and tooling o
 
 test("explicit leaf inventory is exact, validated and preserves aggregate obligations", () => {
   const plan = planChecks(["packages/ui-sdk/tests/leaf.test.ts"], workspaces(ROOT));
-  plan.unitTests = ["tests/ci-plan.test.ts", "tests/hosted-proof.test.ts"];
+  plan.unitTests = ["scripts/tests/ci-plan.test.ts", "scripts/tests/hosted-proof.test.ts"];
   expect(unitFiles(plan, ROOT)).toEqual(plan.unitTests);
   const parts = ["1/2", "2/2"].flatMap(shard => unitFiles(plan, ROOT, shard)).sort();
   expect(parts, "EXACT_LEAF_INVENTORY_ONCE").toEqual([...plan.unitTests].sort());
@@ -229,7 +232,7 @@ test("explicit leaf inventory is exact, validated and preserves aggregate obliga
   expect(command.argv.filter(file => file.endsWith(".test.ts"))).toEqual(plan.unitTests.map(file => join(ROOT, file)));
   plan.unitTests = ["tests/does-not-exist.test.ts"];
   expect(() => unitFiles(plan, ROOT), "UNKNOWN_LEAF_REJECTED").toThrow("Invalid selected unit inventory");
-  plan.unitTests = ["tests/ci-plan.test.ts", "tests/ci-plan.test.ts"];
+  plan.unitTests = ["scripts/tests/ci-plan.test.ts", "scripts/tests/ci-plan.test.ts"];
   expect(() => unitFiles(plan, ROOT)).toThrow("Invalid selected unit inventory");
 });
 
@@ -252,11 +255,11 @@ test("the aggregate requires repeated-run proof when selected and an intentional
 
 test("the hosted repetition command runs the planner's files through the command with real Chrome required (#4109)", () => {
   // The planner publishes the selection sorted (`determinismTests`), and the runner sorts what it is given.
-  const plan = { ...planChecks(["docs/voyage.md"], workspaces(ROOT)), determinism: ["packages/core/tests/briefing.test.ts", "tests/ci-plan.test.ts"] };
-  expect(determinismFiles(plan)).toEqual(["packages/core/tests/briefing.test.ts", "tests/ci-plan.test.ts"]);
+  const plan = { ...planChecks(["docs/voyage.md"], workspaces(ROOT)), determinism: ["packages/core/tests/briefing.test.ts", "scripts/tests/ci-plan.test.ts"] };
+  expect(determinismFiles(plan)).toEqual(["packages/core/tests/briefing.test.ts", "scripts/tests/ci-plan.test.ts"]);
   const [command, ...rest] = categoryCommands("determinism", plan, ROOT);
   expect(rest).toEqual([]);
-  expect(command!.argv.slice(1)).toEqual([join(ROOT, "scripts/test-determinism.ts"), `--report=${DETERMINISM_REPORT}`, "packages/core/tests/briefing.test.ts", "tests/ci-plan.test.ts"]);
+  expect(command!.argv.slice(1)).toEqual([join(ROOT, "scripts/test-determinism.ts"), `--report=${DETERMINISM_REPORT}`, "packages/core/tests/briefing.test.ts", "scripts/tests/ci-plan.test.ts"]);
   // One partition is the unsplit job: the workflow's `--shard=1/1` runs the same command (#4117).
   expect(categoryCommands("determinism", plan, ROOT, "1/1"), "ONE_PARTITION_KEEPS_THE_COMMAND").toEqual([command!]);
   expect(() => categoryCommands("determinism", plan, ROOT, "1/2"), "DIVISOR_MUST_BE_THE_PLANNED_COUNT").toThrow("Repeated-run partition 1/2 is not in the planned set of 1");
@@ -342,7 +345,7 @@ test("an oversized selection runs as planned partitions: every file in exactly o
 });
 
 test("ready confirmation repeats changed tests at the floor; every other cadence keeps the full count (#4137)", () => {
-  const selected = { ...planChecks(["docs/voyage.md"], workspaces(ROOT)), determinism: ["tests/ci-plan.test.ts"] };
+  const selected = { ...planChecks(["docs/voyage.md"], workspaces(ROOT)), determinism: ["scripts/tests/ci-plan.test.ts"] };
   const argv = (cadence: ProofCadence) => categoryCommands("determinism", { ...selected, cadence }, ROOT)[0]!.argv;
   // The lease is held while confirmation runs, and the draft head already ran the full count.
   expect(argv("confirmation"), "CONFIRMATION_RUNS_THE_FLOOR").toContain("--repetitions=2");
@@ -350,8 +353,8 @@ test("ready confirmation repeats changed tests at the floor; every other cadence
     expect(argv(cadence).filter(arg => arg.startsWith("--repetitions")), `FULL_COUNT:${cadence}`).toEqual([]);
   }
   // The floor the command enforces and the count confirmation asks for are one number.
-  expect(planRepetitions(["tests/ci-plan.test.ts"], { repetitions: 2 }).repetitions).toBe(2);
-  expect(() => planRepetitions(["tests/ci-plan.test.ts"], { repetitions: 1 })).toThrow("at least 2");
+  expect(planRepetitions(["scripts/tests/ci-plan.test.ts"], { repetitions: 2 }).repetitions).toBe(2);
+  expect(() => planRepetitions(["scripts/tests/ci-plan.test.ts"], { repetitions: 1 })).toThrow("at least 2");
 });
 
 // Names the reviewed table does not hold, so a weight refresh cannot move these: each pair costs the stated default.
@@ -435,7 +438,7 @@ test("an oversized browser selection runs as planned partitions: every pair in e
 test("the completed unit inventory merges the ordinary and current-head Docker reports", async () => {
   const root = mkdtempSync(join(tmpdir(), "odysseus-unit-report-"));
   directories.push(root); mkdirSync(join(root, "tmp"));
-  const files = ["tests/ordinary.test.ts", "tests/workspace-lease.test.ts"];
+  const files = ["tests/ordinary.test.ts", "scripts/tests/workspace-lease.test.ts"];
   const checkout = { sha: "a".repeat(40), tree: "b".repeat(40), parents: ["c".repeat(40)] };
   const report = (file: string) => {
     writeFileSync(join(root, "tmp/unit-report.xml"), `<testsuites tests="1" failures="0" skipped="0" assertions="1" time="0.1"><testsuite name="${file}" file="${file}"><testcase name="real case"/></testsuite></testsuites>`);
@@ -445,7 +448,7 @@ test("the completed unit inventory merges the ordinary and current-head Docker r
   report(files[1]!); await completeUnitReport(root, files, checkout, "1/1", true);
   report(files[0]!);
   const merged = await completeUnitReport(root, files, checkout, "1/1", false);
-  expect(merged.files, "MERGED_UNIT_INVENTORY_INCLUDES_DOCKER").toEqual(files);
+  expect(merged.files, "MERGED_UNIT_INVENTORY_INCLUDES_DOCKER").toEqual([...files].sort());
   expect(merged.tests).toBe(2);
 });
 
@@ -454,7 +457,7 @@ test("Chrome cold-start warm-up runs only on non-docker unit/determinism runs co
   const browserRuntime = ["tests/ci-disk.test.ts", "packages/ui-react/tests/chat-focus-runtime.test.ts"];
   const puppeteerTest = ["packages/ui-render-puppeteer/tests/phase-budgets.test.ts"];
   const docRenderTest = ["tests/document-render.test.ts"];
-  const dockerOnly = ["tests/workspace-lease.test.ts"];
+  const dockerOnly = ["scripts/tests/workspace-lease.test.ts"];
 
   expect(needsChromeWarmup("unit", browserRuntime, true, ROOT), "DOCKER_DRIVERS_SKIP_CHROME_WARMUP").toBe(false);
   expect(needsChromeWarmup("determinism", browserRuntime, true, ROOT), "DOCKER_DRIVERS_DETERMINISM_SKIP_CHROME_WARMUP").toBe(false);

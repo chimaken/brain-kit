@@ -3,11 +3,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { collectCoordinatorRuns, collectRedMainHistory, coordinatorCancellations, GATE_STEP, mergeRedMainArchives, observeRedMain, redIntervals,
-  redMainMarkdown, summarizeRedMain, type CoordinatorObservation, type RedMainArchive } from "../scripts/ci-red-main";
-import { normalizeJob, type TimingSnapshot } from "../scripts/ci-timings";
-import { emptyReservation, GitReservationStore, reservationTransition } from "../scripts/integration-reservation";
+  redMainMarkdown, summarizeRedMain, type CoordinatorObservation, type RedMainArchive } from "../ci-red-main";
+import { normalizeJob, type TimingSnapshot } from "../ci-timings";
+import { emptyReservation, GitReservationStore, reservationTransition } from "../integration-reservation";
 import { addSuspect, attachIncident, classifyFailure, clearRed, declareFix, emptyRedMain, openRed, refineFirstBad, reportLanded, settleSuspect,
-  type RedFailure, type RedMainRecord } from "../scripts/red-main";
+  type RedFailure, type RedMainRecord } from "../red-main";
 
 const repo = "odysseus/chronicle";
 const A = "a".repeat(40), B = "b".repeat(40), C = "c".repeat(40), D = "d".repeat(40);

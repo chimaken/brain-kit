@@ -2,11 +2,11 @@ import { expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { observedBuildContext, observedBuildOutputs, observedInventory } from "../scripts/build-repeat-observation";
-import { buildReceipt } from "../scripts/build-receipt";
-import { BUILD_INPUTS, copyScriptClosure } from "./helpers/script-closure";
+import { observedBuildContext, observedBuildOutputs, observedInventory } from "../build-repeat-observation";
+import { buildReceipt } from "../build-receipt";
+import { BUILD_INPUTS, copyScriptClosure } from "../../tests/helpers/script-closure";
 
-const repo = resolve(import.meta.dir, "..");
+const repo = resolve(import.meta.dir, "../..");
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), "odysseus-build-observation-"));
   const write = (name: string, value: string) => {

@@ -7,10 +7,10 @@
  */
 import { expect, test } from "bun:test";
 import { join, resolve } from "node:path";
-import { listTree } from "../scripts/lib/source";
-import { batches, LINTED, OXLINT_EXCLUSIONS, oxlintFiles } from "../scripts/check-oxlint";
+import { listTree } from "../lib/source";
+import { batches, LINTED, OXLINT_EXCLUSIONS, oxlintFiles } from "../check-oxlint";
 
-const ROOT = resolve(import.meta.dir, "..");
+const ROOT = resolve(import.meta.dir, "../..");
 
 /**
  * What oxlint would lint when handed `files` as the gate hands them. The pinned

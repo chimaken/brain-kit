@@ -9,7 +9,7 @@ import {
   parseTarget,
   syncItem,
   type BoardIO,
-} from "../scripts/sync-project.ts";
+} from "../sync-project.ts";
 
 const REPO = "schlessera/brain-kit";
 

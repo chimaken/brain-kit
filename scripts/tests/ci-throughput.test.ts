@@ -2,11 +2,11 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { collectPullObservation, concurrency, summarizeThroughput, throughputMarkdown, validateWorkEvent, type PullObservation, type WorkEvent } from "../scripts/ci-throughput";
-import { attachTimingEvidence, type TimingSnapshot } from "../scripts/ci-timings";
-import { declareFix, emptyRedMain, openRed } from "../scripts/red-main";
-import { collectReservationHistory, mergeLeaseObservations, reservationObservations, type LeaseObservation } from "../scripts/ci-coordination";
-import { emptyReservation, reservationTransition, GitReservationStore } from "../scripts/integration-reservation";
+import { collectPullObservation, concurrency, summarizeThroughput, throughputMarkdown, validateWorkEvent, type PullObservation, type WorkEvent } from "../ci-throughput";
+import { attachTimingEvidence, type TimingSnapshot } from "../ci-timings";
+import { declareFix, emptyRedMain, openRed } from "../red-main";
+import { collectReservationHistory, mergeLeaseObservations, reservationObservations, type LeaseObservation } from "../ci-coordination";
+import { emptyReservation, reservationTransition, GitReservationStore } from "../integration-reservation";
 
 const repo = "odysseus/chronicle", head = "a".repeat(40), base = "b".repeat(40), tree = "c".repeat(40), merge = "d".repeat(40);
 const at = (minute: number) => new Date(Date.parse("2026-07-12T10:00:00Z") + minute * 60000).toISOString();

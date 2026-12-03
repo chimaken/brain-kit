@@ -9,10 +9,10 @@ import { createHash } from "node:crypto";
 import { appendFileSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { closureSelects, discoverBrowserClosures } from "../scripts/browser-input-closure";
-import { FILE_INPUT_TESTS, planUnitChecks, selectBrowserClosures, workspaces } from "../scripts/ci-plan";
+import { closureSelects, discoverBrowserClosures } from "../browser-input-closure";
+import { FILE_INPUT_TESTS, planUnitChecks, selectBrowserClosures, workspaces } from "../ci-plan";
 
-const root = resolve(import.meta.dir, "..");
+const root = resolve(import.meta.dir, "../..");
 const fixtures: string[] = [];
 afterAll(() => { for (const fixture of fixtures) rmSync(fixture, { recursive: true, force: true }); });
 

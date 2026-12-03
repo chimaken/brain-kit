@@ -8,14 +8,14 @@ import { dirname, join } from "node:path";
 import {
   BUDGET_SECONDS, burnerSource, DEFAULT_REPETITIONS, firstFailure, FLOOR_REPETITIONS, observedRepetitions, parseArguments,
   planRepetitions, repetitionArgv, REPORT_KIND, startBurners, summaryMarkdown, testCapMs, type Report,
-} from "../scripts/test-determinism";
-import { planPartitions, selectPartition } from "../scripts/determinism-plan";
-import { DETERMINISM_PARTITIONS } from "../scripts/proof-shards";
-import { FILE_COST_SECONDS } from "../scripts/test-shards";
-import { copyScriptClosure, TEST_RUNNER_INPUTS } from "./helpers/script-closure";
-import singleFileRuns from "./fixtures/determinism-single-file-runs.json";
+} from "../test-determinism";
+import { planPartitions, selectPartition } from "../determinism-plan";
+import { DETERMINISM_PARTITIONS } from "../proof-shards";
+import { FILE_COST_SECONDS } from "../test-shards";
+import { copyScriptClosure, TEST_RUNNER_INPUTS } from "../../tests/helpers/script-closure";
+import singleFileRuns from "../../tests/fixtures/determinism-single-file-runs.json";
 
-const ROOT = join(import.meta.dir, "..");
+const ROOT = join(import.meta.dir, "../..");
 
 const scratch: string[] = [];
 afterEach(() => { for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -363,7 +363,7 @@ function checkout(weights: Record<string, number> = {}, capMs = 30_000) {
 }
 
 /**
- * An explicit offline harness, as in tests/test-network-guard.test.ts: this
+ * An explicit offline harness, as in scripts/tests/test-network-guard.test.ts: this
  * test process's guard adds its preload to every `bun` it spawns, which would
  * hide whether the wrapper installs its own. An alias the guard does not
  * recognise starts the command with no inherited preload, so a refusal below
@@ -510,7 +510,7 @@ test("the crew sees the oversized passage before setting sail", () => {
     const unknown = Bun.spawnSync([join(f.dir, "probe-runtime"), join(f.dir, "scripts/test-determinism.ts"), "--burners", "1", "docs/voyage.md"],
       { cwd: f.dir, stdout: "pipe", stderr: "pipe", env: scratchEnv(f.dir) });
     expect(unknown.exitCode).toBe(1);
-    expect(unknown.stderr.toString()).toContain("Not a Bun test file under packages/ or tests/: docs/voyage.md");
+    expect(unknown.stderr.toString()).toContain("Not a Bun test file under packages/, tests/, scripts/tests/: docs/voyage.md");
   }, 60_000);
 });
 
@@ -533,7 +533,7 @@ const WATCHDOG_FIXTURES = {
   expect(headwind).toBeGreaterThan(0);
 }, 500);
 `,
-  // The shape of tests/integration-command.test.ts: a timer in the test stops the work before the runner would.
+  // The shape of scripts/tests/integration-command.test.ts: a timer in the test stops the work before the runner would.
   "tests/watchdog.test.ts": `import { afterEach, beforeEach, expect, test } from "bun:test";
 import { watchdogMs } from "../scripts/test-deadlines";
 ${HEADWIND}let watchdog: ReturnType<typeof setTimeout>, overdue = false;

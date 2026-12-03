@@ -2,11 +2,11 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { GitArchiveStore, publishBatch, type ArchiveKind } from "../scripts/ci-archive";
-import { archiveSince, evidenceMarkdown, evidenceReport, hourRanges, type Cadence } from "../scripts/ci-evidence-report";
-import { reportWorkflowProblems } from "../scripts/check-ci-workflows";
-import { archiveInputs, type ReportInputs } from "../scripts/ci-timings";
-import type { EpochSource } from "../scripts/ci-epochs";
+import { GitArchiveStore, publishBatch, type ArchiveKind } from "../ci-archive";
+import { archiveSince, evidenceMarkdown, evidenceReport, hourRanges, type Cadence } from "../ci-evidence-report";
+import { reportWorkflowProblems } from "../check-ci-workflows";
+import { archiveInputs, type ReportInputs } from "../ci-timings";
+import type { EpochSource } from "../ci-epochs";
 
 const repository = "odysseus/chronicle";
 const HOUR = 3_600_000, DAY = 86_400_000;
@@ -214,7 +214,7 @@ test("the digest's changed flag is true for each trigger and false otherwise", (
 
 test("the CLI writes the stable digest files from the archive and refuses a window off the hour", async () => {
   const { root, clone } = await archived(world());
-  const script = resolve(import.meta.dir, "../scripts/ci-evidence-report.ts"), out = join(root, "out");
+  const script = resolve(import.meta.dir, "../ci-evidence-report.ts"), out = join(root, "out");
   const cli = (...args: string[]) => {
     const child = Bun.spawnSync([process.execPath, script, "--repo", repository, "--from-archive", "origin", "--out", out, ...args], { cwd: clone, stdout: "pipe", stderr: "pipe" });
     return { code: child.exitCode, out: new TextDecoder().decode(child.stdout), err: new TextDecoder().decode(child.stderr) };
@@ -232,7 +232,7 @@ test("the CLI writes the stable digest files from the archive and refuses a wind
 });
 
 test("only trusted read-only scheduled execution generates the reports", () => {
-  const workflow = readFileSync(resolve(import.meta.dir, "../.github/workflows/ci-evidence-report.yml"), "utf8");
+  const workflow = readFileSync(resolve(import.meta.dir, "../../.github/workflows/ci-evidence-report.yml"), "utf8");
   expect(reportWorkflowProblems(workflow)).toEqual([]);
   const problem = (text: string) => reportWorkflowProblems(text);
   expect(problem(workflow.replace("      contents: read", "      contents: write")), "REPORT_JOB_READ_ONLY")

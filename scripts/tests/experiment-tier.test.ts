@@ -8,15 +8,15 @@ import { describe, expect, test } from "bun:test";
 import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { DEFAULT_ROOTS } from "../scripts/test";
-import { discoverTests } from "../scripts/test-shards";
-import { copyScriptClosure, TEST_RUNNER_INPUTS } from "./helpers/script-closure";
+import { DEFAULT_ROOTS } from "../test";
+import { discoverTests } from "../test-shards";
+import { copyScriptClosure, TEST_RUNNER_INPUTS } from "../../tests/helpers/script-closure";
 import {
   candidate, COPY_INSTALL, danglingBins, EXPERIMENT_ROOT, externallyHardlinked, experimentRunArgv, missingTools, readJunit, RECEIPT_PATH,
   RECEIPT_SCHEMA, receiptProblems, REQUIRED_TOOLS, runProblems, type Candidate,
-} from "../scripts/test-experiments";
+} from "../test-experiments";
 
-const ROOT = join(import.meta.dir, "..");
+const ROOT = join(import.meta.dir, "../..");
 
 const passing = (name: string) => `import { expect, test } from "bun:test";\ntest(${JSON.stringify(name)}, () => expect(1).toBe(1));\n`;
 
@@ -81,7 +81,7 @@ describe("experiment tier discovery", () => {
   test("the product guards with an experiment origin stay in product discovery", () => {
     // CI names both (scripts/check-pr.ts runtime proof, scripts/ci-plan.ts FAST_TESTS).
     const product = discoverTests(ROOT, DEFAULT_ROOTS);
-    for (const guard of ["tests/measurement-isolation.test.ts", "tests/measurement-fixture-lifetime.test.ts", "tests/show-block-schema-forms.test.ts",
+    for (const guard of ["scripts/tests/measurement-isolation.test.ts", "scripts/tests/measurement-fixture-lifetime.test.ts", "tests/show-block-schema-forms.test.ts",
       "tests/installed-turn-surface.test.ts"]) {
       expect(product).toContain(guard);
     }

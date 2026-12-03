@@ -7,10 +7,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { dirname, join, resolve } from "path";
-import { BASELINE, baselineProblems, readBaseline, scanSource, scanTree, type BaselineEntry } from "../scripts/check-test-helpers";
+import { BASELINE, baselineProblems, readBaseline, scanSource, scanTree, type BaselineEntry } from "../check-test-helpers";
 
-const ROOT = resolve(import.meta.dir, "..");
-const GATE = resolve(import.meta.dir, "../scripts/check-test-helpers.ts");
+const ROOT = resolve(import.meta.dir, "../..");
+const GATE = resolve(import.meta.dir, "../check-test-helpers.ts");
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 

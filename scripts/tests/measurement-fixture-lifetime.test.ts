@@ -9,7 +9,7 @@ import { readdirSync } from "node:fs";
 import { optionsFor } from "./scripts/measure-show-block.ts";
 const brain = optionsFor("flat", new AbortController(), true, []).cwd;
 console.log("FIXTURE_LIFETIME " + JSON.stringify({ brain, files: readdirSync(brain) }));
-`], { cwd: resolve(import.meta.dir, ".."), stdout: "pipe", stderr: "pipe" });
+`], { cwd: resolve(import.meta.dir, "../.."), stdout: "pipe", stderr: "pipe" });
   const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
   expect(code, stderr).toBe(0);
   const receipts = stdout.split("\n").filter(line => line.startsWith("FIXTURE_LIFETIME "));

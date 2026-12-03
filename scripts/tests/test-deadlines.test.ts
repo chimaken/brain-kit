@@ -4,9 +4,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEADLINE_FACTOR_ENV, deadlineFactor, parseDeadlineFactor, scaledRegistrar, scaledTestModule, watchdogMs } from "../scripts/test-deadlines";
+import { DEADLINE_FACTOR_ENV, deadlineFactor, parseDeadlineFactor, scaledRegistrar, scaledTestModule, watchdogMs } from "../test-deadlines";
 
-const ROOT = join(import.meta.dir, "..");
+const ROOT = join(import.meta.dir, "../..");
 const scratch: string[] = [];
 afterEach(() => { for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 

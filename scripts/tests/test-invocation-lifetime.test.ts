@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { consumerProbe, invocationFixture } from "./helpers/test-invocation-fixture";
+import { consumerProbe, invocationFixture } from "../../tests/helpers/test-invocation-fixture";
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 function fixture() { const value = invocationFixture(); roots.push(value.root); return value; }

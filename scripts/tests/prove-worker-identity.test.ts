@@ -2,8 +2,8 @@ import { expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { tempDirs } from "./helpers/temp";
-import { streamChannelToLog } from "../scripts/prove-worker-identity";
+import { tempDirs } from "../../tests/helpers/temp";
+import { streamChannelToLog } from "../prove-worker-identity";
 
 const tempDir = tempDirs();
 

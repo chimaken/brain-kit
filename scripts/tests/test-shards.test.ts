@@ -2,12 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { assertPartition, balanceTests, discoverTests } from "../scripts/test-shards";
-import { DETERMINISM_PARTITIONS } from "../scripts/proof-shards";
-import { FLOOR_REPETITIONS } from "../scripts/determinism-plan";
-import { copyScriptClosure, TEST_RUNNER_INPUTS } from "./helpers/script-closure";
+import { assertPartition, balanceTests, discoverTests } from "../test-shards";
+import { DETERMINISM_PARTITIONS } from "../proof-shards";
+import { FLOOR_REPETITIONS } from "../determinism-plan";
+import { copyScriptClosure, TEST_RUNNER_INPUTS } from "../../tests/helpers/script-closure";
 
-const ROOT = join(import.meta.dir, "..");
+const ROOT = join(import.meta.dir, "../..");
 
 test("measured expensive files go in different shards with deterministic ties", () => {
   const files = ["a", "b", "c", "d", "e", "f"];

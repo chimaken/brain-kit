@@ -2,15 +2,15 @@
  * In-process decisions of the integration command (#4848): a fake `IntegrateIO`
  * drives `runIntegrate` with an injected clock, timer, `gh` and reservation store.
  * No case spawns a process, creates a repository or reads `PATH`;
- * `tests/integration-command.test.ts` stays the subprocess proof of the real Git
+ * `scripts/tests/integration-command.test.ts` stays the subprocess proof of the real Git
  * compare-and-swap, argument parsing and process exit.
  */
 import { expect, test } from "bun:test";
-import { runIntegrate, type IntegrateIO } from "../scripts/integrate";
-import { emptyReservation, parseReservation, RENEW_MS, type ReservationState } from "../scripts/integration-reservation";
-import { declareFix, emptyRedMain, openRed, parseRedMain, type RedMainRecord } from "../scripts/red-main";
-import { receiptBlock, type CheckReceipt } from "../scripts/check-receipt";
-import { fixProbeTitle, PROBE_RECEIPT } from "../scripts/red-main-expedite";
+import { runIntegrate, type IntegrateIO } from "../integrate";
+import { emptyReservation, parseReservation, RENEW_MS, type ReservationState } from "../integration-reservation";
+import { declareFix, emptyRedMain, openRed, parseRedMain, type RedMainRecord } from "../red-main";
+import { receiptBlock, type CheckReceipt } from "../check-receipt";
+import { fixProbeTitle, PROBE_RECEIPT } from "../red-main-expedite";
 
 const NOW = Date.parse("2026-07-12T00:00:00Z");
 const REPO = "odysseus/brain-kit", PR = 7, ACTOR = 101;

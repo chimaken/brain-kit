@@ -2,9 +2,9 @@ import {afterEach,expect,test} from "bun:test";
 import {chmodSync,mkdirSync,mkdtempSync,readFileSync,rmSync,symlinkSync,writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname,join,resolve} from "node:path";
-import {diagramSourceDomains,diagramSourceSetup,diagramSourceIdentity,materializeDiagramExportSource} from "../scripts/diagram-export-source.mjs";
-import {prepareDiagramExportSource} from "../scripts/prepare-diagram-export-source.mjs";
-const repo=resolve(import.meta.dir,".."),roots:string[]=[];
+import {diagramSourceDomains,diagramSourceSetup,diagramSourceIdentity,materializeDiagramExportSource} from "../diagram-export-source.mjs";
+import {prepareDiagramExportSource} from "../prepare-diagram-export-source.mjs";
+const repo=resolve(import.meta.dir,"../.."),roots:string[]=[];
 afterEach(()=>{for(const root of roots.splice(0))rmSync(root,{recursive:true,force:true});});
 function fixture(){
  const root=mkdtempSync(join(tmpdir(),"odysseus-diagram-source-"));roots.push(root);

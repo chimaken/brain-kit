@@ -2,8 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { sha256 } from "../scripts/captures/hash";
-import { prepareFontCache } from "../scripts/captures/prepare-fonts";
+import { sha256 } from "../captures/hash";
+import { prepareFontCache } from "../captures/prepare-fonts";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -14,7 +14,7 @@ function createFontFixture() {
   const root = mkdtempSync(join(tmpdir(), "capture-fonts-"));
   roots.push(root);
   const cache = join(root, "cache");
-  const original = JSON.parse(readFileSync(resolve(import.meta.dir, "../scripts/captures/font-lock.json"), "utf8"));
+  const original = JSON.parse(readFileSync(resolve(import.meta.dir, "../captures/font-lock.json"), "utf8"));
   const font = Buffer.from("odysseus test font bytes");
   const license = Buffer.from("odysseus original font notice");
   const asset = { ...original.assets[0], file: "fonts/0.ttf", sha256: sha256(font), bytes: font.length };

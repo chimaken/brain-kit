@@ -5,7 +5,7 @@
 
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { OPEN_ISSUE_LIMIT, REPOS, isOwnNotice, main, runtime } from "../scripts/sync-project.ts";
+import { OPEN_ISSUE_LIMIT, REPOS, isOwnNotice, main, runtime } from "../sync-project.ts";
 
 interface FakeIssue {
   repo: string;
@@ -585,7 +585,7 @@ interface SyncWorkflow {
 type SyncEvent = "issues" | "pull_request" | "schedule" | "workflow_dispatch";
 
 async function syncWorkflow(): Promise<SyncWorkflow> {
-  return Bun.YAML.parse(await Bun.file(new URL("../.github/workflows/project-sync.yml", import.meta.url)).text()) as SyncWorkflow;
+  return Bun.YAML.parse(await Bun.file(new URL("../../.github/workflows/project-sync.yml", import.meta.url)).text()) as SyncWorkflow;
 }
 
 /** Evaluate only the group's small event/format expression, including the old

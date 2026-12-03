@@ -19,9 +19,9 @@ for (const scenario of ["direct", "ordinary", "unread", "cleanup-error", "transp
           await fetch("https://escape.example.invalid/ithaca").catch(() => {});
           console.log("CAUGHT_REFUSAL_CALLBACK_COMPLETED");
         });`);
-      const args = scenario === "hooks" ? ["test", "--preload", join(import.meta.dir, "helpers/network-sentinels.ts"),
-        "--preload", join(import.meta.dir, "../scripts/test-network-preload.ts"), hookFile] :
-        [join(import.meta.dir, "helpers/request-replay-probe.ts"), scenario];
+      const args = scenario === "hooks" ? ["test", "--preload", join(import.meta.dir, "../../tests/helpers/network-sentinels.ts"),
+        "--preload", join(import.meta.dir, "../test-network-preload.ts"), hookFile] :
+        [join(import.meta.dir, "../../tests/helpers/request-replay-probe.ts"), scenario];
       const child = spawn(runtime, args, {
         cwd: dir, env: { PATH: process.env.PATH! }, stdio: ["ignore", "pipe", "pipe"],
       });

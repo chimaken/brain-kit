@@ -1,5 +1,5 @@
 import {expect,test} from "bun:test";
-import {installWorkerBoundary} from "../scripts/browser-worker-boundary";
+import {installWorkerBoundary} from "../browser-worker-boundary";
 test("caught Worker attempts remain failures and original descriptors restore completely",()=>{
   let launched=false;class Worker {constructor(_url:string){launched=true;}}
   const original={value:Worker,writable:true,configurable:true,enumerable:false},target={};Object.defineProperty(target,"Worker",original);

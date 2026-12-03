@@ -2,9 +2,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { classify, loadPathSet, main, matchProofSystemPath, PATH_SET_FILE, timeoutSignals, type Reason } from "../scripts/proof-system";
+import { classify, loadPathSet, main, matchProofSystemPath, PATH_SET_FILE, timeoutSignals, type Reason } from "../proof-system";
 
-const ROOT = resolve(import.meta.dir, "..");
+const ROOT = resolve(import.meta.dir, "../..");
 const directories: string[] = [];
 afterEach(() => { for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 

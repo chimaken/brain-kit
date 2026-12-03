@@ -2,11 +2,11 @@ import { expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { diagramNativeDockerArgs } from "../scripts/diagram-export-producer.mjs";
-import { nativeHostDockerArgs } from "../scripts/prove-native-host.ts";
-import { workerIdentityDockerArgs } from "../scripts/prove-worker-identity.ts";
-import { captureRenderArgs } from "../scripts/capture.ts";
-import { workspaceLeaseDockerArgs } from "../scripts/workspace-lease-container.ts";
+import { diagramNativeDockerArgs } from "../diagram-export-producer.mjs";
+import { nativeHostDockerArgs } from "../prove-native-host.ts";
+import { workerIdentityDockerArgs } from "../prove-worker-identity.ts";
+import { captureRenderArgs } from "../capture.ts";
+import { workspaceLeaseDockerArgs } from "../workspace-lease-container.ts";
 
 function bindSources(argv: string[]): string[] {
   return argv.flatMap((arg, index) => {
@@ -73,7 +73,7 @@ test("an identity run keeps /fixture-variants readable for setup.sh, as a privat
     for (const command of ["mkdir", "mount", "umount", "touch", "cp"]) {
       writeFileSync(join(shims, command), `#!/bin/sh\necho "${command} $*" >> "${log}"\n`); chmodSync(join(shims, command), 0o755);
     }
-    const run = Bun.spawnSync(["/bin/sh", resolve(import.meta.dir, "../scripts/native-proof/stable-run.sh"), "run-ithaca", "identity", "--", "/bin/sh", "-c", `echo "exec setup.sh" >> "${log}"`],
+    const run = Bun.spawnSync(["/bin/sh", resolve(import.meta.dir, "../native-proof/stable-run.sh"), "run-ithaca", "identity", "--", "/bin/sh", "-c", `echo "exec setup.sh" >> "${log}"`],
       { env: { PATH: `${shims}:/usr/bin:/bin` } });
     expect(run.exitCode, run.stderr.toString()).toBe(0);
     const plan = readFileSync(log, "utf8").trim().split("\n");

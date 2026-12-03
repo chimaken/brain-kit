@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { consumerProbe, invocationFixture } from "./helpers/test-invocation-fixture";
+import { consumerProbe, invocationFixture } from "../../tests/helpers/test-invocation-fixture";
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 function fixture(options?: { mutableCompiler?: boolean }) { const value = invocationFixture(undefined, options); roots.push(value.root); return value; }
@@ -207,7 +207,7 @@ test("invocationFixture leaves no sibling staging directory inside a custom cont
   const container = mkdtempSync(join(tmpdir(), "odysseus-container-5191-"));
   const testDir = mkdtempSync(join(tmpdir(), "odysseus-runner-5191-"));
   roots.push(container, testDir);
-  const helper = resolve(import.meta.dir, "helpers/test-invocation-fixture.ts");
+  const helper = resolve(import.meta.dir, "../../tests/helpers/test-invocation-fixture.ts");
   const testFile = join(testDir, "container-clean.test.ts");
   writeFileSync(
     testFile,
@@ -233,10 +233,10 @@ test("mixed split-batch full preparation builds once across batches, merges repo
   // One ordinary test (batch 0) and one Docker-classified test (batch 1) exercise the
   // exact split-batch coordinator loop in scripts/test.ts without mocking isolation.
   write("tests/ordinary.test.ts", body);
-  write("tests/browser-determinism-container.test.ts", body);
+  write("scripts/tests/browser-determinism-container.test.ts", body);
   const result = await run(root, [
     "run", "test", "--internal-full-preparation",
-    "tests/ordinary.test.ts", "tests/browser-determinism-container.test.ts",
+    "tests/ordinary.test.ts", "scripts/tests/browser-determinism-container.test.ts",
     "--reporter=junit", "--reporter-outfile=tmp/unit-report.xml", "--timings=tmp/unit-timings.json", "--update-timings",
   ]);
   expect(result.code, result.output).toBe(0);
@@ -246,11 +246,11 @@ test("mixed split-batch full preparation builds once across batches, merges repo
   expect(result.output.match(/"disposition":"attested"/g), "BOTH_HOOKS_ATTESTED").toHaveLength(4);
   const timings = JSON.parse(readFileSync(join(root, "tmp/unit-timings.json"), "utf8")) as { files: Record<string, number> };
   expect(Object.keys(timings.files).sort(), "MERGED_SPLIT_TIMINGS").toEqual([
-    "tests/browser-determinism-container.test.ts", "tests/ordinary.test.ts",
+    "scripts/tests/browser-determinism-container.test.ts", "tests/ordinary.test.ts",
   ]);
   const xml = readFileSync(join(root, "tmp/unit-report.xml"), "utf8");
   expect(xml).toContain("tests/ordinary.test.ts");
-  expect(xml).toContain("tests/browser-determinism-container.test.ts");
+  expect(xml).toContain("scripts/tests/browser-determinism-container.test.ts");
 });
 
 test("generation drift during batch 0 revokes batch 1 handoff and forces batch 1 to rebuild cleanly (#5162)", async () => {
@@ -258,12 +258,12 @@ test("generation drift during batch 0 revokes batch 1 handoff and forces batch 1
   write("tests/ordinary.test.ts", `import {test,expect} from "bun:test";` + nestedProbe +
     `test("mutates dist",async()=>{expect(invocationBuild(root,["ithaca"])).toBeDefined();` +
     `source(2);const c=Bun.spawn([process.execPath,"scripts/clean.ts"],{cwd:root,stdout:"inherit",stderr:"inherit"});expect(await c.exited).toBe(0);});`);
-  write("tests/browser-determinism-container.test.ts", `import {test,expect} from "bun:test";` + nestedProbe +
+  write("scripts/tests/browser-determinism-container.test.ts", `import {test,expect} from "bun:test";` + nestedProbe +
     `test("sees fresh rebuild",async()=>{expect(invocationBuild(root,["ithaca"]),"BATCH1_REBUILT_AUTHORITY").toBeDefined();` +
     `expect(consume(),"BATCH1_REBUILT_AFTER_DRIFT").toBe(2);});`);
   const result = await run(root, [
     "run", "test", "--internal-full-preparation",
-    "tests/ordinary.test.ts", "tests/browser-determinism-container.test.ts",
+    "tests/ordinary.test.ts", "scripts/tests/browser-determinism-container.test.ts",
   ]);
   expect(result.code, result.output).toBe(0);
   expect(result.output, "DRIFT_REJECTED_HANDOFF").toContain('"event":"split-batch-handoff-rejected"');
@@ -272,7 +272,7 @@ test("generation drift during batch 0 revokes batch 1 handoff and forces batch 1
 
 test("tampered, stale, or replayed split-batch handoff fails closed and rebuilds (#5162)", async () => {
   const { root, write } = fixture();
-  const { prepareSplitBatchBuild } = await import("../scripts/test-invocation");
+  const { prepareSplitBatchBuild } = await import("../test-invocation");
   write("packages/ithaca/dist/index.js", "export const cargo = 0;\n");
   write("probe.test.ts", `import {test,expect} from "bun:test";` + consumerProbe +
     `test("rebuilds when handoff invalid",async()=>{expect(process.env.BRAIN_TEST_SPLIT_BATCH_BUILD).toBeUndefined();` +
@@ -316,10 +316,10 @@ test("compiler failure in split-batch parent build exits immediately without sta
   const { root, write } = fixture();
   write("packages/ithaca/src/index.ts", "export const cargo: string = 1;\n");
   write("tests/ordinary.test.ts", 'import {test} from "bun:test";test("no",()=>console.log("BATCH_STARTED"));');
-  write("tests/browser-determinism-container.test.ts", 'import {test} from "bun:test";test("no",()=>console.log("BATCH_STARTED"));');
+  write("scripts/tests/browser-determinism-container.test.ts", 'import {test} from "bun:test";test("no",()=>console.log("BATCH_STARTED"));');
   const result = await run(root, [
     "run", "test", "--internal-full-preparation",
-    "tests/ordinary.test.ts", "tests/browser-determinism-container.test.ts",
+    "tests/ordinary.test.ts", "scripts/tests/browser-determinism-container.test.ts",
   ]);
   expect(result.code, result.output).not.toBe(0);
   expect(result.output, "NO_BATCH_STARTED_ON_BUILD_FAIL").not.toContain("BATCH_STARTED");
@@ -330,6 +330,6 @@ test("compiler failure in split-batch parent build exits immediately without sta
 
 test("prepareInvocation rejects --jobs=2 for subset builds (#5178)", async () => {
   const { root } = fixture();
-  const { prepareInvocation } = await import("../scripts/test-invocation");
+  const { prepareInvocation } = await import("../test-invocation");
   await expect(prepareInvocation(root, ["ithaca"], () => {}, { jobs: 2 })).rejects.toThrow("--jobs=2 is only permitted for single-workspace prepared builds");
 });

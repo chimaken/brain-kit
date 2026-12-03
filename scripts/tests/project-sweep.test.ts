@@ -10,7 +10,7 @@ import {
   type BoardIO,
   type BlockerIO,
   type Counts,
-} from "../scripts/sync-project.ts";
+} from "../sync-project.ts";
 
 const REPO = "schlessera/brain-kit";
 const url = (n: number) => `https://github.com/${REPO}/issues/${n}`;

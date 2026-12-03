@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { scanRoot, scanSource } from "../scripts/check-raw-buttons.ts";
+import { scanRoot, scanSource } from "../check-raw-buttons.ts";
 
 const FILE = "packages/ui-react/src/fixture.tsx";
 const scan = (text: string) => scanSource(FILE, text);

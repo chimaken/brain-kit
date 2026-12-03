@@ -15,11 +15,11 @@ import {
   OXFMT_SCOPE,
   oxfmtFiles,
   runOxfmt,
-} from "../scripts/check-oxfmt";
-import { git } from "../scripts/lib/git";
-import { listTree } from "../scripts/lib/source";
+} from "../check-oxfmt";
+import { git } from "../lib/git";
+import { listTree } from "../lib/source";
 
-const ROOT = resolve(import.meta.dir, "..");
+const ROOT = resolve(import.meta.dir, "../..");
 const OXFMT_BIN = join(ROOT, "node_modules/.bin/oxfmt");
 const dirs: string[] = [];
 

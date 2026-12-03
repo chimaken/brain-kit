@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   BIN_PROBE_NAMES, BIN_PROBES, combinedSpecs, lockProblems, missingEntries, OWN_PROCESS, PACK_TABLE, packPlan, PROBES, run, type PackRow,
-} from "../scripts/ci-pack";
+} from "../ci-pack";
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -94,7 +94,7 @@ describe("named probes", () => {
   });
 
   test("the names match the implementations", () => {
-    const source = readFileSync(join(import.meta.dir, "../scripts/ci-pack-probe.mjs"), "utf8");
+    const source = readFileSync(join(import.meta.dir, "../ci-pack-probe.mjs"), "utf8");
     const block = /const PROBES = \{([\s\S]*?)\};/.exec(source)?.[1] ?? "";
     expect([...block.matchAll(/"([a-z0-9-]+)":/g)].map(m => m[1]).sort()).toEqual([...PROBES].sort());
     expect(Object.keys(BIN_PROBES).sort()).toEqual([...BIN_PROBE_NAMES].sort());
@@ -107,7 +107,7 @@ describe("named probes", () => {
 
 describe("combined passes", () => {
   test("load every publishable package in one Bun and one Node process", () => {
-    const entries = packPlan(join(import.meta.dir, ".."));
+    const entries = packPlan(join(import.meta.dir, "../.."));
     const { bun, node } = combinedSpecs(entries);
     const owner = (specifier: string) => entries.find(({ pkg }) => specifier === pkg.name || specifier.startsWith(`${pkg.name}/`))?.pkg.dir;
     const all = entries.map(({ pkg }) => pkg.dir).sort();
@@ -160,7 +160,7 @@ describe("packed probe children start without provider credentials (#4771)", () 
     test(`${script} hands its child none of them and no BRAIN_RERANK_MODE`, () => {
       const consumer = fixture(), out = join(fixture(), "env.json");
       prepare(consumer);
-      const probe = Bun.spawnSync([process.execPath, join(import.meta.dir, "../scripts", script), "--root", consumer], {
+      const probe = Bun.spawnSync([process.execPath, join(import.meta.dir, "..", script), "--root", consumer], {
         env: { ...process.env, ...CREDENTIALS, BRAIN_RERANK_MODE: "off", PROBE_ENV_DUMP: out }, stdout: "pipe", stderr: "pipe",
       });
       expect(probe.exitCode, "the fake consumer fails the probe after its first child").not.toBe(0);

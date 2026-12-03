@@ -2,9 +2,9 @@ import { afterEach, expect, test } from "bun:test";
 import { chmodSync, cpSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { BUILD_INPUTS, copyScriptClosure } from "./helpers/script-closure";
+import { BUILD_INPUTS, copyScriptClosure } from "../../tests/helpers/script-closure";
 
-const repo = join(import.meta.dir, "..");
+const repo = join(import.meta.dir, "../..");
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 function write(root: string, path: string, text: string) {

@@ -2,9 +2,9 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { listPublishablePackages, selectBuildPackages } from "../scripts/publishable-packages";
+import { listPublishablePackages, selectBuildPackages } from "../publishable-packages";
 
-const repo = resolve(import.meta.dir, ".."), temporary: string[] = [];
+const repo = resolve(import.meta.dir, "../.."), temporary: string[] = [];
 afterEach(() => { for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true }); });
 function dryRun(...args: string[]) {
   const child = Bun.spawnSync([process.execPath, "scripts/build.ts", "--dry-run", ...args], { cwd: repo });

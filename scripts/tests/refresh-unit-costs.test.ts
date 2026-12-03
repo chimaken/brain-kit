@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { assertWeightedLongFiles, refreshUnitCosts, type UnitEvidenceAPI } from "../scripts/refresh-unit-costs";
+import { assertWeightedLongFiles, refreshUnitCosts, type UnitEvidenceAPI } from "../refresh-unit-costs";
 const sha = "a".repeat(40), tree = "b".repeat(40), parent = "c".repeat(40), digest = `sha256:${"d".repeat(64)}`;
 function fixture(event = "push", partitions = 4) {
   const run = { id: 42, run_attempt: 1, status: "completed", conclusion: "success", path: ".github/workflows/ci.yml", event, head_sha: sha, repository: { full_name: "schlessera/brain-kit" } };
@@ -73,7 +73,7 @@ test("missing-weight guard names the unweighted 120 second file and passes after
 
 test("unit cost refresh requires the merged Docker file in canonical reports", async () => {
   const f = fixture();
-  const driver = "tests/workspace-lease.test.ts", archive = f.archives[0]!.files;
+  const driver = "scripts/tests/workspace-lease.test.ts", archive = f.archives[0]!.files;
   const receipt = JSON.parse(archive["proof-checkout.json"]); receipt.files.push(driver);
   archive["proof-checkout.json"] = JSON.stringify(receipt);
   f.source.tree.push({ path: driver, type: "blob" });

@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
-import { validateUnitReports } from "../scripts/unit-proof-report";
+import { validateUnitReports } from "../unit-proof-report";
 
-const ROOT = resolve(import.meta.dir, "..");
+const ROOT = resolve(import.meta.dir, "../..");
 
 test("parallel Bun workers report every discovered file and distinguish skip from todo", async () => {
   const dir = mkdtempSync(join(ROOT, "tmp/unit-report-"));

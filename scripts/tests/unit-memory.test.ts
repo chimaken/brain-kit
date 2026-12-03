@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startUnitMemorySampler, unitMemorySnapshot } from "../scripts/unit-memory";
+import { startUnitMemorySampler, unitMemorySnapshot } from "../unit-memory";
 
 test("memory diagnostics retain cgroup high-water marks, limits, OOM events and top RSS ownership", () => {
   const root = mkdtempSync(join(tmpdir(), "odysseus-memory-"));
@@ -67,7 +67,7 @@ test("a live sampler flushes incremental process samples and its final snapshot 
 
 test("sampler keeps completed samples and final diagnostics after its coordinator is killed", async () => {
   const root = mkdtempSync(join(tmpdir(), "odysseus-memory-")), output = join(root, "memory.jsonl");
-  const child = Bun.spawn([process.execPath, "-e", `import {startUnitMemorySampler} from ${JSON.stringify(join(import.meta.dir, "../scripts/unit-memory.ts"))};
+  const child = Bun.spawn([process.execPath, "-e", `import {startUnitMemorySampler} from ${JSON.stringify(join(import.meta.dir, "../unit-memory.ts"))};
     await startUnitMemorySampler(${JSON.stringify(output)},20); console.log("ready"); setInterval(()=>{},1000);`], { stdout: "pipe", stderr: "pipe" });
   try {
     const reader = child.stdout.getReader();
@@ -90,7 +90,7 @@ test("sampler keeps completed samples and final diagnostics after its coordinato
 test("unit memory summaries reach live job output before artifact upload", async () => {
   const root = mkdtempSync(join(tmpdir(), "odysseus-memory-")), output = join(root, "memory.jsonl");
   try {
-    const child = Bun.spawn([process.execPath, "-e", `import {startUnitMemorySampler} from ${JSON.stringify(join(import.meta.dir, "../scripts/unit-memory.ts"))};
+    const child = Bun.spawn([process.execPath, "-e", `import {startUnitMemorySampler} from ${JSON.stringify(join(import.meta.dir, "../unit-memory.ts"))};
       const sampler=await startUnitMemorySampler(${JSON.stringify(output)},10000,true); await sampler.stop();`], { stdout: "pipe", stderr: "pipe" });
     const [code, out, err] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
     expect(code, out + err).toBe(0);

@@ -2,11 +2,11 @@ import { afterEach, expect, test } from "bun:test";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { localChecks, newReceipt, runPreflight, settledOutcome, type PreflightStep } from "../scripts/check-pr";
+import { localChecks, newReceipt, runPreflight, settledOutcome, type PreflightStep } from "../check-pr";
 import { checkCategories, coveredCategories, parseReceipt, receiptBlock, receiptFromBody, receiptRefusal, RECEIPT_END, RECEIPT_START,
-  uncoveredChecks, type CheckReceipt } from "../scripts/check-receipt";
-import { planChecks, workspaces } from "../scripts/ci-plan";
-import type { Command } from "../scripts/ci-runner";
+  uncoveredChecks, type CheckReceipt } from "../check-receipt";
+import { planChecks, workspaces } from "../ci-plan";
+import type { Command } from "../ci-runner";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -42,7 +42,7 @@ test("outcomes: preempted is neither passed nor failed, a failure skips the rest
 });
 
 test("every selected local check maps to a hosted category", () => {
-  const root = resolve(import.meta.dir, "..");
+  const root = resolve(import.meta.dir, "../..");
   const plan = planChecks(["package.json"], workspaces(root), root);
   const names = [...localChecks(plan, true), ...localChecks(plan, false, "b".repeat(40), true)].map(c => c.name)
     .concat(["contribution changeset", "first real Chrome launch and render", "pinned capture fonts and original notices", "packed consumer checks",
@@ -88,7 +88,7 @@ test("merge refusal names skipped, timed-out and preempted checks whose hosted c
 
 test("check:pr CLI writes a receipt recording a forced timeout and prints the PR block", async () => {
   const dir = mkdtempSync(join(tmpdir(), "odysseus-check-pr-cli-")); dirs.push(dir);
-  const owner = resolve(import.meta.dir, ".."), entry = join(dir, "scripts/check-pr.ts");
+  const owner = resolve(import.meta.dir, "../.."), entry = join(dir, "scripts/check-pr.ts");
   mkdirSync(join(dir, "scripts/lib"), { recursive: true }); mkdirSync(join(dir, "packages/ithaca"), { recursive: true });
   cpSync(join(owner, "scripts/check-pr.ts"), entry);
   for (const helper of ["ci-plan", "ci-runner", "check-packages", "check-receipt", "test-shards", "test", "unit-workers", "lib/git"]) writeFileSync(join(dir, `scripts/${helper}.ts`), `export * from ${JSON.stringify(join(owner, `scripts/${helper}.ts`))};\n`);

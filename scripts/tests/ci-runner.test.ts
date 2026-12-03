@@ -2,9 +2,9 @@ import { afterEach, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runCommands, verificationCommands, type Command } from "../scripts/ci-runner";
-import { planChecks } from "../scripts/ci-plan";
-import { positivePid, readPositivePid } from "./helpers/atomic-file";
+import { runCommands, verificationCommands, type Command } from "../ci-runner";
+import { planChecks } from "../ci-plan";
+import { positivePid, readPositivePid } from "../../tests/helpers/atomic-file";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -78,7 +78,7 @@ test("empty selections do not invoke bun test with its full-suite defaults", () 
 });
 
 test("docs-only selections execute their explicit file-reading guards", () => {
-  const root = join(import.meta.dir, "..");
+  const root = join(import.meta.dir, "../..");
   const commands = verificationCommands(planChecks(["docs/supported-inputs.md"], []), root);
   expect(commands).toHaveLength(2);
   for (const command of commands) expect(command.argv.slice(1, 3)).toEqual(["run", "test"]);
@@ -90,7 +90,7 @@ test("docs-only selections execute their explicit file-reading guards", () => {
 test("selected tests retain the root command and are explicit absolute files", () => {
   const plan = planChecks(["tsconfig.json"], []);
   plan.local.fullTests = false; // This run selects cheap invariants, not complete hosted discovery.
-  const root = join(import.meta.dir, "..");
+  const root = join(import.meta.dir, "../..");
   const commands = verificationCommands(plan, root);
   expect(commands).toHaveLength(3);
   expect(commands[1]!.argv.slice(1, 3)).toEqual(["run", "test"]);
@@ -114,7 +114,7 @@ test("a single child failure cannot be reported as success", async () => {
 test("complete hosted unit discovery avoids repeating its curated subset", () => {
   const plan = planChecks(["tsconfig.json"], []);
   expect(plan.tests.length).toBeGreaterThan(0);
-  const commands = verificationCommands(plan, join(import.meta.dir, ".."));
+  const commands = verificationCommands(plan, join(import.meta.dir, "../.."));
   expect(commands.map(command => command.name)).toEqual(["strict typecheck"]);
 });
 
@@ -122,7 +122,7 @@ test("complete hosted unit discovery avoids repeating its curated subset", () =>
 test("intermediate feedback executes the affected fast subset even when final unit proof will be required", () => {
   const plan = planChecks(["tsconfig.json"], []);
   plan.cadence = "feedback";
-  const root = join(import.meta.dir, "..");
+  const root = join(import.meta.dir, "../..");
   const commands = verificationCommands(plan, root);
   expect(commands[0]!.name).toBe("strict typecheck");
   expect(commands.slice(1).flatMap(command => command.argv.slice(3)).sort()).toEqual(plan.tests.map(file => join(root, file)).sort());
@@ -130,7 +130,7 @@ test("intermediate feedback executes the affected fast subset even when final un
 
 
 test("verification adds compiler diagnostics while preserving strict invocation and heap", () => {
-  const command = verificationCommands(planChecks(["tsconfig.json"], []), join(import.meta.dir, ".."))[0]!;
+  const command = verificationCommands(planChecks(["tsconfig.json"], []), join(import.meta.dir, "../.."))[0]!;
   expect(command?.argv).toEqual([process.execPath, "run", "typecheck", "--extendedDiagnostics"]);
   expect(command.env).toEqual({ NODE_OPTIONS: "--max-old-space-size=6144" });
   expect(command.compilerRuntime).toBe(true);
@@ -139,7 +139,7 @@ test("verification adds compiler diagnostics while preserving strict invocation 
 
 function recordedRunner(dir: string, commands: Command[]) {
   const script = join(dir, "coordinator.ts");
-  writeFileSync(script, `import { runCommands } from ${JSON.stringify(join(import.meta.dir, "../scripts/ci-runner.ts"))};
+  writeFileSync(script, `import { runCommands } from ${JSON.stringify(join(import.meta.dir, "../ci-runner.ts"))};
     try { await runCommands(${JSON.stringify(commands)}, ${JSON.stringify(dir)}, 2, 100); }
     catch (error) { console.error((error as Error).message); process.exitCode = 1; }`);
   return Bun.spawn([process.execPath, script], { cwd: dir, stdout: "pipe", stderr: "pipe",
@@ -228,7 +228,7 @@ test("Bun forwards extendedDiagnostics to the unchanged strict script with uncha
 test("receipt ownership does not leak into nested coordinator consumers", async () => {
   const dir = fixture();
   const child = recordedRunner(dir, [{ name: "outer", argv: [process.execPath, "-e", `
-    import { runCommands } from ${JSON.stringify(join(import.meta.dir, "../scripts/ci-runner.ts"))};
+    import { runCommands } from ${JSON.stringify(join(import.meta.dir, "../ci-runner.ts"))};
     if (process.env.CI_COMMAND_RECEIPTS) process.exit(9);
     try { await runCommands([{ name: "expected negative control", argv: [process.execPath, "-e", "process.exit(3)"] }], process.cwd()); }
     catch { /* The nested negative control is expected, not failed outer proof. */ }`] }]);

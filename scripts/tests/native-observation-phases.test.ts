@@ -1,6 +1,6 @@
 /** #2915: attributing a native journal observation's hold to its steps on one clock. */
 import { expect, test } from "bun:test";
-import { observationPhases, summarizePhases, type ManagerSpan, type ObservationTrace } from "../scripts/native-proof/observation-phases.js";
+import { observationPhases, summarizePhases, type ManagerSpan, type ObservationTrace } from "../native-proof/observation-phases.js";
 
 const step = (name: string, startedAt: number, endedAt: number | null) => ({ name, startedAt, endedAt });
 /** A writer's hold at 1000-1100: it waited 5 ms, took a checkpoint that queued behind a release, then a delta. */

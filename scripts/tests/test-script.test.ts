@@ -6,10 +6,10 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { DEFAULT_PATH_ARGS, DEFAULT_ROOTS, testArgv } from "../scripts/test";
-import { copyScriptClosure, TEST_RUNNER_INPUTS } from "./helpers/script-closure";
+import { DEFAULT_PATH_ARGS, DEFAULT_ROOTS, testArgv } from "../test";
+import { copyScriptClosure, TEST_RUNNER_INPUTS } from "../../tests/helpers/script-closure";
 
-const ROOT = join(import.meta.dir, "..");
+const ROOT = join(import.meta.dir, "../..");
 const rootScript = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
   scripts: { test: string };
 }).scripts.test;
@@ -221,8 +221,8 @@ describe("testArgv", () => {
   const withDefaults = (args: string[]) => [...DEFAULT_PATH_ARGS, ...args];
 
   test("the default roots reach Bun as directory roots, not substring filters", () => {
-    expect(DEFAULT_ROOTS).toEqual(["packages", "tests"]);
-    expect(DEFAULT_PATH_ARGS).toEqual(["./packages", "./tests"]);
+    expect(DEFAULT_ROOTS).toEqual(["packages", "tests", "scripts/tests"]);
+    expect(DEFAULT_PATH_ARGS).toEqual(["./packages", "./tests", "./scripts/tests"]);
   });
 
   test("adds the default roots only when no path was named", () => {

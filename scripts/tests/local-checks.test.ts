@@ -2,13 +2,13 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { checkPackages } from "../scripts/check-packages";
-import { browserDeterminismCommand, determinismCommand, localChecks, localStages, localUnitInventory, newReceipt, requireLocalSandbox, requireRuntimeTools, runPreflight, type PreflightStep } from "../scripts/check-pr";
-import { DEFAULT_ROOTS, testArgv } from "../scripts/test";
-import { planChecks, workspaces } from "../scripts/ci-plan";
-import { discoverTests } from "../scripts/test-shards";
-import { localUnitWorkerCount } from "../scripts/unit-workers";
-import { copyScriptClosure, TEST_RUNNER_ENTRY, TEST_RUNNER_INPUTS } from "./helpers/script-closure";
+import { checkPackages } from "../check-packages";
+import { browserDeterminismCommand, determinismCommand, localChecks, localStages, localUnitInventory, newReceipt, requireLocalSandbox, requireRuntimeTools, runPreflight, type PreflightStep } from "../check-pr";
+import { DEFAULT_ROOTS, testArgv } from "../test";
+import { planChecks, workspaces } from "../ci-plan";
+import { discoverTests } from "../test-shards";
+import { localUnitWorkerCount } from "../unit-workers";
+import { copyScriptClosure, TEST_RUNNER_ENTRY, TEST_RUNNER_INPUTS } from "../../tests/helpers/script-closure";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -109,7 +109,7 @@ test("sandbox prerequisite runs the real namespace command three times and rejec
 
 test("focused and full local CLI refuse setup before downstream proof while plan stays inspection-only", async () => {
   const dir = fixture(), preload = join(dir, "odysseus-refused-setup.ts");
-  const owner = resolve(import.meta.dir, ".."), entry = join(dir, "scripts/check-pr.ts");
+  const owner = resolve(import.meta.dir, "../.."), entry = join(dir, "scripts/check-pr.ts");
   mkdirSync(join(dir, "scripts/lib"), { recursive: true });
   mkdirSync(join(dir, "packages/ithaca"), { recursive: true });
   mkdirSync(join(dir, "tmp"));
@@ -293,7 +293,7 @@ test("a failing packed probe cannot pass through a pipeline or execute later pha
 });
 
 test("the full local plan retains default discovery, real probes and every pinned browser category", () => {
-  const root = join(import.meta.dir, "..");
+  const root = join(import.meta.dir, "../..");
   const plan = planChecks(["package.json"], workspaces(root));
   const commands = localChecks(plan, true);
   const full = commands.find(command => command.name === "complete unit and integration suite")!;
@@ -313,19 +313,19 @@ test("the full local plan retains default discovery, real probes and every pinne
   for (const command of wrapped) {
     expect(command.argv.join(" "), "WRAPPED_BUN_MUST_NOT_LOAD_DOTENV").not.toMatch(/\bbun (?!--no-env-file\b)/);
   }
-  expect(args).toContain("run test ./tests/measurement-isolation.test.ts");
+  expect(args).toContain("run test ./scripts/tests/measurement-isolation.test.ts");
   expect(args).toContain("--shard=1/1 packages/ui-react/tests/chat-focus-runtime.test.ts packages/ui-react/tests/external-speech-runtime.test.ts");
 });
 
 
 test("the worker inventory is exactly what the serial run received", () => {
-  const root = join(import.meta.dir, "..");
+  const root = join(import.meta.dir, "../..");
   const global = planChecks(["package.json"], workspaces(root));
   expect(global.unitTests, "GLOBAL_PLAN_NAMES_NO_FILES").toBeUndefined();
   // A bare `bun run test` runs the default roots, which `discoverTests` walks.
   expect(testArgv([])).toEqual(DEFAULT_ROOTS.map(dir => `./${dir}`));
   expect(localUnitInventory(global), "BARE_RUN_INVENTORY").toEqual(discoverTests(root, DEFAULT_ROOTS));
-  const selected = { ...global, unitTests: ["tests/local-checks.test.ts", "tests/unit-workers.test.ts"] };
+  const selected = { ...global, unitTests: ["scripts/tests/local-checks.test.ts", "scripts/tests/unit-workers.test.ts"] };
   expect(localUnitInventory(selected), "SELECTED_CONSUMER_INVENTORY").toEqual(selected.unitTests);
   expect(localChecks(selected, true).find(command => command.name === "complete unit and integration suite")!.argv.slice(3)).toEqual(selected.unitTests);
   // An empty selection made the serial run discover everything; so does the worker run.
@@ -333,7 +333,7 @@ test("the worker inventory is exactly what the serial run received", () => {
 });
 
 test("full local stages overlap only strict types with the unit tier", () => {
-  const plan = planChecks(["package.json"], workspaces(join(import.meta.dir, "..")));
+  const plan = planChecks(["package.json"], workspaces(join(import.meta.dir, "../..")));
   const stages = localStages(localChecks(plan, true).slice(3)).map(stage => stage.map(command => command.name));
   expect(stages[0], "TYPECHECK_BESIDE_UNIT_WORKERS").toEqual(["strict typecheck", "complete unit and integration suite"]);
   expect(stages.slice(1).filter(stage => stage.length !== 1), "DOCKER_CHROME_NATIVE_STAGES_SERIALIZED").toEqual([]);
@@ -363,7 +363,7 @@ test("a failed unit-tier stage fails the run, stops strict types and starts no l
 });
 
 test("ordinary preflight leaves repeatable environment-heavy proof to CI", () => {
-  const plan = planChecks(["package.json"], workspaces(join(import.meta.dir, "..")));
+  const plan = planChecks(["package.json"], workspaces(join(import.meta.dir, "../..")));
   const commands = localChecks(plan);
   expect(commands.length).toBeGreaterThan(0);
   const args = commands.map(command => command.argv.join(" ")).join("\n");
@@ -381,8 +381,8 @@ test("ordinary preflight leaves repeatable environment-heavy proof to CI", () =>
 
 
 test("check:pr names the repeated-run command for changed Bun tests and never runs it locally (#4109)", () => {
-  const unchanged = planChecks(["package.json"], workspaces(join(import.meta.dir, "..")));
-  const plan = { ...unchanged, determinism: ["tests/local-checks.test.ts"] };
+  const unchanged = planChecks(["package.json"], workspaces(join(import.meta.dir, "../..")));
+  const plan = { ...unchanged, determinism: ["scripts/tests/local-checks.test.ts"] };
   expect(determinismCommand(plan, "origin/main"), "PLAN_NAMES_THE_COMMAND").toBe("bun scripts/test-determinism.ts --base origin/main");
   // The host is shared: neither the focused nor the full local inventory occupies its CPUs.
   for (const commands of [localChecks(plan), localChecks(plan, true), localChecks(plan, false, "a".repeat(40), true)]) {
@@ -393,7 +393,7 @@ test("check:pr names the repeated-run command for changed Bun tests and never ru
 });
 
 test("check:pr names the repeated-run command for changed browser specs and never runs it locally (#4163)", () => {
-  const unchanged = planChecks(["package.json"], workspaces(join(import.meta.dir, "..")));
+  const unchanged = planChecks(["package.json"], workspaces(join(import.meta.dir, "../..")));
   const plan = { ...unchanged, browserDeterminism: [{ project: "ui-react-layout", file: "packages/ui-react/tests/browser/argo.layout.tsx" }] };
   expect(browserDeterminismCommand(plan, "origin/main"), "PLAN_NAMES_THE_COMMAND").toBe("bun scripts/browser-determinism.ts --base origin/main");
   for (const commands of [localChecks(plan), localChecks(plan, true), localChecks(plan, false, "a".repeat(40), true)]) {
@@ -404,7 +404,7 @@ test("check:pr names the repeated-run command for changed browser specs and neve
 });
 
 test("default local feedback excludes import-graph tests even with a merge-base SHA", () => {
-  const plan = planChecks(["packages/common/src/index.ts"], workspaces(join(import.meta.dir, "..")));
+  const plan = planChecks(["packages/common/src/index.ts"], workspaces(join(import.meta.dir, "../..")));
   const commands = localChecks(plan, false, "a".repeat(40));
   expect(commands.map(command => command.name).filter(name => name.startsWith("import-graph affected tests"))).toEqual([]);
   expect(commands.flatMap(command => command.argv).filter(arg => arg.startsWith("--changed="))).toEqual([]);
@@ -412,7 +412,7 @@ test("default local feedback excludes import-graph tests even with a merge-base 
 });
 
 test("opt-in local feedback uses the exact merge-base SHA and full proof does not duplicate it", () => {
-  const plan = planChecks(["packages/common/src/index.ts"], workspaces(join(import.meta.dir, "..")));
+  const plan = planChecks(["packages/common/src/index.ts"], workspaces(join(import.meta.dir, "../..")));
   const sha = "a".repeat(40);
   const feedback = localChecks(plan, false, sha, true).filter(command => command.name.startsWith("import-graph affected tests"));
   expect(feedback).toHaveLength(1);
@@ -427,7 +427,7 @@ test("opt-in local feedback uses the exact merge-base SHA and full proof does no
 /** Real wrapper in an isolated git repository; no external transport can run. */
 function importFixture() {
   const dir = fixture();
-  const root = join(import.meta.dir, "..");
+  const root = join(import.meta.dir, "../..");
   mkdirSync(join(dir, "scripts"));
   copyScriptClosure(dir, [TEST_RUNNER_ENTRY], TEST_RUNNER_INPUTS);
   mkdirSync(join(dir, "packages/core/tests"), { recursive: true });
@@ -493,7 +493,7 @@ test("import feedback includes untracked tests and prose-only changes print an e
 
 test("import feedback retains directory roots and equals-only optional changed value", () => {
   const flag = `--changed=${"a".repeat(40)}`;
-  expect(testArgv([flag, "--pass-with-no-tests"])).toEqual(["./packages", "./tests", flag, "--pass-with-no-tests"]);
+  expect(testArgv([flag, "--pass-with-no-tests"])).toEqual(["./packages", "./tests", "./scripts/tests", flag, "--pass-with-no-tests"]);
   expect(testArgv(["--changed", "packages/fixture"])).toEqual(["--changed", "packages/fixture"]);
 });
 

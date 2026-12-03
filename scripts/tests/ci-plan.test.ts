@@ -2,10 +2,11 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { changedFiles, FAST_TESTS, FILE_INPUT_TESTS, planChecks, planUnitChecks, planFromEnvironment, workspaces, proofSelections, TreeView, type TreeReader, unitShards, determinismShards, browserDeterminismShards, selectBrowserClosures, proofCadence } from "../scripts/ci-plan";
+import { changedFiles, determinismTests, FAST_TESTS, FILE_INPUT_TESTS, planChecks, planUnitChecks, planFromEnvironment, workspaces, proofSelections, TreeView, type TreeReader, unitShards, determinismShards, browserDeterminismShards, selectBrowserClosures, proofCadence } from "../ci-plan";
+import { unitFiles } from "../ci-proof";
 
-import { planPartitions } from "../scripts/determinism-plan";
-import { FILE_COST_SECONDS } from "../scripts/test-shards";
+import { planPartitions } from "../determinism-plan";
+import { FILE_COST_SECONDS } from "../test-shards";
 
 const documentGuards = ["tests/docs-paths.test.ts", "tests/decision-citations.test.ts", "tests/public-docs.test.ts"];
 
@@ -36,8 +37,8 @@ function fixture() {
 
 /** The real planner executable inside a fixture repository whose HEAD changes one core source file. */
 function plannerFixture() {
-  const f = fixture(); f.write("scripts/ci-plan.ts", readFileSync(join(import.meta.dir, "../scripts/ci-plan.ts"), "utf8").replace('"typescript"', JSON.stringify(import.meta.resolve("typescript"))));
-  for (const name of ["browser-input-closure", "unit-test-consumers", "integration-reservation", "red-main", "proof-shards", "determinism-plan", "browser-determinism-plan", "lib/git"]) f.write(`scripts/${name}.ts`, `export * from ${JSON.stringify(resolve(import.meta.dir, `../scripts/${name}.ts`))};\n`);
+  const f = fixture(); f.write("scripts/ci-plan.ts", readFileSync(join(import.meta.dir, "../ci-plan.ts"), "utf8").replace('"typescript"', JSON.stringify(import.meta.resolve("typescript"))));
+  for (const name of ["browser-input-closure", "unit-test-consumers", "integration-reservation", "red-main", "proof-shards", "determinism-plan", "browser-determinism-plan", "test-shards", "lib/git"]) f.write(`scripts/${name}.ts`, `export * from ${JSON.stringify(resolve(import.meta.dir, `../${name}.ts`))};\n`);
   f.write("packages/core/src/note.ts", "export const note = 2;\n");
   f.git("add", "."); f.git("commit", "-qm", "planner fixture");
   return f;
@@ -272,7 +273,7 @@ describe("affected CI checks", () => {
   });
 
   test("every curated test exists and no browser/endurance filename joins implicitly", () => {
-    const root = resolve(import.meta.dir, ".."); const files = [...Object.values(FAST_TESTS).flat(), ...Object.keys(FILE_INPUT_TESTS)];
+    const root = resolve(import.meta.dir, "../.."); const files = [...Object.values(FAST_TESTS).flat(), ...Object.keys(FILE_INPUT_TESTS)];
     expect(files.length).toBeGreaterThan(20);
     for (const file of files) {
       expect(Bun.file(join(root, file)).size, file).toBeGreaterThan(0);
@@ -315,9 +316,9 @@ describe("file-reading invariant inputs", () => {
     ["packages/module-diagrams/upstream.json", ["packages/module-diagrams/tests/module.test.ts"]],
     ["packages/ui-sdk/src/types.ts", ["tests/seam-list.test.ts", "tests/env-parity.test.ts", "tests/public-docs.test.ts"]],
     ["api-report/ui-server.txt", ["tests/env-parity.test.ts"]],
-    [".github/workflows/ci.yml", ["tests/ci-workflows.test.ts", "tests/lockfile.test.ts", "tests/candidate-admission.test.ts"]],
-    [".github/workflows/project-sync.yml", ["tests/project-sync-main.test.ts"]],
-    [".github/workflows/ci-timings.yml", ["tests/ci-timings.test.ts"]],
+    [".github/workflows/ci.yml", ["scripts/tests/ci-workflows.test.ts", "tests/lockfile.test.ts", "scripts/tests/candidate-admission.test.ts"]],
+    [".github/workflows/project-sync.yml", ["scripts/tests/project-sync-main.test.ts"]],
+    [".github/workflows/ci-timings.yml", ["scripts/tests/ci-timings.test.ts"]],
   ] as const)("selects file consumers of %s", (path, tests) => {
     const plan = planChecks([path], []);
     for (const test of tests) expect(plan.tests, `${path} → ${test}`).toContain(test);
@@ -438,6 +439,45 @@ describe("root changes plan global proof on pull requests (#4670 Option B)", () 
   });
 });
 
+describe("the tooling test root (#5258)", () => {
+  /** A product test, a root product invariant and a tooling test that imports the same package source. */
+  function toolingFixture() {
+    const f = fixture();
+    f.write("packages/core/tests/note.test.ts", 'import { test } from "bun:test"; import { note } from "../src/note"; test("note", () => void note);\n');
+    f.write("tests/invariant.test.ts", 'import { test } from "bun:test"; test("invariant", () => {});\n');
+    f.write("scripts/tests/planner.test.ts", 'import { test } from "bun:test"; import { note } from "../../packages/core/src/note"; test("planner", () => void note);\n');
+    f.git("add", "."); f.git("commit", "-qm", "tooling fixture");
+    return f;
+  }
+
+  test("a single-package change leaves the tooling root out, even a tooling test that imports the changed source", () => {
+    const f = toolingFixture();
+    const plan = planUnitChecks(["packages/core/src/note.ts"], workspaces(f.dir), f.dir);
+    expect(plan.global).toBe(false);
+    const files = unitFiles(plan, f.dir);
+    expect(files, "PACKAGE_PROOF_KEPT").toContain("packages/core/tests/note.test.ts");
+    expect(files.filter(file => file.startsWith("scripts/tests/")), "TOOLING_ROOT_NOT_ON_PACKAGE_CHANGE").toEqual([]);
+  });
+
+  test.each(["scripts/ci-plan.ts", ".github/workflows/ci.yml", ".github/actions/setup/action.yml", "tsconfig.json", "bunfig.toml", "package.json"])(
+    "a change to %s plans global proof that runs the tooling root", (path) => {
+      const f = toolingFixture();
+      const plan = planChecks([path], workspaces(f.dir));
+      expect(plan.global, `GLOBAL:${path}`).toBe(true);
+      expect(unitFiles(plan, f.dir), `TOOLING_ROOT_RUNS:${path}`).toContain("scripts/tests/planner.test.ts");
+      expect(unitFiles(plan, f.dir)).toContain("tests/invariant.test.ts");
+    });
+
+  test("a changed tooling test alone is a leaf: it runs, and repeats under load, without global proof", () => {
+    const f = toolingFixture();
+    const leaf = "scripts/tests/planner.test.ts";
+    const plan = planUnitChecks([leaf], workspaces(f.dir), f.dir);
+    expect(plan.global, "TOOLING_LEAF_STAYS_NARROW").toBe(false);
+    expect(plan.unitTests).toContain(leaf);
+    expect(determinismTests(f.dir, [leaf]), "TOOLING_LEAF_REPEATS").toEqual([leaf]);
+  });
+});
+
 /** Counts every content read and every decode a plan makes through its one view of the tree (#4669). */
 function countingReader(root: string) {
   const reads = new Map<string, number>(), decoded = new Set<string>();
@@ -524,8 +564,8 @@ describe("one view of the tree per plan (#4669)", () => {
   });
 
   test("shared TreeView preserves browser-closure and unit-import refusals for symlinks, escapes and unreadable files (#5066)", async () => {
-    const { discoverBrowserClosures } = await import("../scripts/browser-input-closure");
-    const { discoverUnitImports } = await import("../scripts/unit-test-consumers");
+    const { discoverBrowserClosures } = await import("../browser-input-closure");
+    const { discoverUnitImports } = await import("../unit-test-consumers");
     const f = fixture(), outside = fixture();
     f.write("packages/ui-kit/package.json", JSON.stringify({ name: "@fixture/ui-kit", files: ["src"] }));
     f.write("packages/ui-kit/src/target.ts", "export const ok = 1;\n");
@@ -656,7 +696,7 @@ describe("changed Bun test files repeat under load before merge (#4109)", () => 
   });
 
   test("the aggregate refuses published outputs that drop a selected repetition or add an unselected one", async () => {
-    const { validateSelections } = await import("../scripts/candidate-proof");
+    const { validateSelections } = await import("../candidate-proof");
     const f = fixture(), base = f.base;
     f.write("tests/added.test.ts", passing); f.git("add", "."); f.git("commit", "-qm", "add a test"); const withTest = f.git("rev-parse", "HEAD");
     const outputsFor = (head: string, before: string) => {
@@ -680,7 +720,7 @@ describe("changed Bun test files repeat under load before merge (#4109)", () => 
   });
 
   test("the executable publishes the planned partitions, and the aggregate refuses any other set (#4117)", async () => {
-    const { validateSelections } = await import("../scripts/candidate-proof");
+    const { validateSelections } = await import("../candidate-proof");
     const f = plannerFixture(), base = f.git("rev-parse", "HEAD");
     // Unweighted files at 0.1 s each: 160 weighted s per pass, 320 at the floor of two, one more than one job holds.
     // Each exports something, so the planner's leaf-test scan (one read of every tracked file per leaf) stops at the first.
@@ -808,7 +848,7 @@ describe("changed browser specs repeat under load before merge (#4163)", () => {
   });
 
   test("a pull request that changes no spec does not select the job, and the aggregate requires its skip", async () => {
-    const { validateSelections } = await import("../scripts/candidate-proof");
+    const { validateSelections } = await import("../candidate-proof");
     const f = specFixture();
     f.write("docs/voyage.md", "Ithaca lies west.\n"); f.write(`${browser}/offline/fault-network.ts`, "export {}; // changed\n");
     f.write(`${browser}/watch.endurance.tsx`, "export {}; // changed\n"); const withoutSpec = commit(f, "a helper, the endurance spec and prose");
@@ -831,7 +871,7 @@ describe("changed browser specs repeat under load before merge (#4163)", () => {
   });
 
   test("the executable publishes the planned partitions, the aggregate refuses any other set, and a selection past the maximum fails before any runner starts", async () => {
-    const { validateSelections } = await import("../scripts/candidate-proof");
+    const { validateSelections } = await import("../candidate-proof");
     const f = specFixture();
     // Eight new stories in two themes: sixteen unweighted pairs at the 10 s default, 160 weighted s per pass, 320 at the floor of two.
     for (const file of fleet.slice(0, 8)) f.write(file, "export {};\n");
@@ -875,8 +915,8 @@ describe("changed browser specs repeat under load before merge (#4163)", () => {
 
 describe("main aggregate re-plans with the metadata job's red-main set (#3541)", () => {
   test("a push whose open incident widens the selection validates only with that snapshot", async () => {
-    const { validateSelections } = await import("../scripts/candidate-proof");
-    const { emptyRedMain, openRed } = await import("../scripts/red-main");
+    const { validateSelections } = await import("../candidate-proof");
+    const { emptyRedMain, openRed } = await import("../red-main");
     const f = fixture(); f.write("docs/notes.md", "Ithaca lies west.\n"); f.git("add", "."); f.git("commit", "-qm", "docs only");
     const head = f.git("rev-parse", "HEAD"), bad = "b".repeat(40);
     const record = openRed(emptyRedMain(), { firstBad: bad, run: 11,
@@ -898,7 +938,7 @@ describe("main aggregate re-plans with the metadata job's red-main set (#3541)",
 
 describe("hosted aggregate binds the published unit partitions to the plan (#4108)", () => {
   test("a confirmation whose unit partition set is not exactly the planned one is refused", async () => {
-    const { validateSelections } = await import("../scripts/candidate-proof");
+    const { validateSelections } = await import("../candidate-proof");
     const f = fixture(); f.write("packages/core/src/note.ts", "export const note = 2;\n"); f.git("add", "."); f.git("commit", "-qm", "core change");
     const head = f.git("rev-parse", "HEAD");
     const published = (cadence: "confirmation" | "integrated", env: Record<string, string>, shards: string | undefined) => {

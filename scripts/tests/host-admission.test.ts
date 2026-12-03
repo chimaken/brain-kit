@@ -4,11 +4,11 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { admissionLimit, admissionOrder, PREEMPTED_EXIT, readHistory, testLedgerFor, type AdmissionEntry } from "../scripts/host-admission.mjs";
-import { processIdentity } from "../scripts/workspace-lease.mjs";
-import { heavyTestReason, HEAVY_TEST_FILE_SECONDS } from "../scripts/test";
+import { admissionLimit, admissionOrder, PREEMPTED_EXIT, readHistory, testLedgerFor, type AdmissionEntry } from "../host-admission.mjs";
+import { processIdentity } from "../workspace-lease.mjs";
+import { heavyTestReason, HEAVY_TEST_FILE_SECONDS } from "../test";
 
-const ROOT = resolve(import.meta.dir, "..");
+const ROOT = resolve(import.meta.dir, "../..");
 const SCRIPT = join(ROOT, "scripts/host-admission.mjs");
 const scratch: string[] = [];
 const children: Bun.Subprocess[] = [];

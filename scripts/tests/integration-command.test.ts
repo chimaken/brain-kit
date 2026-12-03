@@ -2,13 +2,13 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
-import { GitReservationStore, emptyReservation, holderDigest, reservationTransition, MAX_MS } from "../scripts/integration-reservation";
-import { declareFix, emptyRedMain, openRed } from "../scripts/red-main";
-import { receiptBlock, type CheckReceipt } from "../scripts/check-receipt";
-import { reviewComment, type ReviewFinding } from "../scripts/review-receipt";
-import { invocationChild } from "../scripts/test-invocation-child";
-import { watchdogMs } from "../scripts/test-deadlines";
-import { processIdentity } from "../scripts/workspace-lease.mjs";
+import { GitReservationStore, emptyReservation, holderDigest, reservationTransition, MAX_MS } from "../integration-reservation";
+import { declareFix, emptyRedMain, openRed } from "../red-main";
+import { receiptBlock, type CheckReceipt } from "../check-receipt";
+import { reviewComment, type ReviewFinding } from "../review-receipt";
+import { invocationChild } from "../test-invocation-child";
+import { watchdogMs } from "../test-deadlines";
+import { processIdentity } from "../workspace-lease.mjs";
 
 const dirs: string[] = [];
 type ScenarioResult = { code: number; out: string; err: string; dispatched: boolean; requested: boolean; reads: string[]; commentReads: number; state: ReturnType<GitReservationStore["read"]>["state"];
@@ -115,7 +115,7 @@ async function runScenario(mode: string, owner: Scenario): Promise<ScenarioResul
   const count = mode.startsWith("issues-") ? Number(mode.split("-")[1]) : 1;
   const refs = Array.from({ length: count }, (_, index) => `odysseus/brain-kit#${index + 9}`);
   const delivered = mode.endsWith("-missing") ? refs.slice(0, -1) : mode.endsWith("-malformed") ? [...refs.slice(0, -1), "bad"] : refs;
-  const library = resolve(import.meta.dir, "../scripts/integration-reservation.ts");
+  const library = resolve(import.meta.dir, "../integration-reservation.ts");
   const shim = join(bin, "git"), failPush = join(dir, "fail-push");
   // Sixty real remote-CAS renewals must fit the unchanged deadline. Only the
   // origin display is synthetic; exec Git directly for every actual operation.
@@ -270,7 +270,7 @@ fi`);
     : [mode.startsWith("confirm-") ? "confirm" : "merge", "7", ...(mode.startsWith("confirm-") ? [] : ["--lease", mode === "wrong-id" ? "2".repeat(32) : id,
       ...presented(mode === "no-token" ? "none" : mode === "wrong-token" ? "wrong" : "holder")]), ...(delivered.length ? ["--issues", delivered.join(",")] : []),
     ...(mode.startsWith("expedite-") ? ["--fixes-main-run", "11"] : [])];
-  const child = invocationChild([process.execPath, ...(mode.startsWith("confirm-") ? ["--preload", preload] : []), resolve(import.meta.dir, "../scripts/integrate.ts"), ...command], {
+  const child = invocationChild([process.execPath, ...(mode.startsWith("confirm-") ? ["--preload", preload] : []), resolve(import.meta.dir, "../integrate.ts"), ...command], {
     cwd: root, env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` },
   });
   owner.child = child;

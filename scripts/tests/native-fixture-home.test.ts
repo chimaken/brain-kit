@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { deadlineFactor, watchdogMs } from "../scripts/test-deadlines";
-import { testCapMs } from "../scripts/test-determinism";
+import { deadlineFactor, watchdogMs } from "../test-deadlines";
+import { testCapMs } from "../test-determinism";
 
 test("replaced-environment runtime fixtures work with an unwritable passwd home", async () => {
-  const repo = resolve(import.meta.dir, ".."), scratch = join(repo, "tmp");
+  const repo = resolve(import.meta.dir, "../.."), scratch = join(repo, "tmp");
   // Direct scripts/test.ts launches need the manifest cap and both load-scaling paths.
   const factor = String(deadlineFactor()), cap = watchdogMs(testCapMs(repo));
   mkdirSync(scratch, { recursive: true });

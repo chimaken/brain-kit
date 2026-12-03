@@ -2,10 +2,10 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { EXPECTED_FAILURE_PREFIX } from "../scripts/expected-failure-log";
-import { failingLines } from "../scripts/pr-status";
+import { EXPECTED_FAILURE_PREFIX } from "../expected-failure-log";
+import { failingLines } from "../pr-status";
 
-const ROOT = join(import.meta.dir, "..");
+const ROOT = join(import.meta.dir, "../..");
 
 // A control that fails the way runtime_host's retained-namespace control does:
 // both streams, chunks split mid-line, a last line without a newline, exit 1.

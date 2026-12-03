@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync, mkdtempSync, mkdirSync, readdirSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { runUnitWorkers } from "../scripts/unit-workers";
-import { validateUnitReports } from "../scripts/unit-proof-report";
-import { unitWorkerFixture } from "./helpers/unit-worker-fixture";
+import { runUnitWorkers } from "../unit-workers";
+import { validateUnitReports } from "../unit-proof-report";
+import { unitWorkerFixture } from "../../tests/helpers/unit-worker-fixture";
 
 type Fixture = ReturnType<typeof unitWorkerFixture>;
 function workerCheckouts(reports: string): { workspace: string }[] {
@@ -137,7 +137,7 @@ const copy=fs.copyFileSync;mock.module("node:fs",()=>({...fs,copyFileSync:(sourc
   return copy(source,target,...args);
 }}));\n`);
     const child = Bun.spawn([process.execPath, "--preload", preload, "-e", `
-      import {runUnitWorkers} from ${JSON.stringify(join(import.meta.dir, "../scripts/unit-workers.ts"))};
+      import {runUnitWorkers} from ${JSON.stringify(join(import.meta.dir, "../unit-workers.ts"))};
       let failure; try { await runUnitWorkers(${JSON.stringify(root)},${JSON.stringify(files)},undefined,${JSON.stringify(reports)}); } catch(error) { failure=error; }
       if(!(failure instanceof AggregateError) || !failure.errors.some(error=>String(error).includes("complete unit worker"))) throw Error("ORIGINAL_PREBUILD_FAILURE_RETAINED");
       console.log("COLLECTOR_FAILURE_EXPLICIT",failure.errors.length);
@@ -205,7 +205,7 @@ mock.module("node:fs",()=>({...fs,openSync:(path,...args)=>{
   return result;
 }}));\n`);
     const child = Bun.spawn([process.execPath, "--preload", preload, "-e", `
-      import {runUnitWorkers} from ${JSON.stringify(join(import.meta.dir, "../scripts/unit-workers.ts"))};
+      import {runUnitWorkers} from ${JSON.stringify(join(import.meta.dir, "../unit-workers.ts"))};
       const messages=error=>[String(error),...(error instanceof AggregateError?error.errors.flatMap(messages):[])];
       let failure;try{await runUnitWorkers(${JSON.stringify(root)},${JSON.stringify(files)},undefined,${JSON.stringify(reports)});}catch(error){failure=error;}
       const all=messages(failure).join("\\n");

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { ALLOWLIST, REPORTED_ROOTS, SCANNED_PACKAGES, check, exitCode, isTestFile, type AllowlistEntry, type CheckOptions } from "../scripts/check-unused-exports.ts";
+import { ALLOWLIST, REPORTED_ROOTS, SCANNED_PACKAGES, check, exitCode, isTestFile, type AllowlistEntry, type CheckOptions } from "../check-unused-exports.ts";
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });

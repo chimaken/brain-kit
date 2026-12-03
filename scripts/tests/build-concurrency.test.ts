@@ -2,9 +2,9 @@ import { expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { BUILD_INPUTS, copyScriptClosure } from "./helpers/script-closure";
+import { BUILD_INPUTS, copyScriptClosure } from "../../tests/helpers/script-closure";
 
-const repo = resolve(import.meta.dir, "..");
+const repo = resolve(import.meta.dir, "../..");
 function receipts(root: string) {
   const directory = join(root, "tmp");
   return existsSync(directory) ? readdirSync(directory).filter(name => /^build-\d+-[0-9a-f-]{36}-probe\.json$/.test(name))

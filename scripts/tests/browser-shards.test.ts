@@ -2,8 +2,8 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { assertBrowserPartition, balanceBrowserSpecs, browserCostsFromLogs, readBrowserCosts, UNKNOWN_BROWSER_SECONDS } from "../scripts/browser-shards";
-import { MeasuredBrowserSequencer } from "../scripts/browser-sequencer";
+import { assertBrowserPartition, balanceBrowserSpecs, browserCostsFromLogs, readBrowserCosts, UNKNOWN_BROWSER_SECONDS } from "../browser-shards";
+import { MeasuredBrowserSequencer } from "../browser-sequencer";
 import type { TestSpecification, Vitest } from "vitest/node";
 
 const roots: string[] = [];
@@ -50,7 +50,7 @@ test("recorded report refresh normalizes repo paths and aggregates duplicate sam
 });
 
 test("actual sequencer keeps every emitted specification once and leaves unsharded discovery unchanged", async () => {
-  const root = resolve(import.meta.dir, "..");
+  const root = resolve(import.meta.dir, "../..");
   const files = ["fine", "coarse", "mixed"].map(mode => ({ project: { name: `rail-${mode} (chromium)` },
     moduleId: join(root, "packages/ui-react/tests/browser/navigation-reach.pointer.tsx") }) as TestSpecification);
   const selected: TestSpecification[] = [];

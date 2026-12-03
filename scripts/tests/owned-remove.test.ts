@@ -2,10 +2,10 @@ import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { requireNativeHostCleanup } from "../scripts/prove-native-host";
-import { verifyIndexReleaseReproduction } from "../scripts/native-proof/verify-index-release-repro";
-import { DEADLINE_ABORT_REASONS, DEADLINE_CLIENT_ERRORS } from "../scripts/native-proof/native-release-observation";
-import { ownedCleanupComplete, verifyOwnedRemove } from "../scripts/native-proof/verify-owned-remove";
+import { requireNativeHostCleanup } from "../prove-native-host";
+import { verifyIndexReleaseReproduction } from "../native-proof/verify-index-release-repro";
+import { DEADLINE_ABORT_REASONS, DEADLINE_CLIENT_ERRORS } from "../native-proof/native-release-observation";
+import { ownedCleanupComplete, verifyOwnedRemove } from "../native-proof/verify-owned-remove";
 const busy = { startNs: 100, endNs: 200, errno: 16, error: "[Errno 16] busy" };
 const success = { startNs: 20_000_200, endNs: 20_000_300, errno: null };
 test("owned removal receipt retains EBUSY and accepts only bounded success", () => {
@@ -19,7 +19,7 @@ test("owned removal receipt retains EBUSY and accepts only bounded success", () 
     { identityCaptured: true, outcome: "removed", attempts: [busy, { ...success, errno: 16 }] }]) expect(verifyOwnedRemove(value)).toBe(false);
 });
 test("file-only removal and refusal controls", () => {
-  const child = Bun.spawnSync(["python3", "-B", join(import.meta.dir, "../scripts/native-proof/owned-remove-control.py")], { stdout: "pipe", stderr: "pipe" });
+  const child = Bun.spawnSync(["python3", "-B", join(import.meta.dir, "../native-proof/owned-remove-control.py")], { stdout: "pipe", stderr: "pipe" });
   expect(child.exitCode, child.stderr.toString()).toBe(0);
 });
 
@@ -37,8 +37,8 @@ test("shared cleanup rejects missing, malformed and changed ownership receipts",
 });
 test("both controller call sites require shared cleanup validation", () => {
   // Composition is an explicit controller boundary: deleting either call must fail.
-  expect(readFileSync(join(import.meta.dir, "../scripts/prove-native-host.ts"), "utf8")).toContain("requireNativeHostCleanup(cleanup);");
-  expect(readFileSync(join(import.meta.dir, "../scripts/native-proof/verify-index-release-repro.ts"), "utf8")).toContain('requireFact(ownedCleanupComplete(cleanup), "OWNED_CLEANUP")');
+  expect(readFileSync(join(import.meta.dir, "../prove-native-host.ts"), "utf8")).toContain("requireNativeHostCleanup(cleanup);");
+  expect(readFileSync(join(import.meta.dir, "../native-proof/verify-index-release-repro.ts"), "utf8")).toContain('requireFact(ownedCleanupComplete(cleanup), "OWNED_CLEANUP")');
   const directory = mkdtempSync(join(tmpdir(), "owned-cleanup-control-"));
   try {
     const stderr = `error: NATIVE_AUTOMATIC_INDEX_COMPLETED: NativeBrainManagerError: ${DEADLINE_CLIENT_ERRORS[0]} TimeoutError: The operation timed out.\n`
@@ -80,7 +80,7 @@ const compactSource = (text: string) => text.replace(/\s+/g, " ").replace(/\(\s+
 
 test("the expected sync kill accepts either equal deadline's abort reason and nothing else (#5027)", () => {
   // The manager's reason is the String() of the Error it aborts with; a reworded message must update the list.
-  const manager = compactSource(readFileSync(join(import.meta.dir, "../packages/ui-sdk/src/server/native-brain-manager.ts"), "utf8"));
+  const manager = compactSource(readFileSync(join(import.meta.dir, "../../packages/ui-sdk/src/server/native-brain-manager.ts"), "utf8"));
   expect(manager).toContain(`controller.abort(new Error("${DEADLINE_ABORT_REASONS[1].slice("Error: ".length)}"))`);
   const directory = mkdtempSync(join(tmpdir(), "index-release-abort-"));
   try {
@@ -102,8 +102,8 @@ test("the expected sync kill accepts either equal deadline's abort reason and no
 
 test("the expected client failure accepts either deadline outcome's wording and nothing else (#5027)", () => {
   // Both wordings are pinned to the strings the client and the manager build.
-  const client = compactSource(readFileSync(join(import.meta.dir, "../packages/ui-sdk/src/server/native-brain-manager-client.ts"), "utf8"));
-  const manager = compactSource(readFileSync(join(import.meta.dir, "../packages/ui-sdk/src/server/native-brain-manager.ts"), "utf8"));
+  const client = compactSource(readFileSync(join(import.meta.dir, "../../packages/ui-sdk/src/server/native-brain-manager-client.ts"), "utf8"));
+  const manager = compactSource(readFileSync(join(import.meta.dir, "../../packages/ui-sdk/src/server/native-brain-manager.ts"), "utf8"));
   expect(client).toContain(`new NativeBrainManagerError("unknown", \`${DEADLINE_CLIENT_ERRORS[0]} \${String(error)}\`)`);
   const interrupted = DEADLINE_CLIENT_ERRORS[1].slice(0, -DEADLINE_ABORT_REASONS[1].length);
   expect(`${interrupted}${DEADLINE_ABORT_REASONS[1]}`).toBe(DEADLINE_CLIENT_ERRORS[1]);

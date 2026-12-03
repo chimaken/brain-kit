@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { nativeHostDockerArgs } from "../scripts/prove-native-host";
-import { observationTreeOptions, seedObservationTree, traceObserverBootstrap } from "../scripts/native-proof/observation-tree";
+import { nativeHostDockerArgs } from "../prove-native-host";
+import { observationTreeOptions, seedObservationTree, traceObserverBootstrap } from "../native-proof/observation-tree";
 
 test("large observation fixture validates parameter sizes and leaves default Docker arguments unchanged", () => {
   expect(observationTreeOptions(["--observation-timing"])).toBeUndefined();
@@ -59,14 +59,14 @@ test("directory counts also include implicitly created fixture parents", () => {
 });
 
 test("large timing watchdogs scale with tree size while small qualification keeps its limits", async () => {
-  const { observationTreeWatchdog } = await import("../scripts/native-proof/observation-tree");
+  const { observationTreeWatchdog } = await import("../native-proof/observation-tree");
   const small = observationTreeWatchdog();
   const half = observationTreeWatchdog({ workspaceEntries: 40000, dependencyEntries: 19000, journalObjects: 30000, checkouts: 40 })!;
   const full = observationTreeWatchdog({ workspaceEntries: 80000, dependencyEntries: 19000, journalObjects: 30000, checkouts: 40 })!;
   expect(small).toBeUndefined();
   expect(half, "LARGE_TREE_USES_MEASUREMENT_WATCHDOGS").toBeGreaterThan(10000);
   expect(full).toBeGreaterThan(half);
-  const source = await Bun.file(new URL("../scripts/native-proof/hosted-app.test.ts", import.meta.url)).text();
+  const source = await Bun.file(new URL("../native-proof/hosted-app.test.ts", import.meta.url)).text();
   expect(source).toContain("Math.max(deadlineMs, LARGE_TREE_WATCHDOG ?? 0)");
   expect(source).toContain("AbortSignal.timeout(healthLimitMs)");
   expect(source).toContain("toBeLessThan(LARGE_TREE_WATCHDOG ?? 15000)");
@@ -85,7 +85,7 @@ test("malformed complete parameter values never select an unintended tree size",
 });
 
 test("the fixture outer watchdog exceeds the effective inner timeout for every sized scenario", async () => {
-  const { observationRunTimeout } = await import("../scripts/native-proof/observation-tree");
+  const { observationRunTimeout } = await import("../native-proof/observation-tree");
   const python = Bun.which("python3")!;
   for (const sizes of [undefined, { workspaceEntries: 80000, dependencyEntries: 19000, journalObjects: 30000, checkouts: 40 },
     { workspaceEntries: 1000000, dependencyEntries: 1000000, journalObjects: 1000000, checkouts: 1000 }]) for (const factor of [1, 3]) {
@@ -102,7 +102,7 @@ else: raise RuntimeError("fixture configuration boundary missing")
 namespace={"__file__":str(path),"__name__":"fixture_configuration_test"}
 exec(compile(ast.Module(body=nodes,type_ignores=[]),str(path),"exec"),namespace)
 print(namespace["HOSTED_TIMEOUT"])`;
-    const child = Bun.spawnSync([python, "-I", "-S", "-B", "-c", code, new URL("../scripts/native-proof/fixture.py", import.meta.url).pathname, JSON.stringify(env)], { env: { PATH: process.env.PATH ?? "" }, stdout: "pipe", stderr: "pipe" });
+    const child = Bun.spawnSync([python, "-I", "-S", "-B", "-c", code, new URL("../native-proof/fixture.py", import.meta.url).pathname, JSON.stringify(env)], { env: { PATH: process.env.PATH ?? "" }, stdout: "pipe", stderr: "pipe" });
     expect(child.exitCode, child.stderr.toString()).toBe(0);
     const outerMs = Number(child.stdout.toString()) * 1000;
     expect(outerMs, "OUTER_NATIVE_WATCHDOG_CANNOT_PREEMPT_INNER").toBeGreaterThanOrEqual(observationRunTimeout(sizes) * factor + 120000);
@@ -111,7 +111,7 @@ print(namespace["HOSTED_TIMEOUT"])`;
 });
 
 test("runner conditions are opt-in: --cpus and --cold-cache add Docker arguments only when selected (#4284, #4286)", async () => {
-  const { nativeRunnerOptions } = await import("../scripts/native-proof/observation-tree");
+  const { nativeRunnerOptions } = await import("../native-proof/observation-tree");
   const large = ["--observation-timing", "--tree=large"];
   expect(nativeRunnerOptions(large, {}), "DEFAULT_RUNNER_HAS_NO_CONDITION").toEqual({});
   expect(nativeRunnerOptions(["--backend=pi", "--cpus=0.5"], {})).toEqual({ cpus: "0.5" });
@@ -134,7 +134,7 @@ test("runner conditions are opt-in: --cpus and --cold-cache add Docker arguments
 });
 
 test("the cold-cache row drops the page cache only when an isolated runner opted in, and says why otherwise (#4284)", async () => {
-  const { coldCacheRow } = await import("../scripts/native-proof/observation-tree");
+  const { coldCacheRow } = await import("../native-proof/observation-tree");
   let drops = 0, admissions = 0;
   const drop = () => { drops++; };
   const admit = async () => { admissions++; return { governedAdmissionMs: 1200 }; };
@@ -153,7 +153,7 @@ test("the cold-cache row drops the page cache only when an isolated runner opted
 });
 
 test("the host answers the container's one cache-drop request, and only that one (#4284)", async () => {
-  const { requestHostCacheDrop, serveHostCacheDrop, COLD_CACHE_RESPONSE } = await import("../scripts/native-proof/observation-tree");
+  const { requestHostCacheDrop, serveHostCacheDrop, COLD_CACHE_RESPONSE } = await import("../native-proof/observation-tree");
   const dir = mkdtempSync(join(tmpdir(), "ithaca-cold-"));
   try {
     let drops = 0;

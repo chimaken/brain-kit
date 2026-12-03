@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { invocationFixture } from "./helpers/test-invocation-fixture";
-import { runUnitWorkers } from "../scripts/unit-workers";
+import { invocationFixture } from "../../tests/helpers/test-invocation-fixture";
+import { runUnitWorkers } from "../unit-workers";
 
 test("two native private workers attest actual independent builds and reject sibling receipt transplants", async () => {
-  const { root, write } = invocationFixture(dirname(resolve(import.meta.dir, "..")));
+  const { root, write } = invocationFixture(dirname(resolve(import.meta.dir, "../..")));
   const reports = join(root, "tmp/reports"), shared = join(root, "tmp/shared"); mkdirSync(shared, { recursive: true });
   const files = ["tests/odysseus.test.ts", "tests/penelope.test.ts"];
   for (const [index, file] of files.entries()) write(file, `import {test,expect} from "bun:test";

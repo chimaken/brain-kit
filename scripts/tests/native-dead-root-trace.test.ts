@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { checkpointRoots, classifyDeadRoots, parseDeadRootTrace } from "../scripts/native-proof/dead-root-trace.ts";
+import { checkpointRoots, classifyDeadRoots, parseDeadRootTrace } from "../native-proof/dead-root-trace.ts";
 
 // Excerpt shape from a real kernel trace; checkpoint names are fixture UUIDs.
 const trace = `# kernel 6.18.0; probes: delete dead_root commit_async drop; clock mono

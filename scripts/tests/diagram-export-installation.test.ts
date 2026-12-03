@@ -2,7 +2,7 @@ import {afterEach,expect,test} from "bun:test";
 import {chmodSync,cpSync,mkdirSync,mkdtempSync,rmSync,symlinkSync,writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {diagramInstallationIdentity} from "../scripts/diagram-export-installation.mjs";
+import {diagramInstallationIdentity} from "../diagram-export-installation.mjs";
 const roots:string[]=[];
 afterEach(()=>{for(const root of roots.splice(0))rmSync(root,{recursive:true,force:true});});
 function fixture(){const root=mkdtempSync(join(tmpdir(),"odysseus-native-install-"));roots.push(root);mkdirSync(join(root,"node_modules/fixture-package"),{recursive:true});writeFileSync(join(root,"node_modules/fixture-package/package.json"),JSON.stringify({name:"fixture-package",version:"1.0.0"}));writeFileSync(join(root,"node_modules/fixture-package/index.js"),'export const world="Odysseus";');return root;}

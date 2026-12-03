@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { NativeEventLog } from "../scripts/native-proof/event-log.js";
+import { NativeEventLog } from "../native-proof/event-log.js";
 
 const owned: string[] = [];
 afterEach(() => { for (const path of owned.splice(0)) rmSync(path, { recursive: true, force: true }); });
@@ -78,7 +78,7 @@ const split=row.indexOf(Buffer.from('\\u03b1'))+1; const input=Bun.stdin.stream(
 appendFileSync(path!,row.subarray(0,split));writeFileSync(phase!,'partial');await input.read();
 appendFileSync(path!,row.subarray(split,-1));writeFileSync(phase!,'json');await input.read();
 appendFileSync(path!,row.subarray(-1));input.releaseLock();`);
-  const child = Bun.spawn([process.execPath, "--preload", join(import.meta.dir, "../scripts/test-network-child-preload.ts"), script, f.path, phase],
+  const child = Bun.spawn([process.execPath, "--preload", join(import.meta.dir, "../test-network-child-preload.ts"), script, f.path, phase],
     { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: { PATH: process.env.PATH ?? "/usr/bin:/bin", NODE_ENV: "test" } });
   const stderr = new Response(child.stderr).text(), stdout = new Response(child.stdout).text();
   const wait = async (value: string) => {

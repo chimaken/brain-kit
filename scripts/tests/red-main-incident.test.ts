@@ -2,12 +2,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { GitReservationStore } from "../scripts/integration-reservation";
-import { attachIncident, CLAIM_TERM_MS, claimFix, emptyRedMain, openRed, parseRedMain, releaseFixClaim, renewFixClaim, type RedMainRecord } from "../scripts/red-main";
-import { claimIncident, evidenceMarker, formatEvidence, postEvidence, type IncidentIO } from "../scripts/red-main-incident";
-import type { Snapshot } from "../scripts/red-main-coordinator";
+import { GitReservationStore } from "../integration-reservation";
+import { attachIncident, CLAIM_TERM_MS, claimFix, emptyRedMain, openRed, parseRedMain, releaseFixClaim, renewFixClaim, type RedMainRecord } from "../red-main";
+import { claimIncident, evidenceMarker, formatEvidence, postEvidence, type IncidentIO } from "../red-main-incident";
+import type { Snapshot } from "../red-main-coordinator";
 
-const ROOT = resolve(import.meta.dir, "..");
+const ROOT = resolve(import.meta.dir, "../..");
 const FIXTURE = join(ROOT, "tests/fixtures/red-main-incident/record.json");
 const scratch: string[] = [];
 afterEach(() => { for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true }); });

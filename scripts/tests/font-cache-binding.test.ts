@@ -2,14 +2,14 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { sha256 } from "../scripts/captures/hash";
-import { readFontLock, verifyFontCache } from "../scripts/captures/fonts";
-import { prepareFontCache } from "../scripts/captures/prepare-fonts";
+import { sha256 } from "../captures/hash";
+import { readFontLock, verifyFontCache } from "../captures/fonts";
+import { prepareFontCache } from "../captures/prepare-fonts";
 const roots:string[]=[];
 afterEach(()=>{for(const root of roots.splice(0))rmSync(root,{recursive:true,force:true});});
 test("actual prepared font readers preserve locked bytes and reject a corrupted owned cache offline",async()=>{
   const root=mkdtempSync(join(tmpdir(),"font-cache-binding-"));roots.push(root);const cache=join(root,"cache");
-  const original=JSON.parse(readFileSync(resolve(import.meta.dir,"../scripts/captures/font-lock.json"),"utf8"));
+  const original=JSON.parse(readFileSync(resolve(import.meta.dir,"../captures/font-lock.json"),"utf8"));
   const font=Buffer.from("owned test font bytes"),license=Buffer.from("owned original notice bytes");
   const asset={...original.assets[0],file:"fonts/0.ttf",sha256:sha256(font),bytes:font.length};
   const notice={...original.licenses[0],file:"licenses/example.txt",sha256:sha256(license),bytes:license.length};

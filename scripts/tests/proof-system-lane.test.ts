@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { checkQualification, decideLane, laneRefusal, MAX_MAIN_RUNS, lastProofSystemSquash, qualificationRunIds, qualificationSection, readLane,
-  type MainRun, type QualificationRun } from "../scripts/proof-system-lane";
+  type MainRun, type QualificationRun } from "../proof-system-lane";
 
 // Odysseus's fleet history on main: a product squash, a proof-system squash,
 // then two product squashes. A side branch carries a candidate whose first

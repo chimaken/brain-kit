@@ -2,10 +2,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { isCorePackagePath, touchesCorePackages } from "../scripts/fast-lane";
-import type { Gh } from "../scripts/issue-queue";
+import { isCorePackagePath, touchesCorePackages } from "../fast-lane";
+import type { Gh } from "../issue-queue";
 import { main, newestReview, parseReview, reviewBlock, reviewComment, reviewFromBody, reviewGate, reviewRefusal, unreviewedCommits,
-  REVIEW_END, REVIEW_START, type ReviewFinding, type ReviewRecord } from "../scripts/review-receipt";
+  REVIEW_END, REVIEW_START, type ReviewFinding, type ReviewRecord } from "../review-receipt";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });

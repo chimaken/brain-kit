@@ -2,23 +2,23 @@
 // side (scripts/browser-determinism-inside.mjs), the installed Vitest and a real
 // Chromium, in the pinned image, against fixture specs no ordinary browser,
 // layout or story project includes: their two projects are declared in
-// tests/fixtures/browser-determinism/vitest.config.mjs. tests/browser-determinism.test.ts
+// tests/fixtures/browser-determinism/vitest.config.mjs. scripts/tests/browser-determinism.test.ts
 // enumerates every case against a stand-in; this proves that further passes in
 // one Vitest process really rerun a file, that the first failing repetition
 // stops the run with its spec and project named, and that burners start and
 // stop beside the browser.
 //
 // The container has no network and is started with --pull=never, as
-// tests/workspace-lease.test.ts starts it: hosted proof pulls the pinned image
+// scripts/tests/workspace-lease.test.ts starts it: hosted proof pulls the pinned image
 // before the partition that holds this file (scripts/ci-proof.ts).
 import { afterEach, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { RESULT_KIND } from "../scripts/browser-determinism-inside.mjs";
-import { resolveBrowserPin } from "../scripts/captures/provenance";
+import { RESULT_KIND } from "../browser-determinism-inside.mjs";
+import { resolveBrowserPin } from "../captures/provenance";
 
-const ROOT = join(import.meta.dir, ".."), FIXTURES = "tests/fixtures/browser-determinism";
+const ROOT = join(import.meta.dir, "../.."), FIXTURES = "tests/fixtures/browser-determinism";
 const racy = `${FIXTURES}/landing-racy.repeat.js`, steady = `${FIXTURES}/landing-steady.repeat.js`;
 const owned: string[] = [];
 afterEach(() => { for (const dir of owned.splice(0)) rmSync(dir, { recursive: true, force: true }); });

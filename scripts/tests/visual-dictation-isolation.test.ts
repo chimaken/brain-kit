@@ -15,7 +15,7 @@ test("the actual browser config gives the complete dictation file exactly one is
       commands: Object.keys(project.test.browser.commands ?? {}),
       isolated: project.test.browser.provider !== visual.test.browser.provider,
     }))));
-  `], { cwd: resolve(import.meta.dir, ".."), stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  `], { cwd: resolve(import.meta.dir, "../.."), stdin: "ignore", stdout: "pipe", stderr: "pipe" });
   expect(probe.exitCode, probe.stderr.toString()).toBe(0);
   const projects = JSON.parse(probe.stdout.toString()) as Array<{
     name: string; include?: string[]; exclude?: string[]; commands: string[]; isolated: boolean;
@@ -38,10 +38,10 @@ async function wrapper(...args: string[]) {
     await mkdir(resolve(root, "scripts"));
     await mkdir(resolve(root, "packages/ui-kit"), { recursive: true });
     await mkdir(resolve(root, "node_modules/vitest"), { recursive: true });
-    await copyFile(resolve(import.meta.dir, "../scripts/visual.mjs"), resolve(root, "scripts/visual.mjs"));
-    await copyFile(resolve(import.meta.dir, "../scripts/workspace-lease.mjs"), resolve(root, "scripts/workspace-lease.mjs"));
+    await copyFile(resolve(import.meta.dir, "../visual.mjs"), resolve(root, "scripts/visual.mjs"));
+    await copyFile(resolve(import.meta.dir, "../workspace-lease.mjs"), resolve(root, "scripts/workspace-lease.mjs"));
     for (const file of ["prepare-diagram-export-source.mjs", "diagram-export-source.mjs", "diagram-export-installation.mjs", "diagram-export-producer.mjs"])
-      await copyFile(resolve(import.meta.dir, "../scripts", file), resolve(root, "scripts", file));
+      await copyFile(resolve(import.meta.dir, "..", file), resolve(root, "scripts", file));
     await writeFile(resolve(root, "node_modules/vitest/vitest.mjs"), "console.log(JSON.stringify({argv:process.argv.slice(2),cwd:process.cwd()}));\n");
     const result = Bun.spawnSync(["node", resolve(root, "scripts/visual.mjs"), "--inside", ...args], {
       stdin: "ignore", stdout: "pipe", stderr: "pipe",

@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PreToolUseHookInput } from "@anthropic-ai/claude-agent-sdk";
-import { disableMeasurementMemory, measurementIsolationHook, measurementPath, type MeasurementToolAccess } from "../scripts/measurement-isolation.ts";
+import { disableMeasurementMemory, measurementIsolationHook, measurementPath, type MeasurementToolAccess } from "../measurement-isolation.ts";
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -73,9 +73,9 @@ test("staged settings disable memory and contain no copied account state", () =>
 
 test("installed CLI denies an outside Read under bypassPermissions and reads the fixture", async () => {
   const { outside, root } = fixture();
-  const { optionsFor } = await import("../scripts/measure-show-block.ts");
-  const { scriptedModel } = await import("../scripts/measure-claude-runtime.ts");
-  const sdkEntry = Bun.resolveSync("@anthropic-ai/claude-agent-sdk", join(import.meta.dir, "../packages/ui-backend-claude/src"));
+  const { optionsFor } = await import("../measure-show-block.ts");
+  const { scriptedModel } = await import("../measure-claude-runtime.ts");
+  const sdkEntry = Bun.resolveSync("@anthropic-ai/claude-agent-sdk", join(import.meta.dir, "../../packages/ui-backend-claude/src"));
   const { query } = await import(sdkEntry) as typeof import("@anthropic-ai/claude-agent-sdk");
   const model = scriptedModel();
   try {
@@ -114,7 +114,7 @@ test("installed CLI denies an outside Read under bypassPermissions and reads the
 
 
 test("clean stream EOF without a result is excluded from measurement", async () => {
-  const { runTurn } = await import("../scripts/measure-show-block.ts");
+  const { runTurn } = await import("../measure-show-block.ts");
   const empty = (() => ({ async *[Symbol.asyncIterator]() {} })) as unknown as typeof import("@anthropic-ai/claude-agent-sdk").query;
   const turn = await runTurn({ id: "eof", invites: "quote", classifiable: true, text: "Nobody." }, "flat", 1, true, empty);
   expect(turn.error).toBe("missing_result");

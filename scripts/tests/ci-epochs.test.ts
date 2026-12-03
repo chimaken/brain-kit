@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { summarizeThroughput, throughputMarkdown, type PullObservation, type WorkEvent } from "../scripts/ci-throughput";
-import type { TimingSnapshot } from "../scripts/ci-timings";
+import { summarizeThroughput, throughputMarkdown, type PullObservation, type WorkEvent } from "../ci-throughput";
+import type { TimingSnapshot } from "../ci-timings";
 
 // Proof-policy epochs (#3270, docs/decisions/ci-utility.md "Proof-system lane",
 // answer 4): each proof-system squash on main opens a new epoch.
@@ -91,7 +91,7 @@ test("recorded failure classifications for the current epoch's failed first-main
 });
 
 test("the git history source classifies first-parent squashes with the proof-system path set", async () => {
-  const { gitEpochSource } = await import("../scripts/ci-epochs");
+  const { gitEpochSource } = await import("../ci-epochs");
   const dir = mkdtempSync(join(tmpdir(), "odysseus-epochs-"));
   const env = { ...process.env, GIT_AUTHOR_NAME: "Penelope", GIT_AUTHOR_EMAIL: "penelope@example.invalid", GIT_COMMITTER_NAME: "Penelope",
     GIT_COMMITTER_EMAIL: "penelope@example.invalid", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CEILING_DIRECTORIES: tmpdir() };

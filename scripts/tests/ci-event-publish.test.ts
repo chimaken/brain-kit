@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { publishEvents } from "../scripts/ci-event-publish";
+import { publishEvents } from "../ci-event-publish";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -46,7 +46,7 @@ test("unsafe hostnames, outside paths and names are refused before any push", as
 
 test("two machines pushing concurrently both land their immutable events", async () => {
   const { root, one, two, remote } = setup(); record(one.dir, event("one")); record(two.dir, event("two"));
-  const script = join(root, "contender.ts"), source = resolve(import.meta.dir, "../scripts/ci-event-publish.ts");
+  const script = join(root, "contender.ts"), source = resolve(import.meta.dir, "../ci-event-publish.ts");
   // Both processes inspect the same missing remote before either may push.
   writeFileSync(script, `import {existsSync,writeFileSync} from "node:fs";
     import {publishEvents, GitEventStore} from ${JSON.stringify(source)};
@@ -94,7 +94,7 @@ test("an unsafe batch leaves another input directory usable and bounded batches 
 });
 
 test("the CLI records and publishes preemption and admission waits with stable IDs", async () => {
-  const { one, remote } = setup(), script = resolve(import.meta.dir, "../scripts/ci-timings.ts");
+  const { one, remote } = setup(), script = resolve(import.meta.dir, "../ci-timings.ts");
   async function cli(...args: string[]) {
     const child = Bun.spawn([process.execPath, script, ...args, "--repo", repository, "--out", one.dir], { cwd: one.root, stdout: "pipe", stderr: "pipe" });
     const [code, out, err] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);

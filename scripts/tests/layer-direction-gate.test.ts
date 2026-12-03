@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { checkLayerDirection, isLowerLayer } from "../scripts/check-layer-direction.js";
+import { checkLayerDirection, isLowerLayer } from "../check-layer-direction.js";
 
 const store = "packages/ui-react/src/stores/chat-state.ts";
 test("layer gate covers stores/, lib/ and connection.ts only", () => {

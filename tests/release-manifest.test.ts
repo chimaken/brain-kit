@@ -625,7 +625,7 @@ describe("the published template", () => {
 
 // Measurement-harness tests run in the experiment tier, outside product proof
 // (#1386), and on demand only: they do not gate publication (Re-ruling 9).
-// tests/experiment-tier.test.ts proves the command and its receipt behave.
+// scripts/tests/experiment-tier.test.ts proves the command and its receipt behave.
 describe("publication is independent of the experiment tier", () => {
   test("the root manifest runs the complete tier with a dedicated command", () => {
     const root = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as Manifest;

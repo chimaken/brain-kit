@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { collectorInventoryVariant } from "../scripts/prove-worker-identity.js";
-const collector = await Bun.file(new URL("../packages/ui-server/src/brain/maintenance-git-source.ts", import.meta.url)).text();
-const host = await Bun.file(new URL("../packages/ui-server/src/brain/maintenance-git.ts", import.meta.url)).text();
+import { collectorInventoryVariant } from "../prove-worker-identity.js";
+const collector = await Bun.file(new URL("../../packages/ui-server/src/brain/maintenance-git-source.ts", import.meta.url)).text();
+const host = await Bun.file(new URL("../../packages/ui-server/src/brain/maintenance-git.ts", import.meta.url)).text();
 test("collector inventory variant pins the original bytes and keeps the original child execution", () => {
   const variant = collectorInventoryVariant(collector, host);
   expect(variant.hashes.originalCollector).toBe(createHash("sha256").update(collector).digest("hex"));

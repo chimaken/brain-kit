@@ -3,11 +3,11 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { workspaceLeaseDockerArgs } from "../scripts/workspace-lease-container.ts";
-import { resolveBrowserPin } from "../scripts/captures/provenance.ts";
-import { BUILD_INPUTS, copyScriptClosure } from "./helpers/script-closure";
+import { workspaceLeaseDockerArgs } from "../workspace-lease-container.ts";
+import { resolveBrowserPin } from "../captures/provenance.ts";
+import { BUILD_INPUTS, copyScriptClosure } from "../../tests/helpers/script-closure";
 
-const project = resolve(import.meta.dir, "..");
+const project = resolve(import.meta.dir, "../..");
 const helper = pathToFileURL(join(project, "scripts/workspace-lease.mjs")).href;
 const node = Bun.which("node")!;
 const dirs: string[] = [], children: ReturnType<typeof Bun.spawn>[] = [];

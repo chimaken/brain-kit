@@ -2,15 +2,15 @@ import { expect, test } from "bun:test";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { runUnitWorkers } from "../scripts/unit-workers";
-import { buildWorkQueue, startWorkQueueServer } from "../scripts/unit-queue-worker";
-import { validateChangedUnitReports, validateUnitReports } from "../scripts/unit-proof-report";
-import { changedSelection, timingSeed } from "../scripts/changed-unit-worker";
-import { localUnitWorkerCount } from "../scripts/unit-workers";
-import { unitInputKey } from "../scripts/unit-worker-inputs";
-import { unitWorkerFixture } from "./helpers/unit-worker-fixture";
-import { invocationFixture } from "./helpers/test-invocation-fixture";
-import { git as runGit } from "../packages/core/tests/git-fixture";
+import { runUnitWorkers } from "../unit-workers";
+import { buildWorkQueue, startWorkQueueServer } from "../unit-queue-worker";
+import { validateChangedUnitReports, validateUnitReports } from "../unit-proof-report";
+import { changedSelection, timingSeed } from "../changed-unit-worker";
+import { localUnitWorkerCount } from "../unit-workers";
+import { unitInputKey } from "../unit-worker-inputs";
+import { unitWorkerFixture } from "../../tests/helpers/unit-worker-fixture";
+import { invocationFixture } from "../../tests/helpers/test-invocation-fixture";
+import { git as runGit } from "../../packages/core/tests/git-fixture";
 
 function changedFixture() {
   const fixture = unitWorkerFixture();
@@ -35,7 +35,7 @@ test("${name} receives the same working inputs",()=>{expect(value).toBe(2);expec
   write("tests/unrelated.test.ts", 'import {test} from "bun:test";test("UNRELATED_MUST_NOT_RUN",()=>{throw Error("UNRELATED_MUST_NOT_RUN")});\n');
   // The production worker observer is copied when present, so the first receipt
   // can exercise the old queue's rejection rather than fail at module loading.
-  const observer = join(import.meta.dir, "../scripts/changed-unit-worker.ts");
+  const observer = join(import.meta.dir, "../changed-unit-worker.ts");
   if (existsSync(observer)) cpSync(observer, join(root, "scripts/changed-unit-worker.ts"));
   git("add", ".");
   git("-c", "user.name=Odysseus", "-c", "user.email=odysseus@example.invalid", "commit", "-qm", "Changed selection fixture");
@@ -142,7 +142,7 @@ test("a deliberately failing selected test fails the changed queue with its file
   const reports = join(root, "tmp/failing");
   try {
     fixture.write("tests/new.test.ts", 'import {test,expect} from "bun:test";test("SELECTED_QUEUE_MUTATION",()=>expect("broken").toBe("restored"));\n');
-    const child = Bun.spawn([process.execPath, "-e", `import {runUnitWorkers} from ${JSON.stringify(join(import.meta.dir, "../scripts/unit-workers.ts"))}; await runUnitWorkers(${JSON.stringify(root)},[],undefined,${JSON.stringify(reports)},{changed:${JSON.stringify(base)},workers:2,preparedTree:false});`], { stdout: "pipe", stderr: "pipe" });
+    const child = Bun.spawn([process.execPath, "-e", `import {runUnitWorkers} from ${JSON.stringify(join(import.meta.dir, "../unit-workers.ts"))}; await runUnitWorkers(${JSON.stringify(root)},[],undefined,${JSON.stringify(reports)},{changed:${JSON.stringify(base)},workers:2,preparedTree:false});`], { stdout: "pipe", stderr: "pipe" });
     const [code, out, err] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
     expect(code, "FAILING_SELECTED_TEST_MUST_FAIL_QUEUE\n" + out + err).not.toBe(0);
     expect(out + err).toContain("tests/new.test.ts");
@@ -188,11 +188,11 @@ test("changed workers retain new automatic diagnostics and preserve pending scre
 });
 
 test("prepared changed workers share one live build through private views and revoke copied authority after a nested write", async () => {
-  const fixture = invocationFixture(dirname(resolve(import.meta.dir, "..")));
+  const fixture = invocationFixture(dirname(resolve(import.meta.dir, "../..")));
   const { root, write } = fixture;
   const reports = join(root, "tmp/prepared-reports"), shared = join(root, "tmp/shared");
   mkdirSync(shared, { recursive: true });
-  write("scripts/changed-unit-worker.ts", readFileSync(join(import.meta.dir, "../scripts/changed-unit-worker.ts"), "utf8"));
+  write("scripts/changed-unit-worker.ts", readFileSync(join(import.meta.dir, "../changed-unit-worker.ts"), "utf8"));
   write("remove.txt", "Odysseus removes this source input.\n");
   const pending = "packages/ui-kit/tests/visual/__screenshots__/odysseus/pending-2.png";
   const produced = "packages/ui-kit/tests/visual/__screenshots__/odysseus/failure-3.png";
@@ -271,11 +271,11 @@ test("${name} keeps copied output, source, lease and generation private",async()
 }, 60_000);
 
 test("prepared changed worker selecting both ordinary and browser-runtime files runs each batch once with valid copied authority (#4587)", async () => {
-  const fixture = invocationFixture(dirname(resolve(import.meta.dir, "..")));
+  const fixture = invocationFixture(dirname(resolve(import.meta.dir, "../..")));
   const { root, write } = fixture;
   const reports = join(root, "tmp/prepared-mixed-reports"), shared = join(root, "tmp/shared");
   mkdirSync(shared, { recursive: true });
-  write("scripts/changed-unit-worker.ts", readFileSync(join(import.meta.dir, "../scripts/changed-unit-worker.ts"), "utf8"));
+  write("scripts/changed-unit-worker.ts", readFileSync(join(import.meta.dir, "../changed-unit-worker.ts"), "utf8"));
   write("scripts/runtime-test-builds.ts", readFileSync(join(root, "scripts/runtime-test-builds.ts"), "utf8").replaceAll('["ui-react", "ui-server", "core"]', '["ithaca"]'));
   const ordinary = "tests/ordinary.test.ts";
   const browserRuntime = "packages/ui-react/tests/chat-focus-runtime.test.ts";
@@ -336,11 +336,11 @@ test("${label} batch adopts shared prepared build",()=>{
 }, 60_000);
 
 test("generation drift in batch 0 of a mixed prepared worker revokes batch 1 copied handoff and rebuilds serially (#4587, #5178)", async () => {
-  const fixture = invocationFixture(dirname(resolve(import.meta.dir, "..")));
+  const fixture = invocationFixture(dirname(resolve(import.meta.dir, "../..")));
   const { root, write } = fixture;
   const reports = join(root, "tmp/prepared-mixed-drift-reports"), shared = join(root, "tmp/shared");
   mkdirSync(shared, { recursive: true });
-  write("scripts/changed-unit-worker.ts", readFileSync(join(import.meta.dir, "../scripts/changed-unit-worker.ts"), "utf8"));
+  write("scripts/changed-unit-worker.ts", readFileSync(join(import.meta.dir, "../changed-unit-worker.ts"), "utf8"));
   write("scripts/runtime-test-builds.ts", readFileSync(join(root, "scripts/runtime-test-builds.ts"), "utf8").replaceAll('["ui-react", "ui-server", "core"]', '["ithaca"]'));
   const ordinary = "tests/ordinary.test.ts";
   const browserRuntime = "packages/ui-react/tests/chat-focus-runtime.test.ts";
@@ -393,7 +393,7 @@ test("batch 1 rebuilds serially after drift",()=>{
 }, 60_000);
 
 test("explicit-file prepared overlay workers share one --jobs=2 build across dynamic queue chunks (#5178)", async () => {
-  const fixture = invocationFixture(dirname(resolve(import.meta.dir, "..")));
+  const fixture = invocationFixture(dirname(resolve(import.meta.dir, "../..")));
   const { root, write } = fixture;
   const reports = join(root, "tmp/prepared-explicit-reports"), shared = join(root, "tmp/shared");
   mkdirSync(shared, { recursive: true });
@@ -464,11 +464,11 @@ test("changed selections with only ordinary files merge successfully and keep wh
     expect(result.exitCode, result.stderr.toString()).toBe(0); return result.stdout.toString().trim();
   };
   try {
-    write("scripts/changed-unit-worker.ts", readFileSync(join(import.meta.dir, "../scripts/changed-unit-worker.ts"), "utf8"));
+    write("scripts/changed-unit-worker.ts", readFileSync(join(import.meta.dir, "../changed-unit-worker.ts"), "utf8"));
     // These are selection fixtures, so retain the tiny real compiler target.
     write("scripts/runtime-test-builds.ts", readFileSync(join(root, "scripts/runtime-test-builds.ts"), "utf8").replaceAll('["ui-react", "ui-server", "core"]', '["ithaca"]'));
     const ordinary = "tests/ordinary.test.ts";
-    for (const file of [ordinary, "tests/workspace-lease.test.ts", "packages/ui-react/tests/chat-focus-runtime.test.ts"])
+    for (const file of [ordinary, "scripts/tests/workspace-lease.test.ts", "packages/ui-react/tests/chat-focus-runtime.test.ts"])
       write(file, 'import {test,expect} from "bun:test";test("Ithaca selection",()=>expect(true).toBe(true));\n');
     git("init", "-q"); git("add", "."); git("-c", "user.name=Odysseus", "-c", "user.email=odysseus@example.invalid", "commit", "-qm", "Selection baseline");
     const base = git("rev-parse", "HEAD"); write(ordinary, readFileSync(join(root, ordinary), "utf8") + "// Changed ordinary fixture.\n");
@@ -494,7 +494,7 @@ test("buildWorkQueue orders heavy/unweighted files first, packs lightweight revi
     "tests/light-1.test.ts",
     "tests/light-2.test.ts",
     "tests/light-3.test.ts",
-    "tests/browser-determinism-container.test.ts",
+    "scripts/tests/browser-determinism-container.test.ts",
   ];
   const costs: Record<string, number> = {
     "tests/heavy-a.test.ts": 42,
@@ -502,7 +502,7 @@ test("buildWorkQueue orders heavy/unweighted files first, packs lightweight revi
     "tests/light-1.test.ts": 0.4,
     "tests/light-2.test.ts": 0.5,
     "tests/light-3.test.ts": 0.3,
-    "tests/browser-determinism-container.test.ts": 1.2,
+    "scripts/tests/browser-determinism-container.test.ts": 1.2,
   };
   const chunks = buildWorkQueue(files, costs);
   // Exact 1x file coverage.
@@ -513,8 +513,8 @@ test("buildWorkQueue orders heavy/unweighted files first, packs lightweight revi
   // Unweighted file runs alone so an unknown slow file never traps light files behind it.
   expect(chunks, "UNWEIGHTED_ISOLATED").toContainEqual(["tests/unweighted.test.ts"]);
   // Lightweight reviewed ordinary files pack together, separate from docker-classified files.
-  const dockerChunk = chunks.find(c => c.includes("tests/browser-determinism-container.test.ts"))!;
-  expect(dockerChunk, "DOCKER_BATCH_SEPARATE").toEqual(["tests/browser-determinism-container.test.ts"]);
+  const dockerChunk = chunks.find(c => c.includes("scripts/tests/browser-determinism-container.test.ts"))!;
+  expect(dockerChunk, "DOCKER_BATCH_SEPARATE").toEqual(["scripts/tests/browser-determinism-container.test.ts"]);
   const lightChunk = chunks.find(c => c.includes("tests/light-1.test.ts"))!;
   expect(lightChunk.sort(), "LIGHTWEIGHT_PACKED").toEqual(["tests/light-1.test.ts", "tests/light-2.test.ts", "tests/light-3.test.ts"]);
 });
@@ -553,7 +553,7 @@ test("fast file ${i}", async () => {
   expect(${i}).toBe(${i});
 });
 `;
-  const queueWorkerScript = resolve(import.meta.dir, "../scripts/unit-queue-worker.ts");
+  const queueWorkerScript = resolve(import.meta.dir, "../unit-queue-worker.ts");
   for (const w of [w1, w2]) {
     w.write(slowFile, slowSource);
     for (const [idx, f] of fastFiles.entries()) w.write(f, fastSource(idx + 1));

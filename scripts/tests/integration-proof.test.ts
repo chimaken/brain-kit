@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { PROOF_JOBS } from "../scripts/ci-proof";
-import { MAX_RUN_JOBS, verifyIntegrationProof } from "../scripts/integration-proof";
-import { scanText } from "../scripts/check-leakage";
-import type { API } from "../scripts/proof-api";
-import { BROWSER_DETERMINISM_PARTITIONS, DETERMINISM_PARTITIONS, MAX_UNIT_PARTITIONS } from "../scripts/proof-shards";
+import { PROOF_JOBS } from "../ci-proof";
+import { MAX_RUN_JOBS, verifyIntegrationProof } from "../integration-proof";
+import { scanText } from "../check-leakage";
+import type { API } from "../proof-api";
+import { BROWSER_DETERMINISM_PARTITIONS, DETERMINISM_PARTITIONS, MAX_UNIT_PARTITIONS } from "../proof-shards";
 
 const candidate = { repository: "https://github.com/odysseus/brain-kit", pr: 7, head: "a".repeat(40), base: "b".repeat(40) };
 const job = { id: 19, name: "changeset", status: "completed", conclusion: "success", run_id: 17, head_sha: candidate.head };

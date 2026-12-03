@@ -2,8 +2,8 @@ import {expect,test,afterEach} from "bun:test";
 import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {resolve,join} from "node:path";
-import {browserPinUsesProducer,parseBrowserPin,resolveBrowserPin} from "../scripts/captures/provenance";
-const root=resolve(import.meta.dir,".."),image="mcr.microsoft.com/playwright@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27";
+import {browserPinUsesProducer,parseBrowserPin,resolveBrowserPin} from "../captures/provenance";
+const root=resolve(import.meta.dir,"../.."),image="mcr.microsoft.com/playwright@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27";
 const runner=readFileSync(join(root,"scripts/visual.mjs"),"utf8"),producer=readFileSync(join(root,"scripts/diagram-export-producer.mjs"),"utf8");
 const roots:string[]=[];afterEach(()=>{for(const path of roots.splice(0))rmSync(path,{recursive:true,force:true});});
 test("actual shared runner resolves the immutable execution image and installed Playwright",async()=>{

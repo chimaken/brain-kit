@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 // Execute the Dockerfile's actual shell with offline package-manager doubles.
 // Real mirror recovery and package equivalence also need the Docker build receipt.
-const dockerfile = readFileSync(new URL("../scripts/native-proof/Dockerfile", import.meta.url), "utf8");
+const dockerfile = readFileSync(new URL("../native-proof/Dockerfile", import.meta.url), "utf8");
 const command = dockerfile.slice(dockerfile.indexOf("RUN ") + 4, dockerfile.indexOf("\nENTRYPOINT")).replace(/\\\n/g, "");
 
 function run(updateFailures: number, installFails = false) {

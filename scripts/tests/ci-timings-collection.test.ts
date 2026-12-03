@@ -3,13 +3,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { normalizeJob, type TimingSnapshot } from "../scripts/ci-timings";
+import { normalizeJob, type TimingSnapshot } from "../ci-timings";
 
 const repository = "odysseus/chronicle";
 function fixture(config: Record<string, unknown>) {
   const dir = mkdtempSync(join(tmpdir(), "ci-timing-collection-"));
   const out = join(dir, "archive"), calls = join(dir, "calls");
-  const ghFixture = fileURLToPath(new URL("./fixtures/ci-timings-gh.ts", import.meta.url));
+  const ghFixture = fileURLToPath(new URL("../../tests/fixtures/ci-timings-gh.ts", import.meta.url));
   writeFileSync(join(dir, "gh"), `#!${process.execPath}\nimport ${JSON.stringify(ghFixture)};\n`, { mode: 0o755 });
   writeFileSync(join(dir, "git"), `#!${process.execPath}\nconsole.error("Reservation ref unavailable"); process.exit(1);\n`, { mode: 0o755 });
   symlinkSync(Bun.which("unzip")!, join(dir, "unzip"));

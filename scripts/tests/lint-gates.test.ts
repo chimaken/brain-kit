@@ -7,10 +7,10 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { IN_PROCESS, runLints } from "../scripts/lint";
-import { git } from "../packages/core/tests/git-fixture";
+import { IN_PROCESS, runLints } from "../lint";
+import { git } from "../../packages/core/tests/git-fixture";
 
-const SCRIPTS = resolve(import.meta.dir, "../scripts");
+const SCRIPTS = resolve(import.meta.dir, "..");
 const imported = 'import { useChatStore } from "./stores/chat-store.js";\n';
 const upward = 'import { ChatPage } from "../components/chat/chat-page.js";\nexport const page = ChatPage;\n';
 
@@ -127,28 +127,28 @@ describe("one view of the tree for every gate but leakage (#4674)", () => {
   afterAll(() => { if (tree) rmSync(tree, { recursive: true, force: true }); });
 
   test("an untracked file is checked for invisible characters and an ignored file is scanned by no gate", async () => {
-    const { scanRepo } = await import("../scripts/check-invisibles");
+    const { scanRepo } = await import("../check-invisibles");
     expect(scanRepo(tree).map(f => f.file), "UNTRACKED_FILE_CHECKED_FOR_INVISIBLES").toEqual(["packages/core/src/untracked.ts"]);
-    const { scanPackages } = await import("../scripts/check-env-access");
+    const { scanPackages } = await import("../check-env-access");
     expect(scanPackages(tree).map(f => f.file), "IGNORED_FILE_NOT_SCANNED_BY_ENV_ACCESS").toEqual([]);
     const all = await inTree([...IN_PROCESS]);
     expect([...all.out, ...all.err].join("\n"), "IGNORED_FILE_NOT_SCANNED_BY_ANY_GATE").not.toContain("tmp/scratch.ts");
   });
 
   test("a tracked file deleted in the working tree is skipped without an error by every gate", async () => {
-    const { scanRepo } = await import("../scripts/check-invisibles");
+    const { scanRepo } = await import("../check-invisibles");
     expect(() => scanRepo(tree), "INVISIBLES_SKIPS_DELETED").not.toThrow();
     const all = await inTree([...IN_PROCESS]);
     expect([...all.out, ...all.err].join("\n"), "NO_GATE_NAMES_THE_DELETED_FILES").not.toMatch(/gone\.ts|threw|ENOENT/);
   });
 
   test("a direct gray-matter import under evals/ fails the frontmatter gate", async () => {
-    const { scanTree } = await import("../scripts/check-frontmatter-parse");
+    const { scanTree } = await import("../check-frontmatter-parse");
     expect(scanTree(tree).map(f => `${f.file}:${f.rule}`), "EVALS_SCANNED_FOR_FRONTMATTER").toEqual(["evals/voyage/matter.ts:1"]);
   });
 
   test("leakage still walks the whole tree, ignored files included", async () => {
-    const { scanTree } = await import("../scripts/check-leakage");
+    const { scanTree } = await import("../check-leakage");
     expect(scanTree(tree).map(f => f.file), "LEAKAGE_SCANS_IGNORED_FILES").toContain("packages/core/src/tmp/scratch.ts");
   });
 

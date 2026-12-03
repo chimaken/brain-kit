@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { ActivityTurnLifecycle } from "@schlessera/brain-ui-sdk/protocol";
-import { admissionTimingSample } from "../scripts/native-proof/admission-timing";
+import { admissionTimingSample } from "../native-proof/admission-timing";
 
 test("default observation output keeps the integration base backend samples", () => {
   const record: ActivityTurnLifecycle = { lifecycleId: "lifecycle:ithaca", turnId: "ithaca", sessionId: "ithaca", backendRunId: null,
@@ -19,10 +19,10 @@ test("default observation output keeps the integration base backend samples", ()
 });
 
 test("the hosted default backend startup projection excludes closing steps as on the base", async () => {
-  const source = await Bun.file(new URL("../scripts/native-proof/hosted-app.test.ts", import.meta.url)).text();
+  const source = await Bun.file(new URL("../native-proof/hosted-app.test.ts", import.meta.url)).text();
   const declaration = source.slice(source.indexOf("const startupSample ="), source.indexOf("\n", source.indexOf("const startupSample =")));
   const code = new Bun.Transpiler({ loader: "ts" }).transformSync(declaration);
-  const { lifecycleTimingSample } = await import("../scripts/native-proof/lifecycle-timing");
+  const { lifecycleTimingSample } = await import("../native-proof/lifecycle-timing");
   const project = new Function("admissionTimingSample", "lifecycleTimingSample", "BACKEND", `${code}; return startupSample;`)(admissionTimingSample, lifecycleTimingSample, "pi");
   const record = { turnId: "ithaca", acceptedAt: 1000, backendInvokedAt: 1000, firstFrameAt: 1030, endedAt: 1100,
     subPhases: [], openSubPhases: [{ phase: "backend", name: "host_probe", startedAt: 1000, endedAt: 1010, elapsedMs: null },

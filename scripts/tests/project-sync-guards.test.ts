@@ -2,7 +2,7 @@
 // which repositories it covers, and whether its token can do the job.
 
 import { describe, expect, test } from "bun:test";
-import { REPOS, missingScopes, scopesFromHeaders } from "../scripts/sync-project.ts";
+import { REPOS, missingScopes, scopesFromHeaders } from "../sync-project.ts";
 
 describe("REPOS", () => {
   test("covers the three public repositories and nothing else (AGENTS.md, the five repositories)", () => {

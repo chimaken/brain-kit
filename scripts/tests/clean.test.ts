@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-const ROOT = resolve(import.meta.dir, "..");
+const ROOT = resolve(import.meta.dir, "../..");
 const workspaceDirs = readdirSync(join(ROOT, "packages"), { withFileTypes: true })
   .filter(entry => entry.isDirectory())
   .filter(entry => !JSON.parse(readFileSync(join(ROOT, "packages", entry.name, "package.json"), "utf8")).private)

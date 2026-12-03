@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { sha256 } from "../scripts/captures/hash";
-import { sha256 as provenanceHash } from "../scripts/captures/provenance";
-import { readFontLock } from "../scripts/captures/fonts";
-import { discoverInputClosure } from "../scripts/browser-input-closure";
-const root=resolve(import.meta.dir,"..");
+import { sha256 } from "../captures/hash";
+import { sha256 as provenanceHash } from "../captures/provenance";
+import { readFontLock } from "../captures/fonts";
+import { discoverInputClosure } from "../browser-input-closure";
+const root=resolve(import.meta.dir,"../..");
 test("font and provenance hash callers retain exact public function and digest bytes",async()=>{
   expect(provenanceHash).toBe(sha256);
   expect(sha256("")).toBe("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
