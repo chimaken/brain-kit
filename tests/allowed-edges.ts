@@ -90,14 +90,16 @@ export const ALLOWED_EDGES: Record<string, Edges> = {
   // Chrome also verifies its destination text in the final media/layout.
   "@schlessera/brain-render-puppeteer": { dependencies: ["@schlessera/brain-render-template"], optionalPeers: [] },
   // The SDK's `show_block` handler rejects a link block whose address the
-  // kit's link policy refuses, and it calls the kit's own `classifyLink` to do
-  // it, so the handler and the card that draws the link can never disagree
-  // (maintainer ruling on schlessera/brain-kit#43, D48). The edge reaches only
-  // `@schlessera/brain-ui-kit/links`, which is pure and imports no React.
+  // link policy refuses, and it calls the same `classifyLink` the kit's card
+  // re-exports, so the handler and the card that draws the link can never
+  // disagree (maintainer ruling on schlessera/brain-kit#43, D48). #5254: it
+  // imports the classifier from its leaf, `@schlessera/brain-render-template/links`,
+  // not through the kit, so ui-sdk never depends on ui-kit (which dev-depends
+  // on ui-sdk) and the workspace graph stays a DAG for `tsc -b`.
   // #1396: the worker-bootstrap env chokepoint reads through brain-common's
   // shared env core; only `./internal/env`, which loads no parser.
   "@schlessera/brain-ui-sdk": {
-    dependencies: ["@schlessera/brain-common", "@schlessera/brain-apify", "@schlessera/brain-ui-kit", "@schlessera/brain-geo"],
+    dependencies: ["@schlessera/brain-common", "@schlessera/brain-apify", "@schlessera/brain-render-template", "@schlessera/brain-geo"],
     optionalPeers: [],
   },
   // The scraping base is infrastructure, not a content domain: it knows
