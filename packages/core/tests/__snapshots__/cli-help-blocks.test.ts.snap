@@ -322,7 +322,8 @@ Exit 0: valid result/fallback; 1: usage/input; 2: service/storage/renderer failu
 "brain google <command> [--json]
 
   status                                           Report the policy and Google home
-  connect [address] [--write] [--remote]             Unavailable until OAuth connect (#4208)
+  connect [address] [--write] [--remote [--auth-url URL]] [--credentials FILE]
+                                                   Unavailable until OAuth connect (#4208)
   gmail search <query…> [--view V] [--limit N] [--cursor C]
   gmail read thread|message|draft <id> [--view V]
   gmail labels
