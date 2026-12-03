@@ -7,6 +7,7 @@
 // (#5064) rather than oxfmt's own directory walk so local runs and CI check
 // the exact same set.
 
+import { devNull } from "node:os";
 import { join, resolve } from "path";
 import { listTree } from "./lib/source";
 
@@ -87,13 +88,17 @@ export function runOxfmt(
   }
   const command = options.binary ?? ["bun", "x", "oxfmt"];
   const config = join(root, ".oxfmtrc.json");
+  // listTree already applies Git's selection rules. Keep local formatter
+  // ignore files from dropping an enrolled path from that list.
+  const configArgs = ["--config", config, "--disable-nested-config", "--ignore-path", devNull];
   const invoke = (flag: "--check" | "--write", quiet = false): number => {
     let code = 0;
     for (const batch of batches(files)) {
-      const run = Bun.spawnSync(
-        [...command, flag, "--config", config, "--disable-nested-config", ...batch],
-        { cwd: root, stdout: quiet ? "pipe" : "inherit", stderr: quiet ? "pipe" : "inherit" },
-      );
+      const run = Bun.spawnSync([...command, flag, ...configArgs, ...batch], {
+        cwd: root,
+        stdout: quiet ? "pipe" : "inherit",
+        stderr: quiet ? "pipe" : "inherit",
+      });
       if (run.exitCode !== 0) code = run.exitCode ?? 1;
     }
     return code;

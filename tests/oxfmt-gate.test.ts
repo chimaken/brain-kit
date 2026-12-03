@@ -26,7 +26,6 @@ function fixtureRepo(): string {
   const env = { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
   git(dir, ["init", "-q"], { env });
   writeFileSync(join(dir, ".oxfmtrc.json"), readFileSync(join(ROOT, ".oxfmtrc.json"), "utf8"));
-  mkdirSync(join(dir, "packages/ui-server/src/governance"), { recursive: true });
   mkdirSync(join(dir, "packages/core/src/fixtures"), { recursive: true });
   return dir;
 }
@@ -60,16 +59,21 @@ test("every named exclusion has a reason and still matches a listed file", () =>
   }
 });
 
-test("oxfmt checks and formats newly enrolled package sources and leaves fixtures untouched", () => {
+test("oxfmt checks and formats tracked package sources despite a local prettier ignore file", () => {
   const dir = fixtureRepo();
-  const inScope = join(dir, "packages/core/src/odysseus.ts");
+  const source = "packages/core/src/odysseus.ts";
+  const cleanSource = "packages/core/src/ithaca.ts";
+  const inScope = join(dir, source);
   const outScope = join(dir, "packages/core/src/fixtures/odysseus.ts");
   const messy =
     "export const   voyage=(a:number,b:number)=>{const sum=a+b;return {sum,island:'Ithaca'};}\n";
   writeFileSync(inScope, messy);
+  writeFileSync(join(dir, cleanSource), 'export const island = "Ithaca";\n');
   writeFileSync(outScope, messy);
+  git(dir, ["add", "--", source, cleanSource]);
+  writeFileSync(join(dir, ".prettierignore"), source + "\n");
 
-  expect(oxfmtFiles(dir)).toEqual(["packages/core/src/odysseus.ts"]);
+  expect(oxfmtFiles(dir)).toEqual([cleanSource, source]);
   expect(runOxfmt(dir, "check", { binary: [OXFMT_BIN] }), "UNFORMATTED_IN_SCOPE_FAILS").not.toBe(0);
   expect(runOxfmt(dir, "write", { binary: [OXFMT_BIN] }), "WRITE_CONVERGES").toBe(0);
   expect(runOxfmt(dir, "check", { binary: [OXFMT_BIN] }), "FORMATTED_IN_SCOPE_PASSES").toBe(0);
