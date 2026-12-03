@@ -10,12 +10,17 @@ import type { RendererPack } from "@schlessera/brain-ui-sdk/client";
 
 // #5242: a step's rail dot sits on its header's first text line, whatever
 // makes the header row taller than the header button.
-const sirens: RendererPack = { renderers: [{ match: "odyssey_sirens", label: () => "Steering past the sirens of Anthemoessa" }] };
+// A renderer icon that ignores the className it is handed draws at 32px.
+function Oar() { return <svg data-oar="" width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" /></svg>; }
+const sirens: RendererPack = { renderers: [
+  { match: "odyssey_sirens", label: () => "Steering past the sirens of Anthemoessa" },
+  { match: "odyssey_oar", label: () => "Oar", icon: Oar },
+] };
 
 let renderer: Root | undefined, root: BrainUiRoot | undefined, host: HTMLDivElement | undefined, extra: HTMLStyleElement | undefined, styles: HTMLStyleElement;
 beforeAll(async () => { styles = document.createElement("style"); styles.textContent = await commands.formConsumerStyles(); document.head.append(styles); });
 afterAll(() => styles.remove());
-afterEach(() => { if (renderer) flushSync(() => renderer!.unmount()); root?.dispose(); host?.remove(); extra?.remove(); renderer = undefined; extra = undefined; root = undefined; host = undefined; });
+afterEach(() => { document.documentElement.style.fontSize = ""; if (renderer) flushSync(() => renderer!.unmount()); root?.dispose(); host?.remove(); extra?.remove(); renderer = undefined; extra = undefined; root = undefined; host = undefined; });
 
 function call(id: string, name: string): ToolCall {
   return { id, name, input: {}, inputJson: "{}", status: "complete", output: `${id} output` };
@@ -39,13 +44,33 @@ function offset(id: string) {
   return { delta: Math.abs((dot.top + dot.height / 2) - (first.top + first.height / 2)), lines: new Set([...range.getClientRects()].map(r => Math.round(r.top))).size };
 }
 
+// The header row is the button's parent; the dot is never inside it on main.
+const TALL = '[data-tool-call="tall"] > div:has(> button) { min-height: 44px; }';
+function tallPremise() {
+  const tall = host!.querySelector<HTMLElement>('[data-tool-call="tall"] > div:has(> button)')!;
+  expect(tall.getBoundingClientRect().height, "the premise: the row is taller than its button").toBeGreaterThan(tall.querySelector("button")!.getBoundingClientRect().height + 8);
+}
+
 test("the dot centres on the header's text line in a plain row and in a row grown taller than its button", () => {
   // A 44px row is what a safety mark or any 44px sibling makes of it.
-  mount(720, [call("plain", "Read"), call("tall", "Grep")], '[data-tool-call="tall"] > div { min-height: 44px; }');
-  const tall = host!.querySelector<HTMLElement>('[data-tool-call="tall"] > div')!;
-  expect(tall.getBoundingClientRect().height, "the premise: the row is taller than its button").toBe(44);
+  mount(720, [call("plain", "Read"), call("tall", "Grep")], TALL);
+  tallPremise();
   expect(offset("plain").delta, "PLAIN_ROW_DOT_ON_TEXT").toBeLessThanOrEqual(1);
   expect(offset("tall").delta, "TALL_ROW_DOT_ON_TEXT").toBeLessThanOrEqual(1);
+});
+
+test("the dot stays on the text line at a 24px root font", () => {
+  document.documentElement.style.fontSize = "24px";
+  mount(720, [call("plain", "Read"), call("tall", "Grep")], TALL.replace("44px", "66px"));
+  tallPremise();
+  expect(offset("plain").delta, "LARGE_ROOT_PLAIN_ROW_DOT_ON_TEXT").toBeLessThanOrEqual(1);
+  expect(offset("tall").delta, "LARGE_ROOT_TALL_ROW_DOT_ON_TEXT").toBeLessThanOrEqual(1);
+});
+
+test("a renderer icon that ignores its size does not move the text line off the dot", () => {
+  mount(720, [call("oar", "odyssey_oar")]);
+  expect(host!.querySelector("[data-oar]"), "the premise: the oversized icon renders").not.toBeNull();
+  expect(offset("oar").delta, "OVERSIZED_ICON_DOT_ON_TEXT").toBeLessThanOrEqual(1);
 });
 
 test("a header whose label wraps keeps the dot on its first line", () => {

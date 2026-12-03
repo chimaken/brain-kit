@@ -315,13 +315,14 @@ function ToolCallEntryView({
             weight — a fill sits at 1.3-1.8:1 on paper at any diameter.
             Anchored to the header button, not the entry (#5242): the row
             centres the button when a taller sibling grows it, and the dot
-            must stay on the first text line. 9px = 6px padding + (16px
-            line - 10px dot) / 2. */}
+            must stay on the first text line: 0.375rem padding + (1rem
+            text-xs line - 0.625rem dot) / 2, in rem so it scales with the
+            root font as the padding, line and dot do. */}
         <span
           aria-hidden="true"
           data-timeline-dot=""
           className={cn(
-            "absolute -left-[21px] top-[9px] h-2.5 w-2.5 rounded-full border-2 border-background",
+            "absolute -left-[21px] top-[0.5625rem] h-2.5 w-2.5 rounded-full border-2 border-background",
             toolCall.status === "streaming" && "bg-primary-mark animate-pulse",
             isPending && "bg-primary-mark",
             toolCall.status === "approved" && "bg-accent-mark",
@@ -337,7 +338,11 @@ function ToolCallEntryView({
               : undefined
           }
         />
-        <Icon className="h-3.5 w-3.5 shrink-0" />
+        {/* A fixed slot: a renderer icon that ignores its className cannot
+            grow the line the dot sits on (#5242). */}
+        <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center overflow-hidden">
+          <Icon className="h-3.5 w-3.5 shrink-0" />
+        </span>
         <span className="font-[family-name:var(--font-mono)] font-medium">
           {label}
         </span>
