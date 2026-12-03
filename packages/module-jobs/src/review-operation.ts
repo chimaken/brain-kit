@@ -19,7 +19,7 @@ const optionsSchema = z.strictObject({
 export function reviewJobs(
   root: string,
   config: Pick<JobsConfig, "dbPath">,
-  options: ReviewOptions = {}
+  options: ReviewOptions = {},
 ): JobRow[] {
   const validated = optionsSchema.parse(options);
   const path = safeResolve(root, config.dbPath ?? "jobs.db");
@@ -36,5 +36,7 @@ export function reviewJobs(
   }
   try {
     return getReviewQueue(db, validated);
-  } finally { db.close(); }
+  } finally {
+    db.close();
+  }
 }

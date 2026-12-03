@@ -72,14 +72,15 @@ const API_KEY_SOURCES = new Set(["ANTHROPIC_API_KEY", "apiKeyHelper", "/login ma
  */
 export function observedBilling(
   account: AccountInfo | undefined,
-  apiKeySource?: string
+  apiKeySource?: string,
 ): "subscription" | "api" | "unknown" {
   const keySource = apiKeySource ?? account?.apiKeySource;
   if (account?.apiProvider !== undefined && account.apiProvider !== "firstParty") return "api";
   if (keySource !== undefined && keySource !== "none") {
     return API_KEY_SOURCES.has(keySource) ? "api" : "unknown";
   }
-  if (account?.tokenSource !== undefined && OAUTH_TOKEN_SOURCES.has(account.tokenSource)) return "subscription";
+  if (account?.tokenSource !== undefined && OAUTH_TOKEN_SOURCES.has(account.tokenSource))
+    return "subscription";
   // A declared bearer profile: billed through the route it declares, whatever
   // stored login also exists.
   if (account?.tokenSource === "ANTHROPIC_AUTH_TOKEN") return "api";
@@ -90,7 +91,10 @@ export function observedBilling(
 }
 
 /** The account fields worth keeping on a run, in the runtime's own names. */
-export function credentialFields(account: AccountInfo | undefined, apiKeySource?: string): Record<string, string> {
+export function credentialFields(
+  account: AccountInfo | undefined,
+  apiKeySource?: string,
+): Record<string, string> {
   const fields: Record<string, string | undefined> = {
     apiKeySource: apiKeySource ?? account?.apiKeySource,
     tokenSource: account?.tokenSource,
@@ -98,6 +102,8 @@ export function credentialFields(account: AccountInfo | undefined, apiKeySource?
     apiProvider: account?.apiProvider,
   };
   return Object.fromEntries(
-    Object.entries(fields).filter((entry): entry is [string, string] => typeof entry[1] === "string")
+    Object.entries(fields).filter(
+      (entry): entry is [string, string] => typeof entry[1] === "string",
+    ),
   );
 }

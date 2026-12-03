@@ -6,16 +6,10 @@ import { usePrincipalStore } from "../../stores/principal-store.js";
 /** App-level dialog for the unrecoverable value returned by an agent mint. */
 export function OneTimeAgentCredentialDialog() {
   const credential = usePrincipalStore((state) => state.oneTimeCredential);
-  const acknowledge = usePrincipalStore(
-    (state) => state.acknowledgeAgentCredential
-  );
+  const acknowledge = usePrincipalStore((state) => state.acknowledgeAgentCredential);
 
   return credential ? (
-    <OneTimeCredential
-      key={credential.id}
-      credential={credential}
-      onDone={acknowledge}
-    />
+    <OneTimeCredential key={credential.id} credential={credential} onDone={acknowledge} />
   ) : null;
 }
 
@@ -44,20 +38,31 @@ function OneTimeCredential({
   }
 
   return (
-    <Overlay open variant="dialog" role="alertdialog" size="md" closedBy="none"
-      labelledBy="one-time-credential-title" initialFocus={copyRef} onClose={() => {}}
-      surfaceRef={node => {
+    <Overlay
+      open
+      variant="dialog"
+      role="alertdialog"
+      size="md"
+      closedBy="none"
+      labelledBy="one-time-credential-title"
+      initialFocus={copyRef}
+      onClose={() => {}}
+      surfaceRef={(node) => {
         if (!node) return;
         if (!shell.current) opener.current = node.ownerDocument.activeElement as HTMLElement | null;
         shell.current = node.ownerDocument;
       }}
       returnFocus={() => {
-        if (opener.current?.isConnected && !opener.current.matches(":disabled")) return opener.current;
+        if (opener.current?.isConnected && !opener.current.matches(":disabled"))
+          return opener.current;
         // Mint clears the label and disables its submit, so that opener may
         // no longer take focus. The selected Settings tab remains a live stop.
-        const settings = shell.current?.querySelector<HTMLElement>('[data-panel="Settings"], section[aria-label="Settings"]');
+        const settings = shell.current?.querySelector<HTMLElement>(
+          '[data-panel="Settings"], section[aria-label="Settings"]',
+        );
         return settings?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ?? null;
-      }}>
+      }}
+    >
       <div>
         <h3 id="one-time-credential-title" className="text-base font-semibold text-foreground">
           Save this credential now
@@ -71,8 +76,23 @@ function OneTimeCredential({
         <div className="mt-4 rounded-lg border border-border-subtle bg-background p-3">
           <code className="block break-all text-xs text-foreground">{credential.cookie}</code>
         </div>
-        <div className="mt-3" ref={node => { copyRef.current = node?.querySelector<HTMLElement>('[role="button"]') ?? null; }}>
-          <Button label={copied ? "Copied" : "Copy credential"} tone="ghost" size="md" center block={false} icon={copied ? "confirm" : "copy"} reach style={{ width: "100%" }} onClick={() => void copyCredential()} />
+        <div
+          className="mt-3"
+          ref={(node) => {
+            copyRef.current = node?.querySelector<HTMLElement>('[role="button"]') ?? null;
+          }}
+        >
+          <Button
+            label={copied ? "Copied" : "Copy credential"}
+            tone="ghost"
+            size="md"
+            center
+            block={false}
+            icon={copied ? "confirm" : "copy"}
+            reach
+            style={{ width: "100%" }}
+            onClick={() => void copyCredential()}
+          />
         </div>
         {copyError ? (
           <p role="alert" className="mt-2 text-xs text-destructive">
@@ -88,7 +108,19 @@ function OneTimeCredential({
           />
           I have saved this credential somewhere safe.
         </label>
-        <div className="mt-3"><Button label="Done" tone="primary" size="md" center block={false} disabled={!saved} reach style={{ width: "100%" }} onClick={onDone} /></div>
+        <div className="mt-3">
+          <Button
+            label="Done"
+            tone="primary"
+            size="md"
+            center
+            block={false}
+            disabled={!saved}
+            reach
+            style={{ width: "100%" }}
+            onClick={onDone}
+          />
+        </div>
       </div>
     </Overlay>
   );

@@ -19,12 +19,17 @@ const BECAUSE: Record<HostStopCause, string> = {
 export function hostStopNoticeCopy(cause: HostStopCause | null): { tag: string; body: string } {
   // Retrying cannot free a chat or server out of safety-record room, so that
   // cause names the way out too.
-  const next = cause === "change_journal" ? "Check any partial work before you continue."
-    : cause === "safety_recording" ? "Try again. If it happens again, start a new chat or report it."
-    : "Try again.";
+  const next =
+    cause === "change_journal"
+      ? "Check any partial work before you continue."
+      : cause === "safety_recording"
+        ? "Try again. If it happens again, start a new chat or report it."
+        : "Try again.";
   return {
     tag: "Stopped by the host",
-    body: cause ? `The host stopped this turn because ${BECAUSE[cause]}. ${next}` : `The host stopped this turn. ${next}`,
+    body: cause
+      ? `The host stopped this turn because ${BECAUSE[cause]}. ${next}`
+      : `The host stopped this turn. ${next}`,
   };
 }
 

@@ -94,22 +94,30 @@ function parseGroup(raw: any, i: number): ScoringGroup {
   const name = raw.name;
   if (typeof name !== "string" || !name.trim()) fail(`scoring.groups[${i}].name is required`);
   const weight = Number(raw.weight);
-  if (!Number.isFinite(weight) || weight <= 0) fail(`scoring.groups[${i}].weight must be a positive number`);
+  if (!Number.isFinite(weight) || weight <= 0)
+    fail(`scoring.groups[${i}].weight must be a positive number`);
 
   const match = raw.match === "title" ? "title" : "all";
   const titleBoost = raw.titleBoost === undefined ? 1 : Number(raw.titleBoost);
-  if (!Number.isFinite(titleBoost) || titleBoost <= 0) fail(`scoring.groups[${i}].titleBoost must be a positive number`);
+  if (!Number.isFinite(titleBoost) || titleBoost <= 0)
+    fail(`scoring.groups[${i}].titleBoost must be a positive number`);
 
   let tiers: ScoringTier[];
   if (Array.isArray(raw.tiers)) {
     tiers = raw.tiers.map((t: any, j: number) => {
       const points = Number(t?.points);
-      if (!Number.isFinite(points) || points < 0) fail(`scoring.groups[${i}].tiers[${j}].points must be a non-negative number`);
-      return { points, keywords: asStringArray(t?.keywords, `scoring.groups[${i}].tiers[${j}].keywords`) };
+      if (!Number.isFinite(points) || points < 0)
+        fail(`scoring.groups[${i}].tiers[${j}].points must be a non-negative number`);
+      return {
+        points,
+        keywords: asStringArray(t?.keywords, `scoring.groups[${i}].tiers[${j}].keywords`),
+      };
     });
   } else {
     // Flat list: a single implicit tier worth the full weight.
-    tiers = [{ points: weight, keywords: asStringArray(raw.keywords, `scoring.groups[${i}].keywords`) }];
+    tiers = [
+      { points: weight, keywords: asStringArray(raw.keywords, `scoring.groups[${i}].keywords`) },
+    ];
   }
   if (tiers.every((t) => t.keywords.length === 0)) {
     fail(`scoring.groups[${i}] ("${name}") has no keywords`);
@@ -139,7 +147,8 @@ export function parseScoringConfig(scoring: unknown): ScoringConfig {
   let location: LocationScoring | null = null;
   if (s.location !== undefined && s.location !== null) {
     const weight = Number(s.location.weight);
-    if (!Number.isFinite(weight) || weight <= 0) fail("scoring.location.weight must be a positive number");
+    if (!Number.isFinite(weight) || weight <= 0)
+      fail("scoring.location.weight must be a positive number");
     location = {
       weight,
       preferred: asStringArray(s.location.preferred, "scoring.location.preferred"),
@@ -151,7 +160,10 @@ export function parseScoringConfig(scoring: unknown): ScoringConfig {
     s.compensationBenchmark === undefined || s.compensationBenchmark === null
       ? null
       : Number(s.compensationBenchmark);
-  if (compensationBenchmark !== null && (!Number.isFinite(compensationBenchmark) || compensationBenchmark <= 0)) {
+  if (
+    compensationBenchmark !== null &&
+    (!Number.isFinite(compensationBenchmark) || compensationBenchmark <= 0)
+  ) {
     fail("scoring.compensationBenchmark must be a positive number (EUR minor units)");
   }
   const compensationWeight = s.compensationWeight === undefined ? 0 : Number(s.compensationWeight);
@@ -181,7 +193,11 @@ export function parseScoringConfig(scoring: unknown): ScoringConfig {
  * resolved against the configuration root when relative. Throws a readable
  * error when the file is missing or the frontmatter is malformed.
  */
-export function loadScoringConfig(root: string, criteriaPath: string, source?: unknown): ScoringConfig {
+export function loadScoringConfig(
+  root: string,
+  criteriaPath: string,
+  source?: unknown,
+): ScoringConfig {
   if (source !== undefined) return parseScoringConfig(source);
   root = configurationRoot(root);
   const savedPath = safeResolve(root, "settings/jobs.json");
@@ -195,7 +211,7 @@ export function loadScoringConfig(root: string, criteriaPath: string, source?: u
     throw new Error(
       `Scoring criteria file not found: ${abs}\n` +
         `Create it (see the criteria template shipped with @schlessera/brain-module-jobs) ` +
-        `or set the module "criteria" config to an existing file.`
+        `or set the module "criteria" config to an existing file.`,
     );
   }
   const { data } = parseFrontmatter(readFileSync(abs, "utf8"), { dataOnly: "yaml-json" });
@@ -252,7 +268,7 @@ function locationScore(loc: LocationScoring, allText: string): number {
 
 function compensationScore(
   config: ScoringConfig,
-  job: { salary_min: number | null; salary_max: number | null }
+  job: { salary_min: number | null; salary_max: number | null },
 ): number {
   const bench = config.compensationBenchmark;
   if (bench === null) return 0;
@@ -358,10 +374,10 @@ function forEachCandidatePage<Row extends ScoreRow>(
   db: Database,
   columns: string,
   where: string,
-  visit: (row: Row) => void
+  visit: (row: Row) => void,
 ): void {
   const page = db.query(
-    `SELECT ${columns} FROM jobs WHERE ${where} AND id > ? ORDER BY id LIMIT ${SCORE_PAGE_SIZE}`
+    `SELECT ${columns} FROM jobs WHERE ${where} AND id > ? ORDER BY id LIMIT ${SCORE_PAGE_SIZE}`,
   );
   let after = 0;
   for (;;) {
@@ -372,26 +388,32 @@ function forEachCandidatePage<Row extends ScoreRow>(
   }
 }
 
-const SCORE_COLUMNS = "id, title, company, description_text, location, tags, salary_min, salary_max, remote_type";
+const SCORE_COLUMNS =
+  "id, title, company, description_text, location, tags, salary_min, salary_max, remote_type";
 
 /** Score all unscored jobs (scored_at IS NULL and not duplicate), all or none. */
 export function scoreNewJobs(db: Database, config: ScoringConfig, verbose = false): number {
   const now = new Date().toISOString();
   const updateStmt = db.prepare(
-    "UPDATE jobs SET relevance_score = ?, score_breakdown = ?, scored_at = ? WHERE id = ?"
+    "UPDATE jobs SET relevance_score = ?, score_breakdown = ?, scored_at = ? WHERE id = ?",
   );
 
   let scored = 0;
   db.transaction(() => {
-    forEachCandidatePage<ScoreRow>(db, SCORE_COLUMNS, "scored_at IS NULL AND is_duplicate = 0", (row) => {
-      const breakdown = scoreJob(toScoreInput(row), config);
-      updateStmt.run(breakdown.total, JSON.stringify(breakdown), now, row.id);
-      scored++;
+    forEachCandidatePage<ScoreRow>(
+      db,
+      SCORE_COLUMNS,
+      "scored_at IS NULL AND is_duplicate = 0",
+      (row) => {
+        const breakdown = scoreJob(toScoreInput(row), config);
+        updateStmt.run(breakdown.total, JSON.stringify(breakdown), now, row.id);
+        scored++;
 
-      if (verbose && breakdown.total >= config.queueThreshold) {
-        console.log(`[score] #${row.id} "${row.title}" @ ${row.company} -> ${breakdown.total}`);
-      }
-    });
+        if (verbose && breakdown.total >= config.queueThreshold) {
+          console.log(`[score] #${row.id} "${row.title}" @ ${row.company} -> ${breakdown.total}`);
+        }
+      },
+    );
   })();
 
   return scored;
@@ -404,20 +426,22 @@ export function scoreNewJobs(db: Database, config: ScoringConfig, verbose = fals
 export function rescoreAllJobs(db: Database, config: ScoringConfig, verbose = false): number {
   const now = new Date().toISOString();
   const updateStmt = db.prepare(
-    "UPDATE jobs SET relevance_score = ?, score_breakdown = ?, scored_at = ? WHERE id = ?"
+    "UPDATE jobs SET relevance_score = ?, score_breakdown = ?, scored_at = ? WHERE id = ?",
   );
 
   let rescored = 0;
   let changed = 0;
   db.transaction(() => {
     forEachCandidatePage<ScoreRow & { relevance_score: number }>(
-      db, `${SCORE_COLUMNS}, relevance_score`, "is_duplicate = 0",
+      db,
+      `${SCORE_COLUMNS}, relevance_score`,
+      "is_duplicate = 0",
       (row) => {
         const breakdown = scoreJob(toScoreInput(row), config);
         if (row.relevance_score !== breakdown.total) changed++;
         updateStmt.run(breakdown.total, JSON.stringify(breakdown), now, row.id);
         rescored++;
-      }
+      },
     );
   })();
 
@@ -435,7 +459,7 @@ export function autoClassify(db: Database, config: ScoringConfig): void {
      WHERE relevance_score >= ?
      AND review_status = 'pending'
      AND is_duplicate = 0
-     AND reviewed_at IS NULL`
+     AND reviewed_at IS NULL`,
   ).run(config.queueThreshold);
 
   db.query(
@@ -443,6 +467,6 @@ export function autoClassify(db: Database, config: ScoringConfig): void {
      WHERE relevance_score < ?
      AND review_status = 'pending'
      AND is_duplicate = 0
-     AND reviewed_at IS NULL`
+     AND reviewed_at IS NULL`,
   ).run(config.dismissThreshold);
 }

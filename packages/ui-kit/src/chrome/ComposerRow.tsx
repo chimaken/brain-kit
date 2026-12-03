@@ -39,8 +39,12 @@ export interface ComposerRowProps {
 export function ComposerRow(p: ComposerRowProps) {
   return (
     <div className="bk-composer-row" data-composer-row="">
-      <div className="bk-row-half" data-row-half="left">{p.left ?? null}</div>
-      <div className="bk-row-half" data-row-half="right">{p.right ?? null}</div>
+      <div className="bk-row-half" data-row-half="left">
+        {p.left ?? null}
+      </div>
+      <div className="bk-row-half" data-row-half="right">
+        {p.right ?? null}
+      </div>
     </div>
   );
 }

@@ -66,7 +66,11 @@ export function ScreenHeader(p: ScreenHeaderProps) {
     padding: v === "nav" ? "8px 16px 10px" : "8px 20px 12px",
     borderBottom: p.divider !== false && v === "nav" ? `1px solid ${color.line}` : "none",
   };
-  const trailWrap: CSSProperties = { marginLeft: p.meta ? 10 : "auto", display: "flex", flex: "none" };
+  const trailWrap: CSSProperties = {
+    marginLeft: p.meta ? 10 : "auto",
+    display: "flex",
+    flex: "none",
+  };
 
   return (
     <div style={wrap}>
@@ -137,7 +141,9 @@ export function ScreenHeader(p: ScreenHeaderProps) {
         ) : null}
       </div>
       {p.description ? (
-        <div style={{ marginTop: 9, font: `400 12.5px/1.6 ${font.body}`, color: color.inkMute }}>{p.description}</div>
+        <div style={{ marginTop: 9, font: `400 12.5px/1.6 ${font.body}`, color: color.inkMute }}>
+          {p.description}
+        </div>
       ) : null}
       {p.filament === true ? (
         <div

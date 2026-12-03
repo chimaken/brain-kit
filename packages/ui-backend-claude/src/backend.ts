@@ -1,4 +1,9 @@
-import { listArchivedSessions, removeClaudeSession, retiredDirectory, transcriptPaths } from "./transcript-archive.js";
+import {
+  listArchivedSessions,
+  removeClaudeSession,
+  retiredDirectory,
+  transcriptPaths,
+} from "./transcript-archive.js";
 import {
   getSessionMessages as sdkGetSessionMessages,
   listSessions as sdkListSessions,
@@ -18,7 +23,11 @@ import { DEFAULT_CONFIRM_BASH_PATTERNS } from "@schlessera/brain-ui-sdk/server";
 import { createHistory } from "./history.js";
 import type { BackendLogFn, ClaudeBackendOptions } from "./options.js";
 import { resolveClaudeProfiles } from "./options.js";
-import { createSessionRetirement, resolveTurnTempLimits, resolveWorkerStateLimits } from "@schlessera/brain-ui-sdk/internal";
+import {
+  createSessionRetirement,
+  resolveTurnTempLimits,
+  resolveWorkerStateLimits,
+} from "@schlessera/brain-ui-sdk/internal";
 import { projectConversationGuidance } from "@schlessera/brain-ui-sdk/internal";
 import { isSessionId } from "./worker-state.js";
 import { getProfile, listProfiles, listUnavailableProfiles } from "./profiles.js";
@@ -39,13 +48,23 @@ export type { BackendLogFn, ClaudeBackendOptions } from "./options.js";
  * routes permission / ask-user / location round-trips through the host bridge.
  */
 export function createClaudeBackend(options: ClaudeBackendOptions): AgentBackend {
-  options = { ...options, ...(options.exec !== undefined ? { exec: { ...options.exec } } : {}), ...(options.versionRequirements ? { versionRequirements: { ...options.versionRequirements } } : {}),
+  options = {
+    ...options,
+    ...(options.exec !== undefined ? { exec: { ...options.exec } } : {}),
+    ...(options.versionRequirements
+      ? { versionRequirements: { ...options.versionRequirements } }
+      : {}),
     // One resolved allowance and budget for the backend's lifetime (#1625).
-    workerState: resolveWorkerStateLimits({ ...options.workerState,
-      names: { allowance: "workerState.allowanceBytes", budget: "workerState.budgetBytes" } }),
+    workerState: resolveWorkerStateLimits({
+      ...options.workerState,
+      names: { allowance: "workerState.allowanceBytes", budget: "workerState.budgetBytes" },
+    }),
     // And for its turn temp (#1703).
-    turnTemp: resolveTurnTempLimits({ ...options.turnTemp,
-      names: { allowance: "turnTemp.allowanceBytes", budget: "turnTemp.budgetBytes" } }) };
+    turnTemp: resolveTurnTempLimits({
+      ...options.turnTemp,
+      names: { allowance: "turnTemp.allowanceBytes", budget: "turnTemp.budgetBytes" },
+    }),
+  };
   assertClaudeSdk(options.versionRequirements, "backend construction");
   claudeRuntimeRequirements(options.versionRequirements);
   // Resolved per call, not captured: a function source may return more profiles
@@ -63,11 +82,14 @@ export function createClaudeBackend(options: ClaudeBackendOptions): AgentBackend
             error: message,
           })
         : console.warn(
-            `[claude-backend] ignoring unparseable confirmBashPatterns entry ${JSON.stringify(source)}: ${message}`
-          )
+            `[claude-backend] ignoring unparseable confirmBashPatterns entry ${JSON.stringify(source)}: ${message}`,
+          ),
   );
   // Explicit chat deletion (#3229): one durable fence for every native path.
-  const retirement = createSessionRetirement({ directory: () => retiredDirectory(options.brainPath), validSessionId: isSessionId });
+  const retirement = createSessionRetirement({
+    directory: () => retiredDirectory(options.brainPath),
+    validSessionId: isSessionId,
+  });
   const history = createHistory({
     brainPath: options.brainPath,
     retirement,
@@ -77,10 +99,7 @@ export function createClaudeBackend(options: ClaudeBackendOptions): AgentBackend
   const log: BackendLogFn =
     options.log ??
     ((level, message, attrs) =>
-      console[level === "debug" ? "log" : level](
-        `[claude-backend] ${message}`,
-        attrs ?? ""
-      ));
+      console[level === "debug" ? "log" : level](`[claude-backend] ${message}`, attrs ?? ""));
   const writeLock = options.writeLock ?? createKeyedLock();
   const { startTurn, followUp, forget } = createClaudeTurnRunner({
     retirement,
@@ -118,7 +137,10 @@ export function createClaudeBackend(options: ClaudeBackendOptions): AgentBackend
 
   return {
     id: BACKEND_ID,
-    conversationGuidance: projectConversationGuidance(options.systemPromptAppend ?? "", "configured systemPromptAppend"),
+    conversationGuidance: projectConversationGuidance(
+      options.systemPromptAppend ?? "",
+      "configured systemPromptAppend",
+    ),
     capabilities,
     stateRoomAllowanceBytes: resolveWorkerStateLimits(options.workerState ?? {}).allowanceBytes,
     listProfiles(): ProviderInfo[] {
@@ -128,28 +150,56 @@ export function createClaudeBackend(options: ClaudeBackendOptions): AgentBackend
       return listUnavailableProfiles(resolveProfiles());
     },
     brainApplicationPolicy(req) {
-      const profile = resolveProfiles().find(p => p.id === req.profileId) ?? resolveProfiles()[0];
-      const allowed = new Set(req.autonomous?.allowedTools ??
-        (req.posture === "voice" ? VOICE_ALLOWED_TOOLS : undefined) ??
-        profile?.allowedTools ?? options.allowedTools ?? DEFAULT_ALLOWED_TOOLS);
-      const names = { add: ["mcp__brain-ui__brain_add", "mcp__brain__brain_add"],
+      const profile = resolveProfiles().find((p) => p.id === req.profileId) ?? resolveProfiles()[0];
+      const allowed = new Set(
+        req.autonomous?.allowedTools ??
+          (req.posture === "voice" ? VOICE_ALLOWED_TOOLS : undefined) ??
+          profile?.allowedTools ??
+          options.allowedTools ??
+          DEFAULT_ALLOWED_TOOLS,
+      );
+      const names = {
+        add: ["mcp__brain-ui__brain_add", "mcp__brain__brain_add"],
         update: ["mcp__brain-ui__brain_update", "mcp__brain__brain_update"],
         archive: ["mcp__brain-ui__brain_archive", "mcp__brain__brain_archive"],
-        write: ["mcp__brain-ui__write_file", "Write"], edit: ["mcp__brain-ui__edit_file", "Edit"],
-        staged: ["mcp__brain-ui__apply_staged_changes"] };
-      const autoAllowed = (Object.keys(names) as (keyof typeof names)[]).filter(op => names[op].some(n => allowed.has(n)));
-      return { autoAllowed, enforceAllowedTools: req.enforceAllowedTools, available: (req.noGrantSurface || req.autonomous) ? autoAllowed : Object.keys(names) as (keyof typeof names)[], lock: writeLock };
+        write: ["mcp__brain-ui__write_file", "Write"],
+        edit: ["mcp__brain-ui__edit_file", "Edit"],
+        staged: ["mcp__brain-ui__apply_staged_changes"],
+      };
+      const autoAllowed = (Object.keys(names) as (keyof typeof names)[]).filter((op) =>
+        names[op].some((n) => allowed.has(n)),
+      );
+      return {
+        autoAllowed,
+        enforceAllowedTools: req.enforceAllowedTools,
+        available:
+          req.noGrantSurface || req.autonomous
+            ? autoAllowed
+            : (Object.keys(names) as (keyof typeof names)[]),
+        lock: writeLock,
+      };
     },
     async inferenceOrigin(req) {
       // The same profile and route the turn runner selects (#2695).
       const profiles = resolveProfiles();
-      const profile = req.profileId === undefined ? profiles[0] : getProfile(profiles, req.profileId);
+      const profile =
+        req.profileId === undefined ? profiles[0] : getProfile(profiles, req.profileId);
       if (!profile) return undefined;
-      try { return new URL(selectedInferenceUpstream(turnEnv(profile))).origin; } catch { return undefined; }
+      try {
+        return new URL(selectedInferenceUpstream(turnEnv(profile))).origin;
+      } catch {
+        return undefined;
+      }
     },
     startTurn,
     followUp,
-    storageRoots() { const paths = transcriptPaths(options.brainPath); return [{ kind: "transcripts", path: paths.live }, { kind: "archive", path: paths.archive }]; },
+    storageRoots() {
+      const paths = transcriptPaths(options.brainPath);
+      return [
+        { kind: "transcripts", path: paths.live },
+        { kind: "archive", path: paths.archive },
+      ];
+    },
     listSessions(): Promise<ChatSession[]> {
       return history.listSessions();
     },
@@ -164,7 +214,12 @@ export function createClaudeBackend(options: ClaudeBackendOptions): AgentBackend
         async stillListed(id) {
           const listSessionsFn = options.listSessionsFn ?? sdkListSessions;
           const live = await listSessionsFn({ dir: options.brainPath });
-          return live.some(session => session.sessionId === id) || listArchivedSessions({ brainPath: options.brainPath }).some(session => session.id === id);
+          return (
+            live.some((session) => session.sessionId === id) ||
+            listArchivedSessions({ brainPath: options.brainPath }).some(
+              (session) => session.id === id,
+            )
+          );
         },
       });
     },

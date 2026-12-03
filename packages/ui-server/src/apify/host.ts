@@ -29,17 +29,34 @@
  * unopenable ledger refuses as `accounting_unavailable`.
  */
 import { existsSync } from "node:fs";
-import { apifyOperationOf, type ApifyEnvelope, type ApifyToolName } from "@schlessera/brain-common/internal/apify-operations";
 import {
-  apifyBrainId, callApifyOperation, createApifyConsent, createApifyRequestMeter, createApifyRuns, governanceApifyConsentPolicy,
-  governanceApifyRunPolicy, openApifyLedger,
-  type ApifyAbortView, type ApifyApprovalSurface, type ApifyAuthority, type ApifyCallContext, type ApifyConsent, type ApifyInferenceSpend,
-  type ApifyLedger, type ApifyQualifiedProfile, type ApifyRuns, type ApifySitePermission,
+  apifyOperationOf,
+  type ApifyEnvelope,
+  type ApifyToolName,
+} from "@schlessera/brain-common/internal/apify-operations";
+import {
+  apifyBrainId,
+  callApifyOperation,
+  createApifyConsent,
+  createApifyRequestMeter,
+  createApifyRuns,
+  governanceApifyConsentPolicy,
+  governanceApifyRunPolicy,
+  openApifyLedger,
+  type ApifyAbortView,
+  type ApifyApprovalSurface,
+  type ApifyAuthority,
+  type ApifyCallContext,
+  type ApifyConsent,
+  type ApifyInferenceSpend,
+  type ApifyLedger,
+  type ApifyQualifiedProfile,
+  type ApifyRuns,
+  type ApifySitePermission,
 } from "@schlessera/brain-common/internal/apify";
 import type { ProviderExposure } from "../brain/governance-policy.js";
 import { APIFY_PROVIDER_ROUTING } from "./routing.js";
 import { coreSitePermission } from "./site-permission.js";
-
 
 /** How often open runs are settled, timed out and cleaned up while the server runs. */
 const APIFY_RECONCILE_INTERVAL_MS = 5 * 60_000;
@@ -71,7 +88,10 @@ interface ApifyHostOptions {
    * G6: record that remote text is about to reach this turn. Awaited before
    * the result returns; a failure returns nothing.
    */
-  untrusted?: (turn: ApifyHostTurn, event: { operation: "discover" | "inspect" | "results"; detail: string }) => Promise<void>;
+  untrusted?: (
+    turn: ApifyHostTurn,
+    event: { operation: "discover" | "inspect" | "results"; detail: string },
+  ) => Promise<void>;
   report?: (message: string) => void;
   /**
    * The robots.txt check for robots-authorized profiles. Default: core's
@@ -90,12 +110,17 @@ export interface ApifyHost {
   /** For the owner's UI (#3163): per-run accounting and coverage, never model-facing. */
   readonly consent: ApifyConsent;
   readonly runs: ApifyRuns;
-  actorApprovals(principalId: string): Promise<import("@schlessera/brain-common/internal/apify").ApifyActorApproval[]>;
+  actorApprovals(
+    principalId: string,
+  ): Promise<import("@schlessera/brain-common/internal/apify").ApifyActorApproval[]>;
   revokeActor(principalId: string, actor_id: string): Promise<void>;
   /** One bridge call, on the turn the host authenticated. */
   call(turn: ApifyHostTurn, call: { tool: ApifyToolName; input: unknown }): Promise<ApifyEnvelope>;
   /** A turn was cancelled, timed out or exhausted its budget: abort the runs it started. */
-  stop(turn: { turnId: string; sessionId: string | null }, reason: "cancelled" | "timeout" | "budget_exhausted" | "host_stop"): Promise<ApifyAbortView[]>;
+  stop(
+    turn: { turnId: string; sessionId: string | null },
+    reason: "cancelled" | "timeout" | "budget_exhausted" | "host_stop",
+  ): Promise<ApifyAbortView[]>;
   /** Settle, time out and clean up this brain's open runs; a no-op before any run was ever recorded. */
   reconcile(): Promise<void>;
   /** Reconcile now and then every `intervalMs`; returns the stop function. */
@@ -108,24 +133,51 @@ export function createApifyHost(options: ApifyHostOptions): ApifyHost {
   const report = options.report ?? (() => undefined);
   let ledger: ApifyLedger | undefined;
   /** Opened on first use and kept; a failure is retried on the next call and refuses this one. */
-  const openLedger = (): ApifyLedger => ledger ??= (options.ledger ?? (() => openApifyLedger(options.ledgerPath)))();
+  const openLedger = (): ApifyLedger =>
+    (ledger ??= (options.ledger ?? (() => openApifyLedger(options.ledgerPath)))());
   const runPolicy = governanceApifyRunPolicy(options.brainPath);
-  const meter = createApifyRequestMeter({ ledger: openLedger, policy: runPolicy, brain_id: brainId,
-    account: async () => (await options.authority.status()).account?.id ?? null, inference: options.inference, now: options.now });
-  const consent = createApifyConsent({ ledger: openLedger, brain_id: brainId, budgetAvailability: (context, account) => runs.budgetAvailability(context, account), authority: options.authority, policy: governanceApifyConsentPolicy(options.brainPath), meter,
-    routing: APIFY_PROVIDER_ROUTING, ...(options.profiles ? { profiles: options.profiles } : {}), ...(options.now ? { now: options.now } : {}) });
-  const runs = createApifyRuns({ authority: options.authority, consent, ledger: openLedger, policy: runPolicy, brain_id: brainId,
+  const meter = createApifyRequestMeter({
+    ledger: openLedger,
+    policy: runPolicy,
+    brain_id: brainId,
+    account: async () => (await options.authority.status()).account?.id ?? null,
+    inference: options.inference,
+    now: options.now,
+  });
+  const consent = createApifyConsent({
+    ledger: openLedger,
+    brain_id: brainId,
+    budgetAvailability: (context, account) => runs.budgetAvailability(context, account),
+    authority: options.authority,
+    policy: governanceApifyConsentPolicy(options.brainPath),
+    meter,
+    routing: APIFY_PROVIDER_ROUTING,
+    ...(options.profiles ? { profiles: options.profiles } : {}),
+    ...(options.now ? { now: options.now } : {}),
+  });
+  const runs = createApifyRuns({
+    authority: options.authority,
+    consent,
+    ledger: openLedger,
+    policy: runPolicy,
+    brain_id: brainId,
     sitePermission: options.sitePermission ?? coreSitePermission(),
-    ...(options.inference ? { inference: options.inference } : {}), ...(options.profiles ? { profiles: options.profiles } : {}),
-    ...(options.waitSeconds !== undefined ? { waitSeconds: options.waitSeconds } : {}), ...(options.pollMs !== undefined ? { pollMs: options.pollMs } : {}),
-    ...(options.now ? { now: options.now } : {}) });
+    ...(options.inference ? { inference: options.inference } : {}),
+    ...(options.profiles ? { profiles: options.profiles } : {}),
+    ...(options.waitSeconds !== undefined ? { waitSeconds: options.waitSeconds } : {}),
+    ...(options.pollMs !== undefined ? { pollMs: options.pollMs } : {}),
+    ...(options.now ? { now: options.now } : {}),
+  });
 
   async function reconcile(): Promise<void> {
     // Nothing was ever admitted: do not create the ledger just to find that out.
     if (!ledger && !existsSync(options.ledgerPath)) return;
     try {
       const outcome = await runs.reconcile();
-      if (outcome.aborted || outcome.unknown) report(`apify reconcile: ${outcome.settled} settled, ${outcome.aborted} aborted, ${outcome.unknown} unknown, ${outcome.open} open`);
+      if (outcome.aborted || outcome.unknown)
+        report(
+          `apify reconcile: ${outcome.settled} settled, ${outcome.aborted} aborted, ${outcome.unknown} unknown, ${outcome.open} open`,
+        );
     } catch (error) {
       report(`apify reconcile failed: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -133,8 +185,27 @@ export function createApifyHost(options: ApifyHostOptions): ApifyHost {
 
   return {
     brain_id: brainId,
-    actorApprovals: principalId => consent.approvals({ principal_id: principalId, session_id: "settings", turn_id: "settings", posture: "interactive", approvals: null, untrusted: () => undefined }),
-    revokeActor: (principalId, actor_id) => consent.revoke({ principal_id: principalId, session_id: "settings", turn_id: "settings", posture: "interactive", approvals: null, untrusted: () => undefined }, actor_id),
+    actorApprovals: (principalId) =>
+      consent.approvals({
+        principal_id: principalId,
+        session_id: "settings",
+        turn_id: "settings",
+        posture: "interactive",
+        approvals: null,
+        untrusted: () => undefined,
+      }),
+    revokeActor: (principalId, actor_id) =>
+      consent.revoke(
+        {
+          principal_id: principalId,
+          session_id: "settings",
+          turn_id: "settings",
+          posture: "interactive",
+          approvals: null,
+          untrusted: () => undefined,
+        },
+        actor_id,
+      ),
     consent,
     runs,
     async call(turn, call) {
@@ -142,24 +213,45 @@ export function createApifyHost(options: ApifyHostOptions): ApifyHost {
       if (!operation) throw new TypeError("Unknown Apify tool.");
       // Existing memberships do not expand: only an interactive turn reaches Apify.
       if (turn.posture !== "interactive") {
-        return { ok: false, operation, error: { code: "policy_denied", reason: `${turn.posture}_posture`,
-          message: turn.posture === "voice" ? "Apify is not available by voice. Ask for it in a typed conversation."
-            : "Apify is not available to unattended work. Ask for it in an interactive conversation." } };
+        return {
+          ok: false,
+          operation,
+          error: {
+            code: "policy_denied",
+            reason: `${turn.posture}_posture`,
+            message:
+              turn.posture === "voice"
+                ? "Apify is not available by voice. Ask for it in a typed conversation."
+                : "Apify is not available to unattended work. Ask for it in an interactive conversation.",
+          },
+        };
       }
       const named = turn.sessionId();
       // A run's turn and session liability is counted in the turn budgets under the bound session (#3307):
       // until the conversation is named, nothing could attribute it there, so nothing is started.
       if (operation === "run" && named === null) {
-        return { ok: false, operation, error: { code: "accounting_unavailable", reason: "session_unbound",
-          message: "This conversation is not named yet, so a run could not be counted against its budgets. Nothing was started; try again in a moment." } };
+        return {
+          ok: false,
+          operation,
+          error: {
+            code: "accounting_unavailable",
+            reason: "session_unbound",
+            message:
+              "This conversation is not named yet, so a run could not be counted against its budgets. Nothing was started; try again in a moment.",
+          },
+        };
       }
       // Before the conversation is named, references stay with this turn: nothing later inherits them.
       const session = named ?? `turn:${turn.turnId}`;
       const shown = options.exposures && named ? await options.exposures([named]) : undefined;
       const context: ApifyCallContext = {
-        principal_id: turn.principalId, session_id: session, turn_id: turn.turnId, posture: "interactive", approvals: turn.approvals,
+        principal_id: turn.principalId,
+        session_id: session,
+        turn_id: turn.turnId,
+        posture: "interactive",
+        approvals: turn.approvals,
         ...(shown ? { exposures: () => shown } : {}),
-        untrusted: event => options.untrusted ? options.untrusted(turn, event) : undefined,
+        untrusted: (event) => (options.untrusted ? options.untrusted(turn, event) : undefined),
         signal: turn.signal,
       };
       return callApifyOperation({ consent, runs }, context, operation, call.input);
@@ -168,9 +260,15 @@ export function createApifyHost(options: ApifyHostOptions): ApifyHost {
       if (!ledger && !existsSync(options.ledgerPath)) return [];
       const stopped: ApifyAbortView[] = [];
       // A run started before the conversation was named is held under the turn alone.
-      for (const session_id of new Set([turn.sessionId ?? `turn:${turn.turnId}`, `turn:${turn.turnId}`])) {
-        try { stopped.push(...await runs.stop({ session_id, turn_id: turn.turnId }, reason)); }
-        catch (error) { report(`apify stop failed: ${error instanceof Error ? error.message : String(error)}`); }
+      for (const session_id of new Set([
+        turn.sessionId ?? `turn:${turn.turnId}`,
+        `turn:${turn.turnId}`,
+      ])) {
+        try {
+          stopped.push(...(await runs.stop({ session_id, turn_id: turn.turnId }, reason)));
+        } catch (error) {
+          report(`apify stop failed: ${error instanceof Error ? error.message : String(error)}`);
+        }
       }
       return stopped;
     },
@@ -182,6 +280,9 @@ export function createApifyHost(options: ApifyHostOptions): ApifyHost {
       return () => clearInterval(timer);
     },
     // A ledger the caller supplied is the caller's to close.
-    close() { if (!options.ledger) ledger?.close(); ledger = undefined; },
+    close() {
+      if (!options.ledger) ledger?.close();
+      ledger = undefined;
+    },
   };
 }

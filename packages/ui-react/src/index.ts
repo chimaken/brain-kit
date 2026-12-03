@@ -71,9 +71,7 @@ export {
   type UseServiceWorkerUpdatesOptions,
 } from "./hooks/use-service-worker-updates.js";
 export { registerUpdateHold, type UpdateHold } from "./lib/update-holds.js";
-export {
-  useWebSocket,
-} from "./hooks/use-websocket.js";
+export { useWebSocket } from "./hooks/use-websocket.js";
 
 // Share intake. The shell needs `hasPendingShare` for its service-worker
 // reload guard: reloading mid-intake would file a share twice or lose it.
@@ -84,7 +82,12 @@ export { createBrainApi, type BrainApi } from "./lib/api-client.js";
 export { apiBase } from "./lib/backend.js";
 
 // Independent UI roots; connection handlers close over the root they belong to.
-export { createBrainUiRoot, type BrainUiRoot, type BrainUiRootOptions, type LocalCaptureOptions } from "./root.js";
+export {
+  createBrainUiRoot,
+  type BrainUiRoot,
+  type BrainUiRootOptions,
+  type LocalCaptureOptions,
+} from "./root.js";
 
 // Recording on the device without a server voice session (#1012). A root
 // offers it only when given `localCapture`; the engine and the support probe
@@ -103,7 +106,10 @@ export {
   type LocalCaptureEnvironment,
 } from "./voice/local-capture.js";
 export { BrainUiProvider, useBrainUiRoot, useBrainApi, useBrainConfig } from "./root-context.js";
-export { AppErrorBoundary, type AppErrorBoundaryProps } from "./components/layout/app-error-boundary.js";
+export {
+  AppErrorBoundary,
+  type AppErrorBoundaryProps,
+} from "./components/layout/app-error-boundary.js";
 
 // Share exports and the stats command, for hosts that assemble their own
 // shell around the kit (the project website's demo is one, #1382).
@@ -113,6 +119,13 @@ export { inlineMermaidDiagrams } from "./lib/mermaid.js";
 export { splitFrontmatter, type FrontmatterSplit } from "./lib/frontmatter.js";
 export { runStats } from "./components/chat/use-chat-commands.js";
 
-export { type RecordingStore, type Recording, type RecordingState, type RecordingBudget, type RecordingEvent, type RecordingRecovery } from "./lib/recordings.js";
+export {
+  type RecordingStore,
+  type Recording,
+  type RecordingState,
+  type RecordingBudget,
+  type RecordingEvent,
+  type RecordingRecovery,
+} from "./lib/recordings.js";
 export { RecordingsTray } from "./components/voice/recordings-tray.js";
 export { LocalRecordingSheet } from "./components/voice/local-recording-sheet.js";

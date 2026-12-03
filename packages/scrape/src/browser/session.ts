@@ -141,7 +141,7 @@ function resolveChromePath(explicit?: string): string {
   if (!found) {
     throw new Error(
       `No Chrome/Chromium found. Install one, or set SCRAPE_CHROME_PATH ` +
-        `(looked in: ${CHROME_PATH_FALLBACKS.join(", ")}).`
+        `(looked in: ${CHROME_PATH_FALLBACKS.join(", ")}).`,
     );
   }
   return found;
@@ -154,7 +154,7 @@ async function loadPuppeteer() {
   } catch {
     throw new Error(
       "Browser scraping needs the optional peer 'puppeteer-core'. " +
-        "Install it, or use an adapter that does not set needsBrowser."
+        "Install it, or use an adapter that does not set needsBrowser.",
     );
   }
 }
@@ -172,7 +172,7 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
   };
   const semaphore = new Semaphore(
     options.concurrency ?? DEFAULT_CONCURRENCY,
-    options.maxQueue ?? DEFAULT_MAX_QUEUE
+    options.maxQueue ?? DEFAULT_MAX_QUEUE,
   );
   /** True when we launched the browser and are therefore allowed to kill it. */
   const owned = !options.browserUrl;
@@ -271,14 +271,23 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
     let page: any | null = null;
     const controller = new AbortController();
     const signal = controller.signal;
-    const timeout = setTimeout(() => controller.abort(new Error(`Browser page budget exceeded (${pageBudgetMs} ms): ${request.url}`)), pageBudgetMs);
+    const timeout = setTimeout(
+      () =>
+        controller.abort(
+          new Error(`Browser page budget exceeded (${pageBudgetMs} ms): ${request.url}`),
+        ),
+      pageBudgetMs,
+    );
     try {
       const originalOrigin = new URL(request.url).origin;
       const b = await abortable(getBrowser(), signal);
-      page = await abortable(b.newPage().then(async (opened: any) => {
-        if (signal.aborted) void opened.close().catch(() => {});
-        return opened;
-      }), signal);
+      page = await abortable(
+        b.newPage().then(async (opened: any) => {
+          if (signal.aborted) void opened.close().catch(() => {});
+          return opened;
+        }),
+        signal,
+      );
       await abortable(page.setUserAgent(policy.userAgent), signal);
       page.setDefaultTimeout(pageBudgetMs);
       page.setDefaultNavigationTimeout(pageBudgetMs);
@@ -287,9 +296,15 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
       await abortable(page.setRequestInterception(true), signal);
       page.on("request", async (intercepted: HTTPRequest) => {
         try {
-          if (intercepted.isNavigationRequest() && intercepted.frame() === page.mainFrame() && /^https?:/.test(intercepted.url())) {
+          if (
+            intercepted.isNavigationRequest() &&
+            intercepted.frame() === page.mainFrame() &&
+            /^https?:/.test(intercepted.url())
+          ) {
             await clearToFetch(intercepted.url(), policy, {
-              allowDisallowed: request.allowDisallowed === true && new URL(intercepted.url()).origin === originalOrigin,
+              allowDisallowed:
+                request.allowDisallowed === true &&
+                new URL(intercepted.url()).origin === originalOrigin,
               signal,
             });
           }
@@ -299,12 +314,19 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
           // A later navigation can fail while load is awaiting a selector;
           // propagate its diagnostic immediately rather than an empty result.
           controller.abort(error);
-          if (!intercepted.isInterceptResolutionHandled()) await intercepted.abort().catch(() => {});
+          if (!intercepted.isInterceptResolutionHandled())
+            await intercepted.abort().catch(() => {});
         }
       });
-      await abortable(page.goto(request.url, { waitUntil: "domcontentloaded", timeout: pageBudgetMs }), signal);
+      await abortable(
+        page.goto(request.url, { waitUntil: "domcontentloaded", timeout: pageBudgetMs }),
+        signal,
+      );
       if (request.waitForSelector) {
-        await abortable(page.waitForSelector(request.waitForSelector, { timeout: pageBudgetMs }), signal);
+        await abortable(
+          page.waitForSelector(request.waitForSelector, { timeout: pageBudgetMs }),
+          signal,
+        );
       }
       if (request.settleMs) {
         await sleep(request.settleMs, signal);
@@ -336,7 +358,7 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
     await withinBudget(
       teardown,
       BROWSER_CLOSE_TIMEOUT_MS,
-      `Browser cleanup exceeded ${BROWSER_CLOSE_TIMEOUT_MS}ms budget`
+      `Browser cleanup exceeded ${BROWSER_CLOSE_TIMEOUT_MS}ms budget`,
     ).catch(() => {});
   }
 

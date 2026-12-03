@@ -14,10 +14,18 @@
  * message; nothing upstream-written or secret-bearing reaches an envelope.
  */
 import {
-  APIFY_INPUT_SCHEMAS, type ApifyEnvelope, type ApifyErrorCode, type ApifyOperation,
+  APIFY_INPUT_SCHEMAS,
+  type ApifyEnvelope,
+  type ApifyErrorCode,
+  type ApifyOperation,
 } from "../apify-operations.js";
 import { ApifyAuthorityError } from "./authority.js";
-import { ApifyConsentError, ApifyInputError, type ApifyCallContext, type ApifyConsent } from "./consent.js";
+import {
+  ApifyConsentError,
+  ApifyInputError,
+  type ApifyCallContext,
+  type ApifyConsent,
+} from "./consent.js";
 import { ApifyLedgerRefusal, ApifyLedgerUnavailable } from "./ledger.js";
 import { ApifyRunError, type ApifyRuns } from "./runs.js";
 
@@ -29,21 +37,41 @@ export interface ApifyServices {
 
 /** A refusal raised outside the services themselves, with a contract code. */
 export class ApifyOperationRefusal extends Error {
-  constructor(readonly code: ApifyErrorCode, readonly reason: string | null, message: string) {
+  constructor(
+    readonly code: ApifyErrorCode,
+    readonly reason: string | null,
+    message: string,
+  ) {
     super(message);
     this.name = "ApifyOperationRefusal";
   }
 }
 
 /** The envelope a refusal becomes, or null for an error no contract code covers. */
-export function apifyRefusal(operation: ApifyOperation, error: unknown): Extract<ApifyEnvelope, { ok: false }> | null {
-  const refused = (code: ApifyErrorCode, reason: string | null, message: string) => ({ ok: false as const, operation, error: { code, reason, message } });
-  if (error instanceof ApifyOperationRefusal || error instanceof ApifyConsentError || error instanceof ApifyRunError || error instanceof ApifyLedgerRefusal)
+export function apifyRefusal(
+  operation: ApifyOperation,
+  error: unknown,
+): Extract<ApifyEnvelope, { ok: false }> | null {
+  const refused = (code: ApifyErrorCode, reason: string | null, message: string) => ({
+    ok: false as const,
+    operation,
+    error: { code, reason, message },
+  });
+  if (
+    error instanceof ApifyOperationRefusal ||
+    error instanceof ApifyConsentError ||
+    error instanceof ApifyRunError ||
+    error instanceof ApifyLedgerRefusal
+  )
     return refused(error.code, error.reason, error.message);
   // `provider_unavailable` is the additive code for an API that could not be reached or verified.
   if (error instanceof ApifyAuthorityError) return refused(error.code, error.reason, error.message);
   if (error instanceof ApifyLedgerUnavailable)
-    return refused("accounting_unavailable", "ledger", "Apify accounting is unavailable, so no paid Apify work was admitted.");
+    return refused(
+      "accounting_unavailable",
+      "ledger",
+      "Apify accounting is unavailable, so no paid Apify work was admitted.",
+    );
   // Our own schema checks: fixed text naming the field, never upstream text.
   if (error instanceof ApifyInputError) return refused("invalid_input", null, error.message);
   return null;
@@ -54,12 +82,20 @@ export function apifyRefusal(operation: ApifyOperation, error: unknown): Extract
  * envelope; anything else is a host failure and is thrown with a fixed
  * message, the original kept only as its cause.
  */
-export async function callApifyOperation(services: ApifyServices, context: ApifyCallContext, operation: ApifyOperation, input: unknown): Promise<ApifyEnvelope> {
+export async function callApifyOperation(
+  services: ApifyServices,
+  context: ApifyCallContext,
+  operation: ApifyOperation,
+  input: unknown,
+): Promise<ApifyEnvelope> {
   const schema = APIFY_INPUT_SCHEMAS[operation];
   if (!schema) throw new TypeError("Unknown Apify operation.");
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
-    const message = parsed.error.issues.map(issue => `${issue.path.join(".") || "input"}: ${issue.message}`).join("; ").slice(0, 500);
+    const message = parsed.error.issues
+      .map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`)
+      .join("; ")
+      .slice(0, 500);
     return { ok: false, operation, error: { code: "invalid_input", reason: null, message } };
   }
   const value = parsed.data as Record<string, unknown>;
@@ -69,26 +105,55 @@ export async function callApifyOperation(services: ApifyServices, context: Apify
   } catch (error) {
     const refusal = apifyRefusal(operation, error);
     if (refusal) return refusal;
-    throw new Error("The Apify operation failed unexpectedly; nothing further was done.", { cause: error });
+    throw new Error("The Apify operation failed unexpectedly; nothing further was done.", {
+      cause: error,
+    });
   }
 }
 
-function dispatch(services: ApifyServices, context: ApifyCallContext, operation: ApifyOperation, input: Record<string, unknown>): Promise<unknown> {
+function dispatch(
+  services: ApifyServices,
+  context: ApifyCallContext,
+  operation: ApifyOperation,
+  input: Record<string, unknown>,
+): Promise<unknown> {
   switch (operation) {
-    case "availability": return services.consent.availability(context, input.actor_id as string | undefined);
-    case "approvals": return services.consent.approvals(context);
-    case "revoke": return services.consent.revoke(context, input.actor_id as string).then(() => ({ revoked: true }));
-    case "discover": return services.consent.discover(context, input as { query: string; limit?: number });
-    case "inspect": return services.consent.inspect(context, input as { candidate: string });
-    case "prepare": return services.consent.prepare(context, input as { candidate: string; input: unknown; max_charge_usd: number });
-    case "run": return services.runs.run(context, input as { proposal: string });
-    case "status": return services.runs.status(context, input as { run: string });
-    case "results": return services.runs.results(context, input as { run: string; cursor?: string; limit?: number });
-    case "abort": return services.runs.abort(context, input as { run: string });
+    case "availability":
+      return services.consent.availability(context, input.actor_id as string | undefined);
+    case "approvals":
+      return services.consent.approvals(context);
+    case "revoke":
+      return services.consent
+        .revoke(context, input.actor_id as string)
+        .then(() => ({ revoked: true }));
+    case "discover":
+      return services.consent.discover(context, input as { query: string; limit?: number });
+    case "inspect":
+      return services.consent.inspect(context, input as { candidate: string });
+    case "prepare":
+      return services.consent.prepare(
+        context,
+        input as { candidate: string; input: unknown; max_charge_usd: number },
+      );
+    case "run":
+      return services.runs.run(context, input as { proposal: string });
+    case "status":
+      return services.runs.status(context, input as { run: string });
+    case "results":
+      return services.runs.results(
+        context,
+        input as { run: string; cursor?: string; limit?: number },
+      );
+    case "abort":
+      return services.runs.abort(context, input as { run: string });
   }
 }
 
 /** Module-facing availability: no paid run or one-use approval is consumed. */
-export function checkApifyAvailability(services: ApifyServices, context: ApifyCallContext, actor_id?: string) {
+export function checkApifyAvailability(
+  services: ApifyServices,
+  context: ApifyCallContext,
+  actor_id?: string,
+) {
   return services.consent.availability(context, actor_id);
 }

@@ -7,8 +7,11 @@ export interface AskUserFormLimits {
   maxNodes: number;
   maxOptions: number;
 }
-export const ASK_USER_FORM_DEFAULT_LIMITS: Readonly<AskUserFormLimits> =
-  Object.freeze({ maxDepth: 3, maxNodes: 12, maxOptions: 8 });
+export const ASK_USER_FORM_DEFAULT_LIMITS: Readonly<AskUserFormLimits> = Object.freeze({
+  maxDepth: 3,
+  maxNodes: 12,
+  maxOptions: 8,
+});
 const limitsSchema = z.object({
   maxDepth: z.number().int().positive().safe(),
   maxNodes: z.number().int().positive().safe(),
@@ -151,8 +154,7 @@ export function askUserFormSpec(
   const earlier = new Map<string, AskUserFormNode>();
   const depths = new Map<string, number>();
   for (const node of spec.nodes) {
-    if (earlier.has(node.id))
-      throw new Error("ask_user_form: node ids must be unique.");
+    if (earlier.has(node.id)) throw new Error("ask_user_form: node ids must be unique.");
     const options =
       node.kind === "single" || node.kind === "multi"
         ? node.options
@@ -165,41 +167,29 @@ export function askUserFormSpec(
       throw new Error("ask_user_form: option labels must be unique.");
     if (node.kind === "single" || node.kind === "multi") {
       if (options.some((o) => o.label.toLowerCase() === "other"))
-        throw new Error(
-          "ask_user_form: Other is supplied by the UI, not an offered option.",
-        );
+        throw new Error("ask_user_form: Other is supplied by the UI, not an offered option.");
     }
     if (node.kind === "scale" || node.kind === "rank") {
       if (new Set(node.items.map((i) => i.id)).size !== node.items.length)
         throw new Error("ask_user_form: item ids must be unique.");
-      if (
-        node.kind === "rank" &&
-        node.cutoff !== undefined &&
-        node.cutoff > node.items.length
-      )
+      if (node.kind === "rank" && node.cutoff !== undefined && node.cutoff > node.items.length)
         throw new Error("ask_user_form: cutoff cannot exceed the item count.");
     }
     let depth = 1;
     if (node.showIf) {
       const parent = earlier.get(node.showIf.node);
-      if (!parent)
-        throw new Error(
-          "ask_user_form: showIf must reference an earlier node.",
-        );
+      if (!parent) throw new Error("ask_user_form: showIf must reference an earlier node.");
       if (parent.kind !== "single" && parent.kind !== "multi")
         throw new Error("ask_user_form: showIf parent must be single/multi.");
       if (
-        node.showIf.anyOf.some(
-          (label) => !parent.options.some((option) => option.label === label),
-        )
+        node.showIf.anyOf.some((label) => !parent.options.some((option) => option.label === label))
       )
         throw new Error(
           "ask_user_form: showIf must name an offered option; Other cannot reveal a branch.",
         );
       depth = depths.get(parent.id)! + 1;
     }
-    if (depth > limits.maxDepth)
-      throw new Error(`ask_user_form: maxDepth is ${limits.maxDepth}.`);
+    if (depth > limits.maxDepth) throw new Error(`ask_user_form: maxDepth is ${limits.maxDepth}.`);
     earlier.set(node.id, node);
     depths.set(node.id, depth);
   }
@@ -219,9 +209,7 @@ export function askUserFormVisibleNodes(
     }
     const parent = nodes.get(node.showIf.node);
     if (!parent || !visible.has(parent.id)) continue;
-    const answer = Object.hasOwn(answers, parent.id)
-      ? answers[parent.id]
-      : undefined;
+    const answer = Object.hasOwn(answers, parent.id) ? answers[parent.id] : undefined;
     if (!answer || typeof answer === "string") continue;
     const selected =
       parent.kind === "single" && "value" in answer && !answer.other
@@ -229,8 +217,7 @@ export function askUserFormVisibleNodes(
         : parent.kind === "multi" && "values" in answer
           ? answer.values
           : [];
-    if (node.showIf.anyOf.some((label) => selected.includes(label)))
-      visible.add(node.id);
+    if (node.showIf.anyOf.some((label) => selected.includes(label))) visible.add(node.id);
   }
   return [...visible];
 }
@@ -246,9 +233,7 @@ function normalizedAnswer(
       ? { order: node.items.map((item) => item.id), unchanged: true }
       : undefined;
   }
-  const shapeIndex = { single: 0, multi: 1, scale: 2, rank: 3, text: 4 }[
-    node.kind
-  ];
+  const shapeIndex = { single: 0, multi: 1, scale: 2, rank: 3, text: 4 }[node.kind];
   const answer = ASK_USER_FORM_ANSWER_SCHEMA.options[shapeIndex]!.parse(raw);
   const invalid = () => {
     throw new Error(`ask_user_form: invalid answer for ${node.id}.`);
@@ -261,17 +246,14 @@ function normalizedAnswer(
     const value = answer.value.trim();
     if (!value) return undefined;
     if (answer.other) return { value, other: true };
-    if (!node.options.some((option) => option.label === answer.value))
-      return invalid();
+    if (!node.options.some((option) => option.label === answer.value)) return invalid();
     return { value: answer.value };
   }
   if (node.kind === "multi") {
     if (
       !("values" in answer) ||
       new Set(answer.values).size !== answer.values.length ||
-      answer.values.some(
-        (value) => !node.options.some((option) => option.label === value),
-      )
+      answer.values.some((value) => !node.options.some((option) => option.label === value))
     )
       return invalid();
     const other = answer.other?.trim();
@@ -298,13 +280,8 @@ function normalizedAnswer(
     notes: [string, string][] = [],
     skipped: string[] = [];
   for (const item of node.items) {
-    const value = Object.hasOwn(answer.answers, item.id)
-      ? answer.answers[item.id]
-      : undefined;
-    if (
-      value !== undefined &&
-      node.scale.some((option) => option.label === value)
-    )
+    const value = Object.hasOwn(answer.answers, item.id) ? answer.answers[item.id] : undefined;
+    if (value !== undefined && node.scale.some((option) => option.label === value))
       pairs.push([item.id, value]);
     else skipped.push(item.id);
     const note =
@@ -329,9 +306,7 @@ export function askUserFormNodeComplete(
     return (
       value !== undefined &&
       (node.kind !== "scale" ||
-        (typeof value !== "string" &&
-          "skipped" in value &&
-          value.skipped.length === 0))
+        (typeof value !== "string" && "skipped" in value && value.skipped.length === 0))
     );
   } catch {
     return false;
@@ -347,9 +322,7 @@ export function askUserFormPayload(
   const pairs: [string, AskUserFormAnswer][] = [];
   for (const node of spec.nodes) {
     if (!visible.has(node.id)) continue;
-    const raw = Object.hasOwn(result.answers, node.id)
-      ? result.answers[node.id]
-      : undefined;
+    const raw = Object.hasOwn(result.answers, node.id) ? result.answers[node.id] : undefined;
     const value = normalizedAnswer(node, raw);
     if (node.required !== false && !askUserFormNodeComplete(node, value))
       throw new Error(`ask_user_form: required answer missing for ${node.id}.`);

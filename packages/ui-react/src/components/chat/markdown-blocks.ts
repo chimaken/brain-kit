@@ -51,7 +51,8 @@ const DEFINITION = /^(?:[ \t]|>|[-*+][ \t]|\d{1,9}[.)][ \t])*\[(?:[^\]\\]|\\[\s\
  * (`<h`, `<https`), it is not yet HTML, so the split does not collapse and
  * split again under a streaming answer.
  */
-const HTML_LINE = /^(?:[ \t]|>|[-*+][ \t]|\d{1,9}[.)][ \t])*<(?:\/?[A-Za-z][A-Za-z0-9-]*(?=[\s/>])|[!?])/m;
+const HTML_LINE =
+  /^(?:[ \t]|>|[-*+][ \t]|\d{1,9}[.)][ \t])*<(?:\/?[A-Za-z][A-Za-z0-9-]*(?=[\s/>])|[!?])/m;
 /** A fence marker that is indented or follows a blockquote or list-item prefix. */
 const NESTED_FENCE = /^(?:[ \t]|>|[-*+][ \t]|\d{1,9}[.)][ \t])+(?:`{3,}|~{3,})/m;
 /** A top-level fence opener or closer: three or more backticks or tildes at column 0. */
@@ -72,7 +73,13 @@ const LIST_LINE = /^(?:[ \t]|>)*(?:[-*+]|\d{1,9}[.)])(?:\s|$)/;
 
 /** The text's top-level blocks, in order; `[text]` when it cannot be split safely. */
 export function splitMarkdownBlocks(text: string): string[] {
-  if (text.includes("\r") || DEFINITION.test(text) || HTML_LINE.test(text) || NESTED_FENCE.test(text)) return [text];
+  if (
+    text.includes("\r") ||
+    DEFINITION.test(text) ||
+    HTML_LINE.test(text) ||
+    NESTED_FENCE.test(text)
+  )
+    return [text];
   const lines = text.split("\n");
   const blocks: string[] = [];
   let start = 0;
@@ -89,13 +96,27 @@ export function splitMarkdownBlocks(text: string): string[] {
     if (fence) {
       list ||= listLine;
       // A closing fence: the same character, at least as long, nothing after it.
-      if (marker && marker[1]![0] === fence.char && marker[1]!.length >= fence.length && BLANK.test(line.slice(marker[0].length))) fence = null;
+      if (
+        marker &&
+        marker[1]![0] === fence.char &&
+        marker[1]!.length >= fence.length &&
+        BLANK.test(line.slice(marker[0].length))
+      )
+        fence = null;
       indented = false;
       blank = false;
       continue;
     }
-    if (BLANK.test(line)) { blank = true; continue; }
-    if (blank && content && !CONTINUES.test(line) && !((list || indented) && LIST_ITEM.test(line))) {
+    if (BLANK.test(line)) {
+      blank = true;
+      continue;
+    }
+    if (
+      blank &&
+      content &&
+      !CONTINUES.test(line) &&
+      !((list || indented) && LIST_ITEM.test(line))
+    ) {
       // The blank lines stay with the block before, exactly as the whole
       // text has them: how a block ends (an indented code block's trailing
       // whitespace lines) can depend on them.
@@ -110,7 +131,8 @@ export function splitMarkdownBlocks(text: string): string[] {
     if (marker) {
       // A backtick fence's info string cannot hold a backtick; then it is no fence.
       const info = line.slice(marker[0].length);
-      if (marker[1]![0] !== "`" || !info.includes("`")) fence = { char: marker[1]![0]!, length: marker[1]!.length };
+      if (marker[1]![0] !== "`" || !info.includes("`"))
+        fence = { char: marker[1]![0]!, length: marker[1]!.length };
     }
   }
   blocks.push(lines.slice(start).join("\n"));
@@ -136,8 +158,16 @@ export const MAX_TAIL_LAG_MS = 200;
  * less than it last committed: after the bound forced the current text, the
  * deferred value can still be older, and the tail must not step back to it.
  */
-export function tailText(text: string, deferred: string | null, committed: string | null, behindSince: number | null, now: number): string {
+export function tailText(
+  text: string,
+  deferred: string | null,
+  committed: string | null,
+  behindSince: number | null,
+  now: number,
+): string {
   if (deferred === null || deferred === text || !text.startsWith(deferred)) return text;
   if (behindSince !== null && now - behindSince > MAX_TAIL_LAG_MS) return text;
-  return committed !== null && committed.length > deferred.length && text.startsWith(committed) ? committed : deferred;
+  return committed !== null && committed.length > deferred.length && text.startsWith(committed)
+    ? committed
+    : deferred;
 }

@@ -37,7 +37,7 @@ and of the ordinary chat/task model.
   that changed provider between the two would transcribe with a service the
   user was not shown. A retry is checked against the attempt id, not against
   the provider that made the attempt
-  (`claim(`, `packages/ui-server/src/voice/transcription-store.ts:63-75`).
+  (`claim(`, `packages/ui-server/src/voice/transcription-store.ts:113-167`).
   Selection makes both gaps reachable, so this design closes them.
 - A PCM AudioWorklet capture already exists for live conversation
   (`openConversationMicrophone`, `packages/ui-react/src/voice/conversation-pcm.ts:4-60`).

@@ -57,7 +57,7 @@ SDK conversion without adding a public embedding-provider seam.
 
 The image CLI preserves `bytes`, `costIsEstimate`, `costUsd`, `model`, `note`,
 `output`, `outputs`, `provider`, `reason` and `renamed`
-(`const payload`, `packages/module-images/src/cli.ts:490-501`). Its help example
+(`const payload`, `packages/module-images/src/cli.ts:557-568`). Its help example
 is abbreviated; it is not the complete machine contract. Internal image raw
 usage does not imply that this envelope exposes it.
 
@@ -111,7 +111,7 @@ missing usage means unknown spend, not zero spend.
 Embedding and generation routes can be constrained to known methods and model
 paths. Video requires more: the native Files lifecycle follows a provider upload
 URL, sends bytes, polls an owned handle and deletes it with a fresh cleanup
-deadline (`withVideoFiles`, `packages/core/src/providers/completions/video.ts:21-83`).
+deadline (`withVideoFiles`, `packages/core/src/providers/completions/video.ts:30-125`).
 The host must validate upload destinations and retain a private registry of
 handles created by that turn. It must not accept worker-selected arbitrary
 upload URLs or general GET/DELETE access. #1673's POST-only relay did not cover

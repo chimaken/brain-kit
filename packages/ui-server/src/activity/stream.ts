@@ -151,7 +151,12 @@ export function toWireRollup(r: RunRollupRow): ActivityRunRollup {
 
 export interface ActivityStream {
   /** `compute`: the connection declared it parses compute-origin spans (#3108). */
-  handleSubscribe(ws: WSContext, msg: ClientActivitySubscribe, principalId: string, compute?: boolean): void;
+  handleSubscribe(
+    ws: WSContext,
+    msg: ClientActivitySubscribe,
+    principalId: string,
+    compute?: boolean,
+  ): void;
   handleUnsubscribe(ws: WSContext, msg: ClientActivityUnsubscribe): void;
   /** Forget a closed socket. */
   dropConnection(ws: WSContext): void;
@@ -212,11 +217,24 @@ export function createActivityStream(store: AwaitableActivityStore, log?: Logger
     }
   }
 
-  type StreamChange = ActivityChange | ReturnType<AwaitableActivityStore["lifecycleChangesSince"]>[number];
+  type StreamChange =
+    | ActivityChange
+    | ReturnType<AwaitableActivityStore["lifecycleChangesSince"]>[number];
   function deltaFrame(change: StreamChange): ServerActivityDelta {
-    if (change.kind === "lifecycle") return {type:"activity_delta",runId:change.runId,seq:change.seq,lifecycle:change.lifecycle};
+    if (change.kind === "lifecycle")
+      return {
+        type: "activity_delta",
+        runId: change.runId,
+        seq: change.seq,
+        lifecycle: change.lifecycle,
+      };
     return change.kind === "span"
-      ? { type: "activity_delta", runId: change.runId, seq: change.seq, span: toWireSpan(change.span) }
+      ? {
+          type: "activity_delta",
+          runId: change.runId,
+          seq: change.seq,
+          span: toWireSpan(change.span),
+        }
       : {
           type: "activity_delta",
           runId: change.runId,
@@ -239,7 +257,12 @@ export function createActivityStream(store: AwaitableActivityStore, log?: Logger
         return;
       }
       for (;;) {
-        const changes = [...store.changesSince(cursor, 200), ...store.lifecycleChangesSince(cursor, 200)].sort((a,b)=>a.changeId-b.changeId).slice(0,200);
+        const changes = [
+          ...store.changesSince(cursor, 200),
+          ...store.lifecycleChangesSince(cursor, 200),
+        ]
+          .sort((a, b) => a.changeId - b.changeId)
+          .slice(0, 200);
         if (changes.length === 0) break;
         for (const change of changes) {
           cursor = change.changeId;
@@ -247,10 +270,19 @@ export function createActivityStream(store: AwaitableActivityStore, log?: Logger
           if (span) noteSpan(span);
           const frame = deltaFrame(change);
           for (const entry of subscriptions.values()) {
-            if (change.kind !== "lifecycle" && !entry.compute && isComputeRun(change.runId)) continue;
-            if (entry.subscriptions.some((s) => change.kind === "lifecycle"
-              ? s.view === "index" || (s.view === "run" ? s.runId === change.lifecycle.turnId || s.runId === change.lifecycle.lifecycleId : s.sessionId === change.lifecycle.sessionId)
-              : matches(s, change.runId, span))) {
+            if (change.kind !== "lifecycle" && !entry.compute && isComputeRun(change.runId))
+              continue;
+            if (
+              entry.subscriptions.some((s) =>
+                change.kind === "lifecycle"
+                  ? s.view === "index" ||
+                    (s.view === "run"
+                      ? s.runId === change.lifecycle.turnId ||
+                        s.runId === change.lifecycle.lifecycleId
+                      : s.sessionId === change.lifecycle.sessionId)
+                  : matches(s, change.runId, span),
+              )
+            ) {
               sendTo(entry.ws, frame);
             }
           }
@@ -302,7 +334,9 @@ export function createActivityStream(store: AwaitableActivityStore, log?: Logger
         seen.add(root.runId);
         const snap = store.snapshotRun(root.runId, true);
         if (!snap) continue;
-        spans.push(...snap.spans.filter(span => span.parentSpanId === null && span.outcome === null));
+        spans.push(
+          ...snap.spans.filter((span) => span.parentSpanId === null && span.outcome === null),
+        );
         highWater[snap.runId] = snap.highWaterSeq;
       }
       // Snapshot roots can cover changes already passed by the shared pump.
@@ -317,33 +351,44 @@ export function createActivityStream(store: AwaitableActivityStore, log?: Logger
         if (!changes.length) break;
         for (const change of changes) {
           after = change.changeId;
-          if (change.changeId <= through) pending.set(change.runId, Math.min(pending.get(change.runId) ?? Infinity, change.seq));
+          if (change.changeId <= through)
+            pending.set(change.runId, Math.min(pending.get(change.runId) ?? Infinity, change.seq));
         }
         if (changes.length < 200) break;
       }
       for (const [runId, seq] of pending) {
-        if (Object.hasOwn(highWater, runId)) highWater[runId] = Math.min(highWater[runId]!, seq - 1);
+        if (Object.hasOwn(highWater, runId))
+          highWater[runId] = Math.min(highWater[runId]!, seq - 1);
       }
     }
     for (const span of spans) noteSpan(span);
 
     // Keep every lifecycle and floor in the scope in one database view.
-    const scoped = store.snapshotLifecycles?.(sub.view === "run" && sub.runId
-      ? { turnId: sub.runId } : sub.view === "session" ? { sessionId: sub.sessionId } : {});
-    const lifecycles = scoped ? [] : sub.view === "run" && sub.runId
-      ? [store.lifecycle(sub.runId)].filter((x): x is NonNullable<typeof x> => x !== null)
-      : store.lifecycles(sub.view === "session" ? sub.sessionId : undefined);
+    const scoped = store.snapshotLifecycles?.(
+      sub.view === "run" && sub.runId
+        ? { turnId: sub.runId }
+        : sub.view === "session"
+          ? { sessionId: sub.sessionId }
+          : {},
+    );
+    const lifecycles = scoped
+      ? []
+      : sub.view === "run" && sub.runId
+        ? [store.lifecycle(sub.runId)].filter((x): x is NonNullable<typeof x> => x !== null)
+        : store.lifecycles(sub.view === "session" ? sub.sessionId : undefined);
     if (scoped) Object.assign(highWater, scoped.highWaterSeq);
-    const consistent = scoped?.lifecycles ?? lifecycles.flatMap(record => {
-      const snapshot = store.lifecycleSnapshot?.(record.turnId);
-      // Legacy reads share no atomic pair: sequence first, then row. A
-      // concurrent write can make the row newer, never make its floor newer.
-      const seq = snapshot?.highWaterSeq ?? store.runHighWaterSeq(record.lifecycleId);
-      const lifecycle = snapshot?.lifecycle ?? store.lifecycle(record.turnId);
-      if (!lifecycle) return [];
-      highWater[lifecycle.lifecycleId] = seq;
-      return [lifecycle];
-    });
+    const consistent =
+      scoped?.lifecycles ??
+      lifecycles.flatMap((record) => {
+        const snapshot = store.lifecycleSnapshot?.(record.turnId);
+        // Legacy reads share no atomic pair: sequence first, then row. A
+        // concurrent write can make the row newer, never make its floor newer.
+        const seq = snapshot?.highWaterSeq ?? store.runHighWaterSeq(record.lifecycleId);
+        const lifecycle = snapshot?.lifecycle ?? store.lifecycle(record.turnId);
+        if (!lifecycle) return [];
+        highWater[lifecycle.lifecycleId] = seq;
+        return [lifecycle];
+      });
     const base: Omit<ServerActivitySnapshot, "spans" | "events"> = {
       lifecycles: consistent,
       type: "activity_snapshot",
@@ -356,10 +401,13 @@ export function createActivityStream(store: AwaitableActivityStore, log?: Logger
     // Chunk: first span/event batch in the base frame, then append frames
     // for the rest (the client's applySnapshot merges append frames).
     const wireSpans = spans.map(toWireSpan);
-    const frames: ServerActivitySnapshot[] = [{
-      ...base, spans: wireSpans.slice(0, SNAPSHOT_SPAN_CHUNK),
-      events: events.slice(0, SNAPSHOT_EVENT_CHUNK).map(toWireEvent),
-    }];
+    const frames: ServerActivitySnapshot[] = [
+      {
+        ...base,
+        spans: wireSpans.slice(0, SNAPSHOT_SPAN_CHUNK),
+        events: events.slice(0, SNAPSHOT_EVENT_CHUNK).map(toWireEvent),
+      },
+    ];
     for (let i = SNAPSHOT_SPAN_CHUNK; i < wireSpans.length; i += SNAPSHOT_SPAN_CHUNK) {
       frames.push({
         ...base,
@@ -376,19 +424,24 @@ export function createActivityStream(store: AwaitableActivityStore, log?: Logger
         append: true,
       });
     }
-    const sent = frames.map(frame => shrinkForReplication(frame));
+    const sent = frames.map((frame) => shrinkForReplication(frame));
     if (sent.every((frame, index) => frame === frames[index])) {
       for (const frame of sent) sendTo(ws, frame);
       return;
     }
     // Retain main's display shrinking for spans/events. Lifecycle repair is
     // private to this subscriber; the shared pump cursor never moves here.
-    const intact = new Set(sent.flatMap(frame => frame.lifecycles ?? []).map(record => JSON.stringify(record)));
-    const repairs = consistent.filter(record => !intact.has(JSON.stringify(record)))
-      .map(lifecycle => ({ lifecycle, seq: highWater[lifecycle.lifecycleId]! }));
-    for (const { lifecycle, seq } of repairs) highWater[lifecycle.lifecycleId] = Math.max(0, seq - 1);
+    const intact = new Set(
+      sent.flatMap((frame) => frame.lifecycles ?? []).map((record) => JSON.stringify(record)),
+    );
+    const repairs = consistent
+      .filter((record) => !intact.has(JSON.stringify(record)))
+      .map((lifecycle) => ({ lifecycle, seq: highWater[lifecycle.lifecycleId]! }));
+    for (const { lifecycle, seq } of repairs)
+      highWater[lifecycle.lifecycleId] = Math.max(0, seq - 1);
     for (const frame of sent) sendTo(ws, { ...frame, highWaterSeq: highWater });
-    for (const { lifecycle, seq } of repairs) sendTo(ws, { type: "activity_delta", runId: lifecycle.lifecycleId, seq, lifecycle });
+    for (const { lifecycle, seq } of repairs)
+      sendTo(ws, { type: "activity_delta", runId: lifecycle.lifecycleId, seq, lifecycle });
   }
 
   return {
@@ -452,11 +505,12 @@ export function createActivityStream(store: AwaitableActivityStore, log?: Logger
 
     watched() {
       const scopes = { index: false, runs: [] as string[], sessions: [] as string[] };
-      for (const entry of subscriptions.values()) for (const s of entry.subscriptions) {
-        if (s.view === "index") scopes.index = true;
-        else if (s.view === "run" && s.runId) scopes.runs.push(s.runId);
-        else if (s.view === "session" && s.sessionId) scopes.sessions.push(s.sessionId);
-      }
+      for (const entry of subscriptions.values())
+        for (const s of entry.subscriptions) {
+          if (s.view === "index") scopes.index = true;
+          else if (s.view === "run" && s.runId) scopes.runs.push(s.runId);
+          else if (s.view === "session" && s.sessionId) scopes.sessions.push(s.sessionId);
+        }
       return scopes;
     },
 

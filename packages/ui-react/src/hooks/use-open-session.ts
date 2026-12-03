@@ -16,6 +16,6 @@ export function useOpenSession(): (sessionId: string) => void {
       root.stores.ui.getState().setActiveView("chat");
       root.connection.send({ type: "session_resume", sessionId });
     },
-    [root]
+    [root],
   );
 }

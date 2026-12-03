@@ -421,7 +421,7 @@ both chat backends; none widens it.
   anything is sent.
 - **One robots.txt checker, owned by core.** A robots-authorized profile's
   targets are checked before the start request by core's checker
-  (`createApifySitePermission`, `packages/core/src/lib/apify/site-permission.ts:60-70`),
+  (`createApifySitePermission`, `packages/core/src/lib/apify/site-permission.ts:63-82`),
   built on the scrape package's `RobotsCache`, its identifying User-Agent and
   its `public-only` address policy, under the
   [scraping politeness](scraping-politeness.md) rules: a real `Disallow`
@@ -432,7 +432,7 @@ both chat backends; none widens it.
   share the checker the way the jobs and travel modules share the polite
   client. ui-server gets no scrape edge; it loads the checker through its
   optional core peer on the first such run (`coreSitePermission`,
-  `packages/ui-server/src/apify/site-permission.ts:34-42`), and a host without
+  `packages/ui-server/src/apify/site-permission.ts:39-56`), and a host without
   core refuses every robots-authorized run as `site_permission_unproven`.
 
 ## Owner presentation (#3163)

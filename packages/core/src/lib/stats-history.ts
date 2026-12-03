@@ -72,7 +72,15 @@ export interface StatsSnapshot {
 const COUNTS = ["documents", "tags", "links", "brokenLinks", "chunks", "embeddings"] as const;
 const BREAKDOWNS = ["byType", "byStatus", "byRelevance"] as const;
 const HEALTH = ["brokenLinkRate", "embeddingCoverage", "stale", "orphans", "untagged"] as const;
-const SIZE = ["corpusBytes", "corpusFiles", "dbBytes", "dbRows", "vectorsLive", "vectorsAllocated", "freeBytes"] as const;
+const SIZE = [
+  "corpusBytes",
+  "corpusFiles",
+  "dbBytes",
+  "dbRows",
+  "vectorsLive",
+  "vectorsAllocated",
+  "freeBytes",
+] as const;
 
 type Series = (number | null)[];
 
@@ -129,7 +137,10 @@ function isoWeek(date: string): string {
 }
 
 /** Reduce `BrainStats` to the snapshot kept for `now`'s day. */
-export function snapshotOf(stats: BrainStats, { now, version }: { now: Date; version: string }): StatsSnapshot {
+export function snapshotOf(
+  stats: BrainStats,
+  { now, version }: { now: Date; version: string },
+): StatsSnapshot {
   const { health, size } = stats;
   return {
     date: utcDay(now),
@@ -206,11 +217,14 @@ export function parseHistory(text: string): StoredSnapshot[] {
       typeof (value as { date?: unknown }).date !== "string" ||
       !isIsoDate((value as { date: string }).date)
     ) {
-      throw new Error(`${STATS_HISTORY_FILE} line ${i + 1} is not a snapshot (no YYYY-MM-DD date); fix or remove it by hand`);
+      throw new Error(
+        `${STATS_HISTORY_FILE} line ${i + 1} is not a snapshot (no YYYY-MM-DD date); fix or remove it by hand`,
+      );
     }
     const snapshot = value as StoredSnapshot;
     const seen = byDate.get(snapshot.date);
-    if (!seen || String(snapshot.at ?? "") >= String(seen.at ?? "")) byDate.set(snapshot.date, snapshot);
+    if (!seen || String(snapshot.at ?? "") >= String(seen.at ?? ""))
+      byDate.set(snapshot.date, snapshot);
   }
   return [...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 }
@@ -237,7 +251,9 @@ export function thin<T extends { date: string }>(snapshots: T[], today: string):
     const latest = latestOfWeek.get(week);
     if (latest === undefined || s.date > latest) latestOfWeek.set(week, s.date);
   }
-  return snapshots.filter((s) => dayMs(s.date) >= cutoff || latestOfWeek.get(isoWeek(s.date)) === s.date);
+  return snapshots.filter(
+    (s) => dayMs(s.date) >= cutoff || latestOfWeek.get(isoWeek(s.date)) === s.date,
+  );
 }
 
 export interface RecordResult {
@@ -257,9 +273,10 @@ export interface RecordResult {
 export function recordSnapshot(root: string, snapshot: StatsSnapshot): RecordResult {
   const existing = readHistory(root);
   const replaced = existing.some((s) => s.date === snapshot.date);
-  const merged = [...existing.filter((s) => s.date !== snapshot.date), snapshot as StoredSnapshot].sort((a, b) =>
-    a.date < b.date ? -1 : a.date > b.date ? 1 : 0
-  );
+  const merged = [
+    ...existing.filter((s) => s.date !== snapshot.date),
+    snapshot as StoredSnapshot,
+  ].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   const kept = thin(merged, snapshot.date);
   writeFileSafely(historyPath(root), kept.map((s) => JSON.stringify(s)).join("\n") + "\n");
   return { date: snapshot.date, replaced, kept: kept.length, thinned: merged.length - kept.length };
@@ -271,7 +288,9 @@ function num(value: unknown): number | null {
 }
 
 function record(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
 }
 
 /** Keys by code unit, never `localeCompare`: the runtime's locale is not pinned. */
@@ -305,10 +324,10 @@ export function historySeries(snapshots: StoredSnapshot[], since?: string): Stat
   for (const field of COUNTS) history[field] = column((s) => s[field]);
   for (const field of BREAKDOWNS) history[field] = breakdown(field);
   history.health = Object.fromEntries(
-    HEALTH.map((field) => [field, column((s) => record(s.health)?.[field])])
+    HEALTH.map((field) => [field, column((s) => record(s.health)?.[field])]),
   ) as StatsHistory["health"];
   history.size = Object.fromEntries(
-    SIZE.map((field) => [field, column((s) => record(s.size)?.[field])])
+    SIZE.map((field) => [field, column((s) => record(s.size)?.[field])]),
   ) as StatsHistory["size"];
   return history;
 }

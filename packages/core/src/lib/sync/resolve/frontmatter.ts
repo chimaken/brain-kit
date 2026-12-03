@@ -16,7 +16,8 @@ import { editFrontmatter, type FrontmatterValue } from "../../frontmatter-edit.j
 import { frontmatterLength } from "../../document-parts.js";
 import type { Doc } from "./markdown.js";
 
-const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
+const ISO_DATE =
+  /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
 
 /**
  * A frontmatter date as a point in time: a YAML date, or a string holding an
@@ -30,7 +31,11 @@ export function dateValue(value: unknown): number | null {
   if (!match) return null;
   const [, y, m, d] = match;
   const day = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)));
-  if (day.getUTCFullYear() !== Number(y) || day.getUTCMonth() !== Number(m) - 1 || day.getUTCDate() !== Number(d)) {
+  if (
+    day.getUTCFullYear() !== Number(y) ||
+    day.getUTCMonth() !== Number(m) - 1 ||
+    day.getUTCDate() !== Number(d)
+  ) {
     return null;
   }
   const time = Date.parse(value.trim().replace(" ", "T"));
@@ -47,9 +52,11 @@ function canonical(value: unknown): string {
   const walk = (v: unknown): unknown => {
     if (v instanceof Date) return { $date: v.toISOString().replace("T00:00:00.000Z", "") };
     if (typeof v === "number" && !Number.isFinite(v)) return { $number: String(v) };
-    if (typeof v === "string" && dateValue(v) !== null && /^\d{4}-\d{2}-\d{2}$/.test(v.trim())) return { $date: v.trim() };
+    if (typeof v === "string" && dateValue(v) !== null && /^\d{4}-\d{2}-\d{2}$/.test(v.trim()))
+      return { $date: v.trim() };
     if (Array.isArray(v)) return v.map(walk);
-    if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+    if (v && typeof v === "object")
+      return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
     return v;
   };
   return value === undefined ? "\u0000absent" : JSON.stringify(walk(value));
@@ -82,11 +89,14 @@ const ABSENT = Symbol("absent");
  */
 export function mergeFrontmatter(base: Doc, ours: Doc, theirs: Doc, notes: string[]): string {
   // The block as a whole first: one side left it alone, so the other's bytes stand.
-  if (ours.frontmatter === theirs.frontmatter || theirs.frontmatter === base.frontmatter) return ours.frontmatter;
+  if (ours.frontmatter === theirs.frontmatter || theirs.frontmatter === base.frontmatter)
+    return ours.frontmatter;
   if (ours.frontmatter === base.frontmatter) return theirs.frontmatter;
 
   const has = (doc: Doc, key: string) => Object.prototype.hasOwnProperty.call(doc.data, key);
-  const keys = [...new Set([...Object.keys(ours.data), ...Object.keys(theirs.data), ...Object.keys(base.data)])];
+  const keys = [
+    ...new Set([...Object.keys(ours.data), ...Object.keys(theirs.data), ...Object.keys(base.data)]),
+  ];
   const merged = new Map<string, unknown>();
   for (const key of keys) {
     const b = has(base, key) ? base.data[key] : undefined;
@@ -97,7 +107,9 @@ export function mergeFrontmatter(base: Doc, ours: Doc, theirs: Doc, notes: strin
     else if (same(o, b)) value = t;
     else if (o === undefined || t === undefined) {
       value = o !== undefined ? o : t;
-      notes.push(`frontmatter \`${key}\`: removed on ${o === undefined ? "our" : "their"} side and changed on the other; kept the changed value`);
+      notes.push(
+        `frontmatter \`${key}\`: removed on ${o === undefined ? "our" : "their"} side and changed on the other; kept the changed value`,
+      );
     } else value = bothChanged(key, o, t, notes);
     merged.set(key, value === undefined ? ABSENT : value);
   }
@@ -141,7 +153,9 @@ function bothChanged(key: string, o: unknown, t: unknown, notes: string[]): unkn
       return o;
     }
     const takeTheirs = later ? tt > ot : tt < ot;
-    notes.push(`frontmatter \`${key}\`: both sides changed it; kept the ${later ? "later" : "earlier"} (${takeTheirs ? "theirs" : "ours"})`);
+    notes.push(
+      `frontmatter \`${key}\`: both sides changed it; kept the ${later ? "later" : "earlier"} (${takeTheirs ? "theirs" : "ours"})`,
+    );
     return takeTheirs ? t : o;
   }
   if (key === "tags") {

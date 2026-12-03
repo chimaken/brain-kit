@@ -28,8 +28,8 @@ alone does not excuse changing the documented results or error behavior.
 ## Why SQL cannot remain the supported interface
 
 Two packages currently own graph SQL. UI-server opens a short-lived read-only
-connection (`openBrainDb`, `packages/ui-server/src/db/brain-db.ts:75-97`), interprets graph availability ([pre-migration `getGraphMeta`](https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/graph/reader.ts#L437-L471)) and walks raw links for
-interactive neighborhoods ([pre-migration `getNeighborhood`](https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/graph/reader.ts#L525-L540)). Core has its own cluster query (`getClusterGraph`, `packages/core/src/lib/graph/queries.ts:142-159`).
+connection (`openBrainDb`, `packages/ui-server/src/db/brain-db.ts:73-92`), interprets graph availability ([pre-migration `getGraphMeta`](https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/graph/reader.ts#L437-L471)) and walks raw links for
+interactive neighborhoods ([pre-migration `getNeighborhood`](https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/graph/reader.ts#L525-L540)). Core has its own cluster query (`getClusterGraph`, `packages/core/src/lib/graph/queries.ts:143-160`).
 Their defaults and responses differ. A wrapper around one existing helper is
 not automatically a behavior-preserving replacement for the other.
 
@@ -118,7 +118,7 @@ neither justified a service or configurable query-provider seam.
 
 > **2026-10-05 — Implementation context (#697).** UI-server now declares the
 > optional peer and resolves the entry lazily, once per app
-> (`createCoreQueryAccess`, `packages/ui-server/src/core-queries.ts:193-228`). The
+> (`createCoreQueryAccess`, `packages/ui-server/src/core-queries.ts:210-249`). The
 > source-backed range is `>=0.40.0 <1.0.0`: the published 0.40.0 manifest is the
 > first to export `./queries`, its declarations name all nine operations and its
 > query source matches the source the server was migrated against; 0.39.0 has no
@@ -148,7 +148,7 @@ options and later context-root mutation. Each operation retains its own
 core-owned read snapshot/native lifetime. There is no persistent handle,
 transaction spanning callbacks, consumer-supplied provider, SQL callback or
 prepare/execute escape. Keep awaited sync/async callback execution and existing
-failed-check reporting (`const found = await check`, `packages/core/src/lib/auditor.ts:1123-1137`).
+failed-check reporting (`const found = await check`, `packages/core/src/lib/auditor.ts:1179-1193`).
 Typed failure remains distinct from an empty valid result or successful check.
 The current raw context stays in source until #699 migrates every callback,
 fixture and author guide together; the ruling approves removal in that change,
@@ -168,10 +168,10 @@ config/root and the separate jobs operational database retain their ownership.
 > `queries: ContentIndexQueries` instead of `db`
 > (`HygieneContext`, `packages/core/src/lib/module-types.ts:14-20`).
 > Core binds the resolved root once per audit and freezes the object
-> (`bindContentIndexQueries`, `packages/core/src/queries/bound.ts:37-61`).
+> (`bindContentIndexQueries`, `packages/core/src/queries/bound.ts:56-83`).
 > Jobs filters the complete `findIndexDocuments` set with the former predicate
 > and throws on a failed read
-> (`checkOpportunityStages`, `packages/module-jobs/src/pipeline.ts:152-191`).
+> (`checkOpportunityStages`, `packages/module-jobs/src/pipeline.ts:166-210`).
 > `tests/module-hygiene-queries.test.ts` runs both through the real loader
 > against CLI-produced indexes. The direct-SQL promise still binds until #701.
 

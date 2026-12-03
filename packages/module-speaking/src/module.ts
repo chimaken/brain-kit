@@ -22,7 +22,7 @@ export const configSchema = z
             /** Path to a traveler-requirements doc (relative to the brain root). */
             requirementsDoc: z.string().optional(),
           })
-          .strict()
+          .strict(),
       )
       .default([]),
   })
@@ -36,7 +36,9 @@ const speakingModule: ModuleManifest<SpeakingConfig> = defineModule({
   configSchema,
   setup: (config) => {
     if (config.travelParty.length) {
-      console.warn("Speaking travelParty has moved: install and enable @schlessera/brain-module-travel, then run `brain travel migrate`. Existing values are retained here until migrated.");
+      console.warn(
+        "Speaking travelParty has moved: install and enable @schlessera/brain-module-travel, then run `brain travel migrate`. Existing values are retained here until migrated.",
+      );
     }
     return {
       taxonomy: {
@@ -59,7 +61,9 @@ const speakingModule: ModuleManifest<SpeakingConfig> = defineModule({
         },
       },
       skills: "./skills",
-      instructions: { text: "## Speaking workflow\n\nKeep talk ideas and preparation under talks/, and conference research and submissions under conferences/. Track status and submission outcomes in the existing documents. Link conference journeys to the travel module's documents; speaking owns talks and conferences, while travel owns journeys." },
+      instructions: {
+        text: "## Speaking workflow\n\nKeep talk ideas and preparation under talks/, and conference research and submissions under conferences/. Track status and submission outcomes in the existing documents. Link conference journeys to the travel module's documents; speaking owns talks and conferences, while travel owns journeys.",
+      },
       indexRules: { dirAnchors: ["status.md", "itinerary.md", "outline.md"] },
       exclude: { segments: ["alt-decks", "versions", "deck"] },
     };

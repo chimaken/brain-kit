@@ -84,9 +84,9 @@ A pack also declares whether its static step needs a browser. Mermaid does,
 because it needs a DOM. The diagrams module does not, because it builds a
 string. The first-party Mermaid support uses the same seam. Its former markdown,
 file-preview and sharing special cases now dispatch through the built-in pack
-(`mermaidContentPack`, `packages/ui-react/src/content-renderers/mermaid.tsx:10-22`).
+(`mermaidContentPack`, `packages/ui-react/src/content-renderers/mermaid.tsx:12-31`).
 The browser preflight runs each bundled browser-only static entry before
-sharing (`export async function preRenderBrowserFences`, `packages/ui-react/src/lib/content-renderer-share.ts:10-39`).
+sharing (`export async function preRenderBrowserFences`, `packages/ui-react/src/lib/content-renderer-share.ts:10-56`).
 
 A seam needs a second implementation plausible within a year. This one has
 four: Mermaid, diagrams, the geo and travel map views

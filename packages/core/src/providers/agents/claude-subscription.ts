@@ -39,7 +39,7 @@ export class ClaudeSubscriptionError extends Error {
   constructor(reason: string) {
     super(
       `Claude subscription authentication required: ${reason}. ` +
-        "Set CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`); the Claude runner never bills an API key."
+        "Set CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`); the Claude runner never bills an API key.",
     );
     this.name = "ClaudeSubscriptionError";
   }

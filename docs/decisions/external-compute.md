@@ -19,13 +19,13 @@ qualification. Readiness and progress live in the issues.
 Brain-kit source was read at `a62db8f27a22fd2df744308e9b1ee12bc50f3da2`.
 
 - Every core seam resolves a built-in name against a static registry or uses a
-  passed-in value as-is (`resolveEmbeddingProvider`, `packages/core/src/lib/registry.ts:98-107`).
-  Agent runners use the same mechanism (`AGENT_RUNNERS`, `packages/core/src/lib/registry.ts:76-81`).
+  passed-in value as-is (`resolveEmbeddingProvider`, `packages/core/src/lib/registry.ts:123-138`).
+  Agent runners use the same mechanism (`AGENT_RUNNERS`, `packages/core/src/lib/registry.ts:101-106`).
 - An `AgentRunner` is a one-shot coding-agent CLI run in a local checkout
-  (`export interface AgentRunner`, `packages/core/src/lib/seams.ts:46-61`).
+  (`export interface AgentRunner`, `packages/core/src/lib/seams.ts:49-64`).
   Agent backends drive a chat session over the wire protocol and are wired by
   the host, not by brain config (`export interface BackendRegistryOptions`,
-  `packages/ui-server/src/agent/backend.ts:43-57`).
+  `packages/ui-server/src/agent/backend.ts:47-61`).
 - Governance already owns budgets, egress, outward actions, taint and
   path-to-recipient restrictions (`export const GovernancePolicySchema`,
   `packages/common/src/governance-policy.ts:101-130`). Turn budgets refuse

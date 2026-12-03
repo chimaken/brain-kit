@@ -103,13 +103,13 @@ export function openDatabase(path: string, options: { create?: boolean } = {}): 
 function initSchema(db: Database): void {
   db.exec(SCHEMA_SQL);
 
-  const row = db.query("SELECT value FROM jobs_metadata WHERE key = 'schema_version'").get() as
-    | { value: string }
-    | null;
+  const row = db.query("SELECT value FROM jobs_metadata WHERE key = 'schema_version'").get() as {
+    value: string;
+  } | null;
 
   if (!row) {
     db.query("INSERT INTO jobs_metadata (key, value) VALUES ('schema_version', ?)").run(
-      String(SCHEMA_VERSION)
+      String(SCHEMA_VERSION),
     );
   } else {
     const version = Number(row.value);
@@ -146,7 +146,7 @@ function initSchema(db: Database): void {
 export function getLastCursor(db: Database, source: string): string | null {
   const row = db
     .query(
-      "SELECT cursor FROM scrape_runs WHERE source = ? AND status = 'completed' ORDER BY started_at DESC LIMIT 1"
+      "SELECT cursor FROM scrape_runs WHERE source = ? AND status = 'completed' ORDER BY started_at DESC LIMIT 1",
     )
     .get(source) as { cursor: string } | null;
   return row?.cursor ?? null;
@@ -156,7 +156,13 @@ export function logScrapeRun(
   db: Database,
   source: string,
   status: "running" | "completed" | "failed",
-  stats?: { jobs_found?: number; jobs_new?: number; jobs_updated?: number; error?: string; cursor?: string }
+  stats?: {
+    jobs_found?: number;
+    jobs_new?: number;
+    jobs_updated?: number;
+    error?: string;
+    cursor?: string;
+  },
 ): number {
   if (status === "running") {
     const result = db
@@ -167,12 +173,14 @@ export function logScrapeRun(
 
   // Update existing run
   const lastRun = db
-    .query("SELECT id FROM scrape_runs WHERE source = ? AND status = 'running' ORDER BY started_at DESC LIMIT 1")
+    .query(
+      "SELECT id FROM scrape_runs WHERE source = ? AND status = 'running' ORDER BY started_at DESC LIMIT 1",
+    )
     .get(source) as { id: number } | null;
 
   if (lastRun) {
     db.query(
-      `UPDATE scrape_runs SET status = ?, finished_at = ?, jobs_found = ?, jobs_new = ?, jobs_updated = ?, error = ?, cursor = ? WHERE id = ?`
+      `UPDATE scrape_runs SET status = ?, finished_at = ?, jobs_found = ?, jobs_new = ?, jobs_updated = ?, error = ?, cursor = ? WHERE id = ?`,
     ).run(
       status,
       new Date().toISOString(),
@@ -181,7 +189,7 @@ export function logScrapeRun(
       stats?.jobs_updated ?? 0,
       stats?.error ?? null,
       stats?.cursor ?? null,
-      lastRun.id
+      lastRun.id,
     );
     return lastRun.id;
   }

@@ -25,7 +25,9 @@ export const acceptMtimeCommand: CoreCommand = {
       }
 
       emit(cli.json, { accepted: changed, path: relPath ?? "(all)" }, () => {
-        console.log(`Accepted current mtime for ${changed} document(s)${relPath ? ` (${relPath})` : ""}.`);
+        console.log(
+          `Accepted current mtime for ${changed} document(s)${relPath ? ` (${relPath})` : ""}.`,
+        );
       });
     } finally {
       db.close();

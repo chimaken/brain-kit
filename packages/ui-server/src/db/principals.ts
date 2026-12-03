@@ -10,11 +10,7 @@ const MAX_LABEL_LENGTH = 64;
 const CONTROL_CHARACTER = /[\u0000-\u001f\u007f-\u009f]/u;
 
 export type PrincipalKind = "owner" | "agent" | "ambient" | "system";
-export type PrincipalAuthMethod =
-  | "password"
-  | "passkey"
-  | "delegated"
-  | "ambient";
+export type PrincipalAuthMethod = "password" | "passkey" | "delegated" | "ambient";
 
 export type AmbientPrincipalSource = "none" | "proxy" | "tailscale";
 
@@ -121,10 +117,7 @@ function generatePrincipalId(): string {
   return randomBytes(16).toString("base64url");
 }
 
-export function ambientPrincipalId(
-  source: AmbientPrincipalSource,
-  identity: string
-): string {
+export function ambientPrincipalId(source: AmbientPrincipalSource, identity: string): string {
   return createHash("sha256")
     .update("brain-ui:ambient-principal:v1\0")
     .update(source)
@@ -144,9 +137,7 @@ function systemPrincipalId(identity: string): string {
     .toString("base64url");
 }
 
-function kindFromAuthMethod(
-  authMethod: CreatePrincipalInput["authMethod"]
-): "owner" | "agent" {
+function kindFromAuthMethod(authMethod: CreatePrincipalInput["authMethod"]): "owner" | "agent" {
   switch (authMethod) {
     case "password":
     case "passkey":
@@ -161,55 +152,51 @@ function kindFromAuthMethod(
 export function createPrincipal(db: Database, input: CreatePrincipalInput): Principal {
   validateLabel(input.label);
 
-  return db.transaction(() => {
-    const now = Date.now();
-    const expiresAt = expiryFromTtl(now, input.ttlSeconds);
-    if (input.authMethod === "delegated") {
-      // Request authentication may precede an awaited body read. Re-check the
-      // creator only after taking the write lock, in the transaction that
-      // inserts the delegated row, so revocation cannot race this authority.
-      const creator = input.createdBy
-        ? resolvePrincipal(db, input.createdBy)
-        : null;
-      if (
-        !creator ||
-        creator.kind !== "owner" ||
-        !isUsablePrincipal(creator, now)
-      ) {
-        throw new PrincipalCreatorNotUsableError(input.createdBy);
+  return db
+    .transaction(() => {
+      const now = Date.now();
+      const expiresAt = expiryFromTtl(now, input.ttlSeconds);
+      if (input.authMethod === "delegated") {
+        // Request authentication may precede an awaited body read. Re-check the
+        // creator only after taking the write lock, in the transaction that
+        // inserts the delegated row, so revocation cannot race this authority.
+        const creator = input.createdBy ? resolvePrincipal(db, input.createdBy) : null;
+        if (!creator || creator.kind !== "owner" || !isUsablePrincipal(creator, now)) {
+          throw new PrincipalCreatorNotUsableError(input.createdBy);
+        }
       }
-    }
-    if (
-      input.credentialId !== undefined &&
-      !db.query("SELECT 1 FROM passkey_credentials WHERE id = ?").get(input.credentialId)
-    ) {
-      throw new PrincipalCredentialNotFoundError(input.credentialId);
-    }
-    if (countLivePrincipals(db, now) >= MAX_LIVE_PRINCIPALS) {
-      throw new PrincipalLimitError();
-    }
+      if (
+        input.credentialId !== undefined &&
+        !db.query("SELECT 1 FROM passkey_credentials WHERE id = ?").get(input.credentialId)
+      ) {
+        throw new PrincipalCredentialNotFoundError(input.credentialId);
+      }
+      if (countLivePrincipals(db, now) >= MAX_LIVE_PRINCIPALS) {
+        throw new PrincipalLimitError();
+      }
 
-    let id = generatePrincipalId();
-    const idExists = db.query("SELECT 1 FROM principals WHERE id = ?");
-    while (idExists.get(id)) id = generatePrincipalId();
+      let id = generatePrincipalId();
+      const idExists = db.query("SELECT 1 FROM principals WHERE id = ?");
+      while (idExists.get(id)) id = generatePrincipalId();
 
-    db.query(
-      `INSERT INTO principals
+      db.query(
+        `INSERT INTO principals
          (id, kind, auth_method, label, credential_id, created_by, created_at, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
-      id,
-      kindFromAuthMethod(input.authMethod),
-      input.authMethod,
-      input.label,
-      input.credentialId ?? null,
-      input.createdBy ?? null,
-      now,
-      expiresAt
-    );
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        id,
+        kindFromAuthMethod(input.authMethod),
+        input.authMethod,
+        input.label,
+        input.credentialId ?? null,
+        input.createdBy ?? null,
+        now,
+        expiresAt,
+      );
 
-    return resolvePrincipal(db, id)!;
-  }).immediate();
+      return resolvePrincipal(db, id)!;
+    })
+    .immediate();
 }
 
 /**
@@ -222,61 +209,65 @@ export function resolveAmbientPrincipal(
   db: Database,
   source: AmbientPrincipalSource,
   identity: string,
-  label: string
+  label: string,
 ): Principal {
   validateLabel(label);
   const id = ambientPrincipalId(source, identity);
   const existing = resolvePrincipal(db, id);
   if (existing) return resolveStoredIdentity(db, existing, label, "ambient");
 
-  return db.transaction(() => {
-    let principal = resolvePrincipal(db, id);
-    if (!principal) {
-      const now = Date.now();
-      db.query(
-        `INSERT INTO principals
+  return db
+    .transaction(() => {
+      let principal = resolvePrincipal(db, id);
+      if (!principal) {
+        const now = Date.now();
+        db.query(
+          `INSERT INTO principals
            (id, kind, auth_method, label, credential_id, created_by,
             created_at, expires_at, last_seen_at)
-         VALUES (?, 'ambient', 'ambient', ?, NULL, NULL, ?, ?, ?)`
-      ).run(id, label, now, Number.MAX_SAFE_INTEGER, now);
-      principal = resolvePrincipal(db, id)!;
-    }
+         VALUES (?, 'ambient', 'ambient', ?, NULL, NULL, ?, ?, ?)`,
+        ).run(id, label, now, Number.MAX_SAFE_INTEGER, now);
+        principal = resolvePrincipal(db, id)!;
+      }
 
-    return resolveStoredIdentity(db, principal, label, "ambient");
-  }).immediate();
+      return resolveStoredIdentity(db, principal, label, "ambient");
+    })
+    .immediate();
 }
 
 /** Resolve the durable attribution row for a non-cookie system identity. */
 export function resolveSystemPrincipal(
   db: Database,
-  input: ResolveSystemPrincipalInput
+  input: ResolveSystemPrincipalInput,
 ): Principal {
   validateLabel(input.label);
   const id = systemPrincipalId(input.identity);
   const existing = resolvePrincipal(db, id);
   if (existing) return resolveStoredIdentity(db, existing, input.label, "system");
 
-  return db.transaction(() => {
-    let principal = resolvePrincipal(db, id);
-    if (!principal) {
-      const now = Date.now();
-      db.query(
-        `INSERT INTO principals
+  return db
+    .transaction(() => {
+      let principal = resolvePrincipal(db, id);
+      if (!principal) {
+        const now = Date.now();
+        db.query(
+          `INSERT INTO principals
            (id, kind, auth_method, label, credential_id, created_by,
             created_at, expires_at)
-         VALUES (?, 'system', 'ambient', ?, NULL, NULL, ?, ?)`
-      ).run(id, input.label, now, Number.MAX_SAFE_INTEGER);
-      principal = resolvePrincipal(db, id)!;
-    }
-    return resolveStoredIdentity(db, principal, input.label, "system");
-  }).immediate();
+         VALUES (?, 'system', 'ambient', ?, NULL, NULL, ?, ?)`,
+        ).run(id, input.label, now, Number.MAX_SAFE_INTEGER);
+        principal = resolvePrincipal(db, id)!;
+      }
+      return resolveStoredIdentity(db, principal, input.label, "system");
+    })
+    .immediate();
 }
 
 function resolveStoredIdentity(
   db: Database,
   principal: Principal,
   label: string,
-  kind: "ambient" | "system"
+  kind: "ambient" | "system",
 ): Principal {
   if (
     principal.kind !== kind ||
@@ -286,10 +277,7 @@ function resolveStoredIdentity(
     throw new Error(`Corrupt ${kind} principal ${principal.id}`);
   }
   if (principal.label !== label) {
-    db.query("UPDATE principals SET label = ? WHERE id = ?").run(
-      label,
-      principal.id
-    );
+    db.query("UPDATE principals SET label = ? WHERE id = ?").run(label, principal.id);
     principal = { ...principal, label };
   }
   if (kind === "ambient") {
@@ -321,7 +309,7 @@ export function listLivePrincipals(db: Database, now: number): Principal[] {
         `SELECT ${PRINCIPAL_COLUMNS} FROM principals
          WHERE kind IN ('owner', 'agent')
            AND revoked_at IS NULL AND expires_at > ?
-         ORDER BY created_at DESC, id ASC`
+         ORDER BY created_at DESC, id ASC`,
       )
       .all(now) as PrincipalDbRow[]
   ).map(rowToPrincipal);
@@ -352,7 +340,7 @@ export function isUsablePrincipal(row: Principal, now: number): boolean {
 
 /** Whether this principal kind may be carried by an authenticated cookie. */
 export function isCookieBearingPrincipal(
-  principal: Principal
+  principal: Principal,
 ): principal is Principal & { kind: "owner" | "agent" } {
   return principal.kind === "owner" || principal.kind === "agent";
 }
@@ -361,7 +349,7 @@ function assertPrincipalTimestamp(
   row: Principal,
   column: string,
   value: number | null,
-  nullable: boolean
+  nullable: boolean,
 ): void {
   if ((nullable && value === null) || Number.isSafeInteger(value)) return;
   throw new Error(`Corrupt principal ${row.id}: ${column} must be an integer`);
@@ -375,7 +363,7 @@ export function isLastSeenStale(lastSeenAt: number | null, now: number): boolean
 export function touchLastSeen(db: Database, id: string, now: number): void {
   db.query(
     `UPDATE principals SET last_seen_at = ?
-     WHERE id = ? AND (last_seen_at IS NULL OR last_seen_at < ?)`
+     WHERE id = ? AND (last_seen_at IS NULL OR last_seen_at < ?)`,
   ).run(now, id, now - LAST_SEEN_WRITE_INTERVAL_MS);
 }
 
@@ -385,9 +373,9 @@ export function revokePrincipal(db: Database, id: string, now: number): string[]
       .query(
         `UPDATE principals SET revoked_at = ?
          WHERE id = ? AND kind IN ('owner', 'agent')
-           AND revoked_at IS NULL RETURNING id`
+           AND revoked_at IS NULL RETURNING id`,
       )
-      .all(now, id) as Array<{ id: string }>
+      .all(now, id) as Array<{ id: string }>,
   );
 }
 
@@ -397,24 +385,20 @@ export function revokeAllPrincipals(db: Database, now: number): string[] {
       .query(
         `UPDATE principals SET revoked_at = ?
          WHERE kind IN ('owner', 'agent')
-           AND revoked_at IS NULL RETURNING id`
+           AND revoked_at IS NULL RETURNING id`,
       )
-      .all(now) as Array<{ id: string }>
+      .all(now) as Array<{ id: string }>,
   );
 }
 
-export function revokeByCredential(
-  db: Database,
-  credentialId: string,
-  now: number
-): string[] {
+export function revokeByCredential(db: Database, credentialId: string, now: number): string[] {
   return idsFromRows(
     db
       .query(
         `UPDATE principals SET revoked_at = ?
-         WHERE credential_id = ? AND revoked_at IS NULL RETURNING id`
+         WHERE credential_id = ? AND revoked_at IS NULL RETURNING id`,
       )
-      .all(now, credentialId) as Array<{ id: string }>
+      .all(now, credentialId) as Array<{ id: string }>,
   );
 }
 
@@ -432,7 +416,7 @@ export function prunePrincipals(db: Database, now: number): void {
         OR (kind <> 'ambient' AND (
           (revoked_at IS NOT NULL AND revoked_at < ?)
           OR expires_at < ?
-        ))`
+        ))`,
   ).run(cutoff, cutoff, cutoff);
 }
 
@@ -441,7 +425,7 @@ export function countLivePrincipals(db: Database, now: number): number {
     .query(
       `SELECT COUNT(*) AS count FROM principals
        WHERE kind IN ('owner', 'agent')
-         AND revoked_at IS NULL AND expires_at > ?`
+         AND revoked_at IS NULL AND expires_at > ?`,
     )
     .get(now) as { count: number };
   return row.count;

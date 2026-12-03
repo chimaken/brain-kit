@@ -3,9 +3,19 @@ import { DialogueJournal } from "./dialogue.js";
 import type { DialogueOwner } from "./dialogue-storage.js";
 import { type AskUserFormLimits } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { resolveAskUserFormLimits } from "@schlessera/brain-ui-sdk/internal/client";
-import { CHAT_DELETION_CAPABILITY, FOLLOW_UP_QUEUE_CAPABILITY, NETWORK_GRANTS_CAPABILITY, type ServerMessage, type ServerSessionQueue } from "@schlessera/brain-ui-sdk/protocol";
+import {
+  CHAT_DELETION_CAPABILITY,
+  FOLLOW_UP_QUEUE_CAPABILITY,
+  NETWORK_GRANTS_CAPABILITY,
+  type ServerMessage,
+  type ServerSessionQueue,
+} from "@schlessera/brain-ui-sdk/protocol";
 import { listActiveNetworkGrants, resolveSessionOwner } from "../governance/network-grants.js";
-import { safetyProjectionWithOverlay, sessionHistoryGeneration, unresolvedTaintClasses } from "../governance/safety-store.js";
+import {
+  safetyProjectionWithOverlay,
+  sessionHistoryGeneration,
+  unresolvedTaintClasses,
+} from "../governance/safety-store.js";
 import { sameAccount } from "../middleware/account-partition.js";
 import { assertLive, ChatRetiredError, type RetiredChatIdentities } from "./chat-lifecycle.js";
 import type { SessionHistoryMessage } from "@schlessera/brain-ui-sdk/protocol";
@@ -47,9 +57,12 @@ export interface ActivityRuntime {
   /** Push bindings invalidated through the same principal-revocation boundary. */
   pushSender?: Pick<AwaitablePushSender, "unbindPrincipal">;
   /** Read seam for the agent-facing query tool (bridge.queryActivity). */
-  query?: (query: import("@schlessera/brain-ui-sdk/server").ActivityQuery) => Record<string, unknown>;
+  query?: (
+    query: import("@schlessera/brain-ui-sdk/server").ActivityQuery,
+  ) => Record<string, unknown>;
   /** Where each turn's runtime report and auth failures are kept for /api/status. */
-  runtime?: Pick<RuntimeStatus, "observe" | "authFailure"> & Partial<Pick<RuntimeStatus, "subscriptionProven" | "recordWorkerHost">>;
+  runtime?: Pick<RuntimeStatus, "observe" | "authFailure"> &
+    Partial<Pick<RuntimeStatus, "subscriptionProven" | "recordWorkerHost">>;
   /** The governance-event writer (#1651) the turn recorders emit through. A returned promise is its commit (#2850). */
   governance?: (input: GovernanceEventInput) => unknown;
   /** The server database each turn's roadblocks are classified against and its taint read from (#1671); absent records none. */
@@ -318,7 +331,10 @@ export class WsHost {
   /** @internal The host GitHub tools (#3797). */
   readonly githubTools?: import("../github/host.js").GithubToolsHost;
   /** @internal The open worker generation of each running turn. */
-  readonly referenceWorktreeGenerations: Map<string, import("../brain/reference-worktrees.js").ReferenceWorktreeGeneration> = new Map();
+  readonly referenceWorktreeGenerations: Map<
+    string,
+    import("../brain/reference-worktrees.js").ReferenceWorktreeGeneration
+  > = new Map();
   readonly maintenance?: import("@schlessera/brain-ui-sdk/internal").MaintenanceHost;
   /** @internal Host-owned confirmed preferences; no replaceable policy authority. */
   readonly sessionProfiles?: import("./session-profiles.js").SessionProfiles;
@@ -386,21 +402,11 @@ export class WsHost {
    * @internal Host wiring (#1053).
    */
   readonly log: ReturnType<Observability["logger"]>;
-  private readonly framesDropped: ReturnType<
-    ReturnType<Observability["meter"]>["createCounter"]
-  >;
-  private readonly turnsStarted: ReturnType<
-    ReturnType<Observability["meter"]>["createCounter"]
-  >;
-  private readonly turnsCompleted: ReturnType<
-    ReturnType<Observability["meter"]>["createCounter"]
-  >;
-  private readonly turnsFailed: ReturnType<
-    ReturnType<Observability["meter"]>["createCounter"]
-  >;
-  private readonly wsErrors: ReturnType<
-    ReturnType<Observability["meter"]>["createCounter"]
-  >;
+  private readonly framesDropped: ReturnType<ReturnType<Observability["meter"]>["createCounter"]>;
+  private readonly turnsStarted: ReturnType<ReturnType<Observability["meter"]>["createCounter"]>;
+  private readonly turnsCompleted: ReturnType<ReturnType<Observability["meter"]>["createCounter"]>;
+  private readonly turnsFailed: ReturnType<ReturnType<Observability["meter"]>["createCounter"]>;
+  private readonly wsErrors: ReturnType<ReturnType<Observability["meter"]>["createCounter"]>;
   private readonly connectionsRefused: ReturnType<
     ReturnType<Observability["meter"]>["createCounter"]
   >;
@@ -411,7 +417,11 @@ export class WsHost {
   readonly safetyHistory?: import("../governance/safety-history.js").SafetyHistory;
   /** @internal Browser-only individual verdict service. */
   readonly ownerSafetyReviews?: import("../governance/owner-safety-reviews.js").OwnerSafetyReviews;
-  private readonly historyReads = new Set<{ sessionId: string; changed: boolean; resultTurnId?: string }>();
+  private readonly historyReads = new Set<{
+    sessionId: string;
+    changed: boolean;
+    resultTurnId?: string;
+  }>();
   private readonly trackedGrantSessions = new Set<string>();
   private readonly lastGrantSnapshots = new Map<string, string>();
   private readonly releaseSafetyGrantsListener?: () => void;
@@ -433,7 +443,9 @@ export class WsHost {
     this.governedTurns = options.governedTurns;
     this.extractionJudge = options.extractionJudge;
     this.referenceWorktrees = options.referenceWorktrees;
-    this.referenceWorktreeAccess = Boolean(options.referenceWorktrees && options.referenceWorktreeAccess);
+    this.referenceWorktreeAccess = Boolean(
+      options.referenceWorktrees && options.referenceWorktreeAccess,
+    );
     if (this.referenceWorktreeAccess) this.referenceTools = options.referenceTools;
     this.computeTools = options.computeTools;
     this.apify = options.apify;
@@ -480,45 +492,107 @@ export class WsHost {
         this.sendToCapable(FOLLOW_UP_QUEUE_CAPABILITY, this.followUpQueueFrame(sessionId, change));
       },
     });
-    this.wsRate =
-      options.wsRate && options.wsRate.ratePerSecond > 0 ? options.wsRate : null;
+    this.wsRate = options.wsRate && options.wsRate.ratePerSecond > 0 ? options.wsRate : null;
     this.isPrincipalValid = options.isPrincipalValid ?? (() => true);
     this.isPrincipalAuthorized = options.isPrincipalAuthorized ?? (() => false);
     this.activity = options.activity ?? null;
     this.inbox = options.inbox ?? null;
     this.inboxTools = options.inboxTools ?? null;
     this.drafts = options.drafts ?? null;
-    this.attachmentLimits = options.drafts && options.attachmentLimits ? options.attachmentLimits : null;
+    this.attachmentLimits =
+      options.drafts && options.attachmentLimits ? options.attachmentLimits : null;
     this.toolPermissions = options.toolPermissions ?? null;
-    const live = this.liveProviders = createLiveProviderRegistry(options);
+    const live = (this.liveProviders = createLiveProviderRegistry(options));
     const saved = options.liveDefaultProvider ?? (() => null);
-    this.conversations = live.providers.length > 0
-      ? new ConversationHost(this, live, saved, options.livePersonas)
-      : null;
+    this.conversations =
+      live.providers.length > 0
+        ? new ConversationHost(this, live, saved, options.livePersonas)
+        : null;
     // Retained history reaches every login of its account (#3963), never another account.
     const audience = (owner: DialogueOwner) => (principalId: string) => {
       if (principalId === owner.principal_id) return true;
-      try { return this.catalog.dialogueAudience?.(owner, principalId) === true; } catch { return false; }
+      try {
+        return this.catalog.dialogueAudience?.(owner, principalId) === true;
+      } catch {
+        return false;
+      }
     };
-    this.dialogue = new DialogueJournal(this.catalog, (page, principalId, owner) => {
-      this.clients.broadcast({ type: "dialogue_history", ...page }, undefined, "sessionDialogue", owner ? audience(owner) : principalId);
-    }, (owner, cause, kind) => {
-      const finish=this.conversations?.storageFailing(owner.id);
-      const message=cause === "storage_indeterminate" ? "Conversation text persistence could not be confirmed. Voice stopped; history may be incomplete. Restore storage before restarting voice." : kind === "backend" ? "Original discussion position could not be saved. The complete answer remains in chat history. Check storage before restarting voice." : cause === "queue_pressure" ? "Conversation text is arriving faster than it can be saved. Voice capture stopped at the pending-write limit. The unsaved tail is unavailable after reload. Let pending writes finish and check storage before restarting voice." : "Conversation text could not be saved. The unsaved tail is unavailable after reload. Restore storage before restarting voice.";
-      this.clients.broadcast({type:"error",code:cause === "storage_indeterminate" ? "DIALOGUE_INDETERMINATE" : cause === "queue_pressure" ? "DIALOGUE_PENDING_PRESSURE" : "DIALOGUE_STORAGE",historyOwnerId:owner.id,...(owner.session_id ? {sessionId:owner.session_id} : {}),message},undefined,"sessionDialogue",audience(owner));
-      // The write watchdog already withheld unknown observations for this owner.
-      if (cause === "storage_indeterminate") {finish?.(message);return;}
-      // Drain already observed text before closing its epoch, preserving the unsaved tail.
-      void this.dialogue.settleOwner(owner).then(() => finish?.(message), error => {
-        if (!(error instanceof StorageSettlementIndeterminate)) {finish?.(message);return;}
-        const unknown="Conversation text persistence could not be confirmed. Voice stopped; history may be incomplete. Restore storage before restarting voice.";
-        this.clients.broadcast({type:"error",code:"DIALOGUE_INDETERMINATE",historyOwnerId:owner.id,...(owner.session_id ? {sessionId:owner.session_id} : {}),message:unknown},undefined,"sessionDialogue",audience(owner));
-        finish?.(unknown);
-      });
-    });
+    this.dialogue = new DialogueJournal(
+      this.catalog,
+      (page, principalId, owner) => {
+        this.clients.broadcast(
+          { type: "dialogue_history", ...page },
+          undefined,
+          "sessionDialogue",
+          owner ? audience(owner) : principalId,
+        );
+      },
+      (owner, cause, kind) => {
+        const finish = this.conversations?.storageFailing(owner.id);
+        const message =
+          cause === "storage_indeterminate"
+            ? "Conversation text persistence could not be confirmed. Voice stopped; history may be incomplete. Restore storage before restarting voice."
+            : kind === "backend"
+              ? "Original discussion position could not be saved. The complete answer remains in chat history. Check storage before restarting voice."
+              : cause === "queue_pressure"
+                ? "Conversation text is arriving faster than it can be saved. Voice capture stopped at the pending-write limit. The unsaved tail is unavailable after reload. Let pending writes finish and check storage before restarting voice."
+                : "Conversation text could not be saved. The unsaved tail is unavailable after reload. Restore storage before restarting voice.";
+        this.clients.broadcast(
+          {
+            type: "error",
+            code:
+              cause === "storage_indeterminate"
+                ? "DIALOGUE_INDETERMINATE"
+                : cause === "queue_pressure"
+                  ? "DIALOGUE_PENDING_PRESSURE"
+                  : "DIALOGUE_STORAGE",
+            historyOwnerId: owner.id,
+            ...(owner.session_id ? { sessionId: owner.session_id } : {}),
+            message,
+          },
+          undefined,
+          "sessionDialogue",
+          audience(owner),
+        );
+        // The write watchdog already withheld unknown observations for this owner.
+        if (cause === "storage_indeterminate") {
+          finish?.(message);
+          return;
+        }
+        // Drain already observed text before closing its epoch, preserving the unsaved tail.
+        void this.dialogue.settleOwner(owner).then(
+          () => finish?.(message),
+          (error) => {
+            if (!(error instanceof StorageSettlementIndeterminate)) {
+              finish?.(message);
+              return;
+            }
+            const unknown =
+              "Conversation text persistence could not be confirmed. Voice stopped; history may be incomplete. Restore storage before restarting voice.";
+            this.clients.broadcast(
+              {
+                type: "error",
+                code: "DIALOGUE_INDETERMINATE",
+                historyOwnerId: owner.id,
+                ...(owner.session_id ? { sessionId: owner.session_id } : {}),
+                message: unknown,
+              },
+              undefined,
+              "sessionDialogue",
+              audience(owner),
+            );
+            finish?.(unknown);
+          },
+        );
+      },
+    );
     this.classifier = options.classifier ?? null;
     this.labels = options.labeller?.enabled
-      ? createPillLabels({ labeller: options.labeller, catalog: this.catalog, coordinator: this.coordinator })
+      ? createPillLabels({
+          labeller: options.labeller,
+          catalog: this.catalog,
+          coordinator: this.coordinator,
+        })
       : null;
     if (options.scratchPrune) this.scratchPrune = options.scratchPrune;
     this.failureReplay = new FailureReplay(this.catalog, this.log);
@@ -544,29 +618,43 @@ export class WsHost {
     const grantDb = this.activity?.governanceDb;
     if (grantDb) {
       try {
-        const rows = grantDb.query<{ session_id: string }, []>(
-          "SELECT DISTINCT g.session_id FROM governance_events g INNER JOIN sessions s ON s.id = g.session_id WHERE g.kind = 'network_grant' AND g.session_id IS NOT NULL"
-        ).all();
+        const rows = grantDb
+          .query<{ session_id: string }, []>(
+            "SELECT DISTINCT g.session_id FROM governance_events g INNER JOIN sessions s ON s.id = g.session_id WHERE g.kind = 'network_grant' AND g.session_id IS NOT NULL",
+          )
+          .all();
         for (const row of rows) {
           try {
             assertLive(grantDb, [["session", row.session_id]]);
             this.trackedGrantSessions.add(row.session_id);
-          } catch { /* Retired session: do not track or broadcast grants. */ }
+          } catch {
+            /* Retired session: do not track or broadcast grants. */
+          }
         }
-      } catch { /* Unmigrated or minimal test db. */ }
-      const onSafetyChanged = (sessionId?: string | null) => { this.syncNetworkGrants(sessionId); };
+      } catch {
+        /* Unmigrated or minimal test db. */
+      }
+      const onSafetyChanged = (sessionId?: string | null) => {
+        this.syncNetworkGrants(sessionId);
+      };
       safetyQueue(grantDb).listeners.add(onSafetyChanged);
-      this.releaseSafetyGrantsListener = () => { safetyQueue(grantDb).listeners.delete(onSafetyChanged); };
+      this.releaseSafetyGrantsListener = () => {
+        safetyQueue(grantDb).listeners.delete(onSafetyChanged);
+      };
     }
-    this.authorizationExpiryTimer = setInterval(
-      () => { this.expireAuthorizationContexts(); this.safetyHistory?.poll(); this.syncNetworkGrants(); },
-      AUTHORIZATION_EXPIRY_SWEEP_MS
-    );
+    this.authorizationExpiryTimer = setInterval(() => {
+      this.expireAuthorizationContexts();
+      this.safetyHistory?.poll();
+      this.syncNetworkGrants();
+    }, AUTHORIZATION_EXPIRY_SWEEP_MS);
     this.authorizationExpiryTimer.unref?.();
   }
 
   /** Compute active network grants for one session and its owning principal (#3595). */
-  private readSessionNetworkGrants(sessionId: string): { owner: NonNullable<ReturnType<typeof resolveSessionOwner>>; grants: ReturnType<typeof listActiveNetworkGrants> } | null {
+  private readSessionNetworkGrants(sessionId: string): {
+    owner: NonNullable<ReturnType<typeof resolveSessionOwner>>;
+    grants: ReturnType<typeof listActiveNetworkGrants>;
+  } | null {
     const db = this.activity?.governanceDb;
     if (!db) return null;
     try {
@@ -576,7 +664,11 @@ export class WsHost {
       if (!owner) return null;
       const generation = sessionHistoryGeneration(db, null, sessionId);
       const classes = unresolvedTaintClasses(db, null, sessionId);
-      const coverageComplete = (this.activity?.governanceWrites?.safety(null, sessionId) ?? safetyProjectionWithOverlay(db, null, sessionId)).coverage.state === "complete";
+      const coverageComplete =
+        (
+          this.activity?.governanceWrites?.safety(null, sessionId) ??
+          safetyProjectionWithOverlay(db, null, sessionId)
+        ).coverage.state === "complete";
       const grants = listActiveNetworkGrants(db, sessionId, generation, classes, coverageComplete);
       return { owner, grants };
     } catch {
@@ -606,9 +698,16 @@ export class WsHost {
 
   /** Re-broadcast network grants for tracked sessions whenever taint, coverage or history generation changes (#3595, #5131). */
   private syncNetworkGrants(changedSessionId?: string | null): void {
-    if (this.trackedGrantSessions.size === 0 || this.#closing || !this.clients.anyDeclares(NETWORK_GRANTS_CAPABILITY)) return;
+    if (
+      this.trackedGrantSessions.size === 0 ||
+      this.#closing ||
+      !this.clients.anyDeclares(NETWORK_GRANTS_CAPABILITY)
+    )
+      return;
     const targets = changedSessionId
-      ? (this.trackedGrantSessions.has(changedSessionId) ? [changedSessionId] : [])
+      ? this.trackedGrantSessions.has(changedSessionId)
+        ? [changedSessionId]
+        : []
       : [...this.trackedGrantSessions];
     for (const sessionId of targets) {
       const read = this.readSessionNetworkGrants(sessionId);
@@ -656,7 +755,7 @@ export class WsHost {
         this.framesDropped.add(1, { reason: "broadcast_send_failed", direction: "outbound" });
       },
       NETWORK_GRANTS_CAPABILITY,
-      (principalId) => sameAccount(db, owner, principalId)
+      (principalId) => sameAccount(db, owner, principalId),
     );
   }
 
@@ -741,7 +840,11 @@ export class WsHost {
    * connection lost its authorization while the history was read (`unauthorized`).
    * @internal Host wiring (#1053).
    */
-  reportSessionResume(sessionId: string, outcome: "loaded" | "error" | "unauthorized", detail?: { messages?: number; error?: string }): void {
+  reportSessionResume(
+    sessionId: string,
+    outcome: "loaded" | "error" | "unauthorized",
+    detail?: { messages?: number; error?: string },
+  ): void {
     this.log.emit({
       severityText: outcome === "error" ? "WARN" : "INFO",
       body: "session resume",
@@ -758,7 +861,10 @@ export class WsHost {
    * Replayed history with its classified blocks joined on (D42); unchanged without a classifier.
    * @internal Host wiring (#1053).
    */
-  attachMessageBlocks(sessionId: string, messages: SessionHistoryMessage[]): SessionHistoryMessage[] {
+  attachMessageBlocks(
+    sessionId: string,
+    messages: SessionHistoryMessage[],
+  ): SessionHistoryMessage[] {
     return this.classifier ? this.classifier.attach(sessionId, messages) : messages;
   }
 
@@ -778,7 +884,11 @@ export class WsHost {
     publish: (messages: SessionHistoryMessage[]) => void,
   ): Promise<boolean> {
     const turn = this.coordinator.bySession.get(sessionId);
-    const read = { sessionId, changed: false, resultTurnId: turn?.lastResult ? turn.turnId : undefined };
+    const read = {
+      sessionId,
+      changed: false,
+      resultTurnId: turn?.lastResult ? turn.turnId : undefined,
+    };
     this.historyReads.add(read);
     const attempt = async (): Promise<"published" | "changed" | "unauthorized"> => {
       await this.failureReplay.wait(sessionId);
@@ -800,7 +910,8 @@ export class WsHost {
       const first = await attempt();
       if (first !== "changed") return first === "published";
       const second = await attempt();
-      if (second === "changed") throw new Error("Session changed while its history was loading. Try again.");
+      if (second === "changed")
+        throw new Error("Session changed while its history was loading. Try again.");
       return second === "published";
     } finally {
       this.historyReads.delete(read);
@@ -809,8 +920,11 @@ export class WsHost {
 
   /** Live transcript transitions invalidate only reads of their own session. */
   private observeHistoryProgress(msg: ServerMessage): void {
-    const terminal = msg.type === "result" || (msg.type === "status" && (msg.status === "idle" || msg.status === "cancelled"));
-    if (!terminal && msg.type !== "session_info" && !(msg.type === "session_queue" && msg.started)) return;
+    const terminal =
+      msg.type === "result" ||
+      (msg.type === "status" && (msg.status === "idle" || msg.status === "cancelled"));
+    if (!terminal && msg.type !== "session_info" && !(msg.type === "session_queue" && msg.started))
+      return;
     const sessionId = "sessionId" in msg ? msg.sessionId : undefined;
     if (!sessionId) return;
     const turnId = "turnId" in msg ? msg.turnId : undefined;
@@ -831,7 +945,15 @@ export class WsHost {
    * @internal Host wiring.
    */
   async historySettled(): Promise<void> {
-    await withinStorageBudget(Promise.all([this.dialogue.settled(), this.catalog.settled?.(), this.policyProposals?.settled(), this.classifier?.settled?.()]), "History settlement");
+    await withinStorageBudget(
+      Promise.all([
+        this.dialogue.settled(),
+        this.catalog.settled?.(),
+        this.policyProposals?.settled(),
+        this.classifier?.settled?.(),
+      ]),
+      "History settlement",
+    );
   }
 
   /**
@@ -845,7 +967,11 @@ export class WsHost {
    * exactly as it did before they existed.
    * @internal Host wiring (#1053).
    */
-  prepareHistory(sessionId: string, messages: SessionHistoryMessage[], strictSources = false): SessionHistoryMessage[] {
+  prepareHistory(
+    sessionId: string,
+    messages: SessionHistoryMessage[],
+    strictSources = false,
+  ): SessionHistoryMessage[] {
     // The last synchronous step before any history is published (#3230):
     // a chat retired while its native history was read publishes nothing.
     if (this.catalog.chatRetired?.({ sessionId })) throw new ChatRetiredError();
@@ -853,20 +979,34 @@ export class WsHost {
     messages = this.catalog.attachTurnBoundaries?.(sessionId, messages) ?? messages;
     if (this.journal) {
       // One batched read per kind for the whole chat, not one per turn (#4800).
-      const turnIds = messages.flatMap(message => message.role === "assistant" && message.turnId ? [message.turnId] : []);
-      const summaries = this.journal.summaries(turnIds), receipts = this.budgets?.savedReceipts(turnIds);
-      messages = messages.map(message => {
+      const turnIds = messages.flatMap((message) =>
+        message.role === "assistant" && message.turnId ? [message.turnId] : [],
+      );
+      const summaries = this.journal.summaries(turnIds),
+        receipts = this.budgets?.savedReceipts(turnIds);
+      messages = messages.map((message) => {
         if (message.role !== "assistant" || !message.turnId) return message;
         const budget = receipts?.get(message.turnId);
-        return { ...message, journal: { ...summaries.get(message.turnId)!, ...(budget ? { budget } : {}) } };
+        return {
+          ...message,
+          journal: { ...summaries.get(message.turnId)!, ...(budget ? { budget } : {}) },
+        };
       });
     }
     messages = this.policyProposals?.attachHistory(sessionId, messages) ?? messages;
     messages = this.catalog.attachTurnFailures?.(sessionId, messages) ?? messages;
     const exchanges = this.catalog.loadLocalExchanges?.(sessionId) ?? [];
-    const { messages: stripped, carriers } = stripLocalContext(stripLegacyBudgetNotes(messages), exchanges);
-    const withSources = this.catalog.attachMessageSources?.(sessionId, stripped, strictSources) ?? stripped;
-    const joined = spliceLocalExchanges(this.attachMessageBlocks(sessionId, withSources), exchanges, carriers);
+    const { messages: stripped, carriers } = stripLocalContext(
+      stripLegacyBudgetNotes(messages),
+      exchanges,
+    );
+    const withSources =
+      this.catalog.attachMessageSources?.(sessionId, stripped, strictSources) ?? stripped;
+    const joined = spliceLocalExchanges(
+      this.attachMessageBlocks(sessionId, withSources),
+      exchanges,
+      carriers,
+    );
     return this.catalog.attachRetryRequest?.(sessionId, joined) ?? joined;
   }
 
@@ -878,8 +1018,12 @@ export class WsHost {
    */
   chatBusy(identities: RetiredChatIdentities): boolean {
     for (const sessionId of identities.sessions) {
-      if (this.coordinator.bySession.has(sessionId) || this.coordinator.startingBySession.has(sessionId)
-        || this.coordinator.pendingFollowUps(sessionId).length > 0) return true;
+      if (
+        this.coordinator.bySession.has(sessionId) ||
+        this.coordinator.startingBySession.has(sessionId) ||
+        this.coordinator.pendingFollowUps(sessionId).length > 0
+      )
+        return true;
     }
     return this.conversations?.busy(identities) ?? false;
   }
@@ -890,16 +1034,31 @@ export class WsHost {
    * refuse it, so a client that never learns this still cannot read it.
    * @internal Host wiring.
    */
-  chatRetired(principalId: string, retirement: { identities: RetiredChatIdentities; generation: number }): void {
+  chatRetired(
+    principalId: string,
+    retirement: { identities: RetiredChatIdentities; generation: number },
+  ): void {
     for (const retiredSessionId of retirement.identities.sessions) {
       this.trackedGrantSessions.delete(retiredSessionId);
       this.lastGrantSnapshots.delete(retiredSessionId);
     }
-    this.safetyHistory?.retire(retirement.identities.sessions,retirement.identities.dialogueOwners);
+    this.safetyHistory?.retire(
+      retirement.identities.sessions,
+      retirement.identities.dialogueOwners,
+    );
     this.conversations?.retire(retirement.identities);
     const sessionId = retirement.identities.sessions[0];
-    this.clients.broadcast({ type: "chat_retired", ...(sessionId ? { sessionId } : {}), historyOwnerIds: [...retirement.identities.dialogueOwners],
-      generation: retirement.generation }, undefined, CHAT_DELETION_CAPABILITY, principalId);
+    this.clients.broadcast(
+      {
+        type: "chat_retired",
+        ...(sessionId ? { sessionId } : {}),
+        historyOwnerIds: [...retirement.identities.dialogueOwners],
+        generation: retirement.generation,
+      },
+      undefined,
+      CHAT_DELETION_CAPABILITY,
+      principalId,
+    );
   }
 
   /**
@@ -983,15 +1142,20 @@ export class WsHost {
     // frame over one longer than 500 characters.
     const why = change.dropped?.reason ?? "";
     const reason = why.length > 500 ? `${why.slice(0, 499)}…` : why;
-    const dropped = change.dropped?.entries.map((entry) => ({
-      id: entry.followUpId ?? "",
-      ...(entry.requestId ? { requestId: entry.requestId } : {}),
-      reason,
-    })).filter((entry) => entry.id);
+    const dropped = change.dropped?.entries
+      .map((entry) => ({
+        id: entry.followUpId ?? "",
+        ...(entry.requestId ? { requestId: entry.requestId } : {}),
+        reason,
+      }))
+      .filter((entry) => entry.id);
     return {
       type: "session_queue",
       sessionId,
-      followUps: this.coordinator.pendingFollowUps(sessionId).map(followUpView).filter((view) => view.id),
+      followUps: this.coordinator
+        .pendingFollowUps(sessionId)
+        .map(followUpView)
+        .filter((view) => view.id),
       ...(change.started?.entry.followUpId
         ? { started: { ...followUpView(change.started.entry), turnId: change.started.turnId } }
         : {}),
@@ -1010,7 +1174,7 @@ export class WsHost {
       () => {
         this.framesDropped.add(1, { reason: "broadcast_send_failed", direction: "outbound" });
       },
-      capability
+      capability,
     );
   }
 
@@ -1019,7 +1183,11 @@ export class WsHost {
    * Running turns are marked but deliberately not aborted.
    * @internal Host wiring (#1053).
    */
-  revokePrincipals(principalIds: readonly string[], code: number, reason: string): void | Promise<void> {
+  revokePrincipals(
+    principalIds: readonly string[],
+    code: number,
+    reason: string,
+  ): void | Promise<void> {
     this.safetyHistory?.revoke(principalIds);
     const revoked = new Set(principalIds);
     if (revoked.size === 0) return;
@@ -1049,10 +1217,16 @@ export class WsHost {
     const revoked = this.revokePrincipals(
       [...expired],
       SESSION_EXPIRED_CLOSE_CODE,
-      SESSION_EXPIRED_CLOSE_REASON
+      SESSION_EXPIRED_CLOSE_REASON,
     );
-    if (revoked instanceof Promise) void revoked.catch(error => this.log.emit({ severityText: "WARN",
-      body: "expired principal push unbind failed", attributes: { error: error instanceof Error ? error.message : String(error) } }));
+    if (revoked instanceof Promise)
+      void revoked.catch((error) =>
+        this.log.emit({
+          severityText: "WARN",
+          body: "expired principal push unbind failed",
+          attributes: { error: error instanceof Error ? error.message : String(error) },
+        }),
+      );
   }
 
   /**

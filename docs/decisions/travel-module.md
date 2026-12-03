@@ -16,12 +16,12 @@ embedded visit history. `place` is a canonical country, city, town or spot.
 A visit's identity is its owner's root-relative document path plus a stable
 visit ID. Route labels identify variants inside one trip; one primary route
 makes selection explicit. The parser checks those invariants
-(`parseTravelDocument`, `packages/module-travel/src/content.ts:81-100`).
+(`parseTravelDocument`, `packages/module-travel/src/content.ts:128-156`).
 
 Place summaries union references from the place and from canonical
 journey/trip visits, deduplicating the document/visit pair. They never read
 stored counts or dates as authority
-(`summarizePlaceVisits`, `packages/module-travel/src/content.ts:209-227`).
+(`summarizePlaceVisits`, `packages/module-travel/src/content.ts:293-316`).
 Unknown dates and coordinates stay unknown. An undated visit still counts;
 first/last bounds remain unknown if any included date is unknown. Valid
 zero coordinates remain zero. Domain parsing uses YAML JSON scalars through the
@@ -29,7 +29,7 @@ cache-free frontmatter helper so timestamp coercion cannot turn a written
 nonexistent date into another day. A failing fixture showed unquoted
 `2026-02-30` becoming `2026-03-02` under the default timestamp parser. Relative assets must resolve within the brain,
 and place ancestry and visit references must resolve in canonical files
-(`readTravelCorpus`, `packages/module-travel/src/content.ts:124-187`).
+(`readTravelCorpus`, `packages/module-travel/src/content.ts:180-265`).
 Markdown remains authoritative; no travel database or geocoding is introduced.
 
 ## Migration boundary
@@ -99,7 +99,7 @@ originals, albums or sidecar authority and performs no network requests.
 Sharp supplies real codec decoding, EXIF pixel orientation, bounded resizing
 and mozjpeg encoding. Its default fresh output strips metadata; adding metadata
 back is deliberately absent from the pipeline
-(`preparePhotos`, `packages/module-travel/src/photo.ts:110-146`).
+(`preparePhotos`, `packages/module-travel/src/photo.ts:174-238`).
 The native dependency loads only in the photo command. Bun 1.3.14 on Linux
 loaded Sharp 0.35.5 with bundled libvips 8.18.7 and mozjpeg, and encoded actual
 JPEG bytes. Other supported binaries follow Sharp's [installation requirements](https://sharp.pixelplumbing.com/install/);
@@ -110,15 +110,15 @@ the source container. Camera time is read as written text: constructing it
 through the process timezone would invent an instant when the camera supplied
 none. Calendar validation rejects nonexistent dates, written offsets/fractions
 are retained, and valid zero coordinates survive
-(`captureTime`, `packages/module-travel/src/photo.ts:82-95`;
-`capture`, `packages/module-travel/src/photo.ts:97-108`).
+(`captureTime`, `packages/module-travel/src/photo.ts:126-149`;
+`capture`, `packages/module-travel/src/photo.ts:151-172`).
 
 Completed sibling bytes are published with an exclusive hard link. A rename
 can replace a destination that arrived after an existence check; the exclusive
 operation retains that entry and tries the next numeric suffix. Directory
 identity is checked before publication, symlink destinations are refused, and
 partial writes are removed before any JPEG name appears
-(`writePhotoCopy`, `packages/module-travel/src/photo.ts:19-54`).
+(`writePhotoCopy`, `packages/module-travel/src/photo.ts:38-80`).
 This requires hard-link support. Cleanup after successful publication is
 best effort, so a cleanup error cannot turn an existing completed copy into
 a reported failure.
@@ -144,10 +144,10 @@ robots redirect; unavailable robots retains the shared permissive policy.
 ([#2502](https://github.com/schlessera/brain-kit/issues/2502)). Travel
 no longer subclasses the robots cache to check addresses. It constructs its
 client with scrape's `addressPolicy: "public-only"`
-(`importRoute`, `packages/module-travel/src/route.ts:82-137`), and scrape runs
+(`importRoute`, `packages/module-travel/src/route.ts:131-238`), and scrape runs
 the check on every hop and robots.txt fetch, independently of
 `respectRobots`, connecting to the checked address
-(`checkPublicUrl`, `packages/scrape/src/politeness/address.ts:84-117`).
+(`checkPublicUrl`, `packages/scrape/src/politeness/address.ts:100-136`).
 
 **2026-10-01 — Shared ownership.** The #525 ownership ruling moves the
 concrete GPX reader, metrics and trimming to `@schlessera/brain-geo`. Travel
@@ -158,24 +158,24 @@ GPX parsing is strict XML with explicit same-namespace geometry paths.
 Saxes checks well-formedness; doctypes are refused, and foreign extensions,
 metadata and waypoints cannot supply track points. Track segments take
 precedence over routes. Invalid coordinates reject; missing optional data
-stays unknown (`parseGpx`, `packages/geo/src/track.ts:144-147`).
+stays unknown (`parseGpx`, `packages/geo/src/track.ts:211-214`).
 This uses a verified parser dependency rather than a partial XML regular
 expression reader. Komoot's observed boot payload is decoded as JSON, never
 executed as JavaScript.
 
 Trimming measures great-circle edges independently within each continuous
 segment and interpolates cut boundaries. Segment gaps are never joined
-(`trimRoute`, `packages/geo/src/track.ts:185-210`).
+(`trimRoute`, `packages/geo/src/track.ts:267-308`).
 The writer rebuilds a whitelist GPX from retained points and new bounds;
 source metadata and ancillary geometry are never copied
-(`writeGpx`, `packages/geo/src/track.ts:255-262`).
+(`writeGpx`, `packages/geo/src/track.ts:381-396`).
 Metrics use the exact quantized points written to that file. Unknown
 elevations/timestamps remain null; smoothed ascent resets at segment gaps,
 and duration requires ordered absolute timestamps
-(`routeMetrics`, `packages/geo/src/track.ts:236-252`).
+(`routeMetrics`, `packages/geo/src/track.ts:345-378`).
 The package README specifies units, smoothing, shape and serialization
 tolerances. Original inputs and occupied output names remain untouched
-(`importRoute`, `packages/module-travel/src/route.ts:82-137`).
+(`importRoute`, `packages/module-travel/src/route.ts:131-238`).
 
 Outdooractive has a readable public route page, but GPX export requires
 login and its geometry API is covered by its `/api/*` robots disallow.
@@ -204,7 +204,7 @@ source-derived and the field is `none`, even with valid EXIF or date flags.
 Photo `captured_at` remains original capture metadata when a forced flag wins.
 The selected camera day is taken from validated text rather than converted
 through UTC or a host timezone
-(`preparePhotos`, `packages/module-travel/src/photo.ts:110-146`).
+(`preparePhotos`, `packages/module-travel/src/photo.ts:174-238`).
 
 Date B, reporting an available/selected date on every call, would imply a
 naming date even when the legacy filename has none. Replacing capture metadata
@@ -215,7 +215,7 @@ Slug B normalizes the complete descriptor to NFKD, removes combining marks,
 lowercases, replaces non-ASCII filename runs with hyphens and trims edge
 hyphens. It preserves underscores, folds accents, refuses an empty result and
 never strips an apparent extension or invents a fallback
-(`validateOutputNaming`, `packages/module-travel/src/output-naming.ts:10-23`).
+(`validateOutputNaming`, `packages/module-travel/src/output-naming.ts:10-41`).
 Legacy source-name normalization is a separate branch. Keeping Unicode
 descriptors or transliterating all scripts would be different policies;
 `Straße` deliberately becomes `stra-e`, while Greek-only text is refused.
@@ -252,13 +252,13 @@ Sync reads the whole canonical corpus, renders both regions and writes only
 when every record validates and both regions locate cleanly. A bad trip must
 not leave one registry fresh and the other stale, so planning and writing are
 separate steps and the caller writes nothing while any issue remains
-(`planTravelSync`, `packages/module-travel/src/sync.ts:199-232`). Planning
+(`planTravelSync`, `packages/module-travel/src/sync.ts:263-320`). Planning
 also refuses a symlinked registry, because the root-containment resolver
 follows a final link and the write would land in whatever file it names, and
 trip and place types configured into one directory, which would plan two
 writes to one file. A registry edited, created or relinked after planning is
 detected before the first write and refuses the whole run
-(`applyTravelSync`, `packages/module-travel/src/sync.ts:239-249`). An edit
+(`applyTravelSync`, `packages/module-travel/src/sync.ts:327-347`). An edit
 landing between that check and the write is not detected; like every
 path-based writer here, sync does not lock the file.
 
@@ -268,11 +268,11 @@ place summary does not define: a country is visited when it or any place
 within it was. The rollup unions the visits of every place whose ancestry
 reaches that country and keys them by document path and visit ID, so a visit
 linked from a spot, its town and the country counts once
-(`renderPlaces`, `packages/module-travel/src/sync.ts:89-166`). Keeping the
+(`renderPlaces`, `packages/module-travel/src/sync.ts:124-228`). Keeping the
 place row as the place's own visits preserves the foundation's documented
 summary; the region says which number is which. Bounds follow the same rule
 for trips, places and countries: one undated visit makes first/last unknown
-(`bounds`, `packages/module-travel/src/sync.ts:32-36`).
+(`bounds`, `packages/module-travel/src/sync.ts:39-44`).
 
 Rows sort by root-relative path in code-unit order, not locale or title, so
 two machines produce identical bytes. A trip's distance and ascent are the

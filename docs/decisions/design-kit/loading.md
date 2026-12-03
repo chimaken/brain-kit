@@ -14,7 +14,7 @@ spectrum (amber → purple → blue) sweeping through it left to right. When an
 item's data resolves, its ghost cross-fades out under the real text over
 600ms. The amber `breathe` skeleton bars are gone from every loading view.
 `GhostText` is the only thing that draws a ghost (`ghostString`,
-`packages/ui-kit/src/internal/GhostText.tsx:99-116`).
+`packages/ui-kit/src/internal/GhostText.tsx:108-128`).
 
 **Why it beat the alternatives.** Grey bars with the amber halo read as a
 glowing outline, and they had the shape of no content in particular, so the
@@ -147,7 +147,7 @@ existing instant reduced-motion handoff and stream tail rules remain.
 
 The handoff now ends when the item's own fades end, not on a 600ms timer
 started at the arrival commit (`useArrival`,
-`packages/ui-kit/src/internal/GhostText.tsx:216-248`). The fades start on the
+`packages/ui-kit/src/internal/GhostText.tsx:238-270`). The fades start on the
 first frame the browser renders after the commit. On a loaded browser that
 frame can come hundreds of ms late, and the commit timer then removed the
 ghost from partial opacity, part-way through its fade. Even unloaded, the timer

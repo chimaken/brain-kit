@@ -28,9 +28,19 @@ import type { EmbeddingProvider } from "./lib/seams.js";
 import { EMBEDDING_DIMENSIONS } from "./lib/llm-defaults.js";
 import { packageVersion } from "./package-version.js";
 import { registerModuleTools } from "./lib/module-mcp-tools.js";
-import { APIFY_DESCRIPTIONS, APIFY_INPUT_SCHEMAS, APIFY_OPERATIONS, APIFY_TOOL_NAMES } from "@schlessera/brain-common/internal/apify-operations";
+import {
+  APIFY_DESCRIPTIONS,
+  APIFY_INPUT_SCHEMAS,
+  APIFY_OPERATIONS,
+  APIFY_TOOL_NAMES,
+} from "@schlessera/brain-common/internal/apify-operations";
 import { createStandaloneApify, type StandaloneApify } from "./lib/apify/standalone.js";
-import { cachedStaleness, indexStaleness, staleWarning, type StalenessCache } from "./lib/ops/staleness.js";
+import {
+  cachedStaleness,
+  indexStaleness,
+  staleWarning,
+  type StalenessCache,
+} from "./lib/ops/staleness.js";
 import { coverageNote } from "./lib/context-assembler.js";
 import {
   contextBriefing,
@@ -41,7 +51,12 @@ import {
   searchDocuments,
 } from "./lib/ops/read.js";
 import { readMany } from "./lib/ops/read-many.js";
-import { addDocument, archiveWithReindex, splitTags, updateDocumentFields } from "./lib/ops/write.js";
+import {
+  addDocument,
+  archiveWithReindex,
+  splitTags,
+  updateDocumentFields,
+} from "./lib/ops/write.js";
 import {
   COMPUTE_TOOL_NAMES,
   computeHealthInput,
@@ -73,7 +88,8 @@ function ownerName(profileName?: string): string | null {
   const flat = (profileName ?? "").replace(/[\s\p{Cc}\p{Cf}\p{Z}]+/gu, " ").trim();
   if (!flat) return null;
   const chars = Array.from(flat);
-  const capped = chars.length > MAX_OWNER_NAME ? `${chars.slice(0, MAX_OWNER_NAME).join("").trimEnd()}…` : flat;
+  const capped =
+    chars.length > MAX_OWNER_NAME ? `${chars.slice(0, MAX_OWNER_NAME).join("").trimEnd()}…` : flat;
   return JSON.stringify(capped);
 }
 
@@ -104,10 +120,13 @@ export function serverInstructions(profileName?: string): string {
  * lifetime that grows with the probe's cost, and never allowed to break a read.
  */
 function stalenessWarning(db: Database, brain: BrainContext): StalenessCache {
-  return cachedStaleness(() => {
-    const { stale } = indexStaleness(db, brain.root, brain.taxonomy);
-    return stale > 0 ? staleWarning(stale) : null;
-  }, () => performance.now());
+  return cachedStaleness(
+    () => {
+      const { stale } = indexStaleness(db, brain.root, brain.taxonomy);
+      return stale > 0 ? staleWarning(stale) : null;
+    },
+    () => performance.now(),
+  );
 }
 
 /** Everything the core tool wrappers share, resolved once per server. */
@@ -147,7 +166,9 @@ const structuredResult = <T extends Record<string, unknown>>(structured: T) => (
 });
 
 /** A write tool's result: JSON text only. */
-const jsonText = (value: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(value) }] });
+const jsonText = (value: unknown) => ({
+  content: [{ type: "text" as const, text: JSON.stringify(value) }],
+});
 
 const errorResult = (e: unknown) => ({
   content: [{ type: "text" as const, text: `Error: ${(e as Error).message}` }],
@@ -157,138 +178,137 @@ const errorResult = (e: unknown) => ({
 /** brain_search, brain_context, brain_read, brain_list and brain_graph, in that order. */
 function registerReadTools(server: McpServer, t: CoreTools): void {
   const definitions = brainReadDefinitions(t.typeList);
-  server.registerTool(
-    "brain_search",
-    definitions.brain_search,
-    async (params) => {
-      try {
-        if (params.mode !== "fts") await t.ensureVec();
-        const { results, warnings } = await searchDocuments(t, {
-          query: params.query,
-          mode: params.mode,
-          rerank: params.rerank,
-          type: params.type,
-          tag: params.tag,
-          relevance: params.relevance,
-          includeArchived: params.include_archived,
-          assetsOnly: params.assets_only,
-          limit: Math.min(Math.max(1, params.limit), MAX_SEARCH_LIMIT),
-          updatedSince: params.updated_since,
-          updatedBefore: params.updated_before,
-          deadlineFrom: params.deadline_from,
-          deadlineTo: params.deadline_to,
-          sort: params.sort,
-          upcoming: params.upcoming,
-        });
-        // Module-load warnings are not part of this tool's answer.
-        const stale = t.stale();
-        return structuredResult({
-          results,
-          warnings: [...(t.configWarning ? [t.configWarning] : []), ...warnings, ...(stale ? [stale] : [])],
-        });
-      } catch (e) {
-        return errorResult(e);
-      }
+  server.registerTool("brain_search", definitions.brain_search, async (params) => {
+    try {
+      if (params.mode !== "fts") await t.ensureVec();
+      const { results, warnings } = await searchDocuments(t, {
+        query: params.query,
+        mode: params.mode,
+        rerank: params.rerank,
+        type: params.type,
+        tag: params.tag,
+        relevance: params.relevance,
+        includeArchived: params.include_archived,
+        assetsOnly: params.assets_only,
+        limit: Math.min(Math.max(1, params.limit), MAX_SEARCH_LIMIT),
+        updatedSince: params.updated_since,
+        updatedBefore: params.updated_before,
+        deadlineFrom: params.deadline_from,
+        deadlineTo: params.deadline_to,
+        sort: params.sort,
+        upcoming: params.upcoming,
+      });
+      // Module-load warnings are not part of this tool's answer.
+      const stale = t.stale();
+      return structuredResult({
+        results,
+        warnings: [
+          ...(t.configWarning ? [t.configWarning] : []),
+          ...warnings,
+          ...(stale ? [stale] : []),
+        ],
+      });
+    } catch (e) {
+      return errorResult(e);
     }
-  );
+  });
 
-  server.registerTool(
-    "brain_context",
-    definitions.brain_context,
-    async (params) => {
-      try {
-        await t.ensureVec();
-        const briefing = await contextBriefing(t, {
-          query: params.query,
-          maxTokens: params.max_tokens,
-          includeIdentity: params.include_identity,
-          includeCurrentFocus: params.include_current_focus,
-          include: params.include,
-          exclude: params.exclude,
-        });
-        // A degraded lane or a reranker that did not run is part of the answer.
-        const warnings = t.toolWarnings(...briefing.warnings, t.stale());
-        // A scoped briefing says what it covers, as a last block and in structuredContent.
-        if (briefing.coverage) {
-          return {
-            content: [...textContent(briefing.context, warnings), { type: "text" as const, text: coverageNote(briefing.coverage) }],
-            structuredContent: { context: briefing.context, warnings, coverage: briefing.coverage },
-          };
-        }
+  server.registerTool("brain_context", definitions.brain_context, async (params) => {
+    try {
+      await t.ensureVec();
+      const briefing = await contextBriefing(t, {
+        query: params.query,
+        maxTokens: params.max_tokens,
+        includeIdentity: params.include_identity,
+        includeCurrentFocus: params.include_current_focus,
+        include: params.include,
+        exclude: params.exclude,
+      });
+      // A degraded lane or a reranker that did not run is part of the answer.
+      const warnings = t.toolWarnings(...briefing.warnings, t.stale());
+      // A scoped briefing says what it covers, as a last block and in structuredContent.
+      if (briefing.coverage) {
         return {
-          content: textContent(briefing.context, warnings),
-          structuredContent: { context: briefing.context, warnings },
+          content: [
+            ...textContent(briefing.context, warnings),
+            { type: "text" as const, text: coverageNote(briefing.coverage) },
+          ],
+          structuredContent: { context: briefing.context, warnings, coverage: briefing.coverage },
         };
-      } catch (e) {
-        return errorResult(e);
       }
+      return {
+        content: textContent(briefing.context, warnings),
+        structuredContent: { context: briefing.context, warnings },
+      };
+    } catch (e) {
+      return errorResult(e);
     }
-  );
+  });
 
-  server.registerTool(
-    "brain_read",
-    definitions.brain_read,
-    async (params) => {
-      try {
-        const content = readDocument(t.brain.root, { path: params.path, section: params.section, maxTokens: params.max_tokens });
-        return { content: textContent(content, t.toolWarnings(t.stale())) };
-      } catch (e) {
-        return errorResult(e);
-      }
+  server.registerTool("brain_read", definitions.brain_read, async (params) => {
+    try {
+      const content = readDocument(t.brain.root, {
+        path: params.path,
+        section: params.section,
+        maxTokens: params.max_tokens,
+      });
+      return { content: textContent(content, t.toolWarnings(t.stale())) };
+    } catch (e) {
+      return errorResult(e);
     }
-  );
+  });
 
-  server.registerTool(
-    "brain_list",
-    definitions.brain_list,
-    async (params) => {
-      try {
-        // Any discovery input selects the paged, byte-bounded response; a
-        // call without one keeps the legacy listing byte for byte.
-        if (params.path_prefix !== undefined || params.overview !== undefined || params.cursor !== undefined) {
-          const page = pageDocuments(
-            { db: t.db, root: t.brain.root },
-            {
-              type: params.type,
-              tag: params.tag,
-              status: params.status,
-              relevance: params.relevance,
-              limit: params.limit,
-              pathPrefix: params.path_prefix,
-              overview: params.overview,
-              cursor: params.cursor,
-            },
-            t.toolWarnings(t.stale())
-          );
-          return structuredResult({ ...page });
-        }
-        const { documents } = listDocuments(t.db, {
-          type: params.type,
-          tag: params.tag,
-          status: params.status,
-          relevance: params.relevance,
-          limit: params.limit,
-        });
-        return structuredResult({ documents, warnings: t.toolWarnings(t.stale()) });
-      } catch (e) {
-        return errorResult(e);
+  server.registerTool("brain_list", definitions.brain_list, async (params) => {
+    try {
+      // Any discovery input selects the paged, byte-bounded response; a
+      // call without one keeps the legacy listing byte for byte.
+      if (
+        params.path_prefix !== undefined ||
+        params.overview !== undefined ||
+        params.cursor !== undefined
+      ) {
+        const page = pageDocuments(
+          { db: t.db, root: t.brain.root },
+          {
+            type: params.type,
+            tag: params.tag,
+            status: params.status,
+            relevance: params.relevance,
+            limit: params.limit,
+            pathPrefix: params.path_prefix,
+            overview: params.overview,
+            cursor: params.cursor,
+          },
+          t.toolWarnings(t.stale()),
+        );
+        return structuredResult({ ...page });
       }
+      const { documents } = listDocuments(t.db, {
+        type: params.type,
+        tag: params.tag,
+        status: params.status,
+        relevance: params.relevance,
+        limit: params.limit,
+      });
+      return structuredResult({ documents, warnings: t.toolWarnings(t.stale()) });
+    } catch (e) {
+      return errorResult(e);
     }
-  );
+  });
 
-  server.registerTool(
-    "brain_graph",
-    definitions.brain_graph,
-    async (params) => {
-      try {
-        const depth = Math.min(Math.max(1, params.depth), MAX_GRAPH_DEPTH);
-        const { edges, nodes } = walkLinks(t.db, { path: params.path, depth, direction: params.direction });
-        return structuredResult({ edges, nodes, warnings: t.toolWarnings(t.stale()) });
-      } catch (e) {
-        return errorResult(e);
-      }
+  server.registerTool("brain_graph", definitions.brain_graph, async (params) => {
+    try {
+      const depth = Math.min(Math.max(1, params.depth), MAX_GRAPH_DEPTH);
+      const { edges, nodes } = walkLinks(t.db, {
+        path: params.path,
+        depth,
+        direction: params.direction,
+      });
+      return structuredResult({ edges, nodes, warnings: t.toolWarnings(t.stale()) });
+    } catch (e) {
+      return errorResult(e);
     }
-  );
+  });
 }
 
 /**
@@ -304,11 +324,16 @@ function registerReadManyTool(server: McpServer, t: CoreTools): void {
     brainReadDefinitions(t.typeList).brain_read_many,
     async (params, extra) => {
       try {
-        return jsonText(await readMany(t.brain.root, params, { signal: extra.signal, warnings: t.toolWarnings(t.stale()) }));
+        return jsonText(
+          await readMany(t.brain.root, params, {
+            signal: extra.signal,
+            warnings: t.toolWarnings(t.stale()),
+          }),
+        );
       } catch (e) {
         return errorResult(e);
       }
-    }
+    },
   );
 }
 
@@ -323,8 +348,17 @@ function registerWriteTools(server: McpServer, t: CoreTools): void {
   const call = () => {
     const state = { wrote: false };
     return {
-      deps: { db: t.db, root: t.brain.root, taxonomy: t.brain.taxonomy, written: () => { state.wrote = true; } },
-      done: () => { if (state.wrote) t.resetStale(); },
+      deps: {
+        db: t.db,
+        root: t.brain.root,
+        taxonomy: t.brain.taxonomy,
+        written: () => {
+          state.wrote = true;
+        },
+      },
+      done: () => {
+        if (state.wrote) t.resetStale();
+      },
     };
   };
 
@@ -335,7 +369,10 @@ function registerWriteTools(server: McpServer, t: CoreTools): void {
         "Add new content to the brain knowledge base. Content is classified, given frontmatter, and written to the appropriate directory. Returns the action taken and the file path. Classification is rule-based, with no model call: content titled exactly like an existing document of an append-match type is appended to it, otherwise the brain's classifier hints pick the type, otherwise it lands in the inbox type. Pass `type` to choose it yourself.",
       inputSchema: {
         content: z.string().describe("Content to add"),
-        type: z.string().optional().describe(`Document type (${t.typeList}). Defaults to auto-classification.`),
+        type: z
+          .string()
+          .optional()
+          .describe(`Document type (${t.typeList}). Defaults to auto-classification.`),
         title: z.string().optional().describe("Title for the document"),
         tags: z.string().optional().describe("Comma-separated tags"),
       },
@@ -346,13 +383,20 @@ function registerWriteTools(server: McpServer, t: CoreTools): void {
       const { deps, done } = call();
       try {
         const tags = params.tags ? splitTags(params.tags) : undefined;
-        return jsonText(await addDocument(deps, { content: params.content, type: params.type, title: params.title, tags }));
+        return jsonText(
+          await addDocument(deps, {
+            content: params.content,
+            type: params.type,
+            title: params.title,
+            tags,
+          }),
+        );
       } catch (e) {
         return errorResult(e);
       } finally {
         done();
       }
-    }
+    },
   );
 
   server.registerTool(
@@ -361,14 +405,28 @@ function registerWriteTools(server: McpServer, t: CoreTools): void {
       description:
         "Update an existing brain document: set frontmatter fields (summary, status, relevance, tags, deadline, next_review) and/or append a markdown section to the body. Bumps the `updated` field and reindexes. Setting status to archived also demotes a primary or unset relevance to historical, as brain_archive does, including a primary passed in the same call. Does not create files — use brain_add for that.",
       inputSchema: {
-        path: z.string().describe('Relative path to the document (e.g., "context/current-focus.md")'),
+        path: z
+          .string()
+          .describe('Relative path to the document (e.g., "context/current-focus.md")'),
         summary: z.string().optional().describe("New one-line summary"),
         status: z.enum(["active", "archived", "draft"]).optional().describe("New status"),
-        relevance: z.enum(["primary", "secondary", "historical"]).optional().describe("New relevance"),
+        relevance: z
+          .enum(["primary", "secondary", "historical"])
+          .optional()
+          .describe("New relevance"),
         tags: z.string().optional().describe("Comma-separated tags (replaces existing tags)"),
-        deadline: z.string().optional().describe("Deadline date (ISO 8601), or empty string to remove"),
-        next_review: z.string().optional().describe("Next review date (ISO 8601), or empty string to remove"),
-        append_content: z.string().optional().describe("Markdown content appended to the end of the document body"),
+        deadline: z
+          .string()
+          .optional()
+          .describe("Deadline date (ISO 8601), or empty string to remove"),
+        next_review: z
+          .string()
+          .optional()
+          .describe("Next review date (ISO 8601), or empty string to remove"),
+        append_content: z
+          .string()
+          .optional()
+          .describe("Markdown content appended to the end of the document body"),
       },
       annotations: { destructiveHint: false, idempotentHint: true },
     },
@@ -377,22 +435,24 @@ function registerWriteTools(server: McpServer, t: CoreTools): void {
       if (degraded) return degraded;
       const { deps, done } = call();
       try {
-        return jsonText(await updateDocumentFields(deps, {
-          path: params.path,
-          summary: params.summary,
-          status: params.status,
-          relevance: params.relevance,
-          tags: params.tags === undefined ? undefined : splitTags(params.tags),
-          deadline: params.deadline,
-          nextReview: params.next_review,
-          appendContent: params.append_content,
-        }));
+        return jsonText(
+          await updateDocumentFields(deps, {
+            path: params.path,
+            summary: params.summary,
+            status: params.status,
+            relevance: params.relevance,
+            tags: params.tags === undefined ? undefined : splitTags(params.tags),
+            deadline: params.deadline,
+            nextReview: params.next_review,
+            appendContent: params.append_content,
+          }),
+        );
       } catch (e) {
         return errorResult(e);
       } finally {
         done();
       }
-    }
+    },
   );
 
   server.registerTool(
@@ -411,13 +471,15 @@ function registerWriteTools(server: McpServer, t: CoreTools): void {
       if (degraded) return degraded;
       const { deps, done } = call();
       try {
-        return jsonText(await archiveWithReindex(deps, { path: params.path, dryRun: params.dry_run }));
+        return jsonText(
+          await archiveWithReindex(deps, { path: params.path, dryRun: params.dry_run }),
+        );
       } catch (e) {
         return errorResult(e);
       } finally {
         done();
       }
-    }
+    },
   );
 
   // Note: brain_process was removed intentionally in the reference too — it
@@ -445,7 +507,11 @@ const computeResult = (envelope: ComputeEnvelope) => ({
  * operation set; none reads job state itself. The caller is this process's
  * principal; no input names one.
  */
-export function registerComputeTools(server: McpServer, ops: ComputeOps, driver: ComputeDriver): void {
+export function registerComputeTools(
+  server: McpServer,
+  ops: ComputeOps,
+  driver: ComputeDriver,
+): void {
   const [health, plan, run, status, cancel, collect] = COMPUTE_TOOL_NAMES;
   // A refusal is an envelope; anything thrown is a host failure (an
   // unreadable state directory, a misconfigured host) whose message can name
@@ -456,7 +522,9 @@ export function registerComputeTools(server: McpServer, ops: ComputeOps, driver:
       return computeResult(await call());
     } catch (e) {
       console.error(`brain MCP: ${name} failed:`, e);
-      return errorResult(new Error(`${name} failed inside the brain MCP server; its log has the details`));
+      return errorResult(
+        new Error(`${name} failed inside the brain MCP server; its log has the details`),
+      );
     }
   };
 
@@ -468,7 +536,7 @@ export function registerComputeTools(server: McpServer, ops: ComputeOps, driver:
       inputSchema: computeHealthInput,
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async (input) => guarded(health)(() => ops.health(input))
+    async (input) => guarded(health)(() => ops.health(input)),
   );
 
   server.registerTool(
@@ -479,7 +547,7 @@ export function registerComputeTools(server: McpServer, ops: ComputeOps, driver:
       inputSchema: computeRequestInput,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async (input) => guarded(plan)(() => ops.plan(input))
+    async (input) => guarded(plan)(() => ops.plan(input)),
   );
 
   server.registerTool(
@@ -488,14 +556,19 @@ export function registerComputeTools(server: McpServer, ops: ComputeOps, driver:
       description:
         "Start a command on a named external compute instance and return its opaque job id once it has started; the job keeps running after this call. Uploads only the declared source files and may cost money. Prefer local execution for cheap work. Follow with brain_compute_status, then brain_compute_collect, or brain_compute_cancel.",
       inputSchema: computeRequestInput,
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: true,
+      },
     },
     async (input) =>
       guarded(run)(async () => {
         const envelope = await ops.run(input);
         if (envelope.ok && envelope.job.terminal === null) driver.track(envelope.job.id);
         return envelope;
-      })
+      }),
   );
 
   server.registerTool(
@@ -504,9 +577,14 @@ export function registerComputeTools(server: McpServer, ops: ComputeOps, driver:
       description:
         "Advance and report one of your compute jobs: state, exit status, cleanup fact (released, retained, release_failed, none or unknown) and cost, where an unknown cost is null, never zero.",
       inputSchema: computeJobInput,
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: true,
+      },
     },
-    async (input) => guarded(status)(() => ops.status(input))
+    async (input) => guarded(status)(() => ops.status(input)),
   );
 
   server.registerTool(
@@ -515,9 +593,14 @@ export function registerComputeTools(server: McpServer, ops: ComputeOps, driver:
       description:
         "Cancel one of your compute jobs: stops its command and releases its sandbox, and reports whether release was confirmed. Cost already incurred remains.",
       inputSchema: computeJobInput,
-      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: true,
+      },
     },
-    async (input) => guarded(cancel)(() => ops.cancel(input))
+    async (input) => guarded(cancel)(() => ops.cancel(input)),
   );
 
   server.registerTool(
@@ -526,14 +609,27 @@ export function registerComputeTools(server: McpServer, ops: ComputeOps, driver:
       description:
         "Return one of your compute jobs with its bounded stdout and stderr (at most 64 KiB each) and its artifacts as files in the host's compute state directory with their sha256. Artifacts are not brain content.",
       inputSchema: computeJobInput,
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: true,
+      },
     },
-    async (input) => guarded(collect)(() => ops.collect(input))
+    async (input) => guarded(collect)(() => ops.collect(input)),
   );
 }
 
 /** Read-only Apify operations: no Actor starts or approval revocations; platform overhead can apply. */
-const APIFY_READ_ONLY = new Set(["discover", "inspect", "prepare", "status", "results", "availability", "approvals"]);
+const APIFY_READ_ONLY = new Set([
+  "discover",
+  "inspect",
+  "prepare",
+  "status",
+  "results",
+  "availability",
+  "approvals",
+]);
 
 /**
  * brain_apify_discover … brain_apify_abort (#3162): fixed names and strict
@@ -545,29 +641,41 @@ const APIFY_READ_ONLY = new Set(["discover", "inspect", "prepare", "status", "re
  */
 export function registerApifyTools(server: McpServer, apify: () => StandaloneApify): void {
   for (const operation of APIFY_OPERATIONS) {
-    server.registerTool(APIFY_TOOL_NAMES[operation], {
-      description: APIFY_DESCRIPTIONS[operation],
-      inputSchema: APIFY_INPUT_SCHEMAS[operation],
-      annotations: APIFY_READ_ONLY.has(operation)
-        ? { readOnlyHint: true, openWorldHint: true }
-        : { readOnlyHint: false, destructiveHint: operation === "abort", idempotentHint: false, openWorldHint: true },
-    }, async (input: unknown, extra: { signal: AbortSignal }) => {
-      try {
-        const envelope = await apify().call(operation, input, { signal: extra.signal });
-        return { ...(envelope.ok ? {} : { isError: true }), content: [{ type: "text" as const, text: JSON.stringify(envelope) }],
-          structuredContent: envelope as unknown as Record<string, unknown> };
-      } catch (e) {
-        return errorResult(e);
-      }
-    });
+    server.registerTool(
+      APIFY_TOOL_NAMES[operation],
+      {
+        description: APIFY_DESCRIPTIONS[operation],
+        inputSchema: APIFY_INPUT_SCHEMAS[operation],
+        annotations: APIFY_READ_ONLY.has(operation)
+          ? { readOnlyHint: true, openWorldHint: true }
+          : {
+              readOnlyHint: false,
+              destructiveHint: operation === "abort",
+              idempotentHint: false,
+              openWorldHint: true,
+            },
+      },
+      async (input: unknown, extra: { signal: AbortSignal }) => {
+        try {
+          const envelope = await apify().call(operation, input, { signal: extra.signal });
+          return {
+            ...(envelope.ok ? {} : { isError: true }),
+            content: [{ type: "text" as const, text: JSON.stringify(envelope) }],
+            structuredContent: envelope as unknown as Record<string, unknown>,
+          };
+        } catch (e) {
+          return errorResult(e);
+        }
+      },
+    );
   }
 }
 
 export async function startMcpServer(
   brainContext?: BrainContext,
-  configError?: string
+  configError?: string,
 ): Promise<void> {
-  const brain = brainContext ?? await initContext();
+  const brain = brainContext ?? (await initContext());
   const configWarning = configError
     ? `brain.config is invalid; using degraded core defaults: ${configError.split("\n")[0]}`
     : null;
@@ -579,7 +687,9 @@ export async function startMcpServer(
   if (warnings.embeddings) console.error(`brain MCP: ${warnings.embeddings}`);
 
   const databaseReady = timeMcpStartup("database");
-  const db = openDatabase(brain.dbPath, { embeddingDimensions: embeddings?.dimensions ?? EMBEDDING_DIMENSIONS });
+  const db = openDatabase(brain.dbPath, {
+    embeddingDimensions: embeddings?.dimensions ?? EMBEDDING_DIMENSIONS,
+  });
   databaseReady();
   // Every search/context tool here is read-only. Loading the extension makes
   // stored vectors queryable on this connection; it must not migrate the
@@ -610,8 +720,8 @@ export async function startMcpServer(
       configError
         ? errorResult(
             new Error(
-              `brain.config is invalid; write tools are disabled until it is fixed: ${configError.split("\n")[0]}`
-            )
+              `brain.config is invalid; write tools are disabled until it is fixed: ${configError.split("\n")[0]}`,
+            ),
           )
         : null,
     typeList: brain.taxonomy.validTypes().join(", "),
@@ -619,28 +729,44 @@ export async function startMcpServer(
 
   const server = new McpServer(
     { name: "brain", version: packageVersion() },
-    { instructions: serverInstructions(brain.config?.profile?.name) }
+    { instructions: serverInstructions(brain.config?.profile?.name) },
   );
   registerReadTools(server, tools);
   registerReadManyTool(server, tools);
   registerWriteTools(server, tools);
-  const computeOps = createComputeOps({ root: brain.root, config: brain.config, caller: { kind: "mcp", principal: localPrincipal() } });
+  const computeOps = createComputeOps({
+    root: brain.root,
+    config: brain.config,
+    caller: { kind: "mcp", principal: localPrincipal() },
+  });
   const computeDriver = createComputeDriver(computeOps);
   registerComputeTools(server, computeOps, computeDriver);
   // Jobs this server started are advanced while it lives; leases bound them after.
   server.server.onclose = () => computeDriver.stop();
   let apify: StandaloneApify | undefined;
-  registerApifyTools(server, () => apify ??= createStandaloneApify({ root: brain.root }));
+  registerApifyTools(server, () => (apify ??= createStandaloneApify({ root: brain.root })));
 
   // Core's names are registered first. Module tools are fixed for this
   // process and registered before connect, so no list-changed event is sent.
-  const owners = new Map<string, string | null>([
-    "brain_search", "brain_context", "brain_read", "brain_list", "brain_graph", "brain_read_many",
-    "brain_add", "brain_update", "brain_archive", ...COMPUTE_TOOL_NAMES,
-    ...APIFY_OPERATIONS.map(operation => APIFY_TOOL_NAMES[operation]),
-  ].map((name) => [name, null]));
+  const owners = new Map<string, string | null>(
+    [
+      "brain_search",
+      "brain_context",
+      "brain_read",
+      "brain_list",
+      "brain_graph",
+      "brain_read_many",
+      "brain_add",
+      "brain_update",
+      "brain_archive",
+      ...COMPUTE_TOOL_NAMES,
+      ...APIFY_OPERATIONS.map((operation) => APIFY_TOOL_NAMES[operation]),
+    ].map((name) => [name, null]),
+  );
   const modulesReady = timeMcpStartup("moduleTools");
-  moduleWarnings.push(...await registerModuleTools(server, brain.modules, brain.root, brain.taxonomy, owners));
+  moduleWarnings.push(
+    ...(await registerModuleTools(server, brain.modules, brain.root, brain.taxonomy, owners)),
+  );
 
   modulesReady();
   const vectorReady = timeMcpStartup("vector");

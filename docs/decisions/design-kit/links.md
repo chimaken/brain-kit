@@ -103,10 +103,10 @@ found, and what the ruling did not say:
   (`handleShowBlock`, `packages/ui-sdk/src/server/bridge-tools/show-block.ts:29-51`).
   The payload parse on the client stays structural, and the card classifies
   again. The card's link mode calls `classifyLink` itself
-  (`LinkCard`, `packages/ui-kit/src/blocks/LinkPreviewCard.tsx:294-512`), and
+  (`LinkCard`, `packages/ui-kit/src/blocks/LinkPreviewCard.tsx:303-540`), and
   there is no `host` prop and no `host` field. The payload
-  (`LINK_BLOCK_SCHEMA`, `packages/ui-sdk/src/tool-contracts/blocks.ts:429-449`)
-  mirrors the props. `classifyLink` (`classifyLink`, `packages/render-template/src/links.ts:252-311`)
+  (`LINK_BLOCK_SCHEMA`, `packages/ui-sdk/src/tool-contracts/blocks.ts:464-484`)
+  mirrors the props. `classifyLink` (`classifyLink`, `packages/render-template/src/links.ts:258-318`)
   is pure. The edge table records the new dependency
   (`"@schlessera/brain-ui-sdk"`, `tests/allowed-edges.ts:82`), and ui-kit now
   builds and publishes ahead of ui-sdk. At that point the kit's own row was unchanged.
@@ -117,7 +117,7 @@ found, and what the ruling did not say:
   with Bopomofo, and with Hangul. UTS #39 includes Latin in each of those
   three sets, so a Japanese brand name with Latin letters in it is not
   refused. The implementation follows the standard
-  (`ALLOWED_MIXES`, `packages/render-template/src/links.ts:215-219`). Latin with any
+  (`ALLOWED_MIXES`, `packages/render-template/src/links.ts:220-224`). Latin with any
   other script (Cyrillic, Greek, …) is still refused.
 - **How "nothing is fetched" is proved, and its measured blind spot.** The
   browser test reads every request from Playwright on the Node side
@@ -206,7 +206,7 @@ rendered DOM, so it inherits this treatment.
 Arrival-interleaved answers retain this policy for rich-text copy by rendering
 the complete original answer on demand, independently of the visible arrival
 range (`renderMessageRichText`,
-`packages/ui-react/src/components/chat/message-rich-text.tsx:15-36`). The copy
+`packages/ui-react/src/components/chat/message-rich-text.tsx:15-42`). The copy
 includes earlier answer parts and data-only cards, without adding a second
 visible answer or trusting model-authored HTML.
 
@@ -215,18 +215,18 @@ visible answer or trusting model-authored HTML.
 it found, and what neither said:
 
 - **Where each part landed.** Every non-repo anchor the override draws is a
-  `ProseLink` (`ProseLink`, `packages/ui-react/src/components/chat/prose-link.tsx:27-57`),
+  `ProseLink` (`ProseLink`, `packages/ui-react/src/components/chat/prose-link.tsx:23-67`),
   which makes the one `classifyLink` or `classifyMailto` call its `href` and
   its host both come from. The mail check sits beside `classifyLink`
-  (`classifyMailto`, `packages/render-template/src/links.ts:371-405`), and the
+  (`classifyMailto`, `packages/render-template/src/links.ts:378-415`), and the
   streaming hold is a pure function applied to the answer's last text part
-  while it streams (`holdOpenLink`, `packages/ui-react/src/lib/stream-link-hold.ts:104-112`).
+  while it streams (`holdOpenLink`, `packages/ui-react/src/lib/stream-link-hold.ts:105-113`).
 - **The override never saw what the author sent.** mdast-util-to-hast
   percent-encodes a link's URL before react-markdown's `urlTransform` blanks
   any scheme it dislikes. A U+202E in a path arrived as `%E2%80%AE`, which
   `classifyLink` accepts, and `javascript:` arrived as `""`, which reads as
   relative. A remark plugin now carries the address as written beside the
-  `href` (`remarkRawHref`, `packages/ui-react/src/components/chat/prose-link.tsx:156-178`),
+  `href` (`remarkRawHref`, `packages/ui-react/src/components/chat/prose-link.tsx:171-193`),
   and a reference link takes its definition's. Deleting the plugin from the
   list turns the refused-link tests red.
 - **Chrome breaks a host at a `-`.** A `<wbr>` after each "." adds break

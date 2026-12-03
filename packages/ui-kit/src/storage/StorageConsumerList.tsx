@@ -27,8 +27,15 @@ const ARROW: Record<StorageSortDirection, string> = { ascending: "▴", descendi
 
 function editing(target: EventTarget | null) {
   if (!(target instanceof HTMLElement)) return false;
-  if (target.isContentEditable || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true;
-  return target instanceof HTMLInputElement && !["checkbox", "radio", "button"].includes(target.type);
+  if (
+    target.isContentEditable ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement
+  )
+    return true;
+  return (
+    target instanceof HTMLInputElement && !["checkbox", "radio", "button"].includes(target.type)
+  );
 }
 
 /**
@@ -41,7 +48,16 @@ function editing(target: EventTarget | null) {
  * Laid out as a container: the rows reflow at the list's own width, not the
  * viewport's, so the same list works beside the map and stacked under it.
  */
-export function StorageConsumerList({ label, mode = "browse", sort, onSort, onUp, children, empty, footer }: StorageConsumerListProps) {
+export function StorageConsumerList({
+  label,
+  mode = "browse",
+  sort,
+  onSort,
+  onUp,
+  children,
+  empty,
+  footer,
+}: StorageConsumerListProps) {
   const columns = mode === "filter" ? 3 : 2;
   const rows = Children.toArray(children).length > 0;
   function key(event: KeyboardEvent) {
@@ -85,7 +101,11 @@ export function StorageConsumerList({ label, mode = "browse", sort, onSort, onUp
     <div className="bk-storage-list" data-mode={mode} onKeyDown={key}>
       <div role="table" aria-label={label} aria-colcount={columns} style={{ minWidth: 0 }}>
         <div role="rowgroup">
-          <div role="row" className="bk-storage-head" style={{ color: color.inkMute, font: `600 9.5px/1 ${font.mono}` }}>
+          <div
+            role="row"
+            className="bk-storage-head"
+            style={{ color: color.inkMute, font: `600 9.5px/1 ${font.mono}` }}
+          >
             {mode === "filter" ? (
               <div role="columnheader" className="bk-storage-head-cell bk-storage-head-select">
                 Select

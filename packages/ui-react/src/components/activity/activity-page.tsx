@@ -5,7 +5,12 @@ import { useBrainUiRoot } from "../../root-context.js";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { Activity as ActivityIcon, RefreshCw } from "../icons.js";
-import type { ActivitySpan, InboxActionItem, InboxQueueItem, SystemStatus } from "@schlessera/brain-ui-sdk/protocol";
+import type {
+  ActivitySpan,
+  InboxActionItem,
+  InboxQueueItem,
+  SystemStatus,
+} from "@schlessera/brain-ui-sdk/protocol";
 import { useInboxStore, pendingDecisionCount } from "../../stores/inbox-store.js";
 import {
   DECISION_CARD,
@@ -22,11 +27,7 @@ import { QueueItemReceipt, QueueView, useQueueCounts } from "./queue-view.js";
 import { formatWhen, groupDecisions, priorityTerms } from "./inbox-model.js";
 import { Button, IconButton, ListRow, TextButton, Disclosure } from "@schlessera/brain-ui-kit";
 
-import type {
-  ActivityIntent,
-  ActivityRollups,
-  ActivityRunSummary,
-} from "../../lib/api-client.js";
+import type { ActivityIntent, ActivityRollups, ActivityRunSummary } from "../../lib/api-client.js";
 import { useActivityStore } from "../../stores/activity-store.js";
 import { useChatStore, pendingApprovals } from "../../stores/chat-store.js";
 import { EmptyState, FilterRow, InlineToast, Label } from "@schlessera/brain-ui-kit";
@@ -82,8 +83,12 @@ export function ActivityPage() {
   const settingsPanelOpen = useUIStore((s) => s.settingsPanelOpen);
   const setSettingsPanelOpen = useUIStore((s) => s.setSettingsPanelOpen);
   const setActiveSession = useChatStore((s) => s.setActiveSession);
-  const streamedLifecycles = useActivityStore(s => s.lifecycles);
-  const [runs, setRuns] = useState<{ live: ActivityRunSummary[]; history: ActivityRunSummary[]; lifecycles?: import("@schlessera/brain-ui-sdk/protocol").ActivityTurnLifecycle[] } | null>(null);
+  const streamedLifecycles = useActivityStore((s) => s.lifecycles);
+  const [runs, setRuns] = useState<{
+    live: ActivityRunSummary[];
+    history: ActivityRunSummary[];
+    lifecycles?: import("@schlessera/brain-ui-sdk/protocol").ActivityTurnLifecycle[];
+  } | null>(null);
   const [rollups, setRollups] = useState<ActivityRollups | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [detailRunId, setDetailRunId] = useState<string | null>(null);
@@ -98,7 +103,10 @@ export function ActivityPage() {
   // equal on every frame that changes no approval, and paired again here (#4750).
   const approvalKeys = useChatStore(useShallow((s) => pendingApprovals(s).map((a) => a.key)));
   const approvalTools = useChatStore(useShallow((s) => pendingApprovals(s).map((a) => a.tool)));
-  const approvals = useMemo(() => approvalTools.map((tool, i) => ({ key: approvalKeys[i]!, tool })), [approvalKeys, approvalTools]);
+  const approvals = useMemo(
+    () => approvalTools.map((tool, i) => ({ key: approvalKeys[i]!, tool })),
+    [approvalKeys, approvalTools],
+  );
   const resolveToolApproval = useChatStore((s) => s.resolveToolApproval);
   /**
    * The lens the reader picked, or — until they pick one — the one that has
@@ -125,20 +133,27 @@ export function ActivityPage() {
    * silent and the row leaving the list is the receipt. Grow un-acknowledge
    * and the toast returns with its Undo.
    */
-  const [receipt, setReceipt] = useState<{ text: string; target: string; effect: string } | null>(null);
+  const [receipt, setReceipt] = useState<{ text: string; target: string; effect: string } | null>(
+    null,
+  );
   const [drained, setDrained] = useState(false);
   const pendingNetworkReceipts = useRef(new Map<string, { target: string }>());
-  const networkReceipts = useChatStore(useShallow((s) =>
-    [...Object.values(s.buffers), ...(s.draft ? [s.draft] : [])].flatMap((b) => b.networkReceipts ?? [])
-  ));
+  const networkReceipts = useChatStore(
+    useShallow((s) =>
+      [...Object.values(s.buffers), ...(s.draft ? [s.draft] : [])].flatMap(
+        (b) => b.networkReceipts ?? [],
+      ),
+    ),
+  );
   useEffect(() => {
     if (pendingNetworkReceipts.current.size === 0) return;
     for (const item of networkReceipts) {
       const pending = pendingNetworkReceipts.current.get(item.toolUseId);
       if (!pending) continue;
       pendingNetworkReceipts.current.delete(item.toolUseId);
-      const text = item.reason ?? (
-        item.state === "granted"
+      const text =
+        item.reason ??
+        (item.state === "granted"
           ? item.scope === "once"
             ? "Allowed once"
             : item.scope === "session"
@@ -148,8 +163,7 @@ export function ActivityPage() {
             ? "This request had already closed — nothing ran"
             : item.state === "withdrawn"
               ? `Withdrawn · ${item.originLabel}`
-              : `Expired · ${item.originLabel}`
-      );
+              : `Expired · ${item.originLabel}`);
       setReceipt({
         text,
         target: pending.target,
@@ -180,14 +194,30 @@ export function ActivityPage() {
   /** The decision whose confirmation should move focus (D37 §6). */
   const awaitingFocus = useRef<string | null>(null);
   const handledResumeFocus = useRef(0);
-  const actions = useMemo(() => Object.values(inboxItems).filter((i): i is InboxActionItem => i.queue === "actions"), [inboxItems]);
-  const openDecisions = useMemo(() => actions.filter((a) => a.type !== "fyi" && !a.hygiene && a.status === "pending"), [actions]);
-  const snoozedDecisions = useMemo(() => actions.filter((a) => a.type !== "fyi" && !a.hygiene && a.status === "snoozed"), [actions]);
-  const notes = useMemo(() => actions.filter((a) => a.type === "fyi" && a.status === "pending").sort((a, b) => b.createdAt - a.createdAt), [actions]);
+  const actions = useMemo(
+    () => Object.values(inboxItems).filter((i): i is InboxActionItem => i.queue === "actions"),
+    [inboxItems],
+  );
+  const openDecisions = useMemo(
+    () => actions.filter((a) => a.type !== "fyi" && !a.hygiene && a.status === "pending"),
+    [actions],
+  );
+  const snoozedDecisions = useMemo(
+    () => actions.filter((a) => a.type !== "fyi" && !a.hygiene && a.status === "snoozed"),
+    [actions],
+  );
+  const notes = useMemo(
+    () =>
+      actions
+        .filter((a) => a.type === "fyi" && a.status === "pending")
+        .sort((a, b) => b.createdAt - a.createdAt),
+    [actions],
+  );
   const blockedBy = useMemo(() => {
     const map = new Map<string, InboxQueueItem>();
     for (const item of Object.values(inboxItems)) {
-      if (item.queue === "queue" && item.status === "blocked" && item.blockedByItemId) map.set(item.blockedByItemId, item);
+      if (item.queue === "queue" && item.status === "blocked" && item.blockedByItemId)
+        map.set(item.blockedByItemId, item);
     }
     return map;
   }, [inboxItems]);
@@ -204,15 +234,29 @@ export function ActivityPage() {
   const receiptIds = Object.keys(outcomes).filter((id) => {
     // Hide the matching row even if its terminal Action has left the mirror.
     // The authoritative receipt and Done note stay in the inbox store.
-    if (hygiene.read.review.status === "paused" && hygiene.read.review.pauseReason?.retiredActionId === id) return false;
+    if (
+      hygiene.read.review.status === "paused" &&
+      hygiene.read.review.pauseReason?.retiredActionId === id
+    )
+      return false;
     // Other hygiene receipts retain their existing dedicated presentation.
-    if ((inboxItems[id]?.queue === "actions" && (inboxItems[id] as InboxActionItem).hygiene) || inboxItems[id]?.queue === "queue" || openDecisions.some((d) => d.id === id)) return false;
+    if (
+      (inboxItems[id]?.queue === "actions" && (inboxItems[id] as InboxActionItem).hygiene) ||
+      inboxItems[id]?.queue === "queue" ||
+      openDecisions.some((d) => d.id === id)
+    )
+      return false;
     const o = outcomes[id];
-    return !snoozedDecisions.some((d) => d.id === id) || (o?.kind === "receipt" && o.status === "snoozed");
+    return (
+      !snoozedDecisions.some((d) => d.id === id) ||
+      (o?.kind === "receipt" && o.status === "snoozed")
+    );
   });
   const busy = Object.keys(inFlight).length > 0;
   const stable = useStableOrder(sortedOpen, receiptIds, busy);
-  const rankOf = new Map(stable.order.filter((id) => openDecisions.some((d) => d.id === id)).map((id, i) => [id, i + 1]));
+  const rankOf = new Map(
+    stable.order.filter((id) => openDecisions.some((d) => d.id === id)).map((id, i) => [id, i + 1]),
+  );
   function decisionContext(item: InboxActionItem, compact: boolean): DecisionContext {
     return {
       thread: inboxThreads[item.threadId],
@@ -227,26 +271,44 @@ export function ActivityPage() {
     const token = ++request.current;
     const current = () => token === request.current;
     setError(null);
-    api.activityRuns({ limit: 100 })
-      .then((runs) => { if (current()) setRuns(runs); })
-      .catch((err) => { if (current()) setError(err instanceof Error ? err.message : String(err)); });
-    api.activityRollups(7)
-      .then((rollups) => { if (current()) setRollups(rollups); })
+    api
+      .activityRuns({ limit: 100 })
+      .then((runs) => {
+        if (current()) setRuns(runs);
+      })
+      .catch((err) => {
+        if (current()) setError(err instanceof Error ? err.message : String(err));
+      });
+    api
+      .activityRollups(7)
+      .then((rollups) => {
+        if (current()) setRollups(rollups);
+      })
       .catch(() => {});
     // A stale table is only a warning while refreshes are failing. Older
     // servers have no pricing route, so a rejection remains a quiet state.
-    api.pricingState()
-      .then((s) => { if (current()) setPricingStale(Boolean(s.stale && s.error)); })
-      .catch(() => { if (current()) setPricingStale(false); });
+    api
+      .pricingState()
+      .then((s) => {
+        if (current()) setPricingStale(Boolean(s.stale && s.error));
+      })
+      .catch(() => {
+        if (current()) setPricingStale(false);
+      });
     // Read here, never when a report opens: a report names the server's
     // release and commit only when this authorized read already succeeded.
-    api.status()
+    api
+      .status()
       .then((s) => {
         if (!current()) return;
         const sw = s.software;
-        setSoftware(sw && typeof sw.release === "string" && typeof sw.sourceCommit === "string" ? sw : null);
+        setSoftware(
+          sw && typeof sw.release === "string" && typeof sw.sourceCommit === "string" ? sw : null,
+        );
       })
-      .catch(() => { if (current()) setSoftware(null); });
+      .catch(() => {
+        if (current()) setSoftware(null);
+      });
     void loadInbox();
   }, [api, loadInbox]);
 
@@ -267,7 +329,9 @@ export function ActivityPage() {
   useEffect(() => {
     refresh();
     if (supported) root.connection.send({ type: "activity_subscribe", view: "index" });
-    const invalidate = () => { request.current++; };
+    const invalidate = () => {
+      request.current++;
+    };
     return () => {
       invalidate();
       if (supported) root.connection.send({ type: "activity_unsubscribe", view: "index" });
@@ -327,7 +391,13 @@ export function ActivityPage() {
   for (const runId of seenLive.current) {
     const root = Object.values(liveSpans[runId] ?? {}).find((s) => !s.parentSpanId);
     if (root && root.outcome !== undefined && root.outcome !== null) {
-      promoted.current.set(runId, settledSummary(root, runs?.live.find((r) => r.runId === runId)));
+      promoted.current.set(
+        runId,
+        settledSummary(
+          root,
+          runs?.live.find((r) => r.runId === runId),
+        ),
+      );
     }
   }
   // Bounded like the mirror: only the newest pending promotions are kept.
@@ -341,10 +411,14 @@ export function ActivityPage() {
   const settled = promoted.current;
 
   const liveRunIds = new Set(liveRoots.map((r) => r.runId));
-  const restLive = (runs?.live ?? []).filter((r) => !liveRunIds.has(r.runId) && !settled.has(r.runId));
+  const restLive = (runs?.live ?? []).filter(
+    (r) => !liveRunIds.has(r.runId) && !settled.has(r.runId),
+  );
   const restHistory = (runs?.history ?? []).filter((r) => !liveRunIds.has(r.runId));
   const known = new Set([...restHistory.map((r) => r.runId)]);
-  const ended = [...settled.values()].filter((row) => !known.has(row.runId) && !liveRunIds.has(row.runId));
+  const ended = [...settled.values()].filter(
+    (row) => !known.has(row.runId) && !liveRunIds.has(row.runId),
+  );
   // Newest first, as the API orders history; a promoted run that started
   // before rows already listed takes its place among them, not the top.
   const history = [...ended, ...restHistory].sort((a, b) => b.startedAt - a.startedAt);
@@ -372,7 +446,7 @@ export function ActivityPage() {
       return;
     }
     const known = [...(runs?.live ?? []), ...(runs?.history ?? [])].find(
-      (r) => r.runId === intent.runId
+      (r) => r.runId === intent.runId,
     );
     if (known) {
       openRun(known);
@@ -387,7 +461,7 @@ export function ActivityPage() {
   // touch-only tablet past `laptop:` would otherwise read keys it cannot fire.
   const finePointer = useFinePointer();
   const printKeys = keys && finePointer;
-  const INTENT_CARD = "[data-intent-card] > [role=\"button\"]";
+  const INTENT_CARD = '[data-intent-card] > [role="button"]';
   /**
    * `j` / `k` move inside the focused list and `d` dismisses the focused
    * card (D36): all three act only while a card in this list holds focus,
@@ -426,7 +500,7 @@ export function ActivityPage() {
     toolUseId: string,
     approved: boolean,
     asked?: boolean,
-    networkScope?: import("@schlessera/brain-ui-sdk/protocol").NetworkApprovalScope
+    networkScope?: import("@schlessera/brain-ui-sdk/protocol").NetworkApprovalScope,
   ) {
     const tool = approvals.find((a) => a.tool.id === toolUseId)?.tool;
     const { receipt, frame } = approvalOutcome(tool, toolUseId, approved, asked, networkScope);
@@ -456,10 +530,19 @@ export function ActivityPage() {
   const needsYouCount = decisionCount + approvals.length;
   // A receipt of your own answer is held by the toast above the empty state;
   // any other outcome (resolved elsewhere, not applied) keeps its row.
-  const foreignOutcome = receiptIds.some((id) => { const o = outcomes[id]; return !(o?.kind === "receipt" && o.by === "you"); });
-  const hasNeedsYou = needsYouCount > 0 || inbox.length > 0 || snoozedDecisions.length > 0 || foreignOutcome || hygiene.read.review.status !== "idle";
+  const foreignOutcome = receiptIds.some((id) => {
+    const o = outcomes[id];
+    return !(o?.kind === "receipt" && o.by === "you");
+  });
+  const hasNeedsYou =
+    needsYouCount > 0 ||
+    inbox.length > 0 ||
+    snoozedDecisions.length > 0 ||
+    foreignOutcome ||
+    hygiene.read.review.status !== "idle";
   const runningCount = liveRoots.length + restLive.length;
-  const lens: ActionsLens = picked ?? (hasNeedsYou || drained ? "needs-you" : runningCount > 0 ? "running" : "done");
+  const lens: ActionsLens =
+    picked ?? (hasNeedsYou || drained ? "needs-you" : runningCount > 0 ? "running" : "done");
 
   // A receipt lasts until the next disposition elsewhere, or leaving the lens.
   // Only the reader leaving the lens counts: an automatic lens change (the
@@ -468,7 +551,12 @@ export function ActivityPage() {
     if (next !== lens) clearReceipts();
     setLens(next);
   }
-  useEffect(() => () => { clearReceipts(); }, [clearReceipts]);
+  useEffect(
+    () => () => {
+      clearReceipts();
+    },
+    [clearReceipts],
+  );
 
   /**
    * Focus follows CONFIRMATION, not the tap (D37 §6): the next card, else the
@@ -484,11 +572,27 @@ export function ActivityPage() {
     // The pane the answer was given in: its detail, or the list.
     const pane = id === detailActionId ? "[data-decision-detail]" : "[data-decision-list]";
     if (outcome.kind === "not-applied" || outcome.kind === "not-received") {
-      document.querySelector<HTMLElement>(`${pane} [data-decision-id="${CSS.escape(id)}"] [data-decision-alert]`)?.focus();
+      document
+        .querySelector<HTMLElement>(
+          `${pane} [data-decision-id="${CSS.escape(id)}"] [data-decision-alert]`,
+        )
+        ?.focus();
       return;
     }
     if (outcome.kind === "receipt" && outcome.by === "you" && outcome.text) {
-      setReceipt({ text: outcome.text.split(" · ")[0]!, target: outcome.text.split(" · ").slice(1).join(" · ") || (inboxItems[id] as InboxActionItem | undefined)?.payload.title || "", effect: outcome.status === "resolved" ? "inbox_resolve" : outcome.status === "snoozed" ? "inbox_snooze" : "dismiss" });
+      setReceipt({
+        text: outcome.text.split(" · ")[0]!,
+        target:
+          outcome.text.split(" · ").slice(1).join(" · ") ||
+          (inboxItems[id] as InboxActionItem | undefined)?.payload.title ||
+          "",
+        effect:
+          outcome.status === "resolved"
+            ? "inbox_resolve"
+            : outcome.status === "snoozed"
+              ? "inbox_snooze"
+              : "dismiss",
+      });
     }
     if (id === detailActionId) {
       // Decided from its detail: the detail now says what happened.
@@ -496,15 +600,25 @@ export function ActivityPage() {
       // now shows: its outcome, or the card itself when it is still open
       // (snoozed decisions can still be answered).
       setDrained(true);
-      requestAnimationFrame(() => (document.querySelector<HTMLElement>("[data-decision-detail-status]")
-        ?? document.querySelector<HTMLElement>("[data-decision-detail] [data-decision-card]"))?.focus());
+      requestAnimationFrame(() =>
+        (
+          document.querySelector<HTMLElement>("[data-decision-detail-status]") ??
+          document.querySelector<HTMLElement>("[data-decision-detail] [data-decision-card]")
+        )?.focus(),
+      );
       return;
     }
     const list = document.querySelector("[data-decision-list]");
     const row = list?.querySelector(`[data-decision-receipt="${CSS.escape(id)}"]`);
     const cards = list ? [...list.querySelectorAll<HTMLElement>(DECISION_CARD)] : [];
-    const after = row ? cards.find((c) => row.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) : undefined;
-    const before = row ? [...cards].reverse().find((c) => row.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_PRECEDING) : undefined;
+    const after = row
+      ? cards.find((c) => row.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING)
+      : undefined;
+    const before = row
+      ? [...cards]
+          .reverse()
+          .find((c) => row.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_PRECEDING)
+      : undefined;
     // No card left: the receipt row itself (the last one was snoozed into
     // Later), else the empty state's heading.
     const target = after ?? before ?? cards[0] ?? (row as HTMLElement | null | undefined);
@@ -543,14 +657,23 @@ export function ActivityPage() {
     const id = detailActionId;
     setDetailActionId(null);
     // The list's card, open or snoozed in Later; never the closing detail's.
-    if (id) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[aria-label="Actions queue"] [data-decision-id="${CSS.escape(id)}"]`)?.focus());
+    if (id)
+      requestAnimationFrame(() =>
+        document
+          .querySelector<HTMLElement>(
+            `[aria-label="Actions queue"] [data-decision-id="${CSS.escape(id)}"]`,
+          )
+          ?.focus(),
+      );
   }
   /** A blocked Queue row's link: back to the decision it waits on, focused. */
   function queueToAction(id: string) {
     closeQueue();
     setLens("needs-you");
     requestAnimationFrame(() => {
-      const card = document.querySelector<HTMLElement>(`[data-decision-list] [data-decision-id="${CSS.escape(id)}"]`);
+      const card = document.querySelector<HTMLElement>(
+        `[data-decision-list] [data-decision-id="${CSS.escape(id)}"]`,
+      );
       if (card) card.focus();
       else openAction(id);
     });
@@ -594,37 +717,74 @@ export function ActivityPage() {
     const list = '[aria-label="Actions queue"]';
     const heading = el(`${list} [data-destination-heading]`);
     if (window.matchMedia("(min-width: 900px)").matches) {
-      focusFirst([
-        ...all(`${list} [aria-current="true"]`),
-        // Open decisions and snoozed ones in Later alike.
-        ...(detailActionId ? all(`${list} [data-decision-id="${CSS.escape(detailActionId)}"]`) : []),
-        ...(queueReceiptId ? all(`${list} [data-queue-row="${CSS.escape(queueReceiptId)}"] [role="button"]`) : []),
-        // A Queue item with a run opens that run, so its row is found by it.
-        ...(detailRunId ? Object.values(inboxItems)
-          .filter((item) => item.queue === "queue" && item.runId === detailRunId)
-          .flatMap((item) => all(`${list} [data-queue-row="${CSS.escape(item.id)}"] [role="button"]`)) : []),
-        heading,
-      ], keyboard);
+      focusFirst(
+        [
+          ...all(`${list} [aria-current="true"]`),
+          // Open decisions and snoozed ones in Later alike.
+          ...(detailActionId
+            ? all(`${list} [data-decision-id="${CSS.escape(detailActionId)}"]`)
+            : []),
+          ...(queueReceiptId
+            ? all(`${list} [data-queue-row="${CSS.escape(queueReceiptId)}"] [role="button"]`)
+            : []),
+          // A Queue item with a run opens that run, so its row is found by it.
+          ...(detailRunId
+            ? Object.values(inboxItems)
+                .filter((item) => item.queue === "queue" && item.runId === detailRunId)
+                .flatMap((item) =>
+                  all(`${list} [data-queue-row="${CSS.escape(item.id)}"] [role="button"]`),
+                )
+            : []),
+          heading,
+        ],
+        keyboard,
+      );
     } else {
-      focusFirst([openDetail ? el("[data-actions-detail] [data-destination-heading]") : null, heading], keyboard);
+      focusFirst(
+        [openDetail ? el("[data-actions-detail] [data-destination-heading]") : null, heading],
+        keyboard,
+      );
     }
   });
   useEffect(() => {
-    if (!detailActionId || !inboxItems[detailActionId] || inboxItems[detailActionId]?.queue !== "actions" || !(inboxItems[detailActionId] as InboxActionItem).hygiene) return;
-    if (hygiene.read.review.status === "paused" && hygiene.read.review.pauseReason?.retiredActionId === detailActionId) {
+    if (
+      !detailActionId ||
+      !inboxItems[detailActionId] ||
+      inboxItems[detailActionId]?.queue !== "actions" ||
+      !(inboxItems[detailActionId] as InboxActionItem).hygiene
+    )
+      return;
+    if (
+      hygiene.read.review.status === "paused" &&
+      hygiene.read.review.pauseReason?.retiredActionId === detailActionId
+    ) {
       setDetailActionId(null);
       return;
     }
     const next = hygiene.read.review.pendingActionId;
     // REST can name the replacement before its inbox delta. Keep the current
     // detail until the replacement exists, rather than opening a missing item.
-    if (next && next !== detailActionId && inboxItems[next]?.queue === "actions") setDetailActionId(next);
+    if (next && next !== detailActionId && inboxItems[next]?.queue === "actions")
+      setDetailActionId(next);
     else if (hygiene.read.review.status === "complete") setDetailActionId(null);
-  }, [hygiene.read.review.pendingActionId, hygiene.read.review.status, hygiene.read.review.pauseReason, detailActionId, inboxItems]);
+  }, [
+    hygiene.read.review.pendingActionId,
+    hygiene.read.review.status,
+    hygiene.read.review.pauseReason,
+    detailActionId,
+    inboxItems,
+  ]);
   useEffect(() => {
-    if (detailActionId && (inboxItems[detailActionId] as InboxActionItem | undefined)?.hygiene) requestAnimationFrame(() => {
-      if (!document.activeElement || !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) pageRef.current?.querySelector<HTMLElement>("[data-hygiene-detail] [data-hygiene-title]")?.focus();
-    });
+    if (detailActionId && (inboxItems[detailActionId] as InboxActionItem | undefined)?.hygiene)
+      requestAnimationFrame(() => {
+        if (
+          !document.activeElement ||
+          !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)
+        )
+          pageRef.current
+            ?.querySelector<HTMLElement>("[data-hygiene-detail] [data-hygiene-title]")
+            ?.focus();
+      });
   }, [detailActionId]);
   useEffect(() => {
     if (hygiene.resumeFocus <= handledResumeFocus.current) return;
@@ -635,297 +795,508 @@ export function ActivityPage() {
   }, [hygiene.resumeFocus, hygiene.read.review.pendingActionId, hygieneDesktop, inboxItems]);
   const queueReceiptItem = queueReceiptId ? inboxItems[queueReceiptId] : undefined;
   const detailAction = detailActionId ? inboxItems[detailActionId] : undefined;
-  const nextBack = snoozedDecisions.reduce<number | null>((min, d) => (d.waitUntil !== undefined && (min === null || d.waitUntil < min) ? d.waitUntil : min), null);
+  const nextBack = snoozedDecisions.reduce<number | null>(
+    (min, d) =>
+      d.waitUntil !== undefined && (min === null || d.waitUntil < min) ? d.waitUntil : min,
+    null,
+  );
 
   return (
     <div ref={pageRef} className="flex h-full min-h-0 flex-1 flex-col laptop:flex-row">
       {/* Hosted here like GraphPage does: the chat page (the usual host) is
           hidden while this view is active, so the staleness deep-link below
           needs its own panel mount. */}
-      <SettingsPanel
-        open={settingsPanelOpen}
-        onClose={() => setSettingsPanelOpen(false)}
-      />
+      <SettingsPanel open={settingsPanelOpen} onClose={() => setSettingsPanelOpen(false)} />
       {/* The list column. Below `laptop:` it is the whole page and an open
           detail replaces it; from `laptop:` it is 360px beside the detail. */}
       <section
         aria-label="Actions queue"
         className={cn(
           "@container/activity min-h-0 flex-col overflow-y-auto laptop:flex laptop:w-[360px] laptop:flex-none laptop:border-r laptop:border-border-subtle",
-          openDetail ? "hidden" : "flex flex-1"
+          openDetail ? "hidden" : "flex flex-1",
         )}
       >
         {queueOpen ? (
-          <QueueView focusId={queueFocus} onBack={closeQueue} onOpenAction={queueToAction} onOpenItem={openQueueItem} />
-        ) : (<>
-        <div className="flex flex-wrap items-center gap-2 border-b border-border-subtle px-4 py-3">
-          <ActivityIcon className="h-4 w-4 text-muted-foreground" />
-          <h1 className="text-sm font-medium outline-none" tabIndex={-1} data-activity-heading="" data-destination-heading="">Actions</h1>
-          {pricingStale && (
-            <span className="order-last flex basis-full @[480px]/activity:order-none @[480px]/activity:ml-auto @[480px]/activity:basis-auto">
-              <Button
-                tone="suggest" size="sm" icon="attention" label="Pricing stale"
-                ariaLabel="Pricing refresh is failing — costs may use stale rates. Open Settings"
-                block={false} reach
-                onClick={() => openSettings("models")}
-              />
-            </span>
-          )}
-          <div className={cn("flex items-center gap-2", pricingStale ? "ml-auto @[480px]/activity:ml-0" : "ml-auto")}>
-            <PushToggle />
-          </div>
-          {inboxSupported && (
-            <TextButton
-              tone="meta" label={`Queue · ${queueCounts.total} ▸`}
-              ariaLabel={`Open the queue, ${queueCounts.total} items`}
-              onClick={() => openQueue(null)}
-            />
-          )}
-          <IconButton size="sm" name="Refresh" glyph={<RefreshCw />} onClick={refresh} />
-        </div>
-
-        <div className="mx-auto w-full max-w-3xl space-y-6 p-4 laptop:max-w-none">
-          {error && (
-            <p className="text-xs text-destructive">Could not load activity: {error}</p>
-          )}
-
-          <FilterRow
-            items={[
-              { label: `needs you ${needsYouCount}`, onClick: () => pickLens("needs-you") },
-              { label: `running ${runningCount}`, onClick: () => pickLens("running") },
-              { label: `done ${history.length + actions.filter(a => a.hygiene?.outcome?.status === "fixed" || a.hygiene?.outcome?.status === "not_detected").length}`, onClick: () => pickLens("done") },
-            ]}
-            active={lens === "needs-you" ? 0 : lens === "running" ? 1 : 2}
+          <QueueView
+            focusId={queueFocus}
+            onBack={closeQueue}
+            onOpenAction={queueToAction}
+            onOpenItem={openQueueItem}
           />
-
-          {inboxSupported && !inboxOnline && (
-            <p role="status" className="rounded-md border border-border-subtle px-3 py-2 font-[family-name:var(--font-mono)] text-[10px] text-muted-foreground" data-inbox-offline="">
-              Reconnecting · showing state as of {inboxAsOf ? formatWhen(inboxAsOf) : "the last connection"}
-            </p>
-          )}
-
-          {lens === "needs-you" && (
-            <section aria-labelledby="needs-you-heading">
-              <HygieneReviewStrip controller={hygiene} showEnd={!hygieneDesktop} showBlocker={!hygieneDesktop} onOpen={() => { if (hygiene.action) openAction(hygiene.action.id); }} />
-              {hygiene.action && ["active", "paused"].includes(hygiene.read.review.status) ? <div className="my-3"><HygieneFinding key={hygiene.action.id} item={hygiene.action} controller={hygiene} compact={hygieneDesktop} onOpen={() => openAction(hygiene.action!.id)} /></div> : null}
-              <div className="mb-2 flex items-center gap-2">
-                <h2 id="needs-you-heading" className="text-xs font-medium uppercase tracking-wide text-muted-foreground outline-none" tabIndex={-1} data-needs-you-heading="">
-                  Needs you
-                </h2>
-                <span className="font-[family-name:var(--font-mono)] text-[10px] text-muted-foreground" data-needs-you-count="">
-                  {decisionCount >= 50 ? `${needsYouCount} · ${decisionCount} of 60` : needsYouCount}
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-2 border-b border-border-subtle px-4 py-3">
+              <ActivityIcon className="h-4 w-4 text-muted-foreground" />
+              <h1
+                className="text-sm font-medium outline-none"
+                tabIndex={-1}
+                data-activity-heading=""
+                data-destination-heading=""
+              >
+                Actions
+              </h1>
+              {pricingStale && (
+                <span className="order-last flex basis-full @[480px]/activity:order-none @[480px]/activity:ml-auto @[480px]/activity:basis-auto">
+                  <Button
+                    tone="suggest"
+                    size="sm"
+                    icon="attention"
+                    label="Pricing stale"
+                    ariaLabel="Pricing refresh is failing — costs may use stale rates. Open Settings"
+                    block={false}
+                    reach
+                    onClick={() => openSettings("models")}
+                  />
                 </span>
+              )}
+              <div
+                className={cn(
+                  "flex items-center gap-2",
+                  pricingStale ? "ml-auto @[480px]/activity:ml-0" : "ml-auto",
+                )}
+              >
+                <PushToggle />
               </div>
-              {!hasNeedsYou ? (
-                <div className="flex flex-col gap-3">
-                  {receipt && <InlineToast text={receipt.text} target={receipt.target} effect={receipt.effect} tone="teal" undoLabel="" />}
-                  {/* A drained section becomes the empty state, and its heading
+              {inboxSupported && (
+                <TextButton
+                  tone="meta"
+                  label={`Queue · ${queueCounts.total} ▸`}
+                  ariaLabel={`Open the queue, ${queueCounts.total} items`}
+                  onClick={() => openQueue(null)}
+                />
+              )}
+              <IconButton size="sm" name="Refresh" glyph={<RefreshCw />} onClick={refresh} />
+            </div>
+
+            <div className="mx-auto w-full max-w-3xl space-y-6 p-4 laptop:max-w-none">
+              {error && (
+                <p className="text-xs text-destructive">Could not load activity: {error}</p>
+              )}
+
+              <FilterRow
+                items={[
+                  { label: `needs you ${needsYouCount}`, onClick: () => pickLens("needs-you") },
+                  { label: `running ${runningCount}`, onClick: () => pickLens("running") },
+                  {
+                    label: `done ${history.length + actions.filter((a) => a.hygiene?.outcome?.status === "fixed" || a.hygiene?.outcome?.status === "not_detected").length}`,
+                    onClick: () => pickLens("done"),
+                  },
+                ]}
+                active={lens === "needs-you" ? 0 : lens === "running" ? 1 : 2}
+              />
+
+              {inboxSupported && !inboxOnline && (
+                <p
+                  role="status"
+                  className="rounded-md border border-border-subtle px-3 py-2 font-[family-name:var(--font-mono)] text-[10px] text-muted-foreground"
+                  data-inbox-offline=""
+                >
+                  Reconnecting · showing state as of{" "}
+                  {inboxAsOf ? formatWhen(inboxAsOf) : "the last connection"}
+                </p>
+              )}
+
+              {lens === "needs-you" && (
+                <section aria-labelledby="needs-you-heading">
+                  <HygieneReviewStrip
+                    controller={hygiene}
+                    showEnd={!hygieneDesktop}
+                    showBlocker={!hygieneDesktop}
+                    onOpen={() => {
+                      if (hygiene.action) openAction(hygiene.action.id);
+                    }}
+                  />
+                  {hygiene.action && ["active", "paused"].includes(hygiene.read.review.status) ? (
+                    <div className="my-3">
+                      <HygieneFinding
+                        key={hygiene.action.id}
+                        item={hygiene.action}
+                        controller={hygiene}
+                        compact={hygieneDesktop}
+                        onOpen={() => openAction(hygiene.action!.id)}
+                      />
+                    </div>
+                  ) : null}
+                  <div className="mb-2 flex items-center gap-2">
+                    <h2
+                      id="needs-you-heading"
+                      className="text-xs font-medium uppercase tracking-wide text-muted-foreground outline-none"
+                      tabIndex={-1}
+                      data-needs-you-heading=""
+                    >
+                      Needs you
+                    </h2>
+                    <span
+                      className="font-[family-name:var(--font-mono)] text-[10px] text-muted-foreground"
+                      data-needs-you-count=""
+                    >
+                      {decisionCount >= 50
+                        ? `${needsYouCount} · ${decisionCount} of 60`
+                        : needsYouCount}
+                    </span>
+                  </div>
+                  {!hasNeedsYou ? (
+                    <div className="flex flex-col gap-3">
+                      {receipt && (
+                        <InlineToast
+                          text={receipt.text}
+                          target={receipt.target}
+                          effect={receipt.effect}
+                          tone="teal"
+                          undoLabel=""
+                        />
+                      )}
+                      {/* A drained section becomes the empty state, and its heading
                       takes focus after the last decision (D37) — never the
                       document top. */}
-                  <EmptyState variant="caught_up" meta="" focusTitle={drained} />
-                </div>
-              ) : (
-                <div className="flex flex-col gap-3">
-                  {receipt && receiptIds.length > 0 && <InlineToast text={receipt.text} target={receipt.target} effect={receipt.effect} tone="teal" undoLabel="" />}
-                  {approvals.length > 0 && (
-                    <div className="space-y-2">
-                      {approvals.map(({ key, tool }) => (
-                        <ApprovalCard
-                          key={tool.id}
-                          tool={tool}
-                          origin={key ? `session ${key.slice(0, 8)}` : "this conversation"}
-                          keys={keys}
-                          onDecide={(approved, always, networkScope) => decideApproval(key, tool.id, approved, always, networkScope)}
+                      <EmptyState variant="caught_up" meta="" focusTitle={drained} />
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-3">
+                      {receipt && receiptIds.length > 0 && (
+                        <InlineToast
+                          text={receipt.text}
+                          target={receipt.target}
+                          effect={receipt.effect}
+                          tone="teal"
+                          undoLabel=""
+                        />
+                      )}
+                      {approvals.length > 0 && (
+                        <div className="space-y-2">
+                          {approvals.map(({ key, tool }) => (
+                            <ApprovalCard
+                              key={tool.id}
+                              tool={tool}
+                              origin={key ? `session ${key.slice(0, 8)}` : "this conversation"}
+                              keys={keys}
+                              onDecide={(approved, always, networkScope) =>
+                                decideApproval(key, tool.id, approved, always, networkScope)
+                              }
+                            />
+                          ))}
+                        </div>
+                      )}
+                      {(stable.order.length > 0 || stable.fresh > 0) && (
+                        <div
+                          className="flex flex-col gap-2"
+                          data-decision-list=""
+                          onKeyDown={onDecisionKeyDown}
+                        >
+                          {stable.fresh > 0 && (
+                            <div data-decision-fresh="">
+                              <Button
+                                tone="quiet"
+                                size="sm"
+                                center
+                                label={`${stable.fresh} new · show`}
+                                reach
+                                onClick={stable.show}
+                              />
+                            </div>
+                          )}
+                          {stable.order.map((id, i) => {
+                            const item = inboxItems[id];
+                            if (!item || item.queue !== "actions") {
+                              return outcomes[id] ? (
+                                <div
+                                  key={id}
+                                  data-decision-receipt={id}
+                                  className="rounded-[12px] border border-border-subtle px-3 py-2 text-xs text-muted-foreground"
+                                  role="status"
+                                >
+                                  No longer listed
+                                </div>
+                              ) : null;
+                            }
+                            const prev = i > 0 ? inboxItems[stable.order[i - 1]!] : undefined;
+                            const header = !prev || prev.threadId !== item.threadId;
+                            const count = openDecisions.filter(
+                              (d) => d.threadId === item.threadId,
+                            ).length;
+                            const outcome = outcomes[id];
+                            const rank = rankOf.get(id) ?? 0;
+                            return (
+                              <div key={id} className="flex flex-col gap-2">
+                                {header && (
+                                  <ThreadHeader
+                                    thread={inboxThreads[item.threadId]}
+                                    count={count}
+                                  />
+                                )}
+                                {item.status === "pending" ? (
+                                  <DecisionCard
+                                    item={item}
+                                    context={decisionContext(item, rank > FULL_CARDS)}
+                                    keys={keys}
+                                    onDetails={() => openAction(id)}
+                                    onQueue={(q) => openQueue(q)}
+                                    onDecided={onDecided}
+                                  />
+                                ) : outcome ? (
+                                  <OutcomeRow
+                                    item={item}
+                                    outcome={outcome}
+                                    onQueue={() => openQueue(null)}
+                                  />
+                                ) : null}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {inbox.length > 0 && (
+                        <section aria-labelledby="notices-heading" className="flex flex-col gap-2">
+                          <div className="flex items-center">
+                            <h3
+                              id="notices-heading"
+                              className="text-xs font-medium uppercase tracking-wide text-muted-foreground"
+                            >
+                              Notices · {inbox.length}
+                            </h3>
+                            <TextButton
+                              tone="meta"
+                              label="Dismiss all"
+                              style={{ marginLeft: "auto" }}
+                              onClick={dismissAll}
+                            />
+                          </div>
+                          <div className="space-y-2" onKeyDown={onInboxKeyDown}>
+                            {inbox.map((intent) => (
+                              <div key={intent.id} data-intent-card="">
+                                <IntentCard
+                                  intent={intent}
+                                  when={formatRelativeTime(intent.createdAt)}
+                                  keyHint={printKeys}
+                                  onOpen={() => {
+                                    void acknowledgeIntent(intent.id);
+                                    openIntent(intent);
+                                  }}
+                                  onDismiss={() => dismiss(intent)}
+                                />
+                              </div>
+                            ))}
+                          </div>
+                        </section>
+                      )}
+                      {snoozedDecisions.length > 0 && (
+                        <div data-later-section="">
+                          <Disclosure
+                            label={`Later · ${snoozedDecisions.length}${nextBack !== null ? ` · next back ${formatWhen(nextBack)}` : ""}`}
+                          >
+                            <div className="flex flex-col gap-2" onKeyDown={onDecisionKeyDown}>
+                              {snoozedDecisions.map((item) => (
+                                <DecisionCard
+                                  key={item.id}
+                                  item={item}
+                                  context={decisionContext(item, false)}
+                                  keys={keys}
+                                  onDetails={() => openAction(item.id)}
+                                  onQueue={(q) => openQueue(q)}
+                                  onDecided={onDecided}
+                                />
+                              ))}
+                            </div>
+                          </Disclosure>
+                        </div>
+                      )}
+                      {printKeys &&
+                        (stable.order.length > 0 || inbox.length > 0 || approvals.length > 0) && (
+                          <p className="mt-1.5 font-[family-name:var(--font-mono)] text-[10px] text-muted-foreground/70 laptop:hidden">
+                            {stable.order.length > 0
+                              ? "j / k move · a approve · d dismiss · s later · ⏎ details"
+                              : `j / k move · d dismiss · ⏎ open${approvals.length > 0 ? " · a allow" : ""}`}
+                          </p>
+                        )}
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {(lens === "running" || lens === "done") &&
+                Object.values({
+                  ...Object.fromEntries(
+                    (runs?.lifecycles ?? []).map((item) => [item.turnId, item]),
+                  ),
+                  ...streamedLifecycles,
+                })
+                  .filter(
+                    (item) =>
+                      !item.backendRunId &&
+                      (lens === "running" ? item.endedAt === null : item.endedAt !== null),
+                  )
+                  .map((item) => (
+                    <section key={item.turnId} aria-label="Turn lifecycle">
+                      <TurnTiming lifecycle={item} />
+                    </section>
+                  ))}
+              {lens === "running" && (
+                <section>
+                  <h2 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    Running now
+                  </h2>
+                  {liveRoots.length === 0 && restLive.length === 0 ? (
+                    <p className="text-xs text-muted-foreground/70">Nothing is running.</p>
+                  ) : (
+                    <div className="space-y-1">
+                      {liveRoots.map((span) => (
+                        <LiveRow
+                          key={span.runId}
+                          span={span}
+                          selected={span.runId === detailRunId}
+                          onOpen={openRun}
+                        />
+                      ))}
+                      {restLive.map((run) => (
+                        <RunRow
+                          key={run.runId}
+                          run={run}
+                          selected={run.runId === detailRunId}
+                          onOpen={openRun}
                         />
                       ))}
                     </div>
                   )}
-                  {(stable.order.length > 0 || stable.fresh > 0) && (
-                    <div className="flex flex-col gap-2" data-decision-list="" onKeyDown={onDecisionKeyDown}>
-                      {stable.fresh > 0 && (
-                        <div data-decision-fresh="">
-                          <Button tone="quiet" size="sm" center label={`${stable.fresh} new · show`}
-                            reach onClick={stable.show} />
-                        </div>
-                      )}
-                      {stable.order.map((id, i) => {
-                        const item = inboxItems[id];
-                        if (!item || item.queue !== "actions") {
-                          return outcomes[id] ? (
-                            <div key={id} data-decision-receipt={id} className="rounded-[12px] border border-border-subtle px-3 py-2 text-xs text-muted-foreground" role="status">
-                              No longer listed
-                            </div>
-                          ) : null;
-                        }
-                        const prev = i > 0 ? inboxItems[stable.order[i - 1]!] : undefined;
-                        const header = !prev || prev.threadId !== item.threadId;
-                        const count = openDecisions.filter((d) => d.threadId === item.threadId).length;
-                        const outcome = outcomes[id];
-                        const rank = rankOf.get(id) ?? 0;
-                        return (
-                          <div key={id} className="flex flex-col gap-2">
-                            {header && <ThreadHeader thread={inboxThreads[item.threadId]} count={count} />}
-                            {item.status === "pending" ? (
-                              <DecisionCard
-                                item={item}
-                                context={decisionContext(item, rank > FULL_CARDS)}
-                                keys={keys}
-                                onDetails={() => openAction(id)}
-                                onQueue={(q) => openQueue(q)}
-                                onDecided={onDecided}
-                              />
-                            ) : outcome ? (
-                              <OutcomeRow item={item} outcome={outcome} onQueue={() => openQueue(null)} />
-                            ) : null}
-                          </div>
-                        );
-                      })}
+                  {inboxSupported && (
+                    <div className="mt-3 [&>.bk-row]:min-h-11" data-running-queue="">
+                      <ListRow
+                        variant="card"
+                        mono
+                        chevron
+                        title={`Queue: ${queueCounts.ready} ready · ${queueCounts.blocked} blocked · ${queueCounts.failed} failed`}
+                        name={`Queue: ${queueCounts.ready} ready · ${queueCounts.blocked} blocked · ${queueCounts.failed} failed`}
+                        onClick={() => openQueue(null)}
+                      />
                     </div>
                   )}
-                  {inbox.length > 0 && (
-                    <section aria-labelledby="notices-heading" className="flex flex-col gap-2">
-                      <div className="flex items-center">
-                        <h3 id="notices-heading" className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Notices · {inbox.length}</h3>
-                        <TextButton tone="meta" label="Dismiss all" style={{ marginLeft: "auto" }} onClick={dismissAll} />
-                      </div>
-                      <div className="space-y-2" onKeyDown={onInboxKeyDown}>
-                        {inbox.map((intent) => (
-                          <div key={intent.id} data-intent-card="">
-                            <IntentCard
-                              intent={intent}
-                              when={formatRelativeTime(intent.createdAt)}
-                              keyHint={printKeys}
-                              onOpen={() => {
-                                void acknowledgeIntent(intent.id);
-                                openIntent(intent);
-                              }}
-                              onDismiss={() => dismiss(intent)}
-                            />
-                          </div>
-                        ))}
-                      </div>
-                    </section>
-                  )}
-                  {snoozedDecisions.length > 0 && (
-                    <div data-later-section="">
-                      <Disclosure label={`Later · ${snoozedDecisions.length}${nextBack !== null ? ` · next back ${formatWhen(nextBack)}` : ""}`}>
-                        <div className="flex flex-col gap-2" onKeyDown={onDecisionKeyDown}>
-                          {snoozedDecisions.map((item) => (
-                            <DecisionCard
-                              key={item.id}
-                              item={item}
-                              context={decisionContext(item, false)}
-                              keys={keys}
-                              onDetails={() => openAction(item.id)}
-                              onQueue={(q) => openQueue(q)}
-                              onDecided={onDecided}
-                            />
-                          ))}
-                        </div>
-                      </Disclosure>
-                    </div>
-                  )}
-                  {printKeys && (stable.order.length > 0 || inbox.length > 0 || approvals.length > 0) && (
-                    <p className="mt-1.5 font-[family-name:var(--font-mono)] text-[10px] text-muted-foreground/70 laptop:hidden">
-                      {stable.order.length > 0 ? "j / k move · a approve · d dismiss · s later · ⏎ details" : `j / k move · d dismiss · ⏎ open${approvals.length > 0 ? " · a allow" : ""}`}
-                    </p>
-                  )}
-                </div>
-              )}
-            </section>
-          )}
-
-          {(lens === "running" || lens === "done") && Object.values({ ...Object.fromEntries((runs?.lifecycles ?? []).map(item => [item.turnId,item])), ...streamedLifecycles }).filter(item => !item.backendRunId && (lens === "running" ? item.endedAt === null : item.endedAt !== null)).map(item => (
-            <section key={item.turnId} aria-label="Turn lifecycle"><TurnTiming lifecycle={item} /></section>
-          ))}
-          {lens === "running" && (
-            <section>
-              <h2 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                Running now
-              </h2>
-              {liveRoots.length === 0 && restLive.length === 0 ? (
-                <p className="text-xs text-muted-foreground/70">Nothing is running.</p>
-              ) : (
-                <div className="space-y-1">
-                  {liveRoots.map((span) => (
-                    <LiveRow key={span.runId} span={span} selected={span.runId === detailRunId} onOpen={openRun} />
-                  ))}
-                  {restLive.map((run) => (
-                    <RunRow key={run.runId} run={run} selected={run.runId === detailRunId} onOpen={openRun} />
-                  ))}
-                </div>
-              )}
-              {inboxSupported && (
-                <div className="mt-3 [&>.bk-row]:min-h-11" data-running-queue="">
-                  <ListRow variant="card" mono chevron
-                    title={`Queue: ${queueCounts.ready} ready · ${queueCounts.blocked} blocked · ${queueCounts.failed} failed`}
-                    name={`Queue: ${queueCounts.ready} ready · ${queueCounts.blocked} blocked · ${queueCounts.failed} failed`}
-                    onClick={() => openQueue(null)} />
-                </div>
-              )}
-            </section>
-          )}
-          {lens === "running" && <ApifyActivity only="unresolved" />}
-
-          {lens === "done" && (
-            <>
-              {actions.filter(a => a.hygiene?.outcome?.status === "fixed" || a.hygiene?.outcome?.status === "not_detected").map(a => <div key={a.id} role="status" className="rounded-[10px] border border-[var(--bk-teal-ink)] p-3 text-xs" data-hygiene-fixed="">{a.hygiene?.finding.category === "managed-worktree" ? "No longer needs review" : `Fixed · re-checked · Finding no longer detected in ${a.payload.detail}`}</div>)}
-              {notes.length > 0 && (
-                <section aria-labelledby="notes-heading" className="flex flex-col gap-2">
-                  <h2 id="notes-heading" className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Notes · {notes.length}</h2>
-                  {notes.map((note) => <NoteCard key={note.id} item={note} />)}
                 </section>
               )}
-              {rollups && <RollupCards rollups={rollups} />}
-              <ApifyActivity only="today" />
-              <section>
-                <h2 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground outline-none" tabIndex={-1} data-history-heading="">
-                  History
-                </h2>
-                {history.length === 0 ? (
-                  <p className="text-xs text-muted-foreground/70">No recorded runs yet.</p>
-                ) : (
-                  <div className="space-y-1">
-                    {history.map((run) => (
-                      <RunRow key={run.runId} run={run} selected={run.runId === detailRunId} onOpen={openRun} onReport={(row) => setReport({ runId: row.runId, run: row, from: "row" })} />
+              {lens === "running" && <ApifyActivity only="unresolved" />}
+
+              {lens === "done" && (
+                <>
+                  {actions
+                    .filter(
+                      (a) =>
+                        a.hygiene?.outcome?.status === "fixed" ||
+                        a.hygiene?.outcome?.status === "not_detected",
+                    )
+                    .map((a) => (
+                      <div
+                        key={a.id}
+                        role="status"
+                        className="rounded-[10px] border border-[var(--bk-teal-ink)] p-3 text-xs"
+                        data-hygiene-fixed=""
+                      >
+                        {a.hygiene?.finding.category === "managed-worktree"
+                          ? "No longer needs review"
+                          : `Fixed · re-checked · Finding no longer detected in ${a.payload.detail}`}
+                      </div>
                     ))}
-                  </div>
-                )}
-              </section>
-            </>
-          )}
-        </div>
-        {/* The column's footer (D4): the printed keys, pinned under the list
+                  {notes.length > 0 && (
+                    <section aria-labelledby="notes-heading" className="flex flex-col gap-2">
+                      <h2
+                        id="notes-heading"
+                        className="text-xs font-medium uppercase tracking-wide text-muted-foreground"
+                      >
+                        Notes · {notes.length}
+                      </h2>
+                      {notes.map((note) => (
+                        <NoteCard key={note.id} item={note} />
+                      ))}
+                    </section>
+                  )}
+                  {rollups && <RollupCards rollups={rollups} />}
+                  <ApifyActivity only="today" />
+                  <section>
+                    <h2
+                      className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground outline-none"
+                      tabIndex={-1}
+                      data-history-heading=""
+                    >
+                      History
+                    </h2>
+                    {history.length === 0 ? (
+                      <p className="text-xs text-muted-foreground/70">No recorded runs yet.</p>
+                    ) : (
+                      <div className="space-y-1">
+                        {history.map((run) => (
+                          <RunRow
+                            key={run.runId}
+                            run={run}
+                            selected={run.runId === detailRunId}
+                            onOpen={openRun}
+                            onReport={(row) =>
+                              setReport({ runId: row.runId, run: row, from: "row" })
+                            }
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                </>
+              )}
+            </div>
+            {/* The column's footer (D4): the printed keys, pinned under the list
             from `laptop:`. Only while the keys can fire — they act inside the
             inbox list — so a lens without cards advertises nothing, and
             only with a fine pointer (#100). */}
-        {printKeys && lens === "needs-you" && inbox.length > 0 && (
-          <p className="sticky bottom-0 mt-auto hidden border-t border-border-subtle bg-background px-4 py-2 font-[family-name:var(--font-mono)] text-[10px] text-muted-foreground/70 laptop:block">
-            j / k move · d dismiss
-          </p>
+            {printKeys && lens === "needs-you" && inbox.length > 0 && (
+              <p className="sticky bottom-0 mt-auto hidden border-t border-border-subtle bg-background px-4 py-2 font-[family-name:var(--font-mono)] text-[10px] text-muted-foreground/70 laptop:block">
+                j / k move · d dismiss
+              </p>
+            )}
+          </>
         )}
-        </>)}
       </section>
 
       {/* The detail pane. Below `laptop:` it shows only with a selection and
           takes the whole page; from `laptop:` it is always there, holding the
           selected run or the prompt to pick one. */}
-      <div className={cn("min-h-0 min-w-0 flex-1 flex-col", openDetail ? "flex" : "hidden laptop:flex")} data-actions-detail="">
+      <div
+        className={cn(
+          "min-h-0 min-w-0 flex-1 flex-col",
+          openDetail ? "flex" : "hidden laptop:flex",
+        )}
+        data-actions-detail=""
+      >
         {detailRunId ? (
-          <RunDetail runId={detailRunId} onBack={() => showDetail(null)} embedded onReport={setReport} />
+          <RunDetail
+            runId={detailRunId}
+            onBack={() => showDetail(null)}
+            embedded
+            onReport={setReport}
+          />
         ) : detailActionId && detailAction?.queue === "actions" && detailAction.hygiene ? (
-          <div data-hygiene-detail="" className="overflow-y-auto p-4"><TextButton label="Back to Actions" onClick={closeAction} /><HygieneFinding key={detailAction.id} item={detailAction} controller={hygiene} /></div>
+          <div data-hygiene-detail="" className="overflow-y-auto p-4">
+            <TextButton label="Back to Actions" onClick={closeAction} />
+            <HygieneFinding key={detailAction.id} item={detailAction} controller={hygiene} />
+          </div>
         ) : detailActionId ? (
           <DecisionDetail
             item={detailAction?.queue === "actions" ? detailAction : undefined}
-            context={detailAction?.queue === "actions" ? decisionContext(detailAction, false) : null}
-            why={detailAction?.queue === "actions" ? priorityTerms(inboxThreads[detailAction.threadId], detailAction, now) : ""}
+            context={
+              detailAction?.queue === "actions" ? decisionContext(detailAction, false) : null
+            }
+            why={
+              detailAction?.queue === "actions"
+                ? priorityTerms(inboxThreads[detailAction.threadId], detailAction, now)
+                : ""
+            }
             onBack={closeAction}
             onQueue={(q) => openQueue(q)}
             onDecided={onDecided}
           />
         ) : hygieneDesktop && ["complete", "blocked"].includes(hygiene.read.review.status) ? (
-          <div className="max-w-2xl overflow-y-auto p-4"><HygieneReviewStrip controller={hygiene} showStart={false} onOpen={() => { if (hygiene.action) openAction(hygiene.action.id); }} /></div>
+          <div className="max-w-2xl overflow-y-auto p-4">
+            <HygieneReviewStrip
+              controller={hygiene}
+              showStart={false}
+              onOpen={() => {
+                if (hygiene.action) openAction(hygiene.action.id);
+              }}
+            />
+          </div>
         ) : queueReceiptItem?.queue === "queue" ? (
           <QueueItemReceipt item={queueReceiptItem} onBack={() => setQueueReceiptId(null)} />
         ) : (
@@ -941,7 +1312,9 @@ export function ActivityPage() {
         )}
       </div>
 
-      {report && <ActivityReportSheet request={report} server={software} onClose={() => setReport(null)} />}
+      {report && (
+        <ActivityReportSheet request={report} server={software} onClose={() => setReport(null)} />
+      )}
 
       {/* The evidence rail, `wide:` only: the run's trace as a record, and
           the receipt for the last decision made on this page. */}
@@ -957,7 +1330,13 @@ export function ActivityPage() {
           {receipt && (
             <div className="flex flex-col gap-2">
               <Label text="Last decision" icon="resolved" />
-              <InlineToast text={receipt.text} target={receipt.target} effect={receipt.effect} tone="teal" undoLabel="" />
+              <InlineToast
+                text={receipt.text}
+                target={receipt.target}
+                effect={receipt.effect}
+                tone="teal"
+                undoLabel=""
+              />
             </div>
           )}
         </aside>
@@ -970,7 +1349,10 @@ export function ActivityPage() {
 const MAX_PROMOTED = 50;
 
 /** A run this page watched end, as a history row until the next REST refresh. */
-function settledSummary(root: ActivitySpan, rest: ActivityRunSummary | undefined): ActivityRunSummary {
+function settledSummary(
+  root: ActivitySpan,
+  rest: ActivityRunSummary | undefined,
+): ActivityRunSummary {
   const endedAt = root.endedAt ?? null;
   return {
     ...(rest ?? {

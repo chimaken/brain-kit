@@ -11,11 +11,20 @@ import {
   typeSpecSchema,
 } from "./config.js";
 import type { LoadedModule, ModuleContribution, ModuleManifest } from "./module-types.js";
-import { collectModuleRenderers, moduleRendererSchema, validateRendererSpecifiers } from "./module-renderers.js";
+import {
+  collectModuleRenderers,
+  moduleRendererSchema,
+  validateRendererSpecifiers,
+} from "./module-renderers.js";
 import { safeResolve } from "./safe-path.js";
 import { mergeModuleSettings, readModuleSettings } from "./module-settings-source.js";
 import { validateSettingsMetadata } from "./module-settings-metadata.js";
-import { MODULE_TOOL_LOCAL_NAME, MODULE_TOOL_LOCAL_NAME_MESSAGE, ModuleToolNameError, moduleToolNameIssues } from "./module-tool-names.js";
+import {
+  MODULE_TOOL_LOCAL_NAME,
+  MODULE_TOOL_LOCAL_NAME_MESSAGE,
+  ModuleToolNameError,
+  moduleToolNameIssues,
+} from "./module-tool-names.js";
 
 /**
  * Structural validation of a setup() return value. Functions are checked for
@@ -37,27 +46,49 @@ const contributionSchema = z
       .optional(),
     renderers: z.record(z.string().regex(/^[a-z][a-z0-9-]*$/), moduleRendererSchema).optional(),
     skills: repoRelativePathSchema.optional(),
-    instructions: z.object({
-      text: z.string().min(1).refine((s) => s.trim().length > 0)
-        .refine((s) => !/<!--\s*\/?brain:(?:generated|module-instructions):/.test(s), {
-          message: "instruction text must not contain ownership markers",
+    instructions: z
+      .object({
+        text: z
+          .string()
+          .min(1)
+          .refine((s) => s.trim().length > 0)
+          .refine((s) => !/<!--\s*\/?brain:(?:generated|module-instructions):/.test(s), {
+            message: "instruction text must not contain ownership markers",
+          }),
+      })
+      .strict()
+      .optional(),
+    commands: z
+      .record(
+        z.string(),
+        z.custom<() => Promise<unknown>>((v) => typeof v === "function"),
+      )
+      .optional(),
+    tools: z
+      .record(
+        z.string().regex(MODULE_TOOL_LOCAL_NAME, {
+          message: MODULE_TOOL_LOCAL_NAME_MESSAGE,
         }),
-    }).strict().optional(),
-    commands: z.record(z.string(), z.custom<() => Promise<unknown>>((v) => typeof v === "function")).optional(),
-    tools: z.record(
-      z.string().regex(MODULE_TOOL_LOCAL_NAME, {
-        message: MODULE_TOOL_LOCAL_NAME_MESSAGE,
-      }),
-      z.custom<() => Promise<unknown>>((v) => typeof v === "function", {
-        message: "tool definition loader must be a function",
-      }),
-      { error: (issue) => issue.code === "invalid_key"
-        ? MODULE_TOOL_LOCAL_NAME_MESSAGE
-        : undefined },
-    ).optional(),
-    hygieneChecks: z.array(z.custom<(ctx: unknown) => unknown>((v) => typeof v === "function")).optional(),
-    indexRules: z.object({ dirAnchors: z.array(repoRelativePathSchema).optional() }).strict().optional(),
-    exclude: z.object({ segments: z.array(z.string()).optional() }).strict().optional(),
+        z.custom<() => Promise<unknown>>((v) => typeof v === "function", {
+          message: "tool definition loader must be a function",
+        }),
+        {
+          error: (issue) =>
+            issue.code === "invalid_key" ? MODULE_TOOL_LOCAL_NAME_MESSAGE : undefined,
+        },
+      )
+      .optional(),
+    hygieneChecks: z
+      .array(z.custom<(ctx: unknown) => unknown>((v) => typeof v === "function"))
+      .optional(),
+    indexRules: z
+      .object({ dirAnchors: z.array(repoRelativePathSchema).optional() })
+      .strict()
+      .optional(),
+    exclude: z
+      .object({ segments: z.array(z.string()).optional() })
+      .strict()
+      .optional(),
     // Cron entries are materialized into a real crontab by container
     // entrypoints — a newline or shell metacharacter in any field would let a
     // module contribute an arbitrary (root) cron line. Constrain them here,
@@ -77,7 +108,7 @@ const contributionSchema = z
                 "cron command must be a plain `brain …` argument string (no shell metacharacters)",
             }),
           })
-          .strict()
+          .strict(),
       )
       .optional(),
   })
@@ -96,7 +127,8 @@ const MODULE_REPOSITORY_URL =
 const moduleRepositoriesSchema = z
   .array(
     z.string().regex(MODULE_REPOSITORY_URL, {
-      message: "each repository must be a plain https:// URL (or loopback http://) with no credential, query, fragment or dot segment",
+      message:
+        "each repository must be a plain https:// URL (or loopback http://) with no credential, query, fragment or dot segment",
     }),
     { message: "repositories must be an array of repository URLs" },
   )
@@ -113,7 +145,7 @@ const moduleRepositoriesSchema = z
  */
 export async function loadModules(
   config: BrainConfig | null,
-  root: string
+  root: string,
 ): Promise<LoadedModule[]> {
   root = configurationRoot(root);
   const entries = Object.entries(config?.modules ?? {});
@@ -133,18 +165,29 @@ export async function loadModules(
     let domainConfig: unknown = moduleConfig ?? {};
     let enabled = true;
     let repositories: string[] | undefined;
-    if (domainConfig && typeof domainConfig === "object" && !Array.isArray(domainConfig)
-      && (Object.hasOwn(domainConfig, "enabled") || Object.hasOwn(domainConfig, "repositories"))) {
-      const { enabled: flag, repositories: declared, ...domain } = domainConfig as Record<string, unknown>;
+    if (
+      domainConfig &&
+      typeof domainConfig === "object" &&
+      !Array.isArray(domainConfig) &&
+      (Object.hasOwn(domainConfig, "enabled") || Object.hasOwn(domainConfig, "repositories"))
+    ) {
+      const {
+        enabled: flag,
+        repositories: declared,
+        ...domain
+      } = domainConfig as Record<string, unknown>;
       if (flag !== undefined) {
         const parsedFlag = z.boolean().safeParse(flag);
-        if (!parsedFlag.success) throw new Error(`Invalid enabled flag for module "${manifest.name}": expected a boolean`);
+        if (!parsedFlag.success)
+          throw new Error(`Invalid enabled flag for module "${manifest.name}": expected a boolean`);
         enabled = parsedFlag.data;
       }
       if (declared !== undefined) {
         const parsedRepositories = moduleRepositoriesSchema.safeParse(declared);
         if (!parsedRepositories.success) {
-          throw new Error(`Invalid repositories for module "${manifest.name}": ${parsedRepositories.error.issues.map((i) => i.message).join("; ")}`);
+          throw new Error(
+            `Invalid repositories for module "${manifest.name}": ${parsedRepositories.error.issues.map((i) => i.message).join("; ")}`,
+          );
         }
         repositories = [...new Set(parsedRepositories.data)];
       }
@@ -153,7 +196,10 @@ export async function loadModules(
     const configInput = domainConfig;
     // Legacy names without settings retain their original loading behavior.
     if (/^[a-z][a-z0-9-]{0,30}$/.test(manifest.name)) {
-      domainConfig = mergeModuleSettings(domainConfig, readModuleSettings(root, manifest.name).values);
+      domainConfig = mergeModuleSettings(
+        domainConfig,
+        readModuleSettings(root, manifest.name).values,
+      );
     }
     let validated: unknown = domainConfig;
     if (manifest.configSchema) {
@@ -161,7 +207,7 @@ export async function loadModules(
         validated = manifest.configSchema.parse(domainConfig);
       } catch (e) {
         throw new Error(
-          `Invalid config for module "${manifest.name}" (key: ${key}): ${(e as Error).message}`
+          `Invalid config for module "${manifest.name}" (key: ${key}): ${(e as Error).message}`,
         );
       }
     }
@@ -171,7 +217,7 @@ export async function loadModules(
       contribution = manifest.setup(validated);
     } catch (e) {
       throw new Error(
-        `Module "${manifest.name}" setup() failed (key: ${key}): ${(e as Error).message}`
+        `Module "${manifest.name}" setup() failed (key: ${key}): ${(e as Error).message}`,
       );
     }
 
@@ -189,7 +235,9 @@ export async function loadModules(
       throw new Error(`Module "${manifest.name}" contributed an invalid manifest:\n${issues}`);
     }
     if (parsed.data.instructions && !/^[a-z][a-z0-9-]{0,30}$/.test(manifest.name)) {
-      throw new Error(`Module "${manifest.name}" instruction owner must match ^[a-z][a-z0-9-]{0,30}$`);
+      throw new Error(
+        `Module "${manifest.name}" instruction owner must match ^[a-z][a-z0-9-]{0,30}$`,
+      );
     }
 
     validateRendererSpecifiers(parsed.data.renderers, dir, manifest.name);
@@ -202,7 +250,9 @@ export async function loadModules(
       manifest: {
         name: manifest.name,
         ...(manifest.canBeDormant !== undefined ? { canBeDormant: manifest.canBeDormant } : {}),
-        ...(manifest.dormancyReason !== undefined ? { dormancyReason: manifest.dormancyReason } : {}),
+        ...(manifest.dormancyReason !== undefined
+          ? { dormancyReason: manifest.dormancyReason }
+          : {}),
         ...(parsed.data as ModuleContribution),
       },
       dir,
@@ -220,7 +270,7 @@ export async function loadModules(
 
 export async function importManifest(
   key: string,
-  root: string
+  root: string,
 ): Promise<{ manifest: ModuleManifest; dir: string }> {
   root = configurationRoot(root);
   let specifier: string;
@@ -234,7 +284,7 @@ export async function importManifest(
     const base = safeResolve(root, key.slice(2));
     if (!base) {
       throw new Error(
-        `Module "${key}" resolves outside the brain root — refusing to load code from there`
+        `Module "${key}" resolves outside the brain root — refusing to load code from there`,
       );
     }
     specifier = existsSync(join(base, "module.ts"))
@@ -262,14 +312,16 @@ export async function importManifest(
   if (typeof manifest.setup !== "function") {
     throw new Error(
       `Module "${key}" uses the legacy flat manifest — move its contributions into ` +
-        `defineModule({ name, configSchema, setup: (config) => ({ … }) })`
+        `defineModule({ name, configSchema, setup: (config) => ({ … }) })`,
     );
   }
   if (manifest.canBeDormant !== undefined && typeof manifest.canBeDormant !== "boolean") {
     throw new Error(`Module "${manifest.name}" canBeDormant must be a boolean`);
   }
-  if (manifest.dormancyReason !== undefined &&
-    (typeof manifest.dormancyReason !== "string" || !manifest.dormancyReason.trim())) {
+  if (
+    manifest.dormancyReason !== undefined &&
+    (typeof manifest.dormancyReason !== "string" || !manifest.dormancyReason.trim())
+  ) {
     throw new Error(`Module "${manifest.name}" dormancyReason must be a non-empty string`);
   }
   return { manifest, dir };

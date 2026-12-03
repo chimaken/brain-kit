@@ -48,7 +48,7 @@ export function approvalOutcome(
   toolUseId: string,
   approved: boolean,
   asked?: boolean,
-  requestedScope?: NetworkApprovalScope
+  requestedScope?: NetworkApprovalScope,
 ): {
   receipt: { text: string; target: string; effect: string };
   frame: Extract<ClientMessage, { type: "tool_approval" | "tool_denial" }> | null;
@@ -56,18 +56,19 @@ export function approvalOutcome(
   const always = approved && asked === true && tool !== undefined && offersAlwaysAllow(tool);
   const advertisedScopes = tool?.approvalNetwork?.scopes;
   const scopeValid =
-    !approved
-    || requestedScope === undefined
-    || (advertisedScopes !== undefined
-      && advertisedScopes.includes(requestedScope)
-      && !(tool?.approvalNetwork?.managedReference && requestedScope !== "once"));
+    !approved ||
+    requestedScope === undefined ||
+    (advertisedScopes !== undefined &&
+      advertisedScopes.includes(requestedScope) &&
+      !(tool?.approvalNetwork?.managedReference && requestedScope !== "once"));
   const networkScope = approved && scopeValid ? requestedScope : undefined;
   const revision = tool?.approvalRevision;
-  const targetName = tool?.approvalNetwork || tool?.approvalOrigin
-    ? formatNetworkOriginLabel(tool.approvalOrigin, tool.approvalNetwork, tool.input)
-    : tool
-      ? tool.name
-      : toolUseId;
+  const targetName =
+    tool?.approvalNetwork || tool?.approvalOrigin
+      ? formatNetworkOriginLabel(tool.approvalOrigin, tool.approvalNetwork, tool.input)
+      : tool
+        ? tool.name
+        : toolUseId;
   const text = !approved
     ? "Denied"
     : networkScope === "once"
@@ -129,11 +130,17 @@ export function ApprovalCard(p: ApprovalCardProps) {
         ? networkOffer.scopes
         : undefined
     : undefined;
-  const networkLabel = networkOffer || p.tool.approvalOrigin
-    ? formatNetworkOriginLabel(p.tool.approvalOrigin, networkOffer, p.tool.input)
-    : undefined;
+  const networkLabel =
+    networkOffer || p.tool.approvalOrigin
+      ? formatNetworkOriginLabel(p.tool.approvalOrigin, networkOffer, p.tool.input)
+      : undefined;
   const sending = p.tool.approvalSending === true;
-  function decide(card: HTMLElement | null, approved: boolean, always?: boolean, networkScope?: NetworkApprovalScope) {
+  function decide(
+    card: HTMLElement | null,
+    approved: boolean,
+    always?: boolean,
+    networkScope?: NetworkApprovalScope,
+  ) {
     if (sending) return;
     if (card) focusAfterDecision(card, APPROVAL_CARD, "[data-needs-you-heading]");
     p.onDecide(approved, always, networkScope);
@@ -158,11 +165,20 @@ export function ApprovalCard(p: ApprovalCardProps) {
     }
   }
   return (
-    <div data-approval-card="" role="group" aria-label={`Approval: ${label}`} tabIndex={0} onKeyDown={onKeyDown} className="rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
+    <div
+      data-approval-card=""
+      role="group"
+      aria-label={`Approval: ${label}`}
+      tabIndex={0}
+      onKeyDown={onKeyDown}
+      className="rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+    >
       <ActionCard
         kind="approval"
         kindLabel={sending ? "Sending…" : "Live approval"}
-        title={networkLabel ? `Network · ${networkLabel}` : summary ? `${label} · ${summary}` : label}
+        title={
+          networkLabel ? `Network · ${networkLabel}` : summary ? `${label} · ${summary}` : label
+        }
         rightMeta={sending ? "waiting on host" : "blocks a run"}
         rightMetaTone={sending ? "neutral" : "red"}
         {...(effectOf(p.tool) ? { body: effectOf(p.tool) } : {})}
@@ -194,7 +210,13 @@ export function ApprovalCard(p: ApprovalCardProps) {
                   size="sm"
                   block={false}
                   disabled={sending}
-                  style={{ minHeight: 44, maxWidth: "100%", whiteSpace: "normal", overflowWrap: "anywhere", textAlign: "left" }}
+                  style={{
+                    minHeight: 44,
+                    maxWidth: "100%",
+                    whiteSpace: "normal",
+                    overflowWrap: "anywhere",
+                    textAlign: "left",
+                  }}
                   onClick={() => decide(cardOf(), true, undefined, "origin")}
                 />
               )}
@@ -223,17 +245,52 @@ export function ApprovalCard(p: ApprovalCardProps) {
             </>
           ) : (
             <>
-              <Button label={sending ? "Sending…" : "Allow"} icon="confirm" tone="primary" size="sm" center block={false} disabled={sending} style={ALLOW_MOUNT} onClick={() => decide(cardOf(), true)} />
+              <Button
+                label={sending ? "Sending…" : "Allow"}
+                icon="confirm"
+                tone="primary"
+                size="sm"
+                center
+                block={false}
+                disabled={sending}
+                style={ALLOW_MOUNT}
+                onClick={() => decide(cardOf(), true)}
+              />
               {offersAlwaysAllow(p.tool) && (
-                <Button label="Always allow" effect="write_policy" tone="ghost" size="sm" block={false} disabled={sending} onClick={() => decide(cardOf(), true, true)} />
+                <Button
+                  label="Always allow"
+                  effect="write_policy"
+                  tone="ghost"
+                  size="sm"
+                  block={false}
+                  disabled={sending}
+                  onClick={() => decide(cardOf(), true, true)}
+                />
               )}
-              <Button label="Deny" icon="deny" tone="danger" size="sm" center block={false} disabled={sending} style={DENY_MOUNT} onClick={() => decide(cardOf(), false)} />
+              <Button
+                label="Deny"
+                icon="deny"
+                tone="danger"
+                size="sm"
+                center
+                block={false}
+                disabled={sending}
+                style={DENY_MOUNT}
+                onClick={() => decide(cardOf(), false)}
+              />
             </>
           )}
           {printKeys && (
-            <span className="ml-auto flex items-center gap-2 text-[10px] text-muted-foreground" aria-hidden="true">
-              <span>{networkScopes ? "allow once" : "allow"} <KeyCap>a</KeyCap></span>
-              <span>deny <KeyCap>d</KeyCap></span>
+            <span
+              className="ml-auto flex items-center gap-2 text-[10px] text-muted-foreground"
+              aria-hidden="true"
+            >
+              <span>
+                {networkScopes ? "allow once" : "allow"} <KeyCap>a</KeyCap>
+              </span>
+              <span>
+                deny <KeyCap>d</KeyCap>
+              </span>
             </span>
           )}
         </div>

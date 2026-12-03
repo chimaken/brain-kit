@@ -8,7 +8,7 @@ Approval supplies no automatic expiry, routine live cutoff or implementation
 release commitment.
 
 **Built (#3228):** the internal, content-free retirement ledger and gate
-(`retireChat`, `packages/ui-server/src/ws/chat-lifecycle.ts:204-244`;
+(`retireChat`, `packages/ui-server/src/ws/chat-lifecycle.ts:360-462`;
 migration `073_chat_lifecycle.sql`). It re-reads owner authority in the
 serialized writer, resolves the exact identity set from recorded dialogue
 owners, aliases and voice epochs, refuses unknown/foreign/stale/unsupported/busy
@@ -29,19 +29,19 @@ name their owned artifacts; the shared fence
 writes a content-free tombstone before anything is removed, drains turns and
 readers, and reports `partial` for links, hard links, redirected roots and
 replaced files instead of touching them. The host records the native store
-under the retirement (`removeRetiredNativeHistory`, `packages/ui-server/src/ws/native-history-removal.ts:29-48`); coordinating it with the other stores and
+under the retirement (`removeRetiredNativeHistory`, `packages/ui-server/src/ws/native-history-removal.ts:36-72`); coordinating it with the other stores and
 restart reconciliation remains with the endpoint work.
 
 **Built (#3230):** the coordinated deletion and its endpoint
 ([HTTP](../http-api.md#explicit-chat-deletion-additive-3230),
 [wire](../integration-contract/wire.md#explicit-chat-deletion-additive-3230)).
-One operation (`createChatDeletion`, `packages/ui-server/src/ws/chat-deletion.ts:46-114`)
+One operation (`createChatDeletion`, `packages/ui-server/src/ws/chat-deletion.ts:71-151`)
 refuses busy work, retires the chat, ends its live epochs, notifies the owner's
 capable clients, then asks the native store and each host store to remove their
 copies; restart reconciliation resumes any unconfirmed store under the original
 operation. `GET /api/chat-deletions/:operationId` (#3455) reads that operation's
 current receipt for its owner and admits, retries and cleans nothing; every miss
-is one content-free `not_admitted`. Host stores (`cleanChatStore`, `packages/ui-server/src/ws/chat-store-cleanup.ts:96-104`)
+is one content-free `not_admitted`. Host stores (`cleanChatStore`, `packages/ui-server/src/ws/chat-store-cleanup.ts:204-222`)
 confirm removal only by reading back that nothing selected remains: dialogue
 records, task receipt text and result facts, session title/label and the text,
 digest and classification projections, and positively bound drafts with their
@@ -63,7 +63,7 @@ binds the creator only in the transaction that creates the session's row
 (`upsertSession(row: SessionRow)`, `packages/ui-server/src/ws/session-catalog-writes.ts:179-191`).
 `resolveChat` counts the binding as one more ownership record beside dialogue
 owners and voice epochs, so a disagreement among them still refuses as ambiguous
-(`const creator`, `packages/ui-server/src/ws/chat-lifecycle.ts:102-103`). A typed
+(`const creator`, `packages/ui-server/src/ws/chat-lifecycle.ts:162-165`). A typed
 chat's owner can now delete it through `POST /api/chat-deletions`. A chat whose
 session existed before the binding still refuses as `unavailable`, and so does a
 native-only session the host first sees on a resume. A foreign principal gets
@@ -149,7 +149,7 @@ consent for a replacement identity. Existing [session principals](../decisions/s
 and [operational recovery](../inbox-recovery.md) remain binding.
 
 There is no general delete operation: `createSessionRoutes` only lists/reads
-(`createSessionRoutes`, `packages/ui-server/src/routes/sessions.ts:27-175`).
+(`createSessionRoutes`, `packages/ui-server/src/routes/sessions.ts:27-205`).
 `AgentBackend` exposes native list/read and read-only storage roots, not deletion
 (`AgentBackend`, `packages/ui-sdk/src/server/backend.ts:1129-1189`). A storage root
 is not removal authority. Future supported package/HTTP/wire changes need their
@@ -194,16 +194,16 @@ must be tested through their installed runtime, not inferred from directory name
   Payloads include independent recognition/output evidence and backend range text;
   hashes/order/identity are not substitutes for erasing the payload. An owner can
   start unbound, bind to a backend session or merge into an existing owner through
-  aliases (`bindDialogue`, `packages/ui-server/src/ws/dialogue-storage.ts:220-266`).
+  aliases (`bindDialogue`, `packages/ui-server/src/ws/dialogue-storage.ts:293-340`).
   Resolve the complete alias/conversation set transactionally; do not delete only
   the current session key or confuse a provisional owner ID with a backend ID.
 - **Task recovery and facts.** `069_conversation_tasks.sql` and
   `070_conversation_result_facts.sql` retain epochs, detailed JSON receipts
   (including submitted context), bounded result facts and independently consumed
   native/task/request identities. Content retention and identity retention differ
-  (`saveConversationTask`, `packages/ui-server/src/ws/conversation-storage.ts:40-80`).
+  (`saveConversationTask`, `packages/ui-server/src/ws/conversation-storage.ts:57-148`).
   Loading may return receipts/results even without a current provider session
-  (`loadConversation`, `packages/ui-server/src/ws/conversation-storage.ts:81-108`).
+  (`loadConversation`, `packages/ui-server/src/ws/conversation-storage.ts:149-232`).
   Clear receipt/result content while preserving replay refusal under a new lifecycle
   fence; do not cascade away consumed identities and then allow their reuse.
 - **Session projections.** `sessions` title and `034_session_labels.sql` label/source;
@@ -254,7 +254,7 @@ must be tested through their installed runtime, not inferred from directory name
   These are independent retained content, not automatically owned by the source
   chat. Scratch-pin references are operational metadata that must stop re-reading
   the retired chat, without deleting the pinned artifact
-  (`createScratchPins`, `packages/ui-server/src/cron/scratch-pins.ts:49-70`).
+  (`createScratchPins`, `packages/ui-server/src/cron/scratch-pins.ts:91-122`).
 - **Volatile host state.** Coordinator turns/queues, retry and failure-replay state,
   handoff preparation, classifier callbacks, DialogueJournal routing/pending writes,
   ConversationHost receipts/results/output and frozen startup envelopes can retain
@@ -294,10 +294,10 @@ journal APIs remain independent retained surfaces under the selected exclusion.
 Concrete entry points include `readSessionRecovery`
 (`readSessionRecovery`, `packages/ui-server/src/ws/recovery.ts:209-222`),
 `FailureReplay` (`FailureReplay`, `packages/ui-server/src/ws/turn-failures.ts:67-94`),
-and both handoff stages (`startHandoff`, `packages/ui-server/src/ws/handoff.ts:100-110`;
-`prepareHandoff`, `packages/ui-server/src/ws/handoff.ts:275-287`). Draft autosave
+and both handoff stages (`startHandoff`, `packages/ui-server/src/ws/handoff.ts:105-121`;
+`prepareHandoff`, `packages/ui-server/src/ws/handoff.ts:349-364`). Draft autosave
 belongs to `createDraftClient` (`createDraftClient`,
-`packages/ui-react/src/lib/draft-client.ts:64-87`); browser reloadable work belongs
+`packages/ui-react/src/lib/draft-client.ts:79-108`); browser reloadable work belongs
 to `createLocalWork` (`createLocalWork`, `packages/ui-react/src/lib/local-work.ts:227-245`).
 The paired WS dispatcher is `packages/ui-server/src/ws/dispatch.ts`, with one
 handler per frame under `ws/handlers/`; gating its resume handler alone would leave HTTP, background readers and provider startup open.
@@ -306,7 +306,7 @@ Existing ordinary history publication checks concurrent turn changes
 (`publishHistory`, `packages/ui-server/src/ws/host.ts:629-663`). Future deletion
 must additionally invalidate it even when no turn starts or ends. Startup reads
 native history, canonical evidence and completed facts, and freezes a snapshot
-(`readLiveHistory`, `packages/ui-server/src/ws/live-history.ts:9-74`). Recheck the
+(`readLiveHistory`, `packages/ui-server/src/ws/live-history.ts:17-162`). Recheck the
 lifecycle after each await and immediately before provider open/seed. A native-only
 chat with no dialogue owner still needs a fence; checking only page generation
 leaves that path unprotected.

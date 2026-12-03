@@ -1,9 +1,26 @@
-import { SAFETY_READ_CAPABILITIES, IMAGE_MARKUP_CAPABILITY } from "@schlessera/brain-ui-sdk/protocol";
+import {
+  SAFETY_READ_CAPABILITIES,
+  IMAGE_MARKUP_CAPABILITY,
+} from "@schlessera/brain-ui-sdk/protocol";
 import { createHash } from "node:crypto";
 import { upgradeWebSocket, websocket } from "hono/bun";
 import type { MiddlewareHandler } from "hono";
-import { APPROVAL_UPDATES_CAPABILITY, ASK_RECEIPTS_CAPABILITY, ATTACHMENT_READS_CAPABILITY, CHAT_DELETION_CAPABILITY, COMPOSER_FILES_CAPABILITY, LIVENESS_CAPABILITY, NETWORK_APPROVAL_SCOPES_CAPABILITY, NETWORK_GRANTS_CAPABILITY, PROTOCOL_REV, SESSION_RECOVERY_CAPABILITY } from "@schlessera/brain-ui-sdk/protocol";
-import { parseClientMessage, MAX_CLIENT_TURN_RECEIPT_BYTES } from "@schlessera/brain-ui-sdk/schemas";
+import {
+  APPROVAL_UPDATES_CAPABILITY,
+  ASK_RECEIPTS_CAPABILITY,
+  ATTACHMENT_READS_CAPABILITY,
+  CHAT_DELETION_CAPABILITY,
+  COMPOSER_FILES_CAPABILITY,
+  LIVENESS_CAPABILITY,
+  NETWORK_APPROVAL_SCOPES_CAPABILITY,
+  NETWORK_GRANTS_CAPABILITY,
+  PROTOCOL_REV,
+  SESSION_RECOVERY_CAPABILITY,
+} from "@schlessera/brain-ui-sdk/protocol";
+import {
+  parseClientMessage,
+  MAX_CLIENT_TURN_RECEIPT_BYTES,
+} from "@schlessera/brain-ui-sdk/schemas";
 import { withTurnScope } from "./frames.js";
 import { resendPendingInteractive } from "./resend.js";
 import { supportsSessionRecovery } from "./recovery.js";
@@ -26,7 +43,10 @@ export { websocket };
  * not" without handing the id itself to every page.
  */
 function answerQueueKey(principalId: string): string {
-  return createHash("sha256").update(`brain-ui-answer-queue\u0000${principalId}`).digest("base64url").slice(0, 22);
+  return createHash("sha256")
+    .update(`brain-ui-answer-queue\u0000${principalId}`)
+    .digest("base64url")
+    .slice(0, 22);
 }
 
 const CONNECTION_LIMIT_CLOSE_CODE = 4008;
@@ -70,7 +90,13 @@ export function createWsHandlers(host: WsHost, principal: Principal) {
         return;
       }
       if (
-        !host.clients.add(ws, principal.id, { onRemove: () => { connection.authorization.release(); host.safetyHistory?.unsubscribe((ws.raw??ws) as object); host.conversations?.viewerClosed(ws); } })
+        !host.clients.add(ws, principal.id, {
+          onRemove: () => {
+            connection.authorization.release();
+            host.safetyHistory?.unsubscribe((ws.raw ?? ws) as object);
+            host.conversations?.viewerClosed(ws);
+          },
+        })
       ) {
         connection.authorization.release();
         host.reportRefusedConnection();
@@ -90,9 +116,23 @@ export function createWsHandlers(host: WsHost, principal: Principal) {
         type: "server_hello",
         protocolRev: PROTOCOL_REV,
         principalKey: answerQueueKey(principal.id),
-        ...(host.safetyHistory ? {safetyCapabilities: host.ownerSafetyReviews?.capabilities(principal) ?? SAFETY_READ_CAPABILITIES} : {}),
+        ...(host.safetyHistory
+          ? {
+              safetyCapabilities:
+                host.ownerSafetyReviews?.capabilities(principal) ?? SAFETY_READ_CAPABILITIES,
+            }
+          : {}),
         capabilities: {
-          ...(host.safetyHistory ? {sessionSafetyHistory:true,sessionSafetyEntryCorrelation:true,sessionSafetyAdmissionEvidence:true,sessionSafetyNonDelivery:true,sessionSafetyAttribution:true,sessionSafetyFutureRules:host.ownerSafetyReviews?.futureRules(principal)??false} : {}),
+          ...(host.safetyHistory
+            ? {
+                sessionSafetyHistory: true,
+                sessionSafetyEntryCorrelation: true,
+                sessionSafetyAdmissionEvidence: true,
+                sessionSafetyNonDelivery: true,
+                sessionSafetyAttribution: true,
+                sessionSafetyFutureRules: host.ownerSafetyReviews?.futureRules(principal) ?? false,
+              }
+            : {}),
           multiSession: true,
           askUser: true,
           askUserList: true,
@@ -107,7 +147,12 @@ export function createWsHandlers(host: WsHost, principal: Principal) {
           location: true,
           // Advertised only when this host records activity — a client on an
           // activity-less host knows subscribing would be pointless.
-          ...(host.activity ? { activity: true, ...(host.activity.store.writeClientReceipt ? { clientTurnReceipts: true } : {}) } : {}),
+          ...(host.activity
+            ? {
+                activity: true,
+                ...(host.activity.store.writeClientReceipt ? { clientTurnReceipts: true } : {}),
+              }
+            : {}),
           ...(host.inbox ? { inbox: true } : {}),
           // Offered to clients that declare it in client_hello (#957).
           toolResolution: true,
@@ -165,8 +210,8 @@ export function createWsHandlers(host: WsHost, principal: Principal) {
               providerId: turn.providerId ?? catalog.getStoredProviderId(sid) ?? undefined,
               backendId: catalog.getStoredBackendId(sid) ?? turn.backend.id,
             },
-            turn
-          )
+            turn,
+          ),
         );
         // Snapshot-on-connect owns a lease separate from the socket: a close
         // while history loads must not make this work invisible to revocation.
@@ -184,12 +229,23 @@ export function createWsHandlers(host: WsHost, principal: Principal) {
         };
         try {
           const backend = await host.registry.getBackendForSession(
-            catalog.getStoredBackendId(sid) ?? turn.backend.id
+            catalog.getStoredBackendId(sid) ?? turn.backend.id,
           );
-          await host.publishHistory(sid, backend, () => connection.authorization.valid, (history) => {
-            if (history.length > 0) sendSessionHistory(ws, sid, host.prepareHistory(sid, history), host.catalog.readStateRoom?.(sid));
-            finishSnapshot();
-          });
+          await host.publishHistory(
+            sid,
+            backend,
+            () => connection.authorization.valid,
+            (history) => {
+              if (history.length > 0)
+                sendSessionHistory(
+                  ws,
+                  sid,
+                  host.prepareHistory(sid, history),
+                  host.catalog.readStateRoom?.(sid),
+                );
+              finishSnapshot();
+            },
+          );
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
           host.log.emit({
@@ -198,7 +254,12 @@ export function createWsHandlers(host: WsHost, principal: Principal) {
             attributes: { error: message },
           });
           if (connection.authorization.valid) {
-            host.sendMessage(ws, { type: "error", code: "SESSION_LOAD_ERROR", message: "Unable to load conversation history. Try again; your draft is kept.", sessionId: sid });
+            host.sendMessage(ws, {
+              type: "error",
+              code: "SESSION_LOAD_ERROR",
+              message: "Unable to load conversation history. Try again; your draft is kept.",
+              sessionId: sid,
+            });
             finishSnapshot();
           }
         } finally {
@@ -216,10 +277,7 @@ export function createWsHandlers(host: WsHost, principal: Principal) {
     },
 
     onMessage(evt: MessageEvent, ws: WSContext) {
-      if (
-        connection.authorization.valid &&
-        connection.authorization.expiresAt <= Date.now()
-      ) {
+      if (connection.authorization.valid && connection.authorization.expiresAt <= Date.now()) {
         host.expireAuthorizationContexts();
       }
       if (!connection.authorization.valid) {
@@ -297,7 +355,9 @@ export function createWsHandlers(host: WsHost, principal: Principal) {
             type: "error",
             code: "INTERNAL_ERROR",
             message: "Failed to handle message",
-            ...(parsed.message.type === "chat_message" && parsed.message.requestId ? { requestId: parsed.message.requestId } : {}),
+            ...(parsed.message.type === "chat_message" && parsed.message.requestId
+              ? { requestId: parsed.message.requestId }
+              : {}),
           });
         })
         .finally(() => {
@@ -339,7 +399,10 @@ export function createWsHandlers(host: WsHost, principal: Principal) {
       // The turn timeout remains their upper bound.
       // A markup editor needs one of ITS principal's connections that can
       // draw (#3975): once the last of those leaves, nobody can answer it.
-      host.coordinator.drainMarkup(p => !host.clients.anyDeclares(IMAGE_MARKUP_CAPABILITY, p.principalId), "Client disconnected");
+      host.coordinator.drainMarkup(
+        (p) => !host.clients.anyDeclares(IMAGE_MARKUP_CAPABILITY, p.principalId),
+        "Client disconnected",
+      );
       if (host.clients.hasClients()) return;
       for (const turn of host.coordinator.running) {
         host.coordinator.drainClientBoundForTurn(turn, "Client disconnected");
@@ -384,15 +447,40 @@ function isClientReceipt(raw: unknown): boolean {
   // nested or quoted type text cannot borrow the receipt bucket. The full
   // parser alone decides whether the frame is valid, after metering.
   const tokens = raw.matchAll(/"(?:\\.|[^"\\])*"|[{}\[\]:,]|[^\s{}\[\]:,"]+/g);
-  let depth = 0, key = "", expectsKey = false, expectsValue = false, receipt = false;
-  const ascii = (token: string) => token.slice(1, -1).replace(/\\u([0-9a-fA-F]{4})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+  let depth = 0,
+    key = "",
+    expectsKey = false,
+    expectsValue = false,
+    receipt = false;
+  const ascii = (token: string) =>
+    token
+      .slice(1, -1)
+      .replace(/\\u([0-9a-fA-F]{4})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
   for (const [token] of tokens) {
-    if (token === "{" || token === "[") { depth++; if (depth === 1) expectsKey = token === "{"; continue; }
-    if (token === "}" || token === "]") { depth--; continue; }
+    if (token === "{" || token === "[") {
+      depth++;
+      if (depth === 1) expectsKey = token === "{";
+      continue;
+    }
+    if (token === "}" || token === "]") {
+      depth--;
+      continue;
+    }
     if (depth !== 1) continue;
-    if (token === ",") { expectsKey = true; expectsValue = false; continue; }
-    if (token === ":") { expectsValue = true; continue; }
-    if (expectsKey) { key = token.startsWith('"') ? ascii(token) : ""; expectsKey = false; continue; }
+    if (token === ",") {
+      expectsKey = true;
+      expectsValue = false;
+      continue;
+    }
+    if (token === ":") {
+      expectsValue = true;
+      continue;
+    }
+    if (expectsKey) {
+      key = token.startsWith('"') ? ascii(token) : "";
+      expectsKey = false;
+      continue;
+    }
     if (expectsValue) {
       if (key === "type") receipt = token.startsWith('"') && ascii(token) === "client_turn_receipt";
       expectsValue = false;

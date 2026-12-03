@@ -21,7 +21,9 @@ export interface PiSessionLike {
   readonly reportsPromptPrefix?: boolean;
   /** Native assembly state; absent in older injected sessions means unknown coverage. */
   readonly systemPrompt?: string;
-  readonly agent?: { state: { tools: ReadonlyArray<{ name: string; description: string; parameters: unknown }> } };
+  readonly agent?: {
+    state: { tools: ReadonlyArray<{ name: string; description: string; parameters: unknown }> };
+  };
 
   /** Production worker's actual admitted resumed-state observation; absent in older doubles. */
   readonly stateRoom?: import("@schlessera/brain-ui-sdk/protocol").StateRoomObservation;
@@ -40,7 +42,7 @@ export interface PiSessionLike {
    */
   prompt(
     text: string,
-    opts?: { images?: ImageContent[]; streamingBehavior?: "steer" | "followUp" }
+    opts?: { images?: ImageContent[]; streamingBehavior?: "steer" | "followUp" },
   ): Promise<unknown>;
   abort(): Promise<void>;
   getSessionStats(): { cost: number };
@@ -75,7 +77,7 @@ export interface PiSessionFactory {
 export type BackendLogFn = (
   level: "debug" | "info" | "warn" | "error",
   message: string,
-  attrs?: Record<string, string | number | boolean>
+  attrs?: Record<string, string | number | boolean>,
 ) => void;
 
 export interface PiProfile {
@@ -230,8 +232,17 @@ export interface SessionEnv {
   /** Current handler availability, separate from the stable advertised roster. */
   currentCaps?: SessionCaps;
   /** Advisory current-turn posture; never tool authority. */
-  currentSurface?: { posture: string; noGrantSurface: boolean;
-    inbox?: { list: boolean; get: boolean; add: boolean; resolveAction: boolean; completeShare: boolean } };
+  currentSurface?: {
+    posture: string;
+    noGrantSurface: boolean;
+    inbox?: {
+      list: boolean;
+      get: boolean;
+      add: boolean;
+      resolveAction: boolean;
+      completeShare: boolean;
+    };
+  };
   turnBudgetMs?: number;
 }
 
@@ -258,6 +269,21 @@ export function capsOf(bridge: BackendBridge): SessionCaps {
 
 /** Deployment-owned tools exist even when this turn has no matching handler. */
 export const INTERACTIVE_SESSION_CAPS: Readonly<SessionCaps> = Object.freeze({
-  policyChange: true, askUser: true, askUserList: true, askUserRank: true, askUserForm: true,
-  location: true, activity: true, inbox: true, mask: true, markup: true, turnTemp: true, reference: true, compute: true, apify: true, attachments: true, web: true, github: true,
+  policyChange: true,
+  askUser: true,
+  askUserList: true,
+  askUserRank: true,
+  askUserForm: true,
+  location: true,
+  activity: true,
+  inbox: true,
+  mask: true,
+  markup: true,
+  turnTemp: true,
+  reference: true,
+  compute: true,
+  apify: true,
+  attachments: true,
+  web: true,
+  github: true,
 });

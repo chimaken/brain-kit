@@ -99,42 +99,48 @@ export function createActivityNotifier(deps: ActivityNotifierDeps): ActivityNoti
     return row.hi;
   }
 
-  function createIntent(input: {
-    runId: string;
-    spanId?: string;
-    kind: IntentKind;
-    tag: string;
-    title: string;
-    body: string;
-    suppressed?: boolean;
-  }, now: number): void {
+  function createIntent(
+    input: {
+      runId: string;
+      spanId?: string;
+      kind: IntentKind;
+      tag: string;
+      title: string;
+      body: string;
+      suppressed?: boolean;
+    },
+    now: number,
+  ): void {
     // Replay on first upgrade must not resurrect an acknowledged notification.
-    if (db.query("SELECT id FROM notification_intents WHERE run_id = ? AND kind = ? LIMIT 1")
-      .get(input.runId, input.kind)) return;
+    if (
+      db
+        .query("SELECT id FROM notification_intents WHERE run_id = ? AND kind = ? LIMIT 1")
+        .get(input.runId, input.kind)
+    )
+      return;
     // Tag dedupe: one live (unacknowledged) intent per tag. A repeat inside
     // the quiet window coalesces onto it; a later one supersedes it, so an
     // intent nobody acknowledged never mutes the tag for good (#3354).
     const live = db
       .query(
-        "SELECT MAX(created_at) AS at FROM notification_intents WHERE tag = ? AND acknowledged = 0"
+        "SELECT MAX(created_at) AS at FROM notification_intents WHERE tag = ? AND acknowledged = 0",
       )
       .get(input.tag) as { at: number | null };
     if (live.at !== null && now - live.at < REPEAT_AFTER_MS) return;
     if (live.at !== null) {
       db.query(
-        "UPDATE notification_intents SET acknowledged = 1, updated_at = ? WHERE tag = ? AND acknowledged = 0"
+        "UPDATE notification_intents SET acknowledged = 1, updated_at = ? WHERE tag = ? AND acknowledged = 0",
       ).run(now, input.tag);
     }
     // Global creation rate cap.
     const recent = db
       .query("SELECT COUNT(*) AS n FROM notification_intents WHERE created_at > ?")
       .get(now - 60 * 60 * 1000) as { n: number };
-    const status =
-      input.suppressed || recent.n >= MAX_INTENTS_PER_HOUR ? "suppressed" : "pending";
+    const status = input.suppressed || recent.n >= MAX_INTENTS_PER_HOUR ? "suppressed" : "pending";
     db.query(
       `INSERT INTO notification_intents
          (run_id, span_id, kind, tag, title, body, status, acknowledged, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
     ).run(
       input.runId,
       input.spanId ?? null,
@@ -144,7 +150,7 @@ export function createActivityNotifier(deps: ActivityNotifierDeps): ActivityNoti
       input.body,
       status,
       now,
-      now
+      now,
     );
     log?.emit({
       severityText: "INFO",
@@ -174,9 +180,12 @@ export function createActivityNotifier(deps: ActivityNotifierDeps): ActivityNoti
            AND started_at <= ?
            AND started_at > COALESCE((SELECT MAX(started_at) FROM activity_spans
              WHERE job_name = ? AND parent_span_id IS NULL AND outcome = 'success'
-               AND started_at <= ?), -1)`
+               AND started_at <= ?), -1)`,
       )
-      .all(span.jobName, span.startedAt, span.jobName, span.startedAt) as Array<{ outcome: string; started_at: number }>;
+      .all(span.jobName, span.startedAt, span.jobName, span.startedAt) as Array<{
+      outcome: string;
+      started_at: number;
+    }>;
     const failures = rows.filter((r) => isFailureOutcome(r.outcome));
     if (failures.length < 2) return null;
     const first = Math.min(...failures.map((r) => r.started_at));
@@ -198,29 +207,35 @@ export function createActivityNotifier(deps: ActivityNotifierDeps): ActivityNoti
       // and age for a repeat. Lock screens render this outside the app's
       // auth; detail is behind the tap-through.
       const streak = span.jobName ? failureStreak(span as SpanRow & { jobName: string }) : null;
-      createIntent({
-        runId: span.runId,
-        spanId: span.spanId,
-        kind: "failure",
-        tag: `failure:${span.jobName ?? span.sessionId ?? span.runId}`,
-        title: `${label} ${span.outcome === "interrupted" ? "was interrupted" : "failed"}`,
-        body: streak ? `${streak} Open to see the run.` : "Open to see the run.",
-        suppressed: watched,
-      }, now);
+      createIntent(
+        {
+          runId: span.runId,
+          spanId: span.spanId,
+          kind: "failure",
+          tag: `failure:${span.jobName ?? span.sessionId ?? span.runId}`,
+          title: `${label} ${span.outcome === "interrupted" ? "was interrupted" : "failed"}`,
+          body: streak ? `${streak} Open to see the run.` : "Open to see the run.",
+          suppressed: watched,
+        },
+        now,
+      );
       return;
     }
     if (span.outcome === "success" && span.jobName) {
       // Completion notifications are opt-in per job.
       const optIn = getSetting<string[]>(db, "activity.notify.completions", [], log);
       if (optIn.includes(span.jobName)) {
-        createIntent({
-          runId: span.runId,
-          spanId: span.spanId,
-          kind: "completion",
-          tag: `completion:${span.jobName}:${span.runId}`,
-          title: `${span.jobName} completed`,
-          body: "Open to see the run.",
-        }, now);
+        createIntent(
+          {
+            runId: span.runId,
+            spanId: span.spanId,
+            kind: "completion",
+            tag: `completion:${span.jobName}:${span.runId}`,
+            title: `${span.jobName} completed`,
+            body: "Open to see the run.",
+          },
+          now,
+        );
       }
     }
   }
@@ -236,7 +251,8 @@ export function createActivityNotifier(deps: ActivityNotifierDeps): ActivityNoti
         // in between; a change seen twice is absorbed by the tag dedupe.
         db.transaction(() => {
           const saved = getSetting<unknown>(db, cursorKey, 0, log);
-          const cursor = typeof saved === "number" && Number.isSafeInteger(saved) && saved >= 0 ? saved : 0;
+          const cursor =
+            typeof saved === "number" && Number.isSafeInteger(saved) && saved >= 0 ? saved : 0;
           const head = latestCursor(db);
           const rows = store.terminalRootChangesSince(cursor, 500);
           for (const { span } of rows) intentForSpan(span, now);
@@ -252,35 +268,40 @@ export function createActivityNotifier(deps: ActivityNotifierDeps): ActivityNoti
           db,
           "activity.watchdog.thresholdMs",
           DEFAULT_STUCK_THRESHOLD_MS,
-          log
+          log,
         );
         const overrides = getSetting<Record<string, number>>(
           db,
           "activity.watchdog.perJobMs",
           {},
-          log
+          log,
         );
         // Scan with the SMALLEST effective threshold: findStuck pre-filters
         // by age, so a per-job override below the default would otherwise
         // never see its candidates. The per-span check below still applies
         // each job's own threshold.
         const overrideValues = Object.values(overrides).filter(
-          (v): v is number => typeof v === "number" && v > 0
+          (v): v is number => typeof v === "number" && v > 0,
         );
         const scanThreshold = Math.min(defaultThreshold, ...overrideValues);
         for (const span of store.findStuck(scanThreshold, now)) {
           if (stuckFlagged.has(span.runId) || isPillLabel(span)) continue;
-          const threshold = span.jobName ? (overrides[span.jobName] ?? defaultThreshold) : defaultThreshold;
+          const threshold = span.jobName
+            ? (overrides[span.jobName] ?? defaultThreshold)
+            : defaultThreshold;
           if (now - span.startedAt < threshold) continue;
           stuckFlagged.add(span.runId);
-          createIntent({
-            runId: span.runId,
-            spanId: span.spanId,
-            kind: "stuck",
-            tag: `stuck:${span.runId}`,
-            title: `${span.jobName ?? span.name} is taking unusually long`,
-            body: "Still running. Open to check on it.",
-          }, now);
+          createIntent(
+            {
+              runId: span.runId,
+              spanId: span.spanId,
+              kind: "stuck",
+              tag: `stuck:${span.runId}`,
+              title: `${span.jobName ?? span.name} is taking unusually long`,
+              body: "Still running. Open to check on it.",
+            },
+            now,
+          );
         }
       } catch (err) {
         log?.emit({
@@ -295,7 +316,7 @@ export function createActivityNotifier(deps: ActivityNotifierDeps): ActivityNoti
       return (
         db
           .query(
-            "SELECT * FROM notification_intents WHERE acknowledged = 0 ORDER BY created_at DESC LIMIT ?"
+            "SELECT * FROM notification_intents WHERE acknowledged = 0 ORDER BY created_at DESC LIMIT ?",
           )
           .all(limit) as any[]
       ).map(rowToIntent);
@@ -312,7 +333,7 @@ export function createActivityNotifier(deps: ActivityNotifierDeps): ActivityNoti
              WHERE acknowledged = 0
                AND (status = 'pending'
                     OR (status = 'send_failed' AND send_attempts < ? AND updated_at < ?))
-             ORDER BY created_at LIMIT ?`
+             ORDER BY created_at LIMIT ?`,
           )
           .all(MAX_SEND_ATTEMPTS, Date.now() - SEND_RETRY_BACKOFF_MS, limit) as any[]
       ).map(rowToIntent);
@@ -324,7 +345,7 @@ export function createActivityNotifier(deps: ActivityNotifierDeps): ActivityNoti
         `UPDATE notification_intents
          SET status = ?, updated_at = ?,
              send_attempts = send_attempts + (CASE WHEN ? = 'send_failed' THEN 1 ELSE 0 END)
-         WHERE id = ?`
+         WHERE id = ?`,
       ).run(status, Date.now(), status, id);
     },
 
@@ -337,7 +358,9 @@ export function createActivityNotifier(deps: ActivityNotifierDeps): ActivityNoti
 
     acknowledgeAll() {
       const res = db
-        .query("UPDATE notification_intents SET acknowledged = 1, updated_at = ? WHERE acknowledged = 0")
+        .query(
+          "UPDATE notification_intents SET acknowledged = 1, updated_at = ? WHERE acknowledged = 0",
+        )
         .run(Date.now());
       return res.changes;
     },

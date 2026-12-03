@@ -4,15 +4,29 @@ import { workerExecHelpers, WORKER_EMPTY_HOME } from "@schlessera/brain-ui-sdk/i
 import { wrapCommand, type ExecWrapperConfig } from "@schlessera/brain-ui-sdk/server";
 import { homedir } from "node:os";
 
-export function ordinaryWorkerLaunch(brainPath: string, command: string[], env: Record<string, string | undefined>, config: ExecWrapperConfig) {
+export function ordinaryWorkerLaunch(
+  brainPath: string,
+  command: string[],
+  env: Record<string, string | undefined>,
+  config: ExecWrapperConfig,
+) {
   workerExecHelpers({ wrapper: config.wrapper });
-  const childEnv = Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined));
+  const childEnv = Object.fromEntries(
+    Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined),
+  );
   childEnv.PATH = brainWorkerPath(brainPath, childEnv.PATH);
   childEnv.HOME = WORKER_EMPTY_HOME;
   // Descendant shells must not import operator startup files or functions.
   for (const name of Object.keys(childEnv)) {
-    if (["BASH_ENV", "ENV", "ZDOTDIR", "SHELLOPTS", "BASHOPTS"].includes(name)
-      || (name.startsWith("BASH_FUNC_") && name.endsWith("%%"))) delete childEnv[name];
+    if (
+      ["BASH_ENV", "ENV", "ZDOTDIR", "SHELLOPTS", "BASHOPTS"].includes(name) ||
+      (name.startsWith("BASH_FUNC_") && name.endsWith("%%"))
+    )
+      delete childEnv[name];
   }
-  return { command: wrapCommand(command, config.wrapper), env: childEnv, hostHome: env.HOME || homedir() };
+  return {
+    command: wrapCommand(command, config.wrapper),
+    env: childEnv,
+    hostHome: env.HOME || homedir(),
+  };
 }

@@ -16,7 +16,7 @@ blocks it usually uses, an accent, and a skeleton file that is also its visual
 fixture.
 
 The contract is therefore the list of class names
-(`export const DOCUMENT_CLASSES`, `packages/render-template/src/components.ts:297-303`).
+(`export const DOCUMENT_CLASSES`, `packages/render-template/src/components.ts:310-316`).
 A test holds it to the stylesheet in both directions and pins it as an explicit
 list, so a rename is a reviewed diff rather than a side effect.
 
@@ -27,7 +27,7 @@ Rejected:
 - **Markup in the skill.** Every use would pay for every kind's HTML in
   tokens, and the markup would drift from the CSS it depends on. The skill
   names the kinds; `brain render --kind <kind> --scaffold` prints the one it
-  needs (`function runReference`, `packages/core/src/cli/commands/render.ts:158-189`).
+  needs (`function runReference`, `packages/core/src/cli/commands/render.ts:168-211`).
 - **`generate-pdf/kinds/<kind>.md` reference files**, the drop's fallback if
   the CLI flag was out of scope. They would be a second copy of each skeleton.
 
@@ -36,7 +36,7 @@ Rejected:
 `buildHtmlDocument` used to wrap everything in its own `<html><body>`, so a
 full document arrived nested and relied on the browser's error recovery.
 Content that starts with a doctype or `<html>` now gets the stylesheet as the
-first child of its `<head>` (`function injectShell`, `packages/render-template/src/template.ts:106-133`).
+first child of its `<head>` (`function injectShell`, `packages/render-template/src/template.ts:112-143`).
 Every shell rule is in `@layer brain-document`, `@page` rules and the footer
 included, so any unlayered author rule wins whatever its specificity. The drop
 kept `@page` outside the layer. Chrome 140 happens to let an author's
@@ -55,7 +55,7 @@ remove. The price of injecting is that an element default the author never set
 
 The drop specified Puppeteer's `displayHeaderFooter` with a footer template.
 The build draws the footer with `@page` margin boxes instead
-(`export function pageFooter`, `packages/render-template/src/styles.ts:407-420`):
+(`export function pageFooter`, `packages/render-template/src/styles.ts:409-423`):
 the running title bottom left and "2 / 5" bottom right, on every page but the
 first.
 
@@ -121,7 +121,7 @@ render is already under half a second), `--single-process` and `--no-zygote`
 
 A misspelt component class renders silently unstyled, which is the failure an
 agent composing from classes will hit most. `lintDocument`
-(`export function lintDocument`, `packages/render-template/src/lint.ts:52-143`)
+(`export function lintDocument`, `packages/render-template/src/lint.ts:61-166`)
 checks the built document for unknown classes and accents, a second opener or
 one that is not first (a document with none is fine), skeleton placeholder
 images, links to `#`, remote images,

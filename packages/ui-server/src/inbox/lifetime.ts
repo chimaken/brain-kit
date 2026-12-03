@@ -1,7 +1,15 @@
 /** Disposable kernel locks describe live attempts; the UI DB owns accounting. */
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, realpathSync, rmSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  realpathSync,
+  rmSync,
+} from "node:fs";
 import { join } from "node:path";
 
 const memoryRuns = new WeakMap<Database, Set<string>>();
@@ -10,7 +18,8 @@ function guardPath(db: Database, runId: string): string | null {
   if (!db.filename || db.filename === ":memory:") return null;
   const directory = `${realpathSync(db.filename)}.inbox-live`;
   const entry = lstatSync(directory, { throwIfNoEntry: false });
-  if (entry && (!entry.isDirectory() || entry.isSymbolicLink())) throw new Error("Inbox lifetime directory is redirected");
+  if (entry && (!entry.isDirectory() || entry.isSymbolicLink()))
+    throw new Error("Inbox lifetime directory is redirected");
   return join(directory, `${createHash("sha256").update(runId).digest("hex")}.sqlite`);
 }
 
@@ -37,7 +46,9 @@ export function inboxRunIsLive(db: Database, runId: string): boolean {
     // Normal completion can remove its disposable guard between our stat/open.
     if (!existsSync(path)) return false;
     throw error;
-  } finally { probe?.close(); }
+  } finally {
+    probe?.close();
+  }
 }
 
 /** Kernel ownership starts before budget acquisition and lasts through unwind.
@@ -49,16 +60,27 @@ export function acquireInboxRunLifetime(db: Database, runId: string) {
   const path = guardPath(db, runId);
   if (!path) {
     let runs = memoryRuns.get(db);
-    if (!runs) memoryRuns.set(db, runs = new Set());
+    if (!runs) memoryRuns.set(db, (runs = new Set()));
     if (runs.has(runId)) throw new Error("Autonomous attempt is already live");
     runs.add(runId);
-    return { release: () => { runs.delete(runId); }, close: () => { runs.delete(runId); } };
+    return {
+      release: () => {
+        runs.delete(runId);
+      },
+      close: () => {
+        runs.delete(runId);
+      },
+    };
   }
   mkdirSync(`${realpathSync(db.filename)}.inbox-live`, { recursive: true, mode: 0o700 });
-  let owner: Database | undefined, acquired = false;
+  let owner: Database | undefined,
+    acquired = false;
   try {
-    try { closeSync(openSync(path, "wx", 0o600)); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+    try {
+      closeSync(openSync(path, "wx", 0o600));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
     if (!lstatSync(path).isFile()) throw new Error("Inbox lifetime guard is not a regular file");
     owner = new Database(path, { readwrite: true });
     owner.exec("PRAGMA busy_timeout = 0");
@@ -70,31 +92,47 @@ export function acquireInboxRunLifetime(db: Database, runId: string) {
     owner.exec("BEGIN EXCLUSIVE");
     owner.query("SELECT id FROM lifetime").get();
     acquired = true;
-    const release = () => { owner?.close(); owner = undefined; };
-    return { release, close: () => { release(); rmSync(path, { force: true }); } };
+    const release = () => {
+      owner?.close();
+      owner = undefined;
+    };
+    return {
+      release,
+      close: () => {
+        release();
+        rmSync(path, { force: true });
+      },
+    };
   } catch (error) {
     owner?.close();
     if (acquired) rmSync(path, { force: true });
-    if ((error as { code?: string }).code === "SQLITE_BUSY") throw new Error("Autonomous attempt is already live");
+    if ((error as { code?: string }).code === "SQLITE_BUSY")
+      throw new Error("Autonomous attempt is already live");
     throw error;
   }
 }
 
 /** Status retirement cannot end an acquired attempt or erase unsettled spend. */
 export function inboxThreadAwaitingSettlement(db: Database, threadId: string): boolean {
-  const rows = db.query(`SELECT r.run_id, r.status FROM inbox_budget_reservations r
+  const rows = db
+    .query(`SELECT r.run_id, r.status FROM inbox_budget_reservations r
     JOIN inbox_items i ON i.id = r.item_id WHERE i.thread_id = ?
     AND r.runtime_acquired_at IS NOT NULL AND r.run_id IS NOT NULL`)
     .all(threadId) as { run_id: string; status: string }[];
-  if (rows.some(row => row.status === "active" || inboxRunIsLive(db, row.run_id))) return true;
-  const interactive = db.query("SELECT s.run_id FROM inbox_interactive_shares s JOIN inbox_items i ON i.id = s.item_id WHERE i.thread_id = ?").all(threadId) as { run_id: string }[];
-  return interactive.some(row => inboxRunIsLive(db, row.run_id));
+  if (rows.some((row) => row.status === "active" || inboxRunIsLive(db, row.run_id))) return true;
+  const interactive = db
+    .query(
+      "SELECT s.run_id FROM inbox_interactive_shares s JOIN inbox_items i ON i.id = s.item_id WHERE i.thread_id = ?",
+    )
+    .all(threadId) as { run_id: string }[];
+  return interactive.some((row) => inboxRunIsLive(db, row.run_id));
 }
 
 /** Dead attempts' disposable files are reaped with compensation, outside the
  * operational write transaction. Their frozen accounting and receipts remain. */
 export function reapInboxThreadLifetimes(db: Database, threadId: string): void {
-  const rows = db.query(`SELECT r.run_id FROM inbox_budget_reservations r
+  const rows = db
+    .query(`SELECT r.run_id FROM inbox_budget_reservations r
     JOIN inbox_items i ON i.id = r.item_id WHERE i.thread_id = ?
     AND r.status != 'active' AND r.runtime_acquired_at IS NOT NULL AND r.run_id IS NOT NULL`)
     .all(threadId) as { run_id: string }[];

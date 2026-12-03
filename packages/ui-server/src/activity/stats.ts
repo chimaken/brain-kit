@@ -36,7 +36,7 @@ export const RUNTIME_STATS_MAX_DAYS = 90;
 
 export function computeRuntimeStats(
   db: Database,
-  opts: { days: number; now?: number }
+  opts: { days: number; now?: number },
 ): ActivityRuntimeStats {
   const now = opts.now ?? Date.now();
   return {
@@ -55,7 +55,7 @@ function lifetimeFromSessions(db: Database, now: number): ActivityRuntimeStats["
               COALESCE(SUM(total_cost_usd), 0) AS costUsd,
               MIN(created_at) AS firstActivityAt,
               MAX(last_active_at) AS lastActivityAt
-       FROM sessions`
+       FROM sessions`,
     )
     .get() as {
     sessions: number;
@@ -100,7 +100,7 @@ function lifetimeFromSessions(db: Database, now: number): ActivityRuntimeStats["
 function windowFromRollups(
   db: Database,
   days: number,
-  now: number
+  now: number,
 ): ActivityRuntimeStats["window"] {
   const since = now - days * DAY_MS;
   // `[since, until]` is a CLOSED interval, and the upper end is enforced
@@ -116,18 +116,29 @@ function windowFromRollups(
       .all(since, now) as any[]
   ).map(rowToRunRollup);
   const summary = summarizeRollups(rows);
-  const diagnostics = (db.query(`SELECT s.attrs FROM activity_spans s
+  const diagnostics = (
+    db
+      .query(`SELECT s.attrs FROM activity_spans s
     JOIN activity_run_rollups r ON r.run_id = s.run_id
-    WHERE s.parent_span_id IS NULL AND r.started_at >= ? AND r.started_at <= ?`).all(since, now) as { attrs: string | null }[])
-    .map(row => cacheDiagnostics(row.attrs ? JSON.parse(row.attrs) : {})).filter(d => d !== undefined);
-  const known = diagnostics.filter(d => d.firstRequest && d.firstRequest.inputTokens !== null
-    && d.firstRequest.cacheReadTokens !== null && d.firstRequest.cacheCreationTokens !== null);
-
+    WHERE s.parent_span_id IS NULL AND r.started_at >= ? AND r.started_at <= ?`)
+      .all(since, now) as { attrs: string | null }[]
+  )
+    .map((row) => cacheDiagnostics(row.attrs ? JSON.parse(row.attrs) : {}))
+    .filter((d) => d !== undefined);
+  const known = diagnostics.filter(
+    (d) =>
+      d.firstRequest &&
+      d.firstRequest.inputTokens !== null &&
+      d.firstRequest.cacheReadTokens !== null &&
+      d.firstRequest.cacheCreationTokens !== null,
+  );
 
   // Bounded by `now` for the same reason: the record starts where its oldest
   // run that has actually happened starts.
   const oldest = db
-    .query("SELECT MIN(started_at) AS recordedSince FROM activity_run_rollups WHERE started_at <= ?")
+    .query(
+      "SELECT MIN(started_at) AS recordedSince FROM activity_run_rollups WHERE started_at <= ?",
+    )
     .get(now) as { recordedSince: number | null };
   const recordedSince = oldest.recordedSince;
   // A window reaching past the start of the record covers only the days the
@@ -145,8 +156,7 @@ function windowFromRollups(
   // counter: a subscription-billed run with no backend-reported cost has a
   // known effective cost of $0 and an unknown list price, and a rate over
   // that partial list-price sum would read as a fact.
-  const costUsdPerDay =
-    summary.unpricedListCostRuns > 0 ? null : perDay(summary.costUsd);
+  const costUsdPerDay = summary.unpricedListCostRuns > 0 ? null : perDay(summary.costUsd);
   const effectiveCostUsdPerDay = summary.unpricedRuns > 0 ? null : perDay(summary.effectiveCostUsd);
 
   return {
@@ -158,12 +168,17 @@ function windowFromRollups(
     coveredDays,
     detailRetention: { days: retentionDays, cutoffAt, insideWindow: since < cutoffAt },
     detailPrunedRuns: rows.filter((r) => r.detailPruned).length,
-    cacheDiagnostics: { scope: "retained_detail", observedRuns: known.length, runtimeNormalizedRuns: known.filter(d => d.firstRequest!.coverage === "runtime_normalized").length, unknownRuns: rows.length - known.length,
+    cacheDiagnostics: {
+      scope: "retained_detail",
+      observedRuns: known.length,
+      runtimeNormalizedRuns: known.filter((d) => d.firstRequest!.coverage === "runtime_normalized")
+        .length,
+      unknownRuns: rows.length - known.length,
       inputTokens: known.reduce((n, d) => n + d.firstRequest!.inputTokens!, 0),
       cacheReadTokens: known.reduce((n, d) => n + d.firstRequest!.cacheReadTokens!, 0),
       cacheCreationTokens: known.reduce((n, d) => n + d.firstRequest!.cacheCreationTokens!, 0),
-      suspectedBreaks: diagnostics.filter(d => d.suspectedBreak === true).length,
-      unknownBreakRuns: rows.length - diagnostics.filter(d => d.suspectedBreak !== null).length,
+      suspectedBreaks: diagnostics.filter((d) => d.suspectedBreak === true).length,
+      unknownBreakRuns: rows.length - diagnostics.filter((d) => d.suspectedBreak !== null).length,
     },
     // Listed, not spread: the summary is an internal fold and this object is
     // a documented wire shape — a field added to the former must not reach

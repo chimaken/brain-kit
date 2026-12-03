@@ -1,6 +1,9 @@
 import { pricingForSpeed } from "../pricing/fast-output.js";
 import { stoppedTime } from "./stopped-time.js";
-import { clientTurnTimingSchema, MAX_CLIENT_TURN_RECEIPT_BYTES } from "@schlessera/brain-ui-sdk/schemas";
+import {
+  clientTurnTimingSchema,
+  MAX_CLIENT_TURN_RECEIPT_BYTES,
+} from "@schlessera/brain-ui-sdk/schemas";
 import type { ActivityTurnLifecycle } from "@schlessera/brain-ui-sdk/protocol";
 import { lastLifecycleObservation, lifecycleTiming } from "./turn-lifecycle.js";
 import { settleInboxBudgetRun } from "../inbox/budget.js";
@@ -66,9 +69,7 @@ export type SpanKind = "turn" | "tool" | "subagent" | "cron";
 export type SpanOrigin = "session" | "cron" | "autonomous" | "compute";
 
 function isPrincipalKind(value: unknown): value is PrincipalKind {
-  return (
-    value === "owner" || value === "agent" || value === "ambient" || value === "system"
-  );
+  return value === "owner" || value === "agent" || value === "ambient" || value === "system";
 }
 
 /** Token usage as spans carry it — OTel GenAI attribute semantics. */
@@ -297,15 +298,31 @@ export const MAX_EVENT_PAYLOAD_BYTES = 16_384;
 
 export interface ActivityStore {
   writeLifecycle(record: ActivityTurnLifecycle, principalId?: string): void;
-  writeClientReceipt?(turnId: string, principalId: string, timing: import("@schlessera/brain-ui-sdk/protocol").ClientTurnTiming): boolean;
-  lifecycleChangesSince(cursor: number, limit?: number): Array<{ changeId: number; runId: string; seq: number; kind: "lifecycle"; lifecycle: ActivityTurnLifecycle }>;
+  writeClientReceipt?(
+    turnId: string,
+    principalId: string,
+    timing: import("@schlessera/brain-ui-sdk/protocol").ClientTurnTiming,
+  ): boolean;
+  lifecycleChangesSince(
+    cursor: number,
+    limit?: number,
+  ): Array<{
+    changeId: number;
+    runId: string;
+    seq: number;
+    kind: "lifecycle";
+    lifecycle: ActivityTurnLifecycle;
+  }>;
   lifecycle(turnId: string): ActivityTurnLifecycle | null;
   /** A lifecycle and its snapshot floor from one SQLite read transaction. */
-  lifecycleSnapshot?(turnId: string): { lifecycle: ActivityTurnLifecycle; highWaterSeq: number } | null;
+  lifecycleSnapshot?(
+    turnId: string,
+  ): { lifecycle: ActivityTurnLifecycle; highWaterSeq: number } | null;
   lifecycles(sessionId?: string, limit?: number): ActivityTurnLifecycle[];
   /** Joined lifecycle data and its sequence from one read transaction. */
   snapshotLifecycles?(scope: { turnId?: string; sessionId?: string; limit?: number }): {
-    lifecycles: ActivityTurnLifecycle[]; highWaterSeq: Record<string, number>;
+    lifecycles: ActivityTurnLifecycle[];
+    highWaterSeq: Record<string, number>;
   };
 
   readonly writer: string;
@@ -327,7 +344,7 @@ export interface ActivityStore {
       attrs?: Record<string, unknown>;
       usage?: SpanUsage;
       waitUntil?: number;
-    }
+    },
   ): boolean;
   /**
    * Append one event; null (nothing written) for an unknown span. `cap`
@@ -340,7 +357,7 @@ export interface ActivityStore {
     eventType: string,
     payload: unknown,
     ts?: number,
-    cap?: number
+    cap?: number,
   ): SpanEventRow | null;
   /** External writers touch their root span so staleness is heartbeat-age based. */
   heartbeat(spanId: string, at?: number): void;
@@ -360,7 +377,7 @@ export interface ActivityStore {
    */
   terminalRootChangesSince(
     changeCursor: number,
-    limit?: number
+    limit?: number,
   ): Array<{ changeId: number; span: SpanRow }>;
   latestChangeCursor(): number;
   snapshotRun(runId: string, rootOnly?: boolean): RunSnapshot | null;
@@ -382,8 +399,19 @@ export interface ActivityStore {
 
 type Awaitable<T> = T | Promise<T>;
 /** The writes a store may commit off the event loop (#2814). */
-export type ActivityWriteMethod = "writeClientReceipt" | "writeLifecycle" | "startSpan" | "endSpan" | "patchSpan" | "appendEvent" | "heartbeat"
-  | "cascadeClose" | "sweepOwnOrphans" | "sweepStale" | "rollupRun" | "prune";
+export type ActivityWriteMethod =
+  | "writeClientReceipt"
+  | "writeLifecycle"
+  | "startSpan"
+  | "endSpan"
+  | "patchSpan"
+  | "appendEvent"
+  | "heartbeat"
+  | "cascadeClose"
+  | "sweepOwnOrphans"
+  | "sweepStale"
+  | "rollupRun"
+  | "prune";
 
 /**
  * The store as the hosted server holds it. Reads are synchronous on the
@@ -394,9 +422,13 @@ export type ActivityWriteMethod = "writeClientReceipt" | "writeLifecycle" | "sta
  * return.
  */
 export type AwaitableActivityStore = Omit<ActivityStore, ActivityWriteMethod> & {
-  [K in Exclude<ActivityWriteMethod, "writeClientReceipt">]: (...args: Parameters<ActivityStore[K]>) => Awaitable<ReturnType<ActivityStore[K]>>;
+  [K in Exclude<ActivityWriteMethod, "writeClientReceipt">]: (
+    ...args: Parameters<ActivityStore[K]>
+  ) => Awaitable<ReturnType<ActivityStore[K]>>;
 } & {
-  writeClientReceipt?: (...args: Parameters<NonNullable<ActivityStore["writeClientReceipt"]>>) => Awaitable<ReturnType<NonNullable<ActivityStore["writeClientReceipt"]>>>;
+  writeClientReceipt?: (
+    ...args: Parameters<NonNullable<ActivityStore["writeClientReceipt"]>>
+  ) => Awaitable<ReturnType<NonNullable<ActivityStore["writeClientReceipt"]>>>;
 };
 
 /**
@@ -431,27 +463,33 @@ const LATE_CLOSING_STEPS = new Set(["failure_recording"]);
  * The stored closing steps with each unended late step's end filled from
  * `record`, or undefined when nothing new ends. Nothing else may change.
  */
-function lateClosingEnds(previous: ActivityTurnLifecycle, record: ActivityTurnLifecycle): ActivityTurnLifecycle["openSubPhases"] {
+function lateClosingEnds(
+  previous: ActivityTurnLifecycle,
+  record: ActivityTurnLifecycle,
+): ActivityTurnLifecycle["openSubPhases"] {
   let filled = false;
   // Repeated steps keep their order, so the nth stored occurrence pairs with
   // the nth incoming one; one confirmation never ends a sibling's step.
-  const occurrence = (steps: ActivityTurnLifecycle["openSubPhases"], name: string) => (steps ?? []).filter(step => step.phase === "closing" && step.name === name);
+  const occurrence = (steps: ActivityTurnLifecycle["openSubPhases"], name: string) =>
+    (steps ?? []).filter((step) => step.phase === "closing" && step.name === name);
   const seen = new Map<string, number>();
-  const steps = previous.openSubPhases?.map(step => {
+  const steps = previous.openSubPhases?.map((step) => {
     if (step.phase !== "closing" || !LATE_CLOSING_STEPS.has(step.name)) return step;
-    const index = seen.get(step.name) ?? 0; seen.set(step.name, index + 1);
+    const index = seen.get(step.name) ?? 0;
+    seen.set(step.name, index + 1);
     if (step.endedAt !== null) return step;
     const other = occurrence(record.openSubPhases, step.name)[index];
     const ended = other?.startedAt === step.startedAt ? other.endedAt : undefined;
     if (typeof ended !== "number" || !Number.isFinite(ended) || ended < step.startedAt) return step;
-    filled = true; return { ...step, endedAt: ended };
+    filled = true;
+    return { ...step, endedAt: ended };
   });
   return filled ? steps : undefined;
 }
 
 export function createActivityStore(
   db: Database,
-  options: CreateActivityStoreOptions = {}
+  options: CreateActivityStoreOptions = {},
 ): ActivityStore {
   const writer = options.writer ?? `pid:${process.pid}:${Date.now()}`;
 
@@ -472,9 +510,7 @@ export function createActivityStore(
   const readSnapshot = <T>(read: () => T): T => sqliteReadSnapshot(db, read);
 
   function nextSeq(runId: string): number {
-    const row = db
-      .query(ACTIVITY_SQL.nextSeq)
-      .get(runId) as { hi: number };
+    const row = db.query(ACTIVITY_SQL.nextSeq).get(runId) as { hi: number };
     return row.hi + 1;
   }
 
@@ -530,16 +566,17 @@ export function createActivityStore(
   }
 
   function runHighWaterSeqRaw(runId: string): number {
-    const row = db
-      .query(ACTIVITY_SQL.nextSeq)
-      .get(runId) as { hi: number };
+    const row = db.query(ACTIVITY_SQL.nextSeq).get(runId) as { hi: number };
     return row.hi;
   }
 
   function endSpanInTx(spanId: string, input: EndSpanInput): boolean {
-    const existing = db
-      .query(ACTIVITY_SQL.spanStateById)
-      .get(spanId) as { run_id: string; outcome: string | null; attrs: string | null; session_id: string | null } | null;
+    const existing = db.query(ACTIVITY_SQL.spanStateById).get(spanId) as {
+      run_id: string;
+      outcome: string | null;
+      attrs: string | null;
+      session_id: string | null;
+    } | null;
     if (!existing || existing.outcome !== null) return false;
 
     const endedAt = input.endedAt ?? Date.now();
@@ -558,7 +595,7 @@ export function createActivityStore(
       u.cacheCreationTokens ?? null,
       u.costUsd ?? null,
       u.model ?? null,
-      spanId
+      spanId,
     );
     logChange(existing.run_id, nextSeq(existing.run_id), spanId);
     return true;
@@ -566,9 +603,7 @@ export function createActivityStore(
 
   /** Close every open span of the run (children first) and roll it up. */
   function closeRunInTx(runId: string, outcome: SpanOutcome, reason: string): number {
-    const open = db
-      .query(ACTIVITY_SQL.openSpansByRun)
-      .all(runId) as Array<{ span_id: string }>;
+    const open = db.query(ACTIVITY_SQL.openSpansByRun).all(runId) as Array<{ span_id: string }>;
     let closed = 0;
     for (const { span_id } of open) {
       if (endSpanInTx(span_id, { outcome, reason })) closed++;
@@ -578,20 +613,19 @@ export function createActivityStore(
   }
 
   function rollupRunInTx(runId: string) {
-    const spans = db
-      .query(ACTIVITY_SQL.spansByRun)
-      .all(runId)
-      .map(rowToSpan);
+    const spans = db.query(ACTIVITY_SQL.spansByRun).all(runId).map(rowToSpan);
     if (spans.length === 0) return;
     const root = spans.find((s) => s.parentSpanId === null) ?? spans[0]!;
     // Aggregation scope: ROOT spans only. Result-level accounting (the
     // SDK's modelUsage) already includes subagent consumption — summing the
     // tree would double-count every fan-out. Verified empirically (plan U3
     // smoke test).
-    const failure = root.outcome === "success" ? null :
-      spans.find(
-        (s) => (s.outcome === "error" || s.outcome === "timeout") && s.outcomeReason != null
-      )?.outcomeReason ?? (root.outcome === "interrupted" ? "interrupted" : null);
+    const failure =
+      root.outcome === "success"
+        ? null
+        : (spans.find(
+            (s) => (s.outcome === "error" || s.outcome === "timeout") && s.outcomeReason != null,
+          )?.outcomeReason ?? (root.outcome === "interrupted" ? "interrupted" : null));
 
     // Only a valid root-span attribute establishes this run's billing.
     // Server credentials and runtime identity cannot prove what a child
@@ -616,7 +650,14 @@ export function createActivityStore(
     // A fast run (#4310) is priced at its fast rate, never from the
     // catalog's standard rates, and is real spend on every billing mode.
     const fast = root.attrs["brain.output_speed"] === "fast";
-    const priced = usage.kind === "usage" ? priceUsage(usage.byModel, pricingForSpeed(getPricing(), fast ? "fast" : undefined), pricingRoute) : null;
+    const priced =
+      usage.kind === "usage"
+        ? priceUsage(
+            usage.byModel,
+            pricingForSpeed(getPricing(), fast ? "fast" : undefined),
+            pricingRoute,
+          )
+        : null;
 
     // Effective-cost semantics (NULL = unknown, 0 = genuinely free):
     // subscription → 0 regardless of tokens (AE1); api → the priced sum —
@@ -628,24 +669,31 @@ export function createActivityStore(
     // An unclassified run (missing/invalid billing attr) prices as unknown:
     // no subscription-zero, no api pricing.
     const effectiveCostUsd =
-      billingMode === null ? null : billingMode === "subscription" && !fast ? 0 : (priced?.costUsd ?? null);
+      billingMode === null
+        ? null
+        : billingMode === "subscription" && !fast
+          ? 0
+          : (priced?.costUsd ?? null);
     const pricingEstimate =
       billingMode === null
         ? null
         : billingMode === "subscription" && !fast
           ? 0
           : priced
-            ? (priced.estimate ? 1 : 0)
+            ? priced.estimate
+              ? 1
+              : 0
             : null;
     const costUsd = root.usage.costUsd ?? priced?.costUsd ?? null;
     const principal = root.principalId
-      ? (db
-          .query("SELECT label, kind FROM principals WHERE id = ?")
-          .get(root.principalId) as { label: string; kind: PrincipalKind } | null)
+      ? (db.query("SELECT label, kind FROM principals WHERE id = ?").get(root.principalId) as {
+          label: string;
+          kind: PrincipalKind;
+        } | null)
       : null;
 
     db.query(
-      ACTIVITY_SQL.upsertRollup
+      ACTIVITY_SQL.upsertRollup,
       // Every cost column is FROZEN at first non-NULL write (AE5): a re-rollup
       // after a pricing refresh must not silently reprice history — only a
       // still-NULL slot may be filled by a later computation. cost_usd gets
@@ -678,7 +726,7 @@ export function createActivityStore(
       effectiveCostUsd,
       billingMode,
       pricingEstimate,
-      failure
+      failure,
     );
     if (root.endedAt !== null) settleInboxBudgetRun(db, runId, "settled", Date.now(), getPricing());
   }
@@ -686,34 +734,47 @@ export function createActivityStore(
   /** The client receipt, read in the lifecycle's own statement and capped in SQL; its one placeholder binds the cap. */
   const CLIENT_RECEIPT = `CAST(substr(CAST(k.receipt AS BLOB), 1, ?) AS TEXT) AS receipt, length(CAST(k.receipt AS BLOB)) AS receiptBytes`;
   const RECEIPT_CAP = MAX_CLIENT_TURN_RECEIPT_BYTES + 1;
-  const withClient = (record: ActivityTurnLifecycle, row: { receipt: string | null; receiptBytes: number | null }): ActivityTurnLifecycle => {
+  const withClient = (
+    record: ActivityTurnLifecycle,
+    row: { receipt: string | null; receiptBytes: number | null },
+  ): ActivityTurnLifecycle => {
     const { clientTiming: _timing, clientTimingUnavailable: _unavailable, ...hostRecord } = record;
     const host = lifecycleTiming(hostRecord);
     if (row.receipt === null) return host;
-    if (row.receiptBytes === null || row.receiptBytes > MAX_CLIENT_TURN_RECEIPT_BYTES) return { ...host, clientTimingUnavailable: "invalid_receipt" };
+    if (row.receiptBytes === null || row.receiptBytes > MAX_CLIENT_TURN_RECEIPT_BYTES)
+      return { ...host, clientTimingUnavailable: "invalid_receipt" };
     try {
       const timing = clientTurnTimingSchema.safeParse(JSON.parse(row.receipt));
       if (timing.success) return { ...host, clientTiming: timing.data };
-    } catch { /* Retain the corrupt row; only its optional measurement is unavailable. */ }
+    } catch {
+      /* Retain the corrupt row; only its optional measurement is unavailable. */
+    }
     return { ...host, clientTimingUnavailable: "invalid_receipt" };
   };
   type JoinedRow = { record: string; receipt: string | null; receiptBytes: number | null };
   const lifecycle = (id: string): ActivityTurnLifecycle | null => {
     const read = () => {
-      const row = db.query(`SELECT l.record, ${CLIENT_RECEIPT} FROM activity_turn_lifecycles l LEFT JOIN activity_turn_clients k ON k.turn_id = l.turn_id
-        WHERE l.turn_id = ?`).get(RECEIPT_CAP, id) as JoinedRow | null;
+      const row = db
+        .query(`SELECT l.record, ${CLIENT_RECEIPT} FROM activity_turn_lifecycles l LEFT JOIN activity_turn_clients k ON k.turn_id = l.turn_id
+        WHERE l.turn_id = ?`)
+        .get(RECEIPT_CAP, id) as JoinedRow | null;
       return row ? withClient(JSON.parse(row.record), row) : null;
     };
     return readSnapshot(read);
   };
   const lifecycles = (sessionId?: string, limit = 100): ActivityTurnLifecycle[] => {
     const read = () => {
-      const rows = sessionId === undefined
-        ? db.query(`SELECT l.record, ${CLIENT_RECEIPT} FROM activity_turn_lifecycles l LEFT JOIN activity_turn_clients k ON k.turn_id = l.turn_id
-          ORDER BY l.accepted_at DESC LIMIT ?`).all(RECEIPT_CAP, limit)
-        : db.query(`SELECT l.record, ${CLIENT_RECEIPT} FROM activity_turn_lifecycles l LEFT JOIN activity_turn_clients k ON k.turn_id = l.turn_id
-          WHERE l.session_id = ? ORDER BY l.accepted_at DESC LIMIT ?`).all(RECEIPT_CAP, sessionId, limit);
-      return (rows as JoinedRow[]).map(row => withClient(JSON.parse(row.record), row));
+      const rows =
+        sessionId === undefined
+          ? db
+              .query(`SELECT l.record, ${CLIENT_RECEIPT} FROM activity_turn_lifecycles l LEFT JOIN activity_turn_clients k ON k.turn_id = l.turn_id
+          ORDER BY l.accepted_at DESC LIMIT ?`)
+              .all(RECEIPT_CAP, limit)
+          : db
+              .query(`SELECT l.record, ${CLIENT_RECEIPT} FROM activity_turn_lifecycles l LEFT JOIN activity_turn_clients k ON k.turn_id = l.turn_id
+          WHERE l.session_id = ? ORDER BY l.accepted_at DESC LIMIT ?`)
+              .all(RECEIPT_CAP, sessionId, limit);
+      return (rows as JoinedRow[]).map((row) => withClient(JSON.parse(row.record), row));
     };
     return readSnapshot(read);
   };
@@ -721,7 +782,8 @@ export function createActivityStore(
     writer,
     previousSessionRoot(spanId, sessionId) {
       // The session is the root's column or, while that is NULL, its attribute: one indexed lookup each, newest wins.
-      const row = db.query(`SELECT * FROM activity_spans WHERE rowid IN (
+      const row = db
+        .query(`SELECT * FROM activity_spans WHERE rowid IN (
           SELECT rowid FROM (SELECT rowid FROM activity_spans WHERE parent_span_id IS NULL AND session_id = ?
             AND origin = 'session' AND name = 'invoke_agent' AND rowid < (SELECT rowid FROM activity_spans WHERE span_id = ?)
             ORDER BY rowid DESC LIMIT 1)
@@ -729,41 +791,72 @@ export function createActivityStore(
           SELECT rowid FROM (SELECT rowid FROM activity_spans WHERE parent_span_id IS NULL AND session_id IS NULL AND json_valid(attrs) AND json_extract(attrs, '$."session.id"') = ?
             AND origin = 'session' AND name = 'invoke_agent' AND rowid < (SELECT rowid FROM activity_spans WHERE span_id = ?)
             ORDER BY rowid DESC LIMIT 1))
-        ORDER BY rowid DESC LIMIT 1`).get(sessionId, spanId, sessionId, spanId);
+        ORDER BY rowid DESC LIMIT 1`)
+        .get(sessionId, spanId, sessionId, spanId);
       if (!row) return null;
       const prior = rowToSpan(row);
       // A pruned newer turn is a gap, never permission to compare an older
       // convenient prefix. Equal timestamps conservatively remain unknown.
-      const gap = db.query(`SELECT 1 FROM activity_run_rollups WHERE session_id = ? AND name = 'invoke_agent'
+      const gap = db
+        .query(`SELECT 1 FROM activity_run_rollups WHERE session_id = ? AND name = 'invoke_agent'
         AND detail_pruned = 1 AND started_at >= ? AND started_at <=
-          (SELECT started_at FROM activity_spans WHERE span_id = ?) LIMIT 1`).get(sessionId, prior.startedAt, spanId);
+          (SELECT started_at FROM activity_spans WHERE span_id = ?) LIMIT 1`)
+        .get(sessionId, prior.startedAt, spanId);
       return gap ? null : prior;
     },
     lifecycle,
     lifecycleSnapshot(turnId) {
       return readSnapshot(() => {
         const record = lifecycle(turnId);
-        return record ? { lifecycle: record, highWaterSeq: runHighWaterSeqRaw(record.lifecycleId) } : null;
+        return record
+          ? { lifecycle: record, highWaterSeq: runHighWaterSeqRaw(record.lifecycleId) }
+          : null;
       });
     },
     lifecycles,
     snapshotLifecycles(scope) {
       return readSnapshot(() => {
-        const records = scope.turnId ? [lifecycle(scope.turnId)].filter((record): record is ActivityTurnLifecycle => record !== null)
+        const records = scope.turnId
+          ? [lifecycle(scope.turnId)].filter(
+              (record): record is ActivityTurnLifecycle => record !== null,
+            )
           : lifecycles(scope.sessionId, scope.limit);
         // Every returned run's high water in one grouped read; a run with no change row stays 0, as `nextSeq` reads it.
-        const highWater = new Map((db.query("SELECT run_id, MAX(seq) AS hi FROM activity_changes WHERE run_id IN (SELECT value FROM json_each(?)) GROUP BY run_id")
-          .all(JSON.stringify(records.map(record => record.lifecycleId))) as Array<{ run_id: string; hi: number }>).map(row => [row.run_id, row.hi]));
-        return { lifecycles: records, highWaterSeq: Object.fromEntries(records.map(record => [record.lifecycleId, highWater.get(record.lifecycleId) ?? 0])) };
+        const highWater = new Map(
+          (
+            db
+              .query(
+                "SELECT run_id, MAX(seq) AS hi FROM activity_changes WHERE run_id IN (SELECT value FROM json_each(?)) GROUP BY run_id",
+              )
+              .all(JSON.stringify(records.map((record) => record.lifecycleId))) as Array<{
+              run_id: string;
+              hi: number;
+            }>
+          ).map((row) => [row.run_id, row.hi]),
+        );
+        return {
+          lifecycles: records,
+          highWaterSeq: Object.fromEntries(
+            records.map((record) => [record.lifecycleId, highWater.get(record.lifecycleId) ?? 0]),
+          ),
+        };
       });
     },
     lifecycleChangesSince(cursor, limit = 500) {
       return readSnapshot(() => {
-        const rows = db.query(`SELECT c.change_id,c.run_id,c.seq,l.record,${CLIENT_RECEIPT} FROM activity_changes c
+        const rows = db
+          .query(`SELECT c.change_id,c.run_id,c.seq,l.record,${CLIENT_RECEIPT} FROM activity_changes c
           JOIN activity_turn_lifecycles l ON l.turn_id = substr(c.run_id, 11) AND c.span_id = c.run_id
           LEFT JOIN activity_turn_clients k ON k.turn_id = l.turn_id
-          WHERE c.change_id > ? ORDER BY c.change_id LIMIT ?`).all(RECEIPT_CAP, cursor, limit) as any[];
-        return rows.map(r => ({changeId:r.change_id,runId:r.run_id,seq:r.seq,kind:"lifecycle" as const,lifecycle:withClient(JSON.parse(r.record), r)}));
+          WHERE c.change_id > ? ORDER BY c.change_id LIMIT ?`)
+          .all(RECEIPT_CAP, cursor, limit) as any[];
+        return rows.map((r) => ({
+          changeId: r.change_id,
+          runId: r.run_id,
+          seq: r.seq,
+          kind: "lifecycle" as const,
+          lifecycle: withClient(JSON.parse(r.record), r),
+        }));
       });
     },
     writeClientReceipt(turnId, principalId, timing) {
@@ -772,7 +865,8 @@ export function createActivityStore(
       const parsed = clientTurnTimingSchema.safeParse(timing);
       if (!parsed.success) return false;
       return inWrite(() => {
-        const changed = db.query(`UPDATE activity_turn_clients SET receipt = ?
+        const changed = db
+          .query(`UPDATE activity_turn_clients SET receipt = ?
           WHERE turn_id = ? AND principal_id = ? AND receipt IS NULL
           AND EXISTS (SELECT 1 FROM activity_turn_lifecycles WHERE turn_id = ? AND ended_at IS NOT NULL)`)
           .run(JSON.stringify(parsed.data), turnId, principalId, turnId).changes;
@@ -784,7 +878,9 @@ export function createActivityStore(
     },
     writeLifecycle(record, principalId) {
       inWrite(() => {
-        const existing = db.query("SELECT ended_at FROM activity_turn_lifecycles WHERE turn_id = ?").get(record.turnId) as { ended_at: number | null } | null;
+        const existing = db
+          .query("SELECT ended_at FROM activity_turn_lifecycles WHERE turn_id = ?")
+          .get(record.turnId) as { ended_at: number | null } | null;
         const previous = (() => {
           if (!existing) return null;
           try {
@@ -795,33 +891,62 @@ export function createActivityStore(
           } catch {
             // Allow quarantine to close an unparseable open row; never silently overwrite a terminal one (#5132).
             if (existing.ended_at === null) return null;
-            throw new Error(`Malformed terminal activity lifecycle record for turn ${record.turnId}`);
+            throw new Error(
+              `Malformed terminal activity lifecycle record for turn ${record.turnId}`,
+            );
           }
         })();
         // A terminal stays immutable. Only its two trailing host receipts and
         // a late-confirmed closing step (#4520) may fill an unknown timestamp;
         // an orphan sweep cannot be reopened.
         if (previous?.endedAt != null) {
-          if (previous.outcome === "interrupted" || previous.endedAt !== record.endedAt || previous.outcome !== record.outcome) return;
+          if (
+            previous.outcome === "interrupted" ||
+            previous.endedAt !== record.endedAt ||
+            previous.outcome !== record.outcome
+          )
+            return;
           const lateEnds = lateClosingEnds(previous, record);
-          if (!(previous.recorderSettledAt == null && record.recorderSettledAt != null)
-            && !(previous.idleEmittedAt == null && record.idleEmittedAt != null) && !lateEnds) return;
+          if (
+            !(previous.recorderSettledAt == null && record.recorderSettledAt != null) &&
+            !(previous.idleEmittedAt == null && record.idleEmittedAt != null) &&
+            !lateEnds
+          )
+            return;
           // Fill only what is new; a stored receipt keeps its value and presence.
-          record = { ...previous,
-            ...(previous.recorderSettledAt == null && record.recorderSettledAt != null ? { recorderSettledAt: record.recorderSettledAt } : {}),
-            ...(previous.idleEmittedAt == null && record.idleEmittedAt != null ? { idleEmittedAt: record.idleEmittedAt } : {}),
-            ...(lateEnds ? { openSubPhases: lateEnds } : {}) };
+          record = {
+            ...previous,
+            ...(previous.recorderSettledAt == null && record.recorderSettledAt != null
+              ? { recorderSettledAt: record.recorderSettledAt }
+              : {}),
+            ...(previous.idleEmittedAt == null && record.idleEmittedAt != null
+              ? { idleEmittedAt: record.idleEmittedAt }
+              : {}),
+            ...(lateEnds ? { openSubPhases: lateEnds } : {}),
+          };
         }
         // Client data is never part of the completed host envelope.
-        const { clientTiming: _clientTiming, clientTimingUnavailable: _unavailable, ...hostRecord } = record;
+        const {
+          clientTiming: _clientTiming,
+          clientTimingUnavailable: _unavailable,
+          ...hostRecord
+        } = record;
         if (hostRecord.endedAt !== null && previous?.endedAt == null && hostRecord.holds) {
           hostRecord.stoppedTime = stoppedTime(hostRecord.holds);
         }
         const value = lifecycleTiming(hostRecord);
         db.query(`INSERT INTO activity_turn_lifecycles VALUES (?, ?, ?, ?, ?)
-          ON CONFLICT(turn_id) DO UPDATE SET session_id=excluded.session_id, ended_at=excluded.ended_at, record=excluded.record`)
-          .run(value.turnId, value.sessionId, value.acceptedAt, value.endedAt, JSON.stringify(value));
-        if (principalId) db.query("INSERT INTO activity_turn_clients (turn_id, principal_id) VALUES (?, ?) ON CONFLICT DO NOTHING").run(value.turnId, principalId);
+          ON CONFLICT(turn_id) DO UPDATE SET session_id=excluded.session_id, ended_at=excluded.ended_at, record=excluded.record`).run(
+          value.turnId,
+          value.sessionId,
+          value.acceptedAt,
+          value.endedAt,
+          JSON.stringify(value),
+        );
+        if (principalId)
+          db.query(
+            "INSERT INTO activity_turn_clients (turn_id, principal_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
+          ).run(value.turnId, principalId);
         logChange(value.lifecycleId, nextSeq(value.lifecycleId), value.lifecycleId);
       });
     },
@@ -842,7 +967,7 @@ export function createActivityStore(
           input.attrs ? JSON.stringify(input.attrs) : null,
           startedAt,
           writer,
-          input.parentSpanId ? null : startedAt
+          input.parentSpanId ? null : startedAt,
         );
         logChange(input.runId, nextSeq(input.runId), input.spanId);
         return getSpanRaw(input.spanId)!;
@@ -855,12 +980,20 @@ export function createActivityStore(
 
     patchSpan(spanId, patch) {
       return inWrite(() => {
-        const existing = db
-          .query(ACTIVITY_SQL.spanStateById)
-          .get(spanId) as { run_id: string; outcome: string | null; attrs: string | null; session_id: string | null } | null;
+        const existing = db.query(ACTIVITY_SQL.spanStateById).get(spanId) as {
+          run_id: string;
+          outcome: string | null;
+          attrs: string | null;
+          session_id: string | null;
+        } | null;
         if (!existing || existing.outcome !== null) return false;
-        if (patch.sessionId !== undefined && (typeof patch.sessionId !== "string" || !patch.sessionId
-          || (existing.session_id !== null && existing.session_id !== patch.sessionId))) return false;
+        if (
+          patch.sessionId !== undefined &&
+          (typeof patch.sessionId !== "string" ||
+            !patch.sessionId ||
+            (existing.session_id !== null && existing.session_id !== patch.sessionId))
+        )
+          return false;
         const attrs = patch.attrs
           ? JSON.stringify({ ...(safeParse(existing.attrs) ?? {}), ...patch.attrs })
           : existing.attrs;
@@ -876,7 +1009,7 @@ export function createActivityStore(
           u.cacheCreationTokens ?? null,
           u.costUsd ?? null,
           u.model ?? null,
-          spanId
+          spanId,
         );
         logChange(existing.run_id, nextSeq(existing.run_id), spanId);
         return true;
@@ -885,13 +1018,9 @@ export function createActivityStore(
 
     appendEvent(spanId, eventType, payload, ts, cap) {
       return inWrite(() => {
-        const span = db
-          .query(ACTIVITY_SQL.spanRunById)
-          .get(spanId) as { run_id: string } | null;
+        const span = db.query(ACTIVITY_SQL.spanRunById).get(spanId) as { run_id: string } | null;
         if (!span) return null;
-        const next = db
-          .query(ACTIVITY_SQL.nextEventIndex)
-          .get(spanId) as { idx: number };
+        const next = db.query(ACTIVITY_SQL.nextEventIndex).get(spanId) as { idx: number };
         const stored = capPayload(payload, cap);
         const at = ts ?? Date.now();
         db.query(ACTIVITY_SQL.insertEvent).run(
@@ -899,7 +1028,7 @@ export function createActivityStore(
           next.idx,
           at,
           eventType,
-          JSON.stringify(stored)
+          JSON.stringify(stored),
         );
         logChange(span.run_id, nextSeq(span.run_id), spanId, next.idx);
         // Built from the values just written — no read-back needed.
@@ -940,15 +1069,20 @@ export function createActivityStore(
       // finds nothing and must not take the exclusive lock for it. The close
       // loop re-checks open-ness inside the transaction (endSpanInTx is
       // write-once), so a race just skips.
-      const open = db
-        .query(ACTIVITY_SQL.openSessionRuns)
-        .all() as Array<{ run_id: string }>;
+      const open = db.query(ACTIVITY_SQL.openSessionRuns).all() as Array<{ run_id: string }>;
       // Same single-server recovery ownership as session spans, including
       // admission-only records with no backend root to discover. Contain any
       // single malformed historical row so remaining orphans still sweep (#5132).
       const envelopes = db
-        .query("SELECT turn_id, session_id, accepted_at, record FROM activity_turn_lifecycles WHERE ended_at IS NULL")
-        .all() as { turn_id: string; session_id: string | null; accepted_at: number; record: string }[];
+        .query(
+          "SELECT turn_id, session_id, accepted_at, record FROM activity_turn_lifecycles WHERE ended_at IS NULL",
+        )
+        .all() as {
+        turn_id: string;
+        session_id: string | null;
+        accepted_at: number;
+        record: string;
+      }[];
       const isRecord = (value: unknown): value is Record<string, unknown> =>
         typeof value === "object" && value !== null && !Array.isArray(value);
       const isObjectArray = (value: unknown): boolean =>
@@ -958,22 +1092,28 @@ export function createActivityStore(
         try {
           const parsed: unknown = JSON.parse(row.record);
           if (
-            isRecord(parsed)
-            && parsed.turnId === row.turn_id
-            && typeof parsed.lifecycleId === "string"
-            && typeof parsed.acceptedAt === "number"
-            && Number.isFinite(parsed.acceptedAt)
-            && (parsed.sessionId === null || typeof parsed.sessionId === "string")
-            && isObjectArray(parsed.holds)
-            && isObjectArray(parsed.hostEvents)
-            && isObjectArray(parsed.subPhases)
-            && isObjectArray(parsed.openSubPhases)
-            && (parsed.backendMissingEvidence === undefined || Array.isArray(parsed.backendMissingEvidence))
+            isRecord(parsed) &&
+            parsed.turnId === row.turn_id &&
+            typeof parsed.lifecycleId === "string" &&
+            typeof parsed.acceptedAt === "number" &&
+            Number.isFinite(parsed.acceptedAt) &&
+            (parsed.sessionId === null || typeof parsed.sessionId === "string") &&
+            isObjectArray(parsed.holds) &&
+            isObjectArray(parsed.hostEvents) &&
+            isObjectArray(parsed.subPhases) &&
+            isObjectArray(parsed.openSubPhases) &&
+            (parsed.backendMissingEvidence === undefined ||
+              Array.isArray(parsed.backendMissingEvidence))
           ) {
             const record = parsed as unknown as ActivityTurnLifecycle;
             const endedAt = lastLifecycleObservation(record);
             if (typeof endedAt === "number" && Number.isFinite(endedAt)) {
-              this.writeLifecycle({ ...record, endedAt, outcome: "interrupted", reason: "server restarted" });
+              this.writeLifecycle({
+                ...record,
+                endedAt,
+                outcome: "interrupted",
+                reason: "server restarted",
+              });
               swept = true;
             }
           }
@@ -1041,9 +1181,10 @@ export function createActivityStore(
       // Staleness is judged on ROOT heartbeat age — never span age — so a
       // legitimately long, quiet run with a live writer is never killed.
       // Candidate read outside the write transaction, same as sweepOwnOrphans.
-      const staleRoots = db
-        .query(ACTIVITY_SQL.staleRoots)
-        .all(writer, cutoff) as Array<{ span_id: string; run_id: string }>;
+      const staleRoots = db.query(ACTIVITY_SQL.staleRoots).all(writer, cutoff) as Array<{
+        span_id: string;
+        run_id: string;
+      }>;
       if (staleRoots.length === 0) return 0;
       getPricing(); // construct outside the write lock; rollup reuses it
       return inWrite(() => {
@@ -1057,58 +1198,42 @@ export function createActivityStore(
 
     findStuck(thresholdMs, now) {
       const cutoff = (now ?? Date.now()) - thresholdMs;
-      return (
-        db
-          .query(ACTIVITY_SQL.stuckRoots)
-          .all(cutoff) as any[]
-      ).map(rowToSpan);
+      return (db.query(ACTIVITY_SQL.stuckRoots).all(cutoff) as any[]).map(rowToSpan);
     },
 
     changesSince(changeCursor, limit = 500) {
       // Set-based: one join per change kind instead of a lookup per row. A
       // change whose span/event row was pruned drops out via the join, same
       // as the old per-row miss.
-      const spanRows = db
-        .query(ACTIVITY_SQL.spanChanges)
-        .all(changeCursor, limit) as any[];
-      const eventRows = db
-        .query(ACTIVITY_SQL.eventChanges)
-        .all(changeCursor, limit) as any[];
+      const spanRows = db.query(ACTIVITY_SQL.spanChanges).all(changeCursor, limit) as any[];
+      const eventRows = db.query(ACTIVITY_SQL.eventChanges).all(changeCursor, limit) as any[];
       const changes: ActivityChange[] = [
-        ...spanRows.map(
-          (r): ActivityChange => ({
-            changeId: r.change_id,
-            runId: r.run_id,
-            seq: r.seq,
-            kind: "span",
-            span: rowToSpan(r),
-          })
-        ),
-        ...eventRows.map(
-          (r): ActivityChange => ({
-            changeId: r.change_id,
-            runId: r.run_id,
-            seq: r.seq,
-            kind: "event",
-            event: rowToEvent(r),
-          })
-        ),
+        ...spanRows.map((r): ActivityChange => ({
+          changeId: r.change_id,
+          runId: r.run_id,
+          seq: r.seq,
+          kind: "span",
+          span: rowToSpan(r),
+        })),
+        ...eventRows.map((r): ActivityChange => ({
+          changeId: r.change_id,
+          runId: r.run_id,
+          seq: r.seq,
+          kind: "event",
+          event: rowToEvent(r),
+        })),
       ];
       changes.sort((a, b) => a.changeId - b.changeId);
       return changes.length > limit ? changes.slice(0, limit) : changes;
     },
 
     terminalRootChangesSince(changeCursor, limit = 500) {
-      const rows = db
-        .query(ACTIVITY_SQL.terminalRootChanges)
-        .all(changeCursor, limit) as any[];
+      const rows = db.query(ACTIVITY_SQL.terminalRootChanges).all(changeCursor, limit) as any[];
       return rows.map((r) => ({ changeId: r.change_id, span: rowToSpan(r) }));
     },
 
     latestChangeCursor() {
-      const row = db
-        .query(ACTIVITY_SQL.latestChangeCursor)
-        .get() as { hi: number };
+      const row = db.query(ACTIVITY_SQL.latestChangeCursor).get() as { hi: number };
       return row.hi;
     },
 
@@ -1119,18 +1244,18 @@ export function createActivityStore(
       return readSnapshot(() => {
         const spans = (
           db
-            .query(rootOnly ? "SELECT * FROM activity_spans WHERE run_id = ? AND parent_span_id IS NULL AND outcome IS NULL" : ACTIVITY_SQL.spansByRun)
+            .query(
+              rootOnly
+                ? "SELECT * FROM activity_spans WHERE run_id = ? AND parent_span_id IS NULL AND outcome IS NULL"
+                : ACTIVITY_SQL.spansByRun,
+            )
             .all(runId) as any[]
         ).map(rowToSpan);
         if (spans.length === 0) return null;
-        const events = rootOnly ? [] : (
-          db
-            .query(ACTIVITY_SQL.eventsByRun)
-            .all(runId) as any[]
-        ).map(rowToEvent);
-        const cursor = db
-          .query(ACTIVITY_SQL.latestChangeCursor)
-          .get() as { hi: number };
+        const events = rootOnly
+          ? []
+          : (db.query(ACTIVITY_SQL.eventsByRun).all(runId) as any[]).map(rowToEvent);
+        const cursor = db.query(ACTIVITY_SQL.latestChangeCursor).get() as { hi: number };
         return {
           runId,
           spans,
@@ -1146,11 +1271,7 @@ export function createActivityStore(
     getSpan: getSpanRaw,
 
     openRootSpans() {
-      return (
-        db
-          .query(ACTIVITY_SQL.openRootSpans)
-          .all() as any[]
-      ).map(rowToSpan);
+      return (db.query(ACTIVITY_SQL.openRootSpans).all() as any[]).map(rowToSpan);
     },
 
     runRollup(runId) {
@@ -1296,14 +1417,12 @@ function usageForPricing(root: SpanRow, spans: SpanRow[]): PricingUsage {
 export function priceUsage(
   byModel: Record<string, PricedTokens>,
   pricing: RollupPricing,
-  route?: PricingRoute
+  route?: PricingRoute,
 ): { costUsd: number; estimate: boolean } | null {
   let costUsd = 0;
   let estimate = false;
   for (const [model, tokens] of Object.entries(byModel)) {
-    const classes: Array<
-      [count: number, rate: (r: PricingRates) => number | null]
-    > = [
+    const classes: Array<[count: number, rate: (r: PricingRates) => number | null]> = [
       [tokens.inputTokens ?? 0, (r) => r.input],
       [tokens.outputTokens ?? 0, (r) => r.output],
       [tokens.cacheReadTokens ?? 0, (r) => r.cacheRead],

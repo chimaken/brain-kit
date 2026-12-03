@@ -19,7 +19,14 @@ export function MarkdownPre({ children, ...props }: React.ComponentPropsWithoutR
     if (!React.isValidElement(child)) continue;
     const code = child.props as { className?: string; children?: React.ReactNode };
     const language = code.className?.match(/(?:^|\s)language-([^\s]+)/)?.[1];
-    if (language) return <ContentRendererView language={language} source={extractText(code.children).replace(/\n$/, "")} fallback={<CodePre {...props}>{children}</CodePre>} />;
+    if (language)
+      return (
+        <ContentRendererView
+          language={language}
+          source={extractText(code.children).replace(/\n$/, "")}
+          fallback={<CodePre {...props}>{children}</CodePre>}
+        />
+      );
   }
   return <CodePre {...props}>{children}</CodePre>;
 }
@@ -31,13 +38,25 @@ function CodePre({ children }: React.ComponentPropsWithoutRef<"pre">) {
     if (!React.isValidElement(child)) continue;
     const props = child.props as { className?: string };
     const match = props.className?.match(/(?:^|\s)language-([^\s]+)/);
-    if (match) { language = match[1]; break; }
+    if (match) {
+      language = match[1];
+      break;
+    }
   }
   return (
     <div data-chat-code className="my-3">
-      <CodeBlock code={source} lang={language} fontSize={13} action={
-        <span className="print:hidden -mr-1 flex shrink-0"><CopyButton getText={() => source} size="md" tone="mute" /></span>
-      }>{children}</CodeBlock>
+      <CodeBlock
+        code={source}
+        lang={language}
+        fontSize={13}
+        action={
+          <span className="print:hidden -mr-1 flex shrink-0">
+            <CopyButton getText={() => source} size="md" tone="mute" />
+          </span>
+        }
+      >
+        {children}
+      </CodeBlock>
     </div>
   );
 }

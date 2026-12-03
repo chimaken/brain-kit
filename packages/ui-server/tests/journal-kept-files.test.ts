@@ -30,7 +30,7 @@ function fixture(capBytes?: number) {
     async close() { await journal.close(); await native.close(); db.close(); rmSync(root, { recursive: true, force: true }); } };
 }
 
-/** The client's grouping rule for presented details (`const kept`, `packages/ui-react/src/components/chat/turn-journal.tsx:68`). */
+/** The client's grouping rule for presented details (`const kept`, `packages/ui-react/src/components/chat/turn-journal.tsx:159-164`). */
 const kept = (change: TurnJournalChange) => !change.before?.metadataOnly && !change.after?.metadataOnly && !change.before?.ignored && !change.after?.ignored && (change.before?.kind ?? change.after?.kind) !== "other";
 const keptPaths = (details: TurnJournalDetails) => new Set(details.changes.filter(kept).map(change => change.path)).size;
 

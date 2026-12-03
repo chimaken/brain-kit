@@ -46,7 +46,7 @@ export const APIFY_API_ORIGIN = "https://api.apify.com";
 export const APIFY_MCP_ORIGIN = "https://mcp.apify.com";
 /** The only MCP tools the host requests. Neither starts a run or spends. */
 export const APIFY_CATALOG_TOOLS = ["search-actors", "fetch-actor-details"] as const;
-export type ApifyCatalogTool = typeof APIFY_CATALOG_TOOLS[number];
+export type ApifyCatalogTool = (typeof APIFY_CATALOG_TOOLS)[number];
 const MCP_PROTOCOL_VERSION = "2025-06-18";
 const MCP_PROTOCOL_VERSIONS = new Set(["2025-11-25", "2025-06-18", "2025-03-26"]);
 const MCP_SESSION_ID = /^[\x21-\x7e]{1,256}$/;
@@ -64,12 +64,19 @@ const CLEANUP_PATH = /^\/v2\/actor-runs\/[A-Za-z0-9]{1,64}(\/abort)?$/;
 
 export type ApifyState = "disabled" | "authentication_required" | "configured" | "unavailable";
 export type ApifyStateReason =
-  | "not_enabled" | "policy_invalid"
-  | "token_missing" | "token_rejected" | "account_changed"
-  | "upstream_unreachable" | "upstream_incompatible";
+  | "not_enabled"
+  | "policy_invalid"
+  | "token_missing"
+  | "token_rejected"
+  | "account_changed"
+  | "upstream_unreachable"
+  | "upstream_incompatible";
 
 /** The account identity the fixed API reported. Never an email or plan. */
-export interface ApifyAccount { readonly id: string; readonly username: string | null }
+export interface ApifyAccount {
+  readonly id: string;
+  readonly username: string | null;
+}
 
 export interface ApifyStatus {
   state: ApifyState;
@@ -83,11 +90,20 @@ export interface ApifyStatus {
 }
 
 /** Stable refusal codes; the first four are the contract's machine codes. */
-export type ApifyRefusalCode = "provider_disabled" | "authentication_required" | "proposal_stale" | "upstream_incompatible" | "provider_unavailable";
+export type ApifyRefusalCode =
+  | "provider_disabled"
+  | "authentication_required"
+  | "proposal_stale"
+  | "upstream_incompatible"
+  | "provider_unavailable";
 
 /** A refusal whose message is fixed, actionable and never carries a secret or upstream text. */
 export class ApifyAuthorityError extends Error {
-  constructor(readonly code: ApifyRefusalCode, readonly reason: ApifyStateReason | null, message: string) {
+  constructor(
+    readonly code: ApifyRefusalCode,
+    readonly reason: ApifyStateReason | null,
+    message: string,
+  ) {
     super(message);
     this.name = "ApifyAuthorityError";
   }
@@ -96,14 +112,24 @@ export class ApifyAuthorityError extends Error {
 /** A bounded read stopped before a complete response was available. */
 export class ApifyResponseTooLarge extends ApifyAuthorityError {
   constructor(readonly datasetPage: boolean) {
-    super("upstream_incompatible", "upstream_incompatible", "The Apify response exceeds the host read limit.");
+    super(
+      "upstream_incompatible",
+      "upstream_incompatible",
+      "The Apify response exceeds the host read limit.",
+    );
   }
 }
 
 /** The account and authority generation a later grant, reservation or handle binds to. */
-export interface ApifyBinding { readonly account_id: string; readonly generation: string }
+export interface ApifyBinding {
+  readonly account_id: string;
+  readonly generation: string;
+}
 
-export interface ApifyAdmission { readonly account: ApifyAccount; readonly binding: ApifyBinding }
+export interface ApifyAdmission {
+  readonly account: ApifyAccount;
+  readonly binding: ApifyBinding;
+}
 
 /** Durable private host state; never Markdown, never `brain.db`, never a worker file. */
 export interface ApifyAuthorityRecord {
@@ -122,7 +148,10 @@ export interface ApifyAuthorityStore {
 }
 
 /** What the governance policy says, read anew on every decision. */
-export interface ApifyPolicyView { valid: boolean; enabled: boolean }
+export interface ApifyPolicyView {
+  valid: boolean;
+  enabled: boolean;
+}
 
 export interface ApifyRequest {
   method: "GET" | "POST";
@@ -132,7 +161,10 @@ export interface ApifyRequest {
   body?: unknown;
   signal?: AbortSignal;
 }
-export interface ApifyResponse { readonly status: number; readonly data: unknown }
+export interface ApifyResponse {
+  readonly status: number;
+  readonly data: unknown;
+}
 
 /** One catalog tool call on the hosted MCP server. */
 export interface ApifyCatalogCall {
@@ -172,43 +204,86 @@ export function governanceApifyPolicy(brainPath: string): () => ApifyPolicyView 
 }
 
 const MESSAGES: Record<ApifyStateReason, string> = {
-  not_enabled: "Apify is disabled. Set apify.enabled: true in context/policies/governance.md to enable it.",
-  policy_invalid: "Apify is disabled because context/policies/governance.md is invalid. Repair it (brain policy check) before using Apify.",
-  token_missing: "Apify is enabled but the host has no APIFY_TOKEN. Set it in the server environment and restart the server.",
-  token_rejected: "Apify rejected the host's APIFY_TOKEN as invalid, expired or revoked. Replace it in the server environment and restart the server.",
-  account_changed: "The host's APIFY_TOKEN belongs to a different Apify account than the one this host is bound to. An owner must confirm the new account in Settings before Apify can be used.",
-  upstream_unreachable: "The Apify API could not be reached to verify the account. Try again later.",
-  upstream_incompatible: "The Apify API returned a response this host does not recognise, so nothing was done with it.",
+  not_enabled:
+    "Apify is disabled. Set apify.enabled: true in context/policies/governance.md to enable it.",
+  policy_invalid:
+    "Apify is disabled because context/policies/governance.md is invalid. Repair it (brain policy check) before using Apify.",
+  token_missing:
+    "Apify is enabled but the host has no APIFY_TOKEN. Set it in the server environment and restart the server.",
+  token_rejected:
+    "Apify rejected the host's APIFY_TOKEN as invalid, expired or revoked. Replace it in the server environment and restart the server.",
+  account_changed:
+    "The host's APIFY_TOKEN belongs to a different Apify account than the one this host is bound to. An owner must confirm the new account in Settings before Apify can be used.",
+  upstream_unreachable:
+    "The Apify API could not be reached to verify the account. Try again later.",
+  upstream_incompatible:
+    "The Apify API returned a response this host does not recognise, so nothing was done with it.",
 };
 const STATE: Record<ApifyStateReason, ApifyState> = {
-  not_enabled: "disabled", policy_invalid: "disabled",
-  token_missing: "authentication_required", token_rejected: "authentication_required", account_changed: "authentication_required",
-  upstream_unreachable: "unavailable", upstream_incompatible: "unavailable",
+  not_enabled: "disabled",
+  policy_invalid: "disabled",
+  token_missing: "authentication_required",
+  token_rejected: "authentication_required",
+  account_changed: "authentication_required",
+  upstream_unreachable: "unavailable",
+  upstream_incompatible: "unavailable",
 };
 const CODE: Record<ApifyState, ApifyRefusalCode> = {
-  disabled: "provider_disabled", authentication_required: "authentication_required", unavailable: "provider_unavailable", configured: "provider_unavailable",
+  disabled: "provider_disabled",
+  authentication_required: "authentication_required",
+  unavailable: "provider_unavailable",
+  configured: "provider_unavailable",
 };
 
 const refusal = (reason: ApifyStateReason) =>
-  new ApifyAuthorityError(reason === "upstream_incompatible" ? "upstream_incompatible" : CODE[STATE[reason]], reason, MESSAGES[reason]);
-const stale = () => new ApifyAuthorityError("proposal_stale", null,
-  "The Apify authority this operation was bound to no longer holds: the provider was disabled, its credential changed or the account changed. Start again.");
+  new ApifyAuthorityError(
+    reason === "upstream_incompatible" ? "upstream_incompatible" : CODE[STATE[reason]],
+    reason,
+    MESSAGES[reason],
+  );
+const stale = () =>
+  new ApifyAuthorityError(
+    "proposal_stale",
+    null,
+    "The Apify authority this operation was bound to no longer holds: the provider was disabled, its credential changed or the account changed. Start again.",
+  );
 
 function parseRecord(value: unknown): ApifyAuthorityRecord | "unreadable" | null {
   if (value === null || value === undefined) return null;
   if (!value || typeof value !== "object") return "unreadable";
   const record = value as Partial<ApifyAuthorityRecord>;
   const account = record.account;
-  const accountOk = account === null || (!!account && typeof account === "object" && typeof account.id === "string" && ACCOUNT_ID.test(account.id)
-    && (account.username === null || typeof account.username === "string"));
-  if (record.version !== 1 || typeof record.generation !== "string" || !record.generation || typeof record.live !== "boolean"
-    || !accountOk || typeof record.confirm_required !== "boolean") return "unreadable";
-  return { version: 1, generation: record.generation, live: record.live, account: account ? { id: account.id, username: account.username } : null, confirm_required: record.confirm_required };
+  const accountOk =
+    account === null ||
+    (!!account &&
+      typeof account === "object" &&
+      typeof account.id === "string" &&
+      ACCOUNT_ID.test(account.id) &&
+      (account.username === null || typeof account.username === "string"));
+  if (
+    record.version !== 1 ||
+    typeof record.generation !== "string" ||
+    !record.generation ||
+    typeof record.live !== "boolean" ||
+    !accountOk ||
+    typeof record.confirm_required !== "boolean"
+  )
+    return "unreadable";
+  return {
+    version: 1,
+    generation: record.generation,
+    live: record.live,
+    account: account ? { id: account.id, username: account.username } : null,
+    confirm_required: record.confirm_required,
+  };
 }
 
 type Verification =
   | { kind: "account"; account: ApifyAccount }
-  | { kind: "refused"; reason: "token_rejected" | "upstream_unreachable" | "upstream_incompatible" };
+  | {
+      kind: "refused";
+      reason: "token_rejected" | "upstream_unreachable" | "upstream_incompatible";
+    };
 
 export interface ApifyAuthority {
   /** Scan data without exposing the host token to a caller. */
@@ -242,22 +317,38 @@ export function createApifyAuthority(options: ApifyAuthorityOptions): ApifyAutho
   const maxBytes = options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
   // The digest key lives and dies with this process; nothing persists a token digest.
   const digestKey = randomBytes(32);
-  const fingerprint = (token: string) => createHmac("sha256", digestKey).update(token).digest("hex");
+  const fingerprint = (token: string) =>
+    createHmac("sha256", digestKey).update(token).digest("hex");
 
   const loaded = parseRecord(options.store.read());
-  let record: ApifyAuthorityRecord = loaded === null
-    ? { version: 1, generation: randomUUID(), live: false, account: null, confirm_required: false }
-    : loaded === "unreadable"
-      // Unreadable state cannot vouch for any account: require confirmation.
-      ? { version: 1, generation: randomUUID(), live: false, account: null, confirm_required: true }
-      : loaded;
+  let record: ApifyAuthorityRecord =
+    loaded === null
+      ? {
+          version: 1,
+          generation: randomUUID(),
+          live: false,
+          account: null,
+          confirm_required: false,
+        }
+      : loaded === "unreadable"
+        ? // Unreadable state cannot vouch for any account: require confirmation.
+          {
+            version: 1,
+            generation: randomUUID(),
+            live: false,
+            account: null,
+            confirm_required: true,
+          }
+        : loaded;
   let verified: { fingerprint: string; account: ApifyAccount; at: number } | null = null;
   let pending: { fingerprint: string; account: ApifyAccount } | null = null;
   const inflight = new Map<string, Promise<Verification>>();
   let writes: Promise<void> = Promise.resolve();
 
   /** Serialized durable transitions; the in-memory record changes only after the write lands. */
-  function transition(change: (current: ApifyAuthorityRecord) => ApifyAuthorityRecord | null): Promise<void> {
+  function transition(
+    change: (current: ApifyAuthorityRecord) => ApifyAuthorityRecord | null,
+  ): Promise<void> {
     const next = writes.then(async () => {
       const updated = change(record);
       if (!updated) return;
@@ -268,10 +359,16 @@ export function createApifyAuthority(options: ApifyAuthorityOptions): ApifyAutho
     return next;
   }
   /** The bound account stopped authorizing new work: every earlier binding goes stale. */
-  const revoke = () => transition(current => current.live ? { ...current, live: false, generation: randomUUID() } : null);
+  const revoke = () =>
+    transition((current) =>
+      current.live ? { ...current, live: false, generation: randomUUID() } : null,
+    );
 
   async function send(token: string, request: ApifyRequest): Promise<ApifyResponse> {
-    if (!PATH.test(request.path) || request.path.split("/").some(part => part === "." || part === ".."))
+    if (
+      !PATH.test(request.path) ||
+      request.path.split("/").some((part) => part === "." || part === "..")
+    )
       throw new TypeError("Refused an Apify request outside the fixed API paths.");
     const url = new URL(request.path, origin);
     for (const [key, value] of Object.entries(request.query ?? {})) {
@@ -282,34 +379,77 @@ export function createApifyAuthority(options: ApifyAuthorityOptions): ApifyAutho
     }
     if (url.origin !== new URL(origin).origin || url.pathname !== request.path)
       throw new TypeError("Refused an Apify request outside the fixed API origin.");
-    const { response, bytes } = await transmit(token, url, { method: request.method, accept: "application/json",
-      ...(request.body !== undefined ? { body: request.body } : {}), ...(request.signal ? { signal: request.signal } : {}) });
+    const { response, bytes } = await transmit(token, url, {
+      method: request.method,
+      accept: "application/json",
+      ...(request.body !== undefined ? { body: request.body } : {}),
+      ...(request.signal ? { signal: request.signal } : {}),
+    });
     let data: unknown = null;
     if (bytes.length) {
-      try { data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
-      catch { throw refusal("upstream_incompatible"); }
+      try {
+        data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+      } catch {
+        throw refusal("upstream_incompatible");
+      }
     }
     return { status: response.status, data };
   }
 
   /** The one place a token leaves this module: a bearer header on a fixed-origin URL, no redirects, a bounded body. */
-  async function transmit(token: string, url: URL, init: { method: "GET" | "POST" | "DELETE"; accept: string; body?: unknown;
-    headers?: Readonly<Record<string, string>>; signal?: AbortSignal }): Promise<{ response: Response; bytes: Uint8Array }> {
-    const headers: Record<string, string> = { ...init.headers, Authorization: `Bearer ${token}`, Accept: init.accept };
+  async function transmit(
+    token: string,
+    url: URL,
+    init: {
+      method: "GET" | "POST" | "DELETE";
+      accept: string;
+      body?: unknown;
+      headers?: Readonly<Record<string, string>>;
+      signal?: AbortSignal;
+    },
+  ): Promise<{ response: Response; bytes: Uint8Array }> {
+    const headers: Record<string, string> = {
+      ...init.headers,
+      Authorization: `Bearer ${token}`,
+      Accept: init.accept,
+    };
     if (init.body !== undefined) headers["Content-Type"] = "application/json";
     const signals = [AbortSignal.timeout(timeoutMs), ...(init.signal ? [init.signal] : [])];
     let response: Response;
     try {
-      response = await fetchImpl(url, { method: init.method, headers, redirect: "manual", signal: AbortSignal.any(signals),
-        ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}) });
+      response = await fetchImpl(url, {
+        method: init.method,
+        headers,
+        redirect: "manual",
+        signal: AbortSignal.any(signals),
+        ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+      });
     } catch {
       throw refusal("upstream_unreachable");
     }
     // A redirect would carry the Authorization header to a recipient nobody chose.
-    if (response.status >= 300 && response.status < 400) { await response.body?.cancel().catch(() => undefined); throw refusal("upstream_incompatible"); }
-    if (response.status === 401 || response.status === 403) { await response.body?.cancel().catch(() => undefined); throw refusal("token_rejected"); }
-    if (response.status === 429 || response.status >= 500) { await response.body?.cancel().catch(() => undefined); throw refusal("upstream_unreachable"); }
-    return { response, bytes: await boundedBody(response, maxBytes, response.status === 200 && init.method === "GET" && /^\/v2\/datasets\/[a-zA-Z0-9]+\/items$/.test(url.pathname)) };
+    if (response.status >= 300 && response.status < 400) {
+      await response.body?.cancel().catch(() => undefined);
+      throw refusal("upstream_incompatible");
+    }
+    if (response.status === 401 || response.status === 403) {
+      await response.body?.cancel().catch(() => undefined);
+      throw refusal("token_rejected");
+    }
+    if (response.status === 429 || response.status >= 500) {
+      await response.body?.cancel().catch(() => undefined);
+      throw refusal("upstream_unreachable");
+    }
+    return {
+      response,
+      bytes: await boundedBody(
+        response,
+        maxBytes,
+        response.status === 200 &&
+          init.method === "GET" &&
+          /^\/v2\/datasets\/[a-zA-Z0-9]+\/items$/.test(url.pathname),
+      ),
+    };
   }
 
   /**
@@ -318,46 +458,97 @@ export function createApifyAuthority(options: ApifyAuthorityOptions): ApifyAutho
    * two catalog tools with telemetry off, so no execution helper is loaded
    * and no session id or use-case text is reported upstream as telemetry.
    */
-  async function catalogExchange(token: string, call: ApifyCatalogCall): Promise<ApifyCatalogResult> {
+  async function catalogExchange(
+    token: string,
+    call: ApifyCatalogCall,
+  ): Promise<ApifyCatalogResult> {
     const url = new URL("/", mcpOrigin);
     url.searchParams.set("tools", APIFY_CATALOG_TOOLS.join(","));
     url.searchParams.set("telemetry-enabled", "false");
-    if (url.origin !== new URL(mcpOrigin).origin) throw new TypeError("Refused an Apify catalog request outside the fixed MCP origin.");
+    if (url.origin !== new URL(mcpOrigin).origin)
+      throw new TypeError("Refused an Apify catalog request outside the fixed MCP origin.");
     let session: string | null = null;
     const rpc = async (message: Record<string, unknown>): Promise<unknown> => {
-      const { response, bytes } = await transmit(token, url, { method: "POST", accept: "application/json, text/event-stream", body: message,
-        headers: { "MCP-Protocol-Version": MCP_PROTOCOL_VERSION, ...(session ? { "Mcp-Session-Id": session } : {}) },
-        ...(call.signal ? { signal: call.signal } : {}) });
+      const { response, bytes } = await transmit(token, url, {
+        method: "POST",
+        accept: "application/json, text/event-stream",
+        body: message,
+        headers: {
+          "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
+          ...(session ? { "Mcp-Session-Id": session } : {}),
+        },
+        ...(call.signal ? { signal: call.signal } : {}),
+      });
       if (!("id" in message)) {
-        if (response.status !== 202 && response.status !== 200 && response.status !== 204) throw refusal("upstream_incompatible");
+        if (response.status !== 202 && response.status !== 200 && response.status !== 204)
+          throw refusal("upstream_incompatible");
         return null;
       }
       if (response.status !== 200) throw refusal("upstream_incompatible");
       const header = response.headers.get("mcp-session-id");
       if (header !== null) {
-        if (!MCP_SESSION_ID.test(header) || (session !== null && header !== session)) throw refusal("upstream_incompatible");
+        if (!MCP_SESSION_ID.test(header) || (session !== null && header !== session))
+          throw refusal("upstream_incompatible");
         session = header;
       }
       return rpcResult(response.headers.get("content-type") ?? "", bytes, message.id as number);
     };
     try {
-      const initialized = await rpc({ jsonrpc: "2.0", id: 1, method: "initialize", params: {
-        protocolVersion: MCP_PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "brain-kit", version: "1" } } });
+      const initialized = await rpc({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: MCP_PROTOCOL_VERSION,
+          capabilities: {},
+          clientInfo: { name: "brain-kit", version: "1" },
+        },
+      });
       const version = (initialized as { protocolVersion?: unknown } | null)?.protocolVersion;
-      if (typeof version !== "string" || !MCP_PROTOCOL_VERSIONS.has(version)) throw refusal("upstream_incompatible");
+      if (typeof version !== "string" || !MCP_PROTOCOL_VERSIONS.has(version))
+        throw refusal("upstream_incompatible");
       await rpc({ jsonrpc: "2.0", method: "notifications/initialized" });
-      const result = await rpc({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: call.tool, arguments: call.arguments } });
-      if (!result || typeof result !== "object" || !Array.isArray((result as { content?: unknown }).content)) throw refusal("upstream_incompatible");
-      const envelope = result as { content: unknown[]; structuredContent?: unknown; isError?: unknown };
-      const text = envelope.content.flatMap(part => part && typeof part === "object" && (part as { type?: unknown }).type === "text"
-        && typeof (part as { text?: unknown }).text === "string" ? [(part as { text: string }).text] : []).join("\n");
-      return { structured: envelope.structuredContent ?? null, text: text || null, isError: envelope.isError === true };
+      const result = await rpc({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: { name: call.tool, arguments: call.arguments },
+      });
+      if (
+        !result ||
+        typeof result !== "object" ||
+        !Array.isArray((result as { content?: unknown }).content)
+      )
+        throw refusal("upstream_incompatible");
+      const envelope = result as {
+        content: unknown[];
+        structuredContent?: unknown;
+        isError?: unknown;
+      };
+      const text = envelope.content
+        .flatMap((part) =>
+          part &&
+          typeof part === "object" &&
+          (part as { type?: unknown }).type === "text" &&
+          typeof (part as { text?: unknown }).text === "string"
+            ? [(part as { text: string }).text]
+            : [],
+        )
+        .join("\n");
+      return {
+        structured: envelope.structuredContent ?? null,
+        text: text || null,
+        isError: envelope.isError === true,
+      };
     } finally {
       if (session) {
         const closing = session;
         // Best effort: the server expires an abandoned session on its own.
-        await transmit(token, url, { method: "DELETE", accept: "application/json", headers: { "Mcp-Session-Id": closing, "MCP-Protocol-Version": MCP_PROTOCOL_VERSION } })
-          .catch(() => undefined);
+        await transmit(token, url, {
+          method: "DELETE",
+          accept: "application/json",
+          headers: { "Mcp-Session-Id": closing, "MCP-Protocol-Version": MCP_PROTOCOL_VERSION },
+        }).catch(() => undefined);
       }
     }
   }
@@ -369,14 +560,27 @@ export function createApifyAuthority(options: ApifyAuthorityOptions): ApifyAutho
     const attempt = (async (): Promise<Verification> => {
       try {
         const response = await send(token, { method: "GET", path: IDENTITY_PATH, signal });
-        const data = (response.data as { data?: { id?: unknown; username?: unknown } } | null)?.data;
-        if (response.status !== 200 || !data || typeof data.id !== "string" || !ACCOUNT_ID.test(data.id)
-          || (data.username !== undefined && data.username !== null && typeof data.username !== "string"))
+        const data = (response.data as { data?: { id?: unknown; username?: unknown } } | null)
+          ?.data;
+        if (
+          response.status !== 200 ||
+          !data ||
+          typeof data.id !== "string" ||
+          !ACCOUNT_ID.test(data.id) ||
+          (data.username !== undefined &&
+            data.username !== null &&
+            typeof data.username !== "string")
+        )
           return { kind: "refused", reason: "upstream_incompatible" };
         const username = typeof data.username === "string" ? data.username.slice(0, 256) : null;
         return { kind: "account", account: { id: data.id, username } };
       } catch (error) {
-        if (error instanceof ApifyAuthorityError && (error.reason === "token_rejected" || error.reason === "upstream_unreachable" || error.reason === "upstream_incompatible"))
+        if (
+          error instanceof ApifyAuthorityError &&
+          (error.reason === "token_rejected" ||
+            error.reason === "upstream_unreachable" ||
+            error.reason === "upstream_incompatible")
+        )
           return { kind: "refused", reason: error.reason };
         return { kind: "refused", reason: "upstream_unreachable" };
       }
@@ -386,8 +590,10 @@ export function createApifyAuthority(options: ApifyAuthorityOptions): ApifyAutho
   }
 
   const view = (state: ApifyState, reason: ApifyStateReason | null): ApifyStatus => ({
-    state, reason, account: record.account,
-    pending_account: reason === "account_changed" ? pending?.account ?? null : null,
+    state,
+    reason,
+    account: record.account,
+    pending_account: reason === "account_changed" ? (pending?.account ?? null) : null,
     checked_at: verified ? new Date(verified.at).toISOString() : null,
   });
   const refused = async (reason: ApifyStateReason): Promise<ApifyStatus> => {
@@ -396,15 +602,21 @@ export function createApifyAuthority(options: ApifyAuthorityOptions): ApifyAutho
     return view(STATE[reason], reason);
   };
 
-  async function status(opts: { refresh?: boolean; signal?: AbortSignal } = {}): Promise<ApifyStatus> {
+  async function status(
+    opts: { refresh?: boolean; signal?: AbortSignal } = {},
+  ): Promise<ApifyStatus> {
     const policy = options.policy();
     if (!policy.valid) return refused("policy_invalid");
     if (!policy.enabled) return refused("not_enabled");
     const token = options.token();
-    if (!token) { verified = null; return refused("token_missing"); }
+    if (!token) {
+      verified = null;
+      return refused("token_missing");
+    }
     const key = fingerprint(token);
     let account: ApifyAccount;
-    if (!opts.refresh && verified?.fingerprint === key && now() - verified.at < STATUS_TTL_MS) account = verified.account;
+    if (!opts.refresh && verified?.fingerprint === key && now() - verified.at < STATUS_TTL_MS)
+      account = verified.account;
     else {
       const outcome = await verify(token, opts.signal);
       if (outcome.kind === "refused") {
@@ -420,8 +632,21 @@ export function createApifyAuthority(options: ApifyAuthorityOptions): ApifyAutho
     }
     pending = null;
     // First account, or the bound one again (same account, possibly a rotated token).
-    await transition(current => current.live && current.account?.id === account.id && current.account.username === account.username ? null
-      : { ...current, live: true, account, generation: current.live && current.account?.id === account.id ? current.generation : randomUUID() });
+    await transition((current) =>
+      current.live &&
+      current.account?.id === account.id &&
+      current.account.username === account.username
+        ? null
+        : {
+            ...current,
+            live: true,
+            account,
+            generation:
+              current.live && current.account?.id === account.id
+                ? current.generation
+                : randomUUID(),
+          },
+    );
     return view("configured", null);
   }
 
@@ -432,7 +657,13 @@ export function createApifyAuthority(options: ApifyAuthorityOptions): ApifyAutho
       await revoke();
       throw refusal(reason);
     }
-    if (!record.live || !record.account || record.account.id !== binding.account_id || record.generation !== binding.generation) throw stale();
+    if (
+      !record.live ||
+      !record.account ||
+      record.account.id !== binding.account_id ||
+      record.generation !== binding.generation
+    )
+      throw stale();
   }
 
   /** The current token belongs to `accountId`, verified on this token at least once. */
@@ -452,52 +683,82 @@ export function createApifyAuthority(options: ApifyAuthorityOptions): ApifyAutho
   }
 
   async function guarded(token: string, request: ApifyRequest): Promise<ApifyResponse> {
-    try { return await send(token, request); }
-    catch (error) {
-      if (error instanceof ApifyAuthorityError && error.reason === "token_rejected") { verified = null; await revoke(); }
+    try {
+      return await send(token, request);
+    } catch (error) {
+      if (error instanceof ApifyAuthorityError && error.reason === "token_rejected") {
+        verified = null;
+        await revoke();
+      }
       throw error;
     }
   }
 
   return {
-    credentialRisk: value => apifyCredentialRisk(value, [options.token() ?? ""]),
+    credentialRisk: (value) => apifyCredentialRisk(value, [options.token() ?? ""]),
     status,
     async admit(opts = {}) {
       const current = await status({ refresh: true, signal: opts.signal });
-      if (current.state !== "configured" || !record.account) throw refusal(current.reason ?? "upstream_unreachable");
-      return Object.freeze({ account: record.account, binding: Object.freeze({ account_id: record.account.id, generation: record.generation }) });
+      if (current.state !== "configured" || !record.account)
+        throw refusal(current.reason ?? "upstream_unreachable");
+      return Object.freeze({
+        account: record.account,
+        binding: Object.freeze({ account_id: record.account.id, generation: record.generation }),
+      });
     },
     check,
     async request(binding, request) {
       await check(binding);
       let token: string;
-      try { token = await tokenFor(binding.account_id, request.signal); }
-      catch (error) {
-        if (error instanceof ApifyAuthorityError && error.reason !== "upstream_unreachable" && error.reason !== "upstream_incompatible") await revoke();
+      try {
+        token = await tokenFor(binding.account_id, request.signal);
+      } catch (error) {
+        if (
+          error instanceof ApifyAuthorityError &&
+          error.reason !== "upstream_unreachable" &&
+          error.reason !== "upstream_incompatible"
+        )
+          await revoke();
         throw error;
       }
       await check(binding);
       return guarded(token, request);
     },
     async catalog(binding, call) {
-      if (!(APIFY_CATALOG_TOOLS as readonly string[]).includes(call.tool)) throw new TypeError("Refused an Apify MCP tool outside the catalog tools.");
+      if (!(APIFY_CATALOG_TOOLS as readonly string[]).includes(call.tool))
+        throw new TypeError("Refused an Apify MCP tool outside the catalog tools.");
       await check(binding);
       let token: string;
-      try { token = await tokenFor(binding.account_id, call.signal); }
-      catch (error) {
-        if (error instanceof ApifyAuthorityError && error.reason !== "upstream_unreachable" && error.reason !== "upstream_incompatible") await revoke();
+      try {
+        token = await tokenFor(binding.account_id, call.signal);
+      } catch (error) {
+        if (
+          error instanceof ApifyAuthorityError &&
+          error.reason !== "upstream_unreachable" &&
+          error.reason !== "upstream_incompatible"
+        )
+          await revoke();
         throw error;
       }
       await check(binding);
-      try { return await catalogExchange(token, call); }
-      catch (error) {
-        if (error instanceof ApifyAuthorityError && error.reason === "token_rejected") { verified = null; await revoke(); }
+      try {
+        return await catalogExchange(token, call);
+      } catch (error) {
+        if (error instanceof ApifyAuthorityError && error.reason === "token_rejected") {
+          verified = null;
+          await revoke();
+        }
         throw error;
       }
     },
     async cleanupRequest(binding, request) {
-      const allowed = (request.method === "GET" && CLEANUP_PATH.test(request.path) && !request.path.endsWith("/abort"))
-        || (request.method === "POST" && CLEANUP_PATH.test(request.path) && request.path.endsWith("/abort"));
+      const allowed =
+        (request.method === "GET" &&
+          CLEANUP_PATH.test(request.path) &&
+          !request.path.endsWith("/abort")) ||
+        (request.method === "POST" &&
+          CLEANUP_PATH.test(request.path) &&
+          request.path.endsWith("/abort"));
       if (!allowed) throw new TypeError("Owned cleanup reaches only a run's status or abort.");
       // Deliberately no enablement check: disablement still lets owned work be stopped.
       return guarded(await tokenFor(binding.account_id, request.signal), request);
@@ -509,20 +770,34 @@ export function createApifyAuthority(options: ApifyAuthorityOptions): ApifyAutho
       const token = options.token();
       if (!token) throw refusal("token_missing");
       const outcome = await verify(token, opts.signal);
-      if (outcome.kind === "refused") { if (outcome.reason === "token_rejected") await revoke(); throw refusal(outcome.reason); }
+      if (outcome.kind === "refused") {
+        if (outcome.reason === "token_rejected") await revoke();
+        throw refusal(outcome.reason);
+      }
       verified = { fingerprint: fingerprint(token), account: outcome.account, at: now() };
       if (outcome.account.id !== accountId)
-        throw new ApifyAuthorityError("proposal_stale", "account_changed", "The host's APIFY_TOKEN does not belong to the account being confirmed. Reload and review the account again.");
+        throw new ApifyAuthorityError(
+          "proposal_stale",
+          "account_changed",
+          "The host's APIFY_TOKEN does not belong to the account being confirmed. Reload and review the account again.",
+        );
       pending = null;
       const account = outcome.account;
-      await transition(current => !current.confirm_required && current.live && current.account?.id === account.id ? null
-        : { version: 1, live: true, account, confirm_required: false, generation: randomUUID() });
+      await transition((current) =>
+        !current.confirm_required && current.live && current.account?.id === account.id
+          ? null
+          : { version: 1, live: true, account, confirm_required: false, generation: randomUUID() },
+      );
       return view("configured", null);
     },
   };
 }
 
-async function boundedBody(response: Response, limit: number, datasetPage: boolean): Promise<Uint8Array> {
+async function boundedBody(
+  response: Response,
+  limit: number,
+  datasetPage: boolean,
+): Promise<Uint8Array> {
   if (!response.body) return new Uint8Array();
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -539,26 +814,49 @@ async function boundedBody(response: Response, limit: number, datasetPage: boole
   }
   const bytes = new Uint8Array(length);
   let offset = 0;
-  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
   return bytes;
 }
 
 /** The JSON-RPC result for `id` from a JSON or event-stream response; an error or anything else is incompatible. */
 function rpcResult(contentType: string, bytes: Uint8Array, id: number): unknown {
   let text: string;
-  try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
-  catch { throw refusal("upstream_incompatible"); }
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw refusal("upstream_incompatible");
+  }
   const messages: unknown[] = [];
   try {
     if (contentType.toLowerCase().startsWith("text/event-stream")) {
       for (const event of text.split(/\r?\n\r?\n/)) {
-        const data = event.split(/\r?\n/).filter(line => line.startsWith("data:")).map(line => line.slice(5).replace(/^ /, "")).join("\n");
+        const data = event
+          .split(/\r?\n/)
+          .filter((line) => line.startsWith("data:"))
+          .map((line) => line.slice(5).replace(/^ /, ""))
+          .join("\n");
         if (data) messages.push(JSON.parse(data));
       }
     } else messages.push(JSON.parse(text));
-  } catch { throw refusal("upstream_incompatible"); }
-  const reply = messages.flat().find(message => !!message && typeof message === "object" && (message as { id?: unknown }).id === id) as
-    { jsonrpc?: unknown; result?: unknown; error?: unknown } | undefined;
-  if (!reply || reply.jsonrpc !== "2.0" || reply.error !== undefined || !reply.result || typeof reply.result !== "object") throw refusal("upstream_incompatible");
+  } catch {
+    throw refusal("upstream_incompatible");
+  }
+  const reply = messages
+    .flat()
+    .find(
+      (message) =>
+        !!message && typeof message === "object" && (message as { id?: unknown }).id === id,
+    ) as { jsonrpc?: unknown; result?: unknown; error?: unknown } | undefined;
+  if (
+    !reply ||
+    reply.jsonrpc !== "2.0" ||
+    reply.error !== undefined ||
+    !reply.result ||
+    typeof reply.result !== "object"
+  )
+    throw refusal("upstream_incompatible");
   return reply.result;
 }

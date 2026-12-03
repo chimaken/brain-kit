@@ -91,7 +91,11 @@ const STATE_LOOK: Record<WorkingState, { tone: Tone; icon: IconName; count: stri
 
 /** `HH:MM` on a 24-hour clock in the reader's zone, the design's `ended 09:41`. */
 function defaultWorkingClock(ms: number): string {
-  return new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  return new Date(ms).toLocaleTimeString(undefined, {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
 }
 
 /** A compact age: `<1m`, `4m`, `2h`, `3d`. A clock that runs behind reads `<1m`. */
@@ -106,7 +110,8 @@ export function workingAge(ms: number): string {
 /** The strip's roving items: each pill's ListRow and each summary button. */
 const ITEM = '[data-pill][role="button"], [data-strip-summary]';
 
-const known = (t: number | null | undefined): t is number => typeof t === "number" && Number.isFinite(t);
+const known = (t: number | null | undefined): t is number =>
+  typeof t === "number" && Number.isFinite(t);
 
 /**
  * The words, tone, icon and accessible name for one session: D52 §4's table.
@@ -162,7 +167,13 @@ export function describeWorkingSession(
       detail = "host can't confirm the latest turn";
   }
   const spoken = word.split(" · ").join(", ");
-  return { word, detail, tone, icon: look.icon, name: `${s.label}, ${spoken}${detail ? `, ${detail}` : ""}. Open session.` };
+  return {
+    word,
+    detail,
+    tone,
+    icon: look.icon,
+    name: `${s.label}, ${spoken}${detail ? `, ${detail}` : ""}. Open session.`,
+  };
 }
 
 const rank = (s: WorkingSession) => {
@@ -172,10 +183,18 @@ const rank = (s: WorkingSession) => {
 
 /** Stable: within a state, the caller's order (newest revision first) stands. */
 function byUrgency(sessions: readonly WorkingSession[]): WorkingSession[] {
-  return sessions.map((s, i) => ({ s, i })).sort((a, b) => rank(a.s) - rank(b.s) || a.i - b.i).map(({ s }) => s);
+  return sessions
+    .map((s, i) => ({ s, i }))
+    .sort((a, b) => rank(a.s) - rank(b.s) || a.i - b.i)
+    .map(({ s }) => s);
 }
 
-interface Count { state: WorkingState; n: number; text: string; tone: Tone }
+interface Count {
+  state: WorkingState;
+  n: number;
+  text: string;
+  tone: Tone;
+}
 
 function counts(sessions: readonly WorkingSession[]): Count[] {
   const out: Count[] = [];
@@ -199,7 +218,6 @@ export interface SessionStripProps {
   /** Formats a host time as the second line's clock. Defaults to `HH:MM`. */
   formatClock?: (ms: number) => string;
 }
-
 
 /**
  * Working sessions: the left half of the shared row above the composer
@@ -241,7 +259,10 @@ export function SessionStrip(p: SessionStripProps) {
   const sorted = byUrgency(p.sessions);
   const clock = p.formatClock ?? defaultWorkingClock;
   const group = useRef<HTMLDivElement>(null);
-  const { sheet, setSheet, openFromKeyboardSummary, dismiss } = useStripSheet({ group, item: ITEM });
+  const { sheet, setSheet, openFromKeyboardSummary, dismiss } = useStripSheet({
+    group,
+    item: ITEM,
+  });
   const openingSession = useRef<WorkingSession | null>(null);
   useEffect(() => {
     if (sheet || !openingSession.current) return;
@@ -251,9 +272,20 @@ export function SessionStrip(p: SessionStripProps) {
     // the opened session. A dismissal still uses the summary/caret policy.
     session.onOpen();
   }, [sheet]);
-  const mode = sorted.length === 0 ? "none" : p.keyboardOpen ? "keyboard" : sorted.length <= 2 ? "pills" : "overflow";
-  const itemCount = mode === "none" ? 0 : mode === "keyboard" ? 1 : mode === "pills" ? sorted.length : 2;
-  const roving = useRoving(Array.from({ length: itemCount }, () => true), 0);
+  const mode =
+    sorted.length === 0
+      ? "none"
+      : p.keyboardOpen
+        ? "keyboard"
+        : sorted.length <= 2
+          ? "pills"
+          : "overflow";
+  const itemCount =
+    mode === "none" ? 0 : mode === "keyboard" ? 1 : mode === "pills" ? sorted.length : 2;
+  const roving = useRoving(
+    Array.from({ length: itemCount }, () => true),
+    0,
+  );
 
   // The last session left while the sheet was open: nothing is left to list.
   // It closes as a dismissal does, so focus still goes back where it came from.
@@ -302,7 +334,12 @@ export function SessionStrip(p: SessionStripProps) {
     const from = e.target as HTMLElement;
     if (!from.matches(ITEM)) return;
     const edge = edgeFor(e.key);
-    const delta = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    const delta =
+      e.key === "ArrowRight" || e.key === "ArrowDown"
+        ? 1
+        : e.key === "ArrowLeft" || e.key === "ArrowUp"
+          ? -1
+          : 0;
     if (!edge && !delta) return;
     e.preventDefault();
     if (edge) focusEdge(from, edge, ITEM, "[data-session-strip]");
@@ -343,9 +380,27 @@ export function SessionStrip(p: SessionStripProps) {
         style={{ "--hv-bg": color.raised } as CSSProperties}
       >
         <span className="bk-pill-dot" style={{ background: accent[top.tone].mark }} />
-        <span className="bk-pill-text" style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-start", gap: 0 }}>
-          <span className="bk-pill-title" style={{ flex: "none" }}>{n} working</span>
-          <span className="bk-pill-wide bk-pill-value" style={{ marginLeft: 6, color: accent[top.tone]?.ink, overflow: "hidden", textOverflow: "ellipsis" }}>
+        <span
+          className="bk-pill-text"
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "flex-start",
+            gap: 0,
+          }}
+        >
+          <span className="bk-pill-title" style={{ flex: "none" }}>
+            {n} working
+          </span>
+          <span
+            className="bk-pill-wide bk-pill-value"
+            style={{
+              marginLeft: 6,
+              color: accent[top.tone]?.ink,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+            }}
+          >
             · {top.text}
           </span>
         </span>
@@ -392,11 +447,19 @@ export function SessionStrip(p: SessionStripProps) {
         >
           <span className="bk-pill-text">
             <span className="bk-pill-title bk-pill-narrow">+{n} more</span>
-            <span className="bk-pill-value bk-pill-narrow" style={{ color: accent[rest[0]!.tone]?.ink }}>{rest[0]!.text}</span>
+            <span
+              className="bk-pill-value bk-pill-narrow"
+              style={{ color: accent[rest[0]!.tone]?.ink }}
+            >
+              {rest[0]!.text}
+            </span>
             <span className="bk-pill-title bk-pill-wide">
               +{n} more
               {rest.map((c) => (
-                <span key={c.state} style={{ color: accent[c.tone]?.ink, fontWeight: 600 }}> · {c.text}</span>
+                <span key={c.state} style={{ color: accent[c.tone]?.ink, fontWeight: 600 }}>
+                  {" · "}
+                  {c.text}
+                </span>
               ))}
             </span>
           </span>

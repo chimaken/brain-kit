@@ -64,7 +64,8 @@ export function SideRail() {
     icon: d.icon,
     label: d.label,
     shortcut: finePointer ? d.key : undefined,
-    badge: d.label === "Actions" && needsYou > 0 ? (needsYou > 9 ? "9+" : String(needsYou)) : undefined,
+    badge:
+      d.label === "Actions" && needsYou > 0 ? (needsYou > 9 ? "9+" : String(needsYou)) : undefined,
     onClick: () => d.go(),
   }));
 
@@ -78,8 +79,17 @@ export function SideRail() {
 
   // A panel over the view is "here" while it is open; otherwise the view is.
   // Graph is no destination, so while it shows no row is amber.
-  const active = sessionPanelOpen ? 1 : filePanelOpen ? 3 : settingsPanelOpen ? 4
-    : activeView === "chat" ? 0 : activeView === "activity" ? 2 : -1;
+  const active = sessionPanelOpen
+    ? 1
+    : filePanelOpen
+      ? 3
+      : settingsPanelOpen
+        ? 4
+        : activeView === "chat"
+          ? 0
+          : activeView === "activity"
+            ? 2
+            : -1;
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -101,7 +111,9 @@ export function SideRail() {
         acts={acts}
         active={active}
         expanded={expanded}
-        status={wsStatus === "connected" ? "live" : wsStatus === "connecting" ? "reconnecting" : "offline"}
+        status={
+          wsStatus === "connected" ? "live" : wsStatus === "connecting" ? "reconnecting" : "offline"
+        }
         statusTone={wsStatus === "connected" ? "teal" : wsStatus === "connecting" ? "amber" : "red"}
         spendPct={null}
         onOpenPalette={() => setPaletteOpen(true)}

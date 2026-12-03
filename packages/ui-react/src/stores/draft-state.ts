@@ -72,9 +72,11 @@ export const GONE_LINEAGE = "~gone";
 
 const NO_FILES: readonly DraftFile[] = [];
 /** A draft's originals; none when it was built without the field. */
-export const draftFiles = (d: Pick<ComposerDraft, "files"> | undefined): readonly DraftFile[] => d?.files ?? NO_FILES;
+export const draftFiles = (d: Pick<ComposerDraft, "files"> | undefined): readonly DraftFile[] =>
+  d?.files ?? NO_FILES;
 /** The originals of a draft its own id can bind. */
-export const bindableFiles = (d: Pick<ComposerDraft, "draftId" | "files">): DraftFile[] => draftFiles(d).filter((f) => f.lineage === d.draftId);
+export const bindableFiles = (d: Pick<ComposerDraft, "draftId" | "files">): DraftFile[] =>
+  draftFiles(d).filter((f) => f.lineage === d.draftId);
 
 /** Why a snapshot came back unsent. Local: a snapshot restored after a reload says only "Not sent". */
 type SnapshotReturn =
@@ -114,12 +116,22 @@ export interface ComposerSnapshot {
 }
 
 /** A snapshot as a save names it. */
-const snapshotWrite = (s: ComposerSnapshot, state: DraftSnapshotState = s.state): DraftSnapshotWrite =>
-  ({ snapshotId: s.snapshotId, requestId: s.requestId, text: s.text, fileIds: s.files.map((f) => f.fileId), state });
+const snapshotWrite = (
+  s: ComposerSnapshot,
+  state: DraftSnapshotState = s.state,
+): DraftSnapshotWrite => ({
+  snapshotId: s.snapshotId,
+  requestId: s.requestId,
+  text: s.text,
+  fileIds: s.files.map((f) => f.fileId),
+  state,
+});
 
 const NO_SNAPSHOTS: readonly ComposerSnapshot[] = [];
 /** A draft's snapshots; none when it was built without the field. */
-export const draftSnapshots = (d: Pick<ComposerDraft, "snapshots"> | undefined): readonly ComposerSnapshot[] => d?.snapshots ?? NO_SNAPSHOTS;
+export const draftSnapshots = (
+  d: Pick<ComposerDraft, "snapshots"> | undefined,
+): readonly ComposerSnapshot[] => d?.snapshots ?? NO_SNAPSHOTS;
 /** The draft holds snapshots, here or on the host: it is never deleted as empty. */
 export const holdsSnapshots = (d: Pick<ComposerDraft, "snapshots" | "host">): boolean =>
   draftSnapshots(d).length > 0 || (d.host?.snapshots?.length ?? 0) > 0;
@@ -130,7 +142,10 @@ export const holdsSnapshots = (d: Pick<ComposerDraft, "snapshots" | "host">): bo
  * the replaced one is returned first, then dropped as its successor is
  * created, so the swap never needs a free slot.
  */
-export function snapshotSaveList(d: Pick<ComposerDraft, "snapshots" | "host">): { writes: DraftSnapshotWrite[]; complete: boolean } {
+export function snapshotSaveList(d: Pick<ComposerDraft, "snapshots" | "host">): {
+  writes: DraftSnapshotWrite[];
+  complete: boolean;
+} {
   const host = new Map((d.host?.snapshots ?? []).map((s) => [s.snapshotId, s]));
   const writes: DraftSnapshotWrite[] = [];
   let complete = true;
@@ -143,7 +158,10 @@ export function snapshotSaveList(d: Pick<ComposerDraft, "snapshots" | "host">): 
       continue;
     }
     // Created in the same save that drops the returned one: the slot passes straight across.
-    if (s.replaces && host.has(s.replaces) && host.get(s.replaces)!.state !== "returned") { complete = false; continue; }
+    if (s.replaces && host.has(s.replaces) && host.get(s.replaces)!.state !== "returned") {
+      complete = false;
+      continue;
+    }
     writes.push(snapshotWrite(s));
   }
   return { writes, complete };
@@ -151,19 +169,49 @@ export function snapshotSaveList(d: Pick<ComposerDraft, "snapshots" | "host">): 
 
 /** A host list as this tab keeps it: held ones restored are paused, and what this tab knew of each is kept. */
 /** How far a message has gone: the host never takes one back to an earlier stage (#4566). */
-const SNAPSHOT_STAGE: Record<ComposerSnapshot["state"], number> = { held: 0, dispatched: 1, returned: 2 };
+const SNAPSHOT_STAGE: Record<ComposerSnapshot["state"], number> = {
+  held: 0,
+  dispatched: 1,
+  returned: 2,
+};
 
-function mergeSnapshots(local: readonly ComposerSnapshot[] | undefined, host: readonly DraftSnapshot[] | undefined): ComposerSnapshot[] {
+function mergeSnapshots(
+  local: readonly ComposerSnapshot[] | undefined,
+  host: readonly DraftSnapshot[] | undefined,
+): ComposerSnapshot[] {
   const known = new Map((local ?? []).map((s) => [s.snapshotId, s]));
   return (host ?? []).map((h) => {
     const mine = known.get(h.snapshotId);
-    const files = h.fileIds.map((fileId) => ({ fileId, ...(mine?.files.find((f) => f.fileId === fileId)?.file ? { file: mine.files.find((f) => f.fileId === fileId)!.file } : {}) }));
-    if (!mine) return { snapshotId: h.snapshotId, requestId: h.requestId, text: h.text, files, state: h.state, createdAt: h.createdAt, ...(h.state === "held" ? { paused: true } : {}) };
+    const files = h.fileIds.map((fileId) => ({
+      fileId,
+      ...(mine?.files.find((f) => f.fileId === fileId)?.file
+        ? { file: mine.files.find((f) => f.fileId === fileId)!.file }
+        : {}),
+    }));
+    if (!mine)
+      return {
+        snapshotId: h.snapshotId,
+        requestId: h.requestId,
+        text: h.text,
+        files,
+        state: h.state,
+        createdAt: h.createdAt,
+        ...(h.state === "held" ? { paused: true } : {}),
+      };
     const { uploads, why, paused, dispatch, message, replaces } = mine;
     return {
-      snapshotId: h.snapshotId, requestId: h.requestId, text: h.text, files, state: h.state, createdAt: h.createdAt,
-      ...(h.state === "held" && uploads ? { uploads } : {}), ...(h.state === "returned" && why ? { why } : {}),
-      ...(h.state === "held" && paused ? { paused } : {}), ...(dispatch ? { dispatch } : {}), ...(message ? { message } : {}), ...(replaces ? { replaces } : {}),
+      snapshotId: h.snapshotId,
+      requestId: h.requestId,
+      text: h.text,
+      files,
+      state: h.state,
+      createdAt: h.createdAt,
+      ...(h.state === "held" && uploads ? { uploads } : {}),
+      ...(h.state === "returned" && why ? { why } : {}),
+      ...(h.state === "held" && paused ? { paused } : {}),
+      ...(dispatch ? { dispatch } : {}),
+      ...(message ? { message } : {}),
+      ...(replaces ? { replaces } : {}),
     };
   });
 }
@@ -338,9 +386,17 @@ export interface DraftStoreState {
    */
   resolveId(draftId: string): string;
   /** Associate retained composer content with the session created by an accepted voice request. */
-  associateVoice(draftId: string, sessionId: string, requestId: string, sourceSessionId?: string): void;
+  associateVoice(
+    draftId: string,
+    sessionId: string,
+    requestId: string,
+    sourceSessionId?: string,
+  ): void;
   /** Resolve a late write's identity and session together, including retired drafts. */
-  resolveTarget(draftId: string, sessionId: string | null): { draftId: string; sessionId: string | null };
+  resolveTarget(
+    draftId: string,
+    sessionId: string | null,
+  ): { draftId: string; sessionId: string | null };
   /** The first id of a draft's line of rotations: what its staged tracks are kept under. */
   originOf(draftId: string): string;
   /** @internal The editable target of an immutable send snapshot. */
@@ -350,7 +406,16 @@ export interface DraftStoreState {
   /** The draft a view shows: its session's, or `fresh`. Pure; mints nothing into state. */
   idFor(sessionId: string | null): string;
   /** Change a draft's content; a draft emptied with nothing on the host is forgotten. */
-  edit(draftId: string, sessionId: string | null, patch: { text?: string; attachments?: PendingAttachment[]; files?: DraftFile[]; deviceOnly?: boolean }): void;
+  edit(
+    draftId: string,
+    sessionId: string | null,
+    patch: {
+      text?: string;
+      attachments?: PendingAttachment[];
+      files?: DraftFile[];
+      deviceOnly?: boolean;
+    },
+  ): void;
   /** These previews belong to a transcript message now: never revoked here. */
   transfer(attachments: readonly PendingAttachment[]): void;
   /** New chat: the new-chat view gets a fresh identity; the old draft stays where it is. */
@@ -370,7 +435,10 @@ export interface DraftStoreState {
    * goes, though the host still holds the revision the message names until
    * the host consumes it. Returns the `draftRef` the message carries.
    */
-  beginSend(send: Omit<DraftSend, "state" | "sentAt" | "draftRef">, consumedText: string): DraftRef | null;
+  beginSend(
+    send: Omit<DraftSend, "state" | "sentAt" | "draftRef">,
+    consumedText: string,
+  ): DraftRef | null;
   /** The frame never left: the content goes back where it was. */
   sendFailed(requestId: string): void;
   accepted(requestId: string, sessionId: string | undefined): void;
@@ -385,29 +453,56 @@ export interface DraftStoreState {
 
   // Outgoing snapshots (#3155). Each change is the draft's next revision.
   /** Send: the snapshot joins the list and its text and files leave the composer, in one change. */
-  createSnapshot(draftId: string, sessionId: string | null, snapshot: ComposerSnapshot, consumedText: string): void;
+  createSnapshot(
+    draftId: string,
+    sessionId: string | null,
+    snapshot: ComposerSnapshot,
+    consumedText: string,
+  ): void;
   /** Change one snapshot. `local` keeps it out of the next save (a field the host never sees). */
-  patchSnapshot(draftId: string, snapshotId: string, patch: Partial<ComposerSnapshot>, local?: boolean): void;
+  patchSnapshot(
+    draftId: string,
+    snapshotId: string,
+    patch: Partial<ComposerSnapshot>,
+    local?: boolean,
+  ): void;
   /** The creating save was refused at the chat's limit: nothing was sent, and the content goes back. */
   snapshotsRefused(draftId: string, snapshotIds: readonly string[], limit: number): void;
   /** One of a held snapshot's uploads was stored: it binds the file. */
   snapshotStored(draftId: string, snapshotId: string, itemId: string, file: AttachmentFile): void;
   /** One of a held snapshot's uploads was not stored: it returns, naming the file. */
-  snapshotUploadFailed(draftId: string, snapshotId: string, itemId: string, why: SnapshotReturn): void;
+  snapshotUploadFailed(
+    draftId: string,
+    snapshotId: string,
+    itemId: string,
+    why: SnapshotReturn,
+  ): void;
   /** Edit: a returned snapshot moves into the empty composer. False when the composer holds anything. */
   editSnapshot(draftId: string, snapshotId: string): boolean;
   /** Delete…: a returned snapshot leaves the list. */
   deleteSnapshot(draftId: string, snapshotId: string): void;
   /** Send again: a new request replaces a dispatched snapshot that no answer settled. */
-  resendSnapshot(draftId: string, snapshotId: string, next: { snapshotId: string; requestId: string; message: DraftSend["message"] }): void;
+  resendSnapshot(
+    draftId: string,
+    snapshotId: string,
+    next: { snapshotId: string; requestId: string; message: DraftSend["message"] },
+  ): void;
   /** The host has no record of an acknowledged snapshot: only acceptance releases a held or dispatched one. */
   snapshotReleased(draftId: string, requestId: string): void;
   /** A send of this snapshot left the composer; registered without touching the composer's content. */
-  beginSnapshotSend(send: Omit<DraftSend, "state" | "sentAt"> & { unconfirmedAs?: "disconnected" }): void;
+  beginSnapshotSend(
+    send: Omit<DraftSend, "state" | "sentAt"> & { unconfirmedAs?: "disconnected" },
+  ): void;
   clearOutgoingFull(): void;
 
   /** @internal Retarget this tab after a committed device-local fork. */
-  keepDeviceBranch(sourceId: string, branchId: string, other: LocalDraft | null, sessionId: string | null, preserveOther?: boolean): void;
+  keepDeviceBranch(
+    sourceId: string,
+    branchId: string,
+    other: LocalDraft | null,
+    sessionId: string | null,
+    preserveOther?: boolean,
+  ): void;
   /** @internal Adopt a committed owner without changing this tab's selected view. */
   adoptDeviceRecord(kept: LocalDraft): void;
   /** @internal Restore this tab's association without binding the branch to a session. */
@@ -425,9 +520,18 @@ export interface DraftStoreState {
   noteVersionSwitch(note: VersionSwitchNote | null): void;
 
   // The draft client's reports.
-  setSupport(supported: boolean, limits?: SessionDraftLimits, fileLimits?: AttachmentLimits | null, snapshotsOn?: boolean): void;
+  setSupport(
+    supported: boolean,
+    limits?: SessionDraftLimits,
+    fileLimits?: AttachmentLimits | null,
+    snapshotsOn?: boolean,
+  ): void;
   saving(draftId: string, since: number | null): void;
-  saved(draftId: string, copy: DraftHostCopy, uploads: ReadonlyMap<PendingAttachment, string>): void;
+  saved(
+    draftId: string,
+    copy: DraftHostCopy,
+    uploads: ReadonlyMap<PendingAttachment, string>,
+  ): void;
   saveFailed(draftId: string, failure: DraftSaveFailure, uncertain?: boolean): void;
   uploaded(draftId: string, attachment: PendingAttachment, attachmentId: string): void;
   /** The host's uploads for this draft are gone; upload again on the next save. */
@@ -474,17 +578,27 @@ export function holdsUnsaved(state: Pick<DraftStoreState, "drafts" | "sends">): 
   for (const d of Object.values(state.drafts)) {
     if (hasContent(d) && !(d.host !== null && d.host.edit === d.edit)) return true;
     // A Send's snapshot the host never acknowledged lives only here (#4566), as does a refused edit.
-    if (draftSnapshots(d).some((s) => !s.retiring && !d.host?.snapshots?.some((h) => h.snapshotId === s.snapshotId))) return true;
+    if (
+      draftSnapshots(d).some(
+        (s) => !s.retiring && !d.host?.snapshots?.some((h) => h.snapshotId === s.snapshotId),
+      )
+    )
+      return true;
     if (d.failure?.kind === "refused") return true;
     // Emptied, with the host still holding it: the delete has not landed.
     // Or a save is out: its answer is still owed.
-    if (d.conflict || d.savingSince !== null || d.uncertain || (d.host !== null && !hasContent(d))) return true;
+    if (d.conflict || d.savingSince !== null || d.uncertain || (d.host !== null && !hasContent(d)))
+      return true;
   }
   // A snapshot's send is durable on the host, whatever this page does.
-  return Object.values(state.sends).some((s) => !s.snapshotId && (s.state === "pending" || s.state === "unconfirmed"));
+  return Object.values(state.sends).some(
+    (s) => !s.snapshotId && (s.state === "pending" || s.state === "unconfirmed"),
+  );
 }
 
-export const hasContent = (d: (Pick<ComposerDraft, "text" | "attachments"> & { files?: readonly DraftFile[] }) | undefined): boolean =>
+export const hasContent = (
+  d: (Pick<ComposerDraft, "text" | "attachments"> & { files?: readonly DraftFile[] }) | undefined,
+): boolean =>
   Boolean(d && (d.text.length > 0 || d.attachments.length > 0 || (d.files?.length ?? 0) > 0));
 
 /** The draft's content is the revision the host acknowledged. */
@@ -492,8 +606,20 @@ const isClean = (d: ComposerDraft): boolean => d.host !== null && d.host.edit ==
 
 function blank(draftId: string, sessionId: string | null, now: number): ComposerDraft {
   return {
-    draftId, sessionId, text: "", attachments: [], files: [], editedAt: now, edit: 0, host: null,
-    uploads: new Map(), failure: null, savingSince: null, conflict: null, uncertain: false, bind: null,
+    draftId,
+    sessionId,
+    text: "",
+    attachments: [],
+    files: [],
+    editedAt: now,
+    edit: 0,
+    host: null,
+    uploads: new Map(),
+    failure: null,
+    savingSince: null,
+    conflict: null,
+    uncertain: false,
+    bind: null,
   };
 }
 
@@ -513,15 +639,32 @@ function fromHost(draft: Draft): ComposerDraft {
 
 function hostCopy(draft: Draft, edit: number): DraftHostCopy {
   return {
-    revision: draft.revision, edit, sessionId: draft.sessionId, attachmentIds: draft.attachments.map((a) => a.attachmentId), ...(draft.files ? { fileIds: draft.files.map((f) => f.fileId) } : {}),
-    ...(draft.snapshots?.length ? { snapshots: draft.snapshots.map(({ createdAt: _at, ...write }) => ({ ...write, fileIds: [...write.fileIds] })) } : {}),
+    revision: draft.revision,
+    edit,
+    sessionId: draft.sessionId,
+    attachmentIds: draft.attachments.map((a) => a.attachmentId),
+    ...(draft.files ? { fileIds: draft.files.map((f) => f.fileId) } : {}),
+    ...(draft.snapshots?.length
+      ? {
+          snapshots: draft.snapshots.map(({ createdAt: _at, ...write }) => ({
+            ...write,
+            fileIds: [...write.fileIds],
+          })),
+        }
+      : {}),
     updatedAt: draft.updatedAt,
   };
 }
 
-export function createDraftStore(options: { now?: () => number; revoke?: (url: string) => void } = {}) {
+export function createDraftStore(
+  options: { now?: () => number; revoke?: (url: string) => void } = {},
+) {
   const now = options.now ?? Date.now;
-  const revoke = options.revoke ?? ((url: string) => { if (url.startsWith("blob:")) URL.revokeObjectURL(url); });
+  const revoke =
+    options.revoke ??
+    ((url: string) => {
+      if (url.startsWith("blob:")) URL.revokeObjectURL(url);
+    });
   /** Ids handed to sessions that have no stored draft yet; never stored until content. */
   const minted = new Map<string, string>();
   /** Preview URLs a send or a transcript message took; never revoked here. */
@@ -551,35 +694,48 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
       return { id, owner: null };
     }
     const resolve = (draftId: string): string => follow(draftId).id;
-    const sendTarget = (send: DraftSend) => resolve(sendTargets.get(send.requestId) ?? send.draftId);
+    const sendTarget = (send: DraftSend) =>
+      resolve(sendTargets.get(send.requestId) ?? send.draftId);
     const resolveTarget = (requested: string, requestedSession: string | null) => {
       const { id, owner } = follow(requested);
       const current = get().drafts[id];
-      return { draftId: id, sessionId: current ? current.sessionId : owner ?? requestedSession };
+      return { draftId: id, sessionId: current ? current.sessionId : (owner ?? requestedSession) };
     };
 
     function held(draftId: string, sends = get().sends): boolean {
-      return Object.values(sends).some((s) => (s.draftId === draftId || sendTarget(s) === draftId) && (s.state === "pending" || s.state === "unconfirmed"));
+      return Object.values(sends).some(
+        (s) =>
+          (s.draftId === draftId || sendTarget(s) === draftId) &&
+          (s.state === "pending" || s.state === "unconfirmed"),
+      );
     }
 
-    function release(attachments: readonly PendingAttachment[], kept: readonly PendingAttachment[]) {
-      for (const a of attachments) if (!kept.includes(a) && !transferred.has(a.previewUrl)) revoke(a.previewUrl);
+    function release(
+      attachments: readonly PendingAttachment[],
+      kept: readonly PendingAttachment[],
+    ) {
+      for (const a of attachments)
+        if (!kept.includes(a) && !transferred.has(a.previewUrl)) revoke(a.previewUrl);
     }
 
     function put(draft: ComposerDraft) {
       if (draft.deviceConflict && draft.sessionId !== null) {
         // A retained Draft explicitly sent as a new conversation now owns
         // that session. The original session goes back to its own version.
-        for (const [session, branch] of deviceViews) if (resolve(branch) === draft.draftId) deviceViews.delete(session);
+        for (const [session, branch] of deviceViews)
+          if (resolve(branch) === draft.draftId) deviceViews.delete(session);
         // Only a link to this branch: a rotation that moved the other version elsewhere still finds it (#4567).
-        if (successors.get(draft.deviceConflict.otherId) === draft.draftId) successors.delete(draft.deviceConflict.otherId);
+        if (successors.get(draft.deviceConflict.otherId) === draft.draftId)
+          successors.delete(draft.deviceConflict.otherId);
         deviceRedirects.delete(draft.deviceConflict.otherId);
       }
       set((state) => ({
         drafts: { ...state.drafts, [draft.draftId]: draft },
         // The new-chat view never shares a draft with a session: one that
         // gains a session (bound here or on another device) leaves it.
-        ...(draft.sessionId !== null && state.fresh === draft.draftId ? { fresh: mintDraftId() } : {}),
+        ...(draft.sessionId !== null && state.fresh === draft.draftId
+          ? { fresh: mintDraftId() }
+          : {}),
       }));
     }
 
@@ -600,15 +756,35 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
     function settle(draftId: string) {
       const d = get().drafts[draftId];
       // A save still out may yet be acknowledged: then the host has a revision to delete.
-      if (d && !hasContent(d) && !holdsSnapshots(d) && d.host === null && d.conflict === null && !d.deviceConflict && d.savingSince === null && !d.uncertain && !held(draftId)) drop(draftId);
+      if (
+        d &&
+        !hasContent(d) &&
+        !holdsSnapshots(d) &&
+        d.host === null &&
+        d.conflict === null &&
+        !d.deviceConflict &&
+        d.savingSince === null &&
+        !d.uncertain &&
+        !held(draftId)
+      )
+        drop(draftId);
     }
 
     /** The content under a new id (attachments upload again), the old id left to delete. */
     /** `snapshots`: carry the draft's snapshots too (ones the old id's host copy never held). */
     function rotate(d: ComposerDraft, sessionId: string | null, snapshots = false): string {
       // Originals keep their lineage: the new id cannot bind them, so they read as needing to be chosen again.
-      const next: ComposerDraft = { ...blank(mintDraftId(), sessionId, now()), text: d.text, attachments: d.attachments, files: d.files, editedAt: d.editedAt, edit: 1, deviceOnly: d.deviceOnly, deviceConflict: d.deviceConflict,
-        ...(snapshots && d.snapshots?.length ? { snapshots: d.snapshots } : {}) };
+      const next: ComposerDraft = {
+        ...blank(mintDraftId(), sessionId, now()),
+        text: d.text,
+        attachments: d.attachments,
+        files: d.files,
+        editedAt: d.editedAt,
+        edit: 1,
+        deviceOnly: d.deviceOnly,
+        deviceConflict: d.deviceConflict,
+        ...(snapshots && d.snapshots?.length ? { snapshots: d.snapshots } : {}),
+      };
       successors.set(d.draftId, next.draftId);
       origins.set(next.draftId, origins.get(d.draftId) ?? d.draftId);
       set((state) => {
@@ -616,8 +792,16 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         delete drafts[d.draftId];
         const fresh = state.fresh === d.draftId ? next.draftId : state.fresh;
         // Sends from the old id now belong to the new one, so Edit finds it.
-        const sends = Object.fromEntries(Object.entries(state.sends).map(([id, s]) => [id, s.draftId === d.draftId ? { ...s, draftId: next.draftId } : s]));
-        const orphans = d.host && !consumed.has(d.draftId) ? [...state.orphans, { draftId: d.draftId, revision: d.host.revision }] : state.orphans;
+        const sends = Object.fromEntries(
+          Object.entries(state.sends).map(([id, s]) => [
+            id,
+            s.draftId === d.draftId ? { ...s, draftId: next.draftId } : s,
+          ]),
+        );
+        const orphans =
+          d.host && !consumed.has(d.draftId)
+            ? [...state.orphans, { draftId: d.draftId, revision: d.host.revision }]
+            : state.orphans;
         return { drafts, fresh, sends, orphans };
       });
       consumed.delete(d.draftId);
@@ -627,9 +811,16 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
     }
 
     function pruneSends(sends: Record<string, DraftSend>): Record<string, DraftSend> {
-      const settled = Object.values(sends).filter((s) => s.state === "accepted" || s.state === "refused");
+      const settled = Object.values(sends).filter(
+        (s) => s.state === "accepted" || s.state === "refused",
+      );
       if (settled.length <= SETTLED_SENDS_KEPT) return sends;
-      const drop = new Set(settled.sort((a, b) => a.sentAt - b.sentAt).slice(0, settled.length - SETTLED_SENDS_KEPT).map((s) => s.requestId));
+      const drop = new Set(
+        settled
+          .sort((a, b) => a.sentAt - b.sentAt)
+          .slice(0, settled.length - SETTLED_SENDS_KEPT)
+          .map((s) => s.requestId),
+      );
       for (const id of drop) sendTargets.delete(id);
       return Object.fromEntries(Object.entries(sends).filter(([id]) => !drop.has(id)));
     }
@@ -639,32 +830,58 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
      * since. `owned`: no transcript row shows its images any more, so the
      * draft owns their previews again and removing one may revoke it.
      */
-    function giveBack(send: DraftSend, owned: boolean, settleSend: (sends: Record<string, DraftSend>) => Record<string, DraftSend>) {
+    function giveBack(
+      send: DraftSend,
+      owned: boolean,
+      settleSend: (sends: Record<string, DraftSend>) => Record<string, DraftSend>,
+    ) {
       if (owned) for (const a of send.attachments) transferred.delete(a.previewUrl);
       const state = get();
-      const d = state.drafts[sendTarget(send)]
-        ?? (send.sessionId ? state.drafts[state.idFor(send.sessionId)] : undefined)
-        ?? blank(send.draftId, send.sessionId, now());
+      const d =
+        state.drafts[sendTarget(send)] ??
+        (send.sessionId ? state.drafts[state.idFor(send.sessionId)] : undefined) ??
+        blank(send.draftId, send.sessionId, now());
       const text = d.text ? (send.text ? `${send.text}\n${d.text}` : d.text) : send.text;
       // Images the transcript still shows keep their URLs there; the draft
       // gets its own previews of the same bytes, so transcript cleanup
       // cannot break the composer's.
-      const returned = owned ? send.attachments : send.attachments.map((a) => ({ ...a, previewUrl: `data:${a.attachment.mediaType};base64,${a.attachment.data}` }));
-      const attachments = [...returned, ...d.attachments.filter((a) => !send.attachments.includes(a))];
+      const returned = owned
+        ? send.attachments
+        : send.attachments.map((a) => ({
+            ...a,
+            previewUrl: `data:${a.attachment.mediaType};base64,${a.attachment.data}`,
+          }));
+      const attachments = [
+        ...returned,
+        ...d.attachments.filter((a) => !send.attachments.includes(a)),
+      ];
       const sentFiles = send.attachmentFiles ?? [];
-      const files = [...sentFiles, ...draftFiles(d).filter((f) => !sentFiles.some((s) => s.file.fileId === f.file.fileId))];
+      const files = [
+        ...sentFiles,
+        ...draftFiles(d).filter((f) => !sentFiles.some((s) => s.file.fileId === f.file.fileId)),
+      ];
       const back = { ...d, text, attachments, files, edit: d.edit + 1, editedAt: now() };
       // One change: the content is back in the draft in the same state that
       // settles the send, so nothing observing the store ever sees neither.
       set((s) => ({ drafts: { ...s.drafts, [back.draftId]: back }, sends: settleSend(s.sends) }));
     }
     /** Change one draft's snapshot list as its next revision, or locally only. */
-    function withSnapshots(draftId: string, change: (list: ComposerSnapshot[], d: ComposerDraft) => ComposerSnapshot[] | null, local = false, extra: Partial<ComposerDraft> = {}) {
+    function withSnapshots(
+      draftId: string,
+      change: (list: ComposerSnapshot[], d: ComposerDraft) => ComposerSnapshot[] | null,
+      local = false,
+      extra: Partial<ComposerDraft> = {},
+    ) {
       const d = get().drafts[draftId];
       if (!d) return;
       const next = change([...draftSnapshots(d)], d);
       if (!next) return;
-      put({ ...d, snapshots: next, ...extra, ...(local ? {} : { edit: d.edit + 1, editedAt: now() }) });
+      put({
+        ...d,
+        snapshots: next,
+        ...extra,
+        ...(local ? {} : { edit: d.edit + 1, editedAt: now() }),
+      });
     }
     /** The snapshot a send carried, as it stands on its draft. */
     const snapshotOf = (send: DraftSend): { d: ComposerDraft; s: ComposerSnapshot } | null => {
@@ -704,25 +921,44 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         }
         if (best) return best.draftId;
         let id = minted.get(sessionId);
-        if (!id) { id = mintDraftId(); minted.set(sessionId, id); }
+        if (!id) {
+          id = mintDraftId();
+          minted.set(sessionId, id);
+        }
         return id;
       },
 
       resolveId: resolve,
       associateVoice(requested, sessionId, requestId, sourceSessionId) {
         const d = get().drafts[resolve(requested)];
-        if (!d || (d.sessionId !== null && d.sessionId !== sessionId && d.sessionId !== sourceSessionId)) return;
+        if (
+          !d ||
+          (d.sessionId !== null && d.sessionId !== sessionId && d.sessionId !== sourceSessionId)
+        )
+          return;
         put({ ...d, sessionId, ...(d.host ? { bind: { sessionId, requestId } } : {}) });
       },
       resolveTarget,
       originOf: (draftId) => origins.get(draftId) ?? draftId,
-      sendDraftId: requestId => { const send = get().sends[requestId]; return send ? sendTarget(send) : undefined; },
+      sendDraftId: (requestId) => {
+        const send = get().sends[requestId];
+        return send ? sendTarget(send) : undefined;
+      },
 
       release() {
         for (const d of Object.values(get().drafts)) release(d.attachments, []);
         // A held send's rows left the transcript: its snapshot alone owns its previews.
-        for (const s of Object.values(get().sends)) if (s.state === "unconfirmed") for (const a of s.attachments) revoke(a.previewUrl);
-        minted.clear(); transferred.clear(); consumed.clear(); successors.clear(); retired.clear(); origins.clear(); deviceViews.clear(); deviceRedirects.clear(); sendTargets.clear();
+        for (const s of Object.values(get().sends))
+          if (s.state === "unconfirmed") for (const a of s.attachments) revoke(a.previewUrl);
+        minted.clear();
+        transferred.clear();
+        consumed.clear();
+        successors.clear();
+        retired.clear();
+        origins.clear();
+        deviceViews.clear();
+        deviceRedirects.clear();
+        sendTargets.clear();
       },
 
       edit(requested, requestedSession, patch) {
@@ -732,9 +968,19 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         const text = patch.text ?? current.text;
         const attachments = patch.attachments ?? current.attachments;
         const files = patch.files ?? current.files;
-        if (text === current.text && attachments === current.attachments && files === current.files) return;
+        if (text === current.text && attachments === current.attachments && files === current.files)
+          return;
         if (patch.attachments) release(current.attachments, attachments);
-        put({ ...current, text, attachments, files, edit: current.edit + 1, editedAt: now(), deviceOnly: patch.deviceOnly === true, failure: current.failure?.kind === "unsaved" ? current.failure : null });
+        put({
+          ...current,
+          text,
+          attachments,
+          files,
+          edit: current.edit + 1,
+          editedAt: now(),
+          deviceOnly: patch.deviceOnly === true,
+          failure: current.failure?.kind === "unsaved" ? current.failure : null,
+        });
         settle(draftId);
       },
 
@@ -766,33 +1012,62 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
       restoreLocal(kept) {
         for (const k of kept) {
           const state = get();
-          if (state.drafts[k.draftId] || successors.has(k.draftId) || retired.has(k.draftId)) continue;
+          if (state.drafts[k.draftId] || successors.has(k.draftId) || retired.has(k.draftId))
+            continue;
           // An emptied draft comes back only while its deletion is owed to the
           // host, or while a lost first save may have left a copy there (#1214).
-          if (!hasContent(k) && !(k.host && !k.host.clean) && !k.deviceConflict && !(k.uncertain && !k.host)) continue;
+          if (
+            !hasContent(k) &&
+            !(k.host && !k.host.clean) &&
+            !k.deviceConflict &&
+            !(k.uncertain && !k.host)
+          )
+            continue;
           // A session whose draft this page already holds keeps that one.
-          if (k.sessionId !== null && Object.values(state.drafts).some((d) => d.sessionId === k.sessionId && (hasContent(d) || d.host))) continue;
+          if (
+            k.sessionId !== null &&
+            Object.values(state.drafts).some(
+              (d) => d.sessionId === k.sessionId && (hasContent(d) || d.host),
+            )
+          )
+            continue;
           // An id handed to the session before this arrived goes to it, as in
           // `restore`: work begun on it (an image decoding) lands here.
           if (k.sessionId !== null) {
             const handed = minted.get(k.sessionId);
-            if (handed && !state.drafts[handed]) { successors.set(handed, k.draftId); minted.delete(k.sessionId); }
+            if (handed && !state.drafts[handed]) {
+              successors.set(handed, k.draftId);
+              minted.delete(k.sessionId);
+            }
           }
           const edit = 1;
           put({
-            ...blank(k.draftId, k.sessionId, k.editedAt), deviceOnly: k.deviceOnly === true, deviceConflict: k.deviceConflict,
+            ...blank(k.draftId, k.sessionId, k.editedAt),
+            deviceOnly: k.deviceOnly === true,
+            deviceConflict: k.deviceConflict,
             text: k.text,
             attachments: k.attachments,
             files: k.files ?? [],
             edit,
             // Its images upload again before the next save: the ids they had are not kept.
             // Originals are references the host already holds, so a clean copy lists them.
-            host: k.host ? { revision: k.host.revision, edit: k.host.clean ? edit : edit - 1, sessionId: k.host.sessionId, attachmentIds: [], ...(k.files?.length ? { fileIds: k.files.map((f) => f.file.fileId) } : {}), updatedAt: k.host.updatedAt } : null,
+            host: k.host
+              ? {
+                  revision: k.host.revision,
+                  edit: k.host.clean ? edit : edit - 1,
+                  sessionId: k.host.sessionId,
+                  attachmentIds: [],
+                  ...(k.files?.length ? { fileIds: k.files.map((f) => f.file.fileId) } : {}),
+                  updatedAt: k.host.updatedAt,
+                }
+              : null,
             // The draft client's uncertain-save and bind paths pick these up again (#1214).
             uncertain: k.uncertain === true && k.host === null,
             bind: k.bind ?? null,
             // A refusal kept on this device stays one: the same content is not sent again (#4566).
-            ...(k.refused ? { failure: { kind: "refused" as const, edit, reason: k.refused } } : {}),
+            ...(k.refused
+              ? { failure: { kind: "refused" as const, edit, reason: k.refused } }
+              : {}),
           });
         }
       },
@@ -807,13 +1082,28 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         const liveId = state.drafts[sourceId] ? sourceId : followed;
         const live = state.drafts[liveId] ?? blank(sourceId, sessionId, now());
         const viewSession = live.sessionId ?? sessionId;
-        const viewed = viewSession !== null && (state.idFor(viewSession) === liveId || (followed === liveId && !hasContent(state.drafts[state.idFor(viewSession)])));
+        const viewed =
+          viewSession !== null &&
+          (state.idFor(viewSession) === liveId ||
+            (followed === liveId && !hasContent(state.drafts[state.idFor(viewSession)])));
         // A refusal was of the original's save, under its id and chat: the branch's first save is its own.
-        const branch: ComposerDraft = { ...live, draftId: branchId, sessionId: null, host: null, uploads: new Map(), bind: null, conflict: null, savingSince: null, uncertain: false, deviceConflict: { otherId: other?.draftId ?? sourceId, sessionId: viewSession },
-          failure: live.failure?.kind === "refused" ? null : live.failure };
+        const branch: ComposerDraft = {
+          ...live,
+          draftId: branchId,
+          sessionId: null,
+          host: null,
+          uploads: new Map(),
+          bind: null,
+          conflict: null,
+          savingSince: null,
+          uncertain: false,
+          deviceConflict: { otherId: other?.draftId ?? sourceId, sessionId: viewSession },
+          failure: live.failure?.kind === "refused" ? null : live.failure,
+        };
         // Navigation redirects can be removed when the reader opens the
         // original. Pending sends keep a separate editable-target binding.
-        for (const send of Object.values(state.sends)) if (sendTarget(send) === liveId) sendTargets.set(send.requestId, branchId);
+        for (const send of Object.values(state.sends))
+          if (sendTarget(send) === liveId) sendTargets.set(send.requestId, branchId);
         if (followed === liveId) {
           deviceRedirects.set(sourceId, branchId);
           if (liveId !== sourceId) deviceRedirects.set(liveId, branchId);
@@ -821,9 +1111,13 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         origins.set(branchId, origins.get(sourceId) ?? sourceId);
         // An unbound incoming view keeps its staged queue. The restored
         // original has no files staged in this tab and owns a separate queue.
-        if (other?.sessionId === null && (!preserveOther || other.draftId === sourceId || other.draftId === liveId)) origins.set(other.draftId, mintDraftId());
+        if (
+          other?.sessionId === null &&
+          (!preserveOther || other.draftId === sourceId || other.draftId === liveId)
+        )
+          origins.set(other.draftId, mintDraftId());
         if (viewSession !== null && viewed) deviceViews.set(viewSession, branchId);
-        set(s => {
+        set((s) => {
           const drafts = { ...s.drafts, [branchId]: branch };
           delete drafts[sourceId];
           delete drafts[liveId];
@@ -832,9 +1126,18 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
           if (other && (!preserveOther || !drafts[other.draftId])) {
             const edit = 1;
             const { uncertain: _uncertain, bind: _bind, refused: _refused, ...content } = other;
-            drafts[other.draftId] = { ...blank(other.draftId, other.sessionId, other.editedAt), ...content, files: content.files ?? [], edit,
-              host: other.host ? { ...other.host, edit: other.host.clean ? edit : -1, attachmentIds: [] } : null,
-              ...(other.refused ? { failure: { kind: "refused" as const, edit, reason: other.refused } } : {}) };
+            drafts[other.draftId] = {
+              ...blank(other.draftId, other.sessionId, other.editedAt),
+              ...content,
+              files: content.files ?? [],
+              edit,
+              host: other.host
+                ? { ...other.host, edit: other.host.clean ? edit : -1, attachmentIds: [] }
+                : null,
+              ...(other.refused
+                ? { failure: { kind: "refused" as const, edit, reason: other.refused } }
+                : {}),
+            };
           }
           return { drafts, fresh: s.fresh === sourceId || s.fresh === liveId ? branchId : s.fresh };
         });
@@ -845,16 +1148,26 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         const edit = 1;
         // Another tab's pending reconciliation stays that tab's to finish.
         const { uncertain: _uncertain, bind: _bind, refused: _refused, ...content } = kept;
-        const d = { ...blank(kept.draftId, kept.sessionId, kept.editedAt), ...content, files: content.files ?? [], edit, deviceEpoch: (current?.deviceEpoch ?? 0) + 1,
-          host: kept.host ? { ...kept.host, edit: kept.host.clean ? edit : -1, attachmentIds: [] } : null,
+        const d = {
+          ...blank(kept.draftId, kept.sessionId, kept.editedAt),
+          ...content,
+          files: content.files ?? [],
+          edit,
+          deviceEpoch: (current?.deviceEpoch ?? 0) + 1,
+          host: kept.host
+            ? { ...kept.host, edit: kept.host.clean ? edit : -1, attachmentIds: [] }
+            : null,
           // A refusal kept with the record stays one (#4566).
-          ...(kept.refused ? { failure: { kind: "refused" as const, edit, reason: kept.refused } } : {}) };
-        set(s => ({ drafts: { ...s.drafts, [kept.draftId]: d } }));
+          ...(kept.refused
+            ? { failure: { kind: "refused" as const, edit, reason: kept.refused } }
+            : {}),
+        };
+        set((s) => ({ drafts: { ...s.drafts, [kept.draftId]: d } }));
       },
       showDeviceBranch(sessionId, draftId) {
         if (get().drafts[draftId]?.sessionId !== null) return;
         deviceViews.set(sessionId, draftId);
-        set(s => ({ drafts: { ...s.drafts } }));
+        set((s) => ({ drafts: { ...s.drafts } }));
       },
       openDeviceVersion(draftId, kept) {
         // Opening the original bypasses its continuation. One that was not
@@ -863,26 +1176,47 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         // A record with no text, images or outgoing messages (a device
         // tombstone, files and all) is not a version to open over the link.
         const here = get().drafts[draftId];
-        const present = !!here && (here.text.length > 0 || here.attachments.length > 0 || holdsSnapshots(here));
+        const present =
+          !!here && (here.text.length > 0 || here.attachments.length > 0 || holdsSnapshots(here));
         // The device's record of an id a rotation moved, with no text or images, is its tombstone: not adopted
         // (it would be saved, refused as deleted and rotated again over the link).
-        const tombstone = !!kept && !present && successors.has(draftId) && kept.text.length === 0 && kept.attachments.length === 0;
+        const tombstone =
+          !!kept &&
+          !present &&
+          successors.has(draftId) &&
+          kept.text.length === 0 &&
+          kept.attachments.length === 0;
         if (kept && !tombstone) get().adoptDeviceRecord(kept);
         if (present) successors.delete(draftId);
-        for (const [source, target] of deviceRedirects) if (source === draftId || target === draftId) deviceRedirects.delete(source);
-        for (const [session, branch] of deviceViews) if (branch === draftId || get().drafts[resolve(branch)]?.deviceConflict?.otherId === draftId) deviceViews.delete(session);
+        for (const [source, target] of deviceRedirects)
+          if (source === draftId || target === draftId) deviceRedirects.delete(source);
+        for (const [session, branch] of deviceViews)
+          if (
+            branch === draftId ||
+            get().drafts[resolve(branch)]?.deviceConflict?.otherId === draftId
+          )
+            deviceViews.delete(session);
         const d = get().drafts[draftId];
-        set(s => ({ drafts: { ...s.drafts }, ...(d?.sessionId === null ? { fresh: draftId } : {}) }));
+        set((s) => ({
+          drafts: { ...s.drafts },
+          ...(d?.sessionId === null ? { fresh: draftId } : {}),
+        }));
       },
 
       versionHome(draftId) {
         // A rotation's link outlives only an original that was not here to
         // open: whatever record sits under the old id then (a device
         // tombstone, files and all) is not where the content went.
-        const holds = (id: string) => { const d = get().drafts[id]; return !!d && (hasContent(d) || holdsSnapshots(d)); };
+        const holds = (id: string) => {
+          const d = get().drafts[id];
+          return !!d && (hasContent(d) || holdsSnapshots(d));
+        };
         let id = draftId;
         const visited = new Set<string>();
-        while (successors.has(id) && !visited.has(id)) { visited.add(id); id = successors.get(id)!; }
+        while (successors.has(id) && !visited.has(id)) {
+          visited.add(id);
+          id = successors.get(id)!;
+        }
         if (id !== draftId && holds(id)) return id;
         return holds(draftId) ? draftId : undefined;
       },
@@ -897,13 +1231,38 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         if (holdsSnapshots(d)) {
           if (!hasContent(d)) return undefined;
           // The copy gets its own previews of the same bytes: releasing either side cannot break the other's.
-          const attachments = d.attachments.map((a) => ({ ...a, previewUrl: `data:${a.attachment.mediaType};base64,${a.attachment.data}` }));
-          const copy: ComposerDraft = { ...blank(mintDraftId(), null, now()), text: d.text, attachments, files: d.files, editedAt: d.editedAt, edit: 1, deviceOnly: d.deviceOnly };
+          const attachments = d.attachments.map((a) => ({
+            ...a,
+            previewUrl: `data:${a.attachment.mediaType};base64,${a.attachment.data}`,
+          }));
+          const copy: ComposerDraft = {
+            ...blank(mintDraftId(), null, now()),
+            text: d.text,
+            attachments,
+            files: d.files,
+            editedAt: d.editedAt,
+            edit: 1,
+            deviceOnly: d.deviceOnly,
+          };
           // Branches naming this version, directly or through a rotation that moved it here.
-          const naming = Object.entries(get().drafts).filter(([, x]) => x.deviceConflict && (x.deviceConflict.otherId === d.draftId || get().versionHome(x.deviceConflict.otherId) === d.draftId)).map(([id]) => id);
+          const naming = Object.entries(get().drafts)
+            .filter(
+              ([, x]) =>
+                x.deviceConflict &&
+                (x.deviceConflict.otherId === d.draftId ||
+                  get().versionHome(x.deviceConflict.otherId) === d.draftId),
+            )
+            .map(([id]) => id);
           set((st) => {
             const drafts = { ...st.drafts, [copy.draftId]: copy };
-            for (const id of naming) { const x = drafts[id]; if (x?.deviceConflict) drafts[id] = { ...x, deviceConflict: { ...x.deviceConflict, otherId: copy.draftId } }; }
+            for (const id of naming) {
+              const x = drafts[id];
+              if (x?.deviceConflict)
+                drafts[id] = {
+                  ...x,
+                  deviceConflict: { ...x.deviceConflict, otherId: copy.draftId },
+                };
+            }
             return { drafts };
           });
           return copy.draftId;
@@ -920,17 +1279,36 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         const d = state.drafts[input.draftId];
         // A saved revision is named only when the host holds exactly what is
         // sent: then accepting the message consumes it there, atomically.
-        const draftRef = state.supported && d && isClean(d) && d.conflict === null && d.host
-          ? { draftId: d.draftId, revision: d.host.revision } : null;
+        const draftRef =
+          state.supported && d && isClean(d) && d.conflict === null && d.host
+            ? { draftId: d.draftId, revision: d.host.revision }
+            : null;
         for (const a of input.attachments) transferred.add(a.previewUrl);
-        const send: DraftSend = { ...input, origin: input.requestId, draftRef, state: "pending", sentAt: now(), ...(draftRef ? { message: { ...input.message, draftRef } } : {}) };
+        const send: DraftSend = {
+          ...input,
+          origin: input.requestId,
+          draftRef,
+          state: "pending",
+          sentAt: now(),
+          ...(draftRef ? { message: { ...input.message, draftRef } } : {}),
+        };
         set((s) => ({ sends: pruneSends({ ...s.sends, [input.requestId]: send }) }));
         if (d) {
           const remaining = d.attachments.filter((a) => !input.attachments.includes(a));
           const sentFiles = input.attachmentFiles ?? [];
-          const files = draftFiles(d).filter((f) => !sentFiles.some((s) => s.file.fileId === f.file.fileId));
+          const files = draftFiles(d).filter(
+            (f) => !sentFiles.some((s) => s.file.fileId === f.file.fileId),
+          );
           const text = d.text === consumedText ? "" : d.text;
-          put({ ...d, text, attachments: remaining, files, edit: d.edit + 1, editedAt: now(), deviceOnly: false });
+          put({
+            ...d,
+            text,
+            attachments: remaining,
+            files,
+            edit: d.edit + 1,
+            editedAt: now(),
+            deviceOnly: false,
+          });
         }
         return draftRef;
       },
@@ -942,8 +1320,19 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         if (send.snapshotId) {
           // The frame never left: the snapshot is known unsent, and stays its own message.
           set((st) => ({ sends: without(requestId)(st.sends) }));
-          if (owned) withSnapshots(owned.d.draftId, (list) => list.map((x) => x.snapshotId === send.snapshotId
-            ? { ...x, state: "returned", dispatch: undefined, why: { kind: "failed", reason: "The connection closed before it was sent." } } : x));
+          if (owned)
+            withSnapshots(owned.d.draftId, (list) =>
+              list.map((x) =>
+                x.snapshotId === send.snapshotId
+                  ? {
+                      ...x,
+                      state: "returned",
+                      dispatch: undefined,
+                      why: { kind: "failed", reason: "The connection closed before it was sent." },
+                    }
+                  : x,
+              ),
+            );
           return;
         }
         giveBack(send, true, without(requestId));
@@ -953,46 +1342,96 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         const send = get().sends[requestId];
         if (!send || send.state === "accepted" || send.state === "refused") return;
         const acceptedSessionId = sessionId ?? send.sessionId ?? undefined;
-        set((s) => ({ sends: { ...s.sends, [requestId]: { ...send, state: "accepted", ...(acceptedSessionId ? { acceptedSessionId } : {}) } } }));
+        set((s) => ({
+          sends: {
+            ...s.sends,
+            [requestId]: {
+              ...send,
+              state: "accepted",
+              ...(acceptedSessionId ? { acceptedSessionId } : {}),
+            },
+          },
+        }));
         let d = get().drafts[sendTarget(send)];
         if (!d) return;
         // An unbound draft's first message named a session: the draft is
         // that session's now, whatever view the reader has moved on to.
-        const session = d.deviceConflict && send.sessionId !== null ? d.sessionId : d.sessionId ?? acceptedSessionId ?? null;
+        const session =
+          d.deviceConflict && send.sessionId !== null
+            ? d.sessionId
+            : (d.sessionId ?? acceptedSessionId ?? null);
         if (send.snapshotId || draftSnapshots(d).some((x) => x.requestId === requestId)) {
           // The host released this snapshot with the acceptance, in place: it
           // leaves both lists now, so no later save names it again (#3733).
-          const release = <T extends { requestId: string }>(list: T[] | undefined) => list?.filter((x) => x.requestId !== requestId);
-          const host = d.host ? { ...d.host, ...(d.host.snapshots ? { snapshots: release(d.host.snapshots)! } : {}) } : null;
-          const consumedHere = send.draftRef !== null && send.draftRef.draftId === d.draftId && d.host?.revision === send.draftRef.revision;
+          const release = <T extends { requestId: string }>(list: T[] | undefined) =>
+            list?.filter((x) => x.requestId !== requestId);
+          const host = d.host
+            ? { ...d.host, ...(d.host.snapshots ? { snapshots: release(d.host.snapshots)! } : {}) }
+            : null;
+          const consumedHere =
+            send.draftRef !== null &&
+            send.draftRef.draftId === d.draftId &&
+            d.host?.revision === send.draftRef.revision;
           d = { ...d, snapshots: release(d.snapshots) ?? [], host };
           if (consumedHere && host && (host.snapshots?.length ?? 0) > 0) {
             // Other snapshots remain: the host keeps the row at the next
             // revision with an empty composer, never a tombstone. What is
             // typed here since is saved over that revision.
             put({
-              ...d, sessionId: session, uploads: new Map(),
-              host: { ...host, revision: host.revision + 1, edit: -1, attachmentIds: [], ...(host.fileIds ? { fileIds: [] } : {}) },
-              ...(d.sessionId === null && session !== null ? { bind: { sessionId: session, requestId } } : {}),
+              ...d,
+              sessionId: session,
+              uploads: new Map(),
+              host: {
+                ...host,
+                revision: host.revision + 1,
+                edit: -1,
+                attachmentIds: [],
+                ...(host.fileIds ? { fileIds: [] } : {}),
+              },
+              ...(d.sessionId === null && session !== null
+                ? { bind: { sessionId: session, requestId } }
+                : {}),
             });
-            set((st) => (st.outgoingFull?.draftId === d!.draftId || (session !== null && st.outgoingFull?.sessionId === session) ? { outgoingFull: null } : {}));
+            set((st) =>
+              st.outgoingFull?.draftId === d!.draftId ||
+              (session !== null && st.outgoingFull?.sessionId === session)
+                ? { outgoingFull: null }
+                : {},
+            );
             return;
           }
           put(d);
-          set((st) => (st.outgoingFull?.draftId === d!.draftId || (session !== null && st.outgoingFull?.sessionId === session) ? { outgoingFull: null } : {}));
+          set((st) =>
+            st.outgoingFull?.draftId === d!.draftId ||
+            (session !== null && st.outgoingFull?.sessionId === session)
+              ? { outgoingFull: null }
+              : {},
+          );
         }
-        const wasConsumed = send.draftRef !== null && send.draftRef.draftId === d.draftId && d.host?.revision === send.draftRef.revision;
+        const wasConsumed =
+          send.draftRef !== null &&
+          send.draftRef.draftId === d.draftId &&
+          d.host?.revision === send.draftRef.revision;
         if (wasConsumed && d.savingSince !== null) {
           // A save is out: the host may have stored a newer revision before
           // it accepted the message, and kept it. Its answer decides; a new
           // chat's draft keeps the proof to bind it if the host kept it.
           consumed.add(d.draftId);
-          put({ ...d, sessionId: session, ...(d.sessionId === null && session !== null ? { bind: { sessionId: session, requestId } } : {}) });
+          put({
+            ...d,
+            sessionId: session,
+            ...(d.sessionId === null && session !== null
+              ? { bind: { sessionId: session, requestId } }
+              : {}),
+          });
           return;
         }
         if (wasConsumed) {
           consumed.add(d.draftId);
-          if (!hasContent(d) && !held(d.draftId) && !d.deviceConflict) { drop(d.draftId, session); return; }
+          if (!hasContent(d) && !held(d.draftId) && !d.deviceConflict) {
+            drop(d.draftId, session);
+            return;
+          }
           // Edits made after submitting become the next revision, under a
           // new id: the host's row for this one is a tombstone now.
           put({ ...d, sessionId: session });
@@ -1000,9 +1439,15 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
           return;
         }
         if (d.host && d.host.sessionId !== session && session !== null) {
-          if (!hasContent(d)) { put({ ...d, sessionId: session }); return; }
+          if (!hasContent(d)) {
+            put({ ...d, sessionId: session });
+            return;
+          }
           // Only a message that named this draft is the host's proof to bind it.
-          if (send.draftRef) { put({ ...d, sessionId: session, bind: { sessionId: session, requestId } }); return; }
+          if (send.draftRef) {
+            put({ ...d, sessionId: session, bind: { sessionId: session, requestId } });
+            return;
+          }
           put({ ...d, sessionId: session });
           rotate(get().drafts[d.draftId]!, session);
           return;
@@ -1011,7 +1456,6 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         settle(d.draftId);
       },
 
-
       refused(requestId, reason) {
         const send = get().sends[requestId];
         if (!send || send.state === "accepted" || send.state === "refused") return;
@@ -1019,19 +1463,38 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
           // Known not accepted: the snapshot returns, kept as its own message.
           const owned = snapshotOf(send);
           set((st) => ({ sends: { ...st.sends, [requestId]: { ...send, state: "refused" } } }));
-          if (owned) withSnapshots(owned.d.draftId, (list) => list.map((x) => x.snapshotId === send.snapshotId
-            ? { ...x, state: "returned", dispatch: undefined, why: { kind: "refused", reason: reason ?? "The brain refused this message." } } : x));
+          if (owned)
+            withSnapshots(owned.d.draftId, (list) =>
+              list.map((x) =>
+                x.snapshotId === send.snapshotId
+                  ? {
+                      ...x,
+                      state: "returned",
+                      dispatch: undefined,
+                      why: { kind: "refused", reason: reason ?? "The brain refused this message." },
+                    }
+                  : x,
+              ),
+            );
           return;
         }
         // The refused message stays in the transcript, its images with it.
-        giveBack(send, false, (sends) => ({ ...sends, [requestId]: { ...send, state: "refused" } }));
+        giveBack(send, false, (sends) => ({
+          ...sends,
+          [requestId]: { ...send, state: "refused" },
+        }));
       },
 
       unconfirmed(reason) {
         const pending = Object.values(get().sends).filter((s) => s.state === "pending");
         if (pending.length === 0) return [];
         set((s) => ({
-          sends: { ...s.sends, ...Object.fromEntries(pending.map((p) => [p.requestId, { ...p, state: "unconfirmed" as const, reason }])) },
+          sends: {
+            ...s.sends,
+            ...Object.fromEntries(
+              pending.map((p) => [p.requestId, { ...p, state: "unconfirmed" as const, reason }]),
+            ),
+          },
         }));
         return pending.map((p) => p.requestId);
       },
@@ -1042,7 +1505,8 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         // A new chat's first message goes back to its own draft, which the new-chat view then shows.
         const target = sendTarget(send);
         if (send.sessionId === null) set({ fresh: target });
-        else if (get().drafts[target]?.deviceConflict && get().drafts[target]?.sessionId === null) deviceViews.set(send.sessionId, target);
+        else if (get().drafts[target]?.deviceConflict && get().drafts[target]?.sessionId === null)
+          deviceViews.set(send.sessionId, target);
         giveBack(send, true, without(requestId));
       },
 
@@ -1052,7 +1516,12 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         if (!send || send.state !== "unconfirmed") return null;
         const d = state.drafts[sendTarget(send)];
         // The revision is named again only while the host still holds it.
-        const draftRef = send.draftRef && send.draftRef.draftId === d?.draftId && d.host?.revision === send.draftRef.revision ? send.draftRef : null;
+        const draftRef =
+          send.draftRef &&
+          send.draftRef.draftId === d?.draftId &&
+          d.host?.revision === send.draftRef.revision
+            ? send.draftRef
+            : null;
         const { draftRef: _old, ...message } = send.message;
         const next: DraftSend = {
           ...send,
@@ -1084,7 +1553,12 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
       },
 
       setSupport(supported, limits, fileLimits = null, snapshotsOn = false) {
-        set({ supported, limits: limits ? { ...limits } : { ...SESSION_DRAFT_LIMITS }, fileLimits: supported && fileLimits ? { ...fileLimits } : null, snapshotsOn: supported && fileLimits !== null && snapshotsOn });
+        set({
+          supported,
+          limits: limits ? { ...limits } : { ...SESSION_DRAFT_LIMITS },
+          fileLimits: supported && fileLimits ? { ...fileLimits } : null,
+          snapshotsOn: supported && fileLimits !== null && snapshotsOn,
+        });
       },
 
       saving(draftId, since) {
@@ -1099,18 +1573,32 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         // Uploads the saved revision does not list were removed with it.
         const listed = new Set(copy.attachmentIds);
         const kept = new Map([...uploads].filter(([, id]) => listed.has(id)));
-        for (const [a, id] of d.uploads) if (!kept.has(a) && d.attachments.includes(a) && !listed.has(id)) kept.set(a, id);
+        for (const [a, id] of d.uploads)
+          if (!kept.has(a) && d.attachments.includes(a) && !listed.has(id)) kept.set(a, id);
         // A revision acknowledged after this page's send was accepted is the
         // host's newer one: that send did not consume it.
         if (copy.revision > (d.host?.revision ?? 0)) consumed.delete(draftId);
         // Snapshots replaced by Send again leave once the host no longer lists them.
         const listed2 = new Set((copy.snapshots ?? []).map((x) => x.snapshotId));
         const snapshots = d.snapshots?.filter((x) => !x.retiring || listed2.has(x.snapshotId));
-        put({ ...d, ...(snapshots ? { snapshots } : {}), host: copy, uploads: kept, failure: null, savingSince: null, uncertain: false });
+        put({
+          ...d,
+          ...(snapshots ? { snapshots } : {}),
+          host: copy,
+          uploads: kept,
+          failure: null,
+          savingSince: null,
+          uncertain: false,
+        });
         // This tab freed a slot of the chat: the queue-full notice goes.
         if ((copy.snapshots?.length ?? 0) < (d.host?.snapshots?.length ?? 0)) {
           const full = get().outgoingFull;
-          if (full && (full.draftId === draftId || (full.sessionId !== null && full.sessionId === d.sessionId))) set({ outgoingFull: null });
+          if (
+            full &&
+            (full.draftId === draftId ||
+              (full.sessionId !== null && full.sessionId === d.sessionId))
+          )
+            set({ outgoingFull: null });
         }
         // Acknowledged unbound after this page's send bound the draft to a
         // session: no message named this revision, so nothing can bind it.
@@ -1124,7 +1612,13 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
 
       saveFailed(draftId, failure, uncertain) {
         const d = get().drafts[draftId];
-        if (d) put({ ...d, failure, savingSince: null, ...(uncertain && d.host === null ? { uncertain: true } : {}) });
+        if (d)
+          put({
+            ...d,
+            failure,
+            savingSince: null,
+            ...(uncertain && d.host === null ? { uncertain: true } : {}),
+          });
       },
 
       uploaded(draftId, attachment, attachmentId) {
@@ -1161,31 +1655,64 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
             // Deleted here, or taken back by Edit. One the host already returned stays deleted: a save
             // may leave it out. A held or dispatched one the host keeps until it is returned, so it comes
             // back returned, to be deleted again once the host has that. Never held again (#4566).
-            if (h.state !== "returned") snapshots.push({ snapshotId: h.snapshotId, requestId: h.requestId, text: h.text, files: h.fileIds.map((fileId) => ({ fileId })), state: "returned", createdAt: h.createdAt, why: { kind: "cancelled" } });
+            if (h.state !== "returned")
+              snapshots.push({
+                snapshotId: h.snapshotId,
+                requestId: h.requestId,
+                text: h.text,
+                files: h.fileIds.map((fileId) => ({ fileId })),
+                state: "returned",
+                createdAt: h.createdAt,
+                why: { kind: "cancelled" },
+              });
             continue;
           }
           // A re-read of the refused edit: what changed here since (a cancel, say) is that edit, and stays.
           // A message neither this tab nor its last host copy knew (one a reload did not keep here) joins, paused.
           // Unless the host has moved it further (another device sent or returned it): that is never undone.
-          if (options.sameEdit && local && SNAPSHOT_STAGE[h.state] <= SNAPSHOT_STAGE[local.state]) snapshots.push(local.createdAt == null && h.createdAt != null ? { ...local, createdAt: h.createdAt } : local);
+          if (options.sameEdit && local && SNAPSHOT_STAGE[h.state] <= SNAPSHOT_STAGE[local.state])
+            snapshots.push(
+              local.createdAt == null && h.createdAt != null
+                ? { ...local, createdAt: h.createdAt }
+                : local,
+            );
           else snapshots.push(...mergeSnapshots(local ? [local] : undefined, [h]));
         }
         const onHost = new Set(host.map((h) => h.snapshotId));
         // After them, a Send made here that the host never saw. One the host had and no longer lists was
         // deleted or released there: it is not saved again as new.
-        const after = draftSnapshots(d).filter((x) => !onHost.has(x.snapshotId) && !acknowledged.has(x.snapshotId));
+        const after = draftSnapshots(d).filter(
+          (x) => !onHost.has(x.snapshotId) && !acknowledged.has(x.snapshotId),
+        );
         if (options.sameEdit) {
           // Still the refused edit: a new one would lift its bound, and the same list would go again and again.
-          put({ ...d, host: hostCopy(draft, -1), snapshots: [...snapshots, ...after], uncertain: false });
+          put({
+            ...d,
+            host: hostCopy(draft, -1),
+            snapshots: [...snapshots, ...after],
+            uncertain: false,
+          });
           return;
         }
-        put({ ...d, host: hostCopy(draft, -1), snapshots: [...snapshots, ...after], uncertain: false, edit: d.edit + 1, editedAt: now() });
+        put({
+          ...d,
+          host: hostCopy(draft, -1),
+          snapshots: [...snapshots, ...after],
+          uncertain: false,
+          edit: d.edit + 1,
+          editedAt: now(),
+        });
       },
 
       filesGone(draftId, fileIds) {
         const d = get().drafts[draftId];
         if (!d || !draftFiles(d).some((f) => fileIds.includes(f.file.fileId))) return;
-        put({ ...d, files: draftFiles(d).map((f) => (fileIds.includes(f.file.fileId) ? { ...f, lineage: GONE_LINEAGE } : f)) });
+        put({
+          ...d,
+          files: draftFiles(d).map((f) =>
+            fileIds.includes(f.file.fileId) ? { ...f, lineage: GONE_LINEAGE } : f,
+          ),
+        });
       },
 
       removed(draftId) {
@@ -1194,19 +1721,34 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         // A Send made while the delete was out holds a snapshot the host never saw (#4567): it goes with the
         // content. One with originals cannot: they were minted for the deleted id, so it comes back to the
         // composer unsent, its files to be chosen again.
-        const unsent = draftSnapshots(d).filter((x) => x.files.length > 0 || (x.uploads?.length ?? 0) > 0);
+        const unsent = draftSnapshots(d).filter(
+          (x) => x.files.length > 0 || (x.uploads?.length ?? 0) > 0,
+        );
         if (unsent.length > 0) {
           let text = d.text;
-          for (const r of [...unsent].reverse()) text = text ? (r.text ? `${r.text}\n${text}` : text) : r.text;
-          const back = unsent.flatMap((r) => r.files.flatMap((f) => f.file ? [{ file: f.file, lineage: draftId }] : []));
-          put({ ...d, text, files: [...back, ...draftFiles(d).filter((f) => !back.some((b) => b.file.fileId === f.file.fileId))],
-            snapshots: draftSnapshots(d).filter((x) => !unsent.includes(x)), edit: d.edit + 1, editedAt: now() });
+          for (const r of [...unsent].reverse())
+            text = text ? (r.text ? `${r.text}\n${text}` : text) : r.text;
+          const back = unsent.flatMap((r) =>
+            r.files.flatMap((f) => (f.file ? [{ file: f.file, lineage: draftId }] : [])),
+          );
+          put({
+            ...d,
+            text,
+            files: [
+              ...back,
+              ...draftFiles(d).filter((f) => !back.some((b) => b.file.fileId === f.file.fileId)),
+            ],
+            snapshots: draftSnapshots(d).filter((x) => !unsent.includes(x)),
+            edit: d.edit + 1,
+            editedAt: now(),
+          });
           return get().removed(draftId);
         }
         const carried = draftSnapshots(d).length > 0;
         if (!hasContent(d) && !carried) {
           if (held(draftId)) put({ ...d, host: null, uploads: new Map(), savingSince: null });
-          else if (d.deviceConflict) rotate({ ...d, host: null, uploads: new Map(), savingSince: null }, d.sessionId);
+          else if (d.deviceConflict)
+            rotate({ ...d, host: null, uploads: new Map(), savingSince: null }, d.sessionId);
           else drop(draftId);
           return;
         }
@@ -1221,14 +1763,19 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         if (!d) return;
         if (!hasContent(d)) {
           if (held(draftId)) put({ ...d, host: null, uploads: new Map() });
-          else if (d.deviceConflict) rotate({ ...d, host: null, uploads: new Map(), savingSince: null }, d.sessionId);
+          else if (d.deviceConflict)
+            rotate({ ...d, host: null, uploads: new Map(), savingSince: null }, d.sessionId);
           else drop(draftId);
           return;
         }
         if (d.host && isClean(d) && !held(draftId)) {
           // Deleted or sent on another device, with nothing new here.
           release(d.attachments, []);
-          if (d.deviceConflict) rotate({ ...d, text: "", attachments: [], files: [], host: null, uploads: new Map() }, d.sessionId);
+          if (d.deviceConflict)
+            rotate(
+              { ...d, text: "", attachments: [], files: [], host: null, uploads: new Map() },
+              d.sessionId,
+            );
           else drop(draftId);
           return;
         }
@@ -1246,14 +1793,22 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
           // A second draft for a session that already keeps one here is a
           // conflict on that one, never a silent switch under the reader.
           if (draft.sessionId !== null) {
-            const mine = Object.values(state.drafts).find((d) => d.sessionId === draft.sessionId && (hasContent(d) || d.host));
-            if (mine) { get().conflictWith(mine.draftId, draft, false); return; }
+            const mine = Object.values(state.drafts).find(
+              (d) => d.sessionId === draft.sessionId && (hasContent(d) || d.host),
+            );
+            if (mine) {
+              get().conflictWith(mine.draftId, draft, false);
+              return;
+            }
           }
           // An id handed to the session before its draft arrived goes to this
           // one: work begun on it (an image decoding) lands here.
           if (draft.sessionId !== null) {
             const handed = minted.get(draft.sessionId);
-            if (handed && !state.drafts[handed]) { successors.set(handed, draft.draftId); minted.delete(draft.sessionId); }
+            if (handed && !state.drafts[handed]) {
+              successors.set(handed, draft.draftId);
+              minted.delete(draft.sessionId);
+            }
           }
           put(fromHost(draft));
           return;
@@ -1267,12 +1822,28 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         // The host holds exactly what is here (a save whose answer was lost):
         // that is an acknowledgement, not another device's version.
         const hostFiles = draft.files ?? [];
-        if (local.text === draft.text && local.attachments.length === draft.attachments.length
-          && local.attachments.every((a, i) => a.attachment.data === draft.attachments[i]!.bytes)
-          && draftFiles(local).length === hostFiles.length && draftFiles(local).every((f, i) => f.lineage === draft.draftId && f.file.fileId === hostFiles[i]!.fileId)
-          && JSON.stringify(snapshotSaveList(local).writes) === JSON.stringify((draft.snapshots ?? []).map(({ createdAt: _at, ...w }) => w))) {
+        if (
+          local.text === draft.text &&
+          local.attachments.length === draft.attachments.length &&
+          local.attachments.every((a, i) => a.attachment.data === draft.attachments[i]!.bytes) &&
+          draftFiles(local).length === hostFiles.length &&
+          draftFiles(local).every(
+            (f, i) => f.lineage === draft.draftId && f.file.fileId === hostFiles[i]!.fileId,
+          ) &&
+          JSON.stringify(snapshotSaveList(local).writes) ===
+            JSON.stringify((draft.snapshots ?? []).map(({ createdAt: _at, ...w }) => w))
+        ) {
           // Bound on another device meanwhile: it is that session's draft here too.
-          put({ ...local, sessionId: local.sessionId ?? draft.sessionId, host: hostCopy(draft, local.edit), uploads: new Map(local.attachments.map((a, i) => [a, draft.attachments[i]!.attachmentId])), failure: null, uncertain: false });
+          put({
+            ...local,
+            sessionId: local.sessionId ?? draft.sessionId,
+            host: hostCopy(draft, local.edit),
+            uploads: new Map(
+              local.attachments.map((a, i) => [a, draft.attachments[i]!.attachmentId]),
+            ),
+            failure: null,
+            uncertain: false,
+          });
           return;
         }
         // A host refresh never overwrites dirty visible content (D52 §5).
@@ -1281,7 +1852,13 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
           return;
         }
         release(local.attachments, []);
-        put({ ...fromHost(draft), snapshots: mergeSnapshots(local.snapshots, draft.snapshots), deviceConflict: local.deviceConflict, edit: local.edit + 1, host: hostCopy(draft, local.edit + 1) });
+        put({
+          ...fromHost(draft),
+          snapshots: mergeSnapshots(local.snapshots, draft.snapshots),
+          deviceConflict: local.deviceConflict,
+          edit: local.edit + 1,
+          host: hostCopy(draft, local.edit + 1),
+        });
       },
 
       conflictWith(draftId, other, sameId) {
@@ -1294,11 +1871,18 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         if (!d?.conflict) return;
         const { other, sameId } = d.conflict;
         const otherHost = hostCopy(other, -1);
-        const orphan = (draftId: string, revision: number) => set((s) => ({ orphans: [...s.orphans, { draftId, revision }] }));
+        const orphan = (draftId: string, revision: number) =>
+          set((s) => ({ orphans: [...s.orphans, { draftId, revision }] }));
         if (choice === "other") {
           release(d.attachments, []);
           if (sameId) {
-            put({ ...fromHost(other), snapshots: mergeSnapshots(d.snapshots, other.snapshots), deviceConflict: d.deviceConflict, edit: d.edit + 1, host: hostCopy(other, d.edit + 1) });
+            put({
+              ...fromHost(other),
+              snapshots: mergeSnapshots(d.snapshots, other.snapshots),
+              deviceConflict: d.deviceConflict,
+              edit: d.edit + 1,
+              host: hostCopy(other, d.edit + 1),
+            });
             return;
           }
           // The other device's draft is this session's draft now; this one goes.
@@ -1310,7 +1894,14 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         if (choice === "both") {
           // The other version becomes an unbound Draft entry of its own.
           // Its originals stay the other draft's lineage: the copy shows them as needing to be chosen again.
-          const copy: ComposerDraft = { ...blank(mintDraftId(), null, now()), text: other.text, attachments: other.attachments.map(attachmentFromDraft), files: (other.files ?? []).map((file) => ({ file, lineage: other.draftId })), editedAt: other.updatedAt, edit: 1 };
+          const copy: ComposerDraft = {
+            ...blank(mintDraftId(), null, now()),
+            text: other.text,
+            attachments: other.attachments.map(attachmentFromDraft),
+            files: (other.files ?? []).map((file) => ({ file, lineage: other.draftId })),
+            editedAt: other.updatedAt,
+            edit: 1,
+          };
           put(copy);
           if (!sameId) orphan(other.draftId, other.revision);
         } else if (!sameId) {
@@ -1322,10 +1913,21 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         // device's save may have dropped them.
         // The other version's snapshots are never dropped by keeping this
         // one: the host refuses to lose a held or dispatched one.
-        const theirs = mergeSnapshots(undefined, other.snapshots).filter((x) => !draftSnapshots(current).some((m) => m.snapshotId === x.snapshotId));
-        put(sameId
-          ? { ...current, conflict: null, host: otherHost, uploads: new Map(), failure: null, ...(theirs.length ? { snapshots: [...draftSnapshots(current), ...theirs] } : {}) }
-          : { ...current, conflict: null, failure: null });
+        const theirs = mergeSnapshots(undefined, other.snapshots).filter(
+          (x) => !draftSnapshots(current).some((m) => m.snapshotId === x.snapshotId),
+        );
+        put(
+          sameId
+            ? {
+                ...current,
+                conflict: null,
+                host: otherHost,
+                uploads: new Map(),
+                failure: null,
+                ...(theirs.length ? { snapshots: [...draftSnapshots(current), ...theirs] } : {}),
+              }
+            : { ...current, conflict: null, failure: null },
+        );
       },
 
       bound(draftId, revision) {
@@ -1345,15 +1947,25 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         const d = get().drafts[draftId] ?? blank(draftId, sessionId, now());
         const moved = new Set(snapshot.files.map((f) => f.fileId));
         put({
-          ...d, snapshots: [...draftSnapshots(d), snapshot],
+          ...d,
+          snapshots: [...draftSnapshots(d), snapshot],
           text: d.text === consumedText ? "" : d.text,
           files: draftFiles(d).filter((f) => !moved.has(f.file.fileId)),
-          edit: d.edit + 1, editedAt: now(), deviceOnly: false,
+          edit: d.edit + 1,
+          editedAt: now(),
+          deviceOnly: false,
         });
       },
 
       patchSnapshot(draftId, snapshotId, patch, local = false) {
-        withSnapshots(draftId, (list) => list.some((x) => x.snapshotId === snapshotId) ? list.map((x) => (x.snapshotId === snapshotId ? { ...x, ...patch } : x)) : null, local);
+        withSnapshots(
+          draftId,
+          (list) =>
+            list.some((x) => x.snapshotId === snapshotId)
+              ? list.map((x) => (x.snapshotId === snapshotId ? { ...x, ...patch } : x))
+              : null,
+          local,
+        );
       },
 
       snapshotsRefused(draftId, snapshotIds, limit) {
@@ -1364,29 +1976,48 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         // Nothing was stored and nothing sent: the text and files go back to
         // the composer, ahead of anything typed since.
         let text = d.text;
-        for (const r of [...refused].reverse()) text = text ? (r.text ? `${r.text}\n${text}` : text) : r.text;
-        const back = refused.flatMap((r) => r.files.flatMap((f) => f.file ? [{ file: f.file, lineage: draftId }] : []));
-        const files = [...back, ...draftFiles(d).filter((f) => !back.some((b) => b.file.fileId === f.file.fileId))];
-        put({ ...d, text, files, snapshots: draftSnapshots(d).filter((x) => !snapshotIds.includes(x.snapshotId)), edit: d.edit + 1, editedAt: now() });
+        for (const r of [...refused].reverse())
+          text = text ? (r.text ? `${r.text}\n${text}` : text) : r.text;
+        const back = refused.flatMap((r) =>
+          r.files.flatMap((f) => (f.file ? [{ file: f.file, lineage: draftId }] : [])),
+        );
+        const files = [
+          ...back,
+          ...draftFiles(d).filter((f) => !back.some((b) => b.file.fileId === f.file.fileId)),
+        ];
+        put({
+          ...d,
+          text,
+          files,
+          snapshots: draftSnapshots(d).filter((x) => !snapshotIds.includes(x.snapshotId)),
+          edit: d.edit + 1,
+          editedAt: now(),
+        });
         set({ outgoingFull: { draftId, sessionId: d.sessionId, limit } });
       },
 
       snapshotStored(draftId, snapshotId, itemId, file) {
-        withSnapshots(draftId, (list) => list.map((x) => {
-          if (x.snapshotId !== snapshotId) return x;
-          const uploads = (x.uploads ?? []).filter((id) => id !== itemId);
-          // Only a held snapshot's files change: a cancelled one keeps what it had.
-          if (x.state !== "held" || x.files.some((f) => f.fileId === file.fileId)) return { ...x, uploads };
-          return { ...x, uploads, files: [...x.files, { fileId: file.fileId, file }] };
-        }));
+        withSnapshots(draftId, (list) =>
+          list.map((x) => {
+            if (x.snapshotId !== snapshotId) return x;
+            const uploads = (x.uploads ?? []).filter((id) => id !== itemId);
+            // Only a held snapshot's files change: a cancelled one keeps what it had.
+            if (x.state !== "held" || x.files.some((f) => f.fileId === file.fileId))
+              return { ...x, uploads };
+            return { ...x, uploads, files: [...x.files, { fileId: file.fileId, file }] };
+          }),
+        );
       },
 
       snapshotUploadFailed(draftId, snapshotId, itemId, why) {
-        withSnapshots(draftId, (list) => list.map((x) => {
-          if (x.snapshotId !== snapshotId) return x;
-          if (x.state !== "held") return { ...x, uploads: (x.uploads ?? []).filter((id) => id !== itemId) };
-          return { ...x, state: "returned", uploads: [], why, dispatch: undefined };
-        }));
+        withSnapshots(draftId, (list) =>
+          list.map((x) => {
+            if (x.snapshotId !== snapshotId) return x;
+            if (x.state !== "held")
+              return { ...x, uploads: (x.uploads ?? []).filter((id) => id !== itemId) };
+            return { ...x, state: "returned", uploads: [], why, dispatch: undefined };
+          }),
+        );
       },
 
       editSnapshot(draftId, snapshotId) {
@@ -1395,41 +2026,89 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         if (!d || !s || s.state !== "returned") return false;
         // Never merged: Edit opens only into an empty composer.
         if (d.text.length > 0 || d.attachments.length > 0 || draftFiles(d).length > 0) return false;
-        const files = s.files.flatMap((f) => f.file ? [{ file: f.file, lineage: draftId }] : []);
-        put({ ...d, text: s.text, files, snapshots: draftSnapshots(d).filter((x) => x.snapshotId !== snapshotId), edit: d.edit + 1, editedAt: now() });
+        const files = s.files.flatMap((f) => (f.file ? [{ file: f.file, lineage: draftId }] : []));
+        put({
+          ...d,
+          text: s.text,
+          files,
+          snapshots: draftSnapshots(d).filter((x) => x.snapshotId !== snapshotId),
+          edit: d.edit + 1,
+          editedAt: now(),
+        });
         return true;
       },
 
       deleteSnapshot(draftId, snapshotId) {
-        withSnapshots(draftId, (list) => list.some((x) => x.snapshotId === snapshotId && x.state === "returned") ? list.filter((x) => x.snapshotId !== snapshotId) : null);
+        withSnapshots(draftId, (list) =>
+          list.some((x) => x.snapshotId === snapshotId && x.state === "returned")
+            ? list.filter((x) => x.snapshotId !== snapshotId)
+            : null,
+        );
       },
 
       resendSnapshot(draftId, snapshotId, next) {
         withSnapshots(draftId, (list) => {
-          const i = list.findIndex((x) => x.snapshotId === snapshotId && x.state === "dispatched" && !x.retiring);
+          const i = list.findIndex(
+            (x) => x.snapshotId === snapshotId && x.state === "dispatched" && !x.retiring,
+          );
           if (i < 0) return null;
           const old = list[i]!;
-          const fresh: ComposerSnapshot = { snapshotId: next.snapshotId, requestId: next.requestId, text: old.text, files: old.files, state: "dispatched", createdAt: null, dispatch: "due", message: next.message, replaces: old.snapshotId };
+          const fresh: ComposerSnapshot = {
+            snapshotId: next.snapshotId,
+            requestId: next.requestId,
+            text: old.text,
+            files: old.files,
+            state: "dispatched",
+            createdAt: null,
+            dispatch: "due",
+            message: next.message,
+            replaces: old.snapshotId,
+          };
           // Its successor takes its place in the order; the old one retires.
-          return [...list.slice(0, i), { ...old, retiring: true, dispatch: undefined }, fresh, ...list.slice(i + 1)];
+          return [
+            ...list.slice(0, i),
+            { ...old, retiring: true, dispatch: undefined },
+            fresh,
+            ...list.slice(i + 1),
+          ];
         });
       },
 
       snapshotReleased(draftId, requestId) {
         const d = get().drafts[draftId];
         if (!d) return;
-        const release = <T extends { requestId: string }>(list: T[] | undefined) => list?.filter((x) => x.requestId !== requestId);
-        put({ ...d, snapshots: release(d.snapshots) ?? [], host: d.host ? { ...d.host, ...(d.host.snapshots ? { snapshots: release(d.host.snapshots)! } : {}) } : null });
+        const release = <T extends { requestId: string }>(list: T[] | undefined) =>
+          list?.filter((x) => x.requestId !== requestId);
+        put({
+          ...d,
+          snapshots: release(d.snapshots) ?? [],
+          host: d.host
+            ? { ...d.host, ...(d.host.snapshots ? { snapshots: release(d.host.snapshots)! } : {}) }
+            : null,
+        });
         const full = get().outgoingFull;
-        if (full && (full.draftId === draftId || (full.sessionId !== null && full.sessionId === d.sessionId))) set({ outgoingFull: null });
+        if (
+          full &&
+          (full.draftId === draftId || (full.sessionId !== null && full.sessionId === d.sessionId))
+        )
+          set({ outgoingFull: null });
       },
 
       beginSnapshotSend({ unconfirmedAs, ...input }) {
-        const send: DraftSend = { ...input, origin: input.origin ?? input.requestId, sentAt: now(), ...(unconfirmedAs ? { state: "unconfirmed", reason: unconfirmedAs } : { state: "pending" }) };
+        const send: DraftSend = {
+          ...input,
+          origin: input.origin ?? input.requestId,
+          sentAt: now(),
+          ...(unconfirmedAs
+            ? { state: "unconfirmed", reason: unconfirmedAs }
+            : { state: "pending" }),
+        };
         set((s) => ({ sends: pruneSends({ ...s.sends, [input.requestId]: send }) }));
       },
 
-      clearOutgoingFull() { if (get().outgoingFull) set({ outgoingFull: null }); },
+      clearOutgoingFull() {
+        if (get().outgoingFull) set({ outgoingFull: null });
+      },
 
       takeOrphans() {
         const orphans = get().orphans;

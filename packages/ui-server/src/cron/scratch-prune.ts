@@ -51,7 +51,8 @@ export function startScratchPrune(options: {
   deadlineMs?: number;
 }): ScratchPruner {
   const { brain, log } = options;
-  const governance = options.governance ?? (options.db ? createGovernanceWrites(options.db) : undefined);
+  const governance =
+    options.governance ?? (options.db ? createGovernanceWrites(options.db) : undefined);
   const deadlineMs = options.deadlineMs ?? SCRATCH_PRUNE_DEADLINE_MS;
   let inFlight: Promise<string> | null = null;
   let active: AbortController | null = null;
@@ -63,11 +64,12 @@ export function startScratchPrune(options: {
     // timer does not stack a second CLI process on top of it.
     if (inFlight) return request ? inFlight.catch(() => "").then(() => run(request)) : inFlight;
     if (closed) return Promise.reject(new Error("scratch prune is closed"));
-    request?.signal?.throwIfAborted(); request?.assertAuthorized?.();
+    request?.signal?.throwIfAborted();
+    request?.assertAuthorized?.();
     const controller = new AbortController();
     const deadline = setTimeout(
       () => controller.abort(new Error(`scratch prune exceeded ${deadlineMs}ms and was killed`)),
-      deadlineMs
+      deadlineMs,
     );
     if (typeof deadline === "object" && "unref" in deadline) deadline.unref();
     const abort = () => controller.abort(request?.signal?.reason);
@@ -76,31 +78,69 @@ export function startScratchPrune(options: {
     active = controller;
     inFlight = (async () => {
       if (options.pins) {
-        try { await options.pins.refresh(controller.signal); }
-        catch (error) { controller.signal.throwIfAborted(); throw new ScratchPruneSuspended(error instanceof Error ? error.message : String(error)); }
+        try {
+          await options.pins.refresh(controller.signal);
+        } catch (error) {
+          controller.signal.throwIfAborted();
+          throw new ScratchPruneSuspended(error instanceof Error ? error.message : String(error));
+        }
       }
       controller.signal.throwIfAborted();
       request?.assertAuthorized?.();
-      return brain.scratchPrune({ ...(request ?? {}), signal: controller.signal, ...(options.pins ? { pinsFile: options.pins.file } : {}) });
+      return brain.scratchPrune({
+        ...(request ?? {}),
+        signal: controller.signal,
+        ...(options.pins ? { pinsFile: options.pins.file } : {}),
+      });
     })()
       .then(async (output) => {
         try {
-          const report = JSON.parse(output) as { bytes: number; overageBytes?: number; pinned: { files: number; bytes: number } };
+          const report = JSON.parse(output) as {
+            bytes: number;
+            overageBytes?: number;
+            pinned: { files: number; bytes: number };
+          };
           if (report.overageBytes && report.overageBytes > 0) {
             let eventError: unknown;
             if (governance) {
               try {
-                await governance.record({ kind: "scratch_overage", actor: "server", sessionId: null,
-                  turnId: null, model: null, profile: null, payload: { bytes: report.bytes,
-                    pinnedFiles: report.pinned.files, pinnedBytes: report.pinned.bytes, overageBytes: report.overageBytes } });
+                await governance.record({
+                  kind: "scratch_overage",
+                  actor: "server",
+                  sessionId: null,
+                  turnId: null,
+                  model: null,
+                  profile: null,
+                  payload: {
+                    bytes: report.bytes,
+                    pinnedFiles: report.pinned.files,
+                    pinnedBytes: report.pinned.bytes,
+                    overageBytes: report.overageBytes,
+                  },
+                });
                 return output;
-              } catch (error) { eventError = error; }
+              } catch (error) {
+                eventError = error;
+              }
             }
-            log?.emit({ severityText: "WARN", body: "scratch remains over its size cap; retained conversation pins were preserved",
-              attributes: { "scratch.overage_bytes": report.overageBytes, "scratch.pinned_bytes": report.pinned?.bytes ?? 0,
-                ...(eventError ? { "governance.error": eventError instanceof Error ? eventError.message : String(eventError) } : {}) } });
+            log?.emit({
+              severityText: "WARN",
+              body: "scratch remains over its size cap; retained conversation pins were preserved",
+              attributes: {
+                "scratch.overage_bytes": report.overageBytes,
+                "scratch.pinned_bytes": report.pinned?.bytes ?? 0,
+                ...(eventError
+                  ? {
+                      "governance.error":
+                        eventError instanceof Error ? eventError.message : String(eventError),
+                    }
+                  : {}),
+              },
+            });
           }
-        } catch { /* Legacy human-output CLI remains an unknown structured report. */ }
+        } catch {
+          /* Legacy human-output CLI remains an unknown structured report. */
+        }
         return output;
       })
       .finally(() => {
@@ -115,10 +155,18 @@ export function startScratchPrune(options: {
   const tick = (): Promise<void> => {
     if (closed) return Promise.resolve();
     if (tickFlight) return tickFlight;
-    tickFlight = run().then(() => undefined).catch((error: unknown) => {
-      log?.emit({ severityText: "WARN", body: "scratch prune failed; the next pass is in an hour",
-        attributes: { error: error instanceof Error ? error.message : String(error) } });
-    }).finally(() => { tickFlight = null; });
+    tickFlight = run()
+      .then(() => undefined)
+      .catch((error: unknown) => {
+        log?.emit({
+          severityText: "WARN",
+          body: "scratch prune failed; the next pass is in an hour",
+          attributes: { error: error instanceof Error ? error.message : String(error) },
+        });
+      })
+      .finally(() => {
+        tickFlight = null;
+      });
     return tickFlight;
   };
 
@@ -140,7 +188,12 @@ export function startScratchPrune(options: {
       closed = true;
       cancel();
       active?.abort(new Error("the server is shutting down"));
-      return inFlight?.then(() => undefined, () => undefined) ?? Promise.resolve();
+      return (
+        inFlight?.then(
+          () => undefined,
+          () => undefined,
+        ) ?? Promise.resolve()
+      );
     },
   };
 }

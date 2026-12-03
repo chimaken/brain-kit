@@ -14,7 +14,10 @@
  */
 
 import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter";
-import { frontmatterBlock, frontmatterLength } from "@schlessera/brain-common/internal/frontmatter-block";
+import {
+  frontmatterBlock,
+  frontmatterLength,
+} from "@schlessera/brain-common/internal/frontmatter-block";
 
 import { stringifyDocument } from "./frontmatter.js";
 
@@ -56,7 +59,7 @@ export function readScalar(text: string, i: number, stops = ""): ScalarToken | n
       if (c === "\n" || c === "\r") return null;
       if (quote === '"' && c === "\\") {
         const next = text[++j];
-        value += next === "n" ? "\n" : next === "t" ? "\t" : next ?? "";
+        value += next === "n" ? "\n" : next === "t" ? "\t" : (next ?? "");
       } else if (quote === "'" && c === "'" && text[j + 1] === "'") {
         value += "'";
         j++;
@@ -69,7 +72,14 @@ export function readScalar(text: string, i: number, stops = ""): ScalarToken | n
     return null;
   }
   let j = i;
-  while (j < text.length && !stops.includes(text[j]!) && text[j] !== "\n" && text[j] !== "\r" && !/^[ \t]#/.test(text.slice(j, j + 2))) j++;
+  while (
+    j < text.length &&
+    !stops.includes(text[j]!) &&
+    text[j] !== "\n" &&
+    text[j] !== "\r" &&
+    !/^[ \t]#/.test(text.slice(j, j + 2))
+  )
+    j++;
   const raw = text.slice(i, j).replace(/[ \t]+$/, "");
   return raw ? { start: i, end: i + raw.length, quote: null, value: raw } : null;
 }
@@ -102,13 +112,16 @@ const BARE_DATE = /^\d{4}-\d{2}-\d{2}$/;
 function plainOrQuoted(value: string, dates: boolean): string {
   const plain =
     /^[\p{L}\p{N}][\p{L}\p{N}_.\-/]*$/u.test(value) &&
-    !/^(?:true|false|yes|no|on|off|null|~|[-+]?(?:\d[\d_]*(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?|0x[\da-f]+|0o[0-7]+)$/i.test(value) &&
+    !/^(?:true|false|yes|no|on|off|null|~|[-+]?(?:\d[\d_]*(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?|0x[\da-f]+|0o[0-7]+)$/i.test(
+      value,
+    ) &&
     (dates ? !/^\d{4}-\d{2}-\d{2}./.test(value) : !/^\d{4}-\d{1,2}-\d{1,2}/.test(value));
   return plain ? value : JSON.stringify(value);
 }
 
 function formatValue(value: string | string[], quote: Token["quote"]): string {
-  if (Array.isArray(value)) return `[${value.map((entry) => plainOrQuoted(entry, false)).join(", ")}]`;
+  if (Array.isArray(value))
+    return `[${value.map((entry) => plainOrQuoted(entry, false)).join(", ")}]`;
   if (quote === "'") return `'${value.replace(/'/g, "''")}'`;
   if (quote === '"') return JSON.stringify(value);
   return plainOrQuoted(value, true);
@@ -144,9 +157,14 @@ function parseData(text: string): Record<string, unknown> | null {
 /** Whether a parsed value is what was asked for: a list of exactly these strings, or the string (a bare date may read back as that Date). */
 function readsAs(actual: unknown, wanted: string | string[]): boolean {
   if (Array.isArray(wanted)) {
-    return Array.isArray(actual) && actual.length === wanted.length && actual.every((v, i) => v === wanted[i]);
+    return (
+      Array.isArray(actual) &&
+      actual.length === wanted.length &&
+      actual.every((v, i) => v === wanted[i])
+    );
   }
-  if (actual instanceof Date) return BARE_DATE.test(wanted) && actual.toISOString().slice(0, 10) === wanted;
+  if (actual instanceof Date)
+    return BARE_DATE.test(wanted) && actual.toISOString().slice(0, 10) === wanted;
   return actual === wanted;
 }
 
@@ -167,7 +185,12 @@ function splitLines(block: string): Line[] {
     const nl = block.indexOf("\n", start);
     const stop = nl === -1 ? block.length : nl;
     const end = stop > start && block[stop - 1] === "\r" && nl !== -1 ? stop - 1 : stop;
-    lines.push({ start, end, text: block.slice(start, end), eol: nl === -1 ? "" : block.slice(end, nl + 1) });
+    lines.push({
+      start,
+      end,
+      text: block.slice(start, end),
+      eol: nl === -1 ? "" : block.slice(end, nl + 1),
+    });
     start = stop + 1;
   }
   return lines;
@@ -229,7 +252,10 @@ function valueEnd(lines: Line[], k: number, blockScalar: string | null): number 
  * included, with every other key unchanged. Callers then fall back to their
  * serializer.
  */
-export function editFrontmatter(text: string, updates: Record<string, FrontmatterValue>): string | null {
+export function editFrontmatter(
+  text: string,
+  updates: Record<string, FrontmatterValue>,
+): string | null {
   const bounds = frontmatterBounds(text);
   if (!bounds) return null;
   const block = text.slice(bounds.start, bounds.end);
@@ -259,9 +285,13 @@ export function editFrontmatter(text: string, updates: Record<string, Frontmatte
     const spanEnd = lines[last]!.end + lines[last]!.eol.length;
     // Comment and blank lines among the value's lines stay, with their own
     // endings; in a block scalar every line is text.
-    const kept = blockScalar === null
-      ? valueLines.filter((line) => COMMENT_LINE.test(line.text) || BLANK_LINE.test(line.text)).map((line) => line.text + line.eol).join("")
-      : "";
+    const kept =
+      blockScalar === null
+        ? valueLines
+            .filter((line) => COMMENT_LINE.test(line.text) || BLANK_LINE.test(line.text))
+            .map((line) => line.text + line.eol)
+            .join("")
+        : "";
 
     if (value === null) {
       edits.push([keyLine.start, spanEnd, kept]);
@@ -272,8 +302,12 @@ export function editFrontmatter(text: string, updates: Record<string, Frontmatte
     if (inline === "" || inline.startsWith("#") || blockScalar !== null) {
       // An empty, block-list or block-scalar value: rewritten on the key's
       // line, keeping a comment after the colon or the indicator.
-      const comment = inline.startsWith("#") ? inline : /[ \t](#.*)$/.exec(inline)?.[1] ?? "";
-      edits.push([keyLine.start, spanEnd, `${keyText} ${formatValue(value, null)}${comment ? ` ${comment}` : ""}${keyLine.eol}${kept}`]);
+      const comment = inline.startsWith("#") ? inline : (/[ \t](#.*)$/.exec(inline)?.[1] ?? "");
+      edits.push([
+        keyLine.start,
+        spanEnd,
+        `${keyText} ${formatValue(value, null)}${comment ? ` ${comment}` : ""}${keyLine.eol}${kept}`,
+      ]);
       continue;
     }
     if (last > k) return null;
@@ -281,7 +315,11 @@ export function editFrontmatter(text: string, updates: Record<string, Frontmatte
     const token = block[i] === "[" ? readFlow(block, i) : readScalar(block, i);
     if (!token) return null;
     if (!/^[ \t]*(#.*)?$/.test(block.slice(token.end, keyLine.end))) return null;
-    edits.push([token.start, token.end, formatValue(value, Array.isArray(value) ? null : token.quote)]);
+    edits.push([
+      token.start,
+      token.end,
+      formatValue(value, Array.isArray(value) ? null : token.quote),
+    ]);
   }
 
   let newBlock = block;
@@ -298,7 +336,11 @@ export function editFrontmatter(text: string, updates: Record<string, Frontmatte
   const before = parseData(text);
   const after = parseData(result);
   if (!before || !after) return null;
-  for (const key of new Set([...Object.keys(before), ...Object.keys(after), ...Object.keys(updates)])) {
+  for (const key of new Set([
+    ...Object.keys(before),
+    ...Object.keys(after),
+    ...Object.keys(updates),
+  ])) {
     if (key in updates) {
       const wanted = updates[key];
       if (wanted === null ? key in after : !readsAs(after[key], wanted)) return null;
@@ -315,8 +357,13 @@ export function editFrontmatter(text: string, updates: Record<string, Frontmatte
  * keeping every other byte, else through the serializer as before. The body
  * is never re-serialized on the first path.
  */
-export function updateDocument(raw: string, updates: Record<string, FrontmatterValue>, append?: string): string {
-  const appendTo = (body: string) => (append ? `${body.replace(/\n*$/, "\n\n")}${append.trim()}\n` : body);
+export function updateDocument(
+  raw: string,
+  updates: Record<string, FrontmatterValue>,
+  append?: string,
+): string {
+  const appendTo = (body: string) =>
+    append ? `${body.replace(/\n*$/, "\n\n")}${append.trim()}\n` : body;
   const edited = editFrontmatter(raw, updates);
   if (edited !== null) {
     const length = frontmatterLength(edited);

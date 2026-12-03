@@ -318,7 +318,7 @@ currently clear. A host terminal event plus local audio drain/discard defines
 conversation completion; provider turn/audio end does not.
 
 Voice question binding retains the existing one-question rule
-(`questionForTypedAnswer`, `packages/ui-react/src/lib/ask-user-typed.ts:33-35`).
+(`questionForTypedAnswer`, `packages/ui-react/src/lib/ask-user-typed.ts:39-41`).
 Multi-question, list, rank, form and permission-card interactions keep their
 visual boundaries. Under `noGrantSurface`, tools requiring those surfaces
 remain withheld. Starting voice on an ordinary turn does not erase its cards.

@@ -31,33 +31,64 @@ export const NOT_CANONICAL = 3;
 export function canonicalBrainEntry(entry: unknown): boolean {
   if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
   const { command, args, type, ...rest } = entry as Record<string, unknown>;
-  return Object.keys(rest).length === 0 && (type === undefined || type === "stdio") && command === "bun"
-    && Array.isArray(args) && args.length === 2 && args[0] === "node_modules/.bin/brain" && args[1] === "mcp";
+  return (
+    Object.keys(rest).length === 0 &&
+    (type === undefined || type === "stdio") &&
+    command === "bun" &&
+    Array.isArray(args) &&
+    args.length === 2 &&
+    args[0] === "node_modules/.bin/brain" &&
+    args[1] === "mcp"
+  );
 }
 
 /** Whether project Claude settings turn the `brain` project server off (F13). */
 export function projectDisablesBrain(settings: readonly unknown[]): boolean {
-  return settings.some(value => {
+  return settings.some((value) => {
     if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-    const { disabledMcpjsonServers, enabledMcpjsonServers, enableAllProjectMcpServers } = value as Record<string, unknown>;
-    if (Array.isArray(disabledMcpjsonServers) && disabledMcpjsonServers.includes("brain")) return true;
+    const { disabledMcpjsonServers, enabledMcpjsonServers, enableAllProjectMcpServers } =
+      value as Record<string, unknown>;
+    if (Array.isArray(disabledMcpjsonServers) && disabledMcpjsonServers.includes("brain"))
+      return true;
     if (enableAllProjectMcpServers === false) return true;
-    return enableAllProjectMcpServers !== true && Array.isArray(enabledMcpjsonServers) && !enabledMcpjsonServers.includes("brain");
+    return (
+      enableAllProjectMcpServers !== true &&
+      Array.isArray(enabledMcpjsonServers) &&
+      !enabledMcpjsonServers.includes("brain")
+    );
   });
 }
 
-const readJson = (path: string): unknown => { try { return JSON.parse(readFileSync(path, "utf8")); } catch { return undefined; } };
+const readJson = (path: string): unknown => {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return undefined;
+  }
+};
 
 /** The version of `@schlessera/brain` the brain itself resolves, or undefined. */
 function brainCoreVersion(): string | undefined {
   try {
-    const manifest = readJson(Bun.resolveSync("@schlessera/brain/package.json", process.cwd())) as { name?: unknown; version?: unknown } | undefined;
-    return manifest?.name === "@schlessera/brain" && typeof manifest.version === "string" ? manifest.version : undefined;
-  } catch { return undefined; }
+    const manifest = readJson(Bun.resolveSync("@schlessera/brain/package.json", process.cwd())) as
+      | { name?: unknown; version?: unknown }
+      | undefined;
+    return manifest?.name === "@schlessera/brain" && typeof manifest.version === "string"
+      ? manifest.version
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 const SQLITE_HEADER = "SQLite format 3\u0000";
-const isFile = (path: string) => { try { return statSync(path).isFile(); } catch { return false; } };
+const isFile = (path: string) => {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+};
 
 /**
  * Whether the brain at `root` has an index a read-only open can use: a SQLite
@@ -69,9 +100,14 @@ export function brainIndexReadable(root: string): boolean {
   if (!isFile(path)) return false;
   const header = Buffer.alloc(100);
   let fd: number | undefined;
-  try { fd = openSync(path, "r"); if (readSync(fd, header, 0, 100, 0) < 100) return false; }
-  catch { return false; }
-  finally { if (fd !== undefined) closeSync(fd); }
+  try {
+    fd = openSync(path, "r");
+    if (readSync(fd, header, 0, 100, 0) < 100) return false;
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
   if (header.toString("latin1", 0, 16) !== SQLITE_HEADER) return false;
   const wal = header[18] === 2 || header[19] === 2;
   return !wal || (isFile(`${path}-wal`) && isFile(`${path}-shm`));
@@ -79,13 +115,21 @@ export function brainIndexReadable(root: string): boolean {
 
 if (import.meta.main) {
   const expectedVersion = process.argv[2];
-  const entry = (readJson(".mcp.json") as { mcpServers?: Record<string, unknown> } | undefined)?.mcpServers?.brain;
+  const entry = (readJson(".mcp.json") as { mcpServers?: Record<string, unknown> } | undefined)
+    ?.mcpServers?.brain;
   const settings = [readJson(".claude/settings.json"), readJson(".claude/settings.local.json")];
-  if (!canonicalBrainEntry(entry) || projectDisablesBrain(settings) || !expectedVersion || brainCoreVersion() !== expectedVersion
-    || !brainIndexReadable(process.cwd()))
+  if (
+    !canonicalBrainEntry(entry) ||
+    projectDisablesBrain(settings) ||
+    !expectedVersion ||
+    brainCoreVersion() !== expectedVersion ||
+    !brainIndexReadable(process.cwd())
+  )
     process.exit(NOT_CANONICAL);
-  const child = Bun.spawnSync([process.execPath, "node_modules/.bin/brain", "module", "list", "--json"],
-    { stdin: "ignore", stdout: "pipe", stderr: "inherit" });
+  const child = Bun.spawnSync(
+    [process.execPath, "node_modules/.bin/brain", "module", "list", "--json"],
+    { stdin: "ignore", stdout: "pipe", stderr: "inherit" },
+  );
   await Bun.write(Bun.stdout, child.stdout);
   process.exit(child.exitCode ?? 1);
 }

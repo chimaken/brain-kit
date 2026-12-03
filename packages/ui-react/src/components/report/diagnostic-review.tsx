@@ -40,9 +40,12 @@ export interface ReviewCopy {
 }
 
 export const CHAT_REVIEW_COPY: ReviewCopy = {
-  reportSubtitle: "Opening the issue sends this text to GitHub before you submit the issue. Review and edit it first.",
-  copySubtitle: "Review and edit this text. Copy places it on your clipboard only when you choose Copy.",
-  footnote: "Provider text is omitted by default. Optional redaction is best effort; review for private content and credentials.",
+  reportSubtitle:
+    "Opening the issue sends this text to GitHub before you submit the issue. Review and edit it first.",
+  copySubtitle:
+    "Review and edit this text. Copy places it on your clipboard only when you choose Copy.",
+  footnote:
+    "Provider text is omitted by default. Optional redaction is best effort; review for private content and credentials.",
   opened: "If the issue form did not open, copy the reviewed text and paste it into GitHub.",
   openFailed: "Couldn't open the issue form. Copy the reviewed text and paste it into GitHub.",
   tooLong: "This report is too long for the issue URL. Copy it and paste it into GitHub.",
@@ -89,7 +92,9 @@ export function DiagnosticReview(p: DiagnosticReviewProps) {
   const generated = useRef(p.initialBody);
   const bodyRef = useRef(body);
   bodyRef.current = body;
-  const opener = useRef<HTMLElement | null>(typeof document === "undefined" ? null : document.activeElement as HTMLElement | null);
+  const opener = useRef<HTMLElement | null>(
+    typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null),
+  );
   const heading = useRef<HTMLHeadingElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const fieldId = useId();
@@ -98,7 +103,8 @@ export function DiagnosticReview(p: DiagnosticReviewProps) {
   returnFocus.current = p.returnFocus;
   const onLateBody = useRef(p.onLateBody);
   onLateBody.current = p.onLateBody;
-  const headingText = p.heading ?? (p.mode === "report" ? "What will be sent" : "What will be copied");
+  const headingText =
+    p.heading ?? (p.mode === "report" ? "What will be sent" : "What will be copied");
   const finalTitle = p.title ? issueTitle : p.defaultIssueTitle;
 
   // A late generated body replaces only an untouched field.
@@ -109,19 +115,26 @@ export function DiagnosticReview(p: DiagnosticReviewProps) {
     if (p.initialBody === previous) return;
     generated.current = p.initialBody;
     if (bodyRef.current !== previous) onLateBody.current?.();
-    setBody(current => (current === previous ? p.initialBody : current));
+    setBody((current) => (current === previous ? p.initialBody : current));
   }, [p.initialBody]);
-  useEffect(() => { if (p.notice) setNotice(p.notice); }, [p.notice]);
+  useEffect(() => {
+    if (p.notice) setNotice(p.notice);
+  }, [p.notice]);
 
   const url = reportIssueUrl(finalTitle, body);
   const tooLong = url.length > REPORT_URL_LIMIT;
   const outgoing = p.title ? `${issueTitle}\n\n${body}` : body;
 
   async function copy() {
-    try { await navigator.clipboard.writeText(outgoing); setNotice(copyText.copied); }
-    catch {
+    try {
+      await navigator.clipboard.writeText(outgoing);
+      setNotice(copyText.copied);
+    } catch {
       const field = textarea.current;
-      if (field) { field.focus(); field.select(); }
+      if (field) {
+        field.focus();
+        field.select();
+      }
       setNotice(copyText.copyFailed);
     }
   }
@@ -129,20 +142,28 @@ export function DiagnosticReview(p: DiagnosticReviewProps) {
     // No implicit truncation: the exact fields are the payload. Large reports
     // can be copied and pasted instead of silently editing the reviewed text.
     // Checked first, so a refusal is always explained.
-    if (tooLong) { setNotice(copyText.tooLong); return; }
+    if (tooLong) {
+      setNotice(copyText.tooLong);
+      return;
+    }
     // A second tap inside a second is a double activation, not a second draft.
     const now = Date.now();
     if (now - lastOpen.current < 1000) return;
     lastOpen.current = now;
-    try { window.open(url, "_blank", "noopener,noreferrer"); setNotice(copyText.opened); setOpened(true); }
-    catch { setNotice(copyText.openFailed); }
+    try {
+      window.open(url, "_blank", "noopener,noreferrer");
+      setNotice(copyText.opened);
+      setOpened(true);
+    } catch {
+      setNotice(copyText.openFailed);
+    }
   }
   function include(inclusion: ReviewInclusion) {
     if (used.has(inclusion.id)) return;
     const block = inclusion.build();
     if (block === null) return;
-    setBody(current => `${current}\n\n${block}`);
-    setUsed(current => new Set(current).add(inclusion.id));
+    setBody((current) => `${current}\n\n${block}`);
+    setUsed((current) => new Set(current).add(inclusion.id));
     if (inclusion.notice) setNotice(inclusion.notice);
     // Bring the appended block into view inside the field, not the page.
     requestAnimationFrame(() => {
@@ -153,33 +174,70 @@ export function DiagnosticReview(p: DiagnosticReviewProps) {
       field.scrollTop = field.scrollHeight;
     });
   }
-  const available = (p.inclusions ?? []).filter(i => i.build() !== null);
+  const available = (p.inclusions ?? []).filter((i) => i.build() !== null);
 
   return createPortal(
-    <Overlay open variant="dialog" size="lg" title={headingText}
+    <Overlay
+      open
+      variant="dialog"
+      size="lg"
+      title={headingText}
       subtitle={p.mode === "report" ? copyText.reportSubtitle : copyText.copySubtitle}
-      data-diagnostic-review="" initialFocus={heading} onClose={p.onClose}
+      data-diagnostic-review=""
+      initialFocus={heading}
+      onClose={p.onClose}
       returnFocus={() => {
         const target = opener.current;
-        if (target?.isConnected && target !== document.body && !target.matches(":disabled") && !target.closest("[inert]")) return target;
+        if (
+          target?.isConnected &&
+          target !== document.body &&
+          !target.matches(":disabled") &&
+          !target.closest("[inert]")
+        )
+          return target;
         returnFocus.current?.();
         return null;
-      }}>
-      <h2 ref={heading} tabIndex={-1} className="bk-sr-only">{headingText}</h2>
+      }}
+    >
+      <h2 ref={heading} tabIndex={-1} className="bk-sr-only">
+        {headingText}
+      </h2>
       {p.title ? (
         <>
-          <label className="block text-xs text-muted-foreground" htmlFor={titleId}>Title</label>
-          <input id={titleId} value={issueTitle} onChange={e => setIssueTitle(e.target.value)}
-            className="mb-3 mt-2 w-full min-h-11 rounded-lg border border-border bg-surface-raised px-3 font-mono text-xs text-foreground" />
+          <label className="block text-xs text-muted-foreground" htmlFor={titleId}>
+            Title
+          </label>
+          <input
+            id={titleId}
+            value={issueTitle}
+            onChange={(e) => setIssueTitle(e.target.value)}
+            className="mb-3 mt-2 w-full min-h-11 rounded-lg border border-border bg-surface-raised px-3 font-mono text-xs text-foreground"
+          />
         </>
       ) : null}
-      <label className="block text-xs text-muted-foreground" htmlFor={fieldId}>Exact outgoing text</label>
-      <textarea ref={textarea} id={fieldId} value={body} onChange={e => setBody(e.target.value)}
-        className={p.meter
-          ? "mt-2 w-full min-h-72 max-h-[60vh] rounded-lg border border-border bg-surface-raised p-3 font-mono text-xs text-foreground [overflow-wrap:anywhere] desktop:min-h-96"
-          : "mt-2 w-full min-h-48 rounded-lg border border-border bg-surface-raised p-3 font-mono text-xs text-foreground"} />
+      <label className="block text-xs text-muted-foreground" htmlFor={fieldId}>
+        Exact outgoing text
+      </label>
+      <textarea
+        ref={textarea}
+        id={fieldId}
+        value={body}
+        onChange={(e) => setBody(e.target.value)}
+        className={
+          p.meter
+            ? "mt-2 w-full min-h-72 max-h-[60vh] rounded-lg border border-border bg-surface-raised p-3 font-mono text-xs text-foreground [overflow-wrap:anywhere] desktop:min-h-96"
+            : "mt-2 w-full min-h-48 rounded-lg border border-border bg-surface-raised p-3 font-mono text-xs text-foreground"
+        }
+      />
       {p.meter ? (
-        <p data-report-meter="" className={tooLong ? "mt-1 font-mono text-xs text-destructive" : "mt-1 font-mono text-xs text-muted-foreground"}>
+        <p
+          data-report-meter=""
+          className={
+            tooLong
+              ? "mt-1 font-mono text-xs text-destructive"
+              : "mt-1 font-mono text-xs text-muted-foreground"
+          }
+        >
           {tooLong
             ? `Too long for the issue link by ${(url.length - REPORT_URL_LIMIT).toLocaleString("en-US")} — copy instead, or shorten it`
             : `${url.length.toLocaleString("en-US")} / ${REPORT_URL_LIMIT.toLocaleString("en-US")} characters in the URL`}
@@ -188,14 +246,33 @@ export function DiagnosticReview(p: DiagnosticReviewProps) {
       <div className="my-3 text-xs text-muted-foreground">{copyText.footnote}</div>
       {p.note ? <p className="mb-3 text-xs text-muted-foreground">{p.note}</p> : null}
       <div className="flex flex-col gap-2 any-pointer-coarse:gap-y-4">
-        {available.map(i => (
-          <Button key={i.id} label={i.label} disabled={used.has(i.id)} tone="ghost" onClick={() => include(i)} reach />
+        {available.map((i) => (
+          <Button
+            key={i.id}
+            label={i.label}
+            disabled={used.has(i.id)}
+            tone="ghost"
+            onClick={() => include(i)}
+            reach
+          />
         ))}
-        {p.mode === "report" ? <Button label={opened ? "Open issue on GitHub again" : "Open issue on GitHub"} effect="opens browser" onClick={report} reach /> : null}
+        {p.mode === "report" ? (
+          <Button
+            label={opened ? "Open issue on GitHub again" : "Open issue on GitHub"}
+            effect="opens browser"
+            onClick={report}
+            reach
+          />
+        ) : null}
         <Button label="Copy" onClick={() => void copy()} reach />
         <Button label="Close review" tone="ghost" onClick={p.onClose} reach />
       </div>
-      {notice ? <p role="status" className="mt-3 text-xs text-muted-foreground">{notice}</p> : null}
-    </Overlay>, document.body,
+      {notice ? (
+        <p role="status" className="mt-3 text-xs text-muted-foreground">
+          {notice}
+        </p>
+      ) : null}
+    </Overlay>,
+    document.body,
   );
 }

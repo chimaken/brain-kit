@@ -51,7 +51,7 @@ disclosure echo refuses before the read/open. This applies to reviewed-only
 and contextual mode alike.
 
 The concrete reader is
-(`readConversationOrientation`, `packages/ui-server/src/voice/conversation-orientation.ts:105-201`).
+(`readConversationOrientation`, `packages/ui-server/src/voice/conversation-orientation.ts:175-349`).
 It resolves the selected chat's backend (or the selected/default profile for a
 fresh chat), collects its configured projection, and reads the two root
 overlays. Selected headings, case-insensitively, are **Personal Rules**,

@@ -23,7 +23,7 @@ does a replayed session show?
    two suggestions per answer. None is a valid answer, and generic filler is
    not offered.
 2. **The payload is the kit's data, minus tone.** The schema
-   (`suggestionsBlock`, `packages/ui-sdk/src/tool-contracts/blocks.ts:603-630`) carries the row's
+   (`suggestionsBlock`, `packages/ui-sdk/src/tool-contracts/blocks.ts:651-678`) carries the row's
    `label` and `items[1..2]{label, icon?}`: `SuggestionItem` without `onClick`,
    which is a callback, and without `tone`, because a suggestion carries no
    effect and so is never amber. `packages/ui-react/tests/block-contract.test-d.ts`
@@ -50,7 +50,7 @@ does a replayed session show?
    `FeedbackRow` later": #41 closed as not planned, so the closing row is
    suggestions or nothing.
 5. **Replay draws what live drew.** One pure function decides the row
-   (`visibleSuggestions`, `packages/ui-react/src/lib/answer-suggestions.ts:118-139`).
+   (`visibleSuggestions`, `packages/ui-react/src/lib/answer-suggestions.ts:117-146`).
    It reads only the transcript and state that is current either way. The
    flip (D38 §8) is any message after this one. S1 is the session's run
    state, which a resume sets from the status frame the server sends after

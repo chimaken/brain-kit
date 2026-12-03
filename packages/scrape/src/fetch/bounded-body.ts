@@ -16,7 +16,10 @@
 
 /** A body that was refused because it grew past its byte limit. */
 export class BodyTooLargeError extends Error {
-  constructor(readonly what: string, readonly maxBytes: number) {
+  constructor(
+    readonly what: string,
+    readonly maxBytes: number,
+  ) {
     super(`${what} exceeds ${maxBytes} bytes`);
     this.name = "BodyTooLargeError";
   }
@@ -37,13 +40,15 @@ export function checkMaxBytes(maxBytes: number, option: string): void {
 export async function readBoundedBody(
   response: Response,
   maxBytes: number,
-  options: { signal?: AbortSignal; what?: string } = {}
+  options: { signal?: AbortSignal; what?: string } = {},
 ): Promise<Uint8Array> {
   const { signal, what = "response body" } = options;
   signal?.throwIfAborted();
   const reader = response.body?.getReader();
   if (!reader) return new Uint8Array(0);
-  const stop = () => { void reader.cancel(signal?.reason).catch(() => {}); };
+  const stop = () => {
+    void reader.cancel(signal?.reason).catch(() => {});
+  };
   signal?.addEventListener("abort", stop, { once: true });
   const chunks: Uint8Array[] = [];
   let bytes = 0;
@@ -73,7 +78,7 @@ export async function readBoundedBody(
 export async function readBoundedText(
   response: Response,
   maxBytes: number,
-  options: { signal?: AbortSignal; what?: string } = {}
+  options: { signal?: AbortSignal; what?: string } = {},
 ): Promise<string> {
   return new TextDecoder().decode(await readBoundedBody(response, maxBytes, options));
 }

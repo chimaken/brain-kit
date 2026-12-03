@@ -1,7 +1,14 @@
 import { Database } from "bun:sqlite";
 import { existsSync } from "fs";
 import type { JobRow, ReviewStatus } from "./types.js";
-import { getReviewQueue, setReviewStatus, deleteJob, formatSalaryRange, parseTags, type ReviewOptions } from "./review.js";
+import {
+  getReviewQueue,
+  setReviewStatus,
+  deleteJob,
+  formatSalaryRange,
+  parseTags,
+  type ReviewOptions,
+} from "./review.js";
 
 /**
  * Validate and open an HTTP(S) URL in the default browser, detecting WSL2 and
@@ -104,14 +111,22 @@ function scoreColor(score: number): string {
 
 function statusColor(status: string): string {
   switch (status) {
-    case "starred": return MAGENTA;
-    case "interested": return GREEN;
-    case "queued": return YELLOW;
-    case "pending": return DIM;
-    case "dismissed": return RED;
-    case "archived": return DIM;
-    case "applied": return CYAN;
-    default: return RESET;
+    case "starred":
+      return MAGENTA;
+    case "interested":
+      return GREEN;
+    case "queued":
+      return YELLOW;
+    case "pending":
+      return DIM;
+    case "dismissed":
+      return RED;
+    case "archived":
+      return DIM;
+    case "applied":
+      return CYAN;
+    default:
+      return RESET;
   }
 }
 
@@ -151,7 +166,7 @@ function renderJobCard(
   total: number,
   cols: number,
   maxDescLines: number,
-  scoreMaxes: Record<string, number>
+  scoreMaxes: Record<string, number>,
 ): string[] {
   const lines: string[] = [];
   const score = Math.round(job.relevance_score);
@@ -192,7 +207,9 @@ function renderJobCard(
   // Tags
   const tags = parseTags(job);
   if (tags.length > 0) {
-    lines.push(`${DIM}Tags:${RESET} ${tags.slice(0, 12).join(", ")}${tags.length > 12 ? ` (+${tags.length - 12})` : ""}`);
+    lines.push(
+      `${DIM}Tags:${RESET} ${tags.slice(0, 12).join(", ")}${tags.length > 12 ? ` (+${tags.length - 12})` : ""}`,
+    );
   }
 
   // URL
@@ -211,16 +228,21 @@ function renderJobCard(
         lines.push(`${BOLD}Score Breakdown${RESET}`);
         const labelWidth = Math.min(
           20,
-          Math.max(...entries.map(([key]) => humanizeKey(key).length))
+          Math.max(...entries.map(([key]) => humanizeKey(key).length)),
         );
         for (const [key, val] of entries) {
           const max = scoreMaxes[key] ?? Math.max(val, 1);
           const label = humanizeKey(key).padEnd(labelWidth);
           const valStr = `${val}`.padStart(2);
           const filled = Math.max(0, Math.min(val, max));
-          const bar = filled > 0
-            ? (filled >= max ? GREEN : YELLOW) + "█".repeat(filled) + DIM + "░".repeat(Math.max(0, max - filled)) + RESET
-            : DIM + "░".repeat(max) + RESET;
+          const bar =
+            filled > 0
+              ? (filled >= max ? GREEN : YELLOW) +
+                "█".repeat(filled) +
+                DIM +
+                "░".repeat(Math.max(0, max - filled)) +
+                RESET
+              : DIM + "░".repeat(max) + RESET;
           lines.push(`  ${label} ${valStr}/${max}  ${bar}`);
         }
         lines.push("");
@@ -276,7 +298,14 @@ function render(state: TuiState): void {
   const footerLines = state.flash ? 3 : 2;
 
   // First pass with 0 desc lines to measure actual header height
-  const probe = renderJobCard(job, state.currentIndex, state.totalLoaded, cols, 0, state.scoreMaxes);
+  const probe = renderJobCard(
+    job,
+    state.currentIndex,
+    state.totalLoaded,
+    cols,
+    0,
+    state.scoreMaxes,
+  );
   const headerLines = probe.length;
   const maxDescLines = Math.max(3, rows - headerLines - footerLines);
 
@@ -286,7 +315,7 @@ function render(state: TuiState): void {
     state.totalLoaded,
     cols,
     maxDescLines,
-    state.scoreMaxes
+    state.scoreMaxes,
   );
 
   output += cardLines.join("\n") + "\n";
@@ -337,7 +366,7 @@ function cleanup(): void {
 export async function runInteractiveReview(
   db: Database,
   opts: Omit<ReviewOptions, "limit"> = {},
-  scoreMaxes: Record<string, number> = {}
+  scoreMaxes: Record<string, number> = {},
 ): Promise<void> {
   const jobs = getReviewQueue(db, { ...opts, limit: 500 });
 
@@ -393,7 +422,10 @@ export async function runInteractiveReview(
           state.counters.deleted++;
           state.flash = `${RED}Deleted${RESET} #${job.id} "${job.title}"`;
           state.jobs.splice(state.currentIndex, 1);
-          if (state.jobs.length === 0) { state.done = true; break; }
+          if (state.jobs.length === 0) {
+            state.done = true;
+            break;
+          }
           if (state.currentIndex >= state.jobs.length) state.atEnd = true;
         } else {
           state.flash = `${DIM}Delete cancelled${RESET}`;
@@ -412,7 +444,10 @@ export async function runInteractiveReview(
           state.counters.starred++;
           state.flash = `${MAGENTA}Starred${RESET} #${job.id} "${job.title}"`;
           state.jobs.splice(state.currentIndex, 1);
-          if (state.jobs.length === 0) { state.done = true; break; }
+          if (state.jobs.length === 0) {
+            state.done = true;
+            break;
+          }
           if (state.currentIndex >= state.jobs.length) state.atEnd = true;
           break;
         }
@@ -422,7 +457,10 @@ export async function runInteractiveReview(
           state.counters.interested++;
           state.flash = `${GREEN}Backlog${RESET} #${job.id} "${job.title}"`;
           state.jobs.splice(state.currentIndex, 1);
-          if (state.jobs.length === 0) { state.done = true; break; }
+          if (state.jobs.length === 0) {
+            state.done = true;
+            break;
+          }
           if (state.currentIndex >= state.jobs.length) state.atEnd = true;
           break;
         }
@@ -432,7 +470,10 @@ export async function runInteractiveReview(
           state.counters.dismissed++;
           state.flash = `${RED}Dismissed${RESET} #${job.id} "${job.title}"`;
           state.jobs.splice(state.currentIndex, 1);
-          if (state.jobs.length === 0) { state.done = true; break; }
+          if (state.jobs.length === 0) {
+            state.done = true;
+            break;
+          }
           if (state.currentIndex >= state.jobs.length) state.atEnd = true;
           break;
         }
@@ -442,7 +483,10 @@ export async function runInteractiveReview(
           state.counters.archived++;
           state.flash = `Archived #${job.id} "${job.title}"`;
           state.jobs.splice(state.currentIndex, 1);
-          if (state.jobs.length === 0) { state.done = true; break; }
+          if (state.jobs.length === 0) {
+            state.done = true;
+            break;
+          }
           if (state.currentIndex >= state.jobs.length) state.atEnd = true;
           break;
         }
@@ -496,7 +540,8 @@ export async function runInteractiveReview(
           break;
         }
         case "q":
-        case "\x03": { // Ctrl+C
+        case "\x03": {
+          // Ctrl+C
           state.done = true;
           break;
         }

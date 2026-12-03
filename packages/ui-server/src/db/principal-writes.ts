@@ -12,9 +12,21 @@ import type { Database } from "bun:sqlite";
 
 import { procedureCaller, registerWireErrors, type SqliteWriter } from "./write-worker.js";
 import {
-  createPrincipal, isLastSeenStale, isUsablePrincipal, PRINCIPAL_PRUNE_INTERVAL_MS, PrincipalCreatorNotUsableError,
-  PrincipalCredentialNotFoundError, PrincipalLimitError, prunePrincipals, resolveAmbientPrincipal, resolvePrincipal,
-  touchLastSeen, ambientPrincipalId, type AmbientPrincipalSource, type CreatePrincipalInput, type Principal,
+  createPrincipal,
+  isLastSeenStale,
+  isUsablePrincipal,
+  PRINCIPAL_PRUNE_INTERVAL_MS,
+  PrincipalCreatorNotUsableError,
+  PrincipalCredentialNotFoundError,
+  PrincipalLimitError,
+  prunePrincipals,
+  resolveAmbientPrincipal,
+  resolvePrincipal,
+  touchLastSeen,
+  ambientPrincipalId,
+  type AmbientPrincipalSource,
+  type CreatePrincipalInput,
+  type Principal,
 } from "./principals.js";
 
 export const url = import.meta.url;
@@ -23,9 +35,13 @@ export function setup(db: Database) {
   return {
     touch: (id: string, now: number) => touchLastSeen(db, id, now),
     prune: (now: number) => prunePrincipals(db, now),
-    ambient: (source: AmbientPrincipalSource, identity: string, label: string) => resolveAmbientPrincipal(db, source, identity, label),
+    ambient: (source: AmbientPrincipalSource, identity: string, label: string) =>
+      resolveAmbientPrincipal(db, source, identity, label),
     // A login prunes first, so expired rows never count against its cap.
-    login(input: CreatePrincipalInput, now: number) { prunePrincipals(db, now); return createPrincipal(db, input); },
+    login(input: CreatePrincipalInput, now: number) {
+      prunePrincipals(db, now);
+      return createPrincipal(db, input);
+    },
   };
 }
 
@@ -42,7 +58,11 @@ export interface PrincipalWrites {
   /** Prunes terminal principals at most once an interval; never waits. */
   pruneIfDue(now: number): void;
   /** The ambient principal for an identity: read at once when it is current, created or relabelled where it commits. */
-  ambient(source: AmbientPrincipalSource, identity: string, label: string): Principal | Promise<Principal>;
+  ambient(
+    source: AmbientPrincipalSource,
+    identity: string,
+    label: string,
+  ): Principal | Promise<Principal>;
   /** A verified login's new principal, once it has committed. */
   login(input: CreatePrincipalInput): Promise<Principal>;
 }
@@ -52,7 +72,10 @@ const registered = new WeakMap<Database, PrincipalWrites>();
 /** The principal writes for `db`: the ones the app registered with its writer, else inline on `db`. */
 export function principalWrites(db: Database): PrincipalWrites {
   let writes = registered.get(db);
-  if (!writes) { writes = createPrincipalWrites(db); registered.set(db, writes); }
+  if (!writes) {
+    writes = createPrincipalWrites(db);
+    registered.set(db, writes);
+  }
   return writes;
 }
 
@@ -68,7 +91,12 @@ function createPrincipalWrites(db: Database, writer?: SqliteWriter): PrincipalWr
   // A touch submitted and not yet settled: the next request does not submit another.
   const touching = new Set<string>();
   let lastPrunedAt: number | undefined;
-  const quietly = (done: Promise<unknown>) => { done.catch(() => { /* Advisory bookkeeping: the next interval tries again. */ }); return done; };
+  const quietly = (done: Promise<unknown>) => {
+    done.catch(() => {
+      /* Advisory bookkeeping: the next interval tries again. */
+    });
+    return done;
+  };
   const touch = (principal: Principal, now: number): Principal => {
     if (!isLastSeenStale(principal.lastSeenAt, now) || touching.has(principal.id)) return principal;
     touching.add(principal.id);
@@ -78,17 +106,28 @@ function createPrincipalWrites(db: Database, writer?: SqliteWriter): PrincipalWr
   return {
     touch,
     pruneIfDue(now) {
-      if (lastPrunedAt !== undefined && now >= lastPrunedAt && now - lastPrunedAt < PRINCIPAL_PRUNE_INTERVAL_MS) return;
+      if (
+        lastPrunedAt !== undefined &&
+        now >= lastPrunedAt &&
+        now - lastPrunedAt < PRINCIPAL_PRUNE_INTERVAL_MS
+      )
+        return;
       lastPrunedAt = now;
       void quietly(call("prune", now));
     },
     ambient(source, identity, label) {
       // The common case writes nothing but the throttled touch.
       const existing = resolvePrincipal(db, ambientPrincipalId(source, identity));
-      if (existing && existing.label === label && existing.kind === "ambient" && existing.authMethod === "ambient" && isUsablePrincipal(existing, Date.now()))
+      if (
+        existing &&
+        existing.label === label &&
+        existing.kind === "ambient" &&
+        existing.authMethod === "ambient" &&
+        isUsablePrincipal(existing, Date.now())
+      )
         return touch(existing, Date.now());
       return call("ambient", source, identity, label);
     },
-    login: input => call("login", input, Date.now()),
+    login: (input) => call("login", input, Date.now()),
   };
 }

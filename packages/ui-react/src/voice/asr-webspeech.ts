@@ -87,7 +87,12 @@ export class WebSpeechClient implements AsrClient {
 
     recognition.onerror = (event) => {
       if (this.closed) return;
-      this.opts.onError?.(speechError(`Speech recognition error: ${event.error ?? "unknown"}`, event.error ?? "unknown"));
+      this.opts.onError?.(
+        speechError(
+          `Speech recognition error: ${event.error ?? "unknown"}`,
+          event.error ?? "unknown",
+        ),
+      );
     };
 
     recognition.onend = () => {

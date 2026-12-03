@@ -89,7 +89,15 @@ export function createPdfLoader(deps: PdfLoaderDeps) {
   const mainThread = retrying(async (): Promise<Setup> => {
     const pdfjs = await loadPdfjs();
     await deps.loadMainThreadWorker();
-    return { pdfjs, worker: pdfjs.PDFWorker.create({}), port: null, died: null, opening: 0, retired: false, documents: new Map() };
+    return {
+      pdfjs,
+      worker: pdfjs.PDFWorker.create({}),
+      port: null,
+      died: null,
+      opening: 0,
+      retired: false,
+      documents: new Map(),
+    };
   });
   /** One setup per worker URL, so each root gets the worker it configured. */
   const setups = new Map<string, () => Promise<Setup>>();
@@ -128,7 +136,7 @@ export function createPdfLoader(deps: PdfLoaderDeps) {
         die(new WorkerDied("The PDF worker stopped"));
         retire(setup, url);
       },
-      { once: true }
+      { once: true },
     );
     return setup;
   }
@@ -239,7 +247,8 @@ const loader = createPdfLoader({
   // `PdfjsModule` names a worker handle by the one method used here, where
   // pdf.js's `getDocument` asks for its full `PDFWorker`. The handle passed is
   // always one `PDFWorker.create` made.
-  importPdfjs: async () => (await import("pdfjs-dist/legacy/build/pdf.mjs")) as unknown as PdfjsModule,
+  importPdfjs: async () =>
+    (await import("pdfjs-dist/legacy/build/pdf.mjs")) as unknown as PdfjsModule,
   async loadMainThreadWorker() {
     const { WorkerMessageHandler } = await import("pdfjs-dist/legacy/build/pdf.worker.min.mjs");
     (globalThis as { pdfjsWorker?: unknown }).pdfjsWorker = { WorkerMessageHandler };

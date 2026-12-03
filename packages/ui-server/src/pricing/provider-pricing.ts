@@ -22,9 +22,10 @@ import { priceUsage, type RollupPricing } from "../activity/store.js";
  * 2026-10-23: text $0.20 and image $0.45 per million input tokens. Other
  * modalities (documents, audio, video) have no row and stay unpriced.
  */
-export const GEMINI_EMBEDDING_PRICES: Readonly<Record<string, Readonly<Record<string, number>>>> = Object.freeze({
-  "gemini-embedding-2": Object.freeze({ TEXT: 0.2 / 1_000_000, IMAGE: 0.45 / 1_000_000 }),
-});
+export const GEMINI_EMBEDDING_PRICES: Readonly<Record<string, Readonly<Record<string, number>>>> =
+  Object.freeze({
+    "gemini-embedding-2": Object.freeze({ TEXT: 0.2 / 1_000_000, IMAGE: 0.45 / 1_000_000 }),
+  });
 
 interface PricedProviderAttempt {
   /** List price of this attempt, or null when unknown. */
@@ -35,23 +36,32 @@ interface PricedProviderAttempt {
   tokens: number | null;
 }
 
-export function priceProviderAttempt(receipt: Pick<ProviderRelayReceipt, "family" | "operation" | "model" | "usage" | "inlineMedia">,
-  pricing: RollupPricing): PricedProviderAttempt {
+export function priceProviderAttempt(
+  receipt: Pick<ProviderRelayReceipt, "family" | "operation" | "model" | "usage" | "inlineMedia">,
+  pricing: RollupPricing,
+): PricedProviderAttempt {
   // The Files lifecycle (upload, poll, delete) costs nothing: "The Files API is
   // available at no cost in all regions where the Gemini API is available"
   // (https://ai.google.dev/gemini-api/docs/files, read 2026-11-02). The video's
   // tokens are charged on the generation that uses it (#2738).
-  if (receipt.family === "gemini" && receipt.operation === "files") return { costUsd: 0, estimate: false, tokens: null };
+  if (receipt.family === "gemini" && receipt.operation === "files")
+    return { costUsd: 0, estimate: false, tokens: null };
   const usage = receipt.usage;
-  const classes = usage ? [usage.inputTokens, usage.outputTokens, usage.cacheReadTokens, usage.cacheCreationTokens] : [];
-  const tokens = classes.some(value => value !== undefined) ? classes.reduce<number>((sum, value) => sum + (value ?? 0), 0) : null;
+  const classes = usage
+    ? [usage.inputTokens, usage.outputTokens, usage.cacheReadTokens, usage.cacheCreationTokens]
+    : [];
+  const tokens = classes.some((value) => value !== undefined)
+    ? classes.reduce<number>((sum, value) => sum + (value ?? 0), 0)
+    : null;
   if (!usage || tokens === null || !receipt.model) return { costUsd: null, estimate: null, tokens };
   if (receipt.family === "gemini" && receipt.operation === "embeddings") {
     const rates = GEMINI_EMBEDDING_PRICES[receipt.model.replace(/^models\//, "")];
-    if (!rates || usage.outputTokens || usage.cacheReadTokens || usage.cacheCreationTokens) return { costUsd: null, estimate: null, tokens };
+    if (!rates || usage.outputTokens || usage.cacheReadTokens || usage.cacheCreationTokens)
+      return { costUsd: null, estimate: null, tokens };
     // Split by modality when the provider does; otherwise only a request
     // without inline media is known to be all text.
-    const byModality = usage.inputByModality ?? (receipt.inlineMedia ? undefined : { TEXT: usage.inputTokens ?? 0 });
+    const byModality =
+      usage.inputByModality ?? (receipt.inlineMedia ? undefined : { TEXT: usage.inputTokens ?? 0 });
     if (!byModality) return { costUsd: null, estimate: null, tokens };
     let costUsd = 0;
     for (const [modality, count] of Object.entries(byModality)) {
@@ -64,14 +74,21 @@ export function priceProviderAttempt(receipt: Pick<ProviderRelayReceipt, "family
     return { costUsd, estimate: true, tokens };
   }
   if (receipt.operation !== "completions") return { costUsd: null, estimate: null, tokens };
-  const counts = { inputTokens: usage.inputTokens ?? 0, outputTokens: usage.outputTokens ?? 0,
-    cacheReadTokens: usage.cacheReadTokens ?? 0, cacheCreationTokens: usage.cacheCreationTokens ?? 0 };
+  const counts = {
+    inputTokens: usage.inputTokens ?? 0,
+    outputTokens: usage.outputTokens ?? 0,
+    cacheReadTokens: usage.cacheReadTokens ?? 0,
+    cacheCreationTokens: usage.cacheCreationTokens ?? 0,
+  };
   // The catalogs key Gemini models with a `gemini/` prefix and Anthropic ones bare.
-  const ids = receipt.family === "gemini" ? [`gemini/${receipt.model}`, receipt.model] : [receipt.model];
+  const ids =
+    receipt.family === "gemini" ? [`gemini/${receipt.model}`, receipt.model] : [receipt.model];
   for (const id of ids) {
     if (!pricing.resolve(id, "direct")) continue;
     const priced = priceUsage({ [id]: counts }, pricing, "direct");
-    return priced ? { costUsd: priced.costUsd, estimate: priced.estimate, tokens } : { costUsd: null, estimate: null, tokens };
+    return priced
+      ? { costUsd: priced.costUsd, estimate: priced.estimate, tokens }
+      : { costUsd: null, estimate: null, tokens };
   }
   return { costUsd: null, estimate: null, tokens };
 }

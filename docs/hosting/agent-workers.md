@@ -1446,7 +1446,7 @@ they run in a maintenance worker, not the turn's.
 in a fixed token, for example
 `[provider_unavailable provider=gemini capability=embeddings key=GEMINI_API_KEY degraded_to=keyword_search]`
 (`providerUnavailableNotice`,
-`packages/common/src/provider-unavailable.ts:64-72`). The turn recorder reads
+`packages/common/src/provider-unavailable.ts:68-86`). The turn recorder reads
 each tool result for the token and writes one `provider_unavailable`
 governance event per distinct token, with the call's command, at most 20 per
 turn (`providerUnavailablePayloads`,
@@ -1748,7 +1748,7 @@ other than brain-kit's own, and Bash calls that visibly fetch content or that
 the classifier cannot rule out as network-free. Static `ls` and `brain search`
 calls remain clean; shell substitutions, redirections, scripts and unknown
 wrappers do not borrow that exemption
-(`commandTaintSource`, `packages/ui-server/src/activity/command-taint.ts:2-27`).
+(`commandTaintSource`, `packages/ui-server/src/activity/command-taint.ts:2-34`).
 The first source is kept as a session `taint` governance event, using the same
 SQLite transaction for the existing-source check and write
 (`recordFirstTaint`, `packages/ui-server/src/governance/session-taint.ts:32-38`).
@@ -1807,10 +1807,10 @@ JeV, for turn workers.
 | Reranked search / JeV (unqualified by this audit) | Configured `apiKeyEnv`, default `TYPESAFE_API_KEY` | Configured `baseUrl`, default `https://api.typesafe.ai/v1/systemone`; POST JSON | Separate usage-bearing direct request; no CLI relay coverage inferred |
 
 The factories and concrete recipient provenance are implemented at
-(`geminiEmbeddings`, `packages/core/src/providers/embeddings/gemini.ts:59-221`),
-(`geminiCompletions`, `packages/core/src/providers/completions/gemini.ts:56-134`),
-(`anthropicCompletions`, `packages/core/src/providers/completions/anthropic.ts:63-147`)
-and (`jevReranker`, `packages/core/src/providers/rerankers/jev.ts:231-272`).
+(`geminiEmbeddings`, `packages/core/src/providers/embeddings/gemini.ts:79-254`),
+(`geminiCompletions`, `packages/core/src/providers/completions/gemini.ts:67-171`),
+(`anthropicCompletions`, `packages/core/src/providers/completions/anthropic.ts:67-149`)
+and (`jevReranker`, `packages/core/src/providers/rerankers/jev.ts:241-293`).
 Configured model labels, endpoint overrides and key-variable names select native
 routing; none grants permission to release a host-held credential.
 

@@ -23,13 +23,19 @@ export function ToolPermissionsSection({ active }: { active: boolean }) {
     setError(null);
     setBusy(null);
     if (active) {
-      api.toolPermissions()
-        .then(({ tools }) => { if (current()) setTools(tools); })
+      api
+        .toolPermissions()
+        .then(({ tools }) => {
+          if (current()) setTools(tools);
+        })
         .catch((err) => {
-          if (current()) setError(err instanceof Error ? err.message : "Could not load tool permissions");
+          if (current())
+            setError(err instanceof Error ? err.message : "Could not load tool permissions");
         });
     }
-    const invalidate = () => { lifetime.current++; };
+    const invalidate = () => {
+      lifetime.current++;
+    };
     return invalidate;
   }, [active, api]);
 
@@ -41,7 +47,8 @@ export function ToolPermissionsSection({ active }: { active: boolean }) {
       const { tools } = await api.toolPermissionRevoke(tool);
       if (generation === lifetime.current) setTools(tools);
     } catch (err) {
-      if (generation === lifetime.current) setError(err instanceof Error ? err.message : "Could not revoke");
+      if (generation === lifetime.current)
+        setError(err instanceof Error ? err.message : "Could not revoke");
     } finally {
       if (generation === lifetime.current) setBusy(null);
     }
@@ -49,5 +56,12 @@ export function ToolPermissionsSection({ active }: { active: boolean }) {
 
   if (tools.length === 0 && !error) return null;
 
-  return <ToolPermissionsList tools={tools} busy={busy} error={error} onRevoke={(tool) => void revoke(tool)} />;
+  return (
+    <ToolPermissionsList
+      tools={tools}
+      busy={busy}
+      error={error}
+      onRevoke={(tool) => void revoke(tool)}
+    />
+  );
 }

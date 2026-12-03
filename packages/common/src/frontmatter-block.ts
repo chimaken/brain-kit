@@ -45,7 +45,13 @@ export function frontmatterBlock(text: string): FrontmatterBlock | null {
   const newline = text.indexOf("\n", start);
   const close = text.indexOf("\n---", start + 3);
   if (close === -1) {
-    return { start, innerStart: newline === -1 ? text.length : newline + 1, innerEnd: text.length, end: text.length, closed: false };
+    return {
+      start,
+      innerStart: newline === -1 ? text.length : newline + 1,
+      innerEnd: text.length,
+      end: text.length,
+      closed: false,
+    };
   }
   let end = close + 4;
   if (text[end] === "\r") end++;

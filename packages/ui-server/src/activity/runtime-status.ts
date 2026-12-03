@@ -22,7 +22,12 @@ import {
   type SubscriptionAuthAction,
 } from "@schlessera/brain-ui-sdk/server";
 import type { WorkerHostProbe } from "@schlessera/brain-ui-sdk/internal";
-import type { GovernedStatus, WorkerHostCheck, WorkerHostStatus, WorkerLimitsStatus } from "@schlessera/brain-ui-sdk/protocol";
+import type {
+  GovernedStatus,
+  WorkerHostCheck,
+  WorkerHostStatus,
+  WorkerLimitsStatus,
+} from "@schlessera/brain-ui-sdk/protocol";
 
 import type { Logger } from "@opentelemetry/api-logs";
 
@@ -53,7 +58,14 @@ type RecordedAuthFailure = Omit<AuthFailure, "kind"> & {
 export type WorkerHostMode = "ordinary" | "restricted";
 
 /** One launch refused for host private state (#4301): the setting, the live name and the mount row. */
-export interface PrivateStateExposure { at: number; reason: "private_state_exposed"; setting: string; path: string; row: string; scope: "launch" }
+export interface PrivateStateExposure {
+  at: number;
+  reason: "private_state_exposed";
+  setting: string;
+  path: string;
+  row: string;
+  scope: "launch";
+}
 
 export interface RuntimeStatusSnapshot {
   /** One entry per backend whose runtime was probed at boot. */
@@ -65,8 +77,13 @@ export interface RuntimeStatusSnapshot {
    */
   workerHost?: WorkerHostStatus;
   /** Last incomplete private-state alias check, retained across recovery and restart. */
-  operationalStateLastFailure?: { at: number; errorClass: "OperationalStateAliasVerificationUnavailable";
-    callSite: "operationalStateRefusal"; scope: "governed"; detail: string };
+  operationalStateLastFailure?: {
+    at: number;
+    errorClass: "OperationalStateAliasVerificationUnavailable";
+    callSite: "operationalStateRefusal";
+    scope: "governed";
+    detail: string;
+  };
   /**
    * The last launch refused because host private state was reachable in its
    * namespace (#4301), retained across restart like its neighbour. A
@@ -78,7 +95,14 @@ export interface RuntimeStatusSnapshot {
    * layout is registered for their brain in this process (#4301): how many,
    * and the last one's launch site and brain. Absent while there are none.
    */
-  unqualifiedLaunches?: { count: number; last?: { at: number; site: "agent" | "maintenance" | "transport" | "synchronous-maintenance"; brain: string } };
+  unqualifiedLaunches?: {
+    count: number;
+    last?: {
+      at: number;
+      site: "agent" | "maintenance" | "transport" | "synchronous-maintenance";
+      brain: string;
+    };
+  };
   /** The last turn's own report. */
   lastObserved?: Omit<RuntimeObserved, "kind"> & { runId: string; at: string };
   /** The last turn that failed to authenticate. */
@@ -104,7 +128,11 @@ export interface RuntimeStatus {
    * Records a real worker host probe's outcome (#1632). Logs the first
    * outcome per mode and each change after it, never a repeat.
    */
-  recordWorkerHost(mode: WorkerHostMode, probe: WorkerHostProbe, trigger: WorkerHostCheck["trigger"]): void;
+  recordWorkerHost(
+    mode: WorkerHostMode,
+    probe: WorkerHostProbe,
+    trigger: WorkerHostCheck["trigger"],
+  ): void;
   /**
    * The server runs as uid 0 (#1638): logs `warning` once and keeps it on
    * the worker host status for as long as the process lives.
@@ -145,12 +173,14 @@ export function redactCredentials(text: string): string {
 export function createRuntimeStatus(
   now: () => Date = () => new Date(),
   log?: Logger,
-  keepProof?: (at: number) => void | Promise<void>
+  keepProof?: (at: number) => void | Promise<void>,
 ): RuntimeStatus {
   let boot: RuntimeStatusSnapshot["boot"] = [];
   let lastObserved: RuntimeStatusSnapshot["lastObserved"];
   let lastAuthFailure: RecordedAuthFailure | undefined;
-  let lastSubscriptionFailure: (RecordedAuthFailure & { action: SubscriptionAuthAction }) | undefined;
+  let lastSubscriptionFailure:
+    | (RecordedAuthFailure & { action: SubscriptionAuthAction })
+    | undefined;
   const workerHost: WorkerHostStatus = {};
   return {
     setBoot(probes) {
@@ -175,7 +205,11 @@ export function createRuntimeStatus(
           body:
             `a turn on a profile with its own credential failed to authenticate (${event.errorClass}). ` +
             "Check that profile's credential; the subscription token is not involved.",
-          attributes: { "run.id": runId, "failure.class": event.errorClass, "billing.policy": policy },
+          attributes: {
+            "run.id": runId,
+            "failure.class": event.errorClass,
+            "billing.policy": policy,
+          },
         });
         return;
       }
@@ -196,58 +230,103 @@ export function createRuntimeStatus(
       const previous = workerHost[mode];
       const checkedAt = now().toISOString();
       const check: WorkerHostCheck = probe.ok
-        ? { available: true, checkedAt, trigger, ...(probe.identity ? { identity: probe.identity, workerUid: probe.workerUid } : {}) }
+        ? {
+            available: true,
+            checkedAt,
+            trigger,
+            ...(probe.identity ? { identity: probe.identity, workerUid: probe.workerUid } : {}),
+          }
         : { available: false, requirement: probe.requirement, checkedAt, trigger };
       workerHost[mode] = check;
       // Every turn re-probes; only a first answer or a changed one is news.
-      const repeat = previous !== undefined && (previous.available
-        ? check.available && previous.identity === check.identity && previous.workerUid === check.workerUid
-        : !check.available && previous.requirement === check.requirement);
+      const repeat =
+        previous !== undefined &&
+        (previous.available
+          ? check.available &&
+            previous.identity === check.identity &&
+            previous.workerUid === check.workerUid
+          : !check.available && previous.requirement === check.requirement);
       if (repeat) return;
       const attributes = { "worker_host.mode": mode, "worker_host.trigger": trigger };
-      log?.emit(check.available
-        ? { severityText: "INFO", body: `the ${mode} agent worker boundary is available on this host`, attributes }
-        : {
-          severityText: "WARN",
-          body: `agent turns that need the ${mode} worker boundary cannot run on this host: ${check.requirement}. ` +
-            "The server keeps running and every turn checks again (docs/hosting/agent-workers.md).",
-          attributes: { ...attributes, "worker_host.requirement": check.requirement },
-        });
+      log?.emit(
+        check.available
+          ? {
+              severityText: "INFO",
+              body: `the ${mode} agent worker boundary is available on this host`,
+              attributes,
+            }
+          : {
+              severityText: "WARN",
+              body:
+                `agent turns that need the ${mode} worker boundary cannot run on this host: ${check.requirement}. ` +
+                "The server keeps running and every turn checks again (docs/hosting/agent-workers.md).",
+              attributes: { ...attributes, "worker_host.requirement": check.requirement },
+            },
+      );
     },
     recordWorkerLimits(limits) {
       const previous = workerHost.limits;
       workerHost.limits = limits;
       if (previous && JSON.stringify(previous) === JSON.stringify(limits)) return;
-      log?.emit({ severityText: "INFO",
-        body: `agent workers run under resource limits: ${limits.enforced.map(e => `${e.limit}=${e.value} (${e.source})`).join(", ") || "none"}`,
-        attributes: { "worker_host.limits.enforced": limits.enforced.map(e => e.limit).join(",") } });
+      log?.emit({
+        severityText: "INFO",
+        body: `agent workers run under resource limits: ${limits.enforced.map((e) => `${e.limit}=${e.value} (${e.source})`).join(", ") || "none"}`,
+        attributes: {
+          "worker_host.limits.enforced": limits.enforced.map((e) => e.limit).join(","),
+        },
+      });
       for (const { limit, reason } of limits.absent) {
         if (reason.startsWith("turned off")) continue;
-        log?.emit({ severityText: "WARN", body: `agent worker ${limit} limit is not enforced on this host: ${reason} (docs/hosting/agent-workers.md#resource-limits)`,
-          attributes: { "worker_host.limit": limit, "worker_host.limit_reason": reason } });
+        log?.emit({
+          severityText: "WARN",
+          body: `agent worker ${limit} limit is not enforced on this host: ${reason} (docs/hosting/agent-workers.md#resource-limits)`,
+          attributes: { "worker_host.limit": limit, "worker_host.limit_reason": reason },
+        });
       }
     },
     recordRootServer(warning) {
       if (workerHost.rootServer) return;
       workerHost.rootServer = { warning };
-      log?.emit({ severityText: "WARN", body: warning, attributes: { "worker_host.root_server": true } });
+      log?.emit({
+        severityText: "WARN",
+        body: warning,
+        attributes: { "worker_host.root_server": true },
+      });
     },
     recordGoverned(status) {
       const previous = workerHost.governed;
       workerHost.governed = status;
       if (previous && JSON.stringify(previous) === JSON.stringify(status)) return;
-      const attributes = { "governed.available": status.available, "governed.host_execution": status.hostExecution,
-        ...(status.available ? {} : { "governed.reason": status.reason }) };
-      log?.emit(status.available
-        ? { severityText: "INFO", body: "the governed profile is available; the brain's own code runs only in maintenance workers", attributes }
-        // A worker host failure is already a warning of its own; say it once.
-        : { severityText: status.reason === "worker_host_unavailable" ? "INFO" : "WARN",
-          body: `the governed profile is unavailable (${status.reason}): ${status.detail}. ${status.reason === "private_state_unverified" ? "Governed and strict turns are refused until private-state verification succeeds." : status.reason === "private_state_exposed" ? "Governed and strict turns are refused until the exposed private state is masked or removed; the next admission checks again." : status.reason === "worker_host_unavailable" ? "Agent turns cannot start until worker host qualification succeeds." : "Interactive and voice turns run under strict."}`, attributes });
+      const attributes = {
+        "governed.available": status.available,
+        "governed.host_execution": status.hostExecution,
+        ...(status.available ? {} : { "governed.reason": status.reason }),
+      };
+      log?.emit(
+        status.available
+          ? {
+              severityText: "INFO",
+              body: "the governed profile is available; the brain's own code runs only in maintenance workers",
+              attributes,
+            }
+          : // A worker host failure is already a warning of its own; say it once.
+            {
+              severityText: status.reason === "worker_host_unavailable" ? "INFO" : "WARN",
+              body: `the governed profile is unavailable (${status.reason}): ${status.detail}. ${status.reason === "private_state_unverified" ? "Governed and strict turns are refused until private-state verification succeeds." : status.reason === "private_state_exposed" ? "Governed and strict turns are refused until the exposed private state is masked or removed; the next admission checks again." : status.reason === "worker_host_unavailable" ? "Agent turns cannot start until worker host qualification succeeds." : "Interactive and voice turns run under strict."}`,
+              attributes,
+            },
+      );
     },
     snapshot() {
       return {
         boot,
-        ...(workerHost.ordinary || workerHost.restricted || workerHost.rootServer || workerHost.limits || workerHost.governed ? { workerHost: { ...workerHost } } : {}),
+        ...(workerHost.ordinary ||
+        workerHost.restricted ||
+        workerHost.rootServer ||
+        workerHost.limits ||
+        workerHost.governed
+          ? { workerHost: { ...workerHost } }
+          : {}),
         ...(lastObserved ? { lastObserved } : {}),
         ...(lastAuthFailure ? { lastAuthFailure } : {}),
       };

@@ -1,15 +1,34 @@
 import { browserRequest, type ProgressRequestInit } from "./lib/upload-request.js";
 import { createToolRendererRegistry } from "@schlessera/brain-ui-sdk/internal/client";
-import { createAsrClientRegistry, type AsrClientRegistry, type ToolRendererRegistry } from "@schlessera/brain-ui-sdk/client";
+import {
+  createAsrClientRegistry,
+  type AsrClientRegistry,
+  type ToolRendererRegistry,
+} from "@schlessera/brain-ui-sdk/client";
 import { createBrainUiConfig, type BrainUiConfig } from "./config.js";
 import { createBrainApi, type BrainApi } from "./lib/api-client.js";
 import { apiBaseFor, getBackendUrlFor, getWsUrlFor } from "./lib/backend.js";
 import { createBrainStores, type BrainStores } from "./stores/create-stores.js";
-import { createWebSocketClient, dropConnectionContext, restoreConnectionContext } from "./connection.js";
-import { createIndexedDbAnswerStorage, createMemoryAnswerStorage, type AnswerStorage } from "./lib/answer-delivery/storage.js";
+import {
+  createWebSocketClient,
+  dropConnectionContext,
+  restoreConnectionContext,
+} from "./connection.js";
+import {
+  createIndexedDbAnswerStorage,
+  createMemoryAnswerStorage,
+  type AnswerStorage,
+} from "./lib/answer-delivery/storage.js";
 import { createBrowserTabCoordinator, type TabCoordinator } from "./lib/answer-delivery/tabs.js";
 import { disposeFiles, subscribeAllFiles, uploadingNames } from "./lib/draft-files.js";
-import { disposeTracks, tracksFor, subscribeAllTracks, trackKey, trackRefs, stagedTrackViews } from "./lib/draft-tracks.js";
+import {
+  disposeTracks,
+  tracksFor,
+  subscribeAllTracks,
+  trackKey,
+  trackRefs,
+  stagedTrackViews,
+} from "./lib/draft-tracks.js";
 import { registerBuiltInUpdateHolds } from "./lib/update-holds.js";
 import type { LocalCaptureSink } from "./voice/local-capture.js";
 import { createLocalPartitions, type LocalPartitions } from "./lib/local-partitions.js";
@@ -120,98 +139,154 @@ export function createRoot(
   let authLock: ReturnType<typeof createAuthLock> | undefined;
   const request = async (url: string, init?: ProgressRequestInit): Promise<Response> => {
     const path = new URL(url, "http://localhost").pathname;
-    const authRoute = /\/api\/auth\/(?:login|logout|methods|passkey\/login-(?:options|verify))$/.test(path);
+    const authRoute =
+      /\/api\/auth\/(?:login|logout|methods|passkey\/login-(?:options|verify))$/.test(path);
     const epoch = authLock?.epoch();
     const phase = authLock?.state.getState().phase;
-    if (!authRoute && phase && phase !== "active" && phase !== "restoring" && path !== VPN_CHECK_PATH) throw new DOMException("Sign in again", "AbortError");
+    if (
+      !authRoute &&
+      phase &&
+      phase !== "active" &&
+      phase !== "restoring" &&
+      path !== VPN_CHECK_PATH
+    )
+      throw new DOMException("Sign in again", "AbortError");
     const response = await transport(url, init);
-    if (!authRoute && epoch !== authLock?.epoch()) throw new DOMException("Account context changed", "AbortError");
+    if (!authRoute && epoch !== authLock?.epoch())
+      throw new DOMException("Account context changed", "AbortError");
     // The poller first checks whether a newer socket made its probe stale.
     if (!authRoute && path !== VPN_CHECK_PATH && response.status === 401) await authLock?.expire();
     // A body can still be decoding when auth is lost. Refuse that old
     // account payload before an async store callback can publish it.
     const responseEpoch = authLock?.epoch();
-    return new Proxy(response, { get(target, property) {
-      const value = Reflect.get(target, property, target);
-      if (typeof value !== "function") return value;
-      if (["json", "text", "blob", "arrayBuffer", "formData"].includes(String(property))) return async (...args: unknown[]) => {
-        const result = await value.apply(target, args);
-        if (!authRoute && responseEpoch !== authLock?.epoch()) throw new DOMException("Account context changed", "AbortError");
-        return result;
-      };
-      return value.bind(target);
-    } });
+    return new Proxy(response, {
+      get(target, property) {
+        const value = Reflect.get(target, property, target);
+        if (typeof value !== "function") return value;
+        if (["json", "text", "blob", "arrayBuffer", "formData"].includes(String(property)))
+          return async (...args: unknown[]) => {
+            const result = await value.apply(target, args);
+            if (!authRoute && responseEpoch !== authLock?.epoch())
+              throw new DOMException("Account context changed", "AbortError");
+            return result;
+          };
+        return value.bind(target);
+      },
+    });
   };
   const apiBase = () => apiBaseFor(config);
   // Injected clients (including the legacy default application API) have
   // their own transports. Apply the same lifetime guard at their boundary.
-  const api = options.api ? new Proxy(options.api, { get(target, property) {
-    const value = Reflect.get(target, property);
-    if (typeof value !== "function") return value;
-    return async (...args: unknown[]) => {
-      const recovery = property === "sessionRecovery";
-      const unavailable = { ok: false as const, reason: "host_unreachable" as const };
-      const auth = ["login", "logout", "authMethods", "passkeyLoginOptions", "passkeyLoginVerify"].includes(String(property));
-      const epoch = authLock?.epoch();
-      const phase = authLock?.state.getState().phase;
-      if (!auth && phase && phase !== "active" && phase !== "restoring") {
-        if (recovery) return unavailable;
-        throw new DOMException("Sign in again", "AbortError");
-      }
-      try {
-        const result = await value.apply(target, args);
-        if (!auth && epoch !== authLock?.epoch()) {
-          if (recovery) return unavailable;
-          throw new DOMException("Account context changed", "AbortError");
-        }
-        if (property === "sessionRecovery" && result?.ok === false && result.reason === "unauthorized") await authLock?.expire();
-        return result;
-      } catch (error) {
-        if (!auth && epoch !== authLock?.epoch()) {
-          if (recovery) return unavailable;
-          throw new DOMException("Account context changed", "AbortError");
-        }
-        if (!auth && error instanceof Error && error.name === "ApiRequestError" && "status" in error && error.status === 401) {
-          await authLock?.expire();
-          if (recovery) return { ok: false, reason: "unauthorized" };
-        }
-        if (recovery) return unavailable;
-        throw error;
-      }
-    };
-  } }) : createBrainApi(apiBase, request);
+  const api = options.api
+    ? new Proxy(options.api, {
+        get(target, property) {
+          const value = Reflect.get(target, property);
+          if (typeof value !== "function") return value;
+          return async (...args: unknown[]) => {
+            const recovery = property === "sessionRecovery";
+            const unavailable = { ok: false as const, reason: "host_unreachable" as const };
+            const auth = [
+              "login",
+              "logout",
+              "authMethods",
+              "passkeyLoginOptions",
+              "passkeyLoginVerify",
+            ].includes(String(property));
+            const epoch = authLock?.epoch();
+            const phase = authLock?.state.getState().phase;
+            if (!auth && phase && phase !== "active" && phase !== "restoring") {
+              if (recovery) return unavailable;
+              throw new DOMException("Sign in again", "AbortError");
+            }
+            try {
+              const result = await value.apply(target, args);
+              if (!auth && epoch !== authLock?.epoch()) {
+                if (recovery) return unavailable;
+                throw new DOMException("Account context changed", "AbortError");
+              }
+              if (
+                property === "sessionRecovery" &&
+                result?.ok === false &&
+                result.reason === "unauthorized"
+              )
+                await authLock?.expire();
+              return result;
+            } catch (error) {
+              if (!auth && epoch !== authLock?.epoch()) {
+                if (recovery) return unavailable;
+                throw new DOMException("Account context changed", "AbortError");
+              }
+              if (
+                !auth &&
+                error instanceof Error &&
+                error.name === "ApiRequestError" &&
+                "status" in error &&
+                error.status === 401
+              ) {
+                await authLock?.expire();
+                if (recovery) return { ok: false, reason: "unauthorized" };
+              }
+              if (recovery) return unavailable;
+              throw error;
+            }
+          };
+        },
+      })
+    : createBrainApi(apiBase, request);
   if (options.api) shareNotificationZoneReports(api, options.api);
   const prefix = options.storagePrefix ?? `brain-ui:${crypto.randomUUID()}`;
   const stores = createBrainStores({
-    api, apiBase, request,
-    storage: () => options.storage !== undefined ? options.storage
-      : typeof localStorage === "undefined" ? null : localStorage,
-    storageKey: (key) => prefix ? `${prefix}:${key}` : key,
+    api,
+    apiBase,
+    request,
+    storage: () =>
+      options.storage !== undefined
+        ? options.storage
+        : typeof localStorage === "undefined"
+          ? null
+          : localStorage,
+    storageKey: (key) => (prefix ? `${prefix}:${key}` : key),
   });
   // A roster change invalidates known old ratios and dismissal even while
   // their conversation/page is not visible. The persisted preference carries
   // only the identity/time needed to reconcile a dismissal before history loads.
   const reconcileStateRoom = () => {
-    const chat = stores.chat.getState(), backends = stores.provider.getState().backends;
-    for (const id of new Set([...Object.keys(chat.stateRooms), ...Object.keys(chat.stateRoomPreferences)])) {
-      const room = chat.stateRooms[id]?.observation, preference = chat.stateRoomPreferences[id];
+    const chat = stores.chat.getState(),
+      backends = stores.provider.getState().backends;
+    for (const id of new Set([
+      ...Object.keys(chat.stateRooms),
+      ...Object.keys(chat.stateRoomPreferences),
+    ])) {
+      const room = chat.stateRooms[id]?.observation,
+        preference = chat.stateRoomPreferences[id];
       const backendId = chat.backendIds[id] ?? preference?.backendId;
       const current = backendId ? backends[backendId]?.stateRoomAllowance : undefined;
       const allowance = room?.allowanceBytes ?? preference?.dismissedAllowance;
       const measuredAt = room?.observedAt ?? preference?.measuredAt;
-      if (current && allowance !== undefined && measuredAt !== undefined
-        && current.observedAt >= measuredAt && current.bytes !== allowance) chat.invalidateStateRoom(id, measuredAt);
+      if (
+        current &&
+        allowance !== undefined &&
+        measuredAt !== undefined &&
+        current.observedAt >= measuredAt &&
+        current.bytes !== allowance
+      )
+        chat.invalidateStateRoom(id, measuredAt);
     }
   };
   const stopStateRoomRoster = stores.provider.subscribe((next, prior) => {
     if (next.backends !== prior.backends) reconcileStateRoom();
   });
   const stopStateRoomHistory = stores.chat.subscribe((next, prior) => {
-    if (next.stateRooms !== prior.stateRooms || next.backendIds !== prior.backendIds) reconcileStateRoom();
+    if (next.stateRooms !== prior.stateRooms || next.backendIds !== prior.backendIds)
+      reconcileStateRoom();
   });
   const stopContentRendererScope = stores.connection.subscribe((next, prior) => {
-    if (next.accountKey !== prior.accountKey || next.socketOpens !== prior.socketOpens ||
-      (next.vpnStatus !== prior.vpnStatus && (next.vpnStatus === "unauthorized" || next.vpnStatus === "forbidden"))) {
+    if (
+      next.accountKey !== prior.accountKey ||
+      next.socketOpens !== prior.socketOpens ||
+      (next.vpnStatus !== prior.vpnStatus &&
+        (next.vpnStatus === "unauthorized" || next.vpnStatus === "forbidden"))
+    ) {
       stores.contentRenderers.getState().reset();
       if (next.vpnStatus === "connected") void stores.contentRenderers.getState().load();
     }
@@ -223,78 +298,130 @@ export function createRoot(
   // at all, and its cards say an answer cannot be saved, rather than
   // promising a durability they lack.
   const persistent = options.storage !== null && typeof indexedDB !== "undefined";
-  const answerStorage = options.answerStorage !== undefined
-    ? options.answerStorage
-    : options.storage === null
-      ? createMemoryAnswerStorage()
-      : persistent ? createIndexedDbAnswerStorage(`${prefix}:answers`) : null;
-  const answerTabs = options.answerTabs !== undefined
-    ? options.answerTabs
-    : persistent ? createBrowserTabCoordinator(`${prefix}:answers`) : null;
+  const answerStorage =
+    options.answerStorage !== undefined
+      ? options.answerStorage
+      : options.storage === null
+        ? createMemoryAnswerStorage()
+        : persistent
+          ? createIndexedDbAnswerStorage(`${prefix}:answers`)
+          : null;
+  const answerTabs =
+    options.answerTabs !== undefined
+      ? options.answerTabs
+      : persistent
+        ? createBrowserTabCoordinator(`${prefix}:answers`)
+        : null;
   // The work context needs a root that is the same one after a reload: an
   // ephemeral root (no prefix given) would only leave records nothing reads.
   // A page without IndexedDB still gets one: its writes fail, and say so.
-  const partitions = options.storage !== null && options.storagePrefix !== undefined && typeof document !== "undefined"
-    ? createLocalPartitions({
-      name: LOCAL_PARTITIONS_DB,
-      heldAccountKey: () => stores.connection.getState().accountKey,
-      // Asked once; whatever the browser answers, nothing is promised from it.
-      persist: () => { void navigator.storage?.persist?.().catch(() => {}); },
-    })
-    : null;
+  const partitions =
+    options.storage !== null &&
+    options.storagePrefix !== undefined &&
+    typeof document !== "undefined"
+      ? createLocalPartitions({
+          name: LOCAL_PARTITIONS_DB,
+          heldAccountKey: () => stores.connection.getState().accountKey,
+          // Asked once; whatever the browser answers, nothing is promised from it.
+          persist: () => {
+            void navigator.storage?.persist?.().catch(() => {});
+          },
+        })
+      : null;
   const services: BrainUiServices = {
-    answerStorage, answerTabs, partitions, recordings: null, unassignedRecordings: null, localWork: null,
+    answerStorage,
+    answerTabs,
+    partitions,
+    recordings: null,
+    unassignedRecordings: null,
+    localWork: null,
     localWorkFlow: undefined as unknown as ReturnType<typeof createLocalWorkFlow>,
     authLock: undefined as unknown as ReturnType<typeof createAuthLock>,
-    localCapture: options.localCapture === true ? null : options.localCapture ?? null,
-    config, api, request, stores, renderers, asr, apiBase,
+    localCapture: options.localCapture === true ? null : (options.localCapture ?? null),
+    config,
+    api,
+    request,
+    stores,
+    renderers,
+    asr,
+    apiBase,
     backendUrl: (path) => getBackendUrlFor(config, path),
     wsUrl: () => getWsUrlFor(config),
     recheckVpn: () => vpnRecheck?.(),
     registerVpnRecheck(callback) {
       vpnRecheck = callback;
-      return () => { if (vpnRecheck === callback) vpnRecheck = null; };
+      return () => {
+        if (vpnRecheck === callback) vpnRecheck = null;
+      };
     },
   };
   // What a service-worker update reload must wait for (#1015).
   registerBuiltInUpdateHolds(services);
   if (partitions) {
-    services.recordings = createRecordingStore({ partitions, root: services, heldAccountKey: () => stores.connection.getState().accountKey });
-    if (options.localCapture === true) services.localCapture = { sink: () => services.recordings!.sink(), durable: true };
-    if (services.localCapture?.durable) services.unassignedRecordings = createRecordingStore({ partitions, root: services, heldAccountKey: () => null });
+    services.recordings = createRecordingStore({
+      partitions,
+      root: services,
+      heldAccountKey: () => stores.connection.getState().accountKey,
+    });
+    if (options.localCapture === true)
+      services.localCapture = { sink: () => services.recordings!.sink(), durable: true };
+    if (services.localCapture?.durable)
+      services.unassignedRecordings = createRecordingStore({
+        partitions,
+        root: services,
+        heldAccountKey: () => null,
+      });
     services.localWork = createLocalWork({
-      stores, partitions,
+      stores,
+      partitions,
       scope: `root:${prefix}`,
       onSessionRestore: (sessionId) => root.connection.send({ type: "session_resume", sessionId }),
       tracks: (sessionId, origin) => trackRefs(services, trackKey(sessionId, origin)),
       watchTracks: (fn) => subscribeAllTracks(services, fn),
-      restoreTracks: (sessionId, origin, refs) => tracksFor(services, trackKey(sessionId, origin)).uploads.restore(refs),
+      restoreTracks: (sessionId, origin, refs) =>
+        tracksFor(services, trackKey(sessionId, origin)).uploads.restore(refs),
       allTracks: () => {
         const drafts = stores.drafts.getState();
-        return stagedTrackViews(services).map(({ key }) => {
-          // Rotation keeps a queue under its first id only in this lifetime.
-          // A restored draft has its current id, so save that ownership now.
-          const origin = key.startsWith("draft:") ? key.slice(6) : null;
-          const owner = origin === null ? null : Object.values(drafts.drafts).find((d) => drafts.originOf(d.draftId) === origin)?.draftId
-            ?? (drafts.originOf(drafts.fresh) === origin ? drafts.fresh : origin);
-          return { key: owner === null ? key : `draft:${owner}`, tracks: trackRefs(services, key) };
-        }).filter((v) => v.tracks.length > 0);
+        return stagedTrackViews(services)
+          .map(({ key }) => {
+            // Rotation keeps a queue under its first id only in this lifetime.
+            // A restored draft has its current id, so save that ownership now.
+            const origin = key.startsWith("draft:") ? key.slice(6) : null;
+            const owner =
+              origin === null
+                ? null
+                : (Object.values(drafts.drafts).find((d) => drafts.originOf(d.draftId) === origin)
+                    ?.draftId ??
+                  (drafts.originOf(drafts.fresh) === origin ? drafts.fresh : origin));
+            return {
+              key: owner === null ? key : `draft:${owner}`,
+              tracks: trackRefs(services, key),
+            };
+          })
+          .filter((v) => v.tracks.length > 0);
       },
-      restoreAllTracks: (views) => { for (const { key, tracks } of views) tracksFor(services, key).uploads.restore(tracks); },
+      restoreAllTracks: (views) => {
+        for (const { key, tracks } of views) tracksFor(services, key).uploads.restore(tracks);
+      },
       uploading: () => uploadingNames(services),
       watchUploads: (fn) => subscribeAllFiles(services, fn),
     });
   }
   services.authLock = authLock = createAuthLock(services, {
     drop: () => dropConnectionContext(services),
-    restore: () => { restoreConnectionContext(services); root.answers = connection.answers; },
+    restore: () => {
+      restoreConnectionContext(services);
+      root.answers = connection.answers;
+    },
   });
   const connection = createWebSocketClient(services);
   const root = Object.assign(services, {
     connection,
     answers: connection.answers,
     dispose() {
-      stopStateRoomRoster(); stopStateRoomHistory(); stopContentRendererScope();
+      stopStateRoomRoster();
+      stopStateRoomHistory();
+      stopContentRendererScope();
       stores.contentRenderers.getState().reset();
       services.localWorkFlow.dispose();
       services.authLock.dispose();

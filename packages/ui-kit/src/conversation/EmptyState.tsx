@@ -74,7 +74,10 @@ const MEDALLION_BORDERS: Record<EmptyTone, string> = {
   neutral: token("medallion-border-neutral"),
 };
 
-const VARIANTS: Record<EmptyVariant, { icon: IconName; tone: EmptyTone; title: string; body: string; meta?: string }> = {
+const VARIANTS: Record<
+  EmptyVariant,
+  { icon: IconName; tone: EmptyTone; title: string; body: string; meta?: string }
+> = {
   caught_up: {
     icon: "resolved",
     tone: "teal",
@@ -156,7 +159,11 @@ export function EmptyState(p: EmptyStateProps) {
         role="heading"
         aria-level={2}
         tabIndex={-1}
-        style={{ font: `400 ${Number(p.titleSize) || 21}px/1.2 ${font.display}`, color: color.ink, outline: "none" }}
+        style={{
+          font: `400 ${Number(p.titleSize) || 21}px/1.2 ${font.display}`,
+          color: color.ink,
+          outline: "none",
+        }}
       >
         {p.title ?? v.title}
       </div>

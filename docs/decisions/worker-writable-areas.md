@@ -257,29 +257,29 @@ render too, so a refusal repeats the note's rule word for word.
 actually writes: the scratch area for `brain scratch` and for `brain render`
 sent there, and `.brain-index/` for an index pass without `--embeddings`, which
 a provider-restricted turn's private index makes writable (#1668)
-(`export function writeTarget`, `packages/core/src/cli/read-only.ts:45-54`).
+(`export function writeTarget`, `packages/core/src/cli/read-only.ts:65-86`).
 `brain render` and `brain image` into the read-only brain now say to write
 with `--scratch` and link the printed path; when scratch is read-only too, the
 message states that condition and points to the sandbox note for the reason,
 without guessing why the host left scratch read-only; nothing written now is
-kept (`export function readOnlyBrainError`, `packages/core/src/cli/read-only.ts:18-34`).
+kept (`export function readOnlyBrainError`, `packages/core/src/cli/read-only.ts:22-54`).
 Render source validation precedes the read-only refusal (#2038): outside
 and missing input paths remain usage errors, while a valid input retains the
 same refusal and scratch advice
-(`export function validateRenderInput`, `packages/core/src/cli/commands/render.ts:195-204`).
+(`export function validateRenderInput`, `packages/core/src/cli/commands/render.ts:217-227`).
 The `read_only_brain` code and its
 `tool` field are unchanged.
 
 **Serving.** The file routes refuse any symlink at or below `.brain` for a
 scratch path, and a scratch listing omits links
-(`const policy: ContainmentPolicy = isScratchPath(rel)`, `packages/ui-server/src/files/walker.ts:96-98`).
+(`const policy: ContainmentPolicy = isScratchPath(rel)`, `packages/ui-server/src/files/walker.ts:105-111`).
 Elsewhere in the brain an in-brain link resolves as before. Those checks
 run before the open, so a file whose requested or resolved path lies in
 `.brain/scratch/` or `workspaces/` is then read once, from its resolved
 path, through descriptors that never follow a link (each directory from the brain root opened with
 `O_NOFOLLOW | O_DIRECTORY` through the previous one, the file with
 `O_NOFOLLOW`), and the route serves that snapshot; the size cap bounds it
-(`export function readAnchoredSnapshot`, `packages/ui-server/src/files/walker.ts:115-151`).
+(`export function readAnchoredSnapshot`, `packages/ui-server/src/files/walker.ts:128-191`).
 Core's prune reads every entry with `lstat`, and on Linux removes each file
 and emptied directory through its parent's descriptor in the same way
 (`function anchored`, `packages/core/src/lib/scratch.ts:517-547`), because a

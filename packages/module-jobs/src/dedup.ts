@@ -62,7 +62,7 @@ export function isIdentifiableCompany(raw: string): boolean {
 export function computeFingerprint(
   company: string,
   title: string,
-  identity?: { source: string; sourceId: string }
+  identity?: { source: string; sourceId: string },
 ): string {
   const companyNorm = normalizeCompany(company);
   // Jobs without a real company (adapter fallback "Unknown" or empty string)
@@ -95,15 +95,13 @@ export function runDedup(db: Database, verbose = false): DedupStats {
        FROM jobs
        WHERE is_duplicate = 0
        GROUP BY fingerprint
-       HAVING cnt > 1`
+       HAVING cnt > 1`,
     )
     .all() as Array<{ fingerprint: string; cnt: number }>;
 
   if (dupeFingerprints.length === 0) return stats;
 
-  const markDupe = db.prepare(
-    "UPDATE jobs SET is_duplicate = 1, duplicate_of = ? WHERE id = ?"
-  );
+  const markDupe = db.prepare("UPDATE jobs SET is_duplicate = 1, duplicate_of = ? WHERE id = ?");
 
   // One transaction for the whole pass, like ingest: a failure part-way marks nothing.
   const markAll = db.transaction(() => {
@@ -113,7 +111,7 @@ export function runDedup(db: Database, verbose = false): DedupStats {
         .query(
           `SELECT id, source, first_seen_at FROM jobs
            WHERE fingerprint = ? AND is_duplicate = 0
-           ORDER BY first_seen_at ASC`
+           ORDER BY first_seen_at ASC`,
         )
         .all(fingerprint) as Array<{ id: number; source: string; first_seen_at: string }>;
 
@@ -127,7 +125,9 @@ export function runDedup(db: Database, verbose = false): DedupStats {
         markDupe.run(canonical.id, jobs[i].id);
         stats.duplicates_found++;
         if (verbose) {
-          console.log(`[dedup] Job #${jobs[i].id} (${jobs[i].source}) -> duplicate of #${canonical.id}`);
+          console.log(
+            `[dedup] Job #${jobs[i].id} (${jobs[i].source}) -> duplicate of #${canonical.id}`,
+          );
         }
       }
     }

@@ -2,8 +2,20 @@
 import type { ActivityWriteMethod, AwaitableActivityStore } from "./store.js";
 import { untilStable } from "../db/write-worker.js";
 
-export const ACTIVITY_WRITE_METHODS = ["writeClientReceipt", "writeLifecycle", "startSpan", "endSpan", "patchSpan", "appendEvent", "heartbeat",
-  "cascadeClose", "sweepOwnOrphans", "sweepStale", "rollupRun", "prune"] as const satisfies readonly ActivityWriteMethod[];
+export const ACTIVITY_WRITE_METHODS = [
+  "writeClientReceipt",
+  "writeLifecycle",
+  "startSpan",
+  "endSpan",
+  "patchSpan",
+  "appendEvent",
+  "heartbeat",
+  "cascadeClose",
+  "sweepOwnOrphans",
+  "sweepStale",
+  "rollupRun",
+  "prune",
+] as const satisfies readonly ActivityWriteMethod[];
 
 /**
  * One caller's writes as a queue. Each write is submitted once every earlier
@@ -14,32 +26,51 @@ export const ACTIVITY_WRITE_METHODS = ["writeClientReceipt", "writeLifecycle", "
  * failure was. A caller that writes inside its own transaction awaits
  * `settled()` first, so those writes run now, inside it.
  */
-export function orderedWrites<S extends Partial<AwaitableActivityStore>>(store: S, failed: (error: unknown) => void): {
-  store: S; after(job: () => unknown): void; settled(): Promise<void>;
+export function orderedWrites<S extends Partial<AwaitableActivityStore>>(
+  store: S,
+  failed: (error: unknown) => void,
+): {
+  store: S;
+  after(job: () => unknown): void;
+  settled(): Promise<void>;
 } {
-  let pending = 0, tail: Promise<void> = Promise.resolve();
+  let pending = 0,
+    tail: Promise<void> = Promise.resolve();
   const run = (job: () => unknown): Promise<void> | undefined => {
     try {
       const result = job();
       if (result instanceof Promise) return result.then(() => {}, failed);
-    } catch (error) { failed(error); }
+    } catch (error) {
+      failed(error);
+    }
     return undefined;
   };
   const after = (job: () => unknown) => {
     if (pending === 0) {
       const running = run(job);
       if (!running) return;
-      pending++; tail = running.finally(() => { pending--; });
+      pending++;
+      tail = running.finally(() => {
+        pending--;
+      });
       return;
     }
-    pending++; tail = tail.then(() => run(job)).finally(() => { pending--; });
+    pending++;
+    tail = tail
+      .then(() => run(job))
+      .finally(() => {
+        pending--;
+      });
   };
   const view = Object.create(store) as S;
   for (const name of ACTIVITY_WRITE_METHODS) {
     if (typeof store[name] !== "function") continue;
-    Object.defineProperty(view, name, { enumerable: true, value: (...args: unknown[]) => {
-      after(() => Reflect.apply(store[name] as (...values: unknown[]) => unknown, store, args));
-    } });
+    Object.defineProperty(view, name, {
+      enumerable: true,
+      value: (...args: unknown[]) => {
+        after(() => Reflect.apply(store[name] as (...values: unknown[]) => unknown, store, args));
+      },
+    });
   }
   return { store: view, after, settled: () => untilStable(() => tail) };
 }

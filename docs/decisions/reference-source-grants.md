@@ -28,7 +28,7 @@ The maintainer selected **owner-managed grant records** on 2026-10-22
 ## The record
 
 A grant is one row of the UI database's `reference_grants` table
-(`createReferenceGrant`, `packages/ui-server/src/db/reference-grants.ts:135-163`).
+(`createReferenceGrant`, `packages/ui-server/src/db/reference-grants.ts:218-285`).
 The table holds the served brain's identity, the principal, the canonical
 repository prefix, the credential name or null, the granting owner and the
 revocation time. It stores no credential value. A grant is **live** while it
@@ -47,7 +47,7 @@ owner session ends when that session does.
 
 A repository location is HTTPS without user info, query or fragment; loopback
 `http://`; or an absolute `file:///` path
-(`referenceRepository`, `packages/ui-server/src/db/reference-grants.ts:52-77`).
+(`referenceRepository`, `packages/ui-server/src/db/reference-grants.ts:55-116`).
 SSH is refused: no grantable credential is an SSH key. The canonical form
 lowercases the origin and drops a trailing slash and one hosted `.git` clone
 suffix. A prefix covers itself and every path below it at a segment boundary, so
@@ -92,7 +92,7 @@ anonymous success there says nothing about who may read the host path.
 Revocation is checked, not cached. Every new mount and every step that could
 publish private source asks for the live covering grant again. The revoke
 routes also report the lost authority synchronously
-(`app.delete("/auth/principals/:id/reference-grants/:grantId"`, `packages/ui-server/src/middleware/principals.ts:274-295`),
+(`app.delete("/auth/principals/:id/reference-grants/:grantId"`, `packages/ui-server/src/middleware/principals.ts:278-299`),
 so the acquisition layer can cancel in-flight private work rather than wait for
 its next check. Revocation cannot retract bytes a reader has already read.
 

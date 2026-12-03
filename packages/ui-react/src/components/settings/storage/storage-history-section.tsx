@@ -58,26 +58,43 @@ export function StorageHistorySection({
 }) {
   const id = useId(),
     [tier, setTier] = useState<StorageHistoryTier>("six-hour");
-  const pressure = volume ? guidance?.capacities.find((value) => value.identity === volume.id) ?? null : null;
+  const pressure = volume
+    ? (guidance?.capacities.find((value) => value.identity === volume.id) ?? null)
+    : null;
   const series = useMemo(
     () => (volume && history ? storageSeries(history, volume.id, tier, now) : []),
-    [volume, history, tier, now]
+    [volume, history, tier, now],
   );
   const notes = [
-    guidance?.paused ? `History paused · ${humanReason(guidance.paused)} · last valid evidence retained` : null,
-    guidance?.pending ? "A new observation is awaiting history storage · warnings stay until recovery is confirmed" : null,
+    guidance?.paused
+      ? `History paused · ${humanReason(guidance.paused)} · last valid evidence retained`
+      : null,
+    guidance?.pending
+      ? "A new observation is awaiting history storage · warnings stay until recovery is confirmed"
+      : null,
     storageTimelineNote(timeline),
-    unavailable ? "Current guidance could not be checked · the retained warning is out of date; refresh before relying on it" : null,
+    unavailable
+      ? "Current guidance could not be checked · the retained warning is out of date; refresh before relying on it"
+      : null,
   ].filter((value): value is string => value !== null);
   const heading = `Available space · ${volume?.name ?? "no volume"}`;
   return (
-    <section aria-labelledby={`${id}-heading`} className="grid min-w-0 gap-3" data-storage-history-section="">
+    <section
+      aria-labelledby={`${id}-heading`}
+      className="grid min-w-0 gap-3"
+      data-storage-history-section=""
+    >
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <h3 id={`${id}-heading`} className="font-semibold">
           {heading}
         </h3>
         {volume && history ? (
-          <StorageSegmented label="History tier" options={STORAGE_TIERS} value={tier} onChange={setTier} />
+          <StorageSegmented
+            label="History tier"
+            options={STORAGE_TIERS}
+            value={tier}
+            onChange={setTier}
+          />
         ) : null}
       </div>
       {!volume || !history ? (
@@ -85,12 +102,12 @@ export function StorageHistorySection({
           {unavailable && guidance
             ? "? Current guidance could not be checked · the retained warning is out of date; refresh before relying on it"
             : unavailable
-            ? "? History and guidance are unavailable on this host · inventory and recovery actions remain separate"
-            : !volume
-            ? "? No volume measured yet · Measure to see available space over time"
-            : historyUnavailable
-            ? "? Observation history is unavailable · read again on the next refresh"
-            : "Loading history…"}
+              ? "? History and guidance are unavailable on this host · inventory and recovery actions remain separate"
+              : !volume
+                ? "? No volume measured yet · Measure to see available space over time"
+                : historyUnavailable
+                  ? "? Observation history is unavailable · read again on the next refresh"
+                  : "Loading history…"}
         </p>
       ) : (
         <>
@@ -102,10 +119,20 @@ export function StorageHistorySection({
             intervalLabel={STORAGE_TIER_BUCKET[tier].label}
             thresholds={historyThresholds(volume.capacity?.total ?? null)}
             scenarios={storageScenarios(pressure, format)}
-            markers={storageMarkers({ series, identity: volume.id, pressure, maintenance, timeline, now, format })}
+            markers={storageMarkers({
+              series,
+              identity: volume.id,
+              pressure,
+              maintenance,
+              timeline,
+              now,
+              format,
+            })}
             nowState={VOLUME_STATUS_WORD[volume.status]}
             notes={notes}
-            unmeasuredReason={series.length ? undefined : "no retained observation of this volume in this tier"}
+            unmeasuredReason={
+              series.length ? undefined : "no retained observation of this volume in this tier"
+            }
             valueHeading="Available"
             formatValue={format.bytes}
             formatTick={format.day}

@@ -1,6 +1,17 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
 
-import { TranscriptQualifiers, type TranscriptQualifiersProps } from "../conversation/TranscriptQualifiers.js";
+import {
+  TranscriptQualifiers,
+  type TranscriptQualifiersProps,
+} from "../conversation/TranscriptQualifiers.js";
 import { Icon } from "../primitives/Icon.js";
 
 export type Speaker = "you" | "brain";
@@ -15,7 +26,12 @@ export interface SpokenMarkProps {
  */
 export function SpokenMark(p: SpokenMarkProps) {
   return (
-    <span className="bk-spoken-mark" data-speaker={p.speaker} role="img" aria-label={p.speaker === "you" ? "Spoken by you" : "Spoken by brain"}>
+    <span
+      className="bk-spoken-mark"
+      data-speaker={p.speaker}
+      role="img"
+      aria-label={p.speaker === "you" ? "Spoken by you" : "Spoken by brain"}
+    >
       <Icon icon={p.speaker === "you" ? "mic" : "speaker"} size={13} strokeWidth={2.25} />
     </span>
   );
@@ -56,72 +72,112 @@ export function SpokenTurn(p: SpokenTurnProps) {
   const [reveal, setReveal] = useState(false);
   const [pressed, setPressed] = useState(false);
   const hover = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const hold = useRef<{ x: number; y: number; id: number; timers: Array<ReturnType<typeof setTimeout>> } | null>(null);
+  const hold = useRef<{
+    x: number;
+    y: number;
+    id: number;
+    timers: Array<ReturnType<typeof setTimeout>>;
+  } | null>(null);
   const held = useRef(false);
   const details = p.details;
-  useEffect(() => () => { clearTimeout(hover.current); for (const t of hold.current?.timers ?? []) clearTimeout(t); }, []);
+  useEffect(
+    () => () => {
+      clearTimeout(hover.current);
+      for (const t of hold.current?.timers ?? []) clearTimeout(t);
+    },
+    [],
+  );
 
-  const open = () => turn.current?.querySelector<HTMLButtonElement>('[data-transcript-trigger="reveal"]')?.click();
-  const release = () => { for (const t of hold.current?.timers ?? []) clearTimeout(t); hold.current = null; setPressed(false); };
+  const open = () =>
+    turn.current?.querySelector<HTMLButtonElement>('[data-transcript-trigger="reveal"]')?.click();
+  const release = () => {
+    for (const t of hold.current?.timers ?? []) clearTimeout(t);
+    hold.current = null;
+    setPressed(false);
+  };
   /** T2: a selection inside the turn keeps the native menu, so Copy works. */
   const selecting = () => {
     const selection = turn.current?.ownerDocument.getSelection();
-    return !!selection && !selection.isCollapsed && selection.rangeCount > 0 && !!turn.current && selection.containsNode(turn.current, true);
+    return (
+      !!selection &&
+      !selection.isCollapsed &&
+      selection.rangeCount > 0 &&
+      !!turn.current &&
+      selection.containsNode(turn.current, true)
+    );
   };
 
-  const handlers = details ? {
-    "data-details": "",
-    "data-reveal": reveal ? "true" : undefined,
-    "data-pressed": pressed ? "true" : undefined,
-    onPointerEnter: (event: PointerEvent<HTMLDivElement>) => {
-      if (event.pointerType === "touch") return;
-      clearTimeout(hover.current);
-      hover.current = setTimeout(() => setReveal(true), HOVER_MS);
-    },
-    onPointerLeave: () => { clearTimeout(hover.current); setReveal(false); },
-    onPointerDown: (event: PointerEvent<HTMLDivElement>) => {
-      if (event.pointerType !== "touch" || !event.isPrimary) return;
-      release();
-      held.current = false;
-      hold.current = {
-        x: event.clientX, y: event.clientY, id: event.pointerId,
-        timers: [
-          setTimeout(() => setPressed(true), VEIL_MS),
-          setTimeout(() => { release(); open(); held.current = true; }, HOLD_MS),
-        ],
-      };
-    },
-    onPointerMove: (event: PointerEvent<HTMLDivElement>) => {
-      const start = hold.current;
-      if (start && event.pointerId === start.id && Math.hypot(event.clientX - start.x, event.clientY - start.y) > SLOP_PX) release();
-    },
-    onPointerUp: release,
-    onPointerCancel: release,
-    // The finger lifting after a long-press must not also tap the uncertain word.
-    onClickCapture: (event: MouseEvent<HTMLDivElement>) => {
-      if (!held.current) return;
-      held.current = false;
-      event.preventDefault();
-      event.stopPropagation();
-    },
-    onContextMenu: (event: MouseEvent<HTMLDivElement>) => {
-      if (selecting()) return;
-      event.preventDefault();
-      release();
-      open();
-    },
-    onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => {
-      if (!(event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey))) return;
-      event.preventDefault();
-      open();
-    },
-  } : {};
+  const handlers = details
+    ? {
+        "data-details": "",
+        "data-reveal": reveal ? "true" : undefined,
+        "data-pressed": pressed ? "true" : undefined,
+        onPointerEnter: (event: PointerEvent<HTMLDivElement>) => {
+          if (event.pointerType === "touch") return;
+          clearTimeout(hover.current);
+          hover.current = setTimeout(() => setReveal(true), HOVER_MS);
+        },
+        onPointerLeave: () => {
+          clearTimeout(hover.current);
+          setReveal(false);
+        },
+        onPointerDown: (event: PointerEvent<HTMLDivElement>) => {
+          if (event.pointerType !== "touch" || !event.isPrimary) return;
+          release();
+          held.current = false;
+          hold.current = {
+            x: event.clientX,
+            y: event.clientY,
+            id: event.pointerId,
+            timers: [
+              setTimeout(() => setPressed(true), VEIL_MS),
+              setTimeout(() => {
+                release();
+                open();
+                held.current = true;
+              }, HOLD_MS),
+            ],
+          };
+        },
+        onPointerMove: (event: PointerEvent<HTMLDivElement>) => {
+          const start = hold.current;
+          if (
+            start &&
+            event.pointerId === start.id &&
+            Math.hypot(event.clientX - start.x, event.clientY - start.y) > SLOP_PX
+          )
+            release();
+        },
+        onPointerUp: release,
+        onPointerCancel: release,
+        // The finger lifting after a long-press must not also tap the uncertain word.
+        onClickCapture: (event: MouseEvent<HTMLDivElement>) => {
+          if (!held.current) return;
+          held.current = false;
+          event.preventDefault();
+          event.stopPropagation();
+        },
+        onContextMenu: (event: MouseEvent<HTMLDivElement>) => {
+          if (selecting()) return;
+          event.preventDefault();
+          release();
+          open();
+        },
+        onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => {
+          if (!(event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey))) return;
+          event.preventDefault();
+          open();
+        },
+      }
+    : {};
 
   const body = (
     <>
       <SpokenMark speaker={p.speaker} />
       {p.children}
-      {p.inProgress && p.speaker === "you" ? <span className="bk-voice-cursor" aria-hidden="true" /> : null}
+      {p.inProgress && p.speaker === "you" ? (
+        <span className="bk-voice-cursor" aria-hidden="true" />
+      ) : null}
       {p.cutOff ? <CutOffTag /> : null}
       {details ? <TranscriptQualifiers {...details} trigger="reveal" /> : null}
     </>
@@ -129,7 +185,13 @@ export function SpokenTurn(p: SpokenTurnProps) {
   return (
     <div ref={turn} className="bk-spoken-turn" data-speaker={p.speaker} {...handlers}>
       {p.speaker === "you" ? (
-        <div className="bk-spoken-bubble" data-in-progress={p.inProgress ? "true" : undefined} aria-busy={p.inProgress || undefined}>{body}</div>
+        <div
+          className="bk-spoken-bubble"
+          data-in-progress={p.inProgress ? "true" : undefined}
+          aria-busy={p.inProgress || undefined}
+        >
+          {body}
+        </div>
       ) : (
         <div className="bk-spoken-prose">{body}</div>
       )}
@@ -152,11 +214,25 @@ export function UncertainWord(p: UncertainWordProps) {
   const word = (
     <span className="bk-uncertain">
       {p.children}
-      <span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clipPath: "inset(50%)", whiteSpace: "nowrap" }}> (uncertain)</span>
+      <span
+        style={{
+          position: "absolute",
+          width: 1,
+          height: 1,
+          overflow: "hidden",
+          clipPath: "inset(50%)",
+          whiteSpace: "nowrap",
+        }}
+      >
+        {" "}
+        (uncertain)
+      </span>
     </span>
   );
   return p.onClick ? (
-    <button type="button" className="bk-uncertain-btn" onClick={p.onClick}>{word}</button>
+    <button type="button" className="bk-uncertain-btn" onClick={p.onClick}>
+      {word}
+    </button>
   ) : (
     word
   );
@@ -167,7 +243,18 @@ export function UncertainWord(p: UncertainWordProps) {
 export function UnplayedText({ children }: { children: ReactNode }) {
   return (
     <span className="bk-unplayed">
-      <span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clipPath: "inset(50%)", whiteSpace: "nowrap" }}>(not played) </span>
+      <span
+        style={{
+          position: "absolute",
+          width: 1,
+          height: 1,
+          overflow: "hidden",
+          clipPath: "inset(50%)",
+          whiteSpace: "nowrap",
+        }}
+      >
+        (not played){" "}
+      </span>
       {children}
     </span>
   );
@@ -194,7 +281,10 @@ export function VoiceToolChip(p: VoiceToolChipProps) {
   const running = p.state === "running";
   return (
     <span className="bk-voice-tool" aria-busy={running || undefined}>
-      <span className={running ? "bk-voice-label-icon bk-voice-spin" : "bk-voice-label-icon"} aria-hidden="true">
+      <span
+        className={running ? "bk-voice-label-icon bk-voice-spin" : "bk-voice-label-icon"}
+        aria-hidden="true"
+      >
         <Icon icon={running ? "loading" : "confirm"} size={12} strokeWidth={2.5} />
       </span>
       {p.label}
@@ -205,8 +295,14 @@ export function VoiceToolChip(p: VoiceToolChipProps) {
 /** Where a live conversation ended: `Live · 1:12 · Ithaca steward`. */
 export function ConversationEndDivider({ label }: { label: string }) {
   return (
-    <div className="bk-voice-divider" role="separator" aria-label={`Live conversation ended: ${label}`}>
-      <span className="bk-voice-label-icon" aria-hidden="true"><Icon icon="speaker" size={11} strokeWidth={2.5} /></span>
+    <div
+      className="bk-voice-divider"
+      role="separator"
+      aria-label={`Live conversation ended: ${label}`}
+    >
+      <span className="bk-voice-label-icon" aria-hidden="true">
+        <Icon icon="speaker" size={11} strokeWidth={2.5} />
+      </span>
       <span aria-hidden="true">{label}</span>
     </div>
   );

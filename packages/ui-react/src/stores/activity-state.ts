@@ -2,12 +2,7 @@ import type { ActivityTurnLifecycle } from "@schlessera/brain-ui-sdk/protocol";
 import { createStore } from "zustand/vanilla";
 import type { StoreEnvironment } from "./store-environment.js";
 import type { ActivityState, MirrorMaps } from "./activity-store-types.js";
-import {
-  evictRun,
-  insertEvent,
-  pruneTerminalRuns,
-  rootSpanOf,
-} from "./activity-store-helpers.js";
+import { evictRun, insertEvent, pruneTerminalRuns, rootSpanOf } from "./activity-store-helpers.js";
 
 export {
   childSpans,
@@ -19,10 +14,18 @@ export {
   spanForTool,
 } from "./activity-store-helpers.js";
 
-function boundLifecycles(records: Record<string, ActivityTurnLifecycle>, highWater: Record<string, number>, deltaSeq: Record<string, number>): Record<string, ActivityTurnLifecycle> {
-  const terminal = Object.values(records).filter(item => item.endedAt !== null).sort((a,b) => b.acceptedAt-a.acceptedAt);
+function boundLifecycles(
+  records: Record<string, ActivityTurnLifecycle>,
+  highWater: Record<string, number>,
+  deltaSeq: Record<string, number>,
+): Record<string, ActivityTurnLifecycle> {
+  const terminal = Object.values(records)
+    .filter((item) => item.endedAt !== null)
+    .sort((a, b) => b.acceptedAt - a.acceptedAt);
   for (const item of terminal.slice(100)) {
-    delete records[item.turnId]; delete highWater[item.lifecycleId]; delete deltaSeq[item.lifecycleId];
+    delete records[item.turnId];
+    delete highWater[item.lifecycleId];
+    delete deltaSeq[item.lifecycleId];
   }
   return records;
 }
@@ -164,8 +167,13 @@ export function createActivityStore(env: StoreEnvironment) {
       if (msg.seq <= (s.highWater[msg.runId] ?? 0)) return;
       if (msg.lifecycle) {
         if (msg.seq < (s.deltaSeq[msg.runId] ?? 0)) return;
-        const highWater = { ...s.highWater }, deltaSeq = { ...s.deltaSeq, [msg.runId]: msg.seq };
-        const lifecycles = boundLifecycles({ ...s.lifecycles, [msg.lifecycle.turnId]: msg.lifecycle }, highWater, deltaSeq);
+        const highWater = { ...s.highWater },
+          deltaSeq = { ...s.deltaSeq, [msg.runId]: msg.seq };
+        const lifecycles = boundLifecycles(
+          { ...s.lifecycles, [msg.lifecycle.turnId]: msg.lifecycle },
+          highWater,
+          deltaSeq,
+        );
         set({ lifecycles, highWater, deltaSeq });
       } else if (msg.span) {
         const span = msg.span;
@@ -215,7 +223,8 @@ export function createActivityStore(env: StoreEnvironment) {
 
     clear: () => {
       generation++;
-      loadedHistorySessions.clear(); payloadLoadedRuns.clear();
+      loadedHistorySessions.clear();
+      payloadLoadedRuns.clear();
       set({ lifecycles: {}, spans: {}, events: {}, highWater: {}, deltaSeq: {}, spanRun: {} });
     },
   }));
@@ -252,7 +261,7 @@ export function createActivityStore(env: StoreEnvironment) {
         history
           .slice(0, HISTORY_RUN_LIMIT)
           .filter((run) => !run.detailPruned)
-          .map((run) => api.activityRun(run.runId))
+          .map((run) => api.activityRun(run.runId)),
       );
       if (disposed || epoch !== generation) return;
       for (const detail of details) {
@@ -313,7 +322,13 @@ export function createActivityStore(env: StoreEnvironment) {
     inboxPoller = null;
   }
   return Object.assign(store, {
-    loadSessionActivityHistory, loadSpanPayloads,
-    dispose() { disposed = true; stopInboxPolling(); loadedHistorySessions.clear(); payloadLoadedRuns.clear(); },
+    loadSessionActivityHistory,
+    loadSpanPayloads,
+    dispose() {
+      disposed = true;
+      stopInboxPolling();
+      loadedHistorySessions.clear();
+      payloadLoadedRuns.clear();
+    },
   });
 }

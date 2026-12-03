@@ -54,24 +54,29 @@ function readPreviousLayout(db: Database): Map<number, Position> {
 }
 
 function outputCounts(db: Database): string {
-  return JSON.stringify([
-    "graph_metrics", "graph_communities", "graph_root_distances", "graph_layouts",
-  ].map((table) => (db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n));
+  return JSON.stringify(
+    ["graph_metrics", "graph_communities", "graph_root_distances", "graph_layouts"].map(
+      (table) => (db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n,
+    ),
+  );
 }
 
 /** A document was indexed after the tables were computed. */
 function provenanceBehind(db: Database): boolean {
   const computedAt = getMeta(db, "graph_computed_at");
-  const { newest } = db
-    .prepare("SELECT MAX(indexed_at) AS newest FROM documents")
-    .get() as { newest: string | null };
+  const { newest } = db.prepare("SELECT MAX(indexed_at) AS newest FROM documents").get() as {
+    newest: string | null;
+  };
   return !!computedAt && !!newest && Date.parse(computedAt) < Date.parse(newest);
 }
 
 /** The cached tables were computed from exactly these inputs. */
 function cacheCurrent(db: Database, inputHash: string): boolean {
-  return getMeta(db, "graph_input_hash") === inputHash && !!getMeta(db, "graph_computed_at") &&
-    getMeta(db, "graph_output_counts") === outputCounts(db);
+  return (
+    getMeta(db, "graph_input_hash") === inputHash &&
+    !!getMeta(db, "graph_computed_at") &&
+    getMeta(db, "graph_output_counts") === outputCounts(db)
+  );
 }
 
 /**
@@ -89,12 +94,14 @@ function cacheCurrent(db: Database, inputHash: string): boolean {
  */
 function refreshProvenance(db: Database, currentHash: () => string): boolean {
   if (!provenanceBehind(db)) return true;
-  return db.transaction(() => {
-    if (!provenanceBehind(db)) return true;
-    if (!cacheCurrent(db, currentHash())) return false;
-    setMeta(db, "graph_computed_at", new Date().toISOString());
-    return true;
-  }).immediate();
+  return db
+    .transaction(() => {
+      if (!provenanceBehind(db)) return true;
+      if (!cacheCurrent(db, currentHash())) return false;
+      setMeta(db, "graph_computed_at", new Date().toISOString());
+      return true;
+    })
+    .immediate();
 }
 
 /**
@@ -108,7 +115,7 @@ function refreshProvenance(db: Database, currentHash: () => string): boolean {
  */
 export function runGraphPrecompute(
   db: Database,
-  options: GraphPrecomputeOptions
+  options: GraphPrecomputeOptions,
 ): GraphPrecomputeResult {
   return precompute(db, options, false)!;
 }
@@ -116,7 +123,7 @@ export function runGraphPrecompute(
 /** Index runs may reuse a complete cache; explicit graph compute always runs. */
 export function runGraphPrecomputeIfChanged(
   db: Database,
-  options: GraphPrecomputeOptions
+  options: GraphPrecomputeOptions,
 ): GraphPrecomputeResult | null {
   return precompute(db, options, true);
 }
@@ -129,14 +136,25 @@ export function runGraphPrecomputeIfChanged(
  * algorithms/label rules or the hashed inputs change, even if the numeric
  * parameters do not. This key is internal disposable cache state.
  */
-function graphInputHash(db: Database, root: ReturnType<typeof resolveGraphRoot>, options: GraphPrecomputeOptions): string {
+function graphInputHash(
+  db: Database,
+  root: ReturnType<typeof resolveGraphRoot>,
+  options: GraphPrecomputeOptions,
+): string {
   const hash = createHash("sha256");
-  hash.update(JSON.stringify({
-    revision: 2, root, anchors: options.taxonomy.dirAnchors,
-    damping: PAGERANK_DAMPING, seed: LOUVAIN_SEED,
-    direction: ROOT_DIRECTION, cold: LAYOUT_ITERATIONS_COLD,
-    warm: LAYOUT_ITERATIONS_WARM, cap: LAYOUT_NODE_CAP,
-  }));
+  hash.update(
+    JSON.stringify({
+      revision: 2,
+      root,
+      anchors: options.taxonomy.dirAnchors,
+      damping: PAGERANK_DAMPING,
+      seed: LOUVAIN_SEED,
+      direction: ROOT_DIRECTION,
+      cold: LAYOUT_ITERATIONS_COLD,
+      warm: LAYOUT_ITERATIONS_WARM,
+      cap: LAYOUT_NODE_CAP,
+    }),
+  );
   for (const sql of [
     "SELECT id, path, title FROM documents WHERE asset_type = 'markdown' ORDER BY id",
     "SELECT source_id, target, target_id FROM links ORDER BY source_id, target",
@@ -150,7 +168,7 @@ function graphInputHash(db: Database, root: ReturnType<typeof resolveGraphRoot>,
 function precompute(
   db: Database,
   options: GraphPrecomputeOptions,
-  reuse: boolean
+  reuse: boolean,
 ): GraphPrecomputeResult | null {
   const started = Date.now();
 
@@ -161,7 +179,12 @@ function precompute(
   });
   let inputHash = graphInputHash(db, root, options);
   // A rebuild after a failed recheck records the inputs that recheck read.
-  if (reuse && cacheCurrent(db, inputHash) && refreshProvenance(db, () => (inputHash = graphInputHash(db, root, options)))) return null;
+  if (
+    reuse &&
+    cacheCurrent(db, inputHash) &&
+    refreshProvenance(db, () => (inputHash = graphInputHash(db, root, options)))
+  )
+    return null;
 
   const { graph, nodes, edges, brokenLinks } = loadLinkGraph(db);
   const metrics = computeMetrics(graph);
@@ -171,7 +194,7 @@ function precompute(
     ([community, members]) => {
       const topTerms = communityTopTerms(termIndex, members);
       return { community, size: members.length, label: topTerms[0] ?? null, topTerms, members };
-    }
+    },
   );
 
   const distances =
@@ -203,7 +226,7 @@ function precompute(
 
     const insertMetrics = db.prepare(
       `INSERT INTO graph_metrics (document_id, in_degree, out_degree, component, pagerank, community)
-       VALUES (?, ?, ?, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?)`,
     );
     for (const [id, node] of metrics.byNode) {
       insertMetrics.run(
@@ -212,31 +235,31 @@ function precompute(
         node.outDegree,
         node.component,
         node.pagerank,
-        node.community
+        node.community,
       );
     }
 
     const insertCommunity = db.prepare(
-      "INSERT INTO graph_communities (community, size, label, top_terms) VALUES (?, ?, ?, ?)"
+      "INSERT INTO graph_communities (community, size, label, top_terms) VALUES (?, ?, ?, ?)",
     );
     for (const community of communities) {
       insertCommunity.run(
         community.community,
         community.size,
         community.label,
-        JSON.stringify(community.topTerms)
+        JSON.stringify(community.topTerms),
       );
     }
 
     const insertDistance = db.prepare(
-      "INSERT INTO graph_root_distances (document_id, distance, parent_id) VALUES (?, ?, ?)"
+      "INSERT INTO graph_root_distances (document_id, distance, parent_id) VALUES (?, ?, ?)",
     );
     for (const [id, entry] of distances) {
       insertDistance.run(id, entry.distance, entry.parent);
     }
 
     const insertLayout = db.prepare(
-      "INSERT INTO graph_layouts (mode, document_id, x, y) VALUES (?, ?, ?, ?)"
+      "INSERT INTO graph_layouts (mode, document_id, x, y) VALUES (?, ?, ?, ?)",
     );
     for (const [id, position] of layout.positions) {
       insertLayout.run(CLUSTER_LAYOUT_MODE, id, position.x, position.y);
@@ -248,7 +271,7 @@ function precompute(
     for (const key of METADATA_KEYS) deleteMeta.run(key);
 
     const setMetaValue = db.prepare(
-      "INSERT OR REPLACE INTO index_metadata (key, value) VALUES (?, ?)"
+      "INSERT OR REPLACE INTO index_metadata (key, value) VALUES (?, ?)",
     );
     setMetaValue.run("graph_computed_at", computedAt);
     setMetaValue.run("graph_input_hash", inputHash);
@@ -259,7 +282,7 @@ function precompute(
       setMetaValue.run("graph_root", graphRootKey(root));
       setMetaValue.run(
         "graph_root_links",
-        JSON.stringify(root.kind === "virtual" ? root.seedIds : [])
+        JSON.stringify(root.kind === "virtual" ? root.seedIds : []),
       );
     }
     if (layout.skipped) setMetaValue.run("graph_layout_skipped", "1");

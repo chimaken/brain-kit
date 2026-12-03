@@ -30,11 +30,7 @@ export function GraphControlsColumn({ unavailable = false }: { unavailable?: boo
       </div>
       <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
         <Field label="Mode">
-          <Segmented
-            options={MODES}
-            value={mode}
-            onChange={(v) => setMode(v as GraphMode)}
-          />
+          <Segmented options={MODES} value={mode} onChange={(v) => setMode(v as GraphMode)} />
         </Field>
         {!unavailable && <ControlsBody />}
         {/* D6's switches, drawn but disabled with their reasons (sixth pass
@@ -45,7 +41,12 @@ export function GraphControlsColumn({ unavailable = false }: { unavailable?: boo
         {!unavailable && mode !== "maintenance" && (
           <Rows>
             <DisabledToggleRow label="Mark stale" reason="needs mtime" tone="amber" />
-            <DisabledToggleRow label="Untrusted only" reason="needs provenance" tone="purple" last />
+            <DisabledToggleRow
+              label="Untrusted only"
+              reason="needs provenance"
+              tone="purple"
+              last
+            />
           </Rows>
         )}
       </div>
@@ -79,7 +80,9 @@ function ColumnFooter() {
           no provenance. Printed in gold, as D6 draws it, and only while it
           is true — the switches above are disabled for the same reasons. */}
       {mode !== "maintenance" && (
-        <span className="text-[var(--bk-gold-ink)]">stale needs mtime · untrusted needs provenance</span>
+        <span className="text-[var(--bk-gold-ink)]">
+          stale needs mtime · untrusted needs provenance
+        </span>
       )}
     </div>
   );

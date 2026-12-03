@@ -7,7 +7,15 @@ import { tagReport } from "../../lib/tags.js";
 import { summarizeTagReport } from "./tags.js";
 import { collectAndRecordStats, describeRecord } from "./stats.js";
 import type { StatsTrends } from "../../lib/stats-trends.js";
-import { GitPackingSkipped, gitObjectCounts, GitNoSpaceError, GitUnavailableError, gitPackingHeadroom, isGitWorkTree, packRepository } from "../../lib/git-storage.js";
+import {
+  GitPackingSkipped,
+  gitObjectCounts,
+  GitNoSpaceError,
+  GitUnavailableError,
+  gitPackingHeadroom,
+  isGitWorkTree,
+  packRepository,
+} from "../../lib/git-storage.js";
 import { workerOutputAllowance } from "../../config/env.js";
 import type { CoreCommand } from "../types.js";
 import { emit, embeddingDims, parseArgs, reindexWithProviders, UsageError } from "../io.js";
@@ -45,7 +53,10 @@ scratch is pruned only when something writes into it.`;
  * that declaration the limit is the filesystem holding `.git`.
  */
 function describeNoSpace(gitMessage: string, available: number | null): string {
-  const headroom = available === null ? "available space unknown when the step started" : `${available} bytes available when the step started`;
+  const headroom =
+    available === null
+      ? "available space unknown when the step started"
+      : `${available} bytes available when the step started`;
   const allowance = workerOutputAllowance();
   const where = allowance
     ? `in the maintenance worker's output stage (allowance ${allowance.bytes} bytes, set by ${allowance.setting}; ${headroom})`
@@ -54,19 +65,23 @@ function describeNoSpace(gitMessage: string, available: number | null): string {
 }
 
 export const maintainCommand: CoreCommand = {
-  summary: "Run routine maintenance: registry tables, incremental index, vector compaction, audit snapshot, stats history, tag report, git packing, scratch prune",
+  summary:
+    "Run routine maintenance: registry tables, incremental index, vector compaction, audit snapshot, stats history, tag report, git packing, scratch prune",
   flags: { boolean: ["dry-run", "no-git"], value: [] },
   helpBlock: HELP,
   async run(args, cli): Promise<number> {
     const { args: pos, flags } = parseArgs(args);
-    if (pos.length > 0) throw new UsageError(`brain maintain takes no positional arguments (got "${pos[0]}")`);
+    if (pos.length > 0)
+      throw new UsageError(`brain maintain takes no positional arguments (got "${pos[0]}")`);
     const report: Array<{ step: string; result: string; trends?: StatsTrends }> = [];
     const dims = embeddingDims(cli.embeddings);
 
     // 0. Registry tables, before the index so it reads what they wrote. The
     // only markdown maintain writes: generated regions whose content changed.
     try {
-      const result = runRegistry(cli.brain.root, cli.brain.taxonomy, { asOf: new Date().toISOString().slice(0, 10) });
+      const result = runRegistry(cli.brain.root, cli.brain.taxonomy, {
+        asOf: new Date().toISOString().slice(0, 10),
+      });
       const summary = `${result.written.length} of ${result.indexes} table(s) rewritten`;
       report.push({
         step: "registry",
@@ -100,7 +115,10 @@ export const maintainCommand: CoreCommand = {
         if (before.allocated === null) {
           report.push({ step: "vectors", result: "skipped — vector slots could not be read" });
         } else if (!needsCompaction(db, before)) {
-          report.push({ step: "vectors", result: `ok — ${before.live} of ${before.allocated} slots live, nothing to reclaim` });
+          report.push({
+            step: "vectors",
+            result: `ok — ${before.live} of ${before.allocated} slots live, nothing to reclaim`,
+          });
         } else {
           compactVectors(db);
           const after = readVectorSlots(db);
@@ -139,7 +157,11 @@ export const maintainCommand: CoreCommand = {
     // second run the same day replaces that day's snapshot.
     try {
       const recorded = await collectAndRecordStats(cli);
-      report.push({ step: "stats", result: `ok — ${describeRecord(recorded)}`, trends: recorded.trends });
+      report.push({
+        step: "stats",
+        result: `ok — ${describeRecord(recorded)}`,
+        trends: recorded.trends,
+      });
     } catch (e) {
       report.push({ step: "stats", result: `FAILED — ${(e as Error).message}` });
     }
@@ -147,7 +169,10 @@ export const maintainCommand: CoreCommand = {
     // 5. Tag report, counts only. Read-only, and never a failed step: a
     // tidy-up hint must not turn a cron run red.
     try {
-      report.push({ step: "tags", result: summarizeTagReport(tagReport(cli.brain.root, cli.brain.taxonomy)) });
+      report.push({
+        step: "tags",
+        result: summarizeTagReport(tagReport(cli.brain.root, cli.brain.taxonomy)),
+      });
     } catch (e) {
       report.push({ step: "tags", result: `skipped — ${(e as Error).message}` });
     }
@@ -171,16 +196,21 @@ export const maintainCommand: CoreCommand = {
             const { packed } = packRepository(cli.brain.root, headroom);
             report.push({ step: "git", result: `ok — packed ${packed} loose object(s)` });
           } catch (e) {
-            if (e instanceof GitPackingSkipped) report.push({ step: "git", result: `skipped — ${e.message}` });
-            else if (e instanceof GitNoSpaceError) report.push({ step: "git", result: describeNoSpace(e.message, available) });
+            if (e instanceof GitPackingSkipped)
+              report.push({ step: "git", result: `skipped — ${e.message}` });
+            else if (e instanceof GitNoSpaceError)
+              report.push({ step: "git", result: describeNoSpace(e.message, available) });
             else report.push({ step: "git", result: `FAILED — ${(e as Error).message}` });
           }
-          if (garbage.count) report.at(-1)!.result += `; garbage: ${garbage.count} file(s), ${garbage.bytes} bytes`;
-
+          if (garbage.count)
+            report.at(-1)!.result += `; garbage: ${garbage.count} file(s), ${garbage.bytes} bytes`;
         }
       } catch (e) {
         const message = (e as Error).message;
-        report.push({ step: "git", result: e instanceof GitUnavailableError ? `skipped — ${message}` : `FAILED — ${message}` });
+        report.push({
+          step: "git",
+          result: e instanceof GitUnavailableError ? `skipped — ${message}` : `FAILED — ${message}`,
+        });
       }
     }
 
@@ -207,7 +237,8 @@ export const maintainCommand: CoreCommand = {
       console.log("Maintenance run:\n");
       for (const r of report) {
         console.log(`  ${r.step.padEnd(10)} ${r.result}`);
-        for (const v of r.trends?.verdicts ?? []) if (v.state === "warning") console.log(`    ${v.message}`);
+        for (const v of r.trends?.verdicts ?? [])
+          if (v.state === "warning") console.log(`    ${v.message}`);
       }
     });
 
@@ -231,12 +262,16 @@ const FAILED_RESULT_CHARS = 200;
  * cut so that every name fits even when all steps fail: at most about 1,000
  * characters, well inside the cron record's 2,000-character tail.
  */
-export function failedStepsLine(report: ReadonlyArray<{ step: string; result: string }>): string | null {
+export function failedStepsLine(
+  report: ReadonlyArray<{ step: string; result: string }>,
+): string | null {
   const failed = report.filter((r) => r.result.startsWith("FAILED"));
   if (failed.length === 0) return null;
   const budget = Math.min(FAILED_RESULT_CHARS, Math.floor(FAILED_RESULTS_CHARS / failed.length));
   const parts = failed.map(({ step, result }) => {
-    const detail = (result.replace(/^FAILED(?: \u2014)?\s*/, "").split("\n")[0] ?? "").replace(/\s+/g, " ").trim();
+    const detail = (result.replace(/^FAILED(?: \u2014)?\s*/, "").split("\n")[0] ?? "")
+      .replace(/\s+/g, " ")
+      .trim();
     const cut = detail.length > budget ? `${detail.slice(0, budget - 1)}\u2026` : detail;
     return cut ? `${step} (${cut})` : step;
   });

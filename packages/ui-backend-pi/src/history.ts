@@ -14,7 +14,11 @@ import { dirname, join } from "node:path";
  * back onto the assistant tool call they belong to.
  */
 
-import { parseSessionEntries, SessionManager, type SessionEntry } from "@earendil-works/pi-coding-agent";
+import {
+  parseSessionEntries,
+  SessionManager,
+  type SessionEntry,
+} from "@earendil-works/pi-coding-agent";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type {
   AssistantMessage,
@@ -41,21 +45,23 @@ import type { SessionRetirement } from "@schlessera/brain-ui-sdk/internal";
 export async function listPiSessions(
   cwd: string,
   sessionDir?: string,
-  retirement?: Pick<SessionRetirement, "isRetired">
+  retirement?: Pick<SessionRetirement, "isRetired">,
 ): Promise<ChatSession[]> {
   const infos = await SessionManager.list(cwd, sessionDir);
   // After the await: a session retired while pi listed is not listed (#3229).
-  const sessions = infos.filter(info => !retirement?.isRetired(info.id)).map((info) => ({
-    id: info.id,
-    title: info.name ?? firstLine(info.firstMessage) ?? null,
-    createdAt: info.created.getTime(),
-    lastActiveAt: info.modified.getTime(),
-    // Cost/turn aggregates are the host's responsibility (brain-ui keeps a
-    // sessions metadata table); computing them here would mean loading every
-    // transcript on every list. Left at 0 — see getHistory for per-session cost.
-    totalCostUsd: 0,
-    numTurns: 0,
-  }));
+  const sessions = infos
+    .filter((info) => !retirement?.isRetired(info.id))
+    .map((info) => ({
+      id: info.id,
+      title: info.name ?? firstLine(info.firstMessage) ?? null,
+      createdAt: info.created.getTime(),
+      lastActiveAt: info.modified.getTime(),
+      // Cost/turn aggregates are the host's responsibility (brain-ui keeps a
+      // sessions metadata table); computing them here would mean loading every
+      // transcript on every list. Left at 0 — see getHistory for per-session cost.
+      totalCostUsd: 0,
+      numTurns: 0,
+    }));
   return sessions.sort((a, b) => b.lastActiveAt - a.lastActiveAt);
 }
 
@@ -67,7 +73,7 @@ export async function getPiHistory(
   cwd: string,
   sessionId: string,
   sessionDir?: string,
-  retirement?: Pick<SessionRetirement, "hold" | "isRetired">
+  retirement?: Pick<SessionRetirement, "hold" | "isRetired">,
 ): Promise<SessionHistoryMessage[]> {
   // A retired chat reads as an unknown one (#3229). A removal waits for this
   // read, which never publishes what it found once the chat is retired.
@@ -76,7 +82,9 @@ export async function getPiHistory(
   try {
     const history = await readPiHistory(cwd, sessionId, sessionDir);
     return retirement?.isRetired(sessionId) ? [] : history;
-  } finally { release?.(); }
+  } finally {
+    release?.();
+  }
 }
 
 /**
@@ -84,10 +92,17 @@ export async function getPiHistory(
  * file whose header names this session in this brain (#4858). Anything else
  * takes the listing path, which also finds older SDK-managed names.
  */
-function fixedNameTranscript(cwd: string, sessionId: string, sessionDir: string | undefined): { path: string } | undefined {
+function fixedNameTranscript(
+  cwd: string,
+  sessionId: string,
+  sessionDir: string | undefined,
+): { path: string } | undefined {
   if (!sessionDir || !isPiSessionId(sessionId)) return undefined;
-  const path = join(sessionDir, `${sessionId}.jsonl`), header = piSessionHeader(path);
-  return header?.type === "session" && header.id === sessionId && header.cwd === cwd ? { path } : undefined;
+  const path = join(sessionDir, `${sessionId}.jsonl`),
+    header = piSessionHeader(path);
+  return header?.type === "session" && header.id === sessionId && header.cwd === cwd
+    ? { path }
+    : undefined;
 }
 
 /**
@@ -98,19 +113,34 @@ function fixedNameTranscript(cwd: string, sessionId: string, sessionDir: string 
  * bytes its next resumed turn starts from. A non-empty file that is not a pi
  * session is still refused by `open`, which refuses it before any write.
  */
-function transcriptBranch(path: string, sessionDir: string | undefined, cwd: string): SessionEntry[] {
+function transcriptBranch(
+  path: string,
+  sessionDir: string | undefined,
+  cwd: string,
+): SessionEntry[] {
   let content: string;
-  try { content = readFileSync(path, "utf8"); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return []; throw error; }
+  try {
+    content = readFileSync(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
   if (content === "") return [];
-  const entries = parseSessionEntries(content), header = entries[0];
-  if (header?.type !== "session" || typeof header.id !== "string") return SessionManager.open(path, sessionDir).getBranch();
+  const entries = parseSessionEntries(content),
+    header = entries[0];
+  if (header?.type !== "session" || typeof header.id !== "string")
+    return SessionManager.open(path, sessionDir).getBranch();
   return SessionManager.inMemory(cwd, undefined, entries).getBranch();
 }
 
-async function readPiHistory(cwd: string, sessionId: string, sessionDir?: string): Promise<SessionHistoryMessage[]> {
-  const info = fixedNameTranscript(cwd, sessionId, sessionDir)
-    ?? (await SessionManager.list(cwd, sessionDir)).find((i) => i.id === sessionId);
+async function readPiHistory(
+  cwd: string,
+  sessionId: string,
+  sessionDir?: string,
+): Promise<SessionHistoryMessage[]> {
+  const info =
+    fixedNameTranscript(cwd, sessionId, sessionDir) ??
+    (await SessionManager.list(cwd, sessionDir)).find((i) => i.id === sessionId);
   if (!info && !sessionDir) return [];
 
   // A committed direct effect may be the session's only retained history.
@@ -133,13 +163,15 @@ async function readPiHistory(cwd: string, sessionId: string, sessionDir?: string
         const content = message.content;
         const wire = typeof content === "string" ? content : textOfParts(content, "");
         const text = (userText ??= context.userTexts())(entry.id, wire);
-        message.content = typeof content === "string" ? text : [
-          { type: "text", text }, ...content.filter(part => part.type !== "text"),
-        ];
+        message.content =
+          typeof content === "string"
+            ? text
+            : [{ type: "text", text }, ...content.filter((part) => part.type !== "text")];
       }
-      if (message.role === "assistant") message.content.forEach((part, index) => {
-        if (part.type === "text") part.text = displayText(entry.id, index, part.text);
-      });
+      if (message.role === "assistant")
+        message.content.forEach((part, index) => {
+          if (part.type === "text") part.text = displayText(entry.id, index, part.text);
+        });
       messages.push(message);
       if (message.role === "user" || message.role === "assistant") visible++;
       anchors.set(entry.id, visible);
@@ -148,15 +180,32 @@ async function readPiHistory(cwd: string, sessionId: string, sessionDir?: string
   const history = normalizeMessages(messages);
   const extra: Array<{ after: number; receipt: ReturnType<typeof display.receipts>[number] }> = [];
   for (const receipt of display.receipts()) {
-    const call = receipt.anchor ? history[anchors.get(receipt.anchor) ?? -1]?.toolCalls.find(call => call.id === receipt.id) : undefined;
-    if (call) { call.output = receipt.output; call.isError = receipt.isError; }
-    else if (receipt.anchor == null) extra.push({ after: -1, receipt });
-    else if (anchors.has(receipt.anchor)) extra.push({ after: anchors.get(receipt.anchor)!, receipt });
+    const call = receipt.anchor
+      ? history[anchors.get(receipt.anchor) ?? -1]?.toolCalls.find((call) => call.id === receipt.id)
+      : undefined;
+    if (call) {
+      call.output = receipt.output;
+      call.isError = receipt.isError;
+    } else if (receipt.anchor == null) extra.push({ after: -1, receipt });
+    else if (anchors.has(receipt.anchor))
+      extra.push({ after: anchors.get(receipt.anchor)!, receipt });
   }
   // Insert in reverse chronology so native positions keep their meaning.
-  for (const { after, receipt } of extra.sort((a, b) => a.after - b.after).reverse()) history.splice(after + 1, 0,
-    { role: "assistant", content: "", toolCalls: [{ id: receipt.id, name: receipt.name, input: receipt.input,
-      output: receipt.output, isError: receipt.isError }], parts: [{ kind: "tool", toolIndex: 0 }] });
+  for (const { after, receipt } of extra.sort((a, b) => a.after - b.after).reverse())
+    history.splice(after + 1, 0, {
+      role: "assistant",
+      content: "",
+      toolCalls: [
+        {
+          id: receipt.id,
+          name: receipt.name,
+          input: receipt.input,
+          output: receipt.output,
+          isError: receipt.isError,
+        },
+      ],
+      parts: [{ kind: "tool", toolIndex: 0 }],
+    });
   return history;
 }
 
@@ -224,13 +273,9 @@ export function normalizeMessages(messages: AgentMessage[]): SessionHistoryMessa
 
 function normalizeUser(msg: UserMessage): SessionHistoryMessage {
   const content =
-    typeof msg.content === "string"
-      ? msg.content
-      : stripImageNotes(textOf(msg.content));
+    typeof msg.content === "string" ? msg.content : stripImageNotes(textOf(msg.content));
   const attachmentCount =
-    typeof msg.content === "string"
-      ? 0
-      : msg.content.filter((p) => p.type === "image").length;
+    typeof msg.content === "string" ? 0 : msg.content.filter((p) => p.type === "image").length;
   return {
     role: "user",
     content,
@@ -241,7 +286,7 @@ function normalizeUser(msg: UserMessage): SessionHistoryMessage {
 
 function normalizeAssistant(
   msg: AssistantMessage,
-  toolLoc: Map<string, SessionHistoryMessage["toolCalls"][number]>
+  toolLoc: Map<string, SessionHistoryMessage["toolCalls"][number]>,
 ): SessionHistoryMessage {
   const toolCalls: SessionHistoryMessage["toolCalls"] = [];
   const parts: MessagePart[] = [];
@@ -286,8 +331,7 @@ function normalizeAssistant(
  * or resized (`processImage` and `formatDimensionNote`, pi-coding-agent's
  * `dist/utils/image-process.js`).
  */
-const IMAGE_NOTE =
-  String.raw`\[Image(?: omitted: [^\n]*| converted from [^\n]*|: original \d+x\d+, displayed at \d+x\d+\. [^\n]*)\]`;
+const IMAGE_NOTE = String.raw`\[Image(?: omitted: [^\n]*| converted from [^\n]*|: original \d+x\d+, displayed at \d+x\d+\. [^\n]*)\]`;
 const TRAILING_IMAGE_NOTES = new RegExp(String.raw`\n\n${IMAGE_NOTE}(?:\n${IMAGE_NOTE})*$`);
 
 /**

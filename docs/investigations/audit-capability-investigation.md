@@ -68,13 +68,13 @@ not registered repair callbacks.
 
 The actual registry writer checks the index's current raw bytes before writing
 and leaves stale plans untouched (`applyRegistry`,
-`packages/core/src/lib/index-registry.ts:288-317`). It writes generated regions;
+`packages/core/src/lib/index-registry.ts:318-352`). It writes generated regions;
 it does not validate every semantic field or implement a cross-file transaction.
 Planning parses complete child metadata (`planRegistry`,
-`packages/core/src/lib/index-registry.ts:210-262`).
+`packages/core/src/lib/index-registry.ts:225-288`).
 
 Tag migration is real code (`applyTagChanges`,
-`packages/core/src/lib/tags-apply.ts:381-443`): configured alias chains and
+`packages/core/src/lib/tags-apply.ts:387-463`): configured alias chains and
 eligible variant groups determine the plan; raw tag entries are changed while
 other bytes, including `updated`, remain. The CLI opens its index before writes,
 then reindexes and accepts only the exact rewritten bytes. Literal configured

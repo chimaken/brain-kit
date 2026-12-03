@@ -28,17 +28,39 @@
  * while one is lent is refused rather than relayed under the wrong turn.
  */
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
-import { EgressAdmissionRefused, startEgressProxy, webSearchBrief, type EgressDestinationPolicy, type EgressRecord } from "@schlessera/brain-ui-sdk/internal";
+import {
+  EgressAdmissionRefused,
+  startEgressProxy,
+  webSearchBrief,
+  type EgressDestinationPolicy,
+  type EgressRecord,
+} from "@schlessera/brain-ui-sdk/internal";
 import type { WebModelEgress, WebModelGrant } from "@schlessera/brain-ui-sdk/tool-contracts";
-import { createWebBroker, type WebBroker, type WebBrokerLimits, type WebCallRefusal, type WebExecutor, type WebExecutorRequest, type WebReceipt } from "./broker.js";
+import {
+  createWebBroker,
+  type WebBroker,
+  type WebBrokerLimits,
+  type WebCallRefusal,
+  type WebExecutor,
+  type WebExecutorRequest,
+  type WebReceipt,
+} from "./broker.js";
 import { configuredWebHosts, webHostRecipient } from "./recipients.js";
 import { createChildWebExecutor } from "./child-executor.js";
 
 /** What ui-server uses of the pi backend's internal entry, mirrored structurally. */
 export interface PiWebExecutorModule {
-  prepareWebExecutorState(options: { root: string; hostConfigPath: string; credentialEnv: Readonly<Record<string, string | undefined>>; path: string }):
-    { dir: string; env: Record<string, string>; removed: string[]; cleanup(): void };
-  webExecutorCommand(runtime: string, stateDir: string, egress: { proxyDir: string }): [string, ...string[]];
+  prepareWebExecutorState(options: {
+    root: string;
+    hostConfigPath: string;
+    credentialEnv: Readonly<Record<string, string | undefined>>;
+    path: string;
+  }): { dir: string; env: Record<string, string>; removed: string[]; cleanup(): void };
+  webExecutorCommand(
+    runtime: string,
+    stateDir: string,
+    egress: { proxyDir: string },
+  ): [string, ...string[]];
 }
 
 interface HostWebToolsOptions {
@@ -72,21 +94,35 @@ const DEFAULT_MAX_EGRESS_BYTES = 64 * 1024 * 1024;
 /** The host config's own CIDR exceptions (`ssrf.allowRanges`), the owner's choice of private ranges to reach. */
 function hostAllowRanges(config: Record<string, unknown>): string[] {
   const ssrf = config.ssrf;
-  const ranges = ssrf && typeof ssrf === "object" ? (ssrf as Record<string, unknown>).allowRanges : undefined;
-  return Array.isArray(ranges) ? ranges.filter((entry): entry is string => typeof entry === "string" && entry.trim() !== "").map(entry => entry.trim()) : [];
+  const ranges =
+    ssrf && typeof ssrf === "object" ? (ssrf as Record<string, unknown>).allowRanges : undefined;
+  return Array.isArray(ranges)
+    ? ranges
+        .filter((entry): entry is string => typeof entry === "string" && entry.trim() !== "")
+        .map((entry) => entry.trim())
+    : [];
 }
 
 function readHostConfig(path: string): Record<string, unknown> {
   try {
     if (!existsSync(path)) return {};
     const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
-  } catch { return {}; }
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
 }
 
 /** The providers a call may name explicitly: configured and usable by the executor. */
-function admittedWebProviders(config: Record<string, unknown>, env: Readonly<Record<string, string | undefined>>): string[] {
-  return webSearchBrief(config, { toolName: "web_search", env: { ...env } }).providers.map(provider => provider.id);
+function admittedWebProviders(
+  config: Record<string, unknown>,
+  env: Readonly<Record<string, string | undefined>>,
+): string[] {
+  return webSearchBrief(config, { toolName: "web_search", env: { ...env } }).providers.map(
+    (provider) => provider.id,
+  );
 }
 
 /**
@@ -98,19 +134,32 @@ function admittedWebProviders(config: Record<string, unknown>, env: Readonly<Rec
  *
  * @internal Exported for its unit test.
  */
-export async function admitConnection(broker: WebBroker, owner: { principalId: string; sessionId: string }, host: string, configured: ReadonlyMap<string, string>,
-  connection?: { id: string; counted: Set<string> }): Promise<void> {
+export async function admitConnection(
+  broker: WebBroker,
+  owner: { principalId: string; sessionId: string },
+  host: string,
+  configured: ReadonlyMap<string, string>,
+  connection?: { id: string; counted: Set<string> },
+): Promise<void> {
   const calls = broker.inFlight(owner);
-  if (!calls.length) throw new EgressAdmissionRefused("No web call is running for this conversation.");
+  if (!calls.length)
+    throw new EgressAdmissionRefused("No web call is running for this conversation.");
   const recipient = webHostRecipient(host, configured);
   // A page the call fetches: its address and bytes are the route's to check.
   if (recipient === undefined) return;
-  if (new Set(calls.map(call => call.scope.turnId)).size !== 1) throw new EgressAdmissionRefused("This connection could belong to more than one turn.");
-  const [call] = calls as [typeof calls[number]];
+  if (new Set(calls.map((call) => call.scope.turnId)).size !== 1)
+    throw new EgressAdmissionRefused("This connection could belong to more than one turn.");
+  const [call] = calls as [(typeof calls)[number]];
   if (!call.authority) return;
   let refusal: WebCallRefusal | null;
-  try { refusal = await call.authority.admit(recipient); }
-  catch { refusal = { code: "unavailable", message: "The host could not check this web call's admission; nothing more was sent." }; }
+  try {
+    refusal = await call.authority.admit(recipient);
+  } catch {
+    refusal = {
+      code: "unavailable",
+      message: "The host could not check this web call's admission; nothing more was sent.",
+    };
+  }
   if (refusal) {
     for (const each of calls) each.refuse(refusal);
     throw new EgressAdmissionRefused(refusal.message);
@@ -122,25 +171,37 @@ export async function admitConnection(broker: WebBroker, owner: { principalId: s
   call.authority.attempt({ recipient, host, callId: call.callId });
 }
 
-type HostWebModelEgress = WebModelEgress & { remainingBytes():number };
+type HostWebModelEgress = WebModelEgress & { remainingBytes(): number };
 
 /** One session's lent model relay (#3688): one turn's model at a time, stopped with that turn's last call. */
 function modelLender(egress: HostWebModelEgress) {
-  let lent: { key: string; users: number; ready: Promise<{ grant: WebModelGrant; stop(): void }> } | undefined;
+  let lent:
+    | { key: string; users: number; ready: Promise<{ grant: WebModelGrant; stop(): void }> }
+    | undefined;
   const release = (current: NonNullable<typeof lent>) => {
     if (--current.users > 0 || lent !== current) return;
     lent = undefined;
-    void current.ready.then(relay => relay.stop(), () => {});
+    void current.ready.then(
+      (relay) => relay.stop(),
+      () => {},
+    );
   };
   return {
-    async acquire(request: WebExecutorRequest, signal: AbortSignal): Promise<{ grant: WebModelGrant; release(): void }> {
+    async acquire(
+      request: WebExecutorRequest,
+      signal: AbortSignal,
+    ): Promise<{ grant: WebModelGrant; release(): void }> {
       const model = request.model!;
       const key = `${request.scope.turnId}\0${model.provider}/${model.model}`;
-      if (lent && lent.key !== key) throw new Error("This conversation's web executor is relaying another turn's model; retry once that call has finished.");
-      const current = lent ??= { key, users: 0, ready: model.open(egress, signal) };
+      if (lent && lent.key !== key)
+        throw new Error(
+          "This conversation's web executor is relaying another turn's model; retry once that call has finished.",
+        );
+      const current = (lent ??= { key, users: 0, ready: model.open(egress, signal) });
       current.users++;
-      try { return { grant: (await current.ready).grant, release: () => release(current) }; }
-      catch (error) {
+      try {
+        return { grant: (await current.ready).grant, release: () => release(current) };
+      } catch (error) {
         // A failed start is not kept: the next call tries again.
         if (lent === current) lent = undefined;
         current.users--;
@@ -154,67 +215,129 @@ export function createHostWebTools(options: HostWebToolsOptions): WebBroker {
   // A crash leaves session directories behind; nothing can still own them now.
   rmSync(options.root, { recursive: true, force: true });
   mkdirSync(options.root, { recursive: true, mode: 0o700 });
-  const credentialEnv = Object.fromEntries(Object.entries(options.env).filter(([name]) => !["PI_CODING_AGENT_DIR", "XDG_CONFIG_HOME", "HOME"].includes(name)));
-  const ownerKey = (owner: { principalId: string; sessionId: string }) => `${owner.principalId}\0${owner.sessionId}`;
+  const credentialEnv = Object.fromEntries(
+    Object.entries(options.env).filter(
+      ([name]) => !["PI_CODING_AGENT_DIR", "XDG_CONFIG_HOME", "HOME"].includes(name),
+    ),
+  );
+  const ownerKey = (owner: { principalId: string; sessionId: string }) =>
+    `${owner.principalId}\0${owner.sessionId}`;
   // Each launching session's egress route, until its executor has opened.
   const routes = new Map<string, HostWebModelEgress>();
   const child = createChildWebExecutor({
-    launch: async owner => {
+    launch: async (owner) => {
       const configPath = options.hostConfigPath();
       const config = readHostConfig(configPath);
       const providerHosts = configuredWebHosts(config);
       // Connections already counted for their call, until they finish.
       const counted = new Set<string>();
       // The executor's whole network: a host proxy that resolves and checks every destination.
-      const egress = await startEgressProxy({ mode: "record", allow: [], deny: [], outwardHosts: [], maxBytes: options.maxEgressBytes ?? DEFAULT_MAX_EGRESS_BYTES,
-        destinations: { allowRanges: hostAllowRanges(config), ...(options.lookup ? { lookup: options.lookup } : {}),
-          ...(options.egressPorts ? { ports: options.egressPorts } : {}) },
-        admitted: destination => admitConnection(broker, owner, destination.host, providerHosts, { id: destination.connectionId, counted }),
-        observe: record => {
+      const egress = await startEgressProxy({
+        mode: "record",
+        allow: [],
+        deny: [],
+        outwardHosts: [],
+        maxBytes: options.maxEgressBytes ?? DEFAULT_MAX_EGRESS_BYTES,
+        destinations: {
+          allowRanges: hostAllowRanges(config),
+          ...(options.lookup ? { lookup: options.lookup } : {}),
+          ...(options.egressPorts ? { ports: options.egressPorts } : {}),
+        },
+        admitted: (destination) =>
+          admitConnection(broker, owner, destination.host, providerHosts, {
+            id: destination.connectionId,
+            counted,
+          }),
+        observe: (record) => {
           if (record.connectionId) counted.delete(record.connectionId);
-          try { options.onEgress?.(record); } catch { /* A recorder cannot hold a connection open. */ }
-        } });
-      routes.set(ownerKey(owner), { dir: egress.dir, inference: egress.inference,remainingBytes:egress.remainingBytes });
+          try {
+            options.onEgress?.(record);
+          } catch {
+            /* A recorder cannot hold a connection open. */
+          }
+        },
+      });
+      routes.set(ownerKey(owner), {
+        dir: egress.dir,
+        inference: egress.inference,
+        remainingBytes: egress.remainingBytes,
+      });
       try {
-        const state = options.module.prepareWebExecutorState({ root: options.root, hostConfigPath: configPath, credentialEnv, path: options.path });
-        const cleanup = () => { egress.stop(); state.cleanup(); };
+        const state = options.module.prepareWebExecutorState({
+          root: options.root,
+          hostConfigPath: configPath,
+          credentialEnv,
+          path: options.path,
+        });
+        const cleanup = () => {
+          egress.stop();
+          state.cleanup();
+        };
         try {
           options.onPrepared?.(state.removed);
-          const env = options.caCertificates ? { ...state.env, NODE_EXTRA_CA_CERTS: options.caCertificates } : state.env;
-          return { command: options.module.webExecutorCommand(options.runtime, state.dir, { proxyDir: egress.dir }), env, cwd: `${state.dir}/work`, cleanup };
-        } catch (error) { cleanup(); throw error; }
-      } catch (error) { routes.delete(ownerKey(owner)); egress.stop(); throw error; }
+          const env = options.caCertificates
+            ? { ...state.env, NODE_EXTRA_CA_CERTS: options.caCertificates }
+            : state.env;
+          return {
+            command: options.module.webExecutorCommand(options.runtime, state.dir, {
+              proxyDir: egress.dir,
+            }),
+            env,
+            cwd: `${state.dir}/work`,
+            cleanup,
+          };
+        } catch (error) {
+          cleanup();
+          throw error;
+        }
+      } catch (error) {
+        routes.delete(ownerKey(owner));
+        egress.stop();
+        throw error;
+      }
     },
   });
   const executor: WebExecutor = {
     async open(owner, signal) {
       let session: Awaited<ReturnType<WebExecutor["open"]>>, route: HostWebModelEgress | undefined;
-      try { session = await child.open(owner, signal); }
-      finally { route = routes.get(ownerKey(owner)); routes.delete(ownerKey(owner)); }
+      try {
+        session = await child.open(owner, signal);
+      } finally {
+        route = routes.get(ownerKey(owner));
+        routes.delete(ownerKey(owner));
+      }
       const lender = route ? modelLender(route) : undefined;
       return {
         ended: session.ended,
-        close: reason => session.close(reason),
+        close: (reason) => session.close(reason),
         async call(request, callSignal) {
           if (!request.model) return session.call(request, callSignal);
           let lease: Awaited<ReturnType<NonNullable<typeof lender>["acquire"]>>;
           try {
-            if (!lender) throw new Error("This conversation's web executor has no egress route for a relayed model.");
+            if (!lender)
+              throw new Error(
+                "This conversation's web executor has no egress route for a relayed model.",
+              );
             lease = await lender.acquire(request, callSignal);
           } catch (error) {
             const message = `The turn's model could not be lent to web search, so nothing was sent: ${(error instanceof Error ? error.message : String(error)).slice(0, 400)}`;
-            for (const call of broker.inFlight(owner)) if (call.callId === request.callId) call.refuse({ code: "unavailable", message });
+            for (const call of broker.inFlight(owner))
+              if (call.callId === request.callId) call.refuse({ code: "unavailable", message });
             return { ok: false, code: "failed", message };
           }
-          try { return await session.call({ ...request, modelGrant: lease.grant }, callSignal); }
-          finally { lease.release(); }
+          try {
+            return await session.call({ ...request, modelGrant: lease.grant }, callSignal);
+          } finally {
+            lease.release();
+          }
         },
       };
     },
   };
   const broker: WebBroker = createWebBroker({
     executor,
-    admittedProviders: () => admittedWebProviders(readHostConfig(options.hostConfigPath()), options.env),
+    admittedProviders: () =>
+      admittedWebProviders(readHostConfig(options.hostConfigPath()), options.env),
     ...(options.limits ? { limits: options.limits } : {}),
     ...(options.onReceipt ? { onReceipt: options.onReceipt } : {}),
   });

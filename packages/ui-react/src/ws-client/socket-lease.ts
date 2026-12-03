@@ -1,4 +1,9 @@
-import { BrainUiClient, type BrainUiClientOptions, type ConnectionStatus, type WebSocketClose } from "@schlessera/brain-ui-sdk/client";
+import {
+  BrainUiClient,
+  type BrainUiClientOptions,
+  type ConnectionStatus,
+  type WebSocketClose,
+} from "@schlessera/brain-ui-sdk/client";
 import type { ClientMessage, ServerMessage } from "@schlessera/brain-ui-sdk/protocol";
 
 interface SocketLeaseOptions {
@@ -31,7 +36,8 @@ export function createSocketLease(options: SocketLeaseOptions) {
   let owners = 0;
   let socket: BrainUiClient | null = null;
   let removeListeners: (() => void) | undefined;
-  const createClient = options.createClient ?? ((clientOptions) => new BrainUiClient(clientOptions));
+  const createClient =
+    options.createClient ?? ((clientOptions) => new BrainUiClient(clientOptions));
 
   function open(): void {
     const connectedGeneration = ++generation;
@@ -39,10 +45,20 @@ export function createSocketLease(options: SocketLeaseOptions) {
     options.noteSocketCreated();
     const client = createClient({
       url: options.url(),
-      handlers: { onAny: (message) => { if (current() && options.active()) options.onMessage(message); } },
-      onStatusChange: (status) => { if (current()) options.onStatusChange(status); },
-      onClose: (close) => { if (current()) options.onClose(close); },
-      onProtocolError: (err) => { if (current()) options.onProtocolError(err); },
+      handlers: {
+        onAny: (message) => {
+          if (current() && options.active()) options.onMessage(message);
+        },
+      },
+      onStatusChange: (status) => {
+        if (current()) options.onStatusChange(status);
+      },
+      onClose: (close) => {
+        if (current()) options.onClose(close);
+      },
+      onProtocolError: (err) => {
+        if (current()) options.onProtocolError(err);
+      },
     });
     socket = client;
     client.connect();
@@ -50,14 +66,19 @@ export function createSocketLease(options: SocketLeaseOptions) {
     // check now. A socket that reads OPEN after the page was hidden or
     // frozen may be half-open; checkLiveness probes it, and reconnects one
     // that is plainly gone. Periodic probes run only in the foreground.
-    const check = () => { if (current()) client.checkLiveness(); };
-    const foreground = () => typeof document === "undefined" || document.visibilityState === "visible";
+    const check = () => {
+      if (current()) client.checkLiveness();
+    };
+    const foreground = () =>
+      typeof document === "undefined" || document.visibilityState === "visible";
     const onVisibility = () => {
       if (!current()) return;
       client.setForeground(foreground());
       if (foreground()) client.checkLiveness();
     };
-    const onFreeze = () => { if (current()) client.setForeground(false); };
+    const onFreeze = () => {
+      if (current()) client.setForeground(false);
+    };
     client.setForeground(foreground());
     if (typeof window !== "undefined") {
       window.addEventListener("online", check);
@@ -112,7 +133,13 @@ export function createSocketLease(options: SocketLeaseOptions) {
     const client = socket;
     const pinnedGeneration = generation;
     return (message) => {
-      if (!options.disposed() && pinnedGeneration === generation && stillCurrent() && client === socket) client?.send(message);
+      if (
+        !options.disposed() &&
+        pinnedGeneration === generation &&
+        stillCurrent() &&
+        client === socket
+      )
+        client?.send(message);
     };
   }
 

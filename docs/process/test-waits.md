@@ -234,7 +234,7 @@ claim: `session_history` and scoped `status` update the chat store synchronously
 (`session_history`, `packages/ui-react/src/hooks/websocket-handlers/chat.ts:443-463`;
 `status`, `packages/ui-react/src/hooks/websocket-handlers/chat.ts:464-489`), while
 queue adoption updates the follow-up/draft stores synchronously
-(`function queueReport(`, `packages/ui-react/src/ws-client/follow-ups.ts:85-94`). Native protocol
+(`function queueReport(`, `packages/ui-react/src/ws-client/follow-ups.ts:124-137`). Native protocol
 completion, committed store state and the retained observation window serve
 different purposes. A future asynchronous handler needs its own committed-state
 acknowledgement before this barrier remains sufficient.
@@ -317,8 +317,8 @@ requires it; host/network failure maxima and retry intervals are not sleeps to
 be added to these windows.
 
 For real IME start and commit, input also arms the **800 ms host debounce**
-(`SAVE_DELAY_MS`, `packages/ui-react/src/lib/draft-client.ts:36-38`;
-`schedule`, `packages/ui-react/src/lib/draft-client.ts:101-105`). The native horizon
+(`SAVE_DELAY_MS`, `packages/ui-react/src/lib/draft-client.ts:51-53`;
+`schedule`, `packages/ui-react/src/lib/draft-client.ts:137-147`). The native horizon
 is 1000 ms: that 800 ms opportunity plus 200 ms (25%) dispatch/IO/render headroom
 and the original two frames. The parallel 250 ms device debounce is inside this
 horizon. The final exact committed draft still has to reach the host. Returning
@@ -587,7 +587,7 @@ The nine former 640 ms settlements in `packages/ui-kit/tests/ghost-text.test.tsx
 retain their assertions. The test captures every global timeout registered by
 these mounted components, including a wrongly configured delay. Its independent
 600 ms oracle checks the actual `useArrival` effect (`useArrival`,
-`packages/ui-kit/src/internal/GhostText.tsx:216-248`). happy-dom computes no CSS
+`packages/ui-kit/src/internal/GhostText.tsx:238-270`). happy-dom computes no CSS
 animations, so no fade runs and the hook ends the handoff on its 600 ms
 fallback timer. Stand-in fades cover the path where a fade runs (#3425). At 599 ms the same outgoing
 and incoming nodes must remain; at 600 ms the real callback runs inside React
@@ -1801,8 +1801,8 @@ intact. Extra same-stack registrations fail the ownership assertion; numeric
 matching or callback text is insufficient (`installReceiptWatchdogObserver`,
 `packages/ui-react/tests/fixtures/receipt-watchdog-observer.ts:2-88`). The actual
 manager arms after send and later probes liveness before asking for the same
-submission (`send`, `packages/ui-react/src/lib/answer-delivery/manager.ts:335-467`;
-`armWatchdog`, `packages/ui-react/src/lib/answer-delivery/manager.ts:258-268`).
+submission (`send`, `packages/ui-react/src/lib/answer-delivery/manager.ts:338-477`;
+`armWatchdog`, `packages/ui-react/src/lib/answer-delivery/manager.ts:261-271`).
 
 The candidate checks the independently required 5000 ms registration before
 pausing at its actual deadline minus one millisecond. It observes no callback,

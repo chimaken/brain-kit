@@ -17,7 +17,10 @@ import { useBrainUiRoot } from "../../root-context.js";
 import type { ChatMessage, TurnNotice as TurnNoticeValue } from "../../stores/chat-store.js";
 import { useChatStore } from "../../stores/chat-store.js";
 
-const TURN_NOTICE_COPY: Record<Exclude<TurnNoticeValue["cause"], "host_stop">, { tag: string; body: string }> = {
+const TURN_NOTICE_COPY: Record<
+  Exclude<TurnNoticeValue["cause"], "host_stop">,
+  { tag: string; body: string }
+> = {
   timeout: {
     tag: "Turn timed out",
     body: "The host's time limit for one turn ran out, so this turn stopped.",
@@ -36,7 +39,10 @@ export function TurnNotice({ message }: { message: ChatMessage }) {
   const root = useBrainUiRoot();
   const sessionId = useChatStore((s) => s.activeSessionId);
   const notice = message.runtimeNotice!;
-  const copy = notice.cause === "host_stop" ? hostStopNoticeCopy(notice.hostStop ?? null) : TURN_NOTICE_COPY[notice.cause];
+  const copy =
+    notice.cause === "host_stop"
+      ? hostStopNoticeCopy(notice.hostStop ?? null)
+      : TURN_NOTICE_COPY[notice.cause];
   // Fixed at mount: a replay that keeps this row mounted does not announce.
   const [announce] = useState(Boolean(message.runtimeNoticeLive));
   useEffect(() => {
@@ -44,8 +50,13 @@ export function TurnNotice({ message }: { message: ChatMessage }) {
     const chat = root.stores.chat.getState();
     const buffer = sessionId ? chat.buffers[sessionId] : chat.draft;
     if (!buffer) return;
-    const messages = buffer.messages.map((m) => (m.id === message.id ? { ...m, runtimeNoticeLive: false } : m));
-    if (sessionId) root.stores.chat.setState({ buffers: { ...chat.buffers, [sessionId]: { ...buffer, messages } } });
+    const messages = buffer.messages.map((m) =>
+      m.id === message.id ? { ...m, runtimeNoticeLive: false } : m,
+    );
+    if (sessionId)
+      root.stores.chat.setState({
+        buffers: { ...chat.buffers, [sessionId]: { ...buffer, messages } },
+      });
     else root.stores.chat.setState({ draft: { ...buffer, messages } });
   }, [root, sessionId, message.id, message.runtimeNoticeLive]);
 

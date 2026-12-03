@@ -878,9 +878,9 @@ for (const provider of ["gemini", "gpt"] as const) test(`${provider} inline reco
   // #3263: the rendered result and the task's settled receipt are separate
   // publications. The host settles the work after the turn's index refresh,
   // egress and journal finalization (`executeTurn`,
-  // `packages/ui-server/src/ws/session-run/turn.ts:87-145`), and delivery
+  // `packages/ui-server/src/ws/session-run/turn.ts:165-262`), and delivery
   // follows the provider's acknowledgement (`deliver`,
-  // `packages/ui-server/src/ws/conversation.ts:903-956`). Both can reach a
+  // `packages/ui-server/src/ws/conversation.ts:1749-1830`). Both can reach a
   // later step than the text, so wait for the host's actual settled receipt.
   await s.pump([], false, false, false, false, false, true);
   expect(Object.values(s.client.state.getState().work)).toContainEqual(expect.objectContaining({ state: "completed", delivery: provider === "gemini" ? "unknown" : "returned" }));

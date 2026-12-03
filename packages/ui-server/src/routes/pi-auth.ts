@@ -96,7 +96,7 @@ export function createPiAuthRoutes(deps: PiAuthRoutesDeps): Hono {
         };
         if (typeof mod.createPiAuth !== "function") {
           throw new Error(
-            '"@schlessera/brain-backend-pi" does not export createPiAuth — update the package.'
+            '"@schlessera/brain-backend-pi" does not export createPiAuth — update the package.',
           );
         }
         return mod.createPiAuth();
@@ -137,7 +137,7 @@ export function createPiAuthRoutes(deps: PiAuthRoutesDeps): Hono {
         // e.g. a provider whose flow the web surface cannot drive.
         return c.json(
           { error: err instanceof Error ? err.message : "Could not start login." },
-          400
+          400,
         );
       }
     })

@@ -20,7 +20,9 @@ export const addCommand: CoreCommand = {
     const { args: pos, flags } = parseArgs(args);
     const content = pos.join(" ");
     if (!content) {
-      throw new UsageError('Usage: brain add "<content>" [--type X] [--title X] [--tags a,b] [--smart]');
+      throw new UsageError(
+        'Usage: brain add "<content>" [--type X] [--title X] [--tags a,b] [--smart]',
+      );
     }
 
     if (flags.smart === true) {
@@ -45,14 +47,19 @@ export const addCommand: CoreCommand = {
     try {
       // The operation behind brain_add: classify, write, and reindex
       // (incremental, no embeddings).
-      const result = await addDocument({ db, root: cli.brain.root, taxonomy: cli.brain.taxonomy }, { content, type, title, tags });
+      const result = await addDocument(
+        { db, root: cli.brain.root, taxonomy: cli.brain.taxonomy },
+        { content, type, title, tags },
+      );
 
       emit(cli.json, result, () => {
         console.log(`${result.action}: ${result.path}`);
         console.log(`  Title: ${result.title}`);
         console.log(`  Type: ${result.type}`);
         if (!result.indexed) {
-          console.log(`  Warning: file written but indexing failed (${result.indexError}) — run \`brain index\``);
+          console.log(
+            `  Warning: file written but indexing failed (${result.indexError}) — run \`brain index\``,
+          );
         }
       });
     } finally {

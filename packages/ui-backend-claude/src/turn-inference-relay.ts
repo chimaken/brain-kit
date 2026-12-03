@@ -4,7 +4,11 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type { StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
 import { BackendRequestError } from "@schlessera/brain-ui-sdk/server";
-import { ANTHROPIC_INFERENCE_ROUTES, startInferenceRelay, type InferenceRelay } from "@schlessera/brain-ui-sdk/internal";
+import {
+  ANTHROPIC_INFERENCE_ROUTES,
+  startInferenceRelay,
+  type InferenceRelay,
+} from "@schlessera/brain-ui-sdk/internal";
 
 import { apiKeyRelayCredential, type ApiKeyRelayCredential } from "./api-key-relay.js";
 import { resolveEnv } from "./config/env.js";
@@ -15,20 +19,34 @@ import { selectedInferenceUpstream } from "./sdk-options.js";
 import { settingsRefusal, type CliSettingsReport } from "./subscription.js";
 
 /** The host's stored Claude login: masked in a relayed worker, or refused when the brain itself holds it. */
-export function hostLoginFile(configDirectory: string, brainPath: string): { mask: string[]; inBrain: boolean } {
+export function hostLoginFile(
+  configDirectory: string,
+  brainPath: string,
+): { mask: string[]; inBrain: boolean } {
   const file = join(configDirectory, ".credentials.json");
   if (!existsSync(file)) return { mask: [], inBrain: false };
-  const real = realpathSync(file), brain = realpathSync(brainPath);
+  const real = realpathSync(file),
+    brain = realpathSync(brainPath);
   return isWithin(brain, real) ? { mask: [], inBrain: true } : { mask: [real], inBrain: false };
 }
 
 /** The same endpoint: canonical origin and base path, nothing else. */
 export function sameRoute(value: unknown, selected: string): boolean {
   try {
-    const url = new URL(String(value)), expected = new URL(selected);
-    return typeof value === "string" && url.origin === expected.origin && !url.username && !url.password && !url.search && !url.hash
-      && url.pathname.replace(/\/+$/, "") === expected.pathname.replace(/\/+$/, "");
-  } catch { return false; }
+    const url = new URL(String(value)),
+      expected = new URL(selected);
+    return (
+      typeof value === "string" &&
+      url.origin === expected.origin &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash &&
+      url.pathname.replace(/\/+$/, "") === expected.pathname.replace(/\/+$/, "")
+    );
+  } catch {
+    return false;
+  }
 }
 
 type Environment = Record<string, string | undefined>;
@@ -61,25 +79,42 @@ export class TurnInferenceRelay {
   readonly #configDirectory: string;
   readonly #turnEnvironment: Environment | undefined;
   readonly #authorizedOrigins: ReturnType<typeof resolveEnv>["claudeOAuthOrigins"];
-  readonly #recipient: NonNullable<StartTurnRequest["workerSandbox"]>["inferenceRecipient"] | undefined;
+  readonly #recipient:
+    | NonNullable<StartTurnRequest["workerSandbox"]>["inferenceRecipient"]
+    | undefined;
 
   /** Selects the route and credential; starts nothing (see `start`). */
-  constructor(inputs: { req: StartTurnRequest; profile: InferenceProfile; turnEnvironment: Environment | undefined; brainPath: string }) {
+  constructor(inputs: {
+    req: StartTurnRequest;
+    profile: InferenceProfile;
+    turnEnvironment: Environment | undefined;
+    brainPath: string;
+  }) {
     const { req, profile, turnEnvironment } = inputs;
     this.#startupTiming = req.startupTiming;
     this.#turnEnvironment = turnEnvironment;
     this.egress = !req.autonomous ? req.workerSandbox?.egress : undefined;
     // Only what the profile itself declares: an ambient credential never rides along.
-    this.apiCredential = this.egress && profile.billing === "api" ? apiKeyRelayCredential(profile.id, profile.buildEnv()) : undefined;
-    this.#configDirectory = resolve(turnEnvironment?.CLAUDE_CONFIG_DIR || join(turnEnvironment?.HOME || homedir(), ".claude"));
-    this.hostLogin = this.egress ? hostLoginFile(this.#configDirectory, inputs.brainPath) : undefined;
+    this.apiCredential =
+      this.egress && profile.billing === "api"
+        ? apiKeyRelayCredential(profile.id, profile.buildEnv())
+        : undefined;
+    this.#configDirectory = resolve(
+      turnEnvironment?.CLAUDE_CONFIG_DIR || join(turnEnvironment?.HOME || homedir(), ".claude"),
+    );
+    this.hostLogin = this.egress
+      ? hostLoginFile(this.#configDirectory, inputs.brainPath)
+      : undefined;
     // The server selects the route: the profile's baseUrl, else the host's
     // ANTHROPIC_BASE_URL. Only the host's explicit list authorizes a custom
     // origin to receive the login (docs/decisions/claude-code-runtime.md).
     this.selectedUpstream = selectedInferenceUpstream(turnEnvironment);
     // Provider folders admitted for a proven recipient (#2695): only its relay may carry this turn.
     this.#recipient = !req.autonomous ? req.workerSandbox?.inferenceRecipient : undefined;
-    if (this.#recipient && !this.egress) throw new BackendRequestError("This turn's provider folders were admitted for a recipient, but it has no inference relay to hold it to.");
+    if (this.#recipient && !this.egress)
+      throw new BackendRequestError(
+        "This turn's provider folders were admitted for a recipient, but it has no inference relay to hold it to.",
+      );
     this.#authorizedOrigins = resolveEnv().claudeOAuthOrigins;
   }
 
@@ -91,16 +126,31 @@ export class TurnInferenceRelay {
   start(): void {
     const egress = this.egress;
     if (!egress) return;
-    this.#relay = startInferenceRelay({ upstream: this.selectedUpstream, routes: ANTHROPIC_INFERENCE_ROUTES, egress,
-      received: path => { if (!path.endsWith("/count_tokens")) this.#startupTiming?.received(); },
+    this.#relay = startInferenceRelay({
+      upstream: this.selectedUpstream,
+      routes: ANTHROPIC_INFERENCE_ROUTES,
+      egress,
+      received: (path) => {
+        if (!path.endsWith("/count_tokens")) this.#startupTiming?.received();
+      },
       ...(this.#recipient ? { recipientOrigin: this.#recipient.origin } : {}),
-      observe: event => { if (event.outcome === "refused") this.#refusalReasons.add(event.denialReason); },
+      observe: (event) => {
+        if (event.outcome === "refused") this.#refusalReasons.add(event.denialReason);
+      },
       credentials: async (signal, target) => {
         if (!this.#authorized) throw new Error("Native inference has not passed its prompt gate");
         this.routeInputs?.assertUnchanged();
         if (this.apiCredential) return this.apiCredential.headers;
-        return { authorization: (await resolveClaudeHostOAuth(this.#configDirectory, this.#turnEnvironment ?? {},
-          { origin: target.origin, authorizedOrigins: this.#authorizedOrigins }, signal)).authorization };
+        return {
+          authorization: (
+            await resolveClaudeHostOAuth(
+              this.#configDirectory,
+              this.#turnEnvironment ?? {},
+              { origin: target.origin, authorizedOrigins: this.#authorizedOrigins },
+              signal,
+            )
+          ).authorization,
+        };
       },
     });
     this.baseUrl = `http://localhost${new URL(this.selectedUpstream).pathname.replace(/\/+$/, "")}`;
@@ -115,23 +165,50 @@ export class TurnInferenceRelay {
    * transport is refused, or undefined once the relay may hand out its
    * credential.
    */
-  qualify(settings: CliSettingsReport | undefined, subscriptionOnly: boolean,
-    pinnedSettingsEnv: Readonly<Record<string, string>> | undefined): string | undefined {
-    try { this.routeInputs?.assertUnchanged(); }
-    catch { return "native inference settings changed during startup"; }
-    if (!Array.isArray(settings?.sources) || settings.sources.some(source => !["projectSettings", "flagSettings", "policySettings"].includes(source.source ?? ""))) {
+  qualify(
+    settings: CliSettingsReport | undefined,
+    subscriptionOnly: boolean,
+    pinnedSettingsEnv: Readonly<Record<string, string>> | undefined,
+  ): string | undefined {
+    try {
+      this.routeInputs?.assertUnchanged();
+    } catch {
+      return "native inference settings changed during startup";
+    }
+    if (
+      !Array.isArray(settings?.sources) ||
+      settings.sources.some(
+        (source) =>
+          !["projectSettings", "flagSettings", "policySettings"].includes(source.source ?? ""),
+      )
+    ) {
       return "the native inference settings sources are not qualified for this prepared transport";
     }
-    if (this.hostLogin?.inBrain) return "the host's Claude login is inside the brain, where the worker can read it; move the Claude config directory out of the brain";
+    if (this.hostLogin?.inBrain)
+      return "the host's Claude login is inside the brain, where the worker can read it; move the Claude config directory out of the brain";
     // A settings credential or helper would stand in for the relay's placeholder.
-    const credentialConflict = subscriptionOnly ? null : settingsRefusal(settings, pinnedSettingsEnv);
+    const credentialConflict = subscriptionOnly
+      ? null
+      : settingsRefusal(settings, pinnedSettingsEnv);
     if (credentialConflict) return credentialConflict;
-    try { if (!this.apiCredential) authorizeDestination({ origin: new URL(this.selectedUpstream).origin, authorizedOrigins: this.#authorizedOrigins }); }
-    catch { return "the selected inference origin is not authorized to receive the host Claude login; list its exact origin in BRAIN_UI_CLAUDE_OAUTH_ORIGINS"; }
+    try {
+      if (!this.apiCredential)
+        authorizeDestination({
+          origin: new URL(this.selectedUpstream).origin,
+          authorizedOrigins: this.#authorizedOrigins,
+        });
+    } catch {
+      return "the selected inference origin is not authorized to receive the host Claude login; list its exact origin in BRAIN_UI_CLAUDE_OAUTH_ORIGINS";
+    }
     for (const source of settings?.sources ?? []) {
       const value = source.settings?.env?.ANTHROPIC_BASE_URL;
       // Native settings may repeat the server's route, never replace it.
-      if (value !== undefined && value !== "" && !(source.source === "flagSettings" && value === this.baseUrl) && !sameRoute(value, this.selectedUpstream)) {
+      if (
+        value !== undefined &&
+        value !== "" &&
+        !(source.source === "flagSettings" && value === this.baseUrl) &&
+        !sameRoute(value, this.selectedUpstream)
+      ) {
         return "the native inference source selects a destination not qualified for this prepared transport";
       }
     }

@@ -51,7 +51,7 @@ bounded enrichment phase, then ingests, deduplicates and scores. Each selected
 source keeps its CLI row, even when its transport or execution failed.
 
 The runner owns browser admission, source isolation and browser cleanup
-(`runAdapters`, `packages/scrape/src/adapter/runner.ts:46-106`). It supplies one
+(`runAdapters`, `packages/scrape/src/adapter/runner.ts:50-115`). It supplies one
 HTTP client and browser context only to requesting adapters. Missing required
 browser/proxy, thrown run options or an adapter exception becomes that source's
 `not_run` outcome; later sources still run. A constructed browser shares the

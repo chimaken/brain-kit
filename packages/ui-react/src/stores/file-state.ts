@@ -90,11 +90,15 @@ function observedFailure(error: unknown): FileLoadFailure {
     if (error.status === 404) return { kind: "not-found" };
     if (error.status === 413) {
       const size = (error.body as { size?: unknown } | null | undefined)?.size;
-      return { kind: "too-large", ...(typeof size === "number" && Number.isFinite(size) && size >= 0 ? { size } : {}) };
+      return {
+        kind: "too-large",
+        ...(typeof size === "number" && Number.isFinite(size) && size >= 0 ? { size } : {}),
+      };
     }
     return { kind: "unknown" };
   }
-  if (error instanceof TypeError || (error as { name?: unknown } | null)?.name === "TimeoutError") return { kind: "unreachable" };
+  if (error instanceof TypeError || (error as { name?: unknown } | null)?.name === "TimeoutError")
+    return { kind: "unreachable" };
   return { kind: "unknown" };
 }
 
@@ -128,7 +132,6 @@ export function createFileStore(env: StoreEnvironment) {
     return env.storage()?.getItem(FRONTMATTER_COLLAPSED_KEY) === "1";
   }
 
-
   async function fetchTree(path: string): Promise<FileEntry[]> {
     const url = `${apiBase()}/files/tree${path ? `?path=${encodeURIComponent(path)}` : ""}`;
     const data = await requestJson<{ entries: FileEntry[] }>(fetch, url);
@@ -136,11 +139,15 @@ export function createFileStore(env: StoreEnvironment) {
   }
 
   function fetchContent(path: string, signal: AbortSignal): Promise<FileContentResponse> {
-    return requestJson(fetch, `${apiBase()}/files/content?path=${encodeURIComponent(path)}`, { signal });
+    return requestJson(fetch, `${apiBase()}/files/content?path=${encodeURIComponent(path)}`, {
+      signal,
+    });
   }
 
   function fetchResolve(path: string, signal: AbortSignal): Promise<FileResolveResponse> {
-    return requestJson(fetch, `${apiBase()}/files/resolve?path=${encodeURIComponent(path)}`, { signal });
+    return requestJson(fetch, `${apiBase()}/files/resolve?path=${encodeURIComponent(path)}`, {
+      signal,
+    });
   }
 
   function fetchWikilinks(): Promise<WikilinkMapResponse> {
@@ -149,7 +156,9 @@ export function createFileStore(env: StoreEnvironment) {
 
   /** HEAD on the raw route: the bytes stay on the server, the status says enough. */
   async function scratchFileStatus(path: string): Promise<"present" | "expired" | null> {
-    const res = await fetch(`${apiBase()}/files/content?path=${encodeURIComponent(path)}&raw=1`, { method: "HEAD" });
+    const res = await fetch(`${apiBase()}/files/content?path=${encodeURIComponent(path)}&raw=1`, {
+      method: "HEAD",
+    });
     if (res.status === 404) return "expired";
     // A file over the size cap still exists.
     if (res.ok || res.status === 413) return "present";
@@ -174,10 +183,22 @@ export function createFileStore(env: StoreEnvironment) {
     const scratch = failure.kind === "not-found" ? scratchPath(path) : null;
     if (scratch) {
       nextScratchTurn(scratch);
-      return { currentContent: null, contentError: null, contentFailure: null, contentExpired: true, contentLoading: false,
-        scratchFiles: { ...state.scratchFiles, [scratch]: "expired" } };
+      return {
+        currentContent: null,
+        contentError: null,
+        contentFailure: null,
+        contentExpired: true,
+        contentLoading: false,
+        scratchFiles: { ...state.scratchFiles, [scratch]: "expired" },
+      };
     }
-    return { currentContent: null, contentFailure: failure, contentError: FAILURE_COPY[failure.kind], contentExpired: false, contentLoading: false };
+    return {
+      currentContent: null,
+      contentFailure: failure,
+      contentError: FAILURE_COPY[failure.kind],
+      contentExpired: false,
+      contentLoading: false,
+    };
   }
 
   return createStore<FileState>((set, get) => ({
@@ -229,7 +250,10 @@ export function createFileStore(env: StoreEnvironment) {
           loading.delete(path);
           return {
             loadingDirs: loading,
-            dirErrors: { ...s.dirErrors, [path]: err instanceof Error ? err.message : "load_failed" },
+            dirErrors: {
+              ...s.dirErrors,
+              [path]: err instanceof Error ? err.message : "load_failed",
+            },
           };
         });
       }
@@ -265,7 +289,15 @@ export function createFileStore(env: StoreEnvironment) {
       fileRequest = request;
       const ownsRequest = () => fileRequest === request && !request.signal.aborted;
       const normalized = path.replace(/^\/+/, "").replace(/\\/g, "/");
-      set({ currentPath: normalized, contentLoading: true, contentError: null, contentFailure: null, contentExpired: false, currentContent: null, treeExpanded: false });
+      set({
+        currentPath: normalized,
+        contentLoading: true,
+        contentError: null,
+        contentFailure: null,
+        contentExpired: false,
+        currentContent: null,
+        treeExpanded: false,
+      });
 
       // Fire-and-await: load ancestor chain then content in parallel
       const ancestorsPromise = (async () => {
@@ -313,28 +345,49 @@ export function createFileStore(env: StoreEnvironment) {
 
     retryFile: async () => {
       const state = get();
-      if (!state.currentPath || state.contentLoading || !["unreachable", "unknown"].includes(state.contentFailure?.kind ?? "")) return;
+      if (
+        !state.currentPath ||
+        state.contentLoading ||
+        !["unreachable", "unknown"].includes(state.contentFailure?.kind ?? "")
+      )
+        return;
       await state.openFile(state.currentPath);
     },
 
     checkPreview: (content, html = false) => {
       const owner = fileRequest;
-      const ownsPreview = () => owner !== null && fileRequest === owner && !owner.signal.aborted && get().currentContent === content;
+      const ownsPreview = () =>
+        owner !== null &&
+        fileRequest === owner &&
+        !owner.signal.aborted &&
+        get().currentContent === content;
       if (!ownsPreview()) return Promise.resolve(false);
       const pending = previewChecks.get(content);
       if (pending) return pending;
       const check = (async () => {
         try {
-          const url = html ? `${apiBase()}/files/html?path=${encodeURIComponent(content.path)}` : `${apiBase()}/files/content?path=${encodeURIComponent(content.path)}&raw=1`;
+          const url = html
+            ? `${apiBase()}/files/html?path=${encodeURIComponent(content.path)}`
+            : `${apiBase()}/files/content?path=${encodeURIComponent(content.path)}&raw=1`;
           const response = await fetch(url, { method: "HEAD", signal: owner!.signal });
           if (!ownsPreview()) return false;
           if (response.ok) return true;
-          set(failureUpdate(content.path, new ApiRequestError(`HTTP ${response.status}`, response.status, [], { size: content.size }), get()));
+          set(
+            failureUpdate(
+              content.path,
+              new ApiRequestError(`HTTP ${response.status}`, response.status, [], {
+                size: content.size,
+              }),
+              get(),
+            ),
+          );
         } catch (error) {
           if (ownsPreview()) set(failureUpdate(content.path, error, get()));
         }
         return false;
-      })().finally(() => { previewChecks.delete(content); });
+      })().finally(() => {
+        previewChecks.delete(content);
+      });
       previewChecks.set(content, check);
       return check;
     },
@@ -342,17 +395,22 @@ export function createFileStore(env: StoreEnvironment) {
     closeFile: () => {
       fileRequest?.abort();
       fileRequest = null;
-      set({ currentPath: null, currentContent: null, contentError: null, contentFailure: null, contentExpired: false, contentLoading: false, treeExpanded: true });
+      set({
+        currentPath: null,
+        currentContent: null,
+        contentError: null,
+        contentFailure: null,
+        contentExpired: false,
+        contentLoading: false,
+        treeExpanded: true,
+      });
     },
 
     openDir: async (path) => {
       directoryRequest?.abort();
       const request = new AbortController();
       directoryRequest = request;
-      const normalized = path
-        .replace(/^\/+/, "")
-        .replace(/\\/g, "/")
-        .replace(/\/+$/, "");
+      const normalized = path.replace(/^\/+/, "").replace(/\\/g, "/").replace(/\/+$/, "");
       if (!normalized) {
         // Just expand the root view
         set({ treeExpanded: true });
@@ -408,7 +466,8 @@ export function createFileStore(env: StoreEnvironment) {
       // Expired is final. Present is final too, unless the caller has just
       // seen the file fail to load and asks again.
       const known = get().scratchFiles[key];
-      if (known === "expired" || (known === "present" && !options?.revalidate)) return Promise.resolve();
+      if (known === "expired" || (known === "present" && !options?.revalidate))
+        return Promise.resolve();
       const pending = scratchChecks.get(key);
       if (pending) return pending;
       const epoch = cacheEpoch;
@@ -451,8 +510,14 @@ export function createFileStore(env: StoreEnvironment) {
       scratchTurns.clear();
       previewChecks = new WeakMap();
       set({
-        dirCache: {}, loadingDirs: new Set(), dirErrors: {}, expandedDirs: new Set([""]),
-        highlightedDir: null, wikilinkMap: {}, wikilinkLoaded: false, wikilinkLoading: false,
+        dirCache: {},
+        loadingDirs: new Set(),
+        dirErrors: {},
+        expandedDirs: new Set([""]),
+        highlightedDir: null,
+        wikilinkMap: {},
+        wikilinkLoaded: false,
+        wikilinkLoading: false,
         currentPath: null,
         currentContent: null,
         contentLoading: false,
@@ -465,7 +530,6 @@ export function createFileStore(env: StoreEnvironment) {
       });
     },
   }));
-
 }
 
 /**
@@ -501,9 +565,7 @@ export function isInternalRepoDir(href: string | undefined): href is string {
 
 type RepoPathKind = "file" | "dir";
 
-export function classifyRepoPath(
-  href: string | undefined
-): RepoPathKind | null {
+export function classifyRepoPath(href: string | undefined): RepoPathKind | null {
   if (isInternalRepoPath(href)) return "file";
   if (isInternalRepoDir(href)) return "dir";
   return null;
@@ -521,9 +583,12 @@ const SCRATCH_PREFIX = ".brain/scratch/";
  */
 export function scratchPath(href: string | undefined): string | null {
   if (!href) return null;
-  const rel = href.trim().replace(/^(?:\.\/)+/, "").replace(/^\/+/, "");
+  const rel = href
+    .trim()
+    .replace(/^(?:\.\/)+/, "")
+    .replace(/^\/+/, "");
   if (!rel.startsWith(SCRATCH_PREFIX) || rel.length === SCRATCH_PREFIX.length) return null;
-  if (rel.endsWith("/") || rel.split("/").some((segment) => segment === ".." || segment === ".")) return null;
+  if (rel.endsWith("/") || rel.split("/").some((segment) => segment === ".." || segment === "."))
+    return null;
   return rel;
 }
-

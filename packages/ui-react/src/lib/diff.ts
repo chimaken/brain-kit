@@ -15,20 +15,14 @@ type DiffOp<T> = { kind: "same" | "del" | "ins"; value: T };
  * `diff` package. Returns ops in source order: `same` where the sequences
  * agree, `del` for items only in `a`, `ins` for items only in `b`.
  */
-function diffSeq<T>(
-  a: T[],
-  b: T[],
-  eq: (x: T, y: T) => boolean = (x, y) => x === y
-): DiffOp<T>[] {
+function diffSeq<T>(a: T[], b: T[], eq: (x: T, y: T) => boolean = (x, y) => x === y): DiffOp<T>[] {
   const m = a.length;
   const n = b.length;
   // dp[i][j] = length of the LCS of a[i:] and b[j:]
   const dp: number[][] = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
   for (let i = m - 1; i >= 0; i--) {
     for (let j = n - 1; j >= 0; j--) {
-      dp[i][j] = eq(a[i], b[j])
-        ? dp[i + 1][j + 1] + 1
-        : Math.max(dp[i + 1][j], dp[i][j + 1]);
+      dp[i][j] = eq(a[i], b[j]) ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
     }
   }
   const ops: DiffOp<T>[] = [];

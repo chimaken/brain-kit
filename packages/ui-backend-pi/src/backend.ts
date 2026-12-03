@@ -14,7 +14,12 @@
  * storage under the agent dir) — this backend does not manage keys.
  */
 import { join } from "path";
-import { isPiSessionId, piRetiredDirectory, piSessionDirectory, removePiSession } from "./session-storage.js";
+import {
+  isPiSessionId,
+  piRetiredDirectory,
+  piSessionDirectory,
+  removePiSession,
+} from "./session-storage.js";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { createSessionRetirement } from "@schlessera/brain-ui-sdk/internal";
 import { projectConversationGuidance } from "@schlessera/brain-ui-sdk/internal";
@@ -41,11 +46,7 @@ import { listPiProfiles } from "./profiles.js";
 import { createSessionPool } from "./session-pool.js";
 import { createSessionResources } from "./session-resources.js";
 import { createSessionRuntime } from "./session-runtime.js";
-import {
-  DEFAULT_PI_ALLOWED_TOOLS,
-  toolLockFromKeyed,
-  toolLockFromWriteLock,
-} from "./tools.js";
+import { DEFAULT_PI_ALLOWED_TOOLS, toolLockFromKeyed, toolLockFromWriteLock } from "./tools.js";
 import { createPiTurnRunner, toImages } from "./turn-runner.js";
 import { discoversPiExtensions } from "./extension-inspection.js";
 import { piInferenceOrigin } from "./worker-session.js";
@@ -77,14 +78,20 @@ const CAPABILITIES: BackendCapabilities = {
 };
 
 export function createPiBackend(options: CreatePiBackendOptions): AgentBackend {
-  options = { ...options, ...(options.exec !== undefined ? { exec: { ...options.exec } } : {}), ...(options.versionRequirements ? { versionRequirements: { ...options.versionRequirements } } : {}) };
+  options = {
+    ...options,
+    ...(options.exec !== undefined ? { exec: { ...options.exec } } : {}),
+    ...(options.versionRequirements
+      ? { versionRequirements: { ...options.versionRequirements } }
+      : {}),
+  };
   assertPiSdks(options.versionRequirements, "backend construction");
   const brainPath = options.brainPath;
   const sessionDir = options.sessionFactory
-    ? options.sessionDir ?? join(brainPath, ".brain-kit-ui", "sessions")
+    ? (options.sessionDir ?? join(brainPath, ".brain-kit-ui", "sessions"))
     : piSessionDirectory(brainPath, options.sessionDir);
   const allowedTools: ReadonlySet<string> = new Set(
-    options.allowedTools ?? DEFAULT_PI_ALLOWED_TOOLS
+    options.allowedTools ?? DEFAULT_PI_ALLOWED_TOOLS,
   );
   const confirmPatterns = compileConfirmPatterns(
     options.confirmBashPatterns ?? DEFAULT_CONFIRM_BASH_PATTERNS,
@@ -92,7 +99,7 @@ export function createPiBackend(options: CreatePiBackendOptions): AgentBackend {
       options.log?.("error", "invalid confirm pattern; it will never match", {
         pattern: source,
         error: message,
-      })
+      }),
   );
   const brain = createBrainAccess(brainPath);
   // Shared across all sessions: read paths are parallel-safe (per-call handles,
@@ -118,13 +125,23 @@ export function createPiBackend(options: CreatePiBackendOptions): AgentBackend {
   const runtime = createSessionRuntime({ backend: options, sessionDir, resources });
   const pool = createSessionPool(runtime, Boolean(options.sessionFactory), options.log);
   // Explicit chat deletion (#3229): one durable fence for every native path.
-  const retirement = createSessionRetirement({ directory: () => piRetiredDirectory(sessionDir), validSessionId: isPiSessionId });
+  const retirement = createSessionRetirement({
+    directory: () => piRetiredDirectory(sessionDir),
+    validSessionId: isPiSessionId,
+  });
   const startTurn = createPiTurnRunner(pool, options, retirement);
 
   return {
     id: PI_BACKEND_ID,
-    conversationGuidance: projectConversationGuidance(options.systemPromptAppend ?? "", "configured systemPromptAppend"),
-    capabilities: { ...CAPABILITIES, autonomous: !options.sessionFactory, restrictedAutonomous: !options.sessionFactory },
+    conversationGuidance: projectConversationGuidance(
+      options.systemPromptAppend ?? "",
+      "configured systemPromptAppend",
+    ),
+    capabilities: {
+      ...CAPABILITIES,
+      autonomous: !options.sessionFactory,
+      restrictedAutonomous: !options.sessionFactory,
+    },
     ...(!options.sessionFactory ? { stateRoomAllowanceBytes: PI_PIPE_MAX_BYTES } : {}),
     listProfiles: () => listPiProfiles(options),
     // `listUnavailableProfiles` is deliberately omitted (#1044): pi lists every
@@ -132,21 +149,46 @@ export function createPiBackend(options: CreatePiBackendOptions): AgentBackend {
     // it never leaves a configured profile out and has none to report.
     brainApplicationPolicy(req) {
       const allowed = new Set(req.autonomous?.allowedTools ?? [...allowedTools]);
-      const names = { add: "brain_add", update: "brain_update", archive: "brain_archive", write: "write_file", edit: "edit_file", staged: "apply_staged_changes" };
-      const autoAllowed = (Object.keys(names) as (keyof typeof names)[]).filter(op => allowed.has(names[op]));
-      return { autoAllowed, enforceAllowedTools: req.enforceAllowedTools, available: (req.noGrantSurface || req.autonomous) ? autoAllowed : Object.keys(names) as (keyof typeof names)[], lock: { withLock: (key, fn, admission) => lock.withKey(key, fn, admission) } };
+      const names = {
+        add: "brain_add",
+        update: "brain_update",
+        archive: "brain_archive",
+        write: "write_file",
+        edit: "edit_file",
+        staged: "apply_staged_changes",
+      };
+      const autoAllowed = (Object.keys(names) as (keyof typeof names)[]).filter((op) =>
+        allowed.has(names[op]),
+      );
+      return {
+        autoAllowed,
+        enforceAllowedTools: req.enforceAllowedTools,
+        available:
+          req.noGrantSurface || req.autonomous
+            ? autoAllowed
+            : (Object.keys(names) as (keyof typeof names)[]),
+        lock: { withLock: (key, fn, admission) => lock.withKey(key, fn, admission) },
+      };
     },
     // Only the worker path has a host inference relay to prove a recipient (#2695).
-    ...(!options.sessionFactory ? { inferenceOrigin: async (req: { profileId?: string; sessionId?: string }) =>
-      req.sessionId !== undefined && retirement.isRetired(req.sessionId) ? undefined : piInferenceOrigin(options, sessionDir, req) } : {}),
+    ...(!options.sessionFactory
+      ? {
+          inferenceOrigin: async (req: { profileId?: string; sessionId?: string }) =>
+            req.sessionId !== undefined && retirement.isRetired(req.sessionId)
+              ? undefined
+              : piInferenceOrigin(options, sessionDir, req),
+        }
+      : {}),
     startTurn,
     async followUp(req: FollowUpRequest): Promise<void> {
       // Follow-up only lands in a RUNNING turn; the host queues it as the
       // session's next turn otherwise.
-      const entry = retirement.isRetired(req.sessionId) ? undefined : pool.sessions.get(req.sessionId);
+      const entry = retirement.isRetired(req.sessionId)
+        ? undefined
+        : pool.sessions.get(req.sessionId);
       if (!entry || !entry.running) {
         throw new BackendRequestError(
-          `No running turn for session ${req.sessionId} to deliver a follow-up to.`
+          `No running turn for session ${req.sessionId} to deliver a follow-up to.`,
         );
       }
       const images = toImages(req);
@@ -159,7 +201,9 @@ export function createPiBackend(options: CreatePiBackendOptions): AgentBackend {
         ...(images.length > 0 ? { images } : {}),
       });
     },
-    storageRoots() { return [{ kind: "transcripts", path: sessionDir }]; },
+    storageRoots() {
+      return [{ kind: "transcripts", path: sessionDir }];
+    },
     listSessions(): Promise<ChatSession[]> {
       return listPiSessions(brainPath, sessionDir, retirement);
     },
@@ -171,12 +215,20 @@ export function createPiBackend(options: CreatePiBackendOptions): AgentBackend {
         // Every turn has drained: a resident session is idle, so its runtime copy goes too.
         release(id) {
           const entry = pool.sessions.get(id);
-          if (entry) { pool.sessions.delete(id); try { entry.session.dispose(); } catch { /* Best effort, as eviction. */ } }
+          if (entry) {
+            pool.sessions.delete(id);
+            try {
+              entry.session.dispose();
+            } catch {
+              /* Best effort, as eviction. */
+            }
+          }
           runtime.forget?.(id);
         },
         remove: (id) => removePiSession(sessionDir, brainPath, id),
         // The installed SessionManager's own listing is the last word.
-        stillListed: async (id) => (await SessionManager.list(brainPath, sessionDir)).some(info => info.id === id),
+        stillListed: async (id) =>
+          (await SessionManager.list(brainPath, sessionDir)).some((info) => info.id === id),
       });
     },
   };

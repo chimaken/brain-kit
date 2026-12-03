@@ -2,9 +2,28 @@ import { workspaceWriteRefusal } from "@schlessera/brain-ui-sdk/internal";
 import { toolAvailabilityRefusal } from "./tool-availability.js";
 import { createHash } from "node:crypto";
 import { relative, resolve } from "node:path";
-import { createWorkerFileObserver, NativeFileVersions, WORKER_AREA_ROOT, type ObservedWorkerFile } from "@schlessera/brain-ui-sdk/internal";
+import {
+  createWorkerFileObserver,
+  NativeFileVersions,
+  WORKER_AREA_ROOT,
+  type ObservedWorkerFile,
+} from "@schlessera/brain-ui-sdk/internal";
 import type { HookCallback, Options, PermissionResult } from "@anthropic-ai/claude-agent-sdk";
-import { type AdmissionSafety, type AdmissionSafetySnapshot, type CompiledWorkerCommandPolicy, compileWorkerCommandPolicy, denyWorkerCommand, requestPolicyPermission, prepareOutwardPlan, commitOutwardPlan, safetyAdmissionRefusal, toolAdmissionSafety, outwardAdmissionRefusal, observeOutwardPlan, OUTWARD_VOICE_REFUSAL } from "@schlessera/brain-ui-sdk/internal";
+import {
+  type AdmissionSafety,
+  type AdmissionSafetySnapshot,
+  type CompiledWorkerCommandPolicy,
+  compileWorkerCommandPolicy,
+  denyWorkerCommand,
+  requestPolicyPermission,
+  prepareOutwardPlan,
+  commitOutwardPlan,
+  safetyAdmissionRefusal,
+  toolAdmissionSafety,
+  outwardAdmissionRefusal,
+  observeOutwardPlan,
+  OUTWARD_VOICE_REFUSAL,
+} from "@schlessera/brain-ui-sdk/internal";
 import type { StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
 import {
   admitToolDispatch,
@@ -16,11 +35,7 @@ import {
   isCompletedAutonomousToolCall,
 } from "@schlessera/brain-ui-sdk/server";
 
-import {
-  BRAIN_UPDATE_TOOL,
-  lockKeyForTool,
-  MUTATING_TOOL_MATCHER,
-} from "./tool-policy.js";
+import { BRAIN_UPDATE_TOOL, lockKeyForTool, MUTATING_TOOL_MATCHER } from "./tool-policy.js";
 import type { TurnLockBinding } from "./turn-lock.js";
 import { createAgentHook, createRtkHook } from "./input-rewrite-hooks.js";
 import type { BackendLogFn } from "./options.js";
@@ -29,7 +44,7 @@ const NO_ALLOWED_TOOLS: ReadonlySet<string> = new Set();
 
 /** Structural translation of a bridge PermissionDecision into the SDK's PermissionResult. */
 function toPermissionResult(
-  decision: Awaited<ReturnType<typeof requestToolPermission>>
+  decision: Awaited<ReturnType<typeof requestToolPermission>>,
 ): PermissionResult {
   if (decision.behavior === "allow") {
     // Omit updatedInput when the user approved unchanged so the SDK runs the
@@ -70,7 +85,11 @@ export interface PermissionWiringOptions {
  * no shortcut may admit it. Neither a rewrite hook's auto-allow nor a grant the
  * host remembered on a wider posture answers it; it needs its own decision.
  */
-export function outsideEnforcedAllowlist(enforced: boolean, allowed: ReadonlySet<string>, toolName: string): boolean {
+export function outsideEnforcedAllowlist(
+  enforced: boolean,
+  allowed: ReadonlySet<string>,
+  toolName: string,
+): boolean {
   return enforced && !allowed.has(toolName);
 }
 
@@ -103,21 +122,41 @@ type PolicyDecision = Awaited<ReturnType<typeof requestPolicyPermission>>;
  * The per-use command decision answers the tool grant as well only for a tool
  * the turn allowlisted; anything else still needs its own grantable card.
  */
-export function reusablePerUseDecision(perUse: PolicyDecision | undefined, allowed: ReadonlySet<string>, toolName: string): PolicyDecision | undefined {
+export function reusablePerUseDecision(
+  perUse: PolicyDecision | undefined,
+  allowed: ReadonlySet<string>,
+  toolName: string,
+): PolicyDecision | undefined {
   return perUse && allowed.has(toolName) ? perUse : undefined;
 }
 
 /** A grant that kept the input a per-use approval edited still applies that edit. */
-export function carryPerUseEdit(decision: PolicyDecision, perUse: PolicyDecision | undefined, input: Record<string, unknown>): PolicyDecision {
-  return decision.behavior === "allow" && decision.updatedInput === undefined && perUse?.behavior === "allow" && perUse.updatedInput !== undefined
-    ? { behavior: "allow", updatedInput: input } : decision;
+export function carryPerUseEdit(
+  decision: PolicyDecision,
+  perUse: PolicyDecision | undefined,
+  input: Record<string, unknown>,
+): PolicyDecision {
+  return decision.behavior === "allow" &&
+    decision.updatedInput === undefined &&
+    perUse?.behavior === "allow" &&
+    perUse.updatedInput !== undefined
+    ? { behavior: "allow", updatedInput: input }
+    : decision;
 }
 
 /** Native file observation: refusing a stale write, and recording what a read or write saw. */
 export function createNativeFileGuards(options: PermissionWiringOptions) {
   const { req, brainPath } = options;
   const fileVersions = options.fileVersions ?? new NativeFileVersions();
-  const legacyObserve = req.workerSandbox?.profile === "governed" ? createWorkerFileObserver({ brain: brainPath, configurationRoot: brainPath, areas: [], maskPaths: req.workerSandbox.maskPaths }) : undefined;
+  const legacyObserve =
+    req.workerSandbox?.profile === "governed"
+      ? createWorkerFileObserver({
+          brain: brainPath,
+          configurationRoot: brainPath,
+          areas: [],
+          maskPaths: req.workerSandbox.maskPaths,
+        })
+      : undefined;
   const filePath = (toolName: string, input: unknown): string | undefined => {
     if (!input || typeof input !== "object") return undefined;
     const value = input as Record<string, unknown>;
@@ -127,53 +166,115 @@ export function createNativeFileGuards(options: PermissionWiringOptions) {
   const observation = (path: string): ObservedWorkerFile | undefined => {
     const result = (options.observeFile ?? legacyObserve)?.(path);
     if (result) return result;
-    const absolute = resolve(brainPath, path), rel = relative(brainPath, absolute);
-    if (rel && rel !== ".." && !rel.startsWith("../")) return { key: rel, version: { status: "unavailable" } };
+    const absolute = resolve(brainPath, path),
+      rel = relative(brainPath, absolute);
+    if (rel && rel !== ".." && !rel.startsWith("../"))
+      return { key: rel, version: { status: "unavailable" } };
     for (const area of req.workerSandbox?.areas ?? []) {
-      const alias = resolve(WORKER_AREA_ROOT, area.name), suffix = relative(alias, absolute);
-      if (suffix && suffix !== ".." && !suffix.startsWith("../")) return { key: `${area.rel}/${suffix}`, version: { status: "unavailable" } };
+      const alias = resolve(WORKER_AREA_ROOT, area.name),
+        suffix = relative(alias, absolute);
+      if (suffix && suffix !== ".." && !suffix.startsWith("../"))
+        return { key: `${area.rel}/${suffix}`, version: { status: "unavailable" } };
     }
     return undefined;
   };
   const nativeRefusal = async (toolName: string, input: unknown): Promise<string | null> => {
     if (req.autonomous || !["Write", "Edit", "NotebookEdit"].includes(toolName)) return null;
-    const path = filePath(toolName, input), current = path ? observation(path) : undefined;
+    const path = filePath(toolName, input),
+      current = path ? observation(path) : undefined;
     if (!current) return null;
     const refusal = fileVersions.check(current.key, current.version);
     if (refusal) return refusal;
-    try { await fileVersions.beginWrite(current.key); }
-    catch { return "The host could not retain this write observation. Nothing was written; retry when host storage is available."; }
+    try {
+      await fileVersions.beginWrite(current.key);
+    } catch {
+      return "The host could not retain this write observation. Nothing was written; retry when host storage is available.";
+    }
     return null;
   };
-  const beginNativeRead: HookCallback = async hookInput => {
-    if (req.autonomous || req.signal.aborted || hookInput.hook_event_name !== "PreToolUse" || hookInput.tool_name !== "Read") return { continue: true };
-    const path = filePath(hookInput.tool_name, hookInput.tool_input), current = path ? observation(path) : undefined;
+  const beginNativeRead: HookCallback = async (hookInput) => {
+    if (
+      req.autonomous ||
+      req.signal.aborted ||
+      hookInput.hook_event_name !== "PreToolUse" ||
+      hookInput.tool_name !== "Read"
+    )
+      return { continue: true };
+    const path = filePath(hookInput.tool_name, hookInput.tool_input),
+      current = path ? observation(path) : undefined;
     if (current) {
-      try { await fileVersions.beginRead(hookInput.tool_use_id, current.key, current.version); }
-      catch { return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny",
-        permissionDecisionReason: "The host could not retain this read observation. Nothing was read; retry when host storage is available." } }; }
+      try {
+        await fileVersions.beginRead(hookInput.tool_use_id, current.key, current.version);
+      } catch {
+        return {
+          hookSpecificOutput: {
+            hookEventName: "PreToolUse",
+            permissionDecision: "deny",
+            permissionDecisionReason:
+              "The host could not retain this read observation. Nothing was read; retry when host storage is available.",
+          },
+        };
+      }
     }
     return { continue: true };
   };
-  const finishNativeFile: HookCallback = async hookInput => {
-    if (req.autonomous || (hookInput.hook_event_name !== "PostToolUse" && hookInput.hook_event_name !== "PostToolUseFailure")) return { continue: true };
-    const path = filePath(hookInput.tool_name, hookInput.tool_input), current = path ? observation(path) : undefined;
+  const finishNativeFile: HookCallback = async (hookInput) => {
+    if (
+      req.autonomous ||
+      (hookInput.hook_event_name !== "PostToolUse" &&
+        hookInput.hook_event_name !== "PostToolUseFailure")
+    )
+      return { continue: true };
+    const path = filePath(hookInput.tool_name, hookInput.tool_input),
+      current = path ? observation(path) : undefined;
     if (hookInput.tool_name === "Read") {
-      await fileVersions.finishRead(hookInput.tool_use_id, current?.version ?? { status: "unavailable" }, hookInput.hook_event_name === "PostToolUse" && !req.signal.aborted && ["text", "image", "notebook", "pdf", "parts"].includes((hookInput.tool_response as { type?: string } | null)?.type ?? ""));
-    } else if (current && hookInput.hook_event_name === "PostToolUse" && ["Write", "Edit", "NotebookEdit"].includes(hookInput.tool_name)) {
-      const response = hookInput.tool_response as { content?: unknown; originalFile?: unknown; oldString?: unknown; newString?: unknown; replaceAll?: unknown; staged?: unknown } | null;
+      await fileVersions.finishRead(
+        hookInput.tool_use_id,
+        current?.version ?? { status: "unavailable" },
+        hookInput.hook_event_name === "PostToolUse" &&
+          !req.signal.aborted &&
+          ["text", "image", "notebook", "pdf", "parts"].includes(
+            (hookInput.tool_response as { type?: string } | null)?.type ?? "",
+          ),
+      );
+    } else if (
+      current &&
+      hookInput.hook_event_name === "PostToolUse" &&
+      ["Write", "Edit", "NotebookEdit"].includes(hookInput.tool_name)
+    ) {
+      const response = hookInput.tool_response as {
+        content?: unknown;
+        originalFile?: unknown;
+        oldString?: unknown;
+        newString?: unknown;
+        replaceAll?: unknown;
+        staged?: unknown;
+      } | null;
       if (response?.staged === true) return { continue: true };
       // The installed native Write/Edit response names the bytes it wrote.
       // Do not substitute a newer peer version observed after its result.
       let written: string | undefined;
-      if (hookInput.tool_name === "Write" && typeof response?.content === "string") written = response.content;
-      if (hookInput.tool_name === "Edit" && typeof response?.originalFile === "string" && typeof response.oldString === "string" && typeof response.newString === "string") {
+      if (hookInput.tool_name === "Write" && typeof response?.content === "string")
+        written = response.content;
+      if (
+        hookInput.tool_name === "Edit" &&
+        typeof response?.originalFile === "string" &&
+        typeof response.oldString === "string" &&
+        typeof response.newString === "string"
+      ) {
         // Rebuilt literally, as the runtime applies an Edit: a string
         // replacement would expand `$` sequences in newString (#2486).
         const newString = response.newString;
-        if (response.originalFile.includes(response.oldString)) written = response.replaceAll ? response.originalFile.replaceAll(response.oldString, () => newString) : response.originalFile.replace(response.oldString, () => newString);
+        if (response.originalFile.includes(response.oldString))
+          written = response.replaceAll
+            ? response.originalFile.replaceAll(response.oldString, () => newString)
+            : response.originalFile.replace(response.oldString, () => newString);
       }
-      if (written !== undefined) await fileVersions.remember(current.key, createHash("sha256").update(written, "utf8").digest("hex"));
+      if (written !== undefined)
+        await fileVersions.remember(
+          current.key,
+          createHash("sha256").update(written, "utf8").digest("hex"),
+        );
       else await fileVersions.finishWrite(current.key, current.version);
     }
     return { continue: true };
@@ -184,35 +285,99 @@ export function createNativeFileGuards(options: PermissionWiringOptions) {
 /** Everything the permission callbacks below share for one turn. */
 export type PermissionContext = ReturnType<typeof createPermissionContext>;
 
-export function createPermissionContext(options: PermissionWiringOptions, nativeRefusal: (toolName: string, input: unknown) => Promise<string | null>) {
+export function createPermissionContext(
+  options: PermissionWiringOptions,
+  nativeRefusal: (toolName: string, input: unknown) => Promise<string | null>,
+) {
   const { req, allowedTools, brainPath, turnLock, log } = options;
   const nativeAuthorityRefusal = (name: string): string | undefined =>
     options.denyNativeWrites && ["Write", "Edit", "NotebookEdit"].includes(name)
       ? "Native file writes are unavailable in this turn's profile or voice posture. Use the permitted server application tools instead."
       : undefined;
-  const commandPolicy: CompiledWorkerCommandPolicy = compileWorkerCommandPolicy(req.autonomous ? undefined : req.workerSandbox?.commandPolicy);
+  const commandPolicy: CompiledWorkerCommandPolicy = compileWorkerCommandPolicy(
+    req.autonomous ? undefined : req.workerSandbox?.commandPolicy,
+  );
   const confirmPatterns = [...options.confirmPatterns, ...commandPolicy.confirm];
-  const outward = (toolName: string, input: unknown, safety:AdmissionSafety|undefined=req.bridge.admissionSafety) => prepareOutwardPlan({ toolName, shellToolName: "Bash", input,
-    allow: req.workerSandbox?.commandPolicy?.outwardAllow, taint: req.workerSandbox?.commandPolicy?.taint, safety, autonomous: Boolean(req.autonomous), voice: req.posture === "voice",
-    configurationRoot: options.configurationRoot?.() ?? (req.workerSandbox?.profile === "governed" ? brainPath : undefined), maskPaths: req.workerSandbox?.maskPaths, maintenance: options.maintenance });
-  const observe = (plan: ReturnType<typeof outward>, toolName: string, input: unknown, toolUseId: string,
-    decision: Parameters<typeof observeOutwardPlan>[1]["decision"]) => observeOutwardPlan(plan, { bridge: req.bridge, toolName, input, toolUseId, decision });
+  const outward = (
+    toolName: string,
+    input: unknown,
+    safety: AdmissionSafety | undefined = req.bridge.admissionSafety,
+  ) =>
+    prepareOutwardPlan({
+      toolName,
+      shellToolName: "Bash",
+      input,
+      allow: req.workerSandbox?.commandPolicy?.outwardAllow,
+      taint: req.workerSandbox?.commandPolicy?.taint,
+      safety,
+      autonomous: Boolean(req.autonomous),
+      voice: req.posture === "voice",
+      configurationRoot:
+        options.configurationRoot?.() ??
+        (req.workerSandbox?.profile === "governed" ? brainPath : undefined),
+      maskPaths: req.workerSandbox?.maskPaths,
+      maintenance: options.maintenance,
+    });
+  const observe = (
+    plan: ReturnType<typeof outward>,
+    toolName: string,
+    input: unknown,
+    toolUseId: string,
+    decision: Parameters<typeof observeOutwardPlan>[1]["decision"],
+  ) => observeOutwardPlan(plan, { bridge: req.bridge, toolName, input, toolUseId, decision });
   // Only a host-completed per-use admission, with exact input identity, may
   // suppress the same command card when the runtime subsequently asks for its
   // separate tool grant. Its approval-time facade and snapshot travel with
   // it: the callback must never rebase an old card on a fresh revision.
   // Never borrowed across turns, retries or edited input.
-  const shownOutward = new Map<string,{tool:string;input:string;safety?:AdmissionSafety;snapshot?:AdmissionSafetySnapshot}>();
-  const outwardAdmissions = new Map<string, { input: string; kind: "per-use" | "standing"; toolName: string }>();
+  const shownOutward = new Map<
+    string,
+    { tool: string; input: string; safety?: AdmissionSafety; snapshot?: AdmissionSafetySnapshot }
+  >();
+  const outwardAdmissions = new Map<
+    string,
+    { input: string; kind: "per-use" | "standing"; toolName: string }
+  >();
 
   const denyCommand = (toolName: string, input: unknown, toolUseId: string) => {
-    const refusal = backgroundBashRefusal(toolName, input) ?? denyWorkerCommand(commandPolicy, { bridge: req.bridge, toolName, shellToolName: "Bash", input, toolUseId });
-    if (refusal) observe(prepareOutwardPlan({ toolName, shellToolName: "Bash", input, taint: req.workerSandbox?.commandPolicy?.taint, autonomous: Boolean(req.autonomous) }), toolName, input, toolUseId, "refused");
+    const refusal =
+      backgroundBashRefusal(toolName, input) ??
+      denyWorkerCommand(commandPolicy, {
+        bridge: req.bridge,
+        toolName,
+        shellToolName: "Bash",
+        input,
+        toolUseId,
+      });
+    if (refusal)
+      observe(
+        prepareOutwardPlan({
+          toolName,
+          shellToolName: "Bash",
+          input,
+          taint: req.workerSandbox?.commandPolicy?.taint,
+          autonomous: Boolean(req.autonomous),
+        }),
+        toolName,
+        input,
+        toolUseId,
+        "refused",
+      );
     return refusal;
   };
   const allowed = new Set(allowedTools);
-  const updateName = (name: string) => name === "mcp__brain__brain_update" ? name : BRAIN_UPDATE_TOOL;
-  const routed = (name: string) => Boolean(req.bridge.applyBrain) && ["brain_add", "brain_update", "brain_archive", "write_file", "edit_file", "apply_staged_changes"].some(tool => name === `mcp__brain-ui__${tool}`);
+  const updateName = (name: string) =>
+    name === "mcp__brain__brain_update" ? name : BRAIN_UPDATE_TOOL;
+  const routed = (name: string) =>
+    Boolean(req.bridge.applyBrain) &&
+    [
+      "brain_add",
+      "brain_update",
+      "brain_archive",
+      "write_file",
+      "edit_file",
+      "apply_staged_changes",
+    ].some((tool) => name === `mcp__brain-ui__${tool}`);
   // The turn declared its allowlist is a boundary, not merely an auto-allow
   // list (StartTurnRequest.enforceAllowedTools). Everything below that would
   // otherwise admit a tool WITHOUT a permission decision is evaluated against
@@ -237,18 +402,25 @@ export function createPermissionContext(options: PermissionWiringOptions, native
     toolName: string,
     originalInput: unknown,
     editedInput: unknown,
-    toolUseId: string
+    toolUseId: string,
   ): string | null => {
     const denied = denyCommand(toolName, editedInput, toolUseId);
     if (denied) return denied;
-    const safety=toolAdmissionSafety(req.bridge,toolUseId,toolName);
-    const originalPlan = outward(toolName, originalInput,safety), editedPlan = outward(toolName, editedInput,safety);
-    if (editedPlan.voiceRefusal) { observe(editedPlan, toolName, editedInput, toolUseId, "refused"); return OUTWARD_VOICE_REFUSAL; }
+    const safety = toolAdmissionSafety(req.bridge, toolUseId, toolName);
+    const originalPlan = outward(toolName, originalInput, safety),
+      editedPlan = outward(toolName, editedInput, safety);
+    if (editedPlan.voiceRefusal) {
+      observe(editedPlan, toolName, editedInput, toolUseId, "refused");
+      return OUTWARD_VOICE_REFUSAL;
+    }
     const refusal = checkEditedApproval({
       toolName,
       shellToolName: "Bash",
       updateToolName: updateName(toolName),
-      confirmPatterns: [...confirmPatterns, ...[originalPlan.pattern, editedPlan.pattern].filter(pattern => pattern !== undefined)],
+      confirmPatterns: [
+        ...confirmPatterns,
+        ...[originalPlan.pattern, editedPlan.pattern].filter((pattern) => pattern !== undefined),
+      ],
       originalInput,
       editedInput,
     });
@@ -260,8 +432,29 @@ export function createPermissionContext(options: PermissionWiringOptions, native
     }
     return refusal;
   };
-  return { req, brainPath, turnLock, log, nativeAuthorityRefusal, nativeRefusal, commandPolicy, confirmPatterns, outward, observe,
-    shownOutward, outwardAdmissions, denyCommand, allowed, updateName, routed, enforced, permissionOptions, withheld, commandAllowed, recheckEdit };
+  return {
+    req,
+    brainPath,
+    turnLock,
+    log,
+    nativeAuthorityRefusal,
+    nativeRefusal,
+    commandPolicy,
+    confirmPatterns,
+    outward,
+    observe,
+    shownOutward,
+    outwardAdmissions,
+    denyCommand,
+    allowed,
+    updateName,
+    routed,
+    enforced,
+    permissionOptions,
+    withheld,
+    commandAllowed,
+    recheckEdit,
+  };
 }
 
 // DO NOT WEAKEN THIS INTO A FALLTHROUGH. Withholding OUR shortcuts is not
@@ -300,40 +493,96 @@ export function createPermissionContext(options: PermissionWiringOptions, native
 export function enforcementHookFor(ctx: PermissionContext): HookCallback {
   const { req, allowed, enforced } = ctx;
   return async (hookInput) => {
-    const safety=hookInput.hook_event_name==="PreToolUse"?toolAdmissionSafety(req.bridge,hookInput.tool_use_id,hookInput.tool_name):req.bridge.admissionSafety;
+    const safety =
+      hookInput.hook_event_name === "PreToolUse"
+        ? toolAdmissionSafety(req.bridge, hookInput.tool_use_id, hookInput.tool_name)
+        : req.bridge.admissionSafety;
     const snapshot = safety?.read();
     if (hookInput.hook_event_name === "PreToolUse") {
       const unavailable = toolAvailabilityRefusal(req, hookInput.tool_name);
-      if (unavailable) return { continue: true, hookSpecificOutput: {
-        hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: unavailable,
-      } };
+      if (unavailable)
+        return {
+          continue: true,
+          hookSpecificOutput: {
+            hookEventName: "PreToolUse",
+            permissionDecision: "deny",
+            permissionDecisionReason: unavailable,
+          },
+        };
     }
-    if (hookInput.hook_event_name === "PreToolUse" &&
-      (req.signal.aborted || isCompletedAutonomousToolCall(req.autonomous, hookInput.tool_name, hookInput.tool_input))) {
-      return { continue: true, hookSpecificOutput: {
-        hookEventName: "PreToolUse", permissionDecision: "deny",
-        permissionDecisionReason: req.signal.aborted ? "Turn cancelled before tool admission." :
-          "This call already completed before yielding; inspect its retained result instead of replaying it.",
-      } };
+    if (
+      hookInput.hook_event_name === "PreToolUse" &&
+      (req.signal.aborted ||
+        isCompletedAutonomousToolCall(req.autonomous, hookInput.tool_name, hookInput.tool_input))
+    ) {
+      return {
+        continue: true,
+        hookSpecificOutput: {
+          hookEventName: "PreToolUse",
+          permissionDecision: "deny",
+          permissionDecisionReason: req.signal.aborted
+            ? "Turn cancelled before tool admission."
+            : "This call already completed before yielding; inspect its retained result instead of replaying it.",
+        },
+      };
     }
     // An index reader runs only once the host has indexed every application
     // committed before it; a failed update refuses it rather than serve stale results.
-    const mutating = hookInput.hook_event_name === "PreToolUse" && !ctx.routed(hookInput.tool_name) && new RegExp(MUTATING_TOOL_MATCHER).test(hookInput.tool_name);
+    const mutating =
+      hookInput.hook_event_name === "PreToolUse" &&
+      !ctx.routed(hookInput.tool_name) &&
+      new RegExp(MUTATING_TOOL_MATCHER).test(hookInput.tool_name);
     if (hookInput.hook_event_name === "PreToolUse" && !mutating && req.bridge.awaitIndex) {
-      try { await req.bridge.awaitIndex(hookInput.tool_name, hookInput.tool_input as Record<string, unknown> | undefined); }
-      catch (error) {
-        return { continue: true, hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny",
-          permissionDecisionReason: error instanceof Error ? error.message : "The search index could not be brought up to date." } };
+      try {
+        await req.bridge.awaitIndex(
+          hookInput.tool_name,
+          hookInput.tool_input as Record<string, unknown> | undefined,
+        );
+      } catch (error) {
+        return {
+          continue: true,
+          hookSpecificOutput: {
+            hookEventName: "PreToolUse",
+            permissionDecision: "deny",
+            permissionDecisionReason:
+              error instanceof Error
+                ? error.message
+                : "The search index could not be brought up to date.",
+          },
+        };
       }
     }
-    if(hookInput.hook_event_name==="PreToolUse"&&!mutating&&req.bridge.inputSafety){
-      try { await req.bridge.inputSafety.begin(hookInput.tool_use_id,hookInput.tool_name,hookInput.tool_input as Record<string,unknown>); }
-      catch(error){return {continue:true,hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:error instanceof Error?error.message:"Safety recording unavailable"}};}
+    if (hookInput.hook_event_name === "PreToolUse" && !mutating && req.bridge.inputSafety) {
+      try {
+        await req.bridge.inputSafety.begin(
+          hookInput.tool_use_id,
+          hookInput.tool_name,
+          hookInput.tool_input as Record<string, unknown>,
+        );
+      } catch (error) {
+        return {
+          continue: true,
+          hookSpecificOutput: {
+            hookEventName: "PreToolUse",
+            permissionDecision: "deny",
+            permissionDecisionReason:
+              error instanceof Error ? error.message : "Safety recording unavailable",
+          },
+        };
+      }
     }
     for (const pending of safety?.pendingRecording?.(snapshot, req.signal) ?? []) await pending;
     const stale = safetyAdmissionRefusal(safety, snapshot);
 
-    if (stale) return { continue: true, hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: stale } };
+    if (stale)
+      return {
+        continue: true,
+        hookSpecificOutput: {
+          hookEventName: "PreToolUse",
+          permissionDecision: "deny",
+          permissionDecisionReason: stale,
+        },
+      };
     if (
       hookInput.hook_event_name !== "PreToolUse" ||
       !outsideEnforcedAllowlist(enforced, allowed, hookInput.tool_name)
@@ -353,15 +602,31 @@ export function enforcementHookFor(ctx: PermissionContext): HookCallback {
 
 /** The SDK callback for a call nothing auto-allowed: the grantable card, then the write lock. */
 export function canUseToolFor(ctx: PermissionContext): NonNullable<Options["canUseTool"]> {
-  const { req, brainPath, turnLock, nativeAuthorityRefusal, nativeRefusal, commandPolicy, confirmPatterns, outward, observe,
-    shownOutward, outwardAdmissions, denyCommand, allowed, routed, enforced, permissionOptions, recheckEdit } = ctx;
-  return async (
-    toolName,
-    input,
-    opts
-  ) => {
+  const {
+    req,
+    brainPath,
+    turnLock,
+    nativeAuthorityRefusal,
+    nativeRefusal,
+    commandPolicy,
+    confirmPatterns,
+    outward,
+    observe,
+    shownOutward,
+    outwardAdmissions,
+    denyCommand,
+    allowed,
+    routed,
+    enforced,
+    permissionOptions,
+    recheckEdit,
+  } = ctx;
+  return async (toolName, input, opts) => {
     if (req.signal.aborted || isCompletedAutonomousToolCall(req.autonomous, toolName, input))
-      return { behavior: "deny", message: "Cancelled or already completed autonomous call; no replay." };
+      return {
+        behavior: "deny",
+        message: "Cancelled or already completed autonomous call; no replay.",
+      };
     const nativeDenied = nativeAuthorityRefusal(toolName);
     if (nativeDenied) return { behavior: "deny", message: nativeDenied };
     const unavailable = toolAvailabilityRefusal(req, toolName);
@@ -374,21 +639,41 @@ export function canUseToolFor(ctx: PermissionContext): NonNullable<Options["canU
     // the (possibly long) approval wait — release it now and re-acquire only
     // once the tool is actually approved.
     turnLock.releaseForTool(opts.toolUseID);
-    const cached=shownOutward.get(opts.toolUseID);
-    const shown=cached?.tool===toolName&&cached.input===JSON.stringify(input);
-    const safety=shown?cached.safety:toolAdmissionSafety(req.bridge,opts.toolUseID,toolName);
-    const snapshot=shown?cached.snapshot:safety?.read();
-    const outwardPlan=outward(toolName,input,safety);
-    if (outwardPlan.voiceRefusal) { observe(outwardPlan, toolName, input, opts.toolUseID, "refused"); return { behavior: "deny", message: OUTWARD_VOICE_REFUSAL }; }
+    const cached = shownOutward.get(opts.toolUseID);
+    const shown = cached?.tool === toolName && cached.input === JSON.stringify(input);
+    const safety = shown
+      ? cached.safety
+      : toolAdmissionSafety(req.bridge, opts.toolUseID, toolName);
+    const snapshot = shown ? cached.snapshot : safety?.read();
+    const outwardPlan = outward(toolName, input, safety);
+    if (outwardPlan.voiceRefusal) {
+      observe(outwardPlan, toolName, input, opts.toolUseID, "refused");
+      return { behavior: "deny", message: OUTWARD_VOICE_REFUSAL };
+    }
     shownOutward.delete(opts.toolUseID);
     outwardAdmissions.delete(opts.toolUseID);
 
     let perUseDecision: Awaited<ReturnType<typeof requestPolicyPermission>> | undefined;
     if (outwardPlan.pattern && !shown) {
       const approval = { kind: "command" as const, reason: outwardPlan.pattern.effect! };
-      const request = createToolPermissionRequest({ toolUseId: opts.toolUseID, toolName, input, description: approval.reason, approval });
-      perUseDecision = await requestPolicyPermission(commandPolicy, { bridge: {...req.bridge,admissionSafety:safety}, request, permission: permissionOptions, shellToolName: "Bash", signal: req.signal });
-      if (perUseDecision.behavior === "deny") { observe(outwardPlan, toolName, input, opts.toolUseID, perUseDecision); return toPermissionResult(perUseDecision); }
+      const request = createToolPermissionRequest({
+        toolUseId: opts.toolUseID,
+        toolName,
+        input,
+        description: approval.reason,
+        approval,
+      });
+      perUseDecision = await requestPolicyPermission(commandPolicy, {
+        bridge: { ...req.bridge, admissionSafety: safety },
+        request,
+        permission: permissionOptions,
+        shellToolName: "Bash",
+        signal: req.signal,
+      });
+      if (perUseDecision.behavior === "deny") {
+        observe(outwardPlan, toolName, input, opts.toolUseID, perUseDecision);
+        return toPermissionResult(perUseDecision);
+      }
       if (perUseDecision.updatedInput !== undefined) {
         const refusal = recheckEdit(toolName, input, perUseDecision.updatedInput, opts.toolUseID);
         if (refusal) return { behavior: "deny", message: refusal };
@@ -418,8 +703,18 @@ export function canUseToolFor(ctx: PermissionContext): NonNullable<Options["canU
       // remembered on a wider posture is not an answer to it.
       outsideEnforcedAllowlist: outsideEnforcedAllowlist(enforced, allowed, toolName),
     });
-    const decision = carryPerUseEdit(reusablePerUseDecision(perUseDecision, allowed, toolName)
-      ?? await requestPolicyPermission(commandPolicy, { bridge: {...req.bridge,admissionSafety:safety}, request, permission: permissionOptions, shellToolName: "Bash", signal: req.signal }), perUseDecision, input);
+    const decision = carryPerUseEdit(
+      reusablePerUseDecision(perUseDecision, allowed, toolName) ??
+        (await requestPolicyPermission(commandPolicy, {
+          bridge: { ...req.bridge, admissionSafety: safety },
+          request,
+          permission: permissionOptions,
+          shellToolName: "Bash",
+          signal: req.signal,
+        })),
+      perUseDecision,
+      input,
+    );
     // An edit is re-checked before it is applied: the card was a grant for
     // the input it showed, and an edit into a call that needs a per-use
     // confirmation — one the PreToolUse hook raised for nothing, because it
@@ -437,19 +732,40 @@ export function canUseToolFor(ctx: PermissionContext): NonNullable<Options["canU
       const effectiveInput = decision.updatedInput ?? input;
       const acquired = await turnLock.acquireForTool(
         opts.toolUseID,
-        lockKeyForTool(toolName, effectiveInput, brainPath)
+        lockKeyForTool(toolName, effectiveInput, brainPath),
       );
       if (!acquired.ok) return { behavior: "deny", message: acquired.reason };
       const stale = await nativeRefusal(toolName, effectiveInput);
-      if(!stale){try{await req.bridge.inputSafety?.begin(opts.toolUseID,toolName,effectiveInput);}catch(error){turnLock.releaseForTool(opts.toolUseID);return {behavior:"deny",message:error instanceof Error?error.message:"Safety recording unavailable"};}}
-      if (stale) { turnLock.releaseForTool(opts.toolUseID); return { behavior: "deny", message: stale }; }
+      if (!stale) {
+        try {
+          await req.bridge.inputSafety?.begin(opts.toolUseID, toolName, effectiveInput);
+        } catch (error) {
+          turnLock.releaseForTool(opts.toolUseID);
+          return {
+            behavior: "deny",
+            message: error instanceof Error ? error.message : "Safety recording unavailable",
+          };
+        }
+      }
+      if (stale) {
+        turnLock.releaseForTool(opts.toolUseID);
+        return { behavior: "deny", message: stale };
+      }
       for (const pending of safety?.pendingRecording?.(snapshot, req.signal) ?? []) await pending;
-      const finalPlan = outward(toolName, effectiveInput,safety);
-      const refusal = commitOutwardPlan(finalPlan, { bridge: req.bridge, safety, before: snapshot,
+      const finalPlan = outward(toolName, effectiveInput, safety);
+      const refusal = commitOutwardPlan(finalPlan, {
+        bridge: req.bridge,
+        safety,
+        before: snapshot,
 
-        approved: shown || outwardPlan.needsApproval && perUseDecision?.behavior === "allow", signal: req.signal });
+        approved: shown || (outwardPlan.needsApproval && perUseDecision?.behavior === "allow"),
+        signal: req.signal,
+      });
       observe(finalPlan, toolName, effectiveInput, opts.toolUseID, refusal ? "refused" : decision);
-      if (refusal) { turnLock.releaseForTool(opts.toolUseID); return { behavior: "deny", message: refusal }; }
+      if (refusal) {
+        turnLock.releaseForTool(opts.toolUseID);
+        return { behavior: "deny", message: refusal };
+      }
     } else {
       observe(outward(toolName, input), toolName, input, opts.toolUseID, decision);
     }
@@ -464,21 +780,68 @@ export function canUseToolFor(ctx: PermissionContext): NonNullable<Options["canU
 // or approved — and the SDK awaits it, so acquiring here serializes writes
 // across turns no matter which permission path admitted the tool.
 export function mutatingHookFor(ctx: PermissionContext): HookCallback {
-  const { req, brainPath, turnLock, nativeAuthorityRefusal, nativeRefusal, commandPolicy, confirmPatterns, outward, observe,
-    shownOutward, outwardAdmissions, denyCommand, updateName, routed, permissionOptions, commandAllowed, recheckEdit } = ctx;
+  const {
+    req,
+    brainPath,
+    turnLock,
+    nativeAuthorityRefusal,
+    nativeRefusal,
+    commandPolicy,
+    confirmPatterns,
+    outward,
+    observe,
+    shownOutward,
+    outwardAdmissions,
+    denyCommand,
+    updateName,
+    routed,
+    permissionOptions,
+    commandAllowed,
+    recheckEdit,
+  } = ctx;
   return async (hookInput) => {
     if (hookInput.hook_event_name !== "PreToolUse") {
       return { continue: true };
     }
-    if (req.signal.aborted) return { continue: true, hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "Turn cancelled before tool admission." } };
+    if (req.signal.aborted)
+      return {
+        continue: true,
+        hookSpecificOutput: {
+          hookEventName: "PreToolUse",
+          permissionDecision: "deny",
+          permissionDecisionReason: "Turn cancelled before tool admission.",
+        },
+      };
     const nativeDenied = nativeAuthorityRefusal(hookInput.tool_name);
-    if (nativeDenied) return { continue: true, hookSpecificOutput: {
-      hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: nativeDenied,
-    } };
+    if (nativeDenied)
+      return {
+        continue: true,
+        hookSpecificOutput: {
+          hookEventName: "PreToolUse",
+          permissionDecision: "deny",
+          permissionDecisionReason: nativeDenied,
+        },
+      };
     const unavailable = toolAvailabilityRefusal(req, hookInput.tool_name);
-    if (unavailable) return { continue: true, hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: unavailable } };
+    if (unavailable)
+      return {
+        continue: true,
+        hookSpecificOutput: {
+          hookEventName: "PreToolUse",
+          permissionDecision: "deny",
+          permissionDecisionReason: unavailable,
+        },
+      };
     const denied = denyCommand(hookInput.tool_name, hookInput.tool_input, hookInput.tool_use_id);
-    if (denied) return { continue: true, hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: denied } };
+    if (denied)
+      return {
+        continue: true,
+        hookSpecificOutput: {
+          hookEventName: "PreToolUse",
+          permissionDecision: "deny",
+          permissionDecisionReason: denied,
+        },
+      };
     if (routed(hookInput.tool_name)) return { continue: true };
     // The registered matcher includes every brain MCP name. The classifier
     // decides the actual key, including null for named read-only tools.
@@ -491,7 +854,7 @@ export function mutatingHookFor(ctx: PermissionContext): HookCallback {
     // one; this is just its runtime binding.
     //
     // Allowlisting is not the only reason it belongs here. This backend loads
-    // the brain repo's project settings (`settingSources`, `sdk-options.ts:388`),
+    // the brain repo's project settings (`settingSources`, `sdk-options.ts:923`),
     // and a hook
     // declared in those can answer a call before canUseTool is reached at all
     // — #124 has the measurements. This hook fires either way. None of that
@@ -508,12 +871,25 @@ export function mutatingHookFor(ctx: PermissionContext): HookCallback {
     //
     // Asked BEFORE the lock is taken — a user deliberating for ten minutes
     // must not hold the write lock against every other session that whole time.
-    const safety=toolAdmissionSafety(req.bridge,hookInput.tool_use_id,hookInput.tool_name);
-    const outwardPlan = outward(hookInput.tool_name, hookInput.tool_input,safety);
+    const safety = toolAdmissionSafety(req.bridge, hookInput.tool_use_id, hookInput.tool_name);
+    const outwardPlan = outward(hookInput.tool_name, hookInput.tool_input, safety);
     const snapshot = safety?.read();
     if (outwardPlan.voiceRefusal) {
-      observe(outwardPlan, hookInput.tool_name, hookInput.tool_input, hookInput.tool_use_id, "refused");
-      return { continue: true, hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: OUTWARD_VOICE_REFUSAL } };
+      observe(
+        outwardPlan,
+        hookInput.tool_name,
+        hookInput.tool_input,
+        hookInput.tool_use_id,
+        "refused",
+      );
+      return {
+        continue: true,
+        hookSpecificOutput: {
+          hookEventName: "PreToolUse",
+          permissionDecision: "deny",
+          permissionDecisionReason: OUTWARD_VOICE_REFUSAL,
+        },
+      };
     }
     const approval = decideToolPermission({
       toolName: hookInput.tool_name,
@@ -535,9 +911,21 @@ export function mutatingHookFor(ctx: PermissionContext): HookCallback {
         description: approval.reason,
         approval,
       });
-      const decision = await requestPolicyPermission(commandPolicy, { bridge: {...req.bridge,admissionSafety:safety}, request, permission: permissionOptions, shellToolName: "Bash", signal: req.signal });
+      const decision = await requestPolicyPermission(commandPolicy, {
+        bridge: { ...req.bridge, admissionSafety: safety },
+        request,
+        permission: permissionOptions,
+        shellToolName: "Bash",
+        signal: req.signal,
+      });
       if (decision.behavior !== "allow") {
-        observe(outwardPlan, hookInput.tool_name, hookInput.tool_input, hookInput.tool_use_id, decision);
+        observe(
+          outwardPlan,
+          hookInput.tool_name,
+          hookInput.tool_input,
+          hookInput.tool_use_id,
+          decision,
+        );
         return {
           continue: true,
           hookSpecificOutput: {
@@ -556,7 +944,7 @@ export function mutatingHookFor(ctx: PermissionContext): HookCallback {
           hookInput.tool_name,
           hookInput.tool_input,
           decision.updatedInput,
-          hookInput.tool_use_id
+          hookInput.tool_use_id,
         );
         if (refusal) {
           return {
@@ -579,7 +967,7 @@ export function mutatingHookFor(ctx: PermissionContext): HookCallback {
     // The input that will execute decides the key, as in canUseTool.
     const acquired = await turnLock.acquireForTool(
       hookInput.tool_use_id,
-      lockKeyForTool(hookInput.tool_name, edited ?? hookInput.tool_input, brainPath)
+      lockKeyForTool(hookInput.tool_name, edited ?? hookInput.tool_input, brainPath),
     );
     if (!acquired.ok) {
       return {
@@ -592,24 +980,92 @@ export function mutatingHookFor(ctx: PermissionContext): HookCallback {
       };
     }
     const stale = await nativeRefusal(hookInput.tool_name, edited ?? hookInput.tool_input);
-    if (stale) { turnLock.releaseForTool(hookInput.tool_use_id); return { continue: true, hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: stale } }; }
-    try{await req.bridge.inputSafety?.begin(hookInput.tool_use_id,hookInput.tool_name,(edited??hookInput.tool_input) as Record<string,unknown>);}
-    catch(error){turnLock.releaseForTool(hookInput.tool_use_id);return {continue:true,hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:error instanceof Error?error.message:"Safety recording unavailable"}};}
+    if (stale) {
+      turnLock.releaseForTool(hookInput.tool_use_id);
+      return {
+        continue: true,
+        hookSpecificOutput: {
+          hookEventName: "PreToolUse",
+          permissionDecision: "deny",
+          permissionDecisionReason: stale,
+        },
+      };
+    }
+    try {
+      await req.bridge.inputSafety?.begin(
+        hookInput.tool_use_id,
+        hookInput.tool_name,
+        (edited ?? hookInput.tool_input) as Record<string, unknown>,
+      );
+    } catch (error) {
+      turnLock.releaseForTool(hookInput.tool_use_id);
+      return {
+        continue: true,
+        hookSpecificOutput: {
+          hookEventName: "PreToolUse",
+          permissionDecision: "deny",
+          permissionDecisionReason:
+            error instanceof Error ? error.message : "Safety recording unavailable",
+        },
+      };
+    }
     if (req.bridge.awaitIndex) {
-      try { await req.bridge.awaitIndex(hookInput.tool_name, finalInput as Record<string, unknown>); }
-      catch (error) { turnLock.releaseForTool(hookInput.tool_use_id); return { continue: true, hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: String(error) } }; }
+      try {
+        await req.bridge.awaitIndex(hookInput.tool_name, finalInput as Record<string, unknown>);
+      } catch (error) {
+        turnLock.releaseForTool(hookInput.tool_use_id);
+        return {
+          continue: true,
+          hookSpecificOutput: {
+            hookEventName: "PreToolUse",
+            permissionDecision: "deny",
+            permissionDecisionReason: String(error),
+          },
+        };
+      }
     }
     for (const pending of safety?.pendingRecording?.(snapshot, req.signal) ?? []) await pending;
-    const finalPlan = outward(hookInput.tool_name, finalInput,safety);
+    const finalPlan = outward(hookInput.tool_name, finalInput, safety);
 
     const approved = outwardPlan.needsApproval && approval?.kind === "command";
-    const refusal = commitOutwardPlan(finalPlan, { bridge: req.bridge, safety, before: snapshot, approved, signal: req.signal });
-    observe(finalPlan, hookInput.tool_name, finalInput, hookInput.tool_use_id, refusal ? "refused" : { behavior: "allow" });
-    if (refusal) { turnLock.releaseForTool(hookInput.tool_use_id); return { continue: true, hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: refusal } }; }
-    if (approved) shownOutward.set(hookInput.tool_use_id,{tool:hookInput.tool_name,input:JSON.stringify(finalInput),safety,snapshot});
+    const refusal = commitOutwardPlan(finalPlan, {
+      bridge: req.bridge,
+      safety,
+      before: snapshot,
+      approved,
+      signal: req.signal,
+    });
+    observe(
+      finalPlan,
+      hookInput.tool_name,
+      finalInput,
+      hookInput.tool_use_id,
+      refusal ? "refused" : { behavior: "allow" },
+    );
+    if (refusal) {
+      turnLock.releaseForTool(hookInput.tool_use_id);
+      return {
+        continue: true,
+        hookSpecificOutput: {
+          hookEventName: "PreToolUse",
+          permissionDecision: "deny",
+          permissionDecisionReason: refusal,
+        },
+      };
+    }
+    if (approved)
+      shownOutward.set(hookInput.tool_use_id, {
+        tool: hookInput.tool_name,
+        input: JSON.stringify(finalInput),
+        safety,
+        snapshot,
+      });
     if (approved || finalPlan.rules.some(Boolean)) {
-      outwardAdmissions.set(hookInput.tool_use_id, { toolName: hookInput.tool_name,
-        input: JSON.stringify(finalInput), kind: approved ? "per-use" : "standing" });
+      outwardAdmissions.set(hookInput.tool_use_id, {
+        toolName: hookInput.tool_name,
+        input: JSON.stringify(finalInput),
+        kind: approved ? "per-use" : "standing",
+      });
     }
 
     if (edited !== undefined) {
@@ -631,69 +1087,169 @@ export function mutatingHookFor(ctx: PermissionContext): HookCallback {
 
 /** The Agent and RTK input rewrites, restricted so a rewrite cannot re-admit what the gates refused. */
 function createRewriteHooks(ctx: PermissionContext, options: PermissionWiringOptions) {
-  const { req, enforced, allowed, withheld, outward, commandPolicy, commandAllowed, confirmPatterns, recheckEdit } = ctx;
+  const {
+    req,
+    enforced,
+    allowed,
+    withheld,
+    outward,
+    commandPolicy,
+    commandAllowed,
+    confirmPatterns,
+    recheckEdit,
+  } = ctx;
   // Runtime hooks see the original input in parallel. A completed receipt may
   // contain the foreground/RTK rewrite, so restrict that final form too: a
   // rewrite's auto-allow must not re-admit an already completed effect.
-  const restrictRewrite = (hook: HookCallback, toolName: string): HookCallback => async (...args) => {
-    const safety=args[0].hook_event_name==="PreToolUse"?toolAdmissionSafety(req.bridge,args[0].tool_use_id,toolName):req.bridge.admissionSafety;
-    const snapshot = safety?.read();
-    const output = await hook(...args);
-    for (const pending of safety?.pendingRecording?.(snapshot, req.signal) ?? []) await pending;
-    const admissionRefusal = safetyAdmissionRefusal(safety,snapshot);
-
-    if (admissionRefusal) return { continue: true, hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: admissionRefusal } };
-    if (req.signal.aborted) return { continue: true, hookSpecificOutput: {
-      hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "Turn cancelled during input rewrite.",
-    } };
-    if ("hookSpecificOutput" in output && output.hookSpecificOutput?.hookEventName === "PreToolUse" &&
-      output.hookSpecificOutput.updatedInput !== undefined &&
-      isCompletedAutonomousToolCall(req.autonomous, toolName, output.hookSpecificOutput.updatedInput)) {
-      return { continue: true, hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny",
-        permissionDecisionReason: "The rewritten call already completed before yielding; no replay." } };
-    }
-    if ("hookSpecificOutput" in output && output.hookSpecificOutput?.hookEventName === "PreToolUse" &&
-      output.hookSpecificOutput.updatedInput !== undefined && args[0].hook_event_name === "PreToolUse") {
-      const refusal = recheckEdit(toolName, args[0].tool_input, output.hookSpecificOutput.updatedInput, args[0].tool_use_id);
-      if (refusal) return { continue: true, hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: refusal } };
-      try{await req.bridge.inputSafety?.begin(args[0].tool_use_id,toolName,output.hookSpecificOutput.updatedInput as Record<string,unknown>);}
-      catch(error){return {continue:true,hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:error instanceof Error?error.message:"Safety recording unavailable"}};}
-      // Recording the rewritten input is another wait. Recompute its standing
-      // authority afterwards; parallel hooks only checked the original input.
+  const restrictRewrite =
+    (hook: HookCallback, toolName: string): HookCallback =>
+    async (...args) => {
+      const safety =
+        args[0].hook_event_name === "PreToolUse"
+          ? toolAdmissionSafety(req.bridge, args[0].tool_use_id, toolName)
+          : req.bridge.admissionSafety;
+      const snapshot = safety?.read();
+      const output = await hook(...args);
       for (const pending of safety?.pendingRecording?.(snapshot, req.signal) ?? []) await pending;
-      const finalPlan = outward(toolName, output.hookSpecificOutput.updatedInput,safety);
-      const finalRefusal = commitOutwardPlan(finalPlan, { bridge: req.bridge, safety, before: snapshot, approved: false, signal: req.signal });
+      const admissionRefusal = safetyAdmissionRefusal(safety, snapshot);
 
-      if (finalRefusal) return { continue: true, hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: finalRefusal } };
-    }
-    return output;
-  };
-  const agentHook = restrictRewrite(createAgentHook({
-    mayGrant: !outsideEnforcedAllowlist(enforced, allowed, "Agent"),
-    onGrantWithheld: withheld,
-  }), "Agent");
-  const rtkHook = restrictRewrite(createRtkHook(options.childEnv, {
-    rewriteCommand: options.rewriteRtk,
-    mayGrant: !outsideEnforcedAllowlist(enforced, allowed, "Bash"),
-    onGrantWithheld: withheld,
-    // A confirmed command belongs to mutatingHook, which may apply an edit
-    // of it; rtk proxying is opportunistic and gives way.
-    leaveAlone: (input) =>
-      outward("Bash", input).classification.actions.length > 0 ||
-      // Match without observing: mutatingHook owns the denial receipt.
-      (typeof (input as { command?: unknown })?.command === "string" && commandPolicy.deny.some(pattern => pattern.test((input as { command: string }).command))) ||
-      decideToolPermission({
-        toolName: "Bash",
-        shellToolName: "Bash",
-        input,
-        allowedTools: commandAllowed,
-        confirmPatterns,
-      })?.kind === "command",
-  }), "Bash");
+      if (admissionRefusal)
+        return {
+          continue: true,
+          hookSpecificOutput: {
+            hookEventName: "PreToolUse",
+            permissionDecision: "deny",
+            permissionDecisionReason: admissionRefusal,
+          },
+        };
+      if (req.signal.aborted)
+        return {
+          continue: true,
+          hookSpecificOutput: {
+            hookEventName: "PreToolUse",
+            permissionDecision: "deny",
+            permissionDecisionReason: "Turn cancelled during input rewrite.",
+          },
+        };
+      if (
+        "hookSpecificOutput" in output &&
+        output.hookSpecificOutput?.hookEventName === "PreToolUse" &&
+        output.hookSpecificOutput.updatedInput !== undefined &&
+        isCompletedAutonomousToolCall(
+          req.autonomous,
+          toolName,
+          output.hookSpecificOutput.updatedInput,
+        )
+      ) {
+        return {
+          continue: true,
+          hookSpecificOutput: {
+            hookEventName: "PreToolUse",
+            permissionDecision: "deny",
+            permissionDecisionReason:
+              "The rewritten call already completed before yielding; no replay.",
+          },
+        };
+      }
+      if (
+        "hookSpecificOutput" in output &&
+        output.hookSpecificOutput?.hookEventName === "PreToolUse" &&
+        output.hookSpecificOutput.updatedInput !== undefined &&
+        args[0].hook_event_name === "PreToolUse"
+      ) {
+        const refusal = recheckEdit(
+          toolName,
+          args[0].tool_input,
+          output.hookSpecificOutput.updatedInput,
+          args[0].tool_use_id,
+        );
+        if (refusal)
+          return {
+            continue: true,
+            hookSpecificOutput: {
+              hookEventName: "PreToolUse",
+              permissionDecision: "deny",
+              permissionDecisionReason: refusal,
+            },
+          };
+        try {
+          await req.bridge.inputSafety?.begin(
+            args[0].tool_use_id,
+            toolName,
+            output.hookSpecificOutput.updatedInput as Record<string, unknown>,
+          );
+        } catch (error) {
+          return {
+            continue: true,
+            hookSpecificOutput: {
+              hookEventName: "PreToolUse",
+              permissionDecision: "deny",
+              permissionDecisionReason:
+                error instanceof Error ? error.message : "Safety recording unavailable",
+            },
+          };
+        }
+        // Recording the rewritten input is another wait. Recompute its standing
+        // authority afterwards; parallel hooks only checked the original input.
+        for (const pending of safety?.pendingRecording?.(snapshot, req.signal) ?? []) await pending;
+        const finalPlan = outward(toolName, output.hookSpecificOutput.updatedInput, safety);
+        const finalRefusal = commitOutwardPlan(finalPlan, {
+          bridge: req.bridge,
+          safety,
+          before: snapshot,
+          approved: false,
+          signal: req.signal,
+        });
+
+        if (finalRefusal)
+          return {
+            continue: true,
+            hookSpecificOutput: {
+              hookEventName: "PreToolUse",
+              permissionDecision: "deny",
+              permissionDecisionReason: finalRefusal,
+            },
+          };
+      }
+      return output;
+    };
+  const agentHook = restrictRewrite(
+    createAgentHook({
+      mayGrant: !outsideEnforcedAllowlist(enforced, allowed, "Agent"),
+      onGrantWithheld: withheld,
+    }),
+    "Agent",
+  );
+  const rtkHook = restrictRewrite(
+    createRtkHook(options.childEnv, {
+      rewriteCommand: options.rewriteRtk,
+      mayGrant: !outsideEnforcedAllowlist(enforced, allowed, "Bash"),
+      onGrantWithheld: withheld,
+      // A confirmed command belongs to mutatingHook, which may apply an edit
+      // of it; rtk proxying is opportunistic and gives way.
+      leaveAlone: (input) =>
+        outward("Bash", input).classification.actions.length > 0 ||
+        // Match without observing: mutatingHook owns the denial receipt.
+        (typeof (input as { command?: unknown })?.command === "string" &&
+          commandPolicy.deny.some((pattern) =>
+            pattern.test((input as { command: string }).command),
+          )) ||
+        decideToolPermission({
+          toolName: "Bash",
+          shellToolName: "Bash",
+          input,
+          allowedTools: commandAllowed,
+          confirmPatterns,
+        })?.kind === "command",
+    }),
+    "Bash",
+  );
   return { agentHook, rtkHook };
 }
 
-export function createPermissionWiring(options: PermissionWiringOptions): Pick<Options, "canUseTool" | "hooks"> {
+export function createPermissionWiring(
+  options: PermissionWiringOptions,
+): Pick<Options, "canUseTool" | "hooks"> {
   const { req, turnLock } = options;
   const { nativeRefusal, beginNativeRead, finishNativeFile } = createNativeFileGuards(options);
   const ctx = createPermissionContext(options, nativeRefusal);
@@ -706,7 +1262,9 @@ export function createPermissionWiring(options: PermissionWiringOptions): Pick<O
   // admission, never allowed. The runtime admits two calls under one id, and
   // runs a bare `allowedTools` entry or a rewrite hook's allow without asking,
   // so a deny of a second admission proves nothing about the first (#3812).
-  const refuse = async (toolUseId: string | undefined) => { if (toolUseId) await req.bridge.inputSafety?.refused?.(toolUseId, true).catch(() => {}); };
+  const refuse = async (toolUseId: string | undefined) => {
+    if (toolUseId) await req.bridge.inputSafety?.refused?.(toolUseId, true).catch(() => {});
+  };
   // The runtime dispatches every PreToolUse hook whose matcher takes the
   // call's tool name, once per call it admits, under that call's id. So for
   // one tool name the same hooks run on every admission. Each hook counts its
@@ -724,35 +1282,69 @@ export function createPermissionWiring(options: PermissionWiringOptions): Pick<O
     const key = JSON.stringify([toolName, toolUseId]);
     const count = (seen.get(key) ?? 0) + 1;
     seen.set(key, count);
-    if (count > (admissions.get(key) ?? 0)) { admissions.set(key, count); req.bridge.inputSafety?.admitting?.(toolUseId, toolName); }
+    if (count > (admissions.get(key) ?? 0)) {
+      admissions.set(key, count);
+      req.bridge.inputSafety?.admitting?.(toolUseId, toolName);
+    }
   };
   const decideToolUse = canUseToolFor(ctx);
   // The callback's allow is the runtime's last gate: the call runs. The
   // collector checks and notes it first, so no later deny under the id
   // proves the call never ran; one it can no longer let run is denied
   // instead.
-  const callbackAdmissions=new Map<string,number>();
-  const canUseTool: typeof decideToolUse = async (toolName,input,opts) => {
+  const callbackAdmissions = new Map<string, number>();
+  const canUseTool: typeof decideToolUse = async (toolName, input, opts) => {
     try {
-      admit(opts.toolUseID,toolName,callbackAdmissions);
-      const cached=ctx.shownOutward.get(opts.toolUseID);
-      const shown=cached?.tool===toolName&&cached.input===JSON.stringify(input);
-      const safety=shown?cached.safety:toolAdmissionSafety(req.bridge,opts.toolUseID,toolName);
-      const before=shown?cached.snapshot:safety?.read();
-      if(shown){const stale=outwardAdmissionRefusal(safety,before);if(stale)throw new Error(stale);}
-      const result=await decideToolUse(toolName,input,opts);
-      if(result?.behavior==='deny'){turnLock.releaseForTool(opts.toolUseID);await refuse(opts.toolUseID);return result;}
-      if(result?.behavior==='allow'){
-        const effective=result.updatedInput??input;
-        const validate=()=>{req.signal.throwIfAborted();opts.signal?.throwIfAborted();return safetyAdmissionRefusal(safety,before)??(outward(toolName,effective).classification.actions.length?outwardAdmissionRefusal(safety,before):null);};
-        await admitToolDispatch({inputSafety:req.bridge.inputSafety,toolUseId:opts.toolUseID,validate,
-          pending:()=>safety?.pendingRecording?.(before,req.signal)??[],dispatchesNow:true});
+      admit(opts.toolUseID, toolName, callbackAdmissions);
+      const cached = ctx.shownOutward.get(opts.toolUseID);
+      const shown = cached?.tool === toolName && cached.input === JSON.stringify(input);
+      const safety = shown
+        ? cached.safety
+        : toolAdmissionSafety(req.bridge, opts.toolUseID, toolName);
+      const before = shown ? cached.snapshot : safety?.read();
+      if (shown) {
+        const stale = outwardAdmissionRefusal(safety, before);
+        if (stale) throw new Error(stale);
+      }
+      const result = await decideToolUse(toolName, input, opts);
+      if (result?.behavior === "deny") {
+        turnLock.releaseForTool(opts.toolUseID);
+        await refuse(opts.toolUseID);
+        return result;
+      }
+      if (result?.behavior === "allow") {
+        const effective = result.updatedInput ?? input;
+        const validate = () => {
+          req.signal.throwIfAborted();
+          opts.signal?.throwIfAborted();
+          return (
+            safetyAdmissionRefusal(safety, before) ??
+            (outward(toolName, effective).classification.actions.length
+              ? outwardAdmissionRefusal(safety, before)
+              : null)
+          );
+        };
+        await admitToolDispatch({
+          inputSafety: req.bridge.inputSafety,
+          toolUseId: opts.toolUseID,
+          validate,
+          pending: () => safety?.pendingRecording?.(before, req.signal) ?? [],
+          dispatchesNow: true,
+        });
       }
       return result;
-    }catch(error){
-      turnLock.releaseForTool(opts.toolUseID);await refuse(opts.toolUseID);
-      try{ctx.observe(outward(toolName,input),toolName,input,opts.toolUseID,'refused');}catch{/* Unavailable diagnostics cannot turn a deny into a rejected hook. */}
-      return {behavior:'deny',message:error instanceof Error?error.message:'Host tool admission is unavailable.'};
+    } catch (error) {
+      turnLock.releaseForTool(opts.toolUseID);
+      await refuse(opts.toolUseID);
+      try {
+        ctx.observe(outward(toolName, input), toolName, input, opts.toolUseID, "refused");
+      } catch {
+        /* Unavailable diagnostics cannot turn a deny into a rejected hook. */
+      }
+      return {
+        behavior: "deny",
+        message: error instanceof Error ? error.message : "Host tool admission is unavailable.",
+      };
     }
   };
   const mutatingHook = mutatingHookFor(ctx);
@@ -760,73 +1352,168 @@ export function createPermissionWiring(options: PermissionWiringOptions): Pick<O
   // Claude runs matching hooks in parallel. Every hook, including a read
   // observation or rewrite that finishes last, must fence its own final wait.
   // Outward gates still recompute standing/per-use authority in their bodies.
-  const fence: (hook: HookCallback) => HookCallback = hook => { const seen = new Map<string, number>(); return async (...args) => {
-    if (args[0].hook_event_name === "PreToolUse") admit(args[0].tool_use_id, args[0].tool_name, seen);
-    const output = await fenced(hook, args);
-    if (args[0].hook_event_name === "PreToolUse" && "hookSpecificOutput" in output && output.hookSpecificOutput?.hookEventName === "PreToolUse"
-      && output.hookSpecificOutput.permissionDecision === "deny") await refuse(args[0].tool_use_id);
-    return output;
-  }; };
-  async function fenced(hook: HookCallback, args: Parameters<HookCallback>): Promise<Awaited<ReturnType<HookCallback>>> {
-    let safety:AdmissionSafety|undefined;
+  const fence: (hook: HookCallback) => HookCallback = (hook) => {
+    const seen = new Map<string, number>();
+    return async (...args) => {
+      if (args[0].hook_event_name === "PreToolUse")
+        admit(args[0].tool_use_id, args[0].tool_name, seen);
+      const output = await fenced(hook, args);
+      if (
+        args[0].hook_event_name === "PreToolUse" &&
+        "hookSpecificOutput" in output &&
+        output.hookSpecificOutput?.hookEventName === "PreToolUse" &&
+        output.hookSpecificOutput.permissionDecision === "deny"
+      )
+        await refuse(args[0].tool_use_id);
+      return output;
+    };
+  };
+  async function fenced(
+    hook: HookCallback,
+    args: Parameters<HookCallback>,
+  ): Promise<Awaited<ReturnType<HookCallback>>> {
+    let safety: AdmissionSafety | undefined;
     let snapshot: AdmissionSafetySnapshot | undefined;
     let output: Awaited<ReturnType<HookCallback>>;
     try {
-      safety=args[0].hook_event_name==="PreToolUse"?toolAdmissionSafety(req.bridge,args[0].tool_use_id,args[0].tool_name):req.bridge.admissionSafety;
+      safety =
+        args[0].hook_event_name === "PreToolUse"
+          ? toolAdmissionSafety(req.bridge, args[0].tool_use_id, args[0].tool_name)
+          : req.bridge.admissionSafety;
       snapshot = safety?.read();
       for (const pending of safety?.pendingRecording?.(snapshot, req.signal) ?? []) await pending;
       if (snapshot && !snapshot.recordingAvailable) {
         const refusal = safetyAdmissionRefusal(safety, snapshot);
-        if (refusal || req.signal.aborted || args[2].signal.aborted) throw new Error(refusal ?? "Turn cancelled before tool admission.");
+        if (refusal || req.signal.aborted || args[2].signal.aborted)
+          throw new Error(refusal ?? "Turn cancelled before tool admission.");
       }
 
       output = await hook(...args);
-      let waited=false;
-      const signal=AbortSignal.any([req.signal,args[2].signal]);
-      for(const pending of safety?.pendingRecording?.(snapshot,signal)??[]){waited=true;await pending;}
-      if(waited&&args[0].hook_event_name==="PreToolUse"){
-        const admission=ctx.outwardAdmissions.get(args[0].tool_use_id);
-        if(admission?.kind==="standing"&&admission.toolName===args[0].tool_name){
-          const stale=commitOutwardPlan(ctx.outward(admission.toolName,JSON.parse(admission.input),safety),{bridge:req.bridge,safety,before:snapshot,approved:false,signal});
-          if(stale)throw new Error(stale);
+      let waited = false;
+      const signal = AbortSignal.any([req.signal, args[2].signal]);
+      for (const pending of safety?.pendingRecording?.(snapshot, signal) ?? []) {
+        waited = true;
+        await pending;
+      }
+      if (waited && args[0].hook_event_name === "PreToolUse") {
+        const admission = ctx.outwardAdmissions.get(args[0].tool_use_id);
+        if (admission?.kind === "standing" && admission.toolName === args[0].tool_name) {
+          const stale = commitOutwardPlan(
+            ctx.outward(admission.toolName, JSON.parse(admission.input), safety),
+            { bridge: req.bridge, safety, before: snapshot, approved: false, signal },
+          );
+          if (stale) throw new Error(stale);
         }
       }
-      const outwardInput="hookSpecificOutput" in output&&output.hookSpecificOutput?.hookEventName==="PreToolUse"?output.hookSpecificOutput.updatedInput:undefined;
-      const finalOutward=args[0].hook_event_name==="PreToolUse"?outward(args[0].tool_name,outwardInput??args[0].tool_input):undefined;
-      const refusal = safetyAdmissionRefusal(safety, snapshot)
-        ?? (args[0].hook_event_name==="PreToolUse"&&(ctx.shownOutward.has(args[0].tool_use_id)||ctx.outwardAdmissions.has(args[0].tool_use_id))&&finalOutward?.classification.actions.length?outwardAdmissionRefusal(safety,snapshot):null)
-        ?? (req.signal.aborted || args[2].signal.aborted ? "Turn cancelled before tool admission." : null);
+      const outwardInput =
+        "hookSpecificOutput" in output && output.hookSpecificOutput?.hookEventName === "PreToolUse"
+          ? output.hookSpecificOutput.updatedInput
+          : undefined;
+      const finalOutward =
+        args[0].hook_event_name === "PreToolUse"
+          ? outward(args[0].tool_name, outwardInput ?? args[0].tool_input)
+          : undefined;
+      const refusal =
+        safetyAdmissionRefusal(safety, snapshot) ??
+        (args[0].hook_event_name === "PreToolUse" &&
+        (ctx.shownOutward.has(args[0].tool_use_id) ||
+          ctx.outwardAdmissions.has(args[0].tool_use_id)) &&
+        finalOutward?.classification.actions.length
+          ? outwardAdmissionRefusal(safety, snapshot)
+          : null) ??
+        (req.signal.aborted || args[2].signal.aborted
+          ? "Turn cancelled before tool admission."
+          : null);
       if (refusal) {
         if (args[0].hook_event_name === "PreToolUse") turnLock.releaseForTool(args[0].tool_use_id);
-        return { continue: true, hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: refusal } };
+        return {
+          continue: true,
+          hookSpecificOutput: {
+            hookEventName: "PreToolUse",
+            permissionDecision: "deny",
+            permissionDecisionReason: refusal,
+          },
+        };
       }
       return output;
     } catch (error) {
       if (args[0].hook_event_name === "PreToolUse") turnLock.releaseForTool(args[0].tool_use_id);
-      return { continue: true, hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny",
-        permissionDecisionReason: error instanceof Error ? error.message : "Host tool admission is unavailable." } };
+      return {
+        continue: true,
+        hookSpecificOutput: {
+          hookEventName: "PreToolUse",
+          permissionDecision: "deny",
+          permissionDecisionReason:
+            error instanceof Error ? error.message : "Host tool admission is unavailable.",
+        },
+      };
     }
-
   }
-  const safetyResult: HookCallback = async input => {
-    if((input.hook_event_name==="PostToolUse"||input.hook_event_name==="PostToolUseFailure")&&req.bridge.inputSafety){
-      const response=input.hook_event_name==="PostToolUse"?input.tool_response:input.error;
-      const parts=response&&typeof response==="object"&&Array.isArray((response as {content?:unknown}).content)
-        ? textParts((response as {content:unknown}).content):undefined;
+  const safetyResult: HookCallback = async (input) => {
+    if (
+      (input.hook_event_name === "PostToolUse" || input.hook_event_name === "PostToolUseFailure") &&
+      req.bridge.inputSafety
+    ) {
+      const response = input.hook_event_name === "PostToolUse" ? input.tool_response : input.error;
+      const parts =
+        response &&
+        typeof response === "object" &&
+        Array.isArray((response as { content?: unknown }).content)
+          ? textParts((response as { content: unknown }).content)
+          : undefined;
       // A failed web call can report an error after bytes have arrived. Its
       // failure hook has no delivery boundary for those bytes.
-      const finalized = input.hook_event_name === "PostToolUse" ||
+      const finalized =
+        input.hook_event_name === "PostToolUse" ||
         (!input.is_interrupt && input.tool_name !== "WebFetch" && input.tool_name !== "WebSearch");
-      try { await req.bridge.inputSafety.result(input.tool_use_id,input.tool_name,typeof response==="string"?response:JSON.stringify(response)??"",finalized,parts); }
-      catch { return {continue:false,stopReason:"Safety input recording failed; stop before another provider request."}; }
+      try {
+        await req.bridge.inputSafety.result(
+          input.tool_use_id,
+          input.tool_name,
+          typeof response === "string" ? response : (JSON.stringify(response) ?? ""),
+          finalized,
+          parts,
+        );
+      } catch {
+        return {
+          continue: false,
+          stopReason: "Safety input recording failed; stop before another provider request.",
+        };
+      }
     }
-    if (input.hook_event_name !== "PostToolUseFailure" && input.hook_event_name !== "PostToolUse") return { continue: true };
-    const failure = input.hook_event_name === "PostToolUseFailure" ? input.error : (input.tool_response as { isError?: boolean; exitCode?: number; exit_code?: number } | null);
-    if (input.hook_event_name === "PostToolUse" && !(failure && typeof failure === "object" && (failure.isError || failure.exitCode || failure.exit_code))) return { continue: true };
-    const note = workspaceWriteRefusal(req.workerSandbox, input.tool_name, input.tool_input, input.cwd, failure);
-    return note ? { continue: true, hookSpecificOutput: { hookEventName: input.hook_event_name, additionalContext: note } } : { continue: true };
+    if (input.hook_event_name !== "PostToolUseFailure" && input.hook_event_name !== "PostToolUse")
+      return { continue: true };
+    const failure =
+      input.hook_event_name === "PostToolUseFailure"
+        ? input.error
+        : (input.tool_response as {
+            isError?: boolean;
+            exitCode?: number;
+            exit_code?: number;
+          } | null);
+    if (
+      input.hook_event_name === "PostToolUse" &&
+      !(
+        failure &&
+        typeof failure === "object" &&
+        (failure.isError || failure.exitCode || failure.exit_code)
+      )
+    )
+      return { continue: true };
+    const note = workspaceWriteRefusal(
+      req.workerSandbox,
+      input.tool_name,
+      input.tool_input,
+      input.cwd,
+      failure,
+    );
+    return note
+      ? {
+          continue: true,
+          hookSpecificOutput: { hookEventName: input.hook_event_name, additionalContext: note },
+        }
+      : { continue: true };
   };
-
 
   return {
     canUseTool,
@@ -843,12 +1530,31 @@ export function createPermissionWiring(options: PermissionWiringOptions): Pick<O
         { matcher: "^Agent$", hooks: [fence(agentHook)] },
         { matcher: "^Bash$", hooks: [fence(rtkHook)] },
         ...(!req.autonomous ? [{ matcher: "^Read$", hooks: [fence(beginNativeRead)] }] : []),
-        ...(!enforced && (!req.autonomous || req.bridge.inputSafety) ? [{ hooks: [fence(enforcementHook)] }] : []),
+        ...(!enforced && (!req.autonomous || req.bridge.inputSafety)
+          ? [{ hooks: [fence(enforcementHook)] }]
+          : []),
       ],
-      ...(!req.autonomous || req.bridge.inputSafety || req.autonomous.allowedTools.length > 0 && req.workerSandbox?.areas.some(area => area.name === "workspaces" && !area.mount.writable && !area.mount.missing) ? {
-        PostToolUse: [...(!req.autonomous ? [{ matcher: "^(Read|Write|Edit|NotebookEdit)$", hooks: [finishNativeFile] }] : []),{ hooks: [safetyResult] }],
-        PostToolUseFailure: [...(!req.autonomous ? [{ matcher: "^(Read|Write|Edit|NotebookEdit)$", hooks: [finishNativeFile] }] : []),{ hooks: [safetyResult] }],
-      } : {}),
+      ...(!req.autonomous ||
+      req.bridge.inputSafety ||
+      (req.autonomous.allowedTools.length > 0 &&
+        req.workerSandbox?.areas.some(
+          (area) => area.name === "workspaces" && !area.mount.writable && !area.mount.missing,
+        ))
+        ? {
+            PostToolUse: [
+              ...(!req.autonomous
+                ? [{ matcher: "^(Read|Write|Edit|NotebookEdit)$", hooks: [finishNativeFile] }]
+                : []),
+              { hooks: [safetyResult] },
+            ],
+            PostToolUseFailure: [
+              ...(!req.autonomous
+                ? [{ matcher: "^(Read|Write|Edit|NotebookEdit)$", hooks: [finishNativeFile] }]
+                : []),
+              { hooks: [safetyResult] },
+            ],
+          }
+        : {}),
       PermissionDenied: [
         {
           // A deny decided outside canUseTool (settings deny rules, other
@@ -870,7 +1576,8 @@ export function createPermissionWiring(options: PermissionWiringOptions): Pick<O
 function backgroundBashRefusal(toolName: string, input: unknown): string | null {
   // A query's worker dies at turn end. Rewriting in another parallel hook
   // could overwrite a command edit or itself be overwritten by RTK.
-  return toolName === "Bash" && (input as { run_in_background?: unknown } | null)?.run_in_background === true
+  return toolName === "Bash" &&
+    (input as { run_in_background?: unknown } | null)?.run_in_background === true
     ? "Background shell tasks cannot survive this turn's worker teardown. Re-run this Bash call with run_in_background: false and collect its result within the turn."
     : null;
 }

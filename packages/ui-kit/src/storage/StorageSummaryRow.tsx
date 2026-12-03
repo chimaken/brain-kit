@@ -21,7 +21,12 @@ export interface StorageSummaryRowProps {
  * `What this app added · {sparkline} · {rate} · {window}`, so "the disk
  * fills but it isn't us" is visible next to the list it summarises.
  */
-export function StorageSummaryRow({ label = "What this app added", chart, value, window }: StorageSummaryRowProps) {
+export function StorageSummaryRow({
+  label = "What this app added",
+  chart,
+  value,
+  window,
+}: StorageSummaryRowProps) {
   const dot = (
     <span aria-hidden="true" style={{ color: color.inkMute }}>
       {"·"}
@@ -30,13 +35,26 @@ export function StorageSummaryRow({ label = "What this app added", chart, value,
   return (
     <p
       data-storage-summary=""
-      style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 6px", margin: 0, minHeight: 28, font: `500 12px/1.35 ${font.body}`, color: color.ink, minWidth: 0 }}
+      style={{
+        display: "flex",
+        flexWrap: "wrap",
+        alignItems: "center",
+        gap: "2px 6px",
+        margin: 0,
+        minHeight: 28,
+        font: `500 12px/1.35 ${font.body}`,
+        color: color.ink,
+        minWidth: 0,
+      }}
     >
       <span style={{ fontWeight: 600 }}>{label}</span>
       {chart ? (
         <>
           {dot}
-          <span data-storage-summary-chart="" style={{ display: "inline-flex", alignItems: "center", flex: "none" }}>
+          <span
+            data-storage-summary-chart=""
+            style={{ display: "inline-flex", alignItems: "center", flex: "none" }}
+          >
             {chart}
           </span>
         </>

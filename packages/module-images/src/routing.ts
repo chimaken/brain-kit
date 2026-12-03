@@ -68,17 +68,24 @@ function strongestFirst(models: ModelCapabilities[]): ModelCapabilities[] {
  * background still lands on the default model rather than on whichever model
  * a capability filter happened to leave first.
  */
-function inPreferenceOrder(pool: ModelCapabilities[], preferred: readonly string[]): ModelCapabilities[] {
+function inPreferenceOrder(
+  pool: ModelCapabilities[],
+  preferred: readonly string[],
+): ModelCapabilities[] {
   const order = [...preferred, ...DEFAULT_PREFERENCE];
   const rank = (m: ModelCapabilities) => {
     const i = order.indexOf(m.id);
     return i === -1 ? order.length : i;
   };
   const unranked = strongestFirst(pool.filter((m) => rank(m) === order.length));
-  return [...pool.filter((m) => rank(m) < order.length).sort((a, b) => rank(a) - rank(b)), ...unranked];
+  return [
+    ...pool.filter((m) => rank(m) < order.length).sort((a, b) => rank(a) - rank(b)),
+    ...unranked,
+  ];
 }
 
-const money = (usd: number | null) => (usd === null ? "an unpublished per-image price" : `about $${usd.toFixed(3)}`);
+const money = (usd: number | null) =>
+  usd === null ? "an unpublished per-image price" : `about $${usd.toFixed(3)}`;
 
 export function route(input: RoutingInput): RoutingDecision {
   const { request: req, available, intent = {} } = input;
@@ -102,7 +109,10 @@ export function route(input: RoutingInput): RoutingDecision {
   }
   const retiredPreference = preferred.find(isRetiredModel);
   if (retiredPreference) {
-    return { kind: "impossible", reason: retiredModelMessage(retiredPreference, "preferredModels") };
+    return {
+      kind: "impossible",
+      reason: retiredModelMessage(retiredPreference, "preferredModels"),
+    };
   }
 
   if (input.pinnedModel) {
@@ -159,11 +169,15 @@ export function route(input: RoutingInput): RoutingDecision {
     if (req.mask) {
       return {
         kind: "impossible",
-        reason: "--markup and --mask are exclusive: the markup layer guides the whole edit. Drop one of them.",
+        reason:
+          "--markup and --mask are exclusive: the markup layer guides the whole edit. Drop one of them.",
       };
     }
     if ((req.references?.length ?? 0) === 0) {
-      return { kind: "impossible", reason: "--markup annotates the first --ref image; add one with --ref." };
+      return {
+        kind: "impossible",
+        reason: "--markup annotates the first --ref image; add one with --ref.",
+      };
     }
     const marked = byCapability(pool, (m) => m.markupGuidance);
     if (marked.length === 0) {
@@ -200,13 +214,15 @@ export function route(input: RoutingInput): RoutingDecision {
   if (req.format === "gif" && req.mask) {
     return {
       kind: "impossible",
-      reason: "GIF output takes no mask. Drop --mask and describe the change in the prompt, or ask for png or webp.",
+      reason:
+        "GIF output takes no mask. Drop --mask and describe the change in the prompt, or ask for png or webp.",
     };
   }
   if (req.format === "gif" && req.transparent) {
     return {
       kind: "impossible",
-      reason: "A transparent background is documented for png and webp only, not GIF. Drop --transparent, or ask for png or webp.",
+      reason:
+        "A transparent background is documented for png and webp only, not GIF. Drop --transparent, or ask for png or webp.",
     };
   }
 
@@ -215,13 +231,15 @@ export function route(input: RoutingInput): RoutingDecision {
   if (req.format === "svg" && ((req.references?.length ?? 0) > 0 || req.mask)) {
     return {
       kind: "impossible",
-      reason: "SVG is authored on new images only, not edits. Drop --ref and --mask, or ask for png or webp.",
+      reason:
+        "SVG is authored on new images only, not edits. Drop --ref and --mask, or ask for png or webp.",
     };
   }
   if (req.format === "svg" && req.transparent) {
     return {
       kind: "impossible",
-      reason: "A transparent background is documented for png and webp only, not SVG. Drop --transparent, or ask for png or webp.",
+      reason:
+        "A transparent background is documented for png and webp only, not SVG. Drop --transparent, or ask for png or webp.",
     };
   }
   if (req.format === "svg" && (req.n ?? 1) > 1) {
@@ -299,7 +317,7 @@ export function route(input: RoutingInput): RoutingDecision {
           (m.arbitraryDimensions &&
             isValidOpenAiSize(w, h) &&
             Math.max(w, h) <= m.maxEdgePx &&
-            w * h <= m.maxTotalPixels)
+            w * h <= m.maxTotalPixels),
       );
       if (fits.length === 0) {
         return {
@@ -368,7 +386,8 @@ export function route(input: RoutingInput): RoutingDecision {
     pool = clean;
   }
 
-  if (input.pinnedModel) return { kind: "resolved", model: pool[0], reason: "pinned by the caller" };
+  if (input.pinnedModel)
+    return { kind: "resolved", model: pool[0], reason: "pinned by the caller" };
 
   // Character consistency intentionally does NOT pick a winner: no independent
   // benchmark for identity preservation exists, and Google's own card scores
@@ -389,10 +408,18 @@ export function route(input: RoutingInput): RoutingDecision {
   // stays Flare and everything else stays on the default.
   const ordered = inPreferenceOrder(pool, preferred);
   if (req.mask) {
-    return { kind: "resolved", model: ordered[0], reason: "only OpenAI image models accept an alpha mask" };
+    return {
+      kind: "resolved",
+      model: ordered[0],
+      reason: "only OpenAI image models accept an alpha mask",
+    };
   }
   if (req.markup) {
-    return { kind: "resolved", model: ordered[0], reason: "only OpenAI GPT Image 2.6 and 2.5 models take a markup layer" };
+    return {
+      kind: "resolved",
+      model: ordered[0],
+      reason: "only OpenAI GPT Image 2.6 and 2.5 models take a markup layer",
+    };
   }
   if (req.transparent) {
     return {
@@ -424,7 +451,11 @@ export function route(input: RoutingInput): RoutingDecision {
 
   // Exactly one model survived the filters: that IS the answer.
   if (pool.length === 1) {
-    return { kind: "resolved", model: pool[0], reason: "the only available model that fits the request" };
+    return {
+      kind: "resolved",
+      model: pool[0],
+      reason: "the only available model that fits the request",
+    };
   }
 
   // Nothing measurable decides between what is left. A stated preference wins;
@@ -443,20 +474,20 @@ export function route(input: RoutingInput): RoutingDecision {
 
   const configured = byPreference(
     preferred,
-    "no capability signal either way — using the configured preference"
+    "no capability signal either way — using the configured preference",
   );
   if (configured) return configured;
 
   const policy = byPreference(
     POLICY_PREFERENCE,
-    "the default image model (override with --model or `preferredModels`)"
+    "the default image model (override with --model or `preferredModels`)",
   );
   if (policy) return policy;
 
   const measured = byPreference(
     DEFAULT_PREFERENCE,
     "no OpenAI model available — highest-ranked available model in the public preference " +
-      "arenas (as of 2026-08-17; override with `preferredModels`)"
+      "arenas (as of 2026-08-17; override with `preferredModels`)",
   );
   if (measured) return measured;
 

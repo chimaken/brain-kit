@@ -18,10 +18,7 @@ import type { ActivityNotifier } from "../activity/notify.js";
 import { noticeClientId } from "../inbox/notify.js";
 import type { AwaitableActionNotifier } from "../inbox/notify-writes.js";
 import type { AppEnv } from "../app-env.js";
-import {
-  digestDismissedAt,
-  latestActivityDigest,
-} from "../activity/digest.js";
+import { digestDismissedAt, latestActivityDigest } from "../activity/digest.js";
 import { createSettingsWrites, type SettingsWrites } from "../db/settings-writes.js";
 import { getSetting } from "../db/settings.js";
 import {
@@ -78,10 +75,7 @@ export function createActivityRoutes(deps: {
             : {}),
         });
       } catch (err) {
-        return c.json(
-          { error: err instanceof Error ? err.message : "Failed to load digest" },
-          500
-        );
+        return c.json({ error: err instanceof Error ? err.message : "Failed to load digest" }, 500);
       }
     })
 
@@ -94,14 +88,14 @@ export function createActivityRoutes(deps: {
         const clientId = noticeClientId(c.req.query("client"));
         const through = c.req.query("through");
         if (actionNotices && principal && clientId !== null) {
-          await actionNotices.dismiss({ principalId: principal.id, clientId }, through === undefined ? undefined : Number(through));
+          await actionNotices.dismiss(
+            { principalId: principal.id, clientId },
+            through === undefined ? undefined : Number(through),
+          );
         }
         return c.json({ ok: true });
       } catch (err) {
-        return c.json(
-          { error: err instanceof Error ? err.message : "Failed to dismiss" },
-          500
-        );
+        return c.json({ error: err instanceof Error ? err.message : "Failed to dismiss" }, 500);
       }
     })
 
@@ -111,10 +105,7 @@ export function createActivityRoutes(deps: {
       try {
         return c.json({ digest: await writes.generateActivityDigest(Date.now()) });
       } catch (err) {
-        return c.json(
-          { error: err instanceof Error ? err.message : "Failed to generate" },
-          500
-        );
+        return c.json({ error: err instanceof Error ? err.message : "Failed to generate" }, 500);
       }
     })
 
@@ -122,10 +113,7 @@ export function createActivityRoutes(deps: {
       try {
         return c.json({ intents: notifier?.inbox() ?? [] });
       } catch (err) {
-        return c.json(
-          { error: err instanceof Error ? err.message : "Failed to list inbox" },
-          500
-        );
+        return c.json({ error: err instanceof Error ? err.message : "Failed to list inbox" }, 500);
       }
     })
 
@@ -133,10 +121,7 @@ export function createActivityRoutes(deps: {
       try {
         return c.json({ acknowledged: (await notifier?.acknowledgeAll()) ?? 0 });
       } catch (err) {
-        return c.json(
-          { error: err instanceof Error ? err.message : "Failed to acknowledge" },
-          500
-        );
+        return c.json({ error: err instanceof Error ? err.message : "Failed to acknowledge" }, 500);
       }
     })
 
@@ -147,18 +132,34 @@ export function createActivityRoutes(deps: {
         const ok = (await notifier?.acknowledge(id)) ?? false;
         return ok ? c.json({ ok: true }) : c.json({ error: "Unknown intent" }, 404);
       } catch (err) {
-        return c.json(
-          { error: err instanceof Error ? err.message : "Failed to acknowledge" },
-          500
-        );
+        return c.json({ error: err instanceof Error ? err.message : "Failed to acknowledge" }, 500);
       }
     })
-    .get("/activity/turn-timings/summary", requireOwner(), c => {
-      const limit = Number(c.req.query("limit") ?? 100), since = Number(c.req.query("since") ?? 0);
+    .get("/activity/turn-timings/summary", requireOwner(), (c) => {
+      const limit = Number(c.req.query("limit") ?? 100),
+        since = Number(c.req.query("since") ?? 0);
       const before = Number(c.req.query("before") ?? Number.MAX_SAFE_INTEGER);
-      if (!Number.isSafeInteger(limit) || limit < 1 || !Number.isFinite(since) || !Number.isFinite(before) || before <= since)
-        return c.json({ error: "Expected a positive integer limit and a nonempty epoch-millisecond window" }, 400);
-      return c.json(turnTimingSummary(db, Math.min(limit, 200), since, before, c.req.query("origin"), c.req.query("outcome")));
+      if (
+        !Number.isSafeInteger(limit) ||
+        limit < 1 ||
+        !Number.isFinite(since) ||
+        !Number.isFinite(before) ||
+        before <= since
+      )
+        return c.json(
+          { error: "Expected a positive integer limit and a nonempty epoch-millisecond window" },
+          400,
+        );
+      return c.json(
+        turnTimingSummary(
+          db,
+          Math.min(limit, 200),
+          since,
+          before,
+          c.req.query("origin"),
+          c.req.query("outcome"),
+        ),
+      );
     })
     .get("/activity/runs", (c) => {
       try {
@@ -228,7 +229,7 @@ export function createActivityRoutes(deps: {
           db
             .query(
               `SELECT * FROM activity_run_rollups WHERE ${filters.join(" AND ")}
-               ORDER BY started_at DESC LIMIT ?`
+               ORDER BY started_at DESC LIMIT ?`,
             )
             .all(...(params as never[]), limit) as any[]
         )
@@ -248,27 +249,40 @@ export function createActivityRoutes(deps: {
       } catch (err) {
         return c.json(
           { error: err instanceof Error ? err.message : "Failed to list activity" },
-          500
+          500,
         );
       }
     })
 
     .get("/activity/runs/:runId", (c) => {
       const runId = c.req.param("runId");
-      if (runId.startsWith(COMPUTE_RUN_PREFIX) && !declaresCompute(c.req.query(ACTIVITY_COMPUTE_CAPABILITY))) return c.json({ error: "Unknown run" }, 404);
+      if (
+        runId.startsWith(COMPUTE_RUN_PREFIX) &&
+        !declaresCompute(c.req.query(ACTIVITY_COMPUTE_CAPABILITY))
+      )
+        return c.json({ error: "Unknown run" }, 404);
       try {
         const snapshot = store.snapshotRun(runId);
         const row = db
           .query("SELECT * FROM activity_run_rollups WHERE run_id = ?")
           .get(runId) as any;
         const lifecycleSnapshot = store.lifecycleSnapshot?.(runId);
-        const scoped = lifecycleSnapshot ? undefined : store.snapshotLifecycles?.({ turnId: runId });
+        const scoped = lifecycleSnapshot
+          ? undefined
+          : store.snapshotLifecycles?.({ turnId: runId });
         // A legacy store may use another SQLite connection. Read its floor
         // first, so a concurrent write can advance the row but never its floor.
-        const legacySeq = lifecycleSnapshot || scoped ? undefined : store.runHighWaterSeq(`lifecycle:${runId}`);
-        const lifecycle = lifecycleSnapshot ? lifecycleSnapshot.lifecycle
-          : scoped ? scoped.lifecycles[0] : store.lifecycle(runId) ?? undefined;
-        const lifecycleSeq = lifecycleSnapshot?.highWaterSeq ?? (lifecycle ? scoped?.highWaterSeq[lifecycle.lifecycleId] : undefined) ?? legacySeq;
+        const legacySeq =
+          lifecycleSnapshot || scoped ? undefined : store.runHighWaterSeq(`lifecycle:${runId}`);
+        const lifecycle = lifecycleSnapshot
+          ? lifecycleSnapshot.lifecycle
+          : scoped
+            ? scoped.lifecycles[0]
+            : (store.lifecycle(runId) ?? undefined);
+        const lifecycleSeq =
+          lifecycleSnapshot?.highWaterSeq ??
+          (lifecycle ? scoped?.highWaterSeq[lifecycle.lifecycleId] : undefined) ??
+          legacySeq;
         if (snapshot) {
           // Tool payload events (up to 16 KB each) dominate a run's byte
           // size, and the history list opens details eagerly — so the REST
@@ -279,7 +293,7 @@ export function createActivityRoutes(deps: {
           const events = includePayloads
             ? snapshot.events
             : snapshot.events.filter(
-                (e) => e.eventType !== "tool_input" && e.eventType !== "tool_output"
+                (e) => e.eventType !== "tool_input" && e.eventType !== "tool_output",
               );
           // Through the SAME wire mappers the live stream uses: a raw
           // SpanRow serializes null fields where the wire contract omits
@@ -288,10 +302,13 @@ export function createActivityRoutes(deps: {
           // it exists (finished runs) so the detail view can show cost facts
           // without waiting for detail pruning to force the rollup-only path.
           const detail: ActivityRunDetail = {
-            lifecycle, lifecycleSeq,
+            lifecycle,
+            lifecycleSeq,
             runId,
             detailPruned: false,
-            cacheDiagnostics: cacheDiagnostics(snapshot.spans.find(span => span.parentSpanId === null)?.attrs ?? {}),
+            cacheDiagnostics: cacheDiagnostics(
+              snapshot.spans.find((span) => span.parentSpanId === null)?.attrs ?? {},
+            ),
             spans: snapshot.spans.map(toWireSpan),
             events: events.map(toWireEvent),
             highWaterSeq: snapshot.highWaterSeq,
@@ -299,15 +316,21 @@ export function createActivityRoutes(deps: {
           };
           return c.json(detail);
         }
-        if (!row) return lifecycle ? c.json({ runId, detailPruned: false, lifecycle, lifecycleSeq }) : c.json({ error: "Unknown run" }, 404);
+        if (!row)
+          return lifecycle
+            ? c.json({ runId, detailPruned: false, lifecycle, lifecycleSeq })
+            : c.json({ error: "Unknown run" }, 404);
         const r = rowToRunRollup(row);
-        const detail: ActivityRunDetail = { lifecycle, lifecycleSeq, runId, detailPruned: true, rollup: { ...toWireRollup(r), lifecycle } };
+        const detail: ActivityRunDetail = {
+          lifecycle,
+          lifecycleSeq,
+          runId,
+          detailPruned: true,
+          rollup: { ...toWireRollup(r), lifecycle },
+        };
         return c.json(detail);
       } catch (err) {
-        return c.json(
-          { error: err instanceof Error ? err.message : "Failed to load run" },
-          500
-        );
+        return c.json({ error: err instanceof Error ? err.message : "Failed to load run" }, 500);
       }
     })
 
@@ -330,7 +353,7 @@ export function createActivityRoutes(deps: {
           .query(
             `SELECT started_at, outcome, duration_ms, cost_usd, effective_cost_usd,
                     input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens
-             FROM activity_run_rollups WHERE started_at >= ?`
+             FROM activity_run_rollups WHERE started_at >= ?`,
           )
           .all(since) as any[];
         const byDay = new Map<string, ActivityAggregate>();
@@ -354,10 +377,7 @@ export function createActivityRoutes(deps: {
         };
         return c.json(rollups);
       } catch (err) {
-        return c.json(
-          { error: err instanceof Error ? err.message : "Failed to aggregate" },
-          500
-        );
+        return c.json({ error: err instanceof Error ? err.message : "Failed to aggregate" }, 500);
       }
     })
 
@@ -372,13 +392,13 @@ export function createActivityRoutes(deps: {
         const raw = Math.trunc(Number(c.req.query("days")));
         const days = Math.min(
           Math.max(raw || RUNTIME_STATS_DEFAULT_DAYS, 1),
-          RUNTIME_STATS_MAX_DAYS
+          RUNTIME_STATS_MAX_DAYS,
         );
         return c.json(computeRuntimeStats(db, { days }));
       } catch (err) {
         return c.json(
           { error: err instanceof Error ? err.message : "Failed to compute stats" },
-          500
+          500,
         );
       }
     });
@@ -392,7 +412,7 @@ export function createActivityRoutes(deps: {
 function groupedAggregates(
   db: Database,
   since: number,
-  column: "job_name" | "session_id"
+  column: "job_name" | "session_id",
 ): Array<ActivityAggregate & { key: string }> {
   return db
     .query(
@@ -409,7 +429,7 @@ function groupedAggregates(
               SUM(COALESCE(duration_ms, 0)) AS durationMs
        FROM activity_run_rollups
        WHERE started_at >= ? AND ${column} IS NOT NULL
-       GROUP BY ${column}`
+       GROUP BY ${column}`,
     )
     .all(since) as Array<ActivityAggregate & { key: string }>;
 }

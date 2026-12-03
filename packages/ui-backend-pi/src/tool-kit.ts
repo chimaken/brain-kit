@@ -62,7 +62,10 @@ export function createBrainToolKit(deps: BrainToolDeps): BrainToolKit {
         timeoutMs: 30_000,
       });
       pending?.add(work);
-      void work.then(() => pending?.delete(work), () => pending?.delete(work));
+      void work.then(
+        () => pending?.delete(work),
+        () => pending?.delete(work),
+      );
       return work;
     },
   };
@@ -70,9 +73,7 @@ export function createBrainToolKit(deps: BrainToolDeps): BrainToolKit {
   const resolveOrThrow = (rel: string): string => {
     const abs = brain.resolveInRepo(rel);
     if (!abs) {
-      throw new Error(
-        `Path "${rel}" escapes the brain repository and was refused.`
-      );
+      throw new Error(`Path "${rel}" escapes the brain repository and was refused.`);
     }
     return abs;
   };
@@ -88,7 +89,10 @@ export function createBrainToolKit(deps: BrainToolDeps): BrainToolKit {
     if (deps.directWrites) void directBases.remember(resolveOrThrow(path), hash);
     if (turn.bridge?.applyBrain) {
       let entries = bases.get(turn.bridge);
-      if (!entries) { entries = new Map(); bases.set(turn.bridge, entries); }
+      if (!entries) {
+        entries = new Map();
+        bases.set(turn.bridge, entries);
+      }
       entries.set(path, hash);
     }
     return hash;
@@ -98,5 +102,15 @@ export function createBrainToolKit(deps: BrainToolDeps): BrainToolKit {
     const refusal = directBases.check(abs, nativeFileVersion(abs));
     if (refusal) throw new Error(refusal);
   };
-  return { deps, brain, turn, lock, resolveOrThrow, rememberBase, rememberHash, assertDirectBase, bases };
+  return {
+    deps,
+    brain,
+    turn,
+    lock,
+    resolveOrThrow,
+    rememberBase,
+    rememberHash,
+    assertDirectBase,
+    bases,
+  };
 }

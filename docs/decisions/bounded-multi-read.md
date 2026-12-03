@@ -73,7 +73,7 @@ prototype batch, each repeated five times:
   corpus. A recording wrapper on the client transport logs every JSON-RPC
   message. The prototype is not a served tool, so its response uses the
   framing the server's structured tools use (`structuredResult`,
-  `packages/core/src/mcp-server.ts:144-147`). Its latency is in-process.
+  `packages/core/src/mcp-server.ts:163-166`). Its latency is in-process.
 - **Pi**: `runAgentLoop` from `pi-agent-core` with `pi-ai`'s faux provider,
   executing the curated `brain_read` from `createBrainTools`. The faux provider
   is **scripted**. Its tool choices and request count show runtime mechanics
@@ -191,7 +191,7 @@ the whole file however large: 70,612 chars for the huge line, over MCP. Pi
 clips it at 100,000 chars
 (`brainReadTool`, `packages/ui-backend-pi/src/brain-tools.ts:210-254`). The
 `max_tokens` option stays a threshold, not a cap
-(`readDocumentPart`, `packages/core/src/lib/document-parts.ts:152-199`): a
+(`readDocumentPart`, `packages/core/src/lib/document-parts.ts:156-203`): a
 100-token threshold on the crew ledger returns a 20,190-char outline, almost
 all of it frontmatter. #383 deliberately left those calls uncapped. The new
 tool does not change them.
@@ -354,7 +354,7 @@ execution proof.
 
 #3642 ships the contract above as `brain_read_many` on MCP and pi and as
 `brain read-many --json`, over one core operation
-(`readMany`, `packages/core/src/lib/ops/read-many.ts:426-480`). The
+(`readMany`, `packages/core/src/lib/ops/read-many.ts:517-598`). The
 integration contract is
 [Bounded multi-read](../integration-contract/mcp.md#bounded-multi-read-additive-0450-3642).
 The harness now drives that operation, calls the served tool over stdio and

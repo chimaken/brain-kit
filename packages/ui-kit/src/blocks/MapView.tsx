@@ -265,7 +265,15 @@ const NICE_METRES = [50, 100, 200, 250, 500, 1000, 2000, 5000];
 export function mapViewBounds(
   pins: ReadonlyArray<{ lat: number; lon: number }>,
   opts: { width: number; height?: number; spanKm?: number; accuracyM?: number },
-): { mw: number; me: number; yTop: number; yBot: number; latTop: number; latBot: number; midLat: number } {
+): {
+  mw: number;
+  me: number;
+  yTop: number;
+  yBot: number;
+  latTop: number;
+  latBot: number;
+  midLat: number;
+} {
   const lons = pins.map((s) => Number(s.lon));
   const lats = pins.map((s) => Number(s.lat));
   // THE SPAN RULE. The frame's job is to contain the uncertainty with room
@@ -373,53 +381,91 @@ function clusterLetter(index: number): string {
 /** The numbered badge's diameter: a pin you can read a two-digit number in. */
 const BADGE = 18;
 
-interface LabelBox { x: number; y: number; width: number; height: number }
+interface LabelBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 function overlap(a: LabelBox, b: LabelBox): number {
-  return Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x))
-    * Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
+  return (
+    Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) *
+    Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y))
+  );
 }
 
 /** Move only the callout, never the geographic marker. Prefer its existing
  * side, then the nearest free rectangle bounded by the actual map. */
-function calloutOptions(width: number, height: number, point: {x: number; y: number}, size: {width: number; height: number}, occupied: LabelBox[]) {
-  const inset = 6, gap = 3;
+function calloutOptions(
+  width: number,
+  height: number,
+  point: { x: number; y: number },
+  size: { width: number; height: number },
+  occupied: LabelBox[],
+) {
+  const inset = 6,
+    gap = 3;
   const maxX = Math.max(inset, width - size.width - inset);
   const maxY = Math.max(inset, height - size.height - inset);
   const clampX = (x: number) => Math.min(maxX, Math.max(inset, x));
   const clampY = (y: number) => Math.min(maxY, Math.max(inset, y));
-  const preferred = { x: point.x > width * .62 ? point.x - 12 - size.width : point.x + 12, y: point.y - size.height / 2 };
-  const xs = new Set([clampX(preferred.x), inset, maxX, clampX(point.x + 12), clampX(point.x - 12 - size.width)]);
+  const preferred = {
+    x: point.x > width * 0.62 ? point.x - 12 - size.width : point.x + 12,
+    y: point.y - size.height / 2,
+  };
+  const xs = new Set([
+    clampX(preferred.x),
+    inset,
+    maxX,
+    clampX(point.x + 12),
+    clampX(point.x - 12 - size.width),
+  ]);
   const ys = new Set([clampY(preferred.y), inset, maxY]);
   for (let x = inset; x <= maxX; x += 8) xs.add(x);
   for (let y = inset; y <= maxY; y += 8) ys.add(y);
   for (const rect of occupied) {
-    xs.add(clampX(rect.x - size.width - gap)); xs.add(clampX(rect.x + rect.width + gap));
-    ys.add(clampY(rect.y - size.height - gap)); ys.add(clampY(rect.y + rect.height + gap));
+    xs.add(clampX(rect.x - size.width - gap));
+    xs.add(clampX(rect.x + rect.width + gap));
+    ys.add(clampY(rect.y - size.height - gap));
+    ys.add(clampY(rect.y + rect.height + gap));
   }
   const options: { box: LabelBox; covered: number; distance: number }[] = [];
-  for (const x of xs) for (const y of ys) {
-    const box = {...size, x, y};
-    const covered = occupied.reduce((sum, rect) => sum + overlap(box, rect), 0);
-    const distance = (x - preferred.x) ** 2 + (y - preferred.y) ** 2;
-    options.push({box, covered, distance});
-  }
+  for (const x of xs)
+    for (const y of ys) {
+      const box = { ...size, x, y };
+      const covered = occupied.reduce((sum, rect) => sum + overlap(box, rect), 0);
+      const distance = (x - preferred.x) ** 2 + (y - preferred.y) ** 2;
+      options.push({ box, covered, distance });
+    }
   return options.sort((a, b) => a.covered - b.covered || a.distance - b.distance);
 }
 
 /** Bounded backtracking lets an earlier short callout yield to a later one.
  * A greedy nearest-box pass alone can trap a name despite available room. */
-function fitCallouts(width: number, height: number, sized: {index: number; point: {x:number;y:number}; size: LabelBox}[], fixed: LabelBox[], budget = 800) {
+function fitCallouts(
+  width: number,
+  height: number,
+  sized: { index: number; point: { x: number; y: number }; size: LabelBox }[],
+  fixed: LabelBox[],
+  budget = 800,
+) {
   const boxes: (LabelBox | undefined)[] = [];
   let remaining = budget;
   const solve = (index: number, occupied: LabelBox[]): boolean => {
     if (index === sized.length) return true;
     if (--remaining < 0) return false;
     const item = sized[index]!;
-    for (const {box, covered} of calloutOptions(width, height, item.point, item.size, occupied)) {
+    for (const { box, covered } of calloutOptions(width, height, item.point, item.size, occupied)) {
       if (remaining < 0) return false;
-      if (covered > .01) continue;
+      if (covered > 0.01) continue;
       boxes[item.index] = box;
-      if (solve(index + 1, [...occupied, {x:box.x - 3,y:box.y - 3,width:box.width + 6,height:box.height + 6}])) return true;
+      if (
+        solve(index + 1, [
+          ...occupied,
+          { x: box.x - 3, y: box.y - 3, width: box.width + 6, height: box.height + 6 },
+        ])
+      )
+        return true;
     }
     boxes[item.index] = undefined;
     return false;
@@ -456,7 +502,10 @@ export function MapView(p: MapViewProps) {
     const observer = new ResizeObserver(([entry]) => {
       const next = Math.round(entry?.contentRect.width ?? 0);
       // Sub-pixel churn would re-project on every scroll on some browsers.
-      if (next > 0) setMeasured((current) => (current !== null && Math.abs(current - next) < 1 ? current : next));
+      if (next > 0)
+        setMeasured((current) =>
+          current !== null && Math.abs(current - next) < 1 ? current : next,
+        );
     });
     observer.observe(node);
     return () => observer.disconnect();
@@ -470,8 +519,10 @@ export function MapView(p: MapViewProps) {
   // therefore covers every card that can exist.
   const H = Math.max(110, Math.min(260, Number(p.height) || 170));
 
-  if (p.pins && !Array.isArray(p.pins)) warnOnce("MapView: `pins` is not an array; the single-pin fallback will draw instead.");
-  if (p.paths && !Array.isArray(p.paths)) warnOnce("MapView: `paths` is not an array; no route will draw.");
+  if (p.pins && !Array.isArray(p.pins))
+    warnOnce("MapView: `pins` is not an array; the single-pin fallback will draw instead.");
+  if (p.paths && !Array.isArray(p.paths))
+    warnOnce("MapView: `paths` is not an array; no route will draw.");
 
   // The fallback is Ithaca: 38.3647, 20.7202, read from the Wikipedia geotag
   // for Vathy. A made-up coordinate would draw a wrong map with a confidently
@@ -501,12 +552,15 @@ export function MapView(p: MapViewProps) {
   // THE SPAN RULE lives in `mapViewBounds`, so a container that has to
   // fetch geometry for this drawing can ask what it will cover.
   const accM = Math.max(0, Number(p.accuracyM) || 0);
-  const { mw, me, yTop, yBot, latTop, latBot, midLat } = mapViewBounds(p.fitPoints?.length ? [...src, ...p.fitPoints] : src, {
-    width: W,
-    height: H,
-    spanKm: p.spanKm,
-    accuracyM: accM,
-  });
+  const { mw, me, yTop, yBot, latTop, latBot, midLat } = mapViewBounds(
+    p.fitPoints?.length ? [...src, ...p.fitPoints] : src,
+    {
+      width: W,
+      height: H,
+      spanKm: p.spanKm,
+      accuracyM: accM,
+    },
+  );
 
   const px = (lon: number) => ((lon - mw) / (me - mw)) * W;
   const py = (lat: number) => ((yTop - mercY(lat)) / (yTop - yBot)) * H;
@@ -553,7 +607,10 @@ export function MapView(p: MapViewProps) {
     const host = placed.find((q) => Math.hypot(q.x - x, q.y - y) < clusterPx);
     if (host) {
       host.extra += 1;
-      if (host.marker && pin.marker && host.marker !== pin.marker) { host.marker = "start_end"; host.label = "S/E"; }
+      if (host.marker && pin.marker && host.marker !== pin.marker) {
+        host.marker = "start_end";
+        host.label = "S/E";
+      }
       if (pin.n !== undefined) host.members.push(pin.n);
       continue;
     }
@@ -590,8 +647,20 @@ export function MapView(p: MapViewProps) {
   // The key includes everything that can change a callout's text or anchor.
   // Observe text boxes too: a late font load or wrapping change needs a fresh
   // placement even when the map width itself has not changed.
-  const placementKey = JSON.stringify([W, H, numbered, p.coordChip, src[0].lat, src[0].lon, placed]);
-  const [callouts, setCallouts] = useState<{key: string; boxes: (LabelBox | undefined)[]; hiddenGrid: number[]}>({key: "", boxes: [], hiddenGrid: []});
+  const placementKey = JSON.stringify([
+    W,
+    H,
+    numbered,
+    p.coordChip,
+    src[0].lat,
+    src[0].lon,
+    placed,
+  ]);
+  const [callouts, setCallouts] = useState<{
+    key: string;
+    boxes: (LabelBox | undefined)[];
+    hiddenGrid: number[];
+  }>({ key: "", boxes: [], hiddenGrid: [] });
   useLayoutEffect(() => {
     const node = viewportRef.current;
     if (!node || numbered) return;
@@ -601,40 +670,66 @@ export function MapView(p: MapViewProps) {
       if (!bounds.width || Math.abs(bounds.width - W) > 1) return;
       const relative = (el: Element): LabelBox => {
         const box = el.getBoundingClientRect();
-        return {x: box.left - bounds.left, y: box.top - bounds.top, width: box.width, height: box.height};
+        return {
+          x: box.left - bounds.left,
+          y: box.top - bounds.top,
+          width: box.width,
+          height: box.height,
+        };
       };
-      const occupied = [...node.querySelectorAll("[data-map-annotation]:not([data-map-grid])")].map(relative);
+      const occupied = [...node.querySelectorAll("[data-map-annotation]:not([data-map-grid])")].map(
+        relative,
+      );
       const gridBoxes = [...node.querySelectorAll<HTMLElement>("[data-map-grid]")].map(relative);
       // Keep a gap around each mark. A shifted callout must not hide another
       // place merely because its centre is outside the old clustering radius.
       for (const dot of node.querySelectorAll("[data-map-dot]")) {
-        const box = relative(dot); occupied.push({x: box.x - 2, y: box.y - 2, width: box.width + 4, height: box.height + 4});
+        const box = relative(dot);
+        occupied.push({ x: box.x - 2, y: box.y - 2, width: box.width + 4, height: box.height + 4 });
       }
       // Reserve larger names first; indices continue to identify their pins.
-      const sized = labels.map(label => {
-        const index = Number(label.dataset.mapLabel);
-        return {index, point: placed[index]!, size: relative(label)};
-      }).sort((a, b) => b.size.width * b.size.height - a.size.width * a.size.height || a.index - b.index);
-      let boxes = fitCallouts(bounds.width, bounds.height, sized, [...occupied, ...gridBoxes], 32)
-        ?? fitCallouts(bounds.width, bounds.height, sized, occupied);
+      const sized = labels
+        .map((label) => {
+          const index = Number(label.dataset.mapLabel);
+          return { index, point: placed[index]!, size: relative(label) };
+        })
+        .sort(
+          (a, b) =>
+            b.size.width * b.size.height - a.size.width * a.size.height || a.index - b.index,
+        );
+      let boxes =
+        fitCallouts(bounds.width, bounds.height, sized, [...occupied, ...gridBoxes], 32) ??
+        fitCallouts(bounds.width, bounds.height, sized, occupied);
       if (!boxes) {
         // Finite fallback for genuinely overfull caller input. Keep full names
         // and real markers; centre clustering is never changed by typography.
         boxes = [];
-        for (const {index, point, size} of sized) {
+        for (const { index, point, size } of sized) {
           const box = calloutOptions(bounds.width, bounds.height, point, size, occupied)[0]!.box;
-          occupied.push({x:box.x - 3,y:box.y - 3,width:box.width + 6,height:box.height + 6});
+          occupied.push({
+            x: box.x - 3,
+            y: box.y - 3,
+            width: box.width + 6,
+            height: box.height + 6,
+          });
           boxes[index] = box;
         }
       }
-      const hiddenGrid = gridBoxes.flatMap((rect, i) => boxes.some(box => box && overlap(box, rect) > 0) ? [i] : []);
-      setCallouts(current => current.key === placementKey && JSON.stringify([current.boxes, current.hiddenGrid]) === JSON.stringify([boxes, hiddenGrid])
-        ? current : {key: placementKey, boxes, hiddenGrid});
+      const hiddenGrid = gridBoxes.flatMap((rect, i) =>
+        boxes.some((box) => box && overlap(box, rect) > 0) ? [i] : [],
+      );
+      setCallouts((current) =>
+        current.key === placementKey &&
+        JSON.stringify([current.boxes, current.hiddenGrid]) === JSON.stringify([boxes, hiddenGrid])
+          ? current
+          : { key: placementKey, boxes, hiddenGrid },
+      );
     };
     layout();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(layout);
-    observer.observe(node); labels.forEach(label => observer.observe(label));
+    observer.observe(node);
+    labels.forEach((label) => observer.observe(label));
     return () => observer.disconnect();
   }, [placementKey]);
 
@@ -682,13 +777,14 @@ export function MapView(p: MapViewProps) {
   // One `d` for every ring, so the even-odd rule can see them together: a
   // lagoon is only a hole relative to the island around it, and two separate
   // <path> elements cannot know about each other.
-  const land = (p.land?.rings ?? [])
-    .filter((ring) => ring.length > 2)
-    .map(
-      (ring) =>
-        `M${ring.map((c) => `${px(Number(c[0])).toFixed(1)},${py(Number(c[1])).toFixed(1)}`).join("L")}Z`,
-    )
-    .join("") || null;
+  const land =
+    (p.land?.rings ?? [])
+      .filter((ring) => ring.length > 2)
+      .map(
+        (ring) =>
+          `M${ring.map((c) => `${px(Number(c[0])).toFixed(1)},${py(Number(c[1])).toFixed(1)}`).join("L")}Z`,
+      )
+      .join("") || null;
 
   const paths = (p.paths || []).map((path) => ({
     points: (path.coords || [])
@@ -696,7 +792,7 @@ export function MapView(p: MapViewProps) {
       .join(" "),
     stroke: (accent[path.tone || "teal"] ?? accent.teal).mark,
     width: path.width || 2,
-    single: path.coords?.length === 1 && src.some(pin => pin.marker),
+    single: path.coords?.length === 1 && src.some((pin) => pin.marker),
   }));
 
   // Metres per pixel at the view's own latitude, which is what makes the scale
@@ -706,7 +802,9 @@ export function MapView(p: MapViewProps) {
   const mPerPx = ((me - mw) * 111320 * Math.cos((midLat * Math.PI) / 180)) / W;
   const target = W * 0.22;
   const rawM = mPerPx * target;
-  const distances = src.some(pin => pin.marker) ? [...NICE_METRES, 10_000, 20_000, 50_000, 100_000, 200_000, 500_000, 1_000_000, 2_000_000] : NICE_METRES;
+  const distances = src.some((pin) => pin.marker)
+    ? [...NICE_METRES, 10_000, 20_000, 50_000, 100_000, 200_000, 500_000, 1_000_000, 2_000_000]
+    : NICE_METRES;
   const niceM = distances.reduce((a, b) => (Math.abs(b - rawM) < Math.abs(a - rawM) ? b : a), 50);
 
   // The uncertainty ring, in the SVG's own coordinate space: `mPerPx` is
@@ -714,7 +812,8 @@ export function MapView(p: MapViewProps) {
   // radius is the ring's true size on the same drawing the scale bar measures.
   // A `vector-effect="non-scaling-stroke"` hairline, like the graticule's.
   const ringPx = accM / mPerPx;
-  const ring = accM > 0 && ringPx * 2 >= 14 ? { cx: px(src[0].lon), cy: py(src[0].lat), r: ringPx } : null;
+  const ring =
+    accM > 0 && ringPx * 2 >= 14 ? { cx: px(src[0].lon), cy: py(src[0].lat), r: ringPx } : null;
 
   // The footer's stand-in content. Ithaca is the destination behind every open
   // loop in this world, and `meta` is what the source's was: how far the pin is
@@ -813,28 +912,62 @@ export function MapView(p: MapViewProps) {
               vectorEffect="non-scaling-stroke"
             />
           ) : null}
-          {paths.map((path, i) => path.single ? <circle key={`p${i}`} cx={path.points.split(",")[0]} cy={path.points.split(",")[1]} r={2.5} fill={path.stroke} /> : (
-            <polyline
-              key={`p${i}`}
-              points={path.points}
-              fill="none"
-              stroke={path.stroke}
-              strokeWidth={path.width}
-              strokeLinejoin="round"
-              vectorEffect="non-scaling-stroke"
-            />
-          ))}
-          {!numbered && callouts.key === placementKey ? placed.map((pin, i) => {
-            const box = callouts.boxes[i];
-            if (!box) return null;
-            const endX = Math.max(box.x, Math.min(pin.x, box.x + box.width));
-            const endY = Math.max(box.y, Math.min(pin.y, box.y + box.height));
-            return <line key={`tether${i}`} data-map-tether x1={pin.x} y1={pin.y} x2={endX} y2={endY}
-              stroke={(accent[pin.tone] ?? accent.amber).mark} strokeWidth={1} vectorEffect="non-scaling-stroke" />;
-          }) : null}
+          {paths.map((path, i) =>
+            path.single ? (
+              <circle
+                key={`p${i}`}
+                cx={path.points.split(",")[0]}
+                cy={path.points.split(",")[1]}
+                r={2.5}
+                fill={path.stroke}
+              />
+            ) : (
+              <polyline
+                key={`p${i}`}
+                points={path.points}
+                fill="none"
+                stroke={path.stroke}
+                strokeWidth={path.width}
+                strokeLinejoin="round"
+                vectorEffect="non-scaling-stroke"
+              />
+            ),
+          )}
+          {!numbered && callouts.key === placementKey
+            ? placed.map((pin, i) => {
+                const box = callouts.boxes[i];
+                if (!box) return null;
+                const endX = Math.max(box.x, Math.min(pin.x, box.x + box.width));
+                const endY = Math.max(box.y, Math.min(pin.y, box.y + box.height));
+                return (
+                  <line
+                    key={`tether${i}`}
+                    data-map-tether
+                    x1={pin.x}
+                    y1={pin.y}
+                    x2={endX}
+                    y2={endY}
+                    stroke={(accent[pin.tone] ?? accent.amber).mark}
+                    strokeWidth={1}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                );
+              })
+            : null}
         </svg>
         {gridLabels.map((lab, i) => (
-          <span key={`l${i}`} data-map-annotation data-map-grid={i} style={{...lab.style, visibility: callouts.key === placementKey && callouts.hiddenGrid.includes(i) ? "hidden" : undefined}}>
+          <span
+            key={`l${i}`}
+            data-map-annotation
+            data-map-grid={i}
+            style={{
+              ...lab.style,
+              visibility:
+                callouts.key === placementKey && callouts.hiddenGrid.includes(i)
+                  ? "hidden"
+                  : undefined,
+            }}
+          >
             {lab.text}
           </span>
         ))}
@@ -845,7 +978,11 @@ export function MapView(p: MapViewProps) {
             // A badge is centred on its coordinate: it has no label to lead,
             // so the mark IS the row. A merge is a rounded square rather than
             // a disc, so a letter can never be read as a number.
-            const text = pin.letter ? `${pin.letter}·${pin.extra + 1}` : pin.n !== undefined ? String(pin.n) : "";
+            const text = pin.letter
+              ? `${pin.letter}·${pin.extra + 1}`
+              : pin.n !== undefined
+                ? String(pin.n)
+                : "";
             return (
               <div
                 key={`pin${i}`}
@@ -876,7 +1013,12 @@ export function MapView(p: MapViewProps) {
             );
           }
           const named = pin.n !== undefined && pin.label ? `${pin.n} ${pin.label}` : pin.label;
-          const label = pin.marker === "start_end" ? "S/E" : pin.extra ? `${named || "here"} +${pin.extra}` : named;
+          const label =
+            pin.marker === "start_end"
+              ? "S/E"
+              : pin.extra
+                ? `${named || "here"} +${pin.extra}`
+                : named;
           const meta = x <= W * 0.7 && !pin.extra ? pin.meta : undefined;
           // A label on a pin in the right-hand third would run off the edge, so
           // the row reverses and the label sits to the left of its own dot.
@@ -907,7 +1049,9 @@ export function MapView(p: MapViewProps) {
                   width: DOT,
                   height: DOT,
                   borderRadius: pin.marker === "end" || pin.marker === "start_end" ? 1 : "50%",
-                  ...(pin.marker === "start" ? { clipPath: "polygon(50% 0, 100% 100%, 0 100%)" } : {}),
+                  ...(pin.marker === "start"
+                    ? { clipPath: "polygon(50% 0, 100% 100%, 0 100%)" }
+                    : {}),
                   flex: "none",
                   background: c,
                   boxShadow: `0 0 0 3px ${token("map-halo")}, 0 0 0 5px ${RINGS[pin.tone] || RINGS.amber}`,
@@ -918,10 +1062,16 @@ export function MapView(p: MapViewProps) {
                   data-map-label={i}
                   style={{
                     position: "absolute",
-                    ...(callouts.key === placementKey && callouts.boxes[i] ? {
-                      left: callouts.boxes[i]!.x - pin.x + DOT / 2,
-                      top: callouts.boxes[i]!.y - pin.y + DOT / 2,
-                    } : { ...(flip ? { right: 17 } : { left: 17 }), top: "50%", transform: "translateY(-50%)" }),
+                    ...(callouts.key === placementKey && callouts.boxes[i]
+                      ? {
+                          left: callouts.boxes[i]!.x - pin.x + DOT / 2,
+                          top: callouts.boxes[i]!.y - pin.y + DOT / 2,
+                        }
+                      : {
+                          ...(flip ? { right: 17 } : { left: 17 }),
+                          top: "50%",
+                          transform: "translateY(-50%)",
+                        }),
                     width: "max-content",
                     maxWidth: Math.max(1, W - 12),
                     boxSizing: "border-box",
@@ -1035,7 +1185,9 @@ export function MapView(p: MapViewProps) {
           {title ? <Icon icon={p.icon || "graph"} size={14} color={accent.teal.ink} /> : null}
           <span style={{ flex: 1, minWidth: 0 }}>
             {title ? (
-              <b style={{ display: "block", font: `600 12.5px/1.35 ${font.body}`, color: color.ink }}>
+              <b
+                style={{ display: "block", font: `600 12.5px/1.35 ${font.body}`, color: color.ink }}
+              >
                 {title}
               </b>
             ) : null}

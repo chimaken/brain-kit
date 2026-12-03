@@ -13,22 +13,54 @@ interface TranscriptReadingScopeProps {
 const ReadingOwner = createContext<Omit<TranscriptReadingScopeProps, "children"> | null>(null);
 
 /** Concrete transcript lifetime coordination; canonical entries stay in the host timeline. */
-export function TranscriptReadingScope({ onRead, returnFocus, children }: TranscriptReadingScopeProps) {
+export function TranscriptReadingScope({
+  onRead,
+  returnFocus,
+  children,
+}: TranscriptReadingScopeProps) {
   const owner = useMemo(() => ({ onRead, returnFocus }), [onRead, returnFocus]);
   return <ReadingOwner.Provider value={owner}>{children}</ReadingOwner.Provider>;
 }
 
 /** Closed first-party display vocabulary. This is evidence, never an action or authority. */
 const vocabulary = {
-  recognized: { icon: "unverified", role: "Recognized speech", copy: "Recognized speech. Words may be uncertain; speaker unverified." },
-  generated: { icon: "suggestion", role: "Voice reply", copy: "Generated voice reply. This is service-generated text, not a host task result." },
-  "task-request": { icon: "steps", role: "Host task request", copy: "Host task request from conversation context. This is not a verified user quote." },
-  "task-result": { icon: "ledger", role: "Task result", copy: "Host task result. Linked by the host request identity." },
+  recognized: {
+    icon: "unverified",
+    role: "Recognized speech",
+    copy: "Recognized speech. Words may be uncertain; speaker unverified.",
+  },
+  generated: {
+    icon: "suggestion",
+    role: "Voice reply",
+    copy: "Generated voice reply. This is service-generated text, not a host task result.",
+  },
+  "task-request": {
+    icon: "steps",
+    role: "Host task request",
+    copy: "Host task request from conversation context. This is not a verified user quote.",
+  },
+  "task-result": {
+    icon: "ledger",
+    role: "Task result",
+    copy: "Host task result. Linked by the host request identity.",
+  },
   played: { icon: "run", copy: "Received audio chunks played locally; spoken portion unknown." },
-  unknown: { icon: "unproven", copy: "Playback unknown. Generated words are not proof they were spoken." },
-  "not-spoken": { icon: "unreachable", copy: "Remaining reply not spoken locally. Earlier spoken portion unknown." },
-  unsaved: { icon: "unreachable", copy: "Unsaved text evidence. These words are not saved and are unavailable after reload." },
-  restored: { icon: "history", copy: "Restored text evidence. This does not prove playback or that the current voice engine received it." },
+  unknown: {
+    icon: "unproven",
+    copy: "Playback unknown. Generated words are not proof they were spoken.",
+  },
+  "not-spoken": {
+    icon: "unreachable",
+    copy: "Remaining reply not spoken locally. Earlier spoken portion unknown.",
+  },
+  unsaved: {
+    icon: "unreachable",
+    copy: "Unsaved text evidence. These words are not saved and are unavailable after reload.",
+  },
+  restored: {
+    icon: "history",
+    copy: "Restored text evidence. This does not prove playback or that the current voice engine received it.",
+  },
 } as const satisfies Record<string, { icon: IconName; copy: string; role?: string }>;
 
 export interface TranscriptQualifiersProps {
@@ -61,65 +93,196 @@ const finishCopy = {
 } as const;
 
 /** Shared detail shell keeps D54 focus, dismissal and motion in the existing overlay. */
-function Details({ open, onClose, title, children, returnFocus, dialogId }: { dialogId?: string; open: boolean; onClose: () => void; title: string; children: ReactNode; returnFocus: () => HTMLElement | null }) {
+function Details({
+  open,
+  onClose,
+  title,
+  children,
+  returnFocus,
+  dialogId,
+}: {
+  dialogId?: string;
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  children: ReactNode;
+  returnFocus: () => HTMLElement | null;
+}) {
   const heading = useRef<HTMLHeadingElement>(null);
   const id = useId();
-  return <Overlay data-transcript-details="" id={dialogId} open={open} onClose={onClose} variant="dialog" labelledBy={id} initialFocus={heading} returnFocus={returnFocus} closeLabel={`Close ${title.toLowerCase()}`}>
-    <div className="bk-transcript-details">
-      <h2 id={id} ref={heading} tabIndex={-1}>{title}</h2>
-      {children}
-    </div>
-  </Overlay>;
+  return (
+    <Overlay
+      data-transcript-details=""
+      id={dialogId}
+      open={open}
+      onClose={onClose}
+      variant="dialog"
+      labelledBy={id}
+      initialFocus={heading}
+      returnFocus={returnFocus}
+      closeLabel={`Close ${title.toLowerCase()}`}
+    >
+      <div className="bk-transcript-details">
+        <h2 id={id} ref={heading} tabIndex={-1}>
+          {title}
+        </h2>
+        {children}
+      </div>
+    </Overlay>
+  );
 }
 
 /** One native focus stop per logical blurb, with equivalent hover, focus and tap access. */
 export function TranscriptQualifiers(p: TranscriptQualifiersProps) {
   const owner = useContext(ReadingOwner);
   const id = useId();
-  const { trigger, tooltip, shown, open, position, clearSkipFocus, triggerProps, tooltipProps, openDetails, closeDetails } = useHintTrigger();
+  const {
+    trigger,
+    tooltip,
+    shown,
+    open,
+    position,
+    clearSkipFocus,
+    triggerProps,
+    tooltipProps,
+    openDetails,
+    closeDetails,
+  } = useHintTrigger();
   const anchor = useRef<HTMLElement | null>(null);
   const source = p.source || "source unknown";
-  const keys = [p.kind, ...(p.kind === "generated" ? [p.playback ?? "unknown"] : []), ...(p.restored ? ["restored" as const] : []), ...(p.unsaved ? ["unsaved" as const] : [])] as Array<keyof typeof vocabulary>;
-  const sentences = keys.map(key => vocabulary[key].copy);
-  const name = [vocabulary[p.kind].role, source, ...(p.kind === "recognized" ? ["unverified"] : []), ...(p.kind === "generated" ? [`playback ${p.playback ?? "unknown"}`] : []), ...(p.restored ? ["restored"] : []), ...(p.unsaved ? ["unsaved"] : [])].join("; ") + ". Transcript details.";
-  const returnFocus = () => trigger.current?.isConnected ? trigger.current : anchor.current?.isConnected ? anchor.current : owner?.returnFocus() ?? null;
+  const keys = [
+    p.kind,
+    ...(p.kind === "generated" ? [p.playback ?? "unknown"] : []),
+    ...(p.restored ? ["restored" as const] : []),
+    ...(p.unsaved ? ["unsaved" as const] : []),
+  ] as Array<keyof typeof vocabulary>;
+  const sentences = keys.map((key) => vocabulary[key].copy);
+  const name =
+    [
+      vocabulary[p.kind].role,
+      source,
+      ...(p.kind === "recognized" ? ["unverified"] : []),
+      ...(p.kind === "generated" ? [`playback ${p.playback ?? "unknown"}`] : []),
+      ...(p.restored ? ["restored"] : []),
+      ...(p.unsaved ? ["unsaved"] : []),
+    ].join("; ") + ". Transcript details.";
+  const returnFocus = () =>
+    trigger.current?.isConnected
+      ? trigger.current
+      : anchor.current?.isConnected
+        ? anchor.current
+        : (owner?.returnFocus() ?? null);
   const portal = trigger.current?.ownerDocument.body;
-  const opened = () => { anchor.current = trigger.current?.closest<HTMLElement>("[data-arrival-key],[data-transcript-anchor]") ?? null; if (trigger.current) owner?.onRead(trigger.current); openDetails(); };
-  const control = p.trigger === "reveal"
-    ? <button
-      // raw-button: kit — The reveal stop is clipped at rest, not hidden, so browse mode still finds it.
-      type="button" ref={trigger} className="bk-transcript-reveal" data-transcript-qualifiers={p.kind} data-transcript-trigger="reveal"
-      aria-label={name} aria-haspopup="dialog" aria-expanded={open} aria-controls={`${id}-details`}
-      onFocus={() => { if (trigger.current) owner?.onRead(trigger.current); clearSkipFocus(); }}
-      onClick={opened}>
-      <span className="bk-transcript-pill" aria-hidden="true">Details</span>
-    </button>
-    : <button
-      // raw-button: kit — Multi-glyph evidence needs focus/hover descriptions without a native title tooltip.
-      type="button" ref={trigger} className="bk-control bk-transcript-qualifiers" data-transcript-qualifiers={p.kind}
-      aria-label={name} aria-haspopup="dialog" aria-expanded={open} aria-controls={`${id}-details`} aria-describedby={shown ? `${id}-tooltip` : undefined}
-      {...triggerProps}
-      onFocus={() => { if (trigger.current) owner?.onRead(trigger.current); triggerProps.onFocus(); }}
-      onClick={opened}>
-      <span className="bk-transcript-glyphs" aria-hidden="true">{keys.map(key => <Icon key={key} icon={vocabulary[key].icon} size={14} />)}</span>
-    </button>;
-  return <>
-    {control}
-    {portal && shown && createPortal(<div id={`${id}-tooltip`} ref={tooltip} role="tooltip" className="bk-transcript-tooltip" style={{ ...position, colorScheme: getComputedStyle(trigger.current!).colorScheme }}
-      {...tooltipProps}>
-      {sentences.join(" ")} Source: {p.source || "unknown"}. Open transcript details for evidence.
-    </div>, portal)}
-    {portal && open && createPortal(<div style={{ colorScheme: getComputedStyle(trigger.current!).colorScheme }}><Details dialogId={`${id}-details`} title="Transcript details" open={open} onClose={closeDetails} returnFocus={returnFocus}>
-      <div>
-        <p>{vocabulary[p.kind].role}</p>
-        <p>{p.kind.startsWith("task-") ? "Execution" : "Source"}: {p.source || "unknown"}</p>
-        {sentences.map((copy, i) => <p key={keys[i]}>{copy}</p>)}
-        {p.finish && <p>{finishCopy[p.finish]}</p>}
-        {p.orderUnknown && <p>Original discussion position unknown; shown in the restored-evidence section.</p>}
-        <details><summary>{p.evidenceLabel}</summary>{p.children}</details>
-      </div>
-    </Details></div>, portal)}
-  </>;
+  const opened = () => {
+    anchor.current =
+      trigger.current?.closest<HTMLElement>("[data-arrival-key],[data-transcript-anchor]") ?? null;
+    if (trigger.current) owner?.onRead(trigger.current);
+    openDetails();
+  };
+  const control =
+    p.trigger === "reveal" ? (
+      <button
+        // raw-button: kit — The reveal stop is clipped at rest, not hidden, so browse mode still finds it.
+        type="button"
+        ref={trigger}
+        className="bk-transcript-reveal"
+        data-transcript-qualifiers={p.kind}
+        data-transcript-trigger="reveal"
+        aria-label={name}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={`${id}-details`}
+        onFocus={() => {
+          if (trigger.current) owner?.onRead(trigger.current);
+          clearSkipFocus();
+        }}
+        onClick={opened}
+      >
+        <span className="bk-transcript-pill" aria-hidden="true">
+          Details
+        </span>
+      </button>
+    ) : (
+      <button
+        // raw-button: kit — Multi-glyph evidence needs focus/hover descriptions without a native title tooltip.
+        type="button"
+        ref={trigger}
+        className="bk-control bk-transcript-qualifiers"
+        data-transcript-qualifiers={p.kind}
+        aria-label={name}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={`${id}-details`}
+        aria-describedby={shown ? `${id}-tooltip` : undefined}
+        {...triggerProps}
+        onFocus={() => {
+          if (trigger.current) owner?.onRead(trigger.current);
+          triggerProps.onFocus();
+        }}
+        onClick={opened}
+      >
+        <span className="bk-transcript-glyphs" aria-hidden="true">
+          {keys.map((key) => (
+            <Icon key={key} icon={vocabulary[key].icon} size={14} />
+          ))}
+        </span>
+      </button>
+    );
+  return (
+    <>
+      {control}
+      {portal &&
+        shown &&
+        createPortal(
+          <div
+            id={`${id}-tooltip`}
+            ref={tooltip}
+            role="tooltip"
+            className="bk-transcript-tooltip"
+            style={{ ...position, colorScheme: getComputedStyle(trigger.current!).colorScheme }}
+            {...tooltipProps}
+          >
+            {sentences.join(" ")} Source: {p.source || "unknown"}. Open transcript details for
+            evidence.
+          </div>,
+          portal,
+        )}
+      {portal &&
+        open &&
+        createPortal(
+          <div style={{ colorScheme: getComputedStyle(trigger.current!).colorScheme }}>
+            <Details
+              dialogId={`${id}-details`}
+              title="Transcript details"
+              open={open}
+              onClose={closeDetails}
+              returnFocus={returnFocus}
+            >
+              <div>
+                <p>{vocabulary[p.kind].role}</p>
+                <p>
+                  {p.kind.startsWith("task-") ? "Execution" : "Source"}: {p.source || "unknown"}
+                </p>
+                {sentences.map((copy, i) => (
+                  <p key={keys[i]}>{copy}</p>
+                ))}
+                {p.finish && <p>{finishCopy[p.finish]}</p>}
+                {p.orderUnknown && (
+                  <p>
+                    Original discussion position unknown; shown in the restored-evidence section.
+                  </p>
+                )}
+                <details>
+                  <summary>{p.evidenceLabel}</summary>
+                  {p.children}
+                </details>
+              </div>
+            </Details>
+          </div>,
+          portal,
+        )}
+    </>
+  );
 }
 
 /** One discoverable legend per existing voice-entry introduction. */
@@ -127,12 +290,58 @@ export function TranscriptSymbols() {
   const owner = useContext(ReadingOwner);
   const [open, setOpen] = useState(false);
   const holder = useRef<HTMLSpanElement>(null);
-  const focus = () => holder.current?.querySelector<HTMLButtonElement>("button") ?? owner?.returnFocus() ?? null;
-  return <span ref={holder} onFocus={() => { const opener = focus(); if (opener) owner?.onRead(opener); }}>
-    <TextButton label="Transcript symbols" tone="meta" onClick={() => { const opener = focus(); if (opener) owner?.onRead(opener); setOpen(true); }} />
-    {open && <Details title="Transcript symbols" open={open} onClose={() => setOpen(false)} returnFocus={focus}>
-      <dl>{Object.entries(vocabulary).map(([key, value]) => <div key={key}><dt><span aria-hidden="true"><Icon icon={value.icon} size={16} /></span> {"role" in value ? value.role : key === "restored" ? "Restored evidence" : key === "unsaved" ? "Unsaved evidence" : `Playback ${key}`}</dt><dd>{value.copy}</dd></div>)}</dl>
-      <p>Source names identify the original service, not the speaker. Matching text or received order does not establish a question/reply pair. Permission and recovery controls remain separate.</p>
-    </Details>}
-  </span>;
+  const focus = () =>
+    holder.current?.querySelector<HTMLButtonElement>("button") ?? owner?.returnFocus() ?? null;
+  return (
+    <span
+      ref={holder}
+      onFocus={() => {
+        const opener = focus();
+        if (opener) owner?.onRead(opener);
+      }}
+    >
+      <TextButton
+        label="Transcript symbols"
+        tone="meta"
+        onClick={() => {
+          const opener = focus();
+          if (opener) owner?.onRead(opener);
+          setOpen(true);
+        }}
+      />
+      {open && (
+        <Details
+          title="Transcript symbols"
+          open={open}
+          onClose={() => setOpen(false)}
+          returnFocus={focus}
+        >
+          <dl>
+            {Object.entries(vocabulary).map(([key, value]) => (
+              <div key={key}>
+                <dt>
+                  <span aria-hidden="true">
+                    <Icon icon={value.icon} size={16} />
+                  </span>{" "}
+                  {"role" in value
+                    ? value.role
+                    : key === "restored"
+                      ? "Restored evidence"
+                      : key === "unsaved"
+                        ? "Unsaved evidence"
+                        : `Playback ${key}`}
+                </dt>
+                <dd>{value.copy}</dd>
+              </div>
+            ))}
+          </dl>
+          <p>
+            Source names identify the original service, not the speaker. Matching text or received
+            order does not establish a question/reply pair. Permission and recovery controls remain
+            separate.
+          </p>
+        </Details>
+      )}
+    </span>
+  );
 }

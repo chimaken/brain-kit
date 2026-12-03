@@ -22,7 +22,7 @@ commit; the implementation and scoring changes are this PR's diff.
 | Arm | What runs |
 | --- | --- |
 | Current | Sonnet 5.5 (`claude-sonnet-5-5`) reads the installed unchanged skill and executes its enrichment instructions (`## Stage 3`, `packages/core/skills/brain-import/SKILL.md:80-85`). The harness supplies approved scope, taxonomy definitions, owner constraints, review/retention rules and the output report shape. Every retained run's verbose CLI trace verifies the skill-file Read. |
-| Candidate | The shipped core Jev client (`createJevClient`, `packages/core/src/lib/jev.ts:248-338`), pinned to `jev-1.13.0`: one type Choice and one Noul per controlled tag. Code protects owner fields and bodies, abstains below the type floor, and calls Sonnet 5.5 with Read only for an empty mutable summary on an accepted source. |
+| Candidate | The shipped core Jev client (`createJevClient`, `packages/core/src/lib/jev.ts:255-351`), pinned to `jev-1.13.0`: one type Choice and one Noul per controlled tag. Code protects owner fields and bodies, abstains below the type floor, and calls Sonnet 5.5 with Read only for an empty mutable summary on an accepted source. |
 
 The issue names no deterministic baseline. Both arms receive identical case
 files, taxonomy definitions, approved paths and mutable fields. Existing

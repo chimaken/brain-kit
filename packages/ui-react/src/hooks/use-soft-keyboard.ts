@@ -28,14 +28,19 @@ const POLL_MS = 250;
 
 function read(): SoftKeyboard {
   const field = document.activeElement;
-  if (!(field instanceof HTMLTextAreaElement) || !field.matches(COMPOSER)) return { open: false, composerLines: 1 };
+  if (!(field instanceof HTMLTextAreaElement) || !field.matches(COMPOSER))
+    return { open: false, composerLines: 1 };
   const style = getComputedStyle(field);
   const line = parseFloat(style.lineHeight) || 20;
   const padding = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
   const composerLines = Math.max(1, Math.round((field.scrollHeight - padding) / line));
   const coarse = typeof matchMedia === "function" && matchMedia("(any-pointer: coarse)").matches;
   const viewport = window.visualViewport;
-  const open = coarse && viewport !== null && viewport !== undefined && window.innerHeight - viewport.height >= KEYBOARD_MIN_PX;
+  const open =
+    coarse &&
+    viewport !== null &&
+    viewport !== undefined &&
+    window.innerHeight - viewport.height >= KEYBOARD_MIN_PX;
   return { open, composerLines };
 }
 
@@ -50,7 +55,9 @@ export function useSoftKeyboard(): SoftKeyboard {
     const sync = () => {
       if (disposed) return;
       const next = read();
-      setState((current) => (current.open === next.open && current.composerLines === next.composerLines ? current : next));
+      setState((current) =>
+        current.open === next.open && current.composerLines === next.composerLines ? current : next,
+      );
       if (next.open && poll === undefined) poll = setInterval(sync, POLL_MS);
       if (!next.open && poll !== undefined) {
         clearInterval(poll);

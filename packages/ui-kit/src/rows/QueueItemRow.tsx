@@ -84,8 +84,20 @@ const STATES: Record<QueueState, StateSkin> = {
   },
   ready: { dot: "teal", pulse: false, fg: color.ink, border: color.line, bg: color.surface },
   scheduled: { dot: "neutral", pulse: false, fg: color.ink, border: color.line, bg: color.surface },
-  failed: { dot: "red", pulse: false, fg: accent.red.ink, border: token("queue-border-failed"), bg: color.surface },
-  superseded: { dot: "neutral", pulse: false, fg: color.inkDim, border: color.line, bg: color.surface },
+  failed: {
+    dot: "red",
+    pulse: false,
+    fg: accent.red.ink,
+    border: token("queue-border-failed"),
+    bg: color.surface,
+  },
+  superseded: {
+    dot: "neutral",
+    pulse: false,
+    fg: color.inkDim,
+    border: color.line,
+    bg: color.surface,
+  },
 };
 
 export function QueueItemRow(p: QueueItemRowProps) {
@@ -118,7 +130,10 @@ export function QueueItemRow(p: QueueItemRowProps) {
     return (
       <Placeholder
         variant={view}
-        message={p.stateMessage ?? (view === "empty" ? "Queue drained" : view === "error" ? "Queue unreachable" : undefined)}
+        message={
+          p.stateMessage ??
+          (view === "empty" ? "Queue drained" : view === "error" ? "Queue unreachable" : undefined)
+        }
         detail={
           p.stateDetail ??
           (view === "empty"
@@ -151,8 +166,18 @@ export function QueueItemRow(p: QueueItemRowProps) {
     // A custom property is not in React's CSSProperties, so the entry is cast.
     ...({ "--hv-bg": act ? color.raised : s.bg } as CSSProperties),
   };
-  const topRow: CSSProperties = { display: "flex", alignItems: "center", gap: 8, font: `500 11px/1 ${font.mono}` };
-  const stateStyle: CSSProperties = { position: "relative", fontWeight: 600, color: s.fg, flex: "none" };
+  const topRow: CSSProperties = {
+    display: "flex",
+    alignItems: "center",
+    gap: 8,
+    font: `500 11px/1 ${font.mono}`,
+  };
+  const stateStyle: CSSProperties = {
+    position: "relative",
+    fontWeight: 600,
+    color: s.fg,
+    flex: "none",
+  };
   const subjectStyle: CSSProperties = {
     position: "relative",
     color: color.inkMute,
@@ -171,7 +196,12 @@ export function QueueItemRow(p: QueueItemRowProps) {
     length,
     seed: `${id}:${slot}`,
   });
-  const noteStyle: CSSProperties = { position: "relative", marginTop: 6, font: `400 11px/1.5 ${font.body}`, color: color.inkMute };
+  const noteStyle: CSSProperties = {
+    position: "relative",
+    marginTop: 6,
+    font: `400 11px/1.5 ${font.body}`,
+    color: color.inkMute,
+  };
   const linkRow: CSSProperties = {
     display: "flex",
     alignItems: "center",
@@ -207,7 +237,11 @@ export function QueueItemRow(p: QueueItemRowProps) {
           </Ghosted>
         </b>
         <span style={subjectStyle}>
-          <Ghosted loading={loading} arriving={arriving} ghost={ghost("subject", lengths.subject, 0)}>
+          <Ghosted
+            loading={loading}
+            arriving={arriving}
+            ghost={ghost("subject", lengths.subject, 0)}
+          >
             {p.subject ?? "triage · share-9f2"}
           </Ghosted>
         </span>
@@ -234,7 +268,11 @@ export function QueueItemRow(p: QueueItemRowProps) {
         <div style={linkRow}>
           <Icon icon="link" size={12} />
           <span style={{ position: "relative" }}>
-            <Ghosted loading={loading} arriving={arriving} ghost={{ ...ghost("link", lengths.link, 2), size: 10.5 }}>
+            <Ghosted
+              loading={loading}
+              arriving={arriving}
+              ghost={{ ...ghost("link", lengths.link, 2), size: 10.5 }}
+            >
               {p.link}
             </Ghosted>
           </span>

@@ -19,7 +19,11 @@ export interface HeldLock {
 
 function isBusy(error: unknown): boolean {
   const code = (error as { code?: unknown }).code;
-  return code === "SQLITE_BUSY" || code === "SQLITE_LOCKED" || /database is locked|busy/i.test(String((error as Error).message));
+  return (
+    code === "SQLITE_BUSY" ||
+    code === "SQLITE_LOCKED" ||
+    /database is locked|busy/i.test(String((error as Error).message))
+  );
 }
 
 /** Try once. `undefined` when another holder has it. */
@@ -27,7 +31,11 @@ export function tryLock(path: string): HeldLock | undefined {
   const created = !existsSync(path);
   const db = new Database(path, { create: true });
   if (created) {
-    try { chmodSync(path, 0o600); } catch { /* best effort */ }
+    try {
+      chmodSync(path, 0o600);
+    } catch {
+      /* best effort */
+    }
   }
   try {
     db.exec("PRAGMA busy_timeout = 0");
@@ -42,7 +50,11 @@ export function tryLock(path: string): HeldLock | undefined {
     release() {
       if (!held) return;
       held = false;
-      try { db.exec("ROLLBACK"); } finally { db.close(); }
+      try {
+        db.exec("ROLLBACK");
+      } finally {
+        db.close();
+      }
     },
   };
 }
@@ -53,6 +65,8 @@ export async function acquireLock(path: string, waitMs: number): Promise<HeldLoc
   for (let delay = 5; ; delay = Math.min(delay * 2, 100)) {
     const lock = tryLock(path);
     if (lock || performance.now() >= until) return lock;
-    await new Promise((resolve) => setTimeout(resolve, Math.min(delay, Math.max(1, until - performance.now()))));
+    await new Promise((resolve) =>
+      setTimeout(resolve, Math.min(delay, Math.max(1, until - performance.now()))),
+    );
   }
 }

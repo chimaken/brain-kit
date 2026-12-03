@@ -27,10 +27,10 @@ alone leaves module conventions in the instruction files. Removing a shared
 section can also delete another module's conventions or personal prose.
 
 The existing module mechanism builds contributions from validated config
-(`ModuleContribution`, `packages/core/src/lib/module-types.ts:147-175`). The
+(`ModuleContribution`, `packages/core/src/lib/module-types.ts:149-177`). The
 generated-region helper replaces a whole named block and preserves bytes
 outside it (`replaceGeneratedRegion`,
-`packages/core/src/lib/generated-regions.ts:100-121`). Neither a shared block
+`packages/core/src/lib/generated-regions.ts:103-129`). Neither a shared block
 nor its heading establishes which module owns each paragraph. The CLI needs
 an authoritative source and explicit ownership to remove, regenerate and
 measure module instructions deterministically.

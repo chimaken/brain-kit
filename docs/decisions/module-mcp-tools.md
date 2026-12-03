@@ -49,7 +49,7 @@ places.
 Before this ruling a module could contribute taxonomy, skills, one CLI word,
 hygiene checks, index rules, excludes and cron, but no tools
 (`export interface ModuleContribution`,
-`packages/core/src/lib/module-types.ts:147-175`).
+`packages/core/src/lib/module-types.ts:149-177`).
 
 ## Alternatives rejected
 
@@ -168,7 +168,7 @@ export function defineModuleTool<C, I, O>(tool: ModuleTool<C, I, O>): ModuleTool
   produces `mcp__brain__jobs_review`, so 64 leaves headroom under 128.
 - **Collisions are impossible by construction and still checked.** Module
   names are unique at load (`if (seenNames.has(manifest.name))`,
-  `packages/core/src/lib/module-loader.ts:127-130`), local names are keys of
+  `packages/core/src/lib/module-loader.ts:159-162`), local names are keys of
   one record, and `brain` is reserved. Registration nevertheless checks
   every composed name against the names already registered, core's first,
   then modules in config order. On a duplicate it fails with
@@ -181,7 +181,7 @@ export function defineModuleTool<C, I, O>(tool: ModuleTool<C, I, O>): ModuleTool
 
 | When | What | On failure |
 | --- | --- | --- |
-| Load (every command) | The `tools` record: local-name regex, and the module-name rules of §2 when `tools` is non-empty; values are functions | A load error, the same as any invalid contribution (`const contributionSchema`, `packages/core/src/lib/module-loader.ts:27-84`). The CLI reports an invalid config. `brain mcp` starts in its existing degraded mode with no modules loaded (`const configWarning = configError`, `packages/core/src/mcp-server.ts:556-558`). |
+| Load (every command) | The `tools` record: local-name regex, and the module-name rules of §2 when `tools` is non-empty; values are functions | A load error, the same as any invalid contribution (`const contributionSchema`, `packages/core/src/lib/module-loader.ts:36-115`). The CLI reports an invalid config. `brain mcp` starts in its existing degraded mode with no modules loaded (`const configWarning = configError`, `packages/core/src/mcp-server.ts:556-558`). |
 | `brain mcp` start | Each import resolves. The definition parses: description, zod 4 object schemas, the annotation rules of §1. Canonical names do not collide. | **That module's tools, all of them, are not registered.** Nothing else changes. Core tools and other modules' tools are served. The failure goes to stderr and into the `warnings` of the core tools that return them, the channel the config warning already uses (`toolWarnings: (...warnings)`, `packages/core/src/mcp-server.ts:589-593`). A module never contributes half its tools. |
 | `brain module lint <name>` | Everything `brain mcp` checks, plus §9 | A lint error, so the module's author sees it before a user does |
 
@@ -222,7 +222,7 @@ catch them.
   error and never a malformed success.
 - A thrown error becomes `{ isError: true, content: [{ type: "text", text:
   "Error: <message>" }] }`, the shape core's `errorResult` returns
-  (`const errorResult`, `packages/core/src/mcp-server.ts:152-155`).
+  (`const errorResult`, `packages/core/src/mcp-server.ts:173-176`).
 - A tool caps its own result size and states the cap in its description, as
   `brain_search` does with `limit`. Core adds no generic cap. The right
   bound depends on the operation, and a silent truncation would be worse
@@ -339,7 +339,7 @@ first-party tool gets a row.
 
 **The workflow it enables.** A brain owner has enabled `module-jobs` and uses
 the hosted PWA by voice. The daily cron has already scraped and scored
-(`cron: [{ name: "scrape"`, `packages/module-jobs/src/module.ts:77`). They
+(`cron: [{ name: "scrape"`, `packages/module-jobs/src/module.ts:79`). They
 ask "anything new in my job queue above 70?". The voice turn calls
 `mcp__brain__jobs_review` with `{ min_score: 70 }` and reads back titles,
 companies and scores. The same call works from a desktop MCP client with no
@@ -351,7 +351,7 @@ calls the shared `reviewJobs` operation, and prints `{ jobs }`
 is `getReviewQueue` (`export function getReviewQueue`,
 `packages/module-jobs/src/review.ts:12-49`). The exported operation
 (`export function reviewJobs`,
-`packages/module-jobs/src/review-operation.ts:19-40`) is called by both
+`packages/module-jobs/src/review-operation.ts:19-42`) is called by both
 surfaces. It takes typed options (`status`, `minScore`, `limit`, `source`), validates them, opens the
 database, runs the query and closes the database. The CLI keeps its flags
 and its `--json` envelope exactly. Two defects in the shared path get fixed
@@ -372,7 +372,7 @@ once, for both surfaces:
 | | |
 | --- | --- |
 | Annotations | `readOnlyHint: true`, `openWorldHint: false` |
-| Inputs | `status?`: one of `REVIEW_STATUSES` or `"all"`, default `"queued"` (`export const REVIEW_STATUSES`, `packages/module-jobs/src/types.ts:29-37`). `min_score?`: a number. `limit?`: an integer from 1, default 20, capped at 50. `source?`: one of `ALL_SOURCES`. |
+| Inputs | `status?`: one of `REVIEW_STATUSES` or `"all"`, default `"queued"` (`export const REVIEW_STATUSES`, `packages/module-jobs/src/types.ts:34-42`). `min_score?`: a number. `limit?`: an integer from 1, default 20, capped at 50. `source?`: one of `ALL_SOURCES`. |
 | Result | `{ jobs: JobSummary[] }`, the same rows in the same order as `brain jobs review --json` for the same filters, each projected to the fields a spoken or chat answer uses: `id`, `title`, `company`, `location`, `remote_type`, `salary_raw`, `salary_min`, `salary_max`, `salary_currency`, `source`, `published_at`, `review_status`, `relevance_score`, `tags` (parsed to `string[]`), `url`. |
 
 The projection is the one exception to "same envelope". A row carries the

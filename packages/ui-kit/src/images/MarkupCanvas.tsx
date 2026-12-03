@@ -130,7 +130,8 @@ const WIDE_STAGE = 600;
 
 let measureCanvas: HTMLCanvasElement | null = null;
 function canvasMeasure(text: string, font: string): number {
-  if (typeof document === "undefined") return text.length * 0.6 * parseFloat(font.split(" ")[1] ?? "16");
+  if (typeof document === "undefined")
+    return text.length * 0.6 * parseFloat(font.split(" ")[1] ?? "16");
   measureCanvas ??= document.createElement("canvas");
   const ctx = measureCanvas.getContext("2d");
   if (!ctx) return text.length * 0.6 * parseFloat(font.split(" ")[1] ?? "16");
@@ -200,7 +201,10 @@ export function MarkupCanvas(p: MarkupCanvasProps) {
   // The draft is read when a gesture ends; a ref keeps that read free of
   // state-updater side effects, which StrictMode would run twice.
   const draftRef = useRef<Draft | null>(null);
-  const setDraft = (next: Draft | null) => { draftRef.current = next; setDraftState(next); };
+  const setDraft = (next: Draft | null) => {
+    draftRef.current = next;
+    setDraftState(next);
+  };
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [panning, setPanning] = useState(false);
   const pointers = useRef(new Map<number, { x: number; y: number; type: string }>());
@@ -211,28 +215,43 @@ export function MarkupCanvas(p: MarkupCanvasProps) {
   const newId = p.newId ?? defaultId;
 
   // The scale that fits the whole image in the stage: zoom 1.
-  const fit = size && stageSize.width > 0 && stageSize.height > 0
-    ? Math.min(stageSize.width / size.width, stageSize.height / size.height)
-    : 0;
+  const fit =
+    size && stageSize.width > 0 && stageSize.height > 0
+      ? Math.min(stageSize.width / size.width, stageSize.height / size.height)
+      : 0;
 
   /** Keep the image on screen: centred when smaller than the stage, edge-bound when larger. */
-  const bound = useCallback((next: ViewState): ViewState => {
-    if (!size || fit === 0) return next;
-    const zoom = clamp(next.zoom, 1, MARKUP_MAX_ZOOM);
-    const scale = fit * zoom;
-    const w = size.width * scale;
-    const h = size.height * scale;
-    const tx = w <= stageSize.width ? (stageSize.width - w) / 2 : clamp(next.tx, stageSize.width - w, 0);
-    const ty = h <= stageSize.height ? (stageSize.height - h) / 2 : clamp(next.ty, stageSize.height - h, 0);
-    return { zoom, tx, ty };
-  }, [fit, size, stageSize.width, stageSize.height]);
+  const bound = useCallback(
+    (next: ViewState): ViewState => {
+      if (!size || fit === 0) return next;
+      const zoom = clamp(next.zoom, 1, MARKUP_MAX_ZOOM);
+      const scale = fit * zoom;
+      const w = size.width * scale;
+      const h = size.height * scale;
+      const tx =
+        w <= stageSize.width ? (stageSize.width - w) / 2 : clamp(next.tx, stageSize.width - w, 0);
+      const ty =
+        h <= stageSize.height
+          ? (stageSize.height - h) / 2
+          : clamp(next.ty, stageSize.height - h, 0);
+      return { zoom, tx, ty };
+    },
+    [fit, size, stageSize.width, stageSize.height],
+  );
 
-  const centred = useCallback((zoom: number, center?: MarkupPoint): ViewState => {
-    if (!size) return { zoom, tx: 0, ty: 0 };
-    const c = center ?? { x: size.width / 2, y: size.height / 2 };
-    const scale = fit * zoom;
-    return bound({ zoom, tx: stageSize.width / 2 - c.x * scale, ty: stageSize.height / 2 - c.y * scale });
-  }, [bound, fit, size, stageSize.width, stageSize.height]);
+  const centred = useCallback(
+    (zoom: number, center?: MarkupPoint): ViewState => {
+      if (!size) return { zoom, tx: 0, ty: 0 };
+      const c = center ?? { x: size.width / 2, y: size.height / 2 };
+      const scale = fit * zoom;
+      return bound({
+        zoom,
+        tx: stageSize.width / 2 - c.x * scale,
+        ty: stageSize.height / 2 - c.y * scale,
+      });
+    },
+    [bound, fit, size, stageSize.width, stageSize.height],
+  );
 
   useLayoutEffect(() => {
     const here = stage.current;
@@ -248,34 +267,45 @@ export function MarkupCanvas(p: MarkupCanvasProps) {
   // The first measurable layout opens at the initial view; later resizes keep the zoom.
   useLayoutEffect(() => {
     if (fit === 0) return;
-    setView(current => current ? bound(current) : centred(p.initialView?.zoom ?? 1, p.initialView?.center));
+    setView((current) =>
+      current ? bound(current) : centred(p.initialView?.zoom ?? 1, p.initialView?.center),
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fit, bound]);
 
   const v = view ?? { zoom: 1, tx: 0, ty: 0 };
   const scale = fit * v.zoom;
 
-  const toImage = useCallback((clientX: number, clientY: number): MarkupPoint => {
-    const rect = stage.current!.getBoundingClientRect();
-    return { x: (clientX - rect.left - v.tx) / scale, y: (clientY - rect.top - v.ty) / scale };
-  }, [scale, v.tx, v.ty]);
+  const toImage = useCallback(
+    (clientX: number, clientY: number): MarkupPoint => {
+      const rect = stage.current!.getBoundingClientRect();
+      return { x: (clientX - rect.left - v.tx) / scale, y: (clientY - rect.top - v.ty) / scale };
+    },
+    [scale, v.tx, v.ty],
+  );
 
-  const zoomAbout = useCallback((zoom: number, screen: MarkupPoint, animate = false) => {
-    setEase(animate);
-    setView(current => {
-      const from = current ?? { zoom: 1, tx: 0, ty: 0 };
-      const next = clamp(zoom, 1, MARKUP_MAX_ZOOM);
-      const oldScale = fit * from.zoom;
-      const newScale = fit * next;
-      const ix = (screen.x - from.tx) / oldScale;
-      const iy = (screen.y - from.ty) / oldScale;
-      return bound({ zoom: next, tx: screen.x - ix * newScale, ty: screen.y - iy * newScale });
-    });
-  }, [bound, fit]);
+  const zoomAbout = useCallback(
+    (zoom: number, screen: MarkupPoint, animate = false) => {
+      setEase(animate);
+      setView((current) => {
+        const from = current ?? { zoom: 1, tx: 0, ty: 0 };
+        const next = clamp(zoom, 1, MARKUP_MAX_ZOOM);
+        const oldScale = fit * from.zoom;
+        const newScale = fit * next;
+        const ix = (screen.x - from.tx) / oldScale;
+        const iy = (screen.y - from.ty) / oldScale;
+        return bound({ zoom: next, tx: screen.x - ix * newScale, ty: screen.y - iy * newScale });
+      });
+    },
+    [bound, fit],
+  );
 
   const stageCentre = () => ({ x: stageSize.width / 2, y: stageSize.height / 2 });
   const zoomStep = (factor: number) => zoomAbout(v.zoom * factor, stageCentre(), true);
-  const fitView = () => { setEase(true); setView(centred(1)); };
+  const fitView = () => {
+    setEase(true);
+    setView(centred(1));
+  };
 
   // Ctrl/⌘ + wheel (and a trackpad pinch, which arrives as one) zooms; a plain
   // wheel pans a zoomed image. Non-passive so the page itself does not scroll.
@@ -286,7 +316,7 @@ export function MarkupCanvas(p: MarkupCanvasProps) {
       event.preventDefault();
       const rect = here.getBoundingClientRect();
       if (event.ctrlKey || event.metaKey) {
-        setView(current => {
+        setView((current) => {
           const from = current ?? { zoom: 1, tx: 0, ty: 0 };
           const next = clamp(from.zoom * Math.exp(-event.deltaY * 0.01), 1, MARKUP_MAX_ZOOM);
           const sx = event.clientX - rect.left;
@@ -296,7 +326,11 @@ export function MarkupCanvas(p: MarkupCanvasProps) {
           return bound({ zoom: next, tx: sx - ix * fit * next, ty: sy - iy * fit * next });
         });
       } else {
-        setView(current => current ? bound({ ...current, tx: current.tx - event.deltaX, ty: current.ty - event.deltaY }) : current);
+        setView((current) =>
+          current
+            ? bound({ ...current, tx: current.tx - event.deltaX, ty: current.ty - event.deltaY })
+            : current,
+        );
       }
       setEase(false);
     };
@@ -309,7 +343,8 @@ export function MarkupCanvas(p: MarkupCanvasProps) {
     const id = newId();
     if (tool === "pen") return { id, kind: "pen", color: c, width: w, points: [point] };
     if (tool === "arrow") return { id, kind: "arrow", color: c, width: w, from: point, to: point };
-    if (tool === "ellipse") return { id, kind: "ellipse", color: c, width: w, x: point.x, y: point.y, w: 0, h: 0 };
+    if (tool === "ellipse")
+      return { id, kind: "ellipse", color: c, width: w, x: point.x, y: point.y, w: 0, h: 0 };
     return null;
   };
 
@@ -340,15 +375,22 @@ export function MarkupCanvas(p: MarkupCanvasProps) {
     const current = draftRef.current;
     setDraft(null);
     if (!commit || !current) return;
-    const big = current.kind === "pen"
-      || (current.kind === "arrow" && distance(current.from, current.to) * scale >= MIN_SHAPE_PX)
-      || (current.kind === "ellipse" && Math.max(current.w, current.h) * scale >= MIN_SHAPE_PX);
+    const big =
+      current.kind === "pen" ||
+      (current.kind === "arrow" && distance(current.from, current.to) * scale >= MIN_SHAPE_PX) ||
+      (current.kind === "ellipse" && Math.max(current.w, current.h) * scale >= MIN_SHAPE_PX);
     if (big) latest.current.onCommit(current);
   };
 
   const startPinch = () => {
     const [[a, pa], [b, pb]] = [...pointers.current.entries()];
-    gesture.current = { kind: "pinch", ids: [a, b], distance: Math.max(distance(pa, pb), 1), mid: midpoint(pa, pb), view: v };
+    gesture.current = {
+      kind: "pinch",
+      ids: [a, b],
+      distance: Math.max(distance(pa, pb), 1),
+      mid: midpoint(pa, pb),
+      view: v,
+    };
     setPanning(true);
   };
 
@@ -356,8 +398,16 @@ export function MarkupCanvas(p: MarkupCanvasProps) {
     if (!size || fit === 0) return;
     if (event.pointerType === "mouse" && event.button !== 0 && event.button !== 1) return;
     stage.current?.focus({ preventScroll: true });
-    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* a synthetic pointer has no capture */ }
-    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY, type: event.pointerType });
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      /* a synthetic pointer has no capture */
+    }
+    pointers.current.set(event.pointerId, {
+      x: event.clientX,
+      y: event.clientY,
+      type: event.pointerType,
+    });
     const g = gesture.current;
     if (pointers.current.size === 2) {
       if (g.kind === "draw") {
@@ -387,19 +437,34 @@ export function MarkupCanvas(p: MarkupCanvasProps) {
     }
     const mark = draftFrom(point);
     if (!mark) return;
-    gesture.current = { kind: "draw", pointer: event.pointerId, started: event.timeStamp, origin: point };
+    gesture.current = {
+      kind: "draw",
+      pointer: event.pointerId,
+      started: event.timeStamp,
+      origin: point,
+    };
     setDraft(mark);
   };
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!pointers.current.has(event.pointerId)) return;
-    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY, type: event.pointerType });
+    pointers.current.set(event.pointerId, {
+      x: event.clientX,
+      y: event.clientY,
+      type: event.pointerType,
+    });
     const g = gesture.current;
     if (g.kind === "draw" && g.pointer === event.pointerId) {
       extendTo(event.clientX, event.clientY, event.shiftKey);
     } else if (g.kind === "pan" && g.pointer === event.pointerId) {
       setEase(false);
-      setView(bound({ ...g.view, tx: g.view.tx + event.clientX - g.client.x, ty: g.view.ty + event.clientY - g.client.y }));
+      setView(
+        bound({
+          ...g.view,
+          tx: g.view.tx + event.clientX - g.client.x,
+          ty: g.view.ty + event.clientY - g.client.y,
+        }),
+      );
     } else if (g.kind === "pinch") {
       const a = pointers.current.get(g.ids[0]);
       const b = pointers.current.get(g.ids[1]);
@@ -412,7 +477,13 @@ export function MarkupCanvas(p: MarkupCanvasProps) {
       const iy = (g.mid.y - rect.top - g.view.ty) / startScale;
       const mid = midpoint(a, b);
       setEase(false);
-      setView(bound({ zoom, tx: mid.x - rect.left - ix * fit * zoom, ty: mid.y - rect.top - iy * fit * zoom }));
+      setView(
+        bound({
+          zoom,
+          tx: mid.x - rect.left - ix * fit * zoom,
+          ty: mid.y - rect.top - iy * fit * zoom,
+        }),
+      );
     }
   };
 
@@ -451,12 +522,30 @@ export function MarkupCanvas(p: MarkupCanvasProps) {
     const panBy = (dx: number, dy: number) => {
       event.preventDefault();
       setEase(true);
-      setView(current => current ? bound({ ...current, tx: current.tx + dx, ty: current.ty + dy }) : current);
+      setView((current) =>
+        current ? bound({ ...current, tx: current.tx + dx, ty: current.ty + dy }) : current,
+      );
     };
-    if (event.key === " ") { event.preventDefault(); setSpaceHeld(true); return; }
-    if (event.key === "+" || event.key === "=") { event.preventDefault(); zoomStep(1.5); return; }
-    if (event.key === "-" || event.key === "_") { event.preventDefault(); zoomStep(1 / 1.5); return; }
-    if (event.key === "0" && !event.ctrlKey && !event.metaKey) { event.preventDefault(); fitView(); return; }
+    if (event.key === " ") {
+      event.preventDefault();
+      setSpaceHeld(true);
+      return;
+    }
+    if (event.key === "+" || event.key === "=") {
+      event.preventDefault();
+      zoomStep(1.5);
+      return;
+    }
+    if (event.key === "-" || event.key === "_") {
+      event.preventDefault();
+      zoomStep(1 / 1.5);
+      return;
+    }
+    if (event.key === "0" && !event.ctrlKey && !event.metaKey) {
+      event.preventDefault();
+      fitView();
+      return;
+    }
     const step = Math.max(40, Math.min(stageSize.width, stageSize.height) * 0.1);
     if (event.key === "ArrowLeft") return panBy(step, 0);
     if (event.key === "ArrowRight") return panBy(-step, 0);
@@ -480,9 +569,15 @@ export function MarkupCanvas(p: MarkupCanvasProps) {
   const summary = markupSummary(p.marks);
   const wide = stageSize.width >= WIDE_STAGE;
   const hidden = p.noteField?.editing;
-  const visibleMarks = useMemo(() => p.marks.filter(m => m.id !== hidden), [p.marks, hidden]);
+  const visibleMarks = useMemo(() => p.marks.filter((m) => m.id !== hidden), [p.marks, hidden]);
 
-  const cursor = panning ? "grabbing" : p.tool === "hand" || spaceHeld ? "grab" : p.tool === "text" ? "text" : "crosshair";
+  const cursor = panning
+    ? "grabbing"
+    : p.tool === "hand" || spaceHeld
+      ? "grab"
+      : p.tool === "text"
+        ? "text"
+        : "crosshair";
 
   // The note field sits under its anchor, kept inside the stage.
   let fieldStyle: CSSProperties | undefined;
@@ -500,9 +595,12 @@ export function MarkupCanvas(p: MarkupCanvasProps) {
   }
 
   return (
-    <div style={{ position: "relative", width: "100%", height: "100%", ...p.style }} data-bk-markup-canvas="">
+    <div
+      style={{ position: "relative", width: "100%", height: "100%", ...p.style }}
+      data-bk-markup-canvas=""
+    >
       <div
-        ref={el => {
+        ref={(el) => {
           stage.current = el;
           if (p.focusTarget) p.focusTarget.current = el;
         }}
@@ -512,14 +610,21 @@ export function MarkupCanvas(p: MarkupCanvasProps) {
         tabIndex={0}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
-        onPointerUp={e => onPointerEnd(e, false)}
-        onPointerCancel={e => onPointerEnd(e, true)}
-        onLostPointerCapture={e => onPointerEnd(e, true)}
+        onPointerUp={(e) => onPointerEnd(e, false)}
+        onPointerCancel={(e) => onPointerEnd(e, true)}
+        onLostPointerCapture={(e) => onPointerEnd(e, true)}
         onKeyDown={onKeyDown}
         onKeyUp={onKeyUp}
         onBlur={() => setSpaceHeld(false)}
         className="bk-markup-stage"
-        style={{ position: "absolute", inset: 0, overflow: "hidden", touchAction: "none", cursor, outlineOffset: -2 }}
+        style={{
+          position: "absolute",
+          inset: 0,
+          overflow: "hidden",
+          touchAction: "none",
+          cursor,
+          outlineOffset: -2,
+        }}
         data-zoom={v.zoom.toFixed(2)}
         data-tool={p.tool}
       >
@@ -542,14 +647,21 @@ export function MarkupCanvas(p: MarkupCanvasProps) {
             src={p.src}
             alt=""
             draggable={false}
-            onLoad={e => {
+            onLoad={(e) => {
               const img = e.currentTarget;
               const measured = { width: img.naturalWidth, height: img.naturalHeight };
               setNatural(measured);
               p.onLoad?.(measured);
             }}
             onError={() => p.onError?.()}
-            style={{ position: "absolute", inset: 0, width: "100%", height: "100%", userSelect: "none", pointerEvents: "none" }}
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: "100%",
+              height: "100%",
+              userSelect: "none",
+              pointerEvents: "none",
+            }}
           />
           {size ? (
             <svg
@@ -560,24 +672,47 @@ export function MarkupCanvas(p: MarkupCanvasProps) {
               aria-hidden="true"
               data-bk-markup-marks=""
             >
-              {visibleMarks.map(mark => <MarkShape key={mark.id} mark={mark} size={size} />)}
+              {visibleMarks.map((mark) => (
+                <MarkShape key={mark.id} mark={mark} size={size} />
+              ))}
               {draft ? <MarkShape mark={draft} size={size} /> : null}
             </svg>
           ) : null}
         </div>
       </div>
       <div id={helpId} hidden>
-        Draw with the pointer or one finger. Two fingers, Pan, or Space and drag move the image. Plus and minus zoom, 0
-        fits, arrow keys pan. With Text note, Enter places a note at the centre.
+        Draw with the pointer or one finger. Two fingers, Pan, or Space and drag move the image.
+        Plus and minus zoom, 0 fits, arrow keys pan. With Text note, Enter places a note at the
+        centre.
       </div>
-      <div aria-live="polite" style={visuallyHidden}>{summary}</div>
-      {p.noteField ? <div style={fieldStyle} data-bk-markup-note-slot="">{p.noteField.node}</div> : null}
+      <div aria-live="polite" style={visuallyHidden}>
+        {summary}
+      </div>
+      {p.noteField ? (
+        <div style={fieldStyle} data-bk-markup-note-slot="">
+          {p.noteField.node}
+        </div>
+      ) : null}
       <div style={zoomBar} data-bk-markup-zoom="">
         {wide ? (
           <>
-            <IconButton name="Zoom out" icon="zoom-out" tone="overlay" disabled={v.zoom <= 1} onClick={() => zoomStep(1 / 1.5)} />
-            <span style={zoomReadout} aria-live="polite" data-bk-markup-zoom-readout="">{Math.round(v.zoom * 100)}%</span>
-            <IconButton name="Zoom in" icon="zoom-in" tone="overlay" disabled={v.zoom >= MARKUP_MAX_ZOOM} onClick={() => zoomStep(1.5)} />
+            <IconButton
+              name="Zoom out"
+              icon="zoom-out"
+              tone="overlay"
+              disabled={v.zoom <= 1}
+              onClick={() => zoomStep(1 / 1.5)}
+            />
+            <span style={zoomReadout} aria-live="polite" data-bk-markup-zoom-readout="">
+              {Math.round(v.zoom * 100)}%
+            </span>
+            <IconButton
+              name="Zoom in"
+              icon="zoom-in"
+              tone="overlay"
+              disabled={v.zoom >= MARKUP_MAX_ZOOM}
+              onClick={() => zoomStep(1.5)}
+            />
           </>
         ) : null}
         <IconButton name="Fit" icon="fit" tone="overlay" onClick={fitView} />

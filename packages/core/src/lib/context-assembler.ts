@@ -8,7 +8,13 @@ import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter"
 import type { BrainContext } from "./context.js";
 import { parseContextScope, type ContextScope, type ContextScopeInput } from "./context-scope.js";
 import type { EmbeddingProvider } from "./seams.js";
-import { CHUNKER_VERSION, estimateTokens, headingText as chunkerHeadingText, leadingBlankLength, lineIndex } from "./chunker.js";
+import {
+  CHUNKER_VERSION,
+  estimateTokens,
+  headingText as chunkerHeadingText,
+  leadingBlankLength,
+  lineIndex,
+} from "./chunker.js";
 import { topLevelBlocks, type TopLevelBlock } from "./document-parts.js";
 import { codeRanges } from "./markdown-code.js";
 import { chunkMatchLine, hybridSearch } from "./search-engine.js";
@@ -111,7 +117,15 @@ export interface ContextCoverage {
 
 /** An empty coverage record, for callers that pass `coverage`. */
 export function emptyContextCoverage(): ContextCoverage {
-  return { exhaustive: false, include: null, exclude: [], excerpts: [], omitted: [], omittedMore: 0, budgetExhausted: false };
+  return {
+    exhaustive: false,
+    include: null,
+    exclude: [],
+    excerpts: [],
+    omitted: [],
+    omittedMore: 0,
+    budgetExhausted: false,
+  };
 }
 
 /** The most omissions {@link coverageNote} names; the rest are counted. */
@@ -124,7 +138,10 @@ const NOTE_OMISSIONS = 20;
  * {@link NOTE_OMISSIONS} partial excerpts and as many omissions are named.
  */
 export function coverageNote(coverage: ContextCoverage): string {
-  const lines = ["### Coverage", "Scoped briefing: ranked excerpts within a budget, not an inventory of the scope."];
+  const lines = [
+    "### Coverage",
+    "Scoped briefing: ranked excerpts within a budget, not an inventory of the scope.",
+  ];
   const scope = [
     coverage.include ? `include ${coverage.include.map(oneLine).join(", ")}` : "include everything",
     ...(coverage.exclude.length > 0 ? [`exclude ${coverage.exclude.map(oneLine).join(", ")}`] : []),
@@ -137,12 +154,17 @@ export function coverageNote(coverage: ContextCoverage): string {
   if (partial.length > 0) {
     const named = partial.slice(0, NOTE_OMISSIONS).map((e) => `${oneLine(e.path)} (${e.form})`);
     const more = partial.length - named.length;
-    lines.push(`- Partial (read in full for the rest): ${named.join(", ")}${more > 0 ? `, and ${more} more` : ""}`);
+    lines.push(
+      `- Partial (read in full for the rest): ${named.join(", ")}${more > 0 ? `, and ${more} more` : ""}`,
+    );
   }
-  if (coverage.budgetExhausted) lines.push("- Budget exhausted: some in-scope material was cut or left out");
+  if (coverage.budgetExhausted)
+    lines.push("- Budget exhausted: some in-scope material was cut or left out");
   const total = coverage.omitted.length + coverage.omittedMore;
   if (total > 0) {
-    const named = coverage.omitted.slice(0, NOTE_OMISSIONS).map((o) => `${oneLine(o.path)} (${o.reason.replace("_", " ")})`);
+    const named = coverage.omitted
+      .slice(0, NOTE_OMISSIONS)
+      .map((o) => `${oneLine(o.path)} (${o.reason.replace("_", " ")})`);
     const more = total - named.length;
     lines.push(`- Omitted: ${named.join(", ")}${more > 0 ? `, and ${more} more` : ""}`);
   }
@@ -190,7 +212,7 @@ function truncateAtBoundary(
   body: string,
   marker: string,
   budget: number,
-  cost: (text: string) => number = estimateTokens
+  cost: (text: string) => number = estimateTokens,
 ): string | null {
   const shell = `${heading}\n${marker}`;
   if (cost(shell) > budget) return null;
@@ -268,7 +290,8 @@ function readMarkdownContent(root: string, relativePath: string): SourceDoc | nu
     const raw = readFileSync(fullPath, "utf-8");
     const { content, data } = parseFrontmatter(raw, { dataOnly: true });
     // The summary opens a line of the output, so it must not open a block.
-    const summary = typeof data.summary === "string" && data.summary.trim() ? blockSafe(data.summary) : null;
+    const summary =
+      typeof data.summary === "string" && data.summary.trim() ? blockSafe(data.summary) : null;
     // Leading blank lines and trailing whitespace go; the first line's
     // indentation stays, since it can make that line indented code.
     const leading = /^(?:[ \t]*\r?\n)*/.exec(content)![0];
@@ -278,7 +301,9 @@ function readMarkdownContent(root: string, relativePath: string): SourceDoc | nu
     // The body is the file's tail after its frontmatter, so its first line
     // is counted in the file; otherwise it cannot be placed.
     const at = raw.endsWith(content) ? raw.length - content.length + leading.length : -1;
-    return at < 0 ? { body, summary, dropped, hash } : { body, summary, line: lineIndex(raw)(at), dropped, hash };
+    return at < 0
+      ? { body, summary, dropped, hash }
+      : { body, summary, line: lineIndex(raw)(at), dropped, hash };
   } catch {
     return null;
   }
@@ -323,7 +348,11 @@ interface Canonical {
 const CANONICAL_HEADINGS = { identity: "## Identity", focus: "## Current Focus" } as const;
 
 /** A canonical document, or null when its path is unset, the file is missing, or it has no text. */
-function loadCanonical(read: SourceReader, slot: Canonical["slot"], path: string | null): Canonical | null {
+function loadCanonical(
+  read: SourceReader,
+  slot: Canonical["slot"],
+  path: string | null,
+): Canonical | null {
   const doc = path ? read(path) : null;
   if (!path || !doc) return null;
   const heading = CANONICAL_HEADINGS[slot];
@@ -332,7 +361,15 @@ function loadCanonical(read: SourceReader, slot: Canonical["slot"], path: string
   if (!text) return null;
   const { lead, sections } = splitSections(doc.body);
   const hot = [doc.summary, lead].filter((part) => !!part).join("\n\n");
-  return { slot, path, heading, whole: `${heading}\n${text}`, hot, sections, marker: `(truncated — brain read ${path})` };
+  return {
+    slot,
+    path,
+    heading,
+    whole: `${heading}\n${text}`,
+    hot,
+    sections,
+    marker: `(truncated — brain read ${path})`,
+  };
 }
 
 /**
@@ -340,10 +377,15 @@ function loadCanonical(read: SourceReader, slot: Canonical["slot"], path: string
  * even its heading and pointer fit. `cost` is what a form would cost where it
  * goes, separator included, rounded as one text the way `push` charges it.
  */
-function canonicalForm(doc: Canonical, room: number, cost: (text: string) => number): string | null {
+function canonicalForm(
+  doc: Canonical,
+  room: number,
+  cost: (text: string) => number,
+): string | null {
   if (cost(doc.whole) <= room) return doc.whole;
   const { heading, hot, marker } = doc;
-  const fits = (blocks: string[]) => cost(`${heading}\n${[...blocks, marker].join("\n\n")}`) <= room;
+  const fits = (blocks: string[]) =>
+    cost(`${heading}\n${[...blocks, marker].join("\n\n")}`) <= room;
   // Only a lead that overflows on its own is cut at a block boundary.
   if (hot && !fits([hot])) return truncateAtBoundary(heading, hot, marker, room, cost);
   const kept = hot ? [hot] : [];
@@ -375,7 +417,7 @@ function minimalForm(doc: Canonical): string {
 export async function assembleContext(
   db: Database,
   ctx: BrainContext,
-  opts: AssembleOptions
+  opts: AssembleOptions,
 ): Promise<string> {
   // An invalid scope throws here, before anything is read.
   const scope = parseContextScope(opts.scope);
@@ -387,7 +429,8 @@ export async function assembleContext(
   // Unscoped, a source is read as it always was. Scoped, a file is opened only
   // when it and its real path are in scope (`admitFile`).
   const read: SourceReader = scope
-    ? (path) => (scope.admitFile(ctx.root, path) === "ok" ? readMarkdownContent(ctx.root, path) : null)
+    ? (path) =>
+        scope.admitFile(ctx.root, path) === "ok" ? readMarkdownContent(ctx.root, path) : null
     : (path) => readMarkdownContent(ctx.root, path);
   const admits = (path: string) => !scope || scope.admitFile(ctx.root, path) === "ok";
 
@@ -402,7 +445,8 @@ export async function assembleContext(
 
   // The separator before a section is part of its cost, so the joined output
   // stays within the budget by estimateTokens.
-  const costOf = (section: string) => estimateTokens(parts.length > 0 ? SEPARATOR + section : section);
+  const costOf = (section: string) =>
+    estimateTokens(parts.length > 0 ? SEPARATOR + section : section);
   const push = (section: string): boolean => {
     const cost = costOf(section);
     if (cost > budget) return false;
@@ -418,12 +462,17 @@ export async function assembleContext(
     const doc = loadCanonical(read, slot, path);
     // In scope as spelled but not loaded: missing, empty, unreadable, outside
     // the root, or (by its real path) excluded.
-    if (!doc && scope) omit(path, scope.admitFile(ctx.root, path) === "excluded" ? "excluded" : "unavailable");
+    if (!doc && scope)
+      omit(path, scope.admitFile(ctx.root, path) === "excluded" ? "excluded" : "unavailable");
     return doc;
   };
   const canonicals = [
-    opts.includeIdentity !== false ? canonicalSlot("identity", ctx.taxonomy.canonicalPath("identity")) : null,
-    opts.includeCurrentFocus !== false ? canonicalSlot("focus", ctx.taxonomy.canonicalPath("currentFocus")) : null,
+    opts.includeIdentity !== false
+      ? canonicalSlot("identity", ctx.taxonomy.canonicalPath("identity"))
+      : null,
+    opts.includeCurrentFocus !== false
+      ? canonicalSlot("focus", ctx.taxonomy.canonicalPath("currentFocus"))
+      : null,
   ].filter((doc): doc is Canonical => doc !== null);
 
   // Monotone in the budget (#518): search hits are placed against what is
@@ -433,7 +482,9 @@ export async function assembleContext(
   // on their own, as much of each as fits, and no hit is placed: a hit placed
   // then would be pushed out again as a cut lead grows with the budget.
   const minimal = canonicals.map(minimalForm);
-  const minimalFits = minimal.reduce((sum, form, i) => sum + estimateTokens(i > 0 ? SEPARATOR + form : form), 0) <= maxTokens;
+  const minimalFits =
+    minimal.reduce((sum, form, i) => sum + estimateTokens(i > 0 ? SEPARATOR + form : form), 0) <=
+    maxTokens;
   const placed: Array<{ doc: Canonical; index: number }> = [];
   for (const [i, doc] of canonicals.entries()) {
     const form = minimalFits ? minimal[i]! : canonicalForm(doc, budget, costOf);
@@ -482,7 +533,7 @@ export async function assembleContext(
         rerank: opts.rerank?.rerank,
         ...(scope ? { paths: scopedPaths(db, scope) } : {}),
       },
-      { embeddings: opts.embeddings, taxonomy: ctx.taxonomy, ...opts.rerank?.deps }
+      { embeddings: opts.embeddings, taxonomy: ctx.taxonomy, ...opts.rerank?.deps },
     );
     if (opts.rerank?.warning) opts.warnings?.push(opts.rerank.warning);
     opts.warnings?.push(...warnings);
@@ -524,8 +575,18 @@ export async function assembleContext(
       const cost = (text: string) => estimateTokens(index > 0 ? SEPARATOR + text : text);
       const current = parts[index]!;
       // Within the cap and what is left, with this hit's snippet given back.
-      const room = Math.min(hitCap, budget + cost(current) - (index > 0 ? estimateTokens(SEPARATOR) : 0));
-      const section = hitSection(result, best, chunkMatchLine(db, opts.query, result.path, best.chunk_index), read, room, indexedChunk(db, result.path, best));
+      const room = Math.min(
+        hitCap,
+        budget + cost(current) - (index > 0 ? estimateTokens(SEPARATOR) : 0),
+      );
+      const section = hitSection(
+        result,
+        best,
+        chunkMatchLine(db, opts.query, result.path, best.chunk_index),
+        read,
+        room,
+        indexedChunk(db, result.path, best),
+      );
       if (section === null) continue;
       // A hit left as its snippet for want of room is budget left short (#3683).
       if (section === "budget" || cost(section.text) - cost(current) > budget) {
@@ -550,7 +611,12 @@ export async function assembleContext(
     if (hits.length > 0) {
       const lines: string[] = [];
       const relatedPaths: string[] = [];
-      const offered = neighbours(db, hits.slice(0, TOP_HITS_FOR_NEIGHBOURS), included, scope ? admits : undefined);
+      const offered = neighbours(
+        db,
+        hits.slice(0, TOP_HITS_FOR_NEIGHBOURS),
+        included,
+        scope ? admits : undefined,
+      );
       for (const [i, doc] of offered.entries()) {
         const next = `${RELATED_HEADING}\n${[...lines, neighbourLine(doc)].join("\n")}`;
         if (costOf(next) > budget) {
@@ -574,10 +640,17 @@ export async function assembleContext(
 
   if (scope && opts.coverage) {
     for (const { doc, index } of placed) {
-      lanes.set(index, { path: doc.path, lane: doc.slot, form: parts[index] === doc.whole ? "whole" : "cut" });
+      lanes.set(index, {
+        path: doc.path,
+        lane: doc.slot,
+        form: parts[index] === doc.whole ? "whole" : "cut",
+      });
     }
     // Placed parts in output order, then the related lines in theirs.
-    const excerpts = [...[...lanes.entries()].sort(([a], [b]) => a - b).map(([, excerpt]) => excerpt), ...related];
+    const excerpts = [
+      ...[...lanes.entries()].sort(([a], [b]) => a - b).map(([, excerpt]) => excerpt),
+      ...related,
+    ];
     // Every exactly included path the briefing does not hold says why.
     const held = new Set(excerpts.map((excerpt) => excerpt.path));
     const indexed = db.prepare("SELECT 1 FROM documents WHERE path = ?");
@@ -598,7 +671,10 @@ export async function assembleContext(
       excerpts,
       omitted: omissions.slice(0, MAX_COVERAGE_OMISSIONS),
       omittedMore: Math.max(0, omissions.length - MAX_COVERAGE_OMISSIONS),
-      budgetExhausted: budgetShort || omissions.some((o) => o.reason === "budget") || excerpts.some((e) => e.form === "cut"),
+      budgetExhausted:
+        budgetShort ||
+        omissions.some((o) => o.reason === "budget") ||
+        excerpts.some((e) => e.form === "cut"),
     } satisfies ContextCoverage);
   }
 
@@ -612,8 +688,12 @@ export async function assembleContext(
  * search lanes filter on exact paths.
  */
 function scopedPaths(db: Database, scope: ContextScope): { allow?: string[]; deny?: string[] } {
-  const paths = (db.prepare("SELECT path FROM documents").all() as Array<{ path: string }>).map((row) => row.path);
-  return scope.include ? { allow: paths.filter((path) => scope.allows(path)) } : { deny: paths.filter((path) => scope.excludes(path)) };
+  const paths = (db.prepare("SELECT path FROM documents").all() as Array<{ path: string }>).map(
+    (row) => row.path,
+  );
+  return scope.include
+    ? { allow: paths.filter((path) => scope.allows(path)) }
+    : { deny: paths.filter((path) => scope.excludes(path)) };
 }
 
 /** The largest share of the budget one hit's section may take. */
@@ -623,9 +703,15 @@ const SECTION_BUDGET_SHARE = 0.4;
 function headingBlockText(source: string): string {
   const lines = source.split("\n");
   if (/^ {0,3}#{1,6}(?:[ \t]|$)/.test(lines[0]!)) {
-    return lines[0]!.replace(/^ {0,3}#{1,6}[ \t]*/, "").replace(/(?:^|[ \t]+)#+[ \t]*$/, "").trim();
+    return lines[0]!
+      .replace(/^ {0,3}#{1,6}[ \t]*/, "")
+      .replace(/(?:^|[ \t]+)#+[ \t]*$/, "")
+      .trim();
   }
-  return lines.slice(0, -1).map((line) => line.trim()).join(" ");
+  return lines
+    .slice(0, -1)
+    .map((line) => line.trim())
+    .join(" ");
 }
 
 /**
@@ -692,7 +778,10 @@ function closeOpenConstructs(text: string): string {
 
 /** The non-blank lines of a chunk, as the section's source has them. */
 function chunkLines(content: string): string[] {
-  return content.split("\n").map((line) => line.trimEnd()).filter((line) => line.trim() !== "");
+  return content
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .filter((line) => line.trim() !== "");
 }
 
 /** A part of a document: its lead (no name) or one `##` section's text under its name. */
@@ -714,7 +803,10 @@ interface SourceFind {
 /** The `##` headings the chunker splits at: level two, with text (`headingText`). */
 function splitHeadings(text: string): TopLevelBlock[] {
   return topLevelBlocks(text).filter(
-    (block) => block.type === "heading" && block.depth === 2 && chunkerHeadingText(text.slice(block.start, block.end)) !== ""
+    (block) =>
+      block.type === "heading" &&
+      block.depth === 2 &&
+      chunkerHeadingText(text.slice(block.start, block.end)) !== "",
   );
 }
 
@@ -734,12 +826,20 @@ interface IndexedChunk {
 
 /** The index's snapshot of a hit's chunk (`IndexedChunk`); a failed read is no answer, never a pass. */
 function indexedChunk(db: Database, path: string, chunk: ChunkMatch): IndexedChunk | null {
-  const where = "FROM chunks c JOIN documents d ON d.id = c.document_id WHERE d.path = ? AND c.chunk_index = ? AND c.heading = ? AND c.content = ?";
+  const where =
+    "FROM chunks c JOIN documents d ON d.id = c.document_id WHERE d.path = ? AND c.chunk_index = ? AND c.heading = ? AND c.content = ?";
   const args = [path, chunk.chunk_index, chunk.heading, chunk.content] as const;
-  type Row = { content_hash: string | null; start_line?: number | null; end_line?: number | null; chunker_version?: number | null };
+  type Row = {
+    content_hash: string | null;
+    start_line?: number | null;
+    end_line?: number | null;
+    chunker_version?: number | null;
+  };
   let row: Row | null;
   try {
-    row = db.prepare(`SELECT d.content_hash, c.start_line, c.end_line, d.chunker_version ${where}`).get(...args) as Row | null;
+    row = db
+      .prepare(`SELECT d.content_hash, c.start_line, c.end_line, d.chunker_version ${where}`)
+      .get(...args) as Row | null;
   } catch {
     // An older schema has no line columns: the same snapshot, without lines.
     try {
@@ -749,7 +849,8 @@ function indexedChunk(db: Database, path: string, chunk: ChunkMatch): IndexedChu
     }
   }
   if (!row) return null;
-  const lined = row.start_line != null && row.end_line != null && row.chunker_version === CHUNKER_VERSION;
+  const lined =
+    row.start_line != null && row.end_line != null && row.chunker_version === CHUNKER_VERSION;
   return { hash: row.content_hash, range: lined ? [row.start_line!, row.end_line!] : null };
 }
 
@@ -766,15 +867,28 @@ function indexedChunk(db: Database, path: string, chunk: ChunkMatch): IndexedChu
  */
 function recordedSpan(
   body: string,
-  range: [number, number]
-): { components: Array<{ name: string | null; heading: string | null; text: string }>; lines: [number, number] } | null {
+  range: [number, number],
+): {
+  components: Array<{ name: string | null; heading: string | null; text: string }>;
+  lines: [number, number];
+} | null {
   const heads = splitHeadings(body);
   // The body's line breaks are found once, so placing every part is linear.
   const lineAt = lineIndex(body);
   // What follows a heading: the rest of its line and blank lines go, indentation stays.
-  const tidy = (text: string) => text.replace(/^[ \t]*\r?\n/, "").replace(/^(?:[ \t]*\r?\n)+/, "").trimEnd();
+  const tidy = (text: string) =>
+    text
+      .replace(/^[ \t]*\r?\n/, "")
+      .replace(/^(?:[ \t]*\r?\n)+/, "")
+      .trimEnd();
   const parts = [
-    { name: null as string | null, heading: null as string | null, start: 0, content: 0, end: heads[0]?.start ?? body.length },
+    {
+      name: null as string | null,
+      heading: null as string | null,
+      start: 0,
+      content: 0,
+      end: heads[0]?.start ?? body.length,
+    },
     ...heads.map((head, i) => ({
       name: headingBlockText(body.slice(head.start, head.end)),
       // The heading as written, so a match line is compared with it raw.
@@ -796,7 +910,12 @@ function recordedSpan(
   const from = parts.findIndex((part) => part.first === range[0]);
   const to = parts.findIndex((part) => part.last === range[1]);
   if (from === -1 || to <= from) return null;
-  return { components: parts.slice(from, to + 1).map(({ name, heading, text }) => ({ name, heading, text })), lines: range };
+  return {
+    components: parts
+      .slice(from, to + 1)
+      .map(({ name, heading, text }) => ({ name, heading, text })),
+    lines: range,
+  };
 }
 
 /**
@@ -821,9 +940,17 @@ function recordedSpan(
  * match line no part holds, or a chunk no part holds half of (the file has
  * changed since it was indexed).
  */
-function sourcePart(body: string, chunk: ChunkMatch, matchLine: string | null, range: [number, number] | null): SourceFind | null {
-  const asHeading = matchLine !== null && /^#{1,6}(?:[ \t]|$)/.test(matchLine) ? headingBlockText(matchLine) : null;
-  const holds = (part: SourcePart) => matchLine !== null && (part.text.includes(matchLine) || (asHeading !== null && part.name === asHeading));
+function sourcePart(
+  body: string,
+  chunk: ChunkMatch,
+  matchLine: string | null,
+  range: [number, number] | null,
+): SourceFind | null {
+  const asHeading =
+    matchLine !== null && /^#{1,6}(?:[ \t]|$)/.test(matchLine) ? headingBlockText(matchLine) : null;
+  const holds = (part: SourcePart) =>
+    matchLine !== null &&
+    (part.text.includes(matchLine) || (asHeading !== null && part.name === asHeading));
   const span = range ? recordedSpan(body, range) : null;
   if (span) {
     if (matchLine !== null) {
@@ -835,7 +962,9 @@ function sourcePart(body: string, chunk: ChunkMatch, matchLine: string | null, r
       // each component's own source lines outside fenced code, its heading as
       // written included; a component that only contains it inside a longer
       // line counts when none has it exactly.
-      const label = splitHeadings(chunk.content).some((block) => chunk.content.slice(block.start, block.end).trim() === matchLine);
+      const label = splitHeadings(chunk.content).some(
+        (block) => chunk.content.slice(block.start, block.end).trim() === matchLine,
+      );
       const own = (c: (typeof span.components)[number]) => {
         // A line wholly inside code (a fence of any kind, an indented block)
         // is code, never a heading or a line that owns the match.
@@ -851,11 +980,19 @@ function sourcePart(body: string, chunk: ChunkMatch, matchLine: string | null, r
       };
       const named = label ? chunkerHeadingText(matchLine) : null;
       const exact = label
-        ? span.components.filter((c) => c.heading !== null && chunkerHeadingText(c.heading) === named)
+        ? span.components.filter(
+            (c) => c.heading !== null && chunkerHeadingText(c.heading) === named,
+          )
         : span.components.filter((c) => own(c).some((line) => line.trim() === matchLine));
-      const holding = exact.length > 0 || label ? exact : span.components.filter((c) => c.text.includes(matchLine) || (c.heading ?? "").includes(matchLine));
+      const holding =
+        exact.length > 0 || label
+          ? exact
+          : span.components.filter(
+              (c) => c.text.includes(matchLine) || (c.heading ?? "").includes(matchLine),
+            );
       if (holding.length === 0) return null;
-      if (holding.length === 1) return { parts: [{ name: holding[0]!.name, text: holding[0]!.text }] };
+      if (holding.length === 1)
+        return { parts: [{ name: holding[0]!.name, text: holding[0]!.text }] };
     }
     return { parts: span.components.map(({ name, text }) => ({ name, text })), lines: span.lines };
   }
@@ -866,7 +1003,10 @@ function sourcePart(body: string, chunk: ChunkMatch, matchLine: string | null, r
       const heading = topLevelBlocks(section)[0]!;
       const name = headingBlockText(section.slice(heading.start, heading.end));
       // What follows the heading: blank lines before it go, indentation stays.
-      const rest = section.slice(heading.end).replace(/^[ \t]*\r?\n/, "").replace(/^(?:[ \t]*\r?\n)+/, "");
+      const rest = section
+        .slice(heading.end)
+        .replace(/^[ \t]*\r?\n/, "")
+        .replace(/^(?:[ \t]*\r?\n)+/, "");
       return { name, text: rest.trimEnd() };
     }),
   ];
@@ -880,7 +1020,12 @@ function sourcePart(body: string, chunk: ChunkMatch, matchLine: string | null, r
   // (a fold label, an empty `##` the source parse splits at, a `#`) cannot
   // be told by its line counts. A chunk without a recorded range never
   // expands past what this fallback allows.
-  if (topLevelBlocks(chunk.content).some((block) => block.type === "heading" && (block.depth ?? 1) <= 2)) return null;
+  if (
+    topLevelBlocks(chunk.content).some(
+      (block) => block.type === "heading" && (block.depth ?? 1) <= 2,
+    )
+  )
+    return null;
   const lines = chunkLines(chunk.content);
   if (lines.length === 0) return null;
   const hinted = chunk.heading.replace(/ \(cont\.\)$/, "").split(" › ")[0];
@@ -888,7 +1033,9 @@ function sourcePart(body: string, chunk: ChunkMatch, matchLine: string | null, r
   for (const part of candidates) {
     const found = lines.filter((line) => part.text.includes(line)).length;
     const better =
-      !best || found > best.found || (found === best.found && part.name === hinted && best.part.name !== hinted);
+      !best ||
+      found > best.found ||
+      (found === best.found && part.name === hinted && best.part.name !== hinted);
     if (better) best = { part, found };
   }
   return best && best.found * 2 >= lines.length && best.found > 0 ? { parts: [best.part] } : null;
@@ -931,14 +1078,16 @@ function hitSection(
   matchLine: string | null,
   read: SourceReader,
   cap: number,
-  indexed: IndexedChunk | null
+  indexed: IndexedChunk | null,
 ): HitSection | "budget" | null {
   const doc = read(result.path);
   // The index no longer holding the chunk the search matched, or a file
   // changed since that index snapshot, keeps the hit's snippet, and nothing
   // of the file is read for it (#3683).
   if (!doc || !indexed || indexed.hash === null || indexed.hash !== doc.hash) return null;
-  const range: [number, number] | null = indexed.range ? [indexed.range[0] - doc.dropped, indexed.range[1] - doc.dropped] : null;
+  const range: [number, number] | null = indexed.range
+    ? [indexed.range[0] - doc.dropped, indexed.range[1] - doc.dropped]
+    : null;
   const found = sourcePart(doc.body, best, matchLine, range);
   if (!found) return null;
   if (found.lines) {
@@ -950,7 +1099,10 @@ function hitSection(
     });
     const whole = `${hitHeader(result)}\n${shown.filter(Boolean).join(SEPARATOR)}`;
     if (estimateTokens(whole) > cap) return "budget";
-    const lines = doc.line === undefined ? undefined : ([found.lines[0] + doc.line - 1, found.lines[1] + doc.line - 1] as [number, number]);
+    const lines =
+      doc.line === undefined
+        ? undefined
+        : ([found.lines[0] + doc.line - 1, found.lines[1] + doc.line - 1] as [number, number]);
     return lines ? { text: whole, cut: false, lines } : { text: whole, cut: false };
   }
   const part = found.parts[0]!;
@@ -965,7 +1117,9 @@ function hitSection(
   if (cut === null) return "budget";
   // A cut that keeps no block but headings says nothing the snippet does not.
   const kept = cut.slice(head.length + 1, cut.length - marker.length);
-  return topLevelBlocks(kept).some((block) => block.type !== "heading") ? { text: cut, cut: true } : "budget";
+  return topLevelBlocks(kept).some((block) => block.type !== "heading")
+    ? { text: cut, cut: true }
+    : "budget";
 }
 
 interface NeighbourDoc {
@@ -993,7 +1147,12 @@ function neighbourLine(doc: NeighbourDoc): string {
  * more hits link first, then by path. A document already in `exclude` or
  * archived is never offered, and none is offered twice.
  */
-function neighbours(db: Database, hits: string[], exclude: Set<string>, admit: (path: string) => boolean = () => true): NeighbourDoc[] {
+function neighbours(
+  db: Database,
+  hits: string[],
+  exclude: Set<string>,
+  admit: (path: string) => boolean = () => true,
+): NeighbourDoc[] {
   const byPath = db.prepare("SELECT path, title, summary, status FROM documents WHERE path = ?");
   const linked = db.prepare(
     `SELECT d.path, d.title, d.summary, d.status FROM links l
@@ -1002,7 +1161,7 @@ function neighbours(db: Database, hits: string[], exclude: Set<string>, admit: (
      UNION
      SELECT d.path, d.title, d.summary, d.status FROM links l
        JOIN documents d ON d.id = l.source_id
-       WHERE l.target_id = (SELECT id FROM documents WHERE path = ?1)`
+       WHERE l.target_id = (SELECT id FROM documents WHERE path = ?1)`,
   );
   const seen = new Set(exclude);
   const offered: NeighbourDoc[] = [];
@@ -1036,7 +1195,7 @@ function neighbours(db: Database, hits: string[], exclude: Set<string>, admit: (
     }
   }
   const ranked = [...counts.values()].sort(
-    (a, b) => b.hits - a.hits || (a.doc.path < b.doc.path ? -1 : a.doc.path > b.doc.path ? 1 : 0)
+    (a, b) => b.hits - a.hits || (a.doc.path < b.doc.path ? -1 : a.doc.path > b.doc.path ? 1 : 0),
   );
   for (const { doc } of ranked) if (admit(doc.path)) offer(doc);
   return offered;

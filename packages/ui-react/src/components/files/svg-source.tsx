@@ -16,7 +16,10 @@ export function SvgSource({ content }: { content: FileContentResponse }) {
     setFailed(false);
     void (async () => {
       try {
-        const response = await root.request(`${root.apiBase()}/files/content?path=${encodeURIComponent(content.path)}&raw=1`, { signal: request.signal });
+        const response = await root.request(
+          `${root.apiBase()}/files/content?path=${encodeURIComponent(content.path)}&raw=1`,
+          { signal: request.signal },
+        );
         if (!response.ok) throw Error("Source unavailable");
         const text = await response.text();
         if (!request.signal.aborted) setSource(text);
@@ -30,7 +33,8 @@ export function SvgSource({ content }: { content: FileContentResponse }) {
     })();
     return () => request.abort();
   }, [root, content, attempt]);
-  if (failed) return <ViewerFailure failure={{ kind: "unknown" }} onRetry={() => setAttempt(n => n + 1)} />;
+  if (failed)
+    return <ViewerFailure failure={{ kind: "unknown" }} onRetry={() => setAttempt((n) => n + 1)} />;
   if (source === null) return <ViewerLoading />;
   return <FileViewerRaw content={source} fileName={content.path} />;
 }

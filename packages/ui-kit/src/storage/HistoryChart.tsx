@@ -1,4 +1,12 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 
 import { TextButton } from "../primitives/TextButton.js";
 import { accent, color, font, token } from "../tokens.js";
@@ -141,7 +149,8 @@ function projection(layout: HistoryLayout, scenarios: readonly HistoryScenario[]
   const unavailable = scenarios.filter((s) => !drawn.has(s));
   // A qualified window with no line: now was not measured, so there is no
   // current point to draw it from.
-  const why = (s: HistoryScenario) => s.reason ?? (s.to && !layout.nowMeasured ? projectionReasonText("stale") : undefined);
+  const why = (s: HistoryScenario) =>
+    s.reason ?? (s.to && !layout.nowMeasured ? projectionReasonText("stale") : undefined);
   const lines: Array<{ glyph?: string; text: string; window?: HistoryScenarioWindow }> = [];
   const spokenParts: string[] = [];
   if (drawn.size) {
@@ -149,7 +158,8 @@ function projection(layout: HistoryLayout, scenarios: readonly HistoryScenario[]
       const s = line.scenario;
       const text = `${s.name} rate${s.detail ? ` ${DOT} ${s.detail}` : ""}`;
       // Below 600px every line is captioned; above it, any label too long for the gutter is.
-      if (!inGutter.has(s)) lines.push({ glyph: SCENARIO_DASH[s.window].glyph, text, window: s.window });
+      if (!inGutter.has(s))
+        lines.push({ glyph: SCENARIO_DASH[s.window].glyph, text, window: s.window });
       spokenParts.push(`${s.name} rate${s.detail ? `: ${spoken(s.detail)}` : ""}`);
     }
     for (const s of unavailable) {
@@ -159,7 +169,12 @@ function projection(layout: HistoryLayout, scenarios: readonly HistoryScenario[]
     }
   } else {
     const first = unavailable.find((s) => s.window === "short") ?? unavailable[0];
-    const reason = layout.measuredCount === 1 && layout.nowMeasured ? "one measurement so far" : first ? why(first) : undefined;
+    const reason =
+      layout.measuredCount === 1 && layout.nowMeasured
+        ? "one measurement so far"
+        : first
+          ? why(first)
+          : undefined;
     lines.push({ text: `No projection${reason ? ` ${DOT} ${reason}` : ""}` });
     spokenParts.push(`No projection${reason ? `, ${reason}` : ""}`);
   }
@@ -172,7 +187,9 @@ export function HistoryChart(p: HistoryChartProps) {
   const id = rawId.replace(/[^a-zA-Z0-9_-]/g, "");
   const [tableOpen, setTableOpen] = useState(false);
   const formatTime = p.formatTime ?? p.formatTick;
-  const formatSpan = p.formatSpan ?? ((a: number, b: number) => (a === b ? formatTime(a) : `${formatTime(a)}–${formatTime(b)}`));
+  const formatSpan =
+    p.formatSpan ??
+    ((a: number, b: number) => (a === b ? formatTime(a) : `${formatTime(a)}–${formatTime(b)}`));
   const scenarios = p.scenarios ?? [];
   const markers = p.markers ?? [];
 
@@ -180,12 +197,38 @@ export function HistoryChart(p: HistoryChartProps) {
     () =>
       width === null
         ? null
-        : historyLayout({ width, points: p.points, now: p.now, intervalMs: p.intervalMs, thresholds: p.thresholds, scenarios, markers, formatValue: p.formatValue, formatTick: p.formatTick }),
+        : historyLayout({
+            width,
+            points: p.points,
+            now: p.now,
+            intervalMs: p.intervalMs,
+            thresholds: p.thresholds,
+            scenarios,
+            markers,
+            formatValue: p.formatValue,
+            formatTick: p.formatTick,
+          }),
     // `scenarios` and `markers` default to fresh arrays; the props themselves are the inputs.
-    [width, p.points, p.now, p.intervalMs, p.thresholds, p.scenarios, p.markers, p.formatValue, p.formatTick],
+    [
+      width,
+      p.points,
+      p.now,
+      p.intervalMs,
+      p.thresholds,
+      p.scenarios,
+      p.markers,
+      p.formatValue,
+      p.formatTick,
+    ],
   );
 
-  const wrap: CSSProperties = { width: "100%", minWidth: 0, display: "flex", flexDirection: "column", gap: 8 };
+  const wrap: CSSProperties = {
+    width: "100%",
+    minWidth: 0,
+    display: "flex",
+    flexDirection: "column",
+    gap: 8,
+  };
   if (!layout) return <div ref={ref} style={wrap} data-part="history-chart" />;
 
   const proj = projection(layout, scenarios);
@@ -196,10 +239,14 @@ export function HistoryChart(p: HistoryChartProps) {
   const nameParts = [p.label];
   if (layout.allUnknown) nameParts.push("No measurements in this range");
   else {
-    if (nowValue) nameParts.push(`Now ${p.formatValue(nowValue.value)}${p.nowState ? `, ${p.nowState}` : ""}`);
+    if (nowValue)
+      nameParts.push(`Now ${p.formatValue(nowValue.value)}${p.nowState ? `, ${p.nowState}` : ""}`);
     else {
       nameParts.push(`Now not measured${p.nowState ? `, ${p.nowState}` : ""}`);
-      if (layout.latest) nameParts.push(`Last measured ${p.formatValue(layout.latest.value)} at ${formatTime(layout.latest.at)}`);
+      if (layout.latest)
+        nameParts.push(
+          `Last measured ${p.formatValue(layout.latest.value)} at ${formatTime(layout.latest.at)}`,
+        );
     }
     nameParts.push(proj.spoken);
   }
@@ -209,7 +256,12 @@ export function HistoryChart(p: HistoryChartProps) {
   const name = `${nameParts.filter(Boolean).join(". ")}.`;
 
   const captionLines: ReactNode[] = [];
-  const caption: CSSProperties = { margin: 0, font: `400 11px/1.5 ${font.mono}`, color: color.inkDim, overflowWrap: "anywhere" };
+  const caption: CSSProperties = {
+    margin: 0,
+    font: `400 11px/1.5 ${font.mono}`,
+    color: color.inkDim,
+    overflowWrap: "anywhere",
+  };
   if (layout.allUnknown) {
     captionLines.push(
       <p key="unknown" style={caption}>
@@ -243,7 +295,8 @@ export function HistoryChart(p: HistoryChartProps) {
     if (!g.captioned) continue;
     notes.push(
       <p key={`g${g.first}`} style={caption} data-part="gap-caption">
-        <span aria-hidden="true">{GAP_GLYPH} </span>? {formatSpan(g.first, g.last)} {DOT} no observation {DOT} not zero
+        <span aria-hidden="true">{GAP_GLYPH} </span>? {formatSpan(g.first, g.last)} {DOT} no
+        observation {DOT} not zero
       </p>,
     );
   }
@@ -268,7 +321,10 @@ export function HistoryChart(p: HistoryChartProps) {
   if (layout.bandsCaptioned) {
     notes.unshift(
       <p key="bands" style={caption} data-part="band-caption">
-        {[...layout.bandTexts].reverse().map((b) => b.text).join(` ${DOT} `)}
+        {[...layout.bandTexts]
+          .reverse()
+          .map((b) => b.text)
+          .join(` ${DOT} `)}
       </p>,
     );
   }
@@ -280,7 +336,11 @@ export function HistoryChart(p: HistoryChartProps) {
       </p>,
     );
   }
-  const mono = (size = LABEL_SIZE, weight = 400) => ({ fontFamily: font.mono, fontSize: size, fontWeight: weight });
+  const mono = (size = LABEL_SIZE, weight = 400) => ({
+    fontFamily: font.mono,
+    fontSize: size,
+    fontWeight: weight,
+  });
   const hatch = `${id}-hatch`;
   const clip = `${id}-plot`;
   const plotW = frame.right - frame.left;
@@ -301,7 +361,13 @@ export function HistoryChart(p: HistoryChartProps) {
       data-layout={frame.wide ? "gutter" : "caption"}
     >
       <defs>
-        <pattern id={hatch} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+        <pattern
+          id={hatch}
+          width="6"
+          height="6"
+          patternUnits="userSpaceOnUse"
+          patternTransform="rotate(45)"
+        >
           <line x1="0" y1="0" x2="0" y2="6" stroke={color.edge} strokeWidth="2" />
         </pattern>
         <clipPath id={clip}>
@@ -312,7 +378,14 @@ export function HistoryChart(p: HistoryChartProps) {
       {/* Grid and y labels. */}
       {layout.yTicks.map((t) => (
         <g key={`y${t.value}`} data-part="y-tick">
-          <line x1={frame.left} x2={frame.right} y1={t.y} y2={t.y} stroke={color.line} strokeWidth={1} />
+          <line
+            x1={frame.left}
+            x2={frame.right}
+            y1={t.y}
+            y2={t.y}
+            stroke={color.line}
+            strokeWidth={1}
+          />
           <text x={frame.left - 6} y={t.y + 3} textAnchor="end" fill={color.inkMute} style={mono()}>
             {p.formatValue(t.value)}
           </text>
@@ -320,12 +393,25 @@ export function HistoryChart(p: HistoryChartProps) {
       ))}
 
       {/* Future zone. */}
-      <rect data-part="future" x={layout.future.x} y={frame.top} width={Math.max(0, layout.future.width)} height={plotH} fill={color.raised} />
+      <rect
+        data-part="future"
+        x={layout.future.x}
+        y={frame.top}
+        width={Math.max(0, layout.future.width)}
+        height={plotH}
+        fill={color.raised}
+      />
 
       {/* Bands, under the series. */}
       {layout.bands.map((b) => (
         <g key={b.kind} data-part={`band-${b.kind}`}>
-          <rect x={b.x} y={b.y} width={b.width} height={b.height} fill={token(b.kind === "low" ? "chip-tint-amber" : "chip-tint-red")} />
+          <rect
+            x={b.x}
+            y={b.y}
+            width={b.width}
+            height={b.height}
+            fill={token(b.kind === "low" ? "chip-tint-amber" : "chip-tint-red")}
+          />
           <line
             x1={b.x}
             x2={b.x + b.width}
@@ -340,7 +426,15 @@ export function HistoryChart(p: HistoryChartProps) {
 
       {/* Gaps: hatched, never bridged. */}
       {layout.gaps.map((g) => (
-        <rect key={`gap${g.first}`} data-part="gap" x={g.x0} y={frame.top} width={Math.max(2, g.x1 - g.x0)} height={plotH} fill={`url(#${hatch})`} />
+        <rect
+          key={`gap${g.first}`}
+          data-part="gap"
+          x={g.x0}
+          y={frame.top}
+          width={Math.max(2, g.x1 - g.x0)}
+          height={plotH}
+          fill={`url(#${hatch})`}
+        />
       ))}
 
       <g clipPath={`url(#${clip})`}>
@@ -350,7 +444,15 @@ export function HistoryChart(p: HistoryChartProps) {
           const stroke = other ? color.inkMute : accent.teal.ink;
           return (
             <g key={`s${i}`} data-part="segment" data-kind={s.kind}>
-              {s.area ? <path data-part="area" d={s.area} fill={other ? color.inkMute : accent.teal.fill} fillOpacity={other ? 0.08 : 0.16} stroke="none" /> : null}
+              {s.area ? (
+                <path
+                  data-part="area"
+                  d={s.area}
+                  fill={other ? color.inkMute : accent.teal.fill}
+                  fillOpacity={other ? 0.08 : 0.16}
+                  stroke="none"
+                />
+              ) : null}
               {s.line ? (
                 <path
                   data-part="line"
@@ -363,7 +465,17 @@ export function HistoryChart(p: HistoryChartProps) {
                   strokeLinecap="round"
                 />
               ) : null}
-              {s.tail ? <path data-part="tail" d={s.tail} fill="none" stroke={stroke} strokeWidth={2} strokeDasharray="1.5 3" strokeLinecap="round" /> : null}
+              {s.tail ? (
+                <path
+                  data-part="tail"
+                  d={s.tail}
+                  fill="none"
+                  stroke={stroke}
+                  strokeWidth={2}
+                  strokeDasharray="1.5 3"
+                  strokeLinecap="round"
+                />
+              ) : null}
             </g>
           );
         })}
@@ -371,7 +483,16 @@ export function HistoryChart(p: HistoryChartProps) {
 
       {/* Scope change: a solid rule, never crossed by the series. */}
       {layout.scopeBreaks.map((b) => (
-        <line key={`scope${b.at}`} data-part="scope-break" x1={b.x} x2={b.x} y1={frame.top} y2={frame.bottom} stroke={color.ink} strokeWidth={1.5} />
+        <line
+          key={`scope${b.at}`}
+          data-part="scope-break"
+          x1={b.x}
+          x2={b.x}
+          y1={frame.top}
+          y2={frame.bottom}
+          stroke={color.ink}
+          strokeWidth={1.5}
+        />
       ))}
 
       {/* Event rules: one per event, even when their boxes merge. */}
@@ -390,7 +511,15 @@ export function HistoryChart(p: HistoryChartProps) {
       ))}
 
       {/* Now. */}
-      <line data-part="now-rule" x1={layout.nowX} x2={layout.nowX} y1={frame.top} y2={frame.bottom} stroke={color.edge} strokeWidth={1} />
+      <line
+        data-part="now-rule"
+        x1={layout.nowX}
+        x2={layout.nowX}
+        y1={frame.top}
+        y2={frame.bottom}
+        stroke={color.edge}
+        strokeWidth={1}
+      />
 
       {/* One line per qualified window. Never a filled shape. */}
       {layout.scenarioLines.map((l) => (
@@ -413,7 +542,14 @@ export function HistoryChart(p: HistoryChartProps) {
       {layout.dots
         .filter((d) => !(d.provisional && d === layout.latest))
         .map((d) => (
-          <circle key={`d${d.at}`} data-part="dot" cx={d.x} cy={d.y} r={3.5} fill={d.kind === "other" ? color.inkMute : accent.teal.ink} />
+          <circle
+            key={`d${d.at}`}
+            data-part="dot"
+            cx={d.x}
+            cy={d.y}
+            r={3.5}
+            fill={d.kind === "other" ? color.inkMute : accent.teal.ink}
+          />
         ))}
       {layout.latest ? (
         <circle
@@ -422,7 +558,13 @@ export function HistoryChart(p: HistoryChartProps) {
           cx={layout.latest.x}
           cy={layout.latest.y}
           r={4.5}
-          fill={layout.latest.provisional ? color.surface : layout.latest.kind === "other" ? color.inkMute : accent.teal.ink}
+          fill={
+            layout.latest.provisional
+              ? color.surface
+              : layout.latest.kind === "other"
+                ? color.inkMute
+                : accent.teal.ink
+          }
           stroke={layout.latest.kind === "other" ? color.inkMute : accent.teal.ink}
           strokeWidth={2}
         />
@@ -432,14 +574,29 @@ export function HistoryChart(p: HistoryChartProps) {
       {layout.labels
         .filter((l) => l.role === "band-low" || l.role === "band-veryLow")
         .map((l) => (
-          <text key={l.role} data-part="band-label" x={l.x} y={l.y} fill={l.role === "band-low" ? accent.amber.ink : accent.red.ink} style={mono()}>
+          <text
+            key={l.role}
+            data-part="band-label"
+            x={l.x}
+            y={l.y}
+            fill={l.role === "band-low" ? accent.amber.ink : accent.red.ink}
+            style={mono()}
+          >
             {l.text}
           </text>
         ))}
       {layout.gaps
         .filter((g) => g.label)
         .map((g) => (
-          <text key={`gl${g.first}`} data-part="gap-label" x={g.labelX} y={frame.top + 11} textAnchor="middle" fill={color.inkDim} style={mono()}>
+          <text
+            key={`gl${g.first}`}
+            data-part="gap-label"
+            x={g.labelX}
+            y={frame.top + 11}
+            textAnchor="middle"
+            fill={color.inkDim}
+            style={mono()}
+          >
             {g.label}
           </text>
         ))}
@@ -459,7 +616,14 @@ export function HistoryChart(p: HistoryChartProps) {
           </text>
         ))}
       {layout.nowLabel ? (
-        <text data-part="now-value" x={layout.nowLabel.x} y={layout.nowLabel.y} textAnchor={layout.nowLabel.anchor} fill={color.ink} style={mono(10, 600)}>
+        <text
+          data-part="now-value"
+          x={layout.nowLabel.x}
+          y={layout.nowLabel.y}
+          textAnchor={layout.nowLabel.anchor}
+          fill={color.ink}
+          style={mono(10, 600)}
+        >
           {layout.nowLabel.text}
         </text>
       ) : null}
@@ -490,14 +654,38 @@ export function HistoryChart(p: HistoryChartProps) {
                 line that meets zero first ends there: a leader along the baseline
                 would read as the scenario running on at zero. */}
             {line.x2 >= frame.right - 0.5 && Math.abs(y - line.y2) > 1 ? (
-              <polyline data-part="leader" points={`${line.x2},${line.y2} ${x0 - 2},${y}`} fill="none" stroke={color.inkMute} strokeWidth={0.75} />
+              <polyline
+                data-part="leader"
+                points={`${line.x2},${line.y2} ${x0 - 2},${y}`}
+                fill="none"
+                stroke={color.inkMute}
+                strokeWidth={0.75}
+              />
             ) : null}
-            <line x1={x0} x2={x0 + 12} y1={y} y2={y} stroke={color.ink} strokeWidth={1.5} strokeDasharray={SCENARIO_DASH[s.window].dash} />
-            <text x={x0 + 16} y={y + SCENARIO_LABEL_BOX.line1} fill={color.ink} style={mono(10, 600)}>
+            <line
+              x1={x0}
+              x2={x0 + 12}
+              y1={y}
+              y2={y}
+              stroke={color.ink}
+              strokeWidth={1.5}
+              strokeDasharray={SCENARIO_DASH[s.window].dash}
+            />
+            <text
+              x={x0 + 16}
+              y={y + SCENARIO_LABEL_BOX.line1}
+              fill={color.ink}
+              style={mono(10, 600)}
+            >
               {`${s.name} rate`}
             </text>
             {s.detail ? (
-              <text x={x0 + 16} y={y + SCENARIO_LABEL_BOX.line2} fill={color.inkDim} style={mono(10)}>
+              <text
+                x={x0 + 16}
+                y={y + SCENARIO_LABEL_BOX.line2}
+                fill={color.inkDim}
+                style={mono(10)}
+              >
                 {s.detail}
               </text>
             ) : null}
@@ -507,12 +695,31 @@ export function HistoryChart(p: HistoryChartProps) {
 
       {/* Event boxes, in their own lane under the axis. */}
       {layout.markers.map((c) => {
-        const tone = c.markers.length === 1 ? c.markers[0]!.tone ?? "neutral" : "neutral";
+        const tone = c.markers.length === 1 ? (c.markers[0]!.tone ?? "neutral") : "neutral";
         const top = frame.bottom + 22;
         return (
-          <g key={`m${c.label}`} data-part="event-box" data-events={c.markers.map((m) => m.n).join(",")}>
-            <rect x={c.boxX - c.boxWidth / 2} y={top} width={c.boxWidth} height={16} rx={3} fill={color.surface} stroke={MARKER_EDGES[tone] ?? color.inkDim} strokeWidth={1} />
-            <text x={c.boxX} y={top + 11.5} textAnchor="middle" fill={color.ink} style={mono(10, 600)}>
+          <g
+            key={`m${c.label}`}
+            data-part="event-box"
+            data-events={c.markers.map((m) => m.n).join(",")}
+          >
+            <rect
+              x={c.boxX - c.boxWidth / 2}
+              y={top}
+              width={c.boxWidth}
+              height={16}
+              rx={3}
+              fill={color.surface}
+              stroke={MARKER_EDGES[tone] ?? color.inkDim}
+              strokeWidth={1}
+            />
+            <text
+              x={c.boxX}
+              y={top + 11.5}
+              textAnchor="middle"
+              fill={color.ink}
+              style={mono(10, 600)}
+            >
               {c.label}
             </text>
           </g>
@@ -523,7 +730,16 @@ export function HistoryChart(p: HistoryChartProps) {
       <g data-part="point-titles">
         {layout.segments.flatMap((s) =>
           s.points.map((pt) => (
-            <circle key={`t${pt.at}`} data-part="point" data-at={pt.at} data-value={pt.value} cx={pt.x} cy={pt.y} r={5} fill="transparent">
+            <circle
+              key={`t${pt.at}`}
+              data-part="point"
+              data-at={pt.at}
+              data-value={pt.value}
+              cx={pt.x}
+              cy={pt.y}
+              r={5}
+              fill="transparent"
+            >
               <title>{`${formatTime(pt.at)} ${DOT} ${p.formatValue(pt.value)}${pt.provisional ? " (provisional)" : ""}${pt.kind === "other" ? " (other volume)" : ""}`}</title>
             </circle>
           )),
@@ -533,16 +749,31 @@ export function HistoryChart(p: HistoryChartProps) {
   );
 
   const tableId = `${id}-table`;
-  const cell: CSSProperties = { padding: "3px 8px 3px 0", textAlign: "start", verticalAlign: "top", overflowWrap: "anywhere" };
+  const cell: CSSProperties = {
+    padding: "3px 8px 3px 0",
+    textAlign: "start",
+    verticalAlign: "top",
+    overflowWrap: "anywhere",
+  };
   const stateOf = (pt: HistoryPoint) =>
-    !isMeasured(pt.value) ? "? no observation" : pt.otherScope ? "↺ other volume" : pt.provisional ? "provisional" : "measured";
+    !isMeasured(pt.value)
+      ? "? no observation"
+      : pt.otherScope
+        ? "↺ other volume"
+        : pt.provisional
+          ? "provisional"
+          : "measured";
 
   return (
     <div ref={ref} style={wrap} data-part="history-chart">
       {svg}
-      {captionLines.length ? <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>{captionLines}</div> : null}
+      {captionLines.length ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>{captionLines}</div>
+      ) : null}
       {p.showEvents !== false && markers.length ? <EventList events={markers} /> : null}
-      {notes.length ? <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>{notes}</div> : null}
+      {notes.length ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>{notes}</div>
+      ) : null}
       <div style={{ display: "flex" }}>
         <TextButton
           label="View as table"
@@ -554,20 +785,46 @@ export function HistoryChart(p: HistoryChartProps) {
       </div>
       <div id={tableId} hidden={!tableOpen} style={{ width: "100%", minWidth: 0 }}>
         {tableOpen ? (
-          <table data-part="history-table" style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed", font: `400 11px/1.4 ${font.mono}`, color: color.inkDim }}>
-            <caption style={{ textAlign: "start", paddingBottom: 4, font: `500 11px/1.4 ${font.body}`, color: color.ink }}>{p.label}</caption>
+          <table
+            data-part="history-table"
+            style={{
+              width: "100%",
+              borderCollapse: "collapse",
+              tableLayout: "fixed",
+              font: `400 11px/1.4 ${font.mono}`,
+              color: color.inkDim,
+            }}
+          >
+            <caption
+              style={{
+                textAlign: "start",
+                paddingBottom: 4,
+                font: `500 11px/1.4 ${font.body}`,
+                color: color.ink,
+              }}
+            >
+              {p.label}
+            </caption>
             <thead>
               <tr style={{ color: color.inkMute, boxShadow: `inset 0 -1px 0 ${color.line}` }}>
-                <th scope="col" style={cell}>Time</th>
-                <th scope="col" style={cell}>{p.valueHeading ?? "Available"}</th>
-                <th scope="col" style={cell}>State</th>
+                <th scope="col" style={cell}>
+                  Time
+                </th>
+                <th scope="col" style={cell}>
+                  {p.valueHeading ?? "Available"}
+                </th>
+                <th scope="col" style={cell}>
+                  State
+                </th>
               </tr>
             </thead>
             <tbody>
               {sorted.map((pt) => (
                 <tr key={`r${pt.at}`} data-at={pt.at} data-state={stateOf(pt)}>
                   <td style={cell}>{formatTime(pt.at)}</td>
-                  <td style={cell} data-value={isMeasured(pt.value) ? pt.value : undefined}>{isMeasured(pt.value) ? p.formatValue(pt.value) : "?"}</td>
+                  <td style={cell} data-value={isMeasured(pt.value) ? pt.value : undefined}>
+                    {isMeasured(pt.value) ? p.formatValue(pt.value) : "?"}
+                  </td>
                   <td style={cell}>{stateOf(pt)}</td>
                 </tr>
               ))}

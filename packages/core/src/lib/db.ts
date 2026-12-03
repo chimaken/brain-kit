@@ -41,8 +41,9 @@ const recoveryStatements = new WeakSet<object>();
 function recover<T>(operation: () => T): T {
   let original: unknown;
   for (let attempt = 0; ; attempt++) {
-    try { return operation(); }
-    catch (error) {
+    try {
+      return operation();
+    } catch (error) {
       const code = (error as { code?: unknown } | null)?.code;
       if (code !== "SQLITE_READONLY_RECOVERY" && code !== "SQLITE_BUSY_RECOVERY") throw error;
       if (attempt === 0) original = error;
@@ -95,16 +96,19 @@ export function retryRecovery(db: Database): Database {
  */
 export function openDatabase(
   dbPath: string,
-  options?: { readonly?: boolean } & SchemaOptions
+  options?: { readonly?: boolean } & SchemaOptions,
 ): Database {
   if (!options?.readonly) {
     const directory = dirname(dbPath);
-    if (mkdirSync(directory, { recursive: true }) !== undefined) chmodSync(directory, statSync(dirname(directory)).mode & 0o7777);
+    if (mkdirSync(directory, { recursive: true }) !== undefined)
+      chmodSync(directory, statSync(dirname(directory)).mode & 0o7777);
   }
-  const db = retryRecovery(new Database(dbPath, {
-    readonly: options?.readonly ?? false,
-    create: !options?.readonly,
-  }));
+  const db = retryRecovery(
+    new Database(dbPath, {
+      readonly: options?.readonly ?? false,
+      create: !options?.readonly,
+    }),
+  );
 
   // Multiple processes share this db (MCP server per Claude session, CLI,
   // git hooks). Without a busy_timeout any lock contention fails instantly
@@ -159,7 +163,8 @@ const indexShapes = new WeakMap<Database, { cookie: number; shape: IndexShape }>
  * sees a migration another process ran.
  */
 export function indexShape(db: Database): IndexShape {
-  const cookie = (db.query("PRAGMA schema_version").get() as { schema_version: number }).schema_version;
+  const cookie = (db.query("PRAGMA schema_version").get() as { schema_version: number })
+    .schema_version;
   const cached = indexShapes.get(db);
   if (cached && cached.cookie === cookie) return cached.shape;
   const tables = new Map(
@@ -167,13 +172,15 @@ export function indexShape(db: Database): IndexShape {
       db
         .prepare(
           `SELECT name, sql FROM sqlite_master WHERE type = 'table'
-           AND name IN ('chunks_fts', 'name_keys', 'supersedes', 'vec_chunks', 'documents_fts')`
+           AND name IN ('chunks_fts', 'name_keys', 'supersedes', 'vec_chunks', 'documents_fts')`,
         )
         .all() as { name: string; sql: string | null }[]
-    ).map((row) => [row.name, row.sql ?? ""])
+    ).map((row) => [row.name, row.sql ?? ""]),
   );
   const shape: IndexShape = {
-    documentColumns: new Set((db.prepare("PRAGMA table_info(documents)").all() as { name: string }[]).map((c) => c.name)),
+    documentColumns: new Set(
+      (db.prepare("PRAGMA table_info(documents)").all() as { name: string }[]).map((c) => c.name),
+    ),
     chunksFts: tables.has("chunks_fts"),
     nameKeys: tables.has("name_keys"),
     supersedes: tables.has("supersedes"),
@@ -301,13 +308,12 @@ function applyMigrations(db: Database, options?: SchemaOptions): void {
     }
 
     // Store embedding model metadata for future migration detection
-    db.run(
-      "INSERT OR REPLACE INTO index_metadata (key, value) VALUES ('embedding_model', ?)",
-      [embeddingModel]
-    );
+    db.run("INSERT OR REPLACE INTO index_metadata (key, value) VALUES ('embedding_model', ?)", [
+      embeddingModel,
+    ]);
     db.run(
       "INSERT OR REPLACE INTO index_metadata (key, value) VALUES ('embedding_dimensions', ?)",
-      [String(embeddingDimensions)]
+      [String(embeddingDimensions)],
     );
 
     setSchemaVersion(db, 3);
@@ -491,9 +497,9 @@ function applyMigrations(db: Database, options?: SchemaOptions): void {
     // is recreated and filled from the documents table at once, searchable
     // straight away. Clearing the markdown rows' content hash has the next
     // index run rewrite each markdown row with its aliases.
-    const table = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'documents_fts'").get() as
-      | { sql: string }
-      | null;
+    const table = db
+      .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'documents_fts'")
+      .get() as { sql: string } | null;
     if (!table || !/\baliases\b/.test(table.sql)) {
       // Keep the tokenizer the table has: `search.language` chose it.
       const tokenizer = builtFtsTokenizer(db) ?? "porter unicode61";
@@ -508,7 +514,7 @@ function applyMigrations(db: Database, options?: SchemaOptions): void {
                 COALESCE((SELECT GROUP_CONCAT(t.name, ' ')
                           FROM document_tags dt JOIN tags t ON t.id = dt.tag_id
                           WHERE dt.document_id = d.id), '')
-         FROM documents d`
+         FROM documents d`,
       );
       db.run("UPDATE documents SET content_hash = NULL WHERE asset_type = 'markdown'");
     }
@@ -522,8 +528,12 @@ function applyMigrations(db: Database, options?: SchemaOptions): void {
       PRIMARY KEY (key, document_id)
     ) WITHOUT ROWID`);
     db.run("CREATE INDEX IF NOT EXISTS idx_name_keys_document_id ON name_keys(document_id)");
-    const insertKey = db.prepare("INSERT OR IGNORE INTO name_keys (key, document_id) VALUES (?, ?)");
-    for (const doc of db.prepare("SELECT id, title FROM documents WHERE asset_type = 'markdown'").all() as { id: number; title: string }[]) {
+    const insertKey = db.prepare(
+      "INSERT OR IGNORE INTO name_keys (key, document_id) VALUES (?, ?)",
+    );
+    for (const doc of db
+      .prepare("SELECT id, title FROM documents WHERE asset_type = 'markdown'")
+      .all() as { id: number; title: string }[]) {
       for (const key of nameKeys(doc.title, [])) insertKey.run(key, doc.id);
     }
 
@@ -562,8 +572,10 @@ function applyMigrations(db: Database, options?: SchemaOptions): void {
     // run, which re-chunks every document for the chunker version that
     // records them.
     const columns = db.prepare("PRAGMA table_info(chunks)").all() as { name: string }[];
-    if (!columns.some((c) => c.name === "start_line")) db.run("ALTER TABLE chunks ADD COLUMN start_line INTEGER");
-    if (!columns.some((c) => c.name === "end_line")) db.run("ALTER TABLE chunks ADD COLUMN end_line INTEGER");
+    if (!columns.some((c) => c.name === "start_line"))
+      db.run("ALTER TABLE chunks ADD COLUMN start_line INTEGER");
+    if (!columns.some((c) => c.name === "end_line"))
+      db.run("ALTER TABLE chunks ADD COLUMN end_line INTEGER");
 
     setSchemaVersion(db, SCHEMA_VERSION);
   }
@@ -596,7 +608,9 @@ export function createChunksFts(db: Database): void {
 
 function getSchemaVersion(db: Database): number {
   try {
-    const row = db.prepare("SELECT value FROM index_metadata WHERE key = 'schema_version'").get() as { value: string } | null;
+    const row = db
+      .prepare("SELECT value FROM index_metadata WHERE key = 'schema_version'")
+      .get() as { value: string } | null;
     return row ? parseInt(row.value, 10) : 0;
   } catch {
     return 0;
@@ -604,10 +618,9 @@ function getSchemaVersion(db: Database): number {
 }
 
 function setSchemaVersion(db: Database, version: number): void {
-  db.run(
-    "INSERT OR REPLACE INTO index_metadata (key, value) VALUES ('schema_version', ?)",
-    [String(version)]
-  );
+  db.run("INSERT OR REPLACE INTO index_metadata (key, value) VALUES ('schema_version', ?)", [
+    String(version),
+  ]);
 }
 
 /**
@@ -684,7 +697,7 @@ export function vecTableExists(db: Database): boolean {
 export async function migrateVecSchema(
   db: Database,
   dimensions: number,
-  options?: { recreate?: boolean }
+  options?: { recreate?: boolean },
 ): Promise<boolean> {
   try {
     const { load } = await import("sqlite-vec");
@@ -732,7 +745,12 @@ export async function migrateVecSchema(
       // KNN candidate window and get discarded post-filter, hurting recall.
       // Existing vectors are copied over — no re-embedding needed.
       if (getMeta(db, "vec_schema") !== "v2-metadata") {
-        let existing: { chunk_id: number; embedding: Uint8Array; is_archived: number; doc_type: string }[] = [];
+        let existing: {
+          chunk_id: number;
+          embedding: Uint8Array;
+          is_archived: number;
+          doc_type: string;
+        }[] = [];
         try {
           existing = db
             .prepare(
@@ -741,7 +759,7 @@ export async function migrateVecSchema(
                       d.type AS doc_type
                FROM vec_chunks vc
                JOIN chunks c ON c.id = vc.chunk_id
-               JOIN documents d ON d.id = c.document_id`
+               JOIN documents d ON d.id = c.document_id`,
             )
             .all() as typeof existing;
         } catch {
@@ -758,7 +776,7 @@ export async function migrateVecSchema(
 
         if (existing.length > 0) {
           const insert = db.prepare(
-            "INSERT INTO vec_chunks(chunk_id, embedding, is_archived, doc_type) VALUES (?, ?, ?, ?)"
+            "INSERT INTO vec_chunks(chunk_id, embedding, is_archived, doc_type) VALUES (?, ?, ?, ?)",
           );
           for (const row of existing) {
             insert.run(row.chunk_id, row.embedding, row.is_archived, row.doc_type);
@@ -805,9 +823,9 @@ function usableVectorWidth(value: string | null): number | null {
 /** The width `vec_chunks` is physically declared at, or null if it is absent. */
 function declaredVectorWidth(db: Database): number | null {
   try {
-    const row = db
-      .prepare("SELECT sql FROM sqlite_master WHERE name = 'vec_chunks'")
-      .get() as { sql: string } | null;
+    const row = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'vec_chunks'").get() as {
+      sql: string;
+    } | null;
     return usableVectorWidth(row?.sql.match(/\bembedding\s+float\[(\d+)\]/i)?.[1] ?? null);
   } catch {
     return null;
@@ -829,9 +847,7 @@ function declaredVectorWidth(db: Database): number | null {
  */
 export function storedVectorWidth(db: Database, configured: number): number {
   return (
-    declaredVectorWidth(db) ??
-    usableVectorWidth(getMeta(db, "embedding_dimensions")) ??
-    configured
+    declaredVectorWidth(db) ?? usableVectorWidth(getMeta(db, "embedding_dimensions")) ?? configured
   );
 }
 
@@ -862,7 +878,9 @@ export function vecStoreHasRows(db: Database): boolean {
  */
 export function getMeta(db: Database, key: string): string | null {
   try {
-    const row = db.prepare("SELECT value FROM index_metadata WHERE key = ?").get(key) as { value: string } | null;
+    const row = db.prepare("SELECT value FROM index_metadata WHERE key = ?").get(key) as {
+      value: string;
+    } | null;
     return row?.value ?? null;
   } catch {
     return null;
@@ -883,10 +901,7 @@ export function getMeta(db: Database, key: string): string | null {
  * a full re-embed for a pure naming difference. Treat a bare stored value as
  * matching when it is exactly the model half of the current id.
  */
-export function embeddingIdentityMatches(
-  stored: string | null,
-  current: string
-): boolean {
+export function embeddingIdentityMatches(stored: string | null, current: string): boolean {
   if (!stored) return false;
   if (stored === current) return true;
   if (stored.includes(":")) return false;
@@ -898,10 +913,7 @@ export function embeddingIdentityMatches(
  * Set a metadata key-value pair.
  */
 export function setMeta(db: Database, key: string, value: string): void {
-  db.run(
-    "INSERT OR REPLACE INTO index_metadata (key, value) VALUES (?, ?)",
-    [key, value]
-  );
+  db.run("INSERT OR REPLACE INTO index_metadata (key, value) VALUES (?, ?)", [key, value]);
 }
 
 /**

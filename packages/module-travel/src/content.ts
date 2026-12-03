@@ -18,60 +18,107 @@ function parseYaml(text: string): object {
 }
 
 const id = z.string().regex(/^[a-z0-9][a-z0-9-]*$/);
-const documentReference = repoRelativePathSchema.refine((path) => path.endsWith(".md"), "use the complete root-relative .md path");
-const assetReference = z.string().min(1).refine((path) =>
-  !path.startsWith("/") && !path.startsWith("~") && !path.includes("\\") &&
-  !/[\u0000-\u001f\u007f]/.test(path), "use a document-relative asset path");
-const day = z.preprocess((value) => value instanceof Date ? value.toISOString().slice(0, 10) : value,
-  z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
-    const parsed = new Date(`${value}T00:00:00Z`);
-    return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
-  }, "use a real calendar date"));
+const documentReference = repoRelativePathSchema.refine(
+  (path) => path.endsWith(".md"),
+  "use the complete root-relative .md path",
+);
+const assetReference = z
+  .string()
+  .min(1)
+  .refine(
+    (path) =>
+      !path.startsWith("/") &&
+      !path.startsWith("~") &&
+      !path.includes("\\") &&
+      !/[\u0000-\u001f\u007f]/.test(path),
+    "use a document-relative asset path",
+  );
+const day = z.preprocess(
+  (value) => (value instanceof Date ? value.toISOString().slice(0, 10) : value),
+  z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .refine((value) => {
+      const parsed = new Date(`${value}T00:00:00Z`);
+      return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+    }, "use a real calendar date"),
+);
 const unknownDay = day.nullable().optional();
 const metric = z.number().finite().nonnegative().nullable().optional();
 
-export const routeSchema = z.object({
-  label: z.string().min(1),
-  source: z.string().min(1).nullable().optional(),
-  kind: z.enum(["planned", "recorded", "reference"]),
-  url: z.url().refine((value) => /^https?:\/\//.test(value), "use an HTTP(S) route URL").optional(),
-  gpx: assetReference.optional(),
-  distance_km: metric,
-  ascent_m: metric,
-  primary: z.boolean().optional(),
-}).passthrough();
+export const routeSchema = z
+  .object({
+    label: z.string().min(1),
+    source: z.string().min(1).nullable().optional(),
+    kind: z.enum(["planned", "recorded", "reference"]),
+    url: z
+      .url()
+      .refine((value) => /^https?:\/\//.test(value), "use an HTTP(S) route URL")
+      .optional(),
+    gpx: assetReference.optional(),
+    distance_km: metric,
+    ascent_m: metric,
+    primary: z.boolean().optional(),
+  })
+  .passthrough();
 
-export const visitSchema = z.object({
-  id,
-  date: unknownDay,
-  party: z.array(z.string()).nullable().optional(),
-  route: z.string().min(1).nullable().optional(),
-  track: assetReference.optional(),
-  actual: z.object({ distance_km: metric, ascent_m: metric, duration_s: metric }).passthrough().nullable().optional(),
-  verdict: z.string().optional(),
-  photos: z.array(assetReference).optional(),
-  places: z.array(documentReference).optional(),
-}).passthrough();
+export const visitSchema = z
+  .object({
+    id,
+    date: unknownDay,
+    party: z.array(z.string()).nullable().optional(),
+    route: z.string().min(1).nullable().optional(),
+    track: assetReference.optional(),
+    actual: z
+      .object({ distance_km: metric, ascent_m: metric, duration_s: metric })
+      .passthrough()
+      .nullable()
+      .optional(),
+    verdict: z.string().optional(),
+    photos: z.array(assetReference).optional(),
+    places: z.array(documentReference).optional(),
+  })
+  .passthrough();
 
 const common = { title: z.string().min(1), places: z.array(documentReference).optional() };
-export const journeySchema = z.object({
-  ...common, type: z.literal("travel"), visits: z.array(visitSchema).optional(),
-}).passthrough();
-export const tripSchema = z.object({
-  ...common, type: z.literal("trip"), trip_status: z.enum(["proposed", "done", "dismissed"]),
-  visits: z.array(visitSchema).optional(), routes: z.array(routeSchema).optional(),
-  cover: assetReference.optional(),
-}).passthrough();
-export const placeSchema = z.object({
-  title: z.string().min(1), type: z.literal("place"),
-  place_kind: z.enum(["country", "city", "town", "spot"]),
-  parent_place: documentReference.nullable().optional(),
-  coordinates: z.object({ lat: z.number().finite().min(-90).max(90), lon: z.number().finite().min(-180).max(180) }).strict().nullable().optional(),
-  visits: z.array(z.object({ document: documentReference, visit: id }).strict()).optional(),
-  // Optional rendered cache only. Summaries always derive from canonical visits.
-  first_visit: unknownDay, last_visit: unknownDay,
-  visit_count: z.number().int().nonnegative().optional(),
-}).passthrough();
+export const journeySchema = z
+  .object({
+    ...common,
+    type: z.literal("travel"),
+    visits: z.array(visitSchema).optional(),
+  })
+  .passthrough();
+export const tripSchema = z
+  .object({
+    ...common,
+    type: z.literal("trip"),
+    trip_status: z.enum(["proposed", "done", "dismissed"]),
+    visits: z.array(visitSchema).optional(),
+    routes: z.array(routeSchema).optional(),
+    cover: assetReference.optional(),
+  })
+  .passthrough();
+export const placeSchema = z
+  .object({
+    title: z.string().min(1),
+    type: z.literal("place"),
+    place_kind: z.enum(["country", "city", "town", "spot"]),
+    parent_place: documentReference.nullable().optional(),
+    coordinates: z
+      .object({
+        lat: z.number().finite().min(-90).max(90),
+        lon: z.number().finite().min(-180).max(180),
+      })
+      .strict()
+      .nullable()
+      .optional(),
+    visits: z.array(z.object({ document: documentReference, visit: id }).strict()).optional(),
+    // Optional rendered cache only. Summaries always derive from canonical visits.
+    first_visit: unknownDay,
+    last_visit: unknownDay,
+    visit_count: z.number().int().nonnegative().optional(),
+  })
+  .passthrough();
 
 export type Journey = z.infer<typeof journeySchema>;
 export type Trip = z.infer<typeof tripSchema>;
@@ -82,18 +129,27 @@ export function parseTravelDocument(source: string): TravelDocument {
   // Keep written calendar days as strings: YAML timestamp coercion can turn
   // an impossible date into a different real day before validation.
   const raw = parseFrontmatter(source, { dataOnly: true, engines: { yaml: parseYaml } }).data;
-  const data = raw.type === "travel" ? journeySchema.parse(raw)
-    : raw.type === "trip" ? tripSchema.parse(raw) : placeSchema.parse(raw);
+  const data =
+    raw.type === "travel"
+      ? journeySchema.parse(raw)
+      : raw.type === "trip"
+        ? tripSchema.parse(raw)
+        : placeSchema.parse(raw);
   if (data.type === "place") return data;
   const visits = data.visits ?? [];
-  if (new Set(visits.map((visit) => visit.id)).size !== visits.length) throw new Error("Duplicate visit id in one document");
+  if (new Set(visits.map((visit) => visit.id)).size !== visits.length)
+    throw new Error("Duplicate visit id in one document");
   if (data.type === "trip") {
-    if (data.trip_status === "done" && !visits.length) throw new Error("A done trip needs at least one visit, with an unknown date if necessary");
+    if (data.trip_status === "done" && !visits.length)
+      throw new Error("A done trip needs at least one visit, with an unknown date if necessary");
     const routes = data.routes ?? [];
-    if (new Set(routes.map((route) => route.label)).size !== routes.length) throw new Error("Duplicate route label in one trip");
-    if (routes.length && routes.filter((route) => route.primary === true).length !== 1) throw new Error("Exactly one route must be primary");
+    if (new Set(routes.map((route) => route.label)).size !== routes.length)
+      throw new Error("Duplicate route label in one trip");
+    if (routes.length && routes.filter((route) => route.primary === true).length !== 1)
+      throw new Error("Exactly one route must be primary");
     for (const visit of visits) {
-      if (visit.route && !routes.some((route) => route.label === visit.route)) throw new Error(`Visit ${visit.id} names an unknown route: ${visit.route}`);
+      if (visit.route && !routes.some((route) => route.label === visit.route))
+        throw new Error(`Visit ${visit.id} names an unknown route: ${visit.route}`);
     }
   }
   return data;
@@ -121,10 +177,15 @@ function couldBeTravel(source: string): boolean {
  * Only a file whose frontmatter could be a journey, trip or place is parsed,
  * so malformed frontmatter elsewhere is left to `brain validate`.
  */
-export function readTravelCorpus(root: string, taxonomy: Taxonomy = buildTaxonomy({})): TravelCorpus {
+export function readTravelCorpus(
+  root: string,
+  taxonomy: Taxonomy = buildTaxonomy({}),
+): TravelCorpus {
   const documents = new Map<string, TravelDocument>();
   const issues: ValidationIssue[] = [];
-  const error = (file: string, message: string): void => { issues.push({ file, level: "error", message }); };
+  const error = (file: string, message: string): void => {
+    issues.push({ file, level: "error", message });
+  };
   for (const path of getMarkdownFiles(root, taxonomy)) {
     try {
       const source = readFileSync(join(root, path), "utf8");
@@ -132,7 +193,9 @@ export function readTravelCorpus(root: string, taxonomy: Taxonomy = buildTaxonom
       const type = parseFrontmatter(source, { dataOnly: true }).data.type;
       if (type !== "travel" && type !== "trip" && type !== "place") continue;
       documents.set(path, parseTravelDocument(source));
-    } catch (cause) { error(path, (cause as Error).message); }
+    } catch (cause) {
+      error(path, (cause as Error).message);
+    }
   }
   const placeTarget = (path: string, target: string): void => {
     if (documents.get(target)?.type !== "place") error(path, `Unknown place reference: ${target}`);
@@ -140,22 +203,34 @@ export function readTravelCorpus(root: string, taxonomy: Taxonomy = buildTaxonom
   const asset = (path: string, target: string): void => {
     const resolved = safeResolve(root, join(dirname(path), target));
     try {
-      if (!resolved || !statSync(resolved).isFile()) error(path, `Missing or escaping asset reference: ${target}`);
-    } catch { error(path, `Missing asset reference: ${target}`); }
+      if (!resolved || !statSync(resolved).isFile())
+        error(path, `Missing or escaping asset reference: ${target}`);
+    } catch {
+      error(path, `Missing asset reference: ${target}`);
+    }
   };
   for (const [path, data] of documents) {
     if (data.type === "place") {
       if (data.parent_place) {
         placeTarget(path, data.parent_place);
         const parent = documents.get(data.parent_place);
-        if (parent?.type === "place" && (data.place_kind === "country" || parent.place_kind === "spot" ||
-          ((data.place_kind === "city" || data.place_kind === "town") && parent.place_kind !== "country"))) {
+        if (
+          parent?.type === "place" &&
+          (data.place_kind === "country" ||
+            parent.place_kind === "spot" ||
+            ((data.place_kind === "city" || data.place_kind === "town") &&
+              parent.place_kind !== "country"))
+        ) {
           error(path, "Place hierarchy must run from country to city/town to spot");
         }
       }
       for (const reference of data.visits ?? []) {
         const owner = documents.get(reference.document);
-        if (!owner || owner.type === "place" || !owner.visits?.some((visit) => visit.id === reference.visit)) {
+        if (
+          !owner ||
+          owner.type === "place" ||
+          !owner.visits?.some((visit) => visit.id === reference.visit)
+        ) {
           error(path, `Unknown visit reference: ${reference.document}#${reference.visit}`);
         }
       }
@@ -177,7 +252,10 @@ export function readTravelCorpus(root: string, taxonomy: Taxonomy = buildTaxonom
     const seen = new Set<string>([path]);
     let parent = data.parent_place;
     while (parent) {
-      if (seen.has(parent)) { error(path, "Place hierarchy contains a cycle"); break; }
+      if (seen.has(parent)) {
+        error(path, "Place hierarchy contains a cycle");
+        break;
+      }
       seen.add(parent);
       const target = documents.get(parent);
       parent = target?.type === "place" ? target.parent_place : null;
@@ -197,12 +275,18 @@ export interface PlaceVisitSummary {
 type VisitReference = { document: string; visit: string; date: string | null };
 
 function summary(path: string, references: Map<string, VisitReference>): PlaceVisitSummary {
-  const visits = [...references.entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([, value]) => value);
-  const dates = visits.flatMap((visit) => visit.date ? [visit.date] : []).sort();
+  const visits = [...references.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([, value]) => value);
+  const dates = visits.flatMap((visit) => (visit.date ? [visit.date] : [])).sort();
   const allDatesKnown = visits.every((visit) => visit.date !== null);
-  return { path, visit_count: visits.length,
-    first_visit: allDatesKnown ? dates[0] ?? null : null,
-    last_visit: allDatesKnown ? dates.at(-1) ?? null : null, visits };
+  return {
+    path,
+    visit_count: visits.length,
+    first_visit: allDatesKnown ? (dates[0] ?? null) : null,
+    last_visit: allDatesKnown ? (dates.at(-1) ?? null) : null,
+    visits,
+  };
 }
 
 /** One event per document path + visit id, regardless of duplicate references. */
@@ -214,7 +298,12 @@ export function summarizePlaceVisits(corpus: TravelCorpus, path: string): PlaceV
     const owner = corpus.documents.get(document);
     if (!owner || owner.type === "place") return;
     const visit = owner.visits?.find((entry) => entry.id === visitId);
-    if (visit) references.set(JSON.stringify([document, visitId]), { document, visit: visitId, date: visit.date ?? null });
+    if (visit)
+      references.set(JSON.stringify([document, visitId]), {
+        document,
+        visit: visitId,
+        date: visit.date ?? null,
+      });
   };
   for (const reference of place.visits ?? []) add(reference.document, reference.visit);
   for (const [document, owner] of corpus.documents) {
@@ -230,7 +319,10 @@ export function summarizePlaceVisits(corpus: TravelCorpus, path: string): PlaceV
  * `summarizePlaceVisits` for each of `paths`, in that order, from one pass
  * over the journeys and trips rather than one per place.
  */
-export function summarizeAllPlaceVisits(corpus: TravelCorpus, paths: readonly string[]): Map<string, PlaceVisitSummary> {
+export function summarizeAllPlaceVisits(
+  corpus: TravelCorpus,
+  paths: readonly string[],
+): Map<string, PlaceVisitSummary> {
   const references = new Map<string, Map<string, VisitReference>>();
   for (const path of paths) {
     if (corpus.documents.get(path)?.type !== "place") throw new Error(`Not a place: ${path}`);
@@ -244,13 +336,15 @@ export function summarizeAllPlaceVisits(corpus: TravelCorpus, paths: readonly st
       const key = JSON.stringify([document, visit.id]);
       const reference = { document, visit: visit.id, date: visit.date ?? null };
       if (!byId.has(key)) byId.set(key, reference);
-      for (const target of new Set([...owner.places ?? [], ...visit.places ?? []])) references.get(target)?.set(key, reference);
+      for (const target of new Set([...(owner.places ?? []), ...(visit.places ?? [])]))
+        references.get(target)?.set(key, reference);
     }
   }
   for (const path of paths) {
     const place = corpus.documents.get(path) as Place;
     for (const reference of place.visits ?? []) {
-      const key = JSON.stringify([reference.document, reference.visit]), found = byId.get(key);
+      const key = JSON.stringify([reference.document, reference.visit]),
+        found = byId.get(key);
       if (found) references.get(path)!.set(key, found);
     }
   }

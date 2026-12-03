@@ -6,12 +6,7 @@ import { safeResolve } from "@schlessera/brain/module";
 import type { CommandContext, CommandModule } from "@schlessera/brain";
 
 import type { FinanceConfig } from "./module.js";
-import {
-  buildPortfolio,
-  renderReport,
-  syncFiles,
-  type FinanceOptions,
-} from "./finance.js";
+import { buildPortfolio, renderReport, syncFiles, type FinanceOptions } from "./finance.js";
 
 const HELP = `brain finance — accounts-receivable across client ledgers
 
@@ -20,7 +15,6 @@ const HELP = `brain finance — accounts-receivable across client ledgers
   finance new-client <slug>   Scaffold clients/<slug>/ledger.md from the template
 
 Flags: --json  emit a machine-readable envelope (report / sync)`;
-
 
 function optionsFrom(root: string, cfg: FinanceConfig): FinanceOptions {
   return {
@@ -71,7 +65,9 @@ function newClient(opts: FinanceOptions, slug: string): number {
     .replaceAll("__TODAY__", day);
   mkdirSync(dir, { recursive: true });
   writeFileSync(ledgerPath, rendered);
-  console.log(`Created ${relative(opts.root, ledgerPath)} — edit the frontmatter, then run \`brain finance sync\`.`);
+  console.log(
+    `Created ${relative(opts.root, ledgerPath)} — edit the frontmatter, then run \`brain finance sync\`.`,
+  );
   return 0;
 }
 
@@ -99,7 +95,7 @@ const command: CommandModule<FinanceConfig> = {
         console.log(
           res.files.length
             ? `Synced ${res.files.length} file(s):\n${res.files.map((f) => `  ${f}`).join("\n")}`
-            : "All ledgers up to date."
+            : "All ledgers up to date.",
         );
       }
       return 0;

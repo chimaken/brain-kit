@@ -1,5 +1,8 @@
 import { SessionRosterIncompatibleError } from "./session-request-shape.js";
-import { FIRST_PARTY_FAILURE_CLASSES, type StateRoomObservation } from "@schlessera/brain-ui-sdk/protocol";
+import {
+  FIRST_PARTY_FAILURE_CLASSES,
+  type StateRoomObservation,
+} from "@schlessera/brain-ui-sdk/protocol";
 import type { ServerMessage, StartTurnRequest, TurnFailure } from "@schlessera/brain-ui-sdk/server";
 import { FastOutputUnavailableError } from "@schlessera/brain-ui-sdk/server";
 import { privateStateRefusalOf, WorkerHostError } from "@schlessera/brain-ui-sdk/internal";
@@ -44,13 +47,19 @@ export class TurnFrames {
   }
 
   emit(msg: ServerMessage): void {
-    const observation = msg.type === "result"
-      && !["worker_state_busy", "session_too_large", "worker_state_exceeded"].includes(msg.failure?.errorClass ?? "")
-      ? this.stateRoom?.() : undefined;
+    const observation =
+      msg.type === "result" &&
+      !["worker_state_busy", "session_too_large", "worker_state_exceeded"].includes(
+        msg.failure?.errorClass ?? "",
+      )
+        ? this.stateRoom?.()
+        : undefined;
     if (msg.type === "result" && observation) msg = { ...msg, stateRoom: observation };
     // The cast is safe: backends never emit the (unscoped) server_hello
     // frame, and every other ServerMessage accepts a sessionId.
-    this.#bridge.emit(this.sessionId !== null ? ({ ...msg, sessionId: this.sessionId } as ServerMessage) : msg);
+    this.#bridge.emit(
+      this.sessionId !== null ? ({ ...msg, sessionId: this.sessionId } as ServerMessage) : msg,
+    );
   }
 }
 
@@ -88,7 +97,10 @@ export class TurnTerminal {
   }
 
   wasCancelled(): boolean {
-    return this.#inputs.hostSignal.aborted || (!this.refused && this.#inputs.abortController.signal.aborted);
+    return (
+      this.#inputs.hostSignal.aborted ||
+      (!this.refused && this.#inputs.abortController.signal.aborted)
+    );
   }
 
   /** Withhold the prompt: the turn's outcome is decided, and the SDK query stops. */
@@ -117,10 +129,14 @@ export class TurnTerminal {
    * outranks it.
    */
   unsaved(result: ResultFrame): ResultFrame {
-    if (result.outcome === "cancelled" || this.#inputs.abortController.signal.aborted) return result;
+    if (result.outcome === "cancelled" || this.#inputs.abortController.signal.aborted)
+      return result;
     const failure = this.worker.workerFailure?.();
-    if (failure?.errorClass !== FIRST_PARTY_FAILURE_CLASSES.worker_state_exceeded
-      && failure?.errorClass !== FIRST_PARTY_FAILURE_CLASSES.worker_state_save_refused) return result;
+    if (
+      failure?.errorClass !== FIRST_PARTY_FAILURE_CLASSES.worker_state_exceeded &&
+      failure?.errorClass !== FIRST_PARTY_FAILURE_CLASSES.worker_state_save_refused
+    )
+      return result;
     this.#inputs.frames.emit({ type: "error", code: "CLAUDE_ERROR", message: failure.message });
     return { ...result, outcome: "error", isError: true, failure };
   }
@@ -158,7 +174,10 @@ export class TurnTerminal {
    * the SDK reported a session) the contract's terminal is a bare `error`,
    * so a client keying on result/error is never left hanging.
    */
-  async emitGenerated(outcome: "error" | "cancelled", diagnostic?: { code: string; message: string }): Promise<void> {
+  async emitGenerated(
+    outcome: "error" | "cancelled",
+    diagnostic?: { code: string; message: string },
+  ): Promise<void> {
     if (this.sawResult) return;
     this.sawResult = true;
     const { frames } = this.#inputs;
@@ -178,14 +197,15 @@ export class TurnTerminal {
                 outcome === "cancelled"
                   ? "Turn cancelled before the session was established"
                   : "Turn failed before the session was established",
-            }
+            },
       );
       return;
     }
     // The failure rides the terminal frame only, so a client never reports
     // it twice: here that is the result, not the diagnostic error.
     const failure = this.refused?.failure ?? this.#inputs.pendingFailure() ?? undefined;
-    if (reason && outcome === "error") frames.emit({ type: "error", code: reason.code, message: reason.message });
+    if (reason && outcome === "error")
+      frames.emit({ type: "error", code: reason.code, message: reason.message });
     // costUsd deliberately absent (unknown); duration is real, numTurns 0 =
     // "no completed turns" for a turn that never finished.
     frames.emit({
@@ -204,7 +224,9 @@ export class TurnTerminal {
    * a refusal fails it, a host cancellation outranks a state failure found
    * meanwhile, and anything else fails it with `fallback`'s reason.
    */
-  async endUnfinished(fallback: () => { refusal?: TurnRefusal; diagnostic?: { code: string; message: string } }): Promise<void> {
+  async endUnfinished(
+    fallback: () => { refusal?: TurnRefusal; diagnostic?: { code: string; message: string } },
+  ): Promise<void> {
     if (this.refused) {
       await this.emitGenerated("error");
     } else if (this.#inputs.abortController.signal.aborted) {
@@ -231,7 +253,8 @@ export class TurnTerminal {
     // error; the worker's error names the turn, as when its spawn threw it (#2790).
     const err = this.worker.workerStartFailure?.() ?? caught;
     // A worker ended by a host limit fails the turn with that limit named (#1660).
-    if (!this.sawResult && !this.refused && !this.#inputs.abortController.signal.aborted) this.refused = await limits.failure().catch(() => null);
+    if (!this.sawResult && !this.refused && !this.#inputs.abortController.signal.aborted)
+      this.refused = await limits.failure().catch(() => null);
     if (this.sawResult) await this.release();
     else await this.endUnfinished(() => thrownTurnFailure(err));
   }
@@ -263,17 +286,54 @@ export interface TurnTerminalInputs {
  * Why a turn that threw before its terminal result failed: the worker host's
  * or runtime state's named class, else the error itself as a diagnostic.
  */
-export function thrownTurnFailure(err: unknown): { refusal?: TurnRefusal; diagnostic?: { code: string; message: string } } {
+export function thrownTurnFailure(err: unknown): {
+  refusal?: TurnRefusal;
+  diagnostic?: { code: string; message: string };
+} {
   // A launch refused for host private state before its payload started (#4301).
   const privateState = privateStateRefusalOf(err);
   // The walk's other reasons keep the mapping admission gives them (#4497).
-  if (privateState && (privateState.reason === "private_state_exposed" || privateState.reason === "private_state_unverified")) return { refusal: { code: privateState.reason.toUpperCase(), message: privateState.message,
-    failure: { errorClass: privateState.errorClass, message: privateState.message } } };
+  if (
+    privateState &&
+    (privateState.reason === "private_state_exposed" ||
+      privateState.reason === "private_state_unverified")
+  )
+    return {
+      refusal: {
+        code: privateState.reason.toUpperCase(),
+        message: privateState.message,
+        failure: { errorClass: privateState.errorClass, message: privateState.message },
+      },
+    };
   const stateClass = workerStateClass(err);
-  if (err instanceof WorkerHostError || err instanceof SessionTooLargeError || err instanceof SessionRosterIncompatibleError || err instanceof FastOutputUnavailableError || stateClass) {
+  if (
+    err instanceof WorkerHostError ||
+    err instanceof SessionTooLargeError ||
+    err instanceof SessionRosterIncompatibleError ||
+    err instanceof FastOutputUnavailableError ||
+    stateClass
+  ) {
     const { message } = err as Error;
-    return { refusal: { code: "CLAUDE_ERROR", message,
-      failure: { errorClass: stateClass ?? (err as WorkerHostError | SessionTooLargeError | SessionRosterIncompatibleError | FastOutputUnavailableError).errorClass, message } } };
+    return {
+      refusal: {
+        code: "CLAUDE_ERROR",
+        message,
+        failure: {
+          errorClass:
+            stateClass ??
+            (
+              err as
+                | WorkerHostError
+                | SessionTooLargeError
+                | SessionRosterIncompatibleError
+                | FastOutputUnavailableError
+            ).errorClass,
+          message,
+        },
+      },
+    };
   }
-  return { diagnostic: { code: "CLAUDE_ERROR", message: err instanceof Error ? err.message : String(err) } };
+  return {
+    diagnostic: { code: "CLAUDE_ERROR", message: err instanceof Error ? err.message : String(err) },
+  };
 }

@@ -2,7 +2,14 @@ import { GhostBand } from "../internal/GhostBand.js";
 import { useId, useRef, type CSSProperties, type KeyboardEvent } from "react";
 
 import { Chip } from "../primitives/Chip.js";
-import { GhostIconSlot, Ghosted, ghostLength, useArrival, useLastLengths, useLoadingValue } from "../internal/GhostText.js";
+import {
+  GhostIconSlot,
+  Ghosted,
+  ghostLength,
+  useArrival,
+  useLastLengths,
+  useLoadingValue,
+} from "../internal/GhostText.js";
 import { Icon, type IconName } from "../primitives/Icon.js";
 import { StatusDot } from "../primitives/StatusDot.js";
 import { edgeFor, focusEdge, focusSibling } from "../internal/roving.js";
@@ -116,7 +123,10 @@ export function FileRow(p: FileRowProps) {
     return (
       <Placeholder
         variant={view}
-        message={p.stateMessage ?? (view === "empty" ? "Empty folder" : view === "error" ? "Folder unreadable" : undefined)}
+        message={
+          p.stateMessage ??
+          (view === "empty" ? "Empty folder" : view === "error" ? "Folder unreadable" : undefined)
+        }
         detail={p.stateDetail ?? (view === "error" ? "Permission denied on the host." : undefined)}
         actionLabel={view === "error" ? (p.stateAction ?? "Retry") : undefined}
         icon={view === "empty" ? "folder" : "failed"}
@@ -143,7 +153,9 @@ export function FileRow(p: FileRowProps) {
     cursor: act ? "pointer" : "default",
     // The active row does not lift: it is already raised. A custom property is
     // not in React's CSSProperties, so the entry is cast.
-    ...({ "--hv-bg": active ? color.raised : act ? token("hover-veil") : "transparent" } as CSSProperties),
+    ...({
+      "--hv-bg": active ? color.raised : act ? token("hover-veil") : "transparent",
+    } as CSSProperties),
   };
   const nameStyle: CSSProperties = {
     position: "relative",
@@ -152,7 +164,11 @@ export function FileRow(p: FileRowProps) {
     overflow: loading || arriving ? "visible" : "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
-    color: p.tone ? accent[p.tone]?.ink : kind === "file" || kind === "image" ? color.inkDim : color.ink,
+    color: p.tone
+      ? accent[p.tone]?.ink
+      : kind === "file" || kind === "image"
+        ? color.inkDim
+        : color.ink,
   };
   const metaStyle: CSSProperties = {
     marginLeft: "auto",
@@ -178,7 +194,10 @@ export function FileRow(p: FileRowProps) {
       p.onClick?.();
       return;
     }
-    if (p.onFold && ((event.key === "ArrowRight" && kind === "folder") || (event.key === "ArrowLeft" && open))) {
+    if (
+      p.onFold &&
+      ((event.key === "ArrowRight" && kind === "folder") || (event.key === "ArrowLeft" && open))
+    ) {
       event.preventDefault();
       p.onFold(event.key === "ArrowRight");
       return;
@@ -209,7 +228,9 @@ export function FileRow(p: FileRowProps) {
         <Icon
           icon={ICONS[drawn] || "file"}
           size={isFolder ? 16 : 14}
-          color={drawn === "open" ? token("file-icon-open") : active ? accent.amber.ink : color.inkMute}
+          color={
+            drawn === "open" ? token("file-icon-open") : active ? accent.amber.ink : color.inkMute
+          }
         />
       ) : (
         <GhostIconSlot size={14} />

@@ -76,7 +76,11 @@ const GPT_IMAGE = {
 } satisfies Omit<ModelCapabilities, "id" | "summary" | "complexityControl">;
 
 /** The 2.6 pair adds animated GIF (#3783) and authored SVG (#3784) to the shared formats. */
-const GPT_IMAGE_26_FORMATS: ModelCapabilities["outputFormats"] = [...GPT_IMAGE.outputFormats, "gif", "svg"];
+const GPT_IMAGE_26_FORMATS: ModelCapabilities["outputFormats"] = [
+  ...GPT_IMAGE.outputFormats,
+  "gif",
+  "svg",
+];
 
 const MODELS: ModelCapabilities[] = [
   {
@@ -174,7 +178,13 @@ export function openAiCostFromUsage(model: string, usage: unknown): number | und
  * the grid scales with the pixel count. It reproduces the guide's own
  * example: low at 1024x1024 is 196 tokens, $0.00588.
  */
-const OUTPUT_TOKEN_BASE: Readonly<Record<string, number>> = { low: 16, medium: 24, high: 48, xhigh: 64, max: 96 };
+const OUTPUT_TOKEN_BASE: Readonly<Record<string, number>> = {
+  low: 16,
+  medium: 24,
+  high: 48,
+  xhigh: 64,
+  max: 96,
+};
 
 /**
  * Estimated USD for one image's output tokens, before the call, or
@@ -185,7 +195,7 @@ const OUTPUT_TOKEN_BASE: Readonly<Record<string, number>> = { low: 16, medium: 2
 export function estimateOpenAiOutputCost(
   model: string,
   quality: string | undefined,
-  size: string | undefined
+  size: string | undefined,
 ): number | undefined {
   const rate = TOKEN_RATES[model]?.imageOut;
   const base = quality ? OUTPUT_TOKEN_BASE[quality] : undefined;
@@ -208,9 +218,9 @@ export function openAiRequestSize(req: ImageRequest, model: string): string | un
   return (
     req.size ??
     (req.aspect
-      ? (caps?.arbitraryDimensions
+      ? ((caps?.arbitraryDimensions
           ? aspectToOpenAiSize(req.aspect, req.resolution as Resolution)
-          : nearestPresetSize(req.aspect, caps?.presetSizes)) ?? undefined
+          : nearestPresetSize(req.aspect, caps?.presetSizes)) ?? undefined)
       : undefined)
   );
 }
@@ -246,9 +256,13 @@ async function readError(res: Response, req: ImageRequest): Promise<never> {
   // GIF output is a preview feature: an organization without access gets a
   // 4xx about it, and neither retrying nor the generic hints below help.
   const gifAccess =
-    req.format === "gif" && (res.status === 400 || res.status === 403) && /\bgif\b|preview/i.test(message);
+    req.format === "gif" &&
+    (res.status === 400 || res.status === 403) &&
+    /\bgif\b|preview/i.test(message);
   if (gifAccess) {
-    hints.push("GIF output needs GIF preview access for this model on the OpenAI organization; ask without --format gif meanwhile");
+    hints.push(
+      "GIF output needs GIF preview access for this model on the OpenAI organization; ask without --format gif meanwhile",
+    );
   }
   if (code === "moderation_blocked") {
     hints.push(`refused by moderation${moderation ? ` — ${moderation}` : ""}`);
@@ -256,7 +270,8 @@ async function readError(res: Response, req: ImageRequest): Promise<never> {
   // The host's provider relay refused before contacting OpenAI (#3431): its
   // message says why, and the account hint would point the agent elsewhere.
   const relayRefusal = code === "brain_provider_refused" || code === "budget_exceeded";
-  if (res.status === 403 && !relayRefusal && !gifAccess) hints.push("region not supported, or the org is not verified");
+  if (res.status === 403 && !relayRefusal && !gifAccess)
+    hints.push("region not supported, or the org is not verified");
   if (res.status === 400 && /model/i.test(message) && !gifAccess) {
     hints.push("GPT-image models require API Organization Verification");
   }
@@ -265,7 +280,7 @@ async function readError(res: Response, req: ImageRequest): Promise<never> {
 
   throw new ImageProviderError(
     `OpenAI: ${message}${hints.length ? ` (${hints.join("; ")})` : ""}`,
-    { retryable, status: res.status, code }
+    { retryable, status: res.status, code },
   );
 }
 
@@ -295,13 +310,16 @@ function decode(body: OpenAiImageResponse, model: string, req: ImageRequest): Im
       try {
         text = new TextDecoder("utf-8", { fatal: true }).decode(image.data);
       } catch {
-        throw new ImageProviderError("OpenAI returned an SVG that is not UTF-8; nothing was written.", { retryable: false });
+        throw new ImageProviderError(
+          "OpenAI returned an SVG that is not UTF-8; nothing was written.",
+          { retryable: false },
+        );
       }
       const problem = staticSvgProblem(text);
       if (problem) {
         throw new ImageProviderError(
           `OpenAI returned an SVG that is not static (${problem}); nothing was written. Ask again, or ask for png.`,
-          { retryable: false }
+          { retryable: false },
         );
       }
     }
@@ -327,12 +345,17 @@ export const openaiProvider: Provider = {
     // Routing already refuses these; this keeps a direct caller from paying
     // for a model the module no longer stands behind.
     if (isRetiredModel(model)) {
-      throw new ImageProviderError(retiredModelMessage(model, "requested model"), { retryable: false });
-    }
-    if (req.transparent && req.format === "jpeg") {
-      throw new ImageProviderError("JPEG has no alpha channel — a transparent background needs png or webp.", {
+      throw new ImageProviderError(retiredModelMessage(model, "requested model"), {
         retryable: false,
       });
+    }
+    if (req.transparent && req.format === "jpeg") {
+      throw new ImageProviderError(
+        "JPEG has no alpha channel — a transparent background needs png or webp.",
+        {
+          retryable: false,
+        },
+      );
     }
     const isEdit = (req.references?.length ?? 0) > 0 || !!req.mask;
     const size = openAiRequestSize(req, model);
@@ -340,24 +363,39 @@ export const openaiProvider: Provider = {
     const quality = openAiRequestQuality(req);
     const complexity = openAiRequestComplexity(req, model);
     if (req.complexity && !complexity) {
-      throw new ImageProviderError(`${model} does not take complexity; the GPT Image 2.6 models do.`, {
-        retryable: false,
-      });
+      throw new ImageProviderError(
+        `${model} does not take complexity; the GPT Image 2.6 models do.`,
+        {
+          retryable: false,
+        },
+      );
     }
     const gif = req.format === "gif";
     if (gif && !MODELS.find((m) => m.id === model)?.outputFormats.includes("gif")) {
-      throw new ImageProviderError(`${model} does not return GIF; the GPT Image 2.6 models do.`, { retryable: false });
-    }
-    if (gif && (req.mask || req.transparent)) {
-      throw new ImageProviderError("GIF output takes no mask and no transparent background.", { retryable: false });
-    }
-    if (req.format === "svg" && !MODELS.find((m) => m.id === model)?.outputFormats.includes("svg")) {
-      throw new ImageProviderError(`${model} does not author SVG; the GPT Image 2.6 models do.`, { retryable: false });
-    }
-    if (req.format === "svg" && (isEdit || req.transparent || (req.n ?? 1) > 1)) {
-      throw new ImageProviderError("SVG is a single new image: no references, mask, transparent background or n above 1.", {
+      throw new ImageProviderError(`${model} does not return GIF; the GPT Image 2.6 models do.`, {
         retryable: false,
       });
+    }
+    if (gif && (req.mask || req.transparent)) {
+      throw new ImageProviderError("GIF output takes no mask and no transparent background.", {
+        retryable: false,
+      });
+    }
+    if (
+      req.format === "svg" &&
+      !MODELS.find((m) => m.id === model)?.outputFormats.includes("svg")
+    ) {
+      throw new ImageProviderError(`${model} does not author SVG; the GPT Image 2.6 models do.`, {
+        retryable: false,
+      });
+    }
+    if (req.format === "svg" && (isEdit || req.transparent || (req.n ?? 1) > 1)) {
+      throw new ImageProviderError(
+        "SVG is a single new image: no references, mask, transparent background or n above 1.",
+        {
+          retryable: false,
+        },
+      );
     }
     if (req.markup) {
       // Routing and the CLI have checked this already; a direct caller has not.
@@ -365,13 +403,17 @@ export const openaiProvider: Provider = {
         throw new ImageProviderError("markup and mask are exclusive.", { retryable: false });
       }
       if (!MODELS.find((m) => m.id === model)?.markupGuidance) {
-        throw new ImageProviderError(`${model} does not take a markup layer.`, { retryable: false });
+        throw new ImageProviderError(`${model} does not take a markup layer.`, {
+          retryable: false,
+        });
       }
       const problem = markupProblem(req.markup, req.references?.[0]);
       if (problem) throw new ImageProviderError(problem, { retryable: false });
     }
     if (!gif && (req.frames !== undefined || req.frameDurationMs !== undefined)) {
-      throw new ImageProviderError("Frame count and frame duration apply to GIF output only.", { retryable: false });
+      throw new ImageProviderError("Frame count and frame duration apply to GIF output only.", {
+        retryable: false,
+      });
     }
     const headers = { Authorization: `Bearer ${apiKey}` };
     // Without the key, the host's metered relay adds it (#1673).
@@ -415,19 +457,32 @@ export const openaiProvider: Provider = {
     else if (req.transparent) form.append("output_format", "png");
     if (req.transparent) form.append("background", "transparent");
     if (req.frames !== undefined) form.append("frame_count", String(req.frames));
-    if (req.frameDurationMs !== undefined) form.append("frame_duration_ms", String(req.frameDurationMs));
+    if (req.frameDurationMs !== undefined)
+      form.append("frame_duration_ms", String(req.frameDurationMs));
     for (const [i, ref] of (req.references ?? []).entries()) {
-      form.append("image[]", new Blob([ref.data as BlobPart], { type: ref.mime }), ref.label ?? `image-${i}.png`);
+      form.append(
+        "image[]",
+        new Blob([ref.data as BlobPart], { type: ref.mime }),
+        ref.label ?? `image-${i}.png`,
+      );
     }
     if (req.mask) {
       form.append("mask", new Blob([req.mask.data as BlobPart], { type: "image/png" }), "mask.png");
     }
     // The markup layer annotates the first image; it is never sent with a mask (#3785).
     if (req.markup) {
-      form.append("markup", new Blob([req.markup.data as BlobPart], { type: "image/png" }), "markup.png");
+      form.append(
+        "markup",
+        new Blob([req.markup.data as BlobPart], { type: "image/png" }),
+        "markup.png",
+      );
     }
 
-    const res = await send(`${resolveEnv().openaiBaseUrl}/images/edits`, { method: "POST", headers, body: form });
+    const res = await send(`${resolveEnv().openaiBaseUrl}/images/edits`, {
+      method: "POST",
+      headers,
+      body: form,
+    });
     if (!res.ok) await readError(res, req);
     return decode((await res.json()) as OpenAiImageResponse, model, req);
   },

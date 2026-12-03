@@ -60,18 +60,19 @@ export function setReviewStatus(
   db: Database,
   id: number,
   status: ReviewStatus,
-  notes?: string
+  notes?: string,
 ): void {
   const now = new Date().toISOString();
   if (notes !== undefined) {
-    db.query("UPDATE jobs SET review_status = ?, reviewed_at = ?, review_notes = ? WHERE id = ?").run(
+    db.query(
+      "UPDATE jobs SET review_status = ?, reviewed_at = ?, review_notes = ? WHERE id = ?",
+    ).run(status, now, notes, id);
+  } else {
+    db.query("UPDATE jobs SET review_status = ?, reviewed_at = ? WHERE id = ?").run(
       status,
       now,
-      notes,
-      id
+      id,
     );
-  } else {
-    db.query("UPDATE jobs SET review_status = ?, reviewed_at = ? WHERE id = ?").run(status, now, id);
   }
 }
 
@@ -81,7 +82,13 @@ export function getStats(db: Database): {
   by_source: Record<string, number>;
   duplicates: number;
   score_distribution: { range: string; count: number }[];
-  recent_runs: Array<{ source: string; started_at: string; status: string; jobs_found: number; jobs_new: number }>;
+  recent_runs: Array<{
+    source: string;
+    started_at: string;
+    status: string;
+    jobs_found: number;
+    jobs_new: number;
+  }>;
 } {
   const total = (db.query("SELECT COUNT(*) as cnt FROM jobs").get() as { cnt: number }).cnt;
   const duplicates = (
@@ -90,7 +97,9 @@ export function getStats(db: Database): {
 
   // By status
   const statusRows = db
-    .query("SELECT review_status, COUNT(*) as cnt FROM jobs WHERE is_duplicate = 0 GROUP BY review_status")
+    .query(
+      "SELECT review_status, COUNT(*) as cnt FROM jobs WHERE is_duplicate = 0 GROUP BY review_status",
+    )
     .all() as Array<{ review_status: string; cnt: number }>;
   const by_status: Record<string, number> = {};
   for (const r of statusRows) by_status[r.review_status] = r.cnt;
@@ -119,7 +128,7 @@ export function getStats(db: Database): {
     const cnt = (
       db
         .query(
-          "SELECT COUNT(*) as cnt FROM jobs WHERE is_duplicate = 0 AND relevance_score >= ? AND relevance_score < ?"
+          "SELECT COUNT(*) as cnt FROM jobs WHERE is_duplicate = 0 AND relevance_score >= ? AND relevance_score < ?",
         )
         .get(min, max) as { cnt: number }
     ).cnt;
@@ -129,7 +138,7 @@ export function getStats(db: Database): {
   // Recent scrape runs
   const recent_runs = db
     .query(
-      "SELECT source, started_at, status, jobs_found, jobs_new FROM scrape_runs ORDER BY started_at DESC LIMIT 10"
+      "SELECT source, started_at, status, jobs_found, jobs_new FROM scrape_runs ORDER BY started_at DESC LIMIT 10",
     )
     .all() as Array<{
     source: string;
@@ -175,7 +184,7 @@ export function searchJobs(db: Database, query: string, limit = 20): JobRow[] {
        JOIN jobs_fts fts ON j.id = fts.rowid
        WHERE jobs_fts MATCH ? AND j.is_duplicate = 0
        ORDER BY rank
-       LIMIT ?`
+       LIMIT ?`,
     )
     .all(ftsQuery, limit) as JobRow[];
 }
@@ -183,10 +192,21 @@ export function searchJobs(db: Database, query: string, limit = 20): JobRow[] {
 // Formatting helpers for terminal output
 
 /** Salary bounds are annual EUR cents; salary_currency retains the source label. */
-export interface JobSummary extends Pick<JobRow,
-  "id" | "title" | "company" | "location" | "remote_type" | "salary_raw" |
-  "salary_min" | "salary_max" | "salary_currency" | "published_at" |
-  "review_status" | "relevance_score" | "url"
+export interface JobSummary extends Pick<
+  JobRow,
+  | "id"
+  | "title"
+  | "company"
+  | "location"
+  | "remote_type"
+  | "salary_raw"
+  | "salary_min"
+  | "salary_max"
+  | "salary_currency"
+  | "published_at"
+  | "review_status"
+  | "relevance_score"
+  | "url"
 > {
   /** Retains historical board identifiers, including retired sources. */
   source: string;
@@ -196,7 +216,11 @@ export interface JobSummary extends Pick<JobRow,
 /** A job's stored tags; absent, invalid or non-string-array JSON is an empty list. */
 export function parseTags(job: Pick<JobRow, "tags">): string[] {
   let tags: unknown = [];
-  try { tags = job.tags === null ? [] : JSON.parse(job.tags); } catch { /* invalid stored JSON */ }
+  try {
+    tags = job.tags === null ? [] : JSON.parse(job.tags);
+  } catch {
+    /* invalid stored JSON */
+  }
   return Array.isArray(tags) && tags.every((tag) => typeof tag === "string") ? tags : [];
 }
 
@@ -204,18 +228,30 @@ export function parseTags(job: Pick<JobRow, "tags">): string[] {
  * `€<min> - €<max>` from annual EUR cents, `?` for a missing bound, grouped
  * as `en-US` whatever the host locale; `suffix` appends ` (EUR, annual)`.
  */
-export function formatSalaryRange(job: Pick<JobRow, "salary_min" | "salary_max">, { suffix }: { suffix: boolean }): string {
-  const bound = (cents: number | null): string => cents ? `€${Math.round(cents / 100).toLocaleString("en-US")}` : "?";
+export function formatSalaryRange(
+  job: Pick<JobRow, "salary_min" | "salary_max">,
+  { suffix }: { suffix: boolean },
+): string {
+  const bound = (cents: number | null): string =>
+    cents ? `€${Math.round(cents / 100).toLocaleString("en-US")}` : "?";
   return `${bound(job.salary_min)} - ${bound(job.salary_max)}${suffix ? " (EUR, annual)" : ""}`;
 }
 
 /** Omit long descriptions; invalid or absent stored tags become an empty list. */
 export function projectJobSummary(job: JobRow): JobSummary {
   return {
-    id: job.id, title: job.title, company: job.company, location: job.location,
-    remote_type: job.remote_type, salary_raw: job.salary_raw,
-    salary_min: job.salary_min, salary_max: job.salary_max, salary_currency: job.salary_currency,
-    source: job.source, published_at: job.published_at, review_status: job.review_status,
+    id: job.id,
+    title: job.title,
+    company: job.company,
+    location: job.location,
+    remote_type: job.remote_type,
+    salary_raw: job.salary_raw,
+    salary_min: job.salary_min,
+    salary_max: job.salary_max,
+    salary_currency: job.salary_currency,
+    source: job.source,
+    published_at: job.published_at,
+    review_status: job.review_status,
     relevance_score: job.relevance_score,
     tags: parseTags(job),
     url: job.url,

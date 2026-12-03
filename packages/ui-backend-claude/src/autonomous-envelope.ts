@@ -8,8 +8,13 @@
  * only minimum runtime variables and a placeholder where the credential would
  * be; the relay injects the server-held credential for the selected profile.
  */
-import { ANTHROPIC_INFERENCE_ROUTES, INFERENCE_PLACEHOLDER, WORKER_INFERENCE_SOCKET, startInferenceRelay,
-  type InferenceRelay } from "@schlessera/brain-ui-sdk/internal";
+import {
+  ANTHROPIC_INFERENCE_ROUTES,
+  INFERENCE_PLACEHOLDER,
+  WORKER_INFERENCE_SOCKET,
+  startInferenceRelay,
+  type InferenceRelay,
+} from "@schlessera/brain-ui-sdk/internal";
 import { BackendRequestError } from "@schlessera/brain-ui-sdk/server";
 import type { InferenceProfile } from "./profiles.js";
 import { CLEARED_API_CREDENTIALS } from "./subscription.js";
@@ -28,7 +33,7 @@ const SOCKET_ORIGIN = "http://localhost";
 export function claudeAutonomousEnvelope(
   profile: InferenceProfile,
   turnEnvironment: Readonly<Record<string, string | undefined>>,
-  received?: Parameters<typeof startInferenceRelay>[0]["received"]
+  received?: Parameters<typeof startInferenceRelay>[0]["received"],
 ): ClaudeAutonomousEnvelope {
   const value = (name: string): string | undefined => turnEnvironment[name]?.trim() || undefined;
   let credentials: Record<string, string>;
@@ -38,7 +43,7 @@ export function claudeAutonomousEnvelope(
     if (!token) {
       throw new BackendRequestError(
         "Autonomous Claude turns on the subscription need CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`). " +
-        "A stored login is never copied into the restricted envelope; set the token or declare an API-billed profile."
+          "A stored login is never copied into the restricted envelope; set the token or declare an API-billed profile.",
       );
     }
     credentials = { authorization: `Bearer ${token}` };
@@ -50,16 +55,31 @@ export function claudeAutonomousEnvelope(
     credentials = { authorization: `Bearer ${value("ANTHROPIC_AUTH_TOKEN")!}` };
     placeholder = { ANTHROPIC_AUTH_TOKEN: INFERENCE_PLACEHOLDER };
   } else {
-    throw new BackendRequestError(`Autonomous Claude profile ${profile.id} has no inference credential for the restricted relay.`);
+    throw new BackendRequestError(
+      `Autonomous Claude profile ${profile.id} has no inference credential for the restricted relay.`,
+    );
   }
-  const pinned = { ...CLEARED_API_CREDENTIALS, ...placeholder,
-    ANTHROPIC_UNIX_SOCKET: WORKER_INFERENCE_SOCKET, ANTHROPIC_BASE_URL: SOCKET_ORIGIN };
-  const relay = startInferenceRelay({ upstream: value("ANTHROPIC_BASE_URL") ?? "https://api.anthropic.com",
-    routes: ANTHROPIC_INFERENCE_ROUTES, credentials, received });
+  const pinned = {
+    ...CLEARED_API_CREDENTIALS,
+    ...placeholder,
+    ANTHROPIC_UNIX_SOCKET: WORKER_INFERENCE_SOCKET,
+    ANTHROPIC_BASE_URL: SOCKET_ORIGIN,
+  };
+  const relay = startInferenceRelay({
+    upstream: value("ANTHROPIC_BASE_URL") ?? "https://api.anthropic.com",
+    routes: ANTHROPIC_INFERENCE_ROUTES,
+    credentials,
+    received,
+  });
   return {
     relay,
     pinned,
-    env: { PATH: "/usr/bin:/bin", LANG: "C.UTF-8", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
-      DISABLE_AUTOUPDATER: "1", ...pinned },
+    env: {
+      PATH: "/usr/bin:/bin",
+      LANG: "C.UTF-8",
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+      DISABLE_AUTOUPDATER: "1",
+      ...pinned,
+    },
   };
 }

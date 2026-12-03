@@ -29,7 +29,7 @@ Smart capture delegates to `/add` (`if (flags.smart === true)`,
 `classifyContent` (`export function classifyContent`,
 `packages/core/src/lib/ingestion.ts:81-117`). Configured types have directories
 and structural flags but no semantic description (`export const typeSpecSchema`,
-`packages/core/src/lib/config.ts:50-84`). This experiment supplies descriptions
+`packages/core/src/lib/config.ts:56-90`). This experiment supplies descriptions
 in a shared capture policy, rather than pretending names alone establish their
 meaning.
 

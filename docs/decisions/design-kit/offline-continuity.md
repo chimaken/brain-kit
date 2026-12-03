@@ -73,7 +73,7 @@ existing reload guard for drafts, staged tracks, live/draining dictation, review
 text, capture/finalization, unaccepted transcripts, transcription and account
 interaction. Busy local work defers update reload; holding a reload is not a
 new error state (`registerBuiltInUpdateHolds`,
-`packages/ui-react/src/lib/update-holds.ts:78-104`). The
+`packages/ui-react/src/lib/update-holds.ts:83-118`). The
 [update proof](https://github.com/schlessera/brain-kit/pull/1194) observes actual
 controller changes and reload counts. Live dictation hands words to review in
 one update, including the [provider-ended path](https://github.com/schlessera/brain-kit/pull/1220),
@@ -101,7 +101,7 @@ The [retention ruling](https://github.com/schlessera/brain-kit/issues/578#issuec
 sets **10 minutes of recorded audio per recording** and **100 MiB aggregate retained audio per
 origin/device, across account and unassigned partitions**, with no age expiry
 and no eviction to admit a new recording (`RECORDING_MAX_MS`,
-`packages/ui-react/src/lib/recordings.ts:9-16`). The lower browser capacity
+`packages/ui-react/src/lib/recordings.ts:24-31`). The lower browser capacity
 wins. Estimates are advisory; write success determines what exists
 (`async function budget`, `packages/ui-react/src/lib/recordings.ts:196-206`).
 Limits stop capture and keep a contiguous playable prefix, rather than cutting
@@ -131,7 +131,7 @@ A fresh page's new recordings are unassigned, with only aggregate locked audio
 size visible. Server reachability alone neither adopts an account nor changes
 the screen. **Continue** waits for startup recovery and drains initializing/live
 capture before entering the normal gate/login
-(`const leave`, `packages/ui-react/src/components/connectivity/local-capture-screen.tsx:94-99`).
+(`const leave`, `packages/ui-react/src/components/connectivity/local-capture-screen.tsx:157-168`).
 Same-account authentication unlocks account work; unassigned audio still needs
 explicit selected-only association before upload.
 

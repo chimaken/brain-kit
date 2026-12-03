@@ -4,8 +4,20 @@ import { describeWorkingSession } from "@schlessera/brain-ui-kit";
 import { useBrainUiRoot, useRootStore } from "../../root-context.js";
 import { useChatStore } from "../../stores/chat-store.js";
 import { SlidePanel } from "../layout/slide-panel.js";
-import { SessionList, type DraftRowData, type SessionListProps, type WorkingRowData } from "./session-list.js";
-import { boundDrafts, draftEntries, draftEntryWord, draftSaveView, draftTitle, trackStateWord } from "../../lib/drafts.js";
+import {
+  SessionList,
+  type DraftRowData,
+  type SessionListProps,
+  type WorkingRowData,
+} from "./session-list.js";
+import {
+  boundDrafts,
+  draftEntries,
+  draftEntryWord,
+  draftSaveView,
+  draftTitle,
+  trackStateWord,
+} from "../../lib/drafts.js";
 import { useStagedTracks } from "../../hooks/use-staged-tracks.js";
 import { formatRelativeTime } from "./tool-views.js";
 import { useProviderStore } from "../../stores/provider-store.js";
@@ -36,7 +48,12 @@ const NO_WORDS: string[] = [];
  * session is in view, which are running or queued). `visible` asks the host
  * for the list again each time the surface comes into view.
  */
-export function useSessionListProps({ visible, onResume, onOpenTracker, onLeave }: {
+export function useSessionListProps({
+  visible,
+  onResume,
+  onOpenTracker,
+  onLeave,
+}: {
   visible: boolean;
   onResume: (sessionId: string) => void;
   onOpenTracker: (sessionId: string) => void;
@@ -70,33 +87,72 @@ export function useSessionListProps({ visible, onResume, onOpenTracker, onLeave 
   // Selected as the printed words, compared by value, never as the drafts
   // map: a keystroke replaces that map, but rarely a word the list prints
   // (#4751). A closed drawer draws nothing, so it computes nothing.
-  const draftWords = useRootStore("drafts", useShallow((s) => !visible ? NO_WORDS : draftEntries(s.drafts, staged, s.originOf).flatMap(({ id, draft: d, tracks }) => {
-    const trackWord = tracks ? trackStateWord(tracks) : null;
-    if (!d) {
-      const title = draftTitle({ text: "", attachments: [], tracks: tracks!.count });
-      return [id, title, `draft · ${trackWord}`, `Draft: ${title}, ${trackWord}. Open draft.`];
-    }
-    const context = { supported: s.supported, limits: s.limits, localFailed };
-    const word = draftEntryWord(d, context, now);
-    const title = draftTitle({ ...d, tracks: tracks?.count ?? 0 });
-    if (trackWord) return [id, title, `draft · ${word} · ${trackWord}`, `Draft: ${title}, ${word}, ${trackWord}. Open draft.`];
-    const view = draftSaveView(d, context, now);
-    return [id, title, view.state === "none" ? "draft · not saved yet" : view.copy, `Draft: ${title}, ${word}. Open draft.`];
-  })));
+  const draftWords = useRootStore(
+    "drafts",
+    useShallow((s) =>
+      !visible
+        ? NO_WORDS
+        : draftEntries(s.drafts, staged, s.originOf).flatMap(({ id, draft: d, tracks }) => {
+            const trackWord = tracks ? trackStateWord(tracks) : null;
+            if (!d) {
+              const title = draftTitle({ text: "", attachments: [], tracks: tracks!.count });
+              return [
+                id,
+                title,
+                `draft · ${trackWord}`,
+                `Draft: ${title}, ${trackWord}. Open draft.`,
+              ];
+            }
+            const context = { supported: s.supported, limits: s.limits, localFailed };
+            const word = draftEntryWord(d, context, now);
+            const title = draftTitle({ ...d, tracks: tracks?.count ?? 0 });
+            if (trackWord)
+              return [
+                id,
+                title,
+                `draft · ${word} · ${trackWord}`,
+                `Draft: ${title}, ${word}, ${trackWord}. Open draft.`,
+              ];
+            const view = draftSaveView(d, context, now);
+            return [
+              id,
+              title,
+              view.state === "none" ? "draft · not saved yet" : view.copy,
+              `Draft: ${title}, ${word}. Open draft.`,
+            ];
+          }),
+    ),
+  );
   const draftRows: DraftRowData[] = useMemo(() => {
     const rows: DraftRowData[] = [];
     for (let i = 0; i < draftWords.length; i += 4) {
       const id = draftWords[i]!;
-      rows.push({ id, title: draftWords[i + 1]!, state: draftWords[i + 2]!, name: draftWords[i + 3]!, current: currentSessionId === null && id === fresh });
+      rows.push({
+        id,
+        title: draftWords[i + 1]!,
+        state: draftWords[i + 2]!,
+        name: draftWords[i + 3]!,
+        current: currentSessionId === null && id === fresh,
+      });
     }
     return rows;
   }, [draftWords, currentSessionId, fresh]);
   // A session's own draft prints only its age, as `session, age` pairs.
-  const draftAgeWords = useRootStore("drafts", useShallow((s) => !visible ? NO_WORDS
-    : [...boundDrafts(s.drafts)].flatMap(([sessionId, d]) => [sessionId, draftAge(now - d.editedAt)])));
+  const draftAgeWords = useRootStore(
+    "drafts",
+    useShallow((s) =>
+      !visible
+        ? NO_WORDS
+        : [...boundDrafts(s.drafts)].flatMap(([sessionId, d]) => [
+            sessionId,
+            draftAge(now - d.editedAt),
+          ]),
+    ),
+  );
   const draftAges = useMemo(() => {
     const ages = new Map<string, string>();
-    for (let i = 0; i < draftAgeWords.length; i += 2) ages.set(draftAgeWords[i]!, draftAgeWords[i + 1]!);
+    for (let i = 0; i < draftAgeWords.length; i += 2)
+      ages.set(draftAgeWords[i]!, draftAgeWords[i + 1]!);
     return ages;
   }, [draftAgeWords]);
 
@@ -104,31 +160,79 @@ export function useSessionListProps({ visible, onResume, onOpenTracker, onLeave 
     if (visible) void root.stores.sessions.getState().refresh();
   }, [visible, root]);
 
-  const working: WorkingRowData[] = useMemo(() => !visible ? [] : tracked.shown.map((s) => {
-    const view = describeWorkingSession({ ...s, onOpen: () => {} }, now);
-    return { id: s.id, label: s.label, word: view.word, tone: view.tone, icon: view.icon, name: view.name };
-  }), [visible, tracked, now]);
+  const working: WorkingRowData[] = useMemo(
+    () =>
+      !visible
+        ? []
+        : tracked.shown.map((s) => {
+            const view = describeWorkingSession({ ...s, onOpen: () => {} }, now);
+            return {
+              id: s.id,
+              label: s.label,
+              word: view.word,
+              tone: view.tone,
+              icon: view.icon,
+              name: view.name,
+            };
+          }),
+    [visible, tracked, now],
+  );
 
-  const groups = useMemo(() => !visible ? [] : groupSessionsByDate(sessions).map((group) => ({
-    label: group.label,
-    sessions: group.sessions.map((session) => {
-      const state = runStates[session.id];
-      return {
-        id: session.id,
-        title: session.title,
-        when: formatRelativeTime(session.lastActiveAt),
-        cost: session.totalCostUsd != null && session.totalCostUsd > 0 ? `$${session.totalCostUsd.toFixed(2)}` : null,
-        run: state === "streaming" || state === "queued" ? state : null,
-        note: queueNotes[session.id],
-        ...(tracked.overflow.has(session.id) ? { unseen: true } : {}),
-        ...(draftAges.has(session.id) ? { draft: draftAges.get(session.id)! } : {}),
-        ...(session.handoffFrom ? { from: session.handoffFrom.title || "an earlier chat" } : {}),
-        // A stored session with a settled turn can continue elsewhere.
-        ...((session.numTurns ?? 0) > 0 ? { handoff: { why: handoffWhy(providers, session.backendId, connected, unavailable, backendName) } } : {}),
-      };
-    }),
-  // `now` also moves `when`, on the same tick as the ages.
-  })), [visible, sessions, runStates, queueNotes, tracked, draftAges, providers, connected, unavailable, backendName, now]);
+  const groups = useMemo(
+    () =>
+      !visible
+        ? []
+        : groupSessionsByDate(sessions).map((group) => ({
+            label: group.label,
+            sessions: group.sessions.map((session) => {
+              const state = runStates[session.id];
+              return {
+                id: session.id,
+                title: session.title,
+                when: formatRelativeTime(session.lastActiveAt),
+                cost:
+                  session.totalCostUsd != null && session.totalCostUsd > 0
+                    ? `$${session.totalCostUsd.toFixed(2)}`
+                    : null,
+                run: state === "streaming" || state === "queued" ? state : null,
+                note: queueNotes[session.id],
+                ...(tracked.overflow.has(session.id) ? { unseen: true } : {}),
+                ...(draftAges.has(session.id) ? { draft: draftAges.get(session.id)! } : {}),
+                ...(session.handoffFrom
+                  ? { from: session.handoffFrom.title || "an earlier chat" }
+                  : {}),
+                // A stored session with a settled turn can continue elsewhere.
+                ...((session.numTurns ?? 0) > 0
+                  ? {
+                      handoff: {
+                        why: handoffWhy(
+                          providers,
+                          session.backendId,
+                          connected,
+                          unavailable,
+                          backendName,
+                        ),
+                      },
+                    }
+                  : {}),
+              };
+            }),
+            // `now` also moves `when`, on the same tick as the ages.
+          })),
+    [
+      visible,
+      sessions,
+      runStates,
+      queueNotes,
+      tracked,
+      draftAges,
+      providers,
+      connected,
+      unavailable,
+      backendName,
+      now,
+    ],
+  );
 
   return {
     working,
@@ -150,7 +254,9 @@ export function useSessionListProps({ visible, onResume, onOpenTracker, onLeave 
       onLeave?.();
     },
     onResume: (id) => {
-      root.stores.chat.getState().setHistoryOwner(id,sessions.find(s=>s.id===id)?.historyOwnerId ?? null);
+      root.stores.chat
+        .getState()
+        .setHistoryOwner(id, sessions.find((s) => s.id === id)?.historyOwnerId ?? null);
       onResume(id);
       onLeave?.();
     },
@@ -189,7 +295,12 @@ export function SessionDrawer({
   onOpenTracker?: (sessionId: string) => void;
   returnFocus?: boolean;
 }) {
-  const props = useSessionListProps({ visible: open, onResume, onOpenTracker: onOpenTracker ?? onResume, onLeave: onClose });
+  const props = useSessionListProps({
+    visible: open,
+    onResume,
+    onOpenTracker: onOpenTracker ?? onResume,
+    onLeave: onClose,
+  });
 
   // Pressing Sessions while it is open (D52 N3): the drawer body and the list
   // go to the top, and focus goes to the first Working row; then the session
@@ -200,16 +311,27 @@ export function SessionDrawer({
     if (!open || !panel) return;
     scrollToStart(panel);
     const row = (sel: string) => panel.querySelector<HTMLElement>(sel);
-    focusFirst([
-      row('[data-working-row] [role="button"]'),
-      row('[data-session-row] [role="button"][aria-current="true"]'),
-      row('[data-session-row] [role="button"]'),
-      row("[data-destination-heading]"),
-    ], keyboard);
+    focusFirst(
+      [
+        row('[data-working-row] [role="button"]'),
+        row('[data-session-row] [role="button"][aria-current="true"]'),
+        row('[data-session-row] [role="button"]'),
+        row("[data-destination-heading]"),
+      ],
+      keyboard,
+    );
   });
 
   return (
-    <SlidePanel open={open} onClose={onClose} title="Sessions" wide destination panelRef={panelRef} returnFocus={returnFocus}>
+    <SlidePanel
+      open={open}
+      onClose={onClose}
+      title="Sessions"
+      wide
+      destination
+      panelRef={panelRef}
+      returnFocus={returnFocus}
+    >
       <SessionList {...props} />
     </SlidePanel>
   );

@@ -28,7 +28,7 @@ injected `ctx.db` uses throughout package source, then traced each connection.
 | Public brain-template | No direct SQL reader at `b78b355444b9ee1e819b85f43582d06b6957e3bd`. README names the disposable index. | No consumer migration invented. Reaudit generated source before retirement. |
 | Public brain-hosting-template | No direct SQL reader at `262444c3bbe9c18456afa70a2554ee5046a31101`. Its privilege decision describes ownership of the index. | Shell dependencies may need an approved core peer; generated-host ownership remains in that public repository. Reaudit before retirement. |
 
-Sources: (`openBrainDb`, `packages/ui-server/src/db/brain-db.ts:75-97`); graph meta ([pre-migration `getGraphMeta`](https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/graph/reader.ts#L437-L471)), edges ([pre-migration `DISTINCT_EDGES_SQL`](https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/graph/reader.ts#L253-L258)), neighborhood ([pre-migration `getNeighborhood`](https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/graph/reader.ts#L525-L540)),
+Sources: (`openBrainDb`, `packages/ui-server/src/db/brain-db.ts:73-92`); graph meta ([pre-migration `getGraphMeta`](https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/graph/reader.ts#L437-L471)), edges ([pre-migration `DISTINCT_EDGES_SQL`](https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/graph/reader.ts#L253-L258)), neighborhood ([pre-migration `getNeighborhood`](https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/graph/reader.ts#L525-L540)),
 discovery ([pre-migration `getDiscovery`](https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/graph/reader.ts#L542-L617)) and maintenance ([pre-migration `getMaintenance`](https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/graph/reader.ts#L619-L673)); voice ([pre-migration `buildKeyterms`](https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/voice/keyterm-builder.ts#L390-L437)) and content
 extraction ([pre-migration `extractFromContent`](https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/voice/keyterm-builder.ts#L257-L272)); pi ([historical native graph](https://github.com/schlessera/brain-kit/blob/fe5c75162882cd1f67af2cb808de37094ebea38d/packages/ui-backend-pi/src/brain-access.ts#L280-L367)); jobs ([pre-#699 opportunity query](https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/module-jobs/src/pipeline.ts#L151-L170)); raw module context ([pre-#699 hygiene context](https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/core/src/lib/module-types.ts#L12-L17)).
 
@@ -183,9 +183,9 @@ that root. Every return is `QueryResult<T>`.
 | `listIndexDocuments` | `type?: string`, `tag?: string`, `status?: string`, `relevance?: string`, `limit?: number` | `ListedDocument[]` |
 | `findIndexDocuments` | `type?: string`, `excludeStatus?: string`, `pathSuffix?: string` | `DocumentCandidate[]` |
 
-Source: (`readGraphMeta`, `packages/core/src/queries/index.ts:12-14`), through
-(`findIndexDocuments`, `packages/core/src/queries/index.ts:185-213`); exported
-results (`export type Direction`, `packages/core/src/queries/types.ts:2-109`).
+Source: (`readGraphMeta`, `packages/core/src/queries/index.ts:35-42`), through
+(`findIndexDocuments`, `packages/core/src/queries/index.ts:293-335`); exported
+results (`export type Direction`, `packages/core/src/queries/types.ts:2-119`).
 #534's public export inventory and #537's module-author inventory include the
 bound context and every signature-reachable option/result type, including
 nested results: `QueryResult`, `QueryCode`, `Snapshot`, `Root` (standalone),
@@ -220,7 +220,7 @@ predicate. `status.md` alone admits near-names; `/status.md` misses the root and
 nested case variants. Neither safely narrows this selection. Do not alter the
 suffix contract or use bounded `listIndexDocuments` (default 20, maximum 100).
 `findIndexDocuments` returns the complete path-ordered set in one snapshot,
-without a cap/pagination loss (`findIndexDocuments`, `packages/core/src/queries/index.ts:185-213`).
+without a cap/pagination loss (`findIndexDocuments`, `packages/core/src/queries/index.ts:293-335`).
 
 Read source frontmatter under the callback root and retain existing stage,
 staleness and taxonomy rules. The module's parsed config and separate jobs
@@ -256,7 +256,7 @@ neighborhood depth 1/both capped at 3 and 1,500 nodes; discovery out/depth 8;
 maintenance 180 days (1..3650). General subgraphs cap at 5,000 nodes and 20,000
 edges using current ranking/tie behavior ([pre-migration `MAX_NODES`](https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/graph/reader.ts#L33-L40)). API integer/direction inputs
 are validated; invalid input is explicit rather than SQL coercion. Adapters
-retain the current HTTP parameter validation before queries (`createGraphRoutes`, `packages/ui-server/src/routes/graph.ts:70-77`).
+retain the current HTTP parameter validation before queries (`createGraphRoutes`, `packages/ui-server/src/routes/graph.ts:87-98`).
 
 Graph nodes are markdown only; edges are distinct resolved document pairs,
 exclude self-links and non-markdown endpoints ([pre-migration `DISTINCT_EDGES_SQL`](https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/graph/reader.ts#L253-L258)). ID 0 is the virtual root,
@@ -269,7 +269,7 @@ resolved; direction affects an explicit root, not precomputed default distances.
 Preserve existing maintenance ordering, unresolved link text and stale cutoff.
 
 Core CLI graph helpers have different defaults, fields and cap behavior
-(`getClusterGraph`, `packages/core/src/lib/graph/queries.ts:142-159`). They may share private mechanics, but their public CLI `--json`
+(`getClusterGraph`, `packages/core/src/lib/graph/queries.ts:143-160`). They may share private mechanics, but their public CLI `--json`
 shapes/defaults remain unchanged. Pi and MCP link walking default to depth 1/both.
 Pi and the supported link-walk query clamp depth to 1..4; core MCP's own cap is 5.
 It is a different result from the drawn graph: unresolved text is preserved and cycle/deduplication behavior

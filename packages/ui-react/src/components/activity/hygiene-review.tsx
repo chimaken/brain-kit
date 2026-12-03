@@ -42,7 +42,13 @@ const findingDisplay = z.object({
   excerpt: z.string().nullable().optional(),
   sources: z.array(z.object({ source: z.string() })).optional(),
   handlers: z
-    .array(z.object({ name: z.string(), suggestedPath: z.string().optional(), explanation: z.string().optional() }))
+    .array(
+      z.object({
+        name: z.string(),
+        suggestedPath: z.string().optional(),
+        explanation: z.string().optional(),
+      }),
+    )
     .optional(),
   priorityReason: z
     .object({
@@ -54,7 +60,11 @@ const findingDisplay = z.object({
     })
     .optional(),
   invalidation: z
-    .object({ disposition: z.string(), dispositionOn: z.string().nullable(), changed: z.array(z.string()) })
+    .object({
+      disposition: z.string(),
+      dispositionOn: z.string().nullable(),
+      changed: z.array(z.string()),
+    })
     .nullable()
     .optional(),
 });
@@ -124,17 +134,23 @@ export function useHygieneReview() {
         if (token === request.current) setRead(next);
         if (op === "resume") {
           const reason = next.review.pauseReason;
-          setReRetiredReceipt(next.review.status === "paused" && reason?.kind === "actions-limit" &&
-            reason.retirementReceiptId !== previousReceipt ? reason.retirementReceiptId : null);
+          setReRetiredReceipt(
+            next.review.status === "paused" &&
+              reason?.kind === "actions-limit" &&
+              reason.retirementReceiptId !== previousReceipt
+              ? reason.retirementReceiptId
+              : null,
+          );
           resumeAwaited.current = next.review.status === "active";
         }
       } catch {
-        if (token === request.current) setError("Couldn't load the review. Check the connection and try again.");
+        if (token === request.current)
+          setError("Couldn't load the review. Check the connection and try again.");
       } finally {
         if (commandToken === commandRequest.current) setLoading(false);
       }
     },
-    [root, read.review.pauseReason]
+    [root, read.review.pauseReason],
   );
   useEffect(() => {
     if (!startRequested) return;
@@ -151,16 +167,21 @@ export function useHygieneReview() {
     if (!old || old.queue !== "actions" || old.version <= sent.version) return;
     const status = old.hygiene?.outcome?.status;
     const confirmed =
-      (old.status === "resolved" && (status === "fixed" || status === "not_detected" || status === "kept")) ||
+      (old.status === "resolved" &&
+        (status === "fixed" || status === "not_detected" || status === "kept")) ||
       (old.status === "dismissed" && status === "dismissed") ||
       (old.status === "snoozed" && (status === "snoozed" || status === "deferred"));
     if (!confirmed) {
-      if (status && ["stale", "refused", "check_failed", "still_detected", "undone"].includes(status))
+      if (
+        status &&
+        ["stale", "refused", "check_failed", "still_detected", "undone"].includes(status)
+      )
         awaited.current = null;
       return;
     }
     // Wait for the server's next pointer or complete receipt, never select here.
-    if (read.review.pendingActionId === id || (read.review.status === "active" && !read.action)) return;
+    if (read.review.pendingActionId === id || (read.review.status === "active" && !read.action))
+      return;
     awaited.current = null;
     // The receipt of this device's own applied media effect stays above the next finding (rev 4 K3).
     setMediaReceiptId(old.hygiene?.outcome?.media && old.status === "resolved" ? id : null);
@@ -169,7 +190,15 @@ export function useHygieneReview() {
   const streamed = read.review.pendingActionId ? items[read.review.pendingActionId] : undefined;
   const action = streamed?.queue === "actions" ? streamed : read.action;
   useEffect(() => {
-    if (loading || !resumeAwaited.current || read.review.status !== "active" || !read.review.pendingActionId || streamed?.queue !== "actions" || streamed.status !== "pending") return;
+    if (
+      loading ||
+      !resumeAwaited.current ||
+      read.review.status !== "active" ||
+      !read.review.pendingActionId ||
+      streamed?.queue !== "actions" ||
+      streamed.status !== "pending"
+    )
+      return;
     resumeAwaited.current = false;
     setFocus((n) => n + 1);
     setResumeFocus((n) => n + 1);
@@ -203,7 +232,9 @@ export function useHygieneReview() {
     resumeFocus,
     mediaReceiptId,
     setRead,
-    setAsideAgain: read.review.status === "paused" && !!reRetiredReceipt &&
+    setAsideAgain:
+      read.review.status === "paused" &&
+      !!reRetiredReceipt &&
       read.review.pauseReason?.retirementReceiptId === reRetiredReceipt,
     onSent: (id: string) => {
       awaited.current = { id, version: root.stores.inbox.getState().items[id]?.version ?? 0 };
@@ -236,7 +267,7 @@ export function HygieneReviewStrip({
       items[id]?.queue === "actions" &&
       (items[id] as InboxActionItem).hygiene &&
       outcome.kind === "receipt" &&
-      outcome.by === "elsewhere"
+      outcome.by === "elsewhere",
   );
   const end = useRef<HTMLDivElement>(null);
   const r = c.read.review;
@@ -254,26 +285,33 @@ export function HygieneReviewStrip({
     void root.stores.file.getState().openFile(path);
   }
   const snoozed = Object.values(items).filter(
-    (i): i is InboxActionItem => i.queue === "actions" && !!i.hygiene && i.status === "snoozed"
+    (i): i is InboxActionItem => i.queue === "actions" && !!i.hygiene && i.status === "snoozed",
   );
   const dismissedErrors = Object.values(items).filter(
-    (i) => i.queue === "actions" && i.status === "dismissed" && i.hygiene?.finding.severity === "error"
+    (i) =>
+      i.queue === "actions" && i.status === "dismissed" && i.hygiene?.finding.severity === "error",
   ).length;
   const snoozeReceipt = Object.entries(outcomes)
     .filter(
       ([id, outcome]) =>
         (items[id] as InboxActionItem | undefined)?.hygiene &&
         outcome.kind === "receipt" &&
-        outcome.status === "snoozed"
+        outcome.status === "snoozed",
     )
     .at(-1);
-  const snoozeTime = snoozeReceipt ? (items[snoozeReceipt[0]] as InboxActionItem | undefined)?.waitUntil : undefined;
+  const snoozeTime = snoozeReceipt
+    ? (items[snoozeReceipt[0]] as InboxActionItem | undefined)?.waitUntil
+    : undefined;
   const blocker = r.blocker;
   const limited = r.status === "paused" && r.pauseReason?.kind === "actions-limit";
   const retired = r.pauseReason ? items[r.pauseReason.retiredActionId] : undefined;
   const retiredFinding = retired?.queue === "actions" ? retired.hygiene?.finding : undefined;
-  const retiredTitle = typeof retiredFinding?.title === "string" ? retiredFinding.title :
-    retired?.queue === "actions" ? retired.payload.title : undefined;
+  const retiredTitle =
+    typeof retiredFinding?.title === "string"
+      ? retiredFinding.title
+      : retired?.queue === "actions"
+        ? retired.payload.title
+        : undefined;
   const retiredPath = typeof retiredFinding?.path === "string" ? retiredFinding.path : undefined;
   useEffect(() => {
     if (c.loading || !restoreResumeFocus.current) return;
@@ -285,7 +323,11 @@ export function HygieneReviewStrip({
   return (
     <div data-hygiene-review="" className="flex flex-col gap-3">
       {showStart && (r.status === "idle" || r.status === "complete") ? (
-        <TextButton label="Start hygiene review" disabled={c.loading} onClick={() => void c.command("start")} />
+        <TextButton
+          label="Start hygiene review"
+          disabled={c.loading}
+          onClick={() => void c.command("start")}
+        />
       ) : null}
       {snoozeTime !== undefined ? (
         <div data-hygiene-snooze-receipt="">
@@ -295,7 +337,11 @@ export function HygieneReviewStrip({
       ) : null}
       {foreign ? <Callout tone="neutral" text="Resolved on another device" /> : null}
       {c.mediaReceiptId && items[c.mediaReceiptId]?.queue === "actions" ? (
-        <MediaReceipt key={c.mediaReceiptId} item={items[c.mediaReceiptId] as InboxActionItem} controller={c} />
+        <MediaReceipt
+          key={c.mediaReceiptId}
+          item={items[c.mediaReceiptId] as InboxActionItem}
+          controller={c}
+        />
       ) : null}
       {c.error ? (
         <Callout tone="red" text={c.error}>
@@ -308,23 +354,35 @@ export function HygieneReviewStrip({
             <span className="flex flex-wrap items-start gap-x-3 gap-y-1">
               <span className="min-w-0 flex-1" style={{ flexBasis: 200, overflowWrap: "anywhere" }}>
                 <span className="block" style={{ color: color.ink, fontWeight: 600 }}>
-                  {c.setAsideAgain ? "Still paused · Actions is still full" : "Hygiene review paused · Actions is full"}
+                  {c.setAsideAgain
+                    ? "Still paused · Actions is still full"
+                    : "Hygiene review paused · Actions is full"}
                 </span>
                 <span className="block">
                   {c.setAsideAgain
                     ? "Resume brought the finding back, but it was set aside again straight away. Answer or dismiss a few decisions below, then resume."
                     : "Newer decisions filled Actions, so the current finding was set aside. Nothing was fixed, dismissed or snoozed."}
                 </span>
-                {retiredTitle ? <span className="mt-1 block" style={{ fontFamily: font.mono, fontSize: 10, color: color.inkMute }}>
-                  Set aside: {retiredTitle}{retiredPath ? ` · ${retiredPath}` : ""}
-                </span> : null}
+                {retiredTitle ? (
+                  <span
+                    className="mt-1 block"
+                    style={{ fontFamily: font.mono, fontSize: 10, color: color.inkMute }}
+                  >
+                    Set aside: {retiredTitle}
+                    {retiredPath ? ` · ${retiredPath}` : ""}
+                  </span>
+                ) : null}
               </span>
-              <TextButton ref={resumeButton} label={c.loading ? "Resuming…" : "Resume"}
+              <TextButton
+                ref={resumeButton}
+                label={c.loading ? "Resuming…" : "Resume"}
                 ariaLabel="Resume hygiene review: bring back the set-aside finding"
-                disabled={c.loading} onClick={() => {
+                disabled={c.loading}
+                onClick={() => {
                   restoreResumeFocus.current = document.activeElement === resumeButton.current;
                   void c.command("resume");
-                }} />
+                }}
+              />
             </span>
           </Callout>
         </div>
@@ -338,7 +396,15 @@ export function HygieneReviewStrip({
               ? "Hygiene review paused"
               : `● Hygiene review · ${r.position} of ${r.counts?.eligibleRemaining ?? "?"} open`}
             {/* The count `brain sync` reports, announced once when it changes (rev 6 §2, §5). */}
-            {mediaCountLine(r.media) ? <span role="status" data-hygiene-media-count="" className="block text-muted-foreground">{mediaCountLine(r.media)}</span> : null}
+            {mediaCountLine(r.media) ? (
+              <span
+                role="status"
+                data-hygiene-media-count=""
+                className="block text-muted-foreground"
+              >
+                {mediaCountLine(r.media)}
+              </span>
+            ) : null}
           </span>
           <TextButton
             label={r.status === "paused" ? "Resume" : "Pause"}
@@ -354,8 +420,8 @@ export function HygieneReviewStrip({
             typeof blocker?.message === "string"
               ? blocker.message
               : typeof blocker?.reason === "string"
-              ? blocker.reason
-              : "configuration unavailable"
+                ? blocker.reason
+                : "configuration unavailable"
           }
           onOpen={() => openFile("brain.config.ts")}
           onRetry={() => void c.command("start")}
@@ -366,16 +432,26 @@ export function HygieneReviewStrip({
         <div ref={end}>
           <HygieneEnd
             empty={r.position === 0}
-            fixed={r.position === 0 ? r.counts?.fixed ?? r.fixed : r.fixed}
-            dismissed={r.position === 0 ? r.counts?.dismissed ?? r.dismissed : r.dismissed}
+            fixed={r.position === 0 ? (r.counts?.fixed ?? r.fixed) : r.fixed}
+            dismissed={r.position === 0 ? (r.counts?.dismissed ?? r.dismissed) : r.dismissed}
             snoozed={r.snoozed || r.counts?.snoozed || 0}
-            due={r.counts?.nextSnoozeDueAt ? formatWhen(Date.parse(r.counts.nextSnoozeDueAt)) : undefined}
+            due={
+              r.counts?.nextSnoozeDueAt
+                ? formatWhen(Date.parse(r.counts.nextSnoozeDueAt))
+                : undefined
+            }
             informational={r.counts?.informationalNotShown ?? 0}
             dismissedErrors={dismissedErrors}
             onShowSnoozed={() => setLaterOpen(true)}
           />
           {mediaCountLine(r.media) ? (
-            <p role="status" data-hygiene-media-count="" className="mt-2 text-xs text-muted-foreground">{mediaCountLine(r.media)}</p>
+            <p
+              role="status"
+              data-hygiene-media-count=""
+              className="mt-2 text-xs text-muted-foreground"
+            >
+              {mediaCountLine(r.media)}
+            </p>
           ) : null}
         </div>
       ) : null}
@@ -388,14 +464,18 @@ export function HygieneReviewStrip({
           >
             {snoozed.map((i) => (
               <div key={i.id} className="text-xs">
-                {i.payload.title} · back {i.waitUntil ? formatWhen(i.waitUntil) : "at the next scheduled time"}
+                {i.payload.title} · back{" "}
+                {i.waitUntil ? formatWhen(i.waitUntil) : "at the next scheduled time"}
                 <TextButton label="Open finding ›" onClick={onOpen} />
               </div>
             ))}
             {snoozed.length === 0 ? (
               <p className="text-xs text-muted-foreground">
                 Deferred findings are recorded in context/hygiene/snoozed.md.
-                <TextButton label="Open snoozed findings ›" onClick={() => openFile("context/hygiene/snoozed.md")} />
+                <TextButton
+                  label="Open snoozed findings ›"
+                  onClick={() => openFile("context/hygiene/snoozed.md")}
+                />
               </p>
             ) : null}
           </Disclosure>
@@ -411,18 +491,30 @@ const REASONS: Array<[InboxDismissReason, string]> = [
   ["need_more_info", "Need more info"],
   ["no_longer_relevant", "No longer relevant"],
 ];
-type FindingProps = { item: InboxActionItem; controller: HygieneController; compact?: boolean; onOpen?: () => void };
+type FindingProps = {
+  item: InboxActionItem;
+  controller: HygieneController;
+  compact?: boolean;
+  onOpen?: () => void;
+};
 /** One review card: a media finding's own decisions (#2782), or a repair, check and disposition. */
 export function HygieneFinding(props: FindingProps) {
   const category = (props.item.hygiene?.finding as { category?: unknown } | undefined)?.category;
-  return category === "media" && !props.compact ? <MediaFinding item={props.item} controller={props.controller} /> : <RepairFinding {...props} />;
+  return category === "media" && !props.compact ? (
+    <MediaFinding item={props.item} controller={props.controller} />
+  ) : (
+    <RepairFinding {...props} />
+  );
 }
 function RepairFinding({ item, controller: c, compact = false, onOpen }: FindingProps) {
   const root = useBrainUiRoot();
   const replicated = useInboxStore((s) => s.items[item.id]);
   // REST may display a finding before its Action reaches the decision store.
   // Enable only the same replicated version; delivery never replays a response.
-  const ready = replicated?.queue === "actions" && replicated.version === item.version && replicated.status === item.status;
+  const ready =
+    replicated?.queue === "actions" &&
+    replicated.version === item.version &&
+    replicated.status === item.status;
   const flight = useInboxStore((s) => s.inFlight[item.id]);
   const outcome = useInboxStore((s) => s.outcomes[item.id]);
   const online = useInboxStore((s) => s.online);
@@ -430,7 +522,9 @@ function RepairFinding({ item, controller: c, compact = false, onOpen }: Finding
   const fine = useFinePointer();
   const data = findingDisplay.safeParse(item.hygiene?.finding);
   const f = data.success ? data.data : { path: item.payload.detail, title: item.payload.title };
-  const repairs = item.options.filter((o) => o.effect.kind === "hygiene" && o.effect.operation === "resolve");
+  const repairs = item.options.filter(
+    (o) => o.effect.kind === "hygiene" && o.effect.operation === "resolve",
+  );
   // A managed worktree is host state, not a file: its one repair removes it,
   // and checking it again may reclaim it when it is verified clean and unused
   // (#2837). Its copy names that operation and claims only what the outcome shows.
@@ -457,31 +551,42 @@ function RepairFinding({ item, controller: c, compact = false, onOpen }: Finding
       input = value;
     }
   } else if (inputType !== "none") input = value;
-  const matches = option?.effect.kind === "hygiene" && JSON.stringify(option.effect.input) === JSON.stringify(input);
-  const hasPreview = !!option?.preview && matches && !!(option.effect.kind === "hygiene" && option.effect.previewToken);
+  const matches =
+    option?.effect.kind === "hygiene" &&
+    JSON.stringify(option.effect.input) === JSON.stringify(input);
+  const hasPreview =
+    !!option?.preview &&
+    matches &&
+    !!(option.effect.kind === "hygiene" && option.effect.previewToken);
   const fieldError = item.hygiene?.outcome?.fieldError?.message;
   const typingError =
     inputType === "none"
       ? null
-      : fieldError ??
+      : (fieldError ??
         (inputType === "date"
           ? `Use YYYY-MM-DD, for example ${option?.input?.example ?? "2026-07-12"}.`
-          : `Enter ${f.field ?? "a note path"} and check its preview.`);
+          : `Enter ${f.field ?? "a note path"} and check its preview.`));
   const needsReveal =
-    effectLineCount(option?.preview?.changes.map((c) => `− ${c.before}\n+ ${c.after}`).join("\n")) > 12 && !revealed;
+    effectLineCount(option?.preview?.changes.map((c) => `− ${c.before}\n+ ${c.after}`).join("\n")) >
+      12 && !revealed;
   const locked =
-    !online || !ready || !!flight || previewing || item.status !== "pending" || item.hygiene?.outcome?.status === "applying";
+    !online ||
+    !ready ||
+    !!flight ||
+    previewing ||
+    item.status !== "pending" ||
+    item.hygiene?.outcome?.status === "applying";
   const disabledReason = !online
     ? "Reconnect before answering."
     : !ready
-    ? "Waiting for the current finding…"
-    : previewing
-    ? "Checking the input…"
-    : repairs.length && !hasPreview
-    ? typingError ?? "Choose a fix with a valid preview."
-    : needsReveal
-    ? "Show the complete change before applying."
-    : undefined;
+      ? "Waiting for the current finding…"
+      : previewing
+        ? "Checking the input…"
+        : repairs.length && !hasPreview
+          ? (typingError ?? "Choose a fix with a valid preview.")
+          : needsReveal
+            ? "Show the complete change before applying."
+            : undefined;
   useEffect(() => {
     if (c.focus > 0 && !compact && !isEditableTarget(document.activeElement))
       card.current?.querySelector<HTMLElement>("[data-hygiene-title]")?.focus();
@@ -491,7 +596,12 @@ function RepairFinding({ item, controller: c, compact = false, onOpen }: Finding
     setPreviewing(true);
     setPreviewError(null);
     try {
-      await root.api.hygienePreview({ itemId: item.id, optionId: option.id, expectedVersion: item.version, input });
+      await root.api.hygienePreview({
+        itemId: item.id,
+        optionId: option.id,
+        expectedVersion: item.version,
+        input,
+      });
       await c.refresh();
     } catch {
       setPreviewError("Couldn't check this input. Nothing was written. Try again.");
@@ -515,7 +625,14 @@ function RepairFinding({ item, controller: c, compact = false, onOpen }: Finding
         kind,
         optionId: id,
         label: opt.label,
-        receipt: id === "later" ? "Snoozed" : id === "dismiss" ? "Dismissed" : worktree ? "No longer needs review" : "Fixed · re-checked",
+        receipt:
+          id === "later"
+            ? "Snoozed"
+            : id === "dismiss"
+              ? "Dismissed"
+              : worktree
+                ? "No longer needs review"
+                : "Fixed · re-checked",
         ...(reason ? { reason } : {}),
         ambiguous: true,
       })
@@ -526,7 +643,9 @@ function RepairFinding({ item, controller: c, compact = false, onOpen }: Finding
       itemId: item.id,
       optionId: id,
       ...(id === "dismiss" && reason ? { reason } : {}),
-      ...(opt.effect.kind === "hygiene" && opt.effect.operation === "resolve" ? { input: opt.effect.input } : {}),
+      ...(opt.effect.kind === "hygiene" && opt.effect.operation === "resolve"
+        ? { input: opt.effect.input }
+        : {}),
     });
     if (!sent) {
       root.stores.inbox.getState().decisionRefused();
@@ -556,8 +675,8 @@ function RepairFinding({ item, controller: c, compact = false, onOpen }: Finding
         reasonData.severity === "error"
           ? "must fix (validation error)"
           : reasonData.severity === "info"
-          ? "info · reviewed after every must-fix and warning"
-          : reasonData.severity
+            ? "info · reviewed after every must-fix and warning"
+            : reasonData.severity
       } · urgency ${reasonData.urgency} · ${
         reasonData.ageDays === null ? "age unknown" : `open ${reasonData.ageDays} days`
       }\n${reasonData.newerWithSameRank} other findings with the same priority are newer · ${
@@ -574,29 +693,34 @@ function RepairFinding({ item, controller: c, compact = false, onOpen }: Finding
   const cardState: HygieneCardProps["state"] = unknown
     ? "unknown"
     : status === "applying" || flight?.state === "applying"
-    ? "applying"
-    : status === "refused" && item.hygiene?.outcome?.fieldError
-    ? undefined
-    : status === "stale" ||
-      status === "refused" ||
-      status === "check_failed" ||
-      status === "still_detected" ||
-      status === "fixed" ||
-      status === "undone"
-    ? status
-    : outcome?.kind === "not-applied"
-    ? "refused"
-    : undefined;
+      ? "applying"
+      : status === "refused" && item.hygiene?.outcome?.fieldError
+        ? undefined
+        : status === "stale" ||
+            status === "refused" ||
+            status === "check_failed" ||
+            status === "still_detected" ||
+            status === "fixed" ||
+            status === "undone"
+          ? status
+          : outcome?.kind === "not-applied"
+            ? "refused"
+            : undefined;
   const removing = flight ? flight.optionId !== "check" : repairs.length > 0;
   // The host's `fixed` for this device's own removal is the evidence that it
   // was removed; keep it once seen, since confirmation then ends the flight.
   const [removalConfirmed, setRemovalConfirmed] = useState(false);
-  if (worktree && !removalConfirmed && status === "fixed" && flight?.optionId === "delete-worktree") setRemovalConfirmed(true);
-  const outcomeReason = item.hygiene?.outcome?.reason ?? item.hygiene?.outcome?.code ?? "no reason given";
+  if (worktree && !removalConfirmed && status === "fixed" && flight?.optionId === "delete-worktree")
+    setRemovalConfirmed(true);
+  const outcomeReason =
+    item.hygiene?.outcome?.reason ?? item.hygiene?.outcome?.code ?? "no reason given";
   const worktreeText: HygieneCardProps["stateText"] = worktree
     ? {
-        applying: removing ? "Removing… checking the worktree first" : "Checking the worktree again…",
-        stale: "This worktree changed since the finding was shown. Refresh the finding to review it again.",
+        applying: removing
+          ? "Removing… checking the worktree first"
+          : "Checking the worktree again…",
+        stale:
+          "This worktree changed since the finding was shown. Refresh the finding to review it again.",
         refused: `The host refused the ${removing ? "removal" : "check"}: ${item.hygiene?.outcome?.reason ?? "no reason given"}`,
         check_failed:
           item.hygiene?.outcome?.code === "cleanup-failed"
@@ -621,7 +745,7 @@ function RepairFinding({ item, controller: c, compact = false, onOpen }: Finding
               value: "the field value",
               severity: "severity",
               urgency: "urgency",
-            }[field] ?? field.replace(/-/g, " "))
+            })[field] ?? field.replace(/-/g, " "),
         )
         .join(", ")} changed.`
     : undefined;
@@ -639,17 +763,20 @@ function RepairFinding({ item, controller: c, compact = false, onOpen }: Finding
   const field =
     inputType !== "none" ? (
       <div className="flex flex-col gap-2">
-        <label htmlFor={inputId} style={{ font: `500 10px/1.5 ${font.mono}`, color: color.inkMute }}>
+        <label
+          htmlFor={inputId}
+          style={{ font: `500 10px/1.5 ${font.mono}`, color: color.inkMute }}
+        >
           {f.field ?? "Note path"}
           {inputType === "date"
             ? " (YYYY-MM-DD)"
             : inputType === "strings"
-            ? " (JSON list)"
-            : inputType === "enum"
-            ? " (choose a value)"
-            : inputType === "path"
-            ? " (note path)"
-            : " (text)"}
+              ? " (JSON list)"
+              : inputType === "enum"
+                ? " (choose a value)"
+                : inputType === "path"
+                  ? " (note path)"
+                  : " (text)"}
         </label>
         {inputType === "enum" ? (
           <select
@@ -688,11 +815,18 @@ function RepairFinding({ item, controller: c, compact = false, onOpen }: Finding
         )}
         <div
           id={errorId}
-          style={{ color: fieldError ? "var(--bk-red-ink)" : color.inkMute, font: `400 11.5px/1.5 ${font.body}` }}
+          style={{
+            color: fieldError ? "var(--bk-red-ink)" : color.inkMute,
+            font: `400 11.5px/1.5 ${font.body}`,
+          }}
         >
           {fieldError ?? typingError}
         </div>
-        <TextButton label="Check preview" disabled={locked || !value} onClick={() => void preview()} />
+        <TextButton
+          label="Check preview"
+          disabled={locked || !value}
+          onClick={() => void preview()}
+        />
       </div>
     ) : null;
   const controls = repairs.length ? (
@@ -708,8 +842,8 @@ function RepairFinding({ item, controller: c, compact = false, onOpen }: Finding
                     "the suggested note"
                   }`
                 : o.id === "link-note"
-                ? "Link to another note…"
-                : "Keep the text, remove the link";
+                  ? "Link to another note…"
+                  : "Keep the text, remove the link";
             return (
               <label
                 key={o.id}
@@ -749,14 +883,19 @@ function RepairFinding({ item, controller: c, compact = false, onOpen }: Finding
     <>
       {brainFile ? <TextButton label="Open file ›" onClick={openFile} /> : null}
       <p className="text-xs text-muted-foreground">
-        {f.handlers?.[0]?.explanation ?? (brainFile ? "Edit this finding in the file, then check again." : "Check again later.")}
+        {f.handlers?.[0]?.explanation ??
+          (brainFile ? "Edit this finding in the file, then check again." : "Check again later.")}
       </p>
     </>
   );
   const recovery = (
     <div className="flex flex-wrap gap-2">
       {cardState === "stale" ? (
-        <TextButton label="Refresh finding" disabled={locked} onClick={() => void c.command("refresh")} />
+        <TextButton
+          label="Refresh finding"
+          disabled={locked}
+          onClick={() => void c.command("refresh")}
+        />
       ) : null}
       {cardState === "refused" ? (
         <TextButton
@@ -853,11 +992,17 @@ function RepairFinding({ item, controller: c, compact = false, onOpen }: Finding
       {item.status === "snoozed" && item.waitUntil ? (
         <Callout tone="neutral" text={`Later · back ${formatWhen(item.waitUntil)}`} />
       ) : null}
-      {compact && !ready ? <Callout tone="neutral" text="Waiting for the current finding…" /> : null}
+      {compact && !ready ? (
+        <Callout tone="neutral" text="Waiting for the current finding…" />
+      ) : null}
       <HygieneCard
         title={f.title}
         severity={
-          f.severity === "error" || f.severity === "warning" ? "MUST FIX" : f.severity === "info" ? "INFO" : "REVIEW"
+          f.severity === "error" || f.severity === "warning"
+            ? "MUST FIX"
+            : f.severity === "info"
+              ? "INFO"
+              : "REVIEW"
         }
         category={f.category?.replace(/-/g, " ") ?? "finding"}
         path={f.path}
@@ -871,7 +1016,10 @@ function RepairFinding({ item, controller: c, compact = false, onOpen }: Finding
         onWhy={() => setWhy(!why)}
         invalidation={invalidation}
         details={
-          !compact && c.read.privateDetailAccess?.itemId === item.id && c.read.review.status === "active" && item.status === "pending" ? (
+          !compact &&
+          c.read.privateDetailAccess?.itemId === item.id &&
+          c.read.review.status === "active" &&
+          item.status === "pending" ? (
             <HygienePrivateDetails key={`${item.id}:${item.version}`} item={item} controller={c} />
           ) : undefined
         }
@@ -891,10 +1039,10 @@ function RepairFinding({ item, controller: c, compact = false, onOpen }: Finding
               ? "Before removing it, the host checks the worktree again and refuses if it changed since this preview."
               : "Checks its current state. A worktree verified clean and unused may be reclaimed automatically."
             : repairs.length
-            ? f.category === "broken-link"
-              ? "Then re-checks the link before calling it fixed."
-              : "Then re-runs validation on this file."
-            : undefined
+              ? f.category === "broken-link"
+                ? "Then re-checks the link before calling it fixed."
+                : "Then re-runs validation on this file."
+              : undefined
         }
         commit={{
           label: repairs.length ? "Apply fix" : worktree ? "Check again" : "Done, check again",

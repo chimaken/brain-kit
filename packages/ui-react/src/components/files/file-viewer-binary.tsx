@@ -23,13 +23,21 @@ export const BINARY_PREVIEWERS: Readonly<Record<string, ComponentType<BinaryPrev
   "video/*": VideoPreview,
 };
 
-export function binaryPreviewerFor(mime: string | undefined): ComponentType<BinaryPreviewProps> | null {
+export function binaryPreviewerFor(
+  mime: string | undefined,
+): ComponentType<BinaryPreviewProps> | null {
   if (!mime) return null;
   const type = mime.split(";")[0]!.trim().toLowerCase();
   return BINARY_PREVIEWERS[type] ?? BINARY_PREVIEWERS[`${type.split("/")[0]}/*`] ?? null;
 }
 
-export function FileViewerBinary({ content, onCheckFailure }: { content: FileContentResponse; onCheckFailure?: () => Promise<boolean> }) {
+export function FileViewerBinary({
+  content,
+  onCheckFailure,
+}: {
+  content: FileContentResponse;
+  onCheckFailure?: () => Promise<boolean>;
+}) {
   const root = useBrainUiRoot();
   const rawUrl = `${root.apiBase()}/files/content?path=${encodeURIComponent(content.path)}&raw=1`;
   const filename = content.path.split("/").pop() ?? content.path;
@@ -51,7 +59,10 @@ export function FileViewerBinary({ content, onCheckFailure }: { content: FileCon
       filename={filename}
       onUnsupported={() => {
         if (!onCheckFailure) setUnsupported(revision);
-        else void onCheckFailure().then(available => { if (available) setUnsupported(revision); });
+        else
+          void onCheckFailure().then((available) => {
+            if (available) setUnsupported(revision);
+          });
       }}
     />
   );
@@ -111,7 +122,15 @@ function VideoPreview({ content, rawUrl, filename, onUnsupported }: BinaryPrevie
   );
 }
 
-function PreviewUnavailable({ content, rawUrl, filename }: { content: FileContentResponse; rawUrl: string; filename: string }) {
+function PreviewUnavailable({
+  content,
+  rawUrl,
+  filename,
+}: {
+  content: FileContentResponse;
+  rawUrl: string;
+  filename: string;
+}) {
   return (
     <div className="m-6 flex flex-col items-start gap-3 rounded-lg border border-border bg-surface p-6">
       <div className="flex items-center gap-2 text-foreground">

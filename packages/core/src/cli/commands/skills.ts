@@ -23,7 +23,9 @@ export const skillsCommand: CoreCommand = {
       const result = syncSkills(sources, { emitters });
       const allWarnings = [...warnings, ...result.warnings];
       emit(cli.json, { ...result, warnings: allWarnings }, () => {
-        console.log(`Skills synced: ${result.materialized.length} materialized, ${result.pruned.length} pruned`);
+        console.log(
+          `Skills synced: ${result.materialized.length} materialized, ${result.pruned.length} pruned`,
+        );
         for (const e of result.emitters) {
           console.log(`  ${e.agent}: ${e.written.length} written, ${e.removed.length} removed`);
         }
@@ -41,7 +43,12 @@ export const skillsCommand: CoreCommand = {
         const hint = /frontmatter/i.test(w)
           ? " — quote description values containing ': ' (e.g. description: \"Foo: bar\")"
           : "";
-        findings.push({ skill: "(discovery)", rule: "frontmatter", severity: "error", message: w + hint });
+        findings.push({
+          skill: "(discovery)",
+          rule: "frontmatter",
+          severity: "error",
+          message: w + hint,
+        });
       }
 
       const errors = findings.filter((f) => f.severity === "error").length;

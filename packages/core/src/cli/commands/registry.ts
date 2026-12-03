@@ -19,7 +19,8 @@ export const registryCommand: CoreCommand = {
   helpBlock: HELP,
   async run(args, cli): Promise<number> {
     const { flags, args: positional } = parseArgs(args);
-    if (positional.length > 0) throw new UsageError(`brain registry takes no arguments, got: ${positional.join(" ")}`);
+    if (positional.length > 0)
+      throw new UsageError(`brain registry takes no arguments, got: ${positional.join(" ")}`);
     const check = flags.check === true;
     const result = runRegistry(cli.brain.root, cli.brain.taxonomy, {
       check,
@@ -29,8 +30,12 @@ export const registryCommand: CoreCommand = {
       if (result.indexes === 0) console.log("No _index.md opts in to a registry table.");
       for (const path of result.written) console.log(`  wrote  ${path}`);
       for (const path of result.stale) console.log(`  stale  ${path}`);
-      for (const { path, error } of result.invalid) console.error(`  invalid registry in ${path}: ${error}`);
-      if (result.indexes > 0 && result.written.length + result.stale.length + result.invalid.length === 0) {
+      for (const { path, error } of result.invalid)
+        console.error(`  invalid registry in ${path}: ${error}`);
+      if (
+        result.indexes > 0 &&
+        result.written.length + result.stale.length + result.invalid.length === 0
+      ) {
         console.log(`All ${result.indexes} registry table(s) are current.`);
       }
     });

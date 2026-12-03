@@ -1,13 +1,25 @@
 import type { ClientMessage, NetworkApprovalScope } from "@schlessera/brain-ui-sdk/protocol";
 import type { BrainUiRoot } from "../root.js";
-import { awaitsDecision, offersAlwaysAllow, type PendingNetworkApproval } from "../stores/chat-store.js";
+import {
+  awaitsDecision,
+  offersAlwaysAllow,
+  type PendingNetworkApproval,
+} from "../stores/chat-store.js";
 
 /** Existing card reply, guarded by the current shared request state. */
-export function replyToToolApproval(root: BrainUiRoot, sessionId: string | null,
-  send: (message: ClientMessage) => boolean, toolUseId: string, approved: boolean, always?: boolean) {
+export function replyToToolApproval(
+  root: BrainUiRoot,
+  sessionId: string | null,
+  send: (message: ClientMessage) => boolean,
+  toolUseId: string,
+  approved: boolean,
+  always?: boolean,
+) {
   const chat = root.stores.chat.getState();
   const buffer = sessionId === null ? chat.draft : chat.buffers[sessionId];
-  const pending = buffer?.messages.flatMap(message => message.toolCalls).find(tool => tool.id === toolUseId);
+  const pending = buffer?.messages
+    .flatMap((message) => message.toolCalls)
+    .find((tool) => tool.id === toolUseId);
   if (!pending || !awaitsDecision(pending)) return false;
   const sent = approved
     ? send({
@@ -38,8 +50,13 @@ export function replyToNetworkApproval(
   root: BrainUiRoot,
   sessionId: string | null,
   send: (message: ClientMessage) => boolean,
-  item: Pick<PendingNetworkApproval, "toolUseId" | "turnId" | "revision" | "network" | "sending" | "readOnly">,
-  decision: { approved: true; scope?: NetworkApprovalScope } | { approved: false; message?: string }
+  item: Pick<
+    PendingNetworkApproval,
+    "toolUseId" | "turnId" | "revision" | "network" | "sending" | "readOnly"
+  >,
+  decision:
+    | { approved: true; scope?: NetworkApprovalScope }
+    | { approved: false; message?: string },
 ): boolean {
   if (item.sending || item.readOnly) return false;
   const chat = root.stores.chat.getState();
@@ -47,9 +64,9 @@ export function replyToNetworkApproval(
   let scope: NetworkApprovalScope | undefined;
   if (decision.approved && decision.scope !== undefined) {
     const valid =
-      advertised !== undefined
-      && advertised.includes(decision.scope)
-      && !(item.network?.managedReference && decision.scope !== "once");
+      advertised !== undefined &&
+      advertised.includes(decision.scope) &&
+      !(item.network?.managedReference && decision.scope !== "once");
     if (!valid) return false;
     scope = decision.scope;
   }

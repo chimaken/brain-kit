@@ -17,7 +17,14 @@ interface ErrorBoundaryProps {
   fallback: (state: ErrorBoundaryFallback) => ReactNode;
 }
 
-type State = { error: unknown; caught: boolean; info: ErrorInfo | null; failures: number; generation: number; keys: readonly unknown[] };
+type State = {
+  error: unknown;
+  caught: boolean;
+  info: ErrorInfo | null;
+  failures: number;
+  generation: number;
+  keys: readonly unknown[];
+};
 
 const changed = (a: readonly unknown[], b: readonly unknown[]) =>
   a.length !== b.length || a.some((value, index) => !Object.is(value, b[index]));
@@ -28,13 +35,27 @@ const changed = (a: readonly unknown[], b: readonly unknown[]) =>
  * screens) is a `fallback` over this.
  */
 export class ErrorBoundary extends Component<ErrorBoundaryProps, State> {
-  state: State = { error: null, caught: false, info: null, failures: 0, generation: 0, keys: this.props.resetKeys ?? [] };
+  state: State = {
+    error: null,
+    caught: false,
+    info: null,
+    failures: 0,
+    generation: 0,
+    keys: this.props.resetKeys ?? [],
+  };
 
   static getDerivedStateFromProps(props: ErrorBoundaryProps, state: State): Partial<State> | null {
     const keys = props.resetKeys ?? [];
     if (!changed(keys, state.keys)) return null;
     // Healthy children keep their state; only a failed subtree remounts.
-    return { keys, error: null, caught: false, info: null, failures: 0, generation: state.caught ? state.generation + 1 : state.generation };
+    return {
+      keys,
+      error: null,
+      caught: false,
+      info: null,
+      failures: 0,
+      generation: state.caught ? state.generation + 1 : state.generation,
+    };
   }
 
   static getDerivedStateFromError(error: unknown): Partial<State> {
@@ -47,14 +68,24 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, State> {
   }
 
   private reset = () => {
-    this.setState((s) => ({ error: null, caught: false, info: null, generation: s.generation + 1 }));
+    this.setState((s) => ({
+      error: null,
+      caught: false,
+      info: null,
+      generation: s.generation + 1,
+    }));
   };
 
   render() {
     const { caught, error, info, failures, generation } = this.state;
     if (caught) {
       // componentDidCatch counts after the first fallback render.
-      return this.props.fallback({ error, info, failures: Math.max(failures, 1), reset: this.reset });
+      return this.props.fallback({
+        error,
+        info,
+        failures: Math.max(failures, 1),
+        reset: this.reset,
+      });
     }
     return <Fragment key={generation}>{this.props.children}</Fragment>;
   }

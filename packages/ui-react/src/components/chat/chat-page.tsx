@@ -1,6 +1,18 @@
-import { transcriptMessage, transcriptTimelineFor, transcriptRange, type TranscriptEntry } from "../../lib/transcript-timeline.js";
+import {
+  transcriptMessage,
+  transcriptTimelineFor,
+  transcriptRange,
+  type TranscriptEntry,
+} from "../../lib/transcript-timeline.js";
 import { useStore } from "zustand";
-import { ConversationCoverageNotice, ConversationOutput, ConversationRecognitionRow, ConversationPermissionOutcomes, ConversationTaskContext, conversationEndLabel } from "../voice/conversation-outputs.js";
+import {
+  ConversationCoverageNotice,
+  ConversationOutput,
+  ConversationRecognitionRow,
+  ConversationPermissionOutcomes,
+  ConversationTaskContext,
+  conversationEndLabel,
+} from "../voice/conversation-outputs.js";
 import { replyToToolApproval } from "../../lib/tool-approval.js";
 import type { AskUserFormAnswers } from "@schlessera/brain-ui-sdk/protocol";
 import { useBrainUiRoot } from "../../root-context.js";
@@ -17,7 +29,13 @@ import { useTrackerSeen } from "../../hooks/use-tracker-seen.js";
 import { MaskEditor } from "../images/mask-editor.js";
 import { MarkupEditorHost } from "../images/markup-editor.js";
 import { MessageBubble } from "./message-bubble.js";
-import { ChatPolicyControl, ChatPolicyProvider, ChatProfileSlotProvider, useChatPolicyController, type ChatProfileSlot } from "./chat-policy.js";
+import {
+  ChatPolicyControl,
+  ChatPolicyProvider,
+  ChatProfileSlotProvider,
+  useChatPolicyController,
+  type ChatProfileSlot,
+} from "./chat-policy.js";
 import { ChatApprovalStack } from "./approval-stack.js";
 import { NetworkApprovalReceipts } from "./network-receipts.js";
 import { NetworkGrantsBar } from "./network-grants-bar.js";
@@ -59,10 +77,7 @@ import { announcementText } from "../../lib/tracker-announcer.js";
 import type { TrackerState } from "../../lib/trackers.js";
 import { useDestinationPress } from "../../hooks/use-destination-press.js";
 import { FIRST_CONTROL, focusFirst, openModal } from "../../lib/destination-start.js";
-import {
-  primeClientEnvironment,
-  READING_COLUMN_ATTR,
-} from "../../lib/client-environment.js";
+import { primeClientEnvironment, READING_COLUMN_ATTR } from "../../lib/client-environment.js";
 
 /**
  * How much of a long transcript is rendered at once, and how much more each
@@ -100,7 +115,13 @@ const OPEN_CARD_WAIT_MS = 5_000;
 const REPLAY_QUIET_MS = 150;
 
 /** Tracker states that only `Mark as seen` can clear when the latest turn is not linked (R1). */
-const UNPROVABLE: ReadonlySet<TrackerState> = new Set<TrackerState>(["done", "failed", "cancelled", "unknown", "cant_check"]);
+const UNPROVABLE: ReadonlySet<TrackerState> = new Set<TrackerState>([
+  "done",
+  "failed",
+  "cancelled",
+  "unknown",
+  "cant_check",
+]);
 
 /**
  * The chat surface: transcript, panels, and the composer.
@@ -120,12 +141,20 @@ export function ChatPage() {
 
   const messages = useChatStore((s) => activeChat(s).messages);
   const sessionId = useChatStore((s) => s.activeSessionId);
-  const hasVoicePermission = useStore(root.connection.conversation.permissions.state, s => s.records.some(r => r.sessionId === sessionId && !!r.word));
+  const hasVoicePermission = useStore(root.connection.conversation.permissions.state, (s) =>
+    s.records.some((r) => r.sessionId === sessionId && !!r.word),
+  );
   // The session in view only: a write to another session leaves its array, and this page, alone (#4741).
-  const entries = useStore(transcriptTimelineFor(root.stores.chat).state, s => s.sessions.get(sessionId) ?? NO_ENTRIES);
-  const dialoguePage = useStore(root.connection.conversation.state, s => s.dialogue?.[sessionId ?? `dialogue:${s.profile?.historyOwnerId ?? ""}`]);
-  const dialogueNotice = useStore(root.connection.conversation.state, s => s.dialogueNotice);
-  const hasVoiceOutput = entries.some(entry => entry.kind !== "message");
+  const entries = useStore(
+    transcriptTimelineFor(root.stores.chat).state,
+    (s) => s.sessions.get(sessionId) ?? NO_ENTRIES,
+  );
+  const dialoguePage = useStore(
+    root.connection.conversation.state,
+    (s) => s.dialogue?.[sessionId ?? `dialogue:${s.profile?.historyOwnerId ?? ""}`],
+  );
+  const dialogueNotice = useStore(root.connection.conversation.state, (s) => s.dialogueNotice);
+  const hasVoiceOutput = entries.some((entry) => entry.kind !== "message");
 
   const clearMessages = useChatStore((s) => s.clearMessages);
   const setActiveSession = useChatStore((s) => s.setActiveSession);
@@ -135,9 +164,13 @@ export function ChatPage() {
   const subagentStack = useUIStore((s) => s.subagentStack);
   const popSubagentView = useUIStore((s) => s.popSubagentView);
   const subagentId = subagentStack.at(-1);
-  const subagentName = useActivityStore((s) => subagentId ? spanForTool(s, subagentId)?.subagent?.description : undefined);
+  const subagentName = useActivityStore((s) =>
+    subagentId ? spanForTool(s, subagentId)?.subagent?.description : undefined,
+  );
   const subagentBack = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => { if (subagentId) subagentBack.current?.focus(); }, [subagentId]);
+  useLayoutEffect(() => {
+    if (subagentId) subagentBack.current?.focus();
+  }, [subagentId]);
   const syncPanelOpen = useUIStore((s) => s.syncPanelOpen);
   const setSyncPanelOpen = useUIStore((s) => s.setSyncPanelOpen);
   const whatsupPanelOpen = useUIStore((s) => s.whatsupPanelOpen);
@@ -173,14 +206,21 @@ export function ChatPage() {
 
   // Handoff links (#61): the session list carries them; refresh them when
   // a stored session comes into view, so its card and markers can draw.
-  const forward = useHandoffStore((s) => (sessionId ? s.forward[sessionId] : undefined)) ?? NO_LINKS;
+  const forward =
+    useHandoffStore((s) => (sessionId ? s.forward[sessionId] : undefined)) ?? NO_LINKS;
   // The root's session list indexes them on every answer. It also names the
   // trackers, so a session tracked anew, or a tracked session's work moving
   // on, asks for the list again: #1004's host relabels a session when a turn
   // starts, and saves the label a moment later, so the end of the turn asks
   // once more.
-  const trackedTurns = useRootStore("trackers", (s) => Object.values(s.records)
-    .map((r) => `${r.sessionId}:${r.turnId ?? ""}:${s.evidence[r.sessionId]?.latest?.state ?? ""}`).sort().join("\n"));
+  const trackedTurns = useRootStore("trackers", (s) =>
+    Object.values(s.records)
+      .map(
+        (r) => `${r.sessionId}:${r.turnId ?? ""}:${s.evidence[r.sessionId]?.latest?.state ?? ""}`,
+      )
+      .sort()
+      .join("\n"),
+  );
   // So does the end of a turn in the session in view, whose cost, turn
   // count and place in the list the Sessions pane shows at every moment.
   const turnRunning = useChatStore((s) => activeChat(s).isStreaming);
@@ -202,9 +242,13 @@ export function ChatPage() {
     setReadingKey(null);
   }
   const tailStart = Math.max(0, entries.length - visibleCount);
-  const readingIndex = readingKey === null ? -1 : entries.findIndex(entry => entry.key === readingKey);
+  const readingIndex =
+    readingKey === null ? -1 : entries.findIndex((entry) => entry.key === readingKey);
   const hiddenCount = tailStart - (readingIndex >= 0 && readingIndex < tailStart ? 1 : 0);
-  const visibleEntries = useMemo(() => entries.filter((entry, index) => index >= tailStart || entry.key === readingKey), [entries, tailStart, readingKey]);
+  const visibleEntries = useMemo(
+    () => entries.filter((entry, index) => index >= tailStart || entry.key === readingKey),
+    [entries, tailStart, readingKey],
+  );
   const beginReading = useCallback((opener: HTMLElement) => {
     autoScrollRef.current = false;
     setReadingKey(opener.closest<HTMLElement>("[data-arrival-key]")?.dataset.arrivalKey ?? null);
@@ -216,8 +260,14 @@ export function ChatPage() {
     if (!doc) return;
     const release = (event: FocusEvent) => {
       const target = event.target;
-      if (!(target instanceof HTMLElement) || target === doc.body || target.closest("[data-transcript-details]")) return;
-      if (target.closest<HTMLElement>("[data-arrival-key]")?.dataset.arrivalKey !== readingKey) setReadingKey(null);
+      if (
+        !(target instanceof HTMLElement) ||
+        target === doc.body ||
+        target.closest("[data-transcript-details]")
+      )
+        return;
+      if (target.closest<HTMLElement>("[data-arrival-key]")?.dataset.arrivalKey !== readingKey)
+        setReadingKey(null);
     };
     doc.addEventListener("focusin", release);
     return () => doc.removeEventListener("focusin", release);
@@ -229,9 +279,9 @@ export function ChatPage() {
   entriesRef.current = entries;
   const revealRequest = useCallback((key: string) => {
     const current = entriesRef.current;
-    const at = current.findIndex(e => e.key === key);
+    const at = current.findIndex((e) => e.key === key);
     if (at < 0) return;
-    setVisibleCount(n => Math.max(n, current.length - at));
+    setVisibleCount((n) => Math.max(n, current.length - at));
     setRequestTarget(key);
   }, []);
   // Whether each recognition row is the first of its activation, once per entries (#4752).
@@ -247,10 +297,13 @@ export function ChatPage() {
   }, [entries]);
   useLayoutEffect(() => {
     if (!requestTarget) return;
-    const node = [...(columnRef.current?.querySelectorAll<HTMLElement>("[data-arrival-key]") ?? [])].find(n => n.dataset.arrivalKey === requestTarget);
+    const node = [
+      ...(columnRef.current?.querySelectorAll<HTMLElement>("[data-arrival-key]") ?? []),
+    ].find((n) => n.dataset.arrivalKey === requestTarget);
     if (!node) return;
     autoScrollRef.current = false;
-    node.focus({ preventScroll: true }); node.scrollIntoView({ block: "start", behavior: "instant" });
+    node.focus({ preventScroll: true });
+    node.scrollIntoView({ block: "start", behavior: "instant" });
     setRequestTarget(null);
   }, [requestTarget, visibleCount]);
 
@@ -259,35 +312,70 @@ export function ChatPage() {
   // `useSessionProfile` publishes for the panel's This chat slot.
   const policy = useChatPolicyController();
   const [profileSlot, setProfileSlot] = useState<ChatProfileSlot | null>(null);
-  const profileContext = useMemo(() => ({ value: profileSlot, publish: setProfileSlot }), [profileSlot]);
+  const profileContext = useMemo(
+    () => ({ value: profileSlot, publish: setProfileSlot }),
+    [profileSlot],
+  );
   // Show in chat: open the message window as far as the input's turn, then
   // focus the step's mark, or the turn when no step under it is drawn.
-  const turnEntry = useCallback((turnId: string) => entriesRef.current.findIndex(e => e.kind === "message" && (e.message.turnId ?? e.message.streamTurnId) === turnId), []);
+  const turnEntry = useCallback(
+    (turnId: string) =>
+      entriesRef.current.findIndex(
+        (e) => e.kind === "message" && (e.message.turnId ?? e.message.streamTurnId) === turnId,
+      ),
+    [],
+  );
   // One set per entries array, so drawing the panel never scans the transcript per row.
-  const shownTurns = useMemo(() => new Set(entries.flatMap(e => e.kind === "message" ? [e.message.turnId ?? e.message.streamTurnId].filter((t): t is string => !!t) : [])), [entries]);
+  const shownTurns = useMemo(
+    () =>
+      new Set(
+        entries.flatMap((e) =>
+          e.kind === "message"
+            ? [e.message.turnId ?? e.message.streamTurnId].filter((t): t is string => !!t)
+            : [],
+        ),
+      ),
+    [entries],
+  );
   const canShowTurn = useCallback((turnId: string) => shownTurns.has(turnId), [shownTurns]);
-  const [inputTarget, setInputTarget] = useState<{ key: string; occurrenceId: string } | null>(null);
-  const revealInput = useCallback((turnId: string, occurrenceId: string) => {
-    const current = entriesRef.current;
-    const at = turnEntry(turnId);
-    if (at < 0) return;
-    setVisibleCount(n => Math.max(n, current.length - at));
-    setInputTarget({ key: current[at]!.key, occurrenceId });
-  }, [turnEntry]);
+  const [inputTarget, setInputTarget] = useState<{ key: string; occurrenceId: string } | null>(
+    null,
+  );
+  const revealInput = useCallback(
+    (turnId: string, occurrenceId: string) => {
+      const current = entriesRef.current;
+      const at = turnEntry(turnId);
+      if (at < 0) return;
+      setVisibleCount((n) => Math.max(n, current.length - at));
+      setInputTarget({ key: current[at]!.key, occurrenceId });
+    },
+    [turnEntry],
+  );
   useLayoutEffect(() => {
     if (!inputTarget) return;
     const column = columnRef.current;
     // The input's own step first; a collapsed run's summary carries it too.
-    const marks = [...(column?.querySelectorAll<HTMLElement>("[data-safety-indicator]") ?? [])]
-      .filter(n => n.dataset.occurrences?.split(" ").includes(inputTarget.occurrenceId) && n.getClientRects().length > 0);
-    const mark = (marks.find(n => n.closest("[data-tool-call]")) ?? marks[0])?.querySelector<HTMLElement>("button");
-    const node = mark ?? [...(column?.querySelectorAll<HTMLElement>("[data-arrival-key]") ?? [])].find(n => n.dataset.arrivalKey === inputTarget.key);
+    const marks = [
+      ...(column?.querySelectorAll<HTMLElement>("[data-safety-indicator]") ?? []),
+    ].filter(
+      (n) =>
+        n.dataset.occurrences?.split(" ").includes(inputTarget.occurrenceId) &&
+        n.getClientRects().length > 0,
+    );
+    const mark = (
+      marks.find((n) => n.closest("[data-tool-call]")) ?? marks[0]
+    )?.querySelector<HTMLElement>("button");
+    const node =
+      mark ??
+      [...(column?.querySelectorAll<HTMLElement>("[data-arrival-key]") ?? [])].find(
+        (n) => n.dataset.arrivalKey === inputTarget.key,
+      );
     if (!node) return;
     autoScrollRef.current = false;
-    node.focus({ preventScroll: true }); node.scrollIntoView({ block: "center", behavior: "instant" });
+    node.focus({ preventScroll: true });
+    node.scrollIntoView({ block: "center", behavior: "instant" });
     setInputTarget(null);
   }, [inputTarget, visibleCount]);
-
 
   // Revealing earlier messages prepends content, which would otherwise shove
   // the view down by the height of everything added. Remember the distance to
@@ -339,11 +427,16 @@ export function ChatPage() {
   useEffect(() => {
     const el = scrollRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const trayHeight = () => el.parentElement?.parentElement?.querySelector("[data-recordings-tray]")?.getBoundingClientRect().height ?? 0;
+    const trayHeight = () =>
+      el.parentElement?.parentElement
+        ?.querySelector("[data-recordings-tray]")
+        ?.getBoundingClientRect().height ?? 0;
     let tray = trayHeight();
     let height = el.clientHeight;
     let top = el.scrollTop;
-    const remember = () => { if (el.clientHeight === height) top = el.scrollTop; };
+    const remember = () => {
+      if (el.clientHeight === height) top = el.scrollTop;
+    };
     const observer = new ResizeObserver(() => {
       const nextHeight = el.clientHeight;
       const nextTray = trayHeight();
@@ -354,7 +447,10 @@ export function ChatPage() {
     });
     el.addEventListener("scroll", remember, { passive: true });
     observer.observe(el);
-    return () => { observer.disconnect(); el.removeEventListener("scroll", remember); };
+    return () => {
+      observer.disconnect();
+      el.removeEventListener("scroll", remember);
+    };
   }, [hasColumn]);
 
   // Probe the device inventory once on mount so the FIRST message already
@@ -389,19 +485,29 @@ export function ChatPage() {
   // top sits from the transcript's top.
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
-  useEffect(() => root.localWork?.register(() => {
-    const el = scrollRef.current;
-    if (!el) return { scroll: null };
-    const top = el.getBoundingClientRect().top;
-    for (const node of el.querySelectorAll<HTMLElement>("[data-transcript-anchor]")) {
-      const box = node.getBoundingClientRect();
-      if (box.bottom <= top) continue;
-      const anchor = node.dataset.transcriptAnchor!;
-      const message = messagesRef.current[Number(anchor)];
-      return { scroll: { anchor, offset: box.top - top, ...(message ? { fingerprint: messageFingerprint(message) } : {}) } };
-    }
-    return { scroll: null };
-  }), [root]);
+  useEffect(
+    () =>
+      root.localWork?.register(() => {
+        const el = scrollRef.current;
+        if (!el) return { scroll: null };
+        const top = el.getBoundingClientRect().top;
+        for (const node of el.querySelectorAll<HTMLElement>("[data-transcript-anchor]")) {
+          const box = node.getBoundingClientRect();
+          if (box.bottom <= top) continue;
+          const anchor = node.dataset.transcriptAnchor!;
+          const message = messagesRef.current[Number(anchor)];
+          return {
+            scroll: {
+              anchor,
+              offset: box.top - top,
+              ...(message ? { fingerprint: messageFingerprint(message) } : {}),
+            },
+          };
+        }
+        return { scroll: null };
+      }),
+    [root],
+  );
 
   // After a reload, the transcript goes back to where it was read: once the
   // replayed history holds the anchor, it is brought into the window and
@@ -411,25 +517,44 @@ export function ChatPage() {
   const pendingScroll = useWorkRestore((s) => s.scroll);
   const holdRef = useRef<(() => void) | null>(null);
   // Leaving the page, or opening another session, ends a hold.
-  useEffect(() => () => { holdRef.current?.(); holdRef.current = null; }, [sessionId]);
+  useEffect(
+    () => () => {
+      holdRef.current?.();
+      holdRef.current = null;
+    },
+    [sessionId],
+  );
   useEffect(() => {
     const work = root.localWork;
     const el = scrollRef.current;
     if (!work || !el || !pendingScroll || pendingScroll.sessionId !== sessionId) return;
     let ordinal = Number(pendingScroll.anchor);
-    if (!Number.isInteger(ordinal) || ordinal < 0) { work.restore.setState({ scroll: null }); return; }
+    if (!Number.isInteger(ordinal) || ordinal < 0) {
+      work.restore.setState({ scroll: null });
+      return;
+    }
     if (messages.length <= ordinal && !pendingScroll.fingerprint) return;
     // The replay may hold other rows than the page did (a local exchange it
     // never kept): the place is checked against what was there, and the
     // message looked for nearby when it moved. Not found, nothing moves.
     const print = pendingScroll.fingerprint;
     if (print && (ordinal >= messages.length || messageFingerprint(messages[ordinal]!) !== print)) {
-      const at = messages.map((m, i) => (messageFingerprint(m) === print ? i : -1)).filter((i) => i >= 0);
-      if (at.length === 0) { if (messages.length > ordinal) work.restore.setState({ scroll: null }); return; }
+      const at = messages
+        .map((m, i) => (messageFingerprint(m) === print ? i : -1))
+        .filter((i) => i >= 0);
+      if (at.length === 0) {
+        if (messages.length > ordinal) work.restore.setState({ scroll: null });
+        return;
+      }
       ordinal = at.reduce((a, b) => (Math.abs(b - ordinal) < Math.abs(a - ordinal) ? b : a));
     }
-    const entryIndex = entries.findIndex(entry => entry.kind === "message" && entry.index === ordinal && entry.section !== "answer");
-    if (entryIndex >= 0 && entryIndex < tailStart && entries[entryIndex]!.key !== readingKey) { setVisibleCount(entries.length - entryIndex); return; }
+    const entryIndex = entries.findIndex(
+      (entry) => entry.kind === "message" && entry.index === ordinal && entry.section !== "answer",
+    );
+    if (entryIndex >= 0 && entryIndex < tailStart && entries[entryIndex]!.key !== readingKey) {
+      setVisibleCount(entries.length - entryIndex);
+      return;
+    }
     work.restore.setState({ scroll: null });
     autoScrollRef.current = false;
     const offset = pendingScroll.offset;
@@ -439,9 +564,11 @@ export function ChatPage() {
     const stop = () => {
       stopped = true;
       cancelAnimationFrame(frame);
-      for (const type of ["wheel", "touchstart", "keydown", "pointerdown"]) el.removeEventListener(type, stop);
+      for (const type of ["wheel", "touchstart", "keydown", "pointerdown"])
+        el.removeEventListener(type, stop);
     };
-    for (const type of ["wheel", "touchstart", "keydown", "pointerdown"]) el.addEventListener(type, stop, { passive: true });
+    for (const type of ["wheel", "touchstart", "keydown", "pointerdown"])
+      el.addEventListener(type, stop, { passive: true });
     const hold = () => {
       if (stopped) return;
       const target = el.querySelector<HTMLElement>(`[data-transcript-anchor="${ordinal}"]`);
@@ -470,8 +597,14 @@ export function ChatPage() {
   const view = sessionId ? tracked.views.get(sessionId) : undefined;
   // Once its history has been replayed: an empty one is offered it too.
   const replayed = useChatStore((s) => (sessionId ? (s.historyLoads[sessionId] ?? 0) > 0 : false));
-  const unlinked = !!view && view.settled && !view.cleared && !isStreaming && (replayed || messages.length > 0)
-    && UNPROVABLE.has(view.state) && (view.turnId === null || messages.at(-1)?.turnId !== view.turnId);
+  const unlinked =
+    !!view &&
+    view.settled &&
+    !view.cleared &&
+    !isStreaming &&
+    (replayed || messages.length > 0) &&
+    UNPROVABLE.has(view.state) &&
+    (view.turnId === null || messages.at(-1)?.turnId !== view.turnId);
   const markSeen = () => {
     if (!sessionId) return;
     root.stores.trackers.getState().acknowledge(sessionId);
@@ -483,7 +616,7 @@ export function ChatPage() {
     (toolUseId: string, approved: boolean, always?: boolean) => {
       return replyToToolApproval(root, sessionId, send, toolUseId, approved, always);
     },
-    [send, sessionId, root]
+    [send, sessionId, root],
   );
 
   /**
@@ -506,34 +639,39 @@ export function ChatPage() {
         payload,
       });
     },
-    [sessionId, root]
+    [sessionId, root],
   );
 
   const handleAskUserSubmit = useCallback(
     (
       requestId: string,
       answers: Record<string, string>,
-      annotations?: Record<string, AskUserAnnotation>
-    ) => submitAnswer(requestId, { kind: "ask_user", answers, ...(annotations ? { annotations } : {}) }),
-    [submitAnswer]
+      annotations?: Record<string, AskUserAnnotation>,
+    ) =>
+      submitAnswer(requestId, {
+        kind: "ask_user",
+        answers,
+        ...(annotations ? { annotations } : {}),
+      }),
+    [submitAnswer],
   );
 
   const handleAskUserListSubmit = useCallback(
     (requestId: string, answers: Record<string, string>, notes?: Record<string, string>) =>
       submitAnswer(requestId, { kind: "ask_user_list", answers, ...(notes ? { notes } : {}) }),
-    [submitAnswer]
+    [submitAnswer],
   );
 
   const handleAskUserRankSubmit = useCallback(
     (requestId: string, order: string[], unchanged: boolean) =>
       submitAnswer(requestId, { kind: "ask_user_rank", order, unchanged }),
-    [submitAnswer]
+    [submitAnswer],
   );
 
   const handleAskUserFormSubmit = useCallback(
     (requestId: string, answers: AskUserFormAnswers, visibleNodes: string[]) =>
       submitAnswer(requestId, { kind: "ask_user_form", answers, visibleNodes }),
-    [submitAnswer]
+    [submitAnswer],
   );
 
   const handleAskUserCancel = useCallback(
@@ -542,13 +680,13 @@ export function ChatPage() {
       root.answers.dismissed(requestId);
       send({ type: "ask_user_cancel", requestId, reason: "User dismissed" });
     },
-    [send, sessionId, root]
+    [send, sessionId, root],
   );
 
   /** A dismissed question asked again (seventh drop, ruling 7). */
   const handleAskUserReask = useCallback(
     (text: string) => sendReask(root.stores, sessionId, text, send),
-    [send, sessionId, root]
+    [send, sessionId, root],
   );
 
   const handleSessionResume = useCallback(
@@ -557,7 +695,7 @@ export function ChatPage() {
       setActiveSession(resumeSessionId);
       send({ type: "session_resume", sessionId: resumeSessionId });
     },
-    [send, clearMessages, setActiveSession]
+    [send, clearMessages, setActiveSession],
   );
 
   const scrollToBottom = useCallback(() => {
@@ -596,10 +734,18 @@ export function ChatPage() {
     const failed = activeChat(latest).messages.at(-1)?.failure
       ? [...(area?.querySelectorAll<HTMLElement>("[data-turn-failure]") ?? [])].at(-1)
       : undefined;
-    if (focusFirst([
-      (waiting?.querySelector<HTMLElement>("[data-kit-approval-actions]") ?? waiting)?.querySelector<HTMLElement>(FIRST_CONTROL),
-      failed?.querySelector<HTMLElement>(".bk-turn-error-actions [data-bk-button]"),
-    ], keyboard)) return true;
+    if (
+      focusFirst(
+        [
+          (
+            waiting?.querySelector<HTMLElement>("[data-kit-approval-actions]") ?? waiting
+          )?.querySelector<HTMLElement>(FIRST_CONTROL),
+          failed?.querySelector<HTMLElement>(".bk-turn-error-actions [data-bk-button]"),
+        ],
+        keyboard,
+      )
+    )
+      return true;
     if (phone || openModal()) return false;
     return composerRef.current?.focusEnd() ?? false;
   };
@@ -607,7 +753,8 @@ export function ChatPage() {
     if (scrollRef.current) scrollToBottom();
     else welcomeRef.current?.scrollTo({ top: 0, behavior: "instant" });
     if (focusLatest(keyboard) || phone || openModal()) return;
-    if (!hasMessages) focusFirst([welcomeRef.current?.querySelector<HTMLElement>('[role="heading"]')], keyboard);
+    if (!hasMessages)
+      focusFirst([welcomeRef.current?.querySelector<HTMLElement>('[role="heading"]')], keyboard);
   });
 
   /**
@@ -622,26 +769,36 @@ export function ChatPage() {
    * Opening clears nothing: the seen observer does, once the latest turn is
    * on screen (`useTrackerSeen`).
    */
-  const opening = useRef<{ sessionId: string; loads: number; card: boolean; until: number; seen: number; seenAt: number } | null>(null);
+  const opening = useRef<{
+    sessionId: string;
+    loads: number;
+    card: boolean;
+    until: number;
+    seen: number;
+    seenAt: number;
+  } | null>(null);
   const openingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [, setOpeningTick] = useState(0);
-  const openTracker = useCallback((id: string) => {
-    const chat = root.stores.chat.getState();
-    const evidence = root.stores.trackers.getState().evidence[id];
-    const resume = chat.activeSessionId !== id;
-    const loads = chat.historyLoads[id] ?? 0;
-    opening.current = {
-      sessionId: id,
-      loads: resume ? loads : -1,
-      card: (evidence?.pending.length ?? 0) > 0,
-      until: Date.now() + OPEN_CARD_WAIT_MS,
-      seen: loads,
-      seenAt: Date.now(),
-    };
-    root.stores.ui.getState().setActiveView("chat");
-    if (resume) handleSessionResume(id);
-    setOpeningTick((n) => n + 1);
-  }, [root, handleSessionResume]);
+  const openTracker = useCallback(
+    (id: string) => {
+      const chat = root.stores.chat.getState();
+      const evidence = root.stores.trackers.getState().evidence[id];
+      const resume = chat.activeSessionId !== id;
+      const loads = chat.historyLoads[id] ?? 0;
+      opening.current = {
+        sessionId: id,
+        loads: resume ? loads : -1,
+        card: (evidence?.pending.length ?? 0) > 0,
+        until: Date.now() + OPEN_CARD_WAIT_MS,
+        seen: loads,
+        seenAt: Date.now(),
+      };
+      root.stores.ui.getState().setActiveView("chat");
+      if (resume) handleSessionResume(id);
+      setOpeningTick((n) => n + 1);
+    },
+    [root, handleSessionResume],
+  );
   useEffect(() => {
     const intent = opening.current;
     if (!intent) return;
@@ -649,103 +806,135 @@ export function ChatPage() {
     const ui = root.stores.ui.getState();
     // The reader went somewhere else first, or opened something over Chat:
     // nothing is owed, and focus is not taken from where they went.
-    const covered = ui.activeView !== "chat" || ui.sessionPanelOpen || ui.filePanelOpen || ui.settingsPanelOpen || ui.syncPanelOpen
-      || ui.whatsupPanelOpen || ui.searchPanelOpen || ui.addPanelOpen || ui.paletteOpen || ui.subagentStack.length > 0
+    const covered =
+      ui.activeView !== "chat" ||
+      ui.sessionPanelOpen ||
+      ui.filePanelOpen ||
+      ui.settingsPanelOpen ||
+      ui.syncPanelOpen ||
+      ui.whatsupPanelOpen ||
+      ui.searchPanelOpen ||
+      ui.addPanelOpen ||
+      ui.paletteOpen ||
+      ui.subagentStack.length > 0 ||
       // The other surfaces over Chat, as the seen observer lists them.
-      || root.stores.mask.getState().request !== null || root.stores.markup.getState().request !== null
-      || root.stores.handoff.getState().sheet !== null;
-    if (chat.activeSessionId !== intent.sessionId || covered) { opening.current = null; return; }
+      root.stores.mask.getState().request !== null ||
+      root.stores.markup.getState().request !== null ||
+      root.stores.handoff.getState().sheet !== null;
+    if (chat.activeSessionId !== intent.sessionId || covered) {
+      opening.current = null;
+      return;
+    }
     // A long history arrives in several chunks, back to back: the replay is
     // over once a chunk has come and no other has followed it for a moment.
     const now = Date.now();
     const loads = chat.historyLoads[intent.sessionId] ?? 0;
-    if (loads !== intent.seen) { intent.seen = loads; intent.seenAt = now; }
-    const replayed = intent.loads < 0 || (loads > intent.loads && now - intent.seenAt >= REPLAY_QUIET_MS);
+    if (loads !== intent.seen) {
+      intent.seen = loads;
+      intent.seenAt = now;
+    }
+    const replayed =
+      intent.loads < 0 || (loads > intent.loads && now - intent.seenAt >= REPLAY_QUIET_MS);
     const card = areaRef.current?.querySelector("[data-approval-card], [data-ask-waiting]");
     const left = intent.until - now;
     if (left > 0 && (!replayed || (intent.card && !card))) {
       if (openingTimer.current) clearTimeout(openingTimer.current);
-      openingTimer.current = setTimeout(() => setOpeningTick((n) => n + 1), Math.min(left, REPLAY_QUIET_MS));
+      openingTimer.current = setTimeout(
+        () => setOpeningTick((n) => n + 1),
+        Math.min(left, REPLAY_QUIET_MS),
+      );
       return;
     }
     opening.current = null;
     if (scrollRef.current) scrollToBottom();
     focusLatest(false);
   });
-  useEffect(() => () => { if (openingTimer.current) clearTimeout(openingTimer.current); }, []);
+  useEffect(
+    () => () => {
+      if (openingTimer.current) clearTimeout(openingTimer.current);
+    },
+    [],
+  );
 
   return (
     <ChatPolicyProvider value={policy}>
-    <ChatProfileSlotProvider value={profileContext}>
-    <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
-      {/* Mask editor: modal, mounted here because it answers over the socket
+      <ChatProfileSlotProvider value={profileContext}>
+        <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
+          {/* Mask editor: modal, mounted here because it answers over the socket
           this page owns. Renders nothing unless the agent has asked. */}
-      <MaskEditor
-        onSubmit={(requestId, maskPng) => send({ type: "mask_response", requestId, maskPng })}
-        onCancel={(requestId, message) =>
-          send({ type: "mask_error", requestId, code: "cancelled", message })
-        }
-      />
-      {/* Markup editor (#3975): the layer is uploaded, a decline goes over the socket. */}
-      <MarkupEditorHost
-        onDecline={(request, message) => send({
-          type: "markup_error", requestId: request.requestId, code: "cancelled", message,
-          ...(request.turnId ? { turnId: request.turnId } : {}),
-        })}
-      />
+          <MaskEditor
+            onSubmit={(requestId, maskPng) => send({ type: "mask_response", requestId, maskPng })}
+            onCancel={(requestId, message) =>
+              send({ type: "mask_error", requestId, code: "cancelled", message })
+            }
+          />
+          {/* Markup editor (#3975): the layer is uploaded, a decline goes over the socket. */}
+          <MarkupEditorHost
+            onDecline={(request, message) =>
+              send({
+                type: "markup_error",
+                requestId: request.requestId,
+                code: "cancelled",
+                message,
+                ...(request.turnId ? { turnId: request.turnId } : {}),
+              })
+            }
+          />
 
-      {/* Subagent drill-in: an overlay stack — chat is the residence, the
+          {/* Subagent drill-in: an overlay stack — chat is the residence, the
           drill-in opens over it and backs out level by level. */}
-      <Overlay open={subagentStack.length > 0} variant="fullscreen" label={subagentName ?? "Subagent"}
-        onClose={popSubagentView} initialFocus={subagentBack}>
-        {subagentId && <SubagentView spanId={subagentId} backRef={subagentBack} onApproval={handleToolApproval} />}
-      </Overlay>
+          <Overlay
+            open={subagentStack.length > 0}
+            variant="fullscreen"
+            label={subagentName ?? "Subagent"}
+            onClose={popSubagentView}
+            initialFocus={subagentBack}
+          >
+            {subagentId && (
+              <SubagentView
+                spanId={subagentId}
+                backRef={subagentBack}
+                onApproval={handleToolApproval}
+              />
+            )}
+          </Overlay>
 
-      {/* Panels */}
-      <SessionDrawer
-        open={sessionPanelOpen && !wide}
-        returnFocus={!wide}
-        onClose={() => setSessionPanelOpen(false)}
-        onResume={handleSessionResume}
-        onOpenTracker={openTracker}
-      />
-      <TrackerAnnouncer />
-      <SettingsPanel
-        open={settingsPanelOpen}
-        onClose={() => setSettingsPanelOpen(false)}
-      />
-      <StreamingPanel
-        open={syncPanelOpen}
-        onClose={() => setSyncPanelOpen(false)}
-        title="Brain Sync"
-        endpoint="/api/brain/sync"
-      />
-      <WhatsupPanel
-        open={whatsupPanelOpen}
-        onClose={() => setWhatsupPanelOpen(false)}
-      />
-      <SearchPanel
-        open={searchPanelOpen}
-        onClose={() => setSearchPanelOpen(false)}
-      />
-      <AddPanel
-        open={addPanelOpen}
-        onClose={() => setAddPanelOpen(false)}
-      />
-      <FilePanel
-        open={filePanelOpen}
-        onClose={() => setFilePanelOpen(false)}
-      />
+          {/* Panels */}
+          <SessionDrawer
+            open={sessionPanelOpen && !wide}
+            returnFocus={!wide}
+            onClose={() => setSessionPanelOpen(false)}
+            onResume={handleSessionResume}
+            onOpenTracker={openTracker}
+          />
+          <TrackerAnnouncer />
+          <SettingsPanel open={settingsPanelOpen} onClose={() => setSettingsPanelOpen(false)} />
+          <StreamingPanel
+            open={syncPanelOpen}
+            onClose={() => setSyncPanelOpen(false)}
+            title="Brain Sync"
+            endpoint="/api/brain/sync"
+          />
+          <WhatsupPanel open={whatsupPanelOpen} onClose={() => setWhatsupPanelOpen(false)} />
+          <SearchPanel open={searchPanelOpen} onClose={() => setSearchPanelOpen(false)} />
+          <AddPanel open={addPanelOpen} onClose={() => setAddPanelOpen(false)} />
+          <FilePanel open={filePanelOpen} onClose={() => setFilePanelOpen(false)} />
 
-      {/* From 1280 the Sessions pane sits beside the transcript, first in
+          {/* From 1280 the Sessions pane sits beside the transcript, first in
           DOM order so Tab goes rail → pane → transcript → composer (D52 §8). */}
-      <div className="flex flex-1 overflow-hidden">
-        {wide && <SessionsPane empty={!hasMessages} onResume={handleSessionResume} onOpenTracker={openTracker} />}
-        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          {/* Message area. A size container, so the transcript can tell whether
+          <div className="flex flex-1 overflow-hidden">
+            {wide && (
+              <SessionsPane
+                empty={!hasMessages}
+                onResume={handleSessionResume}
+                onOpenTracker={openTracker}
+              />
+            )}
+            <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+              {/* Message area. A size container, so the transcript can tell whether
               its reading column clears the New chat disc (below). */}
-          <div ref={areaRef} className="@container relative flex-1 overflow-hidden">
-            {/* New chat is the Chat header's primary action (D37): a tab is a
+              <div ref={areaRef} className="@container relative flex-1 overflow-hidden">
+                {/* New chat is the Chat header's primary action (D37): a tab is a
                 place and starting a chat is an act, so it is neither a rail row
                 nor a bar slot. It only appears once there is a conversation to
                 leave. Drawn over the transcript rather than in a row above it, so
@@ -766,146 +955,313 @@ export function ChatPage() {
 
                 From 1280 neither is drawn: the Sessions pane's New conversation
                 is New chat there, and the rail carries Search (D52 §1). */}
-            {hasMessages && !wide && (
-              <DiscRow label="Chat actions" style={{ position: "absolute", right: 16, top: 10, zIndex: 10 }}>
-                {phone && (
-                  <DiscButton name="Search the brain" icon="search" tone="mute" label="Search" onClick={() => runCommand("search")} />
+                {hasMessages && !wide && (
+                  <DiscRow
+                    label="Chat actions"
+                    style={{ position: "absolute", right: 16, top: 10, zIndex: 10 }}
+                  >
+                    {phone && (
+                      <DiscButton
+                        name="Search the brain"
+                        icon="search"
+                        tone="mute"
+                        label="Search"
+                        onClick={() => runCommand("search")}
+                      />
+                    )}
+                    <DiscButton
+                      name="New chat"
+                      icon="compose"
+                      tone="ink"
+                      label="New chat"
+                      onClick={clearMessages}
+                    />
+                  </DiscRow>
                 )}
-                <DiscButton name="New chat" icon="compose" tone="ink" label="New chat" onClick={clearMessages} />
-              </DiscRow>
-            )}
-            {/* The chat policy disc (D59): top-left of the transcript at every
+                {/* The chat policy disc (D59): top-left of the transcript at every
                 width and in every state, in the right-hand discs' vertical band.
                 Its label expands rightward, clear of them. */}
-            <ChatPolicyControl controller={policy} phone={phone} onNewChat={clearMessages} canShow={canShowTurn} onShow={revealInput}
-              style={{ position: "absolute", left: 16, top: 10, zIndex: 10 }} />
-            {messages.length === 0 && !hasVoiceOutput && !hasVoicePermission && restoring ? (
-              <div className="h-full overflow-y-auto pt-14">
-                <div className="px-4 md:px-6"><div {...{ [READING_COLUMN_ATTR]: "" }} className="mx-auto max-w-3xl"><OutgoingSnapshots /><UnconfirmedSends /></div></div>
-                <RestorationState onNewChat={clearMessages} />
-              </div>
-            ) : messages.length === 0 && !hasVoiceOutput && !hasVoicePermission ? (
-              <div ref={welcomeRef} className="h-full overflow-y-auto" data-welcome="">
-                {/* Clears the chat policy disc above it. */}
-                <div className="px-4 pt-14 md:px-6">
-                  <DigestCard />
-                </div>
-                {/* A tracked session whose history came back empty can still be acknowledged. */}
-                {unlinked && <MarkAsSeen onMark={markSeen} />}
-                <div className="px-4 md:px-6"><div {...{ [READING_COLUMN_ATTR]: "" }} className="mx-auto max-w-3xl"><OutgoingSnapshots /><UnconfirmedSends /></div></div>
-                <WelcomeState onAction={runCommand} briefingWhy={briefingWhy} />
-              </div>
-            ) : (
-              // The top padding keeps the resting first message's text below the
-              // New chat target (54px down; a message pads its own 16px). From
-              // 888px the 768px column is centred clear of the target's 60px, so
-              // the padding goes. It scrolls away with the content either way.
-              <div ref={scrollRef} className="h-full overflow-y-auto px-4 pt-10 md:px-6 @min-[888px]:pt-0">
-                {/* Tagged so the client-environment probe reports the width text
+                <ChatPolicyControl
+                  controller={policy}
+                  phone={phone}
+                  onNewChat={clearMessages}
+                  canShow={canShowTurn}
+                  onShow={revealInput}
+                  style={{ position: "absolute", left: 16, top: 10, zIndex: 10 }}
+                />
+                {messages.length === 0 && !hasVoiceOutput && !hasVoicePermission && restoring ? (
+                  <div className="h-full overflow-y-auto pt-14">
+                    <div className="px-4 md:px-6">
+                      <div {...{ [READING_COLUMN_ATTR]: "" }} className="mx-auto max-w-3xl">
+                        <OutgoingSnapshots />
+                        <UnconfirmedSends />
+                      </div>
+                    </div>
+                    <RestorationState onNewChat={clearMessages} />
+                  </div>
+                ) : messages.length === 0 && !hasVoiceOutput && !hasVoicePermission ? (
+                  <div ref={welcomeRef} className="h-full overflow-y-auto" data-welcome="">
+                    {/* Clears the chat policy disc above it. */}
+                    <div className="px-4 pt-14 md:px-6">
+                      <DigestCard />
+                    </div>
+                    {/* A tracked session whose history came back empty can still be acknowledged. */}
+                    {unlinked && <MarkAsSeen onMark={markSeen} />}
+                    <div className="px-4 md:px-6">
+                      <div {...{ [READING_COLUMN_ATTR]: "" }} className="mx-auto max-w-3xl">
+                        <OutgoingSnapshots />
+                        <UnconfirmedSends />
+                      </div>
+                    </div>
+                    <WelcomeState onAction={runCommand} briefingWhy={briefingWhy} />
+                  </div>
+                ) : (
+                  // The top padding keeps the resting first message's text below the
+                  // New chat target (54px down; a message pads its own 16px). From
+                  // 888px the 768px column is centred clear of the target's 60px, so
+                  // the padding goes. It scrolls away with the content either way.
+                  <div
+                    ref={scrollRef}
+                    className="h-full overflow-y-auto px-4 pt-10 md:px-6 @min-[888px]:pt-0"
+                  >
+                    {/* Tagged so the client-environment probe reports the width text
                     actually renders into, not the whole window. */}
-                <div
-                  ref={columnRef}
-                  tabIndex={-1}
-                  {...{ [READING_COLUMN_ATTR]: "" }}
-                  // A reveal trigger scrolled to the top edge stops below the
-                  // discs' band, not under the chat policy disc at the top-left
-                  // (D59). Only these: a margin on every control would move
-                  // the destination press's scroll off the latest turn.
-                  className="mx-auto max-w-3xl divide-y divide-border/20 [&_[data-transcript-trigger]]:scroll-mt-14"
-                >
-                  {dialogueNotice && <p role="status" className="py-3 text-sm">{dialogueNotice}</p>}
-                  <NetworkGrantsBar />
-                  {dialoguePage?.coverage === "legacy" && <p className="py-3 text-sm">Earlier spoken dialogue was not saved.</p>}
-                  {dialoguePage?.before !== undefined && <Button label="Load earlier conversation" tone="ghost" onClick={()=>root.connection.conversation.loadDialogue(sessionId ?? `dialogue:${dialoguePage.ownerId}`,true)} />}
-                  {dialoguePage && (dialoguePage.records.length > 0 || dialoguePage.through > 0) && <Button label="Show latest conversation" tone="ghost" onClick={()=>root.connection.conversation.loadDialogue(sessionId ?? `dialogue:${dialoguePage.ownerId}`)} />}
-                  {hiddenCount > 0 && (
-                    <div className="flex justify-center py-3">
-                      <Button
-                        tone="ghost"
-                        size="sm"
-                        icon="expand"
-                        block={false}
-                        reach
-                        label={
-                          `Show ${Math.min(hiddenCount, WINDOW_STEP)} earlier message${
-                            Math.min(hiddenCount, WINDOW_STEP) === 1 ? "" : "s"
-                          } · ${hiddenCount} hidden`
-                        }
-                        onClick={showEarlier} />
+                    <div
+                      ref={columnRef}
+                      tabIndex={-1}
+                      {...{ [READING_COLUMN_ATTR]: "" }}
+                      // A reveal trigger scrolled to the top edge stops below the
+                      // discs' band, not under the chat policy disc at the top-left
+                      // (D59). Only these: a margin on every control would move
+                      // the destination press's scroll off the latest turn.
+                      className="mx-auto max-w-3xl divide-y divide-border/20 [&_[data-transcript-trigger]]:scroll-mt-14"
+                    >
+                      {dialogueNotice && (
+                        <p role="status" className="py-3 text-sm">
+                          {dialogueNotice}
+                        </p>
+                      )}
+                      <NetworkGrantsBar />
+                      {dialoguePage?.coverage === "legacy" && (
+                        <p className="py-3 text-sm">Earlier spoken dialogue was not saved.</p>
+                      )}
+                      {dialoguePage?.before !== undefined && (
+                        <Button
+                          label="Load earlier conversation"
+                          tone="ghost"
+                          onClick={() =>
+                            root.connection.conversation.loadDialogue(
+                              sessionId ?? `dialogue:${dialoguePage.ownerId}`,
+                              true,
+                            )
+                          }
+                        />
+                      )}
+                      {dialoguePage &&
+                        (dialoguePage.records.length > 0 || dialoguePage.through > 0) && (
+                          <Button
+                            label="Show latest conversation"
+                            tone="ghost"
+                            onClick={() =>
+                              root.connection.conversation.loadDialogue(
+                                sessionId ?? `dialogue:${dialoguePage.ownerId}`,
+                              )
+                            }
+                          />
+                        )}
+                      {hiddenCount > 0 && (
+                        <div className="flex justify-center py-3">
+                          <Button
+                            tone="ghost"
+                            size="sm"
+                            icon="expand"
+                            block={false}
+                            reach
+                            label={`Show ${Math.min(hiddenCount, WINDOW_STEP)} earlier message${
+                              Math.min(hiddenCount, WINDOW_STEP) === 1 ? "" : "s"
+                            } · ${hiddenCount} hidden`}
+                            onClick={showEarlier}
+                          />
+                        </div>
+                      )}
+                      <TranscriptReadingScope onRead={beginReading} returnFocus={readingFallback}>
+                        {visibleEntries.map((entry) => {
+                          if (entry.kind === "history-notice")
+                            return (
+                              <p key={entry.key} className="py-3 text-sm">
+                                {entry.label}
+                              </p>
+                            );
+                          if (entry.kind === "voice-coverage")
+                            return (
+                              <div
+                                key={entry.key}
+                                data-arrival-key={entry.key}
+                                tabIndex={-1}
+                                className="py-3"
+                              >
+                                <ConversationCoverageNotice
+                                  conversationId={entry.conversationId}
+                                  coverage={entry.coverage}
+                                />
+                              </div>
+                            );
+                          if (entry.kind === "speech")
+                            return (
+                              <ConversationOutput
+                                key={entry.key}
+                                arrivalKey={entry.key}
+                                output={entry.output}
+                                restored={entry.restored}
+                                cutOff={entry.cutOff}
+                              />
+                            );
+                          if (entry.kind === "voice-boundary")
+                            return entry.label === "Voice ended" ? (
+                              <div
+                                key={entry.key}
+                                data-arrival-key={entry.key}
+                                tabIndex={-1}
+                                className="py-3"
+                              >
+                                <ConversationEndDivider
+                                  label={conversationEndLabel(entry.durationMs)}
+                                />
+                              </div>
+                            ) : (
+                              <p
+                                key={entry.key}
+                                data-arrival-key={entry.key}
+                                tabIndex={-1}
+                                className="py-3 text-xs text-muted-foreground"
+                              >
+                                {entry.label}
+                              </p>
+                            );
+                          if (entry.kind === "recognition") {
+                            return (
+                              <div key={entry.key} data-arrival-key={entry.key} tabIndex={-1}>
+                                <ConversationRecognitionRow
+                                  fragments={entry.fragments}
+                                  introduction={recognitionIntroductions.has(entry.key)}
+                                />
+                              </div>
+                            );
+                          }
+                          const msg = transcriptMessage(entry);
+                          const index = entry.index;
+                          return (
+                            <div key={entry.key} data-arrival-key={entry.key} tabIndex={-1}>
+                              <MessageBubble
+                                message={msg}
+                                {...(msg.source === "voice-context"
+                                  ? { taskSessionId: sessionId, onRevealTask: revealRequest }
+                                  : {})}
+                                arrival={transcriptRange(entry)}
+                                journalVisible={
+                                  entry.section !== "answer" &&
+                                  (!(msg.turnId ?? msg.streamTurnId) ||
+                                    !messages
+                                      .slice(index + 1)
+                                      .some(
+                                        (later) =>
+                                          later.role === "assistant" &&
+                                          (later.turnId ?? later.streamTurnId) ===
+                                            (msg.turnId ?? msg.streamTurnId),
+                                      ))
+                                }
+                                onToolApproval={handleToolApproval}
+                                onAskUserSubmit={handleAskUserSubmit}
+                                onAskUserCancel={handleAskUserCancel}
+                                onAskUserReask={handleAskUserReask}
+                                onAskUserListSubmit={handleAskUserListSubmit}
+                                onAskUserRankSubmit={handleAskUserRankSubmit}
+                                onAskUserFormSubmit={handleAskUserFormSubmit}
+                                latestTurn={
+                                  entry.section !== "answer" &&
+                                  entry.message === messages[messages.length - 1]
+                                }
+                                closing={
+                                  entry.section !== "progress" &&
+                                  entry.message === messages[messages.length - 1] &&
+                                  (entry.section !== "answer" ||
+                                    entry.end ===
+                                      entry.message.parts
+                                        .filter((p) => p.kind === "text")
+                                        .reduce((n, p) => n + p.text.length, 0))
+                                }
+                                anchor={entry.section === "answer" ? undefined : String(index)}
+                              />
+                              {entry.section === "answer" && (
+                                <ConversationTaskContext
+                                  message={entry.message}
+                                  sessionId={sessionId}
+                                  result
+                                  onReveal={revealRequest}
+                                />
+                              )}
+                              {/* Where this conversation was continued elsewhere (#61). */}
+                              {forward
+                                .filter(
+                                  (link) =>
+                                    entry.section !== "answer" &&
+                                    markerAfter(link, messages) === index + 1,
+                                )
+                                .map((link) => (
+                                  <HandoffMarker
+                                    key={link.sessionId}
+                                    sessionId={link.sessionId}
+                                    backendId={link.backendId}
+                                    title={link.title}
+                                  />
+                                ))}
+                            </div>
+                          );
+                        })}
+                      </TranscriptReadingScope>
+                      <ConversationPermissionOutcomes sessionId={sessionId} />
+                      <NetworkApprovalReceipts />
+                      {unlinked && <MarkAsSeen onMark={markSeen} />}
+                      {/* Live frames drawn before the history arrived (#1328). */}
+                      {restoring && <RestorationState onNewChat={clearMessages} />}
+                      {/* A send the host never confirmed, held where it was sent (D52 §5). */}
+                      <OutgoingSnapshots />
+                      <UnconfirmedSends />
                     </div>
-                  )}
-                  <TranscriptReadingScope onRead={beginReading} returnFocus={readingFallback}>
-                  {visibleEntries.map((entry) => {
-                    if (entry.kind === "history-notice") return <p key={entry.key} className="py-3 text-sm">{entry.label}</p>;
-                    if (entry.kind === "voice-coverage") return <div key={entry.key} data-arrival-key={entry.key} tabIndex={-1} className="py-3"><ConversationCoverageNotice conversationId={entry.conversationId} coverage={entry.coverage} /></div>;
-                    if (entry.kind === "speech") return <ConversationOutput key={entry.key} arrivalKey={entry.key} output={entry.output} restored={entry.restored} cutOff={entry.cutOff} />;
-                    if (entry.kind === "voice-boundary") return entry.label === "Voice ended"
-                      ? <div key={entry.key} data-arrival-key={entry.key} tabIndex={-1} className="py-3"><ConversationEndDivider label={conversationEndLabel(entry.durationMs)} /></div>
-                      : <p key={entry.key} data-arrival-key={entry.key} tabIndex={-1} className="py-3 text-xs text-muted-foreground">{entry.label}</p>;
-                    if (entry.kind === "recognition") {
-                      return <div key={entry.key} data-arrival-key={entry.key} tabIndex={-1}><ConversationRecognitionRow fragments={entry.fragments} introduction={recognitionIntroductions.has(entry.key)} /></div>;
-                    }
-                    const msg = transcriptMessage(entry);
-                    const index = entry.index;
-                    return (
-                    <div key={entry.key} data-arrival-key={entry.key} tabIndex={-1}>
-                      <MessageBubble
-                        message={msg}
-                        {...(msg.source === "voice-context" ? { taskSessionId: sessionId, onRevealTask: revealRequest } : {})}
-                        arrival={transcriptRange(entry)}
-                        journalVisible={entry.section !== "answer" && (!(msg.turnId ?? msg.streamTurnId) || !messages.slice(index + 1).some(later => later.role === "assistant" && (later.turnId ?? later.streamTurnId) === (msg.turnId ?? msg.streamTurnId)))}
-                        onToolApproval={handleToolApproval}
-                        onAskUserSubmit={handleAskUserSubmit}
-                        onAskUserCancel={handleAskUserCancel}
-                        onAskUserReask={handleAskUserReask}
-                        onAskUserListSubmit={handleAskUserListSubmit}
-                        onAskUserRankSubmit={handleAskUserRankSubmit}
-                        onAskUserFormSubmit={handleAskUserFormSubmit}
-                        latestTurn={entry.section !== "answer" && entry.message === messages[messages.length - 1]}
-                        closing={entry.section !== "progress" && entry.message === messages[messages.length - 1] && (entry.section !== "answer" || entry.end === entry.message.parts.filter(p => p.kind === "text").reduce((n, p) => n + p.text.length, 0))}
-                        anchor={entry.section === "answer" ? undefined : String(index)}
-                      />
-                      {entry.section === "answer" && <ConversationTaskContext message={entry.message} sessionId={sessionId} result onReveal={revealRequest} />}
-                      {/* Where this conversation was continued elsewhere (#61). */}
-                      {forward
-                        .filter((link) => entry.section !== "answer" && markerAfter(link, messages) === index + 1)
-                        .map((link) => <HandoffMarker key={link.sessionId} sessionId={link.sessionId} backendId={link.backendId} title={link.title} />)}
-                    </div>
-                  ); })}
-                  </TranscriptReadingScope>
-                  <ConversationPermissionOutcomes sessionId={sessionId} />
-                  <NetworkApprovalReceipts />
-                  {unlinked && <MarkAsSeen onMark={markSeen} />}
-                  {/* Live frames drawn before the history arrived (#1328). */}
-                  {restoring && <RestorationState onNewChat={clearMessages} />}
-                  {/* A send the host never confirmed, held where it was sent (D52 §5). */}
-                  <OutgoingSnapshots /><UnconfirmedSends />
-                </div>
-              </div>
-            )}
+                  </div>
+                )}
 
-            {/* The paint stays 16px above the area's bottom (D52 §3); its 44px
+                {/* The paint stays 16px above the area's bottom (D52 §3); its 44px
                 box reaches 6px past it on every side. */}
-            {showScrollButton && (
-              <DiscButton
-                name="Scroll to latest"
-                icon="latest"
-                anchor="center"
-                onClick={scrollToBottom}
-                style={{ position: "absolute", bottom: 10, left: "50%", transform: "translateX(-50%)" }}
-              />
-            )}
-          </div>
+                {showScrollButton && (
+                  <DiscButton
+                    name="Scroll to latest"
+                    icon="latest"
+                    anchor="center"
+                    onClick={scrollToBottom}
+                    style={{
+                      position: "absolute",
+                      bottom: 10,
+                      left: "50%",
+                      transform: "translateX(-50%)",
+                    }}
+                  />
+                )}
+              </div>
 
-          <HandoffSheet />
-          <ChatComposerRow wide={wide} onOpenTracker={openTracker} />
-          <StateRoomNotice onDismissFocus={() => { composerRef.current?.focusEnd(); }} />
-          <ChatApprovalStack send={send} />
-          <Composer send={send} handle={composerRef} />
+              <HandoffSheet />
+              <ChatComposerRow wide={wide} onOpenTracker={openTracker} />
+              <StateRoomNotice
+                onDismissFocus={() => {
+                  composerRef.current?.focusEnd();
+                }}
+              />
+              <ChatApprovalStack send={send} />
+              <Composer send={send} handle={composerRef} />
+            </div>
+          </div>
         </div>
-      </div>
-    </div>
-    </ChatProfileSlotProvider>
+      </ChatProfileSlotProvider>
     </ChatPolicyProvider>
   );
 }
@@ -919,7 +1275,14 @@ export function ChatPage() {
 function MarkAsSeen({ onMark }: { onMark: () => void }) {
   return (
     <div className="flex justify-center py-3" data-mark-seen="">
-      <Button label="Mark as seen" icon="resolved" tone="ghost" size="sm" block={false} onClick={onMark} />
+      <Button
+        label="Mark as seen"
+        icon="resolved"
+        tone="ghost"
+        size="sm"
+        block={false}
+        onClick={onMark}
+      />
     </div>
   );
 }
@@ -944,21 +1307,36 @@ const TrackerAnnouncer = memo(function TrackerAnnouncer() {
   // The words are fixed when the announcement is made: a label that arrives
   // later must not change the region's text, which would speak it again.
   // Each root counts its own, so a replacement root starts over.
-  const seen = useRef<{ root: typeof root; after: number; spoken: Map<number, string> } | null>(null);
-  if (seen.current?.root !== root) seen.current = { root, after: announcements.at(-1)?.seq ?? 0, spoken: new Map() };
+  const seen = useRef<{ root: typeof root; after: number; spoken: Map<number, string> } | null>(
+    null,
+  );
+  if (seen.current?.root !== root)
+    seen.current = { root, after: announcements.at(-1)?.seq ?? 0, spoken: new Map() };
   const { after, spoken: words } = seen.current;
   const fresh = announcements.filter((a) => a.seq > after);
   for (const a of fresh) {
     if (!words.has(a.seq)) {
       // The buffers are read as the words are fixed, never subscribed to:
       // a streamed frame must not re-render the region (#4750).
-      words.set(a.seq, announcementText(a, trackerLabel(a.sessionId, sessions.find((x) => x.id === a.sessionId), root.stores.chat.getState())));
+      words.set(
+        a.seq,
+        announcementText(
+          a,
+          trackerLabel(
+            a.sessionId,
+            sessions.find((x) => x.id === a.sessionId),
+            root.stores.chat.getState(),
+          ),
+        ),
+      );
     }
   }
   for (const seq of words.keys()) if (!fresh.some((a) => a.seq === seq)) words.delete(seq);
   return (
     <div className="sr-only" aria-live="polite" aria-relevant="additions" data-working-live="">
-      {fresh.map((a) => <span key={a.seq}>{words.get(a.seq)}</span>)}
+      {fresh.map((a) => (
+        <span key={a.seq}>{words.get(a.seq)}</span>
+      ))}
     </div>
   );
 });

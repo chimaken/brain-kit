@@ -15,7 +15,11 @@ const AT_BOTTOM_PX = 20;
  * session, being scrolled up, a hidden tab, a background buffer, a replay
  * without the linked turn and an answer still being written do not count.
  */
-export function observeTrackerSeen(root: BrainUiRoot, transcript: HTMLElement | null, scrollDisc: boolean): boolean {
+export function observeTrackerSeen(
+  root: BrainUiRoot,
+  transcript: HTMLElement | null,
+  scrollDisc: boolean,
+): boolean {
   const chat = root.stores.chat.getState();
   const sessionId = chat.activeSessionId;
   if (sessionId === null || !transcript || scrollDisc) return false;
@@ -28,9 +32,24 @@ export function observeTrackerSeen(root: BrainUiRoot, transcript: HTMLElement | 
   if (!key) return false;
   const ui = root.stores.ui.getState();
   if (ui.activeView !== "chat" || ui.subagentStack.length > 0) return false;
-  if (ui.sessionPanelOpen || ui.filePanelOpen || ui.settingsPanelOpen || ui.syncPanelOpen || ui.whatsupPanelOpen || ui.searchPanelOpen || ui.addPanelOpen || ui.paletteOpen) return false;
+  if (
+    ui.sessionPanelOpen ||
+    ui.filePanelOpen ||
+    ui.settingsPanelOpen ||
+    ui.syncPanelOpen ||
+    ui.whatsupPanelOpen ||
+    ui.searchPanelOpen ||
+    ui.addPanelOpen ||
+    ui.paletteOpen
+  )
+    return false;
   // The other modal surfaces that cover Chat: the mask editor and the handoff sheet.
-  if (root.stores.mask.getState().request || root.stores.markup.getState().request || root.stores.handoff.getState().sheet) return false;
+  if (
+    root.stores.mask.getState().request ||
+    root.stores.markup.getState().request ||
+    root.stores.handoff.getState().sheet
+  )
+    return false;
   if (typeof document === "undefined" || document.visibilityState !== "visible") return false;
   // An answer still being written proves nothing: its turn is the one the
   // live frames named before the reader left, which is correlation only,
@@ -41,9 +60,11 @@ export function observeTrackerSeen(root: BrainUiRoot, transcript: HTMLElement | 
   const last = chat.buffers[sessionId]?.messages.at(-1);
   if (!last || last.isStreaming || last.turnId !== key.turnId) return false;
   // And any open modal dialog (a zoom viewer, a one-time credential, a sheet).
-  if (typeof document.querySelector === "function" && document.querySelector('[aria-modal="true"]')) return false;
+  if (typeof document.querySelector === "function" && document.querySelector('[aria-modal="true"]'))
+    return false;
   if (transcript.clientHeight === 0) return false;
-  if (transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight >= AT_BOTTOM_PX) return false;
+  if (transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight >= AT_BOTTOM_PX)
+    return false;
   return trackers.observeSeen({ sessionId, ...key });
 }
 
@@ -52,7 +73,10 @@ export function observeTrackerSeen(root: BrainUiRoot, transcript: HTMLElement | 
  * every scroll and whenever the document becomes visible. It writes only
  * the tracker's `seen` marker; it never changes the view.
  */
-export function useTrackerSeen(transcript: RefObject<HTMLElement | null>, scrollDisc: boolean): void {
+export function useTrackerSeen(
+  transcript: RefObject<HTMLElement | null>,
+  scrollDisc: boolean,
+): void {
   const root = useBrainUiRoot();
   // Evidence arriving while the reader is already at the bottom (the
   // envelope naming the turn, a result) is a new chance to see it. It is
@@ -78,11 +102,28 @@ export function useTrackerSeen(transcript: RefObject<HTMLElement | null>, scroll
   // While this session has a tracker to clear, a modal dialog closing
   // (they mount and unmount under the body) is a chance too. One observer
   // for as long as that holds, not one per render (#4743).
-  const waiting = useRootStore("trackers", (s) => !!sessionId && !!s.records[sessionId] && !isCleared(s.records[sessionId]!, s.evidence[sessionId] ?? evidenceFromRecord(s.records[sessionId])));
+  const waiting = useRootStore(
+    "trackers",
+    (s) =>
+      !!sessionId &&
+      !!s.records[sessionId] &&
+      !isCleared(
+        s.records[sessionId]!,
+        s.evidence[sessionId] ?? evidenceFromRecord(s.records[sessionId]),
+      ),
+  );
   useEffect(() => {
-    if (!waiting || typeof MutationObserver === "undefined" || typeof document === "undefined") return;
-    const observer = new MutationObserver(() => observeTrackerSeen(root, transcript.current, scrollDisc));
-    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-modal"] });
+    if (!waiting || typeof MutationObserver === "undefined" || typeof document === "undefined")
+      return;
+    const observer = new MutationObserver(() =>
+      observeTrackerSeen(root, transcript.current, scrollDisc),
+    );
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["aria-modal"],
+    });
     return () => observer.disconnect();
   }, [root, transcript, scrollDisc, waiting]);
   useEffect(() => {

@@ -19,7 +19,9 @@ import { githubToolPack } from "./github-tools.js";
  * `resetToolRenderers()`, so the first reset anywhere — one story, one test —
  * permanently un-registered the builtins for everything that ran after it.
  */
-export function registerBuiltinRenderers(registry: ToolRendererRegistry = defaultToolRendererRegistry): void {
+export function registerBuiltinRenderers(
+  registry: ToolRendererRegistry = defaultToolRendererRegistry,
+): void {
   registry.register(brainUiToolPack);
   registry.register(apifyToolPack);
   registry.register(githubToolPack);

@@ -239,7 +239,7 @@ Stated before the requirements because five of them derive from it.
 - R21. The generated crontab gains the five-minute poke line (the deployment's
   entrypoint, owned by brain-hosting-template).
 - R22. Claiming is `BEGIN IMMEDIATE`. WAL and `busy_timeout = 5000` are already set for
-  two-process writes (`export function createUiDb(`, `packages/ui-server/src/db/client.ts:28-45`), so no posture change is
+  two-process writes (`export function createUiDb(`, `packages/ui-server/src/db/client.ts:38-55`), so no posture change is
   needed — but the invariant is explicit: **an immediate transaction covers the claim or the
   settlement, never a model call or filesystem work.** A writer holding the lock past five
   seconds still yields `SQLITE_BUSY`. Test a cron heartbeat racing an inbox claim.
@@ -282,7 +282,7 @@ Stated before the requirements because five of them derive from it.
   move into a `PreToolUse` hook (`export function enforcementHookFor`, `packages/ui-backend-claude/src/permission-hooks.ts:289-330`). Existing mandatory tool/no-grant posture closes measured permission bypasses,
   but it does not express the full filesystem/network envelope. Building it requires: the SDK's tool **availability** control
   (`tools`, not merely `allowedTools`), a scrubbed environment carrying only inference
-  credentials and minimum runtime variables (the current environment is filtered but retains operator/profile extras — (`export function envSnapshot(`, `packages/ui-backend-claude/src/config/env.ts:201-209`)),
+  credentials and minimum runtime variables (the current environment is filtered but retains operator/profile extras — (`export function envSnapshot(`, `packages/ui-backend-claude/src/config/env.ts:205-208`)),
   `strictMcpConfig`, fail-closed filesystem and network permission rules, and containment
   testing of each real runtime boundary against symlinks, shell indirection, `/proc`, Unix sockets,
   and DNS. Predicate-only tests do not establish containment — the same lesson
@@ -386,8 +386,8 @@ Stated before the requirements because five of them derive from it.
 - R50. **Escalation notices need an aggregate row.** `notification_intents` constrains `kind`
   to `failure|completion|stuck`, requires an activity `run_id`, coalesces only by dropping a
   later same-tag intent without updating a count
-  (`function createIntent(input: {`, `packages/ui-server/src/activity/notify.ts:102-154`), and the sender emits one push per
-  pending row (`async deliverPending(notifier) {`, `packages/ui-server/src/activity/push-sender.ts:218-286`). Reuse subscriptions, retry budget, and delivery
+  (`function createIntent(`, `packages/ui-server/src/activity/notify.ts:102-160`), and the sender emits one push per
+  pending row (`async deliverPending(notifier) {`, `packages/ui-server/src/activity/push-sender.ts:248-316`). Reuse subscriptions, retry budget, and delivery
   status; add an Actions-aware aggregate carrying group key, count, priority, quiet-hours
   eligibility, and an Actions deep link. The
   [2026-10-02 Action notification decision](../decisions/action-notifications.md)

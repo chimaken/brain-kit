@@ -17,7 +17,6 @@ import { isFailureOutcome, type ActivityDigest } from "@schlessera/brain-ui-sdk/
 import { getSetting, setSetting } from "../db/settings.js";
 import { rowToRunRollup, sumEffectiveCost } from "./store.js";
 
-
 const DIGEST_LATEST_KEY = "activity.digest.latest";
 const DIGEST_COVERED_KEY = "activity.digest.coveredUntil";
 const DIGEST_DISMISSED_KEY = "activity.digest.dismissedAt";
@@ -59,7 +58,7 @@ function generateInTx(db: Database, now: number): ActivityDigest {
       .query(
         `SELECT * FROM activity_run_rollups
          WHERE ended_at IS NOT NULL AND ended_at >= ? AND ended_at < ?
-         ORDER BY started_at DESC`
+         ORDER BY started_at DESC`,
       )
       .all(windowStart, now) as any[]
   ).map(rowToRunRollup);

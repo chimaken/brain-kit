@@ -105,7 +105,7 @@ policy, because `models.json` routing may come from the writable brain.
 
 How the implementation holds to these rulings
 (`export async function preparePiHostInference`,
-`packages/ui-backend-pi/src/host-inference.ts:242-359`):
+`packages/ui-backend-pi/src/host-inference.ts:393-590`):
 
 - **Before launch:** the host refuses a command in any key or header pi
   resolves for the provider: its own, its model definitions' and its model
@@ -124,7 +124,7 @@ How the implementation holds to these rulings
   limited to the turn's provider. The store refuses a stored command key
   before pi could run it, checking and reading under pi's own file lock so no
   edit can slip in between (`async function guardedCredentials`,
-  `packages/ui-backend-pi/src/host-inference.ts:187-209`). The store is not a
+  `packages/ui-backend-pi/src/host-inference.ts:276-326`). The store is not a
   public pi export; the backend pins the installed pi version.
 - **Each dispatch:** pi resolves the credential. A changed shape refuses, as
   does an auth-supplied endpoint that differs from the configured one (the
@@ -180,7 +180,7 @@ The concrete adapter integration points are:
 
 | Existing boundary | Required integration |
 | --- | --- |
-| Declared-model validation (`export function toModel`, `packages/ui-backend-pi/src/profiles.ts:57-77`) | Keep built-in validation and identity refusal, then select the configured model from the inference runtime. The current function returns the raw catalog object. |
+| Declared-model validation (`export function toModel`, `packages/ui-backend-pi/src/profiles.ts:56-74`) | Keep built-in validation and identity refusal, then select the configured model from the inference runtime. The current function returns the raw catalog object. |
 | Ordinary/autonomous new sessions (`async newSession`, `packages/ui-backend-pi/src/native-session-runtime.ts:58-90`) | Supply the native configured runtime and its selected model to the real `createAgentSession` call. The worker uses `SessionManager.inMemory`; the server persists ordinary JSONL over pipes, and autonomous turns remain nonpersistent. |
 | Ordinary persisted resumes (`async openSession`, `packages/ui-backend-pi/src/native-session-runtime.ts:92-128`) | Supply the configured runtime without a new model override; reject/dispose if `modelFallbackMessage` is present. |
 | Native resources (`const agentDir = getAgentDir()`, `packages/ui-backend-pi/src/session-resources.ts:97-145`) | Use the same native agent-directory discovery as settings/resources. Preserve loader failure refusal; managed workers use outer Agent hooks and host permission RPC with external extensions refused. |

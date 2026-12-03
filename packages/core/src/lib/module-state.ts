@@ -38,7 +38,9 @@ export class ModuleStateError extends Error {
 /** The brain-relative state directory of one module, without touching the disk. */
 export function moduleStatePath(moduleName: string): string {
   if (!MODULE_NAME.test(moduleName)) {
-    throw new ModuleStateError(`module name ${JSON.stringify(moduleName)} cannot name a state directory: use kebab-case, max 64 chars`);
+    throw new ModuleStateError(
+      `module name ${JSON.stringify(moduleName)} cannot name a state directory: use kebab-case, max 64 chars`,
+    );
   }
   return `${MODULE_STATE_DIR}/${moduleName}`;
 }
@@ -56,14 +58,21 @@ export function moduleStateDir(root: string, moduleName: string): string {
   for (const part of rel.split("/")) {
     current = join(current, part);
     const info = lstatSync(current, { throwIfNoEntry: false });
-    if (info?.isSymbolicLink()) throw new ModuleStateError(`${relative(rootReal, current)} is a symlink, so module state is not written through it`);
-    if (info && !info.isDirectory()) throw new ModuleStateError(`${relative(rootReal, current)} exists and is not a directory`);
+    if (info?.isSymbolicLink())
+      throw new ModuleStateError(
+        `${relative(rootReal, current)} is a symlink, so module state is not written through it`,
+      );
+    if (info && !info.isDirectory())
+      throw new ModuleStateError(`${relative(rootReal, current)} exists and is not a directory`);
     if (!info) mkdirSync(current, { mode: 0o700 });
-    if (realpathSync(current) !== current) throw new ModuleStateError(`${relative(rootReal, current)} does not resolve to itself`);
+    if (realpathSync(current) !== current)
+      throw new ModuleStateError(`${relative(rootReal, current)} does not resolve to itself`);
     if (current === join(rootReal, MODULE_STATE_DIR)) {
       const ignore = join(current, ".gitignore");
-      if (lstatSync(ignore, { throwIfNoEntry: false })?.isSymbolicLink()) throw new ModuleStateError(`${MODULE_STATE_DIR}/.gitignore is a symlink`);
-      if (!existsSync(ignore)) writeFileSync(ignore, MODULE_STATE_GITIGNORE, { mode: 0o644, flag: "wx" });
+      if (lstatSync(ignore, { throwIfNoEntry: false })?.isSymbolicLink())
+        throw new ModuleStateError(`${MODULE_STATE_DIR}/.gitignore is a symlink`);
+      if (!existsSync(ignore))
+        writeFileSync(ignore, MODULE_STATE_GITIGNORE, { mode: 0o644, flag: "wx" });
     }
   }
   return current;
@@ -74,7 +83,9 @@ export function moduleStateDir(root: string, moduleName: string): string {
  * maintenance worker that is the host execution boundary, not a fault.
  */
 export function isReadOnlyFileSystemError(error: unknown): error is NodeJS.ErrnoException {
-  return Boolean(error && typeof error === "object" && (error as NodeJS.ErrnoException).code === "EROFS");
+  return Boolean(
+    error && typeof error === "object" && (error as NodeJS.ErrnoException).code === "EROFS",
+  );
 }
 
 /**
@@ -82,12 +93,17 @@ export function isReadOnlyFileSystemError(error: unknown): error is NodeJS.Errno
  * a maintenance worker (`BRAIN_WORKER_DATA_ROOT` set) it names the boundary
  * and the state area; elsewhere it still names the path and the area.
  */
-export function readOnlyBoundaryMessage(input: { moduleName: string; command: string; path?: string; worker: boolean }): string {
+export function readOnlyBoundaryMessage(input: {
+  moduleName: string;
+  command: string;
+  path?: string;
+  worker: boolean;
+}): string {
   const target = input.path ? `${input.path} is read-only` : "a read-only path";
   const state = `${MODULE_STATE_DIR}/${input.moduleName}/ (CommandContext.stateDir())`;
   return input.worker
     ? `brain ${input.command}: ${target}. Module "${input.moduleName}" runs in a maintenance worker (the host execution boundary): ` +
-      `the host, home directories and XDG state are read-only or per-run, and only the brain is writable and kept. ` +
-      `Keep durable module state in ${state}.`
+        `the host, home directories and XDG state are read-only or per-run, and only the brain is writable and kept. ` +
+        `Keep durable module state in ${state}.`
     : `brain ${input.command}: ${target}. Keep durable module state in ${state}.`;
 }

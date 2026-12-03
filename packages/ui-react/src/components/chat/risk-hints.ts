@@ -51,36 +51,24 @@ type ResolvedSemantics = {
 function sniffSemantics(tool: ToolCall): ResolvedSemantics {
   const input = tool.input ?? {};
   const writeSignal =
-    "content" in input ||
-    "old_string" in input ||
-    "new_string" in input ||
-    "new_source" in input;
+    "content" in input || "old_string" in input || "new_string" in input || "new_source" in input;
   return {
     command: asString(input.command) || asString(input.cmd),
     writePath: writeSignal
-      ? asString(input.file_path) ||
-        asString(input.notebook_path) ||
-        asString(input.path)
+      ? asString(input.file_path) || asString(input.notebook_path) || asString(input.path)
       : "",
     unsandboxed: Boolean(input.dangerouslyDisableSandbox),
   };
 }
 
 /** Evaluate a renderer's semantics accessors (each optional) for one call. */
-function resolveSemantics(
-  tool: ToolCall,
-  semantics?: ToolSemantics
-): ResolvedSemantics {
+function resolveSemantics(tool: ToolCall, semantics?: ToolSemantics): ResolvedSemantics {
   const sniffed = sniffSemantics(tool);
   if (!semantics) return sniffed;
   return {
-    command: semantics.command ? semantics.command(tool) ?? "" : sniffed.command,
-    writePath: semantics.writePath
-      ? semantics.writePath(tool) ?? ""
-      : sniffed.writePath,
-    unsandboxed: semantics.unsandboxed
-      ? semantics.unsandboxed(tool)
-      : sniffed.unsandboxed,
+    command: semantics.command ? (semantics.command(tool) ?? "") : sniffed.command,
+    writePath: semantics.writePath ? (semantics.writePath(tool) ?? "") : sniffed.writePath,
+    unsandboxed: semantics.unsandboxed ? semantics.unsandboxed(tool) : sniffed.unsandboxed,
   };
 }
 
@@ -100,20 +88,15 @@ const RISK_RULES: RiskRule[] = [
   {
     // Recursive + force in either flag order (-rf, -fr) or as separate flags
     // (rm -r -f). Lookaheads match a `-…r` flag and a `-…f` flag in any order.
-    test: (sem) =>
-      /\brm\b(?=[^\n]*\s-[a-zA-Z]*r)(?=[^\n]*\s-[a-zA-Z]*f)/.test(sem.command),
+    test: (sem) => /\brm\b(?=[^\n]*\s-[a-zA-Z]*r)(?=[^\n]*\s-[a-zA-Z]*f)/.test(sem.command),
     message: "removes files recursively (rm -rf)",
   },
   {
-    test: (sem) =>
-      /git\s+push\b[^\n]*(?:--force\b|--force-with-lease\b|\s-f\b)/.test(
-        sem.command
-      ),
+    test: (sem) => /git\s+push\b[^\n]*(?:--force\b|--force-with-lease\b|\s-f\b)/.test(sem.command),
     message: "force-pushes a git branch",
   },
   {
-    test: (sem) =>
-      /\b(?:curl|wget)\b[^|]*\|\s*(?:ba)?sh\b/.test(sem.command),
+    test: (sem) => /\b(?:curl|wget)\b[^|]*\|\s*(?:ba)?sh\b/.test(sem.command),
     message: "pipes a remote script into a shell",
   },
   {

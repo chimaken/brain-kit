@@ -6,18 +6,33 @@ import { useUIStore } from "../../stores/ui-store.js";
 import type { ActiveView } from "../../stores/ui-state.js";
 import { subscribeUpdateHolds, updateHeld } from "../../lib/update-holds.js";
 import { hasUnsentText } from "../../hooks/use-service-worker-updates.js";
-import { isStaleChunk, markReload, readReloadMarker, staleChunkReloadDecision, type StaleChunkDecision } from "../../lib/lazy-chunk.js";
+import {
+  isStaleChunk,
+  markReload,
+  readReloadMarker,
+  staleChunkReloadDecision,
+  type StaleChunkDecision,
+} from "../../lib/lazy-chunk.js";
 import { providerMessageInclusion } from "../../lib/turn-failure.js";
 import { CLIENT_RELEASE } from "../../lib/stats/software.js";
-import { CHAT_REVIEW_COPY, DiagnosticReview, type ReviewCopy } from "../report/diagnostic-review.js";
+import {
+  CHAT_REVIEW_COPY,
+  DiagnosticReview,
+  type ReviewCopy,
+} from "../report/diagnostic-review.js";
 import { ErrorBoundary, type ErrorBoundaryFallback } from "./error-boundary.js";
 
 /** The visible name of each page (the activity view is labelled Actions, D52). */
-const PAGE_NAMES: Record<ActiveView, string> = { chat: "Chat", graph: "Graph", activity: "Actions" };
+const PAGE_NAMES: Record<ActiveView, string> = {
+  chat: "Chat",
+  graph: "Graph",
+  activity: "Actions",
+};
 
 const PAGE_REVIEW_COPY: ReviewCopy = {
   ...CHAT_REVIEW_COPY,
-  footnote: "Left out by default: the error message, component names, file paths, hostnames, and anything from your notes or conversations. Redaction is best effort; read the text before you paste it anywhere.",
+  footnote:
+    "Left out by default: the error message, component names, file paths, hostnames, and anything from your notes or conversations. Redaction is best effort; read the text before you paste it anywhere.",
 };
 
 interface PageBoundaryProps {
@@ -38,7 +53,9 @@ export function PageBoundary({ children, reload }: PageBoundaryProps) {
   return (
     <ErrorBoundary
       resetKeys={[view, root]}
-      onError={(error) => console.error(`[boundary:page] The ${PAGE_NAMES[view]} page failed.`, error)}
+      onError={(error) =>
+        console.error(`[boundary:page] The ${PAGE_NAMES[view]} page failed.`, error)
+      }
       fallback={(state) => <PageFallback {...state} view={view} reload={reload} />}
     >
       {children}
@@ -53,14 +70,21 @@ function doReload(reload: (() => void) | undefined) {
 }
 
 function sessionStorageOrNull(): Storage | null {
-  try { return typeof sessionStorage === "undefined" ? null : sessionStorage; } catch { return null; }
+  try {
+    return typeof sessionStorage === "undefined" ? null : sessionStorage;
+  } catch {
+    return null;
+  }
 }
 
 /** True while a reload would lose work: the same guard as the service-worker update. */
 function useHeld(): boolean {
   const root = useBrainUiRoot();
   const [held, setHeld] = useState(() => updateHeld(root) || hasUnsentText());
-  useEffect(() => subscribeUpdateHolds(root, () => setHeld(updateHeld(root) || hasUnsentText())), [root]);
+  useEffect(
+    () => subscribeUpdateHolds(root, () => setHeld(updateHeld(root) || hasUnsentText())),
+    [root],
+  );
   return held;
 }
 
@@ -76,22 +100,50 @@ function useFocusDecision(): [boolean, RefObject<HTMLDivElement | null>] {
     const active = document.activeElement;
     if (!active || active === document.body) return true;
     if (box.current?.contains(active)) return true;
-    const editable = active.matches("input, textarea, [contenteditable=''], [contenteditable='true']");
+    const editable = active.matches(
+      "input, textarea, [contenteditable=''], [contenteditable='true']",
+    );
     const inDialog = Boolean(active.closest("dialog[open], [role='dialog']"));
     return !(editable || inDialog);
   });
   return [moveFocus, box];
 }
 
-function PageFallback({ error, info, failures, reset, view, reload }: ErrorBoundaryFallback & { view: ActiveView; reload?: () => void }) {
-  return isStaleChunk(error)
-    ? <StaleChunkFallback view={view} reload={reload} />
-    : <PageErrorFallback error={error} info={info} failures={failures} reset={reset} view={view} reload={reload} />;
+function PageFallback({
+  error,
+  info,
+  failures,
+  reset,
+  view,
+  reload,
+}: ErrorBoundaryFallback & { view: ActiveView; reload?: () => void }) {
+  return isStaleChunk(error) ? (
+    <StaleChunkFallback view={view} reload={reload} />
+  ) : (
+    <PageErrorFallback
+      error={error}
+      info={info}
+      failures={failures}
+      reset={reset}
+      view={view}
+      reload={reload}
+    />
+  );
 }
 
-function FallbackLayout({ children, box }: { children: ReactNode; box: RefObject<HTMLDivElement | null> }) {
+function FallbackLayout({
+  children,
+  box,
+}: {
+  children: ReactNode;
+  box: RefObject<HTMLDivElement | null>;
+}) {
   return (
-    <div ref={box} data-page-fallback className="flex flex-1 items-center justify-center overflow-y-auto p-4">
+    <div
+      ref={box}
+      data-page-fallback
+      className="flex flex-1 items-center justify-center overflow-y-auto p-4"
+    >
       <div className="flex w-full max-w-[320px] flex-col items-stretch">{children}</div>
     </div>
   );
@@ -104,7 +156,17 @@ function Actions({ children }: { children: ReactNode }) {
 function GoToChat({ view, primary }: { view: ActiveView; primary?: boolean }) {
   const press = useUIStore((s) => s.pressDestination);
   if (view === "chat") return null;
-  return <Button tone={primary ? "primary" : "ghost"} size="md" icon="chat" label="Go to Chat" center reach onClick={() => press("chat")} />;
+  return (
+    <Button
+      tone={primary ? "primary" : "ghost"}
+      size="md"
+      icon="chat"
+      label="Go to Chat"
+      center
+      reach
+      onClick={() => press("chat")}
+    />
+  );
 }
 
 function decide(held: boolean): StaleChunkDecision {
@@ -139,26 +201,66 @@ function StaleChunkFallback({ view, reload }: { view: ActiveView; reload?: () =>
   }, [decision, held]);
 
   const copy = {
-    auto: { title: "A new version is ready", body: `Brain was updated since this page opened. Reloading to bring in ${page}.` },
-    manual: { title: "A new version is ready", body: `Brain was updated since this page opened. Reload to bring in ${page}.` },
-    held: { title: "A new version is ready", body: `Brain was updated since this page opened. ${page} needs a reload, and reloading now would lose what you haven't sent in Chat.` },
-    looped: { title: `${page} didn't load`, body: `The app reloaded, but ${page} still couldn't be downloaded. The server may be mid-update. Try again in a minute.` },
-    offline: { title: "You're offline", body: `${page} hasn't been downloaded to this device yet. It loads when you're back online.` },
+    auto: {
+      title: "A new version is ready",
+      body: `Brain was updated since this page opened. Reloading to bring in ${page}.`,
+    },
+    manual: {
+      title: "A new version is ready",
+      body: `Brain was updated since this page opened. Reload to bring in ${page}.`,
+    },
+    held: {
+      title: "A new version is ready",
+      body: `Brain was updated since this page opened. ${page} needs a reload, and reloading now would lose what you haven't sent in Chat.`,
+    },
+    looped: {
+      title: `${page} didn't load`,
+      body: `The app reloaded, but ${page} still couldn't be downloaded. The server may be mid-update. Try again in a minute.`,
+    },
+    offline: {
+      title: "You're offline",
+      body: `${page} hasn't been downloaded to this device yet. It loads when you're back online.`,
+    },
   }[decision];
 
   return (
     <FallbackLayout box={box}>
-      <EmptyState icon="install" tone="amber" title={copy.title} body={copy.body} meta="" minHeight={0} pad={0} focusTitle={moveFocus && decision !== "auto"} />
-      {decision === "auto" ? <p role="status" className="bk-sr-only">Reloading to load the new version.</p> : null}
-      {!moveFocus && decision !== "auto" ? <p role="alert" className="bk-sr-only">{copy.title}</p> : null}
+      <EmptyState
+        icon="install"
+        tone="amber"
+        title={copy.title}
+        body={copy.body}
+        meta=""
+        minHeight={0}
+        pad={0}
+        focusTitle={moveFocus && decision !== "auto"}
+      />
+      {decision === "auto" ? (
+        <p role="status" className="bk-sr-only">
+          Reloading to load the new version.
+        </p>
+      ) : null}
+      {!moveFocus && decision !== "auto" ? (
+        <p role="alert" className="bk-sr-only">
+          {copy.title}
+        </p>
+      ) : null}
       <Actions>
-        {decision === "offline" ? <GoToChat view={view} primary /> : (
+        {decision === "offline" ? (
+          <GoToChat view={view} primary />
+        ) : (
           <>
-            <Button tone="primary" size="md" icon="install" center reach
+            <Button
+              tone="primary"
+              size="md"
+              icon="install"
+              center
+              reach
               label={decision === "looped" ? "Reload" : "Reload now"}
               subtitle={decision === "held" ? "Unsent work will be lost" : undefined}
               ariaLabel={decision === "held" ? "Reload now, unsent work will be lost" : undefined}
-              onClick={() => doReload(reload)} />
+              onClick={() => doReload(reload)}
+            />
             {decision === "auto" || decision === "manual" ? null : <GoToChat view={view} />}
           </>
         )}
@@ -179,7 +281,14 @@ export function componentNames(stack: string | null | undefined, limit = 12): st
   return names;
 }
 
-function PageErrorFallback({ error, info, failures, reset, view, reload }: ErrorBoundaryFallback & { view: ActiveView; reload?: () => void }) {
+function PageErrorFallback({
+  error,
+  info,
+  failures,
+  reset,
+  view,
+  reload,
+}: ErrorBoundaryFallback & { view: ActiveView; reload?: () => void }) {
   const page = PAGE_NAMES[view];
   const held = useHeld();
   const repeated = failures >= 2;
@@ -201,35 +310,90 @@ function PageErrorFallback({ error, info, failures, reset, view, reload }: Error
 
   return (
     <FallbackLayout box={box}>
-      <EmptyState icon="failed" tone="red" title={title}
-        body={repeated ? "It failed again. Reloading the app usually clears this." : "An error stopped this page from drawing. The rest of Brain still works."}
-        meta="" minHeight={0} pad={0} focusTitle={moveFocus} />
-      {!moveFocus ? <p role="alert" className="bk-sr-only">{title}</p> : null}
+      <EmptyState
+        icon="failed"
+        tone="red"
+        title={title}
+        body={
+          repeated
+            ? "It failed again. Reloading the app usually clears this."
+            : "An error stopped this page from drawing. The rest of Brain still works."
+        }
+        meta=""
+        minHeight={0}
+        pad={0}
+        focusTitle={moveFocus}
+      />
+      {!moveFocus ? (
+        <p role="alert" className="bk-sr-only">
+          {title}
+        </p>
+      ) : null}
       <Actions>
         {repeated ? (
-          <Button tone="primary" size="md" icon="retry" label="Reload app" center reach
+          <Button
+            tone="primary"
+            size="md"
+            icon="retry"
+            label="Reload app"
+            center
+            reach
             subtitle={held ? "Unsent work will be lost" : undefined}
             ariaLabel={held ? "Reload app, unsent work will be lost" : undefined}
-            onClick={() => doReload(reload)} />
+            onClick={() => doReload(reload)}
+          />
         ) : (
-          <Button tone="primary" size="md" icon="retry" label="Try again" center reach onClick={reset} />
+          <Button
+            tone="primary"
+            size="md"
+            icon="retry"
+            label="Try again"
+            center
+            reach
+            onClick={reset}
+          />
         )}
         <GoToChat view={view} />
         <span data-fallback-action="copy" className="contents">
-          <Button tone="quiet" size="md" icon="copy" label="Copy details" center reach onClick={() => setReviewing(true)} />
+          <Button
+            tone="quiet"
+            size="md"
+            icon="copy"
+            label="Copy details"
+            center
+            reach
+            onClick={() => setReviewing(true)}
+          />
         </span>
       </Actions>
       {reviewing ? (
-        <DiagnosticReview mode="copy" initialBody={body} defaultIssueTitle={`Page failure: ${page}`} copy={PAGE_REVIEW_COPY}
+        <DiagnosticReview
+          mode="copy"
+          initialBody={body}
+          defaultIssueTitle={`Page failure: ${page}`}
+          copy={PAGE_REVIEW_COPY}
           inclusions={[
-            { id: "message", label: "Add error message for review", build: () => providerMessageInclusion("Error message", message) },
-            { id: "components", label: "Add component names", build: () => {
-              const names = componentNames(info?.componentStack);
-              return names.length ? `components: ${names.join(" › ")}` : null;
-            } },
+            {
+              id: "message",
+              label: "Add error message for review",
+              build: () => providerMessageInclusion("Error message", message),
+            },
+            {
+              id: "components",
+              label: "Add component names",
+              build: () => {
+                const names = componentNames(info?.componentStack);
+                return names.length ? `components: ${names.join(" › ")}` : null;
+              },
+            },
           ]}
           onClose={() => setReviewing(false)}
-          returnFocus={() => box.current?.querySelector<HTMLElement>("[data-fallback-action='copy'] [role='button']")?.focus()} />
+          returnFocus={() =>
+            box.current
+              ?.querySelector<HTMLElement>("[data-fallback-action='copy'] [role='button']")
+              ?.focus()
+          }
+        />
       ) : null}
     </FallbackLayout>
   );

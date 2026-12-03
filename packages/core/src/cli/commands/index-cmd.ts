@@ -1,5 +1,17 @@
-import { compactVectors, EmbeddingRunActiveError, forgetCachedEnrichment, indexAll, readVectorSlots } from "../../lib/indexer.js";
-import { loadVecSupport, openDatabase, vecTableExists, migrateVecSchema, storedVectorWidth } from "../../lib/db.js";
+import {
+  compactVectors,
+  EmbeddingRunActiveError,
+  forgetCachedEnrichment,
+  indexAll,
+  readVectorSlots,
+} from "../../lib/indexer.js";
+import {
+  loadVecSupport,
+  openDatabase,
+  vecTableExists,
+  migrateVecSchema,
+  storedVectorWidth,
+} from "../../lib/db.js";
 import type { CoreCommand } from "../types.js";
 import { emit, embeddingDims, parseArgs, UsageError } from "../io.js";
 import { providerUnavailableNotice } from "@schlessera/brain-common/internal/provider-unavailable";
@@ -24,7 +36,10 @@ const HELP = `brain index — update the search index (incremental by default)
 
 export const indexCommand: CoreCommand = {
   summary: "Update the search index (incremental by default)",
-  flags: { boolean: ["compact", "dry-run", "embeddings", "force", "incremental", "on-commit"], value: ["forget-cache"] },
+  flags: {
+    boolean: ["compact", "dry-run", "embeddings", "force", "incremental", "on-commit"],
+    value: ["forget-cache"],
+  },
   helpBlock: HELP,
   async run(args, cli) {
     const { flags } = parseArgs(args);
@@ -37,7 +52,10 @@ export const indexCommand: CoreCommand = {
         throw new UsageError("--forget-cache runs alone; run --embeddings afterwards");
       }
     }
-    if (flags.compact === true && (flags.force === true || flags.embeddings === true || forget !== undefined)) {
+    if (
+      flags.compact === true &&
+      (flags.force === true || flags.embeddings === true || forget !== undefined)
+    ) {
       throw new UsageError("--compact runs alone; run the index separately");
     }
 
@@ -49,7 +67,7 @@ export const indexCommand: CoreCommand = {
         emit(cli.json, { path: forget, forgotten }, () => {
           console.log(
             `Forgot ${forgotten} cache entr${forgotten === 1 ? "y" : "ies"} for ${forget}. ` +
-              "Run `brain index --embeddings` to generate them again."
+              "Run `brain index --embeddings` to generate them again.",
           );
         });
         return;
@@ -64,7 +82,10 @@ export const indexCommand: CoreCommand = {
         const after = readVectorSlots(db);
         emit(cli.json, { compacted, before, after }, () => {
           if (!compacted) console.log("No vector table: nothing to compact.");
-          else console.log(`Vector slots: ${before.allocated} allocated for ${before.live} live, now ${after.allocated}.`);
+          else
+            console.log(
+              `Vector slots: ${before.allocated} allocated for ${before.live} live, now ${after.allocated}.`,
+            );
         });
         return;
       }
@@ -78,13 +99,19 @@ export const indexCommand: CoreCommand = {
       // commit pays for embeddings is the brain's decision, made here, not in
       // the shell hook. Without a provider it stays the free keyword pass.
       const embedOnCommit =
-        flags["on-commit"] === true && cli.brain.config?.hooks?.embedOnCommit === true && !!cli.embeddings;
+        flags["on-commit"] === true &&
+        cli.brain.config?.hooks?.embedOnCommit === true &&
+        !!cli.embeddings;
       const embeddings = flags.embeddings === true || embedOnCommit;
       // An agent worker without the provider's key still indexes by keyword,
       // and says which provider it could not reach (#1666).
       if (flags.embeddings === true && !cli.embeddings && cli.withheld?.embeddings) {
-        console.error(`Warning: ${providerUnavailableNotice({ ...cli.withheld.embeddings, capability: "embeddings", degradedTo: "keyword_index" },
-          "indexing by keyword only")}`);
+        console.error(
+          `Warning: ${providerUnavailableNotice(
+            { ...cli.withheld.embeddings, capability: "embeddings", degradedTo: "keyword_index" },
+            "indexing by keyword only",
+          )}`,
+        );
       }
 
       if (!cli.json) {
@@ -93,11 +120,11 @@ export const indexCommand: CoreCommand = {
           console.warn(
             "Warning: --force with --embeddings re-chunks every document. A chunk whose embedding text is " +
               "unchanged keeps its vector when the provider is the one that produced it; every other chunk, " +
-              "and every chunk after a provider change, is a paid embedding call."
+              "and every chunk after a provider change, is a paid embedding call.",
           );
         } else if (force) {
           console.warn(
-            "Note: --force clears markdown vectors — run `brain index --embeddings` to restore vector search."
+            "Note: --force clears markdown vectors — run `brain index --embeddings` to restore vector search.",
           );
         }
       }
@@ -127,7 +154,9 @@ export const indexCommand: CoreCommand = {
       emit(cli.json, stats, () => {
         console.log(`\nIndexing complete:`);
         console.log(`  Documents: ${stats.total}`);
-        console.log(`  Added: ${stats.added}, Updated: ${stats.updated}, Deleted: ${stats.deleted}, Unchanged: ${stats.unchanged}`);
+        console.log(
+          `  Added: ${stats.added}, Updated: ${stats.updated}, Deleted: ${stats.deleted}, Unchanged: ${stats.unchanged}`,
+        );
         console.log(`  Chunks: ${stats.chunks}`);
         if (stats.assets > 0) console.log(`  Assets: ${stats.assets}`);
         if (stats.embeddings > 0) console.log(`  Embeddings: ${stats.embeddings}`);

@@ -141,7 +141,7 @@ function submitLabel(answered: number, total: number, allowSkip: boolean): strin
 function fillOpen(
   items: readonly Pick<AskUserListItem, "id">[],
   answers: Readonly<Record<string, string>>,
-  label: string
+  label: string,
 ): Record<string, string> {
   const next: Record<string, string> = { ...answers };
   for (const item of items) if (!Object.hasOwn(next, item.id)) next[item.id] = label;
@@ -153,13 +153,15 @@ function fillOpen(
 function groupAnswers(
   scale: readonly AskUserListOption[],
   items: readonly AskUserListItem[],
-  answers: Readonly<Record<string, string>>
+  answers: Readonly<Record<string, string>>,
 ): { label: string; items: AskUserListItem[]; skipped?: true }[] {
   const groups = scale
     .map((o) => ({ label: o.label, items: items.filter((i) => answers[i.id] === o.label) }))
     .filter((g) => g.items.length > 0);
   const skipped = items.filter((i) => !scale.some((o) => o.label === answers[i.id]));
-  return skipped.length ? [...groups, { label: "skipped", items: skipped, skipped: true as const }] : groups;
+  return skipped.length
+    ? [...groups, { label: "skipped", items: skipped, skipped: true as const }]
+    : groups;
 }
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
@@ -193,7 +195,12 @@ const headStyle = (hue: string): CSSProperties => ({
   color: hue,
 });
 
-const questionStyle: CSSProperties = { font: `400 13px/1.55 ${font.body}`, margin: 0, minWidth: 0, flex: 1 };
+const questionStyle: CSSProperties = {
+  font: `400 13px/1.55 ${font.body}`,
+  margin: 0,
+  minWidth: 0,
+  flex: 1,
+};
 const monoMeta: CSSProperties = { font: `400 10.5px/1.4 ${font.mono}`, color: color.inkMute };
 const srOnly: CSSProperties = {
   position: "absolute",
@@ -245,14 +252,24 @@ export function ScaleList(p: ScaleListProps) {
 
   const [answers, setAnswers] = useState<Record<string, string>>(() => ({ ...(p.answers ?? {}) }));
   const [notes, setNotes] = useState<Record<string, string>>(() => ({ ...(p.itemNotes ?? {}) }));
-  const [openNotes, setOpenNotes] = useState<Set<string>>(() => new Set(Object.keys(p.itemNotes ?? {})));
+  const [openNotes, setOpenNotes] = useState<Set<string>>(
+    () => new Set(Object.keys(p.itemNotes ?? {})),
+  );
   const [flagged, setFlagged] = useState<Set<string>>(() => new Set());
   const [fillOpenPanel, setFillOpenPanel] = useState(false);
-  const [receipt, setReceipt] = useState<{ count: number; label: string; before: Record<string, string> } | null>(null);
+  const [receipt, setReceipt] = useState<{
+    count: number;
+    label: string;
+    before: Record<string, string>;
+  } | null>(null);
   const [live, setLive] = useState("");
   // Where focus goes once React has committed the change that moved it: a
   // row's stop is computed from the new answers, so it cannot be read before.
-  const [focusTarget, setFocusTarget] = useState<{ row?: string; note?: string; submit?: true } | null>(null);
+  const [focusTarget, setFocusTarget] = useState<{
+    row?: string;
+    note?: string;
+    submit?: true;
+  } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
   const answered = items.filter((i) => Object.hasOwn(answers, i.id)).length;
@@ -268,7 +285,9 @@ export function ScaleList(p: ScaleListProps) {
     if (!focusTarget) return;
     setFocusTarget(null);
     if (focusTarget.submit) {
-      const buttons = rootRef.current?.querySelectorAll<HTMLElement>('[data-submit] [role="button"]');
+      const buttons = rootRef.current?.querySelectorAll<HTMLElement>(
+        '[data-submit] [role="button"]',
+      );
       if (embedded) p.onComplete?.();
       else buttons?.[buttons.length - 1]?.focus();
     } else if (focusTarget.note) {
@@ -346,7 +365,8 @@ export function ScaleList(p: ScaleListProps) {
       if (p.notes && note) kept[item.id] = note;
     }
     const chosen: Record<string, string> = {};
-    for (const item of items) if (Object.hasOwn(answers, item.id)) chosen[item.id] = answers[item.id]!;
+    for (const item of items)
+      if (Object.hasOwn(answers, item.id)) chosen[item.id] = answers[item.id]!;
     p.onSubmit?.({ answers: chosen, notes: kept });
   }
 
@@ -356,11 +376,22 @@ export function ScaleList(p: ScaleListProps) {
     const radios = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')];
     const here = radios.indexOf(target);
     const edge = edgeFor(event.key);
-    if (event.key === "ArrowRight" || event.key === "ArrowLeft" || event.key === "ArrowDown" || event.key === "ArrowUp" || edge) {
+    if (
+      event.key === "ArrowRight" ||
+      event.key === "ArrowLeft" ||
+      event.key === "ArrowDown" ||
+      event.key === "ArrowUp" ||
+      edge
+    ) {
       if (here === -1) return;
       event.preventDefault();
       const delta = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1;
-      const to = edge === "first" ? 0 : edge === "last" ? radios.length - 1 : (here + delta + radios.length) % radios.length;
+      const to =
+        edge === "first"
+          ? 0
+          : edge === "last"
+            ? radios.length - 1
+            : (here + delta + radios.length) % radios.length;
       radios[to]!.focus();
       return;
     }
@@ -430,21 +461,36 @@ export function ScaleList(p: ScaleListProps) {
       aria-label={embedded ? p.question : undefined}
     >
       <div
-        style={{ ...sticky, position: embedded ? "static" : "sticky", padding: embedded ? "0 0 8px" : sticky.padding, top: 0, borderRadius: "14px 14px 0 0", borderBottom: `1px solid ${color.line}` }}
+        style={{
+          ...sticky,
+          position: embedded ? "static" : "sticky",
+          padding: embedded ? "0 0 8px" : sticky.padding,
+          top: 0,
+          borderRadius: "14px 14px 0 0",
+          borderBottom: `1px solid ${color.line}`,
+        }}
         data-list-head={embedded ? undefined : ""}
       >
-        {!embedded ? <div style={headStyle(accent.teal.ink)}>
-          <Icon icon="ask" size={13} color={accent.teal.ink} />
-          {p.prompt ?? "Brain needs your input"}
-        </div> : null}
+        {!embedded ? (
+          <div style={headStyle(accent.teal.ink)}>
+            <Icon icon="ask" size={13} color={accent.teal.ink} />
+            {p.prompt ?? "Brain needs your input"}
+          </div>
+        ) : null}
         <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginTop: 10 }}>
-          {!embedded ? <p id={`${base}-q`} style={questionStyle}>
-            {p.question}
-          </p> : null}
+          {!embedded ? (
+            <p id={`${base}-q`} style={questionStyle}>
+              {p.question}
+            </p>
+          ) : null}
           {single ? null : (
             <span
               data-counter=""
-              style={{ ...monoMeta, flex: "none", color: flaggedCount ? accent.red.ink : color.inkMute }}
+              style={{
+                ...monoMeta,
+                flex: "none",
+                color: flaggedCount ? accent.red.ink : color.inkMute,
+              }}
             >
               {counter}
             </span>
@@ -458,7 +504,11 @@ export function ScaleList(p: ScaleListProps) {
               className="bk-asklist-text"
               aria-expanded={fillOpenPanel}
               aria-controls={`${base}-fill`}
-              aria-label={answered === 0 ? `Set all ${items.length} ${noun} to…` : `Set the ${open} unanswered ${noun} to…`}
+              aria-label={
+                answered === 0
+                  ? `Set all ${items.length} ${noun} to…`
+                  : `Set the ${open} unanswered ${noun} to…`
+              }
               onClick={() => setFillOpenPanel((v) => !v)}
             >
               {fillLabel}
@@ -478,7 +528,9 @@ export function ScaleList(p: ScaleListProps) {
                     </button>
                   ))}
                 </div>
-                <p style={{ ...monoMeta, margin: "6px 0 0" }}>Rows you have already answered are kept.</p>
+                <p style={{ ...monoMeta, margin: "6px 0 0" }}>
+                  Rows you have already answered are kept.
+                </p>
               </div>
             ) : null}
           </div>
@@ -494,7 +546,9 @@ export function ScaleList(p: ScaleListProps) {
             index={index}
             scale={scale}
             chosen={answers[item.id]}
-            flagged={flagged.has(item.id) || (p.flagged === true && !Object.hasOwn(answers, item.id))}
+            flagged={
+              flagged.has(item.id) || (p.flagged === true && !Object.hasOwn(answers, item.id))
+            }
             notesOn={p.notes === true}
             note={notes[item.id] ?? ""}
             noteOpen={openNotes.has(item.id)}
@@ -503,7 +557,11 @@ export function ScaleList(p: ScaleListProps) {
               setOpenNotes((prev) => new Set(prev).add(item.id));
               setFocusTarget({ note: item.id });
             }}
-            onNote={(text) => { const next = { ...notes, [item.id]: text }; setNotes(next); p.onChange?.({ answers, notes: next }); }}
+            onNote={(text) => {
+              const next = { ...notes, [item.id]: text };
+              setNotes(next);
+              p.onChange?.({ answers, notes: next });
+            }}
             onCloseNote={() => {
               if (!(notes[item.id] ?? "").trim()) {
                 setOpenNotes((prev) => {
@@ -545,21 +603,27 @@ export function ScaleList(p: ScaleListProps) {
         ) : null}
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           {singleKeys ? (
-            <span className="bk-asklist-key" style={{ ...monoMeta, flex: 1, minWidth: 0 }} aria-hidden="true">
+            <span
+              className="bk-asklist-key"
+              style={{ ...monoMeta, flex: 1, minWidth: 0 }}
+              aria-hidden="true"
+            >
               {hint}
             </span>
           ) : null}
-          {!embedded ? <div style={{ display: "flex", gap: 8, marginLeft: "auto" }} data-submit="">
-            <Button label="Dismiss" tone="quiet" size="sm" block={false} onClick={p.onDismiss} />
-            <Button
-              label={submitLabel(answered, items.length, allowSkip)}
-              tone={blocked ? "quiet" : "affirm"}
-              size="sm"
-              block={false}
-              ariaDisabled={blocked}
-              onClick={submit}
-            />
-          </div> : null}
+          {!embedded ? (
+            <div style={{ display: "flex", gap: 8, marginLeft: "auto" }} data-submit="">
+              <Button label="Dismiss" tone="quiet" size="sm" block={false} onClick={p.onDismiss} />
+              <Button
+                label={submitLabel(answered, items.length, allowSkip)}
+                tone={blocked ? "quiet" : "affirm"}
+                size="sm"
+                block={false}
+                ariaDisabled={blocked}
+                onClick={submit}
+              />
+            </div>
+          ) : null}
         </div>
       </div>
       <div aria-live="polite" style={srOnly} data-live="">
@@ -606,22 +670,25 @@ function Row(r: {
         {flagged ? "!" : chosen ? "✓" : pad2(r.index + 1)}
       </span>
       <DecisionRowText item={item} labelId={labelId} detailId={detailId}>
-            {r.notesOn && !r.noteOpen ? (
-              <button
-                type="button"
-                className="bk-asklist-text"
-                aria-label={`${r.note ? "Edit" : "Add"} note, ${item.label}`}
-                onClick={r.onOpenNote}
-              >
-                {r.note ? "✎ note" : "+ note"}
-              </button>
-            ) : null}
+        {r.notesOn && !r.noteOpen ? (
+          <button
+            type="button"
+            className="bk-asklist-text"
+            aria-label={`${r.note ? "Edit" : "Add"} note, ${item.label}`}
+            onClick={r.onOpenNote}
+          >
+            {r.note ? "✎ note" : "+ note"}
+          </button>
+        ) : null}
       </DecisionRowText>
       <div
         className="bk-asklist-chips"
         role="radiogroup"
         aria-labelledby={labelId}
-        aria-describedby={[item.detail ? detailId : "", flagged ? flagId : ""].filter(Boolean).join(" ") || undefined}
+        aria-describedby={
+          [item.detail ? detailId : "", flagged ? flagId : ""].filter(Boolean).join(" ") ||
+          undefined
+        }
         aria-invalid={flagged ? true : undefined}
         onKeyDown={r.onKeyDown}
       >
@@ -668,7 +735,11 @@ function Row(r: {
         </div>
       ) : null}
       {flagged ? (
-        <span id={flagId} className="bk-asklist-flag" style={{ font: `400 10.5px/1.4 ${font.mono}`, color: accent.red.ink }}>
+        <span
+          id={flagId}
+          className="bk-asklist-flag"
+          style={{ font: `400 10.5px/1.4 ${font.mono}`, color: accent.red.ink }}
+        >
           needs an answer
         </span>
       ) : null}
@@ -711,7 +782,10 @@ function Answered(p: AskUserListCardProps) {
     ));
 
   return (
-    <div style={{ ...box(token("ask-border-teal")), padding: "13px 13px 12px" }} data-state="answered">
+    <div
+      style={{ ...box(token("ask-border-teal")), padding: "13px 13px 12px" }}
+      data-state="answered"
+    >
       <div style={headStyle(accent.teal.ink)}>
         <Icon icon={p.recordIcon ?? "resolved"} size={13} color={accent.teal.ink} />
         {p.recordHead ?? p.prompt ?? `Answered · ${rated} of ${p.items.length}`}
@@ -764,7 +838,14 @@ function Answered(p: AskUserListCardProps) {
                   {isOpen ? "▾" : "▸"} {heading}
                 </span>
                 {isOpen ? null : (
-                  <span style={{ ...namesStyle, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                  <span
+                    style={{
+                      ...namesStyle,
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                    }}
+                  >
                     {g.items[0]!.label}
                     {g.items.length > 1 ? ` +${g.items.length - 1}` : ""}
                   </span>
@@ -776,7 +857,10 @@ function Answered(p: AskUserListCardProps) {
                     <li key={item.id}>
                       {item.label}
                       {notes[item.id] ? (
-                        <span style={{ fontStyle: "italic", color: color.inkDim }}> — “{notes[item.id]}”</span>
+                        <span style={{ fontStyle: "italic", color: color.inkDim }}>
+                          {" "}
+                          — “{notes[item.id]}”
+                        </span>
                       ) : null}
                     </li>
                   ))}
@@ -799,7 +883,10 @@ function Answered(p: AskUserListCardProps) {
 
 function Dismissed(p: AskUserListCardProps) {
   return (
-    <div style={{ ...box(token("ask-border-gold")), padding: "13px 13px 12px" }} data-state="dismissed">
+    <div
+      style={{ ...box(token("ask-border-gold")), padding: "13px 13px 12px" }}
+      data-state="dismissed"
+    >
       <div style={headStyle(accent.gold.ink)}>
         <Icon icon="later" size={13} color={accent.gold.ink} />
         {p.prompt ?? "Unanswered — the turn ended"}
@@ -817,10 +904,20 @@ function Dismissed(p: AskUserListCardProps) {
         }}
       >
         <Icon icon="later" size={13} color={accent.gold.ink} />
-        <span style={{ flex: 1, minWidth: 0, font: `400 11px/1.5 ${font.mono}`, color: color.inkDim, overflowWrap: "anywhere" }}>
+        <span
+          style={{
+            flex: 1,
+            minWidth: 0,
+            font: `400 11px/1.5 ${font.mono}`,
+            color: color.inkDim,
+            overflowWrap: "anywhere",
+          }}
+        >
           {p.lapsedNote ?? `${p.items.length} ${p.noun ?? "items"} · dismissed`}
         </span>
-        {p.onAskAgain ? <Button label="Ask again" tone="quiet" size="sm" block={false} onClick={p.onAskAgain} /> : null}
+        {p.onAskAgain ? (
+          <Button label="Ask again" tone="quiet" size="sm" block={false} onClick={p.onAskAgain} />
+        ) : null}
       </div>
     </div>
   );

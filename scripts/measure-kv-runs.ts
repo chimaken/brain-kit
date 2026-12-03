@@ -11,14 +11,14 @@
  * parser the pass walks, takes the top-level paragraphs and bullet lists, and
  * counts the ones whose every line is a key-colon-value line, two or more of
  * them — the shape `kvRunCandidate` looks for
- * (`kvRunCandidate`, `packages/ui-sdk/src/classification/detect.ts:523-557`)
+ * (`kvRunCandidate`, `packages/ui-sdk/src/classification/detect.ts:555-597`)
  * with none of its inline-content rejection. A link, an image or inline HTML
  * in a line does not stop it counting here. Lines are read from the source,
  * so `[odysseus@example.com](mailto:odysseus@example.com)` is still a line that
  * carries an address.
  *
  * `KV_LINE` is COPIED from the detector
- * (`KV_LINE`, `packages/ui-sdk/src/classification/detect.ts:419`), not
+ * (`KV_LINE`, `packages/ui-sdk/src/classification/detect.ts:440`), not
  * imported. That is deliberate: an import would let a change to the
  * detector's line rule move "written" and "detected" together, and the gap
  * between them is the number being read.

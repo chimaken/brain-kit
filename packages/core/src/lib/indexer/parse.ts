@@ -50,7 +50,7 @@ function skip(run: IndexRun, path: string, reason: SkipReason, detail?: string):
 export function parseMarkdownFiles(
   run: IndexRun,
   files: string[],
-  existingDocs: Map<string, ExistingDoc>
+  existingDocs: Map<string, ExistingDoc>,
 ): ParseResult & { unparsed: string[] } {
   const unparsed: string[] = [];
   const parsed: ParsedFile[] = [];
@@ -80,7 +80,9 @@ export function parseMarkdownFiles(
     // written again.
     const isChanged =
       !!existing &&
-      (existing.content_hash !== hash || existing.chunker_version !== CHUNKER_VERSION || run.ftsRebuilt === true);
+      (existing.content_hash !== hash ||
+        existing.chunker_version !== CHUNKER_VERSION ||
+        run.ftsRebuilt === true);
 
     if (!run.force && existing && !isChanged) {
       run.stats.unchanged++;
@@ -120,11 +122,7 @@ export function aliasKeys(aliases: unknown): string[] {
 }
 
 /** Record this file's frontmatter aliases into the corpus-wide alias map. */
-function collectAliases(
-  aliasMap: Map<string, string[]>,
-  aliases: unknown,
-  filePath: string
-): void {
+function collectAliases(aliasMap: Map<string, string[]>, aliases: unknown, filePath: string): void {
   for (const key of aliasKeys(aliases)) {
     const paths = aliasMap.get(key) ?? [];
     paths.push(filePath);

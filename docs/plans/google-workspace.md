@@ -383,7 +383,7 @@ in common; the host supplies what only it knows.
      live-admission rule requires at every last dispatch point (#3602).
 9. **Card need and posture.** A call that is not admitted needs a card. An
    interactive turn shows it. Voice cannot grant, so a needed card refuses
-   before it is shown, as GitHub writes do (`if (ctx.posture !== "interactive")`, `packages/ui-server/src/github/host.ts:584-587`);
+   before it is shown, as GitHub writes do (`if (ctx.posture !== "interactive")`, `packages/ui-server/src/github/host.ts:1047-1055`);
    a call standing admission already admitted, a session allowance included,
    runs in voice too (ruling 6). Autonomous turns refuse (§10).
 10. **Routing (G2).** A read or search sends model-chosen text to Google, and a

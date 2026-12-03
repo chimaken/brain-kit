@@ -98,7 +98,8 @@ export function parseComputeArgs(rest: string[]): Parsed {
       if (value === undefined || value === "--") throw new UsageError(`--${key} needs a value`);
       i++;
       const list = values.get(key) ?? [];
-      if (list.length > 0 && !REPEATABLE.has(key)) throw new UsageError(`--${key} may be given once`);
+      if (list.length > 0 && !REPEATABLE.has(key))
+        throw new UsageError(`--${key} may be given once`);
       values.set(key, [...list, value]);
       continue;
     }
@@ -107,24 +108,29 @@ export function parseComputeArgs(rest: string[]): Parsed {
   const verb = positional.shift();
   if (!verb || !Object.hasOwn(ALLOWED, verb)) throw new UsageError(`Usage:\n${USAGE}`);
   for (const key of [...values.keys(), ...booleans]) {
-    if (!ALLOWED[verb]!.includes(key)) throw new UsageError(`Unsupported compute ${verb} flag: --${key}`);
+    if (!ALLOWED[verb]!.includes(key))
+      throw new UsageError(`Unsupported compute ${verb} flag: --${key}`);
   }
-  if (command !== undefined && verb !== "plan" && verb !== "run") throw new UsageError(`compute ${verb} takes no command`);
+  if (command !== undefined && verb !== "plan" && verb !== "run")
+    throw new UsageError(`compute ${verb} takes no command`);
   return { verb, positional, values, booleans, command };
 }
 
 const one = (p: Parsed, key: string) => p.values.get(key)?.[0];
 
 function wholeNumber(text: string, flag: string): number {
-  if (!/^[1-9][0-9]*$/.test(text) || !Number.isSafeInteger(Number(text))) throw new UsageError(`${flag} must be a positive whole number`);
+  if (!/^[1-9][0-9]*$/.test(text) || !Number.isSafeInteger(Number(text)))
+    throw new UsageError(`${flag} must be a positive whole number`);
   return Number(text);
 }
 
 /** The strict request both surfaces take, from `plan`/`run` arguments. */
 export async function requestFromArgs(p: Parsed): Promise<ComputeRequestInput> {
   const provider = one(p, "provider");
-  if (provider === undefined) throw new UsageError("--provider is required: no compute instance is a default");
-  if (!p.command || p.command.length === 0) throw new UsageError(`compute ${p.verb} needs a command after --`);
+  if (provider === undefined)
+    throw new UsageError("--provider is required: no compute instance is a default");
+  if (!p.command || p.command.length === 0)
+    throw new UsageError(`compute ${p.verb} needs a command after --`);
   const env: Record<string, string> = {};
   for (const pair of p.values.get("env") ?? []) {
     const at = pair.indexOf("=");
@@ -135,7 +141,9 @@ export async function requestFromArgs(p: Parsed): Promise<ComputeRequestInput> {
   }
   const artifacts = (p.values.get("artifact") ?? []).map((spec) => {
     const match = /^(.*):([0-9]+)$/.exec(spec);
-    return match ? { path: match[1]!, max_bytes: wholeNumber(match[2]!, "--artifact's byte cap") } : { path: spec };
+    return match
+      ? { path: match[1]!, max_bytes: wholeNumber(match[2]!, "--artifact's byte cap") }
+      : { path: spec };
   });
   const lease = one(p, "lease");
   const raw = {
@@ -150,7 +158,10 @@ export async function requestFromArgs(p: Parsed): Promise<ComputeRequestInput> {
   };
   const { computeRequestInput } = await import("../../lib/ops/compute.js");
   const parsed = computeRequestInput.safeParse(raw);
-  if (!parsed.success) throw new UsageError(`Invalid compute request: ${parsed.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ")}`);
+  if (!parsed.success)
+    throw new UsageError(
+      `Invalid compute request: ${parsed.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ")}`,
+    );
   return parsed.data;
 }
 
@@ -159,7 +170,8 @@ const usd = (value: number | null) => (value === null ? "unknown" : `$${value.to
 /** Human cost: unknown stays unknown, never $0. */
 export function describeCost(job: Pick<ComputeJobOutput, "cost">): string {
   const { estimate, actual } = job.cost;
-  const est = estimate.usd === null ? "no estimate" : `estimate ${usd(estimate.usd)} (${estimate.basis})`;
+  const est =
+    estimate.usd === null ? "no estimate" : `estimate ${usd(estimate.usd)} (${estimate.basis})`;
   return `${usd(actual.usd)} (${actual.coverage}); ${est}`;
 }
 
@@ -170,7 +182,10 @@ export function describeCost(job: Pick<ComputeJobOutput, "cost">): string {
  * output keeps the bytes.
  */
 export function printable(text: string): string {
-  return text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}`);
+  return text.replace(
+    /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g,
+    (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}`,
+  );
 }
 
 const say = (line: string) => console.log(printable(line));
@@ -178,11 +193,18 @@ const warn = (line: string) => console.error(printable(line));
 
 function printJob(job: ComputeJobOutput): void {
   say(`job ${job.id}: ${job.state} on ${job.instance} (${job.provider})`);
-  const exit = job.exit === null ? "none yet" : `${job.exit.code ?? "-"}${job.exit.signal ? ` ${job.exit.signal}` : ""} (${job.exit.reason})`;
+  const exit =
+    job.exit === null
+      ? "none yet"
+      : `${job.exit.code ?? "-"}${job.exit.signal ? ` ${job.exit.signal}` : ""} (${job.exit.reason})`;
   say(`  exit: ${exit}`);
-  say(`  cleanup: ${job.cleanup.state}${job.cleanup.retainedUntil ? ` until ${job.cleanup.retainedUntil}` : ""}${job.cleanup.lastError ? ` — ${job.cleanup.lastError}` : ""}`);
+  say(
+    `  cleanup: ${job.cleanup.state}${job.cleanup.retainedUntil ? ` until ${job.cleanup.retainedUntil}` : ""}${job.cleanup.lastError ? ` — ${job.cleanup.lastError}` : ""}`,
+  );
   say(`  cost: ${describeCost(job)}`);
-  say(`  source: ${job.source.hash.slice(0, 12)} (${job.source.files} file(s)); lease ${job.lease.seconds}s until ${job.lease.deadline}`);
+  say(
+    `  source: ${job.source.hash.slice(0, 12)} (${job.source.files} file(s)); lease ${job.lease.seconds}s until ${job.lease.deadline}`,
+  );
   if (job.terminal) say(`  ended: ${job.terminal.reason}`);
   if (job.uncertain) say(`  uncertain: ${job.uncertain.reason}`);
   if (job.blocked) say(`  blocked: ${job.blocked}`);
@@ -194,14 +216,22 @@ function human(envelope: ComputeEnvelope): void {
     return;
   }
   if ("instances" in envelope) {
-    if (!envelope.enabled) say("External compute is not configured (no `compute` key in brain.config).");
-    for (const i of envelope.instances) say(`${i.id}: ${i.status}${i.provider ? ` (${i.provider})` : ""}${i.reason ? ` — ${i.reason}` : ""}`);
+    if (!envelope.enabled)
+      say("External compute is not configured (no `compute` key in brain.config).");
+    for (const i of envelope.instances)
+      say(
+        `${i.id}: ${i.status}${i.provider ? ` (${i.provider})` : ""}${i.reason ? ` — ${i.reason}` : ""}`,
+      );
     return;
   }
   if ("plan" in envelope) {
     const p = envelope.plan;
-    say(`plan on ${p.instance} (${p.provider}): lease ${p.lease.seconds}s, ${p.source.files.length} source file(s) ${p.source.hash.slice(0, 12)}`);
-    say(`  estimate: ${p.estimate.usd === null ? "unknown" : usd(p.estimate.usd)}; slots ${p.slots.used}/${p.slots.max}; retain ${p.retain}`);
+    say(
+      `plan on ${p.instance} (${p.provider}): lease ${p.lease.seconds}s, ${p.source.files.length} source file(s) ${p.source.hash.slice(0, 12)}`,
+    );
+    say(
+      `  estimate: ${p.estimate.usd === null ? "unknown" : usd(p.estimate.usd)}; slots ${p.slots.used}/${p.slots.max}; retain ${p.retain}`,
+    );
     for (const f of p.source.files) say(`  upload ${f.path} (${f.bytes} bytes)`);
     for (const a of p.artifacts) say(`  collect ${a.path} (at most ${a.maxBytes} bytes)`);
     return;
@@ -214,9 +244,13 @@ function human(envelope: ComputeEnvelope): void {
   }
   printJob(envelope.job);
   if ("output" in envelope) {
-    if (envelope.output.stdout) say(`--- stdout${envelope.output.truncated ? " (truncated)" : ""}\n${envelope.output.stdout}`);
+    if (envelope.output.stdout)
+      say(
+        `--- stdout${envelope.output.truncated ? " (truncated)" : ""}\n${envelope.output.stdout}`,
+      );
     if (envelope.output.stderr) say(`--- stderr\n${envelope.output.stderr}`);
-    for (const a of envelope.artifacts) say(`  artifact ${a.path}: ${a.status}${a.file ? ` → ${a.file}` : ""}`);
+    for (const a of envelope.artifacts)
+      say(`  artifact ${a.path}: ${a.status}${a.file ? ` → ${a.file}` : ""}`);
   }
 }
 
@@ -248,7 +282,7 @@ export class RunSignals {
       console.error(
         this.jobId
           ? `brain compute: left ${this.jobId} without confirming cancellation; run \`brain compute cancel ${this.jobId}\``
-          : "brain compute: left before a job was recorded; `brain compute reconcile` settles anything left behind"
+          : "brain compute: left before a job was recorded; `brain compute reconcile` settles anything left behind",
       );
       process.exit(signal === "SIGINT" ? 130 : 143);
     }
@@ -256,7 +290,7 @@ export class RunSignals {
     this.log(
       this.jobId
         ? `brain compute: ${signal} received, cancelling ${this.jobId}`
-        : `brain compute: ${signal} received, cancelling the job as soon as it has started`
+        : `brain compute: ${signal} received, cancelling the job as soon as it has started`,
     );
     this.wakeUp?.();
   };
@@ -298,23 +332,30 @@ export async function attach(
   started: ComputeJobOutput,
   log: (line: string) => void,
   signals: Pick<RunSignals, "signal" | "sleep">,
-  options: { cleanupVisits?: number } = {}
+  options: { cleanupVisits?: number } = {},
 ): Promise<ComputeJobEnvelope> {
   const cleanupVisits = options.cleanupVisits ?? ATTACH_CLEANUP_VISITS;
   const { jobSettled } = await import("../../lib/ops/compute.js");
   let current: ComputeJobEnvelope = { ok: true, job: started };
   let delay = ATTACH_BACKOFF.initialMs;
   let afterEnd = 0;
-  while (!signals.signal && current.ok && !jobSettled(current.job) && current.job.blocked === null) {
+  while (
+    !signals.signal &&
+    current.ok &&
+    !jobSettled(current.job) &&
+    current.job.blocked === null
+  ) {
     if (current.job.terminal !== null && afterEnd++ >= cleanupVisits) break;
     await signals.sleep(delay);
     if (signals.signal) break;
     delay = Math.min(ATTACH_BACKOFF.maxMs, Math.ceil(delay * ATTACH_BACKOFF.factor));
     const before = current.ok ? current.job.state : undefined;
     current = await ops.status({ job: started.id });
-    if (current.ok && current.job.state !== before) log(`brain compute: ${started.id} ${current.job.state}`);
+    if (current.ok && current.job.state !== before)
+      log(`brain compute: ${started.id} ${current.job.state}`);
   }
-  if (signals.signal && (!current.ok || current.job.terminal === null)) current = await ops.cancel({ job: started.id });
+  if (signals.signal && (!current.ok || current.job.terminal === null))
+    current = await ops.cancel({ job: started.id });
   return current;
 }
 
@@ -341,7 +382,7 @@ export function runExitCode(envelope: ComputeJobEnvelope, attached: boolean): nu
 export async function runJob(
   ops: ComputeOps,
   request: ComputeRequestInput,
-  options: { detach: boolean; human: boolean; log: (line: string) => void; cleanupVisits?: number }
+  options: { detach: boolean; human: boolean; log: (line: string) => void; cleanupVisits?: number },
 ): Promise<{ envelope: ComputeJobEnvelope; code: number }> {
   const { log } = options;
   const signals = new RunSignals(log);
@@ -355,12 +396,16 @@ export async function runJob(
     if (!started.ok) return { envelope: started, code: 1 };
     signals.jobId = started.job.id;
     if (signals.signal) {
-      const final = started.job.terminal === null ? await ops.cancel({ job: started.job.id }) : started;
+      const final =
+        started.job.terminal === null ? await ops.cancel({ job: started.job.id }) : started;
       return { envelope: final, code: runExitCode(final, true) };
     }
     if (options.detach) return { envelope: started, code: runExitCode(started, false) };
-    if (options.human && started.job.terminal === null) log(`brain compute: started ${started.job.id} (${started.job.state})`);
-    const final = await attach(ops, started.job, log, signals, { cleanupVisits: options.cleanupVisits });
+    if (options.human && started.job.terminal === null)
+      log(`brain compute: started ${started.job.id} (${started.job.state})`);
+    const final = await attach(ops, started.job, log, signals, {
+      cleanupVisits: options.cleanupVisits,
+    });
     return { envelope: final, code: runExitCode(final, true) };
   } finally {
     signals.dispose();
@@ -369,18 +414,29 @@ export async function runJob(
 
 export const computeCommand: CoreCommand = {
   summary: "External compute: plan, run, inspect, cancel and collect jobs on a configured provider",
-  flags: { boolean: ["confirm", "detach", "retain"], value: ["artifact", "cwd", "env", "lease", "provider", "source"] },
+  flags: {
+    boolean: ["confirm", "detach", "retain"],
+    value: ["artifact", "cwd", "env", "lease", "provider", "source"],
+  },
   helpBlock: USAGE,
   async run(rest, cli) {
     const p = parseComputeArgs(rest);
     if (JOB_VERBS.has(p.verb) ? p.positional.length !== 1 : p.positional.length !== 0) {
-      throw new UsageError(JOB_VERBS.has(p.verb) ? `Usage: brain compute ${p.verb} JOB` : `compute ${p.verb} takes no positional argument`);
+      throw new UsageError(
+        JOB_VERBS.has(p.verb)
+          ? `Usage: brain compute ${p.verb} JOB`
+          : `compute ${p.verb} takes no positional argument`,
+      );
     }
     if (p.verb === "abandon" && !p.booleans.has("confirm")) {
       throw new UsageError("abandon accepts an unresolved outcome for good; repeat with --confirm");
     }
     const { createComputeOps, localPrincipal } = await import("../../lib/ops/compute.js");
-    const ops = createComputeOps({ root: cli.brain.root, config: cli.brain.config, caller: { kind: "cli", principal: localPrincipal() } });
+    const ops = createComputeOps({
+      root: cli.brain.root,
+      config: cli.brain.config,
+      caller: { kind: "cli", principal: localPrincipal() },
+    });
     const job = { job: p.positional[0]! };
     const out = (envelope: ComputeEnvelope) => emit(cli.json, envelope, () => human(envelope));
 
@@ -396,11 +452,15 @@ export const computeCommand: CoreCommand = {
         break;
       case "run": {
         const log = warn;
-        const { envelope: final, code } = await runJob(ops, await requestFromArgs(p), { detach: p.booleans.has("detach"), human: !cli.json, log });
+        const { envelope: final, code } = await runJob(ops, await requestFromArgs(p), {
+          detach: p.booleans.has("detach"),
+          human: !cli.json,
+          log,
+        });
         out(final);
         if (final.ok && code === 2 && final.job.terminal !== null) {
           warn(
-            `brain compute: ${final.job.id} ended but its cleanup is ${final.job.cleanup.state}: a sandbox may still be running. Run \`brain compute reconcile\` to retry the release.`
+            `brain compute: ${final.job.id} ended but its cleanup is ${final.job.cleanup.state}: a sandbox may still be running. Run \`brain compute reconcile\` to retry the release.`,
           );
         }
         return code;

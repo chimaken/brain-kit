@@ -102,8 +102,16 @@ interface Skin {
 const SKINS: Record<ButtonTone, Skin> = {
   // primary and affirm are filled surfaces taking near-black text, so they take
   // the `fill` role; the four outline tones are text, and take `ink`.
-  primary: { background: accent.amber.fill, color: color.onFill, border: `1px solid ${token("button-border-primary")}` },
-  affirm: { background: accent.teal.fill, color: color.onFill, border: `1px solid ${token("button-border-affirm")}` },
+  primary: {
+    background: accent.amber.fill,
+    color: color.onFill,
+    border: `1px solid ${token("button-border-primary")}`,
+  },
+  affirm: {
+    background: accent.teal.fill,
+    color: color.onFill,
+    border: `1px solid ${token("button-border-affirm")}`,
+  },
   ghost: { background: "transparent", color: color.inkDim, border: `1px solid ${color.edge}` },
   quiet: { background: "transparent", color: color.inkMute, border: `1px solid ${color.edge}` },
   danger: {

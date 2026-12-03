@@ -169,7 +169,7 @@ interactive work. Voice shows its policy read-only; dictation is interactive.
 The current worker never changes profile because a later save succeeded.
 Unknown enforcement facts remain unknown, and requested preference is separate
 from the actual admitted worker, including fallback
-(`createSessionProfiles`, `packages/ui-server/src/ws/session-profiles.ts:16-119`;
+(`createSessionProfiles`, `packages/ui-server/src/ws/session-profiles.ts:35-234`;
 `begin`, `packages/ui-server/src/brain/governed-turn.ts:239-750`).
 
 **Where a turn falls back to `strict`.** The launcher refuses to start
@@ -182,7 +182,7 @@ still holds.
 **Voice.** Ruling 1 makes voice `governed` too. Voice keeps its narrower
 membership (`VOICE_ALLOWED_TOOLS`, `packages/ui-backend-claude/src/tool-policy.ts:120`):
 no Bash, no raw `Write`/`Edit`, no archive, and approval returns false
-(`const apply = createBrainApplication`, `packages/ui-server/src/ws/bridge-capabilities/application.ts:25-38`).
+(`const apply = createBrainApplication`, `packages/ui-server/src/ws/bridge-capabilities/application.ts:68-96`).
 A voice turn therefore writes only through curated capture and update, now
 with a journal behind it. The writable mount gives voice no tool it lacked.
 Pi still refuses voice turns.
@@ -1608,7 +1608,7 @@ Claude keeps these observations in its backend-owned session map
 `packages/ui-backend-claude/src/turn-runner.ts:104`). Pi keeps them in its
 backend-owned session runtime across fresh per-turn workers
 (`const nativeFileVersions`,
-`packages/ui-backend-pi/src/session-runtime.ts:21`); internal RPC reports
+`packages/ui-backend-pi/src/session-runtime.ts:27`); internal RPC reports
 observation phases for the actual granted native operation, not a supplied hash
 or authority. Both also retain observations in host-private records and restore them before
 resumed native tools run. Claude keeps these records beside its transcript
@@ -1682,7 +1682,7 @@ evidence is unproven.
 | Host bridge writers: the application route (`brain_add`, `brain_update`, `brain_archive`, strict `write_file` and `edit_file`), `inbox_add`, `resolve_action`, `complete_share`, `request_image_mask`, `propose_policy_change`, reference tools | In the host's handler; their writes finish before the result | Same | Observed |
 | Pi `read_file` (direct worker read) | The curated `readFileSync` in the worker | The governed `read_start` and `read_end` RPCs for that call, and no lock | Not observed |
 | Pi `write_file`, `edit_file` (direct worker writers) | The curated write under its path lock | The lock RPC plus `write_check` and `write_end` | Observed |
-| `bash`, `grep`, `brain_search`, `brain_context`, `brain_read`, `brain_list`, `brain_graph`, `brain_read_many`, extension and subagent tools, anything else | A subprocess, or brain-owned code: `brain.config.ts` evaluated in the worker by the first index query (`async function ensureContext`, `packages/ui-backend-pi/src/brain-access.ts:175`), which stays loaded. Index readers also run a host index barrier first, which can write `.brain-index/` | None | Observed, and every later result of the turn is observed too |
+| `bash`, `grep`, `brain_search`, `brain_context`, `brain_read`, `brain_list`, `brain_graph`, `brain_read_many`, extension and subagent tools, anything else | A subprocess, or brain-owned code: `brain.config.ts` evaluated in the worker by the first index query (`async function ensureContext`, `packages/ui-backend-pi/src/brain-access.ts:182`), which stays loaded. Index readers also run a host index barrier first, which can write `.brain-index/` | None | Observed, and every later result of the turn is observed too |
 | Every Claude tool | Built-ins run in the worker next to project settings hooks and the brain's own MCP server, which can run brain-owned code on any tool event | None reported; no proof condition holds for a journaled Claude turn ([#2875](#claude-tool-execution-evidence--2026-11-15-2875)) | Observed, as before |
 
 The pi backend reports evidence only from its own record of each call's RPCs.
@@ -1697,10 +1697,10 @@ With extensions loaded every result is observed as before.
 Whether a worker loaded any is read from the worker's own loader, not only
 from its configuration (#2874). The curated default
 (`export function discoversPiExtensions`,
-`packages/ui-backend-pi/src/extension-inspection.ts:64-66`) loads none. A
+`packages/ui-backend-pi/src/extension-inspection.ts:81-83`) loads none. A
 worker with discovery on counts every extension, extension load error and
 extension runner path its session holds (`export function loadedPiExtensions`,
-`packages/ui-backend-pi/src/native-session-runtime.ts:136-139`) and sends
+`packages/ui-backend-pi/src/native-session-runtime.ts:156-163`) and sends
 that count in its `ready` frame, before the prompt and before any
 model-directed code runs. The host accepts a count of zero as extension-free
 and any other count as unproven, whatever the configuration said; a worker
@@ -1709,7 +1709,7 @@ that sends no count keeps the configuration's answer
 `packages/ui-backend-pi/src/worker-session.ts:257-263`). An installed or
 repo-local extension is counted, and the managed worker then refuses the turn
 anyway (`function unqualifiedResources`,
-`packages/ui-backend-pi/src/native-session-runtime.ts:143-145`).
+`packages/ui-backend-pi/src/native-session-runtime.ts:167-169`).
 
 The count cannot change during the turn. In pi 0.99.2 the loaded set changes
 only in `AgentSession.reload()`, which reloads the settings and the resource
@@ -3410,7 +3410,7 @@ every turn without a proven recipient:
   - **The handoff summary.** Drafting a handoff summary refuses when the
     policy has provider rules and the source chat's lineage does not cover
     every provider folder, before its history is read (`unprovenHistory`,
-    `packages/ui-server/src/ws/handoff.ts:311-314`). The run has no proven
+    `packages/ui-server/src/ws/handoff.ts:403-410`). The run has no proven
     recipient, so every provider folder is denied to it. A policy with a type
     selector always refuses: the type's folders follow the current taxonomy,
     which this check does not translate, and a remembered translation may be
@@ -3434,7 +3434,7 @@ every turn without a proven recipient:
   Source inspection finds these retained copies a masked document's text can
   reach:
   - `query_activity` (`runActivityQuery`,
-    `packages/ui-server/src/activity/query.ts:20-181`): run failure reasons
+    `packages/ui-server/src/activity/query.ts:25-186`): run failure reasons
     (`failureReason`, an error's message or a stderr tail), span outcome
     reasons and tool spans of a single run (`scope=run`), subagent transcript
     excerpts, notification intent titles (`scope=inbox`) and
@@ -4726,7 +4726,7 @@ reason through as the refusal body's `error.message` and an additive
 `outward_not_approved` (`const refuse`,
 `packages/ui-sdk/src/server/provider-relay.ts:574-600`). The OpenAI image
 provider no longer appends its account hint to a relay refusal
-(`const relayRefusal`, `packages/module-images/src/providers/openai.ts:258-259`).
+(`const relayRefusal`, `packages/module-images/src/providers/openai.ts:272-274`).
 A cancelled connection keeps its bare 403. The system prompt's turn-lifecycle
 section names these causes and what the user can do (`A blocked connection
 says why`, `packages/ui-sdk/src/server/system-prompt.ts:168`). Since #3246,
@@ -4753,7 +4753,7 @@ tainted retroactively.
 
 The marks are host records in the UI database, never `brain.db` or
 frontmatter, so they survive a restart and `brain index --force`
-(`untrustedMarkOperations`, `packages/ui-server/src/files/untrusted-marks.ts:51-63`).
+(`untrustedMarkOperations`, `packages/ui-server/src/files/untrusted-marks.ts:58-75`).
 The maintainer settled five rules on 2026-10-23, and the host enforces each of
 them on direct requests (`mountUntrustedMarks`,
 `packages/ui-server/src/routes/files.ts:317-383`):
@@ -4800,7 +4800,7 @@ the turn's own egress and taints as before. #3246 superseded this the same day
 (below). The host's own opt-out does not
 count as the operator's, so title usage is still observed
 (`telemetryConfigured`,
-`packages/ui-backend-claude/src/relayed-turn-traffic.ts:26-30`).
+`packages/ui-backend-claude/src/relayed-turn-traffic.ts:28-40`).
 
 **Provider-relay requests neither taint nor narrow — 2026-11-02
 ([#3246](https://github.com/schlessera/brain-kit/issues/3246)).** The brain
@@ -4919,8 +4919,8 @@ is now consumer-qualified independently of reference classification (#2028). The
 | Local JS/TS inputs | Literal module imports/exports/requires identified by Bun's parser | File-relative bounded resolution, including genuine text/extensionless resources. Runtime resource reads, computed imports and package resolution remain unknown. |
 
 This mapping was checked against core's (`loadModules`,
-`packages/core/src/lib/module-loader.ts:114-122`), (`importManifest`,
-`packages/core/src/lib/module-loader.ts:221-253`), Pi's (`build`,
+`packages/core/src/lib/module-loader.ts:146-154`), (`importManifest`,
+`packages/core/src/lib/module-loader.ts:271-303`), Pi's (`build`,
 `packages/ui-backend-pi/src/session-resources.ts:93-137`) and the installed
 Pi 0.99.2 package-manager/settings consumers and Claude SDK 0.3.293 settings
 schema. Nothing imports or evaluates repository configuration on the host.

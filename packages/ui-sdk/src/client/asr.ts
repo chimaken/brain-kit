@@ -50,7 +50,7 @@ export function createAsrClientRegistry(): AsrClientRegistry {
     if (!factory) {
       throw new Error(
         `No AsrClient registered for speech provider "${opts.session.providerId}" ` +
-        `(registered: ${[...factories.keys()].join(", ") || "none"})`
+          `(registered: ${[...factories.keys()].join(", ") || "none"})`,
       );
     }
     return factory(opts);

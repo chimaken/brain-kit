@@ -399,7 +399,7 @@ export function optionsFor(arm: ArmName, abortController: AbortController, alway
   return {
     cwd: BRAIN_PATH,
     // Production aborts a turn at this budget rather than letting it run on
-    // (`timeoutHandle = setTimeout`, `packages/ui-server/src/ws/session-run/admission.ts:47`). Without it the harness
+    // (`timeoutHandle = setTimeout`, `packages/ui-server/src/ws/session-run/admission.ts:71-85`). Without it the harness
     // would score an answer no reader could ever have received: five turns of
     // an earlier run took 190-306 s. `maxTurns` bounds the conversation, not
     // the clock.

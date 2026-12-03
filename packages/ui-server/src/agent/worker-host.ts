@@ -8,12 +8,21 @@
  * re-records the latest outcome on the runtime status, so `/api/status` and
  * the client say what the newest real probe found.
  */
-import { requireWorkerHost, requireWorkerHostAsync, WorkerHostError, workerLimitsStatus, type WorkerHostProbe } from "@schlessera/brain-ui-sdk/internal";
+import {
+  requireWorkerHost,
+  requireWorkerHostAsync,
+  WorkerHostError,
+  workerLimitsStatus,
+  type WorkerHostProbe,
+} from "@schlessera/brain-ui-sdk/internal";
 
 import type { RuntimeStatus, WorkerHostMode } from "../activity/runtime-status.js";
 import type { WorkerHostCheck } from "@schlessera/brain-ui-sdk/protocol";
 
-import { workerIdentitySentinelDirectory, type WorkerProbeState } from "../brain/operational-state.js";
+import {
+  workerIdentitySentinelDirectory,
+  type WorkerProbeState,
+} from "../brain/operational-state.js";
 
 type Recorder = Partial<Pick<RuntimeStatus, "recordWorkerHost" | "recordWorkerLimits">> | undefined;
 
@@ -37,8 +46,14 @@ export function probeWorkerHostRecorded(
   state?: WorkerProbeState,
 ): WorkerHostProbe {
   let probe: WorkerHostProbe;
-  try { probe = requireWorkerHost(brainPath, probeOptions(brainPath, mode, stateBytes, turnTempBytes, state)); }
-  catch (error) { probe = refusal(error); }
+  try {
+    probe = requireWorkerHost(
+      brainPath,
+      probeOptions(brainPath, mode, stateBytes, turnTempBytes, state),
+    );
+  } catch (error) {
+    probe = refusal(error);
+  }
   return recorded(probe, mode, runtime, trigger);
 }
 
@@ -46,26 +61,61 @@ export function probeWorkerHostRecorded(
  * `probeWorkerHostRecorded`, awaiting the probe worker so the server keeps
  * answering while a loaded host starts it (#2416).
  */
-export async function probeWorkerHostRecordedAsync(brainPath: string, mode: WorkerHostMode, runtime: Recorder, trigger: WorkerHostCheck["trigger"],
-  stateBytes?: number, turnTempBytes?: number, state?: WorkerProbeState): Promise<WorkerHostProbe> {
+export async function probeWorkerHostRecordedAsync(
+  brainPath: string,
+  mode: WorkerHostMode,
+  runtime: Recorder,
+  trigger: WorkerHostCheck["trigger"],
+  stateBytes?: number,
+  turnTempBytes?: number,
+  state?: WorkerProbeState,
+): Promise<WorkerHostProbe> {
   let probe: WorkerHostProbe;
-  try { probe = await requireWorkerHostAsync(brainPath, probeOptions(brainPath, mode, stateBytes, turnTempBytes, state)); }
-  catch (error) { probe = refusal(error); }
+  try {
+    probe = await requireWorkerHostAsync(
+      brainPath,
+      probeOptions(brainPath, mode, stateBytes, turnTempBytes, state),
+    );
+  } catch (error) {
+    probe = refusal(error);
+  }
   return recorded(probe, mode, runtime, trigger);
 }
 
-function probeOptions(brainPath: string, mode: WorkerHostMode, stateBytes?: number, turnTempBytes?: number, state?: WorkerProbeState) {
+function probeOptions(
+  brainPath: string,
+  mode: WorkerHostMode,
+  stateBytes?: number,
+  turnTempBytes?: number,
+  state?: WorkerProbeState,
+) {
   const directory = workerIdentitySentinelDirectory(brainPath, state);
-  return { restricted: mode === "restricted", ...(directory ? { identitySentinelDirectory: directory } : {}), ...(stateBytes !== undefined ? { stateBytes } : {}),
-    ...(turnTempBytes !== undefined ? { turnTempBytes } : {}) };
+  return {
+    restricted: mode === "restricted",
+    ...(directory ? { identitySentinelDirectory: directory } : {}),
+    ...(stateBytes !== undefined ? { stateBytes } : {}),
+    ...(turnTempBytes !== undefined ? { turnTempBytes } : {}),
+  };
 }
 
 // requireWorkerHost refuses only with WorkerHostError; anything else is
 // still a refusal, named by its message.
-const refusal = (error: unknown): WorkerHostProbe => ({ ok: false, requirement: error instanceof WorkerHostError ? error.requirement
-  : error instanceof Error ? error.message : String(error) });
+const refusal = (error: unknown): WorkerHostProbe => ({
+  ok: false,
+  requirement:
+    error instanceof WorkerHostError
+      ? error.requirement
+      : error instanceof Error
+        ? error.message
+        : String(error),
+});
 
-function recorded(probe: WorkerHostProbe, mode: WorkerHostMode, runtime: Recorder, trigger: WorkerHostCheck["trigger"]): WorkerHostProbe {
+function recorded(
+  probe: WorkerHostProbe,
+  mode: WorkerHostMode,
+  runtime: Recorder,
+  trigger: WorkerHostCheck["trigger"],
+): WorkerHostProbe {
   runtime?.recordWorkerHost?.(mode, probe, trigger);
   runtime?.recordWorkerLimits?.(workerLimitsStatus());
   return probe;
@@ -76,8 +126,21 @@ function recorded(probe: WorkerHostProbe, mode: WorkerHostMode, runtime: Recorde
  * `WorkerHostError` as `requireWorkerHost`. It awaits the probe worker, so
  * the server keeps answering while a loaded host starts it (#2416).
  */
-export async function requireWorkerHostRecorded(brainPath: string, mode: WorkerHostMode, runtime: Recorder, state?: WorkerProbeState): Promise<Extract<WorkerHostProbe, { ok: true }>> {
-  const probe = await probeWorkerHostRecordedAsync(brainPath, mode, runtime, "turn", undefined, undefined, state);
+export async function requireWorkerHostRecorded(
+  brainPath: string,
+  mode: WorkerHostMode,
+  runtime: Recorder,
+  state?: WorkerProbeState,
+): Promise<Extract<WorkerHostProbe, { ok: true }>> {
+  const probe = await probeWorkerHostRecordedAsync(
+    brainPath,
+    mode,
+    runtime,
+    "turn",
+    undefined,
+    undefined,
+    state,
+  );
   if (!probe.ok) throw new WorkerHostError(probe.requirement);
   return probe;
 }
@@ -87,9 +150,10 @@ export async function requireWorkerHostRecorded(brainPath: string, mode: WorkerH
  * (#1638). Its workers run as uid 0 too, without capabilities and with a
  * read-only `/proc` (#1629), but they keep what root can do without writing.
  */
-export const ROOT_SERVER_WARNING = "The server runs as root (uid 0), so its agent workers do too. "
-  + "A root-run worker can read root-owned files and connect to root-owned and abstract Unix sockets. "
-  + "Run the server as a non-root user for the full worker boundary (docs/hosting/agent-workers.md#running-the-server-as-root).";
+export const ROOT_SERVER_WARNING =
+  "The server runs as root (uid 0), so its agent workers do too. " +
+  "A root-run worker can read root-owned files and connect to root-owned and abstract Unix sockets. " +
+  "Run the server as a non-root user for the full worker boundary (docs/hosting/agent-workers.md#running-the-server-as-root).";
 
 /**
  * Whether this process runs as root, by real or effective uid: the same test

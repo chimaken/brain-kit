@@ -113,8 +113,8 @@ permission and send no chat message.
 
 Local capture opens the microphone only on an explicit start and sends encoded
 chunks to the durable sink without a network call
-(`startLocalCapture`, `packages/ui-react/src/voice/local-capture.ts:95-117`;
-`const deliver`, `packages/ui-react/src/voice/local-capture.ts:149-166`).
+(`startLocalCapture`, `packages/ui-react/src/voice/local-capture.ts:100-122`;
+`const deliver`, `packages/ui-react/src/voice/local-capture.ts:158-177`).
 Online streaming dictation remains its separate path; a connection transition
 never converts a running take between the two. Provider-ended streaming words
 reach review exactly once through the existing dictation ending path, as
@@ -163,7 +163,7 @@ transaction winning a claim dispatches; a concurrent/plain repeat reuses the
 result or reports the existing state. Accept/discard erases receipt text but
 leaves a tombstone; startup converts an unfinished dispatch to terminal
 `outcome_unknown` (`createTranscriptionStore`,
-`packages/ui-server/src/voice/transcription-store.ts:30-111`). A receipt TTL was
+`packages/ui-server/src/voice/transcription-store.ts:59-253`). A receipt TTL was
 rejected because expiry could make an old upload call the provider again. The
 guarantee depends on retaining the host's operational database, not `brain.db`.
 

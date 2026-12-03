@@ -11,7 +11,7 @@ no configuration option or runtime behavior.
 A Markdown chunk is embedded as `[title] [heading]`, a newline, its optional
 context and then its content. Title, heading and context remain part of the
 input; the ruling does not remove them
-(`chunkTextForEmbedding`, `packages/core/src/lib/chunker.ts:518-526`).
+(`chunkTextForEmbedding`, `packages/core/src/lib/chunker.ts:558-566`).
 
 Incremental indexing matches old chunks by title, heading and content,
 retaining their context and vector when they match
@@ -49,7 +49,7 @@ with type and archived status
 The decision does not strip metadata words from prose or context. Uncached
 context falls back to the frontmatter summary for a single-chunk document
 or a run without enrichment, and generated context can also use the summary
-(`generateChunkContexts`, `packages/core/src/lib/indexer/contexts.ts:38-93`).
+(`generateChunkContexts`, `packages/core/src/lib/indexer/contexts.ts:38-104`).
 It does not promise that every metadata edit leaves context or vector
 eligibility unchanged; [type eligibility](embedding-eligibility.md) remains
 a separate policy.

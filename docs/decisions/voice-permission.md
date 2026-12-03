@@ -344,7 +344,7 @@ description is the SDK's own (`canUseTool` passes `description:
 opts.description` straight through to `createToolPermissionRequest`,
 `permission-hooks.ts:392-402`) and is not
 written to be heard. And `ClaudeBackendOptions.confirmBashPatterns`
-(`Regex sources`, `packages/ui-backend-claude/src/options.ts:55-65`)
+(`Regex sources`, `packages/ui-backend-claude/src/options.ts:59-69`)
 lets a deployment supply its own patterns, which have no phrase when given as
 bare regex sources (the `{ pattern, effect }` form carries one). Both fall
 back to the same payload-free
@@ -517,7 +517,7 @@ The mechanism is the one the repo already has: a declared tool allowlist bound
 to a turn — `InferenceProfile.allowedTools`
 (`allowedTools?: string[]`, `packages/ui-backend-claude/src/profiles.ts:27`) and
 `ClaudeBackendOptions.allowedTools` (`Backend-wide tool allowlist`,
-`options.ts:52-53`), resolved into the SDK's `allowedTools` per turn (the
+`options.ts:56-57`), resolved into the SDK's `allowedTools` per turn (the
 `allowed` array, from `const allowed`, `sdk-options.ts:234`, and what it
 becomes, `allowedTools: allowed`, `:402`). The voice posture is one
 named entry in that mechanism.

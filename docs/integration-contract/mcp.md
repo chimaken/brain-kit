@@ -95,7 +95,7 @@ characters collapse to single spaces and it is capped at 80 characters, so a
 config value cannot add lines of its own. They point to `brain_search`,
 `brain_context`, `brain_read` and `brain_graph` for reading, and `brain_add`
 and `brain_update` for writing, and say that `brain.db` is never edited
-(`serverInstructions`, `packages/core/src/mcp-server.ts:85-99`). Since 0.45.0
+(`serverInstructions`, `packages/core/src/mcp-server.ts:101-115`). Since 0.45.0
 they add one sentence: the `brain_apify_*` tools reach Apify's paid remote
 extractors under the governance policy, are not web search, and discovering or
 inspecting an Actor never runs it. Tool descriptions are descriptive in the
@@ -165,7 +165,7 @@ context` takes them as repeatable `--include` and `--exclude` flags and pi's
 `brain_context` as `include` and `exclude` parameters. All three call one
 assembler (`assembleContext`, `packages/core/src/lib/context-assembler.ts:346-567`),
 which validates the scope (`parseContextScope`,
-`packages/core/src/lib/context-scope.ts:105-133`) before anything is read.
+`packages/core/src/lib/context-scope.ts:113-142`) before anything is read.
 
 - **Entries.** A repository-relative path. One ending in `/` is a folder
   prefix and covers everything under it at any depth; any other entry names
@@ -234,7 +234,7 @@ which validates the scope (`parseContextScope`,
 MCP serves it as `brain_read_many`, pi registers a tool of the same name with
 the same input, and `brain read-many --json` prints the same envelope. All
 three run one core operation (`readMany`,
-`packages/core/src/lib/ops/read-many.ts:426-480`); the decision behind it is
+`packages/core/src/lib/ops/read-many.ts:517-598`); the decision behind it is
 [bounded-multi-read.md](../decisions/bounded-multi-read.md). `brain_read` is
 unchanged: its output, its whole-file default and its uncapped `max_tokens`
 threshold are what they were, and so is the hosted `brain_read_base`.

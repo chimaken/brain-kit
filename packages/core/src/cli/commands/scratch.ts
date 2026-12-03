@@ -1,4 +1,9 @@
-import { cleanScratch, pruneScratch, SCRATCH_DIR, type ScratchPruneReport } from "../../lib/scratch.js";
+import {
+  cleanScratch,
+  pruneScratch,
+  SCRATCH_DIR,
+  type ScratchPruneReport,
+} from "../../lib/scratch.js";
 import type { CoreCommand } from "../types.js";
 import { emit, parseArgs, UsageError } from "../io.js";
 
@@ -37,14 +42,19 @@ export const scratchCommand: CoreCommand = {
     if (action !== "clean" && action !== "prune") {
       throw new UsageError("Usage: brain scratch <clean|prune>");
     }
-    if (flags["pins-file"] !== undefined &&
-        (action !== "prune" || typeof flags["pins-file"] !== "string" || !flags["pins-file"].trim())) {
+    if (
+      flags["pins-file"] !== undefined &&
+      (action !== "prune" || typeof flags["pins-file"] !== "string" || !flags["pins-file"].trim())
+    ) {
       throw new UsageError("--pins-file requires a path and is only supported by scratch prune");
     }
-    const report = action === "clean" ? cleanScratch(cli.brain.root) : pruneScratch(cli.brain.root, Date.now(), {
-      ...(typeof flags["pins-file"] === "string" ? { pinsFile: flags["pins-file"] } : {}),
-    });
-    const prune = action === "prune" ? report as ScratchPruneReport : undefined;
+    const report =
+      action === "clean"
+        ? cleanScratch(cli.brain.root)
+        : pruneScratch(cli.brain.root, Date.now(), {
+            ...(typeof flags["pins-file"] === "string" ? { pinsFile: flags["pins-file"] } : {}),
+          });
+    const prune = action === "prune" ? (report as ScratchPruneReport) : undefined;
     const freed = report.removed.reduce((sum, r) => sum + r.bytes, 0);
     emit(cli.json, { action, ...report }, () => {
       console.log(
@@ -52,7 +62,9 @@ export const scratchCommand: CoreCommand = {
           `${freed} bytes; ${report.files} file(s), ${report.bytes} bytes left.`,
       );
       if (prune) {
-        console.log(`  pinned: ${prune.pinned.files} file(s), ${prune.pinned.bytes} bytes; overage: ${prune.overageBytes} bytes.`);
+        console.log(
+          `  pinned: ${prune.pinned.files} file(s), ${prune.pinned.bytes} bytes; overage: ${prune.overageBytes} bytes.`,
+        );
         if (prune.pinError) console.log(`  pruning suspended: ${prune.pinError}`);
       }
       for (const f of report.failed) console.log(`  could not remove ${f.path}: ${f.reason}`);

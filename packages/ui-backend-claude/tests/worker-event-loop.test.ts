@@ -268,7 +268,7 @@ test("stopping a Claude turn worker uses killAsync instead of blocking kill() on
     } as never;
   });
   try {
-    // 1. Deferred abort / SDK kill path (worker-spawn.ts:230 + deferred-worker-spawn.ts:30,33).
+    // 1. Deferred abort / SDK kill path (worker-spawn.ts:398-416 + deferred-worker-spawn.ts:33-48).
     const turnAbort = new AbortController();
     const spawner = createWorkerSpawn(f.brain, {}, turnAbort.signal, undefined, sandbox, undefined, undefined, {});
     const child = spawner.spawn({ command: "/bin/sh", args: ["-c", "sleep 10"], env: { CLAUDE_CONFIG_DIR: f.config, HOME: f.home },
@@ -281,7 +281,7 @@ test("stopping a Claude turn worker uses killAsync instead of blocking kill() on
     expect(asyncKills, "CLAUDE_WORKER_SPAWN_USES_KILL_ASYNC").toEqual(["SIGKILL"]);
     expect(pendingKillTicks, "CLAUDE_KILL_ASYNC_LEAVES_EVENT_LOOP_FREE").toBeGreaterThan(0);
 
-    // 2. Throwing workerStarted callback (worker-spawn.ts:306).
+    // 2. Throwing workerStarted callback (worker-spawn.ts:543-548).
     asyncKills.length = 0;
     const spawner2 = createWorkerSpawn(f.brain, {}, new AbortController().signal, undefined, sandbox, undefined, undefined, {}, undefined,
       () => { throw new Error("Odysseus workerStarted refused"); });

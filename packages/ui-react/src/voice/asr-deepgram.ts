@@ -82,9 +82,7 @@ export class DeepgramClient implements AsrClient {
         const data = JSON.parse(evt.data);
         this.handleDeepgramMessage(data);
       } catch (err) {
-        this.opts.onError?.(
-          err instanceof Error ? err : new Error("Bad Deepgram message")
-        );
+        this.opts.onError?.(err instanceof Error ? err : new Error("Bad Deepgram message"));
       }
     };
 
@@ -338,11 +336,7 @@ export class DeepgramClient implements AsrClient {
 }
 
 function pickOpusMime(): string {
-  const candidates = [
-    "audio/webm;codecs=opus",
-    "audio/ogg;codecs=opus",
-    "audio/webm",
-  ];
+  const candidates = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/webm"];
   for (const c of candidates) {
     if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(c)) {
       return c;

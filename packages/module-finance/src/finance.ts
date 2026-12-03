@@ -17,7 +17,12 @@ import { resolve, join, relative } from "path";
 import { readFileSync, writeFileSync, existsSync, readdirSync, statSync } from "fs";
 import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter";
 
-import { inertGeneratedText, rewriteGeneratedRegion, safeResolve, splitFrontmatterBlock } from "@schlessera/brain/module";
+import {
+  inertGeneratedText,
+  rewriteGeneratedRegion,
+  safeResolve,
+  splitFrontmatterBlock,
+} from "@schlessera/brain/module";
 
 /** Runtime configuration for the AR engine, threaded through every entry point. */
 export interface FinanceOptions {
@@ -235,7 +240,7 @@ export function loadLedgers(opts: FinanceOptions, filterSlug?: string): ClientLe
 export function computeClient(
   ledger: ClientLedger,
   feeTolerance: number,
-  asOf = today()
+  asOf = today(),
 ): ClientReport {
   const warnings: string[] = [];
 
@@ -249,16 +254,14 @@ export function computeClient(
   for (const p of ledger.payments) {
     received = round2(received + (p.received || 0));
     fees = round2(fees + (p.fee || 0));
-    const allocSum = round2(
-      (p.allocations || []).reduce((s, a) => s + (a.amount || 0), 0)
-    );
+    const allocSum = round2((p.allocations || []).reduce((s, a) => s + (a.amount || 0), 0));
     allocated = round2(allocated + allocSum);
 
     // Reconciliation: received should equal allocated minus stated fees.
     const expected = round2(allocSum - (p.fee || 0));
     if (Math.abs(expected - (p.received || 0)) > 0.01) {
       warnings.push(
-        `payment ${p.date}: received ${p.received} ≠ allocated ${allocSum} − fee ${p.fee || 0} (= ${expected})`
+        `payment ${p.date}: received ${p.received} ≠ allocated ${allocSum} − fee ${p.fee || 0} (= ${expected})`,
       );
     }
 
@@ -281,7 +284,9 @@ export function computeClient(
       settledExternal = round2(settledExternal + amt);
       settledByChannel[inv.paidVia] = round2((settledByChannel[inv.paidVia] || 0) + amt);
       if (paidByInvoice.has(inv.number)) {
-        warnings.push(`invoice ${inv.number}: marked paid_via ${inv.paidVia} but also has payment allocations`);
+        warnings.push(
+          `invoice ${inv.number}: marked paid_via ${inv.paidVia} but also has payment allocations`,
+        );
       }
       return { ...inv, paid: amt, open: 0, status: "paid" as InvoiceStatus, daysOverdue: 0 };
     }
@@ -290,7 +295,9 @@ export function computeClient(
     let open = round2(inv.amount - paid);
     if (open > 0 && open <= feeTolerance && paid > 0) open = 0; // fee shortfall
     if (paid - inv.amount > 0.01) {
-      warnings.push(`invoice ${inv.number}: overpaid — ${paid} allocated vs ${inv.amount} invoiced`);
+      warnings.push(
+        `invoice ${inv.number}: overpaid — ${paid} allocated vs ${inv.amount} invoiced`,
+      );
     }
 
     let status: InvoiceStatus;
@@ -366,7 +373,8 @@ function checkNumberingGaps(invoices: Invoice[], warnings: string[]): void {
   for (const [key, seqs] of seriesSeqs) {
     seqs.sort((a, b) => a - b);
     for (let n = 1; n <= seqs[seqs.length - 1]; n++) {
-      if (!seqs.includes(n)) warnings.push(`numbering gap: ${key} missing #${String(n).padStart(2, "0")}`);
+      if (!seqs.includes(n))
+        warnings.push(`numbering gap: ${key} missing #${String(n).padStart(2, "0")}`);
     }
   }
 }
@@ -375,7 +383,7 @@ function checkNumberingGaps(invoices: Invoice[], warnings: string[]): void {
 export function buildPortfolio(
   opts: FinanceOptions,
   filterSlug?: string,
-  asOf = today()
+  asOf = today(),
 ): Portfolio {
   return portfolioFromLedgers(loadLedgers(opts, filterSlug), opts.feeTolerance, asOf);
 }
@@ -383,7 +391,7 @@ export function buildPortfolio(
 function portfolioFromLedgers(
   ledgers: ClientLedger[],
   feeTolerance: number,
-  asOf: string
+  asOf: string,
 ): Portfolio {
   const clients = ledgers.map((l) => computeClient(l, feeTolerance, asOf));
   const openByCurrency: Record<string, number> = {};
@@ -405,8 +413,13 @@ export function money(n: number, currency: string): string {
 }
 
 const STATUS_ICON: Record<InvoiceStatus, string> = {
-  draft: "·", open: "○", partial: "◐", paid: "✓", overdue: "⚠",
-  written_off: "✗", credited: "↩",
+  draft: "·",
+  open: "○",
+  partial: "◐",
+  paid: "✓",
+  overdue: "⚠",
+  written_off: "✗",
+  credited: "↩",
 };
 
 /** Human-readable AR report for the terminal. */
@@ -416,24 +429,32 @@ export function renderReport(pf: Portfolio): string {
 
   for (const c of pf.clients) {
     out.push(`${c.displayName}  (${c.currency}${c.status !== "active" ? `, ${c.status}` : ""})`);
-    out.push(`  Invoiced:  ${money(c.invoiced, c.currency).padStart(14)}  (${c.invoiceCount} invoices)`);
-    out.push(`  Received:  ${money(c.received, c.currency).padStart(14)}  (cash, ${c.paymentCount} payments)`);
+    out.push(
+      `  Invoiced:  ${money(c.invoiced, c.currency).padStart(14)}  (${c.invoiceCount} invoices)`,
+    );
+    out.push(
+      `  Received:  ${money(c.received, c.currency).padStart(14)}  (cash, ${c.paymentCount} payments)`,
+    );
     for (const [ch, amt] of Object.entries(c.settledByChannel)) {
-      out.push(`  Settled:   ${money(amt, c.currency).padStart(14)}  (via ${ch}, external channel)`);
+      out.push(
+        `  Settled:   ${money(amt, c.currency).padStart(14)}  (via ${ch}, external channel)`,
+      );
     }
-    out.push(`  Open:      ${money(c.open, c.currency).padStart(14)}  (${c.openInvoices.length} invoices)`);
+    out.push(
+      `  Open:      ${money(c.open, c.currency).padStart(14)}  (${c.openInvoices.length} invoices)`,
+    );
 
     if (c.openInvoices.length) {
       out.push(`  Open invoices:`);
       for (const i of c.openInvoices) {
         const age = i.daysOverdue > 0 ? `${i.daysOverdue}d overdue` : "not yet due";
         out.push(
-          `    ${STATUS_ICON[i.status]} ${i.number.padEnd(18)} ${(i.period || "").padEnd(8)} ${money(i.open, c.currency).padStart(12)}  ${age}`
+          `    ${STATUS_ICON[i.status]} ${i.number.padEnd(18)} ${(i.period || "").padEnd(8)} ${money(i.open, c.currency).padStart(12)}  ${age}`,
         );
       }
       const a = c.aging;
       out.push(
-        `  Aging:  current ${money(a.current, c.currency)} · 1-30 ${money(a.d1_30, c.currency)} · 31-60 ${money(a.d31_60, c.currency)} · 61-90 ${money(a.d61_90, c.currency)} · 90+ ${money(a.d90_plus, c.currency)}`
+        `  Aging:  current ${money(a.current, c.currency)} · 1-30 ${money(a.d1_30, c.currency)} · 31-60 ${money(a.d31_60, c.currency)} · 61-90 ${money(a.d61_90, c.currency)} · 90+ ${money(a.d90_plus, c.currency)}`,
       );
     }
     if (c.warnings.length) {
@@ -456,8 +477,13 @@ export function renderReport(pf: Portfolio): string {
 // ---------------------------------------------------------------------------
 
 const STATUS_LABEL: Record<InvoiceStatus, string> = {
-  draft: "draft", open: "open", partial: "partial", paid: "paid ✓",
-  overdue: "overdue ⚠", written_off: "written off", credited: "credited",
+  draft: "draft",
+  open: "open",
+  partial: "partial",
+  paid: "paid ✓",
+  overdue: "overdue ⚠",
+  written_off: "written off",
+  credited: "credited",
 };
 
 /**
@@ -465,7 +491,8 @@ const STATUS_LABEL: Record<InvoiceStatus, string> = {
  * break, a pipe or an HTML comment in a value cannot break the table or put
  * a region marker on a line of its own.
  */
-const t = (value: unknown): string => inertGeneratedText(value === undefined || value === null ? "" : String(value));
+const t = (value: unknown): string =>
+  inertGeneratedText(value === undefined || value === null ? "" : String(value));
 /** An amount in a generated table; a custom currency code is frontmatter text too. A link
  * destination (the dashboard's client directory) is percent-encoded instead. */
 const m = (n: number, currency: string): string => t(money(n, currency));
@@ -488,7 +515,9 @@ export function renderLedgerTables(c: ClientReport, payments: Payment[]): string
   lines.push(`| **Open balance (${c.openInvoices.length})** | **${m(c.open, cur)}** |`);
   const a = c.aging;
   lines.push("");
-  lines.push(`Aging of open balance — current ${m(a.current, cur)} · 1–30 ${m(a.d1_30, cur)} · 31–60 ${m(a.d31_60, cur)} · 61–90 ${m(a.d61_90, cur)} · 90+ **${m(a.d90_plus, cur)}**`);
+  lines.push(
+    `Aging of open balance — current ${m(a.current, cur)} · 1–30 ${m(a.d1_30, cur)} · 31–60 ${m(a.d31_60, cur)} · 61–90 ${m(a.d61_90, cur)} · 90+ **${m(a.d90_plus, cur)}**`,
+  );
 
   lines.push(`\n## Invoices\n`);
   lines.push(`| Invoice | Period | Issued | Hours | Amount | Paid | Open | Status |`);
@@ -498,7 +527,7 @@ export function renderLedgerTables(c: ClientReport, payments: Payment[]): string
       ? `paid ✓ (${t(i.paidVia)})`
       : `${STATUS_LABEL[i.status]}${i.daysOverdue ? ` (${i.daysOverdue}d)` : ""}`;
     lines.push(
-      `| ${t(i.number)} | ${t(i.period)} | ${t(i.issued)} | ${t(i.hours)} | ${m(i.amount, cur)} | ${m(i.paid, cur)} | ${i.open > 0.01 ? m(i.open, cur) : "—"} | ${statusText} |`
+      `| ${t(i.number)} | ${t(i.period)} | ${t(i.issued)} | ${t(i.hours)} | ${m(i.amount, cur)} | ${m(i.paid, cur)} | ${i.open > 0.01 ? m(i.open, cur) : "—"} | ${statusText} |`,
     );
   }
 
@@ -506,14 +535,18 @@ export function renderLedgerTables(c: ClientReport, payments: Payment[]): string
   lines.push(`| Date | Received | Fee | Method | Settles |`);
   lines.push(`|------|---------:|----:|--------|---------|`);
   for (const p of payments) {
-    const settles = (p.allocations || []).map((al) => `${t(al.invoice)} (${m(al.amount, cur)})`).join(", ");
-    lines.push(`| ${t(p.date)} | ${m(p.received, cur)} | ${m(p.fee || 0, cur)} | ${t(p.method || "wire")} | ${settles} |`);
+    const settles = (p.allocations || [])
+      .map((al) => `${t(al.invoice)} (${m(al.amount, cur)})`)
+      .join(", ");
+    lines.push(
+      `| ${t(p.date)} | ${m(p.received, cur)} | ${m(p.fee || 0, cur)} | ${t(p.method || "wire")} | ${settles} |`,
+    );
   }
 
   if (c.settledExternal > 0) {
     const chans = t(Object.keys(c.settledByChannel).join(", "));
     lines.push(
-      `\n_Invoices marked "paid (${chans})" were settled outside the tracked payment stream (external ${chans} channel). Exact receipt dates/amounts live in that channel; counted above under "Settled via ${chans}"._`
+      `\n_Invoices marked "paid (${chans})" were settled outside the tracked payment stream (external ${chans} channel). Exact receipt dates/amounts live in that channel; counted above under "Settled via ${chans}"._`,
     );
   }
 
@@ -523,7 +556,9 @@ export function renderLedgerTables(c: ClientReport, payments: Payment[]): string
 /** Portfolio dashboard table for <clientsDir>/_index.md. */
 function renderIndexTable(pf: Portfolio): string {
   const lines: string[] = [];
-  lines.push(`_As of ${t(pf.asOf)}. Generated from each client's \`ledger.md\` — run \`brain finance sync\` to refresh._\n`);
+  lines.push(
+    `_As of ${t(pf.asOf)}. Generated from each client's \`ledger.md\` — run \`brain finance sync\` to refresh._\n`,
+  );
   lines.push(`| Client | Status | Invoiced | Settled | Open | Oldest open | Dir |`);
   lines.push(`|--------|--------|---------:|--------:|-----:|-------------|-----|`);
   for (const c of pf.clients) {
@@ -532,19 +567,27 @@ function renderIndexTable(pf: Portfolio): string {
       : "—";
     const settled = Math.max(0, Math.round((c.invoiced - c.open) * 100) / 100);
     lines.push(
-      `| ${t(c.displayName)} | ${t(c.status)} | ${m(c.invoiced, c.currency)} | ${m(settled, c.currency)} | **${m(c.open, c.currency)}** | ${oldest} | [${t(c.slug)}](${encodeURIComponent(c.slug)}/) |`
+      `| ${t(c.displayName)} | ${t(c.status)} | ${m(c.invoiced, c.currency)} | ${m(settled, c.currency)} | **${m(c.open, c.currency)}** | ${oldest} | [${t(c.slug)}](${encodeURIComponent(c.slug)}/) |`,
     );
   }
   lines.push("");
-  const totals = Object.entries(pf.openByCurrency).map(([cur, amt]) => m(amt, cur)).join(" · ");
+  const totals = Object.entries(pf.openByCurrency)
+    .map(([cur, amt]) => m(amt, cur))
+    .join(" · ");
   lines.push(`**Total open: ${totals || "—"}**`);
-  if (pf.warningCount) lines.push(`\n⚠ ${pf.warningCount} reconciliation warning(s) — run \`brain finance\` to see them.`);
+  if (pf.warningCount)
+    lines.push(
+      `\n⚠ ${pf.warningCount} reconciliation warning(s) — run \`brain finance\` to see them.`,
+    );
   return lines.join("\n");
 }
 
 /** A body whose legacy block, if any, is replaced by an empty `finance` region in the same place. */
 function migrateLegacyBlock(body: string): string {
-  return body.replace(LEGACY_BLOCK, `<!-- brain:generated:${REGION} -->\n\n<!-- /brain:generated:${REGION} -->`);
+  return body.replace(
+    LEGACY_BLOCK,
+    `<!-- brain:generated:${REGION} -->\n\n<!-- /brain:generated:${REGION} -->`,
+  );
 }
 
 export interface SyncResult {
@@ -564,7 +607,11 @@ function computeRewrite(abs: string, generated: string, asOf: string): string | 
   return rewriteGeneratedRegion(migrated, REGION, generated, asOf);
 }
 
-interface PlannedFile { path: string; abs: string; next: string | null }
+interface PlannedFile {
+  path: string;
+  abs: string;
+  next: string | null;
+}
 
 /**
  * Every generated file `syncFiles` owns, with its next content (`null` when
@@ -582,12 +629,20 @@ function planFinanceSync(opts: FinanceOptions, asOf: string): PlannedFile[] {
     if (!ledger) continue;
     const abs = safeResolve(opts.root, ledger.ledgerPath);
     if (!abs) continue;
-    plan.push({ path: ledger.ledgerPath, abs, next: computeRewrite(abs, renderLedgerTables(c, ledger.payments), asOf) });
+    plan.push({
+      path: ledger.ledgerPath,
+      abs,
+      next: computeRewrite(abs, renderLedgerTables(c, ledger.payments), asOf),
+    });
   }
 
   const indexPath = safeResolve(opts.root, join(opts.clientsDir, "_index.md"));
   if (indexPath && existsSync(indexPath)) {
-    plan.push({ path: relative(opts.root, indexPath), abs: indexPath, next: computeRewrite(indexPath, renderIndexTable(pf), asOf) });
+    plan.push({
+      path: relative(opts.root, indexPath),
+      abs: indexPath,
+      next: computeRewrite(indexPath, renderIndexTable(pf), asOf),
+    });
   }
   return plan;
 }
@@ -608,5 +663,7 @@ export function syncFiles(opts: FinanceOptions, asOf = today()): SyncResult {
  * generated block is out of date. Writes nothing. Used by the hygiene check.
  */
 export function checkSync(opts: FinanceOptions, asOf = today()): string[] {
-  return planFinanceSync(opts, asOf).filter((file) => file.next !== null).map((file) => file.path);
+  return planFinanceSync(opts, asOf)
+    .filter((file) => file.next !== null)
+    .map((file) => file.path);
 }

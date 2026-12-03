@@ -165,7 +165,7 @@ export class Taxonomy {
     const inboxTypes = Object.entries(this.types).filter(([, s]) => s.inbox);
     if (inboxTypes.length === 0) {
       throw new Error(
-        'Taxonomy has no inbox type — exactly one type needs `inbox: true` (core default: "note")'
+        'Taxonomy has no inbox type — exactly one type needs `inbox: true` (core default: "note")',
       );
     }
     this.inbox = inboxTypes[0][0];
@@ -250,7 +250,7 @@ export class Taxonomy {
   private matchesDirectoryRules(path: string): boolean {
     if (this.exclude.dirs.some((dir) => isWithin(dir, path))) return true;
     return this.exclude.segments.some(
-      (seg) => path.includes(`/${seg}/`) || isWithin(seg, path, { includeRoot: false })
+      (seg) => path.includes(`/${seg}/`) || isWithin(seg, path, { includeRoot: false }),
     );
   }
 
@@ -327,7 +327,7 @@ export function buildTaxonomy(opts: {
       const existing = Object.hasOwn(types, name) ? types[name] : undefined;
       if (existing) {
         throw new Error(
-          `Taxonomy collision: module "${mod.manifest.name}" defines type "${name}" already owned by ${existing.owner}`
+          `Taxonomy collision: module "${mod.manifest.name}" defines type "${name}" already owned by ${existing.owner}`,
         );
       }
       types[name] = { ...spec, owner: `module:${mod.manifest.name}`, prefixes: [] };
@@ -350,7 +350,7 @@ export function buildTaxonomy(opts: {
       const owner = prefixOwner.get(prefix);
       if (owner && owner !== name) {
         throw new Error(
-          `Taxonomy collision: types "${owner}" and "${name}" both claim dir prefix "${prefix}"`
+          `Taxonomy collision: types "${owner}" and "${name}" both claim dir prefix "${prefix}"`,
         );
       }
       prefixOwner.set(prefix, name);
@@ -386,15 +386,18 @@ export function buildTaxonomy(opts: {
     }
   };
   for (const mod of modules) {
-    if (mod.state !== "dormant") pushHints(mod.manifest.taxonomy?.classifierHints ?? {}, `module "${mod.manifest.name}"`);
+    if (mod.state !== "dormant")
+      pushHints(mod.manifest.taxonomy?.classifierHints ?? {}, `module "${mod.manifest.name}"`);
   }
   pushHints(user?.taxonomy?.classifierHints ?? {}, "brain.config");
   pushHints(
-    Object.fromEntries(Object.entries(CORE_CLASSIFIER_HINTS).filter(([t]) => Object.hasOwn(types, t))),
-    "core"
+    Object.fromEntries(
+      Object.entries(CORE_CLASSIFIER_HINTS).filter(([t]) => Object.hasOwn(types, t)),
+    ),
+    "core",
   );
   const classifierRules: ClassifierRule[] = hintOrder.map((type) =>
-    compileHints(type, hintPhrases.get(type)!)
+    compileHints(type, hintPhrases.get(type)!),
   );
 
   // --- dir anchors: core → modules → user, deduped keeping first occurrence
@@ -413,10 +416,16 @@ export function buildTaxonomy(opts: {
   // --- canonical policy: defaults ⊕ user, field by field (null unsets a default)
   const canonicalPolicy: Record<string, CanonicalPolicy> = {};
   const userPolicy = user?.taxonomy?.canonicalPolicy ?? {};
-  for (const key of new Set([...Object.keys(DEFAULT_CANONICAL_POLICY), ...Object.keys(userPolicy)])) {
+  for (const key of new Set([
+    ...Object.keys(DEFAULT_CANONICAL_POLICY),
+    ...Object.keys(userPolicy),
+  ])) {
     const merged: CanonicalPolicy = {};
     for (const field of ["maxTokens", "reviewDays"] as const) {
-      const set = userPolicy[key] && field in userPolicy[key] ? userPolicy[key][field] : DEFAULT_CANONICAL_POLICY[key]?.[field];
+      const set =
+        userPolicy[key] && field in userPolicy[key]
+          ? userPolicy[key][field]
+          : DEFAULT_CANONICAL_POLICY[key]?.[field];
       if (typeof set === "number") merged[field] = set;
     }
     canonicalPolicy[key] = merged;
@@ -436,7 +445,9 @@ export function buildTaxonomy(opts: {
   const exclude = {
     dirs: [
       ...new Set(
-        [...DEFAULT_EXCLUDE.dirs, ...(user?.exclude?.dirs ?? [])].map(normaliseExcludeDir).filter((d) => d !== "")
+        [...DEFAULT_EXCLUDE.dirs, ...(user?.exclude?.dirs ?? [])]
+          .map(normaliseExcludeDir)
+          .filter((d) => d !== ""),
       ),
     ],
     files: [...new Set([...DEFAULT_EXCLUDE.files, ...(user?.exclude?.files ?? [])])],

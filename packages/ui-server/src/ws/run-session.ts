@@ -63,9 +63,21 @@ function leaseFor(authorization: AuthorizationContext, work: HostWork | undefine
 export async function runSession(host: WsHost, initial: RunSessionInput): Promise<void> {
   if (host.closing) throw new Error("The host is shutting down; no new turn was started.");
   const turnId = crypto.randomUUID();
-  if(initial.historyOwnerId && initial.authorization.valid) host.dialogue.adoptTurn(turnId,initial.historyOwnerId,initial.authorization.principalId);
+  if (initial.historyOwnerId && initial.authorization.valid)
+    host.dialogue.adoptTurn(turnId, initial.historyOwnerId, initial.authorization.principalId);
   const releaseAuthorization = initial.authorization.retain();
-  const lifecycle = host.activity ? createTurnLifecycle(host.activity.store, turnId, initial.sessionId ?? null, Date.now(), () => host.activity!.stream.pump(), undefined, initial.authorization.principalId, { buildRevision: host.activity.buildRevision }) : undefined;
+  const lifecycle = host.activity
+    ? createTurnLifecycle(
+        host.activity.store,
+        turnId,
+        initial.sessionId ?? null,
+        Date.now(),
+        () => host.activity!.stream.pump(),
+        undefined,
+        initial.authorization.principalId,
+        { buildRevision: host.activity.buildRevision },
+      )
+    : undefined;
   const task = runRetainedSession(host, initial, turnId, lifecycle);
   host.turnTasks.add(task);
   try {
@@ -78,10 +90,18 @@ export async function runSession(host: WsHost, initial: RunSessionInput): Promis
     lifecycle?.finish("cancelled", "The session ended before backend entry");
     // Every early exit (cancelled while routing, revoked) lands here; a work
     // item that ran has settled already and ignores this.
-    try { initial.work?.settle("cancelled", { reason: "The session ended before this request ran" }); }
-    finally {
-      try { releaseAuthorization(); }
-      finally { try { initial.handoffHooks?.onSettled(); } finally { host.turnTasks.delete(task); } }
+    try {
+      initial.work?.settle("cancelled", { reason: "The session ended before this request ran" });
+    } finally {
+      try {
+        releaseAuthorization();
+      } finally {
+        try {
+          initial.handoffHooks?.onSettled();
+        } finally {
+          host.turnTasks.delete(task);
+        }
+      }
     }
   }
 }
@@ -98,23 +118,36 @@ async function runRetainedSession(
   host: WsHost,
   initial: RunSessionInput,
   initialTurnId: string,
-  initialLifecycle: TurnLifecycle | undefined
+  initialLifecycle: TurnLifecycle | undefined,
 ): Promise<void> {
   const starting = beginSlotStart(host, initial);
   let target: Awaited<ReturnType<typeof resolveTurnTarget>>;
   let storedOutputSpeed: import("@schlessera/brain-ui-sdk/protocol").OutputSpeed | null = null;
   try {
-    target = await resolveTurnTarget(host.registry, host.catalog, initial.sessionId, initial.providerId);
+    target = await resolveTurnTarget(
+      host.registry,
+      host.catalog,
+      initial.sessionId,
+      initial.providerId,
+    );
     // A resume's stored speed is read here, where a failed read is a routing
     // failure that settles every queued follow-up (#4310, round 3 F9).
-    if (initial.sessionId) storedOutputSpeed = host.catalog.getStoredOutputSpeed?.(initial.sessionId) ?? null;
+    if (initial.sessionId)
+      storedOutputSpeed = host.catalog.getStoredOutputSpeed?.(initial.sessionId) ?? null;
   } catch (err) {
     reportRoutingFailure(host, initial, starting, err, initialLifecycle);
     return;
   } finally {
     host.coordinator.endStarting(initial.sessionId, starting);
   }
-  const slot = registerSessionSlot(host, initial, starting, target, initialTurnId, storedOutputSpeed);
+  const slot = registerSessionSlot(
+    host,
+    initial,
+    starting,
+    target,
+    initialTurnId,
+    storedOutputSpeed,
+  );
   if (!slot) return;
   const { turn } = slot;
   let next: QueuedFollowUp | null = firstRequest(initial);
@@ -138,7 +171,9 @@ async function runRetainedSession(
         const { error } = result;
         lifecycle?.finish("denied", error instanceof Error ? error.message : String(error));
         emitTurnError(host, turn, error);
-        current.work?.settle("error", { reason: error instanceof Error ? error.message : String(error) });
+        current.work?.settle("error", {
+          reason: error instanceof Error ? error.message : String(error),
+        });
         break;
       }
       if (result.kind === "revoked") {
@@ -148,7 +183,10 @@ async function runRetainedSession(
         next = dequeueRequest(turn);
         continue;
       }
-      publishTurnStatus({ ...slot, clientReceiptEligible: result.clientReceiptEligible }, result.outcome);
+      publishTurnStatus(
+        { ...slot, clientReceiptEligible: result.clientReceiptEligible },
+        result.outcome,
+      );
       if (!result.outcome.cancelledBeforeStart && turn.sessionId) lifecycle?.mark("idleEmittedAt");
 
       // Subsequent (queued) turns resume the now-known session and keep its
@@ -168,8 +206,16 @@ async function runRetainedSession(
   } catch (error) {
     // A host stop is recorded before any cancel and is never a timeout (#4565).
     const stopped = hostStopOf(turn);
-    activeLifecycle?.finish(stopped ? "error" : turn.cancelled ? "cancelled" : turn.abortController?.signal.aborted ? "timeout" : "error",
-      stopped ? HOST_STOP_REASONS[stopped] : error instanceof Error ? error.message : String(error));
+    activeLifecycle?.finish(
+      stopped
+        ? "error"
+        : turn.cancelled
+          ? "cancelled"
+          : turn.abortController?.signal.aborted
+            ? "timeout"
+            : "error",
+      stopped ? HOST_STOP_REASONS[stopped] : error instanceof Error ? error.message : String(error),
+    );
     throw error;
   } finally {
     closeSessionSlot(slot, next);
@@ -209,7 +255,13 @@ async function settleDeliveries(turn: RunningTurn): Promise<void> {
 }
 
 /** Apply the same queue budgets during routing and during a running turn. */
-function queueFollowUp(host: WsHost, ws: WSContext, sessionId: string, slot: { queue: QueuedFollowUp[] }, entry: QueuedFollowUp): void {
+function queueFollowUp(
+  host: WsHost,
+  ws: WSContext,
+  sessionId: string,
+  slot: { queue: QueuedFollowUp[] },
+  entry: QueuedFollowUp,
+): void {
   const parked = queuedBytes(slot);
   const incoming = queuedFollowUpBytes(entry);
   // A single message can never exceed the budget on its own: the frame cap
@@ -232,8 +284,8 @@ function queueFollowUp(host: WsHost, ws: WSContext, sessionId: string, slot: { q
             ? `This session's queue is full (${formatMb(parked)} of ${formatMb(QUEUE_MAX_BYTES)}; this message needs ${formatMb(incoming)}). Wait for it to catch up.`
             : `This session's queue is full (${MAX_SESSION_QUEUE} messages). Wait for it to catch up.`,
         },
-        sessionId
-      )
+        sessionId,
+      ),
     );
     // The entry never joins a queue, so nothing else will ever release its
     // lease: a refused follow-up would otherwise hold its principal
@@ -244,27 +296,51 @@ function queueFollowUp(host: WsHost, ws: WSContext, sessionId: string, slot: { q
   }
 
   // Queue it as the session's next turn; report queued immediately.
-  try { host.catalog.clearRetryRequest?.(sessionId); }
-  catch (err) { entry.releaseAuthorization(); throw err; }
+  try {
+    host.catalog.clearRetryRequest?.(sessionId);
+  } catch (err) {
+    entry.releaseAuthorization();
+    throw err;
+  }
   // In the order the host received them: only a refused live follow-up
   // rejoins behind messages sent after it, and it goes back ahead of them.
-  const later = entry.sendOrder === undefined
-    ? -1
-    : slot.queue.findIndex((queued) => queued.sendOrder !== undefined && queued.sendOrder > entry.sendOrder!);
+  const later =
+    entry.sendOrder === undefined
+      ? -1
+      : slot.queue.findIndex(
+          (queued) => queued.sendOrder !== undefined && queued.sendOrder > entry.sendOrder!,
+        );
   // Accepted: it takes the session's next revision before it joins the
   // queue. One that rejoins ahead of later messages takes none: the latest
   // acceptance is theirs, and recovery must keep answering for it (#964).
   if (later === -1) {
-    const revision = acceptRequest(host, sessionId, entry.requestId, host.catalog.getStoredBackendId(sessionId));
+    const revision = acceptRequest(
+      host,
+      sessionId,
+      entry.requestId,
+      host.catalog.getStoredBackendId(sessionId),
+    );
     if (revision !== undefined) entry.revision = revision;
   }
   entry.followUpId = crypto.randomUUID();
   entry.queuedAt = Date.now();
   if (host.activity && !entry.lifecycle) {
     entry.lifecycleTurnId = crypto.randomUUID();
-    entry.lifecycle = createTurnLifecycle(host.activity.store, entry.lifecycleTurnId, sessionId, entry.queuedAt, () => host.activity!.stream.pump(), undefined, entry.principalId, { buildRevision: host.activity.buildRevision, queuedAt: entry.queuedAt });
+    entry.lifecycle = createTurnLifecycle(
+      host.activity.store,
+      entry.lifecycleTurnId,
+      sessionId,
+      entry.queuedAt,
+      () => host.activity!.stream.pump(),
+      undefined,
+      entry.principalId,
+      { buildRevision: host.activity.buildRevision, queuedAt: entry.queuedAt },
+    );
     const release = entry.releaseAuthorization;
-    entry.releaseAuthorization = () => { entry.lifecycle?.finish("cancelled", "Removed from the queue before completion"); release(); };
+    entry.releaseAuthorization = () => {
+      entry.lifecycle?.finish("cancelled", "Removed from the queue before completion");
+      release();
+    };
   }
   if (later === -1) slot.queue.push(entry);
   else slot.queue.splice(later, 0, entry);
@@ -287,13 +363,29 @@ function queueFollowUp(host: WsHost, ws: WSContext, sessionId: string, slot: { q
     });
   }
   host.sendToClients(
-    withSessionId({ type: "status", status: "queued", ...(entry.requestId ? { requestId: entry.requestId } : {}), ...(detail ? { detail } : {}) }, sessionId)
+    withSessionId(
+      {
+        type: "status",
+        status: "queued",
+        ...(entry.requestId ? { requestId: entry.requestId } : {}),
+        ...(detail ? { detail } : {}),
+      },
+      sessionId,
+    ),
   );
   host.coordinator.queueChanged(sessionId);
   host.labels?.followUpQueued(sessionId, entry);
   // Queued is accepted: the sent revision of its draft is consumed now.
-  acceptDraft(host, { draftRef: entry.draftRef, sessionId, resumed: true, requestId: entry.requestId, principalId: entry.principalId,
-    ...(entry.attachmentFiles?.length ? { fileIds: entry.attachmentFiles.map((f) => f.fileId) } : {}) });
+  acceptDraft(host, {
+    draftRef: entry.draftRef,
+    sessionId,
+    resumed: true,
+    requestId: entry.requestId,
+    principalId: entry.principalId,
+    ...(entry.attachmentFiles?.length
+      ? { fileIds: entry.attachmentFiles.map((f) => f.fileId) }
+      : {}),
+  });
 }
 
 /** Dispatch a chat_message: follow-up to a running session, or a new session. */
@@ -307,7 +399,7 @@ export async function handleChatMessage(
     sessionId?: string;
     historyOwnerId?: string;
     attachments: ChatImageAttachment[];
-  files?: import("@schlessera/brain-ui-sdk/protocol").SharedFileMeta[];
+    files?: import("@schlessera/brain-ui-sdk/protocol").SharedFileMeta[];
     attachmentFiles?: import("../attachments/context.js").MessageAttachment[];
     providerId?: string;
     /** Only a new conversation chooses its speed (#4310). */
@@ -326,7 +418,7 @@ export async function handleChatMessage(
     handoffHooks?: HandoffHooks;
     /** Host-orchestrated work (#957); always queues as its own turn. */
     work?: HostWork;
-  }
+  },
 ): Promise<void> {
   const {
     authorization,
@@ -353,26 +445,41 @@ export async function handleChatMessage(
   if (sessionId && localExchanges?.length) {
     for (const exchange of localExchanges) {
       // Recorded now, so the prompt handed over next takes it; answered once stored (#2850).
-      void (host.catalog.recordLocalExchange?.(sessionId, exchange, false) ?? Promise.resolve(false)).then(saved => host.sendMessage(ws, {
-        type: "local_exchange_result",
-        sessionId,
-        exchangeId: exchange.id,
-        saved,
-        ...(saved ? {} : { reason: "The server could not store it." }),
-      }));
+      void (
+        host.catalog.recordLocalExchange?.(sessionId, exchange, false) ?? Promise.resolve(false)
+      ).then((saved) =>
+        host.sendMessage(ws, {
+          type: "local_exchange_result",
+          sessionId,
+          exchangeId: exchange.id,
+          saved,
+          ...(saved ? {} : { reason: "The server could not store it." }),
+        }),
+      );
     }
   }
   const runningTurn = sessionId ? coordinator.bySession.get(sessionId) : undefined;
 
   const starting = sessionId ? coordinator.startingBySession.get(sessionId) : undefined;
   if (msg.shareId && (starting || runningTurn)) {
-    host.sendMessage(ws, { type: "error", code: "SESSION_BUSY", ...(sessionId ? { sessionId } : {}),
-      ...(requestId ? { requestId } : {}), message: "A share must acquire its own session/item ownership after this turn ends." });
+    host.sendMessage(ws, {
+      type: "error",
+      code: "SESSION_BUSY",
+      ...(sessionId ? { sessionId } : {}),
+      ...(requestId ? { requestId } : {}),
+      message: "A share must acquire its own session/item ownership after this turn ends.",
+    });
     return;
   }
   if (starting && sessionId) {
     if (starting.cancelled) {
-      host.sendMessage(ws, { type: "error", code: "SESSION_BUSY", sessionId, ...(requestId ? { requestId } : {}), message: "This session is cancelling. Wait before sending again." });
+      host.sendMessage(ws, {
+        type: "error",
+        code: "SESSION_BUSY",
+        sessionId,
+        ...(requestId ? { requestId } : {}),
+        message: "This session is cancelling. Wait before sending again.",
+      });
       work?.settle("refused", { reason: "This session is cancelling." });
     } else {
       queueFollowUp(host, ws, sessionId, starting, {
@@ -424,7 +531,18 @@ export async function handleChatMessage(
     // then the slot is still resolving billing, failure history or native storage,
     // a resumed or dequeued turn included, and the backend has no turn to
     // inject into, so the message queues as the next turn instead (#1063).
-    if (backend.capabilities.followUp && backend.followUp && runningTurn.backendStarted === true && runningTurn.lastResult === null && runningTurn.queue.length === 0 && thinkingLevel === undefined && requestId === undefined && draftRef === undefined && work === undefined && runningTurn.work === undefined) {
+    if (
+      backend.capabilities.followUp &&
+      backend.followUp &&
+      runningTurn.backendStarted === true &&
+      runningTurn.lastResult === null &&
+      runningTurn.queue.length === 0 &&
+      thinkingLevel === undefined &&
+      requestId === undefined &&
+      draftRef === undefined &&
+      work === undefined &&
+      runningTurn.work === undefined
+    ) {
       // Inject into the running turn; frames flow through its bridge. The
       // device snapshot is deliberately not forwarded: a follow-up joins a
       // turn whose system prompt was already built and cannot be revised.
@@ -437,7 +555,10 @@ export async function handleChatMessage(
       runningTurn.recorder?.recordFollowUp(authorization.principalId);
       // Recorded before the hand-off: the running turn's own prompt was
       // recorded before its startTurn, so identical texts keep their order.
-      host.catalog.recordMessageSource?.(sessionId, text, source ?? "typed", { turnId: runningTurn.turnId, files });
+      host.catalog.recordMessageSource?.(sessionId, text, source ?? "typed", {
+        turnId: runningTurn.turnId,
+        files,
+      });
       const exchanges = host.catalog.takePendingLocalExchanges?.(sessionId) ?? [];
       // Never carries attachments: they need a draftRef, which never joins natively.
       const prompt = withLocalContext(withChatFiles(text, files, attachmentFiles), exchanges);
@@ -451,16 +572,21 @@ export async function handleChatMessage(
           // example when its input closes while it holds a result. The
           // contract's "no running turn" refusal then means "run it next",
           // like any message sent between turns (#1063).
-          const slot = err instanceof BackendRequestError
-            ? (coordinator.startingBySession.get(sessionId) ?? coordinator.bySession.get(sessionId))
-            : undefined;
+          const slot =
+            err instanceof BackendRequestError
+              ? (coordinator.startingBySession.get(sessionId) ??
+                coordinator.bySession.get(sessionId))
+              : undefined;
           // Not if its turn was cancelled meanwhile: that dropped everything
           // pending in it, and a slot that has replaced it belongs to a later
           // request.
           let failure: unknown = err;
           if (slot && !slot.cancelled && !runningTurn.cancelled) {
             try {
-              queueFollowUp(host, ws, sessionId, slot, { ...followUpEntry(), refusedFollowUp: { exchanges } });
+              queueFollowUp(host, ws, sessionId, slot, {
+                ...followUpEntry(),
+                refusedFollowUp: { exchanges },
+              });
               return;
             } catch (queueErr) {
               // Nothing else would report it: this runs detached.
@@ -470,7 +596,7 @@ export async function handleChatMessage(
           const message = failure instanceof Error ? failure.message : String(failure);
           host.reportTurnFailed("FOLLOWUP_FAILED", runningTurn, message);
           host.sendToClients(
-            withTurnScope({ type: "error", code: "FOLLOWUP_FAILED", message }, runningTurn)
+            withTurnScope({ type: "error", code: "FOLLOWUP_FAILED", message }, runningTurn),
           );
         } finally {
           releaseFollowUp();
@@ -504,8 +630,18 @@ export async function handleChatMessage(
     host.catalog.clearRetryRequest?.(sessionId);
     // Accepted for a known session: it takes the next revision now, before
     // routing, so anything sent after it orders after it (#964).
-    revision = acceptRequest(host, sessionId, requestId, host.catalog.getStoredBackendId(sessionId));
-    host.sendToClients(withSessionId({ type: "status", status: "thinking", ...(requestId ? { requestId } : {}) }, sessionId));
+    revision = acceptRequest(
+      host,
+      sessionId,
+      requestId,
+      host.catalog.getStoredBackendId(sessionId),
+    );
+    host.sendToClients(
+      withSessionId(
+        { type: "status", status: "thinking", ...(requestId ? { requestId } : {}) },
+        sessionId,
+      ),
+    );
   }
   const running = runSession(host, {
     authorization,
@@ -513,7 +649,7 @@ export async function handleChatMessage(
     ...(msg.isRetry ? { isRetry: true } : {}),
     text,
     ...(msg.shareId ? { shareId: msg.shareId } : {}),
-    ...(msg.historyOwnerId && !sessionId ? {historyOwnerId:msg.historyOwnerId} : {}),
+    ...(msg.historyOwnerId && !sessionId ? { historyOwnerId: msg.historyOwnerId } : {}),
     sessionId,
     attachments,
     ...(files?.length ? { files } : {}),
@@ -532,6 +668,15 @@ export async function handleChatMessage(
     ...(!sessionId && msg.handoffHooks ? { handoffHooks: msg.handoffHooks } : {}),
     ...(work ? { work } : {}),
   });
-  if(msg.historyOwnerId) void running.catch(()=>host.sendMessage(ws,{type:"error",code:"DIALOGUE_UNAVAILABLE",...(requestId?{requestId}:{}),message:"Retained conversation could not be adopted. Check task status before trying again."}));
+  if (msg.historyOwnerId)
+    void running.catch(() =>
+      host.sendMessage(ws, {
+        type: "error",
+        code: "DIALOGUE_UNAVAILABLE",
+        ...(requestId ? { requestId } : {}),
+        message:
+          "Retained conversation could not be adopted. Check task status before trying again.",
+      }),
+    );
   else void running;
 }

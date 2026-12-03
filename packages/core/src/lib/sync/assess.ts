@@ -23,10 +23,22 @@ export const ARTIFACT_PATTERNS = [
   ...TOOL_LEFTOVER_PATTERNS,
   // No office formats: a presentation is media, and the MEDIA/LARGE classes
   // (with `media.ignore` for generated ones) decide it.
-  "*.pyc", "__pycache__/*", "*.db-shm", "*.db-wal", "tmp/*", "*.log",
+  "*.pyc",
+  "__pycache__/*",
+  "*.db-shm",
+  "*.db-wal",
+  "tmp/*",
+  "*.log",
 ];
 export const SENSITIVE_PATTERNS = [
-  ".env", ".env.*", "credentials*", "*.key", "*.pem", "*.secret", "*_secret*", "*_token*",
+  ".env",
+  ".env.*",
+  "credentials*",
+  "*.key",
+  "*.pem",
+  "*.secret",
+  "*_secret*",
+  "*_token*",
 ];
 /**
  * The SENSITIVE patterns a name alone settles. Every other one (`*_token*`,
@@ -35,7 +47,18 @@ export const SENSITIVE_PATTERNS = [
  */
 export const UNAMBIGUOUS_SENSITIVE_PATTERNS = [".env", ".env.*", "*.key", "*.pem"];
 const TRACKABLE_EXTS = new Set([
-  "md", "ts", "sh", "js", "json", "yaml", "yml", "toml", "css", "html", "py", "txt",
+  "md",
+  "ts",
+  "sh",
+  "js",
+  "json",
+  "yaml",
+  "yml",
+  "toml",
+  "css",
+  "html",
+  "py",
+  "txt",
 ]);
 /**
  * `.stats-history.jsonl` is here, not among the derived caches: nothing can
@@ -44,7 +67,15 @@ const TRACKABLE_EXTS = new Set([
  * without this line sync would leave it behind as a file it cannot classify.
  */
 const CONFIG_FILES = new Set([
-  ".gitignore", "CLAUDE.md", "README.md", "AGENTS.md", "GEMINI.md", "package.json", "bun.lock", "bun.lockb", "tsconfig.json",
+  ".gitignore",
+  "CLAUDE.md",
+  "README.md",
+  "AGENTS.md",
+  "GEMINI.md",
+  "package.json",
+  "bun.lock",
+  "bun.lockb",
+  "tsconfig.json",
   STATS_HISTORY_FILE,
 ]);
 
@@ -83,7 +114,8 @@ function porcelainRecords(root: string): { xy: string; file: string }[] {
       // A staged cache move (#2725) is a rename git pairs from the legacy
       // root-level name; post-sync must commit that name's removal too.
       const original = records[i];
-      if (xy.includes("R") && original && DERIVED_CACHES.has(original)) entries.push({ xy: "D ", file: original });
+      if (xy.includes("R") && original && DERIVED_CACHES.has(original))
+        entries.push({ xy: "D ", file: original });
     }
   }
   return entries;
@@ -92,7 +124,11 @@ function porcelainRecords(root: string): { xy: string; file: string }[] {
 function isTrackable(file: string): boolean {
   const ext = file.includes(".") ? file.split(".").pop()! : "";
   if (TRACKABLE_EXTS.has(ext)) return true;
-  if (file.startsWith(".claude/skills/") || file.startsWith(".agents/skills/") || file.startsWith("scripts/")) {
+  if (
+    file.startsWith(".claude/skills/") ||
+    file.startsWith(".agents/skills/") ||
+    file.startsWith("scripts/")
+  ) {
     return true;
   }
   return CONFIG_FILES.has(file);
@@ -100,7 +136,11 @@ function isTrackable(file: string): boolean {
 
 /** Domain for a tracked path: special dirs → skills/config, else the doc type. */
 export function domainFor(path: string, taxonomy: Taxonomy): string {
-  if (path.startsWith(".agents/skills/") || path.startsWith(".claude/skills/") || path.startsWith("scripts/")) {
+  if (
+    path.startsWith(".agents/skills/") ||
+    path.startsWith(".claude/skills/") ||
+    path.startsWith("scripts/")
+  ) {
     return "skills";
   }
   if (CONFIG_FILES.has(path)) return "config";
@@ -136,7 +176,6 @@ function sizeOf(root: string, file: string): number | null | "unreadable" {
 export function assess(root: string, media: MediaPolicy): AssessedFile[] {
   const files: AssessedFile[] = [];
   for (const { xy, file } of porcelainRecords(root)) {
-
     let status: string;
     const trimmed = xy.trim();
     if (xy === "??") status = "?";
@@ -166,7 +205,9 @@ export function assess(root: string, media: MediaPolicy): AssessedFile[] {
     else klass = "UNKNOWN";
 
     files.push(
-      klass === "MEDIA" || klass === "LARGE" ? { status, class: klass, path: file, bytes: bytes! } : { status, class: klass, path: file }
+      klass === "MEDIA" || klass === "LARGE"
+        ? { status, class: klass, path: file, bytes: bytes! }
+        : { status, class: klass, path: file },
     );
   }
   return files;
@@ -180,7 +221,9 @@ export function assess(root: string, media: MediaPolicy): AssessedFile[] {
  * ending, not part of the marker.
  */
 export function conflictMarkerLine(line: string): "<" | "|" | "=" | ">" | null {
-  const m = /^(?:(<{7,}|\|{7,}|>{7,})(?: |$)|(={7,})$)/.exec(line.endsWith("\r") ? line.slice(0, -1) : line);
+  const m = /^(?:(<{7,}|\|{7,}|>{7,})(?: |$)|(={7,})$)/.exec(
+    line.endsWith("\r") ? line.slice(0, -1) : line,
+  );
   return m ? ((m[1] ?? m[2])![0] as "<" | "|" | "=" | ">") : null;
 }
 

@@ -156,7 +156,7 @@ still satisfies the interface. The host declares the billing mode with
 `CreateAppOptions.labeller.billing`; nothing infers it.
 
 The run is written so the existing rollup prices it without a rule of its
-own (`const endRun`, `packages/ui-server/src/labels/labeller.ts:242-257`). The
+own (`const endRun`, `packages/ui-server/src/labels/labeller.ts:246-268`). The
 reported usage and model become the root's `gen_ai.usage.per_model`, and the
 declared billing is written as `brain.billing_mode` **only beside usage and a
 model**. The rollup prices a subscription run at $0 whatever its tokens, so a
@@ -166,7 +166,7 @@ as unpriced. The calls stay counted in the `brain.labeller.calls` metric, and a
 label run's cost is not added to the session's own total.
 
 A label run raises no failure or stuck notification (`const isPillLabel`,
-`packages/ui-server/src/activity/notify.ts:162`). A failed label only leaves a
+`packages/ui-server/src/activity/notify.ts:168`). A failed label only leaves a
 pill on its fallback, and its failure intent would carry the session's tag,
 `failure:<sessionId>`, so the session's next real turn failure would be
 deduplicated against it and never delivered.
@@ -228,10 +228,10 @@ feed the inference budgets, not Activity rollups: they never change a run's
 recorded or effective cost. Units are what the provider reported in the raw
 response, before an SDK converts it. Completion tokens are priced through the
 same `RollupPricing` as the agent's own inference, on the direct route
-(`priceProviderAttempt`, `packages/ui-server/src/pricing/provider-pricing.ts:38-77`).
+(`priceProviderAttempt`, `packages/ui-server/src/pricing/provider-pricing.ts:39-94`).
 Embeddings are in neither remote catalog, so the built-in model has one dated
 row per input modality, from Google's published list price, and it counts as
-an estimate (`GEMINI_EMBEDDING_PRICES`, `packages/ui-server/src/pricing/provider-pricing.ts:25-27`).
+an estimate (`GEMINI_EMBEDDING_PRICES`, `packages/ui-server/src/pricing/provider-pricing.ts:25-28`).
 A modality without a row, inline media without a modality split, and every
 image request stay unpriced. The CLI's own per-image estimate is not a provider
 receipt and is never booked. Unknown is never zero here either: an attempt

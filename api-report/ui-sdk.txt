@@ -4914,7 +4914,7 @@ signatures (every public export and the types it is made of)
         };
     };
   ApifyErrorCode (packages/common/src/apify-operations.ts)
-    export type ApifyErrorCode = typeof APIFY_ERROR_CODES[number];
+    export type ApifyErrorCode = (typeof APIFY_ERROR_CODES)[number];
   ApifyGrantRead (packages/ui-sdk/src/apify-settings.ts)
     export interface ApifyGrantRead {
         account_id: string;
@@ -4941,7 +4941,7 @@ signatures (every public export and the types it is made of)
         max_retention_seconds: number;
     }
   ApifyOperation (packages/common/src/apify-operations.ts)
-    export type ApifyOperation = typeof APIFY_OPERATIONS[number];
+    export type ApifyOperation = (typeof APIFY_OPERATIONS)[number];
   ApifyPolicyChange (packages/ui-sdk/src/apify-settings.ts)
     export type ApifyPolicyChange = {
         enabled: boolean;
@@ -5030,7 +5030,7 @@ signatures (every public export and the types it is made of)
         input: Record<string, unknown>;
     }
   ApifyToolName (packages/common/src/apify-operations.ts)
-    export type ApifyToolName = typeof APIFY_TOOL_NAMES[ApifyOperation];
+    export type ApifyToolName = (typeof APIFY_TOOL_NAMES)[ApifyOperation];
   ApifyToolResult (packages/ui-sdk/src/tool-contracts/apify.ts)
     export type ApifyToolResult = ApifyEnvelope;
   ApifyUnresolvedRunRead (packages/ui-sdk/src/apify-settings.ts)

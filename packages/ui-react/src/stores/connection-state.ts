@@ -1,12 +1,7 @@
 import { createStore } from "zustand/vanilla";
 
 export type WsStatus = "connecting" | "connected" | "disconnected";
-export type VpnStatus =
-  | "connected"
-  | "forbidden"
-  | "unauthorized"
-  | "unreachable"
-  | "checking";
+export type VpnStatus = "connected" | "forbidden" | "unauthorized" | "unreachable" | "checking";
 
 /**
  * The last thing that went wrong, whether or not a turn was running.
@@ -75,7 +70,8 @@ export function createConnectionStore() {
     chatRequestAck: false,
     sessionProfiles: false,
     profileEpoch: 0,
-    setSessionProfiles: (sessionProfiles) => set(s => ({ sessionProfiles, profileEpoch: s.profileEpoch + 1 })),
+    setSessionProfiles: (sessionProfiles) =>
+      set((s) => ({ sessionProfiles, profileEpoch: s.profileEpoch + 1 })),
     setChatRequestAck: (chatRequestAck) => set({ chatRequestAck }),
     followUpQueue: false,
     setFollowUpQueue: (followUpQueue) => set({ followUpQueue }),
@@ -86,19 +82,23 @@ export function createConnectionStore() {
     socketOpens: 0,
     lastError: null,
     setWsStatus: (wsStatus) => set({ wsStatus }),
-    setVpnStatus: (vpnStatus, accountKey) => set((state) => {
-      const next = vpnStatus === "connected" ? { vpnStatus, accountKey: accountKey ?? null }
-        : vpnStatus === "unauthorized" || vpnStatus === "forbidden" ? { vpnStatus, accountKey: null }
-        : { vpnStatus, accountKey: state.accountKey };
-      // An unchanged poll leaves the state as it is and notifies nobody (#4744).
-      return next.vpnStatus === state.vpnStatus && next.accountKey === state.accountKey ? state : next;
-    }),
+    setVpnStatus: (vpnStatus, accountKey) =>
+      set((state) => {
+        const next =
+          vpnStatus === "connected"
+            ? { vpnStatus, accountKey: accountKey ?? null }
+            : vpnStatus === "unauthorized" || vpnStatus === "forbidden"
+              ? { vpnStatus, accountKey: null }
+              : { vpnStatus, accountKey: state.accountKey };
+        // An unchanged poll leaves the state as it is and notifies nobody (#4744).
+        return next.vpnStatus === state.vpnStatus && next.accountKey === state.accountKey
+          ? state
+          : next;
+      }),
     recordWsClose: (opened, lastCloseCode) =>
       set((state) => ({
         lastCloseCode,
-        handshakeFailures: opened
-          ? state.handshakeFailures
-          : state.handshakeFailures + 1,
+        handshakeFailures: opened ? state.handshakeFailures : state.handshakeFailures + 1,
       })),
     noteSocketOpen: () =>
       set((state) => ({

@@ -32,7 +32,8 @@ const same = (a: AttachmentReadEntry, b: AttachmentReadEntry) =>
 
 function byFile(entries: AttachmentReadEntry[]): Record<string, AttachmentReadEntry[]> {
   const out: Record<string, AttachmentReadEntry[]> = {};
-  for (const entry of [...entries].sort((a, b) => a.at - b.at)) (out[entry.fileId] ??= []).push(entry);
+  for (const entry of [...entries].sort((a, b) => a.at - b.at))
+    (out[entry.fileId] ??= []).push(entry);
   return out;
 }
 
@@ -42,17 +43,30 @@ export function createAttachmentReadStore() {
     reads: {},
     loaded: {},
     setSupported: (supported) => set((s) => (s.supported === supported ? s : { supported })),
-    replace: (sessionId, entries) => set((s) => {
-      const known = Object.values(s.reads[sessionId] ?? {}).flat();
-      const merged = [...entries, ...known.filter((k) => !entries.some((e) => same(e, k)))];
-      return { reads: { ...s.reads, [sessionId]: byFile(merged) }, loaded: { ...s.loaded, [sessionId]: true } };
-    }),
-    add: (sessionId, read) => set((s) => {
-      const files = s.reads[sessionId] ?? {};
-      const current = files[read.fileId] ?? [];
-      if (current.some((e) => same(e, read))) return s;
-      return { reads: { ...s.reads, [sessionId]: { ...files, [read.fileId]: [...current, read].sort((a, b) => a.at - b.at) } } };
-    }),
+    replace: (sessionId, entries) =>
+      set((s) => {
+        const known = Object.values(s.reads[sessionId] ?? {}).flat();
+        const merged = [...entries, ...known.filter((k) => !entries.some((e) => same(e, k)))];
+        return {
+          reads: { ...s.reads, [sessionId]: byFile(merged) },
+          loaded: { ...s.loaded, [sessionId]: true },
+        };
+      }),
+    add: (sessionId, read) =>
+      set((s) => {
+        const files = s.reads[sessionId] ?? {};
+        const current = files[read.fileId] ?? [];
+        if (current.some((e) => same(e, read))) return s;
+        return {
+          reads: {
+            ...s.reads,
+            [sessionId]: {
+              ...files,
+              [read.fileId]: [...current, read].sort((a, b) => a.at - b.at),
+            },
+          },
+        };
+      }),
     reset: () => set({ reads: {}, loaded: {} }),
   }));
 }

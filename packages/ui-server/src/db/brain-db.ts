@@ -29,7 +29,7 @@ export type BrainDbUnavailableReason = "missing" | "schema";
 export class BrainDbUnavailableError extends Error {
   constructor(
     readonly reason: BrainDbUnavailableReason,
-    readonly schemaVersion: number
+    readonly schemaVersion: number,
   ) {
     super(`brain_db_unavailable: ${reason} (schema_version=${schemaVersion})`);
     this.name = "BrainDbUnavailableError";
@@ -55,9 +55,7 @@ export interface BrainDbHandle {
 function readSchemaVersion(db: Database): number {
   try {
     const row = db
-      .query<{ value: string }, []>(
-        "SELECT value FROM index_metadata WHERE key = 'schema_version'"
-      )
+      .query<{ value: string }, []>("SELECT value FROM index_metadata WHERE key = 'schema_version'")
       .get();
     const parsed = Number.parseInt(row?.value ?? "", 10);
     return Number.isFinite(parsed) ? parsed : 0;
@@ -72,10 +70,7 @@ function readSchemaVersion(db: Database): number {
  * and a short-lived handle means a `brain sync` swapping the file underneath
  * can never leave the server on a stale page cache.
  */
-export function openBrainDb(
-  brainPath: string,
-  options: OpenBrainDbOptions = {}
-): BrainDbHandle {
+export function openBrainDb(brainPath: string, options: OpenBrainDbOptions = {}): BrainDbHandle {
   const min = options.minSchemaVersion ?? MIN_BRAIN_SCHEMA_VERSION;
   const dbPath = indexDbPath(brainPath);
   if (!existsSync(dbPath)) {
@@ -94,7 +89,7 @@ export function openBrainDb(
 export function withBrainDb<T>(
   brainPath: string,
   options: OpenBrainDbOptions,
-  fn: (db: Database, schemaVersion: number) => T
+  fn: (db: Database, schemaVersion: number) => T,
 ): T {
   const { db, schemaVersion } = openBrainDb(brainPath, options);
   try {

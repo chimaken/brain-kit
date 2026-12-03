@@ -5,8 +5,16 @@ import { disposeFiles } from "./draft-files.js";
 import { registerUpdateHold } from "./update-holds.js";
 
 /** The ordered warm-auth transition (#1018, #578 §1). No account content is kept here. */
-export function createAuthLock(root: BrainUiServices, lifecycle: { drop(): void; restore(): void }) {
-  const state = createStore(() => ({ phase: "active" as "active" | "saving" | "locked" | "restoring", revoked: false, snapshotFailed: false, savedThroughMs: null as number | null }));
+export function createAuthLock(
+  root: BrainUiServices,
+  lifecycle: { drop(): void; restore(): void },
+) {
+  const state = createStore(() => ({
+    phase: "active" as "active" | "saving" | "locked" | "restoring",
+    revoked: false,
+    snapshotFailed: false,
+    savedThroughMs: null as number | null,
+  }));
   const stops = new Set<() => Promise<unknown>>();
   let lockedKey: string | null = null;
   let transition: Promise<void> | null = null;
@@ -15,9 +23,13 @@ export function createAuthLock(root: BrainUiServices, lifecycle: { drop(): void;
   let disposed = false;
   let dropped = false;
   let epoch = 0;
-  const releaseHold = registerUpdateHold(root, { busy: () => state.getState().phase !== "active", subscribe: (fn) => state.subscribe(fn) });
+  const releaseHold = registerUpdateHold(root, {
+    busy: () => state.getState().phase !== "active",
+    subscribe: (fn) => state.subscribe(fn),
+  });
   const unwatch = root.recordings?.onEvent((event) => {
-    if (state.getState().phase === "saving" && event.kind === "stopped") state.setState({ savedThroughMs: event.savedThroughMs });
+    if (state.getState().phase === "saving" && event.kind === "stopped")
+      state.setState({ savedThroughMs: event.savedThroughMs });
   });
   function dropContext() {
     if (disposed || dropped || state.getState().phase !== "locked") return;
@@ -40,8 +52,14 @@ export function createAuthLock(root: BrainUiServices, lifecycle: { drop(): void;
       if (name === "connection") continue;
       // These two initial states include boot-time persisted account metadata.
       // Drop it from the reset target as well as the live state.
-      if (name === "chat") Object.assign(store.getInitialState(), { activeSessionId: null, turnRetries: {}, stateRoomPreferences: {} });
-      if (name === "trackers") Object.assign(store.getInitialState(), { records: {}, evidence: {}, principalKey: null });
+      if (name === "chat")
+        Object.assign(store.getInitialState(), {
+          activeSessionId: null,
+          turnRetries: {},
+          stateRoomPreferences: {},
+        });
+      if (name === "trackers")
+        Object.assign(store.getInitialState(), { records: {}, evidence: {}, principalKey: null });
       (store as StoreApi<unknown>).setState(store.getInitialState(), true);
     }
   }
@@ -49,7 +67,12 @@ export function createAuthLock(root: BrainUiServices, lifecycle: { drop(): void;
     state,
     epoch: () => epoch,
     hasSnapshot: () => snapshot && !disposed,
-    registerStop(stop: () => Promise<unknown>) { stops.add(stop); return () => { stops.delete(stop); }; },
+    registerStop(stop: () => Promise<unknown>) {
+      stops.add(stop);
+      return () => {
+        stops.delete(stop);
+      };
+    },
     expire(reason = "", discardLocalWork = false) {
       if (/revok|signed out|invalidated/i.test(reason)) state.setState({ revoked: true });
       if (!disposed && state.getState().phase === "restoring") {
@@ -61,20 +84,39 @@ export function createAuthLock(root: BrainUiServices, lifecycle: { drop(): void;
         dropContext();
         return Promise.resolve();
       }
-      if (transition || disposed || state.getState().phase !== "active") return transition ?? Promise.resolve();
+      if (transition || disposed || state.getState().phase !== "active")
+        return transition ?? Promise.resolve();
       const connection = root.stores.connection.getState();
       // A cold unauthenticated visit has no protected work to lock.
-      if (!connection.accountKey && connection.vpnStatus !== "connected" && connection.wsStatus !== "connected") return Promise.resolve();
+      if (
+        !connection.accountKey &&
+        connection.vpnStatus !== "connected" &&
+        connection.wsStatus !== "connected"
+      )
+        return Promise.resolve();
       lockedKey = connection.accountKey;
       epoch++;
       state.setState({ phase: "saving", snapshotFailed: false, savedThroughMs: null });
       // Stop immediately, including permission/session requests still opening.
       // The durable store accepts at most its one already-started chunk write.
       transition = (async () => {
-        await Promise.allSettled([root.recordings?.stop("auth"), ...[...stops].map((stop) => stop())]);
+        await Promise.allSettled([
+          root.recordings?.stop("auth"),
+          ...[...stops].map((stop) => stop()),
+        ]);
         if (disposed) return;
-        try { if (discardLocalWork) { await root.localWork?.quiesce(); snapshot = false; } else { await root.localWork?.snapshotNow(); snapshot = root.localWork !== null; } }
-        catch { state.setState({ snapshotFailed: true }); snapshot = false; }
+        try {
+          if (discardLocalWork) {
+            await root.localWork?.quiesce();
+            snapshot = false;
+          } else {
+            await root.localWork?.snapshotNow();
+            snapshot = root.localWork !== null;
+          }
+        } catch {
+          state.setState({ snapshotFailed: true });
+          snapshot = false;
+        }
         if (!disposed) state.setState({ phase: "locked" });
       })();
       return transition;
@@ -92,14 +134,26 @@ export function createAuthLock(root: BrainUiServices, lifecycle: { drop(): void;
         state.setState({ phase: "restoring" });
         root.stores.connection.getState().setVpnStatus("connected", key);
         const restored = await root.localWork!.resume();
-        if (disposed || !restored || generation !== epoch || state.getState().phase !== "restoring") return false;
+        if (disposed || !restored || generation !== epoch || state.getState().phase !== "restoring")
+          return false;
         lifecycle.restore();
-        transition = null; dropped = false; lockedKey = null; snapshot = false;
+        transition = null;
+        dropped = false;
+        lockedKey = null;
+        snapshot = false;
         state.setState({ phase: "active", revoked: false });
         return true;
-      })().finally(() => { restoring = null; });
+      })().finally(() => {
+        restoring = null;
+      });
       return restoring;
     },
-    dispose() { disposed = true; epoch++; stops.clear(); unwatch?.(); releaseHold(); },
+    dispose() {
+      disposed = true;
+      epoch++;
+      stops.clear();
+      unwatch?.();
+      releaseHold();
+    },
   };
 }

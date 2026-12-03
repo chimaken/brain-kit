@@ -13,11 +13,25 @@ import { migrateSidecarCaches } from "../indexer/caches.js";
 import { parseHistory, STATS_HISTORY_FILE } from "../stats-history.js";
 import { classifyPostSyncDirt, DERIVED_CACHES, workingTreeDirt } from "./assess.js";
 import { git, isAncestor, unmergedPaths } from "./git.js";
-import { conclude, foreignReason, pendingState, rememberStash, type PendingKind } from "./merge-state.js";
+import {
+  conclude,
+  foreignReason,
+  pendingState,
+  rememberStash,
+  type PendingKind,
+} from "./merge-state.js";
 
 /** What `brain sync pull` reports. */
 export interface PullEnvelope {
-  status: "fetch-failed" | "synced" | "fast-forwarded" | "rebased" | "merged" | "conflicted" | "merge-failed" | string;
+  status:
+    | "fetch-failed"
+    | "synced"
+    | "fast-forwarded"
+    | "rebased"
+    | "merged"
+    | "conflicted"
+    | "merge-failed"
+    | string;
   /** Commits on each side before anything below moved HEAD. */
   localAhead: number;
   remoteAhead: number;
@@ -44,21 +58,26 @@ interface CacheAside {
  * it right back.
  */
 function setDerivedCachesAside(
-  root: string
+  root: string,
 ): { ok: true; aside: Map<string, CacheAside> } | { ok: false; reason: string } {
   const aside = new Map<string, CacheAside>();
   const rollback = (reason: string): { ok: false; reason: string } => {
     const rollbackErrors = putDerivedCachesBack(root, aside);
     return {
       ok: false,
-      reason: rollbackErrors.length > 0 ? `${reason} (rollback also failed: ${rollbackErrors.join("; ")})` : reason,
+      reason:
+        rollbackErrors.length > 0
+          ? `${reason} (rollback also failed: ${rollbackErrors.join("; ")})`
+          : reason,
     };
   };
   for (const file of classifyPostSyncDirt(workingTreeDirt(root)).caches) {
     const path = resolve(root, file);
     const listed = git(root, ["ls-files", "-s", "--", file]);
     if (listed.code !== 0) {
-      return rollback(`could not inspect index entry for ${file}: ${listed.stderr || listed.stdout}`);
+      return rollback(
+        `could not inspect index entry for ${file}: ${listed.stderr || listed.stdout}`,
+      );
     }
     const saved: CacheAside = {
       file: existsSync(path) ? readFileSync(path, "utf-8") : null,
@@ -69,14 +88,27 @@ function setDerivedCachesAside(
       return rollback(`could not inspect HEAD:${file}: ${inHead.stderr || inHead.stdout}`);
     }
     if (inHead.code === 0) {
-      const restored = git(root, ["-c", "core.hooksPath=/dev/null", "restore", "--source=HEAD", "--staged", "--worktree", "--", file]);
+      const restored = git(root, [
+        "-c",
+        "core.hooksPath=/dev/null",
+        "restore",
+        "--source=HEAD",
+        "--staged",
+        "--worktree",
+        "--",
+        file,
+      ]);
       if (restored.code !== 0) {
-        return rollback(`could not set derived cache ${file} aside: ${restored.stderr || restored.stdout}`);
+        return rollback(
+          `could not set derived cache ${file} aside: ${restored.stderr || restored.stdout}`,
+        );
       }
     } else {
       const removed = git(root, ["rm", "--cached", "-q", "--ignore-unmatch", "--", file]);
       if (removed.code !== 0) {
-        return rollback(`could not unstage derived cache ${file}: ${removed.stderr || removed.stdout}`);
+        return rollback(
+          `could not unstage derived cache ${file}: ${removed.stderr || removed.stdout}`,
+        );
       }
       rmSync(path, { force: true });
     }
@@ -94,7 +126,9 @@ function putDerivedCachesBack(root: string, aside: Map<string, CacheAside>): str
       ? git(root, ["update-index", "--add", "--cacheinfo", `${entry[1]},${entry[2]},${file}`])
       : git(root, ["rm", "--cached", "-q", "--ignore-unmatch", "--", file]);
     if (updated.code !== 0) {
-      failures.push(`could not restore index entry for ${file}: ${updated.stderr || updated.stdout}`);
+      failures.push(
+        `could not restore index entry for ${file}: ${updated.stderr || updated.stdout}`,
+      );
     }
     const path = resolve(root, file);
     if (saved.file === null) rmSync(path, { force: true });
@@ -119,13 +153,14 @@ function unionDerivedCaches(
   files: Iterable<string>,
   aside: Map<string, CacheAside>,
   conflicted: ReadonlySet<string>,
-  includeHead = false
+  includeHead = false,
 ): void {
   for (const file of files) {
     const path = resolve(root, file);
     const sources = [aside.get(file)?.file ?? ""];
     if (conflicted.has(file)) {
-      for (const stage of [2, 3]) sources.push(git(root, ["show", `:${stage}:${file}`], true).stdout);
+      for (const stage of [2, 3])
+        sources.push(git(root, ["show", `:${stage}:${file}`], true).stdout);
     } else {
       // Rebase runs post-checkout. A reindexing hook may prune the fetched
       // cache before union sees the working file; the integrated commit
@@ -135,7 +170,10 @@ function unionDerivedCaches(
       if (existsSync(path)) sources.push(readFileSync(path, "utf-8"));
     }
     const byKey = new Map<string, string>();
-    const all = sources.join("\n").split("\n").filter((line) => line.trim());
+    const all = sources
+      .join("\n")
+      .split("\n")
+      .filter((line) => line.trim());
     all.sort();
     for (const line of all) {
       // Only a line a reader would accept may compete for its key. A line
@@ -143,7 +181,8 @@ function unionDerivedCaches(
       // reader rejects it and the key is lost.
       try {
         const { k, v } = JSON.parse(line) as { k?: unknown; v?: unknown };
-        if (typeof k === "string" && k && typeof v === "string" && !byKey.has(k)) byKey.set(k, line);
+        if (typeof k === "string" && k && typeof v === "string" && !byKey.has(k))
+          byKey.set(k, line);
       } catch {
         // skip malformed line
       }
@@ -173,7 +212,11 @@ function mergeStatsHistory(root: string, unmerged: readonly string[]): boolean {
   } catch {
     return false;
   }
-  writeFileSync(resolve(root, STATS_HISTORY_FILE), merged.map((snapshot) => JSON.stringify(snapshot)).join("\n") + (merged.length ? "\n" : ""), "utf-8");
+  writeFileSync(
+    resolve(root, STATS_HISTORY_FILE),
+    merged.map((snapshot) => JSON.stringify(snapshot)).join("\n") + (merged.length ? "\n" : ""),
+    "utf-8",
+  );
   return git(root, ["add", "--", STATS_HISTORY_FILE]).code === 0;
 }
 
@@ -225,13 +268,22 @@ function mergeOriginMain(root: string, strategy: "rebase" | "merge"): PullPass {
   if (remoteAhead === 0) {
     status = "synced";
   } else if (localAhead === 0) {
-    status = git(root, ["merge", "--ff-only", "origin/main"]).code === 0 ? "fast-forwarded" : "merge-failed";
+    status =
+      git(root, ["merge", "--ff-only", "origin/main"]).code === 0
+        ? "fast-forwarded"
+        : "merge-failed";
   } else if (strategy === "rebase" && pendingState(root).kind === "none") {
     const before = git(root, ["rev-parse", "HEAD"]);
     // Only commits origin/main lacks are replayed. Never autostash other
     // work or update another branch, even when the user's git config asks
     // for it. A stopped rebase is never exposed to the merge resolver.
-    const rebased = git(root, ["rebase", "--no-autostash", "--no-update-refs", "--no-rebase-merges", "origin/main"]);
+    const rebased = git(root, [
+      "rebase",
+      "--no-autostash",
+      "--no-update-refs",
+      "--no-rebase-merges",
+      "origin/main",
+    ]);
     if (rebased.code === 0) {
       status = "rebased";
     } else {
@@ -247,12 +299,14 @@ function mergeOriginMain(root: string, strategy: "rebase" | "merge"): PullPass {
         const parts: string[] = [];
         if (!restored) {
           parts.push(
-            `could not abort rebase: ${aborted.stderr || aborted.stdout || "original HEAD or clean operation state was not restored"}`
+            `could not abort rebase: ${aborted.stderr || aborted.stdout || "original HEAD or clean operation state was not restored"}`,
           );
         }
         if (restoreFailures.length > 0) parts.push(...restoreFailures);
         return {
-          status: "merge-failed", conflicts: [], mergedCaches: [],
+          status: "merge-failed",
+          conflicts: [],
+          mergedCaches: [],
           reason: parts.join("; "),
         };
       }
@@ -297,7 +351,9 @@ function mergeOriginMain(root: string, strategy: "rebase" | "merge"): PullPass {
           };
         }
       }
-      conflicts = conflicts.filter((file) => !DERIVED_CACHES.has(file) && !(historyMerged && file === STATS_HISTORY_FILE));
+      conflicts = conflicts.filter(
+        (file) => !DERIVED_CACHES.has(file) && !(historyMerged && file === STATS_HISTORY_FILE),
+      );
       if (conflicts.length === 0) {
         const done = conclude(root);
         status = done.outcome === "committed" ? "merged" : "merge-failed";
@@ -311,7 +367,9 @@ function mergeOriginMain(root: string, strategy: "rebase" | "merge"): PullPass {
       reason = [reason, ...restoreFailures].filter(Boolean).join("; ");
     }
   }
-  return reason === undefined ? { status, conflicts, mergedCaches } : { status, conflicts, mergedCaches, reason };
+  return reason === undefined
+    ? { status, conflicts, mergedCaches }
+    : { status, conflicts, mergedCaches, reason };
 }
 
 /**
@@ -328,17 +386,27 @@ function mergeOriginMain(root: string, strategy: "rebase" | "merge"): PullPass {
  * pass can leave it out (a squash merge never records it as a parent), so a
  * pass that does gets one more, and after that the pull is merge-failed.
  */
-function pullOriginMain(root: string, strategy: "rebase" | "merge"): { pass: PullPass; concluded: PendingKind | null } {
+function pullOriginMain(
+  root: string,
+  strategy: "rebase" | "merge",
+): { pass: PullPass; concluded: PendingKind | null } {
   const pending = pendingState(root);
   if (pending.kind === "blocked") {
     const reason = `a ${pending.blocker} is in progress`;
-    return { pass: { status: "merge-failed", conflicts: [], mergedCaches: [], reason }, concluded: null };
+    return {
+      pass: { status: "merge-failed", conflicts: [], mergedCaches: [], reason },
+      concluded: null,
+    };
   }
 
   // Not even its caches are touched: their stages are the owner's.
   if (pending.kind === "merge" || pending.kind === "squash") {
     const reason = foreignReason(root, pending.kind);
-    if (reason) return { pass: { status: "merge-failed", conflicts: [], mergedCaches: [], reason }, concluded: null };
+    if (reason)
+      return {
+        pass: { status: "merge-failed", conflicts: [], mergedCaches: [], reason },
+        concluded: null,
+      };
   }
 
   // A merge or squash with nothing unmerged is its owner's to commit (a
@@ -347,7 +415,10 @@ function pullOriginMain(root: string, strategy: "rebase" | "merge"): { pass: Pul
   // turns the squash into staged work nothing tells from anyone else's.
   if ((pending.kind === "merge" || pending.kind === "squash") && pending.unmerged.length === 0) {
     const reason = `a ${pending.kind} is pending with nothing unmerged; finish it with \`brain sync conclude\``;
-    return { pass: { status: "merge-failed", conflicts: [], mergedCaches: [], reason }, concluded: null };
+    return {
+      pass: { status: "merge-failed", conflicts: [], mergedCaches: [], reason },
+      concluded: null,
+    };
   }
 
   const resolvedCaches = pending.unmerged.filter((file) => DERIVED_CACHES.has(file));
@@ -375,12 +446,18 @@ function pullOriginMain(root: string, strategy: "rebase" | "merge"): { pass: Pul
     const conflicts = pending.unmerged.filter((file) => !resolvedCaches.includes(file));
     if (conflicts.length > 0) {
       rememberStash(root, pending);
-      return { pass: { status: "conflicted", conflicts, mergedCaches: resolvedCaches }, concluded: null };
+      return {
+        pass: { status: "conflicted", conflicts, mergedCaches: resolvedCaches },
+        concluded: null,
+      };
     }
     const done = conclude(root, pending);
     if (done.outcome !== "committed" && done.outcome !== "unstaged") {
       const reason = done.detail ?? done.outcome;
-      return { pass: { status: "merge-failed", conflicts: [], mergedCaches: resolvedCaches, reason }, concluded: null };
+      return {
+        pass: { status: "merge-failed", conflicts: [], mergedCaches: resolvedCaches, reason },
+        concluded: null,
+      };
     }
     concluded = pending.kind;
     committed = done.outcome === "committed";
@@ -392,7 +469,10 @@ function pullOriginMain(root: string, strategy: "rebase" | "merge"): { pass: Pul
     // would only be refused by a second merge.
     if (pendingState(root).kind === "none") {
       const again = mergeOriginMain(root, strategy);
-      pass = { ...again, mergedCaches: [...new Set([...pass.mergedCaches, ...again.mergedCaches])] };
+      pass = {
+        ...again,
+        mergedCaches: [...new Set([...pass.mergedCaches, ...again.mergedCaches])],
+      };
     }
     if (INTEGRATED.has(pass.status) && !isAncestor(root, "origin/main", "HEAD")) {
       pass = { ...pass, status: "merge-failed", reason: "origin/main is not in HEAD" };
@@ -400,7 +480,10 @@ function pullOriginMain(root: string, strategy: "rebase" | "merge"): { pass: Pul
   }
   // Nothing new to fetch, but the pull did finish a merge.
   if (committed && pass.status === "synced") pass = { ...pass, status: "merged" };
-  return { pass: { ...pass, mergedCaches: [...new Set([...resolvedCaches, ...pass.mergedCaches])] }, concluded };
+  return {
+    pass: { ...pass, mergedCaches: [...new Set([...resolvedCaches, ...pass.mergedCaches])] },
+    concluded,
+  };
 }
 
 /**
@@ -444,5 +527,13 @@ export function pull(root: string, strategy: "rebase" | "merge" = "rebase"): Pul
   const { pass, concluded } = pullOriginMain(root, strategy);
   const { status, conflicts, mergedCaches, reason } = pass;
   moveIncomingLegacyCaches(root, before, status);
-  return { status, localAhead, remoteAhead, conflicts, mergedCaches, concluded, ...(reason === undefined ? {} : { reason }) };
+  return {
+    status,
+    localAhead,
+    remoteAhead,
+    conflicts,
+    mergedCaches,
+    concluded,
+    ...(reason === undefined ? {} : { reason }),
+  };
 }

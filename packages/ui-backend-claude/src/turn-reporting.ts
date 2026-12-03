@@ -1,7 +1,15 @@
 import { FIRST_PARTY_FAILURE_CLASSES } from "@schlessera/brain-ui-sdk/protocol";
 import type { AccountInfo } from "@anthropic-ai/claude-agent-sdk";
-import type { BackendActivityEvent, StartTurnRequest, TurnFailure } from "@schlessera/brain-ui-sdk/server";
-import { createLimitTracker, limitFailureMessage, type WorkerLimitReport } from "@schlessera/brain-ui-sdk/internal";
+import type {
+  BackendActivityEvent,
+  StartTurnRequest,
+  TurnFailure,
+} from "@schlessera/brain-ui-sdk/server";
+import {
+  createLimitTracker,
+  limitFailureMessage,
+  type WorkerLimitReport,
+} from "@schlessera/brain-ui-sdk/internal";
 
 import type { BackendLogFn } from "./options.js";
 import type { InferenceProfile } from "./profiles.js";
@@ -29,10 +37,14 @@ export function turnActivityReporter(bridge: StartTurnRequest["bridge"]): Report
  * `classifyBilling`, since the two could regress together.
  */
 export function reportTurnRuntime(
-  inputs: { profile: Pick<InferenceProfile, "id" | "billing">; log: BackendLogFn; reportActivity: ReportActivity },
+  inputs: {
+    profile: Pick<InferenceProfile, "id" | "billing">;
+    log: BackendLogFn;
+    reportActivity: ReportActivity;
+  },
   claudeCodeVersion: string | undefined,
   apiKeySource: string | undefined,
-  selected: AccountInfo | undefined
+  selected: AccountInfo | undefined,
 ): void {
   const { profile } = inputs;
   const billing = observedBilling(selected, apiKeySource);
@@ -98,10 +110,16 @@ export class WorkerLimitReporter {
   async failure(): Promise<(TurnRefusal & { failure: TurnFailure }) | null> {
     if (!this.limits) return null;
     const report = await this.limits.settled();
-    if (!report.fatal) { this.report(report); return null; }
+    if (!report.fatal) {
+      this.report(report);
+      return null;
+    }
     this.#reportActivity({ kind: "resource_limit", limits: report.hits, fatal: true });
     const message = limitFailureMessage(report.hits);
-    return { code: "WORKER_RESOURCE_LIMIT", message,
-      failure: { errorClass: FIRST_PARTY_FAILURE_CLASSES.worker_resource_limit, message } };
+    return {
+      code: "WORKER_RESOURCE_LIMIT",
+      message,
+      failure: { errorClass: FIRST_PARTY_FAILURE_CLASSES.worker_resource_limit, message },
+    };
   }
 }

@@ -324,7 +324,7 @@ A polygon traversed counterclockwise also has its interior on the left. So the
 shore and the land polygon agree about direction, and closing one stops being a
 judgement: follow the shore, then keep going counterclockwise around the
 rectangle until you are back where you started
-(`closeAgainstViewport`, `packages/geo/src/coastline.ts:602-695`).
+(`closeAgainstViewport`, `packages/geo/src/coastline.ts:607-700`).
 The SDK retains compatibility exports.
 
 That single rule also settles the case §2.4's attempt got wrong. A shore that
@@ -504,12 +504,12 @@ separates a drawable line from the background service's 5-degree limit.
 `show_block` names only a staged file path. The server validates the original,
 recomputes its summary and fingerprints its bytes; incoming names/MIME and stored
 summary fields cannot author geometry or metrics
-(`readStagedTrack`, `packages/ui-server/src/tracks/read.ts:10-54`).
+(`readStagedTrack`, `packages/ui-server/src/tracks/read.ts:14-100`).
 
 The React planner fits the full retained envelope, refuses unsupported Mercator,
 longitude and padded extents without clamping, and requests geography only when
 both drawn axes fit the existing guard
-(`planTrack`, `packages/ui-react/src/lib/track-display.ts:12-26`).
+(`planTrack`, `packages/ui-react/src/lib/track-display.ts:12-59`).
 Missing background or a wider projectable extent retains a labeled track-only
 drawing. This does not change place-map fallback. Each usable section has its own
 path; start/end use distinct shapes, merged endpoints say S/E, and every waypoint
@@ -521,7 +521,7 @@ file timestamps do not establish recorded travel.
 `TrackMap` is a prop-driven kit presentation. Original/waypoint evidence remains
 complete when projection fails. Static export resolves the original and optional
 geography before constructing markup
-(`loadTrackDisplay`, `packages/ui-react/src/lib/track-display.ts:81-96`);
+(`loadTrackDisplay`, `packages/ui-react/src/lib/track-display.ts:192-221`);
 an unavailable original refuses export rather than returning an empty map.
 Synthetic fixtures cover the 10 km loop, recovered gaps, a projectable extent over
 5 degrees and valid polar evidence, in phone/desktop and dark/paper renderings.

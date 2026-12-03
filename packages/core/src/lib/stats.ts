@@ -118,7 +118,9 @@ function count(db: Database, sql: string): number {
  */
 function tableCounts(db: Database): Record<string, number> {
   const rows = db
-    .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+    .prepare(
+      "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+    )
     .all() as { name: string; sql: string | null }[];
   const virtual = rows.filter((r) => /^CREATE VIRTUAL TABLE/i.test(r.sql ?? "")).map((r) => r.name);
   const tables: Record<string, number> = {};
@@ -164,10 +166,16 @@ function tableCounts(db: Database): Record<string, number> {
 function corpusSize(
   root: string,
   dbPath: string,
-  taxonomy: Taxonomy
+  taxonomy: Taxonomy,
 ): { bytes: number; files: number } | null {
   const dbRel = relative(root, dbPath);
-  const indexFiles = new Set([dbRel, `${dbRel}-wal`, `${dbRel}-shm`, `${dbRel}-journal`, ...LEGACY_INDEX_FAMILY]);
+  const indexFiles = new Set([
+    dbRel,
+    `${dbRel}-wal`,
+    `${dbRel}-shm`,
+    `${dbRel}-journal`,
+    ...LEGACY_INDEX_FAMILY,
+  ]);
   let bytes = 0;
   let files = 0;
   // The index leaves out assets git ignores; so does this count (#433).
@@ -218,7 +226,7 @@ function corpusSize(
 /** Free bytes on the volume holding `path`; null when the platform call fails. */
 export function freeSpaceBytes(
   path: string,
-  statfs: CollectStatsOptions["statfs"] = statfsSync
+  statfs: CollectStatsOptions["statfs"] = statfsSync,
 ): number | null {
   try {
     const s = statfs(path);
@@ -238,9 +246,17 @@ export async function collectStats(db: Database, opts: CollectStatsOptions): Pro
   const now = (opts.now ?? new Date()).getTime();
 
   const docCount = count(db, "SELECT COUNT(*) as count FROM documents");
-  const typeBreakdown = db.prepare("SELECT type, COUNT(*) as count FROM documents GROUP BY type ORDER BY count DESC").all() as { type: string; count: number }[];
-  const statusBreakdown = db.prepare("SELECT status, COUNT(*) as count FROM documents GROUP BY status ORDER BY count DESC").all() as { status: string; count: number }[];
-  const relevanceBreakdown = db.prepare("SELECT relevance, COUNT(*) as count FROM documents GROUP BY relevance ORDER BY count DESC").all() as { relevance: string; count: number }[];
+  const typeBreakdown = db
+    .prepare("SELECT type, COUNT(*) as count FROM documents GROUP BY type ORDER BY count DESC")
+    .all() as { type: string; count: number }[];
+  const statusBreakdown = db
+    .prepare("SELECT status, COUNT(*) as count FROM documents GROUP BY status ORDER BY count DESC")
+    .all() as { status: string; count: number }[];
+  const relevanceBreakdown = db
+    .prepare(
+      "SELECT relevance, COUNT(*) as count FROM documents GROUP BY relevance ORDER BY count DESC",
+    )
+    .all() as { relevance: string; count: number }[];
   const tagCount = count(db, "SELECT COUNT(*) as count FROM tags");
   const linkCount = count(db, "SELECT COUNT(*) as count FROM links");
   const brokenLinks = count(db, "SELECT COUNT(*) as count FROM links WHERE target_id IS NULL");
@@ -248,16 +264,26 @@ export async function collectStats(db: Database, opts: CollectStatsOptions): Pro
   const checkedPolicy = checkGovernancePolicy(root);
   const rules = checkedPolicy.effective.providers;
   let excluded: number[] = [];
-  if (!checkedPolicy.ok) excluded = (db.query("SELECT id FROM documents").all() as Array<{id:number}>).map(doc => doc.id);
+  if (!checkedPolicy.ok)
+    excluded = (db.query("SELECT id FROM documents").all() as Array<{ id: number }>).map(
+      (doc) => doc.id,
+    );
   else if (rules.length) {
     let recipient: string | undefined;
-    try { recipient = await geminiEmbeddingRecipient(resolveEmbeddingProvider(opts.config?.embeddings)); } catch { /* Unknown configured transport cannot authorize data. */ }
+    try {
+      recipient = await geminiEmbeddingRecipient(resolveEmbeddingProvider(opts.config?.embeddings));
+    } catch {
+      /* Unknown configured transport cannot authorize data. */
+    }
     excluded = providerExcludedDocuments(db, root, rules, recipient);
   }
   const eligible = embeddingEligibilitySql(taxonomy, excluded);
-  const eligibleChunkCount = (db.prepare(`SELECT COUNT(*) AS count FROM chunks c
+  const eligibleChunkCount = (
+    db
+      .prepare(`SELECT COUNT(*) AS count FROM chunks c
     JOIN documents d ON d.id = c.document_id WHERE ${eligible.sql}`)
-    .get(...eligible.params) as { count: number }).count;
+      .get(...eligible.params) as { count: number }
+  ).count;
 
   // vec_chunks is a vec0 virtual table: counting it needs the extension on
   // this connection, and an older or hand-built database may not have it at
@@ -282,9 +308,13 @@ export async function collectStats(db: Database, opts: CollectStatsOptions): Pro
     if (vec.ok) {
       try {
         embeddingCount = count(db, "SELECT COUNT(*) as count FROM vec_chunks");
-        eligibleEmbeddingCount = (db.prepare(`SELECT COUNT(*) AS count FROM vec_chunks v
+        eligibleEmbeddingCount = (
+          db
+            .prepare(`SELECT COUNT(*) AS count FROM vec_chunks v
           JOIN chunks c ON c.id = v.chunk_id JOIN documents d ON d.id = c.document_id
-          WHERE ${eligible.sql}`).get(...eligible.params) as { count: number }).count;
+          WHERE ${eligible.sql}`)
+            .get(...eligible.params) as { count: number }
+        ).count;
       } catch {
         // a table the extension cannot read — still unknown, still not 0
       }
@@ -300,7 +330,9 @@ export async function collectStats(db: Database, opts: CollectStatsOptions): Pro
   // there would be a warning nobody can act on. A brain with no vec_chunks at
   // all has no coverage either. Neither does one with no eligible chunks.
   const embeddingCoverage =
-    eligibleEmbeddingCount !== null && (opts.embeddingsConfigured || (embeddingCount ?? 0) > 0) && eligibleChunkCount > 0
+    eligibleEmbeddingCount !== null &&
+    (opts.embeddingsConfigured || (embeddingCount ?? 0) > 0) &&
+    eligibleChunkCount > 0
       ? eligibleEmbeddingCount / eligibleChunkCount
       : null;
 
@@ -311,7 +343,7 @@ export async function collectStats(db: Database, opts: CollectStatsOptions): Pro
     db,
     `SELECT COUNT(*) as count FROM documents d
      WHERE d.asset_type = 'markdown' AND d.status != 'archived'
-       AND NOT EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = d.id)`
+       AND NOT EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = d.id)`,
   );
 
   // The WAL holds committed rows until the next checkpoint, so right after an

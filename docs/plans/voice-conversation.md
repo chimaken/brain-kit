@@ -49,7 +49,7 @@ The binding constraints are:
 - A single-question `ask_user` may consume a composer answer. Multiple
   questions and `ask_user_list` do not. The current guard is
   (`questionForTypedAnswer`,
-  `packages/ui-react/src/lib/ask-user-typed.ts:33-35`). The
+  `packages/ui-react/src/lib/ask-user-typed.ts:39-41`). The
   [list contract](../integration-contract/mcp.md#ask_user_list-additive-in-0400)
   requires a reader and withholds the tool under `noGrantSurface`; voice does
   not widen it.

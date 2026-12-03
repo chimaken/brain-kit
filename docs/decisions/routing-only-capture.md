@@ -53,7 +53,7 @@ Inputs the experiment had to supply:
 
 - **Type meanings.** They come from the fixture's capture policy, as in #839.
   The runtime taxonomy carries none (`export const typeSpecSchema`,
-  `packages/core/src/lib/config.ts:50-84`).
+  `packages/core/src/lib/config.ts:56-90`).
 - **Candidate boundary.** The target shortlist is every append-match record.
   With eight records there is no retrieval step, so this run does not measure
   retrieval.

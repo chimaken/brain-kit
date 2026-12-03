@@ -23,7 +23,7 @@ that no pre-charge covers. The evidence is on the issue.
 
 - **The journal has its own file**, `${DB_PATH}.journal.db`, attached to every
   UI connection as `journal`
-  (`export function attachJournalDatabase`, `packages/ui-server/src/db/journal-database.ts:29-44`). The
+  (`export function attachJournalDatabase`, `packages/ui-server/src/db/journal-database.ts:29-58`). The
   file sits beside the UI database's physical file, so every alias of
   `DB_PATH` names one journal.
   Every page in it is the journal's, so the measurement is the file's page
@@ -34,7 +34,7 @@ that no pre-charge covers. The evidence is on the issue.
   in the UI database. Before any later migration, and again after the last,
   a start copies every `turn_journal_*` table, with its rows, indexes and
   triggers, into the journal file and drops the originals
-  (`export function moveJournalTables`, `packages/ui-server/src/db/journal-database.ts:65-108`).
+  (`export function moveJournalTables`, `packages/ui-server/src/db/journal-database.ts:85-163`).
   Copying writes only the journal file and dropping only the UI file, so a crash
   between them leaves both copies; the next start rebuilds the copy, with no
   copied trigger running, before dropping. Every writer must be stopped for the

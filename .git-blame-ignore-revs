@@ -6,3 +6,6 @@
 # Each bulk-format PR is squash-merged onto `main`, so its final 40-character
 # squash SHA only exists after merge; record each stage's squash commit below
 # in the immediate follow-up / next rollout stage (see docs/decisions/code-formatting.md).
+
+# Stage 1 (#5234)
+c4eae9859309d1c3f564e6255f140a874b4523df

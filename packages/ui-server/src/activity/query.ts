@@ -15,13 +15,18 @@ import type { ActivityQuery, ActivityQueryResult } from "@schlessera/brain-ui-sd
 import { queryRoadblockReport } from "../governance/roadblock-report.js";
 import { latestActivityDigest } from "./digest.js";
 import type { ActivityNotifier } from "./notify.js";
-import { rowToRunRollup, summarizeRollups, type AwaitableActivityStore, type SpanRow } from "./store.js";
+import {
+  rowToRunRollup,
+  summarizeRollups,
+  type AwaitableActivityStore,
+  type SpanRow,
+} from "./store.js";
 
 export function runActivityQuery(
   db: Database,
   store: AwaitableActivityStore,
   query: ActivityQuery,
-  notifier?: ActivityNotifier
+  notifier?: ActivityNotifier,
 ): ActivityQueryResult {
   const limit = Math.min(Math.max(query.limit ?? 20, 1), 100);
   const hoursBack = Math.min(Math.max(query.hoursBack ?? 24, 1), 24 * 90);
@@ -40,7 +45,7 @@ export function runActivityQuery(
       const rows = (
         db
           .query(
-            "SELECT * FROM activity_run_rollups WHERE started_at >= ? ORDER BY started_at DESC LIMIT ?"
+            "SELECT * FROM activity_run_rollups WHERE started_at >= ? ORDER BY started_at DESC LIMIT ?",
           )
           .all(since, limit) as any[]
       ).map(rowToRunRollup);
@@ -92,22 +97,24 @@ export function runActivityQuery(
           pricingEstimate: liveRollup?.pricingEstimate ?? null,
           failureReason: liveRollup?.failureReason ?? null,
           // Host receipt spans are owner diagnostics, never model context.
-          spans: snapshot.spans.filter(s => s.attrs.hostMaintenanceReceipt !== true).map((s) => ({
-            spanId: s.spanId,
-            parent: s.parentSpanId,
-            name: s.name,
-            kind: s.kind,
-            principalId: s.principalId,
-            startedAt: iso(s.startedAt),
-            endedAt: s.endedAt ? iso(s.endedAt) : null,
-            outcome: s.outcome,
-            reason: s.outcomeReason,
-            costUsd: s.usage.costUsd,
-            tokens:
-              s.usage.inputTokens !== undefined || s.usage.outputTokens !== undefined
-                ? { in: s.usage.inputTokens, out: s.usage.outputTokens }
-                : undefined,
-          })),
+          spans: snapshot.spans
+            .filter((s) => s.attrs.hostMaintenanceReceipt !== true)
+            .map((s) => ({
+              spanId: s.spanId,
+              parent: s.parentSpanId,
+              name: s.name,
+              kind: s.kind,
+              principalId: s.principalId,
+              startedAt: iso(s.startedAt),
+              endedAt: s.endedAt ? iso(s.endedAt) : null,
+              outcome: s.outcome,
+              reason: s.outcomeReason,
+              costUsd: s.usage.costUsd,
+              tokens:
+                s.usage.inputTokens !== undefined || s.usage.outputTokens !== undefined
+                  ? { in: s.usage.inputTokens, out: s.usage.outputTokens }
+                  : undefined,
+            })),
         };
       }
       const row = db
@@ -138,9 +145,7 @@ export function runActivityQuery(
 
     case "rollups": {
       const rows = (
-        db
-          .query("SELECT * FROM activity_run_rollups WHERE started_at >= ?")
-          .all(since) as any[]
+        db.query("SELECT * FROM activity_run_rollups WHERE started_at >= ?").all(since) as any[]
       ).map(rowToRunRollup);
       const digest = latestActivityDigest(db);
       const summary = summarizeRollups(rows);

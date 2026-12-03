@@ -16,14 +16,14 @@ const sheetLinks = (count: number, known: boolean) =>
       ? "These links remain after removal and may break."
       : `These links remain after removal and may break; others may exist, since ${UNCHECKED}.`
     : known
-    ? "No references found in the checked scope."
-    : `Links unknown: ${UNCHECKED}.`;
+      ? "No references found in the checked scope."
+      : `Links unknown: ${UNCHECKED}.`;
 const reviewLinks = (sources: readonly string[], known: boolean) =>
   sources.length
     ? `${sources.length} link(s) remain and may break: ${sources.join(", ")}${known ? "" : `. Others may exist: ${UNCHECKED}`}`
     : known
-    ? "No references found in checked scope; other consumers remain unknown."
-    : `Links unknown: ${UNCHECKED}; other consumers remain unknown.`;
+      ? "No references found in checked scope; other consumers remain unknown."
+      : `Links unknown: ${UNCHECKED}; other consumers remain unknown.`;
 export function StorageDialogs({
   view,
   root,
@@ -45,14 +45,10 @@ export function StorageDialogs({
   useEffect(() => {
     setNow(Date.now());
     if (!review || receipt?.state !== "review") return;
-    const timer = setTimeout(
-      () => setNow(Date.now()),
-      Math.max(1, review.expiresAt - Date.now())
-    );
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(1, review.expiresAt - Date.now()));
     return () => clearTimeout(timer);
   }, [review, receipt?.state]);
-  const terminal =
-    !!receipt && receipt.state !== "review" && !running(receipt.state);
+  const terminal = !!receipt && receipt.state !== "review" && !running(receipt.state);
   useEffect(() => {
     if (view.reviewOpen) reviewHeading.current?.focus();
   }, [view.reviewOpen, receipt?.state]);
@@ -78,43 +74,36 @@ export function StorageDialogs({
             className="grid min-w-0 gap-4 p-4 text-sm break-words"
             style={{ overflowWrap: "anywhere" }}
           >
-            <h2
-              ref={fileHeading}
-              tabIndex={-1}
-              className="text-lg font-semibold"
-            >
+            <h2 ref={fileHeading} tabIndex={-1} className="text-lg font-semibold">
               {file.entry.name}
             </h2>
             <p>
-              {file.path ?? file.entry.path} · {bytes(file.entry.logical)} file
-              size ({exactBytes(file.entry.logical)})
+              {file.path ?? file.entry.path} · {bytes(file.entry.logical)} file size (
+              {exactBytes(file.entry.logical)})
             </p>
             {file.facts && (
               <p>
-                Current inspected version: {exactBytes(file.facts.bytes)};
-                observed {file.observedAt ? time(file.observedAt) : "Unknown"}.
-                Selection and review use this version.
+                Current inspected version: {exactBytes(file.facts.bytes)}; observed{" "}
+                {file.observedAt ? time(file.observedAt) : "Unknown"}. Selection and review use this
+                version.
               </p>
             )}
             <p>
-              On disk: {bytes(file.entry.allocated)} estimate (
-              {exactBytes(file.entry.allocated)}).{" "}
+              On disk: {bytes(file.entry.allocated)} estimate ({exactBytes(file.entry.allocated)}).{" "}
               {file.entry.links > 1
                 ? `${file.entry.links} known hard links; shared object, counted once in the map.`
                 : ""}
             </p>
-            <p>
-              Git: {file.facts?.git ?? "unknown"}. Removing keeps Git history.
-            </p>
+            <p>Git: {file.facts?.git ?? "unknown"}. Removing keeps Git history.</p>
             <p>
               Eligibility:{" "}
               {view.busy
                 ? "Checking current version…"
                 : file.facts?.eligible
-                ? "Eligible after review and retention"
-                : file.facts
-                ? humanReason(file.facts.reason)
-                : "Not verified"}
+                  ? "Eligible after review and retention"
+                  : file.facts
+                    ? humanReason(file.facts.reason)
+                    : "Not verified"}
               .
             </p>
             <p>
@@ -129,8 +118,7 @@ export function StorageDialogs({
               {file.facts ? (
                 <>
                   <p>
-                    Current source review:{" "}
-                    {file.observedAt ? time(file.observedAt) : "unknown"}.{" "}
+                    Current source review: {file.observedAt ? time(file.observedAt) : "unknown"}.{" "}
                     {sheetLinks(file.facts.references.length, knownLinks(file) !== null)}
                   </p>
                   <ul>
@@ -146,9 +134,8 @@ export function StorageDialogs({
               )}
               {file.references?.state === "observed" && (
                 <p>
-                  Indexed evidence: {file.references.sources.length} source(s),
-                  observed {time(file.references.observedAt)}. Index freshness
-                  is unchecked
+                  Indexed evidence: {file.references.sources.length} source(s), observed{" "}
+                  {time(file.references.observedAt)}. Index freshness is unchecked
                   {file.references.truncated ? "; results truncated" : ""}.
                 </p>
               )}
@@ -158,11 +145,7 @@ export function StorageDialogs({
                   ...new Set([
                     ...(file.unchecked.length
                       ? file.unchecked
-                      : [
-                          "conversations",
-                          "other workspaces",
-                          "external consumers",
-                        ]),
+                      : ["conversations", "other workspaces", "external consumers"]),
                     ...(file.references?.unchecked ?? []),
                   ]),
                 ].join(", ")}
@@ -177,27 +160,13 @@ export function StorageDialogs({
             )}
             {file.path && (
               <div className="flex flex-wrap gap-2 any-pointer-coarse:gap-y-4">
-                <Button
-                  label="Preview"
-                  block={false}
-                  reach
-                  onClick={openFile}
-                />
-                <Button
-                  label="Open in Files"
-                  block={false}
-                  reach
-                  onClick={openFile}
-                />
+                <Button label="Preview" block={false} reach onClick={openFile} />
+                <Button label="Open in Files" block={false} reach onClick={openFile} />
               </div>
             )}
             <Button
-              label={
-                view.selected[file.entry.id] ? "Deselect file" : "Select file"
-              }
-              ariaLabel={
-                view.selected[file.entry.id] ? "Deselect file" : "Select file"
-              }
+              label={view.selected[file.entry.id] ? "Deselect file" : "Select file"}
+              ariaLabel={view.selected[file.entry.id] ? "Deselect file" : "Select file"}
               subtitle={
                 !file.facts?.eligible
                   ? file.facts
@@ -240,38 +209,25 @@ export function StorageDialogs({
         onClose={() => view.setReviewOpen(false)}
       >
         {receipt && review && (
-          <div
-            className="grid min-w-0 gap-4 p-4 text-sm"
-            style={{ overflowWrap: "anywhere" }}
-          >
-            <h2
-              ref={reviewHeading}
-              tabIndex={-1}
-              className="text-lg font-semibold"
-            >
+          <div className="grid min-w-0 gap-4 p-4 text-sm" style={{ overflowWrap: "anywhere" }}>
+            <h2 ref={reviewHeading} tabIndex={-1} className="text-lg font-semibold">
               {receipt.state === "review"
                 ? review.action === "undo"
                   ? "Review Undo"
-                  : `Remove ${eligible.length} ${
-                      eligible.length === 1 ? "file" : "files"
-                    }?`
+                  : `Remove ${eligible.length} ${eligible.length === 1 ? "file" : "files"}?`
                 : running(receipt.state)
-                ? "Operation in progress"
-                : `Operation ${receipt.state}`}
+                  ? "Operation in progress"
+                  : `Operation ${receipt.state}`}
             </h2>
             {receipt.state === "review" ? (
               <>
                 <p>
-                  Review measured {time(review.observedAt)}. Exact selected
-                  versions: {bytes(review.selectedFileBytes)} file size, not
-                  space freed.
+                  Review measured {time(review.observedAt)}. Exact selected versions:{" "}
+                  {bytes(review.selectedFileBytes)} file size, not space freed.
                 </p>
                 <ul className="grid gap-3">
                   {review.files.map((item) => (
-                    <li
-                      key={item.path}
-                      className="rounded border border-border p-3"
-                    >
+                    <li key={item.path} className="rounded border border-border p-3">
                       <p className="font-semibold">{item.path}</p>
                       <p>
                         {exactBytes(item.bytes)} · {item.git} ·{" "}
@@ -282,51 +238,39 @@ export function StorageDialogs({
                       <p>
                         {reviewLinks(
                           item.references.map((reference) => reference.source),
-                          knownLinks({ facts: item, complete: review.complete }) !== null
+                          knownLinks({ facts: item, complete: review.complete }) !== null,
                         )}
                       </p>
                     </li>
                   ))}
                 </ul>
                 <p>
-                  Unchecked:{" "}
-                  {review.unchecked.join(", ") || "external consumers"}. Links
-                  are not rewritten. Git history stays. Undo bytes remain in the
-                  journal; disk use may not drop.
+                  Unchecked: {review.unchecked.join(", ") || "external consumers"}. Links are not
+                  rewritten. Git history stays. Undo bytes remain in the journal; disk use may not
+                  drop.
                 </p>
                 {view.reviewChanged && (
                   <p role="alert">
-                    A selected version changed. Keep files, inspect the current
-                    version and review the selection again.
+                    A selected version changed. Keep files, inspect the current version and review
+                    the selection again.
                   </p>
                 )}
                 {review.expiresAt <= now && (
-                  <p role="alert">
-                    Review expired. Keep files and make a fresh review.
-                  </p>
+                  <p role="alert">Review expired. Keep files and make a fresh review.</p>
                 )}
                 <Button
                   label={
                     review.action === "undo"
-                      ? `Restore ${eligible.length} ${
-                          eligible.length === 1 ? "file" : "files"
-                        }`
-                      : `Remove ${eligible.length} ${
-                          eligible.length === 1 ? "file" : "files"
-                        }`
+                      ? `Restore ${eligible.length} ${eligible.length === 1 ? "file" : "files"}`
+                      : `Remove ${eligible.length} ${eligible.length === 1 ? "file" : "files"}`
                   }
                   ariaLabel={`${
                     review.action === "undo" ? "Restore" : "Remove"
-                  } ${eligible.length} ${
-                    eligible.length === 1 ? "file" : "files"
-                  }`}
+                  } ${eligible.length} ${eligible.length === 1 ? "file" : "files"}`}
                   effect={review.action === "undo" ? "restore" : "remove"}
                   reach
                   disabled={
-                    view.busy ||
-                    view.reviewChanged ||
-                    !eligible.length ||
-                    review.expiresAt <= now
+                    view.busy || view.reviewChanged || !eligible.length || review.expiresAt <= now
                   }
                   onClick={() => void view.confirm()}
                 />
@@ -340,25 +284,13 @@ export function StorageDialogs({
             ) : (
               <>
                 <p role="status">
-                  {
-                    receipt.items.filter((item) => item.state === "removed")
-                      .length
-                  }{" "}
-                  removed ·{" "}
-                  {
-                    receipt.items.filter((item) => item.state === "restored")
-                      .length
-                  }{" "}
-                  restored ·{" "}
+                  {receipt.items.filter((item) => item.state === "removed").length} removed ·{" "}
+                  {receipt.items.filter((item) => item.state === "restored").length} restored ·{" "}
                   {
                     receipt.items.filter((item) =>
-                      [
-                        "changed",
-                        "protected",
-                        "failed",
-                        "not-started",
-                        "unknown",
-                      ].includes(item.state)
+                      ["changed", "protected", "failed", "not-started", "unknown"].includes(
+                        item.state,
+                      ),
                     ).length
                   }{" "}
                   other outcomes
@@ -366,16 +298,13 @@ export function StorageDialogs({
                 {receipt.reason && <p>{humanReason(receipt.reason)}</p>}
                 {receipt.state === "unknown" && (
                   <p>
-                    The outcome is unconfirmed. Check this original receipt; do
-                    not repeat the removal.
+                    The outcome is unconfirmed. Check this original receipt; do not repeat the
+                    removal.
                   </p>
                 )}
                 <ul className="grid gap-3">
                   {receipt.items.map((item) => (
-                    <li
-                      key={item.path}
-                      className="rounded border border-border p-3"
-                    >
+                    <li key={item.path} className="rounded border border-border p-3">
                       <p>
                         {item.path}: {humanReason(item.state)}
                         {item.reason ? ` · ${humanReason(item.reason)}` : ""}
@@ -390,9 +319,7 @@ export function StorageDialogs({
                         />
                       ) : (
                         item.state === "removed" && (
-                          <p>
-                            Undo unavailable: {humanReason(item.undoReason)}
-                          </p>
+                          <p>Undo unavailable: {humanReason(item.undoReason)}</p>
                         )
                       )}
                     </li>
@@ -416,14 +343,10 @@ export function StorageDialogs({
                 />
                 {terminal && (
                   <>
-                    <StorageDelta
-                      before={receipt.before}
-                      after={receipt.after}
-                    />
+                    <StorageDelta before={receipt.before} after={receipt.after} />
                     <p>
-                      Index refresh: {humanReason(receipt.index)}. Deletion
-                      commit: not requested. Remote sync: not requested. Git
-                      history unchanged; backups not measured.
+                      Index refresh: {humanReason(receipt.index)}. Deletion commit: not requested.
+                      Remote sync: not requested. Git history unchanged; backups not measured.
                     </p>
                   </>
                 )}

@@ -31,17 +31,17 @@ Source inspected at `b5c30c180df5584584f261b446c4d440380d2441`:
   Capability flags and these checks do not prove credential/configuration,
   filesystem or egress containment at the actual backend boundary.
 - The generic core runner has a different interface
-  (`AgentRunner`, `packages/core/src/lib/seams.ts:46-61`); its helper forwards
-  no autonomous authority/admission controls (`runAgent`, `packages/core/src/cli/agent.ts:39-66`).
+  (`AgentRunner`, `packages/core/src/lib/seams.ts:49-64`); its helper forwards
+  no autonomous authority/admission controls (`runAgent`, `packages/core/src/cli/agent.ts:42-73`).
   Existing static nightly sync is not authorization for arbitrary stored prompts.
 - The existing operational database is concrete WAL SQLite
-  (`createUiDb`, `packages/ui-server/src/db/client.ts:28-45`). The
+  (`createUiDb`, `packages/ui-server/src/db/client.ts:38-55`). The
   [complete backup](../inbox-recovery.md) and [reservation accounting](../inbox-budget.md)
   are available precedents; their existing tests cannot prove new schedule relations.
 - Notification kinds are already failure/completion/stuck
   (`IntentKind`, `packages/ui-server/src/activity/notify.ts:34`), with bounded
   suppression/retry (`MAX_INTENTS_PER_HOUR`, `packages/ui-server/src/activity/notify.ts:75-81`).
-  Job-name success opt-in (`if (span.outcome === "success"`, `packages/ui-server/src/activity/notify.ts:212-225`)
+  Job-name success opt-in (`if (span.outcome === "success"`, `packages/ui-server/src/activity/notify.ts:224-240`)
   does not implement schedule/occurrence preferences or correlation.
 
 Production execution requires [#689](https://github.com/schlessera/brain-kit/issues/689)
@@ -139,7 +139,7 @@ No YAML tag, frontmatter actor or file permission constitutes approval. Files
 contain immutable definition fields only; creator, approval, enabled/cancelled
 control state, counters, next/last occurrences and outcomes come from the
 operational ledger. The example uses the existing read tool's actual path input
-(`"brain_read"`, `packages/core/src/mcp-server.ts:229-237`):
+(`"brain_read"`, `packages/core/src/mcp-server.ts:248-258`):
 
 ```yaml
 ---

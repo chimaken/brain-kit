@@ -92,7 +92,11 @@ function locateHeadings(body: string): LocatedHeading[] {
   for (const node of root.children ?? []) {
     const offset = node.position?.start.offset;
     if (node.type !== "heading" || offset === undefined) continue;
-    headings.push({ level: node.depth ?? 1, text: visibleText(node), start: lineStart(body, offset) });
+    headings.push({
+      level: node.depth ?? 1,
+      text: visibleText(node),
+      start: lineStart(body, offset),
+    });
   }
   return headings;
 }
@@ -167,7 +171,7 @@ export function readDocumentPart(text: string, opts: ReadPartOptions): string {
       const available = headings.map((h) => `"${h.text}"`).join(", ");
       throw new SectionNotFoundError(
         `section "${opts.section}" not found; ` +
-          (available ? `available headings: ${available}` : "the document has no headings")
+          (available ? `available headings: ${available}` : "the document has no headings"),
       );
     }
     range = { start: headings[i].start, end: sectionEnd(headings, i, body.length) };
@@ -192,7 +196,7 @@ export function readDocumentPart(text: string, opts: ReadPartOptions): string {
         `and has no headings to read it by section.`;
   const top = Math.min(...outline.map((h) => h.level));
   const outlineLines = outline.map(
-    (h) => `${"  ".repeat(h.level - top)}- ${"#".repeat(h.level)} ${h.text} (~${h.tokens} tokens)`
+    (h) => `${"  ".repeat(h.level - top)}- ${"#".repeat(h.level)} ${h.text} (~${h.tokens} tokens)`,
   );
   const head = frontmatter ? [frontmatter.replace(/\r?\n$/, ""), ""] : [];
   return [...head, `[${note}]`, "", ...outlineLines].join("\n") + "\n";

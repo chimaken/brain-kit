@@ -7,7 +7,11 @@
  * Unknown rows stay, with their reason; known, complete zero-byte rows are
  * hidden by default but returned, so the pane can reveal them.
  */
-import type { StorageSnapshot, StorageTreeNode, StorageTreePage } from "@schlessera/brain-ui-sdk/protocol";
+import type {
+  StorageSnapshot,
+  StorageTreeNode,
+  StorageTreePage,
+} from "@schlessera/brain-ui-sdk/protocol";
 import {
   storageUnknownReason,
   type StorageConsumerRowProps,
@@ -26,7 +30,7 @@ export function foldSidecarLabels(labels: readonly string[]): string[] {
       labels.filter((label) => {
         const base = sidecarBase(label);
         return base === null || !present.has(base);
-      })
+      }),
     ),
   ];
 }
@@ -42,7 +46,10 @@ interface StorageConsumerMember {
 }
 
 /** One row: the kit's props without callbacks, plus what the pane keys on. */
-interface StorageConsumer extends Omit<StorageConsumerRowProps, "onActivate" | "highlighted" | "onHighlight"> {
+interface StorageConsumer extends Omit<
+  StorageConsumerRowProps,
+  "onActivate" | "highlighted" | "onHighlight"
+> {
   id: string;
   /** The node the row opens: the database for a folded row. */
   nodeId: string;
@@ -74,13 +81,20 @@ function sizeOf(members: readonly StorageConsumerMember[]) {
   const known = members.filter((member) => member.bytes !== null);
   // A lower bound keeps what is known; nothing known stays unknown, never 0.
   const value = known.length ? known.reduce((sum, member) => sum + member.bytes!, 0) : null;
-  const complete = known.length === members.length && members.every((member) => member.coverage === "complete");
+  const complete =
+    known.length === members.length && members.every((member) => member.coverage === "complete");
   return { value, complete };
 }
 
 /** A node's own reason, or for a store the scan's error for its root. */
-function causeOf(node: StorageTreeNode, inventory: StorageSnapshot | null | undefined): string | null {
-  const error = node.kind === "root" ? inventory?.errors.find((value) => value.rootId === node.rootId)?.reason : undefined;
+function causeOf(
+  node: StorageTreeNode,
+  inventory: StorageSnapshot | null | undefined,
+): string | null {
+  const error =
+    node.kind === "root"
+      ? inventory?.errors.find((value) => value.rootId === node.rootId)?.reason
+      : undefined;
   return node.reason ?? error ?? null;
 }
 
@@ -95,22 +109,31 @@ export function storageConsumerRows(
     inventory?: StorageSnapshot | null;
     sort?: { key: StorageSortKey; direction: StorageSortDirection };
     format?: (value: number) => string;
-  } = {}
+  } = {},
 ): StorageConsumerRows {
   const format = options.format ?? ((value: number) => bytes(value));
   const sort = options.sort ?? { key: "size", direction: "descending" };
   const folded = foldSidecars(page.nodes);
   const category = (node: StorageTreeNode) =>
-    node.kind === "root" ? options.inventory?.roots.find((root) => root.id === node.rootId)?.category : undefined;
+    node.kind === "root"
+      ? options.inventory?.roots.find((root) => root.id === node.rootId)?.category
+      : undefined;
   const all = [...folded.entries()].map(([id, nodes]): StorageConsumer => {
     const head = nodes.find((node) => node.id === id) ?? nodes[0]!;
     const members = nodes
       .slice()
       .sort((a, b) => (a.id === id ? -1 : b.id === id ? 1 : a.name.localeCompare(b.name)))
       .map((node) => {
-        const member: StorageConsumerMember = { id: node.id, name: node.name, bytes: node.area[metric], coverage: node.area.coverage };
+        const member: StorageConsumerMember = {
+          id: node.id,
+          name: node.name,
+          bytes: node.area[metric],
+          coverage: node.area.coverage,
+        };
         if (member.bytes === null || member.coverage !== "complete")
-          member.reason = storageUnknownReason(causeOf(node, options.inventory) ?? (member.bytes !== null ? "partial" : null));
+          member.reason = storageUnknownReason(
+            causeOf(node, options.inventory) ?? (member.bytes !== null ? "partial" : null),
+          );
         return member;
       });
     const { value, complete } = sizeOf(members);
@@ -119,7 +142,11 @@ export function storageConsumerRows(
     // area, so it adds no area here, but its own size is real (storage.md).
     const own = head.totals[metric];
     const shared = members.length === 1 && value === 0 && own !== null && own > 0;
-    const meta = [category(head), sidecars.length ? `with ${sidecars.join(", ")}` : undefined, shared ? "Shared · counted once" : undefined]
+    const meta = [
+      category(head),
+      sidecars.length ? `with ${sidecars.join(", ")}` : undefined,
+      shared ? "Shared · counted once" : undefined,
+    ]
       .filter(Boolean)
       .join(" · ");
     const row: StorageConsumer = {
@@ -128,7 +155,12 @@ export function storageConsumerRows(
       name: head.name,
       owner: head.owner,
       // A folder's own metadata has no entry to inspect: its row is text.
-      action: head.kind === "root" || head.kind === "directory" ? "drill" : head.kind === "metadata" ? "none" : "inspect",
+      action:
+        head.kind === "root" || head.kind === "directory"
+          ? "drill"
+          : head.kind === "metadata"
+            ? "none"
+            : "inspect",
       kind: KIND[head.kind],
       size: value === null ? null : format(shared ? own! : value),
       bytes: value,
@@ -141,7 +173,9 @@ export function storageConsumerRows(
       // The database's own reason first, then the first folded member's: an
       // unreadable sidecar is why a readable database's row is incomplete.
       const byId = new Map(nodes.map((node) => [node.id, node]));
-      const cause = members.map((member) => causeOf(byId.get(member.id)!, options.inventory)).find((value) => value !== null);
+      const cause = members
+        .map((member) => causeOf(byId.get(member.id)!, options.inventory))
+        .find((value) => value !== null);
       row.reason = storageUnknownReason(cause ?? (value !== null ? "partial" : null));
     }
     return row;
@@ -161,7 +195,8 @@ export function storageConsumerRows(
     const byName = a.name.localeCompare(b.name);
     return (sort.key === "name" ? direction : 1) * byName || a.id.localeCompare(b.id);
   });
-  const isEmpty = (row: StorageConsumer) => row.bytes === 0 && !row.atLeast && !row.reason && !row.shared;
+  const isEmpty = (row: StorageConsumer) =>
+    row.bytes === 0 && !row.atLeast && !row.reason && !row.shared;
   return { rows: ranked.filter((row) => !isEmpty(row)), empty: ranked.filter(isEmpty) };
 }
 
@@ -172,10 +207,12 @@ export function storageConsumerRows(
  */
 export function storageListing(
   derived: StorageConsumerRows,
-  options: { shown?: ReadonlySet<string> | null; showEmpty?: boolean } = {}
+  options: { shown?: ReadonlySet<string> | null; showEmpty?: boolean } = {},
 ): StorageConsumer[] {
   const drawn = (nodeId: string) => !!options.shown?.has(nodeId);
-  return [...derived.rows, ...(options.showEmpty ? derived.empty : [])].filter((row) => !drawn(row.nodeId));
+  return [...derived.rows, ...(options.showEmpty ? derived.empty : [])].filter(
+    (row) => !drawn(row.nodeId),
+  );
 }
 
 /**
@@ -190,7 +227,12 @@ export function storageListing(
  */
 export function storageLegend(
   derived: StorageConsumerRows,
-  options: { cursor?: string; nextCursor: string | null; shown?: ReadonlySet<string> | null; showEmpty?: boolean }
+  options: {
+    cursor?: string;
+    nextCursor: string | null;
+    shown?: ReadonlySet<string> | null;
+    showEmpty?: boolean;
+  },
 ): { owners: StorageMapLegendOwner[]; unknown: StorageConsumer[] } {
   const all = storageListing(derived, { showEmpty: options.showEmpty ?? false });
   const whole = !options.cursor && options.nextCursor === null;
@@ -205,6 +247,9 @@ export function storageLegend(
       const total = sum > 0 ? `${partial ? "≥ " : ""}${bytes(sum)}` : partial ? undefined : "none";
       return { owner, total };
     });
-  const listed = storageListing(derived, { shown: options.shown ?? null, showEmpty: options.showEmpty ?? false });
+  const listed = storageListing(derived, {
+    shown: options.shown ?? null,
+    showEmpty: options.showEmpty ?? false,
+  });
   return { owners, unknown: listed.filter((row) => row.bytes === null) };
 }

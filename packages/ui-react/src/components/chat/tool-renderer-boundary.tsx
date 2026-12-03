@@ -12,7 +12,10 @@ import { ErrorBoundary } from "../layout/error-boundary.js";
  * boundary, so the renderer gets another try on every update. The error is
  * reported once per mounted call, not once per update that throws again.
  */
-export function ToolRendererBoundary({ toolCall, children }: {
+export function ToolRendererBoundary({
+  toolCall,
+  children,
+}: {
   toolCall: ToolCall;
   children: (failed: boolean) => ReactNode;
 }) {
@@ -24,11 +27,16 @@ export function ToolRendererBoundary({ toolCall, children }: {
       onError={(error) => {
         if (reported.current) return;
         reported.current = true;
-        console.error(`The renderer for the ${toolCall.name} tool failed; showing the generic view.`, error);
-        root.stores.connection.getState().reportError(
-          "TOOL_RENDERER_FAILED",
-          `The view for the ${toolCall.name} tool failed and fell back to the generic view.`
+        console.error(
+          `The renderer for the ${toolCall.name} tool failed; showing the generic view.`,
+          error,
         );
+        root.stores.connection
+          .getState()
+          .reportError(
+            "TOOL_RENDERER_FAILED",
+            `The view for the ${toolCall.name} tool failed and fell back to the generic view.`,
+          );
       }}
       fallback={() => children(true)}
     >

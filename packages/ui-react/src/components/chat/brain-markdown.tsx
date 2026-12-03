@@ -4,35 +4,16 @@ import React, { memo, useContext, useDeferredValue, useEffect, useMemo, useRef }
 import Markdown from "react-markdown";
 import { splitMarkdownBlocks, tailText } from "./markdown-blocks.js";
 
-import {
-  classifyRepoPath,
-  useFileStore,
-} from "../../stores/file-store.js";
+import { classifyRepoPath, useFileStore } from "../../stores/file-store.js";
 import { ShareBlock } from "./share-block.js";
 import { MarkdownPre, MarkdownTable } from "./brain-markdown-code.js";
-import {
-  processChildText,
-  renderEntityTags,
-} from "./brain-markdown-entities.js";
-import {
-  DirLink,
-  FileLink,
-  MarkdownImage,
-} from "./brain-markdown-links.js";
+import { processChildText, renderEntityTags } from "./brain-markdown-entities.js";
+import { DirLink, FileLink, MarkdownImage } from "./brain-markdown-links.js";
 import { shareBlockRanges } from "./brain-markdown-share.js";
 import { InsideProseLink, ProseLink } from "./prose-link.js";
-import {
-  REMARK_PLUGINS,
-  useRehypePlugins,
-} from "./use-markdown-highlight.js";
+import { REMARK_PLUGINS, useRehypePlugins } from "./use-markdown-highlight.js";
 
-export {
-  DirLink,
-  FileLink,
-  WikiLink,
-  linkifyPaths,
-  repoImageSrc,
-} from "./brain-markdown-links.js";
+export { DirLink, FileLink, WikiLink, linkifyPaths, repoImageSrc } from "./brain-markdown-links.js";
 
 interface BrainMarkdownProps {
   content: string;
@@ -47,13 +28,21 @@ interface BrainMarkdownProps {
  */
 function withTextProcessing<T extends keyof React.JSX.IntrinsicElements>(
   Tag: T,
-  opts: { entityTags: boolean; fileLinks: boolean }
+  opts: { entityTags: boolean; fileLinks: boolean },
 ) {
   const inLink = { ...opts, fileLinks: false };
   // `node` is react-markdown's hast node, not an attribute.
-  return function TextProcessed({ children, node: _node, ...props }: React.ComponentPropsWithoutRef<T> & { children?: React.ReactNode; node?: unknown }) {
+  return function TextProcessed({
+    children,
+    node: _node,
+    ...props
+  }: React.ComponentPropsWithoutRef<T> & { children?: React.ReactNode; node?: unknown }) {
     const inside = useContext(InsideProseLink);
-    return React.createElement(Tag, props as any, processChildText(children, inside ? inLink : opts));
+    return React.createElement(
+      Tag,
+      props as any,
+      processChildText(children, inside ? inLink : opts),
+    );
   };
 }
 /**
@@ -61,7 +50,12 @@ function withTextProcessing<T extends keyof React.JSX.IntrinsicElements>(
  * re-renders whenever anything about the surrounding message changes. All four
  * props are primitives, so the default shallow comparison is exactly right.
  */
-export const BrainMarkdown = memo(function BrainMarkdown({ content, className, entityTags = false, fileLinks = false }: BrainMarkdownProps) {
+export const BrainMarkdown = memo(function BrainMarkdown({
+  content,
+  className,
+  entityTags = false,
+  fileLinks = false,
+}: BrainMarkdownProps) {
   const range = useContext(MarkdownRangeContext);
   const segments = shareBlockRanges(content);
   if (segments.length > 1 || (segments.length === 1 && segments[0].segment.kind === "share")) {
@@ -69,13 +63,24 @@ export const BrainMarkdown = memo(function BrainMarkdown({ content, className, e
       <>
         {segments.map(({ segment: seg, start, end }, i) =>
           seg.kind === "share" ? (
-            !range || end > range.start && end <= range.end ?
-              <MarkdownRangeContext.Provider key={i} value={null}><ShareBlock body={seg.body} format={seg.format} title={seg.title} /></MarkdownRangeContext.Provider> : null
-          ) : seg.text.trim() && (!range || end > range.start && start < range.end) ? (
-            <MarkdownRangeContext.Provider key={i} value={range ? { start: range.start - start, end: range.end - start } : null}>
-              <BrainMarkdownInner content={seg.text} className={className} entityTags={entityTags} fileLinks={fileLinks} />
+            !range || (end > range.start && end <= range.end) ? (
+              <MarkdownRangeContext.Provider key={i} value={null}>
+                <ShareBlock body={seg.body} format={seg.format} title={seg.title} />
+              </MarkdownRangeContext.Provider>
+            ) : null
+          ) : seg.text.trim() && (!range || (end > range.start && start < range.end)) ? (
+            <MarkdownRangeContext.Provider
+              key={i}
+              value={range ? { start: range.start - start, end: range.end - start } : null}
+            >
+              <BrainMarkdownInner
+                content={seg.text}
+                className={className}
+                entityTags={entityTags}
+                fileLinks={fileLinks}
+              />
             </MarkdownRangeContext.Provider>
-          ) : null
+          ) : null,
         )}
       </>
     );
@@ -90,14 +95,34 @@ export const BrainMarkdown = memo(function BrainMarkdown({ content, className, e
   );
 });
 
-const BrainMarkdownInner = memo(function BrainMarkdownInner({ content, className, entityTags = false, fileLinks = false }: BrainMarkdownProps) {
+const BrainMarkdownInner = memo(function BrainMarkdownInner({
+  content,
+  className,
+  entityTags = false,
+  fileLinks = false,
+}: BrainMarkdownProps) {
   const root = useBrainUiRoot();
   const processed = entityTags ? renderEntityTags(content) : content;
   const range = useContext(MarkdownRangeContext);
   const ensureWikilinks = useFileStore((s) => s.ensureWikilinks);
   // Entity-tag rendering emits its own markup and must not be re-highlighted.
   const rehypePlugins = useRehypePlugins(!entityTags);
-  const projectedPlugins = useMemo(() => range ? [[rehypeMarkdownRange, { source: processed, start: range.start, end: range.end, fileLinks }] as [typeof rehypeMarkdownRange, { source: string; start: number; end: number; fileLinks: boolean }], ...rehypePlugins] : rehypePlugins, [processed, range, fileLinks, rehypePlugins]);
+  const projectedPlugins = useMemo(
+    () =>
+      range
+        ? [
+            [
+              rehypeMarkdownRange,
+              { source: processed, start: range.start, end: range.end, fileLinks },
+            ] as [
+              typeof rehypeMarkdownRange,
+              { source: string; start: number; end: number; fileLinks: boolean },
+            ],
+            ...rehypePlugins,
+          ]
+        : rehypePlugins,
+    [processed, range, fileLinks, rehypePlugins],
+  );
 
   useEffect(() => {
     if (fileLinks) void ensureWikilinks();
@@ -111,28 +136,29 @@ const BrainMarkdownInner = memo(function BrainMarkdownInner({ content, className
     const opts = { entityTags, fileLinks };
     // Override block/inline elements that can contain text. We need to do this
     // whenever either entityTags or fileLinks is enabled so we can scan text nodes.
-    const textComponents = entityTags || fileLinks
-      ? {
-          p: withTextProcessing("p", opts),
-          li: withTextProcessing("li", opts),
-          strong: withTextProcessing("strong", opts),
-          em: withTextProcessing("em", opts),
-          h1: withTextProcessing("h1", opts),
-          h2: withTextProcessing("h2", opts),
-          h3: withTextProcessing("h3", opts),
-          h4: withTextProcessing("h4", opts),
-          td: withTextProcessing("td", opts),
-          th: withTextProcessing("th", opts),
-          // Paths and wikilinks frequently appear inside inline code spans
-          // in brain notes (e.g. `talks/_index.md`). Process code elements
-          // too. Note: this also linkifies paths inside fenced code blocks,
-          // which is harmless in the brain UI context (paths in shell
-          // snippets remain clickable). The known downside is that literal
-          // `[[slug]]` syntax shown for teaching purposes will attempt to
-          // resolve as a wikilink.
-          code: withTextProcessing("code", opts),
-        }
-      : {};
+    const textComponents =
+      entityTags || fileLinks
+        ? {
+            p: withTextProcessing("p", opts),
+            li: withTextProcessing("li", opts),
+            strong: withTextProcessing("strong", opts),
+            em: withTextProcessing("em", opts),
+            h1: withTextProcessing("h1", opts),
+            h2: withTextProcessing("h2", opts),
+            h3: withTextProcessing("h3", opts),
+            h4: withTextProcessing("h4", opts),
+            td: withTextProcessing("td", opts),
+            th: withTextProcessing("th", opts),
+            // Paths and wikilinks frequently appear inside inline code spans
+            // in brain notes (e.g. `talks/_index.md`). Process code elements
+            // too. Note: this also linkifies paths inside fenced code blocks,
+            // which is harmless in the brain UI context (paths in shell
+            // snippets remain clickable). The known downside is that literal
+            // `[[slug]]` syntax shown for teaching purposes will attempt to
+            // resolve as a wikilink.
+            code: withTextProcessing("code", opts),
+          }
+        : {};
     return {
       ...textComponents,
       pre: MarkdownPre,
@@ -149,7 +175,9 @@ const BrainMarkdownInner = memo(function BrainMarkdownInner({ content, className
         // zoom viewer, the same way a mermaid diagram does. A scratch image
         // whose file is gone shows as expired (#1657).
         if (typeof src !== "string") {
-          return <img {...props} alt={alt ?? ""} loading="lazy" className="my-2 max-w-full rounded" />;
+          return (
+            <img {...props} alt={alt ?? ""} loading="lazy" className="my-2 max-w-full rounded" />
+          );
         }
         return <MarkdownImage src={src} alt={alt} imgProps={props} root={root} />;
       },
@@ -161,7 +189,11 @@ const BrainMarkdownInner = memo(function BrainMarkdownInner({ content, className
        * author's words in a hover-only tooltip, beside a destination that is
        * now on screen.
        */
-      a: ({ href, children, ...props }: React.ComponentPropsWithoutRef<"a"> & { "data-raw-href"?: string }) => {
+      a: ({
+        href,
+        children,
+        ...props
+      }: React.ComponentPropsWithoutRef<"a"> & { "data-raw-href"?: string }) => {
         if (fileLinks) {
           const kind = classifyRepoPath(href);
           if (kind === "file") {
@@ -180,19 +212,32 @@ const BrainMarkdownInner = memo(function BrainMarkdownInner({ content, className
   // Otherwise each top-level block parses on its own (#2588): a streaming
   // answer grows only at its end, so its finished blocks keep their text and
   // `MarkdownBlock`'s memo skips them, and only the last one re-parses.
-  const blocks = useMemo(() => range ? [processed] : splitMarkdownBlocks(processed), [processed, range]);
+  const blocks = useMemo(
+    () => (range ? [processed] : splitMarkdownBlocks(processed)),
+    [processed, range],
+  );
   return (
     <div className={className ?? "brain-prose"}>
       <MarkdownRangeContext.Provider value={null}>
         {blocks.map((text, i) => (
-          <StreamedBlock key={i} text={text} last={i === blocks.length - 1} rehypePlugins={projectedPlugins} components={components} />
+          <StreamedBlock
+            key={i}
+            text={text}
+            last={i === blocks.length - 1}
+            rehypePlugins={projectedPlugins}
+            components={components}
+          />
         ))}
       </MarkdownRangeContext.Provider>
     </div>
   );
 });
 
-type BlockProps = { text: string; rehypePlugins: React.ComponentProps<typeof Markdown>["rehypePlugins"]; components: React.ComponentProps<typeof Markdown>["components"] };
+type BlockProps = {
+  text: string;
+  rehypePlugins: React.ComponentProps<typeof Markdown>["rehypePlugins"];
+  components: React.ComponentProps<typeof Markdown>["components"];
+};
 
 /**
  * One top-level block's parse. Memoized on its text and the (memoized)
@@ -201,7 +246,11 @@ type BlockProps = { text: string; rehypePlugins: React.ComponentProps<typeof Mar
  * their state: its key is its index, which a growing text never changes.
  */
 const MarkdownBlock = memo(function MarkdownBlock({ text, rehypePlugins, components }: BlockProps) {
-  return <Markdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={rehypePlugins} components={components}>{text}</Markdown>;
+  return (
+    <Markdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={rehypePlugins} components={components}>
+      {text}
+    </Markdown>
+  );
 });
 
 /**
@@ -225,15 +274,19 @@ function StreamedBlock({ text, last, ...rest }: BlockProps & { last: boolean }) 
   const behindSince = useRef<number | null>(null);
   // The text the last commit showed: the tail never steps back behind it.
   const committed = useRef<string | null>(null);
-  const shown = last ? tailText(text, deferred, committed.current, behindSince.current, performance.now()) : text;
+  const shown = last
+    ? tailText(text, deferred, committed.current, behindSince.current, performance.now())
+    : text;
   useEffect(() => {
     committed.current = shown;
     if (shown === text) behindSince.current = null;
     else behindSince.current ??= performance.now();
   });
-  return <>
-    <MarkdownBlock text={shown} {...rest} />
-    {/* react-markdown separates top-level blocks with a newline; keep it between ours. */}
-    {last ? null : "\n"}
-  </>;
+  return (
+    <>
+      <MarkdownBlock text={shown} {...rest} />
+      {/* react-markdown separates top-level blocks with a newline; keep it between ours. */}
+      {last ? null : "\n"}
+    </>
+  );
 }

@@ -82,7 +82,9 @@ const COMMIT_MESSAGE = "Ignore generated artifacts and secrets";
  */
 export function exactIgnoreLine(path: string): string | null {
   if (/[\n\r]/.test(path)) return null;
-  return "/" + path.replace(/[\\*?[]/g, "\\$&").replace(/ +$/, (spaces) => "\\ ".repeat(spaces.length));
+  return (
+    "/" + path.replace(/[\\*?[]/g, "\\$&").replace(/ +$/, (spaces) => "\\ ".repeat(spaces.length))
+  );
 }
 
 /**
@@ -103,11 +105,13 @@ function usableAsLine(pattern: string): boolean {
  */
 export function planIgnores(
   files: AssessedFile[],
-  patterns: { artifact: readonly string[]; sensitive?: readonly string[] }
+  patterns: { artifact: readonly string[]; sensitive?: readonly string[] },
 ): IgnorePlan {
   const untracked = (file: AssessedFile) => file.status === "?";
   const ignorable = (file: AssessedFile) => file.class === "ARTIFACT" || file.class === "SENSITIVE";
-  const visible = files.filter((file) => untracked(file) && !ignorable(file)).map((file) => file.path);
+  const visible = files
+    .filter((file) => untracked(file) && !ignorable(file))
+    .map((file) => file.path);
   const additions = new Map<string, IgnoreAddition>();
   const plan: IgnorePlan = { additions: [], tracked: [], unignorable: [], visible };
 
@@ -120,7 +124,11 @@ export function planIgnores(
     let line: string | null = null;
     if (reason === "artifact") {
       const pattern = patterns.artifact.find((p) => matchesAnyPattern(file.path, [p]));
-      if (pattern && usableAsLine(pattern) && !visible.some((path) => matchesAnyPattern(path, [pattern]))) {
+      if (
+        pattern &&
+        usableAsLine(pattern) &&
+        !visible.some((path) => matchesAnyPattern(path, [pattern]))
+      ) {
         line = pattern;
       }
     }
@@ -154,7 +162,9 @@ export function appendIgnoreLines(text: string, lines: string[]): string {
   const endsInOurBlock = lastBlank < existing.length - 1 && existing[lastBlank + 1] === HEADER;
   const endsBlank = existing.length > 0 && existing[existing.length - 1]!.trim() === "";
   const opening = endsInOurBlock ? [] : endsBlank ? [HEADER] : ["", HEADER];
-  return (terminated ? text : text + eol) + [...opening, ...lines].join(eol) + (terminated ? eol : "");
+  return (
+    (terminated ? text : text + eol) + [...opening, ...lines].join(eol) + (terminated ? eol : "")
+  );
 }
 
 /** Decoded without dropping a leading U+FEFF, which in a path is part of the name. */
@@ -168,7 +178,9 @@ function ignoredBy(root: string, paths: string[]): Set<string> | { error: string
   });
   // 1 is "none of them ignored"; anything else but 0 is a failure.
   if (proc.exitCode !== 0 && proc.exitCode !== 1) {
-    return { error: `git check-ignore failed: ${decoder.decode(proc.stderr).trim() || `exit ${proc.exitCode}`}` };
+    return {
+      error: `git check-ignore failed: ${decoder.decode(proc.stderr).trim() || `exit ${proc.exitCode}`}`,
+    };
   }
   return new Set(decoder.decode(proc.stdout).split("\0").filter(Boolean));
 }
@@ -191,14 +203,18 @@ export function applyIgnores(root: string, plan: IgnorePlan): IgnoreResult {
   const file = resolve(root, ".gitignore");
   let before: string | null = null;
   try {
-    if (!lstatSync(file).isFile()) return { ...result, refused: ".gitignore is not a regular file" };
+    if (!lstatSync(file).isFile())
+      return { ...result, refused: ".gitignore is not a regular file" };
     before = readFileSync(file, "utf-8");
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT") return { ...result, failed: `.gitignore unreadable: ${(e as Error).message}` };
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      return { ...result, failed: `.gitignore unreadable: ${(e as Error).message}` };
   }
   const existing = new Set((before ?? "").split(/\r?\n/));
-  for (const { line } of plan.additions) (existing.has(line) ? result.present : result.added).push(line);
-  const dirtyBefore = git(root, ["status", "--porcelain", "-z", "--", ".gitignore"], true).stdout !== "";
+  for (const { line } of plan.additions)
+    (existing.has(line) ? result.present : result.added).push(line);
+  const dirtyBefore =
+    git(root, ["status", "--porcelain", "-z", "--", ".gitignore"], true).stdout !== "";
 
   // Put the file back as it was; one this call created is removed again.
   const undo = (outcome: { refused: string } | { failed: string }): IgnoreResult => {
@@ -222,7 +238,10 @@ export function applyIgnores(root: string, plan: IgnorePlan): IgnoreResult {
   if (result.added.length === 0) return result;
 
   if (dirtyBefore) {
-    result.commit = { status: "skipped", reason: ".gitignore had uncommitted changes; commit it with them" };
+    result.commit = {
+      status: "skipped",
+      reason: ".gitignore had uncommitted changes; commit it with them",
+    };
     return result;
   }
   // `--only` needs a path the index knows; a `.gitignore` this call created is added first.

@@ -34,7 +34,18 @@ import { computeJson, parseArgs, scanCliArgs, UsageError } from "./io.js";
 // Commands that must still run when brain.config is missing or invalid — they
 // either report the config problem or operate on core-default taxonomy.
 const TOLERATE_CONFIG_ERROR = new Set([
-  "queue", "schedule", "policy", "init", "doctor", "setup", "config", "validate", "module", "skills", "mcp", "okf",
+  "queue",
+  "schedule",
+  "policy",
+  "init",
+  "doctor",
+  "setup",
+  "config",
+  "validate",
+  "module",
+  "skills",
+  "mcp",
+  "okf",
 ]);
 
 // Commands that write to the brain tree or its database. They refuse to run
@@ -42,18 +53,27 @@ const TOLERATE_CONFIG_ERROR = new Set([
 // would otherwise let e.g. `brain index` create an index in any directory
 // the CLI happens to be invoked from.
 const MUTATING_COMMANDS = new Set([
-  "add", "import", "index", "archive", "accept-mtime", "process", "maintain", "sync",
+  "add",
+  "import",
+  "index",
+  "archive",
+  "accept-mtime",
+  "process",
+  "maintain",
+  "sync",
   // skills sync writes/deletes under .agents/.claude; setup writes git hooks,
   // skill links, and a ~/.local/bin symlink. Both stay in TOLERATE_CONFIG_ERROR
   // (that list is about an INVALID config); with NO config they must refuse
   // like every other writer. `brain init` writes the config before setup runs.
-  "skills", "setup",
+  "skills",
+  "setup",
   // graph compute rebuilds the derived tables through a writable open.
   "graph",
   // render writes the rendered file into the repo.
   "render",
   // scratch removes files from the brain's scratch area.
-  "scratch", "storage",
+  "scratch",
+  "storage",
 ]);
 
 /**
@@ -102,12 +122,17 @@ const MUTATING_WITH_FLAGS: Record<string, (args: string[]) => boolean> = {
  * Providers for a command, with availability decided by the registry. Each
  * unresolvable seam is reported on stderr rather than crashing the CLI.
  */
-function cliProviders(brain: BrainContext): Omit<ResolvedProviders, "warnings"> & { enrichment?: Enrichment } {
+function cliProviders(
+  brain: BrainContext,
+): Omit<ResolvedProviders, "warnings"> & { enrichment?: Enrichment } {
   const { warnings, ...providers } = resolveProviders(brain.config);
   for (const warning of [warnings.embeddings, warnings.completions, warnings.agentRunner]) {
     if (warning) console.error(`Warning: ${warning}`);
   }
-  return { ...providers, enrichment: providers.completions ? createEnrichment(providers.completions) : undefined };
+  return {
+    ...providers,
+    enrichment: providers.completions ? createEnrichment(providers.completions) : undefined,
+  };
 }
 
 function detectConfigPath(root: string): string | null {
@@ -144,7 +169,10 @@ async function main(argv: string[]): Promise<number> {
   // Storage observes host-selected roots without executing repository config.
   if (command === "storage" && argv[1] !== "pack") {
     const { storageCommand, runStorageInventory } = await import("./commands/storage.js");
-    if (wantsHelp) { console.log(storageCommand.helpBlock); return 0; }
+    if (wantsHelp) {
+      console.log(storageCommand.helpBlock);
+      return 0;
+    }
     await runStorageInventory(argv.slice(1), json);
     return 0;
   }
@@ -153,7 +181,10 @@ async function main(argv: string[]): Promise<number> {
   if (command === "policy") {
     const brain = degradedContext();
     const { policyCommand } = await import("./commands/policy.js");
-    if (wantsHelp) { console.log(policyCommand.helpBlock); return 0; }
+    if (wantsHelp) {
+      console.log(policyCommand.helpBlock);
+      return 0;
+    }
     return (await policyCommand.run(argv.slice(1), { brain, json })) ?? 0;
   }
 
@@ -161,7 +192,10 @@ async function main(argv: string[]): Promise<number> {
   if (command === "apify") {
     const brain = degradedContext();
     const { apifyCommand } = await import("./commands/apify.js");
-    if (wantsHelp) { console.log(apifyCommand.helpBlock); return 0; }
+    if (wantsHelp) {
+      console.log(apifyCommand.helpBlock);
+      return 0;
+    }
     return (await apifyCommand.run(argv.slice(1), { brain, json })) ?? 0;
   }
 
@@ -225,8 +259,11 @@ async function main(argv: string[]): Promise<number> {
   const hygienePositionals = hygieneArgs?.args ?? [];
   const hygieneNext = hygienePositionals[0] === "next";
   // An invalid config blocks commands that depend on a correct taxonomy.
-  const configBlockerCheck = hygienePositionals[0] === "check" && hygienePositionals[1] === "configuration-blocker";
-  const hygieneRepairWrite = (["resolve", "undo", "propagation", "media"].includes(hygienePositionals[0]) && hygieneArgs?.flags["dry-run"] !== true) ||
+  const configBlockerCheck =
+    hygienePositionals[0] === "check" && hygienePositionals[1] === "configuration-blocker";
+  const hygieneRepairWrite =
+    (["resolve", "undo", "propagation", "media"].includes(hygienePositionals[0]) &&
+      hygieneArgs?.flags["dry-run"] !== true) ||
     ["keep-copy", "unkeep"].includes(hygienePositionals[0]) ||
     (hygienePositionals[0] === "check" && !configBlockerCheck);
   if (configError && !TOLERATE_CONFIG_ERROR.has(command) && !hygieneNext && !configBlockerCheck) {
@@ -236,14 +273,16 @@ async function main(argv: string[]): Promise<number> {
 
   // No config found at all → refuse anything that writes.
   const mutatingSub = MUTATING_SUBCOMMAND[command];
-  const mutates = hygieneNext || hygieneRepairWrite ||
+  const mutates =
+    hygieneNext ||
+    hygieneRepairWrite ||
     (MUTATING_COMMANDS.has(command) && (mutatingSub === undefined || argv[1] === mutatingSub)) ||
     (MUTATING_WITH_FLAGS[command]?.(beforeTerminator(argv.slice(1))) ?? false);
   if (brain.configPath === null && mutates) {
     console.error(
       `No ${CONFIG_FILENAMES.join(" or ")} found from ${process.cwd()} — ` +
         `refusing to modify an uninitialized directory.\n` +
-        `Run \`brain init\` to create a brain here, or point BRAIN_ROOT at an existing brain.`
+        `Run \`brain init\` to create a brain here, or point BRAIN_ROOT at an existing brain.`,
     );
     return 1;
   }
@@ -259,7 +298,11 @@ async function main(argv: string[]): Promise<number> {
   // A scratch write asks about the scratch area, its own writable mount in a
   // hosted worker (#1626).
   const target = writeTarget(command, beforeTerminator(argv.slice(1)), brain.root);
-  if (mutates && !beforeTerminator(argv.slice(1)).includes("--dry-run") && isReadOnlyBrainMount(target)) {
+  if (
+    mutates &&
+    !beforeTerminator(argv.slice(1)).includes("--dry-run") &&
+    isReadOnlyBrainMount(target)
+  ) {
     const refusal = readOnlyBrainError(command, { code: "EROFS" }, brain.root)!;
     if (json) console.log(JSON.stringify(refusal));
     else console.error(refusal.error.message);

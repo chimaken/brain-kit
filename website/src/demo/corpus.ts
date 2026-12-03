@@ -39,7 +39,7 @@ for (const slugOf of [(record: DemoDocument) => record.title.toLowerCase().repla
 }
 /**
  * The path a wiki-link names, resolved as the product does
- * (`resolveWikilinkTarget`, `packages/ui-react/src/components/chat/brain-markdown-links.tsx:53-65`):
+ * (`resolveWikilinkTarget`, `packages/ui-react/src/components/chat/brain-markdown-links.tsx:202-211`):
  * a label and an anchor are dropped, a target with `/` is a path taken as
  * written, and a bare name is looked up case-insensitively. A path that does
  * not exist is returned all the same; callers decide it is broken.

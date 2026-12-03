@@ -1,10 +1,4 @@
-import {
-  RefreshCw,
-  Search,
-  Newspaper,
-  Plus,
-  ChartColumn,
-} from "../icons.js";
+import { RefreshCw, Search, Newspaper, Plus, ChartColumn } from "../icons.js";
 import type { LucideIcon } from "../icons.js";
 import type { CSSProperties } from "react";
 import { motion } from "framer-motion";
@@ -73,7 +67,12 @@ export function CommandPalette({
           key={cmd.name}
           onClick={() => onSelect(cmd.name)}
           aria-current={index === active ? "true" : undefined}
-          style={{ "--hv-bg": "var(--bk-color-raised)", ...(index === active ? { background: "var(--bk-color-raised)" } : null) } as CSSProperties}
+          style={
+            {
+              "--hv-bg": "var(--bk-color-raised)",
+              ...(index === active ? { background: "var(--bk-color-raised)" } : null),
+            } as CSSProperties
+          }
           className="bk-row flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors"
         >
           <cmd.icon className="h-4 w-4 shrink-0 text-primary" />
@@ -81,9 +80,7 @@ export function CommandPalette({
             <div className="font-[family-name:var(--font-mono)] text-[13px] font-medium text-foreground">
               {cmd.label}
             </div>
-            <div className="text-[11px] text-muted-foreground">
-              {cmd.description}
-            </div>
+            <div className="text-[11px] text-muted-foreground">{cmd.description}</div>
           </div>
         </button>
       ))}

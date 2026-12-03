@@ -97,7 +97,11 @@ const noteId = () => `note-${Date.now().toString(36)}-${(noteSequence++).toStrin
 const WIDE_EDITOR = 720;
 
 export function MarkupEditor(p: MarkupEditorProps) {
-  const [history, setHistory] = useState<History>({ past: [], present: p.initialMarks ?? [], future: [] });
+  const [history, setHistory] = useState<History>({
+    past: [],
+    present: p.initialMarks ?? [],
+    future: [],
+  });
   const [tool, setTool] = useState<MarkupTool>(p.initialTool ?? "pen");
   const [markColor, setMarkColor] = useState<MarkupColor>("red");
   const [markWidth, setMarkWidth] = useState<MarkupWidth>("medium");
@@ -114,7 +118,12 @@ export function MarkupEditor(p: MarkupEditorProps) {
   // Bumped on dismissal and unmount: an export still encoding then belongs to
   // a drawing the user already discarded, and must never be sent.
   const session = useRef(0);
-  useEffect(() => () => { session.current += 1; }, []);
+  useEffect(
+    () => () => {
+      session.current += 1;
+    },
+    [],
+  );
 
   const marks = history.present;
   const size = p.size ?? natural;
@@ -132,24 +141,34 @@ export function MarkupEditor(p: MarkupEditorProps) {
   }, [p.open]);
 
   const change = useCallback((next: Mark[]) => {
-    setHistory(h => ({ past: [...h.past, h.present], present: next, future: [] }));
+    setHistory((h) => ({ past: [...h.past, h.present], present: next, future: [] }));
     setError(null);
   }, []);
-  const undo = () => setHistory(h => h.past.length
-    ? { past: h.past.slice(0, -1), present: h.past[h.past.length - 1], future: [h.present, ...h.future] }
-    : h);
-  const redo = () => setHistory(h => h.future.length
-    ? { past: [...h.past, h.present], present: h.future[0], future: h.future.slice(1) }
-    : h);
+  const undo = () =>
+    setHistory((h) =>
+      h.past.length
+        ? {
+            past: h.past.slice(0, -1),
+            present: h.past[h.past.length - 1],
+            future: [h.present, ...h.future],
+          }
+        : h,
+    );
+  const redo = () =>
+    setHistory((h) =>
+      h.future.length
+        ? { past: [...h.past, h.present], present: h.future[0], future: h.future.slice(1) }
+        : h,
+    );
 
   /** Commit the open note, if it has text: an edit replaces in place, a new note appends. */
   const settleNote = (draft: NoteDraft | null, list: Mark[]): Mark[] => {
     if (!draft) return list;
     const text = draft.text.trim();
     if (draft.editing) {
-      const original = list.find(m => m.id === draft.editing);
+      const original = list.find((m) => m.id === draft.editing);
       if (!text || (original?.kind === "text" && original.text === text)) return list;
-      return list.map(m => (m.id === draft.editing && m.kind === "text" ? { ...m, text } : m));
+      return list.map((m) => (m.id === draft.editing && m.kind === "text" ? { ...m, text } : m));
     }
     if (!text) return list;
     const placed: TextMark = { id: noteId(), kind: "text", color: markColor, at: draft.at, text };
@@ -162,7 +181,7 @@ export function MarkupEditor(p: MarkupEditorProps) {
     setNote(null);
   };
   const deleteNote = () => {
-    if (note?.editing) change(marks.filter(m => m.id !== note.editing));
+    if (note?.editing) change(marks.filter((m) => m.id !== note.editing));
     setNote(null);
   };
 
@@ -214,7 +233,8 @@ export function MarkupEditor(p: MarkupEditorProps) {
       }
       await p.onSubmit(layer);
     } catch (cause) {
-      if (session.current === mine) setError(cause instanceof Error ? cause.message : String(cause));
+      if (session.current === mine)
+        setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       if (session.current === mine) setSubmitting(false);
     }
@@ -231,7 +251,7 @@ export function MarkupEditor(p: MarkupEditorProps) {
       return redo();
     }
     if (mod || event.altKey) return;
-    const shortcut = MARKUP_TOOLS.find(t => t.key.toLowerCase() === event.key.toLowerCase());
+    const shortcut = MARKUP_TOOLS.find((t) => t.key.toLowerCase() === event.key.toLowerCase());
     if (shortcut) {
       event.preventDefault();
       chooseTool(shortcut.tool);
@@ -241,20 +261,26 @@ export function MarkupEditor(p: MarkupEditorProps) {
   const committed = settleNote(note, marks).length;
   const count = (n: number) => `${n} ${n === 1 ? "mark" : "marks"}`;
 
-  const noteField = useMemo(() => note ? {
-    at: note.at,
-    editing: note.editing,
-    node: (
-      <MarkupNoteField
-        value={note.text}
-        onChange={text => setNote(n => (n ? { ...n, text } : n))}
-        onPlace={placeNote}
-        onCancel={() => setNote(null)}
-        onDelete={note.editing ? deleteNote : undefined}
-      />
-    ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  } : undefined, [note, marks, markColor]);
+  const noteField = useMemo(
+    () =>
+      note
+        ? {
+            at: note.at,
+            editing: note.editing,
+            node: (
+              <MarkupNoteField
+                value={note.text}
+                onChange={(text) => setNote((n) => (n ? { ...n, text } : n))}
+                onPlace={placeNote}
+                onCancel={() => setNote(null)}
+                onDelete={note.editing ? deleteNote : undefined}
+              />
+            ),
+            // eslint-disable-next-line react-hooks/exhaustive-deps
+          }
+        : undefined,
+    [note, marks, markColor],
+  );
 
   const confirmation = confirm ? (
     <Overlay
@@ -262,13 +288,21 @@ export function MarkupEditor(p: MarkupEditorProps) {
       variant="dialog"
       role="alertdialog"
       theme="dark"
-      title={confirm === "discard" ? `Discard ${count(committed)}?` : `Clear ${count(marks.length)}?`}
+      title={
+        confirm === "discard" ? `Discard ${count(committed)}?` : `Clear ${count(marks.length)}?`
+      }
       onClose={() => setConfirm(null)}
       data-markup-confirm={confirm}
     >
       <div style={{ display: "flex", gap: 9, flexWrap: "wrap" }}>
         {/* The safe choice comes first, so it takes the opening focus: Enter keeps the drawing. */}
-        <Button label="Keep drawing" tone="ghost" block={false} onClick={() => setConfirm(null)} style={{ minHeight: 44 }} />
+        <Button
+          label="Keep drawing"
+          tone="ghost"
+          block={false}
+          onClick={() => setConfirm(null)}
+          style={{ minHeight: 44 }}
+        />
         <Button
           label={confirm === "discard" ? "Discard" : "Clear"}
           tone="danger"
@@ -294,67 +328,86 @@ export function MarkupEditor(p: MarkupEditorProps) {
   // fullscreen surface it would inherit that surface's full-bleed layout.
   return (
     <>
-    <ImageEditorFrame
-      open={p.open}
-      title={MARKUP_EDITOR_TITLE}
-      subtitle={p.instruction ?? p.imagePath}
-      subtitlePrefix={p.instruction ? "Agent asks:" : undefined}
-      subtitleMode="expand"
-      closeLabel="Close"
-      onClose={requestClose}
-      error={loadError ? `Could not load ${p.imagePath}` : error}
-      stageRef={stageRef}
-      initialFocus={canvasFocus}
-      stagePadding={0}
-      data-markup-editor=""
-      toolbar={
-        <MarkupToolbar
-          layout={layout}
+      <ImageEditorFrame
+        open={p.open}
+        title={MARKUP_EDITOR_TITLE}
+        subtitle={p.instruction ?? p.imagePath}
+        subtitlePrefix={p.instruction ? "Agent asks:" : undefined}
+        subtitleMode="expand"
+        closeLabel="Close"
+        onClose={requestClose}
+        error={loadError ? `Could not load ${p.imagePath}` : error}
+        stageRef={stageRef}
+        initialFocus={canvasFocus}
+        stagePadding={0}
+        data-markup-editor=""
+        toolbar={
+          <MarkupToolbar
+            layout={layout}
+            tool={tool}
+            onTool={chooseTool}
+            color={markColor}
+            onColor={(next) => {
+              setMarkColor(next);
+              // A note being edited takes the chosen colour.
+              if (note?.editing)
+                change(marks.map((m) => (m.id === note.editing ? { ...m, color: next } : m)));
+            }}
+            width={markWidth}
+            onWidth={setMarkWidth}
+            canUndo={history.past.length > 0}
+            canRedo={history.future.length > 0}
+            canClear={marks.length > 0}
+            onUndo={() => {
+              setNote(null);
+              undo();
+            }}
+            onRedo={() => {
+              setNote(null);
+              redo();
+            }}
+            onClear={clear}
+            canSubmit={committed > 0 && !!size && !loadError}
+            submitting={submitting}
+            onSubmit={() => void submit()}
+          />
+        }
+      >
+        <MarkupCanvas
+          src={p.src}
+          size={p.size}
+          marks={marks}
           tool={tool}
-          onTool={chooseTool}
           color={markColor}
-          onColor={next => {
-            setMarkColor(next);
-            // A note being edited takes the chosen colour.
-            if (note?.editing) change(marks.map(m => (m.id === note.editing ? { ...m, color: next } : m)));
-          }}
           width={markWidth}
-          onWidth={setMarkWidth}
-          canUndo={history.past.length > 0}
-          canRedo={history.future.length > 0}
-          canClear={marks.length > 0}
-          onUndo={() => { setNote(null); undo(); }}
-          onRedo={() => { setNote(null); redo(); }}
-          onClear={clear}
-          canSubmit={committed > 0 && !!size && !loadError}
-          submitting={submitting}
-          onSubmit={() => void submit()}
+          onCommit={(mark) => change([...marks, mark])}
+          onNoteRequest={onNoteRequest}
+          noteField={noteField}
+          onLoad={(measured) => {
+            setNatural(measured);
+            setLoadError(false);
+          }}
+          onError={() => setLoadError(true)}
+          onKeyDown={onKeyDown}
+          initialView={p.initialView}
+          focusTarget={canvasFocus}
         />
-      }
-    >
-      <MarkupCanvas
-        src={p.src}
-        size={p.size}
-        marks={marks}
-        tool={tool}
-        color={markColor}
-        width={markWidth}
-        onCommit={mark => change([...marks, mark])}
-        onNoteRequest={onNoteRequest}
-        noteField={noteField}
-        onLoad={measured => { setNatural(measured); setLoadError(false); }}
-        onError={() => setLoadError(true)}
-        onKeyDown={onKeyDown}
-        initialView={p.initialView}
-        focusTarget={canvasFocus}
-      />
-      {submitting ? (
-        <div aria-live="polite" style={{ position: "absolute", left: 12, bottom: 12, font: `500 12px/16px ${font.mono}`, color: color.inkMute }}>
-          Preparing markup…
-        </div>
-      ) : null}
-    </ImageEditorFrame>
-    {confirmation}
+        {submitting ? (
+          <div
+            aria-live="polite"
+            style={{
+              position: "absolute",
+              left: 12,
+              bottom: 12,
+              font: `500 12px/16px ${font.mono}`,
+              color: color.inkMute,
+            }}
+          >
+            Preparing markup…
+          </div>
+        ) : null}
+      </ImageEditorFrame>
+      {confirmation}
     </>
   );
 }

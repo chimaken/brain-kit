@@ -527,7 +527,7 @@ for numbers, ownership semantics, eligibility, review, removal, recovery and
 maintenance ownership; where the two differ, this entry controls. The
 components are the kit's (#4542–#4545); the derivations are ui-react's
 (#4546); the pane composes them
-(`StorageSession`, `packages/ui-react/src/components/settings/storage-tab.tsx:62-413`).
+(`StorageSession`, `packages/ui-react/src/components/settings/storage-tab.tsx:51-486`).
 
 | Ruling | What the pane does | Supersedes |
 | --- | --- | --- |
@@ -571,15 +571,15 @@ entries, stores not measured), `◷` out of date (from `staleAfter`), `◐`
 measuring (with Cancel in place of Measure again), `○` not measured yet (with
 the primary **Measure**), `!` last measurement failed. A new measurement waits
 behind **New measurement ready · Show**, as before
-(`storageStatusLine`, `packages/ui-react/src/components/settings/storage/storage-pane-model.ts:49-103`).
+(`storageStatusLine`, `packages/ui-react/src/components/settings/storage/storage-pane-model.ts:63-123`).
 
 The Alerts row follows the server, not the brief's first draft: notices go
 out only at Very low; the 22:00–08:00 quiet hours hold Very low too; an
-unknown timezone sends nothing (`eligible`, `packages/ui-server/src/storage/notify-writes.ts:62-69`).
+unknown timezone sends nothing (`eligible`, `packages/ui-server/src/storage/notify-writes.ts:123-149`).
 The bounds are read from the guidance response's `quietHours`. **Change**
 reveals this device's push switch, the reported devices and, behind a
 disclosure, the delivery receipts
-(`storageAlertsLine`, `packages/ui-react/src/components/settings/storage/storage-pane-model.ts:125-141`).
+(`storageAlertsLine`, `packages/ui-react/src/components/settings/storage/storage-pane-model.ts:145-167`).
 
 ### Find large files mode
 

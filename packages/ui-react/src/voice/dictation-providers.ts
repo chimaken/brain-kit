@@ -20,9 +20,22 @@ const DISCOVERY_MAX_AGE_MS = 60_000;
  * The server's own `label` and `destination` win whenever it sends them.
  */
 const BUILT_IN: Record<string, { label: string; short: string; destination: string }> = {
-  deepgram: { label: "Deepgram", short: "Deepgram", destination: "While you speak, microphone audio streams from this browser to Deepgram." },
-  webspeech: { label: "Browser speech", short: "Browser speech", destination: "While you speak, microphone audio goes to this browser's speech service. In Chrome, that is Google." },
-  gemini: { label: "Google Gemini 3.5 Transcribe Live", short: "Gemini", destination: "While you speak, microphone audio streams from this browser to Google." },
+  deepgram: {
+    label: "Deepgram",
+    short: "Deepgram",
+    destination: "While you speak, microphone audio streams from this browser to Deepgram.",
+  },
+  webspeech: {
+    label: "Browser speech",
+    short: "Browser speech",
+    destination:
+      "While you speak, microphone audio goes to this browser's speech service. In Chrome, that is Google.",
+  },
+  gemini: {
+    label: "Google Gemini 3.5 Transcribe Live",
+    short: "Gemini",
+    destination: "While you speak, microphone audio streams from this browser to Google.",
+  },
 };
 
 /** The server's label, when it sent one; a label equal to the id means none was registered. */
@@ -47,13 +60,16 @@ export function providerShortLabel(provider: DictationProvider): string {
 
 /** A saved choice the host no longer offers, by the name Settings knew it by. */
 export function savedServiceName(id: string | null): string | null {
-  return id === null ? null : BUILT_IN[id]?.short ?? id;
+  return id === null ? null : (BUILT_IN[id]?.short ?? id);
 }
 
 /** Where the audio goes, in the provider's own words when it gave any. */
 export function providerDestination(provider: DictationProvider): string {
-  return provider.destination?.trim() || BUILT_IN[provider.id]?.destination
-    || `While you speak, microphone audio streams from this browser to ${providerLabel(provider)}.`;
+  return (
+    provider.destination?.trim() ||
+    BUILT_IN[provider.id]?.destination ||
+    `While you speak, microphone audio streams from this browser to ${providerLabel(provider)}.`
+  );
 }
 
 /**
@@ -61,13 +77,18 @@ export function providerDestination(provider: DictationProvider): string {
  * Google's. Only a brand the browser reports counts; anything else is not
  * claimed (#3694, K2).
  */
-function isChrome(nav: Navigator | undefined = typeof navigator === "undefined" ? undefined : navigator): boolean {
-  const brands = (nav as (Navigator & { userAgentData?: { brands?: { brand: string }[] } }) | undefined)?.userAgentData?.brands;
+function isChrome(
+  nav: Navigator | undefined = typeof navigator === "undefined" ? undefined : navigator,
+): boolean {
+  const brands = (
+    nav as (Navigator & { userAgentData?: { brands?: { brand: string }[] } }) | undefined
+  )?.userAgentData?.brands;
   return Boolean(brands?.some((b) => b.brand === "Google Chrome"));
 }
 
 /** The built-in Gemini service under its own name, which the field calls Google Gemini. */
-const builtInGemini = (provider: DictationProvider) => provider.id === "gemini" && providerShortLabel(provider) === BUILT_IN.gemini!.short;
+const builtInGemini = (provider: DictationProvider) =>
+  provider.id === "gemini" && providerShortLabel(provider) === BUILT_IN.gemini!.short;
 
 /**
  * Where the words go, as the voice field's label meta names it in Dc and
@@ -75,7 +96,10 @@ const builtInGemini = (provider: DictationProvider) => provider.id === "gemini" 
  * its destination only where the browser is known.
  */
 export function providerMeta(provider: DictationProvider, chrome = isChrome()): string {
-  if (provider.id === "webspeech") return chrome ? "browser speech \u00b7 audio goes to Google" : "browser speech \u00b7 sent by your browser";
+  if (provider.id === "webspeech")
+    return chrome
+      ? "browser speech \u00b7 audio goes to Google"
+      : "browser speech \u00b7 sent by your browser";
   if (provider.id === "deepgram") return `via ${providerShortLabel(provider)}`;
   if (builtInGemini(provider)) return "to Google Gemini";
   return `to ${providerShortLabel(provider)}`;
@@ -108,7 +132,8 @@ type DictationTarget =
 /** The take's target from a discovery snapshot. Never falls back past the server's rules. */
 export function dictationTarget(snapshot: VoiceProvidersResponse): DictationTarget {
   const { dictation, providers } = snapshot;
-  const effective = dictation.effective === null ? undefined : providers.find((p) => p.id === dictation.effective);
+  const effective =
+    dictation.effective === null ? undefined : providers.find((p) => p.id === dictation.effective);
   if (effective) return { kind: "ready", provider: effective, smart: dictation.smart };
   // With nothing registered there is nothing to choose, whatever was saved.
   if (providers.length === 0) return { kind: "blocked", reason: "none", saved: null };
@@ -127,24 +152,46 @@ export function isDiscovery(value: unknown): value is VoiceProvidersResponse {
   if (!value || typeof value !== "object") return false;
   const { providers, dictation } = value as Partial<VoiceProvidersResponse>;
   if (!Array.isArray(providers) || !dictation || typeof dictation !== "object") return false;
-  const providersValid = providers.every((provider) => provider && typeof provider === "object"
-    && typeof provider.id === "string" && provider.id !== "" && typeof provider.label === "string" && optionalString(provider.destination)
-    && provider.capabilities !== null && typeof provider.capabilities === "object");
-  return providersValid && nullableString(dictation.saved) && typeof dictation.savedUsable === "boolean"
-    && nullableString(dictation.host) && nullableString(dictation.effective) && SOURCES.has(dictation.source)
-    && typeof dictation.smart === "boolean" && typeof dictation.revision === "string";
+  const providersValid = providers.every(
+    (provider) =>
+      provider &&
+      typeof provider === "object" &&
+      typeof provider.id === "string" &&
+      provider.id !== "" &&
+      typeof provider.label === "string" &&
+      optionalString(provider.destination) &&
+      provider.capabilities !== null &&
+      typeof provider.capabilities === "object",
+  );
+  return (
+    providersValid &&
+    nullableString(dictation.saved) &&
+    typeof dictation.savedUsable === "boolean" &&
+    nullableString(dictation.host) &&
+    nullableString(dictation.effective) &&
+    SOURCES.has(dictation.source) &&
+    typeof dictation.smart === "boolean" &&
+    typeof dictation.revision === "string"
+  );
 }
 
-type Cache = { inflight: Promise<VoiceProvidersResponse> | null; issued: number; published: number };
+type Cache = {
+  inflight: Promise<VoiceProvidersResponse> | null;
+  issued: number;
+  published: number;
+};
 const caches = new WeakMap<object, Cache>();
 const cacheOf = (root: BrainUiRoot): Cache => {
   let cache = caches.get(root.stores);
-  if (!cache) caches.set(root.stores, cache = { inflight: null, issued: 0, published: 0 });
+  if (!cache) caches.set(root.stores, (cache = { inflight: null, issued: 0, published: 0 }));
   return cache;
 };
 
 /** The root's snapshot, when it is current and young enough for a take to use as is. */
-export function freshDiscovery(root: BrainUiRoot, maxAgeMs = DISCOVERY_MAX_AGE_MS): VoiceProvidersResponse | null {
+export function freshDiscovery(
+  root: BrainUiRoot,
+  maxAgeMs = DISCOVERY_MAX_AGE_MS,
+): VoiceProvidersResponse | null {
   const known = root.stores.voice.getState().discovery;
   return known && !known.stale && Date.now() - known.at <= maxAgeMs ? known.snapshot : null;
 }
@@ -167,14 +214,38 @@ export function invalidateDiscovery(root: BrainUiRoot): void {
  * own precedence (plan §4): a saved choice wins, or is unavailable; else the
  * host default; else the only registered provider.
  */
-function reconcileDiscovery(snapshot: VoiceProvidersResponse, settings: DictationSettings): VoiceProvidersResponse {
+function reconcileDiscovery(
+  snapshot: VoiceProvidersResponse,
+  settings: DictationSettings,
+): VoiceProvidersResponse {
   const ids = snapshot.providers.map((provider) => provider.id);
   const saved = settings.defaultProvider;
   const host = snapshot.dictation.host;
   const savedUsable = saved !== null && ids.includes(saved);
-  const effective = saved !== null ? savedUsable ? saved : null : host ?? (ids.length === 1 ? ids[0]! : null);
-  const source = saved !== null ? savedUsable ? "saved" : "unavailable" : host !== null ? "host" : effective !== null ? "only" : "none";
-  return { providers: snapshot.providers, dictation: { saved, savedUsable, host, effective, source, smart: settings.smart, revision: settings.revision } };
+  const effective =
+    saved !== null ? (savedUsable ? saved : null) : (host ?? (ids.length === 1 ? ids[0]! : null));
+  const source =
+    saved !== null
+      ? savedUsable
+        ? "saved"
+        : "unavailable"
+      : host !== null
+        ? "host"
+        : effective !== null
+          ? "only"
+          : "none";
+  return {
+    providers: snapshot.providers,
+    dictation: {
+      saved,
+      savedUsable,
+      host,
+      effective,
+      source,
+      smart: settings.smart,
+      revision: settings.revision,
+    },
+  };
 }
 
 /**
@@ -185,7 +256,14 @@ function reconcileDiscovery(snapshot: VoiceProvidersResponse, settings: Dictatio
 export function confirmDictationSettings(root: BrainUiRoot, settings: DictationSettings): void {
   invalidateDiscovery(root);
   const known = root.stores.voice.getState().discovery;
-  if (known) root.stores.voice.setState({ discovery: { snapshot: reconcileDiscovery(known.snapshot, settings), at: known.at, stale: true } });
+  if (known)
+    root.stores.voice.setState({
+      discovery: {
+        snapshot: reconcileDiscovery(known.snapshot, settings),
+        at: known.at,
+        stale: true,
+      },
+    });
 }
 
 /**
@@ -194,28 +272,41 @@ export function confirmDictationSettings(root: BrainUiRoot, settings: DictationS
  * the newest issued response is the one kept. An abort only stops the caller
  * from waiting.
  */
-export function loadDiscovery(root: BrainUiRoot, options: { maxAgeMs?: number; force?: boolean; signal?: AbortSignal } = {}): Promise<VoiceProvidersResponse> {
-  const fresh = options.force ? null : freshDiscovery(root, options.maxAgeMs ?? DISCOVERY_MAX_AGE_MS);
+export function loadDiscovery(
+  root: BrainUiRoot,
+  options: { maxAgeMs?: number; force?: boolean; signal?: AbortSignal } = {},
+): Promise<VoiceProvidersResponse> {
+  const fresh = options.force
+    ? null
+    : freshDiscovery(root, options.maxAgeMs ?? DISCOVERY_MAX_AGE_MS);
   if (fresh) return Promise.resolve(fresh);
   const cache = cacheOf(root);
   if (!cache.inflight || options.force) {
     const issued = ++cache.issued;
-    const read: Promise<VoiceProvidersResponse> = root.api.voiceProviders().then((snapshot: unknown) => {
-      // Only a well-formed answer can name a destination.
-      if (!isDiscovery(snapshot)) throw new Error("Malformed dictation discovery");
-      if (issued > cache.published) {
-        cache.published = issued;
-        root.stores.voice.setState({ discovery: { snapshot, at: Date.now() } });
-      }
-      return root.stores.voice.getState().discovery?.snapshot ?? snapshot;
-    }).finally(() => { if (cache.inflight === read) cache.inflight = null; });
+    const read: Promise<VoiceProvidersResponse> = root.api
+      .voiceProviders()
+      .then((snapshot: unknown) => {
+        // Only a well-formed answer can name a destination.
+        if (!isDiscovery(snapshot)) throw new Error("Malformed dictation discovery");
+        if (issued > cache.published) {
+          cache.published = issued;
+          root.stores.voice.setState({ discovery: { snapshot, at: Date.now() } });
+        }
+        return root.stores.voice.getState().discovery?.snapshot ?? snapshot;
+      })
+      .finally(() => {
+        if (cache.inflight === read) cache.inflight = null;
+      });
     cache.inflight = read;
   }
   const read = cache.inflight!;
   const signal = options.signal;
   if (!signal) return read;
   return new Promise((resolve, reject) => {
-    if (signal.aborted) { reject(new DOMException("Aborted", "AbortError")); return; }
+    if (signal.aborted) {
+      reject(new DOMException("Aborted", "AbortError"));
+      return;
+    }
     const abort = () => reject(new DOMException("Aborted", "AbortError"));
     signal.addEventListener("abort", abort, { once: true });
     read.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
@@ -234,9 +325,14 @@ function acknowledgementKey(root: BrainUiRoot, provider: DictationProvider): str
  * that cannot be read means "not acknowledged", never consent.
  */
 export function isAcknowledged(root: BrainUiRoot, provider: DictationProvider): boolean {
-  return root.stores.voice.getState().readAcknowledgement(acknowledgementKey(root, provider)) === providerDestination(provider);
+  return (
+    root.stores.voice.getState().readAcknowledgement(acknowledgementKey(root, provider)) ===
+    providerDestination(provider)
+  );
 }
 
 export function acknowledge(root: BrainUiRoot, provider: DictationProvider): void {
-  root.stores.voice.getState().writeAcknowledgement(acknowledgementKey(root, provider), providerDestination(provider));
+  root.stores.voice
+    .getState()
+    .writeAcknowledgement(acknowledgementKey(root, provider), providerDestination(provider));
 }

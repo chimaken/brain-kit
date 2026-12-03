@@ -1631,7 +1631,7 @@ alone. Amber is a second cue, never the only one.
 | S6 | Strict | the S1–S5 glyph plus a lock pip | … · Strict | profile `strict` |
 
 The projection is the host's safety sidecar
-(`export const safetyProjectionSchema`, `packages/ui-sdk/src/safety.ts:11-21`). The count badge caps at `99+`.
+(`export const safetyProjectionSchema`, `packages/ui-sdk/src/safety.ts:25-69`). The count badge caps at `99+`.
 
 ### The panel
 

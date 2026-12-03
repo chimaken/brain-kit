@@ -24,11 +24,32 @@
  */
 import { resolveEnv } from "../../config/env.js";
 import { isAbsolute } from "node:path";
-import type { ApifyEnvelope, ApifyOperation } from "@schlessera/brain-common/internal/apify-operations";
+import type {
+  ApifyEnvelope,
+  ApifyOperation,
+} from "@schlessera/brain-common/internal/apify-operations";
 import {
-  apifyBrainId, apifyRefusal, ApifyLedgerUnavailable, ApifyOperationRefusal, callApifyOperation, createApifyAuthority, createApifyConsent,
-  createApifyRequestMeter, createApifyRuns, governanceApifyConsentPolicy, governanceApifyPolicy, governanceApifyRunPolicy, ledgerConsentState,
-  openApifyLedger, utcDay, type ApifyAuthority, type ApifyCallContext, type ApifyLedger, type ApifyRuns, type ApifySitePermission, type ApifyStatus,
+  apifyBrainId,
+  apifyRefusal,
+  ApifyLedgerUnavailable,
+  ApifyOperationRefusal,
+  callApifyOperation,
+  createApifyAuthority,
+  createApifyConsent,
+  createApifyRequestMeter,
+  createApifyRuns,
+  governanceApifyConsentPolicy,
+  governanceApifyPolicy,
+  governanceApifyRunPolicy,
+  ledgerConsentState,
+  openApifyLedger,
+  utcDay,
+  type ApifyAuthority,
+  type ApifyCallContext,
+  type ApifyLedger,
+  type ApifyRuns,
+  type ApifySitePermission,
+  type ApifyStatus,
 } from "@schlessera/brain-common/internal/apify";
 import { createApifySitePermission } from "./site-permission.js";
 
@@ -56,7 +77,11 @@ export interface StandaloneApifyOptions {
 }
 
 export interface StandaloneApify {
-  call(operation: ApifyOperation, input: unknown, options?: { session?: string; signal?: AbortSignal }): Promise<ApifyEnvelope>;
+  call(
+    operation: ApifyOperation,
+    input: unknown,
+    options?: { session?: string; signal?: AbortSignal },
+  ): Promise<ApifyEnvelope>;
   /** The account binding, for an operator: never a token. */
   status(): Promise<ApifyStatus>;
   /** An operator accepts the token's changed account. */
@@ -68,20 +93,27 @@ export { apifyBrainId };
 
 export function createStandaloneApify(options: StandaloneApifyOptions): StandaloneApify {
   // The process environment is read in core's one chokepoint; tests pass their own.
-  const { apifyToken, apifyLedger } = options.env ? resolveEnv(options.env as NodeJS.ProcessEnv) : resolveEnv();
+  const { apifyToken, apifyLedger } = options.env
+    ? resolveEnv(options.env as NodeJS.ProcessEnv)
+    : resolveEnv();
   const now = options.now ?? Date.now;
   const brainId = apifyBrainId(options.root);
   const enablement = governanceApifyPolicy(options.root);
   let ledger: ApifyLedger | undefined;
-  let built: { authority: ApifyAuthority; runs: ApifyRuns; consent: ReturnType<typeof createApifyConsent> } | undefined;
+  let built:
+    | { authority: ApifyAuthority; runs: ApifyRuns; consent: ReturnType<typeof createApifyConsent> }
+    | undefined;
   let sitePermission: ApifySitePermission | undefined;
 
   function openLedger(): ApifyLedger {
     if (ledger) return ledger;
     const path = apifyLedger;
     if (!path || !isAbsolute(path))
-      throw new ApifyOperationRefusal("accounting_unavailable", "ledger_unset",
-        `Apify accounting is unavailable here: set ${APIFY_LEDGER_ENV} to the absolute path of the shared Apify ledger (the file the server uses) to use Apify from this process.`);
+      throw new ApifyOperationRefusal(
+        "accounting_unavailable",
+        "ledger_unset",
+        `Apify accounting is unavailable here: set ${APIFY_LEDGER_ENV} to the absolute path of the shared Apify ledger (the file the server uses) to use Apify from this process.`,
+      );
     ledger = openApifyLedger(path);
     return ledger;
   }
@@ -89,20 +121,52 @@ export function createStandaloneApify(options: StandaloneApifyOptions): Standalo
   function services() {
     if (built) return built;
     const store = openLedger();
-    const authority = createApifyAuthority({ policy: enablement, token: () => apifyToken,
-      store: { read: () => store.setting(APIFY_STANDALONE_AUTHORITY_SETTING), write: record => store.setSetting(APIFY_STANDALONE_AUTHORITY_SETTING, record) },
-      ...(options.origin ? { origin: options.origin } : {}), ...(options.mcpOrigin ? { mcpOrigin: options.mcpOrigin } : {}),
-      ...(options.fetch ? { fetch: options.fetch } : {}), now });
+    const authority = createApifyAuthority({
+      policy: enablement,
+      token: () => apifyToken,
+      store: {
+        read: () => store.setting(APIFY_STANDALONE_AUTHORITY_SETTING),
+        write: (record) => store.setSetting(APIFY_STANDALONE_AUTHORITY_SETTING, record),
+      },
+      ...(options.origin ? { origin: options.origin } : {}),
+      ...(options.mcpOrigin ? { mcpOrigin: options.mcpOrigin } : {}),
+      ...(options.fetch ? { fetch: options.fetch } : {}),
+      now,
+    });
     const runPolicy = governanceApifyRunPolicy(options.root);
-    const meter = createApifyRequestMeter({ ledger: () => store, policy: runPolicy, brain_id: brainId, account: async () => (await authority.status()).account?.id ?? null, now });
+    const meter = createApifyRequestMeter({
+      ledger: () => store,
+      policy: runPolicy,
+      brain_id: brainId,
+      account: async () => (await authority.status()).account?.id ?? null,
+      now,
+    });
     // No routing rules: a provider-folder policy refuses as unproven, since nothing here knows what a conversation was shown.
-    const consent = createApifyConsent({ ledger: () => store, brain_id: brainId, budgetAvailability: (context, account) => runs.budgetAvailability(context, account), authority, policy: governanceApifyConsentPolicy(options.root), meter, state: ledgerConsentState(() => store),
-      ...(options.profiles ? { profiles: options.profiles } : {}), now });
+    const consent = createApifyConsent({
+      ledger: () => store,
+      brain_id: brainId,
+      budgetAvailability: (context, account) => runs.budgetAvailability(context, account),
+      authority,
+      policy: governanceApifyConsentPolicy(options.root),
+      meter,
+      state: ledgerConsentState(() => store),
+      ...(options.profiles ? { profiles: options.profiles } : {}),
+      now,
+    });
     // One robots cache for the process, kept across close(), as the scrape clients keep theirs.
     sitePermission ??= options.sitePermission ?? createApifySitePermission();
-    const runs = createApifyRuns({ authority, consent, ledger: () => store, policy: runPolicy, brain_id: brainId, sitePermission,
+    const runs = createApifyRuns({
+      authority,
+      consent,
+      ledger: () => store,
+      policy: runPolicy,
+      brain_id: brainId,
+      sitePermission,
       ...(options.profiles ? { profiles: options.profiles } : {}),
-      ...(options.waitSeconds !== undefined ? { waitSeconds: options.waitSeconds } : {}), ...(options.pollMs !== undefined ? { pollMs: options.pollMs } : {}), now });
+      ...(options.waitSeconds !== undefined ? { waitSeconds: options.waitSeconds } : {}),
+      ...(options.pollMs !== undefined ? { pollMs: options.pollMs } : {}),
+      now,
+    });
     built = { authority, runs, consent };
     return built;
   }
@@ -110,32 +174,67 @@ export function createStandaloneApify(options: StandaloneApifyOptions): Standalo
   return {
     async call(operation, input, callOptions = {}) {
       const session = callOptions.session ?? "default";
-      if (!SESSION.test(session)) throw new TypeError("A session name is 1 to 64 letters, digits, dots, dashes or underscores.");
+      if (!SESSION.test(session))
+        throw new TypeError(
+          "A session name is 1 to 64 letters, digits, dots, dashes or underscores.",
+        );
       // Provider enablement is decided first, as on the server: a disabled provider opens nothing.
       const policy = enablement();
       if (!policy.valid || !policy.enabled) {
-        if (operation === "availability") return { ok: true, operation, data: { state: "unavailable", reason: policy.valid ? "not_enabled" : "policy_invalid" } };
-        return { ok: false, operation, error: { code: "provider_disabled", reason: policy.valid ? "not_enabled" : "policy_invalid",
-          message: policy.valid ? "Apify is disabled. Set apify.enabled: true in context/policies/governance.md to enable it."
-            : "Apify is disabled because context/policies/governance.md is invalid. Repair it (brain policy check) before using Apify." } };
+        if (operation === "availability")
+          return {
+            ok: true,
+            operation,
+            data: { state: "unavailable", reason: policy.valid ? "not_enabled" : "policy_invalid" },
+          };
+        return {
+          ok: false,
+          operation,
+          error: {
+            code: "provider_disabled",
+            reason: policy.valid ? "not_enabled" : "policy_invalid",
+            message: policy.valid
+              ? "Apify is disabled. Set apify.enabled: true in context/policies/governance.md to enable it."
+              : "Apify is disabled because context/policies/governance.md is invalid. Repair it (brain policy check) before using Apify.",
+          },
+        };
       }
       let service: ReturnType<typeof services>;
-      try { service = services(); }
-      catch (error) {
-        const refusal = apifyRefusal(operation, error instanceof ApifyLedgerUnavailable || error instanceof ApifyOperationRefusal ? error : new ApifyLedgerUnavailable());
-        if (operation === "availability") return { ok: true, operation, data: { state: "unavailable", reason: refusal!.error.reason ?? refusal!.error.code } };
+      try {
+        service = services();
+      } catch (error) {
+        const refusal = apifyRefusal(
+          operation,
+          error instanceof ApifyLedgerUnavailable || error instanceof ApifyOperationRefusal
+            ? error
+            : new ApifyLedgerUnavailable(),
+        );
+        if (operation === "availability")
+          return {
+            ok: true,
+            operation,
+            data: { state: "unavailable", reason: refusal!.error.reason ?? refusal!.error.code },
+          };
         return refusal!;
       }
       const day = new Date(utcDay(now())).toISOString().slice(0, 10);
       const context: ApifyCallContext = {
-        principal_id: APIFY_LOCAL_PRINCIPAL, session_id: `standalone:${session}`, turn_id: `standalone:${session}:${day}`,
-        posture: "interactive", approvals: null, untrusted: () => undefined,
+        principal_id: APIFY_LOCAL_PRINCIPAL,
+        session_id: `standalone:${session}`,
+        turn_id: `standalone:${session}:${day}`,
+        posture: "interactive",
+        approvals: null,
+        untrusted: () => undefined,
         ...(callOptions.signal ? { signal: callOptions.signal } : {}),
       };
       return callApifyOperation(service, context, operation, input);
     },
     status: () => services().authority.status({ refresh: true }),
-    confirmAccount: accountId => services().authority.confirmAccount(accountId),
-    close() { ledger?.close(); ledger = undefined; built = undefined; },
+    confirmAccount: (accountId) => services().authority.confirmAccount(accountId),
+    close() {
+      ledger?.close();
+      ledger = undefined;
+      built = undefined;
+    },
   };
 }

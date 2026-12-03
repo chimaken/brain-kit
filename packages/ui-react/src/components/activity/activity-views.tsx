@@ -1,6 +1,10 @@
 import { ActionCard, AgentRunCard, Button, ListRow, Receipt } from "@schlessera/brain-ui-kit";
 import type { AgentRunTool, ReceiptRow, RunToolState } from "@schlessera/brain-ui-kit";
-import { isFailureOutcome, type ActivityIntent, type ActivitySpanOutcome } from "@schlessera/brain-ui-sdk/protocol";
+import {
+  isFailureOutcome,
+  type ActivityIntent,
+  type ActivitySpanOutcome,
+} from "@schlessera/brain-ui-sdk/protocol";
 
 /**
  * The Activity surface's rows, rendered from props (S7, the `activity`
@@ -114,7 +118,13 @@ export function IntentCard(p: IntentCardProps) {
       onClick={p.onOpen}
     >
       <div className="mt-2 flex justify-end" onClick={(e) => e.stopPropagation()}>
-        <Button label={p.keyHint ? "Dismiss · d" : "Dismiss"} tone="quiet" size="sm" block={false} onClick={p.onDismiss} />
+        <Button
+          label={p.keyHint ? "Dismiss · d" : "Dismiss"}
+          tone="quiet"
+          size="sm"
+          block={false}
+          onClick={p.onDismiss}
+        />
       </div>
     </ActionCard>
   );
@@ -138,11 +148,16 @@ export function RunRollupReceipt(p: RunRollupReceiptProps) {
   const failed = isFailureOutcome(p.outcome);
   const rows: ReceiptRow[] = [
     { k: "origin", v: p.origin },
-    ...(p.outcome ? [{ k: "outcome", v: p.outcome, tone: failed ? ("red" as const) : ("teal" as const) }] : []),
+    ...(p.outcome
+      ? [{ k: "outcome", v: p.outcome, tone: failed ? ("red" as const) : ("teal" as const) }]
+      : []),
     { k: "started", v: p.when },
     ...(p.duration ? [{ k: "took", v: p.duration }] : []),
     { k: "list", v: p.listCost },
-    { k: "effective", v: `${p.effectiveCost}${p.billing ? ` · ${p.billing}` : ""}${p.estimated ? " · ~ estimated rates" : ""}` },
+    {
+      k: "effective",
+      v: `${p.effectiveCost}${p.billing ? ` · ${p.billing}` : ""}${p.estimated ? " · ~ estimated rates" : ""}`,
+    },
     ...(p.usage ? [{ k: "usage", v: p.usage }] : []),
   ];
   return (

@@ -12,8 +12,19 @@ import type { Database } from "bun:sqlite";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { realpathSync } from "node:fs";
 
-import { isHumanOwner, isUsablePrincipal, resolvePrincipal, type Principal } from "../db/principals.js";
-import { encodeError, type ProcedureArgs, type ProcedureName, type ProcedureResult, type SqliteWriter } from "../db/write-worker.js";
+import {
+  isHumanOwner,
+  isUsablePrincipal,
+  resolvePrincipal,
+  type Principal,
+} from "../db/principals.js";
+import {
+  encodeError,
+  type ProcedureArgs,
+  type ProcedureName,
+  type ProcedureResult,
+  type SqliteWriter,
+} from "../db/write-worker.js";
 import { scheduleWrites, type setup as scheduleWriteSetup } from "./service-writes.js";
 import { ScheduleError } from "./errors.js";
 export { ScheduleError } from "./errors.js";
@@ -32,8 +43,22 @@ import {
   type StoredDefinition,
   type ZoneSource,
 } from "./definition.js";
-import { assertTargetContained, createScheduleFiles, ScheduleContainmentError, TEMPORARY_REAP_AGE_MS, ScheduleFileConflictError, type ScheduleFiles } from "./files.js";
-import { isoInstant, latestCronInstant, nextCronInstant, parseCron, parseInstant, SCHEDULE_FRESHNESS_MS } from "./time.js";
+import {
+  assertTargetContained,
+  createScheduleFiles,
+  ScheduleContainmentError,
+  TEMPORARY_REAP_AGE_MS,
+  ScheduleFileConflictError,
+  type ScheduleFiles,
+} from "./files.js";
+import {
+  isoInstant,
+  latestCronInstant,
+  nextCronInstant,
+  parseCron,
+  parseInstant,
+  SCHEDULE_FRESHNESS_MS,
+} from "./time.js";
 import { createHostBoundary, type HostBoundary } from "../brain/host-boundary.js";
 import { WorkerStateError } from "@schlessera/brain-ui-sdk/internal";
 import { subprocessEnv } from "../config/env.js";
@@ -47,59 +72,156 @@ const ENVELOPE_RESERVE = 256 + MAX_CURSOR_BYTES;
 const DEFAULT_PAGE = 25;
 const MAX_PAGE = 100;
 
-
 export interface ExecutionPolicy {
   backendId: string;
   profileId: string | null;
   inferenceOrigins: string[];
 }
-type TaskState = "publishing" | "active" | "paused" | "cancelled" | "completed" | "failed" | "expired";
-type OccurrenceState = "queued" | "running" | "unwinding" | "waiting_for_action" | "retrying"
-  | "completed" | "failed" | "cancelled" | "expired" | "unknown";
-type BlockedReason = "dispatch_disabled" | "budget_disabled" | "capacity" | "authority_unusable"
-  | "definition_drift" | "backend_unavailable" | "unknown_effect" | "occurrence_limit" | "restore_pending";
-const TASK_STATES: readonly TaskState[] = ["publishing", "active", "paused", "cancelled", "completed", "failed", "expired"];
-export const OUTSTANDING_STATES: readonly OccurrenceState[] = ["queued", "running", "unwinding", "waiting_for_action", "retrying"];
+type TaskState =
+  | "publishing"
+  | "active"
+  | "paused"
+  | "cancelled"
+  | "completed"
+  | "failed"
+  | "expired";
+type OccurrenceState =
+  | "queued"
+  | "running"
+  | "unwinding"
+  | "waiting_for_action"
+  | "retrying"
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "expired"
+  | "unknown";
+type BlockedReason =
+  | "dispatch_disabled"
+  | "budget_disabled"
+  | "capacity"
+  | "authority_unusable"
+  | "definition_drift"
+  | "backend_unavailable"
+  | "unknown_effect"
+  | "occurrence_limit"
+  | "restore_pending";
+const TASK_STATES: readonly TaskState[] = [
+  "publishing",
+  "active",
+  "paused",
+  "cancelled",
+  "completed",
+  "failed",
+  "expired",
+];
+export const OUTSTANDING_STATES: readonly OccurrenceState[] = [
+  "queued",
+  "running",
+  "unwinding",
+  "waiting_for_action",
+  "retrying",
+];
 
 interface ScheduleOccurrence {
-  id: string; taskId: string; dueAt: string; expiresAt: string; state: OccurrenceState;
-  operationsUsed: number; maxOperations: number; runIds: string[];
+  id: string;
+  taskId: string;
+  dueAt: string;
+  expiresAt: string;
+  state: OccurrenceState;
+  operationsUsed: number;
+  maxOperations: number;
+  runIds: string[];
   result: { state: "available" | "pruned" | "unavailable"; text: string | null };
 }
 interface ScheduleTask {
-  id: string; definition: ScheduleDefinition; creatorPrincipalId: string; createdAt: string;
-  zoneSource: ZoneSource; state: TaskState; executionAvailable: boolean; blockedReason: BlockedReason | null;
-  nextDueAt: string | null; lastOccurrence: ScheduleOccurrence | null; compensationPending: boolean;
+  id: string;
+  definition: ScheduleDefinition;
+  creatorPrincipalId: string;
+  createdAt: string;
+  zoneSource: ZoneSource;
+  state: TaskState;
+  executionAvailable: boolean;
+  blockedReason: BlockedReason | null;
+  nextDueAt: string | null;
+  lastOccurrence: ScheduleOccurrence | null;
+  compensationPending: boolean;
 }
 interface ScheduleProposal {
-  id: string; taskId: string; key: string; definition: ScheduleDefinition; zoneSource: ZoneSource;
-  executionPolicy: ExecutionPolicy; fingerprint: string; expiresAt: string; approvalState: "pending" | "approved";
+  id: string;
+  taskId: string;
+  key: string;
+  definition: ScheduleDefinition;
+  zoneSource: ZoneSource;
+  executionPolicy: ExecutionPolicy;
+  fingerprint: string;
+  expiresAt: string;
+  approvalState: "pending" | "approved";
 }
 interface DueCandidate {
-  taskId: string; occurrenceId: string; dueAt: string; expiresAt: string;
-  admittable: boolean; blockedReason: BlockedReason | null;
+  taskId: string;
+  occurrenceId: string;
+  dueAt: string;
+  expiresAt: string;
+  admittable: boolean;
+  blockedReason: BlockedReason | null;
 }
 
 export interface ProposalRow {
-  id: string; task_id: string; principal_id: string; request_key: string; input_hash: string;
-  definition_json: string; zone_source: ZoneSource; execution_policy_json: string; root_identity: string;
-  fingerprint: string; created_at: number; expires_at: number;
+  id: string;
+  task_id: string;
+  principal_id: string;
+  request_key: string;
+  input_hash: string;
+  definition_json: string;
+  zone_source: ZoneSource;
+  execution_policy_json: string;
+  root_identity: string;
+  fingerprint: string;
+  created_at: number;
+  expires_at: number;
 }
 export interface ApprovalRow {
-  id: string; proposal_id: string; approver_principal_id: string; approver_kind: string;
-  fingerprint: string; approved_at: number; consumed_at: number | null;
+  id: string;
+  proposal_id: string;
+  approver_principal_id: string;
+  approver_kind: string;
+  fingerprint: string;
+  approved_at: number;
+  consumed_at: number | null;
 }
 export interface TaskRow {
-  id: string; proposal_id: string; approval_id: string; creator_principal_id: string; root_identity: string;
-  definition_json: string; execution_policy_json: string; fingerprint: string; file_sha256: string;
-  zone_source: ZoneSource; created_at: number; state: TaskState; blocked_reason: BlockedReason | null;
-  publication: "pending" | "published" | "quarantined"; retirement: "none" | "pending" | "retired";
-  cancelled_at: number | null; evaluated_through: number; updated_at: number;
+  id: string;
+  proposal_id: string;
+  approval_id: string;
+  creator_principal_id: string;
+  root_identity: string;
+  definition_json: string;
+  execution_policy_json: string;
+  fingerprint: string;
+  file_sha256: string;
+  zone_source: ZoneSource;
+  created_at: number;
+  state: TaskState;
+  blocked_reason: BlockedReason | null;
+  publication: "pending" | "published" | "quarantined";
+  retirement: "none" | "pending" | "retired";
+  cancelled_at: number | null;
+  evaluated_through: number;
+  updated_at: number;
 }
 export interface OccurrenceRow {
-  id: string; task_id: string; due_at: number; expires_at: number; state: OccurrenceState;
-  operations_used: number; max_operations: number; run_ids_json: string; attempt_deadline_at: number | null;
-  result_state: "available" | "pruned" | "unavailable"; result_text: string | null;
+  id: string;
+  task_id: string;
+  due_at: number;
+  expires_at: number;
+  state: OccurrenceState;
+  operations_used: number;
+  max_operations: number;
+  run_ids_json: string;
+  attempt_deadline_at: number | null;
+  result_state: "available" | "pruned" | "unavailable";
+  result_text: string | null;
 }
 
 export interface ScheduleServiceOptions {
@@ -126,15 +248,24 @@ function newId(prefix: string): string {
  * brain's configuration and ignore files, so while the host execution
  * boundary holds (#1648) it answers from a credential-free maintenance worker.
  */
-export function gitCheckIgnored(root: string, boundary: HostBoundary = createHostBoundary({ brainPath: root })): (relativePath: string) => Promise<boolean> {
+export function gitCheckIgnored(
+  root: string,
+  boundary: HostBoundary = createHostBoundary({ brainPath: root }),
+): (relativePath: string) => Promise<boolean> {
   return async (relativePath) => {
     try {
       const args = ["check-ignore", "-q", "--no-index", "--", relativePath];
       // Project-selected Git runs in a writable stage and can publish output.
-      const result = await boundary.run({ argv: ["git", "-c", `safe.directory=${root}`, ...args],
-        env: { ...subprocessEnv("brainCli"), GIT_DISCOVERY_ACROSS_FILESYSTEM: "1" }, credentials: false,
-        gate: "shared", purpose: "git check-ignore", timeoutMs: 10_000 });
-      if (result.timedOut) throw new ScheduleError("server_unavailable", "Git ignore qualification timed out.");
+      const result = await boundary.run({
+        argv: ["git", "-c", `safe.directory=${root}`, ...args],
+        env: { ...subprocessEnv("brainCli"), GIT_DISCOVERY_ACROSS_FILESYSTEM: "1" },
+        credentials: false,
+        gate: "shared",
+        purpose: "git check-ignore",
+        timeoutMs: 10_000,
+      });
+      if (result.timedOut)
+        throw new ScheduleError("server_unavailable", "Git ignore qualification timed out.");
       return result.exitCode === 0;
     } catch (error) {
       if (error instanceof WorkerStateError || boundary.isolated()) throw error;
@@ -143,7 +274,11 @@ export function gitCheckIgnored(root: string, boundary: HostBoundary = createHos
   };
 }
 
-export function createScheduleService(db: Database, options: ScheduleServiceOptions, writer?: SqliteWriter) {
+export function createScheduleService(
+  db: Database,
+  options: ScheduleServiceOptions,
+  writer?: SqliteWriter,
+) {
   const now = options.now ?? Date.now;
   const dispatchAvailable = options.dispatchAvailable ?? (() => false);
   let root: { path: string; identity: string; secret: Buffer; matches: boolean } | null = null;
@@ -169,18 +304,36 @@ export function createScheduleService(db: Database, options: ScheduleServiceOpti
   function rootInfo() {
     if (root) return root;
     let path: string;
-    try { path = realpathSync(options.brainRoot); }
-    catch { throw new ScheduleError("server_unavailable", "Schedule storage is unavailable."); }
-    const row = db.transaction(() => {
-      const existing = db.query("SELECT * FROM schedule_root WHERE id = 1").get() as
-        { root_identity: string; root_path: string; cursor_secret: string } | null;
-      if (existing) return existing;
-      const created = { root_identity: newId("root"), root_path: path, cursor_secret: randomBytes(32).toString("hex") };
-      db.query("INSERT INTO schedule_root (id, root_identity, root_path, cursor_secret, created_at) VALUES (1, ?, ?, ?, ?)")
-        .run(created.root_identity, created.root_path, created.cursor_secret, now());
-      return created;
-    }).immediate();
-    root = { path, identity: row.root_identity, secret: Buffer.from(row.cursor_secret, "hex"), matches: row.root_path === path };
+    try {
+      path = realpathSync(options.brainRoot);
+    } catch {
+      throw new ScheduleError("server_unavailable", "Schedule storage is unavailable.");
+    }
+    const row = db
+      .transaction(() => {
+        const existing = db.query("SELECT * FROM schedule_root WHERE id = 1").get() as {
+          root_identity: string;
+          root_path: string;
+          cursor_secret: string;
+        } | null;
+        if (existing) return existing;
+        const created = {
+          root_identity: newId("root"),
+          root_path: path,
+          cursor_secret: randomBytes(32).toString("hex"),
+        };
+        db.query(
+          "INSERT INTO schedule_root (id, root_identity, root_path, cursor_secret, created_at) VALUES (1, ?, ?, ?, ?)",
+        ).run(created.root_identity, created.root_path, created.cursor_secret, now());
+        return created;
+      })
+      .immediate();
+    root = {
+      path,
+      identity: row.root_identity,
+      secret: Buffer.from(row.cursor_secret, "hex"),
+      matches: row.root_path === path,
+    };
     files = createScheduleFiles(path);
     return root;
   }
@@ -191,25 +344,37 @@ export function createScheduleService(db: Database, options: ScheduleServiceOpti
 
   /** An ignored definition would silently miss the content backup. */
   async function ignored(taskId: string): Promise<boolean> {
-    return await gitIgnored()(`${DEFINITIONS_DIR}/${taskId}.md`) || await gitIgnored()(`${RETIRED_DIR}/${taskId}.md`);
+    return (
+      (await gitIgnored()(`${DEFINITIONS_DIR}/${taskId}.md`)) ||
+      (await gitIgnored()(`${RETIRED_DIR}/${taskId}.md`))
+    );
   }
   /** Active and retired definitions must both stay in the content backup. */
   async function assertNotIgnored(taskId: string): Promise<void> {
     if (await ignored(taskId))
-      throw new ScheduleError("unsupported_capability", "Git ignores a schedule definition directory, so content backup would omit it.");
+      throw new ScheduleError(
+        "unsupported_capability",
+        "Git ignores a schedule definition directory, so content backup would omit it.",
+      );
   }
 
   function restorePending(): boolean {
     const info = rootInfo();
     // Never trust a cached answer: another process's reconciliation may have
     // bound the ledger to a different directory since this one started.
-    const bound = db.query("SELECT root_path FROM schedule_root WHERE id = 1").get() as { root_path: string } | null;
+    const bound = db.query("SELECT root_path FROM schedule_root WHERE id = 1").get() as {
+      root_path: string;
+    } | null;
     info.matches = bound?.root_path === info.path;
     if (!info.matches) return true;
     return Boolean(db.query("SELECT 1 FROM inbox_recovery_state WHERE status = 'pending'").get());
   }
   function assertWritable(): void {
-    if (restorePending()) throw new ScheduleError("unsupported_capability", "Schedule storage awaits restore reconciliation.");
+    if (restorePending())
+      throw new ScheduleError(
+        "unsupported_capability",
+        "Schedule storage awaits restore reconciliation.",
+      );
   }
 
   function usable(principalId: string): Principal | null {
@@ -219,7 +384,8 @@ export function createScheduleService(db: Database, options: ScheduleServiceOpti
   /** Revalidate the request principal against current state; revocation may race a request. */
   function caller(principal: Principal): Principal {
     const current = usable(principal.id);
-    if (!current) throw new ScheduleError("unauthorized", "This credential is no longer usable.", 401);
+    if (!current)
+      throw new ScheduleError("unauthorized", "This credential is no longer usable.", 401);
     return current;
   }
   function canSee(principal: Principal, creatorId: string): boolean {
@@ -228,14 +394,33 @@ export function createScheduleService(db: Database, options: ScheduleServiceOpti
 
   async function currentPolicy(): Promise<ExecutionPolicy> {
     let policy: ExecutionPolicy | null;
-    try { policy = await options.executionPolicy(); }
-    catch { throw new ScheduleError("server_unavailable", "The host execution policy is unavailable."); }
-    if (!policy) throw new ScheduleError("unsupported_capability", "This host has no approved schedule execution policy.");
-    const id = (value: unknown) => typeof value === "string" && value.length > 0 && Buffer.byteLength(value) <= 128;
-    if (!id(policy.backendId) || (policy.profileId !== null && !id(policy.profileId)) ||
-        !Array.isArray(policy.inferenceOrigins) || policy.inferenceOrigins.length > 16)
-      throw new ScheduleError("unsupported_capability", "The host execution policy is not reviewable.");
-    return { backendId: policy.backendId, profileId: policy.profileId, inferenceOrigins: [...policy.inferenceOrigins] };
+    try {
+      policy = await options.executionPolicy();
+    } catch {
+      throw new ScheduleError("server_unavailable", "The host execution policy is unavailable.");
+    }
+    if (!policy)
+      throw new ScheduleError(
+        "unsupported_capability",
+        "This host has no approved schedule execution policy.",
+      );
+    const id = (value: unknown) =>
+      typeof value === "string" && value.length > 0 && Buffer.byteLength(value) <= 128;
+    if (
+      !id(policy.backendId) ||
+      (policy.profileId !== null && !id(policy.profileId)) ||
+      !Array.isArray(policy.inferenceOrigins) ||
+      policy.inferenceOrigins.length > 16
+    )
+      throw new ScheduleError(
+        "unsupported_capability",
+        "The host execution policy is not reviewable.",
+      );
+    return {
+      backendId: policy.backendId,
+      profileId: policy.profileId,
+      inferenceOrigins: [...policy.inferenceOrigins],
+    };
   }
 
   // -------------------------------------------------------------------------
@@ -245,19 +430,32 @@ export function createScheduleService(db: Database, options: ScheduleServiceOpti
   function proposalView(row: ProposalRow): ScheduleProposal {
     const approved = db.query("SELECT 1 FROM schedule_approvals WHERE proposal_id = ?").get(row.id);
     return {
-      id: row.id, taskId: row.task_id, key: row.request_key,
+      id: row.id,
+      taskId: row.task_id,
+      key: row.request_key,
       definition: publicDefinition(JSON.parse(row.definition_json) as StoredDefinition),
-      zoneSource: row.zone_source, executionPolicy: JSON.parse(row.execution_policy_json) as ExecutionPolicy,
-      fingerprint: row.fingerprint, expiresAt: isoInstant(row.expires_at), approvalState: approved ? "approved" : "pending",
+      zoneSource: row.zone_source,
+      executionPolicy: JSON.parse(row.execution_policy_json) as ExecutionPolicy,
+      fingerprint: row.fingerprint,
+      expiresAt: isoInstant(row.expires_at),
+      approvalState: approved ? "approved" : "pending",
     };
   }
 
   function occurrenceView(row: OccurrenceRow): ScheduleOccurrence {
     return {
-      id: row.id, taskId: row.task_id, dueAt: isoInstant(row.due_at), expiresAt: isoInstant(row.expires_at),
-      state: row.state, operationsUsed: row.operations_used, maxOperations: row.max_operations,
+      id: row.id,
+      taskId: row.task_id,
+      dueAt: isoInstant(row.due_at),
+      expiresAt: isoInstant(row.expires_at),
+      state: row.state,
+      operationsUsed: row.operations_used,
+      maxOperations: row.max_operations,
       runIds: JSON.parse(row.run_ids_json) as string[],
-      result: { state: row.result_state, text: row.result_state === "available" ? row.result_text : null },
+      result: {
+        state: row.result_state,
+        text: row.result_state === "available" ? row.result_text : null,
+      },
     };
   }
 
@@ -281,7 +479,9 @@ export function createScheduleService(db: Database, options: ScheduleServiceOpti
 
   /** The earliest unconsumed due instant this task could still produce. */
   function consumedThrough(row: TaskRow): number {
-    const last = db.query("SELECT MAX(due_at) AS due FROM schedule_occurrences WHERE task_id = ?").get(row.id) as { due: number | null };
+    const last = db
+      .query("SELECT MAX(due_at) AS due FROM schedule_occurrences WHERE task_id = ?")
+      .get(row.id) as { due: number | null };
     return Math.max(row.evaluated_through, last.due ?? Number.NEGATIVE_INFINITY);
   }
 
@@ -300,7 +500,11 @@ export function createScheduleService(db: Database, options: ScheduleServiceOpti
 
   function latestDue(row: TaskRow, at: number): number | null {
     const { when } = definitionOf(row);
-    const lower = Math.max(at - SCHEDULE_FRESHNESS_MS + 1, row.created_at, consumedThrough(row) + 1);
+    const lower = Math.max(
+      at - SCHEDULE_FRESHNESS_MS + 1,
+      row.created_at,
+      consumedThrough(row) + 1,
+    );
     if (when.kind === "at") {
       const due = parseInstant(when.at)!;
       return due >= lower && due <= at ? due : null;
@@ -316,7 +520,8 @@ export function createScheduleService(db: Database, options: ScheduleServiceOpti
    */
   function authorized(row: TaskRow): boolean {
     if (!usable(row.creator_principal_id)) return false;
-    const approval = db.query("SELECT approver_principal_id, approver_kind FROM schedule_approvals WHERE id = ?")
+    const approval = db
+      .query("SELECT approver_principal_id, approver_kind FROM schedule_approvals WHERE id = ?")
       .get(row.approval_id) as { approver_principal_id: string; approver_kind: string } | null;
     const approver = approval ? usable(approval.approver_principal_id) : null;
     return Boolean(approver && isHumanOwner(approver) && approver.kind === approval!.approver_kind);
@@ -324,11 +529,19 @@ export function createScheduleService(db: Database, options: ScheduleServiceOpti
 
   /** The host's current execution policy as canonical JSON, or null when it has none. */
   async function hostPolicy(): Promise<string | null> {
-    try { return canonicalJson(await currentPolicy()); } catch { return null; }
+    try {
+      return canonicalJson(await currentPolicy());
+    } catch {
+      return null;
+    }
   }
 
   /** `policy` is the host's current policy (hostPolicy); work runs only under the approved one. */
-  function blockedReason(row: TaskRow, drifted: boolean, policy: string | null): BlockedReason | null {
+  function blockedReason(
+    row: TaskRow,
+    drifted: boolean,
+    policy: string | null,
+  ): BlockedReason | null {
     if (!["active", "paused"].includes(row.state)) return null;
     if (drifted) return "definition_drift";
     if (row.blocked_reason) return row.blocked_reason;
@@ -343,15 +556,24 @@ export function createScheduleService(db: Database, options: ScheduleServiceOpti
     const at = now();
     const drifted = await fileDrifted(row);
     const reason = blockedReason(row, drifted, await hostPolicy());
-    const last = db.query("SELECT * FROM schedule_occurrences WHERE task_id = ? ORDER BY due_at DESC LIMIT 1").get(row.id) as OccurrenceRow | null;
+    const last = db
+      .query("SELECT * FROM schedule_occurrences WHERE task_id = ? ORDER BY due_at DESC LIMIT 1")
+      .get(row.id) as OccurrenceRow | null;
     const next = nextDue(row, at);
     return {
-      id: row.id, definition: publicDefinition(definitionOf(row)), creatorPrincipalId: row.creator_principal_id,
-      createdAt: isoInstant(row.created_at), zoneSource: row.zone_source, state: row.state,
+      id: row.id,
+      definition: publicDefinition(definitionOf(row)),
+      creatorPrincipalId: row.creator_principal_id,
+      createdAt: isoInstant(row.created_at),
+      zoneSource: row.zone_source,
+      state: row.state,
       executionAvailable: row.state === "active" && reason === null,
-      blockedReason: reason, nextDueAt: next === null ? null : isoInstant(next),
+      blockedReason: reason,
+      nextDueAt: next === null ? null : isoInstant(next),
       lastOccurrence: last ? occurrenceView(last) : null,
-      compensationPending: row.retirement === "pending" || (row.state === "publishing" && row.publication === "pending"),
+      compensationPending:
+        row.retirement === "pending" ||
+        (row.state === "publishing" && row.publication === "pending"),
     };
   }
 
@@ -369,16 +591,32 @@ export function createScheduleService(db: Database, options: ScheduleServiceOpti
     return `${body}.${mac}`;
   }
   function readCursor(cursor: string, expected: Record<string, unknown>): Record<string, unknown> {
-    const invalid = () => new ScheduleError("invalid_cursor", "The cursor is invalid, expired or belongs to another query.");
-    if (cursor.length === 0 || Buffer.byteLength(cursor) > MAX_CURSOR_BYTES || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(cursor)) throw invalid();
+    const invalid = () =>
+      new ScheduleError(
+        "invalid_cursor",
+        "The cursor is invalid, expired or belongs to another query.",
+      );
+    if (
+      cursor.length === 0 ||
+      Buffer.byteLength(cursor) > MAX_CURSOR_BYTES ||
+      !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(cursor)
+    )
+      throw invalid();
     const [body, mac] = cursor.split(".") as [string, string];
     const wanted = createHmac("sha256", rootInfo().secret).update(body).digest();
     const given = Buffer.from(mac, "base64url");
     if (given.length !== wanted.length || !timingSafeEqual(given, wanted)) throw invalid();
     let payload: Record<string, unknown>;
-    try { payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as Record<string, unknown>; }
-    catch { throw invalid(); }
-    for (const [key, value] of Object.entries(expected)) if (canonicalJson(payload[key] ?? null) !== canonicalJson(value)) throw invalid();
+    try {
+      payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as Record<
+        string,
+        unknown
+      >;
+    } catch {
+      throw invalid();
+    }
+    for (const [key, value] of Object.entries(expected))
+      if (canonicalJson(payload[key] ?? null) !== canonicalJson(value)) throw invalid();
     if (typeof payload.exp !== "number" || payload.exp <= now()) throw invalid();
     return payload;
   }
@@ -416,7 +654,8 @@ export function createScheduleService(db: Database, options: ScheduleServiceOpti
     if (restorePending()) return false;
     const definition = definitionOf(row);
     const text = serializeDefinition(definition);
-    if (sha256Hex(text) !== row.file_sha256) throw new ScheduleError("server_unavailable", "Schedule snapshot is inconsistent.");
+    if (sha256Hex(text) !== row.file_sha256)
+      throw new ScheduleError("server_unavailable", "Schedule snapshot is inconsistent.");
     await assertNotIgnored(id);
     try {
       await fileStore().publish(id, text);
@@ -424,9 +663,15 @@ export function createScheduleService(db: Database, options: ScheduleServiceOpti
       if (error instanceof ScheduleFileConflictError || error instanceof ScheduleContainmentError) {
         // Never overwrite: quarantine the task and expose the drift.
         await write("quarantine", id);
-        throw new ScheduleError("definition_conflict", "A different definition file occupies this schedule's path.");
+        throw new ScheduleError(
+          "definition_conflict",
+          "A different definition file occupies this schedule's path.",
+        );
       }
-      throw new ScheduleError("server_unavailable", "Schedule storage is unavailable; retry with the same key.");
+      throw new ScheduleError(
+        "server_unavailable",
+        "Schedule storage is unavailable; retry with the same key.",
+      );
     }
     const activated = await write("activate", id);
     // A cancellation that won the race retires the file this call just wrote,
@@ -440,26 +685,38 @@ export function createScheduleService(db: Database, options: ScheduleServiceOpti
 
   async function completeRetirement(id: string): Promise<void> {
     const row = taskRow(id);
-    if (!row || row.retirement !== "pending" || row.publication === "pending" || restorePending()) return;
+    if (!row || row.retirement !== "pending" || row.publication === "pending" || restorePending())
+      return;
     // Never move a retained definition somewhere the content backup omits.
     if (await ignored(id)) return;
     let done = false;
-    try { done = await fileStore().retire(id, serializeDefinition(definitionOf(row))); }
-    catch { return; } // The journal stays pending; status reports compensationPending.
+    try {
+      done = await fileStore().retire(id, serializeDefinition(definitionOf(row)));
+    } catch {
+      return;
+    } // The journal stays pending; status reports compensationPending.
     if (done) await write("retired", id);
   }
 
   /** Boot/retry reconciliation of every journal. Never dispatches work. */
   async function reconcile(): Promise<void> {
     if (restorePending()) return;
-    const publishing = db.query("SELECT id FROM schedule_tasks WHERE publication = 'pending' ORDER BY created_at").all() as { id: string }[];
+    const publishing = db
+      .query("SELECT id FROM schedule_tasks WHERE publication = 'pending' ORDER BY created_at")
+      .all() as { id: string }[];
     for (const { id } of publishing) {
-      await fileStore().reapTemporaries(id, now() - TEMPORARY_REAP_AGE_MS).catch(() => {});
+      await fileStore()
+        .reapTemporaries(id, now() - TEMPORARY_REAP_AGE_MS)
+        .catch(() => {});
       await completePublication(id).catch(() => {});
     }
-    const retiring = db.query("SELECT id FROM schedule_tasks WHERE retirement = 'pending' ORDER BY created_at").all() as { id: string }[];
+    const retiring = db
+      .query("SELECT id FROM schedule_tasks WHERE retirement = 'pending' ORDER BY created_at")
+      .all() as { id: string }[];
     for (const { id } of retiring) await completeRetirement(id);
-    const active = db.query("SELECT * FROM schedule_tasks WHERE state = 'active' ORDER BY created_at").all() as TaskRow[];
+    const active = db
+      .query("SELECT * FROM schedule_tasks WHERE state = 'active' ORDER BY created_at")
+      .all() as TaskRow[];
     for (const row of active) {
       if (await fileDrifted(row)) {
         await write("pauseDrifted", row.id);
@@ -471,109 +728,220 @@ export function createScheduleService(db: Database, options: ScheduleServiceOpti
   // Operations
   // -------------------------------------------------------------------------
 
-  async function propose(principal: Principal, body: unknown): Promise<{ status: 200 | 201; proposal: ScheduleProposal }> {
+  async function propose(
+    principal: Principal,
+    body: unknown,
+  ): Promise<{ status: 200 | 201; proposal: ScheduleProposal }> {
     const actor = caller(principal);
-    if (!body || typeof body !== "object" || Array.isArray(body)) throw new ScheduleError("invalid_request", "Expected a JSON object.");
-    const { key, definition: rawDefinition, clientTimeZone, ...extra } = body as Record<string, unknown>;
-    if (Object.keys(extra).length > 0) throw new ScheduleError("invalid_request", "Unknown proposal field.");
-    if (typeof key !== "string" || !SCHEDULE_ID.test(key)) throw new ScheduleError("invalid_request", "key must be a 1–128 character key.");
-    if (clientTimeZone !== undefined && typeof clientTimeZone !== "string") throw new ScheduleError("invalid_request", "clientTimeZone must be a string.");
+    if (!body || typeof body !== "object" || Array.isArray(body))
+      throw new ScheduleError("invalid_request", "Expected a JSON object.");
+    const {
+      key,
+      definition: rawDefinition,
+      clientTimeZone,
+      ...extra
+    } = body as Record<string, unknown>;
+    if (Object.keys(extra).length > 0)
+      throw new ScheduleError("invalid_request", "Unknown proposal field.");
+    if (typeof key !== "string" || !SCHEDULE_ID.test(key))
+      throw new ScheduleError("invalid_request", "key must be a 1–128 character key.");
+    if (clientTimeZone !== undefined && typeof clientTimeZone !== "string")
+      throw new ScheduleError("invalid_request", "clientTimeZone must be a string.");
     let input;
-    try { input = normalizeDefinitionInput(rawDefinition); }
-    catch (error) {
-      if (error instanceof ScheduleValidationError) throw new ScheduleError("invalid_request", error.message);
+    try {
+      input = normalizeDefinitionInput(rawDefinition);
+    } catch (error) {
+      if (error instanceof ScheduleValidationError)
+        throw new ScheduleError("invalid_request", error.message);
       throw error;
     }
-    const inputHash = sha256Hex(canonicalJson({ definition: input, clientTimeZone: clientTimeZone ?? null }));
+    const inputHash = sha256Hex(
+      canonicalJson({ definition: input, clientTimeZone: clientTimeZone ?? null }),
+    );
     // A matched receipt answers before any clock-dependent validation.
-    const replay = db.query("SELECT * FROM schedule_proposals WHERE principal_id = ? AND request_key = ?").get(actor.id, key) as ProposalRow | null;
+    const replay = db
+      .query("SELECT * FROM schedule_proposals WHERE principal_id = ? AND request_key = ?")
+      .get(actor.id, key) as ProposalRow | null;
     if (replay) {
-      if (replay.input_hash !== inputHash) throw new ScheduleError("key_conflict", "This key was already used for a different schedule.");
+      if (replay.input_hash !== inputHash)
+        throw new ScheduleError(
+          "key_conflict",
+          "This key was already used for a different schedule.",
+        );
       const view = proposalView(replay);
       if (view.approvalState === "pending" && replay.expires_at <= now())
-        throw new ScheduleError("approval_expired", "This proposal expired before approval; propose again with a new key.");
+        throw new ScheduleError(
+          "approval_expired",
+          "This proposal expired before approval; propose again with a new key.",
+        );
       return { status: 200, proposal: view };
     }
     assertWritable();
     const policy = await currentPolicy();
     const taskId = newId("task");
     let materialized;
-    try { materialized = materializeDefinition(input, { id: taskId, now: now(), clientTimeZone }); }
-    catch (error) {
-      if (error instanceof ScheduleValidationError) throw new ScheduleError("invalid_request", error.message);
+    try {
+      materialized = materializeDefinition(input, { id: taskId, now: now(), clientTimeZone });
+    } catch (error) {
+      if (error instanceof ScheduleValidationError)
+        throw new ScheduleError("invalid_request", error.message);
       throw error;
     }
     for (const target of materialized.definition.scope.targets) {
-      try { await assertTargetContained(rootInfo().path, target); }
-      catch (error) {
-        if (error instanceof ScheduleContainmentError) throw new ScheduleError("invalid_request", "A target path passes through a symlink.");
+      try {
+        await assertTargetContained(rootInfo().path, target);
+      } catch (error) {
+        if (error instanceof ScheduleContainmentError)
+          throw new ScheduleError("invalid_request", "A target path passes through a symlink.");
         throw new ScheduleError("server_unavailable", "Schedule storage is unavailable.");
       }
     }
     await assertNotIgnored(taskId);
     const { identity } = rootInfo();
-    const fingerprint = scheduleFingerprint({ definition: materialized.definition, rootIdentity: identity,
-      creatorPrincipalId: actor.id, executionPolicy: policy });
-    const id = newId("proposal"), at = now();
+    const fingerprint = scheduleFingerprint({
+      definition: materialized.definition,
+      rootIdentity: identity,
+      creatorPrincipalId: actor.id,
+      executionPolicy: policy,
+    });
+    const id = newId("proposal"),
+      at = now();
     const created = await write("propose", actor, {
-      id, task_id: taskId, principal_id: actor.id, request_key: key, input_hash: inputHash,
-      definition_json: canonicalJson(materialized.definition), zone_source: materialized.zoneSource,
-      execution_policy_json: canonicalJson(policy), root_identity: identity, fingerprint,
-      created_at: at, expires_at: at + PROPOSAL_TTL_MS,
+      id,
+      task_id: taskId,
+      principal_id: actor.id,
+      request_key: key,
+      input_hash: inputHash,
+      definition_json: canonicalJson(materialized.definition),
+      zone_source: materialized.zoneSource,
+      execution_policy_json: canonicalJson(policy),
+      root_identity: identity,
+      fingerprint,
+      created_at: at,
+      expires_at: at + PROPOSAL_TTL_MS,
     } satisfies ProposalRow);
     if (created) {
-      if (created.input_hash !== inputHash) throw new ScheduleError("key_conflict", "This key was already used for a different schedule.");
+      if (created.input_hash !== inputHash)
+        throw new ScheduleError(
+          "key_conflict",
+          "This key was already used for a different schedule.",
+        );
       return { status: 200, proposal: proposalView(created) };
     }
-    return { status: 201, proposal: proposalView(db.query("SELECT * FROM schedule_proposals WHERE id = ?").get(id) as ProposalRow) };
+    return {
+      status: 201,
+      proposal: proposalView(
+        db.query("SELECT * FROM schedule_proposals WHERE id = ?").get(id) as ProposalRow,
+      ),
+    };
   }
 
-  async function approve(principal: Principal, proposalId: string, body: unknown): Promise<{ approvalId: string }> {
+  async function approve(
+    principal: Principal,
+    proposalId: string,
+    body: unknown,
+  ): Promise<{ approvalId: string }> {
     const actor = caller(principal);
-    if (!body || typeof body !== "object" || Array.isArray(body)) throw new ScheduleError("invalid_request", "Expected a JSON object.");
+    if (!body || typeof body !== "object" || Array.isArray(body))
+      throw new ScheduleError("invalid_request", "Expected a JSON object.");
     const { fingerprint, decision, ...extra } = body as Record<string, unknown>;
-    if (Object.keys(extra).length > 0 || decision !== "approve" || typeof fingerprint !== "string" || !/^[0-9a-f]{64}$/.test(fingerprint))
-      throw new ScheduleError("invalid_request", "Approval needs {fingerprint, decision: \"approve\"}.");
+    if (
+      Object.keys(extra).length > 0 ||
+      decision !== "approve" ||
+      typeof fingerprint !== "string" ||
+      !/^[0-9a-f]{64}$/.test(fingerprint)
+    )
+      throw new ScheduleError(
+        "invalid_request",
+        'Approval needs {fingerprint, decision: "approve"}.',
+      );
     const proposal = SCHEDULE_ID.test(proposalId)
-      ? db.query("SELECT * FROM schedule_proposals WHERE id = ?").get(proposalId) as ProposalRow | null : null;
-    if (!proposal || !canSee(actor, proposal.principal_id)) throw new ScheduleError("not_found", "No such schedule proposal.");
+      ? (db
+          .query("SELECT * FROM schedule_proposals WHERE id = ?")
+          .get(proposalId) as ProposalRow | null)
+      : null;
+    if (!proposal || !canSee(actor, proposal.principal_id))
+      throw new ScheduleError("not_found", "No such schedule proposal.");
     // Normal authentication is not operator approval: delegated agent
     // credentials can propose and query, never approve.
-    if (!isHumanOwner(actor)) throw new ScheduleError("unauthorized", "Only the operator can approve a schedule.");
-    if (proposal.fingerprint !== fingerprint) throw new ScheduleError("definition_conflict", "The fingerprint does not match this proposal.");
+    if (!isHumanOwner(actor))
+      throw new ScheduleError("unauthorized", "Only the operator can approve a schedule.");
+    if (proposal.fingerprint !== fingerprint)
+      throw new ScheduleError(
+        "definition_conflict",
+        "The fingerprint does not match this proposal.",
+      );
     const policy = await currentPolicy();
     return write("approve", actor, proposal, fingerprint, policy);
   }
 
-  async function publish(principal: Principal, body: unknown): Promise<{ status: 200 | 201; created: boolean; task: ScheduleTask }> {
+  async function publish(
+    principal: Principal,
+    body: unknown,
+  ): Promise<{ status: 200 | 201; created: boolean; task: ScheduleTask }> {
     const actor = caller(principal);
-    if (!body || typeof body !== "object" || Array.isArray(body)) throw new ScheduleError("invalid_request", "Expected a JSON object.");
+    if (!body || typeof body !== "object" || Array.isArray(body))
+      throw new ScheduleError("invalid_request", "Expected a JSON object.");
     const { proposalId, approvalId, ...extra } = body as Record<string, unknown>;
-    if (Object.keys(extra).length > 0 || typeof proposalId !== "string" || !SCHEDULE_ID.test(proposalId) ||
-        (approvalId !== undefined && (typeof approvalId !== "string" || !SCHEDULE_ID.test(approvalId))))
+    if (
+      Object.keys(extra).length > 0 ||
+      typeof proposalId !== "string" ||
+      !SCHEDULE_ID.test(proposalId) ||
+      (approvalId !== undefined &&
+        (typeof approvalId !== "string" || !SCHEDULE_ID.test(approvalId)))
+    )
       throw new ScheduleError("invalid_request", "Publication needs {proposalId, approvalId?}.");
-    const proposal = db.query("SELECT * FROM schedule_proposals WHERE id = ?").get(proposalId) as ProposalRow | null;
-    if (!proposal || proposal.principal_id !== actor.id) throw new ScheduleError("not_found", "No such schedule proposal.");
+    const proposal = db
+      .query("SELECT * FROM schedule_proposals WHERE id = ?")
+      .get(proposalId) as ProposalRow | null;
+    if (!proposal || proposal.principal_id !== actor.id)
+      throw new ScheduleError("not_found", "No such schedule proposal.");
     // The creation receipt is read before consumed-token or past-date checks.
-    const existing = db.query("SELECT * FROM schedule_tasks WHERE proposal_id = ?").get(proposal.id) as TaskRow | null;
+    const existing = db
+      .query("SELECT * FROM schedule_tasks WHERE proposal_id = ?")
+      .get(proposal.id) as TaskRow | null;
     if (existing) {
-      if (approvalId !== undefined && existing.approval_id !== approvalId) throw new ScheduleError("definition_conflict", "This proposal was published with a different approval.");
+      if (approvalId !== undefined && existing.approval_id !== approvalId)
+        throw new ScheduleError(
+          "definition_conflict",
+          "This proposal was published with a different approval.",
+        );
       // Finish an interrupted journal; the receipt itself was created earlier.
       if (existing.publication === "pending") await completePublication(existing.id);
       if (existing.retirement === "pending") await completeRetirement(existing.id);
       // Success only once the ledger and the file agree.
       const current = taskRow(existing.id)!;
       if (current.publication === "quarantined")
-        throw new ScheduleError("definition_conflict", "A different definition file occupies this schedule's path.");
+        throw new ScheduleError(
+          "definition_conflict",
+          "A different definition file occupies this schedule's path.",
+        );
       if (current.publication === "pending") {
-        if (restorePending()) throw new ScheduleError("unsupported_capability", "Schedule storage awaits restore reconciliation.");
-        throw new ScheduleError("server_unavailable", "Schedule storage is unavailable; retry with the same key.");
+        if (restorePending())
+          throw new ScheduleError(
+            "unsupported_capability",
+            "Schedule storage awaits restore reconciliation.",
+          );
+        throw new ScheduleError(
+          "server_unavailable",
+          "Schedule storage is unavailable; retry with the same key.",
+        );
       }
       return { status: 200, created: false, task: await taskView(current) };
     }
-    const approval = db.query("SELECT * FROM schedule_approvals WHERE proposal_id = ?").get(proposal.id) as ApprovalRow | null;
-    if (!approval) throw new ScheduleError("approval_required", `Review the stored schedule proposal ${proposal.id} before creation.`);
-    if (approvalId !== undefined && approval.id !== approvalId) throw new ScheduleError("definition_conflict", "The approval does not belong to this proposal.");
+    const approval = db
+      .query("SELECT * FROM schedule_approvals WHERE proposal_id = ?")
+      .get(proposal.id) as ApprovalRow | null;
+    if (!approval)
+      throw new ScheduleError(
+        "approval_required",
+        `Review the stored schedule proposal ${proposal.id} before creation.`,
+      );
+    if (approvalId !== undefined && approval.id !== approvalId)
+      throw new ScheduleError(
+        "definition_conflict",
+        "The approval does not belong to this proposal.",
+      );
     const definition = JSON.parse(proposal.definition_json) as StoredDefinition;
     const text = serializeDefinition(definition);
     const policy = await currentPolicy();
@@ -588,89 +956,152 @@ export function createScheduleService(db: Database, options: ScheduleServiceOpti
   async function list(principal: Principal, query: Record<string, string | undefined>) {
     const actor = caller(principal);
     const { limit: rawLimit, cursor, state, id, ...extra } = query;
-    if (Object.keys(extra).length > 0) throw new ScheduleError("invalid_request", "Unknown list query parameter.");
+    if (Object.keys(extra).length > 0)
+      throw new ScheduleError("invalid_request", "Unknown list query parameter.");
     const limit = pageLimit(rawLimit);
-    if (state !== undefined && !TASK_STATES.includes(state as TaskState)) throw new ScheduleError("invalid_request", "Unknown task state.");
-    if (id !== undefined && !SCHEDULE_ID.test(id)) throw new ScheduleError("invalid_request", "Invalid task id.");
+    if (state !== undefined && !TASK_STATES.includes(state as TaskState))
+      throw new ScheduleError("invalid_request", "Unknown task state.");
+    if (id !== undefined && !SCHEDULE_ID.test(id))
+      throw new ScheduleError("invalid_request", "Invalid task id.");
     const filters = { state: state ?? null, id: id ?? null };
     const scope = { op: "list", root: rootInfo().identity, actor: actor.id, filters };
-    let cutoff = now(), after: [number, string] | null = null;
+    let cutoff = now(),
+      after: [number, string] | null = null;
     if (cursor !== undefined) {
       const payload = readCursor(cursor, scope);
       cutoff = payload.cutoff as number;
       after = payload.after as [number, string];
     }
-    const rows = db.query(`SELECT * FROM schedule_tasks WHERE created_at <= ?
+    const rows = db
+      .query(`SELECT * FROM schedule_tasks WHERE created_at <= ?
       AND (? IS NULL OR state = ?) AND (? IS NULL OR id = ?)
       AND (? IS NULL OR created_at > ? OR (created_at = ? AND id > ?))
-      ORDER BY created_at, id`).all(cutoff, filters.state, filters.state, filters.id, filters.id,
-        after?.[0] ?? null, after?.[0] ?? null, after?.[0] ?? null, after?.[1] ?? null) as TaskRow[];
+      ORDER BY created_at, id`)
+      .all(
+        cutoff,
+        filters.state,
+        filters.state,
+        filters.id,
+        filters.id,
+        after?.[0] ?? null,
+        after?.[0] ?? null,
+        after?.[0] ?? null,
+        after?.[1] ?? null,
+      ) as TaskRow[];
     const visible = rows.filter((row) => canSee(actor, row.creator_principal_id));
     const views: ScheduleTask[] = [];
     for (const row of visible.slice(0, limit + 1)) views.push(await taskView(row));
     const { items, more } = page(views, limit, ENVELOPE_RESERVE);
     const last = items.at(-1);
     const lastRow = last ? visible.find((row) => row.id === last.id)! : null;
-    const nextCursor = more && lastRow
-      ? signCursor({ ...scope, cutoff, after: [lastRow.created_at, lastRow.id], exp: now() + CURSOR_TTL_MS })
-      : null;
+    const nextCursor =
+      more && lastRow
+        ? signCursor({
+            ...scope,
+            cutoff,
+            after: [lastRow.created_at, lastRow.id],
+            exp: now() + CURSOR_TTL_MS,
+          })
+        : null;
     return { ok: true as const, tasks: items, nextCursor };
   }
 
   async function due(principal: Principal, query: Record<string, string | undefined>) {
     const actor = caller(principal);
     const { limit: rawLimit, cursor, ...extra } = query;
-    if (Object.keys(extra).length > 0) throw new ScheduleError("invalid_request", "Unknown due query parameter.");
+    if (Object.keys(extra).length > 0)
+      throw new ScheduleError("invalid_request", "Unknown due query parameter.");
     const limit = pageLimit(rawLimit);
     const scope = { op: "due", root: rootInfo().identity, actor: actor.id };
-    let evaluatedAt = now(), after: [number, string] | null = null;
+    let evaluatedAt = now(),
+      after: [number, string] | null = null;
     if (cursor !== undefined) {
       const payload = readCursor(cursor, scope);
       evaluatedAt = payload.evaluatedAt as number;
       after = payload.after as [number, string];
     }
     // Read-only: no claim, cursor advance, counter change or model work.
-    const rows = (db.query("SELECT * FROM schedule_tasks WHERE state IN ('active', 'paused') ORDER BY created_at, id").all() as TaskRow[])
-      .filter((row) => canSee(actor, row.creator_principal_id));
+    const rows = (
+      db
+        .query(
+          "SELECT * FROM schedule_tasks WHERE state IN ('active', 'paused') ORDER BY created_at, id",
+        )
+        .all() as TaskRow[]
+    ).filter((row) => canSee(actor, row.creator_principal_id));
     const candidates: { dueAt: number; row: TaskRow }[] = [];
     for (const row of rows) {
-      const outstanding = db.query(`SELECT 1 FROM schedule_occurrences WHERE task_id = ? AND state IN
-        ('queued', 'running', 'unwinding', 'waiting_for_action', 'retrying')`).get(row.id);
+      const outstanding = db
+        .query(`SELECT 1 FROM schedule_occurrences WHERE task_id = ? AND state IN
+        ('queued', 'running', 'unwinding', 'waiting_for_action', 'retrying')`)
+        .get(row.id);
       if (outstanding) continue;
       const dueAt = latestDue(row, evaluatedAt);
       if (dueAt !== null) candidates.push({ dueAt, row });
     }
-    candidates.sort((a, b) => a.dueAt - b.dueAt || (a.row.id < b.row.id ? -1 : a.row.id > b.row.id ? 1 : 0));
-    const remaining = after ? candidates.filter((c) => c.dueAt > after![0] || (c.dueAt === after![0] && c.row.id > after![1])) : candidates;
+    candidates.sort(
+      (a, b) => a.dueAt - b.dueAt || (a.row.id < b.row.id ? -1 : a.row.id > b.row.id ? 1 : 0),
+    );
+    const remaining = after
+      ? candidates.filter(
+          (c) => c.dueAt > after![0] || (c.dueAt === after![0] && c.row.id > after![1]),
+        )
+      : candidates;
     const views: (DueCandidate & { _row: TaskRow })[] = [];
     const policy = await hostPolicy();
     for (const { dueAt, row } of remaining.slice(0, limit + 1)) {
       const reason = blockedReason(row, await fileDrifted(row), policy);
-      views.push({ taskId: row.id, occurrenceId: occurrenceId(row.id, dueAt), dueAt: isoInstant(dueAt),
-        expiresAt: isoInstant(dueAt + SCHEDULE_FRESHNESS_MS), admittable: row.state === "active" && reason === null,
-        blockedReason: reason, _row: row });
+      views.push({
+        taskId: row.id,
+        occurrenceId: occurrenceId(row.id, dueAt),
+        dueAt: isoInstant(dueAt),
+        expiresAt: isoInstant(dueAt + SCHEDULE_FRESHNESS_MS),
+        admittable: row.state === "active" && reason === null,
+        blockedReason: reason,
+        _row: row,
+      });
     }
-    const { items, more } = page(views.map(({ _row: _ignored, ...view }) => view), limit, ENVELOPE_RESERVE);
+    const { items, more } = page(
+      views.map(({ _row: _ignored, ...view }) => view),
+      limit,
+      ENVELOPE_RESERVE,
+    );
     const last = items.at(-1);
-    const nextCursor = more && last
-      ? signCursor({ ...scope, evaluatedAt, after: [Date.parse(last.dueAt), last.taskId], exp: now() + CURSOR_TTL_MS })
-      : null;
+    const nextCursor =
+      more && last
+        ? signCursor({
+            ...scope,
+            evaluatedAt,
+            after: [Date.parse(last.dueAt), last.taskId],
+            exp: now() + CURSOR_TTL_MS,
+          })
+        : null;
     return { ok: true as const, due: items, evaluatedAt: isoInstant(evaluatedAt), nextCursor };
   }
 
   async function cancel(principal: Principal, taskId: string, body: unknown) {
     const actor = caller(principal);
-    if (!body || typeof body !== "object" || Array.isArray(body)) throw new ScheduleError("invalid_request", "Expected a JSON object.");
+    if (!body || typeof body !== "object" || Array.isArray(body))
+      throw new ScheduleError("invalid_request", "Expected a JSON object.");
     const { key, ...extra } = body as Record<string, unknown>;
     if (Object.keys(extra).length > 0 || typeof key !== "string" || !SCHEDULE_ID.test(key))
       throw new ScheduleError("invalid_request", "Cancellation needs {key}.");
     const row = SCHEDULE_ID.test(taskId) ? taskRow(taskId) : null;
-    if (!row || !canSee(actor, row.creator_principal_id)) throw new ScheduleError("not_found", "No such scheduled task.");
+    if (!row || !canSee(actor, row.creator_principal_id))
+      throw new ScheduleError("not_found", "No such scheduled task.");
     const changed = await write("cancel", actor, row, key);
     await completeRetirement(row.id);
-    const running = (db.query(`SELECT * FROM schedule_occurrences WHERE task_id = ? AND state IN ('running', 'unwinding')
-      ORDER BY due_at`).all(row.id) as OccurrenceRow[]).map(occurrenceView);
-    return { ok: true as const, changed, task: await taskView(taskRow(row.id)!), runningOccurrences: running };
+    const running = (
+      db
+        .query(`SELECT * FROM schedule_occurrences WHERE task_id = ? AND state IN ('running', 'unwinding')
+      ORDER BY due_at`)
+        .all(row.id) as OccurrenceRow[]
+    ).map(occurrenceView);
+    return {
+      ok: true as const,
+      changed,
+      task: await taskView(taskRow(row.id)!),
+      runningOccurrences: running,
+    };
   }
 
   /**
@@ -690,8 +1121,12 @@ export function createScheduleService(db: Database, options: ScheduleServiceOpti
     const { when } = definitionOf(row);
     if (when.kind === "at") {
       const due = parseInstant(when.at)!;
-      return due + SCHEDULE_FRESHNESS_MS <= at ||
-        Boolean(db.query("SELECT 1 FROM schedule_occurrences WHERE task_id = ? LIMIT 1").get(row.id));
+      return (
+        due + SCHEDULE_FRESHNESS_MS <= at ||
+        Boolean(
+          db.query("SELECT 1 FROM schedule_occurrences WHERE task_id = ? LIMIT 1").get(row.id),
+        )
+      );
     }
     return when.endAt !== null && parseInstant(when.endAt)! <= at;
   }
@@ -705,23 +1140,42 @@ export function createScheduleService(db: Database, options: ScheduleServiceOpti
    */
   async function reopen(principal: Principal, taskId: string, body: unknown) {
     const actor = caller(principal);
-    if (!body || typeof body !== "object" || Array.isArray(body)) throw new ScheduleError("invalid_request", "Expected a JSON object.");
+    if (!body || typeof body !== "object" || Array.isArray(body))
+      throw new ScheduleError("invalid_request", "Expected a JSON object.");
     const { key, decision, ...extra } = body as Record<string, unknown>;
-    if (Object.keys(extra).length > 0 || decision !== "reopen" || typeof key !== "string" || !SCHEDULE_ID.test(key))
-      throw new ScheduleError("invalid_request", "Reconciliation needs {key, decision: \"reopen\"}.");
+    if (
+      Object.keys(extra).length > 0 ||
+      decision !== "reopen" ||
+      typeof key !== "string" ||
+      !SCHEDULE_ID.test(key)
+    )
+      throw new ScheduleError("invalid_request", 'Reconciliation needs {key, decision: "reopen"}.');
     const row = SCHEDULE_ID.test(taskId) ? taskRow(taskId) : null;
-    if (!row || !canSee(actor, row.creator_principal_id)) throw new ScheduleError("not_found", "No such scheduled task.");
-    if (!isHumanOwner(actor)) throw new ScheduleError("unauthorized", "Only the operator can reconcile a schedule.");
+    if (!row || !canSee(actor, row.creator_principal_id))
+      throw new ScheduleError("not_found", "No such scheduled task.");
+    if (!isHumanOwner(actor))
+      throw new ScheduleError("unauthorized", "Only the operator can reconcile a schedule.");
     const replay = () => {
-      const receipt = db.query("SELECT task_id FROM schedule_reconciliations WHERE principal_id = ? AND request_key = ?")
+      const receipt = db
+        .query(
+          "SELECT task_id FROM schedule_reconciliations WHERE principal_id = ? AND request_key = ?",
+        )
         .get(actor.id, key) as { task_id: string } | null;
-      if (receipt && receipt.task_id !== row.id) throw new ScheduleError("key_conflict", "This key was already used to reconcile a different task.");
+      if (receipt && receipt.task_id !== row.id)
+        throw new ScheduleError(
+          "key_conflict",
+          "This key was already used to reconcile a different task.",
+        );
       return receipt !== null;
     };
     // A matched receipt answers first, like every other schedule receipt.
-    if (replay()) return { ok: true as const, changed: false, task: await taskView(taskRow(row.id)!) };
+    if (replay())
+      return { ok: true as const, changed: false, task: await taskView(taskRow(row.id)!) };
     if (db.query("SELECT 1 FROM inbox_recovery_state WHERE status = 'pending'").get())
-      throw new ScheduleError("unsupported_capability", "The operational restore has not finished.");
+      throw new ScheduleError(
+        "unsupported_capability",
+        "The operational restore has not finished.",
+      );
     await adoptRestoredRoot();
     // Journals frozen by the restore can finish now; this never dispatches.
     await reconcile();
@@ -729,8 +1183,15 @@ export function createScheduleService(db: Database, options: ScheduleServiceOpti
     const policy = await currentPolicy().catch((error: unknown) => error as Error);
     const before = taskRow(row.id)!;
     const drifted = await fileDrifted(before);
-    const changed = await write("reopen", actor, row, key, before, drifted,
-      policy instanceof Error ? { error: encodeError(policy) } : { value: policy });
+    const changed = await write(
+      "reopen",
+      actor,
+      row,
+      key,
+      before,
+      drifted,
+      policy instanceof Error ? { error: encodeError(policy) } : { value: policy },
+    );
     return { ok: true as const, changed, task: await taskView(taskRow(row.id)!) };
   }
 
@@ -753,21 +1214,36 @@ export function createScheduleService(db: Database, options: ScheduleServiceOpti
      * current execution policy, which must still be the approved one.
      */
     async refusal(row: TaskRow): Promise<BlockedReason | null> {
-      if (row.state !== "active" || row.publication !== "published") return row.blocked_reason ?? "dispatch_disabled";
+      if (row.state !== "active" || row.publication !== "published")
+        return row.blocked_reason ?? "dispatch_disabled";
       return blockedReason(row, await fileDrifted(row), await hostPolicy());
     },
   };
 
-  const ready = Promise.resolve().then(() => { rootInfo(); return reconcile(); });
+  const ready = Promise.resolve().then(() => {
+    rootInfo();
+    return reconcile();
+  });
   // Operations wait for boot reconciliation, so one instance never races its
   // own journal recovery. Other processes may still race; journals tolerate it.
-  const gated = <A extends unknown[], R>(operation: (...args: A) => Promise<R>) =>
-    async (...args: A): Promise<R> => { await ready.catch(() => {}); return operation(...args); };
+  const gated =
+    <A extends unknown[], R>(operation: (...args: A) => Promise<R>) =>
+    async (...args: A): Promise<R> => {
+      await ready.catch(() => {});
+      return operation(...args);
+    };
 
   return {
     ready,
-    propose: gated(propose), approve: gated(approve), publish: gated(publish),
-    list: gated(list), due: gated(due), cancel: gated(cancel), reopen: gated(reopen), reconcile, internal,
+    propose: gated(propose),
+    approve: gated(approve),
+    publish: gated(publish),
+    list: gated(list),
+    due: gated(due),
+    cancel: gated(cancel),
+    reopen: gated(reopen),
+    reconcile,
+    internal,
   };
 }
 

@@ -32,7 +32,7 @@ export function reportRoutingFailure(
   initial: RunSessionInput,
   starting: StartingSession,
   err: unknown,
-  initialLifecycle: TurnLifecycle | undefined
+  initialLifecycle: TurnLifecycle | undefined,
 ): void {
   const message = err instanceof Error ? err.message : String(err);
   initialLifecycle?.finish("error", message);
@@ -65,7 +65,7 @@ export function registerSessionSlot(
   target: Awaited<ReturnType<typeof resolveTurnTarget>>,
   initialTurnId: string,
   /** A resume's stored speed, read while routing; this function does no fallible I/O (#4310). */
-  storedOutputSpeed: import("@schlessera/brain-ui-sdk/protocol").OutputSpeed | null = null
+  storedOutputSpeed: import("@schlessera/brain-ui-sdk/protocol").OutputSpeed | null = null,
 ): SessionSlot | undefined {
   const { coordinator } = host;
   if (starting.cancelled || host.closing) {
@@ -73,7 +73,8 @@ export function registerSessionSlot(
     return undefined;
   }
   if (!initial.authorization.valid) {
-    if (initial.sessionId) coordinator.dropStartingQueue(initial.sessionId, starting, REVOKED_REASON);
+    if (initial.sessionId)
+      coordinator.dropStartingQueue(initial.sessionId, starting, REVOKED_REASON);
     else for (const entry of starting.queue.splice(0)) entry.releaseAuthorization();
     return undefined;
   }
@@ -158,13 +159,25 @@ export function firstRequest(initial: RunSessionInput): QueuedFollowUp {
 export function requestLifecycle(
   slot: SessionSlot,
   current: QueuedFollowUp,
-  initialLifecycle: TurnLifecycle | undefined
+  initialLifecycle: TurnLifecycle | undefined,
 ): TurnLifecycle | undefined {
   const { host, turn } = slot;
   if (turn.turnId === slot.firstTurnId) return initialLifecycle;
-  return current.lifecycle ?? (host.activity
-    ? createTurnLifecycle(host.activity.store, turn.turnId, turn.sessionId, current.queuedAt ?? Date.now(), () => host.activity!.stream.pump(), undefined, current.principalId, { buildRevision: host.activity.buildRevision, queuedAt: current.queuedAt })
-    : undefined);
+  return (
+    current.lifecycle ??
+    (host.activity
+      ? createTurnLifecycle(
+          host.activity.store,
+          turn.turnId,
+          turn.sessionId,
+          current.queuedAt ?? Date.now(),
+          () => host.activity!.stream.pump(),
+          undefined,
+          current.principalId,
+          { buildRevision: host.activity.buildRevision, queuedAt: current.queuedAt },
+        )
+      : undefined)
+  );
 }
 
 /**
@@ -172,7 +185,11 @@ export function requestLifecycle(
  * until its turn is handed to the backend (#964). A request whose principal
  * is no longer valid is released instead, and the slot moves on.
  */
-export function bindRequest(slot: SessionSlot, current: QueuedFollowUp, lifecycle: TurnLifecycle | undefined): "bound" | "revoked" {
+export function bindRequest(
+  slot: SessionSlot,
+  current: QueuedFollowUp,
+  lifecycle: TurnLifecycle | undefined,
+): "bound" | "revoked" {
   const { host, turn } = slot;
   bindTurnRequest(turn, current);
   if (!turn.authorization.valid) {
@@ -215,7 +232,10 @@ export function dropHandedOver(slot: SessionSlot, entry: QueuedFollowUp, reason:
  * coordinator with its pending requests drained.
  */
 export function closeSessionSlot(slot: SessionSlot, next: QueuedFollowUp | null): void {
-  const { host: { coordinator }, turn } = slot;
+  const {
+    host: { coordinator },
+    turn,
+  } = slot;
   slot.releaseActive?.();
   next?.releaseAuthorization();
   // A handed-over entry's lease is `next`'s or the active one, both released above.

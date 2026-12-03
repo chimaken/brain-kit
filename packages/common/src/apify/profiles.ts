@@ -99,13 +99,42 @@ export const APIFY_QUALIFIED_PROFILES: readonly ApifyQualifiedProfile[] = Object
 
 /** Raised for a profile that cannot be qualified as written. Integration code, never user input. */
 export class ApifyProfileError extends Error {
-  constructor(message: string) { super(message); this.name = "ApifyProfileError"; }
+  constructor(message: string) {
+    super(message);
+    this.name = "ApifyProfileError";
+  }
 }
 
 const SCHEMA_KEYWORDS = new Set([
-  "title", "description", "type", "editor", "default", "prefill", "example", "sectionCaption", "sectionDescription", "enumTitles",
-  "unit", "nullable", "enum", "minimum", "maximum", "minLength", "maxLength", "pattern", "minItems", "maxItems", "uniqueItems",
-  "items", "properties", "required", "additionalProperties", "isSecret", "schemaVersion", "placeholderKey", "placeholderValue",
+  "title",
+  "description",
+  "type",
+  "editor",
+  "default",
+  "prefill",
+  "example",
+  "sectionCaption",
+  "sectionDescription",
+  "enumTitles",
+  "unit",
+  "nullable",
+  "enum",
+  "minimum",
+  "maximum",
+  "minLength",
+  "maxLength",
+  "pattern",
+  "minItems",
+  "maxItems",
+  "uniqueItems",
+  "items",
+  "properties",
+  "required",
+  "additionalProperties",
+  "isSecret",
+  "schemaVersion",
+  "placeholderKey",
+  "placeholderValue",
 ]);
 const TYPES = new Set(["string", "integer", "number", "boolean", "array", "object"]);
 const ID = /^[a-z0-9][a-z0-9._@-]{0,127}$/u;
@@ -113,21 +142,40 @@ const HEX = /^[0-9a-f]{64}$/u;
 const MICROS = 1_000_000;
 const GB = 1_000_000_000;
 
-const node = (value: unknown): SchemaNode | null => value && typeof value === "object" && !Array.isArray(value) ? value as SchemaNode : null;
-const finite = (value: unknown, min = 0) => typeof value === "number" && Number.isFinite(value) && value >= min;
-const integer = (value: unknown, min = 0) => typeof value === "number" && Number.isSafeInteger(value) && value >= min;
+const node = (value: unknown): SchemaNode | null =>
+  value && typeof value === "object" && !Array.isArray(value) ? (value as SchemaNode) : null;
+const finite = (value: unknown, min = 0) =>
+  typeof value === "number" && Number.isFinite(value) && value >= min;
+const integer = (value: unknown, min = 0) =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= min;
 
 /** Every keyword is one this module checks; secret and connector fields never qualify. */
 function checkSchema(schema: SchemaNode, path: string): void {
-  for (const key of Object.keys(schema)) if (!SCHEMA_KEYWORDS.has(key)) throw new ApifyProfileError(`${path} uses ${key}, which the host cannot validate.`);
-  if (schema.isSecret === true) throw new ApifyProfileError(`${path} is a secret field; secrets never leave the host this way.`);
-  if (typeof schema.editor === "string" && /proxy|connector|oauth|secret|key-?value|dataset/iu.test(schema.editor))
-    throw new ApifyProfileError(`${path} uses the ${schema.editor} editor, which reaches account resources.`);
+  for (const key of Object.keys(schema))
+    if (!SCHEMA_KEYWORDS.has(key))
+      throw new ApifyProfileError(`${path} uses ${key}, which the host cannot validate.`);
+  if (schema.isSecret === true)
+    throw new ApifyProfileError(
+      `${path} is a secret field; secrets never leave the host this way.`,
+    );
+  if (
+    typeof schema.editor === "string" &&
+    /proxy|connector|oauth|secret|key-?value|dataset/iu.test(schema.editor)
+  )
+    throw new ApifyProfileError(
+      `${path} uses the ${schema.editor} editor, which reaches account resources.`,
+    );
   const type = schema.type;
-  if (path !== "input" && (typeof type !== "string" || !TYPES.has(type))) throw new ApifyProfileError(`${path} has no supported type.`);
+  if (path !== "input" && (typeof type !== "string" || !TYPES.has(type)))
+    throw new ApifyProfileError(`${path} has no supported type.`);
   if (schema.pattern !== undefined) {
-    if (typeof schema.pattern !== "string") throw new ApifyProfileError(`${path} has an invalid pattern.`);
-    try { new RegExp(schema.pattern, "u"); } catch { throw new ApifyProfileError(`${path} has an invalid pattern.`); }
+    if (typeof schema.pattern !== "string")
+      throw new ApifyProfileError(`${path} has an invalid pattern.`);
+    try {
+      new RegExp(schema.pattern, "u");
+    } catch {
+      throw new ApifyProfileError(`${path} has an invalid pattern.`);
+    }
   }
   if (schema.items !== undefined) {
     const items = node(schema.items);
@@ -151,56 +199,125 @@ function checkSchema(schema: SchemaNode, path: string): void {
  * that fails it can never be selected.
  */
 export function qualifyProfile(profile: ApifyQualifiedProfile): ApifyQualifiedProfile {
-  if (!ID.test(profile.id) || !/^[A-Za-z0-9]{1,64}$/u.test(profile.actor_id) || !/^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}$/u.test(profile.build_number))
-    throw new ApifyProfileError("A profile names its id, the immutable Actor id and an exact build number.");
-  if (!HEX.test(profile.schema_sha256) || !HEX.test(profile.pricing_sha256)) throw new ApifyProfileError("A profile pins lowercase SHA-256 schema and pricing fingerprints.");
+  if (
+    !ID.test(profile.id) ||
+    !/^[A-Za-z0-9]{1,64}$/u.test(profile.actor_id) ||
+    !/^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}$/u.test(profile.build_number)
+  )
+    throw new ApifyProfileError(
+      "A profile names its id, the immutable Actor id and an exact build number.",
+    );
+  if (!HEX.test(profile.schema_sha256) || !HEX.test(profile.pricing_sha256))
+    throw new ApifyProfileError(
+      "A profile pins lowercase SHA-256 schema and pricing fingerprints.",
+    );
   const schema = node(profile.input_schema);
-  if (!schema || schema.type !== "object" || !node(schema.properties)) throw new ApifyProfileError("A profile carries the build's object input schema.");
-  if (sha256(canonicalJson(schema)) !== profile.schema_sha256) throw new ApifyProfileError("The profile's schema fingerprint does not match its schema.");
+  if (!schema || schema.type !== "object" || !node(schema.properties))
+    throw new ApifyProfileError("A profile carries the build's object input schema.");
+  if (sha256(canonicalJson(schema)) !== profile.schema_sha256)
+    throw new ApifyProfileError("The profile's schema fingerprint does not match its schema.");
   checkSchema(schema, "input");
   const billing = profile.billing;
-  if (billing.model !== "PAY_PER_EVENT" || billing.platform_usage !== "included" || billing.currency_cap !== "verified")
-    throw new ApifyProfileError("Only all-in pay-per-event builds with a verified currency cap qualify.");
+  if (
+    billing.model !== "PAY_PER_EVENT" ||
+    billing.platform_usage !== "included" ||
+    billing.currency_cap !== "verified"
+  )
+    throw new ApifyProfileError(
+      "Only all-in pay-per-event builds with a verified currency cap qualify.",
+    );
   const events = Object.entries(billing.events);
-  if (!events.length || events.some(([name, price]) => !name || !finite(price))) throw new ApifyProfileError("A profile prices every event the build can charge.");
-  if (billing.minimal_max_total_charge_usd !== null && !finite(billing.minimal_max_total_charge_usd)) throw new ApifyProfileError("Invalid minimal charge.");
+  if (!events.length || events.some(([name, price]) => !name || !finite(price)))
+    throw new ApifyProfileError("A profile prices every event the build can charge.");
+  if (
+    billing.minimal_max_total_charge_usd !== null &&
+    !finite(billing.minimal_max_total_charge_usd)
+  )
+    throw new ApifyProfileError("Invalid minimal charge.");
   const properties = node(schema.properties)!;
   const fieldType = (field: string) => node(properties[field])?.type;
-  if (!profile.targets.length) throw new ApifyProfileError("A profile maps the input fields that carry its targets.");
+  if (!profile.targets.length)
+    throw new ApifyProfileError("A profile maps the input fields that carry its targets.");
   for (const target of profile.targets) {
     const expected = target.shape === "url" ? "string" : "array";
-    if (fieldType(target.field) !== expected) throw new ApifyProfileError(`Target field ${target.field} is not a ${expected} in the schema.`);
+    if (fieldType(target.field) !== expected)
+      throw new ApifyProfileError(
+        `Target field ${target.field} is not a ${expected} in the schema.`,
+      );
   }
-  if (!profile.work_limits.length) throw new ApifyProfileError("A profile maps at least one input field that bounds the work.");
+  if (!profile.work_limits.length)
+    throw new ApifyProfileError("A profile maps at least one input field that bounds the work.");
   for (const limit of profile.work_limits) {
-    if (fieldType(limit.field) !== "integer" || limit.limit !== "max_result_items") throw new ApifyProfileError(`Work limit ${limit.field} must be an integer field mapped to max_result_items.`);
+    if (fieldType(limit.field) !== "integer" || limit.limit !== "max_result_items")
+      throw new ApifyProfileError(
+        `Work limit ${limit.field} must be an integer field mapped to max_result_items.`,
+      );
   }
   const site = profile.site;
-  if (site.expansion !== "none" || site.redirects !== "same_origin") throw new ApifyProfileError("Only builds that fetch exactly their targets qualify.");
+  if (site.expansion !== "none" || site.redirects !== "same_origin")
+    throw new ApifyProfileError("Only builds that fetch exactly their targets qualify.");
   if (site.authorization === "written_permission") {
-    if (!site.permitted_origins.length) throw new ApifyProfileError("A written site permission names its origins.");
+    if (!site.permitted_origins.length)
+      throw new ApifyProfileError("A written site permission names its origins.");
     for (const origin of site.permitted_origins) {
       let url: URL;
-      try { url = new URL(origin); } catch { throw new ApifyProfileError(`Invalid permitted origin ${origin}.`); }
-      if (url.protocol !== "https:" || url.origin !== origin) throw new ApifyProfileError(`Permitted origin ${origin} is not an exact https origin.`);
+      try {
+        url = new URL(origin);
+      } catch {
+        throw new ApifyProfileError(`Invalid permitted origin ${origin}.`);
+      }
+      if (url.protocol !== "https:" || url.origin !== origin)
+        throw new ApifyProfileError(`Permitted origin ${origin} is not an exact https origin.`);
     }
-  } else if (site.authorization !== "robots" || site.permitted_origins.length) throw new ApifyProfileError("Site authorization is robots or a written permission.");
-  if (!integer(profile.run.memory_mbytes, 128) || profile.run.memory_mbytes > 32_768 || !integer(profile.run.max_timeout_seconds, 1))
-    throw new ApifyProfileError("A profile fixes the run memory (128-32768 MB) and a positive longest timeout.");
-  if (!integer(profile.output.max_item_bytes, 1)) throw new ApifyProfileError("A profile bounds one result item's size.");
+  } else if (site.authorization !== "robots" || site.permitted_origins.length)
+    throw new ApifyProfileError("Site authorization is robots or a written permission.");
+  if (
+    !integer(profile.run.memory_mbytes, 128) ||
+    profile.run.memory_mbytes > 32_768 ||
+    !integer(profile.run.max_timeout_seconds, 1)
+  )
+    throw new ApifyProfileError(
+      "A profile fixes the run memory (128-32768 MB) and a positive longest timeout.",
+    );
+  if (!integer(profile.output.max_item_bytes, 1))
+    throw new ApifyProfileError("A profile bounds one result item's size.");
   const life = profile.lifecycle;
-  if (!finite(life.request_usd) || !finite(life.storage_usd_per_gb_day) || !integer(life.remote_retention_days, 1)
-    || !integer(life.status_requests, 1) || !integer(life.result_requests, 1) || !integer(life.abort_requests, 1))
-    throw new ApifyProfileError("A profile bounds every lifecycle charge: requests, abort and remote retention.");
-  if (profile.effects !== "read_only") throw new ApifyProfileError("Only read-only builds qualify.");
+  if (
+    !finite(life.request_usd) ||
+    !finite(life.storage_usd_per_gb_day) ||
+    !integer(life.remote_retention_days, 1) ||
+    !integer(life.status_requests, 1) ||
+    !integer(life.result_requests, 1) ||
+    !integer(life.abort_requests, 1)
+  )
+    throw new ApifyProfileError(
+      "A profile bounds every lifecycle charge: requests, abort and remote retention.",
+    );
+  if (profile.effects !== "read_only")
+    throw new ApifyProfileError("Only read-only builds qualify.");
   return profile;
 }
 
 /** The profile a ticket names, if it still describes exactly that build, schema and price. */
-export function profileFor(profiles: readonly ApifyQualifiedProfile[], ticket: { profile_id: string; actor_id: string; build_number: string; schema_sha256: string; pricing_sha256: string }) {
-  const profile = profiles.find(entry => entry.id === ticket.profile_id) ?? null;
-  if (!profile || profile.actor_id !== ticket.actor_id || profile.build_number !== ticket.build_number
-    || profile.schema_sha256 !== ticket.schema_sha256 || profile.pricing_sha256 !== ticket.pricing_sha256) return null;
+export function profileFor(
+  profiles: readonly ApifyQualifiedProfile[],
+  ticket: {
+    profile_id: string;
+    actor_id: string;
+    build_number: string;
+    schema_sha256: string;
+    pricing_sha256: string;
+  },
+) {
+  const profile = profiles.find((entry) => entry.id === ticket.profile_id) ?? null;
+  if (
+    !profile ||
+    profile.actor_id !== ticket.actor_id ||
+    profile.build_number !== ticket.build_number ||
+    profile.schema_sha256 !== ticket.schema_sha256 ||
+    profile.pricing_sha256 !== ticket.pricing_sha256
+  )
+    return null;
   return profile;
 }
 
@@ -212,12 +329,20 @@ export const micros = (usd: number) => Math.ceil(Math.round(usd * 1e9) / 1e3);
  * and abort request the profile allows, plus the remote retention of the
  * most storage the run can write.
  */
-export function lifecycleMicros(profile: ApifyQualifiedProfile, itemsBound: number): { requests: number; storage: number } {
+export function lifecycleMicros(
+  profile: ApifyQualifiedProfile,
+  itemsBound: number,
+): { requests: number; storage: number } {
   const life = profile.lifecycle;
-  const requests = micros(life.request_usd * (life.status_requests + life.result_requests + life.abort_requests));
+  const requests = micros(
+    life.request_usd * (life.status_requests + life.result_requests + life.abort_requests),
+  );
   const storedBytes = itemsBound * profile.output.max_item_bytes;
-  const storage = Math.ceil(life.storage_usd_per_gb_day * MICROS * (storedBytes / GB) * life.remote_retention_days);
-  if (!Number.isSafeInteger(requests) || !Number.isSafeInteger(storage)) throw new ApifyProfileError("Lifecycle liability overflows.");
+  const storage = Math.ceil(
+    life.storage_usd_per_gb_day * MICROS * (storedBytes / GB) * life.remote_retention_days,
+  );
+  if (!Number.isSafeInteger(requests) || !Number.isSafeInteger(storage))
+    throw new ApifyProfileError("Lifecycle liability overflows.");
   return { requests, storage };
 }
 
@@ -227,7 +352,11 @@ export function lifecycleMicros(profile: ApifyQualifiedProfile, itemsBound: numb
  * reports; the higher of the two applies, so a price change never lowers a
  * liability.
  */
-export function eventMicros(profile: ApifyQualifiedProfile, counts: Readonly<Record<string, number>>, runPrices: Readonly<Record<string, number>> | null): number | null {
+export function eventMicros(
+  profile: ApifyQualifiedProfile,
+  counts: Readonly<Record<string, number>>,
+  runPrices: Readonly<Record<string, number>> | null,
+): number | null {
   let total = 0;
   for (const [event, count] of Object.entries(counts)) {
     if (!Number.isSafeInteger(count) || count < 0) return null;

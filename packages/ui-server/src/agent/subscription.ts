@@ -49,7 +49,7 @@ export function parseMintedAt(raw: string | null, now: Date = new Date()): Date 
   const refuse = (why: string): never => {
     throw new Error(
       `${MINTED_AT_ENV} must be the ISO 8601 date the Claude subscription token was minted ` +
-        `(for example 2026-09-23); got ${JSON.stringify(raw)}: ${why}. The expiry warning counts from it.`
+        `(for example 2026-09-23); got ${JSON.stringify(raw)}: ${why}. The expiry warning counts from it.`,
     );
   };
   const match = ISO_DATE.exec(value);
@@ -80,17 +80,15 @@ export interface SubscriptionStatus {
   lastProvenAt: string | null;
   provenBy: "turn" | "model_discovery" | null;
   /** The latest auth failure, with what to do about it. */
-  lastAuthFailure:
-    | {
-        errorClass: string;
-        at: string;
-        action: SubscriptionAuthAction;
-        source: "turn" | "model_discovery";
-        runId?: string;
-        message?: string;
-        status?: number;
-      }
-    | null;
+  lastAuthFailure: {
+    errorClass: string;
+    at: string;
+    action: SubscriptionAuthAction;
+    source: "turn" | "model_discovery";
+    runId?: string;
+    message?: string;
+    status?: number;
+  } | null;
 }
 
 interface SubscriptionMonitorOptions {
@@ -129,7 +127,7 @@ export function lastSubscriptionTurnAt(db: Database): number | null {
     .query(
       `SELECT MAX(ended_at) AS at FROM activity_spans
        WHERE parent_span_id IS NULL AND kind = 'turn' AND outcome = 'success'
-         AND json_extract(attrs, '$."brain.billing_observed"') = 'subscription'`
+         AND json_extract(attrs, '$."brain.billing_observed"') = 'subscription'`,
     )
     .get() as { at: number | null } | null;
   const fromSpans = row?.at ?? null;
@@ -146,20 +144,35 @@ export function keepSubscriptionProof(db: Database, at: number): void {
 /**
  * Rejects invalid dates as unknown expiry, logs the warning, and starts the daily check.
  */
-export function createSubscriptionMonitor(options: SubscriptionMonitorOptions): SubscriptionMonitor {
+export function createSubscriptionMonitor(
+  options: SubscriptionMonitorOptions,
+): SubscriptionMonitor {
   const { config, log } = options;
   const now = options.now ?? (() => new Date());
   let mintedAt: Date | null = null;
   let expiryWarning: SubscriptionStatus["expiryWarning"];
-  try { mintedAt = parseMintedAt(config.mintedAt, now()); }
-  catch (error) {
-    expiryWarning = { reason: "invalid_mint_date", message: `expiry unknown: invalid mint date. ${error instanceof Error ? error.message : String(error)}`,
-      errorClass: error instanceof Error ? error.name : "UnknownError", at: now().toISOString() };
+  try {
+    mintedAt = parseMintedAt(config.mintedAt, now());
+  } catch (error) {
+    expiryWarning = {
+      reason: "invalid_mint_date",
+      message: `expiry unknown: invalid mint date. ${error instanceof Error ? error.message : String(error)}`,
+      errorClass: error instanceof Error ? error.name : "UnknownError",
+      at: now().toISOString(),
+    };
     // Retain the last cause even after the operator corrects the setting.
     setSetting(options.db, "subscription.invalidMintDate", expiryWarning);
-    log.emit({ severityText: "WARN", body: expiryWarning.message,
-      attributes: { "config.variable": MINTED_AT_ENV, "error.type": expiryWarning.errorClass,
-        "warning.scope": "subscription_expiry", "warning.site": "createSubscriptionMonitor", "warning.at": expiryWarning.at } });
+    log.emit({
+      severityText: "WARN",
+      body: expiryWarning.message,
+      attributes: {
+        "config.variable": MINTED_AT_ENV,
+        "error.type": expiryWarning.errorClass,
+        "warning.scope": "subscription_expiry",
+        "warning.site": "createSubscriptionMonitor",
+        "warning.at": expiryWarning.at,
+      },
+    });
   }
   const expiresAt = mintedAt ? new Date(mintedAt.getTime() + TOKEN_LIFETIME_MS) : null;
   let lastWarnedAt: number | null = null;
@@ -170,7 +183,11 @@ export function createSubscriptionMonitor(options: SubscriptionMonitorOptions): 
    * may escape and take the server down.
    */
   function hourly(): void {
-    guarded(() => options.settingsWrites ? options.settingsWrites.lastSubscriptionTurnAt() : lastSubscriptionTurnAt(options.db));
+    guarded(() =>
+      options.settingsWrites
+        ? options.settingsWrites.lastSubscriptionTurnAt()
+        : lastSubscriptionTurnAt(options.db),
+    );
     // Needs only the configuration and the clock: a database that fails
     // above must not also silence the warning.
     guarded(checkExpiry);
@@ -180,7 +197,9 @@ export function createSubscriptionMonitor(options: SubscriptionMonitorOptions): 
     try {
       const done = step();
       if (done instanceof Promise) void done.catch(report);
-    } catch (error) { report(error); }
+    } catch (error) {
+      report(error);
+    }
   }
 
   function report(error: unknown): void {
@@ -240,7 +259,9 @@ export function createSubscriptionMonitor(options: SubscriptionMonitorOptions): 
         .modelSource()
         .then((source) => source?.state() ?? null)
         .catch(() => null);
-      const turnAt = await (options.settingsWrites ? options.settingsWrites.lastSubscriptionTurnAt() : lastSubscriptionTurnAt(options.db));
+      const turnAt = await (options.settingsWrites
+        ? options.settingsWrites.lastSubscriptionTurnAt()
+        : lastSubscriptionTurnAt(options.db));
       const discoveredAt = discovery?.subscriptionProvenAt ?? null;
       const proven =
         turnAt === null && discoveredAt === null

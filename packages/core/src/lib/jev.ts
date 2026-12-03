@@ -3,7 +3,7 @@
  * request, one budget, and never a throw.
  *
  * A self-contained twin of ui-server's client
- * (`createJevClient`, `packages/ui-server/src/classification/jev-client.ts:99-233`),
+ * (`createJevClient`, `packages/ui-server/src/classification/jev-client.ts:105-268`),
  * because core imports neither ui-server nor ui-sdk. Two differences follow
  * from `brain sync` being a one-shot CLI rather than a server answering turns:
  * there is no breaker, since there is no next turn to protect, and the default
@@ -155,7 +155,10 @@ function readAnswer(question: JevQuestion, raw: unknown): JevAnswer | null {
   if (typeof choice !== "string" || !options.includes(choice)) return null;
   if (!isUnit(confidence) || !isRecord(probabilities)) return null;
   const keys = Object.keys(probabilities);
-  if (keys.length !== options.length || !options.every((option) => Object.hasOwn(probabilities, option))) {
+  if (
+    keys.length !== options.length ||
+    !options.every((option) => Object.hasOwn(probabilities, option))
+  ) {
     return null;
   }
   const read: Record<string, number> = {};
@@ -193,7 +196,11 @@ function readResponse(json: unknown, questions: Record<string, JevQuestion>): Re
   }
   const read: ReadResponse = { answers, model: json.model };
   const usage = json.usage;
-  if (isRecord(usage) && typeof usage.input_tokens === "number" && Number.isFinite(usage.input_tokens)) {
+  if (
+    isRecord(usage) &&
+    typeof usage.input_tokens === "number" &&
+    Number.isFinite(usage.input_tokens)
+  ) {
     read.inputTokens = usage.input_tokens;
   }
   return read;
@@ -231,7 +238,7 @@ function beforeDeadline<T>(promise: Promise<T>, signal: AbortSignal): Promise<T>
       (err: unknown) => {
         signal.removeEventListener("abort", onAbort);
         reject(err);
-      }
+      },
     );
   });
 }
@@ -275,7 +282,9 @@ export function createJevClient(options: JevClientOptions): JevClient {
       return { kind: "bad", status: response.status };
     }
     const read = readResponse(json, request.questions);
-    return read ? { kind: "ok", read, status: response.status } : { kind: "bad", status: response.status };
+    return read
+      ? { kind: "ok", read, status: response.status }
+      : { kind: "bad", status: response.status };
   }
 
   return {
@@ -301,7 +310,10 @@ export function createJevClient(options: JevClientOptions): JevClient {
           try {
             result = await beforeDeadline(attempt(request, body, signal), signal);
           } catch {
-            return done(signal.aborted ? "timeout" : "network_error", lastStatus === undefined ? {} : { status: lastStatus });
+            return done(
+              signal.aborted ? "timeout" : "network_error",
+              lastStatus === undefined ? {} : { status: lastStatus },
+            );
           }
           if (result.kind === "ok") {
             const { answers, model, inputTokens } = result.read;
@@ -313,7 +325,8 @@ export function createJevClient(options: JevClientOptions): JevClient {
           }
           if (result.kind === "bad") return done("bad_response", { status: result.status });
           lastStatus = result.status;
-          if (!RETRY_STATUSES.has(result.status)) return done("http_error", { status: result.status });
+          if (!RETRY_STATUSES.has(result.status))
+            return done("http_error", { status: result.status });
           if (tries === 1) break;
           // One retry, and only if it can start inside the budget: a wait
           // the deadline would cut short is time the sync spends for nothing.

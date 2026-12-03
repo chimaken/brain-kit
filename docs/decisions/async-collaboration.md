@@ -20,7 +20,7 @@ to this one v1. A smaller non-autonomous release does not meet this outcome.
 Markdown owns brain content, including the existing hygiene finding log.
 `brain.db` remains disposable. Claims, leases, checkpoints, reservations,
 resolution records and stream cursors belong to the UI server's operational
-store (`createUiDb`, `packages/ui-server/src/db/client.ts:28-45`). They are not
+store (`createUiDb`, `packages/ui-server/src/db/client.ts:38-55`). They are not
 an alternate authoritative content index. A checkpoint is append-only history;
 `state_md` is a bounded projection for prompting. Server-owned columns retain
 trust and provenance even when a model compacts that projection.
@@ -77,7 +77,7 @@ not a claim of filesystem or network containment.
 The ordinary Claude assembly loads project settings and appends bridge tools
 (`createClaudeSdkTurn`, `packages/ui-backend-claude/src/sdk-options.ts:122-511`).
 Its environment is already filtered (`envSnapshot`,
-`packages/ui-backend-claude/src/config/env.ts:201-209`), with profile credentials
+`packages/ui-backend-claude/src/config/env.ts:205-208`), with profile credentials
 and operator extras. An autonomous envelope needs its own narrower credential
 and configuration audience; the old plan's “full host environment” description
 is historical. Preserve subscription billing and the selected runtime identity.

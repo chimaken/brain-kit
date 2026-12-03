@@ -17,7 +17,7 @@ Persisted instants come from the server clock.
 A waiting episode starts when a decision (`approve` or `choose`) becomes
 pending: a new Action, or an explicit snooze-to-pending reactivation. The store
 records it in the same transaction as that transition
-(`recordActionEpisode`, `packages/ui-server/src/inbox/notify.ts:207-225`);
+(`recordActionEpisode`, `packages/ui-server/src/inbox/notify.ts:237-261`);
 leaving pending ends it. Version changes, retries, restarts and elapsed time
 never start one. Decisions already pending when the migration runs begin their
 first episode then.
@@ -42,7 +42,7 @@ deadline opens the next window. Thread identity is kept on each constituent,
 not in the grouping key. Unmarked below-cutoff decisions and FYIs never join a window.
 
 Delivery runs after activity intents on the same reentrancy guard
-(`deliverActions`, `packages/ui-server/src/activity/push-sender.ts:338-391`).
+(`deliverActions`, `packages/ui-server/src/activity/push-sender.ts:378-436`).
 Each destination is evaluated on its own. `beginAttempt()` rechecks, in one
 transaction, that the subscription is still bound to the principal and the
 principal is usable, that the device reported a usable zone and is outside
@@ -74,7 +74,7 @@ transition transaction. See [the write-worker decision](decisions/sqlite-write-w
 The React client reports its IANA zone on registration and rebind, after the
 first authenticated probe, on reconnection, on foreground return and when a
 probe sees the zone change (`useNotificationZoneRefresh`,
-`packages/ui-react/src/hooks/use-notification-zone.ts:22-77`). The SDK worker's
+`packages/ui-react/src/hooks/use-notification-zone.ts:22-81`). The SDK worker's
 subscription renewal sends the device zone too. A client context is the
 principal plus an identifier the browser persists, because ambient and proxy
 modes give several browsers one principal. The server validates the zone

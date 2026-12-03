@@ -144,11 +144,15 @@ interface LinearScale {
 }
 
 /** A linear map from `domain` onto `range`. A zero-width domain maps to the range's start. */
-export function linearScale(domain: readonly [number, number], range: readonly [number, number]): LinearScale {
+export function linearScale(
+  domain: readonly [number, number],
+  range: readonly [number, number],
+): LinearScale {
   const [d0, d1] = domain;
   const [r0, r1] = range;
   const span = d1 - d0;
-  const scale = ((value: number) => (span === 0 ? r0 : r0 + ((value - d0) / span) * (r1 - r0))) as LinearScale;
+  const scale = ((value: number) =>
+    span === 0 ? r0 : r0 + ((value - d0) / span) * (r1 - r0)) as LinearScale;
   scale.domain = domain;
   scale.range = range;
   return scale;
@@ -205,7 +209,12 @@ export const DAY = 24 * HOUR;
  * - A single point gets sixteen intervals of empty plot before it (four days
  *   at six hours), for the same reason.
  */
-export function timeDomain(points: readonly HistoryPoint[], now: number | undefined, intervalMs: number | undefined, sparse: boolean): TimeDomain {
+export function timeDomain(
+  points: readonly HistoryPoint[],
+  now: number | undefined,
+  intervalMs: number | undefined,
+  sparse: boolean,
+): TimeDomain {
   const times = points.map((p) => p.at).filter(Number.isFinite);
   const last = times.length ? Math.max(...times) : 0;
   const n = now ?? last;
@@ -340,7 +349,12 @@ interface Band {
  * zero) up to its level. A level outside the plot is clamped to it; a missing
  * or non-positive level draws no band.
  */
-export function thresholdBands(t: HistoryThresholds | undefined, y: LinearScale, left: number, right: number): Band[] {
+export function thresholdBands(
+  t: HistoryThresholds | undefined,
+  y: LinearScale,
+  left: number,
+  right: number,
+): Band[] {
   const out: Band[] = [];
   const base = y(0);
   const clampY = (v: number) => Math.max(Math.min(y(v), base), y.range[1]);
@@ -348,12 +362,28 @@ export function thresholdBands(t: HistoryThresholds | undefined, y: LinearScale,
   const low = t?.low && t.low > 0 ? t.low : undefined;
   if (veryLow !== undefined) {
     const top = clampY(veryLow);
-    out.push({ kind: "veryLow", level: veryLow, x: left, y: top, width: right - left, height: base - top, edgeY: top });
+    out.push({
+      kind: "veryLow",
+      level: veryLow,
+      x: left,
+      y: top,
+      width: right - left,
+      height: base - top,
+      edgeY: top,
+    });
   }
   if (low !== undefined) {
     const top = clampY(low);
     const floor = veryLow !== undefined && veryLow < low ? clampY(veryLow) : base;
-    out.push({ kind: "low", level: low, x: left, y: top, width: right - left, height: Math.max(0, floor - top), edgeY: top });
+    out.push({
+      kind: "low",
+      level: low,
+      x: left,
+      y: top,
+      width: right - left,
+      height: Math.max(0, floor - top),
+      edgeY: top,
+    });
   }
   return out;
 }
@@ -405,7 +435,8 @@ export function scenarioLines(
   if (!from) return [];
   const out: ScenarioLine[] = [];
   for (const scenario of scenarios) {
-    if (!scenario.to || !Number.isFinite(scenario.to.at) || !Number.isFinite(scenario.to.value)) continue;
+    if (!scenario.to || !Number.isFinite(scenario.to.at) || !Number.isFinite(scenario.to.value))
+      continue;
     // The endpoint as given, even below zero: clamping it first would bend the
     // line and change the rate it stands for. Clipping stops it at zero.
     const end = clipSegment(from.x, from.y, x(scenario.to.at), y(scenario.to.value), box);
@@ -422,14 +453,20 @@ export function scenarioLines(
  * positions in the input's order. Positions are pushed apart, not dropped:
  * use this where every label must stay.
  */
-export function spreadLabels(positions: readonly number[], gap: number, lo: number, hi: number): number[] {
+export function spreadLabels(
+  positions: readonly number[],
+  gap: number,
+  lo: number,
+  hi: number,
+): number[] {
   const order = positions.map((p, i) => ({ p, i })).sort((a, b) => a.p - b.p || a.i - b.i);
   const placed = order.map((o) => Math.min(Math.max(o.p, lo), hi));
   for (let k = 1; k < placed.length; k += 1) placed[k] = Math.max(placed[k]!, placed[k - 1]! + gap);
   const overflow = placed.length ? placed[placed.length - 1]! - hi : 0;
   if (overflow > 0) {
     placed[placed.length - 1] = hi;
-    for (let k = placed.length - 2; k >= 0; k -= 1) placed[k] = Math.min(placed[k]!, placed[k + 1]! - gap);
+    for (let k = placed.length - 2; k >= 0; k -= 1)
+      placed[k] = Math.min(placed[k]!, placed[k + 1]! - gap);
   }
   // Re-centre a pushed group on the positions it came from, where the bounds allow,
   // so two labels that collide move apart symmetrically rather than one jumping.
@@ -460,7 +497,12 @@ interface Rect {
 }
 
 function overlaps(a: Rect, b: Rect, pad = 0): boolean {
-  return a.x < b.x + b.width + pad && b.x < a.x + a.width + pad && a.y < b.y + b.height + pad && b.y < a.y + a.height + pad;
+  return (
+    a.x < b.x + b.width + pad &&
+    b.x < a.x + a.width + pad &&
+    a.y < b.y + b.height + pad &&
+    b.y < a.y + a.height + pad
+  );
 }
 
 /* ── Ticks ────────────────────────────────────────────────────────────────── */
@@ -506,9 +548,11 @@ export function timeTicks(
       const mid = Math.round((start + now) / 2 / DAY) * DAY;
       candidates.push(mid > start && mid < now ? mid : (start + now) / 2);
     } else {
-      const pxPerDay = (x(start + DAY) - x(start)) || 1;
-      const step = (STEP_DAYS.find((d) => d * pxPerDay >= 80) ?? STEP_DAYS[STEP_DAYS.length - 1]!) * DAY;
-      for (let t = Math.ceil(start / DAY) * DAY; t < now; t += step) if (t > start) candidates.push(t);
+      const pxPerDay = x(start + DAY) - x(start) || 1;
+      const step =
+        (STEP_DAYS.find((d) => d * pxPerDay >= 80) ?? STEP_DAYS[STEP_DAYS.length - 1]!) * DAY;
+      for (let t = Math.ceil(start / DAY) * DAY; t < now; t += step)
+        if (t > start) candidates.push(t);
     }
   }
   const nowX = x(now);
@@ -518,7 +562,9 @@ export function timeTicks(
     const w = measure ? measure.labelWidth(at) : 0;
     return anchor === "start" ? [px, px + w] : [px - w / 2, px + w / 2];
   };
-  const nowSpan = measure ? [nowX - textWidth(HISTORY_COPY.now) / 2, nowX + textWidth(HISTORY_COPY.now) / 2] : [nowX, nowX];
+  const nowSpan = measure
+    ? [nowX - textWidth(HISTORY_COPY.now) / 2, nowX + textWidth(HISTORY_COPY.now) / 2]
+    : [nowX, nowX];
   const kept: XTick[] = [];
   let prevRight = -Infinity;
   for (const at of candidates.sort((a, b) => a - b)) {
@@ -528,7 +574,8 @@ export function timeTicks(
     if (prev && px - prev.x < TICK_MIN_GAP) continue;
     const anchor = measure && px - measure.left < 24 ? "start" : "middle";
     const [l, r] = span(at, px, anchor);
-    if (measure && (l < 0 || r > measure.width || l < prevRight + 4 || r > nowSpan[0]! - 4)) continue;
+    if (measure && (l < 0 || r > measure.width || l < prevRight + 4 || r > nowSpan[0]! - 4))
+      continue;
     kept.push({ at, x: px, anchor });
     prevRight = r;
   }
@@ -574,7 +621,12 @@ const BOX_GAP = 4;
  * and again, until they fit. No box ever leaves the plot or covers another,
  * and every number stays in exactly one box; `EventList` lists each one.
  */
-export function clusterMarkers(markers: readonly HistoryMarker[], x: LinearScale, left: number, right: number): MarkerCluster[] {
+export function clusterMarkers(
+  markers: readonly HistoryMarker[],
+  x: LinearScale,
+  left: number,
+  right: number,
+): MarkerCluster[] {
   const sorted = placeable(markers).sort((a, b) => a.at - b.at || a.n - b.n);
   const groups: HistoryMarker[][] = [];
   let lastX = -Infinity;
@@ -603,12 +655,21 @@ export function clusterMarkers(markers: readonly HistoryMarker[], x: LinearScale
     for (let i = 1; i < clusters.length - 1; i += 1) {
       if (clusters[i + 1]!.x - clusters[i]!.x < clusters[best + 1]!.x - clusters[best]!.x) best = i;
     }
-    clusters = [...clusters.slice(0, best), make([...clusters[best]!.markers, ...clusters[best + 1]!.markers]), ...clusters.slice(best + 2)];
+    clusters = [
+      ...clusters.slice(0, best),
+      make([...clusters[best]!.markers, ...clusters[best + 1]!.markers]),
+      ...clusters.slice(best + 2),
+    ];
   }
   if (!clusters.length) return [];
   const widest = Math.max(...clusters.map((c) => c.boxWidth));
   const half = widest / 2;
-  const spread = spreadLabels(clusters.map((c) => c.x), widest + BOX_GAP, left + half, Math.max(left + half, right - half));
+  const spread = spreadLabels(
+    clusters.map((c) => c.x),
+    widest + BOX_GAP,
+    left + half,
+    Math.max(left + half, right - half),
+  );
   return clusters.map((c, i) => ({ ...c, boxX: spread[i]! }));
 }
 
@@ -738,7 +799,12 @@ type TopLabel = PlacedText;
 export function textBox(t: Pick<PlacedText, "text" | "x" | "y" | "anchor" | "size">): Rect {
   const w = textWidth(t.text, t.size);
   const left = t.anchor === "start" ? t.x : t.anchor === "end" ? t.x - w : t.x - w / 2;
-  return { x: left, y: t.y - t.size * TEXT_ASCENT, width: w, height: t.size * (TEXT_ASCENT + TEXT_DESCENT) };
+  return {
+    x: left,
+    y: t.y - t.size * TEXT_ASCENT,
+    width: w,
+    height: t.size * (TEXT_ASCENT + TEXT_DESCENT),
+  };
 }
 
 interface ScenarioLabel {
@@ -812,7 +878,9 @@ export function historyLayout(input: HistoryLayoutInput): HistoryLayout {
   ];
   const yMax = valueMax(levels);
   const wideish = Math.max(0, input.width) >= GUTTER_MIN_WIDTH;
-  const yLabelWidth = input.formatValue ? Math.max(0, ...valueTicks(yMax, wideish).map((v) => textWidth(input.formatValue!(v)))) : 0;
+  const yLabelWidth = input.formatValue
+    ? Math.max(0, ...valueTicks(yMax, wideish).map((v) => textWidth(input.formatValue!(v))))
+    : 0;
   const frame = chartFrame(input.width, markersIn.length > 0, yLabelWidth);
   const plotWidth = frame.right - frame.left;
 
@@ -843,7 +911,13 @@ export function historyLayout(input: HistoryLayoutInput): HistoryLayout {
     return {
       kind: s.kind,
       points: pts,
-      line: hasTail ? (pts.length > 2 ? linePath(xy.slice(0, -1)) : "") : pts.length > 1 ? linePath(xy) : "",
+      line: hasTail
+        ? pts.length > 2
+          ? linePath(xy.slice(0, -1))
+          : ""
+        : pts.length > 1
+          ? linePath(xy)
+          : "",
       tail: hasTail ? linePath(xy.slice(-2)) : "",
       area: areaPath(xy, frame.bottom),
     };
@@ -851,7 +925,9 @@ export function historyLayout(input: HistoryLayoutInput): HistoryLayout {
 
   const allPlotted = segments.flatMap((s) => s.points);
   const latest = allPlotted.length ? allPlotted[allPlotted.length - 1]! : null;
-  const dots = sparse ? allPlotted : segments.filter((s) => s.points.length === 1).flatMap((s) => s.points);
+  const dots = sparse
+    ? allPlotted
+    : segments.filter((s) => s.points.length === 1).flatMap((s) => s.points);
 
   const nowX = x(domain.now);
   const future = { x: nowX, width: frame.right - nowX };
@@ -861,10 +937,10 @@ export function historyLayout(input: HistoryLayoutInput): HistoryLayout {
   const lastBucket = past[past.length - 1] ?? null;
   const nowMeasured = Boolean(
     latest &&
-      lastBucket &&
-      latest.at === lastBucket.at &&
-      latest.kind === "current" &&
-      (input.intervalMs === undefined || domain.now - lastBucket.at <= input.intervalMs),
+    lastBucket &&
+    latest.at === lastBucket.at &&
+    latest.kind === "current" &&
+    (input.intervalMs === undefined || domain.now - lastBucket.at <= input.intervalMs),
   );
 
   // Scenario lines start at the current measurement only: a projection never
@@ -878,7 +954,11 @@ export function historyLayout(input: HistoryLayoutInput): HistoryLayout {
   // A label that does not fit the gutter whole goes to the caption instead.
   let scenarioLabels: ScenarioLabel[] = [];
   const room = frame.width - frame.right;
-  const inGutter = lines.filter((l) => [`${l.scenario.name} rate`, l.scenario.detail ?? ""].every((t) => GUTTER_TEXT_OFFSET + textWidth(t, 10) <= room));
+  const inGutter = lines.filter((l) =>
+    [`${l.scenario.name} rate`, l.scenario.detail ?? ""].every(
+      (t) => GUTTER_TEXT_OFFSET + textWidth(t, 10) <= room,
+    ),
+  );
   if (frame.wide && inGutter.length) {
     // Bounded by the label's whole box, both lines: its top is the first
     // line's ascent above its baseline, its bottom the second line's descent.
@@ -901,8 +981,19 @@ export function historyLayout(input: HistoryLayoutInput): HistoryLayout {
   const fmt = input.formatValue ?? ((v: number) => String(v));
   const placed: Array<{ box: Rect; label: PlacedText | null }> = [];
   for (const l of scenarioLabels) {
-    const w = Math.max(textWidth(`${l.line.scenario.name} rate`, 10), textWidth(l.line.scenario.detail ?? "", 10));
-    placed.push({ box: { x: frame.right + 6, y: l.y - SCENARIO_LABEL_BOX.above, width: GUTTER_TEXT_OFFSET - 6 + w, height: SCENARIO_LABEL_BOX.above + SCENARIO_LABEL_BOX.below }, label: null });
+    const w = Math.max(
+      textWidth(`${l.line.scenario.name} rate`, 10),
+      textWidth(l.line.scenario.detail ?? "", 10),
+    );
+    placed.push({
+      box: {
+        x: frame.right + 6,
+        y: l.y - SCENARIO_LABEL_BOX.above,
+        width: GUTTER_TEXT_OFFSET - 6 + w,
+        height: SCENARIO_LABEL_BOX.above + SCENARIO_LABEL_BOX.below,
+      },
+      label: null,
+    });
   }
   const plotRegion = { left: frame.left, right: frame.right, top: frame.top, bottom: frame.bottom };
   const PAD = 2;
@@ -945,7 +1036,9 @@ export function historyLayout(input: HistoryLayoutInput): HistoryLayout {
   const nowPoint = latest && nowMeasured ? latest : null;
   if (nowPoint || measured.length) {
     const text = nowPoint ? fmt(nowPoint.value) : "?";
-    const at = nowPoint ? { x: nowPoint.x, y: nowPoint.y } : { x: nowX, y: (frame.top + frame.bottom) / 2 };
+    const at = nowPoint
+      ? { x: nowPoint.x, y: nowPoint.y }
+      : { x: nowX, y: (frame.top + frame.bottom) / 2 };
     const wideRegion = { ...plotRegion, right: frame.width };
     const tries: Array<[number, number, PlacedText["anchor"], typeof plotRegion]> = nowPoint
       ? [
@@ -989,7 +1082,10 @@ export function historyLayout(input: HistoryLayoutInput): HistoryLayout {
   // the band when the first spot is taken; else just above the edge, nudged
   // up a little. Both stay in the plot or both go to the caption.
   const bands = thresholdBands(input.thresholds, y, frame.left, frame.right);
-  const bandTexts = bands.map((b) => ({ kind: b.kind, text: `${b.kind === "low" ? "\u25b3 Low" : "\u25b2 Very low"} < ${fmt(b.level)}` }));
+  const bandTexts = bands.map((b) => ({
+    kind: b.kind,
+    text: `${b.kind === "low" ? "\u25b3 Low" : "\u25b2 Very low"} < ${fmt(b.level)}`,
+  }));
   const before = placed.length;
   let bandsCaptioned = false;
   for (const [i, b] of bands.entries()) {
@@ -997,8 +1093,15 @@ export function historyLayout(input: HistoryLayoutInput): HistoryLayout {
     const role = b.kind === "low" ? "band-low" : "band-veryLow";
     const bandRegion = { ...plotRegion, top: b.edgeY, bottom: b.edgeY + b.height };
     let done: PlacedText | null = null;
-    for (let base = b.edgeY + 11; !done && base + LABEL_SIZE * TEXT_DESCENT <= b.edgeY + b.height + 0.5; base += 2) {
-      done = put({ text, x: frame.left + 6, y: base, anchor: "start", size: LABEL_SIZE, role }, bandRegion);
+    for (
+      let base = b.edgeY + 11;
+      !done && base + LABEL_SIZE * TEXT_DESCENT <= b.edgeY + b.height + 0.5;
+      base += 2
+    ) {
+      done = put(
+        { text, x: frame.left + 6, y: base, anchor: "start", size: LABEL_SIZE, role },
+        bandRegion,
+      );
     }
     for (let base = b.edgeY - 4; !done && base >= b.edgeY - 10; base -= 2) {
       done = put({ text, x: frame.left + 6, y: base, anchor: "start", size: LABEL_SIZE, role });
@@ -1010,7 +1113,8 @@ export function historyLayout(input: HistoryLayoutInput): HistoryLayout {
     }
   }
 
-  if (future.width > textWidth(HISTORY_COPY.future) + 6) top(HISTORY_COPY.future, future.x + 4, "start", "future");
+  if (future.width > textWidth(HISTORY_COPY.future) + 6)
+    top(HISTORY_COPY.future, future.x + 4, "start", "future");
 
   const labels = placed.flatMap((p) => (p.label ? [p.label] : []));
 
@@ -1027,7 +1131,13 @@ export function historyLayout(input: HistoryLayoutInput): HistoryLayout {
       x,
       frame.wide,
       sorted.length <= 1 ? [] : sparse ? measured.map((p) => p.at) : undefined,
-      input.formatTick ? { left: frame.left, width: frame.width, labelWidth: (at) => textWidth(input.formatTick!(at)) } : undefined,
+      input.formatTick
+        ? {
+            left: frame.left,
+            width: frame.width,
+            labelWidth: (at) => textWidth(input.formatTick!(at)),
+          }
+        : undefined,
     ),
     sparse,
     allUnknown: measured.length === 0,
@@ -1045,7 +1155,9 @@ export function historyLayout(input: HistoryLayoutInput): HistoryLayout {
     scenarioLines: lines,
     scenarioLabels,
     markers: clusterMarkers(markersIn, x, frame.left, frame.right),
-    topLabels: labels.filter((l) => l.role === "scope" || l.role === "other" || l.role === "gap" || l.role === "future"),
+    topLabels: labels.filter(
+      (l) => l.role === "scope" || l.role === "other" || l.role === "gap" || l.role === "future",
+    ),
     labels,
     nowLabel,
     nowCaptioned,
@@ -1068,7 +1180,12 @@ interface SparklineGeometry {
  * A small line over its own range, inset by `pad`. Gaps break it exactly as
  * they break the history chart; a flat series sits on the middle line.
  */
-export function sparklineGeometry(points: readonly HistoryPoint[], width: number, height: number, pad = 2): SparklineGeometry {
+export function sparklineGeometry(
+  points: readonly HistoryPoint[],
+  width: number,
+  height: number,
+  pad = 2,
+): SparklineGeometry {
   const sorted = placeable(points);
   const segments = segmentSeries(sorted.map((p) => ({ ...p, otherScope: false })));
   const values = segments.flatMap((s) => s.points.map((p) => p.value));
@@ -1077,7 +1194,9 @@ export function sparklineGeometry(points: readonly HistoryPoint[], width: number
   const lo = values.length ? Math.min(...values) : 0;
   const hi = values.length ? Math.max(...values) : 0;
   const y = lo === hi ? () => height / 2 : linearScale([lo, hi], [height - pad, pad]);
-  const xy = segments.map((s) => s.points.map((p) => [times.length > 1 ? x(p.at) : width / 2, y(p.value)] as const));
+  const xy = segments.map((s) =>
+    s.points.map((p) => [times.length > 1 ? x(p.at) : width / 2, y(p.value)] as const),
+  );
   return {
     paths: xy.filter((run) => run.length > 1).map(linePath),
     dots: xy.filter((run) => run.length === 1).map((run) => ({ x: run[0]![0], y: run[0]![1] })),

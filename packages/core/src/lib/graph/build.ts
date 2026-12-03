@@ -32,7 +32,7 @@ export function loadLinkGraph(db: Database): LoadedLinkGraph {
       `SELECT id, path, title, type, status, updated
        FROM documents
        WHERE asset_type = 'markdown'
-       ORDER BY id`
+       ORDER BY id`,
     )
     .all() as GraphNodeRecord[];
 
@@ -50,7 +50,7 @@ export function loadLinkGraph(db: Database): LoadedLinkGraph {
        FROM links l
        JOIN documents d ON d.id = l.source_id
        WHERE d.asset_type = 'markdown'
-       ORDER BY l.source_id, l.target`
+       ORDER BY l.source_id, l.target`,
     )
     .all() as { sourceId: number; targetId: number | null; target: string; sourcePath: string }[];
 

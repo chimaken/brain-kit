@@ -10,7 +10,10 @@
  * 6. anything else → `synthesize`.
  */
 
-import { LEGACY_SIDECAR_CACHES, SIDECAR_CACHES } from "@schlessera/brain-common/internal/cache-location";
+import {
+  LEGACY_SIDECAR_CACHES,
+  SIDECAR_CACHES,
+} from "@schlessera/brain-common/internal/cache-location";
 import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter";
 import { basename } from "path";
 
@@ -47,7 +50,8 @@ function typeOf(path: string, taxonomy: Taxonomy, sides: MergeSides): string | n
   let best: { type: string; length: number } | null = null;
   for (const [type, spec] of Object.entries(taxonomy.types)) {
     for (const prefix of spec.prefixes) {
-      if (path.startsWith(prefix) && (!best || prefix.length > best.length)) best = { type, length: prefix.length };
+      if (path.startsWith(prefix) && (!best || prefix.length > best.length))
+        best = { type, length: prefix.length };
     }
   }
   return best?.type ?? null;
@@ -55,8 +59,11 @@ function typeOf(path: string, taxonomy: Taxonomy, sides: MergeSides): string | n
 
 export function strategyFor(path: string, taxonomy: Taxonomy, sides: MergeSides): MergeStrategy {
   const name = basename(path);
-  if (SIDECAR_CACHES.some((cache) => path === cache || path.endsWith(`/${cache}`))
-    || LEGACY_SIDECAR_CACHES.some((pair) => pair.legacy === name)) return "cache-union";
+  if (
+    SIDECAR_CACHES.some((cache) => path === cache || path.endsWith(`/${cache}`)) ||
+    LEGACY_SIDECAR_CACHES.some((pair) => pair.legacy === name)
+  )
+    return "cache-union";
   if (!name.toLowerCase().endsWith(".md") || CODE_MARKDOWN.has(name)) return "code-merge";
   const type = typeOf(path, taxonomy, sides);
   const configured = type ? taxonomy.types[type]?.mergeStrategy : undefined;

@@ -183,7 +183,7 @@ The original text is left as written.
 
 Enforcement lives in the shared `BrowserSession`, so adapters and standalone
 callers receive it by default. HTTP and Chrome use the same policy calculation
-(`clearToFetch`, `packages/scrape/src/politeness/policy.ts:6-29`) and can share
+(`clearToFetch`, `packages/scrape/src/politeness/policy.ts:6-38`) and can share
 their run's owned robots cache and rate limiter. The generic runner and jobs
 runner supply those shared objects; there is no new browser runner or copy of
 the robots rules. The HTTP client exposes its owned objects for callers that

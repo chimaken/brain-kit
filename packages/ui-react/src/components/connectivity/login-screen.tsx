@@ -22,11 +22,17 @@ import {
  * passkeys and the browser supports WebAuthn. On success the browser has the
  * HttpOnly session cookie; a reload boots the authenticated app.
  */
-export function LoginScreen({ reauth, onLocalCapture }: { reauth?: { revoked: boolean; snapshotFailed: boolean; savedThroughMs: number | null }; onLocalCapture?: () => void } = {}) {
+export function LoginScreen({
+  reauth,
+  onLocalCapture,
+}: {
+  reauth?: { revoked: boolean; snapshotFailed: boolean; savedThroughMs: number | null };
+  onLocalCapture?: () => void;
+} = {}) {
   const root = useBrainUiRoot();
-  const restoring = useStore(root.authLock.state, s => s.phase === "restoring");
+  const restoring = useStore(root.authLock.state, (s) => s.phase === "restoring");
   const api = root.api;
-  const notice = useStore(root.localWorkFlow.state, s => s.notice);
+  const notice = useStore(root.localWorkFlow.state, (s) => s.notice);
   const uiConfig = root.config;
   const lifetime = useRef(new AbortController());
   const [password, setPassword] = useState("");
@@ -39,34 +45,41 @@ export function LoginScreen({ reauth, onLocalCapture }: { reauth?: { revoked: bo
   const [passwordAvailable, setPasswordAvailable] = useState(true);
 
   const isReauth = reauth !== undefined;
-  const signedIn = useCallback(async (signal: AbortSignal) => {
-    if (signal.aborted) return;
-    // Verify the authenticated account after every explicit ceremony, before
-    // opening its local writer generation or requesting association.
-    let key: string;
-    try {
-      const { accountKey } = await readVpnCheck(root, { signal });
-      if (typeof accountKey !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(accountKey)) throw new Error("Couldn't confirm your signed-in account. Try again.");
-      key = accountKey;
-    } catch (error) {
+  const signedIn = useCallback(
+    async (signal: AbortSignal) => {
       if (signal.aborted) return;
-      // With no recoverable warm snapshot, preserve T4's cold fallback.
-      // Carry only the explicit ceremony; the new boot must verify the
-      // account before admitting writers or consuming the association offer.
-      if (!isReauth || !root.authLock.hasSnapshot()) {
-        root.localWorkFlow.signedIn(); root.localWorkFlow.reloadAfterSignIn(); return;
+      // Verify the authenticated account after every explicit ceremony, before
+      // opening its local writer generation or requesting association.
+      let key: string;
+      try {
+        const { accountKey } = await readVpnCheck(root, { signal });
+        if (typeof accountKey !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(accountKey))
+          throw new Error("Couldn't confirm your signed-in account. Try again.");
+        key = accountKey;
+      } catch (error) {
+        if (signal.aborted) return;
+        // With no recoverable warm snapshot, preserve T4's cold fallback.
+        // Carry only the explicit ceremony; the new boot must verify the
+        // account before admitting writers or consuming the association offer.
+        if (!isReauth || !root.authLock.hasSnapshot()) {
+          root.localWorkFlow.signedIn();
+          root.localWorkFlow.reloadAfterSignIn();
+          return;
+        }
+        throw error;
       }
-      throw error;
-    }
-    if (signal.aborted) return;
-    root.localWorkFlow.signedIn();
-    root.stores.connection.setState({ accountKey: key });
-    await root.partitions?.allowWritesAfterSignIn(key);
-    if (isReauth && root.authLock.hasSnapshot() && await root.authLock.signedIn(key)) {
-      root.recheckVpn(); return;
-    }
-    if (!signal.aborted) root.localWorkFlow.reloadAfterSignIn();
-  }, [root, isReauth]);
+      if (signal.aborted) return;
+      root.localWorkFlow.signedIn();
+      root.stores.connection.setState({ accountKey: key });
+      await root.partitions?.allowWritesAfterSignIn(key);
+      if (isReauth && root.authLock.hasSnapshot() && (await root.authLock.signedIn(key))) {
+        root.recheckVpn();
+        return;
+      }
+      if (!signal.aborted) root.localWorkFlow.reloadAfterSignIn();
+    },
+    [root, isReauth],
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -93,13 +106,17 @@ export function LoginScreen({ reauth, onLocalCapture }: { reauth?: { revoked: bo
         if (!methods.password) return;
         if (!(await supportsAutofill()) || signal.aborted) return;
         let finish = () => {};
-        const conditionalApi = new Proxy(api, { get(target, property) {
-          if (property === "passkeyLoginVerify") return (response: Parameters<typeof api.passkeyLoginVerify>[0]) => {
-            signal.throwIfAborted(); finish = root.localWorkFlow.beginSignIn(isReauth);
-            return api.passkeyLoginVerify(response);
-          };
-          return Reflect.get(target, property);
-        } });
+        const conditionalApi = new Proxy(api, {
+          get(target, property) {
+            if (property === "passkeyLoginVerify")
+              return (response: Parameters<typeof api.passkeyLoginVerify>[0]) => {
+                signal.throwIfAborted();
+                finish = root.localWorkFlow.beginSignIn(isReauth);
+                return api.passkeyLoginVerify(response);
+              };
+            return Reflect.get(target, property);
+          },
+        });
         try {
           await loginWithPasskey(conditionalApi, { useBrowserAutofill: true, signal });
           await signedIn(signal);
@@ -107,7 +124,9 @@ export function LoginScreen({ reauth, onLocalCapture }: { reauth?: { revoked: bo
           if (!signal.aborted && !isUserCancel(err)) {
             console.warn("[passkeys] conditional UI failed:", err);
           }
-        } finally { finish(); }
+        } finally {
+          finish();
+        }
       })
       .catch(() => {
         // Methods probe failing degrades to password-only — unchanged behavior.
@@ -129,7 +148,9 @@ export function LoginScreen({ reauth, onLocalCapture }: { reauth?: { revoked: bo
       if (signal.aborted) return;
       setError(err instanceof Error ? err.message : "Login failed");
       setSubmitting(false);
-    } finally { finish(); }
+    } finally {
+      finish();
+    }
   }
 
   async function onPasskeyClick() {
@@ -147,19 +168,53 @@ export function LoginScreen({ reauth, onLocalCapture }: { reauth?: { revoked: bo
         setError(err instanceof Error ? err.message : "Passkey login failed");
       }
       setSubmitting(false);
-    } finally { finish(); }
+    } finally {
+      finish();
+    }
   }
 
   return (
     <LoginForm
       appName={uiConfig.appName}
-      title={reauth ? reauth.revoked ? "This device was signed out" : "Your sign-in has expired" : undefined}
-      notice={<>{notice && <p role="status">{notice}</p>}{reauth ? <>
-        {reauth.savedThroughMs !== null && <p>Recording stopped. Saved up to {recordingTime(reauth.savedThroughMs)}.</p>}
-        {!notice && <p>Your draft and recordings are kept on this device, locked until you sign in again as the same account.</p>}
-        {reauth.snapshotFailed && <p role="alert">Your draft couldn't be saved on this device.</p>}
-      </> : null}</>}
-      localCapture={onLocalCapture ? <Button label="Record without signing in" tone="ghost" reach disabled={submitting || restoring} onClick={onLocalCapture} /> : undefined}
+      title={
+        reauth
+          ? reauth.revoked
+            ? "This device was signed out"
+            : "Your sign-in has expired"
+          : undefined
+      }
+      notice={
+        <>
+          {notice && <p role="status">{notice}</p>}
+          {reauth ? (
+            <>
+              {reauth.savedThroughMs !== null && (
+                <p>Recording stopped. Saved up to {recordingTime(reauth.savedThroughMs)}.</p>
+              )}
+              {!notice && (
+                <p>
+                  Your draft and recordings are kept on this device, locked until you sign in again
+                  as the same account.
+                </p>
+              )}
+              {reauth.snapshotFailed && (
+                <p role="alert">Your draft couldn't be saved on this device.</p>
+              )}
+            </>
+          ) : null}
+        </>
+      }
+      localCapture={
+        onLocalCapture ? (
+          <Button
+            label="Record without signing in"
+            tone="ghost"
+            reach
+            disabled={submitting || restoring}
+            onClick={onLocalCapture}
+          />
+        ) : undefined
+      }
       methods={{ password: passwordAvailable, passkey: passkeyAvailable }}
       password={password}
       busy={submitting}

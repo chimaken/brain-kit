@@ -48,25 +48,35 @@ const MAX_MESSAGE_BYTES = 262_144;
 const MODEL = "models/gemini-3.5-transcribe-live";
 const MIME = `audio/pcm;rate=${GEMINI_SAMPLE_RATE}`;
 
-const transcript = z.object({ text: z.string().max(CONVERSATION_LIMITS.maxFragmentChars).optional(), finished: z.boolean().optional() });
+const transcript = z.object({
+  text: z.string().max(CONVERSATION_LIMITS.maxFragmentChars).optional(),
+  finished: z.boolean().optional(),
+});
 const messageSchema = z.object({
   setupComplete: z.object({}).optional(),
-  serverContent: z.object({
-    interimInputTranscription: transcript.optional(),
-    inputTranscription: transcript.optional(),
-    turnComplete: z.boolean().optional(),
-    generationComplete: z.boolean().optional(),
-    speechState: z.string().max(32).optional(),
-  }).optional(),
+  serverContent: z
+    .object({
+      interimInputTranscription: transcript.optional(),
+      inputTranscription: transcript.optional(),
+      turnComplete: z.boolean().optional(),
+      generationComplete: z.boolean().optional(),
+      speechState: z.string().max(32).optional(),
+    })
+    .optional(),
   // Google's voice activity detection; audioOffset is a Duration ("3.310s")
   // from the first audio of the stream.
-  voiceActivity: z.object({ type: z.string().max(32).optional(), audioOffset: z.string().max(32).optional() }).optional(),
+  voiceActivity: z
+    .object({ type: z.string().max(32).optional(), audioOffset: z.string().max(32).optional() })
+    .optional(),
   goAway: z.object({}).optional(),
   // Remote error text is deliberately never surfaced: it may echo request details.
   error: z.unknown().optional(),
 });
 const vocabularySchema = z.array(z.string().min(1).max(64)).max(100);
-const languageCodesSchema = z.array(z.string().regex(/^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8}){0,3}$/)).min(1).max(4);
+const languageCodesSchema = z
+  .array(z.string().regex(/^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8}){0,3}$/))
+  .min(1)
+  .max(4);
 
 interface GeminiAsrClientOptions {
   /** Constrained Live endpoint, from the server. */
@@ -120,16 +130,28 @@ export class GeminiAsrClient implements AsrClient {
     const params = opts.params ?? {};
     const mode = params.mode === "VERBATIM" ? "VERBATIM" : "SMART";
     let vocabulary: string[] = [];
-    try { vocabulary = vocabularySchema.parse(JSON.parse(params.vocabulary ?? "[]")); } catch { vocabulary = []; }
+    try {
+      vocabulary = vocabularySchema.parse(JSON.parse(params.vocabulary ?? "[]"));
+    } catch {
+      vocabulary = [];
+    }
     // The token locks the language server side; a missing or malformed hint
     // here only omits the repeat, it cannot unlock anything.
     let languageCodes: string[] = [];
-    try { languageCodes = languageCodesSchema.parse(JSON.parse(params.languageCodes ?? "null")); } catch { languageCodes = []; }
+    try {
+      languageCodes = languageCodesSchema.parse(JSON.parse(params.languageCodes ?? "null"));
+    } catch {
+      languageCodes = [];
+    }
     this.setup = JSON.stringify({
       setup: {
         model: params.model || MODEL,
         generationConfig: { responseModalities: ["TEXT"] },
-        inputAudioTranscription: { mode, ...(languageCodes.length ? { languageCodes } : {}), ...(vocabulary.length ? { customVocabulary: vocabulary } : {}) },
+        inputAudioTranscription: {
+          mode,
+          ...(languageCodes.length ? { languageCodes } : {}),
+          ...(vocabulary.length ? { customVocabulary: vocabulary } : {}),
+        },
       },
     });
   }
@@ -137,37 +159,62 @@ export class GeminiAsrClient implements AsrClient {
   async start(): Promise<void> {
     if (this.phase !== "idle") return;
     let url: URL;
-    try { url = new URL(this.opts.url); } catch { this.phase = "closed"; throw speechError("Gemini session material is invalid", "network"); }
+    try {
+      url = new URL(this.opts.url);
+    } catch {
+      this.phase = "closed";
+      throw speechError("Gemini session material is invalid", "network");
+    }
     url.searchParams.set("access_token", this.opts.token);
     this.phase = "live";
     const socket = new WebSocket(url.toString());
     socket.binaryType = "arraybuffer";
     this.socket = socket;
-    this.handshake = setTimeout(() => this.fail("Gemini handshake timed out", "network"), GEMINI_HANDSHAKE_MS);
-    socket.onopen = () => { if (this.socket === socket) socket.send(this.setup); };
+    this.handshake = setTimeout(
+      () => this.fail("Gemini handshake timed out", "network"),
+      GEMINI_HANDSHAKE_MS,
+    );
+    socket.onopen = () => {
+      if (this.socket === socket) socket.send(this.setup);
+    };
     socket.onmessage = (event: MessageEvent) => {
       if (this.socket !== socket) return;
       const data: unknown = event.data;
       // Keep arrival order even for a Blob, whose text resolves later.
       this.inbound = this.inbound.then(async () => {
-        const text = typeof data === "string" ? data
-          : data instanceof ArrayBuffer ? new TextDecoder().decode(data)
-          : typeof Blob !== "undefined" && data instanceof Blob ? await data.text() : null;
+        const text =
+          typeof data === "string"
+            ? data
+            : data instanceof ArrayBuffer
+              ? new TextDecoder().decode(data)
+              : typeof Blob !== "undefined" && data instanceof Blob
+                ? await data.text()
+                : null;
         if (this.socket === socket) this.receive(text);
       });
     };
-    socket.onerror = () => { if (this.socket === socket) this.fail("Gemini socket error", "network"); };
+    socket.onerror = () => {
+      if (this.socket === socket) this.fail("Gemini socket error", "network");
+    };
     socket.onclose = (event: CloseEvent) => {
       if (this.socket !== socket) return;
       // A clean close (Google's session limit, an expired token, or the end of
       // a drained Done) ends the take; anything else is a connection failure,
       // during Done too, so the kept words carry a notice saying why.
       if (event.code !== 1000) this.report("Gemini session closed", "network");
-      if (this.phase === "draining") { this.finishDrain(); return; }
+      if (this.phase === "draining") {
+        this.finishDrain();
+        return;
+      }
       this.end();
     };
 
-    this.microphone = openPcmMicrophone(GEMINI_SAMPLE_RATE, (pcm, rms) => this.capture(pcm, rms), () => {}, () => this.fail("Microphone ended", "audio-capture"));
+    this.microphone = openPcmMicrophone(
+      GEMINI_SAMPLE_RATE,
+      (pcm, rms) => this.capture(pcm, rms),
+      () => {},
+      () => this.fail("Microphone ended", "audio-capture"),
+    );
     try {
       await this.microphone.ready;
     } catch (error) {
@@ -189,13 +236,19 @@ export class GeminiAsrClient implements AsrClient {
    * quiet, then close; all of it within 3 s. Heard words are kept.
    */
   async drainAndStop(): Promise<void> {
-    if (this.phase !== "live") { this.stop(); return; }
+    if (this.phase !== "live") {
+      this.stop();
+      return;
+    }
     this.phase = "draining";
     this.opts.onAudioLevel?.(0);
     const microphone = this.microphone;
     await new Promise<void>((resolve) => {
       const timer = setTimeout(() => this.finishDrain(), GEMINI_DRAIN_MS);
-      const settle = () => { clearTimeout(timer); resolve(); };
+      const settle = () => {
+        clearTimeout(timer);
+        resolve();
+      };
       this.settleDrain = settle;
       // Up to one worklet block (~93 ms) of the last words is still in the
       // worklet; its acknowledged flush delivers it through capture() first.
@@ -223,7 +276,8 @@ export class GeminiAsrClient implements AsrClient {
     this.captured += pcm.length;
     const drain = this.settleDrain;
     // A failure ends the loop: it closes a live take or settles the drain.
-    const open = () => this.phase === "live" || (this.phase === "draining" && this.settleDrain === drain);
+    const open = () =>
+      this.phase === "live" || (this.phase === "draining" && this.settleDrain === drain);
     let offset = 0;
     while (offset < pcm.length && open()) {
       const take = Math.min(GEMINI_FRAME_SAMPLES - this.filled, pcm.length - offset);
@@ -239,9 +293,14 @@ export class GeminiAsrClient implements AsrClient {
 
   private enqueue(samples: Int16Array): void {
     const bytes = pcm16Bytes(samples);
-    const frame = JSON.stringify({ realtimeInput: { audio: { data: bytesToBase64(bytes), mimeType: MIME } } });
+    const frame = JSON.stringify({
+      realtimeInput: { audio: { data: bytesToBase64(bytes), mimeType: MIME } },
+    });
     if (!this.setupDone) {
-      if (this.queue.length >= GEMINI_PRESETUP_FRAMES) { this.fail("Gemini setup did not complete in time", "network"); return; }
+      if (this.queue.length >= GEMINI_PRESETUP_FRAMES) {
+        this.fail("Gemini setup did not complete in time", "network");
+        return;
+      }
       this.queue.push(frame);
       return;
     }
@@ -250,8 +309,14 @@ export class GeminiAsrClient implements AsrClient {
 
   private send(frame: string): boolean {
     const socket = this.socket;
-    if (!socket || socket.readyState !== WebSocket.OPEN) { this.fail("Gemini socket is not open", "network"); return false; }
-    if (socket.bufferedAmount > GEMINI_MAX_BUFFERED_BYTES) { this.fail("Gemini upload stalled", "network"); return false; }
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      this.fail("Gemini socket is not open", "network");
+      return false;
+    }
+    if (socket.bufferedAmount > GEMINI_MAX_BUFFERED_BYTES) {
+      this.fail("Gemini upload stalled", "network");
+      return false;
+    }
     socket.send(frame);
     return true;
   }
@@ -290,8 +355,9 @@ export class GeminiAsrClient implements AsrClient {
    */
   private settleOrWait(answered: boolean): void {
     if (this.pending) this.disarmQuiet();
-    else if (this.unplaced()) { if (this.quietMs !== GEMINI_DRAIN_TAIL_MS) this.armQuiet(GEMINI_DRAIN_TAIL_MS); }
-    else if (answered && this.covered()) this.finishDrain();
+    else if (this.unplaced()) {
+      if (this.quietMs !== GEMINI_DRAIN_TAIL_MS) this.armQuiet(GEMINI_DRAIN_TAIL_MS);
+    } else if (answered && this.covered()) this.finishDrain();
     else this.armQuiet(GEMINI_DRAIN_QUIET_MS);
   }
 
@@ -306,14 +372,19 @@ export class GeminiAsrClient implements AsrClient {
     this.quietMs = ms;
     this.quiet = setTimeout(() => {
       this.quiet = null;
-      void this.inbound.then(() => { if (this.quietRound === round) this.finishDrain(); });
+      void this.inbound.then(() => {
+        if (this.quietRound === round) this.finishDrain();
+      });
     }, ms);
   }
 
   private disarmQuiet(): void {
     this.quietRound++;
     this.quietMs = 0;
-    if (this.quiet) { clearTimeout(this.quiet); this.quiet = null; }
+    if (this.quiet) {
+      clearTimeout(this.quiet);
+      this.quiet = null;
+    }
   }
 
   private receive(text: string | null): void {
@@ -326,11 +397,17 @@ export class GeminiAsrClient implements AsrClient {
       this.fail("Gemini message rejected", "unknown");
       return;
     }
-    if (message.error !== undefined) { this.fail("Gemini reported an error", "unknown"); return; }
+    if (message.error !== undefined) {
+      this.fail("Gemini reported an error", "unknown");
+      return;
+    }
     const endedBefore = this.streamEnded;
     if (message.setupComplete && !this.setupDone) {
       this.setupDone = true;
-      if (this.handshake) { clearTimeout(this.handshake); this.handshake = null; }
+      if (this.handshake) {
+        clearTimeout(this.handshake);
+        this.handshake = null;
+      }
       if (this.phase === "draining" && this.tailFlushed) this.endInput();
       else for (const frame of this.queue.splice(0)) if (!this.send(frame)) return;
     }
@@ -340,20 +417,27 @@ export class GeminiAsrClient implements AsrClient {
     // follows within the drain bound, what was last heard still reaches review.
     if (interim) this.opts.onEvent({ type: "partial", text: interim });
     const final = content?.inputTranscription;
-    if (final?.text) this.opts.onEvent({ type: "final", text: final.text, endsTurn: final.finished ?? true });
+    if (final?.text)
+      this.opts.onEvent({ type: "final", text: final.text, endsTurn: final.finished ?? true });
     const activity = message.voiceActivity;
     const turnEnded = final?.finished === true || content?.turnComplete === true;
     if (interim || content?.speechState === "SPEECH") this.pending = true;
     if (final?.text || content?.generationComplete === true || turnEnded) this.pending = false;
     if (activity?.type === "ACTIVITY_END") {
       const seconds = /^(\d{1,6}(?:\.\d{1,9})?)s$/.exec(activity.audioOffset ?? "")?.[1];
-      if (seconds !== undefined) this.heardTo = Math.max(this.heardTo, Math.ceil(Number(seconds) * GEMINI_SAMPLE_RATE));
+      if (seconds !== undefined)
+        this.heardTo = Math.max(this.heardTo, Math.ceil(Number(seconds) * GEMINI_SAMPLE_RATE));
     }
     // Only speech messages bear on Done; a setupComplete that just sent
     // audioStreamEnd has already decided. finished and turnComplete close the
     // segment like generationComplete, and nothing more.
-    const speech = interim || final !== undefined || content?.speechState !== undefined
-      || content?.generationComplete !== undefined || content?.turnComplete !== undefined || activity !== undefined;
+    const speech =
+      interim ||
+      final !== undefined ||
+      content?.speechState !== undefined ||
+      content?.generationComplete !== undefined ||
+      content?.turnComplete !== undefined ||
+      activity !== undefined;
     if (this.phase === "draining" && endedBefore && speech) this.settleOrWait(true);
     // The session is about to end: what was heard is kept, the take ends.
     if (message.goAway) this.fail("Gemini session ending", "network");
@@ -376,7 +460,10 @@ export class GeminiAsrClient implements AsrClient {
   private fail(message: string, code: string): void {
     if (this.phase === "closed" || this.phase === "idle") return;
     this.report(message, code);
-    if (this.phase === "draining") { this.finishDrain(); return; }
+    if (this.phase === "draining") {
+      this.finishDrain();
+      return;
+    }
     this.end();
   }
 
@@ -389,7 +476,10 @@ export class GeminiAsrClient implements AsrClient {
   }
 
   private teardown(): void {
-    if (this.handshake) { clearTimeout(this.handshake); this.handshake = null; }
+    if (this.handshake) {
+      clearTimeout(this.handshake);
+      this.handshake = null;
+    }
     this.microphone?.stop();
     this.microphone = null;
     this.queue = [];
@@ -397,9 +487,14 @@ export class GeminiAsrClient implements AsrClient {
     const socket = this.socket;
     this.socket = null;
     if (socket) {
-      socket.onopen = null; socket.onmessage = null; socket.onerror = null; socket.onclose = null;
+      socket.onopen = null;
+      socket.onmessage = null;
+      socket.onerror = null;
+      socket.onclose = null;
       if (socket.readyState === WebSocket.CONNECTING || socket.readyState === WebSocket.OPEN) {
-        try { socket.close(1000); } catch {}
+        try {
+          socket.close(1000);
+        } catch {}
       }
     }
     this.finishDrain();

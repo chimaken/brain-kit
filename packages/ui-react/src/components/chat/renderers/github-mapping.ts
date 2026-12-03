@@ -46,7 +46,10 @@ const ASSOCIATION: Record<string, string> = {
 
 /** A person in the kit's terms. A deleted account (`login: null`) stays `@ghost` and fetches nothing. */
 export function person(user: GithubUser | GithubAuthor, avatarFor: AvatarFor): GitHubPerson {
-  const association = "author_association" in user && user.author_association ? (ASSOCIATION[user.author_association] ?? null) : null;
+  const association =
+    "author_association" in user && user.author_association
+      ? (ASSOCIATION[user.author_association] ?? null)
+      : null;
   return {
     login: user.login,
     association,
@@ -62,7 +65,11 @@ export function scopeOf(repository: string, number: number): GithubLinkScope | n
 }
 
 /** A direct link's URL after #3797's validator, or `null` (no link). */
-export function directLink(url: string | null | undefined, scope: GithubLinkScope | null, target: GithubLinkTarget): string | null {
+export function directLink(
+  url: string | null | undefined,
+  scope: GithubLinkScope | null,
+  target: GithubLinkTarget,
+): string | null {
   if (!url || !scope) return null;
   return githubDirectUrl(url, scope, target);
 }
@@ -71,7 +78,13 @@ export function directLink(url: string | null | undefined, scope: GithubLinkScop
 export function searchLink(payload: GithubIssueSearchPayload): string | null {
   const repo = parseGithubRepository(payload.repository);
   if (!payload.search_url || !repo) return null;
-  return isGithubSearchUrl(payload.search_url, { owner: repo.owner, repo: repo.repo }, payload.search_query) ? payload.search_url : null;
+  return isGithubSearchUrl(
+    payload.search_url,
+    { owner: repo.owner, repo: repo.repo },
+    payload.search_query,
+  )
+    ? payload.search_url
+    : null;
 }
 
 /** "3 d ago", anchored to when the host fetched the result, never to the reader's clock. */
@@ -99,7 +112,9 @@ export function pullState(pr: GithubPullRequest): "open" | "draft" | "merged" | 
 /** The issue's state in the kit's words. Closed as not planned or duplicate reads not planned. */
 export function issueState(issue: GithubIssue): "open" | "completed" | "not-planned" {
   if (issue.state === "open") return "open";
-  return issue.state_reason === "not_planned" || issue.state_reason === "duplicate" ? "not-planned" : "completed";
+  return issue.state_reason === "not_planned" || issue.state_reason === "duplicate"
+    ? "not-planned"
+    : "completed";
 }
 
 const REVIEW_STATE: Record<GithubReview["state"], GitHubReviewState> = {
@@ -119,7 +134,9 @@ function reviewState(state: GithubReview["state"] | null | undefined): GitHubRev
  * The reviews fact: changes requested and approved, from each reviewer's latest
  * decision. With no decisions and no reviews reported at all, `null` (absent).
  */
-export function reviewCounts(pr: GithubPullRequest): { changesRequested: number; approved: number } | null {
+export function reviewCounts(
+  pr: GithubPullRequest,
+): { changesRequested: number; approved: number } | null {
   if (pr.review_decisions.length === 0 && pr.reviews.total_count === null) return null;
   return {
     changesRequested: pr.review_decisions.filter((d) => d.state === "changes_requested").length,
@@ -138,18 +155,31 @@ export function reviewerRows(pr: GithubPullRequest, avatarFor: AvatarFor) {
   return [
     ...pr.review_decisions
       .filter((d) => d.reviewer.login === null || !requested.has(d.reviewer.login))
-      .map((d) => ({ person: person(d.reviewer, avatarFor), state: reviewState(d.state), time: ago(d.submitted_at, pr.fetched_at) })),
-    ...pr.requested_reviewers.map((r) => ({ person: person(r, avatarFor), state: "review-requested" as GitHubReviewState })),
+      .map((d) => ({
+        person: person(d.reviewer, avatarFor),
+        state: reviewState(d.state),
+        time: ago(d.submitted_at, pr.fetched_at),
+      })),
+    ...pr.requested_reviewers.map((r) => ({
+      person: person(r, avatarFor),
+      state: "review-requested" as GitHubReviewState,
+    })),
   ];
 }
 
 /** Checks as the payload states them: `null` stays `null` ("None reported"). */
-export function checks(value: GithubChecks): { passed: number; failed: number; running: number; skipped: number } | null {
+export function checks(
+  value: GithubChecks,
+): { passed: number; failed: number; running: number; skipped: number } | null {
   return value === null ? null : { ...value };
 }
 
 /** A known total, or `null` when the payload does not state one. */
-export function knownTotal(list: { items: unknown[]; total_count: number | null; has_more: boolean }): number | null {
+export function knownTotal(list: {
+  items: unknown[];
+  total_count: number | null;
+  has_more: boolean;
+}): number | null {
   if (list.total_count !== null) return list.total_count;
   return list.has_more ? null : list.items.length;
 }
@@ -158,27 +188,46 @@ export function knownTotal(list: { items: unknown[]; total_count: number | null;
 export function brainRead(object: GithubIssue | GithubPullRequest): string {
   const parts: string[] = [object.body ? "description" : "no description"];
   if (object.kind === "pull_request") {
-    if (object.reviews.items.length) parts.push(`${object.reviews.items.length} ${object.reviews.items.length === 1 ? "review" : "reviews"}`);
+    if (object.reviews.items.length)
+      parts.push(
+        `${object.reviews.items.length} ${object.reviews.items.length === 1 ? "review" : "reviews"}`,
+      );
   }
   const shown = object.comments.items.length;
   const total = knownTotal(object.comments);
-  if (shown) parts.push(total !== null && total > shown ? `latest ${shown} of ${total} comments` : `${shown} ${shown === 1 ? "comment" : "comments"}`);
+  if (shown)
+    parts.push(
+      total !== null && total > shown
+        ? `latest ${shown} of ${total} comments`
+        : `${shown} ${shown === 1 ? "comment" : "comments"}`,
+    );
   if (object.kind === "pull_request") {
-    if (object.commits.items.length) parts.push(`${object.commits.items.length} ${object.commits.items.length === 1 ? "commit" : "commits"}`);
+    if (object.commits.items.length)
+      parts.push(
+        `${object.commits.items.length} ${object.commits.items.length === 1 ? "commit" : "commits"}`,
+      );
     if (object.checks !== null) parts.push("checks summary");
   }
   return `${parts.join(", ")}.`;
 }
 
 /** A comment's props, with its own direct link re-checked against the object it belongs to. */
-export function commentProps(comment: GithubComment | GithubReviewComment, scope: GithubLinkScope | null, fetchedAt: string, avatarFor: AvatarFor) {
+export function commentProps(
+  comment: GithubComment | GithubReviewComment,
+  scope: GithubLinkScope | null,
+  fetchedAt: string,
+  avatarFor: AvatarFor,
+) {
   const isReviewComment = "review_id" in comment;
   return {
     author: person(comment.author, avatarFor),
     time: ago(comment.created_at, fetchedAt),
     body: comment.body ?? "",
     bodyTruncated: comment.body_truncated,
-    htmlUrl: directLink(comment.html_url, scope, { kind: isReviewComment ? "review_comment" : "comment", id: comment.id }),
+    htmlUrl: directLink(comment.html_url, scope, {
+      kind: isReviewComment ? "review_comment" : "comment",
+      id: comment.id,
+    }),
   };
 }
 
@@ -200,12 +249,22 @@ export function lineCommentCount(review: GithubReview): number | null {
  * count is unknown or absent, or reviews the result does not carry at all.
  * Only then does the pull request offer them in one section of its own.
  */
-export function lineCommentCoverage(pr: GithubPullRequest): { counted: ReadonlySet<number>; remainder: boolean } {
-  const counted = new Set(pr.reviews.items.filter((r) => typeof r.line_comments === "number").map((r) => r.id));
+export function lineCommentCoverage(pr: GithubPullRequest): {
+  counted: ReadonlySet<number>;
+  remainder: boolean;
+} {
+  const counted = new Set(
+    pr.reviews.items.filter((r) => typeof r.line_comments === "number").map((r) => r.id),
+  );
   return { counted, remainder: pr.reviews.has_more || counted.size < pr.reviews.items.length };
 }
 
-export function reviewProps(review: GithubReview, scope: GithubLinkScope | null, fetchedAt: string, avatarFor: AvatarFor) {
+export function reviewProps(
+  review: GithubReview,
+  scope: GithubLinkScope | null,
+  fetchedAt: string,
+  avatarFor: AvatarFor,
+) {
   return {
     reviewer: person(review.author, avatarFor),
     state: reviewState(review.state),
@@ -215,7 +274,12 @@ export function reviewProps(review: GithubReview, scope: GithubLinkScope | null,
   };
 }
 
-export function commitProps(commit: GithubCommit, scope: GithubLinkScope | null, fetchedAt: string, avatarFor: AvatarFor) {
+export function commitProps(
+  commit: GithubCommit,
+  scope: GithubLinkScope | null,
+  fetchedAt: string,
+  avatarFor: AvatarFor,
+) {
   const subject = commit.message.split("\n")[0] ?? "";
   return {
     sha: commit.sha.slice(0, 7),

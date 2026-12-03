@@ -19,7 +19,15 @@ import type { ApifyLedger } from "@schlessera/brain-common/internal/apify";
 export function apifyBudgetSource(ledger: () => ApifyLedger, brain_id: string): ApifyBudgetSource {
   return (scope, now) => {
     // Empty identities match no run: every stored run has a real account, session and turn.
-    const totals = ledger().totals({ account_id: "", brain_id, session_id: scope.session_id ?? "", turn_id: scope.turn_id ?? "" }, now);
+    const totals = ledger().totals(
+      {
+        account_id: "",
+        brain_id,
+        session_id: scope.session_id ?? "",
+        turn_id: scope.turn_id ?? "",
+      },
+      now,
+    );
     const usd = (micro: number) => micro / 1e6;
     return {
       turn_usd: scope.session_id === null ? 0 : usd(totals.turn.liability_micro),

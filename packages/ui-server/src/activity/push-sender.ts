@@ -45,7 +45,7 @@ export interface PushSender {
   subscribe(
     sub: { endpoint: string; keys: { p256dh: string; auth: string } },
     principalId: string,
-    label?: string
+    label?: string,
   ): boolean;
   unsubscribe(endpoint: string, principalId: string): boolean;
   subscriptions(principalId?: string): PushSubscriptionRow[];
@@ -62,11 +62,12 @@ export interface PushSender {
   deliverStorage(notices: StorageNotifier, now?: number, signal?: AbortSignal): Promise<number>;
 }
 
-
 /** Hosted lifecycle writes settle after their FULL worker commit; standalone reads stay synchronous. */
 type LifecycleWrite = "publicKey" | "subscribe" | "unsubscribe" | "unbindPrincipal";
 export type AwaitablePushSender = Omit<PushSender, LifecycleWrite> & {
-  [K in LifecycleWrite]: (...args: Parameters<PushSender[K]>) => ReturnType<PushSender[K]> | Promise<ReturnType<PushSender[K]>>;
+  [K in LifecycleWrite]: (
+    ...args: Parameters<PushSender[K]>
+  ) => ReturnType<PushSender[K]> | Promise<ReturnType<PushSender[K]>>;
 };
 
 interface CreatePushSenderOptions {
@@ -79,7 +80,7 @@ interface CreatePushSenderOptions {
     options: {
       vapidDetails: { subject: string; publicKey: string; privateKey: string };
       timeout?: number;
-    }
+    },
   ) => Promise<unknown>;
   /** `mailto:` or https contact required by the VAPID spec. */
   subject?: string;
@@ -95,17 +96,35 @@ const SEND_TIMEOUT_MS = 10_000;
 type ManagedPushSender = AwaitablePushSender & { close(): Promise<void> };
 type ManagedInlinePushSender = PushSender & { close(): Promise<void> };
 
-export function createPushSender(db: Database, options: CreatePushSenderOptions & { writer: SqliteWriter }): ManagedPushSender;
-export function createPushSender(db: Database, options?: CreatePushSenderOptions & { writer?: undefined }): ManagedInlinePushSender;
+export function createPushSender(
+  db: Database,
+  options: CreatePushSenderOptions & { writer: SqliteWriter },
+): ManagedPushSender;
+export function createPushSender(
+  db: Database,
+  options?: CreatePushSenderOptions & { writer?: undefined },
+): ManagedInlinePushSender;
 export function createPushSender(db: Database, options: CreatePushSenderOptions): ManagedPushSender;
-export function createPushSender(db: Database, options: CreatePushSenderOptions = {}): ManagedPushSender {
+export function createPushSender(
+  db: Database,
+  options: CreatePushSenderOptions = {},
+): ManagedPushSender {
   const log = options.log;
   const writes: PushWrites = options.writes ?? {
     async touch(endpoint, at, principalId) {
-      if (principalId === undefined) db.query("UPDATE push_subscriptions SET last_used_at = ? WHERE endpoint = ?").run(at, endpoint);
-      else db.query("UPDATE push_subscriptions SET last_used_at = ? WHERE endpoint = ? AND principal_id = ?").run(at, endpoint, principalId);
+      if (principalId === undefined)
+        db.query("UPDATE push_subscriptions SET last_used_at = ? WHERE endpoint = ?").run(
+          at,
+          endpoint,
+        );
+      else
+        db.query(
+          "UPDATE push_subscriptions SET last_used_at = ? WHERE endpoint = ? AND principal_id = ?",
+        ).run(at, endpoint, principalId);
     },
-    async drop(endpoint) { db.query("DELETE FROM push_subscriptions WHERE endpoint = ?").run(endpoint); },
+    async drop(endpoint) {
+      db.query("DELETE FROM push_subscriptions WHERE endpoint = ?").run(endpoint);
+    },
   };
   const subject = options.subject ?? "mailto:admin@localhost";
   // web-push's socket timeout is an inactivity limit. Own an agent per send
@@ -116,9 +135,11 @@ export function createPushSender(db: Database, options: CreatePushSenderOptions 
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       return await Promise.race([
-        Promise.resolve().then(() => options.send
-          ? options.send(sub, payload, opts)
-          : webpush.sendNotification(sub, payload, { ...opts, agent })),
+        Promise.resolve().then(() =>
+          options.send
+            ? options.send(sub, payload, opts)
+            : webpush.sendNotification(sub, payload, { ...opts, agent }),
+        ),
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => {
             agent?.destroy();
@@ -126,7 +147,10 @@ export function createPushSender(db: Database, options: CreatePushSenderOptions 
           }, SEND_TIMEOUT_MS);
         }),
       ]);
-    } finally { clearTimeout(timer); agent?.destroy(); }
+    } finally {
+      clearTimeout(timer);
+      agent?.destroy();
+    }
   };
   let closing = false;
   let closed: Promise<void> | undefined;
@@ -143,7 +167,9 @@ export function createPushSender(db: Database, options: CreatePushSenderOptions 
   }
   async function settleWrites(writes: Promise<unknown>[]): Promise<void> {
     const results = await Promise.allSettled(writes);
-    const errors = results.flatMap(result => result.status === "rejected" ? [result.reason] : []);
+    const errors = results.flatMap((result) =>
+      result.status === "rejected" ? [result.reason] : [],
+    );
     if (errors.length === 1) throw errors[0];
     if (errors.length) throw new AggregateError(errors, "Push outcome writes failed");
   }
@@ -154,8 +180,13 @@ export function createPushSender(db: Database, options: CreatePushSenderOptions 
     // Install ownership before invoking any caller-supplied code.
     const flight = Promise.resolve().then(run);
     flights.add(flight);
-    const done = () => { flights.delete(flight); };
-    void flight.then(done, error => { retain(error); done(); });
+    const done = () => {
+      flights.delete(flight);
+    };
+    void flight.then(done, (error) => {
+      retain(error);
+      done();
+    });
     return flight;
   }
 
@@ -164,9 +195,7 @@ export function createPushSender(db: Database, options: CreatePushSenderOptions 
   const admin = options.writer ? createPushWrites(db, options.writer) : inlinePushWrites(db);
 
   function mapRows(dbRows: any[]): PushSubscriptionRow[] {
-    return (
-      dbRows
-    ).map((r) => ({
+    return dbRows.map((r) => ({
       endpoint: r.endpoint,
       p256dh: r.p256dh,
       auth: r.auth,
@@ -179,14 +208,15 @@ export function createPushSender(db: Database, options: CreatePushSenderOptions 
   }
 
   function rows(principalId?: string): PushSubscriptionRow[] {
-    const dbRows = principalId === undefined
-      ? db.query("SELECT * FROM push_subscriptions ORDER BY created_at").all()
-      : db
-          .query(
-            `SELECT * FROM push_subscriptions
-             WHERE principal_id = ? ORDER BY created_at`
-          )
-          .all(principalId);
+    const dbRows =
+      principalId === undefined
+        ? db.query("SELECT * FROM push_subscriptions ORDER BY created_at").all()
+        : db
+            .query(
+              `SELECT * FROM push_subscriptions
+             WHERE principal_id = ? ORDER BY created_at`,
+            )
+            .all(principalId);
     return mapRows(dbRows as any[]);
   }
 
@@ -199,21 +229,21 @@ export function createPushSender(db: Database, options: CreatePushSenderOptions 
            WHERE p.revoked_at IS NULL
              AND typeof(p.expires_at) = 'integer'
              AND p.expires_at > ?
-           ORDER BY s.created_at`
+           ORDER BY s.created_at`,
         )
-        .all(now) as any[]
+        .all(now) as any[],
     );
   }
 
   const sender: AwaitablePushSender = {
     publicKey() {
       const keys = admin.vapid();
-      return keys instanceof Promise ? keys.then(row => row.publicKey) : keys.publicKey;
+      return keys instanceof Promise ? keys.then((row) => row.publicKey) : keys.publicKey;
     },
     subscribe: (sub, principalId, label) => admin.subscribe(sub, principalId, label, Date.now()),
     unsubscribe: (endpoint, principalId) => admin.unsubscribe(endpoint, principalId),
     subscriptions: rows,
-    unbindPrincipal: principalId => admin.unbindPrincipal(principalId),
+    unbindPrincipal: (principalId) => admin.unbindPrincipal(principalId),
 
     async deliverPending(notifier) {
       const pending = notifier.pending();
@@ -249,9 +279,9 @@ export function createPushSender(db: Database, options: CreatePushSenderOptions 
               {
                 vapidDetails: { subject, publicKey: keys.publicKey, privateKey: keys.privateKey },
                 timeout: SEND_TIMEOUT_MS,
-              }
-            )
-          )
+              },
+            ),
+          ),
         );
         // DB writes only after the whole settled pass — never concurrent
         // with in-flight sends against the same handle.
@@ -289,7 +319,10 @@ export function createPushSender(db: Database, options: CreatePushSenderOptions 
         // Committed before the next intent re-reads its devices, and before
         // the next pass re-reads what is still pending.
         const at = Date.now();
-        await settleWrites([...touched.map(endpoint => Promise.resolve().then(() => writes.touch(endpoint, at))), ...dead.map(endpoint => Promise.resolve().then(() => writes.drop(endpoint)))]);
+        await settleWrites([
+          ...touched.map((endpoint) => Promise.resolve().then(() => writes.touch(endpoint, at))),
+          ...dead.map((endpoint) => Promise.resolve().then(() => writes.drop(endpoint))),
+        ]);
         await notifier.markDelivered(intent.id, delivered > 0 ? "sent" : "send_failed");
         if (delivered === 0) {
           // Every device failed — the all-devices signal (invalid VAPID after
@@ -319,18 +352,25 @@ export function createPushSender(db: Database, options: CreatePushSenderOptions 
         attempts++;
         try {
           await send(attempt.subscription, JSON.stringify(attempt.payload), {
-            vapidDetails: { subject, publicKey: keys.publicKey, privateKey: keys.privateKey }, timeout: SEND_TIMEOUT_MS,
+            vapidDetails: { subject, publicKey: keys.publicKey, privateKey: keys.privateKey },
+            timeout: SEND_TIMEOUT_MS,
           });
           outcome = "accepted";
         } catch (error) {
           const status = (error as { statusCode?: number } | null)?.statusCode;
-          outcome = status === 404 || status === 410 ? "gone" : typeof status === "number" && status >= 400 && status <= 599 ? "failed" : "unknown";
+          outcome =
+            status === 404 || status === 410
+              ? "gone"
+              : typeof status === "number" && status >= 400 && status <= 599
+                ? "failed"
+                : "unknown";
         }
         // A database failure after transport leaves the durable sending intent;
         // recovery makes it unknown and never retries a possible acceptance.
         await notices.finish(attempt.id, outcome, at ?? Date.now());
         if (outcome === "gone") await writes.drop(sub.endpoint);
-        else if (outcome === "accepted") await writes.touch(sub.endpoint, at ?? Date.now(), attempt.principalId);
+        else if (outcome === "accepted")
+          await writes.touch(sub.endpoint, at ?? Date.now(), attempt.principalId);
       }
       return attempts;
     },
@@ -343,7 +383,10 @@ export function createPushSender(db: Database, options: CreatePushSenderOptions 
       const planned: Array<{ sub: PushSubscriptionRow; attempt: ActionAttempt }> = [];
       for (const sub of deliverableRows(now)) {
         if (closing) break;
-        const attempt = await notices.beginAttempt({ endpoint: sub.endpoint, principalId: sub.principalId! }, now);
+        const attempt = await notices.beginAttempt(
+          { endpoint: sub.endpoint, principalId: sub.principalId! },
+          now,
+        );
         if (attempt) planned.push({ sub, attempt });
       }
       if (planned.length === 0) return 0;
@@ -356,9 +399,9 @@ export function createPushSender(db: Database, options: CreatePushSenderOptions 
             {
               vapidDetails: { subject, publicKey: keys.publicKey, privateKey: keys.privateKey },
               timeout: SEND_TIMEOUT_MS,
-            }
-          )
-        )
+            },
+          ),
+        ),
       );
       const bookkeeping: Promise<void>[] = [];
       results.forEach((result, i) => {
@@ -384,7 +427,9 @@ export function createPushSender(db: Database, options: CreatePushSenderOptions 
             attributes: { outcome, ...(status ? { status } : {}) },
           });
         }
-        bookkeeping.push(Promise.resolve().then(() => notices.finishAttempt(attempt.attemptId, outcome)));
+        bookkeeping.push(
+          Promise.resolve().then(() => notices.finishAttempt(attempt.attemptId, outcome)),
+        );
       });
       await settleWrites(bookkeeping);
       return planned.length;
@@ -392,11 +437,12 @@ export function createPushSender(db: Database, options: CreatePushSenderOptions 
   };
   return {
     ...sender,
-    deliverPending: notifier => deliver(() => sender.deliverPending(notifier)),
+    deliverPending: (notifier) => deliver(() => sender.deliverPending(notifier)),
     deliverActions: (notices, at) => deliver(() => sender.deliverActions(notices, at)),
-    deliverStorage: (notices, at, signal) => deliver(() => sender.deliverStorage(notices, at, signal)),
+    deliverStorage: (notices, at, signal) =>
+      deliver(() => sender.deliverStorage(notices, at, signal)),
     close() {
-      return closed ??= (() => {
+      return (closed ??= (() => {
         closing = true;
         // Stop admission, then join transport AND its committed outcome writes.
         // Do not turn a failed persistence write into successful shutdown.
@@ -404,11 +450,14 @@ export function createPushSender(db: Database, options: CreatePushSenderOptions 
           // Each flight's earlier rejection observer has already retained it once.
           const errors = [...failures];
           if (failureCount === 1) throw errors[0];
-          if (failureCount) throw new AggregateError(errors,
-            `Push delivery drain failed: ${failureCount === Number.MAX_SAFE_INTEGER ? "at least " : ""}${failureCount} failed operations; ${errors.length} error representatives retained`,
-            { cause: errors[0] });
+          if (failureCount)
+            throw new AggregateError(
+              errors,
+              `Push delivery drain failed: ${failureCount === Number.MAX_SAFE_INTEGER ? "at least " : ""}${failureCount} failed operations; ${errors.length} error representatives retained`,
+              { cause: errors[0] },
+            );
         });
-      })();
+      })());
     },
   };
 }

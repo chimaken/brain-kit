@@ -1,18 +1,45 @@
-import { safetyFuturePreparedSchema, safetyFutureResultSchema } from "@schlessera/brain-ui-sdk/schemas";
+import {
+  safetyFuturePreparedSchema,
+  safetyFutureResultSchema,
+} from "@schlessera/brain-ui-sdk/schemas";
 import type { SafetyFuturePrepare, SafetyFutureCommit } from "@schlessera/brain-ui-sdk/protocol";
 import type { TrustSettingsRead, TrustOperation, TrustChange } from "./trust-settings.js";
-import type { AgentPolicyRead, ApifyPolicyChange, ApifyPolicyProposalRead, ApifySettingsRead } from "@schlessera/brain-ui-sdk/protocol";
+import type {
+  AgentPolicyRead,
+  ApifyPolicyChange,
+  ApifyPolicyProposalRead,
+  ApifySettingsRead,
+} from "@schlessera/brain-ui-sdk/protocol";
 import { POLICY_CHANGE_REVIEW_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { apiBase } from "./backend.js";
 import { readSyncResult } from "./sync-stream.js";
 import { classifySessionRecoveryResponse } from "@schlessera/brain-ui-sdk/schemas";
 import { safetyReviewResponseSchema } from "@schlessera/brain-ui-sdk/schemas";
 import type { SafetyReviewBody } from "@schlessera/brain-ui-sdk/protocol";
-import type { HygieneReviewRead, HygieneReviewCommand, HygienePreviewRequest, HygienePreviewResponse, HygieneWorktreeDetailsRead, SessionNetworkGrantsResponse, SessionRecoveryResult, WorkerHostStatus } from "@schlessera/brain-ui-sdk/protocol";
-import type { ContentRendererDeclaration, ConfiguredModule, ModuleSettingsSnapshot, ModuleSettingsMigrationPreview } from "@schlessera/brain-ui-sdk";
+import type {
+  HygieneReviewRead,
+  HygieneReviewCommand,
+  HygienePreviewRequest,
+  HygienePreviewResponse,
+  HygieneWorktreeDetailsRead,
+  SessionNetworkGrantsResponse,
+  SessionRecoveryResult,
+  WorkerHostStatus,
+} from "@schlessera/brain-ui-sdk/protocol";
+import type {
+  ContentRendererDeclaration,
+  ConfiguredModule,
+  ModuleSettingsSnapshot,
+  ModuleSettingsMigrationPreview,
+} from "@schlessera/brain-ui-sdk";
 
 export class ApiRequestError extends Error {
-  constructor(message: string, readonly status: number, readonly errors: Array<{ path: string; message: string }> = [], readonly body?: unknown) {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly errors: Array<{ path: string; message: string }> = [],
+    readonly body?: unknown,
+  ) {
     super(message);
     this.name = "ApiRequestError";
   }
@@ -27,17 +54,30 @@ type Request = (url: string, init?: RequestInit) => Promise<Response>;
  * unwrapped, so a caller can still tell "unreachable" apart. The headers sent
  * are exactly the ones given.
  */
-async function requestResponse(request: Request, url: string, init?: RequestInit): Promise<Response> {
+async function requestResponse(
+  request: Request,
+  url: string,
+  init?: RequestInit,
+): Promise<Response> {
   const res = await request(url, init);
   if (!res.ok) {
     const body = await res.json().catch(() => ({ error: res.statusText }));
-    throw new ApiRequestError(body?.error || body?.reason || body?.code || `HTTP ${res.status}`, res.status, body?.errors ?? [], body);
+    throw new ApiRequestError(
+      body?.error || body?.reason || body?.code || `HTTP ${res.status}`,
+      res.status,
+      body?.errors ?? [],
+      body,
+    );
   }
   return res;
 }
 
 /** `requestResponse`, then the 2xx body as JSON. */
-export async function requestJson<T>(request: Request, url: string, init?: RequestInit): Promise<T> {
+export async function requestJson<T>(
+  request: Request,
+  url: string,
+  init?: RequestInit,
+): Promise<T> {
   return (await requestResponse(request, url, init)).json();
 }
 import type {
@@ -166,7 +206,14 @@ export interface CorpusStatsTrend {
   change: number | null;
   countChange: number | null;
   relativeChange: number | null;
-  rule: { minimumSamples: number; maximumAgeHours: number; minimumChange: number; minimumCountChange: number | null; minimumRelativeChange: number | null; currentThreshold: number | null };
+  rule: {
+    minimumSamples: number;
+    maximumAgeHours: number;
+    minimumChange: number;
+    minimumCountChange: number | null;
+    minimumRelativeChange: number | null;
+    currentThreshold: number | null;
+  };
   message: string;
 }
 export interface CorpusTrendWindow {
@@ -376,54 +423,234 @@ export function createBrainApi(
     return (await fetchResponse(path, init)).json();
   }
 
-  async function safetyReview(body:SafetyReviewBody,requestId:string|null,signal:AbortSignal) {
-    const path=`/sessions/${encodeURIComponent(body.session.sessionId)}/safety/reviews/${requestId===null?"prepare":`${encodeURIComponent(requestId)}/commit`}`;
-    const res=await request(`${getBase()}${path}`,{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal});
-    const value=await res.json(),parsed=safetyReviewResponseSchema.safeParse(value);
-    if(!parsed.success)throw new ApiRequestError(typeof value?.reason==="string"?value.reason:"Safety review unavailable",res.status);
+  async function safetyReview(
+    body: SafetyReviewBody,
+    requestId: string | null,
+    signal: AbortSignal,
+  ) {
+    const path = `/sessions/${encodeURIComponent(body.session.sessionId)}/safety/reviews/${requestId === null ? "prepare" : `${encodeURIComponent(requestId)}/commit`}`;
+    const res = await request(`${getBase()}${path}`, {
+      method: "POST",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    });
+    const value = await res.json(),
+      parsed = safetyReviewResponseSchema.safeParse(value);
+    if (!parsed.success)
+      throw new ApiRequestError(
+        typeof value?.reason === "string" ? value.reason : "Safety review unavailable",
+        res.status,
+      );
     return parsed.data;
   }
 
   return {
-    safetyFutureStatus: async (body:{version:1;session:import("@schlessera/brain-ui-sdk/protocol").SafetySessionKey;occurrenceId:string},signal:AbortSignal) => safetyFutureResultSchema.nullable().parse(await fetchJson(`/sessions/${encodeURIComponent(body.session.sessionId)}/safety/reviews/future/status`,{method:"POST",body:JSON.stringify(body),signal})),
-    safetyFuturePrepare: async (body:SafetyFuturePrepare,signal:AbortSignal) => safetyFuturePreparedSchema.parse(await fetchJson(`/sessions/${encodeURIComponent(body.session.sessionId)}/safety/reviews/future/prepare`,{method:"POST",body:JSON.stringify(body),signal})),
-    safetyFutureCommit: async (sessionId:string,body:SafetyFutureCommit,signal:AbortSignal) => safetyFutureResultSchema.parse(await fetchJson(`/sessions/${encodeURIComponent(sessionId)}/safety/reviews/future/commit`,{method:"POST",body:JSON.stringify(body),signal})),
-    safetyPrepare: (body:SafetyReviewBody,signal:AbortSignal)=>safetyReview(body,null,signal),
-    safetyCommit: (requestId:string,body:SafetyReviewBody,signal:AbortSignal)=>safetyReview(body,requestId,signal),
-    turnJournal: (sessionId: string, turnId: string, signal?: AbortSignal) => fetchJson<import("@schlessera/brain-ui-sdk/protocol").TurnJournalDetails>(`/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/journal`, { signal }),
-    codeChangePreview: (sessionId: string, turnId: string, checkout: string, signal?: AbortSignal) => fetchJson<{ inline: boolean; diff?: string; reason?: string }>(`/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/journal/code/preview?checkout=${encodeURIComponent(checkout)}`, { signal }),
-    codeChangeRevert: (sessionId: string, turnId: string, checkout: string, id: string) => fetchJson<{ id: string; status: "restored" | "conflict" | "unknown" | "failed"; expected?: string; currentPreview?: { inline: boolean; diff?: string; reason?: string }; current?: { tree_after: string; paths: { path: string; kind: string }[] }; error?: string }>(`/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/journal/code/revert`, { method: "POST", body: JSON.stringify({ checkout, id }) }),
-    codeChangeRevertStatus: (sessionId: string, turnId: string, id: string) => fetchJson<{ id: string; status: "restored" | "conflict" | "unknown" | "failed"; expected?: string; currentPreview?: { inline: boolean; diff?: string; reason?: string }; current?: { tree_after: string; paths: { path: string; kind: string }[] }; error?: string }>(`/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/journal/code/revert/${encodeURIComponent(id)}`),
-    turnJournalPreview: (sessionId: string, turnId: string, sequence: number, signal?: AbortSignal) => fetchJson<{ inline: boolean; before?: string; after?: string; reason?: string; beforeBytes?: number; afterBytes?: number }>(`/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/journal/${sequence}/preview`, { signal }),
-    trustSettings: (signal?: AbortSignal) => fetchJson<TrustSettingsRead>("/trust-settings", { cache: "no-store", signal }),
-    trustPrepare: (change: TrustChange, expectedTrustRevision: string, expectedPolicyHash: string | null, signal?: AbortSignal) => fetchJson<TrustOperation>("/trust-settings/prepare", { method: "POST", body: JSON.stringify({ version: 1, change, expectedTrustRevision, expectedPolicyHash }), signal }),
-    trustCommit: (operation: TrustOperation, signal?: AbortSignal) => fetchJson<TrustOperation>("/trust-settings/commit", { method: "POST", body: JSON.stringify({ version: 1, requestId: operation.receipt.requestId, reviewId: operation.review.reviewId, reviewedBytesHash: operation.review.reviewedBytesHash }), signal }),
-    trustReceipt: (requestId: string, signal?: AbortSignal) => fetchJson<TrustOperation>(`/trust-settings/${encodeURIComponent(requestId)}`, { cache: "no-store", signal }),
-    agentPolicy: (signal?: AbortSignal) => fetchJson<AgentPolicyRead>("/agent-policy", { cache: "no-store", ...(signal ? { signal } : {}) }),
-    policyProposal: async (turnId: string, requestId: string, sessionId: string | null, signal?: AbortSignal) =>
-      POLICY_CHANGE_REVIEW_SCHEMA.parse(await fetchJson(`/policy-proposals/${encodeURIComponent(turnId)}/${encodeURIComponent(requestId)}${sessionId ? `?session=${encodeURIComponent(sessionId)}` : ""}`, { cache: "no-store", ...(signal ? { signal } : {}) })),
-    turnRevertPlan: (sessionId: string, turnId: string, action: "revert" | "restore" = "revert", signal?: AbortSignal) => fetchJson<import("@schlessera/brain-ui-sdk/protocol").TurnRevertPlan>(`/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/revert/plan?action=${action}`, { signal }),
-    turnRevertLatest: (sessionId: string, turnId: string, signal?: AbortSignal) => fetchJson<{ receipt: import("@schlessera/brain-ui-sdk/protocol").TurnRevertReceipt | null }>(`/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/revert`, { signal }),
-    turnRevert: (sessionId: string, turnId: string, request: import("@schlessera/brain-ui-sdk/protocol").TurnRevertRequest) => fetchJson<import("@schlessera/brain-ui-sdk/protocol").TurnRevertReceipt>(`/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/revert`, { method: "POST", body: JSON.stringify(request) }),
-    turnRevertReceipt: (sessionId: string, turnId: string, operationId: string, signal?: AbortSignal) => fetchJson<import("@schlessera/brain-ui-sdk/protocol").TurnRevertReceipt>(`/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/revert/${encodeURIComponent(operationId)}`, { signal }),
+    safetyFutureStatus: async (
+      body: {
+        version: 1;
+        session: import("@schlessera/brain-ui-sdk/protocol").SafetySessionKey;
+        occurrenceId: string;
+      },
+      signal: AbortSignal,
+    ) =>
+      safetyFutureResultSchema
+        .nullable()
+        .parse(
+          await fetchJson(
+            `/sessions/${encodeURIComponent(body.session.sessionId)}/safety/reviews/future/status`,
+            { method: "POST", body: JSON.stringify(body), signal },
+          ),
+        ),
+    safetyFuturePrepare: async (body: SafetyFuturePrepare, signal: AbortSignal) =>
+      safetyFuturePreparedSchema.parse(
+        await fetchJson(
+          `/sessions/${encodeURIComponent(body.session.sessionId)}/safety/reviews/future/prepare`,
+          { method: "POST", body: JSON.stringify(body), signal },
+        ),
+      ),
+    safetyFutureCommit: async (sessionId: string, body: SafetyFutureCommit, signal: AbortSignal) =>
+      safetyFutureResultSchema.parse(
+        await fetchJson(`/sessions/${encodeURIComponent(sessionId)}/safety/reviews/future/commit`, {
+          method: "POST",
+          body: JSON.stringify(body),
+          signal,
+        }),
+      ),
+    safetyPrepare: (body: SafetyReviewBody, signal: AbortSignal) =>
+      safetyReview(body, null, signal),
+    safetyCommit: (requestId: string, body: SafetyReviewBody, signal: AbortSignal) =>
+      safetyReview(body, requestId, signal),
+    turnJournal: (sessionId: string, turnId: string, signal?: AbortSignal) =>
+      fetchJson<import("@schlessera/brain-ui-sdk/protocol").TurnJournalDetails>(
+        `/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/journal`,
+        { signal },
+      ),
+    codeChangePreview: (
+      sessionId: string,
+      turnId: string,
+      checkout: string,
+      signal?: AbortSignal,
+    ) =>
+      fetchJson<{ inline: boolean; diff?: string; reason?: string }>(
+        `/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/journal/code/preview?checkout=${encodeURIComponent(checkout)}`,
+        { signal },
+      ),
+    codeChangeRevert: (sessionId: string, turnId: string, checkout: string, id: string) =>
+      fetchJson<{
+        id: string;
+        status: "restored" | "conflict" | "unknown" | "failed";
+        expected?: string;
+        currentPreview?: { inline: boolean; diff?: string; reason?: string };
+        current?: { tree_after: string; paths: { path: string; kind: string }[] };
+        error?: string;
+      }>(
+        `/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/journal/code/revert`,
+        { method: "POST", body: JSON.stringify({ checkout, id }) },
+      ),
+    codeChangeRevertStatus: (sessionId: string, turnId: string, id: string) =>
+      fetchJson<{
+        id: string;
+        status: "restored" | "conflict" | "unknown" | "failed";
+        expected?: string;
+        currentPreview?: { inline: boolean; diff?: string; reason?: string };
+        current?: { tree_after: string; paths: { path: string; kind: string }[] };
+        error?: string;
+      }>(
+        `/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/journal/code/revert/${encodeURIComponent(id)}`,
+      ),
+    turnJournalPreview: (
+      sessionId: string,
+      turnId: string,
+      sequence: number,
+      signal?: AbortSignal,
+    ) =>
+      fetchJson<{
+        inline: boolean;
+        before?: string;
+        after?: string;
+        reason?: string;
+        beforeBytes?: number;
+        afterBytes?: number;
+      }>(
+        `/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/journal/${sequence}/preview`,
+        { signal },
+      ),
+    trustSettings: (signal?: AbortSignal) =>
+      fetchJson<TrustSettingsRead>("/trust-settings", { cache: "no-store", signal }),
+    trustPrepare: (
+      change: TrustChange,
+      expectedTrustRevision: string,
+      expectedPolicyHash: string | null,
+      signal?: AbortSignal,
+    ) =>
+      fetchJson<TrustOperation>("/trust-settings/prepare", {
+        method: "POST",
+        body: JSON.stringify({ version: 1, change, expectedTrustRevision, expectedPolicyHash }),
+        signal,
+      }),
+    trustCommit: (operation: TrustOperation, signal?: AbortSignal) =>
+      fetchJson<TrustOperation>("/trust-settings/commit", {
+        method: "POST",
+        body: JSON.stringify({
+          version: 1,
+          requestId: operation.receipt.requestId,
+          reviewId: operation.review.reviewId,
+          reviewedBytesHash: operation.review.reviewedBytesHash,
+        }),
+        signal,
+      }),
+    trustReceipt: (requestId: string, signal?: AbortSignal) =>
+      fetchJson<TrustOperation>(`/trust-settings/${encodeURIComponent(requestId)}`, {
+        cache: "no-store",
+        signal,
+      }),
+    agentPolicy: (signal?: AbortSignal) =>
+      fetchJson<AgentPolicyRead>("/agent-policy", {
+        cache: "no-store",
+        ...(signal ? { signal } : {}),
+      }),
+    policyProposal: async (
+      turnId: string,
+      requestId: string,
+      sessionId: string | null,
+      signal?: AbortSignal,
+    ) =>
+      POLICY_CHANGE_REVIEW_SCHEMA.parse(
+        await fetchJson(
+          `/policy-proposals/${encodeURIComponent(turnId)}/${encodeURIComponent(requestId)}${sessionId ? `?session=${encodeURIComponent(sessionId)}` : ""}`,
+          { cache: "no-store", ...(signal ? { signal } : {}) },
+        ),
+      ),
+    turnRevertPlan: (
+      sessionId: string,
+      turnId: string,
+      action: "revert" | "restore" = "revert",
+      signal?: AbortSignal,
+    ) =>
+      fetchJson<import("@schlessera/brain-ui-sdk/protocol").TurnRevertPlan>(
+        `/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/revert/plan?action=${action}`,
+        { signal },
+      ),
+    turnRevertLatest: (sessionId: string, turnId: string, signal?: AbortSignal) =>
+      fetchJson<{ receipt: import("@schlessera/brain-ui-sdk/protocol").TurnRevertReceipt | null }>(
+        `/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/revert`,
+        { signal },
+      ),
+    turnRevert: (
+      sessionId: string,
+      turnId: string,
+      request: import("@schlessera/brain-ui-sdk/protocol").TurnRevertRequest,
+    ) =>
+      fetchJson<import("@schlessera/brain-ui-sdk/protocol").TurnRevertReceipt>(
+        `/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/revert`,
+        { method: "POST", body: JSON.stringify(request) },
+      ),
+    turnRevertReceipt: (
+      sessionId: string,
+      turnId: string,
+      operationId: string,
+      signal?: AbortSignal,
+    ) =>
+      fetchJson<import("@schlessera/brain-ui-sdk/protocol").TurnRevertReceipt>(
+        `/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/revert/${encodeURIComponent(operationId)}`,
+        { signal },
+      ),
     hygieneReview: () => fetchJson<HygieneReviewRead>("/hygiene/review"),
-    hygieneCommand: (operation: HygieneReviewCommand["operation"]) => fetchJson<HygieneReviewRead>("/hygiene/review", { method: "POST", body: JSON.stringify({ operation }) }),
+    hygieneCommand: (operation: HygieneReviewCommand["operation"]) =>
+      fetchJson<HygieneReviewRead>("/hygiene/review", {
+        method: "POST",
+        body: JSON.stringify({ operation }),
+      }),
     /**
      * Undo a confirmed media effect from its resolved card (#2782): the
      * response carries `mediaUndo`, the Undo's own receipt.
      */
-    hygieneMediaUndo: (journalId: string) => fetchJson<HygieneReviewRead>("/hygiene/review", { method: "POST", body: JSON.stringify({ operation: "undo-media", journalId }) }),
+    hygieneMediaUndo: (journalId: string) =>
+      fetchJson<HygieneReviewRead>("/hygiene/review", {
+        method: "POST",
+        body: JSON.stringify({ operation: "undo-media", journalId }),
+      }),
     /**
      * A preview's 200 body: the pending Action plus `requestId`, named
      * `refusals` and, for a media option, `media` (#2782). `signal` aborts only
      * this device's wait; the server aborts its own superseded scan.
      */
-    hygienePreview: (request: HygienePreviewRequest, signal?: AbortSignal) => fetchJson<HygienePreviewResponse>("/hygiene/review/preview", { method: "POST", body: JSON.stringify(request), ...(signal ? { signal } : {}) }),
+    hygienePreview: (request: HygienePreviewRequest, signal?: AbortSignal) =>
+      fetchJson<HygienePreviewResponse>("/hygiene/review/preview", {
+        method: "POST",
+        body: JSON.stringify(request),
+        ...(signal ? { signal } : {}),
+      }),
     /** The owner-only recorded facts behind a private managed-worktree card (#2734); never cached. */
-    hygieneDetails: (itemId: string) => fetchJson<HygieneWorktreeDetailsRead>(`/hygiene/review/details/${encodeURIComponent(itemId)}`, { cache: "no-store" }),
+    hygieneDetails: (itemId: string) =>
+      fetchJson<HygieneWorktreeDetailsRead>(
+        `/hygiene/review/details/${encodeURIComponent(itemId)}`,
+        { cache: "no-store" },
+      ),
 
-    health: () =>
-      fetchJson<{ status: string; uptime: number; timestamp: string }>("/health"),
+    health: () => fetchJson<{ status: string; uptime: number; timestamp: string }>("/health"),
 
     vpnCheck: () => fetchJson<{ vpn: boolean }>("/vpn-check"),
 
@@ -461,7 +688,7 @@ export function createBrainApi(
         limit?: number;
         mode?: "fts" | "vector" | "hybrid";
         signal?: AbortSignal;
-      }
+      },
     ) =>
       // Built with encodeURIComponent rather than URLSearchParams: the latter
       // form-encodes spaces as "+", which not every query parser turns back into
@@ -472,11 +699,10 @@ export function createBrainApi(
           (opts?.tag ? `&tag=${encodeURIComponent(opts.tag)}` : "") +
           (opts?.limit ? `&limit=${opts.limit}` : "") +
           (opts?.mode ? `&mode=${opts.mode}` : ""),
-        { signal: opts?.signal }
+        { signal: opts?.signal },
       ),
 
-    brainBriefing: () =>
-      fetchJson<{ content: string }>("/brain/briefing"),
+    brainBriefing: () => fetchJson<{ content: string }>("/brain/briefing"),
 
     /**
      * Map geometry for a view, `[west, south, east, north]` in degrees. The
@@ -485,11 +711,14 @@ export function createBrainApi(
      * where a map should be. `attribution` is non-optional in the answer
      * because the geometry is OpenStreetMap's (ODbL).
      */
-    geoCoastline: (bbox: [number, number, number, number], opts?: { width?: number; signal?: AbortSignal }) =>
+    geoCoastline: (
+      bbox: [number, number, number, number],
+      opts?: { width?: number; signal?: AbortSignal },
+    ) =>
       fetchJson<CoastlineGeometry>(
         `/geo/coastline?bbox=${bbox.map((n) => n.toFixed(5)).join(",")}` +
           (opts?.width ? `&width=${Math.round(opts.width)}` : ""),
-        { signal: opts?.signal }
+        { signal: opts?.signal },
       ),
 
     /**
@@ -497,10 +726,16 @@ export function createBrainApi(
      * throws. Call it only when `server_hello.capabilities.sessionRecovery`
      * is true; the result names why there is no envelope otherwise.
      */
-    sessionRecovery: async (sessionId: string, opts?: { signal?: AbortSignal }): Promise<SessionRecoveryResult> => {
+    sessionRecovery: async (
+      sessionId: string,
+      opts?: { signal?: AbortSignal },
+    ): Promise<SessionRecoveryResult> => {
       let res: Response;
       try {
-        res = await request(`${getBase()}/sessions/${encodeURIComponent(sessionId)}/recovery`, { cache: "no-store", ...(opts?.signal ? { signal: opts.signal } : {}) });
+        res = await request(`${getBase()}/sessions/${encodeURIComponent(sessionId)}/recovery`, {
+          cache: "no-store",
+          ...(opts?.signal ? { signal: opts.signal } : {}),
+        });
       } catch {
         return { ok: false, reason: "host_unreachable" };
       }
@@ -517,7 +752,10 @@ export function createBrainApi(
     brainSync: async (): Promise<{ success: boolean; message: string }> => {
       let response: Response;
       try {
-        response = await fetchResponse("/brain/sync", { method: "POST", headers: { Accept: "text/event-stream" } });
+        response = await fetchResponse("/brain/sync", {
+          method: "POST",
+          headers: { Accept: "text/event-stream" },
+        });
       } catch (cause) {
         if (cause instanceof ApiRequestError) throw cause;
         throw new Error("Sync result incomplete: request failed", { cause });
@@ -526,19 +764,24 @@ export function createBrainApi(
     },
 
     brainAdd: (content: string, opts?: { type?: string; title?: string; tags?: string[] }) =>
-      fetchJson<{ success: boolean; path?: string; indexed?: boolean; indexError?: string }>("/brain/add", {
-        method: "POST",
-        body: JSON.stringify({ content, ...opts }),
-      }),
+      fetchJson<{ success: boolean; path?: string; indexed?: boolean; indexError?: string }>(
+        "/brain/add",
+        {
+          method: "POST",
+          body: JSON.stringify({ content, ...opts }),
+        },
+      ),
 
-    brainIndex: () => fetchJson<{ success: boolean }>("/brain/index", {
-      method: "POST", body: "{}",
-    }),
+    brainIndex: () =>
+      fetchJson<{ success: boolean }>("/brain/index", {
+        method: "POST",
+        body: "{}",
+      }),
 
     sessions: (retainedAfter?: string) =>
       fetchJson<{
         unavailableBackends?: string[];
-        retainedConversations?: {id:string;created_at:number}[];
+        retainedConversations?: { id: string; created_at: number }[];
         retainedAfter?: string;
         sessions: Array<{
           id: string;
@@ -549,52 +792,82 @@ export function createBrainApi(
           numTurns: number;
           backendId?: string;
           historyOwnerId?: string;
-          handoffFrom?: { sessionId: string; title: string | null; backendId?: string; afterTurns?: number };
+          handoffFrom?: {
+            sessionId: string;
+            title: string | null;
+            backendId?: string;
+            afterTurns?: number;
+          };
           /** The host's few-word pill label (#1004); trackers fall back to `title`. */
           label?: string;
         }>;
-      }>(`/sessions?includeRetainedConversations=true${retainedAfter ? `&retainedAfter=${encodeURIComponent(retainedAfter)}` : ""}`),
+      }>(
+        `/sessions?includeRetainedConversations=true${retainedAfter ? `&retainedAfter=${encodeURIComponent(retainedAfter)}` : ""}`,
+      ),
 
     /** Whether a brain-relative path exists and what it is; for handoff references (#61). */
     fileResolve: (path: string) =>
       fetchJson<{ path: string; ancestors: string[]; exists: boolean; type?: "dir" | "file" }>(
-        `/files/resolve?path=${encodeURIComponent(path)}`
+        `/files/resolve?path=${encodeURIComponent(path)}`,
       ),
 
     /** Mint a dictation session for the active speech provider. */
     voiceSession: (signal?: AbortSignal, selection?: VoiceSessionRequest) =>
-      fetchJson<VoiceSessionResponse>("/voice/session", { method: "POST", signal, ...(selection !== undefined ? { body: JSON.stringify(selection) } : {}) }),
+      fetchJson<VoiceSessionResponse>("/voice/session", {
+        method: "POST",
+        signal,
+        ...(selection !== undefined ? { body: JSON.stringify(selection) } : {}),
+      }),
 
     voiceProviders: () => fetchJson<VoiceProvidersResponse>("/voice/providers"),
     dictationSettings: () => fetchJson<DictationSettings>("/voice/dictation/settings"),
     saveDictationSettings: (settings: DictationSettings) =>
-      fetchJson<DictationSettings>("/voice/dictation/settings", { method: "PUT", headers: { "If-Match": `"${settings.revision}"` },
-        body: JSON.stringify({ defaultProvider: settings.defaultProvider, smart: settings.smart }) }),
+      fetchJson<DictationSettings>("/voice/dictation/settings", {
+        method: "PUT",
+        headers: { "If-Match": `"${settings.revision}"` },
+        body: JSON.stringify({ defaultProvider: settings.defaultProvider, smart: settings.smart }),
+      }),
 
     /** The saved default live-conversation service and its revision (#3616). Never opens a provider. */
     liveSettings: () => fetchJson<VoiceLiveSettings>("/settings/voice", { cache: "no-store" }),
     saveLiveSettings: (update: VoiceLiveSettingsUpdate) =>
-      fetchJson<VoiceLiveSettings>("/settings/voice", { method: "PUT", body: JSON.stringify({ defaultProvider: update.defaultProvider, revision: update.revision }) }),
+      fetchJson<VoiceLiveSettings>("/settings/voice", {
+        method: "PUT",
+        body: JSON.stringify({
+          defaultProvider: update.defaultProvider,
+          revision: update.revision,
+        }),
+      }),
     /** Live-conversation personas (#3617): Standard first, then by name. Never instruction text. */
-    livePersonas: () => fetchJson<LivePersonaListResponse>("/voice/personas", { cache: "no-store" }),
+    livePersonas: () =>
+      fetchJson<LivePersonaListResponse>("/voice/personas", { cache: "no-store" }),
     /** One persona with its plain-text instructions. */
-    livePersona: (id: string) => fetchJson<LivePersona>(`/voice/personas/${encodeURIComponent(id)}`, { cache: "no-store" }),
+    livePersona: (id: string) =>
+      fetchJson<LivePersona>(`/voice/personas/${encodeURIComponent(id)}`, { cache: "no-store" }),
     createLivePersona: (request: LivePersonaCreateRequest) =>
       fetchJson<LivePersona>("/voice/personas", { method: "POST", body: JSON.stringify(request) }),
     /** 409 `PERSONA_CHANGED` when `baseRevision` is no longer the file's revision. */
     updateLivePersona: (id: string, request: LivePersonaUpdateRequest) =>
-      fetchJson<LivePersona>(`/voice/personas/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(request) }),
+      fetchJson<LivePersona>(`/voice/personas/${encodeURIComponent(id)}`, {
+        method: "PUT",
+        body: JSON.stringify(request),
+      }),
     deleteLivePersona: async (id: string, baseRevision: string) => {
-      await fetchResponse(`/voice/personas/${encodeURIComponent(id)}?baseRevision=${encodeURIComponent(baseRevision)}`, { method: "DELETE" });
+      await fetchResponse(
+        `/voice/personas/${encodeURIComponent(id)}?baseRevision=${encodeURIComponent(baseRevision)}`,
+        { method: "DELETE" },
+      );
     },
     voiceSettings: () => fetchJson<VoiceSettingsResponse>("/settings/voice", { cache: "no-store" }),
     /** 409 `LIVE_PERSONA_CHANGED` when the selection's revision moved on. */
     saveLivePersonaSelection: (value: string, revision: number) =>
-      fetchJson<VoiceSettingsResponse>("/settings/voice", { method: "PUT", body: JSON.stringify({ persona: { value, revision } }) }),
+      fetchJson<VoiceSettingsResponse>("/settings/voice", {
+        method: "PUT",
+        body: JSON.stringify({ persona: { value, revision } }),
+      }),
 
     /** @deprecated use voiceSession(); kept during client transition. */
-    voiceToken: () =>
-      fetchJson<VoiceTokenResponse>("/voice/token", { method: "POST" }),
+    voiceToken: () => fetchJson<VoiceTokenResponse>("/voice/token", { method: "POST" }),
 
     voiceKeyterms: () => fetchJson<VoiceKeytermsResponse>("/voice/keyterms"),
 
@@ -632,8 +905,7 @@ export function createBrainApi(
     pricingState: () => fetchJson<PricingState>("/models/pricing"),
 
     /** Auth status of configured pi providers; empty when pi is not in play. */
-    piAuthProviders: () =>
-      fetchJson<{ providers: PiAuthProviderStatus[] }>("/pi-auth/providers"),
+    piAuthProviders: () => fetchJson<{ providers: PiAuthProviderStatus[] }>("/pi-auth/providers"),
 
     /** Start an OAuth device-code login; resolves once the user code exists. */
     piAuthStart: (providerId: string) =>
@@ -663,17 +935,48 @@ export function createBrainApi(
     skillsList: () => fetchJson<{ skills: SkillEntry[] }>("/skills"),
 
     modulesList: () => fetchJson<{ enabled: ConfiguredModule[]; available: unknown[] }>("/modules"),
-    moduleSettings: (name: string) => fetchJson<ModuleSettingsSnapshot>(`/modules/${encodeURIComponent(name)}/settings`),
-    moduleSettingsPreview: (name: string, values: Record<string, unknown>) => fetchJson<ModuleSettingsSnapshot>(`/modules/${encodeURIComponent(name)}/settings/preview`, { method: "POST", body: JSON.stringify({ values }) }),
-    moduleSettingsSave: (name: string, values: Record<string, unknown>, revision: string) => fetchJson<ModuleSettingsSnapshot>(`/modules/${encodeURIComponent(name)}/settings`, { method: "PUT", headers: { "If-Match": revision }, body: JSON.stringify({ values }) }),
-    moduleMigrationPreview: (name: string) => fetchJson<ModuleSettingsMigrationPreview>(`/modules/${encodeURIComponent(name)}/migration/preview`, { method: "POST", body: "{}" }),
-    moduleMigrationApply: (name: string, revision: string) => fetchJson<ModuleSettingsSnapshot>(`/modules/${encodeURIComponent(name)}/migration`, { method: "POST", headers: { "If-Match": revision }, body: "{}" }),
-    moduleState: (name: string, state: "active" | "dormant") => fetchJson<{ module: string; state: "active" | "dormant"; changed: boolean; context: { entered: string[]; left: string[] } }>(`/modules/${encodeURIComponent(name)}/state`, { method: "POST", body: JSON.stringify({ state }) }),
-    moduleAction: (name: string, id: string) => fetchJson<unknown>(`/modules/${encodeURIComponent(name)}/actions/${encodeURIComponent(id)}`, { method: "POST", body: "{}" }),
+    moduleSettings: (name: string) =>
+      fetchJson<ModuleSettingsSnapshot>(`/modules/${encodeURIComponent(name)}/settings`),
+    moduleSettingsPreview: (name: string, values: Record<string, unknown>) =>
+      fetchJson<ModuleSettingsSnapshot>(`/modules/${encodeURIComponent(name)}/settings/preview`, {
+        method: "POST",
+        body: JSON.stringify({ values }),
+      }),
+    moduleSettingsSave: (name: string, values: Record<string, unknown>, revision: string) =>
+      fetchJson<ModuleSettingsSnapshot>(`/modules/${encodeURIComponent(name)}/settings`, {
+        method: "PUT",
+        headers: { "If-Match": revision },
+        body: JSON.stringify({ values }),
+      }),
+    moduleMigrationPreview: (name: string) =>
+      fetchJson<ModuleSettingsMigrationPreview>(
+        `/modules/${encodeURIComponent(name)}/migration/preview`,
+        { method: "POST", body: "{}" },
+      ),
+    moduleMigrationApply: (name: string, revision: string) =>
+      fetchJson<ModuleSettingsSnapshot>(`/modules/${encodeURIComponent(name)}/migration`, {
+        method: "POST",
+        headers: { "If-Match": revision },
+        body: "{}",
+      }),
+    moduleState: (name: string, state: "active" | "dormant") =>
+      fetchJson<{
+        module: string;
+        state: "active" | "dormant";
+        changed: boolean;
+        context: { entered: string[]; left: string[] };
+      }>(`/modules/${encodeURIComponent(name)}/state`, {
+        method: "POST",
+        body: JSON.stringify({ state }),
+      }),
+    moduleAction: (name: string, id: string) =>
+      fetchJson<unknown>(`/modules/${encodeURIComponent(name)}/actions/${encodeURIComponent(id)}`, {
+        method: "POST",
+        body: "{}",
+      }),
 
     /** One skill's SKILL.md and file list (builtins read-only). */
-    skillGet: (name: string) =>
-      fetchJson<SkillDetail>(`/skills/${encodeURIComponent(name)}`),
+    skillGet: (name: string) => fetchJson<SkillDetail>(`/skills/${encodeURIComponent(name)}`),
 
     /** Create a custom skill; runs `brain skills sync` server-side. */
     skillCreate: (name: string, content: string) =>
@@ -693,7 +996,7 @@ export function createBrainApi(
     skillSetEnabled: (name: string, enabled: boolean) =>
       fetchJson<{ skill: SkillEntry; warning?: string }>(
         `/skills/${encodeURIComponent(name)}/enabled`,
-        { method: "POST", body: JSON.stringify({ enabled }) }
+        { method: "POST", body: JSON.stringify({ enabled }) },
       ),
 
     /** Delete a custom skill permanently. */
@@ -712,22 +1015,21 @@ export function createBrainApi(
         method: "POST",
         body: form,
       });
-      const body = (await res.json().catch(() => null)) as
-        | { outcomes?: SkillInstallOutcome[]; warning?: string; error?: string }
-        | null;
+      const body = (await res.json().catch(() => null)) as {
+        outcomes?: SkillInstallOutcome[];
+        warning?: string;
+        error?: string;
+      } | null;
       if (!res.ok) throw new Error(body?.error ?? `HTTP ${res.status}`);
       return body as { outcomes: SkillInstallOutcome[]; warning?: string };
     },
 
     /** Install skill(s) from a GitHub repository (owner/repo or URL). */
     skillInstallGitHub: (source: string, overwrite: boolean, ref?: string) =>
-      fetchJson<{ outcomes: SkillInstallOutcome[]; warning?: string }>(
-        "/skills/install/github",
-        {
-          method: "POST",
-          body: JSON.stringify({ source, overwrite, ...(ref ? { ref } : {}) }),
-        }
-      ),
+      fetchJson<{ outcomes: SkillInstallOutcome[]; warning?: string }>("/skills/install/github", {
+        method: "POST",
+        body: JSON.stringify({ source, overwrite, ...(ref ? { ref } : {}) }),
+      }),
 
     /** Tools remembered as "always allow" (auto-approved without a card). */
     toolPermissions: () => fetchJson<{ tools: string[] }>("/tool-permissions"),
@@ -743,28 +1045,60 @@ export function createBrainApi(
      * only. `refresh` re-verifies the token and settles open runs now; a
      * session and turn add that turn's ledger scope.
      */
-    apify: (options: { refresh?: boolean; session?: string; turn?: string; signal?: AbortSignal } = {}) => {
+    apify: (
+      options: { refresh?: boolean; session?: string; turn?: string; signal?: AbortSignal } = {},
+    ) => {
       const query = new URLSearchParams();
       if (options.refresh) query.set("refresh", "1");
-      if (options.session && options.turn) { query.set("session", options.session); query.set("turn", options.turn); }
-      return fetchJson<ApifySettingsRead>(`/apify${query.size ? `?${query}` : ""}`, { cache: "no-store", ...(options.signal ? { signal: options.signal } : {}) }).then(read => {
+      if (options.session && options.turn) {
+        query.set("session", options.session);
+        query.set("turn", options.turn);
+      }
+      return fetchJson<ApifySettingsRead>(`/apify${query.size ? `?${query}` : ""}`, {
+        cache: "no-store",
+        ...(options.signal ? { signal: options.signal } : {}),
+      }).then((read) => {
         // A server without the #3163 fields (or anything else) has no Apify section to show.
         const value = read as Partial<ApifySettingsRead> | null;
-        if (!value || typeof value.state !== "string" || !value.policy || typeof value.policy !== "object" || !Array.isArray(value.policy.grants)
-          || !value.spend || typeof value.spend !== "object" || !Array.isArray(value.spend.unresolved))
+        if (
+          !value ||
+          typeof value.state !== "string" ||
+          !value.policy ||
+          typeof value.policy !== "object" ||
+          !Array.isArray(value.policy.grants) ||
+          !value.spend ||
+          typeof value.spend !== "object" ||
+          !Array.isArray(value.spend.unresolved)
+        )
           throw new ApiRequestError("Apify settings are not available on this server.", 404);
         return read;
       });
     },
     /** Confirm the token's changed account (#3159). */
-    apifyActorRevoke: (actor_id: string) => fetchJson<{ revoked: boolean }>("/apify/actors/revoke", { method: "POST", body: JSON.stringify({ actor_id }) }),
-    apifyConfirmAccount: (accountId: string) => fetchJson<unknown>("/apify/account", { method: "POST", body: JSON.stringify({ account_id: accountId }) }),
+    apifyActorRevoke: (actor_id: string) =>
+      fetchJson<{ revoked: boolean }>("/apify/actors/revoke", {
+        method: "POST",
+        body: JSON.stringify({ actor_id }),
+      }),
+    apifyConfirmAccount: (accountId: string) =>
+      fetchJson<unknown>("/apify/account", {
+        method: "POST",
+        body: JSON.stringify({ account_id: accountId }),
+      }),
     /** Propose one Apify setting through the existing policy-change review; writes nothing. */
     apifyPolicyPropose: (change: ApifyPolicyChange, baseHash: string | null) =>
-      fetchJson<ApifyPolicyProposalRead>("/apify/policy", { method: "POST", body: JSON.stringify({ change, base_hash: baseHash }) }),
+      fetchJson<ApifyPolicyProposalRead>("/apify/policy", {
+        method: "POST",
+        body: JSON.stringify({ change, base_hash: baseHash }),
+      }),
     /** The proposing owner's one answer to that exact review. A repeat only reads the recorded outcome. */
     apifyPolicyDecide: async (turnId: string, requestId: string, approve: boolean) =>
-      POLICY_CHANGE_REVIEW_SCHEMA.parse(await fetchJson(`/apify/policy/${encodeURIComponent(turnId)}/${encodeURIComponent(requestId)}`, { method: "POST", body: JSON.stringify({ approve }) })),
+      POLICY_CHANGE_REVIEW_SCHEMA.parse(
+        await fetchJson(
+          `/apify/policy/${encodeURIComponent(turnId)}/${encodeURIComponent(requestId)}`,
+          { method: "POST", body: JSON.stringify({ approve }) },
+        ),
+      ),
 
     /** Web-search provider config; `configured: false` when pi is not in play. */
     webSearchConfig: () => fetchJson<WebSearchConfig>("/web-search"),
@@ -805,8 +1139,7 @@ export function createBrainApi(
       }),
 
     /** Force a discovery refresh, bypassing the TTL. */
-    refreshModels: () =>
-      fetchJson<ModelCatalogResponse>("/models/refresh", { method: "POST" }),
+    refreshModels: () => fetchJson<ModelCatalogResponse>("/models/refresh", { method: "POST" }),
 
     /** Password-mode login. Resolves on success; throws the server error otherwise. */
     login: (password: string) =>
@@ -815,11 +1148,9 @@ export function createBrainApi(
         body: JSON.stringify({ password }),
       }),
 
-    logout: () =>
-      fetchJson<{ ok: true }>("/auth/logout", { method: "POST" }),
+    logout: () => fetchJson<{ ok: true }>("/auth/logout", { method: "POST" }),
 
-    principals: () =>
-      fetchJson<{ principals: PrincipalSummary[] }>("/auth/principals"),
+    principals: () => fetchJson<{ principals: PrincipalSummary[] }>("/auth/principals"),
 
     principalMint: (label: string, ttlDays: number) =>
       fetchJson<MintedAgent>("/auth/principals", {
@@ -833,8 +1164,7 @@ export function createBrainApi(
       }),
 
     /** Which login methods the server offers (public; drives the login screen). */
-    authMethods: () =>
-      fetchJson<{ password: boolean; passkey: boolean }>("/auth/methods"),
+    authMethods: () => fetchJson<{ password: boolean; passkey: boolean }>("/auth/methods"),
 
     passkeyLoginOptions: () =>
       fetchJson<PublicKeyCredentialRequestOptionsJSON>("/auth/passkey/login-options", {
@@ -855,13 +1185,12 @@ export function createBrainApi(
       }),
 
     passkeyRegisterVerify: (response: RegistrationResponseJSON, label?: string) =>
-      fetchJson<{ ok: true; credential: PasskeySummary | null }>(
-        "/auth/passkey/register-verify",
-        { method: "POST", body: JSON.stringify({ response, label }) }
-      ),
+      fetchJson<{ ok: true; credential: PasskeySummary | null }>("/auth/passkey/register-verify", {
+        method: "POST",
+        body: JSON.stringify({ response, label }),
+      }),
 
-    passkeyList: () =>
-      fetchJson<{ credentials: PasskeySummary[] }>("/auth/passkey/list"),
+    passkeyList: () => fetchJson<{ credentials: PasskeySummary[] }>("/auth/passkey/list"),
 
     passkeyRename: (id: string, label: string) =>
       fetchJson<{ ok: true }>(`/auth/passkey/${encodeURIComponent(id)}`, {
@@ -884,7 +1213,11 @@ export function createBrainApi(
       limit?: number;
       before?: number;
     }) =>
-      fetchJson<{ live: ActivityRunSummary[]; history: ActivityRunSummary[]; lifecycles?: import("@schlessera/brain-ui-sdk/protocol").ActivityTurnLifecycle[] }>(
+      fetchJson<{
+        live: ActivityRunSummary[];
+        history: ActivityRunSummary[];
+        lifecycles?: import("@schlessera/brain-ui-sdk/protocol").ActivityTurnLifecycle[];
+      }>(
         "/activity/runs?" +
           [
             // This client parses compute-origin runs (#3108), as its WebSocket hello declares.
@@ -897,7 +1230,7 @@ export function createBrainApi(
             opts?.before && `before=${opts.before}`,
           ]
             .filter(Boolean)
-            .join("&")
+            .join("&"),
       ),
 
     /**
@@ -908,7 +1241,7 @@ export function createBrainApi(
     activityRun: (runId: string, opts?: { includePayloads?: boolean }) =>
       fetchJson<ActivityRunDetail>(
         `/activity/runs/${encodeURIComponent(runId)}?activityCompute=1` +
-          (opts?.includePayloads ? "&include=payloads" : "")
+          (opts?.includePayloads ? "&include=payloads" : ""),
       ),
 
     /** The runtime half of /stats; `days` is clamped to 1-90 server-side, default 30. */
@@ -928,9 +1261,11 @@ export function createBrainApi(
 
     /** `actions` is this client context's Actions/FYI contribution; older servers omit it. */
     activityDigest: (clientId?: string) =>
-      fetchJson<{ digest: ActivityDigest | null; dismissedAt: number; actions?: ActionDigestState }>(
-        `/activity/digest${clientId ? `?client=${encodeURIComponent(clientId)}` : ""}`
-      ),
+      fetchJson<{
+        digest: ActivityDigest | null;
+        dismissedAt: number;
+        actions?: ActionDigestState;
+      }>(`/activity/digest${clientId ? `?client=${encodeURIComponent(clientId)}` : ""}`),
 
     /**
      * Also dismisses this client context's Actions summaries through
@@ -949,7 +1284,11 @@ export function createBrainApi(
     pushSubscribe: (subscription: unknown, label?: string, timeZone?: string) =>
       fetchJson<{ ok: true }>("/push/subscribe", {
         method: "POST",
-        body: JSON.stringify({ subscription, label, ...(timeZone !== undefined ? { timeZone } : {}) }),
+        body: JSON.stringify({
+          subscription,
+          label,
+          ...(timeZone !== undefined ? { timeZone } : {}),
+        }),
       }),
 
     /** Refresh this client's reported zone and, when named, its own push endpoint's. */
@@ -971,13 +1310,15 @@ export function createBrainApi(
 
     /** Active origin/session network grants for one chat session (#3595). */
     listNetworkGrants: (sessionId: string) =>
-      fetchJson<SessionNetworkGrantsResponse>(`/sessions/${encodeURIComponent(sessionId)}/network-grants`),
+      fetchJson<SessionNetworkGrantsResponse>(
+        `/sessions/${encodeURIComponent(sessionId)}/network-grants`,
+      ),
 
     /** Revoke one active network grant; affects later connections only (#3595). */
     revokeNetworkGrant: (sessionId: string, grantId: string) =>
       fetchJson<{ revoked: boolean; grantId: string }>(
         `/sessions/${encodeURIComponent(sessionId)}/network-grants/${encodeURIComponent(grantId)}`,
-        { method: "DELETE" }
+        { method: "DELETE" },
       ),
   };
 }

@@ -17,7 +17,9 @@ import { THINKING_LEVELS, type ThinkingLevel, type TurnRetry } from "./protocol.
  */
 export function describeRetry(retry: TurnRetry): string {
   const attempt =
-    retry.maxAttempts !== undefined ? `attempt ${retry.attempt} of ${retry.maxAttempts}` : `attempt ${retry.attempt}`;
+    retry.maxAttempts !== undefined
+      ? `attempt ${retry.attempt} of ${retry.maxAttempts}`
+      : `attempt ${retry.attempt}`;
   const wait = retry.delayMs !== undefined ? ` in ${formatRetryDelay(retry.delayMs)}` : "";
   const cause = [
     retry.errorClass !== undefined && retry.errorClass !== "unknown" ? retry.errorClass : undefined,
@@ -39,11 +41,14 @@ function formatRetryDelay(ms: number): string {
  */
 export function resolveThinkingLevel(
   requested: ThinkingLevel,
-  supported: readonly ThinkingLevel[]
+  supported: readonly ThinkingLevel[],
 ): ThinkingLevel | undefined {
   const choices = THINKING_LEVELS.filter((level) => supported.includes(level));
-  return choices.filter((level) => THINKING_LEVELS.indexOf(level) <= THINKING_LEVELS.indexOf(requested)).at(-1)
-    ?? choices[0];
+  return (
+    choices
+      .filter((level) => THINKING_LEVELS.indexOf(level) <= THINKING_LEVELS.indexOf(requested))
+      .at(-1) ?? choices[0]
+  );
 }
 
 /**
@@ -59,7 +64,12 @@ export function canonicalModelId(id: string): string {
 
 /** The SDK uses authored configuration keys, including punctuation and printable display names. */
 export function isMcpTimingServerName(name: unknown, source?: unknown): name is string {
-  if (typeof name !== "string" || name.length > 48 || new TextEncoder().encode(name).byteLength > 48) return false;
+  if (
+    typeof name !== "string" ||
+    name.length > 48 ||
+    new TextEncoder().encode(name).byteLength > 48
+  )
+    return false;
   if (/[\p{C}\p{Zl}\p{Zp}\/\\]/u.test(name)) return false;
   const safePart = (part: string) => {
     const key = part.trim();
@@ -69,11 +79,13 @@ export function isMcpTimingServerName(name: unknown, source?: unknown): name is 
   // A configured key is opaque. Only its provenance identifies a CLI-generated
   // identifier. On older CLIs without provenance, keep checking for embedded paths.
   const unknownSource = typeof source !== "string" || !source.length;
-  if ((source === "claudeai" || unknownSource) && name.startsWith("claude.ai ")) return safePart(name.slice("claude.ai ".length));
+  if ((source === "claudeai" || unknownSource) && name.startsWith("claude.ai "))
+    return safePart(name.slice("claude.ai ".length));
   if ((source === "plugin" || unknownSource) && name.startsWith("plugin:")) {
     const parts = name.slice("plugin:".length).split(":");
-    if (parts.length > 2 && parts.slice(0, -1).some(part => /^[A-Za-z]$/.test(part.trim()))) return false;
-    return parts.every(part => (unknownSource && part.length === 0) || safePart(part));
+    if (parts.length > 2 && parts.slice(0, -1).some((part) => /^[A-Za-z]$/.test(part.trim())))
+      return false;
+    return parts.every((part) => (unknownSource && part.length === 0) || safePart(part));
   }
   return true;
 }

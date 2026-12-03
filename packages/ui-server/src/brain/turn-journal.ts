@@ -98,7 +98,7 @@ const DISPOSABLE_INDEX_PATHS = JSON.stringify(INDEX_FAMILY_PATHS);
  * metadata-only (by flag or, for history recorded before #2873, by index
  * family path) or ignored, and the entry is not an `other` kind. The client's
  * grouping applies the same rule to presented details (`const kept`,
- * `packages/ui-react/src/components/chat/turn-journal.tsx:68`). Binds the
+ * `packages/ui-react/src/components/chat/turn-journal.tsx:159-164`). Binds the
  * index family paths, then the publication copy glob.
  */
 const KEPT_CHANGE = `NOT (path IN (SELECT value FROM json_each(?)) OR path GLOB ?)

@@ -80,7 +80,10 @@ export interface DocumentPage {
 
 /** A refused input, with a message naming what to change. */
 export class DocumentPageError extends Error {
-  constructor(readonly code: "invalid_prefix" | "invalid_cursor" | "cursor_scope", message: string) {
+  constructor(
+    readonly code: "invalid_prefix" | "invalid_cursor" | "cursor_scope",
+    message: string,
+  ) {
     super(message);
     this.name = "DocumentPageError";
   }
@@ -95,7 +98,7 @@ export function normalizePathPrefix(value: unknown): string {
   const refuse = () => {
     throw new DocumentPageError(
       "invalid_prefix",
-      "path_prefix must be a root-relative folder or file such as projects/active, without .., a leading slash or a backslash"
+      "path_prefix must be a root-relative folder or file such as projects/active, without .., a leading slash or a backslash",
     );
   };
   if (typeof value !== "string" || value.trim() === "" || /[\x00-\x1f\x7f]/.test(value)) refuse();
@@ -120,7 +123,16 @@ interface CursorState {
 const hash16 = (value: string) => createHash("sha256").update(value).digest("hex").slice(0, 16);
 
 function scopeHash(input: DocumentPageInput, prefix: string | undefined): string {
-  return hash16(JSON.stringify([input.type ?? null, input.tag ?? null, input.status ?? null, input.relevance ?? null, input.includeArchived === true, prefix ?? null]));
+  return hash16(
+    JSON.stringify([
+      input.type ?? null,
+      input.tag ?? null,
+      input.status ?? null,
+      input.relevance ?? null,
+      input.includeArchived === true,
+      prefix ?? null,
+    ]),
+  );
 }
 
 function encodeCursor(state: CursorState): string {
@@ -129,9 +141,18 @@ function encodeCursor(state: CursorState): string {
 
 function decodeCursor(cursor: unknown): CursorState {
   const invalid = () => {
-    throw new DocumentPageError("invalid_cursor", "cursor is not a cursor this listing issued; restart without cursor");
+    throw new DocumentPageError(
+      "invalid_cursor",
+      "cursor is not a cursor this listing issued; restart without cursor",
+    );
   };
-  if (typeof cursor !== "string" || cursor === "" || cursor.length > 8192 || !/^[A-Za-z0-9_-]+$/.test(cursor)) invalid();
+  if (
+    typeof cursor !== "string" ||
+    cursor === "" ||
+    cursor.length > 8192 ||
+    !/^[A-Za-z0-9_-]+$/.test(cursor)
+  )
+    invalid();
   let state: unknown;
   try {
     state = JSON.parse(Buffer.from(cursor as string, "base64url").toString("utf8"));
@@ -140,7 +161,16 @@ function decodeCursor(cursor: unknown): CursorState {
   }
   const s = state as Partial<CursorState> | null;
   const hex = (v: unknown) => typeof v === "string" && /^[0-9a-f]{16}$/.test(v);
-  if (!s || typeof s !== "object" || s.v !== 1 || !hex(s.s) || !hex(s.f) || typeof s.u !== "string" || typeof s.p !== "string" || s.p === "") {
+  if (
+    !s ||
+    typeof s !== "object" ||
+    s.v !== 1 ||
+    !hex(s.s) ||
+    !hex(s.f) ||
+    typeof s.u !== "string" ||
+    typeof s.p !== "string" ||
+    s.p === ""
+  ) {
     invalid();
   }
   return s as CursorState;
@@ -172,7 +202,7 @@ export function selectDocumentPage(db: Database, input: DocumentPageInput): Docu
   if (cursor && cursor.s !== scope) {
     throw new DocumentPageError(
       "cursor_scope",
-      "cursor belongs to a listing with other filters or path_prefix; repeat that listing's filters or restart without cursor"
+      "cursor belongs to a listing with other filters or path_prefix; repeat that listing's filters or restart without cursor",
     );
   }
 
@@ -190,7 +220,9 @@ export function selectDocumentPage(db: Database, input: DocumentPageInput): Docu
     }
   }
   if (input.tag !== undefined) {
-    where.push("d.id IN (SELECT dt.document_id FROM document_tags dt JOIN tags t ON t.id = dt.tag_id WHERE t.name = ?)");
+    where.push(
+      "d.id IN (SELECT dt.document_id FROM document_tags dt JOIN tags t ON t.id = dt.tag_id WHERE t.name = ?)",
+    );
     params.push(input.tag);
   }
   if (prefix !== undefined) {
@@ -200,7 +232,11 @@ export function selectDocumentPage(db: Database, input: DocumentPageInput): Docu
     params.push(prefix, prefix.length + 1, `${prefix}/`);
   }
   const scoped = where.join(" AND ") || "1=1";
-  const filtered = input.type !== undefined || input.status !== undefined || input.relevance !== undefined || input.tag !== undefined;
+  const filtered =
+    input.type !== undefined ||
+    input.status !== undefined ||
+    input.relevance !== undefined ||
+    input.tag !== undefined;
 
   const overview = input.overview === true;
   const columns = overview
@@ -213,7 +249,9 @@ export function selectDocumentPage(db: Database, input: DocumentPageInput): Docu
     // combined COUNT/MAX read every body in the scope. Apart, the count can
     // come from a covering index and the newest value from its own index.
     const total = db
-      .query<{ total: number }, (string | number)[]>(`SELECT COUNT(*) AS total FROM documents d WHERE ${scoped}`)
+      .query<{ total: number }, (string | number)[]>(
+        `SELECT COUNT(*) AS total FROM documents d WHERE ${scoped}`,
+      )
       .get(...params)!.total;
     // Unfiltered, the newest value searches idx_documents_indexed_at down to
     // the first row in scope. A type, status, relevance or tag filter makes
@@ -224,10 +262,17 @@ export function selectDocumentPage(db: Database, input: DocumentPageInput): Docu
     // from before schema 16 has no idx_documents_indexed_at, and that form
     // would scan every row there: it keeps the direct statement.
     const newestSql =
-      filtered && db.query("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_documents_indexed_at'").get() !== null
+      filtered &&
+      db
+        .query(
+          "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_documents_indexed_at'",
+        )
+        .get() !== null
         ? `SELECT MAX(x.indexed_at) AS newest FROM documents x WHERE +x.id IN (SELECT d.id FROM documents d WHERE ${scoped})`
         : `SELECT MAX(d.indexed_at) AS newest FROM documents d WHERE ${scoped}`;
-    const newest = db.query<{ newest: string | null }, (string | number)[]>(newestSql).get(...params)!.newest;
+    const newest = db
+      .query<{ newest: string | null }, (string | number)[]>(newestSql)
+      .get(...params)!.newest;
     const fingerprint = hash16(`${total}|${newest ?? ""}`);
     // `updated <= ?` first, so SQLite searches idx_documents_updated for the
     // range and sorts only within one `updated` value; the equivalent
@@ -241,7 +286,7 @@ export function selectDocumentPage(db: Database, input: DocumentPageInput): Docu
           (SELECT GROUP_CONCAT(t.name, ', ') FROM document_tags dt JOIN tags t ON t.id = dt.tag_id WHERE dt.document_id = d.id) AS tags,
           d.updated${columns}
         FROM documents d WHERE ${scoped}${keyset}
-        ORDER BY d.updated DESC, d.path ASC LIMIT ?`
+        ORDER BY d.updated DESC, d.path ASC LIMIT ?`,
       )
       .all(...params, ...keyParams, input.limit + 1);
     const more = rows.length > input.limit;
@@ -290,7 +335,11 @@ function summarize(label: string, paths: string[], advice: string): string {
  * Stat (never read) the source of every markdown row: one warning for files
  * changed after their row was indexed, one for files missing or unreadable.
  */
-function sourceWarnings(root: string, rows: DocumentPageSelection["rows"], cache: Map<string, "ok" | "changed" | "missing">): string[] {
+function sourceWarnings(
+  root: string,
+  rows: DocumentPageSelection["rows"],
+  cache: Map<string, "ok" | "changed" | "missing">,
+): string[] {
   const changed: string[] = [];
   const missing: string[] = [];
   for (const row of rows) {
@@ -299,7 +348,12 @@ function sourceWarnings(root: string, rows: DocumentPageSelection["rows"], cache
     if (!state) {
       const abs = safeResolve(root, row.path);
       try {
-        state = abs && statSync(abs).isFile() ? (statSync(abs).mtimeMs > Date.parse(row.indexed_at!) ? "changed" : "ok") : "missing";
+        state =
+          abs && statSync(abs).isFile()
+            ? statSync(abs).mtimeMs > Date.parse(row.indexed_at!)
+              ? "changed"
+              : "ok"
+            : "missing";
       } catch {
         state = "missing";
       }
@@ -310,7 +364,13 @@ function sourceWarnings(root: string, rows: DocumentPageSelection["rows"], cache
   }
   return [
     ...(changed.length
-      ? [summarize("source changed after indexing", changed, "their overview fields describe the indexed copy; run `brain index` or read the file")]
+      ? [
+          summarize(
+            "source changed after indexing",
+            changed,
+            "their overview fields describe the indexed copy; run `brain index` or read the file",
+          ),
+        ]
       : []),
     ...(missing.length
       ? [summarize("source missing or unreadable", missing, "they are listed from the index only")]
@@ -354,21 +414,33 @@ function shorten(text: string, over: number): string {
 export function finishDocumentPage(
   root: string,
   selection: DocumentPageSelection,
-  options: { warnings?: string[]; maxBytes?: number } = {}
+  options: { warnings?: string[]; maxBytes?: number } = {},
 ): DocumentPage {
   const maxBytes = options.maxBytes ?? DOCUMENT_PAGE_MAX_BYTES;
   const extra = [
     ...(options.warnings ?? []),
     ...(selection.staleCursor
-      ? ["the index changed since this cursor was issued; documents changed in between may be skipped or repeated, so restart without cursor for a complete enumeration"]
+      ? [
+          "the index changed since this cursor was issued; documents changed in between may be skipped or repeated, so restart without cursor for a complete enumeration",
+        ]
       : []),
   ];
   const rows = selection.rows;
   const cursorAfter = (row: { updated: string; path: string }) =>
-    encodeCursor({ v: 1, s: selection.scope, u: row.updated, p: row.path, f: selection.fingerprint });
+    encodeCursor({
+      v: 1,
+      s: selection.scope,
+      u: row.updated,
+      p: row.path,
+      f: selection.fingerprint,
+    });
   const cache = new Map<string, "ok" | "changed" | "missing">();
 
-  const envelope = (documents: PagedDocument[], count: number, warnings: string[]): DocumentPage => {
+  const envelope = (
+    documents: PagedDocument[],
+    count: number,
+    warnings: string[],
+  ): DocumentPage => {
     const cut = count < rows.length;
     return {
       documents,
@@ -381,7 +453,10 @@ export function finishDocumentPage(
 
   const fit = (candidates: number): DocumentPage => {
     const kept = rows.slice(0, candidates);
-    const warnings = boundWarnings([...extra, ...(selection.overview ? sourceWarnings(root, kept, cache) : [])], maxBytes);
+    const warnings = boundWarnings(
+      [...extra, ...(selection.overview ? sourceWarnings(root, kept, cache) : [])],
+      maxBytes,
+    );
     const projected = kept.map((r) => project(r, selection.overview));
     let best: DocumentPage | null = null;
     for (let n = 0; n <= projected.length; n++) {
@@ -395,7 +470,11 @@ export function finishDocumentPage(
     const clipped: string[] = [];
     for (const field of ["summary", "title", "tags"] as const) {
       for (;;) {
-        const page = envelope([{ ...first, ...(clipped.length ? { clipped: [...clipped] } : {}) }], 1, warnings);
+        const page = envelope(
+          [{ ...first, ...(clipped.length ? { clipped: [...clipped] } : {}) }],
+          1,
+          warnings,
+        );
         const over = bytes(page) - maxBytes;
         if (over <= 0) return page;
         const value = first[field];
@@ -405,7 +484,8 @@ export function finishDocumentPage(
       }
     }
     const last = envelope([{ ...first, clipped }], 1, warnings);
-    if (bytes(last) > maxBytes) throw new Error("one document's path and metadata exceed the page's output bound");
+    if (bytes(last) > maxBytes)
+      throw new Error("one document's path and metadata exceed the page's output bound");
     return last;
   };
 

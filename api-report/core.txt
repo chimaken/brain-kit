@@ -1932,7 +1932,7 @@ signatures (every public export and the types it is made of)
         source: z.ZodString;
     }, z.core.$strict>;
   pruneScratch (packages/core/src/lib/scratch.ts)
-    export function pruneScratch(root: string, now?: number, { ttlMs = SCRATCH_TTL_MS, maxBytes = SCRATCH_MAX_BYTES, pinnedPaths, pinsFile, protectedPaths }?: {
+    export function pruneScratch(root: string, now?: number, { ttlMs = SCRATCH_TTL_MS, maxBytes = SCRATCH_MAX_BYTES, pinnedPaths, pinsFile, protectedPaths, }?: {
         ttlMs?: number;
         maxBytes?: number;
         pinnedPaths?: ReadonlySet<string>;

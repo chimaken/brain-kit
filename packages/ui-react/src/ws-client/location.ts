@@ -10,7 +10,10 @@ import type { ClientMessage, ServerLocationRequest } from "@schlessera/brain-ui-
  * `reply` is pinned to the socket that asked: an answer arriving after that
  * socket closed is dropped, never sent on its replacement.
  */
-export function answerLocationRequest(msg: ServerLocationRequest, reply: (message: ClientMessage) => void): void {
+export function answerLocationRequest(
+  msg: ServerLocationRequest,
+  reply: (message: ClientMessage) => void,
+): void {
   const { requestId } = msg;
   if (typeof navigator === "undefined" || !navigator.geolocation) {
     reply({
@@ -51,6 +54,6 @@ export function answerLocationRequest(msg: ServerLocationRequest, reply: (messag
       enableHighAccuracy: opts.enableHighAccuracy ?? false,
       timeout: opts.timeoutMs ?? 15000,
       maximumAge: opts.maximumAgeMs ?? 60000,
-    }
+    },
   );
 }

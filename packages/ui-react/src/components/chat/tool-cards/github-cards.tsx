@@ -78,7 +78,8 @@ function useAvatarFor(logins: ReadonlySet<string>): AvatarFor {
   const root = useBrainUiRoot();
   const sessionId = useRootStore("chat", (s) => s.activeSessionId);
   return useCallback(
-    (login: string) => (sessionId && logins.has(login) ? githubAvatarUrl(root.apiBase(), sessionId, login) : null),
+    (login: string) =>
+      sessionId && logins.has(login) ? githubAvatarUrl(root.apiBase(), sessionId, login) : null,
     [root, sessionId, logins],
   );
 }
@@ -92,7 +93,13 @@ function loginsOf(...people: Named[]): Set<string> {
 // On-demand detail (#3796)
 // ---------------------------------------------------------------------------
 
-type DetailItem = GithubCommentPayload | GithubReview | GithubReviewComment | GithubCommit | GithubChangedFile | GithubCheckRun;
+type DetailItem =
+  | GithubCommentPayload
+  | GithubReview
+  | GithubReviewComment
+  | GithubCommit
+  | GithubChangedFile
+  | GithubCheckRun;
 
 interface Detail {
   state: GitHubDetailState;
@@ -114,7 +121,10 @@ interface Detail {
 }
 
 /** The S4–S7 state a detail route error reads as. */
-function detailErrorState(error: GithubDetailError | GithubError & { reset_at?: string | null }, now = Date.now()): Omit<Detail, "items" | "next" | "total"> {
+function detailErrorState(
+  error: GithubDetailError | (GithubError & { reset_at?: string | null }),
+  now = Date.now(),
+): Omit<Detail, "items" | "next" | "total"> {
   if (error.code === "rate_limited") {
     const reset = error.reset_at ? new Date(error.reset_at) : null;
     if (!reset || Number.isNaN(reset.getTime())) return { state: "rate-limited" };
@@ -125,17 +135,21 @@ function detailErrorState(error: GithubDetailError | GithubError & { reset_at?: 
       resetIn: `${minutes} min`,
     };
   }
-  if (error.code === "unavailable" && error.reason === "no_credential") return { state: "no-credential" };
+  if (error.code === "unavailable" && error.reason === "no_credential")
+    return { state: "no-credential" };
   // GitHub's own refusals carry no reason or "github"; the host's carry theirs.
   const fromGithub = error.reason === null || error.reason === "github";
-  if ((error.code === "not_found" || error.code === "forbidden") && fromGithub) return { state: "gone" };
+  if ((error.code === "not_found" || error.code === "forbidden") && fromGithub)
+    return { state: "gone" };
   // S4 says "GitHub answered N" or "GitHub didn't answer", so only those two
   // facts read as S4: GitHub's HTTP status, or no answer from GitHub. Every
   // other failure (the host's own, its catch-all, an unreadable or redirected
   // answer) reads in the host's words, with its own Try again.
   const status = error.reason?.match(/^http_(\d{3})$/)?.[1];
-  if (error.code === "upstream_error" && status) return { state: "error", errorStatus: Number(status) };
-  if (error.code === "upstream_error" && (error.reason === "network" || error.reason === "timeout")) return { state: "error" };
+  if (error.code === "upstream_error" && status)
+    return { state: "error", errorStatus: Number(status) };
+  if (error.code === "upstream_error" && (error.reason === "network" || error.reason === "timeout"))
+    return { state: "error" };
   return { state: "error", refusal: error.message };
 }
 
@@ -167,10 +181,20 @@ const LINE_COMMENT_PAGES = Math.ceil(GITHUB_LIMITS.reviewComments / GITHUB_DETAI
  * display-only state of this card: nothing here reaches the chat store, the
  * socket or the model.
  */
-function useDetail(repository: string, number: number, part: GithubDetailPart, filter?: DetailFilter) {
+function useDetail(
+  repository: string,
+  number: number,
+  part: GithubDetailPart,
+  filter?: DetailFilter,
+) {
   const root = useBrainUiRoot();
   const sessionId = useRootStore("chat", (s) => s.activeSessionId);
-  const [detail, setDetail] = useState<Detail>({ state: "idle", items: [], next: null, total: null });
+  const [detail, setDetail] = useState<Detail>({
+    state: "idle",
+    items: [],
+    next: null,
+    total: null,
+  });
   const last = useRef<string | null>(null);
   const filtered = useRef(filter);
   filtered.current = filter;
@@ -180,18 +204,35 @@ function useDetail(repository: string, number: number, part: GithubDetailPart, f
       last.current = cursor;
       // Nothing is sent without a session; that is no failure of GitHub's.
       if (!sessionId) {
-        setDetail((d) => ({ ...d, state: "error", refusal: "Open this chat again to load more from GitHub." }));
+        setDetail((d) => ({
+          ...d,
+          state: "error",
+          refusal: "Open this chat again to load more from GitHub.",
+        }));
         return;
       }
       // A new request starts clean: no earlier failure's status or reset time survives it.
-      setDetail((d) => ({ ...d, state: "loading", refusal: undefined, errorStatus: undefined, resetAt: undefined, resetIn: undefined }));
+      setDetail((d) => ({
+        ...d,
+        state: "loading",
+        refusal: undefined,
+        errorStatus: undefined,
+        resetAt: undefined,
+        resetIn: undefined,
+      }));
       const filter = filtered.current;
       const kept: DetailItem[] = [];
       let at = cursor;
       let read = 0;
       let page: GithubDetailPage;
       for (;;) {
-        const answer = await fetchGithubDetailPage(root, { sessionId, repository, number, part, cursor: at });
+        const answer = await fetchGithubDetailPage(root, {
+          sessionId,
+          repository,
+          number,
+          part,
+          cursor: at,
+        });
         if (!answer.ok) {
           // Only pages that kept nothing were followed, so no row is lost; a retry repeats this page.
           last.current = at;
@@ -208,10 +249,17 @@ function useDetail(repository: string, number: number, part: GithubDetailPart, f
       const answered = page;
       setDetail((d) => {
         const items = append ? [...d.items, ...kept] : kept;
-        const next = filter?.total !== undefined && items.length >= filter.total ? null : answered.next_cursor;
+        const next =
+          filter?.total !== undefined && items.length >= filter.total ? null : answered.next_cursor;
         // Empty only when nothing is left to load: a page with no items can
         // still point on (the checks part's runs end by pointing at statuses).
-        return { state: items.length === 0 && !next ? "empty" : "loaded", items, next, total: filter ? (filter.total ?? null) : answered.total_count, pages: (d.pages ?? 0) + read };
+        return {
+          state: items.length === 0 && !next ? "empty" : "loaded",
+          items,
+          next,
+          total: filter ? (filter.total ?? null) : answered.total_count,
+          pages: (d.pages ?? 0) + read,
+        };
       });
     },
     [root, sessionId, repository, number, part],
@@ -281,11 +329,21 @@ function DetailPart(p: {
   useEffect(() => {
     const before = seen.current;
     seen.current = { pages: detail.pages ?? 0, rows: rows.length };
-    if (!filtered && detail.state === "loaded" && detail.next && (detail.pages ?? 0) > before.pages && rows.length === before.rows) more();
+    if (
+      !filtered &&
+      detail.state === "loaded" &&
+      detail.next &&
+      (detail.pages ?? 0) > before.pages &&
+      rows.length === before.rows
+    )
+      more();
   }, [filtered, detail.pages, detail.state, detail.next, rows.length, more]);
   if (detail.refusal) {
     const refused = (
-      <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }} data-github-detail="refused">
+      <div
+        style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}
+        data-github-detail="refused"
+      >
         <GithubRefusal error={{ code: "unavailable", reason: null, message: detail.refusal }} />
         <Button label="Try again" tone="quiet" size="sm" block={false} onClick={retry} />
       </div>
@@ -294,7 +352,13 @@ function DetailPart(p: {
     if (!rows.length) return refused;
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
-        <GitHubDetailSection state="loaded" noun={NOUN[p.part]} object={p.object} idleLabel={p.idleLabel} onLoad={load}>
+        <GitHubDetailSection
+          state="loaded"
+          noun={NOUN[p.part]}
+          object={p.object}
+          idleLabel={p.idleLabel}
+          onLoad={load}
+        >
           {rows.map((item, i) => p.row(item, i))}
         </GitHubDetailSection>
         {refused}
@@ -326,7 +390,14 @@ function DetailPart(p: {
 
 /** A tool refusal in the result's own words. */
 function GithubRefusal({ error }: { error: GithubError }) {
-  return <Callout tone={error.code === "rate_limited" ? "gold" : "red"} variant="boxed" icon="failed" text={error.message} />;
+  return (
+    <Callout
+      tone={error.code === "rate_limited" ? "gold" : "red"}
+      variant="boxed"
+      icon="failed"
+      text={error.message}
+    />
+  );
 }
 
 /** True for an upstream failure after which a write may still have happened. */
@@ -337,7 +408,9 @@ function outcomeUnknown(error: GithubError): boolean {
   // An `http_NNN` is GitHub answering with that status, which W3's "GitHub
   // didn't answer" would misstate; the host's words for it say the write may
   // not have been made.
-  return error.code === "upstream_error" && (error.reason === "network" || error.reason === "timeout");
+  return (
+    error.code === "upstream_error" && (error.reason === "network" || error.reason === "timeout")
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -353,18 +426,41 @@ function threadItems(
   lineComments?: (review: GithubReview) => Partial<GitHubReviewProps>,
 ): GitHubThreadItem[] {
   const timed: { at: string; item: GitHubThreadItem }[] = [
-    ...comments.map((c) => ({ at: c.created_at, item: { kind: "comment" as const, id: `c${c.id}`, ...commentProps(c, scope, fetchedAt, avatarFor) } })),
-    ...reviews.map((r) => ({ at: r.submitted_at ?? "", item: { kind: "review" as const, id: `r${r.id}`, ...reviewProps(r, scope, fetchedAt, avatarFor), ...lineComments?.(r) } })),
+    ...comments.map((c) => ({
+      at: c.created_at,
+      item: {
+        kind: "comment" as const,
+        id: `c${c.id}`,
+        ...commentProps(c, scope, fetchedAt, avatarFor),
+      },
+    })),
+    ...reviews.map((r) => ({
+      at: r.submitted_at ?? "",
+      item: {
+        kind: "review" as const,
+        id: `r${r.id}`,
+        ...reviewProps(r, scope, fetchedAt, avatarFor),
+        ...lineComments?.(r),
+      },
+    })),
   ];
   return timed.sort((a, b) => a.at.localeCompare(b.at)).map((t) => t.item);
 }
 
 function commentRow(scope: ReturnType<typeof scopeOf>, fetchedAt: string, avatarFor: AvatarFor) {
-  return (item: DetailItem, i: number) => <GitHubComment key={i} {...commentProps(item as GithubCommentPayload, scope, fetchedAt, avatarFor)} />;
+  return (item: DetailItem, i: number) => (
+    <GitHubComment
+      key={i}
+      {...commentProps(item as GithubCommentPayload, scope, fetchedAt, avatarFor)}
+    />
+  );
 }
 
 function IssueCard({ issue }: { issue: GithubIssue }) {
-  const logins = useMemo(() => loginsOf(issue.author, ...issue.comments.items.map((c) => c.author)), [issue]);
+  const logins = useMemo(
+    () => loginsOf(issue.author, ...issue.comments.items.map((c) => c.author)),
+    [issue],
+  );
   const avatarFor = useAvatarFor(logins);
   const shownComments = useMemo(() => new Set(issue.comments.items.map((c) => c.id)), [issue]);
   const scope = scopeOf(issue.repository, issue.number);
@@ -396,7 +492,11 @@ function IssueCard({ issue }: { issue: GithubIssue }) {
               number={issue.number}
               part="comments"
               object="issue"
-              idleLabel={earlier !== null && earlier > 0 ? `Load ${earlier} earlier comments` : "Load earlier comments"}
+              idleLabel={
+                earlier !== null && earlier > 0
+                  ? `Load ${earlier} earlier comments`
+                  : "Load earlier comments"
+              }
               row={commentRow(scope, issue.fetched_at, avatarFor)}
               shown={(item) => shownComments.has((item as GithubCommentPayload).id)}
               shownCount={shownComments.size}
@@ -439,7 +539,9 @@ function PullRequestCard({ pr }: { pr: GithubPullRequest }) {
   const scope = scopeOf(pr.repository, pr.number);
   const commentTotal = knownTotal(pr.comments);
   const commitTotal = knownTotal(pr.commits);
-  const checkTotal = pr.checks ? pr.checks.passed + pr.checks.failed + pr.checks.running + pr.checks.skipped : undefined;
+  const checkTotal = pr.checks
+    ? pr.checks.passed + pr.checks.failed + pr.checks.running + pr.checks.skipped
+    : undefined;
   const earlier = commentTotal !== null ? commentTotal - pr.comments.items.length : null;
   const state = pullState(pr);
 
@@ -447,13 +549,19 @@ function PullRequestCard({ pr }: { pr: GithubPullRequest }) {
   // (#4147): "Show n line comments" on each review with a known count, which
   // mounts that review's section, filtered to its own comments.
   const [openedReviews, setOpenedReviews] = useState<ReadonlySet<number>>(() => new Set());
-  const lineCommentRow = (item: DetailItem, i: number) => <GitHubComment key={i} {...commentProps(item as GithubReviewComment, scope, pr.fetched_at, avatarFor)} />;
+  const lineCommentRow = (item: DetailItem, i: number) => (
+    <GitHubComment
+      key={i}
+      {...commentProps(item as GithubReviewComment, scope, pr.fetched_at, avatarFor)}
+    />
+  );
   const reviewLineComments = (review: GithubReview): Partial<GitHubReviewProps> => {
     const count = lineCommentCount(review);
     if (count === null) return {};
     return {
       lineComments: count,
-      onShowLineComments: () => setOpenedReviews((o) => (o.has(review.id) ? o : new Set([...o, review.id]))),
+      onShowLineComments: () =>
+        setOpenedReviews((o) => (o.has(review.id) ? o : new Set([...o, review.id]))),
       children: openedReviews.has(review.id) ? (
         <DetailPart
           repository={pr.repository}
@@ -462,7 +570,11 @@ function PullRequestCard({ pr }: { pr: GithubPullRequest }) {
           object="review"
           idleLabel={`Show ${count} line ${count === 1 ? "comment" : "comments"}`}
           autoLoad
-          filter={{ keep: (item) => (item as GithubReviewComment).review_id === review.id, pages: LINE_COMMENT_PAGES, total: count }}
+          filter={{
+            keep: (item) => (item as GithubReviewComment).review_id === review.id,
+            pages: LINE_COMMENT_PAGES,
+            total: count,
+          }}
           row={lineCommentRow}
         />
       ) : undefined,
@@ -473,9 +585,25 @@ function PullRequestCard({ pr }: { pr: GithubPullRequest }) {
   const conversation = (
     <GitHubThread
       items={[
-        ...threadItems(pr.comments.items, pr.reviews.items, scope, pr.fetched_at, avatarFor, reviewLineComments),
+        ...threadItems(
+          pr.comments.items,
+          pr.reviews.items,
+          scope,
+          pr.fetched_at,
+          avatarFor,
+          reviewLineComments,
+        ),
         ...(state === "merged"
-          ? [{ kind: "merge" as const, id: "merge", by: pr.merged_by ? person(pr.merged_by, avatarFor) : null, into: pr.base_ref, sha: pr.merge_commit_sha?.slice(0, 7) ?? null, time: ago(pr.merged_at, pr.fetched_at) }]
+          ? [
+              {
+                kind: "merge" as const,
+                id: "merge",
+                by: pr.merged_by ? person(pr.merged_by, avatarFor) : null,
+                into: pr.base_ref,
+                sha: pr.merge_commit_sha?.slice(0, 7) ?? null,
+                time: ago(pr.merged_at, pr.fetched_at),
+              },
+            ]
           : []),
       ]}
       before={
@@ -485,7 +613,11 @@ function PullRequestCard({ pr }: { pr: GithubPullRequest }) {
             number={pr.number}
             part="comments"
             object="pull request"
-            idleLabel={earlier !== null && earlier > 0 ? `Load ${earlier} earlier comments` : "Load earlier comments"}
+            idleLabel={
+              earlier !== null && earlier > 0
+                ? `Load ${earlier} earlier comments`
+                : "Load earlier comments"
+            }
             row={commentRow(scope, pr.fetched_at, avatarFor)}
             shown={(item) => shownComments.has((item as GithubCommentPayload).id)}
             shownCount={shownComments.size}
@@ -509,7 +641,12 @@ function PullRequestCard({ pr }: { pr: GithubPullRequest }) {
           idleLabel={`Show all commits · ${pr.commits.items.length}${commitTotal !== null ? ` of ${commitTotal}` : ""} in result`}
           shown={(item) => shownCommits.has((item as GithubCommit).sha)}
           shownCount={shownCommits.size}
-          row={(item, i) => <GitHubCommitRow key={i} {...commitProps(item as GithubCommit, scope, pr.fetched_at, avatarFor)} />}
+          row={(item, i) => (
+            <GitHubCommitRow
+              key={i}
+              {...commitProps(item as GithubCommit, scope, pr.fetched_at, avatarFor)}
+            />
+          )}
         />
       ) : null}
     </div>
@@ -525,7 +662,18 @@ function PullRequestCard({ pr }: { pr: GithubPullRequest }) {
       autoLoad
       row={(item, i) => {
         const file = item as GithubChangedFile;
-        return <ListRow key={i} title={file.filename} subtitle={file.previous_filename ? `from ${file.previous_filename} · ${file.status}` : file.status} value={`+${file.additions} −${file.deletions}`} />;
+        return (
+          <ListRow
+            key={i}
+            title={file.filename}
+            subtitle={
+              file.previous_filename
+                ? `from ${file.previous_filename} · ${file.status}`
+                : file.status
+            }
+            value={`+${file.additions} −${file.deletions}`}
+          />
+        );
       }}
     />
   );
@@ -543,8 +691,16 @@ function PullRequestCard({ pr }: { pr: GithubPullRequest }) {
         return (
           <div key={i} style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
             {/* A skipped run is reported, not absent: no state chip, and its word. */}
-            {run.state === "skipped" ? null : <GitHubStateChip state={run.state === "failed" ? "failing" : run.state} variant="inline" />}
-            <ListRow title={run.name} value={run.state === "skipped" ? "skipped" : (run.conclusion ?? undefined)} />
+            {run.state === "skipped" ? null : (
+              <GitHubStateChip
+                state={run.state === "failed" ? "failing" : run.state}
+                variant="inline"
+              />
+            )}
+            <ListRow
+              title={run.name}
+              value={run.state === "skipped" ? "skipped" : (run.conclusion ?? undefined)}
+            />
           </div>
         );
       }}
@@ -565,13 +721,26 @@ function PullRequestCard({ pr }: { pr: GithubPullRequest }) {
       labels={pr.labels.items.map((l) => l.name)}
       reviews={reviewCounts(pr)}
       checks={checks(pr.checks)}
-      size={{ files: pr.changes.changed_files, additions: pr.changes.additions, deletions: pr.changes.deletions }}
+      size={{
+        files: pr.changes.changed_files,
+        additions: pr.changes.additions,
+        deletions: pr.changes.deletions,
+      }}
       commits={commitTotal}
       reviewers={reviewerRows(pr, avatarFor)}
       body={pr.body}
       bodyLength={pr.body_length}
       bodyTruncated={pr.body_truncated}
-      merge={state === "merged" ? { by: pr.merged_by ? person(pr.merged_by, avatarFor) : null, into: pr.base_ref, sha: pr.merge_commit_sha?.slice(0, 7) ?? null, time: ago(pr.merged_at, pr.fetched_at) } : undefined}
+      merge={
+        state === "merged"
+          ? {
+              by: pr.merged_by ? person(pr.merged_by, avatarFor) : null,
+              into: pr.base_ref,
+              sha: pr.merge_commit_sha?.slice(0, 7) ?? null,
+              time: ago(pr.merged_at, pr.fetched_at),
+            }
+          : undefined
+      }
       brainRead={brainRead(pr)}
       tabs={{
         items: [
@@ -601,8 +770,16 @@ function PullRequestCard({ pr }: { pr: GithubPullRequest }) {
             number={pr.number}
             part="review-comments"
             object="pull request"
-            idleLabel={coverage.counted.size ? "Show line comments of other reviews" : "Show line comments"}
-            filter={{ keep: (item) => { const id = (item as GithubReviewComment).review_id; return id === null || !coverage.counted.has(id); }, pages: LINE_COMMENT_PAGES }}
+            idleLabel={
+              coverage.counted.size ? "Show line comments of other reviews" : "Show line comments"
+            }
+            filter={{
+              keep: (item) => {
+                const id = (item as GithubReviewComment).review_id;
+                return id === null || !coverage.counted.has(id);
+              },
+              pages: LINE_COMMENT_PAGES,
+            }}
             row={lineCommentRow}
           />
         </div>
@@ -615,7 +792,11 @@ function PullRequestCard({ pr }: { pr: GithubPullRequest }) {
 export function GithubReadCard(result: GithubToolResult) {
   if (!result.ok) return <GithubRefusal error={result.error} />;
   if (result.tool !== "brain_github_issue_read") return null;
-  return result.result.kind === "pull_request" ? <PullRequestCard pr={result.result} /> : <IssueCard issue={result.result} />;
+  return result.result.kind === "pull_request" ? (
+    <PullRequestCard pr={result.result} />
+  ) : (
+    <IssueCard issue={result.result} />
+  );
 }
 
 /** `brain_github_issue_search`'s result. */
@@ -643,7 +824,10 @@ export function GithubSearchCard(result: GithubToolResult) {
 function WriteRefusal({ error }: { error: GithubError }) {
   // Only the reader's own choice on the approval card reads as declined or
   // changed; a refusal no one chose (a voice turn) keeps the host's words.
-  if (error.code === "approval_declined" && (error.reason === "declined" || error.reason === "edited"))
+  if (
+    error.code === "approval_declined" &&
+    (error.reason === "declined" || error.reason === "edited")
+  )
     return <GitHubWriteNotice outcome={error.reason === "edited" ? "changed" : "declined"} />;
   if (outcomeUnknown(error)) return <GitHubWriteNotice outcome="unknown" />;
   return <GithubRefusal error={error} />;
@@ -678,9 +862,22 @@ export function GithubCommentCard(result: GithubToolResult) {
   // The comment tool posts on issues and pull requests alike; only the
   // validated URL says which (`/pull/` or `/issues/`). Without one, the
   // kit's unknown kind names the target without claiming either.
-  const kind = htmlUrl ? (new URL(htmlUrl).pathname.split("/")[3] === "pull" ? "pr" : "issue") : null;
+  const kind = htmlUrl
+    ? new URL(htmlUrl).pathname.split("/")[3] === "pull"
+      ? "pr"
+      : "issue"
+    : null;
   return (
-    <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "4px 8px", minWidth: 0 }} data-github-comment-posted="">
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        flexWrap: "wrap",
+        gap: "4px 8px",
+        minWidth: 0,
+      }}
+      data-github-comment-posted=""
+    >
       <GitHubStateChip state="posted" />
       <GitHubRef kind={kind} repo={posted.repository} number={posted.number} htmlUrl={htmlUrl} />
     </div>
@@ -690,7 +887,14 @@ export function GithubCommentCard(result: GithubToolResult) {
 /** W1: the issue Brain asks to post, as it will look. */
 export function GithubCreatePreview({ input }: { input: GithubIssueCreateInput }) {
   return (
-    <GitHubIssue state="open" repo={input.repository} title={input.title} labels={input.labels ?? []} body={input.body ?? null} posting={{ status: "preview" }} />
+    <GitHubIssue
+      state="open"
+      repo={input.repository}
+      title={input.title}
+      labels={input.labels ?? []}
+      body={input.body ?? null}
+      posting={{ status: "preview" }}
+    />
   );
 }
 
@@ -705,18 +909,44 @@ export function GithubCreatePreview({ input }: { input: GithubIssueCreateInput }
  * absent. The poster asks for no avatar: the avatar route serves only
  * logins a tool result named.
  */
-export function GithubCommentPreview({ input, display }: { input: GithubIssueCommentInput; display?: ApprovalDisplay }) {
+export function GithubCommentPreview({
+  input,
+  display,
+}: {
+  input: GithubIssueCommentInput;
+  display?: ApprovalDisplay;
+}) {
   const facts = display?.github;
   const target = facts?.target ?? null;
   const kind = target ? (target.kind === "pull_request" ? "pr" : "issue") : null;
-  const htmlUrl = target ? directLink(target.html_url, scopeOf(input.repository, input.number), { kind: target.kind }) : null;
-  const poster = facts?.poster ? { login: facts.poster.login, bot: facts.poster.is_bot, association: null, avatarSrc: null } : null;
+  const htmlUrl = target
+    ? directLink(target.html_url, scopeOf(input.repository, input.number), { kind: target.kind })
+    : null;
+  const poster = facts?.poster
+    ? { login: facts.poster.login, bot: facts.poster.is_bot, association: null, avatarSrc: null }
+    : null;
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }} data-github-comment-preview="">
-      <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "4px 8px", minWidth: 0 }} data-github-target="">
+    <div
+      style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}
+      data-github-comment-preview=""
+    >
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: "4px 8px",
+          minWidth: 0,
+        }}
+        data-github-target=""
+      >
         <GitHubRef kind={kind} repo={input.repository} number={input.number} htmlUrl={htmlUrl} />
       </div>
-      {poster ? <GitHubComment author={poster} body={input.body} preview /> : <GitHubComment body={input.body} preview />}
+      {poster ? (
+        <GitHubComment author={poster} body={input.body} preview />
+      ) : (
+        <GitHubComment body={input.body} preview />
+      )}
     </div>
   );
 }

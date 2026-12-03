@@ -33,13 +33,13 @@ schema alone cannot prove compatible behavior. Core's loader prefers TypeScript
 over JSON and rejects an invalid selected config rather than falling back
 (`loadUserConfig`, `packages/core/src/lib/config.ts:660-694`). Module settings
 merge own object keys recursively, while arrays/scalars/null replace
-(`mergeModuleSettings`, `packages/core/src/lib/module-settings-source.ts:10-18`).
+(`mergeModuleSettings`, `packages/core/src/lib/module-settings-source.ts:10-23`).
 Those are source-selection promises, not incidental implementation choices.
 
 The shared settings path delivered by #528 validates the merged domain input
 with the original manifest schema. Its writer checks source revision before
 validation/replacement (`saveModuleSettings`,
-`packages/core/src/lib/module-settings.ts:151-163`). Ordinary saves preserve
+`packages/core/src/lib/module-settings.ts:278-308`). Ordinary saves preserve
 TypeScript logic and unrelated work; migrations explicitly preserve source
 representations and canonical prose. An automatic normalized rewrite would
 violate that boundary even if the next parsed score happened to match.
@@ -51,7 +51,7 @@ transporting an ambient variable does not make its meaning a product API.
 
 Storage classification also needs evidence. `brain.db` is reconstructible, but
 manual jobs review writes status, review time and notes to the jobs database
-(`setReviewStatus`, `packages/module-jobs/src/review.ts:59-76`). Re-scraping cannot
+(`setReviewStatus`, `packages/module-jobs/src/review.ts:59-77`). Re-scraping cannot
 reconstruct those decisions. An internal schema is not permission to discard
 state. Existing file-layer/query promises remain binding, including for derived
 data; an unclassified module file cannot be presumed disposable.

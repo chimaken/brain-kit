@@ -103,7 +103,7 @@ export function assertPasskeyConfig(webauthn: WebAuthnConfig): void {
   if (bytes > MAX_USER_ID_BYTES) {
     throw new Error(
       `WEBAUTHN_USER_ID is ${bytes} bytes; WebAuthn allows at most ${MAX_USER_ID_BYTES}. ` +
-        "Pick a shorter stable identifier (it is burned into every credential)."
+        "Pick a shorter stable identifier (it is burned into every credential).",
     );
   }
 }
@@ -152,12 +152,10 @@ export function createPasskeyChallenges() {
 }
 
 /** The challenge the browser actually signed, from clientDataJSON. */
-function challengeFromResponse(response: {
-  response: { clientDataJSON: string };
-}): string | null {
+function challengeFromResponse(response: { response: { clientDataJSON: string } }): string | null {
   try {
     const json = JSON.parse(
-      Buffer.from(response.response.clientDataJSON, "base64url").toString("utf8")
+      Buffer.from(response.response.clientDataJSON, "base64url").toString("utf8"),
     ) as { challenge?: unknown };
     return typeof json.challenge === "string" ? json.challenge : null;
   } catch {
@@ -248,15 +246,11 @@ function toSummary(row: CredentialRow) {
 }
 
 function credentialsForRp(db: Database, rpID: string): CredentialRow[] {
-  return db
-    .query("SELECT * FROM passkey_credentials WHERE rp_id = ?")
-    .all(rpID) as CredentialRow[];
+  return db.query("SELECT * FROM passkey_credentials WHERE rp_id = ?").all(rpID) as CredentialRow[];
 }
 
 function credentialById(db: Database, id: string): CredentialRow | null {
-  return db
-    .query("SELECT * FROM passkey_credentials WHERE id = ?")
-    .get(id) as CredentialRow | null;
+  return db.query("SELECT * FROM passkey_credentials WHERE id = ?").get(id) as CredentialRow | null;
 }
 
 function toWebAuthnCredential(row: CredentialRow): WebAuthnCredential {
@@ -301,7 +295,7 @@ export function passwordLoginDisabled(c: Context, ctx: PasskeyContext): boolean 
 export function passkeyPublicRoutes(
   mode: AuthMode,
   ctx: PasskeyContext,
-  deps: PasskeyDeps = {}
+  deps: PasskeyDeps = {},
 ): Hono {
   const verifyAuthentication = deps.verifyAuthenticationResponse ?? realVerifyAuthentication;
   const now = deps.now ?? Date.now;
@@ -358,8 +352,7 @@ export function passkeyPublicRoutes(
 
     const fail = () => c.json({ error: "Passkey verification failed" }, 401);
 
-    const row =
-      typeof response?.id === "string" ? credentialById(ctx.db, response.id) : null;
+    const row = typeof response?.id === "string" ? credentialById(ctx.db, response.id) : null;
     if (!row || row.rp_id !== rp.rpID) return fail();
 
     const challenge = challengeFromResponse(response);
@@ -409,7 +402,15 @@ export function passkeyPublicRoutes(
           });
           return fail();
         }
-        if (!await accountWrites(ctx.db).passkeyCounter(row.id, rp.rpID, result.authenticationInfo.newCounter, now())) return fail();
+        if (
+          !(await accountWrites(ctx.db).passkeyCounter(
+            row.id,
+            rp.rpID,
+            result.authenticationInfo.newCounter,
+            now(),
+          ))
+        )
+          return fail();
       } finally {
         releasePasskeyVerification(ip);
       }
@@ -457,7 +458,7 @@ export function passkeyPublicRoutes(
 export function passkeyManagementRoutes(
   mode: AuthMode,
   ctx: PasskeyContext,
-  deps: PasskeyDeps = {}
+  deps: PasskeyDeps = {},
 ): Hono<AppEnv> {
   const verifyRegistration = deps.verifyRegistrationResponse ?? realVerifyRegistration;
   const now = deps.now ?? Date.now;
@@ -535,10 +536,16 @@ export function passkeyManagementRoutes(
       const { credential, aaguid, credentialDeviceType, credentialBackedUp } =
         result.registrationInfo;
       await accountWrites(ctx.db).registerPasskey({
-        id: credential.id, publicKey: credential.publicKey, counter: credential.counter,
+        id: credential.id,
+        publicKey: credential.publicKey,
+        counter: credential.counter,
         transports: credential.transports ? JSON.stringify(credential.transports) : null,
-        rpId: rp.rpID, aaguid: aaguid || null, deviceType: credentialDeviceType,
-        backedUp: credentialBackedUp ? 1 : 0, label: sanitizeLabel(body.label), createdAt: now(),
+        rpId: rp.rpID,
+        aaguid: aaguid || null,
+        deviceType: credentialDeviceType,
+        backedUp: credentialBackedUp ? 1 : 0,
+        label: sanitizeLabel(body.label),
+        createdAt: now(),
       });
       const row = credentialById(ctx.db, credential.id);
       return c.json({ ok: true, credential: row ? toSummary(row) : null });
@@ -577,7 +584,10 @@ export function passkeyManagementRoutes(
     } catch {
       return c.json({ error: "Invalid request body" }, 400);
     }
-    const changes = await accountWrites(ctx.db).labelPasskey(c.req.param("id"), sanitizeLabel(body.label));
+    const changes = await accountWrites(ctx.db).labelPasskey(
+      c.req.param("id"),
+      sanitizeLabel(body.label),
+    );
     if (changes === 0) return c.json({ error: "Unknown passkey" }, 404);
     return c.json({ ok: true });
   });

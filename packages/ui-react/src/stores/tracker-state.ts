@@ -76,7 +76,10 @@ export interface TrackerStoreState {
    * Track a session: it was left with work in flight, or its work started
    * while another was in view. A tracker already present starts over unseen.
    */
-  track(sessionId: string, options?: { unconfirmedRequestId?: string | null; onlyUnconfirmed?: boolean; now?: number }): void;
+  track(
+    sessionId: string,
+    options?: { unconfirmedRequestId?: string | null; onlyUnconfirmed?: boolean; now?: number },
+  ): void;
   /** The session was left with nothing in flight: a seen tracker goes, an unseen one stays. */
   leftIdle(sessionId: string): void;
   /** Apply one frame's events, or hold them while a read is in flight. */
@@ -145,7 +148,8 @@ export function trackerViews(
         recoverySupported: state.recoverySupported,
         unconfirmed: state.unconfirmed[record.sessionId] !== undefined,
         queueNote: queueNotes[record.sessionId] ?? null,
-      }))
+      }),
+    )
     .sort(compareTrackers);
 }
 
@@ -155,14 +159,20 @@ export function trackerViews(
  * most {@link SETTLED_TRACKER_CAP} done or cancelled. The rest are
  * `overflow`: off the row, still unseen on their Sessions row (D52 §4).
  */
-export function trackerRow(views: readonly TrackerView[]): { shown: TrackerView[]; overflow: TrackerView[] } {
+export function trackerRow(views: readonly TrackerView[]): {
+  shown: TrackerView[];
+  overflow: TrackerView[];
+} {
   const shown: TrackerView[] = [];
   const overflow: TrackerView[] = [];
   let settled = 0;
   for (const view of views) {
     if (view.cleared) continue;
     if (view.state === "done" || view.state === "cancelled") {
-      if (settled++ >= SETTLED_TRACKER_CAP) { overflow.push(view); continue; }
+      if (settled++ >= SETTLED_TRACKER_CAP) {
+        overflow.push(view);
+        continue;
+      }
     }
     shown.push(view);
   }
@@ -216,11 +226,24 @@ export function createTrackerStore(env: StoreEnvironment) {
       const stored = readStored();
       // Clearing this tab's set (a revocation) never reaches a set another
       // tab already stored for a newer principal.
-      if (replace === "own" && stored && stored.principalKey !== null && state.principalKey !== null && stored.principalKey !== state.principalKey) return records;
+      if (
+        replace === "own" &&
+        stored &&
+        stored.principalKey !== null &&
+        state.principalKey !== null &&
+        stored.principalKey !== state.principalKey
+      )
+        return records;
       const current = replace ? null : stored;
       // Another tab stored a different principal's set: this tab's is stale,
       // and only a principal change (a hello) may replace it.
-      if (current && current.principalKey !== null && state.principalKey !== null && current.principalKey !== state.principalKey) return records;
+      if (
+        current &&
+        current.principalKey !== null &&
+        state.principalKey !== null &&
+        current.principalKey !== state.principalKey
+      )
+        return records;
       if (current) {
         const merged = { ...current.records };
         // Another tab moved a record when the stored one is no longer the
@@ -236,7 +259,10 @@ export function createTrackerStore(env: StoreEnvironment) {
           const mine = state.records[sessionId];
           if (!mine) continue;
           const theirs = merged[sessionId];
-          if (theirs && (ahead(theirs, mine) || (movedElsewhere(sessionId) && !ahead(mine, theirs)))) {
+          if (
+            theirs &&
+            (ahead(theirs, mine) || (movedElsewhere(sessionId) && !ahead(mine, theirs)))
+          ) {
             merged[sessionId] = { ...theirs, leftAt: Math.max(theirs.leftAt, mine.leftAt) };
           } else {
             merged[sessionId] = mine;
@@ -248,7 +274,14 @@ export function createTrackerStore(env: StoreEnvironment) {
       // one cannot claim the key back.
       if (Object.keys(records).length === 0 && state.principalKey === null) storage.removeItem(key);
       // A tab that has not had its hello yet keeps the stored owner.
-      else storage.setItem(key, serializeTrackerSet({ principalKey: state.principalKey ?? current?.principalKey ?? null, records }));
+      else
+        storage.setItem(
+          key,
+          serializeTrackerSet({
+            principalKey: state.principalKey ?? current?.principalKey ?? null,
+            records,
+          }),
+        );
       if (state.principalKey === null && current?.principalKey) owner = current.principalKey;
     } catch {
       // Storage full, disabled or throwing: the trackers still work for this page.
@@ -259,7 +292,10 @@ export function createTrackerStore(env: StoreEnvironment) {
   const stored = readStored() ?? parseTrackerSet(null);
 
   return createStore<TrackerStoreState>((set, get) => {
-    function commit(patch: Partial<TrackerStoreState>, replace: false | "takeover" | "own" = false) {
+    function commit(
+      patch: Partial<TrackerStoreState>,
+      replace: false | "takeover" | "own" = false,
+    ) {
       const before = get().records;
       set(patch);
       if (patch.records === undefined && patch.principalKey === undefined) return;
@@ -270,7 +306,8 @@ export function createTrackerStore(env: StoreEnvironment) {
       if (owner !== null) set({ principalKey: owner });
       if (records !== after) {
         const moved = adopt(records);
-        if (moved.length > 0) set({ pendingReads: [...new Set([...get().pendingReads, ...moved])] });
+        if (moved.length > 0)
+          set({ pendingReads: [...new Set([...get().pendingReads, ...moved])] });
       }
     }
 
@@ -288,7 +325,10 @@ export function createTrackerStore(env: StoreEnvironment) {
       const moved: string[] = [];
       for (const record of Object.values(incoming)) {
         const mine = state.records[record.sessionId];
-        if (mine && ahead(mine, record)) { records[record.sessionId] = mine; continue; }
+        if (mine && ahead(mine, record)) {
+          records[record.sessionId] = mine;
+          continue;
+        }
         records[record.sessionId] = record;
         if (mine && sameIdentity(mine, record) && evidence[record.sessionId]) continue;
         evidence[record.sessionId] = evidenceFromRecord(record);
@@ -304,18 +344,29 @@ export function createTrackerStore(env: StoreEnvironment) {
       // The latest work's own identifiers, never an older request's.
       const requestId = evidence.latest ? evidence.latest.requestId : record.requestId;
       const turnId = evidence.latest ? evidence.latest.turnId : record.turnId;
-      if (revision === record.revision && requestId === record.requestId && turnId === record.turnId) return record;
+      if (
+        revision === record.revision &&
+        requestId === record.requestId &&
+        turnId === record.turnId
+      )
+        return record;
       return { ...record, revision, requestId, turnId };
     }
 
-    function settleEvidence(sessionId: string, evidence: TrackerEvidence, unconfirmedPatch?: Record<string, string>) {
+    function settleEvidence(
+      sessionId: string,
+      evidence: TrackerEvidence,
+      unconfirmedPatch?: Record<string, string>,
+    ) {
       const state = get();
       const record = state.records[sessionId];
       const next = record && withIdentity(record, evidence);
       // Another frame of the work already known changes nothing: no write,
       // so nobody is notified (#4740).
       if (evidence === state.evidence[sessionId] && next === record && !unconfirmedPatch) return;
-      const patch: Partial<TrackerStoreState> = { evidence: { ...state.evidence, [sessionId]: evidence } };
+      const patch: Partial<TrackerStoreState> = {
+        evidence: { ...state.evidence, [sessionId]: evidence },
+      };
       if (record && next !== record) patch.records = { ...state.records, [sessionId]: next! };
       if (unconfirmedPatch) patch.unconfirmed = unconfirmedPatch;
       commit(patch);
@@ -327,7 +378,11 @@ export function createTrackerStore(env: StoreEnvironment) {
       if (fresh.length > 0) set({ acceptedRequests: [...known, ...fresh].slice(-REFUSALS_KEPT) });
     }
 
-    function confirmed(state: TrackerStoreState, sessionId: string, requestIds: Array<string | null>): Record<string, string> | undefined {
+    function confirmed(
+      state: TrackerStoreState,
+      sessionId: string,
+      requestIds: Array<string | null>,
+    ): Record<string, string> | undefined {
       const pending = state.unconfirmed[sessionId];
       if (pending === undefined || !requestIds.includes(pending)) return undefined;
       const unconfirmed = { ...state.unconfirmed };
@@ -336,12 +391,24 @@ export function createTrackerStore(env: StoreEnvironment) {
     }
 
     function deleteAll() {
-      commit({ records: {}, evidence: {}, unconfirmed: {}, createdFor: {}, reading: {}, epoch: get().epoch + 1 }, "own");
+      commit(
+        {
+          records: {},
+          evidence: {},
+          unconfirmed: {},
+          createdFor: {},
+          reading: {},
+          epoch: get().epoch + 1,
+        },
+        "own",
+      );
     }
 
     return {
       records: stored.records,
-      evidence: Object.fromEntries(Object.values(stored.records).map((r) => [r.sessionId, evidenceFromRecord(r)])),
+      evidence: Object.fromEntries(
+        Object.values(stored.records).map((r) => [r.sessionId, evidenceFromRecord(r)]),
+      ),
       unconfirmed: {},
       refusedRequests: [],
       acceptedRequests: [],
@@ -365,24 +432,29 @@ export function createTrackerStore(env: StoreEnvironment) {
         if (state.suspended) return;
         const existing = state.records[sessionId];
         const evidence = state.evidence[sessionId] ?? evidenceFromRecord(existing);
-        const record: TrackerRecord = withIdentity({
-          sessionId,
-          requestId: existing?.requestId ?? null,
-          turnId: existing?.turnId ?? null,
-          revision: existing?.revision ?? null,
-          leftAt: options.now ?? Date.now(),
-          seen: null,
-        }, evidence);
+        const record: TrackerRecord = withIdentity(
+          {
+            sessionId,
+            requestId: existing?.requestId ?? null,
+            turnId: existing?.turnId ?? null,
+            revision: existing?.revision ?? null,
+            leftAt: options.now ?? Date.now(),
+            seen: null,
+          },
+          evidence,
+        );
         const patch: Partial<TrackerStoreState> = {
           records: { ...state.records, [sessionId]: record },
           evidence: { ...state.evidence, [sessionId]: evidence },
         };
-        if (options.unconfirmedRequestId) patch.unconfirmed = { ...state.unconfirmed, [sessionId]: options.unconfirmedRequestId };
+        if (options.unconfirmedRequestId)
+          patch.unconfirmed = { ...state.unconfirmed, [sessionId]: options.unconfirmedRequestId };
         const createdFor = { ...state.createdFor };
         // Created for an unconfirmed send alone, by this call or by an earlier
         // one for the same send that nothing has accepted since.
         const sameSend = !existing || state.createdFor[sessionId] === options.unconfirmedRequestId;
-        if (options.onlyUnconfirmed && options.unconfirmedRequestId && sameSend) createdFor[sessionId] = options.unconfirmedRequestId;
+        if (options.onlyUnconfirmed && options.unconfirmedRequestId && sameSend)
+          createdFor[sessionId] = options.unconfirmedRequestId;
         else delete createdFor[sessionId];
         patch.createdFor = createdFor;
         commit(patch);
@@ -411,7 +483,9 @@ export function createTrackerStore(env: StoreEnvironment) {
         if (held) {
           set({ reading: { ...state.reading, [sessionId]: [...held, ...events] } });
           // Held for ordering, but what they prove about acceptance holds now.
-          const accepted = events.flatMap((e) => (e.kind === "queued" || e.kind === "running" ? [e.requestId] : []));
+          const accepted = events.flatMap((e) =>
+            e.kind === "queued" || e.kind === "running" ? [e.requestId] : [],
+          );
           remember(accepted);
           const unconfirmed = confirmed(get(), sessionId, accepted);
           if (unconfirmed) set({ unconfirmed });
@@ -419,7 +493,9 @@ export function createTrackerStore(env: StoreEnvironment) {
         }
         let evidence = state.evidence[sessionId] ?? evidenceFromRecord(state.records[sessionId]);
         for (const event of events) evidence = applyLiveEvent(evidence, event);
-        const accepted = events.flatMap((e) => (e.kind === "queued" || e.kind === "running" ? [e.requestId] : []));
+        const accepted = events.flatMap((e) =>
+          e.kind === "queued" || e.kind === "running" ? [e.requestId] : [],
+        );
         remember(accepted);
         settleEvidence(sessionId, evidence, confirmed(state, sessionId, accepted));
       },
@@ -439,8 +515,12 @@ export function createTrackerStore(env: StoreEnvironment) {
           // Work held behind a read in flight counts too: it is the host
           // speaking, only not yet applied.
           const held = state.reading[sessionId] ?? [];
-          const working = (!!evidence && (evidence.pending.length > 0 || evidence.latest?.state === "queued" || evidence.latest?.state === "running"))
-            || held.some((e) => e.kind === "queued" || e.kind === "running" || e.kind === "pending");
+          const working =
+            (!!evidence &&
+              (evidence.pending.length > 0 ||
+                evidence.latest?.state === "queued" ||
+                evidence.latest?.state === "running")) ||
+            held.some((e) => e.kind === "queued" || e.kind === "running" || e.kind === "pending");
           if (working) set({ createdFor });
           else {
             const records = { ...state.records };
@@ -468,7 +548,9 @@ export function createTrackerStore(env: StoreEnvironment) {
         delete reading[sessionId];
         set({ reading });
         let evidence = state.evidence[sessionId] ?? evidenceFromRecord(state.records[sessionId]);
-        evidence = result.ok ? applySnapshot(evidence, result.recovery) : applyUnavailable(evidence, result.reason);
+        evidence = result.ok
+          ? applySnapshot(evidence, result.recovery)
+          : applyUnavailable(evidence, result.reason);
         // A held acceptance of a request the envelope does not name was
         // accepted either before the envelope was taken (and is older than
         // its latest) or after it (and is newer). Neither is assumed: the
@@ -477,19 +559,35 @@ export function createTrackerStore(env: StoreEnvironment) {
         const countedTurn = result.ok ? result.recovery.latest.turnId : null;
         let ambiguous = false;
         for (const event of held) {
-          const work = event.kind === "queued" || event.kind === "running" || event.kind === "terminal";
-          if (counted !== null && (event.kind === "queued" || event.kind === "running") && event.requestId !== null && event.requestId !== counted) ambiguous = true;
+          const work =
+            event.kind === "queued" || event.kind === "running" || event.kind === "terminal";
+          if (
+            counted !== null &&
+            (event.kind === "queued" || event.kind === "running") &&
+            event.requestId !== null &&
+            event.requestId !== counted
+          )
+            ambiguous = true;
           // So is progress of a turn other than the one the envelope names:
           // it may be older (a reconnect announcing a turn still running) or
           // newer.
-          if (countedTurn !== null && event.kind === "running" && event.turnId !== null && event.turnId !== countedTurn) ambiguous = true;
+          if (
+            countedTurn !== null &&
+            event.kind === "running" &&
+            event.turnId !== null &&
+            event.turnId !== countedTurn
+          )
+            ambiguous = true;
           // From there on, held progress may belong to that request's turn:
           // it waits for the reread too. Interactions still apply.
           if (ambiguous && work) {
             // The turn did end, whatever its order: what it raised is no
             // longer waiting.
             if (event.kind === "terminal" && event.turnId !== null) {
-              evidence = { ...evidence, pending: evidence.pending.filter((p) => p.turnId !== event.turnId) };
+              evidence = {
+                ...evidence,
+                pending: evidence.pending.filter((p) => p.turnId !== event.turnId),
+              };
             }
             continue;
           }
@@ -497,7 +595,9 @@ export function createTrackerStore(env: StoreEnvironment) {
         }
         const accepted = [
           ...(result.ok ? [result.recovery.latest.requestId] : []),
-          ...held.flatMap((e) => (e.kind === "queued" || e.kind === "running" ? [e.requestId] : [])),
+          ...held.flatMap((e) =>
+            e.kind === "queued" || e.kind === "running" ? [e.requestId] : [],
+          ),
         ];
         remember(accepted);
         settleEvidence(sessionId, evidence, confirmed(get(), sessionId, accepted));
@@ -512,8 +612,11 @@ export function createTrackerStore(env: StoreEnvironment) {
 
       accepted(requestIds) {
         remember(requestIds);
-        const unconfirmed = Object.fromEntries(Object.entries(get().unconfirmed).filter(([, id]) => !requestIds.includes(id)));
-        if (Object.keys(unconfirmed).length !== Object.keys(get().unconfirmed).length) set({ unconfirmed });
+        const unconfirmed = Object.fromEntries(
+          Object.entries(get().unconfirmed).filter(([, id]) => !requestIds.includes(id)),
+        );
+        if (Object.keys(unconfirmed).length !== Object.keys(get().unconfirmed).length)
+          set({ unconfirmed });
       },
 
       observeSeen({ sessionId, turnId, revision }) {
@@ -521,11 +624,22 @@ export function createTrackerStore(env: StoreEnvironment) {
         const record = state.records[sessionId];
         // A newer send without acceptance proof is not on screen yet: the
         // turn at the bottom is not the latest work.
-        if (!record || state.reading[sessionId] || state.unconfirmed[sessionId] !== undefined) return false;
+        if (!record || state.reading[sessionId] || state.unconfirmed[sessionId] !== undefined)
+          return false;
         const key = seenKey(record, state.evidence[sessionId] ?? evidenceFromRecord(record));
         if (!key || key.turnId !== turnId || key.revision !== revision) return false;
-        if (record.seen?.turnId === turnId && record.seen.revision === revision && record.seen.basis === "proof") return true;
-        commit({ records: { ...state.records, [sessionId]: { ...record, seen: { turnId, revision, basis: "proof" } } } });
+        if (
+          record.seen?.turnId === turnId &&
+          record.seen.revision === revision &&
+          record.seen.basis === "proof"
+        )
+          return true;
+        commit({
+          records: {
+            ...state.records,
+            [sessionId]: { ...record, seen: { turnId, revision, basis: "proof" } },
+          },
+        });
         return true;
       },
 
@@ -551,7 +665,19 @@ export function createTrackerStore(env: StoreEnvironment) {
         if (principalKey === null || principalKey === current) return;
         // A new principal replaces the set in one write, under its own key,
         // which is the explicit ownership change a stale tab cannot make.
-        if (current !== null) commit({ records: {}, evidence: {}, unconfirmed: {}, createdFor: {}, reading: {}, epoch: get().epoch + 1, principalKey }, "takeover");
+        if (current !== null)
+          commit(
+            {
+              records: {},
+              evidence: {},
+              unconfirmed: {},
+              createdFor: {},
+              reading: {},
+              epoch: get().epoch + 1,
+              principalKey,
+            },
+            "takeover",
+          );
         else commit({ principalKey });
       },
 
@@ -563,10 +689,16 @@ export function createTrackerStore(env: StoreEnvironment) {
         const principalKey = get().principalKey;
         // A set stored under another principal is not this tab's to take;
         // its next hello decides.
-        if (current.principalKey !== null && principalKey !== null && current.principalKey !== principalKey) return [];
+        if (
+          current.principalKey !== null &&
+          principalKey !== null &&
+          current.principalKey !== principalKey
+        )
+          return [];
         // Taking another tab's set before this tab's hello takes its owner
         // too, so that hello can tell whether the set is its principal's.
-        if (principalKey === null && current.principalKey !== null) set({ principalKey: current.principalKey });
+        if (principalKey === null && current.principalKey !== null)
+          set({ principalKey: current.principalKey });
         return adopt(current.records);
       },
 

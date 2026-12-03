@@ -43,7 +43,7 @@ import {
 const HOUR_MS = 3_600_000;
 /**
  * Each tier's bucket, as the server buckets observations
- * (`bucket`, `packages/ui-server/src/storage/history-model.ts:30-31`):
+ * (`bucket`, `packages/ui-server/src/storage/history-model.ts:74-79`):
  * six hours, a day, and a week that starts four days after the epoch.
  */
 export const STORAGE_TIER_BUCKET: Readonly<
@@ -91,9 +91,11 @@ export function storageSeries(
   history: StorageHistoryResponse | null | undefined,
   identity: string,
   tier: StorageHistoryTier,
-  now: number
+  now: number,
 ): StorageSeriesPoint[] {
-  const rows = (history?.observations ?? []).filter((row) => row.tier === tier).sort((a, b) => a.at - b.at);
+  const rows = (history?.observations ?? [])
+    .filter((row) => row.tier === tier)
+    .sort((a, b) => a.at - b.at);
   const held = rows.map((row) => ({
     row,
     capacity: row.capacities.find((value) => value.identity === identity) ?? null,
@@ -130,8 +132,13 @@ export function availablePoints(series: readonly StorageSeriesPoint[]): HistoryP
   return series.map((value) => point(value, value.available));
 }
 /** The "What this app added" sparkline's points, in the pane's size basis. */
-export function appPoints(series: readonly StorageSeriesPoint[], metric: "allocated" | "logical" = "allocated"): HistoryPoint[] {
-  return series.map((value) => point(value, metric === "allocated" ? value.appAllocated : value.appLogical));
+export function appPoints(
+  series: readonly StorageSeriesPoint[],
+  metric: "allocated" | "logical" = "allocated",
+): HistoryPoint[] {
+  return series.map((value) =>
+    point(value, metric === "allocated" ? value.appAllocated : value.appLogical),
+  );
 }
 
 /** The chart's Low and Very-low bands, in this volume's bytes; empty when its total is unknown. */
@@ -141,7 +148,7 @@ export function historyThresholds(total: number | null): HistoryThresholds {
 
 /**
  * The windows' nominal spans, as the server qualifies them
- * (`capacityEvidence`, `packages/ui-server/src/storage/history-evidence.ts:79-91`).
+ * (`capacityEvidence`, `packages/ui-server/src/storage/history-evidence.ts:191-225`).
  * Only an unavailable window, which has no real span, is named by these.
  */
 /** A forecast beyond this many days is named, not dated (100 years). */
@@ -150,7 +157,7 @@ function reasonText(reason: StorageEvidenceReason | null, window: "short" | "lon
   if (!reason) return "no projection";
   return projectionReasonText(
     reason,
-    reason === "gap" || reason === "insufficient-span" ? NOMINAL_DAYS[window] : undefined
+    reason === "gap" || reason === "insufficient-span" ? NOMINAL_DAYS[window] : undefined,
   );
 }
 
@@ -162,13 +169,15 @@ function reasonText(reason: StorageEvidenceReason | null, window: "short" | "lon
  */
 export function storageScenarios(
   pressure: StoragePressureView | null | undefined,
-  format: StorageFormat = storageFormat()
+  format: StorageFormat = storageFormat(),
 ): HistoryScenario[] {
-  const evidence = pressure?.scopeChanged ? null : pressure?.evidence ?? null;
+  const evidence = pressure?.scopeChanged ? null : (pressure?.evidence ?? null);
   return (["short", "long"] as const).map((window): HistoryScenario => {
     const nominal = `${NOMINAL_DAYS[window]}-day`;
     if (!evidence) {
-      const reason: StorageEvidenceReason = pressure?.scopeChanged ? "changed-scope" : "no-observation";
+      const reason: StorageEvidenceReason = pressure?.scopeChanged
+        ? "changed-scope"
+        : "no-observation";
       return { window, name: nominal, reason: reasonText(reason, window) };
     }
     const scenario: StorageScenario = evidence[window];
@@ -184,7 +193,12 @@ export function storageScenarios(
       if (scenario.days > FAR_DAYS) {
         const spanMs = scenario.end - scenario.start;
         const value = evidence.available * (1 - spanMs / DAY_MS / scenario.days);
-        return { window, name, detail: "empty in over 100 years", to: { at: evidence.at + spanMs, value } };
+        return {
+          window,
+          name,
+          detail: "empty in over 100 years",
+          to: { at: evidence.at + spanMs, value },
+        };
       }
       const at = evidence.at + scenario.days * DAY_MS;
       return { window, name, detail: `empty ~${format.day(at)}`, to: { at, value: 0 } };
@@ -220,7 +234,7 @@ const RUN_TONE: Record<StorageMaintenanceReceipt["state"], NonNullable<HistoryMa
 /** Whether a maintenance run observed this volume. */
 const touches = (receipt: StorageMaintenanceReceipt, identity: string) =>
   [receipt.before, receipt.after].some((observation) =>
-    observation?.capacities.some((capacity) => capacity.id === identity)
+    observation?.capacities.some((capacity) => capacity.id === identity),
   );
 
 /**
@@ -230,7 +244,11 @@ const touches = (receipt: StorageMaintenanceReceipt, identity: string) =>
 const measured = (receipt: StorageMaintenanceReceipt) =>
   [receipt.before, receipt.after].some((observation) => !!observation?.capacities.length);
 
-const SEVERITY_WORD: Record<StorageSeverity, string> = { observed: "OK", low: "Low", critical: "Very low" };
+const SEVERITY_WORD: Record<StorageSeverity, string> = {
+  observed: "OK",
+  low: "Low",
+  critical: "Very low",
+};
 const SEVERITY_TONE: Record<StorageSeverity, NonNullable<HistoryMarker["tone"]>> = {
   observed: "teal",
   low: "gold",
@@ -238,7 +256,7 @@ const SEVERITY_TONE: Record<StorageSeverity, NonNullable<HistoryMarker["tone"]>>
 };
 /**
  * The server's operation labels (`descriptors`,
- * `packages/ui-server/src/storage/maintenance.ts:16-20`), for a run whose
+ * `packages/ui-server/src/storage/maintenance.ts:34-56`), for a run whose
  * row is not loaded.
  */
 const OPERATION_LABEL: Record<StorageMaintenanceRow["id"], string> = {
@@ -256,24 +274,32 @@ const PAUSED_WORD: Record<StorageEventKind, string> = {
 /** What one timeline event says, and its tone. Maintenance labels name the operation. */
 export function storageEventText(
   event: StorageEvent,
-  operations: readonly StorageMaintenanceRow[] = []
+  operations: readonly StorageMaintenanceRow[] = [],
 ): { label: string; tone: NonNullable<HistoryMarker["tone"]> } {
   switch (event.kind) {
     case "pressure": {
       const word = SEVERITY_WORD[event.severity];
-      if (event.phase === "start") return { label: `${word} warning started`, tone: SEVERITY_TONE[event.severity] };
-      if (event.phase === "step") return { label: `Warning changed to ${word}`, tone: SEVERITY_TONE[event.severity] };
-      if (event.phase === "recovery-started") return { label: `Recovery from ${word} began`, tone: "blue" };
+      if (event.phase === "start")
+        return { label: `${word} warning started`, tone: SEVERITY_TONE[event.severity] };
+      if (event.phase === "step")
+        return { label: `Warning changed to ${word}`, tone: SEVERITY_TONE[event.severity] };
+      if (event.phase === "recovery-started")
+        return { label: `Recovery from ${word} began`, tone: "blue" };
       return { label: "Warning ended · back to OK", tone: "teal" };
     }
     case "refusal":
       return event.phase === "refused"
         ? { label: `Owner refused a write: ${REFUSAL_RESOURCE[event.resource]}`, tone: "red" }
-        : { label: `Owner write succeeded after a refusal: ${REFUSAL_RESOURCE[event.resource]}`, tone: "teal" };
+        : {
+            label: `Owner write succeeded after a refusal: ${REFUSAL_RESOURCE[event.resource]}`,
+            tone: "teal",
+          };
     case "scope":
       return { label: "Scope changed", tone: "purple" };
     case "maintenance": {
-      const name = operations.find((row) => row.id === event.operation)?.label ?? OPERATION_LABEL[event.operation];
+      const name =
+        operations.find((row) => row.id === event.operation)?.label ??
+        OPERATION_LABEL[event.operation];
       return event.phase === "requested"
         ? { label: `${name} · requested`, tone: "neutral" }
         : { label: `${name} · ${RUN_WORD[event.state]}`, tone: RUN_TONE[event.state] };
@@ -283,12 +309,15 @@ export function storageEventText(
 
 /** The evidence note for kinds the timeline stopped recording; `null` when none is paused. */
 export function storageTimelineNote(timeline: StorageTimeline | null | undefined): string | null {
-  const kinds = (Object.keys(PAUSED_WORD) as StorageEventKind[]).filter((kind) => timeline?.paused[kind]);
+  const kinds = (Object.keys(PAUSED_WORD) as StorageEventKind[]).filter(
+    (kind) => timeline?.paused[kind],
+  );
   if (!kinds.length) return null;
   return `Event timeline paused for ${kinds.map((kind) => PAUSED_WORD[kind]).join(", ")} · earlier events kept; later ones are not marked`;
 }
 
-const isRun = (state: StorageMaintenanceReceipt["state"]) => state === "waiting" || state === "running";
+const isRun = (state: StorageMaintenanceReceipt["state"]) =>
+  state === "waiting" || state === "running";
 
 /**
  * The chart's markers for one volume and tier, numbered in time order.
@@ -330,7 +359,9 @@ export function storageMarkers(input: {
   if (!series.length) return [];
   const from = series[0]!.at,
     to = Math.max(series.at(-1)!.at, input.now);
-  const timeline = (input.timeline?.events ?? []).filter((event) => event.kind === "maintenance" || event.identity === identity);
+  const timeline = (input.timeline?.events ?? []).filter(
+    (event) => event.kind === "maintenance" || event.identity === identity,
+  );
   // `seq` orders timeline events that share an `at`, as they were recorded.
   // A time is formatted only once its marker is inside the span, so a time
   // past it never reaches the formatter, whatever its source.
@@ -362,7 +393,12 @@ export function storageMarkers(input: {
 
   for (const refusal of input.pressure?.causes.refusals ?? []) {
     const latest = timeline
-      .filter((event) => event.kind === "refusal" && event.target === refusal.target && event.resource === refusal.resource)
+      .filter(
+        (event) =>
+          event.kind === "refusal" &&
+          event.target === refusal.target &&
+          event.resource === refusal.resource,
+      )
       .at(-1);
     if (latest && !(latest.phase === "succeeded" && refusal.at > latest.at)) continue;
     add(refusal.at, "red", `Owner refused a write: ${REFUSAL_RESOURCE[refusal.resource]}`);
@@ -403,6 +439,13 @@ export function storageMarkers(input: {
 
   return found
     .filter((marker) => marker.at >= from && marker.at <= to)
-    .sort((a, b) => a.at - b.at || (a.seq ?? Infinity) - (b.seq ?? Infinity) || a.label.localeCompare(b.label))
-    .map(({ seq: _seq, ...marker }, index) => ({ ...marker, time: format.time(marker.at), n: index + 1 }));
+    .sort(
+      (a, b) =>
+        a.at - b.at || (a.seq ?? Infinity) - (b.seq ?? Infinity) || a.label.localeCompare(b.label),
+    )
+    .map(({ seq: _seq, ...marker }, index) => ({
+      ...marker,
+      time: format.time(marker.at),
+      n: index + 1,
+    }));
 }

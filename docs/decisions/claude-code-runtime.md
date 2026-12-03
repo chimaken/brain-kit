@@ -45,7 +45,7 @@ next to it.
   (`claudeCodePath`, `packages/ui-server/src/config/env.ts:1250`). The whole `agent` block is copied into the backend's module
   config (`config: { ...agent }`,
   `packages/ui-server/src/agent/backend.ts:532`), read back as a string
-  (`const claudeCodePath`, `packages/ui-backend-claude/src/module.ts:266-270`)
+  (`const claudeCodePath`, `packages/ui-backend-claude/src/module.ts:280-284`)
   and handed to the SDK (`backend.claudeCodePath`,
   `packages/ui-backend-claude/src/sdk-options.ts:385`). Because of the `||`
   default the value was never empty, so **the server always overrode the SDK's
@@ -66,7 +66,7 @@ next to it.
   `packages/ui-server/src/brain/client.ts:349-479`, called at
   `probeBrainCliVersion(config.brainPath`, `packages/ui-server/src/app.ts:518`).
   `brain doctor` runs `claude mcp list` from `PATH` (`which("claude")`,
-  `packages/core/src/cli/commands/doctor.ts:514-526`) — the user's own Claude
+  `packages/core/src/cli/commands/doctor.ts:660-678`) — the user's own Claude
   Code on their own machine, to check the MCP registration, not the server's
   binary.
 - **Two moving parts.** The SDK is a runtime dependency of
@@ -455,13 +455,13 @@ into them.
   (`ANTHROPIC_API_KEY: AGENT_AND_BRAIN_CLI`, `subprocess-env.ts:85`). The container privilege record's
   environment table (brain-hosting-template) keeps both.
 - **The default profile passes both through.** The built-in `claude` profile
-  declares no credential (`DEFAULT_PROFILES`, `packages/ui-backend-claude/src/profiles.ts:139-141`).
+  declares no credential (`DEFAULT_PROFILES`, `packages/ui-backend-claude/src/profiles.ts:137-145`).
   A turn's environment is the filtered agent environment plus the profile's
   additions (`export function turnEnv`, `packages/ui-backend-claude/src/sdk-options.ts:86-92`,
-  `envSnapshot`, `packages/ui-backend-claude/src/config/env.ts:201-209`), handed to the SDK
+  `envSnapshot`, `packages/ui-backend-claude/src/config/env.ts:205-208`), handed to the SDK
   whole (`sdkOptions.env = childEnv`, `sdk-options.ts:514`). A declared bearer-token profile clears both
-  ambient credentials (`input.authTokenEnv !== undefined`, `profiles.ts:116-122`); a declared API-key profile sets
-  the key on purpose (`input.apiKeyEnv !== undefined`, `profiles.ts:123-125`).
+  ambient credentials (`input.authTokenEnv !== undefined`, `profiles.ts:114-120`); a declared API-key profile sets
+  the key on purpose (`input.apiKeyEnv !== undefined`, `profiles.ts:121-123`).
 - **Billing originally relied on ambient credential classification.** The
   server assumed API credentials won over OAuth. #253 made credential-free
   turns clear the API key and enforce subscription auth, so the backend
@@ -477,7 +477,7 @@ into them.
 - **Model discovery prefers the API key** and describes that as "mirroring the
   Agent SDK" (`name: "ANTHROPIC_API_KEY"`, `packages/ui-backend-claude/src/config/env.ts:83-87`,
   `function authHeaders`, `packages/ui-backend-claude/src/model-discovery.ts:86-104`). A 401 there
-  becomes an empty roster, silently (`4xx is terminal`, `model-discovery.ts:148-149`).
+  becomes an empty roster, silently (`4xx is terminal`, `model-discovery.ts:151-152`).
 
 ### The precedence, measured
 
@@ -506,7 +506,7 @@ all, and nothing warns: `accountInfo()` still reports the OAuth token as the
 token source. Only `apiKeySource` shows it. So an `ANTHROPIC_API_KEY` that
 reaches the CLI for any reason moves every default-profile chat turn to API
 billing. The tree gives it reasons to be set: the core CLI's `anthropic-haiku`
-completion provider reads it (`"anthropic-haiku": { keyEnv: ANTHROPIC_KEY_ENV`, `packages/core/src/lib/registry.ts:56`), and so does
+completion provider reads it (`"anthropic-haiku": {`, `packages/core/src/lib/registry.ts:78`), and so does
 model discovery. The cost record then says `api`, which is accurate
 bookkeeping of the thing the requirement forbids. Chat is not the only path.
 The core CLI's Claude runners, which `brain sync` uses under cron, spawn
@@ -631,7 +631,7 @@ subscription authenticates.
    users of an Anthropic key, such as the core CLI's `anthropic-haiku`
    completions, have to keep working under a separately named key. The
    provider can already read one
-   (`const apiKeyEnv`, `packages/core/src/providers/completions/anthropic.ts:65`),
+   (`const apiKeyEnv`, `packages/core/src/providers/completions/anthropic.ts:69`),
    but nothing public reaches that option: the `completions` config schema
    admits only `provider` and `fallback`
    (`completions: z`, `packages/core/src/lib/config.ts:166-171`), and the registry
@@ -836,7 +836,7 @@ installations.
 - **Observed from the session that ran.** The core Claude runner reads the
   Claude Code session's `system`/`init` event and passes `claude_code_version`
   to the runner's `onRuntime` callback the moment it arrives
-  (`if (!sawInit`, `packages/core/src/providers/agents/cli-runners.ts:191-198`).
+  (`if (!sawInit`, `packages/core/src/providers/agents/cli-runners.ts:199-206`).
   A run that fails after `init` has already reported it. A refused run never
   reaches `init` and reports nothing. The other built-in runners do not
   report, and neither does anything else: no boot probe, no lockfile, no
@@ -1176,7 +1176,7 @@ never through host shell evaluation.
 
 The bounded server-only implementation reads the trusted host config directory,
 not a public request path (`resolveClaudeHostOAuth`,
-`packages/ui-backend-claude/src/host-oauth.ts:101-222`). It rereads the record for
+`packages/ui-backend-claude/src/host-oauth.ts:152-340`). It rereads the record for
 every resolution, respects an explicitly supplied setup token, and refreshes
 stored OAuth within five minutes of expiry. The measured production protocol is
 JSON POST to `https://platform.claude.com/v1/oauth/token`, with `refresh_token`,
@@ -1324,7 +1324,7 @@ settings may repeat the server's route, compared as a canonical origin and base
 path, but never replace it. A discovered profile never carries a route or a
 credential variable name: its cache lives in the brain, so only the fields
 discovery writes are read back (`function cachedModel`,
-`packages/ui-backend-claude/src/model-discovery.ts:265-273`). An operator whose
+`packages/ui-backend-claude/src/model-discovery.ts:270-294`). An operator whose
 existing custom `ANTHROPIC_BASE_URL` receives the subscription login must list
 that origin when the host gains managed native storage.
 
@@ -1334,7 +1334,7 @@ API-billed profile uses the same relay. The relay injects the profile's
 token, whichever the profile sets, and the worker holds the placeholder under
 the same variable, so the CLI chooses the same header and reports the same key
 source (`export function apiKeyRelayCredential`,
-`packages/ui-backend-claude/src/api-key-relay.ts:19-31`). The relay takes the
+`packages/ui-backend-claude/src/api-key-relay.ts:19-42`). The relay takes the
 credential from the profile's own declaration, so an ambient
 `ANTHROPIC_AUTH_TOKEN` never rides along to the profile's route. The variable
 the profile names, any host `CLAUDE_CODE_OAUTH_TOKEN` and the inference keys

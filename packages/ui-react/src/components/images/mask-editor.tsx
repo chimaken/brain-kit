@@ -131,7 +131,7 @@ export function MaskEditor({
       ctx.lineWidth = stroke.width * scale;
       ctx.beginPath();
       stroke.points.forEach((p, i) =>
-        i === 0 ? ctx.moveTo(p.x * scale, p.y * scale) : ctx.lineTo(p.x * scale, p.y * scale)
+        i === 0 ? ctx.moveTo(p.x * scale, p.y * scale) : ctx.lineTo(p.x * scale, p.y * scale),
       );
       if (stroke.points.length === 1) {
         ctx.lineTo(stroke.points[0].x * scale + 0.01, stroke.points[0].y * scale);

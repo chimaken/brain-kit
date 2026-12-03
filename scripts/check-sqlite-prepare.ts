@@ -65,7 +65,7 @@ export const ALLOWED: readonly Allowed[] = [
   },
   {
     file: "packages/ui-server/src/db/client.ts",
-    match: /^journal \? `INSERT INTO \$\{JOURNAL_MIGRATIONS_TABLE\}/,
+    match: /^journal\s*\?\s*`INSERT INTO \$\{JOURNAL_MIGRATIONS_TABLE\}/,
     reason: "the migration receipt insert: runs once per migration file while the database opens, never again on that connection",
   },
   {

@@ -82,7 +82,10 @@ function oneLine(text: string): string {
 
 /** A path with its control characters spelled as `\xNN`, so it stays one line of the body. */
 function printable(path: string): string {
-  return path.replace(/[\u0000-\u001f\u007f]/g, (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}`);
+  return path.replace(
+    /[\u0000-\u001f\u007f]/g,
+    (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}`,
+  );
 }
 
 /** Frontmatter `title`, else the file name without its extension. A deletion is read as HEAD had it. */
@@ -125,14 +128,23 @@ export function composeSubject(verb: string, domains: string[], titles: string[]
   }
   const more = titles.length - 1;
   const suffix = more > 0 ? ` (+${more} more)` : "";
-  const first = [...(titles[0] ?? "")].slice(0, room - width(suffix) - 1).join("").trimEnd();
+  const first = [...(titles[0] ?? "")]
+    .slice(0, room - width(suffix) - 1)
+    .join("")
+    .trimEnd();
   return `${head}${first}…${suffix}`;
 }
 
 function plannedCommit(root: string, domains: string[], files: PlannedFile[]): PlannedCommit {
-  const subject = composeSubject(verbFor(files), domains, files.map((file) => titleOf(root, file)));
+  const subject = composeSubject(
+    verbFor(files),
+    domains,
+    files.map((file) => titleOf(root, file)),
+  );
   // An untracked file is an addition once committed.
-  const body = files.map((file) => `- ${file.status === "?" ? "A" : file.status} ${printable(file.path)}`).join("\n");
+  const body = files
+    .map((file) => `- ${file.status === "?" ? "A" : file.status} ${printable(file.path)}`)
+    .join("\n");
   return { domains, files, subject, body };
 }
 
@@ -152,8 +164,13 @@ const byCodePoint = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
  * and paths are taken in code-point order, and a path listed twice counts once.
  * Reads each markdown file's `title` for the subject; changes nothing.
  */
-export function planCommits(root: string, groups: GroupedFile[], opts: { maxFiles?: number } = {}): CommitPlan {
-  const maxFiles = Number.isInteger(opts.maxFiles) && opts.maxFiles! >= 1 ? opts.maxFiles! : DEFAULT_MAX_FILES;
+export function planCommits(
+  root: string,
+  groups: GroupedFile[],
+  opts: { maxFiles?: number } = {},
+): CommitPlan {
+  const maxFiles =
+    Number.isInteger(opts.maxFiles) && opts.maxFiles! >= 1 ? opts.maxFiles! : DEFAULT_MAX_FILES;
   const byDomain = new Map<string, PlannedFile[]>();
   const seen = new Set<string>();
   for (const { domain, status, path } of groups) {
@@ -166,10 +183,18 @@ export function planCommits(root: string, groups: GroupedFile[], opts: { maxFile
   for (const domain of [...byDomain.keys()].sort(byCodePoint)) {
     const files = byDomain.get(domain)!.sort((a, b) => byCodePoint(a.path, b.path));
     if (files.length === 1) singles.push({ domain, file: files[0]! });
-    else for (const chunk of chunked(files, maxFiles)) commits.push(plannedCommit(root, [domain], chunk));
+    else
+      for (const chunk of chunked(files, maxFiles))
+        commits.push(plannedCommit(root, [domain], chunk));
   }
   for (const chunk of chunked(singles, maxFiles)) {
-    commits.push(plannedCommit(root, chunk.map((single) => single.domain), chunk.map((single) => single.file)));
+    commits.push(
+      plannedCommit(
+        root,
+        chunk.map((single) => single.domain),
+        chunk.map((single) => single.file),
+      ),
+    );
   }
   return { commits };
 }
@@ -195,8 +220,13 @@ function sameBeyondWhitespace(a: string, b: string): boolean {
  * and listed as refused. A file without frontmatter, not valid UTF-8, or not a
  * regular file is skipped, as is one already dated today.
  */
-export function bumpUpdated(root: string, files: PlannedFile[], today: string): { bumped: string[]; refused: string[] } {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) throw new RangeError(`today must be YYYY-MM-DD, not "${today}"`);
+export function bumpUpdated(
+  root: string,
+  files: PlannedFile[],
+  today: string,
+): { bumped: string[]; refused: string[] } {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(today))
+    throw new RangeError(`today must be YYYY-MM-DD, not "${today}"`);
   const bumped: string[] = [];
   const refused: string[] = [];
   for (const { path, status } of files) {
@@ -226,10 +256,12 @@ function refusals(plan: CommitPlan, allowed: ReadonlySet<string>): (string | nul
     if (!commit.subject.trim()) return "refused: empty subject";
     if (commit.files.length === 0) return "refused: no files";
     const outside = commit.files.filter((file) => !allowed.has(file.path)).map((file) => file.path);
-    if (outside.length > 0) return `refused: not in the assessed set: ${outside.map(printable).join(", ")}`;
+    if (outside.length > 0)
+      return `refused: not in the assessed set: ${outside.map(printable).join(", ")}`;
     const twice = commit.files.filter((file) => claimed.has(file.path)).map((file) => file.path);
     for (const file of commit.files) claimed.add(file.path);
-    if (twice.length > 0) return `refused: already in an earlier commit: ${twice.map(printable).join(", ")}`;
+    if (twice.length > 0)
+      return `refused: already in an earlier commit: ${twice.map(printable).join(", ")}`;
     return null;
   });
 }
@@ -247,7 +279,9 @@ function applyCommit(root: string, commit: PlannedCommit): CommitResult {
   // the plan's status.
   const known = new Set([
     ...literal(["ls-files", "-z", "--", ...paths], true).stdout.split("\0"),
-    ...literal(["ls-tree", "-r", "-z", "--name-only", "HEAD", "--", ...paths], true).stdout.split("\0"),
+    ...literal(["ls-tree", "-r", "-z", "--name-only", "HEAD", "--", ...paths], true).stdout.split(
+      "\0",
+    ),
   ]);
   const fresh = paths.filter((path) => !known.has(path));
   if (fresh.length > 0) {
@@ -271,7 +305,11 @@ function applyCommit(root: string, commit: PlannedCommit): CommitResult {
  * two commits; otherwise each commit reports why it was not applied. A commit
  * git rejects is reported and the rest still run.
  */
-export function applyCommitPlan(root: string, plan: CommitPlan, allowed: ReadonlySet<string>): CommitResult[] {
+export function applyCommitPlan(
+  root: string,
+  plan: CommitPlan,
+  allowed: ReadonlySet<string>,
+): CommitResult[] {
   const refused = refusals(plan, allowed);
   if (refused.some((reason) => reason !== null)) {
     return plan.commits.map((commit, i) => ({
@@ -289,7 +327,7 @@ const planSchema = z.object({
       files: z.array(z.object({ path: z.string().min(1), status: z.string() })),
       subject: z.string(),
       body: z.string(),
-    })
+    }),
   ),
 });
 

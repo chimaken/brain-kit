@@ -1,7 +1,4 @@
-import type {
-  GraphNodePayload,
-  GraphEdgePayload,
-} from "@schlessera/brain-ui-sdk/protocol";
+import type { GraphNodePayload, GraphEdgePayload } from "@schlessera/brain-ui-sdk/protocol";
 
 // Scene units only: presentation controls never feed the packing calculation.
 export const DISCOVERY_PACKING = {
@@ -52,12 +49,10 @@ function pav(values: number[]): number[] {
  */
 export function discoveryLayout(
   nodes: Node[],
-  edges: Pick<GraphEdgePayload, "source" | "target">[]
+  edges: Pick<GraphEdgePayload, "source" | "target">[],
 ) {
   const { pitch: P, laneGap: LG, maxLanes: Lmax, gap: GAP } = DISCOVERY_PACKING;
-  const sorted = [...nodes].sort(
-    (a, b) => (a.distance ?? 0) - (b.distance ?? 0) || a.id - b.id
-  );
+  const sorted = [...nodes].sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0) || a.id - b.id);
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const counts = new Map<number, number>();
   for (const n of sorted) {
@@ -68,14 +63,13 @@ export function discoveryLayout(
     [...counts].map(([d, n]) => [
       d,
       Math.min(Lmax, Math.max(1, Math.ceil((n * P) / (2 * Math.PI * d)))),
-    ])
+    ]),
   );
   const parent = new Map<number, number>();
   for (const e of edges) {
     const u = byId.get(e.source),
       v = byId.get(e.target);
-    if (!u || !v || (v.distance ?? 0) < 2 || u.distance !== v.distance! - 1)
-      continue;
+    if (!u || !v || (v.distance ?? 0) < 2 || u.distance !== v.distance! - 1) continue;
     if (!parent.has(v.id) || u.id < parent.get(v.id)!) parent.set(v.id, u.id);
   }
   const roots = sorted
@@ -84,7 +78,7 @@ export function discoveryLayout(
       (a, b) =>
         Number(a.community == null) - Number(b.community == null) ||
         (a.community ?? 0) - (b.community ?? 0) ||
-        a.id - b.id
+        a.id - b.id,
     );
   const rootId = sorted.find((n) => (n.distance ?? 0) === 0)?.id;
   const membership = new Map<number, number | null>();
@@ -93,7 +87,7 @@ export function discoveryLayout(
     const d = n.distance ?? 0;
     if (d === 0) continue;
     if (d === 1 && rootId !== undefined) parent.set(n.id, rootId);
-    const branch = d === 1 ? n.id : membership.get(parent.get(n.id)!) ?? null;
+    const branch = d === 1 ? n.id : (membership.get(parent.get(n.id)!) ?? null);
     membership.set(n.id, branch);
     if (!groups.has(branch)) groups.set(branch, new Map());
     const rings = groups.get(branch)!;
@@ -104,15 +98,9 @@ export function discoveryLayout(
   const ids: (number | null)[] = roots.map((n) => n.id);
   if (groups.has(null)) ids.push(null);
   const demands = ids.map((id) =>
-    Math.max(
-      ...[...groups.get(id)!].map(
-        ([d, ns]) => (ns.length * P) / (d * lanes.get(d)!)
-      )
-    )
+    Math.max(...[...groups.get(id)!].map(([d, ns]) => (ns.length * P) / (d * lanes.get(d)!))),
   );
-  const scale = demands.length
-    ? (2 * Math.PI * (1 - GAP)) / demands.reduce((a, b) => a + b, 0)
-    : 0;
+  const scale = demands.length ? (2 * Math.PI * (1 - GAP)) / demands.reduce((a, b) => a + b, 0) : 0;
   const gap = ids.length ? (2 * Math.PI * GAP) / ids.length : 0;
   let start = 0;
   const wedges: DiscoveryWedge[] = ids.map((id, i) => {
@@ -141,13 +129,12 @@ export function discoveryLayout(
       if (!ns) continue;
       const wedge = wedgeById.get(id)!;
       const target = (n: Node) =>
-        positions.get(parent.get(n.id)!)?.angle ??
-        (wedge.start + wedge.end) / 2;
+        positions.get(parent.get(n.id)!)?.angle ?? (wedge.start + wedge.end) / 2;
       ns.sort(
         (a, b) =>
           target(a) - target(b) ||
           (parent.get(a.id) ?? -1) - (parent.get(b.id) ?? -1) ||
-          a.id - b.id
+          a.id - b.id,
       );
       const step = P / (d * lanes.get(d)!);
       const h = Math.min(step, (wedge.end - wedge.start) / ns.length);
@@ -156,9 +143,7 @@ export function discoveryLayout(
         hi = wedge.end - h / 2 - (ns.length - 1) * h;
       ns.forEach((n, i) => {
         const angle =
-          d === 1
-            ? (wedge.start + wedge.end) / 2
-            : Math.max(lo, Math.min(hi, z[i]!)) + i * h;
+          d === 1 ? (wedge.start + wedge.end) / 2 : Math.max(lo, Math.min(hi, z[i]!)) + i * h;
         const lane = i % lanes.get(d)!;
         const radius = d === 1 ? 1 : d + (lane - (lanes.get(d)! - 1) / 2) * LG;
         positions.set(n.id, {
@@ -183,24 +168,19 @@ export function discoveryFingerprint(data: {
   return JSON.stringify([
     [...data.nodes]
       .sort((a, b) => a.id - b.id)
-      .map((n) => [
-        n.id,
-        n.distance ?? 0,
-        n.community ?? null,
-        n.virtual ?? false,
-      ]),
+      .map((n) => [n.id, n.distance ?? 0, n.community ?? null, n.virtual ?? false]),
     [...new Set(data.edges.map((e) => `${e.source}->${e.target}`))].sort(),
   ]);
 }
 
 /** Root identity includes virtual/physical transitions at the same path. */
 export function discoveryRootIdentity(
-  nodes: Pick<GraphNodePayload, "id" | "path" | "distance" | "virtual">[]
+  nodes: Pick<GraphNodePayload, "id" | "path" | "distance" | "virtual">[],
 ): string {
   return JSON.stringify(
     nodes
       .filter((n) => n.distance === 0)
       .sort((a, b) => a.id - b.id)
-      .map((n) => [n.id, n.path, n.virtual ?? false])
+      .map((n) => [n.id, n.path, n.virtual ?? false]),
   );
 }

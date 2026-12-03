@@ -33,7 +33,7 @@ least seven days, and exclusion of paraphrases
 | --- | --- |
 | Current path | An unchanged installed `content-hygiene` skill in each disposable brain's `.claude/skills/`, on Claude Code 2.1.295 and `claude-sonnet-5-5`. Only Phase 2 runs, with dry-run requested and a structured conflict report. Read/Glob/Grep/Skill and the real `brain config check` command are available. |
 | Deterministic | A small port of the archived extractor's grammar and arithmetic rules. Exact Count/Date comparisons require literal shared subject, attribute, observation date, event and single-valued cardinality. Semantic pairs abstain. |
-| Candidate | The same extractor, canonical config and exclusion/date checks. Count/Date comparisons stay in code. Semantic pairs receive sequential same-subject and contradiction Choices through the shipped core client (`createJevClient`, `packages/core/src/lib/jev.ts:248-310`), requesting and observing `jev-1.13.0`. |
+| Candidate | The same extractor, canonical config and exclusion/date checks. Count/Date comparisons stay in code. Semantic pairs receive sequential same-subject and contradiction Choices through the shipped core client (`createJevClient`, `packages/core/src/lib/jev.ts:255-322`), requesting and observing `jev-1.13.0`. |
 
 This is a whole-pipeline code-plus-Jev versus agent comparison. Mechanical
 eligibility checks are an intended advantage of code, not an isolated

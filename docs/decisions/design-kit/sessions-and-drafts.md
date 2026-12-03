@@ -1221,10 +1221,10 @@ makes its own keys live as a Tab to it would.
 
 **Where it lives.** The store records a press of the destination already
 shown, with no DOM (`pressDestination`,
-`packages/ui-react/src/stores/ui-state.ts:254-265`). The mounted destination
+`packages/ui-react/src/stores/ui-state.ts:270-288`). The mounted destination
 answers it (`useDestinationPress`,
-`packages/ui-react/src/hooks/use-destination-press.ts:18-33`) with the shared
-reveal (`focusFirst`, `packages/ui-react/src/lib/destination-start.ts:46-58`).
+`packages/ui-react/src/hooks/use-destination-press.ts:18-36`) with the shared
+reveal (`focusFirst`, `packages/ui-react/src/lib/destination-start.ts:50-65`).
 The cells are `packages/ui-react/tests/browser/destination-press.pointer.tsx`,
 run in the kit's `rail-fine` and `rail-coarse` projects (with pure-keyboard
 chord cases running once in `rail-fine`).

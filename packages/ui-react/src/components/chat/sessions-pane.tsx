@@ -29,7 +29,11 @@ import { useChatStore } from "../../stores/chat-store.js";
  * Memoized (#4751): Chat re-renders with its transcript, and the pane's
  * props from it are stable, so only what the pane selects redraws it.
  */
-export const SessionsPane = memo(function SessionsPane({ empty, onResume, onOpenTracker }: {
+export const SessionsPane = memo(function SessionsPane({
+  empty,
+  onResume,
+  onOpenTracker,
+}: {
   /** The chat in view has no messages: New conversation has nothing to leave. */
   empty: boolean;
   onResume: (sessionId: string) => void;
@@ -55,12 +59,15 @@ export const SessionsPane = memo(function SessionsPane({ empty, onResume, onOpen
     take();
     scrollToStart(pane);
     const row = (sel: string) => pane.querySelector<HTMLElement>(sel);
-    focusFirst([
-      row('[data-session-item] [role="button"][aria-current="true"]'),
-      row('[data-working-row] [role="button"]'),
-      row('[data-session-item] [role="button"]'),
-      row("[data-new-conversation] [data-bk-button]"),
-    ], request.keyboard);
+    focusFirst(
+      [
+        row('[data-session-item] [role="button"][aria-current="true"]'),
+        row('[data-working-row] [role="button"]'),
+        row('[data-session-item] [role="button"]'),
+        row("[data-new-conversation] [data-bk-button]"),
+      ],
+      request.keyboard,
+    );
   });
 
   return (

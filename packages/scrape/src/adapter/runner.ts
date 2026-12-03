@@ -7,7 +7,11 @@
  * cannot launch Chrome still completes its HTTP adapters instead of failing
  * whole.
  */
-import { createBrowserSession, type BrowserSession, type BrowserSessionOptions } from "../browser/session.js";
+import {
+  createBrowserSession,
+  type BrowserSession,
+  type BrowserSessionOptions,
+} from "../browser/session.js";
 import { ScrapeClient, type ScrapeClientOptions } from "../fetch/http.js";
 import type { AdapterResult, AdapterRunOptions, ScrapeContext, SiteAdapter } from "./types.js";
 
@@ -43,7 +47,9 @@ function toClient(option: RunAdaptersOptions<never>["client"]): ScrapeClient {
  * hosts is fine right up until two of them share a host. A caller that knows
  * its adapters hit distinct hosts can drive them itself.
  */
-export async function runAdapters<T>(options: RunAdaptersOptions<T>): Promise<Array<AdapterOutcome<T>>> {
+export async function runAdapters<T>(
+  options: RunAdaptersOptions<T>,
+): Promise<Array<AdapterOutcome<T>>> {
   const http = toClient(options.client as RunAdaptersOptions<never>["client"]);
   const log = options.verbose ? (message: string) => console.log(message) : () => {};
 
@@ -85,7 +91,10 @@ export async function runAdapters<T>(options: RunAdaptersOptions<T>): Promise<Ar
         if (adapter.needsProxy && !runOptions.proxy) {
           throw new Error(`${adapter.name} needs a proxy and none was configured`);
         }
-        const result = await adapter.scrape({ ...ctx, browser: adapter.needsBrowser ? browser : undefined }, runOptions);
+        const result = await adapter.scrape(
+          { ...ctx, browser: adapter.needsBrowser ? browser : undefined },
+          runOptions,
+        );
         outcomes.push({ ...result, id: adapter.id, durationMs: Date.now() - started });
       } catch (e) {
         // One site's unavailable transport, options or execution is not the run failing.

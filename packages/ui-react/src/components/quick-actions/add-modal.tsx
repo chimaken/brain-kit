@@ -18,13 +18,7 @@ function parseTags(raw: string): string[] {
  * response from a form the user has already left cannot land in the one
  * they are looking at.
  */
-export function AddPanel({
-  open,
-  onClose,
-}: {
-  open: boolean;
-  onClose: () => void;
-}) {
+export function AddPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const api = useBrainApi();
   const [content, setContent] = useState("");
   const [title, setTitle] = useState("");
@@ -109,7 +103,8 @@ export function AddPanel({
       await api.brainIndex();
       if (current === operation.epoch) setIndexed(true);
     } catch (err) {
-      if (current === operation.epoch) setError(err instanceof Error ? err.message : "Indexing failed.");
+      if (current === operation.epoch)
+        setError(err instanceof Error ? err.message : "Indexing failed.");
     } finally {
       if (current === operation.epoch) setIndexing(false);
     }

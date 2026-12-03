@@ -6,7 +6,9 @@ import type { CoreCommand } from "../types.js";
 import { enumFlag, positiveIntegerFlag, stringFlag } from "../flags.js";
 import { emit, openReadonlyDb, parseArgs, today, UsageError } from "../io.js";
 
-const SEARCH_MODES = ["fts", "vector", "hybrid"] as const satisfies ReadonlyArray<SearchOptions["mode"]>;
+const SEARCH_MODES = ["fts", "vector", "hybrid"] as const satisfies ReadonlyArray<
+  SearchOptions["mode"]
+>;
 
 const DATE_FLAGS = ["updated-since", "updated-before", "deadline-from", "deadline-to"] as const;
 
@@ -42,7 +44,20 @@ export const searchCommand: CoreCommand = {
   summary: "Hybrid search across the knowledge base",
   flags: {
     boolean: ["assets-only", "chunks", "include-archived", "rerank-dry-run", "upcoming"],
-    value: ["deadline-from", "deadline-to", "limit", "mode", "relevance", "rerank", "sort", "status", "tag", "type", "updated-before", "updated-since"],
+    value: [
+      "deadline-from",
+      "deadline-to",
+      "limit",
+      "mode",
+      "relevance",
+      "rerank",
+      "sort",
+      "status",
+      "tag",
+      "type",
+      "updated-before",
+      "updated-since",
+    ],
   },
   helpBlock: HELP,
   async run(args, cli) {
@@ -52,7 +67,9 @@ export const searchCommand: CoreCommand = {
     for (const flag of DATE_FLAGS) {
       const value = flags[flag];
       if (value !== undefined && (typeof value !== "string" || !isIsoDate(value))) {
-        throw new UsageError(`--${flag} needs a date written YYYY-MM-DD, got ${JSON.stringify(value)}`);
+        throw new UsageError(
+          `--${flag} needs a date written YYYY-MM-DD, got ${JSON.stringify(value)}`,
+        );
       }
     }
     // Every flag is read here, before the database is opened: a malformed
@@ -67,9 +84,13 @@ export const searchCommand: CoreCommand = {
 
     let setup;
     try {
-      setup = rerankSetup(cli.brain.config?.reranker, typeof flags.rerank === "string" ? flags.rerank : undefined, {
-        preview: flags["rerank-dry-run"] === true,
-      });
+      setup = rerankSetup(
+        cli.brain.config?.reranker,
+        typeof flags.rerank === "string" ? flags.rerank : undefined,
+        {
+          preview: flags["rerank-dry-run"] === true,
+        },
+      );
     } catch (e) {
       throw new UsageError((e as Error).message);
     }
@@ -97,7 +118,7 @@ export const searchCommand: CoreCommand = {
     const dated = opts.updatedSince || opts.updatedBefore || opts.deadlineFrom || opts.deadlineTo;
     if (!query && !opts.type && !opts.tag && !opts.relevance && !opts.status && !dated) {
       throw new UsageError(
-        "Provide a search query or at least one filter (--type, --tag, --relevance, a date filter)."
+        "Provide a search query or at least one filter (--type, --tag, --relevance, a date filter).",
       );
     }
 
@@ -132,7 +153,9 @@ export const searchCommand: CoreCommand = {
         for (const r of results) {
           console.log(`  ${r.path}`);
           console.log(`    Title: ${r.title}`);
-          console.log(`    Type: ${r.type} | Relevance: ${r.relevance} | Status: ${r.status || "active"}`);
+          console.log(
+            `    Type: ${r.type} | Relevance: ${r.relevance} | Status: ${r.status || "active"}`,
+          );
           if (r.tags) console.log(`    Tags: ${r.tags}`);
           if (r.summary) console.log(`    Summary: ${r.summary}`);
           if (r.snippet) console.log(`    Snippet: ${r.snippet}`);

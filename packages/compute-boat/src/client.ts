@@ -44,7 +44,14 @@ export interface CallSpec {
 }
 
 export type Attempt =
-  | { kind: "response"; status: number; headers: Headers; body: unknown; bytes?: Uint8Array; overflow?: boolean }
+  | {
+      kind: "response";
+      status: number;
+      headers: Headers;
+      body: unknown;
+      bytes?: Uint8Array;
+      overflow?: boolean;
+    }
   | { kind: "transport"; sent: boolean; reason: string };
 
 export interface CallResult {
@@ -65,9 +72,12 @@ export interface BoatError {
 }
 
 const record = (value: unknown): Record<string, unknown> | undefined =>
-  value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+  value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
 const str = (value: unknown) => (typeof value === "string" ? value : undefined);
-const num = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined);
+const num = (value: unknown) =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
 
 /** The code is `code`, else `error.code`, else `error` when that is a string. */
 export function boatError(body: unknown): BoatError {
@@ -77,10 +87,19 @@ export function boatError(body: unknown): BoatError {
   return {
     code: str(top.code) ?? str(error?.code) ?? str(top.error),
     message: str(top.message) ?? str(error?.message),
-    retryable: typeof details.retryable === "boolean" ? details.retryable : typeof top.retryable === "boolean" ? top.retryable : undefined,
+    retryable:
+      typeof details.retryable === "boolean"
+        ? details.retryable
+        : typeof top.retryable === "boolean"
+          ? top.retryable
+          : undefined,
     detailMessage: str(details.message),
     window: str(top.window) ?? str(details.window),
-    retryAfterSeconds: num(top.retryAfterSeconds) ?? num(top.retryAfter) ?? num(details.retryAfterSeconds) ?? num(details.retryAfter),
+    retryAfterSeconds:
+      num(top.retryAfterSeconds) ??
+      num(top.retryAfter) ??
+      num(details.retryAfterSeconds) ??
+      num(details.retryAfter),
   };
 }
 
@@ -88,14 +107,18 @@ export function boatError(body: unknown): BoatError {
 export const isCode = (code: string | undefined, suffix: string) =>
   code === `sandbox_${suffix}` || code === `boat_${suffix}`;
 
-const restoring = (e: BoatError) => isCode(e.code, "direct_failed") && e.retryable === true && (e.message === "sandbox_restoring" || e.detailMessage === "sandbox_restoring");
+const restoring = (e: BoatError) =>
+  isCode(e.code, "direct_failed") &&
+  e.retryable === true &&
+  (e.message === "sandbox_restoring" || e.detailMessage === "sandbox_restoring");
 
 /** An attempt whose effect on Boat is unknown. */
 export function ambiguousAttempt(attempt: Attempt): boolean {
   if (attempt.kind === "transport") return attempt.sent;
   if (attempt.status < 500) return false;
   const e = boatError(attempt.body);
-  if (attempt.status === 503 && (e.code === "no_ready_machine" || e.code === "out_of_capacity")) return false;
+  if (attempt.status === 503 && (e.code === "no_ready_machine" || e.code === "out_of_capacity"))
+    return false;
   return !restoring(e);
 }
 
@@ -109,13 +132,18 @@ function retryAfter(attempt: Attempt, policy: RetryPolicy, index: number): numbe
   const e = boatError(attempt.body);
   const header = Number(attempt.headers.get("retry-after"));
   const hinted = (fallback: number) =>
-    e.retryAfterSeconds !== undefined ? e.retryAfterSeconds * 1000 : Number.isFinite(header) && header >= 0 ? header * 1000 : fallback;
+    e.retryAfterSeconds !== undefined
+      ? e.retryAfterSeconds * 1000
+      : Number.isFinite(header) && header >= 0
+        ? header * 1000
+        : fallback;
   // Sent again by either policy: Boat says these provably did not run.
   if (status === 409 && isCode(e.code, "starting")) return hinted(2000);
   if (status === 502 && restoring(e)) return hinted(1500);
   if (status === 429 && e.code === "IP_RATE_LIMIT_EXCEEDED") return hinted(backoff);
   // A start limit: only the minute window can clear within one call, so it gets one retry.
-  if (status === 429 && e.code === "rate_limited") return e.window === "minute" && index === 0 ? hinted(backoff) : undefined;
+  if (status === 429 && e.code === "rate_limited")
+    return e.window === "minute" && index === 0 ? hinted(backoff) : undefined;
   if (policy !== "safe") return undefined;
   if (status === 409 && e.code === "idempotency_in_progress") return hinted(1000);
   if (status === 503) return hinted(2000);
@@ -143,7 +171,10 @@ export const realClock: ClientDeps = {
     }),
 };
 
-async function readBody(response: Response, limit: number | undefined): Promise<{ body: unknown; bytes?: Uint8Array; overflow?: boolean }> {
+async function readBody(
+  response: Response,
+  limit: number | undefined,
+): Promise<{ body: unknown; bytes?: Uint8Array; overflow?: boolean }> {
   if (limit === undefined || !response.ok) {
     let text: string;
     if (response.ok) text = await response.text();
@@ -164,7 +195,10 @@ async function readBody(response: Response, limit: number | undefined): Promise<
 }
 
 /** The body as bytes, stopping once it passes `limit`. */
-async function readBytes(response: Response, limit: number): Promise<{ body: undefined; bytes?: Uint8Array; overflow?: boolean }> {
+async function readBytes(
+  response: Response,
+  limit: number,
+): Promise<{ body: undefined; bytes?: Uint8Array; overflow?: boolean }> {
   const reader = response.body?.getReader();
   if (!reader) return { body: undefined, bytes: new Uint8Array(0) };
   const chunks: Uint8Array[] = [];
@@ -189,17 +223,24 @@ async function readBytes(response: Response, limit: number): Promise<{ body: und
 }
 
 async function send(ctx: ComputeContext, spec: CallSpec, red: Redactor): Promise<Attempt> {
-  if (ctx.signal.aborted) return { kind: "transport", sent: false, reason: "aborted before sending" };
+  if (ctx.signal.aborted)
+    return { kind: "transport", sent: false, reason: "aborted before sending" };
   const headers: Record<string, string> = { ...spec.headers };
   let url: string;
   if (spec.path !== undefined) {
-    if (!ctx.secret) return { kind: "transport", sent: false, reason: "no Boat API key is configured" };
+    if (!ctx.secret)
+      return { kind: "transport", sent: false, reason: "no Boat API key is configured" };
     url = `${BOAT_API_BASE}${spec.path}`;
     headers.Authorization = `Bearer ${ctx.secret}`;
     headers.Accept = "application/json";
   } else {
     url = spec.signedUrl ?? "";
-    if (!url.startsWith("https://")) return { kind: "transport", sent: false, reason: "Boat returned a file URL that is not https" };
+    if (!url.startsWith("https://"))
+      return {
+        kind: "transport",
+        sent: false,
+        reason: "Boat returned a file URL that is not https",
+      };
     red.add(url);
   }
   let body: BodyInit | undefined;
@@ -212,20 +253,41 @@ async function send(ctx: ComputeContext, spec: CallSpec, red: Redactor): Promise
   }
   let response: Response;
   try {
-    response = await ctx.fetch(url, { method: spec.method, headers, body, signal: ctx.signal, redirect: "error" });
+    response = await ctx.fetch(url, {
+      method: spec.method,
+      headers,
+      body,
+      signal: ctx.signal,
+      redirect: "error",
+    });
   } catch (error) {
-    return { kind: "transport", sent: true, reason: red.text(`${spec.label}: ${(error as Error)?.message ?? "transport failure"}`) };
+    return {
+      kind: "transport",
+      sent: true,
+      reason: red.text(`${spec.label}: ${(error as Error)?.message ?? "transport failure"}`),
+    };
   }
   try {
     const read = await readBody(response, spec.readBytes);
     return { kind: "response", status: response.status, headers: response.headers, ...read };
   } catch (error) {
-    return { kind: "transport", sent: true, reason: red.text(`${spec.label}: reading the answer failed: ${(error as Error)?.message ?? "unknown"}`) };
+    return {
+      kind: "transport",
+      sent: true,
+      reason: red.text(
+        `${spec.label}: reading the answer failed: ${(error as Error)?.message ?? "unknown"}`,
+      ),
+    };
   }
 }
 
 /** Send `spec`, retrying as its policy allows within the call's deadline. */
-export async function call(ctx: ComputeContext, spec: CallSpec, red: Redactor, deps: ClientDeps): Promise<CallResult> {
+export async function call(
+  ctx: ComputeContext,
+  spec: CallSpec,
+  red: Redactor,
+  deps: ClientDeps,
+): Promise<CallResult> {
   const log = red.log(ctx.log);
   let ambiguous = false;
   let last: Attempt = { kind: "transport", sent: false, reason: "not sent" };
@@ -235,7 +297,9 @@ export async function call(ctx: ComputeContext, spec: CallSpec, red: Redactor, d
     if (last.kind === "transport" && !last.sent) break;
     attempts += 1;
     ambiguous ||= ambiguousAttempt(last);
-    log.debug(`boat ${spec.method} ${spec.label} -> ${last.kind === "response" ? last.status : "transport failure"}`);
+    log.debug(
+      `boat ${spec.method} ${spec.label} -> ${last.kind === "response" ? last.status : "transport failure"}`,
+    );
     if (last.kind === "response" && last.status < 400) break;
     const wait = retryAfter(last, spec.retry, index);
     if (wait === undefined || index === MAX_ATTEMPTS - 1) break;

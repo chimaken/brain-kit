@@ -104,13 +104,13 @@ Both reviewers verified every row below against the source.
 | Turn record | `ws/run-session.ts:136-144` | recorder built from `{turnId, sessionId, billing}`; `RunningTurn` (`ws/turns.ts:55-77`) has no actor |
 | Follow-up queue | `QueuedFollowUp`, `ws/turns.ts:61-103`; `slot.queue.push(entry)`, `run-session.ts:1135` | queued entries re-mint `turnId` in the same slot and may come from another socket |
 | Password login | `acquirePasswordVerification(key)`, `auth.ts:739` | argon2id verify, failure counting, in-flight reservation, then `issueSessionCookie` |
-| Passkey login | `issueLoginSession`, `packages/ui-server/src/middleware/passkeys.ts:441` | assertion verified, then `issueSessionCookie`; `row.id` is in scope |
-| Passkey **registration** | `INSERT INTO passkey_credentials`, `packages/ui-server/src/db/account-writes.ts:31-36` | inserts a credential; calls **neither** helper |
+| Passkey login | `issueLoginSession`, `packages/ui-server/src/middleware/passkeys.ts:442` | assertion verified, then `issueSessionCookie`; `row.id` is in scope |
+| Passkey **registration** | `INSERT INTO passkey_credentials`, `packages/ui-server/src/db/account-writes.ts:61-75` | inserts a credential; calls **neither** helper |
 | Passkey delete | `passkeys.ts:578-586` | deletes the credential, then a **global** bump |
-| Sockets | `ClientSet`, `ws/clients.ts:41` | `ClientSet` keyed on `ws.raw` — hono mints a fresh `WSContext` per callback |
+| Sockets | `ClientSet`, `ws/clients.ts:39` | `ClientSet` keyed on `ws.raw` — hono mints a fresh `WSContext` per callback |
 | Activity subscriptions | `activity/stream.ts:153` | a **separate** registry keyed on the wrapper, not `ws.raw` |
 | Rollups | `migrations/007_activity.sql`; `upsertRollup`, `activity/sql.ts:19-24` | `activity_run_rollups` survives span pruning and carries its own origin/session/job |
-| Client logout | `logout: () =>`, `packages/ui-react/src/lib/api-client.ts:792-793`; `Sign out everywhere`, `passkey-list.tsx:108-108` | "Sign out everywhere" POSTs `/auth/logout` with no arguments |
+| Client logout | `logout: () =>`, `packages/ui-react/src/lib/api-client.ts:792-793`; `Sign out everywhere`, `passkey-list.tsx:109-109` | "Sign out everywhere" POSTs `/auth/logout` with no arguments |
 | Unauthorized in the UI | `res.status === 401`, `ui-react/src/hooks/use-vpn-status.ts:36` | reached by `/api/vpn-check` returning 401, not by a close code |
 
 Two findings that are true today, independent of this plan:
@@ -172,7 +172,7 @@ instead of everyone's.
 bumping a global epoch — the narrower kill the 0.32.0 behaviour was standing in
 for. The credential must also be re-checked **after** the asynchronous assertion
 verification and before the principal is created: today's lookup precedes
-verification (`credentialById(ctx.db, response.id)`, `passkeys.ts:362`), so a
+verification (`credentialById(ctx.db, response.id)`, `passkeys.ts:355`), so a
 ceremony in flight can mint a session for a credential deleted meanwhile.
 
 **5. Revocation is a boundary that outlives admission.** Closing a socket is not
@@ -217,7 +217,7 @@ nothing is backfilled.
 
 **8. Ambient modes keep the identity they already have.** `proxy` mode reads an
 upstream user header (`auth.proxyAuthHeader`, `auth.ts:475`) — that becomes the
-ambient principal's label, bounded like `sanitizeLabel`, `passkeys.ts:273-275`.
+ambient principal's label, bounded like `sanitizeLabel`, `passkeys.ts:267-269`.
 `tailscale` carries the client IP; `none` is fixed. Minting and revocation are
 disabled in these modes. Cron is attributed to an explicit system principal, never to the owner.
 
@@ -258,7 +258,7 @@ revoke  ──► revoked_at = now
 `POST /api/auth/logout` keeps meaning **everywhere** (`UPDATE principals SET
 revoked_at = now WHERE revoked_at IS NULL`); the caller-only operation is a new
 endpoint, so the shipped button (`Sign out everywhere`,
-`passkey-list.tsx:108-108`) does not silently become "sign out this device".
+`passkey-list.tsx:109-109`) does not silently become "sign out this device".
 
 ## System-wide impact
 
@@ -315,7 +315,7 @@ secret, and authorizes nothing on the host
 (`createAccountPartitionKeys`, `packages/ui-server/src/middleware/account-partition.ts:84-97`).
 The [real-auth proof](https://github.com/schlessera/brain-kit/pull/1209) establishes
 this table; the scope function covers every principal kind
-(`accountScope`, `packages/ui-server/src/middleware/account-partition.ts:64-69`):
+(`accountScope`, `packages/ui-server/src/middleware/account-partition.ts:68-73`):
 
 | Auth mode / principal | Local account scope | Reauthentication identity |
 | --- | --- | --- |
@@ -378,7 +378,7 @@ them and association performs no upload
 Deletion is fenced against late peer-tab writers; other accounts' partitions
 are untouched. A clear failure does not veto the logout attempt, and local or
 server failure is reported afterwards without claiming complete deletion or
-successful logout (`signOut(loss`,
-`packages/ui-react/src/lib/local-work-flow.ts:190-223`). This preserves the
+successful logout (`signOut(`,
+`packages/ui-react/src/lib/local-work-flow.ts:407-493`). This preserves the
 existing meaning of Sign out everywhere on the host while applying the
 warned device-local policy.

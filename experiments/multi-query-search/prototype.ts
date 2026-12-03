@@ -6,7 +6,7 @@
  *
  * Every query runs through the same ranking `brain_search` uses: the
  * reranker selection and option mapping of (`searchDocuments`,
- * `packages/core/src/lib/ops/read.ts:59-106`) over `hybridSearch`. The only
+ * `packages/core/src/lib/ops/read.ts:84-132`) over `hybridSearch`. The only
  * addition is a #3644 path scope, pushed into the candidate pool through
  * `SearchOptions.paths` exactly as `assembleContext` pushes it, so a scoped
  * query ranks the scope's documents rather than filtering a cut list.

@@ -35,7 +35,9 @@ export function VoiceControlButton(p: VoiceControlButtonProps) {
       onClick={p.onClick}
     >
       {p.busy ? (
-        <span className="bk-voice-ctl-spin" aria-hidden="true"><Icon icon="loading" size={18} strokeWidth={2.25} /></span>
+        <span className="bk-voice-ctl-spin" aria-hidden="true">
+          <Icon icon="loading" size={18} strokeWidth={2.25} />
+        </span>
       ) : (
         <Icon icon={p.icon} size={18} strokeWidth={2.25} />
       )}

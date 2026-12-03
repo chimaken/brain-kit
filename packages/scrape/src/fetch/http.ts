@@ -171,7 +171,7 @@ async function fetchThroughProxy(
   proxy: string,
   headers: Record<string, string>,
   timeoutMs: number,
-  maxBytes?: number
+  maxBytes?: number,
 ): Promise<{ status: number; body: Uint8Array; location: string }> {
   assertHttpUrl(url);
   if (maxBytes !== undefined) checkMaxBytes(maxBytes, "FetchOptions.maxBytes");
@@ -240,9 +240,14 @@ async function fetchThroughProxy(
   }
   const decoder = new TextDecoder();
   const location = decoder.decode(output.subarray(lastNl + 1)).trim();
-  const status = Number.parseInt(decoder.decode(output.subarray(prevNl + 1, lastNl)).trim() || "0", 10);
+  const status = Number.parseInt(
+    decoder.decode(output.subarray(prevNl + 1, lastNl)).trim() || "0",
+    10,
+  );
   if (!Number.isInteger(status) || status < 200 || status > 599) {
-    throw new Error(`curl proxy transport error for ${url} (HTTP status ${Number.isNaN(status) ? 0 : status})`);
+    throw new Error(
+      `curl proxy transport error for ${url} (HTTP status ${Number.isNaN(status) ? 0 : status})`,
+    );
   }
   return { status, body: output.subarray(0, prevNl), location };
 }
@@ -257,7 +262,8 @@ function originOf(url: string): string {
 
 /** Report `url` as the response's URL, which a constructed `Response` lacks. */
 function servedFrom(response: Response, url: string): Response {
-  if (response.url !== url) Object.defineProperty(response, "url", { value: url, configurable: true });
+  if (response.url !== url)
+    Object.defineProperty(response, "url", { value: url, configurable: true });
   return response;
 }
 
@@ -273,7 +279,7 @@ const CROSS_ORIGIN_HEADERS = new Set(["user-agent", "accept"]);
 
 function forAnotherOrigin(headers: Record<string, string>): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(headers).filter(([key]) => CROSS_ORIGIN_HEADERS.has(key.toLowerCase()))
+    Object.entries(headers).filter(([key]) => CROSS_ORIGIN_HEADERS.has(key.toLowerCase())),
   );
 }
 
@@ -282,12 +288,20 @@ function forAnotherOrigin(headers: Record<string, string>): Record<string, strin
  * `maxBytes` set, a body past the bound is not read further and the error
  * says so in its place.
  */
-async function httpFailure(response: Response, url: string, maxBytes: number | undefined): Promise<Error> {
+async function httpFailure(
+  response: Response,
+  url: string,
+  maxBytes: number | undefined,
+): Promise<Error> {
   let detail: string;
   if (maxBytes === undefined) detail = await response.text();
   else {
-    try { detail = await readBoundedText(response, maxBytes); }
-    catch (error) { if (!(error instanceof BodyTooLargeError)) throw error; detail = `(${error.message})`; }
+    try {
+      detail = await readBoundedText(response, maxBytes);
+    } catch (error) {
+      if (!(error instanceof BodyTooLargeError)) throw error;
+      detail = `(${error.message})`;
+    }
   }
   return new Error(`HTTP ${response.status} from ${url}: ${detail}`);
 }
@@ -308,16 +322,22 @@ export class ScrapeClient {
       options.rateLimiter ?? new RateLimiter({ defaultDelayMs: options.defaultDelayMs });
     this.addressPolicy = options.addressPolicy ?? "any";
     this.lookup = options.lookup;
-    if (options.robots && this.addressPolicy === "public-only" && options.robots.addressPolicy !== "public-only") {
+    if (
+      options.robots &&
+      this.addressPolicy === "public-only" &&
+      options.robots.addressPolicy !== "public-only"
+    ) {
       throw new TypeError(
-        `ScrapeClient addressPolicy "public-only" needs a robots cache built with the same policy; the supplied one is "${options.robots.addressPolicy}".`
+        `ScrapeClient addressPolicy "public-only" needs a robots cache built with the same policy; the supplied one is "${options.robots.addressPolicy}".`,
       );
     }
-    this.robots = options.robots ?? new RobotsCache({
-      userAgent: this.userAgent,
-      addressPolicy: this.addressPolicy,
-      lookup: this.lookup,
-    });
+    this.robots =
+      options.robots ??
+      new RobotsCache({
+        userAgent: this.userAgent,
+        addressPolicy: this.addressPolicy,
+        lookup: this.lookup,
+      });
   }
 
   /**
@@ -330,10 +350,16 @@ export class ScrapeClient {
    * property of the site's rules and not of the caller's configuration.
    */
   private async clearToFetch(url: string, opts: FetchOptions): Promise<number> {
-    return clearToFetch(url, {
-      robots: this.robots, rateLimiter: this.rateLimiter,
-      userAgent: this.userAgent, respectRobots: this.respectRobots,
-    }, opts);
+    return clearToFetch(
+      url,
+      {
+        robots: this.robots,
+        rateLimiter: this.rateLimiter,
+        userAgent: this.userAgent,
+        respectRobots: this.respectRobots,
+      },
+      opts,
+    );
   }
 
   /**
@@ -364,7 +390,7 @@ export class ScrapeClient {
       const response = await this.fetchHop(
         current,
         crossOrigin ? { ...opts, allowDisallowed: false } : opts,
-        headers
+        headers,
       );
       const location = REDIRECT_STATUSES.has(response.status)
         ? response.headers.get("location")
@@ -394,7 +420,7 @@ export class ScrapeClient {
   private async fetchHop(
     url: string,
     opts: FetchOptions,
-    headers: Record<string, string>
+    headers: Record<string, string>,
   ): Promise<Response> {
     // Before robots.txt or pacing, so a refused address or non-HTTP(S) URL is never contacted.
     const pinned: ResolvedAddress | null =
@@ -415,12 +441,18 @@ export class ScrapeClient {
         // same Crawl-delay and per-host spacing as the first attempt did.
         if (attempt > 0) await this.rateLimiter.acquire(hostOf(url), delayMs);
         if (opts.proxy) {
-          const result = await fetchThroughProxy(url, opts.proxy, headers, timeoutMs, opts.maxBytes);
+          const result = await fetchThroughProxy(
+            url,
+            opts.proxy,
+            headers,
+            timeoutMs,
+            opts.maxBytes,
+          );
           if (result.status === 429 || result.status >= 500) {
             // Record the status, so a final-attempt failure throws something
             // specific instead of a generic "failed after N retries".
             lastError = new Error(
-              `HTTP ${result.status} from ${url} (after ${attempt + 1} attempts)`
+              `HTTP ${result.status} from ${url} (after ${attempt + 1} attempts)`,
             );
             if (attempt < retries) {
               await sleep(backoffMs(retryDelayMs, attempt));
@@ -439,11 +471,15 @@ export class ScrapeClient {
         const timer = setTimeout(() => controller.abort(), timeoutMs);
         let response: Response;
         try {
-          response = await fetchPinned(url, {
-            headers,
-            signal: controller.signal,
-            redirect: "manual",
-          }, pinned);
+          response = await fetchPinned(
+            url,
+            {
+              headers,
+              signal: controller.signal,
+              redirect: "manual",
+            },
+            pinned,
+          );
         } finally {
           clearTimeout(timer);
         }
@@ -452,7 +488,7 @@ export class ScrapeClient {
           const retryAfter = parseRetryAfterMs(response.headers.get("retry-after"));
           await response.body?.cancel().catch(() => {});
           lastError = new Error(
-            `HTTP ${response.status} from ${url} (after ${attempt + 1} attempts)`
+            `HTTP ${response.status} from ${url} (after ${attempt + 1} attempts)`,
           );
           if (attempt < retries) {
             await sleep(retryAfter ?? backoffMs(retryDelayMs, attempt));
@@ -494,7 +530,10 @@ export class ScrapeClient {
     if (opts.maxBytes !== undefined) checkMaxBytes(opts.maxBytes, "FetchOptions.maxBytes");
     const response = await this.get(url, opts);
     if (!response.ok) throw await httpFailure(response, url, opts.maxBytes);
-    const body = opts.maxBytes === undefined ? await response.text() : await readBoundedText(response, opts.maxBytes);
+    const body =
+      opts.maxBytes === undefined
+        ? await response.text()
+        : await readBoundedText(response, opts.maxBytes);
     return { body, url: response.url || url };
   }
 

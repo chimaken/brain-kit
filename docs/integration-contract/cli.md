@@ -8,7 +8,7 @@ Its [shared scope and versioning policy](../integration-contract.md) apply to ev
 `brain compute` exposes the [external compute](../decisions/external-compute.md)
 operation set. The CLI and the [`brain_compute_*` MCP tools](mcp.md#external-compute-tools-additive-0450-3107)
 call one core implementation (`createComputeOps`,
-`packages/core/src/lib/ops/compute.ts:248-328`) and print the same envelopes.
+`packages/core/src/lib/ops/compute.ts:310-425`) and print the same envelopes.
 
 ```
 brain compute health [--provider ID]

@@ -20,7 +20,11 @@ import { resolveAskUserFormLimits } from "@schlessera/brain-ui-sdk/internal/clie
  */
 
 import { join, resolve } from "path";
-import { ATTACHMENT_POOL_DEFAULT_BYTES, isThinkingLevel, type ThinkingLevel } from "@schlessera/brain-ui-sdk/protocol";
+import {
+  ATTACHMENT_POOL_DEFAULT_BYTES,
+  isThinkingLevel,
+  type ThinkingLevel,
+} from "@schlessera/brain-ui-sdk/protocol";
 
 import { CRON_CONTROL_ENV_NAMES } from "../cron/emit.js";
 import { parseRepositoryAllowList } from "../brain/module-repositories.js";
@@ -35,7 +39,18 @@ import {
   geoConfigSchema,
   type GeoConfigInput,
 } from "@schlessera/brain-ui-sdk/server";
-import { NATIVE_MANAGER_OPERATION_TIMEOUT_MS, NATIVE_MANAGER_MAX_DELTA_BYTES, hostOutputStagingLimits, parseCliProviderOrigins, hostMaintenanceTempLimits, DEFAULT_TURN_TEMP_BYTES, WEB_SEARCH_PROVIDERS, parseWorkerStateBytes, resolveTurnTempLimits, resolveWorkerStateLimits } from "@schlessera/brain-ui-sdk/internal";
+import {
+  NATIVE_MANAGER_OPERATION_TIMEOUT_MS,
+  NATIVE_MANAGER_MAX_DELTA_BYTES,
+  hostOutputStagingLimits,
+  parseCliProviderOrigins,
+  hostMaintenanceTempLimits,
+  DEFAULT_TURN_TEMP_BYTES,
+  WEB_SEARCH_PROVIDERS,
+  parseWorkerStateBytes,
+  resolveTurnTempLimits,
+  resolveWorkerStateLimits,
+} from "@schlessera/brain-ui-sdk/internal";
 import { validateExecWrapper } from "@schlessera/brain-ui-sdk/server";
 import {
   filterSubprocessEnv,
@@ -63,7 +78,8 @@ function parsePiExtensions(raw: string | undefined): "curated" | "discover" {
 
 function parseDefaultThinkingLevel(raw: string | undefined): ThinkingLevel {
   const value = raw?.trim() || "medium";
-  if (!isThinkingLevel(value)) throw new Error("BRAIN_UI_CLAUDE_DEFAULT_THINKING_LEVEL is not a thinking level.");
+  if (!isThinkingLevel(value))
+    throw new Error("BRAIN_UI_CLAUDE_DEFAULT_THINKING_LEVEL is not a thinking level.");
   return value;
 }
 
@@ -95,19 +111,96 @@ export function parseBuildRevision(raw: string | undefined): string | undefined 
  * documentation in both directions — add here and to the docs together.
  */
 export const ENV_VARS: readonly EnvVarDescriptor[] = [
-  { name: "BRAIN_UI_BUILD_REVISION", description: "Optional build revision token, 1–64 ASCII letters, digits, dot, underscore, plus or hyphen. Invalid values are absent.", default: null, required: false },
-  { name: "BRAIN_UI_STORAGE_BACKUP_ROOTS", description: "JSON array of at most four absolute operator-approved local backup directories. Metadata only; no remote stores or automatic cleanup.", default: "[]", required: false },
-  { name: "BRAIN_UI_STORAGE_GIT_ROOTS", description: "JSON array of at most sixteen absolute approved external Git directories for human-only Storage inventory.", default: "[]", required: false },
-  { name: "BRAIN_WORKER_DATA_ROOT", description: "Internal application-maintenance output root supplied by the trusted launch. Not an operator configuration input.", default: "unset outside maintenance", required: false },
-  { name: "BRAIN_UI_AUTONOMOUS_SPEND_USD_PER_DAY", required: false, default: "5", description: "Admission cap for non-subscription autonomous spend, including active reservations. Invalid values fail startup." },
-  { name: "BRAIN_UI_AUTONOMOUS_TURNS_PER_DAY", required: false, default: "0", description: "Daily model-bearing autonomous operation cap. Zero pauses admission until explicitly configured. Invalid values fail startup." },
-  { name: "BRAIN_UI_AUTONOMOUS_EMERGENCY_SPEND_USD", required: false, default: "0", description: "Bounded daily emergency spend reserve for explicitly eligible server-selected work. Invalid values fail startup." },
-  { name: "BRAIN_UI_AUTONOMOUS_EMERGENCY_TURNS", required: false, default: "0", description: "Bounded daily emergency autonomous operation reserve. Invalid values fail startup." },
-  { name: "BRAIN_UI_AUTONOMOUS_TIMEZONE", required: false, default: "UTC", description: "IANA timezone for autonomous admission days; each reservation keeps its admission day. Invalid values fail startup." },
-  { name: "BRAIN_UI_AUTONOMOUS_UNPRICED_USD_PER_TOKEN", required: false, default: "0.01", description: "Positive pessimistic rate for unpriced autonomous API tokens; missing usage retains the reservation. Invalid values fail startup." },
-  { name: "BRAIN_UI_ASK_USER_FORM_MAX_DEPTH", required: false, default: "3", description: "Conditional form maximum depth (roots count as one). Invalid values fail startup." },
-  { name: "BRAIN_UI_ASK_USER_FORM_MAX_NODES", required: false, default: "12", description: "Conditional form maximum node count. Invalid values fail startup." },
-  { name: "BRAIN_UI_ASK_USER_FORM_MAX_OPTIONS", required: false, default: "8", description: "Conditional form maximum options per choice or scale node. Invalid values fail startup." },
+  {
+    name: "BRAIN_UI_BUILD_REVISION",
+    description:
+      "Optional build revision token, 1–64 ASCII letters, digits, dot, underscore, plus or hyphen. Invalid values are absent.",
+    default: null,
+    required: false,
+  },
+  {
+    name: "BRAIN_UI_STORAGE_BACKUP_ROOTS",
+    description:
+      "JSON array of at most four absolute operator-approved local backup directories. Metadata only; no remote stores or automatic cleanup.",
+    default: "[]",
+    required: false,
+  },
+  {
+    name: "BRAIN_UI_STORAGE_GIT_ROOTS",
+    description:
+      "JSON array of at most sixteen absolute approved external Git directories for human-only Storage inventory.",
+    default: "[]",
+    required: false,
+  },
+  {
+    name: "BRAIN_WORKER_DATA_ROOT",
+    description:
+      "Internal application-maintenance output root supplied by the trusted launch. Not an operator configuration input.",
+    default: "unset outside maintenance",
+    required: false,
+  },
+  {
+    name: "BRAIN_UI_AUTONOMOUS_SPEND_USD_PER_DAY",
+    required: false,
+    default: "5",
+    description:
+      "Admission cap for non-subscription autonomous spend, including active reservations. Invalid values fail startup.",
+  },
+  {
+    name: "BRAIN_UI_AUTONOMOUS_TURNS_PER_DAY",
+    required: false,
+    default: "0",
+    description:
+      "Daily model-bearing autonomous operation cap. Zero pauses admission until explicitly configured. Invalid values fail startup.",
+  },
+  {
+    name: "BRAIN_UI_AUTONOMOUS_EMERGENCY_SPEND_USD",
+    required: false,
+    default: "0",
+    description:
+      "Bounded daily emergency spend reserve for explicitly eligible server-selected work. Invalid values fail startup.",
+  },
+  {
+    name: "BRAIN_UI_AUTONOMOUS_EMERGENCY_TURNS",
+    required: false,
+    default: "0",
+    description:
+      "Bounded daily emergency autonomous operation reserve. Invalid values fail startup.",
+  },
+  {
+    name: "BRAIN_UI_AUTONOMOUS_TIMEZONE",
+    required: false,
+    default: "UTC",
+    description:
+      "IANA timezone for autonomous admission days; each reservation keeps its admission day. Invalid values fail startup.",
+  },
+  {
+    name: "BRAIN_UI_AUTONOMOUS_UNPRICED_USD_PER_TOKEN",
+    required: false,
+    default: "0.01",
+    description:
+      "Positive pessimistic rate for unpriced autonomous API tokens; missing usage retains the reservation. Invalid values fail startup.",
+  },
+  {
+    name: "BRAIN_UI_ASK_USER_FORM_MAX_DEPTH",
+    required: false,
+    default: "3",
+    description:
+      "Conditional form maximum depth (roots count as one). Invalid values fail startup.",
+  },
+  {
+    name: "BRAIN_UI_ASK_USER_FORM_MAX_NODES",
+    required: false,
+    default: "12",
+    description: "Conditional form maximum node count. Invalid values fail startup.",
+  },
+  {
+    name: "BRAIN_UI_ASK_USER_FORM_MAX_OPTIONS",
+    required: false,
+    default: "8",
+    description:
+      "Conditional form maximum options per choice or scale node. Invalid values fail startup.",
+  },
 
   {
     name: "BRAIN_UI_EXEC_KILLER",
@@ -139,8 +232,7 @@ export const ENV_VARS: readonly EnvVarDescriptor[] = [
   },
   {
     name: "HOME",
-    description:
-      "Fallback anchor for the BRAIN_PATH default and the pi config dir (~/.pi).",
+    description: "Fallback anchor for the BRAIN_PATH default and the pi config dir (~/.pi).",
     default: "/root",
     required: false,
   },
@@ -157,7 +249,8 @@ export const ENV_VARS: readonly EnvVarDescriptor[] = [
   },
   {
     name: "BRAIN_UI_CRON_PROPAGATION",
-    description: "Opt into the daily 05:45 credentialed hygiene-propagation prepass. It runs brain hygiene propagation through the exclusive maintenance boundary; core also requires hygiene.propagation.enabled. Interactive hygiene remains credential-free.",
+    description:
+      "Opt into the daily 05:45 credentialed hygiene-propagation prepass. It runs brain hygiene propagation through the exclusive maintenance boundary; core also requires hygiene.propagation.enabled. Interactive hygiene remains credential-free.",
     default: "off",
     required: false,
   },
@@ -296,20 +389,22 @@ export const ENV_VARS: readonly EnvVarDescriptor[] = [
   },
   {
     name: "MAX_AUTONOMOUS_RUNS",
-    description: "Maximum in-flight autonomous operations. Interactive sessions retain their separate capacity; this does not enable dispatch.",
+    description:
+      "Maximum in-flight autonomous operations. Interactive sessions retain their separate capacity; this does not enable dispatch.",
     default: "2",
     required: false,
   },
   {
     name: "BRAIN_UI_AUTONOMOUS_YIELD_AFTER_MS",
-    description: "Continuous same-target interactive wait before an autonomous holder checkpoints and yields. Positive integer below 30000.",
+    description:
+      "Continuous same-target interactive wait before an autonomous holder checkpoints and yields. Positive integer below 30000.",
     default: "20000",
     required: false,
   },
   {
     name: "BRAIN_UI_CONFIRM_BASH",
     description:
-      "JSON array of regex sources, or {\"pattern\", \"effect\"} objects whose " +
+      'JSON array of regex sources, or {"pattern", "effect"} objects whose ' +
       "effect (what the command does, in words) is shown on the card; a Bash " +
       "command matching any of them raises a confirmation card before it runs. " +
       "Unset uses the shipped defaults " +
@@ -375,31 +470,36 @@ export const ENV_VARS: readonly EnvVarDescriptor[] = [
   },
   {
     name: "BRAIN_UI_ATTACHMENT_POOL_BYTES",
-    description: "Host attachment pool in bytes: every composer original kept for drafts, sent messages, pending uploads and the seven-day grace period, plus in-flight reservations and legacy draft images. Positive integer; a value that is not one falls back to the default. At capacity new uploads are refused and nothing is purged early.",
+    description:
+      "Host attachment pool in bytes: every composer original kept for drafts, sent messages, pending uploads and the seven-day grace period, plus in-flight reservations and legacy draft images. Positive integer; a value that is not one falls back to the default. At capacity new uploads are refused and nothing is purged early.",
     default: "1073741824 (1 GiB)",
     required: false,
   },
   {
     name: "BRAIN_UI_NATIVE_BRAIN_SOCKET",
-    description: "Absolute host-only Unix socket for the managed Btrfs brain service. Hosted workers require this qualified store; unsupported storage has no full-copy fallback.",
+    description:
+      "Absolute host-only Unix socket for the managed Btrfs brain service. Hosted workers require this qualified store; unsupported storage has no full-copy fallback.",
     default: "(required)",
     required: "Hosted native storage",
   },
   {
     name: "BRAIN_UI_NATIVE_BRAIN_LEASE_PATH",
-    description: "Persistent native checkpoint ownership ledger outside the brain. Defaults beside DB_PATH; required explicitly when the UI database is ephemeral. Keep this path across restarts so dead-owner checkpoints can be reclaimed.",
+    description:
+      "Persistent native checkpoint ownership ledger outside the brain. Defaults beside DB_PATH; required explicitly when the UI database is ephemeral. Keep this path across restarts so dead-owner checkpoints can be reclaimed.",
     default: "DB_PATH.native-leases.sqlite",
     required: false,
   },
   {
     name: "BRAIN_UI_NATIVE_BRAIN_TIMEOUT_MS",
-    description: "Positive native manager transport operation deadline in milliseconds; interrupted mutations retain an identity for recovery. This is not an undo retention quota.",
+    description:
+      "Positive native manager transport operation deadline in milliseconds; interrupted mutations retain an identity for recovery. This is not an undo retention quota.",
     default: "30000",
     required: false,
   },
   {
     name: "BRAIN_UI_NATIVE_BRAIN_DELTA_BYTES",
-    description: "Positive bound for one native metadata delta stream; exceeding it refuses the observation explicitly. Content and retained-history capacities are separate.",
+    description:
+      "Positive bound for one native metadata delta stream; exceeding it refuses the observation explicitly. Content and retained-history capacities are separate.",
     default: "67108864 (64 MiB)",
     required: false,
   },
@@ -419,19 +519,22 @@ export const ENV_VARS: readonly EnvVarDescriptor[] = [
   },
   {
     name: "BRAIN_UI_REFERENCE_VALIDATION_SECONDS",
-    description: "Lifetime of a successful reference-source authority check of one exact commit (#2429). After it, a new mount needs a fresh check; failure refuses. Independent of refresh.",
+    description:
+      "Lifetime of a successful reference-source authority check of one exact commit (#2429). After it, a new mount needs a fresh check; failure refuses. Independent of refresh.",
     default: "300",
     required: false,
   },
   {
     name: "BRAIN_UI_REFERENCE_REFRESH_SECONDS",
-    description: "Minimum time since a reference source's last successful refresh before a request fetches again (#2429). Refresh only ever happens on request.",
+    description:
+      "Minimum time since a reference source's last successful refresh before a request fetches again (#2429). Refresh only ever happens on request.",
     default: "300",
     required: false,
   },
   {
     name: "BRAIN_UI_REFERENCE_ACQUISITIONS",
-    description: "Host-wide reference acquisitions and refreshes that may run at once (#2429). Requests for the same source join one operation; readers are not limited.",
+    description:
+      "Host-wide reference acquisitions and refreshes that may run at once (#2429). Requests for the same source join one operation; readers are not limited.",
     default: "2",
     required: false,
   },
@@ -495,23 +598,29 @@ export const ENV_VARS: readonly EnvVarDescriptor[] = [
   },
   {
     name: "BRAIN_UI_OUTPUT_STAGING_BYTES",
-    description: "Each snapshot consumer's writable copy-on-write output uses a separate bounded tmpfs, excluding immutable starting inputs, in bytes (a positive multiple of 4096). Writes past it fail with ENOSPC; invalid values refuse boot.",
-    default: "268435456 (256 MiB)", required: false,
+    description:
+      "Each snapshot consumer's writable copy-on-write output uses a separate bounded tmpfs, excluding immutable starting inputs, in bytes (a positive multiple of 4096). Writes past it fail with ENOSPC; invalid values refuse boot.",
+    default: "268435456 (256 MiB)",
+    required: false,
   },
   {
     name: "BRAIN_UI_OUTPUT_STAGING_BUDGET_BYTES",
-    description: "Aggregate output-staging admission in the shared worker ledger, in bytes (a positive multiple of 4096, at least one allowance). Busy admission refuses as worker_state_busy with Retry; invalid values refuse boot.",
-    default: "BRAIN_UI_OUTPUT_STAGING_BYTES × MAX_CONCURRENT_SESSIONS", required: false,
+    description:
+      "Aggregate output-staging admission in the shared worker ledger, in bytes (a positive multiple of 4096, at least one allowance). Busy admission refuses as worker_state_busy with Retry; invalid values refuse boot.",
+    default: "BRAIN_UI_OUTPUT_STAGING_BYTES × MAX_CONCURRENT_SESSIONS",
+    required: false,
   },
   {
     name: "BRAIN_UI_MAINTENANCE_TEMP_BYTES",
-    description: "Per-maintenance-command temporary-write allowance in bytes, covering its private /tmp, scratch and XDG directories. Positive page-aligned integer. Separate from agent turn temp, runtime state and output staging; overflow is ENOSPC.",
+    description:
+      "Per-maintenance-command temporary-write allowance in bytes, covering its private /tmp, scratch and XDG directories. Positive page-aligned integer. Separate from agent turn temp, runtime state and output staging; overflow is ENOSPC.",
     default: "268435456",
     required: false,
   },
   {
     name: "BRAIN_UI_MAINTENANCE_TEMP_BUDGET_BYTES",
-    description: "Separate aggregate maintenance temporary-write budget, shared atomically by server and cron processes. Positive page-aligned integer covering at least one command allowance. Busy admission refuses with worker_state_busy before execution. Not derived from agent session concurrency.",
+    description:
+      "Separate aggregate maintenance temporary-write budget, shared atomically by server and cron processes. Positive page-aligned integer covering at least one command allowance. Busy admission refuses with worker_state_busy before execution. Not derived from agent session concurrency.",
     default: "268435456",
     required: false,
   },
@@ -643,7 +752,8 @@ export const ENV_VARS: readonly EnvVarDescriptor[] = [
   },
   {
     name: "BRAIN_UI_CLAUDE_DEFAULT_THINKING_LEVEL",
-    description: "Default Claude reasoning effort (off, minimal, low, medium, high, xhigh, max). Unsupported levels resolve to a supported choice.",
+    description:
+      "Default Claude reasoning effort (off, minimal, low, medium, high, xhigh, max). Unsupported levels resolve to a supported choice.",
     default: "medium",
     required: false,
   },
@@ -754,7 +864,8 @@ export const ENV_VARS: readonly EnvVarDescriptor[] = [
       "Absolute path of the shared Apify ledger (#3161, #3162): reservations, run handles and request counts, private to the host user and outside every brain. " +
       "A standalone `brain apify` or `brain mcp` process that sets the same path shares the account's day limit and concurrency bound with the server. " +
       "Never passed to a worker.",
-    default: "DB_PATH.apify-ledger.sqlite (server); unset, which refuses Apify as accounting_unavailable (standalone CLI and MCP)",
+    default:
+      "DB_PATH.apify-ledger.sqlite (server); unset, which refuses Apify as accounting_unavailable (standalone CLI and MCP)",
     required: false,
   },
   // Host GitHub tools (#3797)
@@ -833,7 +944,8 @@ export const ENV_VARS: readonly EnvVarDescriptor[] = [
   },
   {
     name: "BRAIN_GEO_CONFIG_JSON",
-    description: "Canonical geo configuration as JSON. Overrides legacy Overpass service settings; BRAIN_UI_COASTLINE=false still prevents requests. Relative response-cache paths resolve from BRAIN_PATH. Invalid JSON/configuration refuses startup.",
+    description:
+      "Canonical geo configuration as JSON. Overrides legacy Overpass service settings; BRAIN_UI_COASTLINE=false still prevents requests. Relative response-cache paths resolve from BRAIN_PATH. Invalid JSON/configuration refuses startup.",
     default: null,
     required: false,
   },
@@ -938,13 +1050,21 @@ export interface ServerConfig {
    * built-in provider, and the host compute state directory (null with an
    * ephemeral database, which disables hosted compute).
    */
-  compute?: { keys: Readonly<Record<string, readonly string[]>>; stateDir: string | null;
+  compute?: {
+    keys: Readonly<Record<string, readonly string[]>>;
+    stateDir: string | null;
     /** BRAIN_UI_SUBPROCESS_ENV_EXTRA's names: a bound credential among them would reach workers. */
-    workerEnvExtra: readonly string[] };
+    workerEnvExtra: readonly string[];
+  };
   /** Trusted host roots only; never accepted from Storage HTTP requests. */
   storage?: { backupRoots: readonly string[]; gitRoots: readonly string[] };
   /** Host-only Unix service for managed native brain storage. */
-  nativeBrain?: { socketPath: string; timeoutMs: number; maxDeltaBytes: number; leasePath?: string };
+  nativeBrain?: {
+    socketPath: string;
+    timeoutMs: number;
+    maxDeltaBytes: number;
+    leasePath?: string;
+  };
   /** Reference-source clocks and admission (#2429); absent programmatic callers use the five-minute, two-operation defaults. */
   referenceSource?: { validationMs: number; refreshMs: number; operations: number };
   /** Operator-named gateway origins for provider policy recipients (#2695); absent names none. */
@@ -955,7 +1075,12 @@ export interface ServerConfig {
   brainPath: string;
   dbPath: string;
   /** Internal poke provisioning; optional for existing explicit configurations. */
-  inbox?: { pokeTokenFile: string | null; budget?: InboxBudgetConfig; maxAutonomousRuns?: number; yieldAfterMs?: number };
+  inbox?: {
+    pokeTokenFile: string | null;
+    budget?: InboxBudgetConfig;
+    maxAutonomousRuns?: number;
+    yieldAfterMs?: number;
+  };
   /**
    * Scheduled tasks (BRAIN_UI_SCHEDULE_INFERENCE_ORIGINS): the reviewed model
    * audience. Null or absent refuses schedule proposals.
@@ -1062,7 +1187,11 @@ export interface CronConfig {
   /** BRAIN_UI_MODULE_REPOSITORIES: the operator's allow-list of repositories a module job may read (#3380). */
   moduleRepositories: { allowed: string[]; invalid: string[] };
   /** The module GitHub relay's credential and enabled writes (#4259); the token is read only here. */
-  moduleGitHub: { token: () => string | undefined; writes: Map<string, Set<ModuleGitHubWrite>>; invalid: string[] };
+  moduleGitHub: {
+    token: () => string | undefined;
+    writes: Map<string, Set<ModuleGitHubWrite>>;
+    invalid: string[];
+  };
 }
 
 function scheduleInferenceOrigins(raw: string | undefined): string[] | null {
@@ -1070,8 +1199,17 @@ function scheduleInferenceOrigins(raw: string | undefined): string[] | null {
   const origins = list(raw);
   for (const origin of origins) {
     let url: URL | null = null;
-    try { url = new URL(origin); } catch { /* reported below */ }
-    if (!url || url.protocol !== "https:" || url.origin !== origin || Buffer.byteLength(origin) > 256)
+    try {
+      url = new URL(origin);
+    } catch {
+      /* reported below */
+    }
+    if (
+      !url ||
+      url.protocol !== "https:" ||
+      url.origin !== origin ||
+      Buffer.byteLength(origin) > 256
+    )
       throw new Error("BRAIN_UI_SCHEDULE_INFERENCE_ORIGINS must list normalized HTTPS origins.");
   }
   if (origins.length > 16 || new Set(origins).size !== origins.length)
@@ -1140,9 +1278,7 @@ function parseConfirmBash(raw: string | undefined): ConfirmPatternSource[] | nul
  */
 function parseSeverity(raw: string | undefined): Severity {
   const upper = raw?.trim().toUpperCase();
-  return (SEVERITIES as readonly string[]).includes(upper ?? "")
-    ? (upper as Severity)
-    : "INFO";
+  return (SEVERITIES as readonly string[]).includes(upper ?? "") ? (upper as Severity) : "INFO";
 }
 
 const AUTH_MODES: readonly AuthModeName[] = ["password", "tailscale", "proxy", "none"];
@@ -1164,23 +1300,31 @@ export function resolveStandalonePricingConfig(env: EnvRecord = process.env): {
     brainPath: env.BRAIN_PATH || join(env.HOME || "/root", "brain"),
     enabled: envFlag(env.BRAIN_UI_PRICING_DISCOVERY, env.NODE_ENV !== "test"),
     ttlMs:
-      Number.isFinite(ttlHours) && ttlHours > 0
-        ? ttlHours * 60 * 60 * 1000
-        : 24 * 60 * 60 * 1000,
+      Number.isFinite(ttlHours) && ttlHours > 0 ? ttlHours * 60 * 60 * 1000 : 24 * 60 * 60 * 1000,
   };
 }
 
 function autonomousBudgetConfig(env: EnvRecord): InboxBudgetConfig {
   const number = (name: string, fallback: number, integer = false, positive = false): number => {
-    const raw = env[name], value = raw === undefined ? fallback : Number(raw);
-    if (raw !== undefined && raw.trim() === "" || !Number.isFinite(value) || value < 0 ||
-      positive && value === 0 || integer && !Number.isSafeInteger(value) || !Number.isSafeInteger(Math.ceil(value * 1_000_000)))
+    const raw = env[name],
+      value = raw === undefined ? fallback : Number(raw);
+    if (
+      (raw !== undefined && raw.trim() === "") ||
+      !Number.isFinite(value) ||
+      value < 0 ||
+      (positive && value === 0) ||
+      (integer && !Number.isSafeInteger(value)) ||
+      !Number.isSafeInteger(Math.ceil(value * 1_000_000))
+    )
       throw new Error(`${name} is not a valid autonomous budget value.`);
     return value;
   };
   const timeZone = env.BRAIN_UI_AUTONOMOUS_TIMEZONE ?? "UTC";
-  try { new Intl.DateTimeFormat("en-US", { timeZone }).format(0); }
-  catch { throw new Error("BRAIN_UI_AUTONOMOUS_TIMEZONE is not a valid IANA timezone."); }
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone }).format(0);
+  } catch {
+    throw new Error("BRAIN_UI_AUTONOMOUS_TIMEZONE is not a valid IANA timezone.");
+  }
   return {
     spendUsd: number("BRAIN_UI_AUTONOMOUS_SPEND_USD_PER_DAY", 5),
     turns: number("BRAIN_UI_AUTONOMOUS_TURNS_PER_DAY", 0, true),
@@ -1191,8 +1335,14 @@ function autonomousBudgetConfig(env: EnvRecord): InboxBudgetConfig {
   };
 }
 
-function autonomousPositiveInteger(env: EnvRecord, name: string, fallback: number, upper = Number.MAX_SAFE_INTEGER): number {
-  const raw = env[name], value = raw === undefined ? fallback : Number(raw);
+function autonomousPositiveInteger(
+  env: EnvRecord,
+  name: string,
+  fallback: number,
+  upper = Number.MAX_SAFE_INTEGER,
+): number {
+  const raw = env[name],
+    value = raw === undefined ? fallback : Number(raw);
   if (raw?.trim() === "" || !Number.isSafeInteger(value) || value < 1 || value >= upper)
     throw new Error(`${name} must be a positive integer below ${upper}.`);
   return value;
@@ -1203,8 +1353,11 @@ function autonomousPositiveInteger(env: EnvRecord, name: string, fallback: numbe
  * process environment; tests pass their own record instead of mutating it.
  */
 export function resolveServerConfig(env: EnvRecord = process.env): ServerConfig {
-  const { brainPath, enabled: pricingEnabled, ttlMs: pricingTtlMs } =
-    resolveStandalonePricingConfig(env);
+  const {
+    brainPath,
+    enabled: pricingEnabled,
+    ttlMs: pricingTtlMs,
+  } = resolveStandalonePricingConfig(env);
 
   let geo: GeoConfigInput | undefined;
   if (env.BRAIN_GEO_CONFIG_JSON !== undefined) {
@@ -1224,14 +1377,28 @@ export function resolveServerConfig(env: EnvRecord = process.env): ServerConfig 
   const maxConcurrentSessions = Math.max(1, Number(env.MAX_CONCURRENT_SESSIONS) || 3);
   // Validated here so a bad value refuses the boot with its own name (#1625).
   const workerState = resolveWorkerStateLimits({
-    allowanceBytes: parseWorkerStateBytes(env.BRAIN_UI_WORKER_STATE_BYTES, "BRAIN_UI_WORKER_STATE_BYTES"),
-    budgetBytes: parseWorkerStateBytes(env.BRAIN_UI_WORKER_STATE_BUDGET_BYTES, "BRAIN_UI_WORKER_STATE_BUDGET_BYTES"),
+    allowanceBytes: parseWorkerStateBytes(
+      env.BRAIN_UI_WORKER_STATE_BYTES,
+      "BRAIN_UI_WORKER_STATE_BYTES",
+    ),
+    budgetBytes: parseWorkerStateBytes(
+      env.BRAIN_UI_WORKER_STATE_BUDGET_BYTES,
+      "BRAIN_UI_WORKER_STATE_BUDGET_BYTES",
+    ),
     maxConcurrentSessions,
   });
   // And turn temp's, its own allowance in the same admission (#1703).
   const turnTemp = resolveTurnTempLimits({
-    allowanceBytes: parseWorkerStateBytes(env.BRAIN_UI_TURN_TEMP_BYTES, "BRAIN_UI_TURN_TEMP_BYTES", DEFAULT_TURN_TEMP_BYTES),
-    budgetBytes: parseWorkerStateBytes(env.BRAIN_UI_TURN_TEMP_BUDGET_BYTES, "BRAIN_UI_TURN_TEMP_BUDGET_BYTES", DEFAULT_TURN_TEMP_BYTES),
+    allowanceBytes: parseWorkerStateBytes(
+      env.BRAIN_UI_TURN_TEMP_BYTES,
+      "BRAIN_UI_TURN_TEMP_BYTES",
+      DEFAULT_TURN_TEMP_BYTES,
+    ),
+    budgetBytes: parseWorkerStateBytes(
+      env.BRAIN_UI_TURN_TEMP_BUDGET_BYTES,
+      "BRAIN_UI_TURN_TEMP_BUDGET_BYTES",
+      DEFAULT_TURN_TEMP_BYTES,
+    ),
     maxConcurrentSessions,
   });
 
@@ -1249,30 +1416,52 @@ export function resolveServerConfig(env: EnvRecord = process.env): ServerConfig 
     compute: resolveComputeConfig(env, dbPath),
     nativeBrain: resolveNativeBrainConfig(env),
     referenceSource: resolveReferenceSourceConfig(env),
-    providerRecipientOrigins: parseProviderRecipientOrigins(env.BRAIN_UI_PROVIDER_RECIPIENT_ORIGINS),
+    providerRecipientOrigins: parseProviderRecipientOrigins(
+      env.BRAIN_UI_PROVIDER_RECIPIENT_ORIGINS,
+    ),
     maintenanceTemp: hostMaintenanceTempLimits(env),
     brainPath,
-    storage: { backupRoots: storageRoots(env.BRAIN_UI_STORAGE_BACKUP_ROOTS, 4), gitRoots: storageRoots(env.BRAIN_UI_STORAGE_GIT_ROOTS, 16) },
-    askUserFormLimits: resolveAskUserFormLimits(Object.fromEntries([
-      ["maxDepth", env.BRAIN_UI_ASK_USER_FORM_MAX_DEPTH],
-      ["maxNodes", env.BRAIN_UI_ASK_USER_FORM_MAX_NODES],
-      ["maxOptions", env.BRAIN_UI_ASK_USER_FORM_MAX_OPTIONS],
-    ].filter((entry) => entry[1] !== undefined).map(([name, value]) => [name, Number(value)]))),
+    storage: {
+      backupRoots: storageRoots(env.BRAIN_UI_STORAGE_BACKUP_ROOTS, 4),
+      gitRoots: storageRoots(env.BRAIN_UI_STORAGE_GIT_ROOTS, 16),
+    },
+    askUserFormLimits: resolveAskUserFormLimits(
+      Object.fromEntries(
+        [
+          ["maxDepth", env.BRAIN_UI_ASK_USER_FORM_MAX_DEPTH],
+          ["maxNodes", env.BRAIN_UI_ASK_USER_FORM_MAX_NODES],
+          ["maxOptions", env.BRAIN_UI_ASK_USER_FORM_MAX_OPTIONS],
+        ]
+          .filter((entry) => entry[1] !== undefined)
+          .map(([name, value]) => [name, Number(value)]),
+      ),
+    ),
     dbPath,
     inbox: {
-      pokeTokenFile: env.BRAIN_UI_INBOX_POKE_TOKEN_FILE || null, budget: autonomousBudgetConfig(env),
+      pokeTokenFile: env.BRAIN_UI_INBOX_POKE_TOKEN_FILE || null,
+      budget: autonomousBudgetConfig(env),
       maxAutonomousRuns: autonomousPositiveInteger(env, "MAX_AUTONOMOUS_RUNS", 2),
-      yieldAfterMs: autonomousPositiveInteger(env, "BRAIN_UI_AUTONOMOUS_YIELD_AFTER_MS", 20_000, 30_000),
+      yieldAfterMs: autonomousPositiveInteger(
+        env,
+        "BRAIN_UI_AUTONOMOUS_YIELD_AFTER_MS",
+        20_000,
+        30_000,
+      ),
     },
-    schedules: { inferenceOrigins: scheduleInferenceOrigins(env.BRAIN_UI_SCHEDULE_INFERENCE_ORIGINS) },
+    schedules: {
+      inferenceOrigins: scheduleInferenceOrigins(env.BRAIN_UI_SCHEDULE_INFERENCE_ORIGINS),
+    },
     cliProviderOrigins: parseCliProviderOrigins(env.BRAIN_UI_CLI_PROVIDER_ORIGINS),
     host: env.HOST ?? "",
     buildRevision: parseBuildRevision(env.BRAIN_UI_BUILD_REVISION),
     sourceCommit: env.SOURCE_COMMIT ?? "dev",
     allowedOrigins: list(env.ALLOWED_ORIGINS),
     maxConcurrentSessions,
-    attachmentPoolBytes: Number.isSafeInteger(Number(env.BRAIN_UI_ATTACHMENT_POOL_BYTES)) && Number(env.BRAIN_UI_ATTACHMENT_POOL_BYTES) > 0
-      ? Number(env.BRAIN_UI_ATTACHMENT_POOL_BYTES) : ATTACHMENT_POOL_DEFAULT_BYTES,
+    attachmentPoolBytes:
+      Number.isSafeInteger(Number(env.BRAIN_UI_ATTACHMENT_POOL_BYTES)) &&
+      Number(env.BRAIN_UI_ATTACHMENT_POOL_BYTES) > 0
+        ? Number(env.BRAIN_UI_ATTACHMENT_POOL_BYTES)
+        : ATTACHMENT_POOL_DEFAULT_BYTES,
     // Positive integer or null — 0, negatives, and garbage all mean "unset",
     // so a typo degrades to the safe default instead of an instant timeout.
     turnTimeoutMs:
@@ -1351,25 +1540,42 @@ export function resolveServerConfig(env: EnvRecord = process.env): ServerConfig 
 function resolveNativeBrainConfig(env: EnvRecord): ServerConfig["nativeBrain"] {
   const nativeInteger = (name: string, fallback: number) => {
     const value = env[name] === undefined ? fallback : Number(env[name]);
-    if (!Number.isSafeInteger(value) || value <= 0) throw new Error(`${name} must be a positive finite integer.`);
+    if (!Number.isSafeInteger(value) || value <= 0)
+      throw new Error(`${name} must be a positive finite integer.`);
     return value;
   };
-  return  env.BRAIN_UI_NATIVE_BRAIN_SOCKET ? {
-    socketPath: env.BRAIN_UI_NATIVE_BRAIN_SOCKET,
-    ...(env.BRAIN_UI_NATIVE_BRAIN_LEASE_PATH ? { leasePath: env.BRAIN_UI_NATIVE_BRAIN_LEASE_PATH } : {}),
-    timeoutMs: nativeInteger("BRAIN_UI_NATIVE_BRAIN_TIMEOUT_MS", NATIVE_MANAGER_OPERATION_TIMEOUT_MS),
-    maxDeltaBytes: nativeInteger("BRAIN_UI_NATIVE_BRAIN_DELTA_BYTES", NATIVE_MANAGER_MAX_DELTA_BYTES),
-  } : undefined;
+  return env.BRAIN_UI_NATIVE_BRAIN_SOCKET
+    ? {
+        socketPath: env.BRAIN_UI_NATIVE_BRAIN_SOCKET,
+        ...(env.BRAIN_UI_NATIVE_BRAIN_LEASE_PATH
+          ? { leasePath: env.BRAIN_UI_NATIVE_BRAIN_LEASE_PATH }
+          : {}),
+        timeoutMs: nativeInteger(
+          "BRAIN_UI_NATIVE_BRAIN_TIMEOUT_MS",
+          NATIVE_MANAGER_OPERATION_TIMEOUT_MS,
+        ),
+        maxDeltaBytes: nativeInteger(
+          "BRAIN_UI_NATIVE_BRAIN_DELTA_BYTES",
+          NATIVE_MANAGER_MAX_DELTA_BYTES,
+        ),
+      }
+    : undefined;
 }
 
-function resolveReferenceSourceConfig(env: EnvRecord): NonNullable<ServerConfig["referenceSource"]> {
+function resolveReferenceSourceConfig(
+  env: EnvRecord,
+): NonNullable<ServerConfig["referenceSource"]> {
   const positive = (name: string, fallback: number, maximum: number) => {
     const value = env[name] === undefined || env[name] === "" ? fallback : Number(env[name]);
-    if (!Number.isSafeInteger(value) || value < 1 || value > maximum) throw new Error(`${name} must be a whole number from 1 to ${maximum}.`);
+    if (!Number.isSafeInteger(value) || value < 1 || value > maximum)
+      throw new Error(`${name} must be a whole number from 1 to ${maximum}.`);
     return value;
   };
-  return { validationMs: positive("BRAIN_UI_REFERENCE_VALIDATION_SECONDS", 300, 86_400) * 1000,
-    refreshMs: positive("BRAIN_UI_REFERENCE_REFRESH_SECONDS", 300, 86_400) * 1000, operations: positive("BRAIN_UI_REFERENCE_ACQUISITIONS", 2, 16) };
+  return {
+    validationMs: positive("BRAIN_UI_REFERENCE_VALIDATION_SECONDS", 300, 86_400) * 1000,
+    refreshMs: positive("BRAIN_UI_REFERENCE_REFRESH_SECONDS", 300, 86_400) * 1000,
+    operations: positive("BRAIN_UI_REFERENCE_ACQUISITIONS", 2, 16),
+  };
 }
 
 const COMPUTE_PROVIDER = /^[a-z][a-z0-9-]{0,62}$/;
@@ -1381,13 +1587,26 @@ const COMPUTE_KEY_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
  * `boat=` binds only the default. A malformed binding refuses the boot by
  * name rather than binding something unintended.
  */
-export function resolveComputeConfig(env: EnvRecord, dbPath: string): NonNullable<ServerConfig["compute"]> {
+export function resolveComputeConfig(
+  env: EnvRecord,
+  dbPath: string,
+): NonNullable<ServerConfig["compute"]> {
   const keys: Record<string, string[]> = {};
-  for (const entry of (env.BRAIN_UI_COMPUTE_KEYS ?? "").split(";").map(part => part.trim()).filter(Boolean)) {
+  for (const entry of (env.BRAIN_UI_COMPUTE_KEYS ?? "")
+    .split(";")
+    .map((part) => part.trim())
+    .filter(Boolean)) {
     const eq = entry.indexOf("=");
     const provider = (eq >= 0 ? entry.slice(0, eq) : entry).trim();
-    const names = eq >= 0 ? entry.slice(eq + 1).split(",").map(name => name.trim()).filter(Boolean) : [];
-    if (!COMPUTE_PROVIDER.test(provider) || names.some(name => !COMPUTE_KEY_NAME.test(name))) {
+    const names =
+      eq >= 0
+        ? entry
+            .slice(eq + 1)
+            .split(",")
+            .map((name) => name.trim())
+            .filter(Boolean)
+        : [];
+    if (!COMPUTE_PROVIDER.test(provider) || names.some((name) => !COMPUTE_KEY_NAME.test(name))) {
       throw new Error(`BRAIN_UI_COMPUTE_KEYS: "${entry}" is not provider[=NAME[,NAME...]]`);
     }
     keys[provider] = [...new Set([...(keys[provider] ?? []), ...names])];
@@ -1410,7 +1629,8 @@ const computeStateDirDerived = new WeakMap<object, string | null>();
 const computeStateDirExplicit = new WeakSet<object>();
 
 /** The state directory `resolveComputeConfig` derives for a database at `dbPath`. */
-const stateDirBeside = (dbPath: string) => dbPath === "" || dbPath === ":memory:" ? null : `${resolve(dbPath)}.compute`;
+const stateDirBeside = (dbPath: string) =>
+  dbPath === "" || dbPath === ":memory:" ? null : `${resolve(dbPath)}.compute`;
 
 /**
  * The compute settings for a database moved from `fromDbPath` to `dbPath`: a
@@ -1423,14 +1643,23 @@ const stateDirBeside = (dbPath: string) => dbPath === "" || dbPath === ":memory:
  * them, so a directory changed in place is kept; a spread copy is derived
  * while its directory is the one `fromDbPath` derives.
  */
-export function computeConfigForDbPath(compute: NonNullable<ServerConfig["compute"]>, fromDbPath: string, dbPath: string): NonNullable<ServerConfig["compute"]> {
+export function computeConfigForDbPath(
+  compute: NonNullable<ServerConfig["compute"]>,
+  fromDbPath: string,
+  dbPath: string,
+): NonNullable<ServerConfig["compute"]> {
   const derived = computeStateDirDerived.has(compute)
     ? computeStateDirDerived.get(compute) === compute.stateDir
-    : compute.stateDir !== null && !computeStateDirExplicit.has(compute) && compute.stateDir === stateDirBeside(fromDbPath);
+    : compute.stateDir !== null &&
+      !computeStateDirExplicit.has(compute) &&
+      compute.stateDir === stateDirBeside(fromDbPath);
   return derived ? computeBesideDatabase(compute, dbPath) : compute;
 }
 
-function computeBesideDatabase(compute: NonNullable<ServerConfig["compute"]>, dbPath: string): NonNullable<ServerConfig["compute"]> {
+function computeBesideDatabase(
+  compute: NonNullable<ServerConfig["compute"]>,
+  dbPath: string,
+): NonNullable<ServerConfig["compute"]> {
   const derived = { ...compute, stateDir: stateDirBeside(dbPath) };
   computeStateDirDerived.set(derived, derived.stateDir);
   return derived;
@@ -1443,10 +1672,10 @@ function computeBesideDatabase(compute: NonNullable<ServerConfig["compute"]>, db
  */
 export function resolveCronConfig(
   env: EnvRecord = process.env,
-  admittedNames: readonly string[] = []
+  admittedNames: readonly string[] = [],
 ): CronConfig {
   const subprocessEnvExtraNames = parseSubprocessEnvExtra(
-    [env.BRAIN_UI_SUBPROCESS_ENV_EXTRA, ...admittedNames].join(",")
+    [env.BRAIN_UI_SUBPROCESS_ENV_EXTRA, ...admittedNames].join(","),
   );
   const brainPath = env.BRAIN_PATH || "/data/brain";
   return {
@@ -1457,26 +1686,21 @@ export function resolveCronConfig(
     inboxPokeTokenFile: env.BRAIN_UI_INBOX_POKE_TOKEN_FILE || null,
     compute: resolveComputeConfig(env, env.DB_PATH || "/data/db/brain-ui.db"),
     pricing: { ...resolveStandalonePricingConfig(env), brainPath },
-    moduleDiscoveryEnv: filterPackageSubprocessEnv(
-      env,
-      "brainCli",
-      subprocessEnvExtraNames
-    ),
-    childEnv: filterPackageSubprocessEnv(
-      env,
-      "cron",
-      subprocessEnvExtraNames
-    ),
+    moduleDiscoveryEnv: filterPackageSubprocessEnv(env, "brainCli", subprocessEnvExtraNames),
+    childEnv: filterPackageSubprocessEnv(env, "cron", subprocessEnvExtraNames),
     subprocessEnvExtraNames,
     hygiene: envFlag(env.BRAIN_UI_CRON_HYGIENE, true),
     propagation: envFlag(env.BRAIN_UI_CRON_PROPAGATION, false),
     controlEnv: Object.fromEntries(
-      CRON_CONTROL_ENV_NAMES.filter((name) => env[name]).map((name) => [name, env[name]])
+      CRON_CONTROL_ENV_NAMES.filter((name) => env[name]).map((name) => [name, env[name]]),
     ),
     exec: execConfig(env),
     cliProviderOrigins: parseCliProviderOrigins(env.BRAIN_UI_CLI_PROVIDER_ORIGINS),
     moduleRepositories: parseRepositoryAllowList(env.BRAIN_UI_MODULE_REPOSITORIES),
-    moduleGitHub: { token: moduleGitHubTokenSource(env), ...parseModuleGitHubWrites(env.BRAIN_UI_MODULE_GITHUB_WRITES) },
+    moduleGitHub: {
+      token: moduleGitHubTokenSource(env),
+      ...parseModuleGitHubWrites(env.BRAIN_UI_MODULE_GITHUB_WRITES),
+    },
   };
 }
 
@@ -1487,11 +1711,9 @@ function filterPackageSubprocessEnv(
   env: EnvRecord,
   audience: SubprocessEnvAudience,
   extraNames: readonly string[] = [],
-  extra: Record<string, string> = {}
+  extra: Record<string, string> = {},
 ): EnvRecord {
-  const operatorNames = parseSubprocessEnvExtra(
-    env.BRAIN_UI_SUBPROCESS_ENV_EXTRA
-  );
+  const operatorNames = parseSubprocessEnvExtra(env.BRAIN_UI_SUBPROCESS_ENV_EXTRA);
   return {
     ...filterSubprocessEnv(env, audience, [...operatorNames, ...extraNames]),
     ...extra,
@@ -1518,8 +1740,14 @@ export function execConfig(env: EnvRecord): ExecWrapperConfig {
  * Values of the fixed host credential selectors a reference grant may name
  * (#2429), read once at the edge. A value alone authorizes nothing.
  */
-export function referenceCredentialValues(env: EnvRecord = process.env): Record<string, string | undefined> {
-  return { BRAIN_UI_SYNC_GITHUB_TOKEN: env.BRAIN_UI_SYNC_GITHUB_TOKEN, BRAIN_UI_SKILLS_GITHUB_TOKEN: env.BRAIN_UI_SKILLS_GITHUB_TOKEN, GITHUB_TOKEN: env.GITHUB_TOKEN };
+export function referenceCredentialValues(
+  env: EnvRecord = process.env,
+): Record<string, string | undefined> {
+  return {
+    BRAIN_UI_SYNC_GITHUB_TOKEN: env.BRAIN_UI_SYNC_GITHUB_TOKEN,
+    BRAIN_UI_SKILLS_GITHUB_TOKEN: env.BRAIN_UI_SKILLS_GITHUB_TOKEN,
+    GITHUB_TOKEN: env.GITHUB_TOKEN,
+  };
 }
 
 /**
@@ -1540,7 +1768,7 @@ export function ambientExecConfig(): ExecWrapperConfig {
 export function subprocessEnv(
   audience: SubprocessEnvAudience = "agent",
   extra: Record<string, string> = {},
-  extraNames: readonly string[] = []
+  extraNames: readonly string[] = [],
 ): EnvRecord {
   return filterPackageSubprocessEnv(process.env, audience, extraNames, extra);
 }
@@ -1565,7 +1793,9 @@ export function apifyTokenSource(env: NodeJS.ProcessEnv = process.env): () => st
  * closure: `BRAIN_UI_GITHUB_TOOLS_TOKEN` and nothing else. There is no
  * fallback to `GITHUB_TOKEN` or any other token.
  */
-export function githubToolsTokenSource(env: NodeJS.ProcessEnv = process.env): () => string | undefined {
+export function githubToolsTokenSource(
+  env: NodeJS.ProcessEnv = process.env,
+): () => string | undefined {
   const token = env.BRAIN_UI_GITHUB_TOOLS_TOKEN?.trim() || undefined;
   return () => token;
 }
@@ -1574,7 +1804,9 @@ export function githubToolsTokenSource(env: NodeJS.ProcessEnv = process.env): ()
  * The module GitHub relay's credential (#4259): `BRAIN_UI_MODULE_GITHUB_TOKEN`
  * and nothing else, read once into a closure.
  */
-export function moduleGitHubTokenSource(env: NodeJS.ProcessEnv = process.env): () => string | undefined {
+export function moduleGitHubTokenSource(
+  env: NodeJS.ProcessEnv = process.env,
+): () => string | undefined {
   const token = env.BRAIN_UI_MODULE_GITHUB_TOKEN?.trim() || undefined;
   return () => token;
 }
@@ -1611,7 +1843,7 @@ export function resolvePiConfigDir(env: EnvRecord = process.env): string {
  * configuration as a value.
  */
 export function resolveWebSearchEnv(
-  env: NodeJS.ProcessEnv = process.env
+  env: NodeJS.ProcessEnv = process.env,
 ): Record<string, string | undefined> {
   const names = [
     "PI_CODING_AGENT_DIR",
@@ -1653,7 +1885,22 @@ export function maintenanceDataRoot(): string | undefined {
 function storageRoots(raw: string | undefined, limit: number): string[] {
   if (!raw) return [];
   let values: unknown;
-  try { values = JSON.parse(raw); } catch { throw Error("Storage root lists must be JSON arrays."); }
-  if (!Array.isArray(values) || values.length > limit || values.some(value => typeof value !== "string" || !value.startsWith("/") || value.length > 4096 || value.includes("\0"))) throw Error("Storage roots must be a bounded list of absolute paths.");
+  try {
+    values = JSON.parse(raw);
+  } catch {
+    throw Error("Storage root lists must be JSON arrays.");
+  }
+  if (
+    !Array.isArray(values) ||
+    values.length > limit ||
+    values.some(
+      (value) =>
+        typeof value !== "string" ||
+        !value.startsWith("/") ||
+        value.length > 4096 ||
+        value.includes("\0"),
+    )
+  )
+    throw Error("Storage roots must be a bounded list of absolute paths.");
   return values;
 }

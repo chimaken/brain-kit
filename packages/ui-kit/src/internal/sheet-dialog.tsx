@@ -34,12 +34,19 @@ export function SheetDialog(p: SheetDialogProps) {
     (here.querySelector<HTMLElement>(p.stops) ?? here).focus();
   }, [p.itemsKey, p.stops]);
   return (
-    <Overlay open variant="sheet" size="xl" label={p.title} theme={p.theme}
+    <Overlay
+      open
+      variant="sheet"
+      size="xl"
+      label={p.title}
+      theme={p.theme}
       data-bk-sheet-adapter="summary"
       {...{ [p.scrimAttr]: "", [p.sheetAttr]: "" }}
       // The summary owns return focus, including a composer's selection and
       // the fallback when a live update removes the summary that opened it.
-      returnFocus={false} onClose={p.onDismiss}>
+      returnFocus={false}
+      onClose={p.onDismiss}
+    >
       <div ref={panel} className={p.className}>
         <BottomSheet title={p.title} subtitle={p.subtitle}>
           <div style={{ maxHeight: "min(60vh, 520px)", overflowY: "auto" }}>{p.children}</div>

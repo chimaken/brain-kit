@@ -49,7 +49,7 @@ public design or its fixtures. Fictional examples use the Odysseus world.
 
   this proxy's submitted terminal observations and its own announced session
   binding before reading fresh safety (`settleTurnSessionBinding`,
-  `packages/ui-server/src/ws/bridge-session-binding.ts:15-32`), without excluding
+  `packages/ui-server/src/ws/bridge-session-binding.ts:18-48`), without excluding
   independent pending input. A raw CONNECT reveals
   only an authority and opaque bytes, not a repository path or inner protocol
   (`startEgressProxy`, `packages/ui-sdk/src/server/egress-proxy.ts:734-1394`).
@@ -57,7 +57,7 @@ public design or its fixtures. Fictional examples use the Odysseus world.
   `packages/ui-sdk/src/server/outward-policy.ts:89-200`). Existing historical
   steering attribution must remain attribution at the time of a write.
 - Governance policy is protected Markdown, validated by a strict schema
-  (`GovernancePolicySchema`, `packages/common/src/governance-policy.ts:132-161`).
+  (`GovernancePolicySchema`, `packages/common/src/governance-policy.ts:209-293`).
   The privileged proposal writer already provides exact-base review,
   descriptor-bound publication, authority rechecks and crash receipts
   (`createPolicyProposals`, `packages/ui-server/src/brain/policy-proposal.ts:164-442`).
@@ -69,7 +69,7 @@ public design or its fixtures. Fictional examples use the Odysseus world.
   `packages/ui-server/src/brain/reference-transport.ts:220-601`).
 - The Security and Devices & agents surfaces already exist; policy facts are
   currently read-only (`AgentPolicyGroup`,
-  `packages/ui-react/src/components/settings/agent-policy-group.tsx:8-51`).
+  `packages/ui-react/src/components/settings/agent-policy-group.tsx:8-152`).
 
 The original source review used main
 `35217d283b849b5ef81700d5d4c2ec7486405d12`; the current collection path retains

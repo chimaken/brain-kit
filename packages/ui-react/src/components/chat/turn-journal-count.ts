@@ -8,8 +8,11 @@ import type { TurnJournalSummary } from "@schlessera/brain-ui-sdk/protocol";
  * is a lower bound.
  */
 export function turnJournalChangeCount(summary: TurnJournalSummary | undefined): string {
-  const kept = summary?.keptFiles, recorded = summary?.changedFiles, atLeast = summary?.state === "partial" ? "At least " : "";
+  const kept = summary?.keptFiles,
+    recorded = summary?.changedFiles,
+    atLeast = summary?.state === "partial" ? "At least " : "";
   if (kept != null) return `${atLeast}${kept} changed ${kept === 1 ? "file" : "files"}`;
-  if (recorded != null) return `${atLeast}${recorded} ${recorded === 1 ? "entry" : "entries"} recorded`;
+  if (recorded != null)
+    return `${atLeast}${recorded} ${recorded === 1 ? "entry" : "entries"} recorded`;
   return "Changes unknown";
 }

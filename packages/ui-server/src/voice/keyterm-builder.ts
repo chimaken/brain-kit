@@ -110,7 +110,13 @@ export function buildKeyterms(settings: KeytermSettings): KeytermsCache {
   // A limit below one asks for no terms; core accepts only a positive integer.
   const limit = Math.min(Math.floor(settings.limit), Number.MAX_SAFE_INTEGER);
   if (!(limit >= 1)) {
-    return { version: CACHE_VERSION, keyterms: [], generatedAt: Date.now(), count: 0, overrides: loadOverrides(brainPath, log) };
+    return {
+      version: CACHE_VERSION,
+      keyterms: [],
+      generatedAt: Date.now(),
+      count: 0,
+      overrides: loadOverrides(brainPath, log),
+    };
   }
   const result = capability.queries.readVoiceVocabulary({ brainPath, limit });
   if (result.ok) {

@@ -14,7 +14,9 @@ export function usePageFocus(loading: boolean, page: unknown) {
     paging.current = false;
     const active = document.activeElement;
     if (active && active !== document.body && active.isConnected) return;
-    pager.current?.querySelector<HTMLElement>('[role="button"]:not([aria-disabled="true"])')?.focus();
+    pager.current
+      ?.querySelector<HTMLElement>('[role="button"]:not([aria-disabled="true"])')
+      ?.focus();
   }, [loading, page]);
   return {
     pager,
@@ -55,9 +57,10 @@ export function useSlotFocus<T extends HTMLElement>() {
       // while removing a focused control, still connected, so a focusout to
       // nowhere is judged once the removal has finished.
       if (next) last.current = null;
-      else queueMicrotask(() => {
-        if (control.isConnected && last.current?.control === control) last.current = null;
-      });
+      else
+        queueMicrotask(() => {
+          if (control.isConnected && last.current?.control === control) last.current = null;
+        });
     };
     element.addEventListener("focusin", enter);
     element.addEventListener("focusout", leave);
@@ -72,7 +75,8 @@ export function useSlotFocus<T extends HTMLElement>() {
     last.current = null;
     const active = document.activeElement;
     if (active && active !== document.body && active.isConnected) return;
-    if (was.slot.isConnected) was.slot.querySelector<HTMLElement>('[role="button"],button')?.focus();
+    if (was.slot.isConnected)
+      was.slot.querySelector<HTMLElement>('[role="button"],button')?.focus();
   });
   return ref;
 }

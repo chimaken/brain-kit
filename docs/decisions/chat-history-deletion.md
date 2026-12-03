@@ -97,7 +97,7 @@ binds it only in the transaction that first creates the session's row
 (`upsertSession(row: SessionRow)`, `packages/ui-server/src/ws/session-catalog-writes.ts:179-191`).
 `resolveChat` counts the row as one more ownership record beside dialogue
 owners and voice epochs, so records of different accounts still refuse as
-ambiguous (`const creator`, `packages/ui-server/src/ws/chat-lifecycle.ts:102-103`). Like the
+ambiguous (`const creator`, `packages/ui-server/src/ws/chat-lifecycle.ts:162-165`). Like the
 permanent fences, the row is identity data and stays after a deletion cleans
 the chat's stores.
 
@@ -150,9 +150,9 @@ alone never grants deletion authority.
   dialogue owner, each recorded voice conversation epoch, the typed-creation
   binding and every safety collection a typed turn left under any of the
   chat's history owners before a session bound it, for a provisional chat and
-  a backend session's chat alike (`resolveChat`, `packages/ui-server/src/ws/chat-lifecycle.ts:87-146`).
+  a backend session's chat alike (`resolveChat`, `packages/ui-server/src/ws/chat-lifecycle.ts:121-268`).
   Each must prove the caller's account; one that does not refuses the whole chat
-  (`chatOwnedBy`, `packages/ui-server/src/ws/chat-lifecycle.ts:158-160`).
+  (`chatOwnedBy`, `packages/ui-server/src/ws/chat-lifecycle.ts:280-288`).
 - **What proves an account.** The record principal's current row, or the
   durable account the server stored beside the record when it wrote it
   (`principal_account`, migrations 089 and 091). Migration 091 adds that

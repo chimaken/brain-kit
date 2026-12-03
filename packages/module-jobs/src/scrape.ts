@@ -1,12 +1,14 @@
 import { Database } from "bun:sqlite";
 import { openDatabase, getLastCursor, logScrapeRun } from "./db.js";
-import { computeFingerprint, isIdentifiableCompany, normalizeCompany, normalizeTitle, runDedup } from "./dedup.js";
-import { scoreNewJobs, autoClassify, type ScoringConfig } from "./score.js";
 import {
-  ScrapeClient,
-  runAdapters,
-  stripHtml,
-} from "@schlessera/brain-scrape";
+  computeFingerprint,
+  isIdentifiableCompany,
+  normalizeCompany,
+  normalizeTitle,
+  runDedup,
+} from "./dedup.js";
+import { scoreNewJobs, autoClassify, type ScoringConfig } from "./score.js";
+import { ScrapeClient, runAdapters, stripHtml } from "@schlessera/brain-scrape";
 
 import { resolveEnv as resolveScrapeEnv } from "@schlessera/brain-scrape";
 import { resolveEnv } from "./config/env.js";
@@ -136,7 +138,7 @@ export async function runScrape(opts: {
     // detail pages hold across every board rather than per board.
     const enricher = createEnricher(http, opts.enrichment);
     const described = db.prepare(
-      "SELECT 1 FROM jobs WHERE source = ? AND source_id = ? AND description_text IS NOT NULL AND description_text != ''"
+      "SELECT 1 FROM jobs WHERE source = ? AND source_id = ? AND description_text IS NOT NULL AND description_text != ''",
     );
     const noEnrichment: EnrichmentStats = { enriched: 0, failed: 0, truncated: 0, errors: [] };
 
@@ -158,7 +160,12 @@ export async function runScrape(opts: {
         const cursor = incremental ? getLastCursor(db, source) : null;
         lastCursors.set(adapter.id, cursor);
         logScrapeRun(db, source, "running");
-        return { incremental, cursor: cursor ?? undefined, queries: opts.queries, proxy: opts.proxy };
+        return {
+          incremental,
+          cursor: cursor ?? undefined,
+          queries: opts.queries,
+          proxy: opts.proxy,
+        };
       },
     });
     const results = outcomes.map((result, index) => ({
@@ -184,9 +191,12 @@ export async function runScrape(opts: {
           isDescribed: (job) => described.get(job.source, job.source_id) !== null,
           // The run's proxy, where one was asked for, reaches the detail pages
           // the same way it reaches the listing.
-          fetchOptions: { ...(opts.proxy ? { proxy: opts.proxy } : {}), ...adapter.detailFetchOptions },
+          fetchOptions: {
+            ...(opts.proxy ? { proxy: opts.proxy } : {}),
+            ...adapter.detailFetchOptions,
+          },
           detailHosts: adapter.detailHosts,
-        }))
+        })),
       );
       results.forEach((value, index) => enrichments.set(value, stats[index]));
     }
@@ -210,7 +220,7 @@ export async function runScrape(opts: {
         // window is re-fetched next run — re-fetching is cheap and the upsert
         // handles repeats.
         const cursorToPersist =
-          result.errors.length === 0 ? result.cursor : lastCursor ?? undefined;
+          result.errors.length === 0 ? result.cursor : (lastCursor ?? undefined);
         // A run that could not read the board is `failed` in the run log even
         // when it threw nothing — which is the point of #37. A recognised empty
         // listing is `completed`, so `getLastCursor` still advances past it.
@@ -254,7 +264,9 @@ export async function runScrape(opts: {
     }
 
     return report;
-  } finally { db.close(); }
+  } finally {
+    db.close();
+  }
 }
 
 export interface IngestStats {
@@ -266,7 +278,7 @@ export function ingestJobs(
   db: Database,
   jobs: RawJob[],
   verbose = false,
-  rateOverrides?: Record<string, number>
+  rateOverrides?: Record<string, number>,
 ): IngestStats {
   const rates = eurRates(rateOverrides);
   const stats: IngestStats = { new: 0, updated: 0 };
@@ -312,7 +324,7 @@ export function ingestJobs(
   // automatic sync): insert on new rows, delete+reinsert when an existing
   // row's indexed content changes.
   const insertFts = db.prepare(
-    "INSERT INTO jobs_fts(rowid, title, company, description_text, tags) VALUES (?, ?, ?, ?, ?)"
+    "INSERT INTO jobs_fts(rowid, title, company, description_text, tags) VALUES (?, ?, ?, ?, ?)",
   );
   const deleteFts = db.prepare("DELETE FROM jobs_fts WHERE rowid = ?");
   // A stored row that gains a description it did not have (#36: its detail
@@ -327,7 +339,7 @@ export function ingestJobs(
          WHEN reviewed_at IS NULL AND review_status IN ('queued', 'dismissed') THEN 'pending'
          ELSE review_status
        END
-     WHERE id = ?`
+     WHERE id = ?`,
   );
   // A row whose fingerprint moved has left one dedup group and may have joined
   // another. It is no longer a duplicate of anything; nothing that matched its
@@ -336,13 +348,17 @@ export function ingestJobs(
   // place — leaving the group's marks would chain its duplicates to a
   // canonical that is now a duplicate itself. `runDedup`, which runs after
   // every ingest, regroups all three.
-  const releaseRow = db.prepare("UPDATE jobs SET is_duplicate = 0, duplicate_of = NULL WHERE id = ?");
-  const releaseDependants = db.prepare("UPDATE jobs SET is_duplicate = 0, duplicate_of = NULL WHERE duplicate_of = ?");
+  const releaseRow = db.prepare(
+    "UPDATE jobs SET is_duplicate = 0, duplicate_of = NULL WHERE id = ?",
+  );
+  const releaseDependants = db.prepare(
+    "UPDATE jobs SET is_duplicate = 0, duplicate_of = NULL WHERE duplicate_of = ?",
+  );
   // Only duplicates still attached to a canonical: a mark whose canonical was
   // deleted (`deleteJob`, `jobs gc --purge`) keeps the row hidden on purpose,
   // and regrouping must not bring it back into the review queue.
   const releaseGroup = db.prepare(
-    "UPDATE jobs SET is_duplicate = 0, duplicate_of = NULL WHERE fingerprint = ? AND is_duplicate = 1 AND duplicate_of IS NOT NULL"
+    "UPDATE jobs SET is_duplicate = 0, duplicate_of = NULL WHERE fingerprint = ? AND is_duplicate = 1 AND duplicate_of IS NOT NULL",
   );
 
   const transaction = db.transaction(() => {
@@ -352,7 +368,7 @@ export function ingestJobs(
       // Check if exists (fetch FTS-indexed columns to detect content drift)
       const existing = db
         .query(
-          "SELECT id, fingerprint, title, company, description_text, tags FROM jobs WHERE source = ? AND source_id = ?"
+          "SELECT id, fingerprint, title, company, description_text, tags FROM jobs WHERE source = ? AND source_id = ?",
         )
         .get(job.source, job.source_id) as {
         id: number;
@@ -388,7 +404,7 @@ export function ingestJobs(
         job.salary_min,
         job.salary_max,
         job.salary_currency,
-        rates
+        rates,
       );
 
       const tagsJson = job.tags ? JSON.stringify(job.tags) : null;
@@ -396,7 +412,7 @@ export function ingestJobs(
       // The ON CONFLICT clause updates title, company and description_text
       // among the FTS-indexed columns (tags are never updated). Compute the
       // post-upsert values to detect whether the FTS row must be rebuilt.
-      const effectiveDesc = existing ? descText ?? existing.description_text : descText;
+      const effectiveDesc = existing ? (descText ?? existing.description_text) : descText;
       const contentChanged =
         existing !== null &&
         (existing.title !== job.title ||
@@ -470,7 +486,7 @@ function convertSalary(
   min: number | undefined | null,
   max: number | undefined | null,
   currency: string | undefined | null,
-  rates: Record<string, number> = eurRates()
+  rates: Record<string, number> = eurRates(),
 ): { salaryMin: number | null; salaryMax: number | null } {
   if (!min && !max) return { salaryMin: null, salaryMax: null };
 

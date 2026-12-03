@@ -47,7 +47,7 @@ already carries category, path and stable evidence (`HygieneCandidate`,
 (`hygieneId`, `packages/core/src/lib/hygiene.ts:182-185`). Those primitives do not
 by themselves supply validation-to-hygiene equivalence, priority selection or
 review dispositions. The CLI exposes reconciliation, listing and deterministic selection
-(`hygieneCommand`, `packages/core/src/cli/commands/hygiene.ts:275-277`).
+(`hygieneCommand`, `packages/core/src/cli/commands/hygiene.ts:354-356`).
 
 ## Selection: severity and known urgency, then age and identity
 
@@ -137,7 +137,7 @@ shapes are in [the integration contract](../integration-contract/package-api.md#
 category and ID evidence (`VALIDATION_JOIN`,
 `packages/core/src/lib/hygiene.ts:200-213`). Validation gives the join a
 structured detail, so the message is never read (`export interface ValidationDetail`,
-`packages/core/src/lib/validate.ts:44-52`). Candidates are one finding exactly
+`packages/core/src/lib/validate.ts:40-48`). Candidates are one finding exactly
 when category, path and evidence agree, and the join does not depend on their
 order (`canonicalFindings`, `packages/core/src/lib/hygiene.ts:284-334`).
 
@@ -239,7 +239,7 @@ every pre-image in the bounded change journal before the CLI writes, and
 refuses when the journal cannot hold it. Compensation, Undo and restart
 recovery share one per-file rule: a file is put back only while it still holds
 what the effect wrote, so a later edit is never overwritten and the outcome is
-`partial` instead (`restore`, `packages/ui-server/src/inbox/media-effects.ts:107-129`).
+`partial` instead (`restore`, `packages/ui-server/src/inbox/media-effects.ts:190-230`).
 No all-file atomicity is claimed. The contract is in
 [media review effects](../integration-contract/package-api.md#media-review-effects-additive-2781).
 

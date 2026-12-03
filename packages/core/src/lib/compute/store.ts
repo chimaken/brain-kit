@@ -44,7 +44,7 @@ export class ComputeJobStore {
   constructor(
     readonly stateDir: string,
     private readonly hooks: { beforePublish?: (path: string) => void } = {},
-    options: { create?: boolean } = {}
+    options: { create?: boolean } = {},
   ) {
     this.jobsDir = join(stateDir, "jobs");
     if (options.create !== false) mkdirSync(this.jobsDir, { recursive: true, mode: 0o700 });
@@ -55,8 +55,13 @@ export class ComputeJobStore {
     const path = join(this.stateDir, "brain.json");
     if (existsSync(path)) return;
     try {
-      writeFileSafely(path, `${JSON.stringify({ schema: 1, brain, root }, null, 2)}\n`, { replace: false, mode: 0o600 });
-    } catch { /* another process wrote it first */ }
+      writeFileSafely(path, `${JSON.stringify({ schema: 1, brain, root }, null, 2)}\n`, {
+        replace: false,
+        mode: 0o600,
+      });
+    } catch {
+      /* another process wrote it first */
+    }
   }
 
   get admissionLockPath(): string {
@@ -80,7 +85,8 @@ export class ComputeJobStore {
   prepare(id: string): void {
     const dir = this.jobDir(id);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-    for (const sub of ["output", "artifacts"]) mkdirSync(join(dir, sub), { recursive: true, mode: 0o700 });
+    for (const sub of ["output", "artifacts"])
+      mkdirSync(join(dir, sub), { recursive: true, mode: 0o700 });
   }
 
   create(job: ComputeJobRecord): void {
@@ -93,7 +99,8 @@ export class ComputeJobStore {
   }
 
   private publish(path: string, job: ComputeJobRecord, replace: boolean): void {
-    if (job.receipts.length > MAX_RECEIPTS) job.receipts.splice(0, job.receipts.length - MAX_RECEIPTS);
+    if (job.receipts.length > MAX_RECEIPTS)
+      job.receipts.splice(0, job.receipts.length - MAX_RECEIPTS);
     const beforePublish = this.hooks.beforePublish;
     writeFileSafely(path, `${JSON.stringify(job, null, 2)}\n`, {
       replace,
@@ -112,7 +119,8 @@ export class ComputeJobStore {
       return undefined;
     }
     const job = JSON.parse(text) as ComputeJobRecord;
-    if (job?.schema !== 1 || job.id !== id) throw new Error(`compute job record ${path} is not schema 1 for ${id}`);
+    if (job?.schema !== 1 || job.id !== id)
+      throw new Error(`compute job record ${path} is not schema 1 for ${id}`);
     return job;
   }
 
@@ -131,7 +139,10 @@ export class ComputeJobStore {
         const job = this.read(name);
         if (job) jobs.push(job);
       } catch (error) {
-        unreadable.push({ id: name, reason: `unreadable record: ${error instanceof Error ? error.message : String(error)}` });
+        unreadable.push({
+          id: name,
+          reason: `unreadable record: ${error instanceof Error ? error.message : String(error)}`,
+        });
       }
     }
     return { jobs, unreadable };
@@ -163,6 +174,10 @@ export class ComputeJobStore {
   }
 }
 
-export function receipt(job: ComputeJobRecord, at: number, entry: Omit<ComputeReceipt, "at">): void {
+export function receipt(
+  job: ComputeJobRecord,
+  at: number,
+  entry: Omit<ComputeReceipt, "at">,
+): void {
   job.receipts.push({ at, ...entry });
 }

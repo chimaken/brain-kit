@@ -551,7 +551,7 @@ async function prepareScene(context: BrowserContext, cell: Cell): Promise<Scene>
   await page.mouse.wheel(0, -600);
   await page.waitForFunction(before => document.querySelector("[data-reading-column]")!.parentElement!.scrollTop < before, scrollBefore);
   // Native wheel/scroll events schedule device context persistence at 250ms
-  // (changed, packages/ui-react/src/lib/local-work.ts:518-531). Keep 500ms:
+  // (changed, packages/ui-react/src/lib/local-work.ts:942-956). Keep 500ms:
   // 250ms scheduling + 250ms native storage/render margin, then two frames.
   // Host Saved does not complete this separate write; a late adoption/ghost
   // must still fail the scroll assertions. Required affected native runtime
@@ -701,7 +701,7 @@ async function drop(s: Pick<Scene, "net" | "context" | "page">, preparation: "sc
   // Scenes measure the offline state itself. Snapshots have no held uploads
   // or offline geometry oracle; their draft save is acknowledged on recovery.
   // Native abort/offline notifications also schedule device track writes
-  // (changed, packages/ui-react/src/lib/local-work.ts:518-531). A banner is
+  // (changed, packages/ui-react/src/lib/local-work.ts:942-956). A banner is
   // not their completion. Retain 500ms = 250ms debounce + 250ms native margin
   // for late blur/send/upload failure, plus the original two frames. Required
   // affected native runtime proof (#1854); synthetic connectivity misses it.
@@ -730,7 +730,7 @@ async function recover(s: Pick<Scene, "context" | "page"> & Partial<Pick<Scene, 
   // The snapshot caller acknowledges its intentionally held reads and current
   // saved draft before selection; scenes retain their negative recovery window.
   // Replay status does not finish native draft/track persistence (changed,
-  // packages/ui-react/src/lib/local-work.ts:518-531): late adoption can move
+  // packages/ui-react/src/lib/local-work.ts:942-956): late adoption can move
   // focus, send or replace drawn state. Retain 500ms = 250ms debounce + 250ms
   // native storage/render margin and two frames, in required affected native
   // runtime proof (#1854). Held history is intentionally not drained here.
@@ -795,7 +795,7 @@ async function finishRecoveredTurn(s: Scene, cell: Cell) {
       }, s.A);
     }
     // History/status and terminal text do not finish device draft adoption:
-    // (changed, packages/ui-react/src/lib/local-work.ts:518-531). Retain 500ms
+    // (changed, packages/ui-react/src/lib/local-work.ts:942-956). Retain 500ms
     // = 250ms debounce + 250ms native storage/React margin, then two frames,
     // so late answer replacement or a consumed pill returning still fails.
     // Required affected native runtime proof (#1854); fake time cannot drain
@@ -1032,7 +1032,7 @@ describe.skipIf(!executablePath)("repeated connection drops in the mounted app",
       while (!frames.slice(beforeStatus).some((f) => f.type === "status" && f.turnId === currentTurn && f.detail === "Session in progress") && Date.now() < statusDeadline) await hostPoll(10);
       expect(frames.slice(beforeStatus).some((f) => f.type === "status" && f.turnId === currentTurn && f.detail === "Session in progress"), "the snapshot reports the current turn after its asynchronous read").toBe(true);
       // A native scoped status precedes device reconciliation (changed,
-      // packages/ui-react/src/lib/local-work.ts:518-531). Keep 500ms: 250ms
+      // packages/ui-react/src/lib/local-work.ts:942-956). Keep 500ms: 250ms
       // debounce + 250ms native storage/render margin, then two frames, for
       // late stream termination/focus loss. Required affected native runtime
       // proof (#1854); a synchronous status receipt is not a storage drain.
@@ -1190,7 +1190,7 @@ describe.skipIf(!executablePath)("repeated connection drops in the mounted app",
         // Chromium's own IME path: compositionstart and compositionupdate on the focused field.
         await cdp.send("Input.imeSetComposition", { text: "ἰθάκ", selectionStart: 4, selectionEnd: 4 });
         // Native composition input edits the draft, arming the 800ms host
-        // debounce (schedule, packages/ui-react/src/lib/draft-client.ts:66-70)
+        // debounce (schedule, packages/ui-react/src/lib/draft-client.ts:137-147)
         // and 250ms device write. Keep 1000ms = 800ms + 200ms native IO/render
         // margin, then two frames: CDP return does not complete these writes
         // or prevent a late forced end/blur. Required native runtime (#1854),
@@ -1213,7 +1213,7 @@ describe.skipIf(!executablePath)("repeated connection drops in the mounted app",
         await page.evaluate(() => { (window as unknown as { __commitAsked: boolean }).__commitAsked = true; });
         await cdp.send("Input.insertText", { text: "Ἰθάκη" });
         // The committed edit arms the same 800ms save (schedule,
-        // packages/ui-react/src/lib/draft-client.ts:66-70). Keep 1000ms = 800ms
+        // packages/ui-react/src/lib/draft-client.ts:137-147). Keep 1000ms = 800ms
         // + 200ms native IO/render margin and two frames before the original
         // event/caret/focus checks. A late adoption must not blur or force an
         // extra composition end. Required affected native runtime (#1854);

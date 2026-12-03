@@ -13,13 +13,34 @@ import { openDialogue, appendDialogue, bindDialogue, closeDialogue } from "./dia
  * join history onto the committed rows.
  */
 import type { Database } from "bun:sqlite";
-import type { BillingMode, ClientChatMessage, LocalExchange, OutputSpeed, TurnFailure, MessageSource, PricingRoute, SharedFileMeta, StateRoomObservation, ThinkingLevel } from "@schlessera/brain-ui-sdk/protocol";
+import type {
+  BillingMode,
+  ClientChatMessage,
+  LocalExchange,
+  OutputSpeed,
+  TurnFailure,
+  MessageSource,
+  PricingRoute,
+  SharedFileMeta,
+  StateRoomObservation,
+  ThinkingLevel,
+} from "@schlessera/brain-ui-sdk/protocol";
 
-import { createActivityStore, priceUsage, type ActivityStore, type RollupPricing } from "../activity/store.js";
+import {
+  createActivityStore,
+  priceUsage,
+  type ActivityStore,
+  type RollupPricing,
+} from "../activity/store.js";
 import { workerActivity, type ActivityWriteOptions } from "../activity/store-writes.js";
 import { createModelPricing } from "../pricing/model-pricing.js";
 import { resolveStandalonePricingConfig } from "../config/env.js";
-import { allocateClaudeTitleUsage, reconcileClaudeUsage, type ClaudeUsageEvidence, type ClaudeUsageState } from "./claude-usage-accounting.js";
+import {
+  allocateClaudeTitleUsage,
+  reconcileClaudeUsage,
+  type ClaudeUsageEvidence,
+  type ClaudeUsageState,
+} from "./claude-usage-accounting.js";
 import { saveMessageSource, saveEffectiveThinkingLevel } from "./message-sources.js";
 import { markLocalExchangesDelivered, saveLocalExchange } from "./local-exchanges.js";
 import * as retries from "./retry-requests.js";
@@ -27,7 +48,14 @@ import * as work from "./session-work.js";
 import { saveTurnFailure, type RecordedTurnFailure } from "./turn-failures.js";
 
 import { saveConversationEpoch, saveConversationTask } from "./conversation-storage.js";
-import { assertLive, recordChatCleanup, retireChat, type ChatStore, type ChatStoreOutcome, type RetireChatInput } from "./chat-lifecycle.js";
+import {
+  assertLive,
+  recordChatCleanup,
+  retireChat,
+  type ChatStore,
+  type ChatStoreOutcome,
+  type RetireChatInput,
+} from "./chat-lifecycle.js";
 import { cleanChatStore, type HostChatStore } from "./chat-store-cleanup.js";
 import { principalAccount } from "../middleware/account-partition.js";
 import { pricingForSpeed } from "../pricing/fast-output.js";
@@ -45,7 +73,13 @@ export const UPSERT_SESSION_SQL = `INSERT INTO sessions (id, title, created_at, 
 
 /** One `sessions` upsert, with its clock taken where it was submitted. */
 export interface SessionRow {
-  id: string; title: string; at: number; costUsd: number; turns: number; providerId: string | null; backendId: string | null;
+  id: string;
+  title: string;
+  at: number;
+  costUsd: number;
+  turns: number;
+  providerId: string | null;
+  backendId: string | null;
   /** A new session's speed (#4310), stored in the same statement as its row; a stored speed never changes. */
   outputSpeed?: OutputSpeed | null;
   /**
@@ -57,9 +91,13 @@ export interface SessionRow {
   creatorTurnId?: string;
 }
 
-export interface ClaudeUsageContext { billingMode?: BillingMode; pricingRoute?: PricingRoute; principalId?: string;
+export interface ClaudeUsageContext {
+  billingMode?: BillingMode;
+  pricingRoute?: PricingRoute;
+  principalId?: string;
   /** A fast session's usage is priced at its fast rate, never a standard one (#4310). */
-  outputSpeed?: "fast" }
+  outputSpeed?: "fast";
+}
 
 /**
  * Where Claude usage accounting writes its title and unstreamed runs.
@@ -76,65 +114,141 @@ export interface SessionCatalogWriteOptions {
  * immediate transaction: the turn's claim, its title and unstreamed runs, the
  * session's cost and the reconciled state.
  */
-export function accountClaudeUsage(db: Database, store: ActivityStore, catalogPricing: RollupPricing, sessionId: string, backendId: string,
-  turnId: string, evidence: ClaudeUsageEvidence, resumed: boolean, context?: ClaudeUsageContext): void {
+export function accountClaudeUsage(
+  db: Database,
+  store: ActivityStore,
+  catalogPricing: RollupPricing,
+  sessionId: string,
+  backendId: string,
+  turnId: string,
+  evidence: ClaudeUsageEvidence,
+  resumed: boolean,
+  context?: ClaudeUsageContext,
+): void {
   const pricing = pricingForSpeed(catalogPricing, context?.outputSpeed);
   db.transaction(() => {
     if (db.query("SELECT 1 FROM claude_usage_turns WHERE turn_id=?").get(turnId)) return;
-    const row = db.query("SELECT state_json FROM claude_session_usage WHERE session_id=? AND backend_id=?")
+    const row = db
+      .query("SELECT state_json FROM claude_session_usage WHERE session_id=? AND backend_id=?")
       .get(sessionId, backendId) as { state_json: string } | null;
-    const previous = row ? JSON.parse(row.state_json) as ClaudeUsageState : undefined;
-    const result = reconcileClaudeUsage(previous, evidence.completed, evidence.cumulative, resumed, evidence.cumulativeCompleted);
-    const allocation = allocateClaudeTitleUsage(result.auxiliary, evidence.title, previous?.titleReceiptIds);
+    const previous = row ? (JSON.parse(row.state_json) as ClaudeUsageState) : undefined;
+    const result = reconcileClaudeUsage(
+      previous,
+      evidence.completed,
+      evidence.cumulative,
+      resumed,
+      evidence.cumulativeCompleted,
+    );
+    const allocation = allocateClaudeTitleUsage(
+      result.auxiliary,
+      evidence.title,
+      previous?.titleReceiptIds,
+    );
     result.state.titleReceiptIds = allocation.seenIds;
     result.state.partial ||= allocation.partial;
     for (const [index, receipt] of allocation.title.entries()) {
-      const cost = receipt.costUsd ?? priceUsage(receipt.usage.perModel!, pricing, context?.pricingRoute)?.costUsd;
-      const runId = `${turnId}:claude-title:${index}`, spanId = `${runId}:root`;
-      store.startSpan({ runId, spanId, sessionId, principalId: context?.principalId, kind: "turn", origin: "session",
-        name: "Claude session title", attrs: { "brain.backend.id": backendId } });
-      store.endSpan(spanId, { outcome: "success", usage: {
-        inputTokens: receipt.usage.inputTokens, outputTokens: receipt.usage.outputTokens,
-        cacheReadTokens: receipt.usage.cacheReadTokens, cacheCreationTokens: receipt.usage.cacheCreationTokens,
-        ...(cost !== undefined ? { costUsd: cost } : {}),
-      }, attrs: { "brain.usage.source": receipt.source, "brain.usage.attribution": "title_helper",
-        "brain.usage.receipt_id": receipt.receiptId, "brain.usage.coverage": "observed",
-        "gen_ai.usage.per_model": receipt.usage.perModel!,
-        ...(context?.billingMode ? { "brain.billing_mode": context.billingMode } : {}),
-        ...(context?.pricingRoute ? { "brain.pricing_route": context.pricingRoute } : {}),
-        ...(context?.outputSpeed ? { "brain.output_speed": context.outputSpeed } : {}),
-      } });
+      const cost =
+        receipt.costUsd ??
+        priceUsage(receipt.usage.perModel!, pricing, context?.pricingRoute)?.costUsd;
+      const runId = `${turnId}:claude-title:${index}`,
+        spanId = `${runId}:root`;
+      store.startSpan({
+        runId,
+        spanId,
+        sessionId,
+        principalId: context?.principalId,
+        kind: "turn",
+        origin: "session",
+        name: "Claude session title",
+        attrs: { "brain.backend.id": backendId },
+      });
+      store.endSpan(spanId, {
+        outcome: "success",
+        usage: {
+          inputTokens: receipt.usage.inputTokens,
+          outputTokens: receipt.usage.outputTokens,
+          cacheReadTokens: receipt.usage.cacheReadTokens,
+          cacheCreationTokens: receipt.usage.cacheCreationTokens,
+          ...(cost !== undefined ? { costUsd: cost } : {}),
+        },
+        attrs: {
+          "brain.usage.source": receipt.source,
+          "brain.usage.attribution": "title_helper",
+          "brain.usage.receipt_id": receipt.receiptId,
+          "brain.usage.coverage": "observed",
+          "gen_ai.usage.per_model": receipt.usage.perModel!,
+          ...(context?.billingMode ? { "brain.billing_mode": context.billingMode } : {}),
+          ...(context?.pricingRoute ? { "brain.pricing_route": context.pricingRoute } : {}),
+          ...(context?.outputSpeed ? { "brain.output_speed": context.outputSpeed } : {}),
+        },
+      });
       store.rollupRun(runId);
-      if (cost !== undefined) db.query("UPDATE sessions SET total_cost_usd=total_cost_usd+? WHERE id=?").run(cost, sessionId);
+      if (cost !== undefined)
+        db.query("UPDATE sessions SET total_cost_usd=total_cost_usd+? WHERE id=?").run(
+          cost,
+          sessionId,
+        );
     }
-    const auxiliaryCost = allocation.unattributed?.perModel ? priceUsage(allocation.unattributed.perModel, pricing, context?.pricingRoute)?.costUsd : undefined;
+    const auxiliaryCost = allocation.unattributed?.perModel
+      ? priceUsage(allocation.unattributed.perModel, pricing, context?.pricingRoute)?.costUsd
+      : undefined;
     // An independent run keeps main conversation/cache metrics clean.
     // Unavailable coverage remains visible as an unpriced run; this is
     // unstreamed usage, not a claim that a model was a title helper.
-    if (allocation.unattributed || result.state.partial && !previous?.partial) {
-      const runId = `${turnId}:claude-unstreamed`, spanId = `${runId}:root`;
-      store.startSpan({ runId, spanId, sessionId, principalId: context?.principalId, kind: "turn", origin: "session",
-        name: "Unstreamed Claude usage", attrs: { "brain.backend.id": backendId } });
-      store.endSpan(spanId, { outcome: "success", usage: allocation.unattributed ? {
-        inputTokens: allocation.unattributed.inputTokens, outputTokens: allocation.unattributed.outputTokens,
-        cacheReadTokens: allocation.unattributed.cacheReadTokens, cacheCreationTokens: allocation.unattributed.cacheCreationTokens,
-        ...(auxiliaryCost !== undefined ? { costUsd: auxiliaryCost } : {}),
-      } : undefined, attrs: {
-        "brain.usage.source": "claude_session_cumulative_remainder",
-        "brain.usage.attribution": "unattributed",
-        ...(evidence.title ? { "brain.usage.title_evidence": JSON.stringify(evidence.title) } : {}),
-        "brain.usage.coverage": result.state.partial ? "partial" : "observed",
-        ...(allocation.unattributed?.perModel ? { "gen_ai.usage.per_model": allocation.unattributed.perModel } : {}),
-        ...(allocation.unattributed && context?.billingMode ? { "brain.billing_mode": context.billingMode } : {}),
-        ...(context?.outputSpeed ? { "brain.output_speed": context.outputSpeed } : {}),
-        ...(context?.pricingRoute ? { "brain.pricing_route": context.pricingRoute } : {}),
-        ...(evidence.reportedCostUsd !== undefined ? { "brain.usage.reported_session_cost_usd": evidence.reportedCostUsd } : {}),
-      } });
+    if (allocation.unattributed || (result.state.partial && !previous?.partial)) {
+      const runId = `${turnId}:claude-unstreamed`,
+        spanId = `${runId}:root`;
+      store.startSpan({
+        runId,
+        spanId,
+        sessionId,
+        principalId: context?.principalId,
+        kind: "turn",
+        origin: "session",
+        name: "Unstreamed Claude usage",
+        attrs: { "brain.backend.id": backendId },
+      });
+      store.endSpan(spanId, {
+        outcome: "success",
+        usage: allocation.unattributed
+          ? {
+              inputTokens: allocation.unattributed.inputTokens,
+              outputTokens: allocation.unattributed.outputTokens,
+              cacheReadTokens: allocation.unattributed.cacheReadTokens,
+              cacheCreationTokens: allocation.unattributed.cacheCreationTokens,
+              ...(auxiliaryCost !== undefined ? { costUsd: auxiliaryCost } : {}),
+            }
+          : undefined,
+        attrs: {
+          "brain.usage.source": "claude_session_cumulative_remainder",
+          "brain.usage.attribution": "unattributed",
+          ...(evidence.title
+            ? { "brain.usage.title_evidence": JSON.stringify(evidence.title) }
+            : {}),
+          "brain.usage.coverage": result.state.partial ? "partial" : "observed",
+          ...(allocation.unattributed?.perModel
+            ? { "gen_ai.usage.per_model": allocation.unattributed.perModel }
+            : {}),
+          ...(allocation.unattributed && context?.billingMode
+            ? { "brain.billing_mode": context.billingMode }
+            : {}),
+          ...(context?.outputSpeed ? { "brain.output_speed": context.outputSpeed } : {}),
+          ...(context?.pricingRoute ? { "brain.pricing_route": context.pricingRoute } : {}),
+          ...(evidence.reportedCostUsd !== undefined
+            ? { "brain.usage.reported_session_cost_usd": evidence.reportedCostUsd }
+            : {}),
+        },
+      });
       store.rollupRun(runId);
-      if (auxiliaryCost !== undefined) db.query("UPDATE sessions SET total_cost_usd=total_cost_usd+? WHERE id=?").run(auxiliaryCost, sessionId);
+      if (auxiliaryCost !== undefined)
+        db.query("UPDATE sessions SET total_cost_usd=total_cost_usd+? WHERE id=?").run(
+          auxiliaryCost,
+          sessionId,
+        );
     }
-    db.query("INSERT INTO claude_session_usage VALUES (?,?,?) ON CONFLICT(session_id,backend_id) DO UPDATE SET state_json=excluded.state_json")
-      .run(sessionId, backendId, JSON.stringify(result.state));
+    db.query(
+      "INSERT INTO claude_session_usage VALUES (?,?,?) ON CONFLICT(session_id,backend_id) DO UPDATE SET state_json=excluded.state_json",
+    ).run(sessionId, backendId, JSON.stringify(result.state));
     db.query("INSERT INTO claude_usage_turns VALUES (?,?,?)").run(turnId, sessionId, backendId);
   }).immediate();
 }
@@ -143,14 +257,21 @@ export function accountClaudeUsage(db: Database, store: ActivityStore, catalogPr
 export function setup(db: Database, options: SessionCatalogWriteOptions = {}) {
   // Built on first use, as the catalog's own accounting was.
   let accounting: { store: ActivityStore; pricing: () => RollupPricing } | undefined;
-  const account = () => accounting ??= (() => {
-    if (options.local) { const { store, pricing } = options.local(); return { store, pricing: () => pricing }; }
-    let standalone: RollupPricing | undefined;
-    const fallback = () => standalone ??= createModelPricing(resolveStandalonePricingConfig());
-    if (!options.activity) { const pricing = fallback(); return { store: createActivityStore(db, { pricing }), pricing: () => pricing }; }
-    const activity = workerActivity(db, options.activity);
-    return { store: activity.store, pricing: activity.pricing ?? fallback };
-  })();
+  const account = () =>
+    (accounting ??= (() => {
+      if (options.local) {
+        const { store, pricing } = options.local();
+        return { store, pricing: () => pricing };
+      }
+      let standalone: RollupPricing | undefined;
+      const fallback = () => (standalone ??= createModelPricing(resolveStandalonePricingConfig()));
+      if (!options.activity) {
+        const pricing = fallback();
+        return { store: createActivityStore(db, { pricing }), pricing: () => pricing };
+      }
+      const activity = workerActivity(db, options.activity);
+      return { store: activity.store, pricing: activity.pricing ?? fallback };
+    })());
   // Keep an invalidation even if its DELETE fails: later reservations must
   // never dispatch the obsolete row left behind. A successful new save resets it.
   const invalidatedRetries = new Set<string>();
@@ -159,7 +280,14 @@ export function setup(db: Database, options: SessionCatalogWriteOptions = {}) {
   // so the check and its write cannot straddle it. Accounting and clearing stay open.
   const live = (sessionId: string) => assertLive(db, [["session", sessionId]]);
   return {
-    saveRetryRequest(sessionId: string, turnId: string, principalId: string, request: ClientChatMessage, prompt: string, failure: TurnFailure) {
+    saveRetryRequest(
+      sessionId: string,
+      turnId: string,
+      principalId: string,
+      request: ClientChatMessage,
+      prompt: string,
+      failure: TurnFailure,
+    ) {
       live(sessionId);
       retries.saveRetryRequest(db, sessionId, turnId, principalId, request, prompt, failure);
       invalidatedRetries.delete(sessionId);
@@ -168,66 +296,201 @@ export function setup(db: Database, options: SessionCatalogWriteOptions = {}) {
       invalidatedRetries.add(sessionId);
       retries.clearRetryRequest(db, sessionId);
     },
-    refuseRetry: (sessionId: string, requestId: string, principalId: string, message: string) => retries.refuseRetry(db, sessionId, requestId, principalId, message),
-    reserveRetry(sessionId: string, turnId: string, requestId: string, principalId: string, expectedPrompt?: string) {
+    refuseRetry: (sessionId: string, requestId: string, principalId: string, message: string) =>
+      retries.refuseRetry(db, sessionId, requestId, principalId, message),
+    reserveRetry(
+      sessionId: string,
+      turnId: string,
+      requestId: string,
+      principalId: string,
+      expectedPrompt?: string,
+    ) {
       live(sessionId);
-      if (invalidatedRetries.has(sessionId)) return { receipt: retries.refuseRetry(db, sessionId, requestId, principalId,
-        "The original request is unavailable or is no longer the latest turn.") };
+      if (invalidatedRetries.has(sessionId))
+        return {
+          receipt: retries.refuseRetry(
+            db,
+            sessionId,
+            requestId,
+            principalId,
+            "The original request is unavailable or is no longer the latest turn.",
+          ),
+        };
       return retries.reserveRetry(db, sessionId, turnId, requestId, principalId, expectedPrompt);
     },
     upsertSession(row: SessionRow) {
       live(row.id);
       const owner = row.ownerPrincipalId;
-      if (!owner) { db.query(UPSERT_SESSION_SQL).run(row.id, row.title, row.at, row.at, row.costUsd, row.turns, row.providerId, row.backendId, row.outputSpeed ?? null); return; }
+      if (!owner) {
+        db.query(UPSERT_SESSION_SQL).run(
+          row.id,
+          row.title,
+          row.at,
+          row.at,
+          row.costUsd,
+          row.turns,
+          row.providerId,
+          row.backendId,
+          row.outputSpeed ?? null,
+        );
+        return;
+      }
       db.transaction(() => {
         const created = !db.query("SELECT 1 FROM sessions WHERE id=?").get(row.id);
-        db.query(UPSERT_SESSION_SQL).run(row.id, row.title, row.at, row.at, row.costUsd, row.turns, row.providerId, row.backendId, row.outputSpeed ?? null);
+        db.query(UPSERT_SESSION_SQL).run(
+          row.id,
+          row.title,
+          row.at,
+          row.at,
+          row.costUsd,
+          row.turns,
+          row.providerId,
+          row.backendId,
+          row.outputSpeed ?? null,
+        );
         if (created) {
           // Its durable account from the creator's own row (#4138), deletion evidence once the login is pruned.
-          db.query("INSERT OR IGNORE INTO chat_session_owners(session_id,principal_id,principal_account,created_at) VALUES(?,?,?,?)").run(row.id, owner, principalAccount(db, owner), row.at);
-          safetyCatalogCreated(db,row.id,owner,row.creatorTurnId);
+          db.query(
+            "INSERT OR IGNORE INTO chat_session_owners(session_id,principal_id,principal_account,created_at) VALUES(?,?,?,?)",
+          ).run(row.id, owner, principalAccount(db, owner), row.at);
+          safetyCatalogCreated(db, row.id, owner, row.creatorTurnId);
         }
       })();
     },
-    claudeUsage(sessionId: string, backendId: string, turnId: string, evidence: ClaudeUsageEvidence, resumed: boolean, context?: ClaudeUsageContext) {
+    claudeUsage(
+      sessionId: string,
+      backendId: string,
+      turnId: string,
+      evidence: ClaudeUsageEvidence,
+      resumed: boolean,
+      context?: ClaudeUsageContext,
+    ) {
       const { store, pricing } = account();
-      accountClaudeUsage(db, store, pricing(), sessionId, backendId, turnId, evidence, resumed, context);
+      accountClaudeUsage(
+        db,
+        store,
+        pricing(),
+        sessionId,
+        backendId,
+        turnId,
+        evidence,
+        resumed,
+        context,
+      );
     },
     stateRoom(sessionId: string, observation: StateRoomObservation) {
       live(sessionId);
-      db.query("INSERT INTO session_state_room (session_id, observation) VALUES (?, ?) ON CONFLICT(session_id) DO UPDATE SET observation = excluded.observation")
-        .run(sessionId, JSON.stringify(observation));
+      db.query(
+        "INSERT INTO session_state_room (session_id, observation) VALUES (?, ?) ON CONFLICT(session_id) DO UPDATE SET observation = excluded.observation",
+      ).run(sessionId, JSON.stringify(observation));
     },
-    turnFailure: (sessionId: string, backendId: string, record: RecordedTurnFailure) => { live(sessionId); return saveTurnFailure(db, sessionId, backendId, record); },
-    acceptWork: (sessionId: string, input: { revision: number; requestId: string | null; backendId: string | null; at: number }) => { live(sessionId); return work.acceptWork(db, sessionId, input); },
-    dispatchWork: (sessionId: string, input: { revision: number; turnId: string; backendId: string; startedAt: number }) => { live(sessionId); return work.dispatchWork(db, sessionId, input); },
-    turnBoundary: (sessionId: string, backendId: string, boundary: work.TurnBoundary) => { live(sessionId); return work.saveTurnBoundary(db, sessionId, backendId, boundary); },
-    messageSource: (sessionId: string, text: string, source: MessageSource, effort: { thinkingLevel?: ThinkingLevel; turnId: string; files?: SharedFileMeta[]; attachmentFiles?: import("../attachments/context.js").MessageAttachment[] } | undefined, at: number) => { live(sessionId); return saveMessageSource(db, sessionId, text, source, effort, at); },
-    effectiveThinkingLevel: (sessionId: string, turnId: string, level: ThinkingLevel) => { live(sessionId); return saveEffectiveThinkingLevel(db, sessionId, turnId, level); },
+    turnFailure: (sessionId: string, backendId: string, record: RecordedTurnFailure) => {
+      live(sessionId);
+      return saveTurnFailure(db, sessionId, backendId, record);
+    },
+    acceptWork: (
+      sessionId: string,
+      input: { revision: number; requestId: string | null; backendId: string | null; at: number },
+    ) => {
+      live(sessionId);
+      return work.acceptWork(db, sessionId, input);
+    },
+    dispatchWork: (
+      sessionId: string,
+      input: { revision: number; turnId: string; backendId: string; startedAt: number },
+    ) => {
+      live(sessionId);
+      return work.dispatchWork(db, sessionId, input);
+    },
+    turnBoundary: (sessionId: string, backendId: string, boundary: work.TurnBoundary) => {
+      live(sessionId);
+      return work.saveTurnBoundary(db, sessionId, backendId, boundary);
+    },
+    messageSource: (
+      sessionId: string,
+      text: string,
+      source: MessageSource,
+      effort:
+        | {
+            thinkingLevel?: ThinkingLevel;
+            turnId: string;
+            files?: SharedFileMeta[];
+            attachmentFiles?: import("../attachments/context.js").MessageAttachment[];
+          }
+        | undefined,
+      at: number,
+    ) => {
+      live(sessionId);
+      return saveMessageSource(db, sessionId, text, source, effort, at);
+    },
+    effectiveThinkingLevel: (sessionId: string, turnId: string, level: ThinkingLevel) => {
+      live(sessionId);
+      return saveEffectiveThinkingLevel(db, sessionId, turnId, level);
+    },
     // A stub that failed to persist leaves no row to update: that is not a
     // recorded link, and saying so keeps the caller's key fail-closed.
-    handoff(sessionId: string, handoffId: string, sourceSessionId: string, sourceTurns: number | null) {
+    handoff(
+      sessionId: string,
+      handoffId: string,
+      sourceSessionId: string,
+      sourceTurns: number | null,
+    ) {
       live(sessionId);
-      return db.query("UPDATE sessions SET handoff_from = ?, handoff_id = ?, handoff_from_turns = ? WHERE id = ? RETURNING id")
-        .get(sourceSessionId, handoffId, sourceTurns, sessionId) !== null;
+      return (
+        db
+          .query(
+            "UPDATE sessions SET handoff_from = ?, handoff_id = ?, handoff_from_turns = ? WHERE id = ? RETURNING id",
+          )
+          .get(sourceSessionId, handoffId, sourceTurns, sessionId) !== null
+      );
     },
     label(sessionId: string, label: string, source: string) {
       live(sessionId);
-      db.query("UPDATE sessions SET label = ?, label_source = ? WHERE id = ?").run(label, source, sessionId);
+      db.query("UPDATE sessions SET label = ?, label_source = ? WHERE id = ?").run(
+        label,
+        source,
+        sessionId,
+      );
     },
-    dialogueClose: (conversationId:string,principalId:string,epoch:number,partial:boolean) => closeDialogue(db,conversationId,principalId,epoch,partial),
-    dialogueOpen: (input: import("./dialogue-storage.js").DialogueOpen, activeEpochs?:ReadonlyMap<string,import("./dialogue-storage.js").ActiveDialogueEpoch>, pending?:readonly import("./dialogue-storage.js").PendingDialogueEpoch[]) => openDialogue(db, input, activeEpochs, pending),
-    dialogueAppend: (input: import("./dialogue-storage.js").DialogueAppend) => appendDialogue(db, input),
-    dialogueBind: (conversationId: string, principalId: string, sessionId: string) => bindDialogue(db, conversationId, principalId, sessionId),
-    conversationEpoch: (state: import("./conversation-storage.js").StoredConversationEpoch) => saveConversationEpoch(db, state),
+    dialogueClose: (conversationId: string, principalId: string, epoch: number, partial: boolean) =>
+      closeDialogue(db, conversationId, principalId, epoch, partial),
+    dialogueOpen: (
+      input: import("./dialogue-storage.js").DialogueOpen,
+      activeEpochs?: ReadonlyMap<string, import("./dialogue-storage.js").ActiveDialogueEpoch>,
+      pending?: readonly import("./dialogue-storage.js").PendingDialogueEpoch[],
+    ) => openDialogue(db, input, activeEpochs, pending),
+    dialogueAppend: (input: import("./dialogue-storage.js").DialogueAppend) =>
+      appendDialogue(db, input),
+    dialogueBind: (conversationId: string, principalId: string, sessionId: string) =>
+      bindDialogue(db, conversationId, principalId, sessionId),
+    conversationEpoch: (state: import("./conversation-storage.js").StoredConversationEpoch) =>
+      saveConversationEpoch(db, state),
     retireChat: (input: RetireChatInput) => retireChat(db, input),
-    chatCleanup: (lifecycleId: string, store: ChatStore, outcome: Exclude<ChatStoreOutcome, "pending">, at: number) => recordChatCleanup(db, lifecycleId, store, outcome, at),
-    chatStoreCleanup: (lifecycleId: string, store: HostChatStore, at: number) => cleanChatStore(db, lifecycleId, store, at),
-    conversationTask: (principalId: string, receipt: import("@schlessera/brain-ui-sdk/protocol").ConversationWorkReceipt, facts?: string) => saveConversationTask(db, principalId, receipt, facts),
-    localExchange: (sessionId: string, exchange: LocalExchange, delivered: boolean, at: number) => { live(sessionId); return saveLocalExchange(db, sessionId, exchange, delivered, at); },
-    exchangesDelivered: (sessionId: string, exchangeIds: string[], at: number) => { live(sessionId); return markLocalExchangesDelivered(db, sessionId, exchangeIds, at); },
+    chatCleanup: (
+      lifecycleId: string,
+      store: ChatStore,
+      outcome: Exclude<ChatStoreOutcome, "pending">,
+      at: number,
+    ) => recordChatCleanup(db, lifecycleId, store, outcome, at),
+    chatStoreCleanup: (lifecycleId: string, store: HostChatStore, at: number) =>
+      cleanChatStore(db, lifecycleId, store, at),
+    conversationTask: (
+      principalId: string,
+      receipt: import("@schlessera/brain-ui-sdk/protocol").ConversationWorkReceipt,
+      facts?: string,
+    ) => saveConversationTask(db, principalId, receipt, facts),
+    localExchange: (sessionId: string, exchange: LocalExchange, delivered: boolean, at: number) => {
+      live(sessionId);
+      return saveLocalExchange(db, sessionId, exchange, delivered, at);
+    },
+    exchangesDelivered: (sessionId: string, exchangeIds: string[], at: number) => {
+      live(sessionId);
+      return markLocalExchangesDelivered(db, sessionId, exchangeIds, at);
+    },
     addCost(sessionId: string, costUsd: number) {
-      db.query("UPDATE sessions SET total_cost_usd = COALESCE(total_cost_usd, 0) + ? WHERE id = ?").run(costUsd, sessionId);
+      db.query(
+        "UPDATE sessions SET total_cost_usd = COALESCE(total_cost_usd, 0) + ? WHERE id = ?",
+      ).run(costUsd, sessionId);
     },
   };
 }

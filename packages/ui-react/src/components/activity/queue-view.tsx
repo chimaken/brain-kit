@@ -22,12 +22,21 @@ const SECTIONS: ReadonlyArray<{ id: QueueSection; label: string }> = [
 ];
 
 /** How many queue items are listed, and the running-lens footer counts. */
-export function useQueueCounts(): { total: number; ready: number; blocked: number; failed: number } {
+export function useQueueCounts(): {
+  total: number;
+  ready: number;
+  blocked: number;
+  failed: number;
+} {
   const items = useInboxStore((s) => s.items);
   return useMemo(() => {
     const sections = queueSections(Object.values(items));
     return {
-      total: sections.blocked.length + sections.running.length + sections.waiting.length + sections.failed.length,
+      total:
+        sections.blocked.length +
+        sections.running.length +
+        sections.waiting.length +
+        sections.failed.length,
       ready: sections.waiting.length,
       blocked: sections.blocked.length,
       failed: sections.failed.length,
@@ -38,11 +47,23 @@ export function useQueueCounts(): { total: number; ready: number; blocked: numbe
 function rowFacts(item: InboxQueueItem, now: number): { meta?: string; note?: string } {
   switch (item.status) {
     case "claimed":
-      return { meta: item.leaseUntil !== undefined ? `lease ${Math.max(0, Math.round((item.leaseUntil - now) / 60_000))}m left` : "claimed" };
+      return {
+        meta:
+          item.leaseUntil !== undefined
+            ? `lease ${Math.max(0, Math.round((item.leaseUntil - now) / 60_000))}m left`
+            : "claimed",
+      };
     case "scheduled":
-      return { meta: formatRelativeTime(item.createdAt), note: item.waitUntil !== undefined ? `waits until ${formatWhen(item.waitUntil)}` : undefined };
+      return {
+        meta: formatRelativeTime(item.createdAt),
+        note:
+          item.waitUntil !== undefined ? `waits until ${formatWhen(item.waitUntil)}` : undefined,
+      };
     case "failed":
-      return { meta: formatRelativeTime(item.updatedAt), note: `${item.attempts} / ${item.maxAttempts} attempts · dead-lettered` };
+      return {
+        meta: formatRelativeTime(item.updatedAt),
+        note: `${item.attempts} / ${item.maxAttempts} attempts · dead-lettered`,
+      };
     case "blocked":
       return { meta: formatRelativeTime(item.updatedAt), note: "waits on your decision" };
     default:
@@ -72,7 +93,9 @@ export function QueueView({
 
   useEffect(() => {
     if (!focusId) return;
-    const row = document.querySelector<HTMLElement>(`[data-queue-row="${CSS.escape(focusId)}"] [role="button"]`);
+    const row = document.querySelector<HTMLElement>(
+      `[data-queue-row="${CSS.escape(focusId)}"] [role="button"]`,
+    );
     row?.scrollIntoView({ block: "nearest" });
     row?.focus();
   }, [focusId]);
@@ -85,36 +108,68 @@ export function QueueView({
     <div className="flex min-h-0 flex-1 flex-col" data-queue-view="">
       <div className="flex items-center gap-2 border-b border-border-subtle px-4 py-3">
         <IconButton size="md" name="Back to Actions" icon="back" onClick={onBack} />
-        <h1 className="text-sm font-medium outline-none" tabIndex={-1} data-queue-heading="" data-destination-heading="">Queue</h1>
-        <span className="ml-auto font-[family-name:var(--font-mono)] text-[10px] text-muted-foreground">{total} items</span>
+        <h1
+          className="text-sm font-medium outline-none"
+          tabIndex={-1}
+          data-queue-heading=""
+          data-destination-heading=""
+        >
+          Queue
+        </h1>
+        <span className="ml-auto font-[family-name:var(--font-mono)] text-[10px] text-muted-foreground">
+          {total} items
+        </span>
       </div>
       <div className="flex flex-col gap-4 p-4">
         {!online && (
-          <p className="font-[family-name:var(--font-mono)] text-[10px] text-muted-foreground" role="status">Reconnecting · this may be out of date</p>
+          <p
+            className="font-[family-name:var(--font-mono)] text-[10px] text-muted-foreground"
+            role="status"
+          >
+            Reconnecting · this may be out of date
+          </p>
         )}
         {total === 0 && <QueueItemRow view="empty" />}
-        {SECTIONS.map(({ id, label }) => sections[id].length > 0 && (
-          <section key={id} aria-label={`${label} · ${sections[id].length}`} className="flex flex-col gap-2">
-            <h2 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label} · {sections[id].length}</h2>
-            {sections[id].map((item) => {
-              const blocker = item.blockedByItemId ? items[item.blockedByItemId] : undefined;
-              const action = blocker?.queue === "actions" ? (blocker as InboxActionItem) : undefined;
-              const facts = rowFacts(item, now);
-              return (
-                <div key={item.id} data-queue-row={item.id}>
-                  <QueueItemRow
-                    state={item.status === "claimed" || item.status === "blocked" || item.status === "ready" || item.status === "scheduled" || item.status === "failed" ? item.status : "superseded"}
-                    subject={queueSubject(item)}
-                    {...(facts.meta ? { meta: facts.meta } : {})}
-                    {...(facts.note ? { note: facts.note } : {})}
-                    {...(action ? { link: action.payload.title } : {})}
-                    onClick={() => (action ? onOpenAction(action.id) : onOpenItem(item))}
-                  />
-                </div>
-              );
-            })}
-          </section>
-        ))}
+        {SECTIONS.map(
+          ({ id, label }) =>
+            sections[id].length > 0 && (
+              <section
+                key={id}
+                aria-label={`${label} · ${sections[id].length}`}
+                className="flex flex-col gap-2"
+              >
+                <h2 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  {label} · {sections[id].length}
+                </h2>
+                {sections[id].map((item) => {
+                  const blocker = item.blockedByItemId ? items[item.blockedByItemId] : undefined;
+                  const action =
+                    blocker?.queue === "actions" ? (blocker as InboxActionItem) : undefined;
+                  const facts = rowFacts(item, now);
+                  return (
+                    <div key={item.id} data-queue-row={item.id}>
+                      <QueueItemRow
+                        state={
+                          item.status === "claimed" ||
+                          item.status === "blocked" ||
+                          item.status === "ready" ||
+                          item.status === "scheduled" ||
+                          item.status === "failed"
+                            ? item.status
+                            : "superseded"
+                        }
+                        subject={queueSubject(item)}
+                        {...(facts.meta ? { meta: facts.meta } : {})}
+                        {...(facts.note ? { note: facts.note } : {})}
+                        {...(action ? { link: action.payload.title } : {})}
+                        onClick={() => (action ? onOpenAction(action.id) : onOpenItem(item))}
+                      />
+                    </div>
+                  );
+                })}
+              </section>
+            ),
+        )}
       </div>
     </div>
   );
@@ -129,7 +184,13 @@ export function QueueItemReceipt({ item, onBack }: { item: InboxQueueItem; onBac
         <span className="laptop:hidden">
           <IconButton size="md" name="Back to Queue" icon="back" onClick={onBack} />
         </span>
-        <h1 className="min-w-0 flex-1 break-words text-sm font-medium" tabIndex={-1} data-destination-heading="">{queueSubject(item)}</h1>
+        <h1
+          className="min-w-0 flex-1 break-words text-sm font-medium"
+          tabIndex={-1}
+          data-destination-heading=""
+        >
+          {queueSubject(item)}
+        </h1>
       </div>
       <div className="p-4">
         <Receipt
@@ -138,10 +199,17 @@ export function QueueItemReceipt({ item, onBack }: { item: InboxQueueItem; onBac
             { k: "subject", v: queueSubject(item) },
             { k: "state", v: item.status },
             { k: "attempts", v: `${item.attempts} / ${item.maxAttempts}` },
-            ...(item.leaseUntil !== undefined ? [{ k: "lease", v: formatWhen(item.leaseUntil) }] : []),
+            ...(item.leaseUntil !== undefined
+              ? [{ k: "lease", v: formatWhen(item.leaseUntil) }]
+              : []),
             { k: "created", v: formatWhen(item.createdAt) },
             { k: "dedup", v: item.dedupKey },
-            { k: "thread", v: thread ? `${item.threadId} · ${thread.trustClass} · ${thread.source}` : item.threadId },
+            {
+              k: "thread",
+              v: thread
+                ? `${item.threadId} · ${thread.trustClass} · ${thread.source}`
+                : item.threadId,
+            },
           ]}
           footnote="No run yet: this item has not been claimed."
         />

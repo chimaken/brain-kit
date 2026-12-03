@@ -3067,7 +3067,7 @@ signatures (every public export and the types it is made of)
         width?: number;
     }
   Sparkline (packages/ui-kit/src/storage/Sparkline.tsx)
-    export function Sparkline({ points, label, valueLabel, showValue = true, tone = "blue", width = 120, height = 24 }: SparklineProps): import("react").JSX.Element;
+    export function Sparkline({ points, label, valueLabel, showValue = true, tone = "blue", width = 120, height = 24, }: SparklineProps): import("react").JSX.Element;
   SparklineProps (packages/ui-kit/src/storage/Sparkline.tsx)
     export interface SparklineProps {
         points: readonly HistoryPoint[];
@@ -3202,7 +3202,7 @@ signatures (every public export and the types it is made of)
   StepState (packages/ui-kit/src/types.ts)
     export type StepState = "done" | "current" | "todo";
   StorageBreadcrumb (packages/ui-kit/src/storage/StorageBreadcrumb.tsx)
-    export function StorageBreadcrumb({ trail, onNavigate, actions, label = "Storage location" }: StorageBreadcrumbProps): import("react").JSX.Element;
+    export function StorageBreadcrumb({ trail, onNavigate, actions, label = "Storage location", }: StorageBreadcrumbProps): import("react").JSX.Element;
   StorageBreadcrumbProps (packages/ui-kit/src/storage/StorageBreadcrumb.tsx)
     export interface StorageBreadcrumbProps {
         trail: readonly StorageCrumb[];
@@ -3211,7 +3211,7 @@ signatures (every public export and the types it is made of)
         label?: string;
     }
   StorageConsumerList (packages/ui-kit/src/storage/StorageConsumerList.tsx)
-    export function StorageConsumerList({ label, mode = "browse", sort, onSort, onUp, children, empty, footer }: StorageConsumerListProps): import("react").JSX.Element;
+    export function StorageConsumerList({ label, mode = "browse", sort, onSort, onUp, children, empty, footer, }: StorageConsumerListProps): import("react").JSX.Element;
   StorageConsumerListProps (packages/ui-kit/src/storage/StorageConsumerList.tsx)
     export interface StorageConsumerListProps {
         label: string;
@@ -3272,7 +3272,7 @@ signatures (every public export and the types it is made of)
   StorageGitFacet (packages/ui-kit/src/storage/storage-copy.ts)
     export type StorageGitFacet = "tracked" | "untracked" | "unknown";
   StorageMap (packages/ui-kit/src/storage/StorageMap.tsx)
-    export function StorageMap({ items, width, height, label, descriptionId, onOpen, onUp, highlightedId, onHighlight, muted }: StorageMapProps): import("react").JSX.Element;
+    export function StorageMap({ items, width, height, label, descriptionId, onOpen, onUp, highlightedId, onHighlight, muted, }: StorageMapProps): import("react").JSX.Element;
   StorageMapItem (packages/ui-kit/src/storage/StorageMap.tsx)
     export interface StorageMapItem {
         id: string;
@@ -3284,7 +3284,7 @@ signatures (every public export and the types it is made of)
         interactive?: boolean;
     }
   StorageMapLegend (packages/ui-kit/src/storage/StorageMapLegend.tsx)
-    export function StorageMapLegend({ owners, unknownCount = 0, onShowUnknown, label = "Map legend" }: StorageMapLegendProps): import("react").JSX.Element;
+    export function StorageMapLegend({ owners, unknownCount = 0, onShowUnknown, label = "Map legend", }: StorageMapLegendProps): import("react").JSX.Element;
   StorageMapLegendOwner (packages/ui-kit/src/storage/StorageMapLegend.tsx)
     export interface StorageMapLegendOwner {
         owner: StorageOwner;
@@ -3313,7 +3313,7 @@ signatures (every public export and the types it is made of)
   StorageOwner (packages/ui-kit/src/storage/storage-geometry.ts)
     export type StorageOwner = "brain" | "app" | "operator";
   StorageSelectionBar (packages/ui-kit/src/storage/StorageSelectionBar.tsx)
-    export function StorageSelectionBar({ count, size, basis, unknown, onClear, onReview, reviewLabel = "Review removal" }: StorageSelectionBarProps): import("react").JSX.Element;
+    export function StorageSelectionBar({ count, size, basis, unknown, onClear, onReview, reviewLabel = "Review removal", }: StorageSelectionBarProps): import("react").JSX.Element;
   StorageSelectionBarProps (packages/ui-kit/src/storage/StorageSelectionBar.tsx)
     export interface StorageSelectionBarProps {
         count: number;
@@ -3329,7 +3329,7 @@ signatures (every public export and the types it is made of)
   StorageSortKey (packages/ui-kit/src/storage/StorageConsumerList.tsx)
     export type StorageSortKey = "name" | "size";
   StorageSummaryRow (packages/ui-kit/src/storage/StorageSummaryRow.tsx)
-    export function StorageSummaryRow({ label = "What this app added", chart, value, window }: StorageSummaryRowProps): import("react").JSX.Element;
+    export function StorageSummaryRow({ label = "What this app added", chart, value, window, }: StorageSummaryRowProps): import("react").JSX.Element;
   StorageSummaryRowProps (packages/ui-kit/src/storage/StorageSummaryRow.tsx)
     export interface StorageSummaryRowProps {
         label?: string;

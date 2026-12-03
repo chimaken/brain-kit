@@ -19,7 +19,7 @@ existing service drives `ModelRuntime.login`; it does not implement OAuth
 exchange or refresh itself. The credential store is `auth.json` under the pi
 agent directory, normally `~/.pi/agent`, with `PI_CODING_AGENT_DIR` overriding
 that directory. The subscription-profile availability check reads that same
-store (`hasStoredCredential`, `packages/ui-backend-pi/src/auth.ts:125-127`).
+store (`hasStoredCredential`, `packages/ui-backend-pi/src/auth.ts:123-125`).
 
 The Codex CLI obtains a separate grant through `codex login --device-auth`.
 Its native credential storage remains its own responsibility. With file-based
@@ -81,7 +81,7 @@ ChatGPT account. Native client credentials remain private to their owners;
 responses, logs and documentation must not expose tokens or account identifiers.
 Pi's existing Accounts flow remains the entry point for pi only
 (`createPiAuthRoutes`, `packages/ui-server/src/routes/pi-auth.ts:66-67`;
-`PiAccountsSection`, `packages/ui-react/src/components/settings/pi-accounts.tsx:19-24`).
+`PiAccountsSection`, `packages/ui-react/src/components/settings/pi-accounts.tsx:19-30`).
 
 This is a go for implementing a separate Codex login in that Settings area,
 not authorization to share a credential, add a Codex chat backend or select

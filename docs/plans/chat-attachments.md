@@ -60,16 +60,16 @@ seven days (`SHARE_STAGING_TTL_MS`, `packages/ui-sdk/src/protocol.ts:2614`).
 **Chat admission.** `chat_message` validates inline images, then resolves every
 `files` reference as a staged track
 (`case "chat_message"`, `packages/ui-server/src/ws/dispatch.ts:131-197`, and
-`resolveChatFiles`, `packages/ui-server/src/tracks/read.ts:58-64`).
+`resolveChatFiles`, `packages/ui-server/src/tracks/read.ts:104-114`).
 `readStagedTrack` accepts only `.brain-ui/inbox/<uuid>/<name>`, refuses
 symlinks and reparses the file
-(`readStagedTrack`, `packages/ui-server/src/tracks/read.ts:10-55`). A PDF
+(`readStagedTrack`, `packages/ui-server/src/tracks/read.ts:14-101`). A PDF
 reference is refused here even if it could be staged.
 
 **Provider context.** Track metadata is appended to the prompt as a quoted
-`<brain-track-files>` block (`withTrackFiles`, `packages/ui-server/src/tracks/read.ts:69-73`).
+`<brain-track-files>` block (`withTrackFiles`, `packages/ui-server/src/tracks/read.ts:119-123`).
 Images travel as inline base64 frames: Claude gets content blocks
-(`userMessage`, `packages/ui-backend-claude/src/turn-input.ts:124`) and pi gets
+(`userMessage`, `packages/ui-backend-claude/src/turn-input.ts:127`) and pi gets
 `ImageContent` (`toImages`, `packages/ui-backend-pi/src/turn-runner.ts:347`).
 No image original is kept as a file. Frames are limited to four images and
 8,000,000 decoded bytes per message
@@ -103,14 +103,14 @@ already a workspace dependency.
 
 | Capability | Where | Evidence | Use in this design |
 | --- | --- | --- | --- |
-| PDF text extraction | `pdfjs-dist` 6.3.289, Apache-2.0, already a dependency of `@schlessera/brain-ui-react` and `@schlessera/brain-render-puppeteer` | The renderer already runs its legacy build server-side (`assertPdfLinkDestinations`, `packages/ui-render-puppeteer/src/pdf-links.ts:12`). Probe under Bun 1.4.4: `packages/core/fixtures/corpus/studies/star-chart.pdf` returns `Odysseus star chart` from page 1 in about 100 ms. | **The shared baseline** ([§7](#7-reading-contents-3154)) |
+| PDF text extraction | `pdfjs-dist` 6.3.289, Apache-2.0, already a dependency of `@schlessera/brain-ui-react` and `@schlessera/brain-render-puppeteer` | The renderer already runs its legacy build server-side (`assertPdfLinkDestinations`, `packages/ui-render-puppeteer/src/pdf-links.ts:16`). Probe under Bun 1.4.4: `packages/core/fixtures/corpus/studies/star-chart.pdf` returns `Odysseus star chart` from page 1 in about 100 ms. | **The shared baseline** ([§7](#7-reading-contents-3154)) |
 | Malformed or non-PDF bytes | the same library | Probe: truncated PDF, text renamed `.pdf` and 4 KiB of random bytes each throw `InvalidPDFException`. | Outcome `malformed` |
 | Password-protected PDF | the same library | The installed build exports `PasswordException` and `PasswordResponses`. No password is ever supplied. | Outcome `encrypted` |
 | Scanned or image-only page | the same library | Probe: a valid page with only drawing operators returns zero text items. | Outcome `no_text`, per page and per document |
 | Claude native read | `@anthropic-ai/claude-agent-sdk` 0.3.293 `Read` | `sdk-tools.d.ts` documents a `pages` input for PDFs, at most 20 pages per request. | Optional supplement only. The baseline does not depend on it. |
 | pi native read | `read_file` in `@schlessera/brain-ui-backend-pi` | It decodes bytes as UTF-8 and clips them (`read_file`, `packages/ui-backend-pi/src/tools.ts:179-194`). | Reads text originals. It cannot read a PDF. |
 | Validated tracks | `parseImportedTrack` in `@schlessera/brain-geo` | The parser already runs in staging and in chat admission (see §1). | Unchanged specialized route |
-| Images | browser-side `fileToAttachment` and the server's `validateAttachments` | `fileToAttachment`, `packages/ui-react/src/lib/image-attachments.ts:97`; `validateAttachments`, `packages/ui-server/src/ws/attachments.ts:19` | Unchanged inline frames, plus a retained original |
+| Images | browser-side `fileToAttachment` and the server's `validateAttachments` | `fileToAttachment`, `packages/ui-react/src/lib/image-attachments.ts:97`; `validateAttachments`, `packages/ui-server/src/ws/attachments.ts:15` | Unchanged inline frames, plus a retained original |
 | OCR, archives, office documents, media | none installed | None of these is approved. | Outcome `unavailable`. These are future readers ([§7.6](#76-adding-a-reader)). |
 
 So text-bearing PDFs can be read on both backends with code that already ships.
@@ -473,7 +473,7 @@ Contents have not been read. Call read_attachment with an id to read PDF or text
 registered on every interactive session in the stable roster, whether or not
 the session has attachments, so tools stay byte-identical across turns. Its
 handler runs on the host through the backend bridge, the same pattern as the
-inbox tools (`registerInboxTools`, `packages/ui-backend-claude/src/inbox-tools.ts:12`).
+inbox tools (`registerInboxTools`, `packages/ui-backend-claude/src/inbox-tools.ts:41`).
 
 ```ts
 input:  { id: string;                // fileId from <brain-attachments>

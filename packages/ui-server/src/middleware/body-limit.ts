@@ -31,7 +31,7 @@ interface BodyBytes {
 export async function readBodyBytes(
   request: Request,
   maxBytes: number,
-  options: { copyChunks?: boolean } = {}
+  options: { copyChunks?: boolean } = {},
 ): Promise<BodyBytes | null> {
   // A missing or unparseable header is NaN and never over; a length too long
   // for a double is Infinity, which is (#4903).
@@ -55,7 +55,11 @@ export async function readBodyBytes(
     }
   } finally {
     await reader.cancel().catch(() => undefined);
-    try { reader.releaseLock(); } catch { /* already released */ }
+    try {
+      reader.releaseLock();
+    } catch {
+      /* already released */
+    }
   }
   return { chunks, bytes };
 }
@@ -75,7 +79,7 @@ export function bodyTooLarge(c: Context): Response {
  */
 export async function readJsonBody<T = unknown>(
   c: Context,
-  maxBytes = JSON_BODY_LIMIT_BYTES
+  maxBytes = JSON_BODY_LIMIT_BYTES,
 ): Promise<T | Response> {
   // Copied as they arrive: an in-process stream may enqueue one buffer twice,
   // changing it in between, and the chunks are decoded only at the end (#4903).

@@ -15,8 +15,7 @@ import type { BrainUiRoot } from "../../../root.js";
 import { storageApi } from "../../../lib/storage-api.js";
 import { canonicalPath, type StorageMetric } from "./storage-model.js";
 import { createStorageInventory } from "./storage-inventory.js";
-export const running = (state: string | undefined) =>
-  state === "waiting" || state === "running";
+export const running = (state: string | undefined) => state === "waiting" || state === "running";
 interface InspectedFile {
   entry: StorageFileEntry;
   path: string | null;
@@ -42,7 +41,8 @@ export function useStorage(root: BrainUiRoot) {
     receipt = useStore(inventory, (s) => s.receipt),
     announcement = useStore(inventory, (s) => s.announcement);
   // The store's actions: created with it, so stable for the pane's lifetime.
-  const { setError, setSnapshot, setReceipt, setAnnouncement, acceptStatus, current } = inventory.getState();
+  const { setError, setSnapshot, setReceipt, setAnnouncement, acceptStatus, current } =
+    inventory.getState();
   const [busy, setBusy] = useState(false);
   const [owner, setOwner] = useState<"all" | "brain" | "app" | "operator">("all"),
     [metric, setMetric] = useState<StorageMetric>("allocated"),
@@ -68,8 +68,7 @@ export function useStorage(root: BrainUiRoot) {
     [selected, setSelected] = useState<Record<string, InspectedFile>>({});
   const [reviewOpen, setReviewOpen] = useState(false),
     [reviewChanged, setReviewChanged] = useState(false),
-    [maintenanceReceipt, setMaintenanceReceipt] =
-      useState<StorageMaintenanceReceipt | null>(null),
+    [maintenanceReceipt, setMaintenanceReceipt] = useState<StorageMaintenanceReceipt | null>(null),
     [maintenanceId, setMaintenanceId] = useState<string | null>(null);
   const epoch = root.authLock.epoch();
   useEffect(() => {
@@ -77,8 +76,7 @@ export function useStorage(root: BrainUiRoot) {
     return () => inventory.getState().dispose();
   }, [inventory]);
   const threshold = Number(larger) * 1_000_000,
-    validThreshold =
-      larger.trim() !== "" && Number.isSafeInteger(threshold) && threshold >= 0;
+    validThreshold = larger.trim() !== "" && Number.isSafeInteger(threshold) && threshold >= 0;
   const content = snapshot?.roots.find((row) => row.category === "content")?.id;
   useEffect(() => {
     setCursor(undefined);
@@ -122,16 +120,14 @@ export function useStorage(root: BrainUiRoot) {
             direction: fileDirection,
             cursor,
           },
-          controller.signal
+          controller.signal,
         )
         .then((page) => {
           if (!controller.signal.aborted) setFiles(page);
         })
         .catch(() => {
           if (!controller.signal.aborted)
-            setError(
-              "File observation unavailable or expired. Refresh Storage to continue."
-            );
+            setError("File observation unavailable or expired. Refresh Storage to continue.");
         })
         .finally(() => {
           if (!controller.signal.aborted) setLoading(false);
@@ -139,16 +135,8 @@ export function useStorage(root: BrainUiRoot) {
     } else {
       const criteria = { owner, parentId: parent, search, metric };
       void Promise.all([
-        api.tree(
-          snapshot.id,
-          { ...criteria, sort, direction, cursor },
-          controller.signal
-        ),
-        api.tree(
-          snapshot.id,
-          { ...criteria, sort: "size", direction: "desc" },
-          controller.signal
-        ),
+        api.tree(snapshot.id, { ...criteria, sort, direction, cursor }, controller.signal),
+        api.tree(snapshot.id, { ...criteria, sort: "size", direction: "desc" }, controller.signal),
       ])
         .then(([page, map]) => {
           if (!controller.signal.aborted) {
@@ -158,9 +146,7 @@ export function useStorage(root: BrainUiRoot) {
         })
         .catch(() => {
           if (!controller.signal.aborted)
-            setError(
-              "Folder observation unavailable or incomplete. Refresh Storage to continue."
-            );
+            setError("Folder observation unavailable or incomplete. Refresh Storage to continue.");
         })
         .finally(() => {
           if (!controller.signal.aborted) setLoading(false);
@@ -197,7 +183,7 @@ export function useStorage(root: BrainUiRoot) {
     } catch {
       if (current(controller))
         setError(
-          "The request was not confirmed. Check the original receipt before starting another operation."
+          "The request was not confirmed. Check the original receipt before starting another operation.",
         );
     } finally {
       if (current(controller)) {
@@ -206,8 +192,7 @@ export function useStorage(root: BrainUiRoot) {
       }
     }
   }
-  const guarded = (signal: AbortSignal) =>
-    !signal.aborted && root.authLock.epoch() === epoch;
+  const guarded = (signal: AbortSignal) => !signal.aborted && root.authLock.epoch() === epoch;
   async function inspect(entry: StorageFileEntry) {
     if (!snapshot) return;
     // One request at a time: action() would refuse this inspection, leaving
@@ -231,9 +216,7 @@ export function useStorage(root: BrainUiRoot) {
     await action(async (signal) => {
       const [links, review] = await Promise.allSettled([
         api.references(snapshot.id, entry.id, signal),
-        path && capability?.available
-          ? api.inspect([path], signal)
-          : Promise.resolve(null),
+        path && capability?.available ? api.inspect([path], signal) : Promise.resolve(null),
       ]);
       if (!guarded(signal)) return;
       const record = review.status === "fulfilled" ? review.value : null;
@@ -273,10 +256,7 @@ export function useStorage(root: BrainUiRoot) {
     });
   }
   const selection = Object.values(selected),
-    selectedBytes = selection.reduce(
-      (sum, file) => sum + (file.facts?.bytes ?? 0),
-      0
-    );
+    selectedBytes = selection.reduce((sum, file) => sum + (file.facts?.bytes ?? 0), 0);
   // Announce a selection change, never the empty selection a pane opens with:
   // that late "0 selected" would talk over whatever the pane just said.
   const announcedSelection = useRef(`${selection.length}:${selectedBytes}`);
@@ -286,7 +266,7 @@ export function useStorage(root: BrainUiRoot) {
     const timer = setTimeout(() => {
       announcedSelection.current = key;
       setAnnouncement(
-        `${selection.length} selected; ${selectedBytes} bytes file size, not space freed.`
+        `${selection.length} selected; ${selectedBytes} bytes file size, not space freed.`,
       );
     }, 250);
     return () => clearTimeout(timer);
@@ -299,15 +279,13 @@ export function useStorage(root: BrainUiRoot) {
       previous.state !== "review" &&
       running(next.state)
         ? previous
-        : next
+        : next,
     );
     if (!running(next.state) && next.state !== "review")
       setAnnouncement(
         `Removal operation ${next.state}. ${
           next.items.filter((item) => item.state === "removed").length
-        } removed, ${
-          next.items.filter((item) => item.state === "restored").length
-        } restored.`
+        } removed, ${next.items.filter((item) => item.state === "restored").length} restored.`,
       );
   }
   useEffect(() => {
@@ -323,9 +301,7 @@ export function useStorage(root: BrainUiRoot) {
           .catch(() => {
             if (!controller.signal.aborted)
               setReceipt((previous) =>
-                previous?.review.id === id
-                  ? { ...previous, state: "unknown" }
-                  : previous
+                previous?.review.id === id ? { ...previous, state: "unknown" } : previous,
               );
           });
       }, 500);
@@ -334,8 +310,7 @@ export function useStorage(root: BrainUiRoot) {
       controller.abort();
     };
   }, [api, receipt, setReceipt]);
-  const overSelectionLimit =
-    selectedBytes > (capability?.limits.totalBytes ?? 0);
+  const overSelectionLimit = selectedBytes > (capability?.limits.totalBytes ?? 0);
   const newest =
     [status?.snapshot, status?.previous]
       .filter((item): item is StorageSnapshot => !!item)
@@ -352,13 +327,11 @@ export function useStorage(root: BrainUiRoot) {
       const next = await api.review(
         crypto.randomUUID(),
         selection.map((file) => file.path!),
-        signal
+        signal,
       );
       if (!guarded(signal)) return;
       const changed = next.review.files.some((file) => {
-        const old = selection.find(
-          (selectedFile) => selectedFile.path === file.path
-        )?.facts;
+        const old = selection.find((selectedFile) => selectedFile.path === file.path)?.facts;
         return old?.hash !== file.hash || old?.bytes !== file.bytes;
       });
       setReviewChanged(changed);
@@ -380,16 +353,12 @@ export function useStorage(root: BrainUiRoot) {
     await action(async (signal) => {
       setReceipt({ ...original, state: "unknown" });
       try {
-        const next = await api.remove(
-          original.review.id,
-          original.review.fingerprint,
-          signal
-        );
+        const next = await api.remove(original.review.id, original.review.fingerprint, signal);
         if (guarded(signal)) applyReceipt(next);
       } catch {
         if (guarded(signal)) {
           setError(
-            "The response was not confirmed. Read the original receipt; removal will not be retried automatically."
+            "The response was not confirmed. Read the original receipt; removal will not be retried automatically.",
           );
           try {
             const next = await api.receipt(original.review.id, signal);
@@ -402,11 +371,7 @@ export function useStorage(root: BrainUiRoot) {
     });
   }
   async function undo(path: string) {
-    if (
-      !receipt ||
-      !receipt.items.some((item) => item.path === path && item.undoAvailable)
-    )
-      return;
+    if (!receipt || !receipt.items.some((item) => item.path === path && item.undoAvailable)) return;
     const source = receipt.review.id;
     await action(async (signal) => {
       const next = await api.undo(crypto.randomUUID(), source, [path], signal);
@@ -435,7 +400,7 @@ export function useStorage(root: BrainUiRoot) {
       } catch {
         if (guarded(signal))
           setError(
-            "Maintenance response unavailable. Check its original receipt; it will not be retried."
+            "Maintenance response unavailable. Check its original receipt; it will not be retried.",
           );
       }
     });
@@ -453,7 +418,7 @@ export function useStorage(root: BrainUiRoot) {
           .catch(() => {
             if (!controller.signal.aborted)
               setMaintenanceReceipt((previous) =>
-                previous ? { ...previous, state: "unknown" } : null
+                previous ? { ...previous, state: "unknown" } : null,
               );
           });
       }, 750);
@@ -539,15 +504,13 @@ export function useStorage(root: BrainUiRoot) {
               (entry) =>
                 `${
                   canonicalPath(entry, snapshot?.roots ?? []) ?? entry.path
-                }\t${entry.logical ?? "Unknown"} bytes`
+                }\t${entry.logical ?? "Unknown"} bytes`,
             )
-            .join("\n")
+            .join("\n"),
         );
         setAnnouncement("Visible file list copied.");
       } catch {
-        setError(
-          "The file list could not be copied. Select and copy the visible paths instead."
-        );
+        setError("The file list could not be copied. Select and copy the visible paths instead.");
       }
     },
     checkStatus: () =>
@@ -570,7 +533,7 @@ export function useStorage(root: BrainUiRoot) {
         setInspected(null);
         setParent(undefined);
         setAnnouncement(
-          "New measurement shown. Previous selections cleared; inspect current versions before selecting."
+          "New measurement shown. Previous selections cleared; inspect current versions before selecting.",
         );
       }
     },

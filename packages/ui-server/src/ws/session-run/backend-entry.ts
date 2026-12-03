@@ -1,12 +1,25 @@
 import { linkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { sameAuthority, type AdmissionSafetySnapshot, PROVIDER_RELAY_KEYS_NAME, PROVIDER_RELAY_SOCKET_NAME, heldCustomProviderKeys, startProviderRelay, type ProviderRelayReceipt } from "@schlessera/brain-ui-sdk/internal";
+import {
+  sameAuthority,
+  type AdmissionSafetySnapshot,
+  PROVIDER_RELAY_KEYS_NAME,
+  PROVIDER_RELAY_SOCKET_NAME,
+  heldCustomProviderKeys,
+  startProviderRelay,
+  type ProviderRelayReceipt,
+} from "@schlessera/brain-ui-sdk/internal";
 import { protectedPaths } from "@schlessera/brain-common/internal/protected-paths";
 import type { BackendBridge, StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
 import { ReferenceRecordingError } from "../../brain/reference-acquisition.js";
 import { prepareTurnEgress } from "../../brain/turn-egress.js";
 import { turnExtractionJudge } from "../../brain/turn-extraction-judge.js";
-import { BudgetExceeded, BudgetUnavailable, inferenceBudgetContext, inferenceBudgetLimits } from "../../brain/turn-budgets.js";
+import {
+  BudgetExceeded,
+  BudgetUnavailable,
+  inferenceBudgetContext,
+  inferenceBudgetLimits,
+} from "../../brain/turn-budgets.js";
 import { createSafetyCollector } from "../../governance/safety-collector.js";
 import { sessionTaint } from "../../governance/session-taint.js";
 import { withChatFiles } from "../../attachments/context.js";
@@ -25,23 +38,36 @@ import { stopTurnForHost } from "../host-stop.js";
  * turn created, and tell every client whether each one is kept: the client
  * that ran them holds them in a draft that has just become this session.
  */
-export function recordDraftExchanges(host: WsHost, sessionId: string, exchanges: readonly LocalExchange[]): void {
+export function recordDraftExchanges(
+  host: WsHost,
+  sessionId: string,
+  exchanges: readonly LocalExchange[],
+): void {
   for (const exchange of exchanges) {
     // Each is answered once it is stored (#2850).
-    void (host.catalog.recordLocalExchange?.(sessionId, exchange, true) ?? Promise.resolve(false)).then(saved => host.sendToClients({
-      type: "local_exchange_result",
-      sessionId,
-      exchangeId: exchange.id,
-      saved,
-      ...(saved ? {} : { reason: "The server could not store it." }),
-    }));
+    void (
+      host.catalog.recordLocalExchange?.(sessionId, exchange, true) ?? Promise.resolve(false)
+    ).then((saved) =>
+      host.sendToClients({
+        type: "local_exchange_result",
+        sessionId,
+        exchangeId: exchange.id,
+        saved,
+        ...(saved ? {} : { reason: "The server could not store it." }),
+      }),
+    );
   }
 }
 
 /** The message's source, recorded in the order the backend receives its text, which is the order replay counts identical texts in. */
 function recordSource(run: TurnRun, sessionId: string): void {
   const { text, source, thinkingLevel, files, attachmentFiles } = run.current;
-  run.host.catalog.recordMessageSource?.(sessionId, text, source ?? "typed", { thinkingLevel, turnId: run.turn.turnId, files, ...(attachmentFiles?.length ? { attachmentFiles } : {}) });
+  run.host.catalog.recordMessageSource?.(sessionId, text, source ?? "typed", {
+    thinkingLevel,
+    turnId: run.turn.turnId,
+    files,
+    ...(attachmentFiles?.length ? { attachmentFiles } : {}),
+  });
 }
 
 /**
@@ -56,20 +82,36 @@ function recordSource(run: TurnRun, sessionId: string): void {
 export async function openTurnBridge(
   run: TurnRun,
   admission: GovernedAdmission,
-  budget: TurnBudget | undefined
+  budget: TurnBudget | undefined,
 ): Promise<{ prompt: string; bridge: BackendBridge }> {
-  const { host, slot, turn, backend, current, recorder, failureRecording, billing, held, origin, profileId, resumeId } = run;
+  const {
+    host,
+    slot,
+    turn,
+    backend,
+    current,
+    recorder,
+    failureRecording,
+    billing,
+    held,
+    origin,
+    profileId,
+    resumeId,
+  } = run;
   const { initial } = slot;
   const { text, files, attachmentFiles, work } = current;
   const governedHold = held.governedHold;
   if (resumeId && !current.refusedFollowUp) recordSource(run, resumeId);
   const drafted = slot.draftExchanges;
   slot.draftExchanges = [];
-  const prompt = (initial.replayPrompt !== undefined && turn.turnId === slot.firstTurnId) ? initial.replayPrompt : withLocalContext(withChatFiles(text, files, attachmentFiles), [
-    ...drafted,
-    ...(current.refusedFollowUp?.exchanges ?? []),
-    ...(resumeId ? (host.catalog.takePendingLocalExchanges?.(resumeId) ?? []) : []),
-  ]);
+  const prompt =
+    initial.replayPrompt !== undefined && turn.turnId === slot.firstTurnId
+      ? initial.replayPrompt
+      : withLocalContext(withChatFiles(text, files, attachmentFiles), [
+          ...drafted,
+          ...(current.refusedFollowUp?.exchanges ?? []),
+          ...(resumeId ? (host.catalog.takePendingLocalExchanges?.(resumeId) ?? []) : []),
+        ]);
   turn.retryPrompt = prompt;
   const { preference } = admission;
   const bridge = await makeBridge(host, turn, {
@@ -87,7 +129,9 @@ export async function openTurnBridge(
           if (revision !== undefined && turn.startedAt !== undefined) {
             host.catalog.dispatchWork?.(sid, revision, turn.turnId, backend.id, turn.startedAt);
           }
-          void host.governedTurns?.bindSession(turn.turnId, sid).catch(() => { /* Its exposures stay unbound: a later turn treats the session as unrecorded. */ });
+          void host.governedTurns?.bindSession(turn.turnId, sid).catch(() => {
+            /* Its exposures stay unbound: a later turn treats the session as unrecorded. */
+          });
           recordSource(run, sid);
           recordDraftExchanges(host, sid, drafted);
           initial.handoffHooks?.onNamed(sid);
@@ -98,57 +142,158 @@ export async function openTurnBridge(
     onTurnResult: failureRecording.resulted,
     // A follow-up's pill label is its turn's request label (#1004).
     promptLabel: () => current.label,
-    applicationPolicy: backend.brainApplicationPolicy?.({ profileId,
-      ...(work?.posture === "voice" ? { posture: "voice", noGrantSurface: true, enforceAllowedTools: true } : {}) }),
-    protectedPaths: governedHold ? [...protectedPaths(governedHold.policy.policy), ...(host.journal?.restrictedCheckouts(turn.turnId) ?? [])] : undefined,
-    workspaceReadOnly: governedHold ? !governedHold.sandbox.areas.some(area => area.name === "workspaces" && (area.mount.writable || area.mount.missing)) : undefined,
-    workerProfile: governedHold ? { origin, actualProfile: heldProfile(run),
-      ...(initial.profileDraftId && !resumeId && preference ? { draftId: initial.profileDraftId, preference } : {}) } : undefined,
+    applicationPolicy: backend.brainApplicationPolicy?.({
+      profileId,
+      ...(work?.posture === "voice"
+        ? { posture: "voice", noGrantSurface: true, enforceAllowedTools: true }
+        : {}),
+    }),
+    protectedPaths: governedHold
+      ? [
+          ...protectedPaths(governedHold.policy.policy),
+          ...(host.journal?.restrictedCheckouts(turn.turnId) ?? []),
+        ]
+      : undefined,
+    workspaceReadOnly: governedHold
+      ? !governedHold.sandbox.areas.some(
+          (area) => area.name === "workspaces" && (area.mount.writable || area.mount.missing),
+        )
+      : undefined,
+    workerProfile: governedHold
+      ? {
+          origin,
+          actualProfile: heldProfile(run),
+          ...(initial.profileDraftId && !resumeId && preference
+            ? { draftId: initial.profileDraftId, preference }
+            : {}),
+        }
+      : undefined,
     onUsage: budget?.observeUsage,
     pricingContext: billing,
-    mainModel: { current: () => run.mainModel, bind: model => {
-      if (host.journal && governedHold && !host.journal.bindModel(run.turnId, turn.sessionId, model)) return;
-      run.mainModel = model; recorder?.setMainModel(model);
-    } },
-    providerMasks: governedHold?.sandbox.providerMasks ? { folders: governedHold.sandbox.providerMasks.folders, policy: governedHold.policy,
-      ...(governedHold.typeFolders ? { typeFolders: governedHold.typeFolders } : {}),
-      ...(governedHold.sandbox.inferenceRecipient ? { recipient: governedHold.sandbox.inferenceRecipient.name } : {}) } : undefined,
-    turnData: governedHold?.dataTree ? { tree: governedHold.dataTree, ...(governedHold.startupView ? { view: governedHold.startupView.root } : {}) } : undefined,
-    governance: governedHold ? { policy: governedHold.policy, ...(governedHold.typeFolders ? { typeFolders: governedHold.typeFolders } : {}) } : undefined,
+    mainModel: {
+      current: () => run.mainModel,
+      bind: (model) => {
+        if (
+          host.journal &&
+          governedHold &&
+          !host.journal.bindModel(run.turnId, turn.sessionId, model)
+        )
+          return;
+        run.mainModel = model;
+        recorder?.setMainModel(model);
+      },
+    },
+    providerMasks: governedHold?.sandbox.providerMasks
+      ? {
+          folders: governedHold.sandbox.providerMasks.folders,
+          policy: governedHold.policy,
+          ...(governedHold.typeFolders ? { typeFolders: governedHold.typeFolders } : {}),
+          ...(governedHold.sandbox.inferenceRecipient
+            ? { recipient: governedHold.sandbox.inferenceRecipient.name }
+            : {}),
+        }
+      : undefined,
+    turnData: governedHold?.dataTree
+      ? {
+          tree: governedHold.dataTree,
+          ...(governedHold.startupView ? { view: governedHold.startupView.root } : {}),
+        }
+      : undefined,
+    governance: governedHold
+      ? {
+          policy: governedHold.policy,
+          ...(governedHold.typeFolders ? { typeFolders: governedHold.typeFolders } : {}),
+        }
+      : undefined,
   });
-  const safetyWrites=host.activity?.governanceWrites, safetyDb=host.activity?.governanceDb;
-  if(safetyWrites&&safetyDb){
-    const bindingId=crypto.randomUUID();
+  const safetyWrites = host.activity?.governanceWrites,
+    safetyDb = host.activity?.governanceDb;
+  if (safetyWrites && safetyDb) {
+    const bindingId = crypto.randomUUID();
     // A handoff carries source context only on its first unresumed turn.
-    const handoffSource = !resumeId && turn.turnId === slot.firstTurnId ? initial.handoffHooks?.sourceSessionId : undefined;
-    await safetyWrites.safetyBegin({bindingId,turnId:turn.turnId,principalId:turn.principalId??null,sessionId:resumeId??null,
-      historyOwnerId:initial.historyOwnerId,backendId:backend.id,sourceSessionId:handoffSource,policyHash:governedHold?.policy.hash??null,at:Date.now()});
-    bridge.inputSafety=createSafetyCollector(safetyDb,safetyWrites,{bindingId,turnId:turn.turnId,backendId:backend.id,
-      sessionId:()=>turn.sessionId??null,actor:origin,brainPath:host.brainPath,shellProxied:()=>!!held.turnEgress,signal:run.abortController.signal,stop:error=>stopTurnForHost(host,turn,run.turnId,run.abortController,"safety_recording",error),onReady:()=>recorder?.setSafetyHooked(),policyHash:governedHold?.policy.hash??null,
-      ...(governedHold?.sandbox.profile==="strict"&&governedHold.startupView ? {grepCheckpoint:{
-        root:governedHold.startupView.root,masked:[...(governedHold.sandbox.providerMasks?.folders??[]),
-          ...governedHold.sandbox.areas.map(area=>area.rel),
-          ...(governedHold.sandbox.maskPaths??[])],
-      }} : {}),
-      referenceReads:host.referenceTools});
+    const handoffSource =
+      !resumeId && turn.turnId === slot.firstTurnId
+        ? initial.handoffHooks?.sourceSessionId
+        : undefined;
+    await safetyWrites.safetyBegin({
+      bindingId,
+      turnId: turn.turnId,
+      principalId: turn.principalId ?? null,
+      sessionId: resumeId ?? null,
+      historyOwnerId: initial.historyOwnerId,
+      backendId: backend.id,
+      sourceSessionId: handoffSource,
+      policyHash: governedHold?.policy.hash ?? null,
+      at: Date.now(),
+    });
+    bridge.inputSafety = createSafetyCollector(safetyDb, safetyWrites, {
+      bindingId,
+      turnId: turn.turnId,
+      backendId: backend.id,
+      sessionId: () => turn.sessionId ?? null,
+      actor: origin,
+      brainPath: host.brainPath,
+      shellProxied: () => !!held.turnEgress,
+      signal: run.abortController.signal,
+      stop: (error) =>
+        stopTurnForHost(host, turn, run.turnId, run.abortController, "safety_recording", error),
+      onReady: () => recorder?.setSafetyHooked(),
+      policyHash: governedHold?.policy.hash ?? null,
+      ...(governedHold?.sandbox.profile === "strict" && governedHold.startupView
+        ? {
+            grepCheckpoint: {
+              root: governedHold.startupView.root,
+              masked: [
+                ...(governedHold.sandbox.providerMasks?.folders ?? []),
+                ...governedHold.sandbox.areas.map((area) => area.rel),
+                ...(governedHold.sandbox.maskPaths ?? []),
+              ],
+            },
+          }
+        : {}),
+      referenceReads: host.referenceTools,
+    });
   }
   // A failed update is already on each application's Activity record,
   // and its paths stay queued for the next reader; the turn still ends.
   held.settleIndex = async () => {
-    const indexSettle = { queuedPaths: 0, updates: 0, firstAlreadyRunning: false, updateMs: 0, lastOutcome: null };
+    const indexSettle = {
+      queuedPaths: 0,
+      updates: 0,
+      firstAlreadyRunning: false,
+      updateMs: 0,
+      lastOutcome: null,
+    };
     const pending = hasPendingTurnIndex(bridge);
     const end = run.lifecycle?.timer("closing", { pending })("index_settle");
     const observed = () => end?.annotate?.({ indexSettle: { ...indexSettle } });
     if (!pending) observed();
-    try { await settleTurnIndex(bridge, end ? { turnId: turn.turnId, stats: indexSettle, observed } : undefined); end?.(); } catch { /* Failed flush remains queued; the step stays unended. */ }
+    try {
+      await settleTurnIndex(
+        bridge,
+        end ? { turnId: turn.turnId, stats: indexSettle, observed } : undefined,
+      );
+      end?.();
+    } catch {
+      /* Failed flush remains queued; the step stays unended. */
+    }
   };
   const fallback = governedHold?.sandbox.fallbackReason;
   if (fallback) {
     const match = /Error: (.+?) is (?:a )?(symlink|hardlinked)/.exec(fallback);
-    if (match || fallback.includes("another mount")) host.activity?.governance?.({
-      kind: "strict_fallback", payload: { path: match?.[1] ?? ".", reason: match?.[2] === "symlink" ? "symlink" : match ? "hardlink" : "mount_point" },
-      turnId: turn.turnId, sessionId: turn.sessionId, actor: origin, model: run.mainModel, profile: "strict",
-    });
+    if (match || fallback.includes("another mount"))
+      host.activity?.governance?.({
+        kind: "strict_fallback",
+        payload: {
+          path: match?.[1] ?? ".",
+          reason: match?.[2] === "symlink" ? "symlink" : match ? "hardlink" : "mount_point",
+        },
+        turnId: turn.turnId,
+        sessionId: turn.sessionId,
+        actor: origin,
+        model: run.mainModel,
+        profile: "strict",
+      });
   }
   return { prompt, bridge };
 }
@@ -161,41 +306,76 @@ export async function openTurnBridge(
  * their keys, shares the turn's egress admission and meters each request on
  * the turn (#1673).
  */
-export async function prepareRelayedEgress(run: TurnRun, bridge: BackendBridge, budget: TurnBudget | undefined): Promise<void> {
+export async function prepareRelayedEgress(
+  run: TurnRun,
+  bridge: BackendBridge,
+  budget: TurnBudget | undefined,
+): Promise<void> {
   const { host, turn, backend, abortController, held, stops, origin, recorder } = run;
   const governedHold = held.governedHold;
   const relayed = isRelayed(backend);
   if (governedHold?.sandbox.inferenceRecipient && !relayed)
-    throw new Error("This turn's provider folders were admitted for a recipient its inference relay cannot enforce; retry the turn.");
+    throw new Error(
+      "This turn's provider folders were admitted for a recipient its inference relay cannot enforce; retry the turn.",
+    );
   if (!governedHold || !relayed) return;
-  const governance = host.activity?.governance, governanceWrites = host.activity?.governanceWrites;
+  const governance = host.activity?.governance,
+    governanceWrites = host.activity?.governanceWrites;
   // The turn every relayed attempt and judge call is metered on, fixed now: a late report never lands on a later turn.
   const relayTurnId = turn.turnId;
   const observeAttempt = (attempt: ProviderRelayReceipt) => {
     if (!host.budgets) return;
     try {
-      budget!.write(host.budgets.observeProvider(relayTurnId, attempt).then(result => {
-        if (!result || stops.budget || abortController.signal.aborted || turn.cancelled) return;
-        // A crossed block refuses each further relayed request (ruling D3 on
-        // #1673); the agent's next completed response, which sees the same
-        // scopes, stops the turn as any usage over a block does.
-        budget!.warn(result.warnings);
-      }));
-    } catch { if (!stops.budget) budget!.unavailable(); }
+      budget!.write(
+        host.budgets.observeProvider(relayTurnId, attempt).then((result) => {
+          if (!result || stops.budget || abortController.signal.aborted || turn.cancelled) return;
+          // A crossed block refuses each further relayed request (ruling D3 on
+          // #1673); the agent's next completed response, which sees the same
+          // scopes, stops the turn as any usage over a block does.
+          budget!.warn(result.warnings);
+        }),
+      );
+    } catch {
+      if (!stops.budget) budget!.unavailable();
+    }
   };
   // The extraction judge (#4089), present only while the policy turns it on.
-  const extractionJudge = turnExtractionJudge({ client: host.extractionJudge, policy: governedHold.policy.policy, turnId: relayTurnId,
-    sessionId: () => turn.sessionId ?? null, ...(host.governedTurns ? { exposures: ids => host.governedTurns!.exposures(ids) } : {}),
-    ...(governedHold.typeFolders ? { typeFolders: governedHold.typeFolders } : {}), budgets: host.budgets, observe: observeAttempt,
-    stopped: () => abortController.signal.aborted ? "The turn was stopped." : (stops.budget as Error | undefined)?.message ?? null });
+  const extractionJudge = turnExtractionJudge({
+    client: host.extractionJudge,
+    policy: governedHold.policy.policy,
+    turnId: relayTurnId,
+    sessionId: () => turn.sessionId ?? null,
+    ...(host.governedTurns ? { exposures: (ids) => host.governedTurns!.exposures(ids) } : {}),
+    ...(governedHold.typeFolders ? { typeFolders: governedHold.typeFolders } : {}),
+    budgets: host.budgets,
+    observe: observeAttempt,
+    stopped: () =>
+      abortController.signal.aborted
+        ? "The turn was stopped."
+        : ((stops.budget as Error | undefined)?.message ?? null),
+  });
   await host.originTrust?.refresh?.(abortController.signal);
   abortController.signal.throwIfAborted();
-  held.turnEgress = await prepareTurnEgress({ policy: governedHold.policy.policy, bridge, controller: abortController,
-    stop: error => stopTurnForHost(host, turn, run.turnId, abortController, "egress_record", error),
-    turnId: turn.turnId, sessionId: () => turn.sessionId ?? null, model: () => run.mainModel,
-    networkRefusal: toolUseId => host.coordinator.networkRefusal(turn.turnId,toolUseId),
+  held.turnEgress = await prepareTurnEgress({
+    policy: governedHold.policy.policy,
+    bridge,
+    controller: abortController,
+    stop: (error) =>
+      stopTurnForHost(host, turn, run.turnId, abortController, "egress_record", error),
+    turnId: turn.turnId,
+    sessionId: () => turn.sessionId ?? null,
+    model: () => run.mainModel,
+    networkRefusal: (toolUseId) => host.coordinator.networkRefusal(turn.turnId, toolUseId),
     settleSiblings: (predicate, scope, reason, excludeToolUseId, grantedClasses) =>
-      host.coordinator.settleSiblingNetworkApprovals(turn.sessionId ?? null, turn.turnId, excludeToolUseId, predicate, scope, reason, grantedClasses),
+      host.coordinator.settleSiblingNetworkApprovals(
+        turn.sessionId ?? null,
+        turn.turnId,
+        excludeToolUseId,
+        predicate,
+        scope,
+        reason,
+        grantedClasses,
+      ),
     onGrantsChanged: (sessionId) => host.broadcastNetworkGrants(sessionId),
     emitStandingReceipt: ({ connectionId, scope, reason }) => {
       host.sendToCapable("toolResolution", {
@@ -210,10 +390,20 @@ export async function prepareRelayedEgress(run: TurnRun, bridge: BackendBridge, 
       });
     },
     trust: host.originTrust,
-    profile: heldProfile(run), origin,policyHash:governedHold.policy.hash, brainPath: host.brainPath,
+    profile: heldProfile(run),
+    origin,
+    policyHash: governedHold.policy.hash,
+    brainPath: host.brainPath,
     // A record's commit failure stops the turn, as a synchronous one did (#2850).
-    ...(governanceWrites ? { record: (event: Parameters<typeof governanceWrites.record>[0]) => governanceWrites.record(event), governanceWrites }
-      : governance ? { record: (event: Parameters<typeof governance>[0]) => governance(event) } : {}),
+    ...(governanceWrites
+      ? {
+          record: (event: Parameters<typeof governanceWrites.record>[0]) =>
+            governanceWrites.record(event),
+          governanceWrites,
+        }
+      : governance
+        ? { record: (event: Parameters<typeof governance>[0]) => governance(event) }
+        : {}),
     ...(host.activity?.governanceDb ? { governanceDb: host.activity.governanceDb } : {}),
     ...(extractionJudge ? { extractionJudge } : {}),
   });
@@ -221,41 +411,73 @@ export async function prepareRelayedEgress(run: TurnRun, bridge: BackendBridge, 
   // its first admitted connection: shell commands no longer pass through the
   // command classifier (#3429).
   recorder?.setEgressProxied();
-  const egress = held.turnEgress, hold = governedHold;
-  const safety = bridge.admissionSafety, signal = abortController.signal;
-  const recorderCurrent = () => !signal.aborted && (!governanceWrites || governanceWrites.recordingAvailable(turn.turnId, turn.sessionId ?? null));
+  const egress = held.turnEgress,
+    hold = governedHold;
+  const safety = bridge.admissionSafety,
+    signal = abortController.signal;
+  const recorderCurrent = () =>
+    !signal.aborted &&
+    (!governanceWrites || governanceWrites.recordingAvailable(turn.turnId, turn.sessionId ?? null));
   const recordingMessage = "Input recording is unavailable; the turn was stopped.";
-  const unavailable = { allowed: false as const, cause: "egress_unavailable" as const, message: recordingMessage };
+  const unavailable = {
+    allowed: false as const,
+    cause: "egress_unavailable" as const,
+    message: recordingMessage,
+  };
   const changedMessage = "Safety or authority changed before admission.";
   // Keep the final read in the caller's continuation. The budget check may
   // run before a metered operation exists, and may itself wait for SQLite.
-  function* pendingRecording(before: AdmissionSafetySnapshot | undefined, callerSignal: AbortSignal = signal) {
+  function* pendingRecording(
+    before: AdmissionSafetySnapshot | undefined,
+    callerSignal: AbortSignal = signal,
+  ) {
     yield* safety?.pendingRecording?.(before, callerSignal) ?? [];
   }
   const recordingRefusal = (before?: AdmissionSafetySnapshot) => {
     const now = safety?.read();
-    if (now && (!sameAuthority(now, before) || !now.recordingAvailable && now.operationRecordingAvailable === true))
+    if (
+      now &&
+      (!sameAuthority(now, before) ||
+        (!now.recordingAvailable && now.operationRecordingAvailable === true))
+    )
       return { allowed: false as const, cause: "safety_changed" as const, message: changedMessage };
-    if (!recorderCurrent() || now && !now.recordingAvailable)
-      return { allowed: false as const, ...(now ? { cause: "egress_unavailable" as const } : {}), message: recordingMessage };
+    if (!recorderCurrent() || (now && !now.recordingAvailable))
+      return {
+        allowed: false as const,
+        ...(now ? { cause: "egress_unavailable" as const } : {}),
+        message: recordingMessage,
+      };
     return null;
   };
-  if (held.referenceTurn) host.referenceTools?.attachEgress(turn.turnId, turn.principalId!, { egress,
-    *pendingRecording(callerSignal) {
-      let refusal;
-      try {
-        const before = safety?.read();
-        if (!before || before.recordingAvailable) return;
-        yield* pendingRecording(before, callerSignal ? AbortSignal.any([signal, callerSignal]) : signal);
-        refusal = recordingRefusal(before);
-      } catch { refusal = unavailable; }
-      if (refusal) throw new ReferenceRecordingError(refusal.message);
-    },
-    current() {
-      try { return !recordingRefusal(); } catch { return false; }
-    },
-  });
-  held.providerRelay = startProviderRelay({ egress, ...(host.cliProviderOrigins ? { origins: host.cliProviderOrigins } : {}),
+  if (held.referenceTurn)
+    host.referenceTools?.attachEgress(turn.turnId, turn.principalId!, {
+      egress,
+      *pendingRecording(callerSignal) {
+        let refusal;
+        try {
+          const before = safety?.read();
+          if (!before || before.recordingAvailable) return;
+          yield* pendingRecording(
+            before,
+            callerSignal ? AbortSignal.any([signal, callerSignal]) : signal,
+          );
+          refusal = recordingRefusal(before);
+        } catch {
+          refusal = unavailable;
+        }
+        if (refusal) throw new ReferenceRecordingError(refusal.message);
+      },
+      current() {
+        try {
+          return !recordingRefusal();
+        } catch {
+          return false;
+        }
+      },
+    });
+  held.providerRelay = startProviderRelay({
+    egress,
+    ...(host.cliProviderOrigins ? { origins: host.cliProviderOrigins } : {}),
     admit: async () => {
       try {
         const before = safety?.read();
@@ -265,53 +487,115 @@ export async function prepareRelayedEgress(run: TurnRun, bridge: BackendBridge, 
         if (stops.budget) return { allowed: false, message: stops.budget.message };
         if (!host.budgets) return { allowed: true };
         let blocked;
-        try { blocked = await host.budgets.providerAdmission(relayTurnId, hold.policy.policy); }
-        catch { return { allowed: false, message: new BudgetUnavailable().message }; }
+        try {
+          blocked = await host.budgets.providerAdmission(relayTurnId, hold.policy.policy);
+        } catch {
+          return { allowed: false, message: new BudgetUnavailable().message };
+        }
         for (const wait of pendingRecording(before)) await wait;
         const final = recordingRefusal(before);
         if (final) return final;
         const stopped = stops.budget as Error | undefined;
         if (stopped) return { allowed: false, message: stopped.message };
-        return blocked ? { allowed: false, message: new BudgetExceeded(blocked, "mid_turn").message } : { allowed: true };
-      } catch { return unavailable; }
+        return blocked
+          ? { allowed: false, message: new BudgetExceeded(blocked, "mid_turn").message }
+          : { allowed: true };
+      } catch {
+        return unavailable;
+      }
     },
     observe: observeAttempt,
   });
   linkSync(held.providerRelay.socketPath, join(egress.dir, PROVIDER_RELAY_SOCKET_NAME));
   const customKeys = heldCustomProviderKeys(host.cliProviderOrigins);
-  if (customKeys.length) writeFileSync(join(egress.dir, PROVIDER_RELAY_KEYS_NAME), `${customKeys.join("\n")}\n`, { mode: 0o640 });
+  if (customKeys.length)
+    writeFileSync(join(egress.dir, PROVIDER_RELAY_KEYS_NAME), `${customKeys.join("\n")}\n`, {
+      mode: 0o640,
+    });
 }
 
 /** The request the backend's startTurn receives for this admitted turn. */
 export function turnRequest(run: TurnRun, prompt: string, bridge: BackendBridge): StartTurnRequest {
-  const { host, turn, current, abortController, held, workerIdentity, turnId: scopeTurnId, profileId, resumeId } = run;
+  const {
+    host,
+    turn,
+    current,
+    abortController,
+    held,
+    workerIdentity,
+    turnId: scopeTurnId,
+    profileId,
+    resumeId,
+  } = run;
   const { attachments, client, thinkingLevel, work } = current;
   const { governedHold, turnEgress, worktreeGeneration, referenceViews } = held;
   // The session's recorded untrusted input, read live by outward admission and the note (G6).
   const governanceDb = host.activity?.governanceDb;
-  const commandPolicy = governedHold?.sandbox.commandPolicy && governanceDb ? { ...governedHold.sandbox.commandPolicy,
-    // A taint submitted to the write worker counts before it commits (#2850).
-    taint: () => host.activity?.governanceWrites ? host.activity.governanceWrites.taint(turn.turnId, turn.sessionId ?? null)
-      : sessionTaint(governanceDb, turn.turnId, turn.sessionId ?? null) } : governedHold?.sandbox.commandPolicy;
+  const commandPolicy =
+    governedHold?.sandbox.commandPolicy && governanceDb
+      ? {
+          ...governedHold.sandbox.commandPolicy,
+          // A taint submitted to the write worker counts before it commits (#2850).
+          taint: () =>
+            host.activity?.governanceWrites
+              ? host.activity.governanceWrites.taint(turn.turnId, turn.sessionId ?? null)
+              : sessionTaint(governanceDb, turn.turnId, turn.sessionId ?? null),
+        }
+      : governedHold?.sandbox.commandPolicy;
   return {
     applicationAuthority: "server",
     startupTiming: run.lifecycle?.startupTiming,
-    ...(host.journal && governedHold ? { persistClaudeMemory: (change, save) => host.journal!.persistClaudeMemory(turn.turnId, change, save) } : {}),
+    ...(host.journal && governedHold
+      ? {
+          persistClaudeMemory: (change, save) =>
+            host.journal!.persistClaudeMemory(turn.turnId, change, save),
+        }
+      : {}),
     ...(governedHold?.startupView ? { workerStartupView: governedHold.startupView } : {}),
-    ...(host.scope && governedHold ? { workerStarted: worker => host.scope!.workerStarted(scopeTurnId, worker) } : {}),
-    ...(host.journal && governedHold ? { toolExecution: (toolUseId, path) => host.journal!.toolExecuted(scopeTurnId, toolUseId, path) } : {}),
-    ...(governedHold ? { workerSandbox: { ...governedHold.sandbox, ...(commandPolicy ? { commandPolicy } : {}), ...(turnEgress ? { egress: turnEgress } : {}),
-      ...(worktreeGeneration ? { worktrees: { source: worktreeGeneration.path } } : {}), ...(referenceViews ? { references: referenceViews } : {}), noteFacts: {
-      ...governedHold.sandbox.noteFacts,
-      ...(workerIdentity ? { identity: workerIdentity } : {}),
-      history: { journal: Boolean(host.journal && host.journal.summary(turn.turnId).state === "recording"),
-        userRevert: Boolean(host.turnReverts && host.journal && host.journal.summary(turn.turnId).state === "recording" && work?.posture !== "voice") },
-    } }, workerLock: host.workerLock } : {}),
+    ...(host.scope && governedHold
+      ? { workerStarted: (worker) => host.scope!.workerStarted(scopeTurnId, worker) }
+      : {}),
+    ...(host.journal && governedHold
+      ? {
+          toolExecution: (toolUseId, path) =>
+            host.journal!.toolExecuted(scopeTurnId, toolUseId, path),
+        }
+      : {}),
+    ...(governedHold
+      ? {
+          workerSandbox: {
+            ...governedHold.sandbox,
+            ...(commandPolicy ? { commandPolicy } : {}),
+            ...(turnEgress ? { egress: turnEgress } : {}),
+            ...(worktreeGeneration ? { worktrees: { source: worktreeGeneration.path } } : {}),
+            ...(referenceViews ? { references: referenceViews } : {}),
+            noteFacts: {
+              ...governedHold.sandbox.noteFacts,
+              ...(workerIdentity ? { identity: workerIdentity } : {}),
+              history: {
+                journal: Boolean(
+                  host.journal && host.journal.summary(turn.turnId).state === "recording",
+                ),
+                userRevert: Boolean(
+                  host.turnReverts &&
+                  host.journal &&
+                  host.journal.summary(turn.turnId).state === "recording" &&
+                  work?.posture !== "voice",
+                ),
+              },
+            },
+          },
+          workerLock: host.workerLock,
+        }
+      : {}),
     prompt,
-    ...(host.budgets && governedHold ? {maxBudgetUsd:host.budgets.remaining(turn.turnId),
-      sessionBudgetLimits: inferenceBudgetLimits(host.budgets.receipt(turn.turnId)),
-      budgetContext: inferenceBudgetContext(host.budgets.receipt(turn.turnId)),
-    } : {}),
+    ...(host.budgets && governedHold
+      ? {
+          maxBudgetUsd: host.budgets.remaining(turn.turnId),
+          sessionBudgetLimits: inferenceBudgetLimits(host.budgets.receipt(turn.turnId)),
+          budgetContext: inferenceBudgetContext(host.budgets.receipt(turn.turnId)),
+        }
+      : {}),
     attachments,
     sessionId: resumeId,
     profileId,
@@ -331,6 +615,8 @@ export function turnRequest(run: TurnRun, prompt: string, bridge: BackendBridge)
     // a card (docs/decisions/voice-permission.md). A backend without a
     // voice posture refuses the turn. A follow-up joining an ordinary
     // turn never gets here, so that turn keeps its posture.
-    ...(work?.posture === "voice" ? { posture: "voice" as const, enforceAllowedTools: true, noGrantSurface: true } : {}),
+    ...(work?.posture === "voice"
+      ? { posture: "voice" as const, enforceAllowedTools: true, noGrantSurface: true }
+      : {}),
   };
 }

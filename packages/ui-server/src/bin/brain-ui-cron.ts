@@ -10,15 +10,18 @@ import { maintenanceProviderMeter } from "../brain/provider-meter.js";
 import { createModelPricing } from "../pricing/model-pricing.js";
 import { createNativeBrainManagerClient } from "@schlessera/brain-ui-sdk/internal";
 import { createNativeBrainLeaseManager } from "../brain/native-brain-leases.js";
-import { assertOperationalStateOutsideBrain, privateStateLayout } from "../brain/operational-state.js";
+import {
+  assertOperationalStateOutsideBrain,
+  privateStateLayout,
+} from "../brain/operational-state.js";
 import { runDigest } from "../cron/digest.js";
 import { cronJobRepositories } from "../cron/job-repositories.js";
+import { emitCrontab, emitEnvironment, type BrainModuleListPayload } from "../cron/emit.js";
 import {
-  emitCrontab,
-  emitEnvironment,
-  type BrainModuleListPayload,
-} from "../cron/emit.js";
-import { discoverModules, persistModuleDiscovery, readModuleList } from "../cron/module-discovery.js";
+  discoverModules,
+  persistModuleDiscovery,
+  readModuleList,
+} from "../cron/module-discovery.js";
 import { runJob } from "../cron/run-job.js";
 import { openSharedUiDb } from "../db/client.js";
 import { createHostExecution } from "../brain/host-execution.js";
@@ -61,12 +64,7 @@ function crontabOptions(args: string[]): {
   user: string;
 } {
   const values = new Map<string, string>();
-  const accepted = new Set([
-    "--wrapper-command",
-    "--digest-command",
-    "--path-line",
-    "--user",
-  ]);
+  const accepted = new Set(["--wrapper-command", "--digest-command", "--path-line", "--user"]);
   for (let i = 0; i < args.length; i += 2) {
     const flag = args[i];
     const value = args[i + 1];
@@ -103,7 +101,12 @@ function runOptions(args: string[]): {
 
 /** The server's private-state layout, derived the same way (#4498); an ephemeral database's journal is the server's alone. */
 function cronPrivateStateLayout(config: CronConfig) {
-  return privateStateLayout({ dbPath: config.dbPath, nativeLeasePath: config.nativeBrain?.leasePath, pokeTokenFile: config.inboxPokeTokenFile, compute: config.compute });
+  return privateStateLayout({
+    dbPath: config.dbPath,
+    nativeLeasePath: config.nativeBrain?.leasePath,
+    pokeTokenFile: config.inboxPokeTokenFile,
+    compute: config.compute,
+  });
 }
 
 /**
@@ -113,53 +116,105 @@ function cronPrivateStateLayout(config: CronConfig) {
  * Gated jobs refuse rather than run without the gate.
  */
 async function cronHostExecution(config: CronConfig, options: { gate: boolean }) {
-  if (!config.nativeBrain) throw Error("Repository cron jobs require configured managed Btrfs storage and BRAIN_UI_NATIVE_BRAIN_SOCKET; no full-copy fallback is supported.");
-  const raw = createNativeBrainManagerClient(config.nativeBrain), ready = await raw.ready();
-  if (realpathSync(config.brainPath) !== ready.brainPath) throw Error("The native manager serves a different cron brain; no repository code can run.");
+  if (!config.nativeBrain)
+    throw Error(
+      "Repository cron jobs require configured managed Btrfs storage and BRAIN_UI_NATIVE_BRAIN_SOCKET; no full-copy fallback is supported.",
+    );
+  const raw = createNativeBrainManagerClient(config.nativeBrain),
+    ready = await raw.ready();
+  if (realpathSync(config.brainPath) !== ready.brainPath)
+    throw Error("The native manager serves a different cron brain; no repository code can run.");
   const ephemeral = !config.dbPath || config.dbPath === ":memory:";
-  if (ephemeral && !config.nativeBrain.leasePath) throw Error("Ephemeral cron UI state requires explicit BRAIN_UI_NATIVE_BRAIN_LEASE_PATH.");
+  if (ephemeral && !config.nativeBrain.leasePath)
+    throw Error("Ephemeral cron UI state requires explicit BRAIN_UI_NATIVE_BRAIN_LEASE_PATH.");
   const { nativeLeasePath: statePath, privateStatePaths } = cronPrivateStateLayout(config);
-  assertOperationalStateOutsideBrain({ brainPath: config.brainPath, dbPath: config.dbPath, privateStatePaths });
-  const leases = await createNativeBrainLeaseManager(raw, { statePath, brainPath: ready.brainPath, fsid: ready.fsid, brainUuid: ready.brainUuid });
+  assertOperationalStateOutsideBrain({
+    brainPath: config.brainPath,
+    dbPath: config.dbPath,
+    privateStatePaths,
+  });
+  const leases = await createNativeBrainLeaseManager(raw, {
+    statePath,
+    brainPath: ready.brainPath,
+    fsid: ready.fsid,
+    brainUuid: ready.brainUuid,
+  });
   try {
-  const recovered = await leases.recoverDeadOwners();
-  if (recovered.unknown.length || recovered.retainedUnverifiable) process.stderr.write(`[brain-ui-cron] native ownership recovery retained ${recovered.unknown.length} unknown outcomes and ${recovered.retainedUnverifiable} unverifiable PID namespaces.\n`);
-  // A credentialed job reaches the CLI's providers through a metered relay,
-  // charged to its UTC day on the database the server shares (#1673).
-  let relayBudgets: ReturnType<typeof createTurnBudgets> | undefined;
-  const providerRelay = maintenanceProviderMeter({ brainPath: config.brainPath, origins: config.cliProviderOrigins, budgets: () => relayBudgets,
-    report: message => process.stderr.write(`[brain-ui-cron] ${message}\n`) });
-  const execution = createHostExecution({ nativeManager: leases.client, nativeMaskPaths: ready.privatePaths, privateStatePaths, providerRelay,
-    brainPath: config.brainPath, dbPath: config.dbPath, exec: config.exec, maintenanceTemp: config.maintenanceTemp, requireGate: options.gate });
-  const report = (results: Reconciliation[]) => {
-    for (const result of results) {
-      if (!result.quarantined.length && !result.failed.length) continue;
-      process.stderr.write(`[brain-ui-cron] governed turn ${result.turnId}: quarantined ${result.quarantined.map(q => q.path).join(", ") || "nothing"}`
-        + `${result.failed.length ? `; could not move ${result.failed.map(f => f.path).join(", ")}` : ""}\n`);
+    const recovered = await leases.recoverDeadOwners();
+    if (recovered.unknown.length || recovered.retainedUnverifiable)
+      process.stderr.write(
+        `[brain-ui-cron] native ownership recovery retained ${recovered.unknown.length} unknown outcomes and ${recovered.retainedUnverifiable} unverifiable PID namespaces.\n`,
+      );
+    // A credentialed job reaches the CLI's providers through a metered relay,
+    // charged to its UTC day on the database the server shares (#1673).
+    let relayBudgets: ReturnType<typeof createTurnBudgets> | undefined;
+    const providerRelay = maintenanceProviderMeter({
+      brainPath: config.brainPath,
+      origins: config.cliProviderOrigins,
+      budgets: () => relayBudgets,
+      report: (message) => process.stderr.write(`[brain-ui-cron] ${message}\n`),
+    });
+    const execution = createHostExecution({
+      nativeManager: leases.client,
+      nativeMaskPaths: ready.privatePaths,
+      privateStatePaths,
+      providerRelay,
+      brainPath: config.brainPath,
+      dbPath: config.dbPath,
+      exec: config.exec,
+      maintenanceTemp: config.maintenanceTemp,
+      requireGate: options.gate,
+    });
+    const report = (results: Reconciliation[]) => {
+      for (const result of results) {
+        if (!result.quarantined.length && !result.failed.length) continue;
+        process.stderr.write(
+          `[brain-ui-cron] governed turn ${result.turnId}: quarantined ${result.quarantined.map((q) => q.path).join(", ") || "nothing"}` +
+            `${result.failed.length ? `; could not move ${result.failed.map((f) => f.path).join(", ")}` : ""}\n`,
+        );
+      }
+    };
+    let db: ReturnType<typeof openSharedUiDb> | undefined;
+    let reconciled = true;
+    try {
+      // A job holds the gate on the database; emitting a crontab only needs
+      // whatever an existing database says about the brain.
+      report(execution.reconcileExisting());
+      await execution.boundary.prepare();
+      if (options.gate) {
+        db = openSharedUiDb(config.dbPath);
+        report(execution.attach(db));
+        relayBudgets = createTurnBudgets(db, createModelPricing(config.pricing));
+      }
+    } catch (error) {
+      reconciled = false;
+      process.stderr.write(
+        `[brain-ui-cron] the brain cannot be evaluated: ${error instanceof Error ? error.message : String(error)}\n`,
+      );
+      execution.release();
+      db?.close();
+      throw error;
     }
-  };
-  let db: ReturnType<typeof openSharedUiDb> | undefined;
-  let reconciled = true;
-  try {
-    // A job holds the gate on the database; emitting a crontab only needs
-    // whatever an existing database says about the brain.
-    report(execution.reconcileExisting());
-    await execution.boundary.prepare();
-    if (options.gate) {
-      db = openSharedUiDb(config.dbPath);
-      report(execution.attach(db));
-      relayBudgets = createTurnBudgets(db, createModelPricing(config.pricing));
-    }
+    return {
+      boundary: execution.boundary,
+      reconciled,
+      close: async () => {
+        execution.release();
+        try {
+          await leases.close();
+        } finally {
+          try {
+            db?.close();
+          } catch {
+            /* Closing tracking cannot fail the job. */
+          }
+        }
+      },
+    };
   } catch (error) {
-    reconciled = false;
-    process.stderr.write(`[brain-ui-cron] the brain cannot be evaluated: ${error instanceof Error ? error.message : String(error)}\n`);
-    execution.release(); db?.close();
+    await leases.close().catch(() => {});
     throw error;
   }
-  return { boundary: execution.boundary, reconciled, close: async () => {
-    execution.release(); try { await leases.close(); } finally { try { db?.close(); } catch { /* Closing tracking cannot fail the job. */ } }
-  } };
-  } catch (error) { await leases.close().catch(() => {}); throw error; }
 }
 
 const [subcommand, ...args] = process.argv.slice(2);
@@ -179,12 +234,23 @@ if (subcommand === "run") {
       brainPath: config.brainPath,
       boundary: host.boundary,
       // Module jobs only: the operator's allow-list, never the brain, bounds what is fetched (#3380).
-      repositories: cronJobRepositories({ boundary: host.boundary, dbPath: config.dbPath, moduleDiscoveryEnv: config.moduleDiscoveryEnv,
-        env: config.childEnv, allowList: config.moduleRepositories.allowed }),
+      repositories: cronJobRepositories({
+        boundary: host.boundary,
+        dbPath: config.dbPath,
+        moduleDiscoveryEnv: config.moduleDiscoveryEnv,
+        env: config.childEnv,
+        allowList: config.moduleRepositories.allowed,
+      }),
       // Their granted GitHub repositories' API, through the module GitHub relay (#4259).
-      githubRelay: { token: config.moduleGitHub.token, writes: config.moduleGitHub.writes, invalid: config.moduleGitHub.invalid },
+      githubRelay: {
+        token: config.moduleGitHub.token,
+        writes: config.moduleGitHub.writes,
+        invalid: config.moduleGitHub.invalid,
+      },
     });
-  } finally { await host.close(); }
+  } finally {
+    await host.close();
+  }
   process.exit(code);
 }
 
@@ -200,18 +266,37 @@ if (subcommand === "crontab") {
   let hostQualified = false;
   // Each attempt qualifies the host afresh: a boot-time failure is most often
   // native readiness still settling, which a retry is meant to outlast (#3381).
-  const discovery = await discoverModules({ report, attempt: async () => {
-    // A missing native configuration is not transient; retrying cannot change it.
-    if (!config.nativeBrain) return { modules: null, retryable: false, cause: "BRAIN_UI_NATIVE_BRAIN_SOCKET is not configured; no repository code can be evaluated" };
-    const host = await cronHostExecution(config, { gate: false });
-    hostQualified = true;
-    try {
-      // Nothing evaluates a brain without native qualification and reconciliation.
-      if (!host.reconciled) return { modules: null, retryable: true, cause: "host not reconciled" };
-      return await readModuleList(config.moduleDiscoveryEnv, host.boundary);
-    } finally { await host.close(); }
-  } });
-  persistModuleDiscovery({ brainPath: config.brainPath, dbPath: config.dbPath, privateStatePaths: cronPrivateStateLayout(config).privateStatePaths, hostQualified, outcome: discovery, report });
+  const discovery = await discoverModules({
+    report,
+    attempt: async () => {
+      // A missing native configuration is not transient; retrying cannot change it.
+      if (!config.nativeBrain)
+        return {
+          modules: null,
+          retryable: false,
+          cause:
+            "BRAIN_UI_NATIVE_BRAIN_SOCKET is not configured; no repository code can be evaluated",
+        };
+      const host = await cronHostExecution(config, { gate: false });
+      hostQualified = true;
+      try {
+        // Nothing evaluates a brain without native qualification and reconciliation.
+        if (!host.reconciled)
+          return { modules: null, retryable: true, cause: "host not reconciled" };
+        return await readModuleList(config.moduleDiscoveryEnv, host.boundary);
+      } finally {
+        await host.close();
+      }
+    },
+  });
+  persistModuleDiscovery({
+    brainPath: config.brainPath,
+    dbPath: config.dbPath,
+    privateStatePaths: cronPrivateStateLayout(config).privateStatePaths,
+    hostQualified,
+    outcome: discovery,
+    report,
+  });
   const modules: BrainModuleListPayload | null = discovery.modules;
   process.stdout.write(
     emitCrontab({
@@ -221,9 +306,9 @@ if (subcommand === "crontab") {
       hygiene: config.hygiene,
       propagation: config.propagation,
       legacyScraperPresent: isRegularFile(
-        join(config.brainPath, "scripts", "jobs", "scrape-all.ts")
+        join(config.brainPath, "scripts", "jobs", "scrape-all.ts"),
       ),
-    })
+    }),
   );
   process.exit(0);
 }
@@ -237,10 +322,7 @@ if (subcommand === "environment" && args.length === 0) {
     // spawns anything. Emitting it is what carries the privilege boundary past
     // the crontab.
     process.stdout.write(
-      emitEnvironment(
-        { ...config.childEnv, ...config.controlEnv },
-        config.subprocessEnvExtraNames
-      )
+      emitEnvironment({ ...config.childEnv, ...config.controlEnv }, config.subprocessEnvExtraNames),
     );
     process.exit(0);
   } catch (error) {

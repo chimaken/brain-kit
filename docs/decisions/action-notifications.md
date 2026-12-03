@@ -44,7 +44,7 @@ Use the existing server-computed priority formula with **zero Action attempts**:
 age. Stakes are 1–3. Deadline urgency is 3 below 24 hours, 2 below 72 hours,
 1 below seven days, otherwise 0. Preserve ordering and model-suggestion ceilings;
 this cutoff changes delivery eligibility, not priority or permission authority
-(`inboxPriority`, `packages/ui-server/src/inbox/state.ts:59-72`).
+(`inboxPriority`, `packages/ui-server/src/inbox/state.ts:43-55`).
 
 The maintainer's **2026-10-11 option C ruling on #1553** adds a separate
 eligibility rule: when the dispatcher escalates because autonomous work is
@@ -179,10 +179,10 @@ about any deployment's zone or timezone-data version.
 The existing notifier drops later same-tag activity intents inside a quiet
 window, and supersedes the live one after it, instead of incrementing an
 Action count
-(`function createIntent(input: {`, `packages/ui-server/src/activity/notify.ts:102-154`).
+(`function createIntent(`, `packages/ui-server/src/activity/notify.ts:102-160`).
 The sender processes run-bound activity rows and settles one intent from a
 device pass; that is not the required per-episode/per-destination Action history
-(`async deliverPending(notifier) {`, `packages/ui-server/src/activity/push-sender.ts:218-293`).
+(`async deliverPending(notifier) {`, `packages/ui-server/src/activity/push-sender.ts:248-326`).
 Reuse concrete subscriptions, authorization, revocation and bounded backoff,
 but add the Actions-aware aggregate and durable constituent/destination records.
 This decision authorizes no new channel, extension seam or daemon.
@@ -192,14 +192,14 @@ The client already reads a zone for client environment
 Push rebind sends the subscription and label
 (`rebindPushSubscriptionAfterLogin`, `packages/ui-react/src/lib/push-registration.ts:62-76`);
 the server subscribe path does not persist that client's delivery zone
-(`.post("/push/subscribe"`, `packages/ui-server/src/routes/push.ts:79-92`).
+(`.post("/push/subscribe"`, `packages/ui-server/src/routes/push.ts:77-94`).
 Collection for a chat environment is not authenticated notification-zone
 binding or lifecycle freshness proof.
 
 Existing activity digest generation serializes its transaction
-(`generateActivityDigest`, `packages/ui-server/src/activity/digest.ts:30-38`)
+(`generateActivityDigest`, `packages/ui-server/src/activity/digest.ts:29-37`)
 and owns an activity-specific window/coverage marker
-(`generateInTx`, `packages/ui-server/src/activity/digest.ts:40-100`).
+(`generateInTx`, `packages/ui-server/src/activity/digest.ts:39-99`).
 Those mechanisms provide prior art; that global marker cannot represent
 client-context waiting episodes or discard older unreported decisions.
 

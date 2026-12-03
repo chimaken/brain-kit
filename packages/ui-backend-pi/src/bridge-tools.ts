@@ -1,5 +1,23 @@
-import { PROPOSE_POLICY_CHANGE_CONTRACT, PROPOSE_POLICY_CHANGE_INPUT_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
-import { APIFY_TOOL_CONTRACTS, COMPUTE_TOOL_CONTRACTS, GITHUB_TOOL_CONTRACTS, handleGithubTool, INBOX_TOOL_CONTRACTS, READ_ATTACHMENT_CONTRACT, REFERENCE_TOOL_CONTRACTS, WEB_TOOL_CONTRACTS, handleApifyTool, handleComputeTool, handleInboxTool, handleReadAttachment, handleReferenceTool, handleWebTool } from "@schlessera/brain-ui-sdk/server";
+import {
+  PROPOSE_POLICY_CHANGE_CONTRACT,
+  PROPOSE_POLICY_CHANGE_INPUT_SCHEMA,
+} from "@schlessera/brain-ui-sdk/tool-contracts";
+import {
+  APIFY_TOOL_CONTRACTS,
+  COMPUTE_TOOL_CONTRACTS,
+  GITHUB_TOOL_CONTRACTS,
+  handleGithubTool,
+  INBOX_TOOL_CONTRACTS,
+  READ_ATTACHMENT_CONTRACT,
+  REFERENCE_TOOL_CONTRACTS,
+  WEB_TOOL_CONTRACTS,
+  handleApifyTool,
+  handleComputeTool,
+  handleInboxTool,
+  handleReadAttachment,
+  handleReferenceTool,
+  handleWebTool,
+} from "@schlessera/brain-ui-sdk/server";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import {
   ASK_USER_DESCRIPTION,
@@ -69,9 +87,7 @@ function textResult(text: string, details: unknown = null) {
  * JSON Schema for the same tool; this wrapper only narrows the return type to
  * pi's.
  */
-export function toPiParameters(
-  schema: z.ZodObject | ToolContract
-): ToolDefinition["parameters"] {
+export function toPiParameters(schema: z.ZodObject | ToolContract): ToolDefinition["parameters"] {
   return toolInputJsonSchema(schema) as ToolDefinition["parameters"];
 }
 
@@ -150,7 +166,7 @@ export function createPiBridgeTools(options: PiBridgeToolOptions): ToolDefinitio
       // for the reason the mask editor is: the tool set outlives the turn.
       if (turn.noGrantSurface) {
         throw new Error(
-          "This turn has no way to show anyone a card, so ask_user_list cannot be used in it."
+          "This turn has no way to show anyone a card, so ask_user_list cannot be used in it.",
         );
       }
       const parsed = ASK_USER_LIST_INPUT_SCHEMA.parse(input);
@@ -173,7 +189,7 @@ export function createPiBridgeTools(options: PiBridgeToolOptions): ToolDefinitio
       // for the reason the mask editor is: the tool set outlives the turn.
       if (turn.noGrantSurface) {
         throw new Error(
-          "This turn has no way to show anyone a card, so ask_user_rank cannot be used in it."
+          "This turn has no way to show anyone a card, so ask_user_rank cannot be used in it.",
         );
       }
       const parsed = ASK_USER_RANK_INPUT_SCHEMA.parse(input);
@@ -196,7 +212,7 @@ export function createPiBridgeTools(options: PiBridgeToolOptions): ToolDefinitio
       // for the reason the mask editor is: the tool set outlives the turn.
       if (turn.noGrantSurface) {
         throw new Error(
-          "This turn has no way to show anyone a card, so ask_user_form cannot be used in it."
+          "This turn has no way to show anyone a card, so ask_user_form cannot be used in it.",
         );
       }
       const parsed = ASK_USER_FORM_INPUT_SCHEMA.parse(input);
@@ -212,23 +228,13 @@ export function createPiBridgeTools(options: PiBridgeToolOptions): ToolDefinitio
     parameters: toPiParameters(GET_CURRENT_LOCATION_INPUT_SCHEMA),
     async execute(_id: string, input: unknown) {
       if (!turn.bridge?.getLocation) {
-        throw new Error(
-          "The host does not support get_current_location in this session."
-        );
+        throw new Error("The host does not support get_current_location in this session.");
       }
       const parsed = GET_CURRENT_LOCATION_INPUT_SCHEMA.parse(input);
-      const payload = await handleGetCurrentLocation(
-        parsed,
-        turn.bridge,
-        {
-          reverseGeocodeConfig:
-            options.reverseGeocodeConfig ??
-            resolveLocationReverseGeocodeConfig(),
-          ...(options.reverseGeocode
-            ? { reverseGeocode: options.reverseGeocode }
-            : {}),
-        }
-      );
+      const payload = await handleGetCurrentLocation(parsed, turn.bridge, {
+        reverseGeocodeConfig: options.reverseGeocodeConfig ?? resolveLocationReverseGeocodeConfig(),
+        ...(options.reverseGeocode ? { reverseGeocode: options.reverseGeocode } : {}),
+      });
       return textResult(JSON.stringify(payload), payload);
     },
   } satisfies ToolDefinition;
@@ -240,9 +246,7 @@ export function createPiBridgeTools(options: PiBridgeToolOptions): ToolDefinitio
     parameters: toPiParameters(QUERY_ACTIVITY_INPUT_SCHEMA),
     async execute(_id: string, input: unknown) {
       if (!turn.bridge?.queryActivity) {
-        throw new Error(
-          "The host does not support query_activity in this session."
-        );
+        throw new Error("The host does not support query_activity in this session.");
       }
       const parsed = QUERY_ACTIVITY_INPUT_SCHEMA.parse(input);
       const text = await handleQueryActivity(parsed, turn.bridge);
@@ -257,9 +261,7 @@ export function createPiBridgeTools(options: PiBridgeToolOptions): ToolDefinitio
     parameters: toPiParameters(REQUEST_IMAGE_MASK_INPUT_SCHEMA),
     async execute(_id: string, input: unknown) {
       if (!turn.bridge?.requestMask) {
-        throw new Error(
-          "The host does not support request_image_mask in this session."
-        );
+        throw new Error("The host does not support request_image_mask in this session.");
       }
       // The editor needs eyes, and this turn declared it has none: opening it
       // would block on a region nobody will paint until the turn budget
@@ -267,19 +269,15 @@ export function createPiBridgeTools(options: PiBridgeToolOptions): ToolDefinitio
       // per session while the posture belongs to the turn.
       if (turn.noGrantSurface) {
         throw new Error(
-          "This turn has no way to show anyone an image, so request_image_mask cannot be used in it."
+          "This turn has no way to show anyone an image, so request_image_mask cannot be used in it.",
         );
       }
       const parsed = REQUEST_IMAGE_MASK_INPUT_SCHEMA.parse(input);
-      const payload = await handleRequestImageMask(
-        parsed,
-        turn.bridge,
-        {
-          brainPath,
-          maskFilename: piMaskFilename,
-          reportMaskPath: piReportedMaskPath,
-        }
-      );
+      const payload = await handleRequestImageMask(parsed, turn.bridge, {
+        brainPath,
+        maskFilename: piMaskFilename,
+        reportMaskPath: piReportedMaskPath,
+      });
       // JSON in `output`, the same convention ask_user and
       // get_current_location follow, so one renderer can parse any payload
       // tool's result. `details` keeps the pre-contract shape for hosts that
@@ -299,9 +297,14 @@ export function createPiBridgeTools(options: PiBridgeToolOptions): ToolDefinitio
       // Checked at execute time, like the mask editor: the tool set outlives
       // the turn, and a turn with no grant surface has nobody to draw.
       if (turn.noGrantSurface) {
-        throw new Error("This turn has no way to show anyone an image, so request_image_markup cannot be used in it.");
+        throw new Error(
+          "This turn has no way to show anyone an image, so request_image_markup cannot be used in it.",
+        );
       }
-      const payload = await handleRequestImageMarkup(REQUEST_IMAGE_MARKUP_INPUT_SCHEMA.parse(input), turn.bridge ?? {});
+      const payload = await handleRequestImageMarkup(
+        REQUEST_IMAGE_MARKUP_INPUT_SCHEMA.parse(input),
+        turn.bridge ?? {},
+      );
       return textResult(JSON.stringify(payload), { markupPath: payload.markupPath });
     },
   } satisfies ToolDefinition;
@@ -327,96 +330,157 @@ export function createPiBridgeTools(options: PiBridgeToolOptions): ToolDefinitio
     // Runs in the server, through the descriptor it holds to the worker's
     // own /tmp (#1703): it reaches nothing else, so it needs no approval.
     async execute(_id: string, input: unknown) {
-      const payload = handleTurnTemp(TURN_TEMP_INPUT_SCHEMA.parse(input), turn.turnTemp, event => {
-        try { turn.bridge?.activity?.(event); } catch { /* Observability must not fail the observed step. */ }
-      });
+      const payload = handleTurnTemp(
+        TURN_TEMP_INPUT_SCHEMA.parse(input),
+        turn.turnTemp,
+        (event) => {
+          try {
+            turn.bridge?.activity?.(event);
+          } catch {
+            /* Observability must not fail the observed step. */
+          }
+        },
+      );
       return textResult(JSON.stringify(payload, null, 2), null);
     },
   } satisfies ToolDefinition;
 
   const tools: ToolDefinition[] = [askUser, askUserList, askUserRank, askUserForm, showBlock];
-  if (capabilities?.policyChange) tools.push({ name: PROPOSE_POLICY_CHANGE_CONTRACT.name, label: "Propose policy change",
-    description: PROPOSE_POLICY_CHANGE_CONTRACT.description, parameters: toPiParameters(PROPOSE_POLICY_CHANGE_INPUT_SCHEMA),
-    async execute(id, raw) {
-      if (turn.noGrantSurface || turn.posture === "voice" || turn.autonomous || !turn.bridge?.proposePolicyChange) throw new Error("Policy proposals are unavailable in this turn.");
-      const result = await turn.bridge.proposePolicyChange(id, PROPOSE_POLICY_CHANGE_INPUT_SCHEMA.parse(raw));
-      return textResult(JSON.stringify(result), result);
-    },
-  });
+  if (capabilities?.policyChange)
+    tools.push({
+      name: PROPOSE_POLICY_CHANGE_CONTRACT.name,
+      label: "Propose policy change",
+      description: PROPOSE_POLICY_CHANGE_CONTRACT.description,
+      parameters: toPiParameters(PROPOSE_POLICY_CHANGE_INPUT_SCHEMA),
+      async execute(id, raw) {
+        if (
+          turn.noGrantSurface ||
+          turn.posture === "voice" ||
+          turn.autonomous ||
+          !turn.bridge?.proposePolicyChange
+        )
+          throw new Error("Policy proposals are unavailable in this turn.");
+        const result = await turn.bridge.proposePolicyChange(
+          id,
+          PROPOSE_POLICY_CHANGE_INPUT_SCHEMA.parse(raw),
+        );
+        return textResult(JSON.stringify(result), result);
+      },
+    });
   if (capabilities?.turnTemp) tools.push(turnTemp);
   if (capabilities?.location) tools.push(getCurrentLocation);
   if (capabilities?.activity) tools.push(queryActivity);
   if (capabilities?.mask) tools.push(requestImageMask);
   if (capabilities?.markup) tools.push(requestImageMarkup);
-  if (capabilities?.inbox) for (const contract of INBOX_TOOL_CONTRACTS) tools.push({
-    name: contract.name, label: contract.name, description: contract.description, parameters: toPiParameters(contract),
-    async execute(_id: string, input: unknown) {
-      if (!turn.bridge) throw new Error("No current bridge");
-      return textResult(await handleInboxTool(contract.name, input, turn.bridge));
-    },
-  });
+  if (capabilities?.inbox)
+    for (const contract of INBOX_TOOL_CONTRACTS)
+      tools.push({
+        name: contract.name,
+        label: contract.name,
+        description: contract.description,
+        parameters: toPiParameters(contract),
+        async execute(_id: string, input: unknown) {
+          if (!turn.bridge) throw new Error("No current bridge");
+          return textResult(await handleInboxTool(contract.name, input, turn.bridge));
+        },
+      });
   // The host binds principal, turn and generation; a refusal is a tool error.
-  if (capabilities?.reference) for (const contract of REFERENCE_TOOL_CONTRACTS) tools.push({
-    name: contract.name, label: contract.name, description: contract.description, parameters: toPiParameters(contract),
-    async execute(id: string, input: unknown) {
-      const result = await handleReferenceTool(contract.name, input, turn.bridge ?? {}, id);
-      if (result.isError) throw new Error(result.text);
-      return textResult(result.text);
-    },
-  });
+  if (capabilities?.reference)
+    for (const contract of REFERENCE_TOOL_CONTRACTS)
+      tools.push({
+        name: contract.name,
+        label: contract.name,
+        description: contract.description,
+        parameters: toPiParameters(contract),
+        async execute(id: string, input: unknown) {
+          const result = await handleReferenceTool(contract.name, input, turn.bridge ?? {}, id);
+          if (result.isError) throw new Error(result.text);
+          return textResult(result.text);
+        },
+      });
   // External compute (#3108) runs on the host: its bridge binds the caller,
   // the frozen policy, the approval card and the credentials; a refusal is a tool error.
-  if (capabilities?.compute) for (const contract of COMPUTE_TOOL_CONTRACTS) tools.push({
-    name: contract.name, label: contract.name, description: contract.description, parameters: toPiParameters(contract),
-    async execute(id: string, input: unknown) {
-      const result = await handleComputeTool(contract.name, input, turn.bridge ?? {}, id);
-      if (result.isError) throw new Error(result.text);
-      return textResult(result.text);
-    },
-  });
+  if (capabilities?.compute)
+    for (const contract of COMPUTE_TOOL_CONTRACTS)
+      tools.push({
+        name: contract.name,
+        label: contract.name,
+        description: contract.description,
+        parameters: toPiParameters(contract),
+        async execute(id: string, input: unknown) {
+          const result = await handleComputeTool(contract.name, input, turn.bridge ?? {}, id);
+          if (result.isError) throw new Error(result.text);
+          return textResult(result.text);
+        },
+      });
   // Apify (#3162): forwarded to the host, which binds the turn and holds the credential; a refusal is a tool error.
-  if (capabilities?.apify) for (const contract of APIFY_TOOL_CONTRACTS) tools.push({
-    name: contract.name, label: contract.name, description: contract.description, parameters: toPiParameters(contract),
-    async execute(_id: string, input: unknown) {
-      const result = await handleApifyTool(contract.name, input, turn.bridge ?? {});
-      if (result.isError) throw new Error(result.text);
-      return textResult(result.text);
-    },
-  });
+  if (capabilities?.apify)
+    for (const contract of APIFY_TOOL_CONTRACTS)
+      tools.push({
+        name: contract.name,
+        label: contract.name,
+        description: contract.description,
+        parameters: toPiParameters(contract),
+        async execute(_id: string, input: unknown) {
+          const result = await handleApifyTool(contract.name, input, turn.bridge ?? {});
+          if (result.isError) throw new Error(result.text);
+          return textResult(result.text);
+        },
+      });
   // Attachment reads (#3154) run on the host, which binds the session and
   // enforces every bound; an unread outcome is a tool error.
-  if (capabilities?.attachments) tools.push({
-    name: READ_ATTACHMENT_CONTRACT.name, label: "Read attachment", description: READ_ATTACHMENT_CONTRACT.description, parameters: toPiParameters(READ_ATTACHMENT_CONTRACT),
-    async execute(_id: string, input: unknown) {
-      const result = await handleReadAttachment(input, turn.bridge ?? {});
-      if (result.isError) throw new Error(result.text);
-      return textResult(result.text);
-    },
-  });
+  if (capabilities?.attachments)
+    tools.push({
+      name: READ_ATTACHMENT_CONTRACT.name,
+      label: "Read attachment",
+      description: READ_ATTACHMENT_CONTRACT.description,
+      parameters: toPiParameters(READ_ATTACHMENT_CONTRACT),
+      async execute(_id: string, input: unknown) {
+        const result = await handleReadAttachment(input, turn.bridge ?? {});
+        if (result.isError) throw new Error(result.text);
+        return textResult(result.text);
+      },
+    });
   // The web tools (#3685) run in the host's executor: the host binds the
   // turn, holds provider configuration and credentials, and issues the
   // result handles. An unsupported feature or a refusal is a tool error.
   // A relayed turn lends the executor its admitted model (#3688).
-  if (capabilities?.web) for (const contract of WEB_TOOL_CONTRACTS) tools.push({
-    name: contract.name, label: contract.name, description: contract.description, parameters: toPiParameters(contract),
-    async execute(id: string, input: unknown) {
-      const result = await handleWebTool(contract.name, input, turn.bridge ?? {}, id, turn.webModel);
-      if (result.isError) throw new Error(result.text);
-      return textResult(result.text);
-    },
-  });
+  if (capabilities?.web)
+    for (const contract of WEB_TOOL_CONTRACTS)
+      tools.push({
+        name: contract.name,
+        label: contract.name,
+        description: contract.description,
+        parameters: toPiParameters(contract),
+        async execute(id: string, input: unknown) {
+          const result = await handleWebTool(
+            contract.name,
+            input,
+            turn.bridge ?? {},
+            id,
+            turn.webModel,
+          );
+          if (result.isError) throw new Error(result.text);
+          return textResult(result.text);
+        },
+      });
   // GitHub reads (#3797) and writes (#3798) run on the host, which binds the
   // turn, holds the dedicated credential, checks a write against the policy
   // allow-list and asks for it on its own card; a refusal, `unavailable`
   // included, is a tool error. All four, in the contract's fixed order.
-  if (capabilities?.github) for (const contract of GITHUB_TOOL_CONTRACTS) tools.push({
-    name: contract.name, label: contract.name, description: contract.description, parameters: toPiParameters(contract),
-    async execute(_id: string, input: unknown) {
-      const result = await handleGithubTool(contract.name, input, turn.bridge ?? {});
-      if (result.isError) throw new Error(result.text);
-      return textResult(result.text);
-    },
-  });
+  if (capabilities?.github)
+    for (const contract of GITHUB_TOOL_CONTRACTS)
+      tools.push({
+        name: contract.name,
+        label: contract.name,
+        description: contract.description,
+        parameters: toPiParameters(contract),
+        async execute(_id: string, input: unknown) {
+          const result = await handleGithubTool(contract.name, input, turn.bridge ?? {});
+          if (result.isError) throw new Error(result.text);
+          return textResult(result.text);
+        },
+      });
   return tools;
 }
 

@@ -173,10 +173,7 @@ export function registerToolRenderers(pack: RendererPack): void {
 }
 
 /** Resolve the renderer for a tool call, or null (caller renders generic). */
-export function resolveToolRenderer(
-  tool: ToolCallView,
-  backendId: string
-): ToolRenderer | null {
+export function resolveToolRenderer(tool: ToolCallView, backendId: string): ToolRenderer | null {
   return defaultToolRendererRegistry.resolve(tool, backendId);
 }
 

@@ -652,7 +652,7 @@ test("Pi worker-launch and worker-session stop paths use killAsync without block
     } as never;
   });
   try {
-    // 1. worker-launch.ts:273 cleanup after throwing workerStarted callback.
+    // 1. worker-launch.ts:617-622 cleanup after throwing workerStarted callback.
     await expect(openPiWorkerSession({ brainPath: brain }, sessionDir, {
       caps: {} as never,
       workerStarted() { throw new Error("Odysseus Pi workerStarted refused"); },

@@ -1,16 +1,8 @@
 import type { CSSProperties } from "react";
 import { Button, IconButton, ListRow, Tray } from "@schlessera/brain-ui-kit";
 import { Fragment, Suspense, useEffect, useMemo, useState, useRef } from "react";
-import {
-  List,
-  Loader2,
-  TriangleAlert,
-  X,
-} from "../icons.js";
-import type {
-  GraphMaintenanceResponse,
-  GraphNodePayload,
-} from "@schlessera/brain-ui-sdk/protocol";
+import { List, Loader2, TriangleAlert, X } from "../icons.js";
+import type { GraphMaintenanceResponse, GraphNodePayload } from "@schlessera/brain-ui-sdk/protocol";
 
 import { useGraphStore } from "../../stores/graph-store.js";
 import { useUIStore } from "../../stores/ui-store.js";
@@ -55,35 +47,48 @@ export function SceneBody() {
   const sceneQuery = useGraphStore((s) => s.sceneQuery);
   const clustersSizeBy = useGraphStore((s) => s.clustersSizeBy);
   const discoveryColorBy = useGraphStore((s) => s.discoveryColorBy);
-  const discovery = useGraphStore(s => s.discovery);
-  const expansion = useGraphStore(s => s.discoveryExpansion);
+  const discovery = useGraphStore((s) => s.discovery);
+  const expansion = useGraphStore((s) => s.discoveryExpansion);
   const theme = useGraphTheme();
   const [listOpen, setListOpen] = useState(false);
   const listButton = useRef<HTMLButtonElement>(null);
   const previousSelection = useRef(selectedId);
-  const selectedPath = subgraph.nodes.find(n => n.id === selectedId)?.path;
+  const selectedPath = subgraph.nodes.find((n) => n.id === selectedId)?.path;
   const previousSelectedPath = useRef(selectedPath);
   const previousExpansionCount = useRef(expansion.intents.length);
   const sceneIdentity = JSON.stringify([mode, discovery.root, discovery.maxDepth]);
   const previousSceneIdentity = useRef(sceneIdentity);
-  const closeList = () => { setListOpen(false); listButton.current?.focus(); };
+  const closeList = () => {
+    setListOpen(false);
+    listButton.current?.focus();
+  };
   useEffect(() => {
-    if ((listOpen || previousExpansionCount.current > 0) && previousSceneIdentity.current === sceneIdentity &&
-        previousSelection.current !== null && selectedId === null &&
-        !subgraph.nodes.some(n => n.id === previousSelection.current && n.path === previousSelectedPath.current)) listButton.current?.focus();
+    if (
+      (listOpen || previousExpansionCount.current > 0) &&
+      previousSceneIdentity.current === sceneIdentity &&
+      previousSelection.current !== null &&
+      selectedId === null &&
+      !subgraph.nodes.some(
+        (n) => n.id === previousSelection.current && n.path === previousSelectedPath.current,
+      )
+    )
+      listButton.current?.focus();
     previousSelection.current = selectedId;
     previousSelectedPath.current = selectedPath;
     previousExpansionCount.current = expansion.intents.length;
     previousSceneIdentity.current = sceneIdentity;
   }, [listOpen, selectedId, selectedPath, subgraph, expansion.intents.length, sceneIdentity]);
-  const packing = useMemo(() => mode === "discovery" ? discoveryLayout(subgraph.nodes, subgraph.edges) : null, [mode, subgraph]);
+  const packing = useMemo(
+    () => (mode === "discovery" ? discoveryLayout(subgraph.nodes, subgraph.edges) : null),
+    [mode, subgraph],
+  );
   // From `wide:` the D6 right rail draws the selected node; the floating
   // card would double it.
   const wide = useMediaQuery(WIDE_QUERY);
 
   const matchIds = useMemo(
     () => matchScene(subgraph.nodes, sceneQuery),
-    [subgraph.nodes, sceneQuery]
+    [subgraph.nodes, sceneQuery],
   );
 
   const layout =
@@ -97,7 +102,7 @@ export function SceneBody() {
 
   const maxDistance = useMemo(
     () => Math.max(1, ...subgraph.nodes.map((n) => n.distance ?? 0)),
-    [subgraph.nodes]
+    [subgraph.nodes],
   );
 
   // The colouring rule (sixth pass §7) applies to the two modes drawn
@@ -114,19 +119,23 @@ export function SceneBody() {
   // one would make the legend disagree with the canvas.
   const legendNodes = useMemo(
     () => subgraph.nodes.filter((n) => !(n.virtual === true || (focused && n.distance === 0))),
-    [subgraph.nodes, focused]
+    [subgraph.nodes, focused],
   );
 
   const folderColors = useMemo(
     () =>
       focused && rule === "folder"
-        ? assignFolderColors(legendNodes.map((n) => n.path), theme.palette)
+        ? assignFolderColors(
+            legendNodes.map((n) => n.path),
+            theme.palette,
+          )
         : null,
-    [focused, rule, legendNodes, theme.palette]
+    [focused, rule, legendNodes, theme.palette],
   );
 
   const nodeColor = useMemo(() => {
-    const isFocus = (node: GraphNodePayload) => node.virtual === true || (focused && node.distance === 0);
+    const isFocus = (node: GraphNodePayload) =>
+      node.virtual === true || (focused && node.distance === 0);
     if (focused) {
       if (rule === "folder" && folderColors) {
         return (node: GraphNodePayload) =>
@@ -147,18 +156,17 @@ export function SceneBody() {
               : theme.palette.other;
       }
       return (node: GraphNodePayload) =>
-        isFocus(node) ? theme.nodeSelected : distanceColor(node.distance ?? maxDistance, theme.palette);
+        isFocus(node)
+          ? theme.nodeSelected
+          : distanceColor(node.distance ?? maxDistance, theme.palette);
     }
     return (node: GraphNodePayload) =>
       node.community !== undefined ? communityColor(node.community, theme.palette) : theme.node;
   }, [focused, rule, folderColors, maxDistance, theme]);
 
   const centerId = useMemo(
-    () =>
-      mode === "local"
-        ? (subgraph.nodes.find((n) => n.distance === 0)?.id ?? null)
-        : null,
-    [mode, subgraph.nodes]
+    () => (mode === "local" ? (subgraph.nodes.find((n) => n.distance === 0)?.id ?? null) : null),
+    [mode, subgraph.nodes],
   );
 
   const edgeColor = useMemo(() => {
@@ -169,17 +177,13 @@ export function SceneBody() {
   }, [mode, centerId, theme]);
 
   const selectedNode = useMemo(
-    () =>
-      selectedId === null
-        ? null
-        : (subgraph.nodes.find((n) => n.id === selectedId) ?? null),
-    [selectedId, subgraph.nodes]
+    () => (selectedId === null ? null : (subgraph.nodes.find((n) => n.id === selectedId) ?? null)),
+    [selectedId, subgraph.nodes],
   );
 
   const communityLabel =
     selectedNode?.community !== undefined
-      ? (meta?.communities.find((c) => c.community === selectedNode.community)
-          ?.label ?? null)
+      ? (meta?.communities.find((c) => c.community === selectedNode.community)?.label ?? null)
       : null;
 
   // Clusters whose FA2 layout was skipped at index time: client force layout
@@ -187,18 +191,15 @@ export function SceneBody() {
   // legend and controls stay live so filtering to one topic (a subset under
   // the cap) still works.
   const layoutBlocked =
-    mode === "clusters" &&
-    layout === "force" &&
-    subgraph.nodes.length > CLIENT_LAYOUT_NODE_CAP;
+    mode === "clusters" && layout === "force" && subgraph.nodes.length > CLIENT_LAYOUT_NODE_CAP;
 
   return (
     <>
       {layoutBlocked ? (
         <GraphEmptyState icon="warn" title="Too large to lay out here">
-          The cluster layout was skipped at index time (corpus over the layout
-          cap), and {subgraph.nodes.length.toLocaleString()} notes are too many
-          to arrange in the browser. Pick a topic from the legend to view a
-          subset.
+          The cluster layout was skipped at index time (corpus over the layout cap), and{" "}
+          {subgraph.nodes.length.toLocaleString()} notes are too many to arrange in the browser.
+          Pick a topic from the legend to view a subset.
         </GraphEmptyState>
       ) : (
         <Suspense fallback={<CenteredSpinner />}>
@@ -210,7 +211,11 @@ export function SceneBody() {
             matchIds={matchIds}
             sizeBy={mode === "clusters" ? clustersSizeBy : "degree"}
             rings={mode === "discovery" ? maxDistance : 0}
-            sceneKey={mode === "discovery" ? `${discovery.root ?? "default"}|${discovery.maxDepth}` : undefined}
+            sceneKey={
+              mode === "discovery"
+                ? `${discovery.root ?? "default"}|${discovery.maxDepth}`
+                : undefined
+            }
             expansionTransition={mode === "discovery" ? expansion.transition : null}
             nodeColor={nodeColor}
             edgeColor={edgeColor}
@@ -228,22 +233,34 @@ export function SceneBody() {
       {focused && rule === "folder" && folderColors && (
         <FolderLegend colors={folderColors} other={theme.palette.other} />
       )}
-      {focused && rule === "entity" && (
-        <EntityLegend nodes={legendNodes} colors={theme.entity} />
-      )}
+      {focused && rule === "entity" && <EntityLegend nodes={legendNodes} colors={theme.entity} />}
       {focused && rule === "topic" && <TopicLegend nodes={legendNodes} palette={theme.palette} />}
       {focused && rule === "distance" && (
-        <DistanceLegend nodes={subgraph.nodes} maxDistance={maxDistance} focus={mode === "local" ? "centre" : "root"} palette={theme.palette} />
+        <DistanceLegend
+          nodes={subgraph.nodes}
+          maxDistance={maxDistance}
+          focus={mode === "local" ? "centre" : "root"}
+          palette={theme.palette}
+        />
       )}
-      {packing?.wedges.some(w => w.id === null) && <span className="pointer-events-none absolute bottom-16 right-3 max-w-[45%] rounded bg-surface-overlay px-2 py-1 text-[10px] text-muted-foreground"><span className="laptop:hidden">predecessor not shown</span><span className="hidden laptop:inline">predecessor not shown in this scene</span></span>}
-      {mode === "discovery" && (
-        <UnreachableTray count={subgraph.unreachableCount} />
+      {packing?.wedges.some((w) => w.id === null) && (
+        <span className="pointer-events-none absolute bottom-16 right-3 max-w-[45%] rounded bg-surface-overlay px-2 py-1 text-[10px] text-muted-foreground">
+          <span className="laptop:hidden">predecessor not shown</span>
+          <span className="hidden laptop:inline">predecessor not shown in this scene</span>
+        </span>
       )}
+      {mode === "discovery" && <UnreachableTray count={subgraph.unreachableCount} />}
 
       {/* Accessible / mobile-friendly node list — the canvas itself is aria-hidden */}
       <button /* raw-button: canvas — Floating graph canvas node-list control. */
         ref={listButton}
-        onKeyDown={event => { if (event.key === "Escape" && listOpen) { event.preventDefault(); event.stopPropagation(); closeList(); } }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && listOpen) {
+            event.preventDefault();
+            event.stopPropagation();
+            closeList();
+          }
+        }}
         onClick={() => setListOpen((v) => !v)}
         className="absolute bottom-3 right-3 z-10 flex h-11 w-11 items-center justify-center rounded-full border border-border bg-surface-overlay text-foreground shadow-lg"
         title="Node list"
@@ -253,9 +270,7 @@ export function SceneBody() {
       </button>
       {listOpen && <NodeList onClose={closeList} />}
 
-      {selectedNode && !wide && (
-        <NodePopover node={selectedNode} communityLabel={communityLabel} />
-      )}
+      {selectedNode && !wide && <NodePopover node={selectedNode} communityLabel={communityLabel} />}
     </>
   );
 }
@@ -267,66 +282,71 @@ function ClusterLegend({ palette }: { palette: CanvasPalette }) {
   const setClustersParams = useGraphStore((s) => s.setClustersParams);
   const [collapsed, setCollapsed] = useState(false);
 
-  const groups = useMemo(
-    () => groupCommunities(meta?.communities ?? []),
-    [meta?.communities]
-  );
+  const groups = useMemo(() => groupCommunities(meta?.communities ?? []), [meta?.communities]);
   if (groups.major.length === 0) return null;
 
   const shown = groups.major.slice(0, 8);
-  const foldedCount =
-    groups.major.length - shown.length + groups.singletonCount;
+  const foldedCount = groups.major.length - shown.length + groups.singletonCount;
 
   return (
     // A bounded panel over the canvas: its header carries the topic count, and
     // its body stays mounted while closed (#3253, pattern "Panel").
     <div className="absolute left-3 top-3 z-10 w-56 max-w-[calc(100vw-5rem)] rounded-xl shadow-xl">
-      <Tray label={`Topics · ${groups.major.length + groups.singletonCount}`} open={!collapsed} onOpenChange={(open) => setCollapsed(!open)} maxHeight={300}>
-          {shown.map((c) => {
-            const active = clusters.community === c.community;
-            return (
-              <button style={{ "--hv-bg": "var(--bk-color-raised)" } as CSSProperties} /* raw-button: select — Selectable topic row with a colour swatch. */
-                key={c.community}
-                onClick={() =>
-                  setClustersParams({ community: active ? null : c.community })
-                }
-                className={cn(
-                  "bk-row flex min-h-9 w-full items-center gap-2 rounded-lg px-2 py-1 text-left transition-colors",
-                  active ? "bg-surface-raised" : ""
-                )}
-                title={
-                  active
-                    ? "Show all topics"
-                    : `Show only this topic (${c.size} notes)`
-                }
-              >
-                <span
-                  className="h-2.5 w-2.5 shrink-0 rounded-full"
-                  style={{ backgroundColor: communityColor(c.community, palette) }}
-                />
-                <span className="min-w-0 flex-1 truncate text-xs text-foreground">
-                  {c.label ?? `Topic ${c.community + 1}`}
-                </span>
-                <span className="shrink-0 text-[10px] text-muted-foreground">
-                  {c.size}
-                </span>
-              </button>
-            );
-          })}
-          {foldedCount > 0 && (
-            <div className="flex items-center gap-2 px-2 py-1.5">
+      <Tray
+        label={`Topics · ${groups.major.length + groups.singletonCount}`}
+        open={!collapsed}
+        onOpenChange={(open) => setCollapsed(!open)}
+        maxHeight={300}
+      >
+        {shown.map((c) => {
+          const active = clusters.community === c.community;
+          return (
+            <button
+              style={
+                { "--hv-bg": "var(--bk-color-raised)" } as CSSProperties
+              } /* raw-button: select — Selectable topic row with a colour swatch. */
+              key={c.community}
+              onClick={() => setClustersParams({ community: active ? null : c.community })}
+              className={cn(
+                "bk-row flex min-h-9 w-full items-center gap-2 rounded-lg px-2 py-1 text-left transition-colors",
+                active ? "bg-surface-raised" : "",
+              )}
+              title={active ? "Show all topics" : `Show only this topic (${c.size} notes)`}
+            >
               <span
                 className="h-2.5 w-2.5 shrink-0 rounded-full"
-                style={{ backgroundColor: palette.other }}
+                style={{ backgroundColor: communityColor(c.community, palette) }}
               />
-              <span className="text-[11px] text-muted-foreground">
-                {foldedCount} smaller topic{foldedCount === 1 ? "" : "s"}
+              <span className="min-w-0 flex-1 truncate text-xs text-foreground">
+                {c.label ?? `Topic ${c.community + 1}`}
               </span>
-            </div>
-          )}
-          {clusters.community !== null && (
-            <Button tone="quiet" size="sm" icon="dismiss" label="Clear topic filter" block={false} reach style={{ margin: "4px 8px 0" }} onClick={() => setClustersParams({ community: null })} />
-          )}
+              <span className="shrink-0 text-[10px] text-muted-foreground">{c.size}</span>
+            </button>
+          );
+        })}
+        {foldedCount > 0 && (
+          <div className="flex items-center gap-2 px-2 py-1.5">
+            <span
+              className="h-2.5 w-2.5 shrink-0 rounded-full"
+              style={{ backgroundColor: palette.other }}
+            />
+            <span className="text-[11px] text-muted-foreground">
+              {foldedCount} smaller topic{foldedCount === 1 ? "" : "s"}
+            </span>
+          </div>
+        )}
+        {clusters.community !== null && (
+          <Button
+            tone="quiet"
+            size="sm"
+            icon="dismiss"
+            label="Clear topic filter"
+            block={false}
+            reach
+            style={{ margin: "4px 8px 0" }}
+            onClick={() => setClustersParams({ community: null })}
+          />
+        )}
       </Tray>
     </div>
   );
@@ -382,7 +402,11 @@ function TopicLegend({ nodes, palette }: { nodes: GraphNodePayload[]; palette: C
     // on the canvas whose colour has no row is a legend that lies by
     // omission. (Communities past the palette share the recessive colour anyway.)
     const all = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0]);
-    return { rows: all.slice(0, 8), folded: all.slice(8).reduce((n, [, c]) => n + c, 0), foldedTopics: Math.max(0, all.length - 8) };
+    return {
+      rows: all.slice(0, 8),
+      folded: all.slice(8).reduce((n, [, c]) => n + c, 0),
+      foldedTopics: Math.max(0, all.length - 8),
+    };
   }, [nodes]);
   return (
     <div
@@ -400,7 +424,10 @@ function TopicLegend({ nodes, palette }: { nodes: GraphNodePayload[]; palette: C
             <LegendRow
               key={community}
               color={communityColor(community, palette)}
-              label={meta?.communities.find((c) => c.community === community)?.label ?? `Topic ${community + 1}`}
+              label={
+                meta?.communities.find((c) => c.community === community)?.label ??
+                `Topic ${community + 1}`
+              }
               count={count}
               mono={false}
             />
@@ -420,7 +447,17 @@ function TopicLegend({ nodes, palette }: { nodes: GraphNodePayload[]; palette: C
 }
 
 /** Colour-by-distance: the amber focus, then the ramp one hop at a time. */
-function DistanceLegend({ nodes, maxDistance, focus, palette }: { nodes: GraphNodePayload[]; maxDistance: number; focus: "root" | "centre"; palette: CanvasPalette }) {
+function DistanceLegend({
+  nodes,
+  maxDistance,
+  focus,
+  palette,
+}: {
+  nodes: GraphNodePayload[];
+  maxDistance: number;
+  focus: "root" | "centre";
+  palette: CanvasPalette;
+}) {
   const hops = Array.from({ length: Math.min(maxDistance, 5) }, (_, i) => i + 1);
   return (
     <div
@@ -428,13 +465,22 @@ function DistanceLegend({ nodes, maxDistance, focus, palette }: { nodes: GraphNo
       data-legend="distance"
     >
       <div className="mb-1 text-xs font-medium text-foreground">Distance</div>
-      <LegendRow color={distanceColor(0, palette)} label={focus} count={nodes.filter(n => n.distance === 0).length} mono={false} />
+      <LegendRow
+        color={distanceColor(0, palette)}
+        label={focus}
+        count={nodes.filter((n) => n.distance === 0).length}
+        mono={false}
+      />
       {hops.map((hop) => (
         <LegendRow
           key={hop}
           color={distanceColor(hop, palette)}
-          count={nodes.filter(n => hop === 5 ? (n.distance ?? 0) >= 5 : n.distance === hop).length}
-          label={hop === 5 && maxDistance > 5 ? `${hop}+ hops` : `${hop} hop${hop === 1 ? "" : "s"}`}
+          count={
+            nodes.filter((n) => (hop === 5 ? (n.distance ?? 0) >= 5 : n.distance === hop)).length
+          }
+          label={
+            hop === 5 && maxDistance > 5 ? `${hop}+ hops` : `${hop} hop${hop === 1 ? "" : "s"}`
+          }
           mono={false}
         />
       ))}
@@ -442,14 +488,31 @@ function DistanceLegend({ nodes, maxDistance, focus, palette }: { nodes: GraphNo
   );
 }
 
-function LegendRow({ color, label, count, mono = true }: { color: string; label: string; count?: number; mono?: boolean }) {
+function LegendRow({
+  color,
+  label,
+  count,
+  mono = true,
+}: {
+  color: string;
+  label: string;
+  count?: number;
+  mono?: boolean;
+}) {
   return (
     <div className="flex min-h-6 items-center gap-2">
       <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
-      <span className={cn("min-w-0 flex-1 truncate text-muted-foreground", mono ? "font-mono text-[11px]" : "text-[11px]")}>
+      <span
+        className={cn(
+          "min-w-0 flex-1 truncate text-muted-foreground",
+          mono ? "font-mono text-[11px]" : "text-[11px]",
+        )}
+      >
         {label}
       </span>
-      {count !== undefined && <span className="shrink-0 text-[10px] text-muted-foreground">{count}</span>}
+      {count !== undefined && (
+        <span className="shrink-0 text-[10px] text-muted-foreground">{count}</span>
+      )}
     </div>
   );
 }
@@ -464,10 +527,7 @@ function FolderLegend({ colors, other }: { colors: Map<string, string>; other: s
       <div className="mb-1 text-xs font-medium text-foreground">Folders</div>
       {entries.map(([dir, color]) => (
         <div key={dir} className="flex min-h-6 items-center gap-2">
-          <span
-            className="h-2.5 w-2.5 shrink-0 rounded-full"
-            style={{ backgroundColor: color }}
-          />
+          <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
           <span className="truncate font-mono text-[11px] text-muted-foreground">
             {dir || "(root)"}
           </span>
@@ -475,13 +535,8 @@ function FolderLegend({ colors, other }: { colors: Map<string, string>; other: s
       ))}
       {otherCount > 0 && (
         <div className="flex min-h-6 items-center gap-2">
-          <span
-            className="h-2.5 w-2.5 shrink-0 rounded-full"
-            style={{ backgroundColor: other }}
-          />
-          <span className="text-[11px] text-muted-foreground">
-            {otherCount} more
-          </span>
+          <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: other }} />
+          <span className="text-[11px] text-muted-foreground">{otherCount} more</span>
         </div>
       )}
     </div>
@@ -504,7 +559,10 @@ function UnreachableTray({ count }: { count: number | undefined }) {
   const [open, setOpen] = useState(false);
   const [nodes, setNodes] = useState<GraphNodePayload[] | null>(null);
 
-  useEffect(() => { setNodes(null); setOpen(false); }, [root]);
+  useEffect(() => {
+    setNodes(null);
+    setOpen(false);
+  }, [root]);
   const isDefaultRoot = !discovery.root;
   // Older server, no count field: the maintenance list is the only honest
   // source, so it must be fetched EAGERLY — the chip may only appear once
@@ -518,7 +576,7 @@ function UnreachableTray({ count }: { count: number | undefined }) {
     void (async () => {
       try {
         const res = await root.request(
-          `${root.apiBase()}/graph/maintenance?${buildQuery({ staleDays })}`
+          `${root.apiBase()}/graph/maintenance?${buildQuery({ staleDays })}`,
         );
         if (!res.ok) return;
         const data = (await res.json()) as GraphMaintenanceResponse;
@@ -551,7 +609,10 @@ function UnreachableTray({ count }: { count: number | undefined }) {
           {isDefaultRoot && (
             <div className="bk-focus-clip min-h-0 flex-1 overflow-y-auto rounded-b-[inherit]">
               {(nodes ?? []).map((node) => (
-                <button style={{ "--hv-bg": "var(--bk-color-raised)" } as CSSProperties} /* raw-button: row — Unreachable note list entry on the graph. */
+                <button
+                  style={
+                    { "--hv-bg": "var(--bk-color-raised)" } as CSSProperties
+                  } /* raw-button: row — Unreachable note list entry on the graph. */
                   key={node.id}
                   onClick={() => {
                     setFilePanelOpen(true);
@@ -579,9 +640,7 @@ function UnreachableTray({ count }: { count: number | undefined }) {
         className="flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-surface-overlay px-3 py-1.5 text-[11px] text-muted-foreground shadow-lg transition-colors hover:text-foreground"
       >
         <TriangleAlert className="h-3 w-3" />
-        {count !== undefined
-          ? `${count} unreachable`
-          : `${nodes!.length} unreachable`}
+        {count !== undefined ? `${count} unreachable` : `${nodes!.length} unreachable`}
       </button>
     </div>
   );
@@ -594,9 +653,7 @@ function UnreachableTray({ count }: { count: number | undefined }) {
 export function DiscoveryStart() {
   const root = useBrainUiRoot();
   const setDiscoveryParams = useGraphStore((s) => s.setDiscoveryParams);
-  const [candidates, setCandidates] = useState<
-    { path: string; title: string }[] | null
-  >(null);
+  const [candidates, setCandidates] = useState<{ path: string; title: string }[] | null>(null);
 
   useEffect(() => {
     setCandidates(null);
@@ -604,7 +661,7 @@ export function DiscoveryStart() {
     void (async () => {
       try {
         const res = await root.request(
-          `${root.apiBase()}/brain/list?${buildQuery({ type: "index", limit: 6 })}`
+          `${root.apiBase()}/brain/list?${buildQuery({ type: "index", limit: 6 })}`,
         );
         if (!res.ok) return;
         const data = (await res.json()) as {
@@ -615,7 +672,7 @@ export function DiscoveryStart() {
             (data.results ?? []).map((r) => ({
               path: r.path,
               title: r.title ?? r.path,
-            }))
+            })),
           );
       } catch {
         if (!cancelled) setCandidates([]);
@@ -630,13 +687,10 @@ export function DiscoveryStart() {
     <>
       <div className="flex h-full items-center justify-center p-6">
         <div className="flex w-full max-w-md flex-col gap-3 rounded-xl border border-border bg-surface px-8 py-10 text-center">
-          <h2 className="font-display text-lg text-foreground">
-            Where should discovery start?
-          </h2>
+          <h2 className="font-display text-lg text-foreground">Where should discovery start?</h2>
           <p className="text-xs leading-relaxed text-muted-foreground">
-            Discovery lays your notes out by how many links they are away from
-            a starting point. This repo has no <Mono>AGENTS.md</Mono> entry
-            file, so pick one — index notes work well:
+            Discovery lays your notes out by how many links they are away from a starting point.
+            This repo has no <Mono>AGENTS.md</Mono> entry file, so pick one — index notes work well:
           </p>
           {candidates === null ? (
             <div className="flex justify-center py-2">
@@ -645,7 +699,14 @@ export function DiscoveryStart() {
           ) : (
             <div className="flex flex-col gap-1.5">
               {candidates.map((c) => (
-                <ListRow key={c.path} variant="card" title={c.title} subtitle={c.path} subMono onClick={() => setDiscoveryParams({ root: c.path })} />
+                <ListRow
+                  key={c.path}
+                  variant="card"
+                  title={c.title}
+                  subtitle={c.path}
+                  subMono
+                  onClick={() => setDiscoveryParams({ root: c.path })}
+                />
               ))}
             </div>
           )}
@@ -664,58 +725,85 @@ function NodeList({ onClose }: { onClose: () => void }) {
   const subgraph = useGraphStore((s) => s.subgraph)!;
   const select = useGraphStore((s) => s.select);
   const selectedId = useGraphStore((s) => s.selectedId);
-  const discovery = useGraphStore(s => s.mode === "discovery");
+  const discovery = useGraphStore((s) => s.mode === "discovery");
   const laptop = useMediaQuery(LAPTOP_QUERY);
-  const packing = useMemo(() => discovery ? discoveryLayout(subgraph.nodes, subgraph.edges) : null, [discovery, subgraph]);
+  const packing = useMemo(
+    () => (discovery ? discoveryLayout(subgraph.nodes, subgraph.edges) : null),
+    [discovery, subgraph],
+  );
 
   const sorted = useMemo(
     () =>
       [...subgraph.nodes].sort(
-        (a, b) => (discovery ? (a.distance ?? 0) - (b.distance ?? 0) : 0) || b.inDegree + b.outDegree - (a.inDegree + a.outDegree) || a.id - b.id
+        (a, b) =>
+          (discovery ? (a.distance ?? 0) - (b.distance ?? 0) : 0) ||
+          b.inDegree + b.outDegree - (a.inDegree + a.outDegree) ||
+          a.id - b.id,
       ),
-    [subgraph.nodes, discovery]
+    [subgraph.nodes, discovery],
   );
 
   return (
     <nav
       aria-label="Graph nodes"
-      onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(); } }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        }
+      }}
       className="absolute bottom-16 right-3 z-10 flex max-h-[55dvh] w-72 max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-xl border border-border bg-surface-overlay/95 shadow-2xl backdrop-blur"
     >
       <div className="flex items-center justify-between border-b border-border px-3 py-2">
         <span className="text-xs font-medium text-foreground">
           {sorted.length} note{sorted.length === 1 ? "" : "s"}
         </span>
-        <IconButton size="sm" name="Close list" glyph={<X className="h-3.5 w-3.5" />} onClick={onClose} />
+        <IconButton
+          size="sm"
+          name="Close list"
+          glyph={<X className="h-3.5 w-3.5" />}
+          onClick={onClose}
+        />
       </div>
       <div className="bk-focus-clip min-h-0 flex-1 overflow-y-auto rounded-b-[inherit]">
-        {discovery && <div className="p-3 laptop:hidden"><DiscoveryExplanation /></div>}
+        {discovery && (
+          <div className="p-3 laptop:hidden">
+            <DiscoveryExplanation />
+          </div>
+        )}
         {sorted.map((node, index) => (
           <Fragment key={node.id}>
-          {discovery && (index === 0 || node.distance !== sorted[index - 1]!.distance) && (
-            <h3 className="sticky top-0 bg-surface-overlay px-3 py-2 text-xs font-medium text-foreground">
-              {node.distance === 0 ? "Root" : `Hop ${node.distance}`} · {sorted.filter(n => n.distance === node.distance).length} {sorted.filter(n => n.distance === node.distance).length === 1 ? "note" : "notes"}
-            </h3>
-          )}
-          <button style={{ "--hv-bg": "var(--bk-color-raised)" } as CSSProperties} /* raw-button: row — Two-line node list entry with selected paint. */
-            key={node.id}
-            onClick={() => { select(node.id); if (!laptop) onClose(); }}
-            className={cn(
-              "bk-row flex min-h-11 w-full flex-col justify-center px-3 py-1.5 text-left transition-colors",
-              node.id === selectedId
-                ? "bg-surface-raised"
-                : ""
+            {discovery && (index === 0 || node.distance !== sorted[index - 1]!.distance) && (
+              <h3 className="sticky top-0 bg-surface-overlay px-3 py-2 text-xs font-medium text-foreground">
+                {node.distance === 0 ? "Root" : `Hop ${node.distance}`} ·{" "}
+                {sorted.filter((n) => n.distance === node.distance).length}{" "}
+                {sorted.filter((n) => n.distance === node.distance).length === 1 ? "note" : "notes"}
+              </h3>
             )}
-          >
-            <span className="truncate text-xs text-foreground">
-              {node.title || node.path}
-            </span>
-            {packing?.positions.get(node.id)?.branch === null && (node.distance ?? 0) > 0 && <span className="text-[10px] text-muted-foreground">predecessor not shown</span>}
-            <span className="truncate font-mono text-[10px] text-muted-foreground/60">
-              {node.inDegree + node.outDegree} link
-              {node.inDegree + node.outDegree === 1 ? "" : "s"} · {node.path}
-            </span>
-          </button>
+            <button
+              style={
+                { "--hv-bg": "var(--bk-color-raised)" } as CSSProperties
+              } /* raw-button: row — Two-line node list entry with selected paint. */
+              key={node.id}
+              onClick={() => {
+                select(node.id);
+                if (!laptop) onClose();
+              }}
+              className={cn(
+                "bk-row flex min-h-11 w-full flex-col justify-center px-3 py-1.5 text-left transition-colors",
+                node.id === selectedId ? "bg-surface-raised" : "",
+              )}
+            >
+              <span className="truncate text-xs text-foreground">{node.title || node.path}</span>
+              {packing?.positions.get(node.id)?.branch === null && (node.distance ?? 0) > 0 && (
+                <span className="text-[10px] text-muted-foreground">predecessor not shown</span>
+              )}
+              <span className="truncate font-mono text-[10px] text-muted-foreground/60">
+                {node.inDegree + node.outDegree} link
+                {node.inDegree + node.outDegree === 1 ? "" : "s"} · {node.path}
+              </span>
+            </button>
           </Fragment>
         ))}
       </div>

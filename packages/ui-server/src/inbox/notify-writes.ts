@@ -12,7 +12,9 @@ import { createActionNotifier, noticeTimeZone, type ActionNotifier } from "./not
 export const url = import.meta.url;
 
 export type AwaitableActionNotifier = {
-  [K in keyof ActionNotifier]: (...args: Parameters<ActionNotifier[K]>) => ReturnType<ActionNotifier[K]> | Promise<ReturnType<ActionNotifier[K]>>;
+  [K in keyof ActionNotifier]: (
+    ...args: Parameters<ActionNotifier[K]>
+  ) => ReturnType<ActionNotifier[K]> | Promise<ReturnType<ActionNotifier[K]>>;
 };
 
 export function setup(db: Database) {
@@ -27,7 +29,10 @@ export function setup(db: Database) {
 }
 
 /** A slow tick is not submitted again; its original transaction boundaries stay intact. */
-export function createOffloopActionNotifier(db: Database, writer: SqliteWriter): {
+export function createOffloopActionNotifier(
+  db: Database,
+  writer: SqliteWriter,
+): {
   notices: AwaitableActionNotifier;
   tick(): Promise<void>;
 } {
@@ -35,20 +40,24 @@ export function createOffloopActionNotifier(db: Database, writer: SqliteWriter):
   let ticking: Promise<void> | undefined;
   return {
     notices: {
-      enroll: at => call("enroll", at ?? Date.now()),
+      enroll: (at) => call("enroll", at ?? Date.now()),
       beginAttempt: (destination, at) => call("beginAttempt", destination, at ?? Date.now()),
       finishAttempt: (id, outcome, at) => call("finishAttempt", id, outcome, at ?? Date.now()),
       // Normalize unknown input before structured cloning: unusable metadata
       // remains missing, including values a worker message cannot carry.
-      reportZone: (client, zone, endpoint, at) => call("reportZone", client, noticeTimeZone(zone), endpoint, at ?? Date.now()),
-      reportDeviceZone: (principal, endpoint, zone, at) => call("reportDeviceZone", principal, endpoint, noticeTimeZone(zone), at ?? Date.now()),
+      reportZone: (client, zone, endpoint, at) =>
+        call("reportZone", client, noticeTimeZone(zone), endpoint, at ?? Date.now()),
+      reportDeviceZone: (principal, endpoint, zone, at) =>
+        call("reportDeviceZone", principal, endpoint, noticeTimeZone(zone), at ?? Date.now()),
       digest: (client, at) => call("digest", client, at ?? Date.now()),
       dismiss: (client, through, at) => call("dismiss", client, through, at ?? Date.now()),
-      generateDue: at => call("generateDue", at ?? Date.now()),
+      generateDue: (at) => call("generateDue", at ?? Date.now()),
     },
     tick() {
       if (ticking) return ticking;
-      ticking = call("tick", Date.now(), Date.now()).finally(() => { ticking = undefined; });
+      ticking = call("tick", Date.now(), Date.now()).finally(() => {
+        ticking = undefined;
+      });
       return ticking;
     },
   };
