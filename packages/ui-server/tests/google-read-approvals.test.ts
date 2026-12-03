@@ -308,6 +308,34 @@ for (const missing of ["chat id", "policy edited mid-turn"] as const)
     expect(h.rows()).toEqual([]);
   });
 
+// The host's policy is re-read after the card even when no grant context was formed.
+for (const missing of ["chat id", "policy edited mid-turn", "no turn hash", "grant storage failing"] as const)
+  for (const edited of [false, true])
+    test(`google card without grant context (${missing}) ${edited ? "refuses a policy edit while it waits" : "is answered when nothing changes"}`, async () => {
+      const h = harness();
+      const overrides: Partial<GoogleToolsTurn> = missing === "chat id" ? { sessionId: () => null }
+        : missing === "policy edited mid-turn" ? { policyHash: () => "ithaca-policy-older" }
+        : missing === "no turn hash" ? { policyHash: undefined } : {};
+      const fault = missing === "grant storage failing" ? spyOn(h.store, "reconcile").mockRejectedValue(new Error("The loom ledger is busy")) : null;
+      try {
+        h.decide(async () => {
+          if (edited) h.state.hash = "ithaca-policy-next";
+          return { behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" } };
+        });
+        const result = await h.read(overrides);
+        expect(h.cards).toHaveLength(1);
+        expect(h.cards[0]!.input).toMatchObject({ sessionGrant: false });
+        if (edited) {
+          expect(result, "GOOGLE_CONTEXTLESS_POLICY_RECHECK").toMatchObject({ ok: false, error: { code: "approval_denied" } });
+          expect(h.answers(), "GOOGLE_CONTEXTLESS_NO_ANSWER").toEqual([]);
+        } else {
+          expect(result, "GOOGLE_CONTEXTLESS_UNCHANGED").toMatchObject({ ok: true });
+          expect(h.answers()).toHaveLength(1);
+        }
+        expect(h.rows()).toEqual([]);
+      } finally { fault?.mockRestore(); }
+    });
+
 test("google turn whose policy names no account voids no grant", async () => {
   const h = harness(); h.decide(async () => ({ behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" }, forSession: true }));
   await h.read(); expect(h.rows()).toHaveLength(1);

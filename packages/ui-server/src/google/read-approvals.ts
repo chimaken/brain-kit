@@ -108,11 +108,14 @@ export function createGoogleReadApprovals(options: {
       try { c = await context(turn); }
       catch { report("Google read grant storage failed; this read offers no session grant."); }
       if (!current(turn, signal)) return decline("stale_authority");
-      const baseline = { policyHash: turn.policyHash?.() ?? null, sessionId: turn.sessionId() };
+      // The host's current policy is compared even without a grant context: a card raised
+      // for a turn whose policy was already edited still refuses a further edit while it waits.
+      const hostHash = () => storage?.policyHash() ?? null;
+      const baseline = { policyHash: turn.policyHash?.() ?? null, hostHash: hostHash(), sessionId: turn.sessionId() };
       let grantExpiresAt: number | undefined;
       // Re-checked after every wait: the turn's authority, policy and chat, and a grant's own policy and lifetime.
       const stable = () => (grantExpiresAt === undefined || options.now() < grantExpiresAt) && current(turn, signal)
-        && (turn.policyHash?.() ?? null) === baseline.policyHash && turn.sessionId() === baseline.sessionId
+        && (turn.policyHash?.() ?? null) === baseline.policyHash && hostHash() === baseline.hostHash && turn.sessionId() === baseline.sessionId
         && (!c || (!!storage && storage.policyHash() === c.policyHash && turn.policyHash?.() === c.policyHash && turn.sessionId() === c.sessionId));
       const credentialsCurrent = async () => {
         const after = await options.credential.status(turn.policy()?.account ?? undefined);

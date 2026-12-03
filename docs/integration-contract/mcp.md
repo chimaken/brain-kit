@@ -1972,7 +1972,9 @@ request state. Google's dialog is bounded owner display data and never model
 input: the model sees only the read's result or `error: { code:
 "approval_denied", reason: "approval", message: "Google approval was denied."
 }`. A card that expires or is withdrawn, and a turn that cannot show one (voice
-included) without a grant, send Google nothing. While any label is hidden, a
+included) without a grant, send Google nothing, and so does an answer given
+after the turn, its owner's authority, its chat, the brain's policy or the
+Google credential changed while the card waited. While any label is hidden, a
 thread, message or draft read whose approval is denied, its own or its label
 pre-read's, answers `not_found` instead, as a missing target does; a search or
 label-list read still answers `approval_denied`.
