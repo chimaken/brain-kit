@@ -30,7 +30,7 @@ import {
   type createNativeBrainManagerClient,
   type NativePoolCheckpoint,
   type NativePoolRecord,
-} from "@schlessera/brain-ui-sdk/internal";
+} from "@schlessera/brain-host-runtime/internal";
 import { processAlive, SELF } from "./writer-gate.js";
 import { ReferenceSourceError, type ReferenceSources } from "./reference-source.js";
 import { ReferenceTransportError } from "./reference-transport.js";

@@ -55,7 +55,7 @@ import {
   workerIdentityHelper,
   type NativeBrainDeltaCandidate,
   type WorkerStartupView,
-} from "@schlessera/brain-ui-sdk/internal";
+} from "@schlessera/brain-host-runtime/internal";
 import { INDEX_DIR } from "@schlessera/brain-common/internal/index-location";
 import { CACHE_DIR } from "@schlessera/brain-common/internal/cache-location";
 

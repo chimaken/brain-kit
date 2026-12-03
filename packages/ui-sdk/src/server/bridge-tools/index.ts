@@ -10,15 +10,6 @@ export { askUserListPayload, askUserListSpec, handleAskUserList } from "./ask-us
 export { handleGetCurrentLocation } from "./location.js";
 export type { LocationHandlerOptions } from "./location.js";
 
-export {
-  handleRequestImageMask,
-  claudeMaskFilename,
-  piMaskFilename,
-  claudeReportedMaskPath,
-  piReportedMaskPath,
-} from "./mask.js";
-export type { ImageMaskHandlerOptions } from "./mask.js";
-
 export { handleRequestImageMarkup } from "./markup.js";
 
 export { handleQueryActivity, wrapUntrustedData } from "./activity.js";

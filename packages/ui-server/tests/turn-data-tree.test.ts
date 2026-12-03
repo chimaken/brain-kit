@@ -12,10 +12,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Database } from "bun:sqlite";
 import type { BackendBridge, StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
-import { launchAgentWorker, workerCommand } from "../../ui-sdk/src/server/worker-launcher";
-import * as startup from "../../ui-sdk/src/server/worker-startup-view";
-import * as output from "../../ui-sdk/src/server/worker-native-output";
-import { createFixtureWorkerStartupView, prepareFixtureLaunchOutput, prepareFixtureNativeWorkerOutput } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture";
+import { launchAgentWorker, workerCommand } from "../../host-runtime/src/server/worker-launcher";
+import * as startup from "../../host-runtime/src/server/worker-startup-view";
+import * as output from "../../host-runtime/src/server/worker-native-output";
+import { createFixtureWorkerStartupView, prepareFixtureLaunchOutput, prepareFixtureNativeWorkerOutput } from "../../host-runtime/tests/helpers/worker-startup-view-fixture";
 import { createClaudeBackend } from "../../ui-backend-claude/src/backend";
 import { createUiDb } from "../src/db/client";
 import { createHostExecution } from "../src/brain/host-execution";
@@ -580,7 +580,7 @@ test.each([false,true])("strict Pi file tools and shell read the inspected check
  try{
   const tree=await createTurnDataTree({brainPath:brain,view,maskPaths:[],mount:true,inspectWorkspaces:true,update:async()=>{}});
   try{
-   const {prepareWorkerSandbox}=await import("../../ui-sdk/src/server/worker-launcher.js");
+   const {prepareWorkerSandbox}=await import("../../host-runtime/src/server/worker-launcher.js");
    const sandbox={...prepareWorkerSandbox(brain,{profile:"strict",codeChanges:false}),dataTree:{...tree.mount!,masked:[]},...(masked?{providerMasks:{folders:["workspaces/ithaca"],index:tree.index}}:{}),readPaths:[REPO,process.execPath]};
    const program=`import {createBrainAccess} from ${JSON.stringify(join(REPO,"packages/ui-backend-pi/src/brain-access.ts"))};
 import {createBrainToolKit} from ${JSON.stringify(join(REPO,"packages/ui-backend-pi/src/tool-kit.ts"))};

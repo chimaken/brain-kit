@@ -2,10 +2,10 @@ import { expect, spyOn, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { workerIdentityHelper } from "@schlessera/brain-ui-sdk/internal";
+import { workerIdentityHelper } from "@schlessera/brain-host-runtime/internal";
 import type { KeyedLock } from "@schlessera/brain-ui-sdk/server";
 import * as maintenanceOutput from "../src/brain/maintenance-output.js";
-import * as maintenanceWorker from "../../ui-sdk/src/server/maintenance-worker.js";
+import * as maintenanceWorker from "../../host-runtime/src/server/maintenance-worker.js";
 import { CLI_LOG, httpContractApp } from "./helpers/http-contract-app.js";
 
 function deferred<T = void>() {

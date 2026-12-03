@@ -1,6 +1,6 @@
 /** Fixed host metadata for one human Settings operation, independent of an agent turn. */
 import type { TrustSelector } from "@schlessera/brain-common/internal/governance-policy";
-import { startEgressProxy } from "@schlessera/brain-ui-sdk/internal";
+import { startEgressProxy } from "@schlessera/brain-host-runtime/internal";
 import type { createGitHubReferenceAccess } from "./github-reference-access.js";
 import { createGovernancePolicyReader } from "./governance-policy.js";
 import { ReferenceTransportError } from "./reference-transport.js";

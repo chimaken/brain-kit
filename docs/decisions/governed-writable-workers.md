@@ -515,7 +515,7 @@ stage (`createScratchIgnoreQuery`,
 directory is not ignored. Launch failure, another exit or timeout means the
 rule could not be verified; the mask remains refused without forwarding worker
 stderr or claiming that the ignore file needs repair (`assertScratchMaskAsync`,
-`packages/ui-sdk/src/server/bridge-tools/mask.ts`).
+`packages/host-runtime/src/server/bridge-tools/mask.ts`).
 
 **Credentials never reach a process that evaluates repository inputs.** A
 read-only host does not stop sandboxed code from stealing a credential it was
@@ -696,7 +696,7 @@ lists the keys each first-party command reads. The launcher withholds every
 provider credential in the subprocess descriptor from a governed or strict
 turn worker, except what its backend declares for its own inference and what
 an operator admits (`const credentials = input.turnProfile`,
-`packages/ui-sdk/src/server/worker-environment.ts`). A relayed turn keeps no
+`packages/host-runtime/src/server/worker-environment.ts`). A relayed turn keeps no
 key. An unrelayed one keeps only its runtime's own inference credential, under
 the 2026-10-22 ruling that hosts without managed native storage keep today's
 inference credentials; pi resolves its own credentials there, so it keeps all
@@ -720,7 +720,7 @@ the key and forwards it as the turn's own egress (G5). A key goes only to its
 built-in first-party origin, or to an exact origin the operator lists for that
 key in `BRAIN_UI_CLI_PROVIDER_ORIGINS`, under the 2026-10-23 ruling on #1673;
 the backends' origin rulings grant the CLI nothing by analogy
-(`startProviderRelay`, `packages/ui-sdk/src/server/provider-relay.ts`).
+(`startProviderRelay`, `packages/host-runtime/src/server/provider-relay.ts`).
 The inference relay's placeholder is not a key: the launcher names a key that
 holds it as withheld, so a relayed Claude API-key turn's `anthropic-haiku`
 reaches the host's key instead of failing authentication. The `jev` reranker
@@ -1185,7 +1185,7 @@ worker's command starts, the server opens that tmpfs from outside through the
 sandbox's `/proc/<pid>/root`. It waits until the path is a tmpfs of exactly
 the allowance on another device than the server's own `/tmp`, and keeps the
 descriptor
-(`function openPrivateTurnTempSteps`, `packages/ui-sdk/src/server/worker-launcher.ts`).
+(`function openPrivateTurnTempSteps`, `packages/host-runtime/src/server/worker-launcher.ts`).
 Every later read goes through that descriptor, after the worker's namespace
 is gone as well, and never enters another mount, so runtime state below
 `/tmp` is never read as turn temp. The allowance (256 MiB by default,
@@ -1193,14 +1193,14 @@ is gone as well, and never enters another mount, so runtime state below
 against its own budget, and a turn that cannot reserve it is refused as
 `worker_state_busy` (docs/hosting/agent-workers.md). The `turn_temp` tool
 reports usage and purges paths through the same descriptor
-(`export function purgeTurnTemp`, `packages/ui-sdk/src/server/worker-turn-temp.ts`).
+(`export function purgeTurnTemp`, `packages/ui-sdk/src/server/turn-temp-access.ts`).
 The restricted envelope gets the same sized `/tmp` and promotes nothing.
 After the worker exits, the backend
 rewrites the answer text the turn appended to its saved transcript, and only
 that text. It looks at Markdown link and image destinations and reference
 definitions outside code. A file is promoted once per turn however often it
 is linked, up to 128 MiB per file, 256 MiB and 64 files per turn
-(`export function createTurnTempPromoter`, `packages/ui-sdk/src/server/worker-turn-temp.ts`).
+(`export function createTurnTempPromoter`, `packages/host-runtime/src/server/worker-turn-temp.ts`).
 The copy goes to `.brain/scratch/turns/<turnId>/` under a name the reader's
 file links accept, so the rewritten link is brain-relative and is pinned like
 any other scratch link. Each result reaches the server as a `promotion` or
@@ -1597,7 +1597,7 @@ external editor throughout a native tool's execution.
 The parent observes the worker's resolved mount sources, including strict
 startup copies and writable area aliases; it does not substitute newer
 canonical bytes for a frozen view (`createWorkerFileObserver`,
-`packages/ui-sdk/src/server/worker-file-observer.ts`). A failed or changing
+`packages/host-runtime/src/server/worker-file-observer.ts`). A failed or changing
 read cannot establish a new version. Claude's native `file_unchanged` response
 also preserves the previous observation: it supplied no new bytes
 (`const finishNativeFile`,
@@ -1618,7 +1618,7 @@ the canonical brain root and native session identity; filenames contain only a
 SHA-256 identity. Atomic replacement, file and directory fsync, private modes,
 regular-file validation and a 16 MiB per-session metadata bound protect the
 record (`saveNativeObservations`,
-`packages/ui-sdk/src/server/native-observation-storage.ts`).
+`packages/host-runtime/src/server/native-observation-storage.ts`).
 Saves wait on the file system off the hosted server's event loop, land in call
 order, and complete before the tool they guard proceeds (#2416).
 
@@ -2158,12 +2158,12 @@ loses nothing. Publication still refuses a wal-index that is a link or a
 directory. Every write to the index changes the database or its WAL, and
 those two keep the full stale-input refusal, so a concurrent writer is still
 refused (`const WAL_INDEX`,
-`packages/ui-sdk/src/server/worker-native-output.ts`). A refusal of a
+`packages/host-runtime/src/server/worker-native-output.ts`). A refusal of a
 changed stage file before or during its copy now names the inspected and the
 found stamp, so a recurrence identifies what changed.
 
 **Not covered.** Copy-staged publication has the same comparison (#4009); since
-#4707 it is a test fixture only (`packages/ui-sdk/tests/helpers/worker-copy-output.ts`)
+#4707 it is a test fixture only (`packages/host-runtime/tests/helpers/worker-copy-output.ts`)
 and no host runs it. Which stage writer
 changed `brain.db` before its copy in the earlier timing runs is #4010.
 Publishing the family is still a sequence of renames, not one atomic step.
@@ -2253,14 +2253,14 @@ recorded.
 **One identity inspector per manager.** The manager starts one
 `python3 -I -S` interpreter and sends it each inspection as one JSON line
 (`export function createNativeIdentityInspector`,
-`packages/ui-sdk/src/server/native-identity-inspector.ts`). The root
+`packages/host-runtime/src/server/native-identity-inspector.ts`). The root
 and loop-device programs are byte-identical to the ones each fresh launch ran,
 which a test pins by hash. The interpreter compiles them once and runs one in
 fresh globals per request, with the path as its only argument, and answers
 with the program's output, its exit status and the traceback a fresh launch
 printed, without the loop's own frame. The manager turns a failure into the
 same refusal a failed launch produced (`async function inspection`,
-`packages/ui-sdk/src/server/native-brain-manager.ts`). Every
+`packages/host-runtime/src/server/native-brain-manager.ts`). Every
 `qualify` and `verifyOwned` still inspects the live path on every operation;
 nothing is cached between requests. An interrupted, timed-out, oversized or
 malformed exchange, or one with an interpreter that died, kills the
@@ -2337,7 +2337,7 @@ their existing containment.
 **Tests.** A fresh launch and the shared interpreter answer each refused
 inspection with the same exit status, output and traceback; every request sees
 the path's current state; a dead interpreter is replaced
-(`packages/ui-sdk/tests/native-identity-inspector.test.ts`). On the native
+(`packages/host-runtime/tests/native-identity-inspector.test.ts`). On the native
 fixture, a writable checkpoint is refused by checkpoint, both sides of delta
 and release, which then deletes nothing; a read-only live brain, a nested
 subvolume and enabled qgroups are refused by checkpoint; one manager starts
@@ -2396,7 +2396,7 @@ trace (`observationTrace`, `packages/ui-server/src/brain/turn-journal.ts`),
 the hold itself last, and the native manager reports each request's wait for
 its single operation lock, the operation it waited behind, and its checkpoint,
 release and delta steps (`trace`, `NativeBrainManagerOptions`,
-`packages/ui-sdk/src/server/native-brain-manager.ts`). The app child and the
+`packages/host-runtime/src/server/native-brain-manager.ts`). The app child and the
 fixture's manager stamp both with `performance.timeOrigin + performance.now()`.
 A checkpoint or delta step is broken down by the one manager request that
 arrived inside it. The run fails unless every such step pairs with exactly one
@@ -2696,7 +2696,7 @@ so nothing in them can be recorded or limited.
 **The design.** A `governed` or `strict` worker gets `--unshare-net` and a
 server-owned egress proxy, bind-mounted as a Unix socket in the same way as
 the inference relay. The relay's `observe` hook already exists but is not
-connected (`observe?(event`, `packages/ui-sdk/src/server/inference-relay.ts`).
+connected (`observe?(event`, `packages/host-runtime/src/server/inference-relay.ts`).
 Inside the worker, a small loopback listener forwards to the socket, and
 `HTTPS_PROXY`, `HTTP_PROXY` and `ALL_PROXY` point at it.
 
@@ -2738,7 +2738,7 @@ unrecorded.
 embedding provider and headless Chromium all pass through the proxy in a real
 governed worker. SSH uses a first-party CONNECT helper that the worker
 bootstrap sets as Git's `ProxyCommand` (`sshProxy`,
-`packages/ui-sdk/src/server/egress-worker-entry.ts`). Pi inference
+`packages/host-runtime/src/server/egress-worker-entry.ts`). Pi inference
 through the relay passes as of 2026-10-23. The socket walk passes now that all of
 `/var` is masked: before that, a host socket under `/var/snap` accepted a
 connection. The results are in
@@ -2752,7 +2752,7 @@ by default, but only on a host with managed native storage
 The relay needs the startup view that the native manager acquired with its
 stage operations; a turn admitted without one keeps its current network
 (`isManagedWorkerStartupView`,
-`packages/ui-sdk/src/server/worker-startup-view.ts`). Worker-host status
+`packages/host-runtime/src/server/worker-startup-view.ts`). Worker-host status
 reports which applies as `governed.egress`. Making the relay work without
 managed storage is follow-up work. Each connection is recorded as a governance event, and a recording
 failure ends the turn. Without a governance recorder the policy still applies
@@ -2770,7 +2770,7 @@ a filesystem socket that is visible through the read-only host root: a Docker
 socket, a session bus, an SSH agent or a host proxy. Each of those is an
 unrecorded way out, and some reach privileged host effects. The launcher
 already masks `.git` in restricted workers for exactly this reason
-(`function maskedGit`, `packages/ui-sdk/src/server/worker-launcher.ts`).
+(`function maskedGit`, `packages/host-runtime/src/server/worker-launcher.ts`).
 
 `governed` and `strict` workers therefore mask the host's runtime and state
 directories with empty read-only tmpfs mounts. Maintenance workers share the
@@ -2788,7 +2788,7 @@ The worker's private `/tmp` and the other host masks remain in place.
 
 After the masks, the launcher re-binds only the explicit runtime inputs the
 worker needs, read-only, with the same resolution the restricted envelope uses
-(`export function restrictedReadPaths`, `packages/ui-sdk/src/server/worker-launcher.ts`):
+(`export function restrictedReadPaths`, `packages/host-runtime/src/server/worker-launcher.ts`):
 
 - the Bun executable;
 - the backend entry's package, its `node_modules` chains and linked workspace
@@ -2812,7 +2812,7 @@ such ancestor with empty tmpfs instead; it never binds that ancestor's real
 contents. Search permission uses the helper's primary shared group class when
 that group owns the directory, including when only the other class has execute
 permission. Existing canonical aliases and nested masks fold into that cover
-(`maintenanceMounts`, `packages/ui-sdk/src/server/worker-launcher.ts`).
+(`maintenanceMounts`, `packages/host-runtime/src/server/worker-launcher.ts`).
 
 This supports disjoint private-state layouts, including a nested operational
 database below a server-owned `0700` parent. New ancestor coverage that would
@@ -2838,16 +2838,16 @@ owner prepares each concrete command; the synchronous launcher consumes its
 private plan once, bound to the stage/checkpoint, keeper identity, command and
 stage generation. Stale, foreign, closed or unprepared protected inputs refuse
 before payload (`prepareNativeMaintenanceMasks`,
-`packages/ui-sdk/src/server/worker-native-output.ts`),
+`packages/host-runtime/src/server/worker-native-output.ts`),
 (`consumeNativeMaintenanceMasks`,
-`packages/ui-sdk/src/server/worker-native-output.ts`).
+`packages/host-runtime/src/server/worker-native-output.ts`).
 
 Configured-helper credential-free maintenance uses the same verified launcher
 as agent workers. It retains one execution view and binds the owned stage drain
 before setup can spawn a worker, so setup failure also preserves unresolved
 cleanup authority. Credentialed and no-helper maintenance keep their existing
 paths (`launchMaintenanceWorker`,
-`packages/ui-sdk/src/server/maintenance-worker.ts`).
+`packages/host-runtime/src/server/maintenance-worker.ts`).
 
 The frozen Git adapter is concrete first-party input. Its bounded installer
 places only its fixed files in an initially absent private control directory
@@ -2855,7 +2855,7 @@ inside the existing attested stage. Each consumer sees the fixed Git target
 read-only; its writable stage alias is concealed and the control directory is
 excluded even from default-scope publication. This changes no source modes,
 manager reader authority or helper protocol (`prepareMaintenanceGitInput`,
-`packages/ui-sdk/src/server/maintenance-worker.ts`). Required lower Git
+`packages/host-runtime/src/server/maintenance-worker.ts`). Required lower Git
 metadata must still support the actual consumer operations; safe.directory is
 an exact host-selected-root check, not permission to write an unmapped inode.
 For the three fixed Git mask targets, originally absent directories are created
@@ -2865,7 +2865,7 @@ publication also checks live absence and excludes only those exact validated
 empty directories. Protected descendants and unregistered changes still refuse.
 Partial installation poisons the disposable stage; cleanup retains the existing
 owned drain (`validateGitScaffolds`,
-`packages/ui-sdk/src/server/worker-native-output.ts`).
+`packages/host-runtime/src/server/worker-native-output.ts`).
 
 ### Owned runtime placement beneath `/tmp` — 2026-10-14
 
@@ -2888,9 +2888,9 @@ and subdirectories through retained aliases. It does not restore unrelated
 host-temp siblings or make runtime bytes writable.
 
 The concrete checks and mounts are in (`validateRuntimePlacement`,
-`packages/ui-sdk/src/server/worker-launcher.ts`),
-(`temporaryRuntimeMounts`, `packages/ui-sdk/src/server/worker-launcher.ts`)
-and (`runtimeMaskOverlays`, `packages/ui-sdk/src/server/worker-launcher.ts`).
+`packages/host-runtime/src/server/worker-launcher.ts`),
+(`temporaryRuntimeMounts`, `packages/host-runtime/src/server/worker-launcher.ts`)
+and (`runtimeMaskOverlays`, `packages/host-runtime/src/server/worker-launcher.ts`).
 Alias restoration recognizes names already supplied by a read-only bind or an
 explicit system-view symlink. It does not mount a canonical executable over an
 existing alias such as `/bin/sh`; missing owned temporary paths still receive
@@ -3015,13 +3015,13 @@ coordinator. The server checks the handle's mount ID against the worker's own
 mount table: it must be the top mount at the brain path. It then runs the
 unchanged comparison of brain, pins, empty masks and the private index
 relative to the handle (`function requireWorkerBrainMount`,
-`packages/ui-sdk/src/server/worker-protection.ts`;
+`packages/host-runtime/src/server/worker-protection.ts`;
 `export function verifyWorkerFolderMounts`,
-`packages/ui-sdk/src/server/worker-protection.ts`).
+`packages/host-runtime/src/server/worker-protection.ts`).
 The server returns the handle before release, and the coordinator refuses to
 release the start gate, or open a second view, while one is held
 (`if operation == 'release':`,
-`packages/ui-sdk/src/server/worker-identity-program.ts`).
+`packages/host-runtime/src/server/worker-identity-program.ts`).
 
 The view grants observation of exactly what the gated worker sees at its own
 brain path, and nothing the server cannot already read: the live brain, the
@@ -3604,7 +3604,7 @@ that runs in it can rewrite that account. The load set is therefore not
 computed. It is enforced by what the worker can see: the brain path is an
 empty tmpfs with only the policy's protected paths bound back read-only
 (`WorkerProviderMasks.visible`; `if (masks.visible)`,
-`packages/ui-sdk/src/server/worker-protection.ts`). An import, a
+`packages/host-runtime/src/server/worker-protection.ts`). An import, a
 local module, a `tsconfig.json` alias or a data file outside them is simply
 absent, so the configuration loads only from what no governed turn can
 change, or does not load, and its own error, which names the file, becomes
@@ -3779,7 +3779,7 @@ recipient only when it can record what the turn is shown (`const recipient =`,
 view is not on managed native storage, where the relay runs, is refused before
 this (#3314). The turn's relay is
 then held to that origin: it refuses to start toward any other
-(`if (options.recipientOrigin`, `packages/ui-sdk/src/server/inference-relay.ts`),
+(`if (options.recipientOrigin`, `packages/host-runtime/src/server/inference-relay.ts`),
 pi refuses a changed endpoint before its credential is read, and a turn that
 has a recipient but no relay refuses to start. A model change inside a turn
 cannot leave the one relay socket the worker has.
@@ -3909,7 +3909,7 @@ group, with setgid directories. Setgid sets only the group, though, and the kit
 creates its per-turn objects with private modes today. Runtime state
 (`export function createClaudeWorkerState`, `packages/ui-backend-claude/src/worker-state.ts`)
 and the inference relay
-(`export function startInferenceRelay`, `packages/ui-sdk/src/server/inference-relay.ts`)
+(`export function startInferenceRelay`, `packages/host-runtime/src/server/inference-relay.ts`)
 both use `0700` directories and `0600` files or sockets. With a helper configured,
 the kit therefore creates these with explicit group ownership and group modes:
 
@@ -3922,7 +3922,7 @@ before mounting them: both belong to the server, helper mode uses its primary
 GID and exact `0750`/`0660` modes, and no-helper mode retains exact
 `0700`/`0600`. Missing endpoints, aliases, non-sockets, foreign ownership and
 wider modes refuse before payload execution
-(`function restrictedMounts`, `packages/ui-sdk/src/server/worker-launcher.ts`).
+(`function restrictedMounts`, `packages/host-runtime/src/server/worker-launcher.ts`).
 This compatibility check does not change default autonomous admission or add
 another route.
 
@@ -4060,11 +4060,11 @@ An ordinary group-shared directory was accessible, but the worker's private
 mount and namespace links through `/proc/<pid>` were denied. Changing the
 private directory to `0770` did not remove that process-access barrier. The
 current launcher opens mounts directly (`function openPrivateState`,
-`packages/ui-sdk/src/server/worker-launcher.ts`;
+`packages/host-runtime/src/server/worker-launcher.ts`;
 `function openPrivateTurnTempSteps`,
-`packages/ui-sdk/src/server/worker-launcher.ts`) before population and
+`packages/host-runtime/src/server/worker-launcher.ts`) before population and
 start-gate release (`function* launchAgentWorkerSteps`,
-`packages/ui-sdk/src/server/worker-launcher.ts`). Group modes and a uid
+`packages/host-runtime/src/server/worker-launcher.ts`). Group modes and a uid
 switch alone therefore cannot implement the selected cross-uid lifecycle.
 
 **Authority and launch.** One trusted external supervisor owns each worker
@@ -4096,7 +4096,7 @@ Trusted control channels, transferred mount handles, launch authorization and
 helper privileges never reach the agent payload or its descendants. Descriptor
 transfer in the trusted broker must preserve the payload's existing descriptor
 filter (`// Close every non-protocol descriptor explicitly.`,
-`packages/ui-sdk/src/server/worker-entry.ts`). Shared brain/scratch/workspace
+`packages/host-runtime/src/server/worker-entry.ts`). Shared brain/scratch/workspace
 ownership and the specified group modes remain required, but do not substitute
 for verified mount access or private-file recovery.
 
@@ -4228,7 +4228,7 @@ end-of-turn cleanup that the awaited close above could not confirm.
   never hold the process open.
 
 The owner is the reconciler
-(`export function createCleanupReconciler`, `packages/ui-sdk/src/server/cleanup-reconciler.ts`), and the turn
+(`export function createCleanupReconciler`, `packages/host-runtime/src/server/cleanup-reconciler.ts`), and the turn
 hands its refusal over where it awaits the close
 (`const close = async`, `packages/ui-backend-claude/src/worker-spawn.ts`).
 Pi supervision and post-launch callback failures use the same owner. A failed
@@ -4563,7 +4563,7 @@ applies, every classified outward action asks, its card says why, and its
 `outward_action` event carries `tainted: true`. Taint is read when a call is
 admitted; a call the model issued before an untrusted result arrived was not
 composed from it (`prepareOutwardPlan`,
-`packages/ui-sdk/src/server/outward-policy.ts`). Steering writes use the
+`packages/host-runtime/src/server/outward-policy.ts`). Steering writes use the
 existing journal attribution below.
 
 Tainted egress is enforced only where the turn proxy runs: governed and strict
@@ -4622,7 +4622,7 @@ turn's connection passes deny, `allowlist` mode and the byte ceiling but
 matches neither `taint.egress.allow` nor a contacted host, the proxy asks
 through the turn's tool-permission card (`toolName: "Network"`, `kind:
 "command"`, never remembered as a tool grant) before refusing
-(`const narrowing`, `packages/ui-sdk/src/server/egress-proxy.ts`). The
+(`const narrowing`, `packages/host-runtime/src/server/egress-proxy.ts`). The
 card names the destination, the session's first taint source and the
 consequence of allowing it
 (`taintedDestinationDescription`, `packages/ui-server/src/brain/turn-egress.ts`).
@@ -4633,7 +4633,7 @@ turns, so it is not asked for again; a different host still asks
 (`const approveTainted`, `packages/ui-server/src/brain/turn-egress.ts`).
 A decline refuses: the record stays an `egress_denial` with reason
 `taint_allowlist`, and the 403 carries a short reason the tool can print (`function describeRefusal`,
-`packages/ui-sdk/src/server/egress-proxy.ts`). Stopping the turn while the
+`packages/host-runtime/src/server/egress-proxy.ts`). Stopping the turn while the
 card is pending cancels the connection, and a late allow admits nothing. Voice turns, which have no
 grant surface, and autonomous turns, which have no turn proxy, refuse without
 a card as before; deny and `allowlist` mode still refuse first. Maintainer
@@ -4717,14 +4717,14 @@ with a status text and a body that name it: the deny list, `allowlist` mode,
 the byte ceiling, an unapproved outward host, or a tainted session's host
 outside its allow-list, with the session's first taint source and what the
 user can do (`function describeRefusal`,
-`packages/ui-sdk/src/server/egress-proxy.ts`; the source wording,
+`packages/host-runtime/src/server/egress-proxy.ts`; the source wording,
 `cause: () =>`, `packages/ui-server/src/brain/turn-egress.ts`). The status
 line carries the reason because `curl -v`, `git` and `egress-connect` print
 only that line for a refused CONNECT. The provider relay passes the proxy's
 reason through as the refusal body's `error.message` and an additive
 `error.reason`, using the `egress_denial` reason words plus
 `outward_not_approved` (`const refuse`,
-`packages/ui-sdk/src/server/provider-relay.ts`). The OpenAI image
+`packages/host-runtime/src/server/provider-relay.ts`). The OpenAI image
 provider no longer appends its account hint to a relay refusal
 (`const relayRefusal`, `packages/module-images/src/providers/openai.ts`).
 A cancelled connection keeps its bare 403. The system prompt's turn-lifecycle
@@ -4819,9 +4819,9 @@ authorization, the byte ceilings, budget admission, cancellation and
 accounting. It keeps its own `egress_connection` record, which carries
 `provider: true` and never `inference: true`. The exemption belongs to the operation, never to a
 hostname. Only the relay's validated routes reach the proxy's provider
-admission (`relayed`, `packages/ui-sdk/src/server/egress-proxy.ts`), and
+admission (`relayed`, `packages/host-runtime/src/server/egress-proxy.ts`), and
 worker HTTP and `CONNECT` traffic cannot claim it, even to a provider's host
-(`narrowed`, `packages/ui-sdk/src/server/egress-proxy.ts`). Turn egress
+(`narrowed`, `packages/host-runtime/src/server/egress-proxy.ts`). Turn egress
 records neither a taint nor a contacted host for the operation
 (`admitted`, `packages/ui-server/src/brain/turn-egress.ts`). So in a
 tainted session, the worker's own traffic stays narrowed away from the
@@ -4831,7 +4831,7 @@ A later turn rebuilds its contacted hosts from the session's earlier
 `egress_connection` records, and a provider record there would look like a
 worker's. So the maintainer added the optional `provider: true` tag, mirroring
 `inference: true`, on the record of every validated provider-relay operation
-(`observe({ outcome, reason, dispatched })`, `packages/ui-sdk/src/server/egress-proxy.ts`). The rebuild
+(`observe({ outcome, reason, dispatched })`, `packages/host-runtime/src/server/egress-proxy.ts`). The rebuild
 excludes those records (`contactedHosts`,
 `packages/ui-server/src/governance/session-taint.ts`), so a provider
 request never gives the worker's own `CONNECT` a contacted-host pass, in the
@@ -4860,7 +4860,7 @@ and allowlist rules, and the exact origins in `BRAIN_UI_CLI_PROVIDER_ORIGINS`.
 The capabilities note states the taint sources, these rules, whether this
 turn's egress is narrowed or explicitly not enforced, and the session's first
 recorded source once it is tainted (`workerOutwardNote`,
-`packages/ui-sdk/src/server/outward-policy.ts`). The note is a sandbox
+`packages/host-runtime/src/server/outward-policy.ts`). The note is a sandbox
 fact, so a change reaches the model once, at the end of the next turn's
 message ([provider history](provider-history.md)).
 
@@ -5072,7 +5072,7 @@ and the enforcement cannot drift.
 
 The delivered host note (#1654) receives history availability through the
 existing resolved sandbox. The shared renderer is
-(`workerSandboxNote`, `packages/ui-sdk/src/server/worker-sandbox.ts`).
+(`workerSandboxNote`, `packages/host-runtime/src/server/worker-sandbox.ts`).
 Journaling is stated as active only after this
 turn's real observation window is admitted; user restoration additionally
 requires the concrete mounted history service and a non-voice turn. Missing
@@ -5384,7 +5384,7 @@ trusted loopback bootstrap the turn workers use (`webExecutorBoundary`,
 `packages/ui-backend-pi/src/web-executor.ts`).
 
 Under the proxy's new destination policy (`EgressDestinationPolicy`,
-`packages/ui-sdk/src/server/egress-proxy.ts`), the proxy resolves each
+`packages/host-runtime/src/server/egress-proxy.ts`), the proxy resolves each
 destination itself and refuses an answer containing any non-public address.
 It connects to the address it checked, so a rebinding resolver gets no second
 chance. Each redirect hop is a new connection and is checked the same way.

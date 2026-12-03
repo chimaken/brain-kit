@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as sdk from "@schlessera/brain-ui-sdk/server";
+import * as hostRuntime from "@schlessera/brain-host-runtime";
 import * as claude from "@schlessera/brain-backend-claude";
 import * as pi from "@schlessera/brain-backend-pi";
 import type { AgentBackend, BackendBridge, PermissionDecision, PermissionRequest, StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
@@ -14,7 +15,7 @@ const permissionExports = ["decideToolPermission", "createToolPermissionRequest"
 /** Every helper both shipped backends import is public toolkit (#1399; ruling on #1345). */
 const sharedToolkitExports = [
   "handleAskUser", "handleAskUserForm", "handleAskUserList", "handleAskUserRank", "handleGetCurrentLocation",
-  "handleQueryActivity", "handleRequestImageMask", "handleShowBlock", "BRIDGE_TOOL_POSTURE",
+  "handleQueryActivity", "handleShowBlock", "BRIDGE_TOOL_POSTURE",
   "wrapCommand", "validateExecWrapper", "EXEC_WRAPPER_ENV", "EXEC_KILLER_ENV",
   "filterSubprocessEnv", "parseSubprocessEnvExtra", "BRAIN_LOCK_KEY", "bashLockKey",
   "describeRetry", "resolveThinkingLevel", "assertLoadedSdk", "rtkRewriteCommand", "DEFAULT_CONFIRM_BASH_PATTERNS",
@@ -22,6 +23,10 @@ const sharedToolkitExports = [
 test("ordinary entry points expose the toolkit and exclude single-consumer helpers", () => {
   for (const name of permissionExports) expect(typeof sdk[name], name).toBe("function");
   for (const name of sharedToolkitExports) expect(sdk[name], `SDK /server lacks toolkit ${name}`).toBeDefined();
+  // #5256 (maintainer ruling, option A): the mask handler can run the Linux
+  // worker runtime, so it is public on the host runtime's entry, not /server.
+  expect(typeof hostRuntime.handleRequestImageMask).toBe("function");
+  expect(Object.hasOwn(sdk, "handleRequestImageMask"), "SDK /server still exposes handleRequestImageMask").toBe(false);
   // Helpers only one backend, or the host and one backend, use stay first-party (#1372, #1374).
   for (const name of ["ARCHIVING_UPDATE_REASON", "archivesDocument", "bashCommand", "SUBPROCESS_ENV", "execWrapperSpawnOptions", "GIT_LOCK_KEY", "canonicalModelId", "loadedSdkIdentity", "VERSION_PROBE_TIMEOUT_MS", "claudeMaskFilename", "piMaskFilename", "webSearchProvider"]) {
     expect(Object.hasOwn(sdk, name), `SDK exposes internal ${name}`).toBe(false);

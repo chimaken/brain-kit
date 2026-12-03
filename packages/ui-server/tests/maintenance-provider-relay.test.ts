@@ -9,7 +9,7 @@
 import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { createNativeBrainManagerClient, type ProviderRelayReceipt } from "@schlessera/brain-ui-sdk/internal";
+import { createNativeBrainManagerClient, type ProviderRelayReceipt } from "@schlessera/brain-host-runtime/internal";
 import { createHostBoundary, type BrainExecution } from "../src/brain/host-boundary.js";
 import { createNativeAppFixture } from "./helpers/native-app-fixture.js";
 

@@ -1,8 +1,8 @@
 import { expect } from "bun:test";
 import { chmodSync, chownSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { serveNativeBrainManager } from "../../../ui-sdk/src/server/native-brain-manager.js";
-import { hostOutputStagingLimits } from "../../../ui-sdk/src/server/worker-state-limits.js";
+import { serveNativeBrainManager } from "../../../host-runtime/src/server/native-brain-manager.js";
+import { hostOutputStagingLimits } from "../../../host-runtime/src/server/worker-state-limits.js";
 const brain = "/brain-fixture/brain";
 function command(argv: string[]) {
   const child = Bun.spawnSync(argv, { stdout: "pipe", stderr: "pipe" });
@@ -10,7 +10,7 @@ function command(argv: string[]) {
 }
 if (process.argv[2] === "--child") {
   expect(process.getuid!()).toBe(21001);
-  const { probeWorkerHost } = await import("../../../ui-sdk/src/server/worker-launcher.js");
+  const { probeWorkerHost } = await import("../../../host-runtime/src/server/worker-launcher.js");
   const governed = probeWorkerHost(brain, { profile: "governed", stateBytes: 1024 ** 2, turnTempBytes: 1024 ** 2 });
   const ordinary = probeWorkerHost(brain, { stateBytes: 1024 ** 2, turnTempBytes: 1024 ** 2 });
   const strict = probeWorkerHost(brain, { profile: "strict", stateBytes: 1024 ** 2, turnTempBytes: 1024 ** 2 });

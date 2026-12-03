@@ -7,11 +7,11 @@ import { tmpdir } from "node:os";
 import { expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import * as worker from "@schlessera/brain-ui-sdk/internal";
+import * as worker from "@schlessera/brain-host-runtime/internal";
 import { openPiWorkerSession } from "../src/worker-session.js";
 import { createPiTurnRunner } from "../src/turn-runner.js";
 import { createSessionPool } from "../src/session-pool.js";
-import { createFixtureWorkerStartupView } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureWorkerStartupView } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 
 test("pi restricted autonomous launch carries the host-admitted provider masks into its sandbox and note", async () => {
   const root = mkdtempSync(join(tmpdir(), "odysseus-pi-autonomous-masks-")), brain = join(root, "brain");

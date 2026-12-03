@@ -12,8 +12,8 @@ installFixtureNativeStartupViews();
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { launchAgentWorker, workerCommand } from "../../ui-sdk/src/server/worker-launcher";
-import * as startup from "../../ui-sdk/src/server/worker-startup-view";
+import { launchAgentWorker, workerCommand } from "../../host-runtime/src/server/worker-launcher";
+import * as startup from "../../host-runtime/src/server/worker-startup-view";
 // Captured before the fixture helper's hooks stand in for it.
 const realRefusal = startup.assertManagedTurnStartupView;
 import { createUiDb } from "../src/db/client";

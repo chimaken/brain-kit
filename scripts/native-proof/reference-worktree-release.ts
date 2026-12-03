@@ -2,7 +2,7 @@
 import { expect } from "bun:test";
 import { existsSync } from "node:fs";
 import type { Database } from "bun:sqlite";
-import type { NativePoolRecord } from "../../packages/ui-sdk/src/server/native-brain-manager-protocol.js";
+import type { NativePoolRecord } from "../../packages/host-runtime/src/server/native-brain-manager-protocol.js";
 import { referenceWorktreeDependents, type createReferenceWorktrees, type ReferenceWorktree, type ReferenceWorktreeRow } from "../../packages/ui-server/src/brain/reference-worktrees.js";
 
 export const CHANGING_POOL = "Reference pool allocation changed between consistent reads; retry once writers settle.";

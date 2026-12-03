@@ -97,7 +97,7 @@ export interface BackendModuleContext {
   /** Resolved host wrapper. Explicit {} disables wrapping; omission retains ambient compatibility. */
   exec?: import("./exec-wrapper.js").ExecWrapperConfig;
   /** Trusted host maintenance admission for startup helpers; never worker authority. */
-  maintenance?: import("./maintenance-worker.js").MaintenanceHost;
+  maintenance?: import("./host-types.js").MaintenanceHost;
   brainPath: string;
   /** Resolved host configuration. Backend modules own the keys they consume. */
   config: Readonly<Record<string, unknown>>;

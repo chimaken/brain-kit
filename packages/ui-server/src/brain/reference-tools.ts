@@ -19,7 +19,7 @@ import {
   MaintenanceTempBusyError,
   WORKER_REFERENCE_ROOT,
   WORKER_WORKTREE_ROOT,
-} from "@schlessera/brain-ui-sdk/internal";
+} from "@schlessera/brain-host-runtime/internal";
 import {
   REFERENCE_SOURCE_INPUT_SCHEMA,
   REFERENCE_WORKTREE_INPUT_SCHEMA,

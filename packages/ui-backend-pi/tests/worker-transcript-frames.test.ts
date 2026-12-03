@@ -11,7 +11,7 @@ import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, 
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { PassThrough } from "node:stream";
-import type { LaunchedWorker, NativeFileVersions } from "@schlessera/brain-ui-sdk/internal";
+import type { LaunchedWorker, NativeFileVersions } from "@schlessera/brain-host-runtime/internal";
 
 import { readPiSession } from "../src/session-storage";
 import { createTurnContext } from "../src/turn-context";

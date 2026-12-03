@@ -3,7 +3,7 @@ import { expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, existsSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as worker from "@schlessera/brain-ui-sdk/internal";
+import * as worker from "@schlessera/brain-host-runtime/internal";
 import { createClaudeBackend } from "../src/backend.js";
 import { backendModule } from "../src/module.js";
 import * as factory from "../src/backend.js";

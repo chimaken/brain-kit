@@ -1,5 +1,5 @@
 /** Bounded owner of startup checkpoints no admission consumer needs (#4304). */
-import type { WorkerStartupView } from "@schlessera/brain-ui-sdk/internal";
+import type { WorkerStartupView } from "@schlessera/brain-host-runtime/internal";
 
 export const STARTUP_RELEASE_BACKLOG = 2;
 /** A view is admitted before its writer gate; retained consumers leave this pool. */

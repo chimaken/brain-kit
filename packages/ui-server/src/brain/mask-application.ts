@@ -28,7 +28,7 @@ import {
   assertScratchMaskAsync,
   claudeMaskFilename,
   piMaskFilename,
-} from "@schlessera/brain-ui-sdk/internal";
+} from "@schlessera/brain-host-runtime/internal";
 import { createProtectedTargetCheck, protectedPlaces } from "./protected-target.js";
 import { admitHeld, AuthorityHeld, retryHeld, type AuthorityHold } from "./authority-hold.js";
 import type { AppliedEffect, TurnDataTree } from "./turn-data-tree.js";
@@ -181,7 +181,7 @@ export function readMaskBase(
 }
 
 export function createMaskApplication(options: {
-  maintenance?: import("@schlessera/brain-ui-sdk/internal").MaintenanceHost;
+  maintenance?: import("@schlessera/brain-host-runtime/internal").MaintenanceHost;
   root: string;
   /** Trusted host backend identity; never selected by a worker message. */
   backend?: MaskBackend;

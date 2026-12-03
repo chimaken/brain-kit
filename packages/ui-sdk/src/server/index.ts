@@ -175,20 +175,18 @@ export {
   handleInboxTool,
   handleReferenceTool,
   handleComputeTool,
-  handleRequestImageMask,
   handleRequestImageMarkup,
   handleShowBlock,
   handleTurnTemp,
   handleWebTool,
 } from "./bridge-tools/index.js";
 export type {
-  ImageMaskHandlerOptions,
   LocationHandlerOptions,
   InboxToolName,
   ReferenceToolName,
   TurnTempPurgeRecord,
 } from "./bridge-tools/index.js";
-export type { TurnTempAccess } from "./worker-turn-temp.js";
+export type { TurnTempAccess } from "./turn-temp-access.js";
 export { BRIDGE_TOOL_POSTURE } from "../tool-contracts/bridge.js";
 export {
   EXEC_KILLER_ENV,

@@ -8,8 +8,13 @@
  * only minimum runtime variables and a placeholder where the credential would
  * be; the relay injects the server-held credential for the selected profile.
  */
-import { ANTHROPIC_INFERENCE_ROUTES, INFERENCE_PLACEHOLDER, WORKER_INFERENCE_SOCKET, startInferenceRelay,
-  type InferenceRelay } from "@schlessera/brain-ui-sdk/internal";
+import {
+  ANTHROPIC_INFERENCE_ROUTES,
+  INFERENCE_PLACEHOLDER,
+  WORKER_INFERENCE_SOCKET,
+  startInferenceRelay,
+  type InferenceRelay,
+} from "@schlessera/brain-host-runtime/internal";
 import { BackendRequestError } from "@schlessera/brain-ui-sdk/server";
 import type { InferenceProfile } from "./profiles.js";
 import { CLEARED_API_CREDENTIALS } from "./subscription.js";

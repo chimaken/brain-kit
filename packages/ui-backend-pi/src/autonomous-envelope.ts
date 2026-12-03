@@ -13,8 +13,12 @@ import { join } from "node:path";
 import { getEnvApiKey } from "@earendil-works/pi-ai/compat";
 import type { Model } from "@earendil-works/pi-ai";
 import { readStoredCredential } from "@earendil-works/pi-coding-agent";
-import { ANTHROPIC_INFERENCE_ROUTES, INFERENCE_PLACEHOLDER, startInferenceRelay,
-  type InferenceRelay } from "@schlessera/brain-ui-sdk/internal";
+import {
+  ANTHROPIC_INFERENCE_ROUTES,
+  INFERENCE_PLACEHOLDER,
+  startInferenceRelay,
+  type InferenceRelay,
+} from "@schlessera/brain-host-runtime/internal";
 import { BackendRequestError } from "@schlessera/brain-ui-sdk/server";
 import { readEnvVar } from "./config/env.js";
 

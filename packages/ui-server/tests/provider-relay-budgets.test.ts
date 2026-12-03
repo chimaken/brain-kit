@@ -7,7 +7,7 @@
 import { expect, test } from "bun:test";
 import { expectRejection } from "./helpers/expect-rejection.js";
 import { resolveGovernancePolicy } from "@schlessera/brain-common/internal/governance-policy";
-import type { ProviderRelayReceipt } from "@schlessera/brain-ui-sdk/internal";
+import type { ProviderRelayReceipt } from "@schlessera/brain-host-runtime/internal";
 import { createUiDb } from "../src/db/client.js";
 import { createTurnBudgets, TURN_BUDGET_COVERAGE } from "../src/brain/turn-budgets.js";
 import { GEMINI_EMBEDDING_PRICES, priceProviderAttempt } from "../src/pricing/provider-pricing.js";
@@ -200,7 +200,7 @@ test("an admitted web provider request is unknown spend in every scope, never ze
 // #4370: the relay publishes a receipt only for an attempt that left the
 // host, so a refusal before dispatch books no usage row and no unknown spend.
 test("a relayed attempt refused at its final fence books nothing; a dispatched one counts once", async () => {
-  const { startEgressProxy, startProviderRelay } = await import("@schlessera/brain-ui-sdk/internal");
+  const { startEgressProxy, startProviderRelay } = await import("@schlessera/brain-host-runtime/internal");
   const { request } = await import("node:http");
   const f = fixture();
   const upstream = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => Response.json({ usage: { input_tokens: 7, output_tokens: 3 } }) });

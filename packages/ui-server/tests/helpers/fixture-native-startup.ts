@@ -1,8 +1,8 @@
 /** Policy unit fixtures replace only native acquisition; native runtime proof is separate. */
 import { afterEach, beforeEach, spyOn } from "bun:test";
-import * as startup from "../../../ui-sdk/src/server/worker-startup-view.js";
-import * as output from "../../../ui-sdk/src/server/worker-native-output.js";
-import { createFixtureWorkerStartupView, prepareFixtureNativeWorkerOutput } from "../../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import * as startup from "../../../host-runtime/src/server/worker-startup-view.js";
+import * as output from "../../../host-runtime/src/server/worker-native-output.js";
+import { createFixtureWorkerStartupView, prepareFixtureNativeWorkerOutput } from "../../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 let references = 0;
 let acquisition: ReturnType<typeof spyOn<typeof startup, "prepareNativeWorkerStartupView">> | undefined;
 

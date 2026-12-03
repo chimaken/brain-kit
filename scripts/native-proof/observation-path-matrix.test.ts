@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as launcher from "../../packages/ui-sdk/src/server/worker-launcher.js";
+import * as launcher from "../../packages/host-runtime/src/server/worker-launcher.js";
 import { observationPathMatrix } from "./observation-path-matrix.js";
 
 /** The comparison checkout's public journal/scope surface has no index fields. */

@@ -42,11 +42,11 @@ export const ALLOWLIST: CycleAllowlistEntry[] = [
   { files: ["packages/ui-react/src/components/chat/brain-markdown.tsx", "packages/ui-react/src/components/chat/share-block.tsx"],
     reason: "permanent: mutual recursion by design; a share block renders markdown and markdown renders share blocks, inside components" },
 
-  // #2530 cuts the worker-runtime cycle in ui-sdk.
+  // #2530 cuts the worker-runtime cycle in the host runtime (moved from ui-sdk by #5256).
   { files: [
-    "packages/ui-sdk/src/server/maintenance-worker.ts", "packages/ui-sdk/src/server/worker-launcher.ts",
-    "packages/ui-sdk/src/server/worker-protection.ts", "packages/ui-sdk/src/server/worker-sandbox.ts",
-    "packages/ui-sdk/src/server/worker-turn-temp.ts",
+    "packages/host-runtime/src/server/maintenance-worker.ts", "packages/host-runtime/src/server/worker-launcher.ts",
+    "packages/host-runtime/src/server/worker-protection.ts", "packages/host-runtime/src/server/worker-sandbox.ts",
+    "packages/host-runtime/src/server/worker-turn-temp.ts",
   ], reason: "the worker launcher and its helpers import each other; #2530 cuts it" },
 ];
 

@@ -34,23 +34,23 @@ function body(path: string, name: string): string {
 describe("launch sites (#4301 A6)", () => {
   test("bubblewrap argv is built in exactly two files: the worker launcher and the web executor (L7, not qualified)", () => {
     const builders = sources.filter(path => /["']--unshare-(user|pid|net|ipc)["']/.test(read(path)));
-    expect(builders, "SANDBOX_BUILDERS_CLASSIFIED").toEqual(["packages/ui-backend-pi/src/web-executor.ts", "packages/ui-sdk/src/server/worker-launcher.ts"]);
+    expect(builders, "SANDBOX_BUILDERS_CLASSIFIED").toEqual(["packages/ui-backend-pi/src/web-executor.ts", "packages/host-runtime/src/server/worker-launcher.ts"]);
   });
   test("workerCommand feeds only the bootstrap; the bootstrap has exactly the classified callers", () => {
-    expect(calls("workerCommand"), "WORKER_COMMAND_CALLERS").toEqual(["packages/ui-sdk/src/server/worker-launcher.ts:workerBootstrap"]);
+    expect(calls("workerCommand"), "WORKER_COMMAND_CALLERS").toEqual(["packages/host-runtime/src/server/worker-launcher.ts:workerBootstrap"]);
     expect(calls("workerBootstrap"), "WORKER_BOOTSTRAP_CALLERS").toEqual([
       // L3: synchronous maintenance on spawnSync, not qualified; it walks (#4301 path O5, #5026).
-      "packages/ui-sdk/src/server/maintenance-worker.ts:runMaintenanceWorkerSteps",
-      "packages/ui-sdk/src/server/worker-launcher.ts:spawnQualifiedSteps",
-      "packages/ui-sdk/src/server/worker-launcher.ts:launchAgentWorkerSteps",
-      "packages/ui-sdk/src/server/worker-launcher.ts:probeWorkerHostSteps",
+      "packages/host-runtime/src/server/maintenance-worker.ts:runMaintenanceWorkerSteps",
+      "packages/host-runtime/src/server/worker-launcher.ts:spawnQualifiedSteps",
+      "packages/host-runtime/src/server/worker-launcher.ts:launchAgentWorkerSteps",
+      "packages/host-runtime/src/server/worker-launcher.ts:probeWorkerHostSteps",
     ]);
     expect(calls("spawnQualifiedSteps").map(site => relative("packages", site)).sort(), "DIRECT_SPAWN_CALLERS").toEqual([
-      "ui-sdk/src/server/maintenance-worker.ts:launchMaintenanceWorkerSteps",
+      "host-runtime/src/server/maintenance-worker.ts:launchMaintenanceWorkerSteps",
     ]);
   });
   test("both caller-command launch functions qualify the namespace before they release the gate", () => {
-    const launcher = "packages/ui-sdk/src/server/worker-launcher.ts";
+    const launcher = "packages/host-runtime/src/server/worker-launcher.ts";
     for (const [name, release] of [["spawnQualifiedSteps", "status.release()"], ["launchAgentWorkerSteps", "else status!.release()"]] as const) {
       const text = body(launcher, name);
       const qualify = text.indexOf("yield* qualifyWorkerNamespaceSteps("), released = text.indexOf(release);

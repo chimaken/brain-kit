@@ -2,7 +2,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { workerHostBoundary } from "@schlessera/brain-ui-sdk/internal";
+import { workerHostBoundary } from "@schlessera/brain-host-runtime/internal";
 import { probeWorkerHostRecorded, requireWorkerHostRecorded } from "../src/agent/worker-host";
 import { hostExecution } from "../src/brain/host-boundary";
 import { workerIdentitySentinelDirectory } from "../src/brain/operational-state";

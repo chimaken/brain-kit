@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { isWithin } from "@schlessera/brain-common/internal/safe-path";
-import { mountPointsUnder, workerIdentityHelper } from "@schlessera/brain-ui-sdk/internal";
+import { mountPointsUnder, workerIdentityHelper } from "@schlessera/brain-host-runtime/internal";
 import type { GovernedUnavailableReason } from "@schlessera/brain-ui-sdk/protocol";
 import { journalDatabasePath } from "../db/journal-database.js";
 

@@ -39,7 +39,7 @@ where the counts had drifted only slightly:
 
 - **The roadmap line was false.** The hosted governed mode already shipped a
   root-owned service,
-  [`packages/ui-sdk/src/bin/brain-native-store.ts`](https://github.com/schlessera/brain-kit/blob/e9c58ffa5cd4c62ff12cf5cdf63d21affa5046af/packages/ui-sdk/src/bin/brain-native-store.ts),
+  [`packages/host-runtime/src/bin/brain-native-store.ts`](https://github.com/schlessera/brain-kit/blob/e9c58ffa5cd4c62ff12cf5cdf63d21affa5046af/packages/host-runtime/src/bin/brain-native-store.ts),
   designed in [native-brain-storage.md](native-brain-storage.md). A rule that
   the shipped product contradicts stops anyone from noticing when a real
   daemon dependency creeps into the CLI.

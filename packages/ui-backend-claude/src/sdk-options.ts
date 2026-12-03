@@ -1,7 +1,8 @@
 import { createBridgedTurnReservation } from "./brain-tool-reservation.js";
 import { createBrainToolForwarder, startBrainToolWorker } from "./brain-tool-forwarder.js";
 import { HOST_UNUSED_BUILTINS, retainSessionRequestShape } from "./session-request-shape.js";
-import { AGENT_INFERENCE_CREDENTIAL_ENV, INFERENCE_PLACEHOLDER, WORKER_EGRESS_DIR, workerProviderCredentials } from "@schlessera/brain-ui-sdk/internal";
+import { AGENT_INFERENCE_CREDENTIAL_ENV, workerProviderCredentials } from "@schlessera/brain-ui-sdk/internal";
+import { INFERENCE_PLACEHOLDER, WORKER_EGRESS_DIR } from "@schlessera/brain-host-runtime/internal";
 import { promptPrefixFingerprint } from "@schlessera/brain-ui-sdk/internal";
 import { createClaudeTitleUsageCollector } from "./title-usage.js";
 import { toolAvailabilityRefusal } from "./tool-availability.js";
@@ -20,8 +21,23 @@ import type {
   TurnFailure,
 } from "@schlessera/brain-ui-sdk/server";
 import { buildSystemPromptAppend, FastOutputUnavailableError } from "@schlessera/brain-ui-sdk/server";
-import { RTK_WORKER_ENV, workerOutwardNote, workerCommandPolicyNote, prepareWorkerSandbox, prepareWorkerSandboxAsync, workerSandboxNote, workerSandboxWarnings, WORKER_SCRATCH, WORKER_STATE, WORKER_XDG_DIRS,
-  outputStagingLimit, turnTempLimit, type TurnTempAccess } from "@schlessera/brain-ui-sdk/internal";
+import {
+  RTK_WORKER_ENV,
+  workerCommandPolicyNote,
+  type TurnTempAccess,
+} from "@schlessera/brain-ui-sdk/internal";
+import {
+  workerOutwardNote,
+  prepareWorkerSandbox,
+  prepareWorkerSandboxAsync,
+  workerSandboxNote,
+  workerSandboxWarnings,
+  WORKER_SCRATCH,
+  WORKER_STATE,
+  WORKER_XDG_DIRS,
+  outputStagingLimit,
+  turnTempLimit,
+} from "@schlessera/brain-host-runtime/internal";
 import { isThinkingLevel, stateRoomCopy, stateRoomWarning } from "@schlessera/brain-ui-sdk/protocol";
 import { QUERY_ACTIVITY_TOOL_NAME } from "./activity-tool.js";
 import { APIFY_TOOL_NAMES, COMPUTE_TOOL_CONTRACTS, GITHUB_READ_TOOL_NAMES, GITHUB_TOOL_NAMES, READ_ATTACHMENT_TOOL_NAME, visibleToolName } from "@schlessera/brain-ui-sdk/server";
@@ -38,7 +54,7 @@ import type { BackendLogFn, ClaudeBackendOptions } from "./options.js";
 import type { InferenceProfile } from "./profiles.js";
 import { createPermissionWiring } from "./permission-hooks.js";
 import { CLAUDE_INFERENCE_ENV, createWorkerSpawn } from "./worker-spawn.js";
-import { launchLimits, mergeLimitReports, resolveTurnTempLimits, resolveWorkerStateLimits, workerNoteLimits, type WorkerLimitReport } from "@schlessera/brain-ui-sdk/internal";
+import { launchLimits, mergeLimitReports, resolveTurnTempLimits, resolveWorkerStateLimits, workerNoteLimits, type WorkerLimitReport } from "@schlessera/brain-host-runtime/internal";
 import { createTurnTempPressureHook, createTurnTempTool, TURN_TEMP_TOOL_NAME } from "./turn-temp-tool.js";
 import { workerStateLimit } from "./worker-state.js";
 import { claudeAutonomousEnvelope } from "./autonomous-envelope.js";
@@ -199,7 +215,7 @@ export function bridgedToolSearch(hostInference: unknown, inheritedEnv: Readonly
 interface ClaudeSdkTurnOptions {
   /** Host-only resolved inventory; an absent or failed proof keeps project stdio. */
   brainBridgeInventory?: "core-only" | "module-tools" | "unavailable";
-  identity?: import("@schlessera/brain-ui-sdk/internal").WorkerNoteFacts["identity"];
+  identity?: import("@schlessera/brain-host-runtime/internal").WorkerNoteFacts["identity"];
   backend: ClaudeBackendOptions;
   /** One resolved environment selects both host observation storage and native runtime state. */
   turnEnvironment?: Record<string, string | undefined>;
@@ -207,7 +223,7 @@ interface ClaudeSdkTurnOptions {
   hostInference?: { proxyDir: string; baseUrl?: string;
     /** An API-billed profile's placeholders; absent for the host Claude login. */
     placeholders?: Readonly<Record<string, string>> };
-  fileVersions?: import("@schlessera/brain-ui-sdk/internal").NativeFileVersions;
+  fileVersions?: import("@schlessera/brain-host-runtime/internal").NativeFileVersions;
   req: StartTurnRequest;
   profile: InferenceProfile;
   abortController: AbortController;

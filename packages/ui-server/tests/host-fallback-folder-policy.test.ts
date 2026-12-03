@@ -11,7 +11,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { join } from "node:path";
 import { createUiDb } from "../src/db/client.js";
 import { createWriterGate, processStart, type GateHold } from "../src/brain/writer-gate.js";
-import { launchAgentWorker, prepareWorkerSandbox } from "../../ui-sdk/src/server/worker-launcher.js";
+import { launchAgentWorker, prepareWorkerSandbox } from "../../host-runtime/src/server/worker-launcher.js";
 
 const OWNER = join(import.meta.dir, "helpers/host-fallback-owner.ts");
 async function collect(stream: NodeJS.ReadableStream) { let text = ""; for await (const chunk of stream as AsyncIterable<Buffer>) text += chunk.toString(); return text; }

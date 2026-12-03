@@ -867,14 +867,9 @@ export interface StartTurnRequest {
   /** @internal Actionable threshold notices, delivered only as owned new tail context. */
   budgetContext?: string;
   /** @internal Host-prepared native immutable input owner; non-governed workers retain one reference per child. */
-  workerStartupView?: import("./worker-startup-view.js").WorkerStartupView;
+  workerStartupView?: import("./host-types.js").WorkerStartupView;
   /** @internal Parent-owned lifecycle control; never serialized into a worker. */
-  workerStarted?: (
-    worker: Pick<
-      import("./worker-launcher.js").LaunchedWorker,
-      "freeze" | "resume" | "kill" | "killAsync" | "exited"
-    >,
-  ) => void;
+  workerStarted?: (worker: import("./host-types.js").WorkerLifecycleControl) => void;
   /**
    * @internal Server-only evidence of where one call actually ran, reported
    * before its `tool_result` and never serialized into a worker (#2834).
@@ -898,14 +893,14 @@ export interface StartTurnRequest {
     save: () => void,
   ) => void | Promise<void>;
   /** @internal Host-resolved filesystem view, never a client or model grant. */
-  workerSandbox?: import("./worker-sandbox.js").WorkerSandbox;
+  workerSandbox?: import("./host-types.js").WorkerSandbox;
   /**
    * @internal Host-admitted provider folder masks for the restricted
    * autonomous envelope, which prepares its own sandbox (#2691).
    */
-  workerProviderMasks?: import("./worker-sandbox.js").WorkerProviderMasks;
+  workerProviderMasks?: import("./host-types.js").WorkerProviderMasks;
   /** @internal The restricted envelope's turn data tree (#2848), as `workerProviderMasks`. */
-  workerDataTree?: import("./worker-sandbox.js").WorkerDataTree;
+  workerDataTree?: import("./host-types.js").WorkerDataTree;
   /** @internal The host's shared contention locks, including server applications. */
   workerLock?: import("./keyed-lock.js").KeyedLock;
   /** Server-only explicit mode. Absent preserves the ordinary session contract. */

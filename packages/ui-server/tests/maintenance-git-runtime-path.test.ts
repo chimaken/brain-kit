@@ -1,9 +1,9 @@
 import {expect,spyOn,test} from "bun:test";
-import * as sdk from "@schlessera/brain-ui-sdk/internal";
+import * as sdk from "@schlessera/brain-host-runtime/internal";
 import {mkdtempSync,mkdirSync,writeFileSync,rmSync} from "node:fs";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
-import {nativeOutputFixture} from "../../ui-sdk/tests/helpers/native-output-fixture.js";
+import {nativeOutputFixture} from "../../host-runtime/tests/helpers/native-output-fixture.js";
 import {prepareMaintenanceGit} from "../src/brain/maintenance-git.js";
 
 test("the selected Git binary is a readable runtime input for config, attributes and the final launch",async()=>{

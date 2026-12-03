@@ -46,6 +46,7 @@
   },
   "dependencies": {
     "@schlessera/brain-common": "workspace:*",
+    "@schlessera/brain-host-runtime": "workspace:*",
     "@anthropic-ai/claude-agent-sdk": "^0.3.293",
     "@schlessera/brain-ui-sdk": "workspace:*",
     "zod": "^4.4.3",

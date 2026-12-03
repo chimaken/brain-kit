@@ -1,4 +1,4 @@
-import { createFixtureWorkerStartupView } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureWorkerStartupView } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 /** Real installed SDK hook transport and actual isolated worker, with a keyless native protocol fixture. */
 import { expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { query, type Options } from "@anthropic-ai/claude-agent-sdk";
 import type { ServerMessage } from "@schlessera/brain-ui-sdk/protocol";
 import { createClaudeBackend } from "../src/backend.js";
-import { processStateLedger } from "@schlessera/brain-ui-sdk/internal";
+import { processStateLedger } from "@schlessera/brain-host-runtime/internal";
 
 // Spy on the runtime namespace so named production imports are observed too.
 const fs = await import("node:fs");

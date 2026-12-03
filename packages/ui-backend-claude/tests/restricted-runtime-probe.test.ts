@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { INFERENCE_PLACEHOLDER } from "@schlessera/brain-ui-sdk/internal";
+import { INFERENCE_PLACEHOLDER } from "@schlessera/brain-host-runtime/internal";
 import * as runtime from "../src/runtime-probe.js";
 import { createClaudeBackend } from "../src/backend.js";
 import { mockWorkerHostForSdkStream } from "./helpers/worker-host.js";

@@ -2,9 +2,9 @@
 import { expect, test } from 'bun:test';
 import { request } from 'node:http';
 import { connect } from 'node:net';
-import { startEgressProxy, EgressAdmissionRefused, type EgressProxyOptions, type EgressRecord, type EgressFailureReason } from '../../ui-sdk/src/server/egress-proxy';
-import { startInferenceRelay } from '../../ui-sdk/src/server/inference-relay';
-import { startProviderRelay, type ProviderRelayOptions, type ProviderRelayReceipt } from '../../ui-sdk/src/server/provider-relay';
+import { startEgressProxy, EgressAdmissionRefused, type EgressProxyOptions, type EgressRecord, type EgressFailureReason } from '../../host-runtime/src/server/egress-proxy';
+import { startInferenceRelay } from '../../host-runtime/src/server/inference-relay';
+import { startProviderRelay, type ProviderRelayOptions, type ProviderRelayReceipt } from '../../host-runtime/src/server/provider-relay';
 import { createGitHubReferenceWire } from '../src/brain/github-reference-wire';
 
 const callers=['HTTP','CONNECT','inference','provider','cleanup','reference'] as const;

@@ -1,6 +1,6 @@
 import { spyOn } from "bun:test";
-import * as startup from "../../packages/ui-sdk/src/server/worker-startup-view.js";
-import { createFixtureWorkerStartupView } from "../../packages/ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import * as startup from "../../packages/host-runtime/src/server/worker-startup-view.js";
+import { createFixtureWorkerStartupView } from "../../packages/host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { belowEphemeral } from "../../packages/ui-sdk/tests/helpers/below-ephemeral-port.js";
 import { createFixtureTurnHost } from "./turn-host-fixture.js";
 /**
@@ -112,7 +112,7 @@ async function server(): Promise<void> {
   const { createInboxBudget } = await import("../../packages/ui-server/src/inbox/budget.js");
   const { createPrincipal } = await import("../../packages/ui-server/src/db/principals.js");
   const { runAutonomousTurn } = await import("../../packages/ui-server/src/inbox/autonomous-turn.js");
-  const { workerHostBoundary } = await import("../../packages/ui-sdk/src/server/worker-launcher.js");
+  const { workerHostBoundary } = await import("../../packages/host-runtime/src/server/worker-launcher.js");
   const { createClaudeBackend } = await import("../../packages/ui-backend-claude/src/backend.js");
   const { createPiBackend } = await import("../../packages/ui-backend-pi/src/backend.js");
   const ports = JSON.parse(readFileSync(portsPath, "utf8"));

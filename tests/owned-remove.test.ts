@@ -80,7 +80,7 @@ const compactSource = (text: string) => text.replace(/\s+/g, " ").replace(/\(\s+
 
 test("the expected sync kill accepts either equal deadline's abort reason and nothing else (#5027)", () => {
   // The manager's reason is the String() of the Error it aborts with; a reworded message must update the list.
-  const manager = compactSource(readFileSync(join(import.meta.dir, "../packages/ui-sdk/src/server/native-brain-manager.ts"), "utf8"));
+  const manager = compactSource(readFileSync(join(import.meta.dir, "../packages/host-runtime/src/server/native-brain-manager.ts"), "utf8"));
   expect(manager).toContain(`controller.abort(new Error("${DEADLINE_ABORT_REASONS[1].slice("Error: ".length)}"))`);
   const directory = mkdtempSync(join(tmpdir(), "index-release-abort-"));
   try {
@@ -102,8 +102,8 @@ test("the expected sync kill accepts either equal deadline's abort reason and no
 
 test("the expected client failure accepts either deadline outcome's wording and nothing else (#5027)", () => {
   // Both wordings are pinned to the strings the client and the manager build.
-  const client = compactSource(readFileSync(join(import.meta.dir, "../packages/ui-sdk/src/server/native-brain-manager-client.ts"), "utf8"));
-  const manager = compactSource(readFileSync(join(import.meta.dir, "../packages/ui-sdk/src/server/native-brain-manager.ts"), "utf8"));
+  const client = compactSource(readFileSync(join(import.meta.dir, "../packages/host-runtime/src/server/native-brain-manager-client.ts"), "utf8"));
+  const manager = compactSource(readFileSync(join(import.meta.dir, "../packages/host-runtime/src/server/native-brain-manager.ts"), "utf8"));
   expect(client).toContain(`new NativeBrainManagerError("unknown", \`${DEADLINE_CLIENT_ERRORS[0]} \${String(error)}\`)`);
   const interrupted = DEADLINE_CLIENT_ERRORS[1].slice(0, -DEADLINE_ABORT_REASONS[1].length);
   expect(`${interrupted}${DEADLINE_ABORT_REASONS[1]}`).toBe(DEADLINE_CLIENT_ERRORS[1]);

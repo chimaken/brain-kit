@@ -5,7 +5,7 @@ import { createHostExecution } from "../src/brain/host-execution";
 import { createUiDb } from "../src/db/client";
 import { ledgerChildLine } from "../../ui-sdk/tests/maintenance-temp-ledger-protocol";
 import { createNativeAppFixture } from "./helpers/native-app-fixture.js";
-import { createNativeBrainManagerClient } from "@schlessera/brain-ui-sdk/internal";
+import { createNativeBrainManagerClient } from "@schlessera/brain-host-runtime/internal";
 const [brainPath, marker, role, raw, dbPath, fault] = process.argv.slice(2);
 const answer = (value: unknown) => writeSync(1, `${JSON.stringify(value)}\n`);
 const phase = (name: string) => writeSync(2, `maintenance-boundary phase=${name}\n`);

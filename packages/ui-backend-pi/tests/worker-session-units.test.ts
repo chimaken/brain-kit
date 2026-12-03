@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { PassThrough } from "node:stream";
 import * as sdkInternal from "@schlessera/brain-ui-sdk/internal";
-import type { LaunchedWorker, NativeFileVersions, Reservation, WorkerStateHandle } from "@schlessera/brain-ui-sdk/internal";
+import type { LaunchedWorker, NativeFileVersions, Reservation, WorkerStateHandle } from "@schlessera/brain-host-runtime/internal";
 
 import type { SessionEnv } from "../src/backend-options";
 import { readPiSession } from "../src/session-storage";

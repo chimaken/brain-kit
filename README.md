@@ -143,6 +143,8 @@ packages/module-travel       @schlessera/brain-module-travel — journeys/day tr
 packages/module-finance      @schlessera/brain-module-finance — client ledger / AR module
 packages/ui-sdk              @schlessera/brain-ui-sdk — chat-UI wire protocol + runtime schemas,
                              AgentBackend/SpeechProvider seams, renderer/ASR registries
+packages/host-runtime        @schlessera/brain-host-runtime — Linux worker sandbox, egress proxy, relays and
+                             the root-owned native Btrfs storage service (brain-native-store)
 packages/ui-backend-claude   @schlessera/brain-backend-claude — AgentBackend on the Claude Agent SDK
 packages/ui-backend-pi       @schlessera/brain-backend-pi — AgentBackend on the pi coding-agent SDK
 packages/render-template     @schlessera/brain-render-template — shared markdown/HTML → print-ready

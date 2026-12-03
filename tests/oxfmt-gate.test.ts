@@ -43,7 +43,8 @@ test("oxfmtFiles covers every listed JS/TS file in OXFMT_SCOPE and excludes out-
   expect(files.length, "STAGE_1_FILE_COUNT").toBeGreaterThan(200);
   expect(files, "GOVERNANCE_IN_SCOPE").toContain("packages/ui-server/src/governance/safety-store.ts");
   expect(files, "BRAIN_IN_SCOPE").toContain("packages/ui-server/src/brain/turn-journal.ts");
-  expect(files, "UI_SDK_SERVER_IN_SCOPE").toContain("packages/ui-sdk/src/server/egress-proxy.ts");
+  expect(files, "UI_SDK_SERVER_IN_SCOPE").toContain("packages/ui-sdk/src/server/backend.ts");
+  expect(files, "HOST_RUNTIME_SERVER_IN_SCOPE").toContain("packages/host-runtime/src/server/egress-proxy.ts");
   expect(files, "CORE_OUT_OF_SCOPE").not.toContain("packages/core/src/index.ts");
 
   const inGate = new Set(files);

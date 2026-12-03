@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { createNativeHostInputFixture as fixture } from "./helpers/native-host-input-fixture.js";
-import { prepareNativeWorkerStartupView } from "@schlessera/brain-ui-sdk/internal";
+import { prepareNativeWorkerStartupView } from "@schlessera/brain-host-runtime/internal";
 import { brainCommandClass, createHostBoundary } from "../src/brain/host-boundary.js";
 
 

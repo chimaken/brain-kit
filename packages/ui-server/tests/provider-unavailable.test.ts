@@ -7,7 +7,7 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { launchAgentWorker } from "@schlessera/brain-ui-sdk/internal";
+import { launchAgentWorker } from "@schlessera/brain-host-runtime/internal";
 import { createTurnRecorder } from "../src/activity/recorder";
 import { createActivityStore } from "../src/activity/store";
 import { createUiDb } from "../src/db/client";
