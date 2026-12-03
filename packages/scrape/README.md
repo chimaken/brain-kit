@@ -124,8 +124,8 @@ curl, and the proxy resolves the host name itself. The check still runs on
 this client's own answer, but the proxy may connect to a different one.
 Do not combine `"public-only"` with a proxy you do not control.
 
-Browser sessions have no address policy. Their navigation posture is
-described under [Headless Chrome](#headless-chrome).
+Browser sessions take the same `addressPolicy` and `lookup` options; see
+[Headless Chrome](#headless-chrome) for what they cover there.
 
 ## Headless Chrome
 
@@ -164,6 +164,23 @@ share them too. `runAdapters` shares them when it constructs the browser;
 production jobs scraping uses this same runner. Custom browser options can supply their own objects
 deliberately; a supplied, preconstructed `BrowserSession` retains its own
 state, so its caller wires sharing when constructing it.
+
+`BrowserSessionOptions.addressPolicy: "public-only"` checks every HTTP(S)
+request the page makes (navigations, redirects, scripts, images, frames and
+page API calls) against the same rules as the HTTP client, before robots.txt or
+pacing, and refuses any other scheme except `data:`, `blob:` and `about:`. A
+refused main-frame navigation rejects `load` with `NonPublicAddressError`;
+any other refused request is blocked and the page carries on without it. A
+supplied `robots` cache must have been built with the same policy, and
+`runAdapters` gives the browser it builds its client's policy. Chrome resolves
+host names itself, so the check cannot pin the address it approved: a second
+DNS answer can still move a request, and WebSocket connections are not
+intercepted at all. Do not treat it as a network sandbox for hostile pages.
+
+`close()` refuses new and queued loads at once, lets loads already running
+finish (each within its page budget), and only then closes a browser the
+session launched or disconnects an attached one. Every call returns the same
+settlement.
 
 ```ts
 import { ScrapeClient, createBrowserSession } from "@schlessera/brain-scrape";
