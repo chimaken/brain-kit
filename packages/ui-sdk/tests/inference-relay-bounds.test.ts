@@ -75,7 +75,8 @@ test("more concurrent inference requests than the cap are refused as busy, and a
     const busy = await pending;
     expect(busy.status).toBe(503);
     expect(JSON.parse(busy.body).error).toEqual({ type: "brain_inference_refused", message: "Inference relay busy" });
-    expect(events.at(-1)).toMatchObject({ outcome: "refused", status: 503, denialReason: "relay_busy" });
+    // Forwarded events of the streams already open may land after it under load.
+    expect(events.filter(event => event.outcome === "refused")).toMatchObject([{ status: 503, denialReason: "relay_busy" }]);
     release();
     for (const answer of await Promise.all(inflight)) expect(answer.status).toBe(200);
     expect((await send(relay.socketPath)).status, "FINISHED_STREAMS_FREE_THEIR_PLACES").toBe(200);

@@ -161,10 +161,13 @@ test("Unix source creation explicitly opts into permanent withdrawal without cha
 test("lost Unix response is unknown and never an inferred absence or automatic retry", async () => {
   const root = mkdtempSync(join(tmpdir(), "odysseus-native-lost-")), socketPath = join(root, "manager.sock");
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
-  let requests = 0;
-  const service = Bun.serve({ unix: socketPath, async fetch() { requests++; await Bun.sleep(100); return Response.json({ id: ID }); } });
-  cleanups.push(() => service.stop(true));
-  const client = createNativeBrainManagerClient({ socketPath, timeoutMs: 20, maxDeltaBytes: 64 });
+  let requests = 0, release!: () => void;
+  // The reply never comes before the client gives up: the request must reach the
+  // service (the outcome is then unknown), whatever the host's load.
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const service = Bun.serve({ unix: socketPath, async fetch() { requests++; await held; return Response.json({ id: ID }); } });
+  cleanups.push(() => { release(); service.stop(true); });
+  const client = createNativeBrainManagerClient({ socketPath, timeoutMs: 1000, maxDeltaBytes: 64 });
   const error = await client.checkpoint(ID).then(() => { throw Error("Expected a lost response"); }, error => error as NativeBrainManagerError);
   expect(error.code, "NATIVE_INTERRUPTED_MUTATION_OUTCOME_UNKNOWN").toBe("unknown");
   expect(requests, "NATIVE_NO_BLIND_CHECKPOINT_RETRY").toBe(1);
