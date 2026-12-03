@@ -49,9 +49,12 @@ function SafetyMark({entries:currentEntries}:{entries:SafetyEvidence[]}) {
     :entries.every(e=>e.exposure==="not_delivered")?"refused before delivery":entries.every(e=>e.decision)?"accepted by you":"accepted, trusted or refused";
   const name=`${unresolved?`${inputs(unresolved)} to review${entries.length>unresolved?` of ${entries.length}`:""}`:`${entries.length===1?"Input":inputs(entries.length)} ${resolvedWords}`} · Opens chat policy`;
   const color=unresolved?"var(--bk-amber-ink)":undefined;
-  return <span data-safety-indicator data-unresolved={unresolved>0} data-occurrences={entries.map(e=>e.occurrence.id).join(" ")} className="relative inline-flex shrink-0 items-center">
-    <IconButton name={name} glyph={<Icon icon={unresolved?"policy":"secure"} size={16} color={color}/>} haspopup="dialog" disabled={!panel}
-      style={{minWidth:44,minHeight:44}} onClick={()=>panel?.openAt(entries.map(e=>e.occurrence.id))}/>
+  // A 28px mark that reaches 44px under a coarse pointer (#5243), so a step
+  // with a mark stays as tall as its header row. The coarse 8px margin keeps
+  // the reach off the header button beside it.
+  return <span data-safety-indicator data-unresolved={unresolved>0} data-occurrences={entries.map(e=>e.occurrence.id).join(" ")} className="relative inline-flex shrink-0 items-center any-pointer-coarse:ml-2">
+    <IconButton name={name} size="sm" reach glyph={<Icon icon={unresolved?"policy":"secure"} size={14} color={color}/>} haspopup="dialog" disabled={!panel}
+      onClick={()=>panel?.openAt(entries.map(e=>e.occurrence.id))}/>
     {entries.length>1&&<span className="pointer-events-none absolute right-0 top-0 font-mono text-[10px]" aria-hidden="true">{unresolved||entries.length}</span>}
   </span>;
 }

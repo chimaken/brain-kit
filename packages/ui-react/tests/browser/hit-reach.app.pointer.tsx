@@ -24,6 +24,10 @@ import { Share2 } from "lucide-react";
 import { FileViewerBinary } from "../../src/components/files/file-viewer-binary.js";
 import { PageBoundary } from "../../src/components/layout/page-boundary.js";
 import { DiagnosticReview } from "../../src/components/report/diagnostic-review.js";
+import { ToolCallTimeline } from "../../src/components/chat/tool-call-timeline.js";
+import { ChatPolicyProvider, useChatPolicyController } from "../../src/components/chat/chat-policy.js";
+import type { ToolCall } from "../../src/stores/chat-store.js";
+import { SAFETY_READ_CAPABILITIES, type SafetyRecord } from "@schlessera/brain-ui-sdk/protocol";
 import { coarsePointer, describeHit, edgeOwners, OWNED, probeScope, touchFloor } from "./hit-reach.js";
 import { mount, reach } from "./hit-reach-scene.js";
 
@@ -37,6 +41,28 @@ function rawReach(el: HTMLElement, label: string) {
   expect(el.getBoundingClientRect().height, `${label}: paint stays under 44px`).toBeLessThan(44);
   el.scrollIntoView({ block: "center" });
   expect(edgeOwners(el, coarsePointer() ? 44 : 0), `${label}: owns each edge of its target`).toEqual(OWNED);
+}
+
+/**
+ * #5243: a timeline step's safety mark paints 28px, the header row's own
+ * height, and reaches 44px under a coarse pointer without taking an edge from
+ * the header beside it, the steps around it, a subagent row under it, or
+ * another mark. The scene stacks two marked steps between plain ones, a
+ * marked Agent step with a subagent row, and the collapsed summary row.
+ */
+function SafetyTimelines() {
+  const controller = useChatPolicyController();
+  const tool = (id: string, name: string): ToolCall => ({ id, name, input: {}, inputJson: "{}", status: "complete", output: `${id} output` });
+  const steps = [tool("plain_a", "Read"), tool("marked_a", "Grep"), tool("marked_b", "WebFetch"), tool("plain_b", "Read"), tool("scout", "Agent"), tool("plain_c", "Read")];
+  return <ChatPolicyProvider value={controller}><div style={{ padding: 16 }}>
+    <div data-scene="expanded"><ToolCallTimeline live turnId="voyage" toolCalls={steps} onApproval={noop} /></div>
+    <div data-scene="collapsed" style={{ marginTop: 24 }}><ToolCallTimeline turnId="voyage" toolCalls={[tool("marked_a", "Grep")]} onApproval={noop} /></div>
+  </div></ChatPolicyProvider>;
+}
+function safetyRecords(ids: string[]): Record<string, SafetyRecord> {
+  return Object.fromEntries(ids.map((id, n) => [`occ_${id}`, { kind: "occurrence", id: `occ_${id}`, sequence: String(n + 1), observedAt: Date.UTC(2026, 6, 12, 9), turnId: "voyage",
+    bindingId: "binding_1", occurrenceId: `occ_${id}`, detailPruned: false, epochId: "epoch_1", source: "web_fetch", operationId: null, signalId: null, exposureId: null,
+    exposure: "finalized", summary: "Sailing notice", detector: "proxy_input", provenance: null, entry: { kind: "tool", toolUseId: id } } as SafetyRecord]));
 }
 
 function Broken(): ReactNode { throw new TypeError("The raft came apart"); }
@@ -136,6 +162,38 @@ for (const width of [320, 1280]) {
     s.draw(<PageBoundary reload={noop}><Broken /></PageBoundary>);
     await expect.poll(() => button("Go to Chat").elements().length).toBe(1);
     reach(s.host, "page failure");
+  });
+  test(`tool timeline safety marks at ${width}`, async ctx => {
+    const s = await mount(ctx, width, offline);
+    s.ui.stores.chat.setState({ activeSessionId: "ithaca", buffers: { ithaca: { messages: [], isStreaming: false, askUser: null, lastTouched: Date.UTC(2026, 6, 12, 9) } } });
+    s.ui.authLock.state.setState({ phase: "active" } as never);
+    s.ui.stores.safety.setState({ supported: true, status: "ready", reason: null, identity: { sessionId: "ithaca", historyOwnerId: "odysseus", historyGeneration: "1" }, normal: false, revision: "7",
+      records: safetyRecords(["marked_a", "marked_b", "scout"]), capabilities: { ...SAFETY_READ_CAPABILITIES, review: true, readOnlyReason: null } } as never);
+    const scout = { spanId: "scout", runId: "voyage-run", kind: "subagent" as const, origin: "session" as const, name: "Agent", startedAt: Date.UTC(2026, 6, 12, 9), subagent: { description: "Scout the island of the Cyclopes" } };
+    s.ui.stores.activity.setState({ spans: { [scout.runId]: { [scout.spanId]: scout } }, spanRun: { [scout.spanId]: scout.runId } } as never);
+    s.draw(<SafetyTimelines />);
+    const marks = () => [...s.host.querySelectorAll<HTMLButtonElement>("[data-safety-indicator] > button")];
+    await expect.poll(() => marks().length, { message: "every marked step and the summary row draw a mark" }).toBe(4);
+    expect(s.host.querySelector('[data-tool-call="scout"] button[class*="ml-6"]'), "the premise: the Agent step draws its subagent row").not.toBeNull();
+    for (const mark of marks()) {
+      const r = mark.getBoundingClientRect(), name = describeHit(mark);
+      expect([r.width, r.height], `${name}: paints at the kit's 28px small size, not a 44px box`).toEqual([28, 28]);
+      expect(touchFloor(mark), `${name}: meets the touch floor by reaching`).toBe("met");
+    }
+    const row = (id: string) => s.host.querySelector<HTMLElement>(`[data-scene="expanded"] [data-tool-call="${id}"] > div.min-w-0`)!.getBoundingClientRect().height;
+    expect(row("plain_a"), "a plain step's header row").toBe(28);
+    // Under a coarse pointer a marked row keeps 5px each side for the reach;
+    // under a fine one it is exactly as tall as a plain row.
+    expect(row("marked_a"), "a marked step's header row").toBe(coarsePointer() ? 38 : 28);
+    const stolen = probeScope(s.host).filter(r => JSON.stringify(r.owners) !== JSON.stringify(OWNED));
+    expect(stolen, "every control owns each edge of its target").toEqual([]);
+    // Edge probes sit at each edge's midpoint, and the subagent row's top
+    // midpoint is far from the mark. Probe its top edge under the mark.
+    const subagent = s.host.querySelector<HTMLElement>('[data-tool-call="scout"] button[class*="ml-6"]')!;
+    const mark = s.host.querySelector<HTMLElement>('[data-tool-call="scout"] [data-safety-indicator] > button')!.getBoundingClientRect();
+    subagent.scrollIntoView({ block: "center" });
+    const under = document.elementFromPoint(mark.left + mark.width / 2, subagent.getBoundingClientRect().top + 1);
+    expect(describeHit(under), "the subagent row owns its top edge under the mark").toBe(describeHit(subagent));
   });
   test(`diagnostic review actions at ${width}`, async ctx => {
     const s = await mount(ctx, width, offline);

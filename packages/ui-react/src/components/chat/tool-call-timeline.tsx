@@ -298,8 +298,11 @@ function ToolCallEntryView({
   if (toolCall.policyChange) return <div data-tool-call={toolCall.id}><ToolSafetyIndicator turnId={turnId} toolCalls={ownCall}/><PolicyChangeCard toolCall={toolCall} onApproval={onApproval} /></div>;
   return (
     <div className="relative" data-tool-call={toolCall.id}>
-      {/* Header row */}
-      <div className="flex min-w-0 items-center">
+      {/* Header row. Under a coarse pointer a safety mark reaches 8px past
+          its 28px paint (#5243); 5px of padding plus the 6px step gap keeps
+          that reach off the steps above and below, and two marked steps meet
+          at 16px. The subagent rows below take the remaining 3px. */}
+      <div className="peer/head flex min-w-0 items-center any-pointer-coarse:has-[[data-safety-indicator]]:py-[5px]">
       {/* The dot's anchor: exactly the button's box, but not the button, so
           the dot stays a passive mark with no press state. `w-full` sizes it
           as the button was sized on its own: capped at the row, never below
@@ -468,7 +471,7 @@ function SubagentEntryRows({ agentToolUseId }: { agentToolUseId: string }) {
       style={{ "--hv-bg": "var(--bk-hover-veil-strong)" } as CSSProperties}
       type="button"
       onClick={() => pushSubagentView(agentToolUseId)}
-      className="bk-row ml-6 flex w-[calc(100%-1.5rem)] items-center gap-2 rounded-md px-2 py-1 text-[11px] text-muted-foreground/80 transition-colors hover:text-foreground"
+      className="bk-row ml-6 flex w-[calc(100%-1.5rem)] items-center gap-2 rounded-md px-2 py-1 text-[11px] text-muted-foreground/80 transition-colors hover:text-foreground any-pointer-coarse:peer-has-[[data-safety-indicator]]/head:mt-[3px]"
     >
       <SpanStatusDot span={span} />
       <span className="truncate">{description}</span>
