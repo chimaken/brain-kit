@@ -30,6 +30,7 @@ function withCleanFixture(check: (root: string, preserved: Map<string, string>) 
       const dist = join(root, "packages", dir, "dist", "nested");
       mkdirSync(dist, { recursive: true });
       writeFileSync(join(dist, "built.js"), "Stale build\n");
+      writeFileSync(join(root, "packages", dir, "tsconfig.build.tsbuildinfo"), "{}\n");
       keep(`packages/${dir}/src/source.ts`);
       keep(`packages/${dir}/skills/example/SKILL.md`);
     }
@@ -67,6 +68,9 @@ describe("the actual clean script", () => {
       expect(result.exitCode, result.stderr.toString()).toBe(0);
       const remaining = workspaceDirs.filter(dir => existsSync(join(root, "packages", dir, "dist")));
       expect(remaining, "no published workspace may retain stale build output").toEqual([]);
+      // Build info left beside a deleted dist makes the next tsc -b emit nothing (#5255).
+      const buildInfo = workspaceDirs.filter(dir => existsSync(join(root, "packages", dir, "tsconfig.build.tsbuildinfo")));
+      expect(buildInfo, "STALE_BUILD_INFO_REMOVED").toEqual([]);
       // A second invocation must also succeed after all intended output is gone.
       expect(runClean(root).exitCode).toBe(0);
     });
