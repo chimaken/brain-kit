@@ -13,4 +13,4 @@ const io = new GeoTransport(config, {
   },
 });
 const endpoint = "https://geo.example.invalid";
-await io.request("nominatim", endpoint, endpoint + "/search?q=held", {}, (raw) => raw);
+await io.request("nominatim", endpoint, endpoint + "/search?q=held", {}, (/** @type {unknown} */ raw) => raw);
