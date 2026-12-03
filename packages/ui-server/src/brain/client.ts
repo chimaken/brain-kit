@@ -1,8 +1,11 @@
-import { existsSync } from "fs";
+import { existsSync, lstatSync } from "fs";
+import { Database } from "bun:sqlite";
+import { MIN_BRAIN_SCHEMA_VERSION } from "../db/brain-db.js";
+import { allowedCode, IndexUnreadableError, runFacts, type IndexReadCheck } from "./index-failure.js";
 import { isAbsolute, join } from "path";
 import type { Logger } from "@opentelemetry/api-logs";
 import { ambientExecConfig, subprocessEnv } from "../config/env.js";
-import { MaintenanceTempBusyError, VERSION_PROBE_TIMEOUT_MS } from "@schlessera/brain-ui-sdk/internal";
+import { MaintenanceTempBusyError, privateStateRefusalOf, VERSION_PROBE_TIMEOUT_MS, type WorkerPrivateStateError } from "@schlessera/brain-ui-sdk/internal";
 import {
   probeVersionCommand,
   assertVersionRequirements,
@@ -103,6 +106,70 @@ interface ExecResult {
   exitCode: number;
 }
 
+export { IndexUnreadableError, type IndexReadCheck } from "./index-failure.js";
+
+/** Every numeric field of the documented `brain index --json` success envelope (integration-contract/cli.md). */
+const ENVELOPE_COUNTERS = ["total", "added", "updated", "deleted", "unchanged", "chunks", "embeddings", "assets", "graphMs", "graphNodes"] as const;
+
+/** How long a published index may stay locked (WAL recovery by another reader) before the probe stops waiting. */
+const INDEX_BUSY_WAIT_MS = 1000;
+const busy = (error: unknown) => String((error as { code?: unknown } | null)?.code ?? "").startsWith("SQLITE_BUSY");
+
+/**
+ * Why the published `.brain-index/brain.db` cannot be read, or null when it
+ * can (#5088): a regular file (lstat, so no link) that the host's own reader
+ * would open (`openBrainDb`'s check: read-only, a supported `schema_version`
+ * in `index_metadata`), and whose `documents` table answers one row read of a
+ * column no index covers. No write lock; the cost is one row. A lock held by
+ * another connection (WAL recovery) is waited out for a bounded time, then
+ * reported as `index_busy`, never as unreadable.
+ */
+export async function publishedIndexMiss(brainPath: string): Promise<IndexReadCheck | null> {
+  let info: import("fs").Stats | undefined;
+  try { info = lstatSync(join(brainPath, ".brain-index", "brain.db"), { throwIfNoEntry: false }); } catch { return "index_missing"; }
+  if (!info) return "index_missing";
+  if (!info.isFile()) return "index_not_regular_file";
+  if (info.size === 0) return "index_empty";
+  for (const deadline = performance.now() + INDEX_BUSY_WAIT_MS; ;) {
+    let db: Database | undefined;
+    try {
+      // openBrainDb's own check, inline so a lock is told from a bad schema:
+      // its reader returns 0 for any failure, a busy one included.
+      db = new Database(join(brainPath, ".brain-index", "brain.db"), { readonly: true });
+      const row = db.query<{ value: string }, []>("SELECT value FROM index_metadata WHERE key = 'schema_version'").get();
+      if (!(Number.parseInt(row?.value ?? "", 10) >= MIN_BRAIN_SCHEMA_VERSION)) return "index_unreadable";
+      db.query("SELECT content FROM documents NOT INDEXED LIMIT 1").get();
+      return null;
+    } catch (error) {
+      if (!busy(error)) return "index_unreadable";
+      if (performance.now() >= deadline) return "index_busy";
+    } finally { try { db?.close(); } catch { /* a failed close changes nothing the check saw */ } }
+    await Bun.sleep(50);
+  }
+}
+
+/**
+ * Why an exit-0 `brain index --json` run left no readable index, or null when
+ * it did: its stdout must be the success envelope (an object whose documented
+ * counters are all numbers), and the published database readable. A zero
+ * total is a legitimate result: only core knows what its scan excludes.
+ */
+export async function unreadableIndex(brainPath: string, stdout: string): Promise<IndexReadCheck | null> {
+  let envelope: unknown;
+  try { envelope = JSON.parse(stdout); } catch { return "envelope_unreadable"; }
+  if (envelope === null || typeof envelope !== "object" || Array.isArray(envelope)
+    || !ENVELOPE_COUNTERS.every(key => Number.isFinite((envelope as Record<string, unknown>)[key]))) return "envelope_unreadable";
+  return publishedIndexMiss(brainPath);
+}
+
+/** The allowlisted error code a run's JSON reports, if any (#5088). */
+function envelopeCode(stdout: string): string | undefined {
+  try {
+    const parsed = JSON.parse(stdout) as { code?: unknown; error?: { code?: unknown } } | null;
+    return allowedCode(parsed?.code ?? parsed?.error?.code);
+  } catch { return undefined; }
+}
+
 /**
  * First core release that keeps the index in `.brain-index/` (#1668). The
  * server reads that index directly and retains the directory for provider
@@ -180,7 +247,9 @@ export function taxonomyArgv(brainPath: string, command: readonly string[] = bra
 /** Probe the selected content CLI, keeping unknown versions warning-only by default. */
 export async function probeBrainCliVersion(brainPath: string, log: Logger, options: { exec: ExecWrapperConfig; minimumVersion?: string; phase?: string; command?: readonly string[]; signal?: AbortSignal;
   /** @internal Where the CLI runs: in a maintenance worker while the host execution boundary holds (#1648). */
-  boundary?: HostBoundary; admissionSignal?: AbortSignal; outputBytes?: number; assertAuthorized?: () => void }): Promise<void> {
+  boundary?: HostBoundary; admissionSignal?: AbortSignal; outputBytes?: number; assertAuthorized?: () => void;
+  /** The writer gate the probe holds; a caller under its own exclusive hold asks with "none" (#4301 F19). Default "shared". */
+  gate?: "shared" | "none" }): Promise<void | { deferred: WorkerPrivateStateError }> {
   const phase = options.phase ?? "startup";
   const requirements = [{ owner: "@schlessera/brain-ui-server", kind: "minimum" as const, declaration: MIN_BRAIN_CLI_VERSION }];
   if (options.minimumVersion !== undefined) {
@@ -202,7 +271,7 @@ export async function probeBrainCliVersion(brainPath: string, log: Logger, optio
     if (boundary.isolated()) {
       // The CLI is the brain's own code: answered from a maintenance worker.
       const answer = await boundary.run({ argv: [...command, "--version"], env: subprocessEnv("brainCli", { NO_COLOR: "1" }),
-        credentials: false, gate: "shared", purpose: "brain CLI version", admissionSignal: options.admissionSignal, ...(options.signal ? { signal: options.signal } : {}),
+        credentials: false, gate: options.gate ?? "shared", purpose: "brain CLI version", admissionSignal: options.admissionSignal, ...(options.signal ? { signal: options.signal } : {}),
         timeoutMs: VERSION_PROBE_TIMEOUT_MS, ...(options.outputBytes ? { outputBytes: options.outputBytes } : {}), ...(options.assertAuthorized ? { assertAuthorized: options.assertAuthorized } : {}) });
       result = { stdout: answer.stdout, stderr: answer.stderr, exitCode: answer.timedOut ? null : answer.exitCode,
         timedOut: answer.timedOut === true, cleanupWarnings: [] };
@@ -217,6 +286,15 @@ export async function probeBrainCliVersion(brainPath: string, log: Logger, optio
   } catch (error) {
     options.signal?.throwIfAborted();
     options.admissionSignal?.throwIfAborted();
+    // A launch refused for host private state is not a version answer (#4301):
+    // at startup the check is deferred, and the boundary repeats it before any
+    // later execution; anywhere else the refusal is that call's.
+    const refusal = privateStateRefusalOf(error);
+    if (refusal && phase === "startup") {
+      log.emit({ severityText: "WARN", body: `brain CLI version check deferred: ${refusal.message}`, attributes: { reason: refusal.reason } });
+      return { deferred: refusal };
+    }
+    if (refusal) throw refusal;
     unknown(error instanceof Error ? error.message : String(error), "brain CLI version probe failed; continuing");
     return;
   }
@@ -309,7 +387,7 @@ export function createBrainClient(opts: BrainClientOptions): BrainClient {
     const requiredVersion = maintenance?.minimumVersion ?? minimumVersion;
     if (requiredVersion !== undefined) {
       try { await probeBrainCliVersion(brainPath, log, { exec, minimumVersion: requiredVersion, phase: "invocation", command, signal, boundary, admissionSignal: maintenance?.admissionSignal, ...(maintenance?.bounded ? { outputBytes: 1024 * 1024 } : {}), ...(maintenance?.assertAuthorized ? { assertAuthorized: maintenance.assertAuthorized } : {}) }); }
-      catch (error) { signal?.throwIfAborted(); maintenance?.admissionSignal?.throwIfAborted(); if (maintenance?.minimumVersion) throw new BrainMaintenanceUnavailable("Storage packing requires a qualified core CLI at " + maintenance.minimumVersion + " or newer.", "core_upgrade_or_probe_required"); throw error; }
+      catch (error) { signal?.throwIfAborted(); maintenance?.admissionSignal?.throwIfAborted(); if (privateStateRefusalOf(error)) throw error; if (maintenance?.minimumVersion) throw new BrainMaintenanceUnavailable("Storage packing requires a qualified core CLI at " + maintenance.minimumVersion + " or newer.", "core_upgrade_or_probe_required"); throw error; }
       signal?.throwIfAborted();
     }
     // Every brain CLI launch goes through the host boundary, not only the
@@ -338,6 +416,8 @@ export function createBrainClient(opts: BrainClientOptions): BrainClient {
       // that ignores SIGTERM; abandoning a run must not leave the process alive.
       ...(signal ? { signal, killSignal: "SIGKILL" as const } : {}),
     }); } catch (error) {
+      // A launch refused for private state keeps its cause through any preparation step (#4301 F27).
+      if (privateStateRefusalOf(error)) throw error;
       if (maintenance?.bounded && !entered) throw new BrainMaintenanceUnavailable("The owner refused maintenance before its command started.");
       throw error;
     }
@@ -514,25 +594,39 @@ export function createBrainClient(opts: BrainClientOptions): BrainClient {
     },
 
     async index(opts) {
-      const args = ["index"];
+      const args = ["index", "--json"];
       // Full rebuild; indexing is incremental by default since brain 22e82e1.
       if (opts?.force) args.push("--force");
 
-      let result: ExecResult;
-      for (;;) {
-        try { result = await execBrain(args, undefined, undefined, opts?.lock); break; }
-        catch (error) {
-          // Nothing ran: admission refused before the worker started. Only an
-          // automatic caller waits; a requested index still reports busy.
-          if (!opts || !requeued.has(opts) || !(error instanceof MaintenanceTempBusyError)) throw error;
-          log.emit({ severityText: "INFO", body: "automatic index pending: maintenance temporary storage is busy; it runs when the budget frees",
-            attributes: { holders: error.holders.join(", ") } });
-          await error.freed(requeueEnds);
+      const run = async (): Promise<{ check: IndexReadCheck; facts: string; code?: string } | null> => {
+        let result: ExecResult;
+        for (;;) {
+          try { result = await execBrain(args, undefined, undefined, opts?.lock); break; }
+          catch (error) {
+            // Nothing ran: admission refused before the worker started. Only an
+            // automatic caller waits; a requested index still reports busy.
+            if (!opts || !requeued.has(opts) || !(error instanceof MaintenanceTempBusyError)) throw error;
+            log.emit({ severityText: "INFO", body: "automatic index pending: maintenance temporary storage is busy; it runs when the budget frees",
+              attributes: { holders: error.holders.join(", ") } });
+            await error.freed(requeueEnds);
+          }
         }
-      }
-      if (result.exitCode !== 0) {
-        throw new Error(`brain index failed: ${result.stderr}`);
-      }
+        const code = envelopeCode(result.stdout);
+        if (result.exitCode !== 0) {
+          // The owner's own request reports the failure as it is: the whole stderr, read by that route alone.
+          throw new IndexUnreadableError("exit_nonzero", runFacts(result, code), code, result.stderr);
+        }
+        const check = await unreadableIndex(brainPath, result.stdout);
+        return check && { check, facts: runFacts(result, code), code };
+      };
+      // An exit 0 that left no readable index is this run's failure, never a
+      // success (#5086). One retry recovers a lost publication by itself; a
+      // second miss fails this update only, and the next refresh tries again.
+      const missing = await run();
+      if (missing === null) return;
+      log.emit({ severityText: "WARN", body: "brain index left no readable index; retrying once", attributes: { check: missing.check, facts: missing.facts } });
+      const again = await run();
+      if (again !== null) throw new IndexUnreadableError(again.check, `after one retry; ${again.facts}`, again.code);
     },
 
     async skillsSync() {

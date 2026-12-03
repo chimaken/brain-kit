@@ -1,13 +1,27 @@
 /**
- * Approvals (#1361): tool-permission cards — the request, its decision,
- * the voice-permission receipt, and the closure, reopening and revocation of
- * cards restored from history.
+ * Approvals (#1361, #4966, #3595, #4967): tool-permission cards, the open
+ * chat's network approval stack (with in-place revision updates and host-owned
+ * terminal receipts), active session network grants, and restored-card closure.
  */
+import type { NetworkApprovalOffer, ServerToolResolution } from "@schlessera/brain-ui-sdk/protocol";
 import { POLICY_CHANGE_REVIEW_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
-import type { ChatMessage, ChatState, SessionChat, ToolCall } from "../chat-state.js";
+import type {
+  ChatKey,
+  ChatMessage,
+  ChatState,
+  NetworkApprovalReceipt,
+  PendingNetworkApproval,
+  SessionChat,
+  ToolCall,
+} from "../chat-state.js";
 import type { ChatSliceContext } from "./buffers.js";
 
 type ApprovalsSliceSlice = Pick<ChatState,
+  | "networkGrants"
+  | "setNetworkGrants"
+  | "markNetworkApprovalSending"
+  | "resetNetworkApprovalSending"
+  | "applyToolResolution"
   | "requestToolApproval"
   | "applyVoicePermission"
   | "resolveToolApproval"
@@ -16,11 +30,255 @@ type ApprovalsSliceSlice = Pick<ChatState,
   | "revokeRestoredApprovals"
 >;
 
+/** Human-readable short origin label (distinguishes non-default ports & CONNECT tunnels). */
+export function formatNetworkOriginLabel(
+  origin: string | undefined,
+  network: NetworkApprovalOffer | undefined,
+  input: Record<string, unknown>
+): string {
+  if (network) {
+    const defaultPort = (network.scheme === "http" && network.port === 80)
+      || ((network.scheme === "https" || network.scheme === "connect") && network.port === 443);
+    const hostPort = defaultPort ? network.host : `${network.host}:${network.port}`;
+    return network.transport === "connect" && !network.managedReference
+      ? `${hostPort} · tunnel`
+      : hostPort;
+  }
+  if (typeof input.host === "string" && input.host.length > 0) {
+    const port = typeof input.port === "number" ? input.port : undefined;
+    return port && port !== 80 && port !== 443 ? `${input.host}:${port}` : input.host;
+  }
+  return origin ?? "network";
+}
+
+function receiptFromResolution(
+  msg: ServerToolResolution,
+  existing: Pick<PendingNetworkApproval, "origin" | "originLabel" | "turnId"> | undefined,
+  nextId: () => string
+): NetworkApprovalReceipt {
+  const origin = existing?.origin ?? msg.toolUseId;
+  const originLabel = existing?.originLabel ?? (msg.reason?.match(/for ([^\s]+)/)?.[1] ?? "network");
+  let state: NetworkApprovalReceipt["state"];
+  let reason = msg.reason;
+  if (msg.outcome === "granted") {
+    state = "granted";
+  } else if (msg.outcome === "unknown") {
+    state = "unknown";
+    reason = "This request had already closed — nothing ran";
+  } else if (msg.outcome === "denied") {
+    state = "withdrawn";
+    reason = msg.reason || `Denied · ${originLabel}`;
+  } else if (msg.expiryCause === "operation_cancelled") {
+    state = "withdrawn";
+    reason = `Withdrawn · ${originLabel} stopped waiting`;
+  } else {
+    state = "expired";
+    reason = msg.reason || `Expired · ${originLabel} · chat turn ended`;
+  }
+  return {
+    id: nextId(),
+    toolUseId: msg.toolUseId,
+    ...(msg.turnId ?? existing?.turnId ? { turnId: msg.turnId ?? existing?.turnId } : {}),
+    origin,
+    originLabel,
+    state,
+    ...(msg.networkScope ? { scope: msg.networkScope } : msg.outcome === "granted" ? { scope: "legacy" as const } : {}),
+    ...(msg.grantedByGrant ? { grantedByGrant: true } : {}),
+    ...(reason ? { reason } : {}),
+    at: Date.now(),
+  };
+}
+
+function appendReceipt(
+  current: readonly NetworkApprovalReceipt[] | undefined,
+  receipt: NetworkApprovalReceipt
+): NetworkApprovalReceipt[] {
+  const list = [...(current ?? [])];
+  const idx = list.findIndex((r) => r.toolUseId === receipt.toolUseId);
+  if (idx >= 0) {
+    // Idempotent upgrade: e.g., provisional expired replaced by terminal expired with cause/reason.
+    list[idx] = { ...list[idx]!, ...receipt, id: list[idx]!.id };
+    return list;
+  }
+  return [...list.slice(-99), receipt];
+}
+
 export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice {
   const { set, get, nextId, mutateBuffer, mutateToolHolder } = ctx;
   return {
-    requestToolApproval: (key, toolUseId, toolName, input, description, kind, rememberable, turnId, display) =>
+    networkGrants: {},
+    setNetworkGrants: (sessionId, grants) =>
+      set((state) => ({
+        networkGrants: { ...state.networkGrants, [sessionId]: grants },
+      })),
+
+    markNetworkApprovalSending: (key, toolUseId, scope) =>
       mutateBuffer(key, (chat) => {
+        const list = chat.networkApprovals;
+        if (!list?.some((item) => item.toolUseId === toolUseId)) return {};
+        return {
+          networkApprovals: list.map((item) =>
+            item.toolUseId === toolUseId
+              ? { ...item, sending: true, ...(scope ? { sendingScope: scope } : {}) }
+              : item
+          ),
+        };
+      }),
+
+    resetNetworkApprovalSending: (key, toolUseId) =>
+      mutateBuffer(key, (chat) => {
+        const list = chat.networkApprovals;
+        if (!list?.some((item) => item.toolUseId === toolUseId && item.sending)) return {};
+        return {
+          networkApprovals: list.map((item) => {
+            if (item.toolUseId !== toolUseId) return item;
+            const { sending: _s, sendingScope: _sc, ...rest } = item;
+            return rest;
+          }),
+        };
+      }),
+
+    applyToolResolution: (msg) => {
+      const state = get();
+      const candidateKeys: ChatKey[] = msg.sessionId !== undefined
+        ? [msg.sessionId]
+        : [
+            ...(state.activeSessionId ? [state.activeSessionId] : []),
+            ...Object.keys(state.buffers).filter((k) => k !== state.activeSessionId),
+            null,
+          ];
+      let matchedKey: ChatKey | undefined;
+      let matchedItem: PendingNetworkApproval | undefined;
+      for (const k of candidateKeys) {
+        const buf = k === null ? state.draft : state.buffers[k];
+        const found = buf?.networkApprovals?.find((item) => item.toolUseId === msg.toolUseId);
+        if (found) {
+          matchedKey = k;
+          matchedItem = found;
+          break;
+        }
+      }
+      if (matchedKey !== undefined && matchedItem) {
+        const receipt = receiptFromResolution(msg, matchedItem, nextId);
+        mutateBuffer(matchedKey, (chat) => ({
+          networkApprovals: (chat.networkApprovals ?? []).filter((item) => item.toolUseId !== msg.toolUseId),
+          networkReceipts: appendReceipt(chat.networkReceipts, receipt),
+        }));
+        return;
+      }
+      // Idempotent upgrade of an already-recorded receipt (including draft buffers), preserving origin/originLabel (#4966 RC4).
+      let existingReceiptKey: ChatKey | undefined;
+      let existingReceipt: NetworkApprovalReceipt | undefined;
+      for (const k of candidateKeys) {
+        const buf = k === null ? state.draft : state.buffers[k];
+        const found = buf?.networkReceipts?.find((r) => r.toolUseId === msg.toolUseId);
+        if (found) {
+          existingReceiptKey = k;
+          existingReceipt = found;
+          break;
+        }
+      }
+      if (existingReceiptKey !== undefined && existingReceipt) {
+        const receipt = receiptFromResolution(msg, existingReceipt, nextId);
+        mutateBuffer(existingReceiptKey, (chat) => ({
+          networkReceipts: appendReceipt(chat.networkReceipts, receipt),
+        }));
+        return;
+      }
+      // Standalone standing-grant receipt (no prior card or receipt).
+      if (msg.grantedByGrant) {
+        const targetKey: ChatKey | undefined = msg.sessionId !== undefined
+          ? msg.sessionId
+          : state.activeSessionId ?? (state.draft ? null : undefined);
+        if (targetKey !== undefined) {
+          const receipt = receiptFromResolution(msg, undefined, nextId);
+          mutateBuffer(targetKey, (chat) => ({
+            networkReceipts: appendReceipt(chat.networkReceipts, receipt),
+          }));
+          return;
+        }
+      }
+      // Also settle ordinary tool cards if the host resolved them (e.g. expired/unknown) without a tool_result.
+      for (const k of candidateKeys) {
+        const buf = k === null ? state.draft : state.buffers[k];
+        if (!buf?.messages.some((m) => m.toolCalls.some((t) => t.id === msg.toolUseId && (t.status === "pending_approval" || t.approvalSending)))) {
+          continue;
+        }
+        mutateToolHolder(k, msg.toolUseId, (holder) => ({
+          ...holder,
+          toolCalls: holder.toolCalls.map((t) => {
+            if (t.id !== msg.toolUseId) return t;
+            // A restored card not answered from this page keeps its D52 §4 R3
+            // closure semantics (`answered on another device` / `ended with the turn`).
+            if (t.restored && !t.approvalSending) {
+              if (t.readOnly && t.readOnly !== "unlisted") return t;
+              const closure = msg.outcome === "granted" || msg.outcome === "denied"
+                ? ("answered" as const)
+                : ("ended" as const);
+              return { ...t, readOnly: closure };
+            }
+            const nextStatus = msg.outcome === "granted" ? ("approved" as const) : ("denied" as const);
+            return {
+              ...t,
+              status: nextStatus,
+              approvalSending: false,
+              ...(msg.outcome === "granted" ? { startedAt: Date.now() } : {}),
+            };
+          }),
+        }));
+        break;
+      }
+    },
+
+    requestToolApproval: (key, toolUseId, toolName, input, description, kind, rememberable, turnId, display, meta) =>
+      mutateBuffer(key, (chat) => {
+        // Network taint approval cards live in the open chat's pinned stack (#4967),
+        // never creating synthetic `Network` rows in the transcript.
+        const isNetworkStackCard = toolName === "Network" && Boolean(meta?.network || meta?.origin);
+        if (isNetworkStackCard) {
+          const now = Date.now();
+          const list = [...(chat.networkApprovals ?? [])];
+          const idx = list.findIndex((item) => item.toolUseId === toolUseId);
+          const origin = meta?.origin ?? (typeof input.target === "string" ? input.target : toolUseId);
+          const originLabel = formatNetworkOriginLabel(origin, meta?.network, input);
+          if (idx >= 0) {
+            const prev = list[idx]!;
+            if (prev.readOnly && prev.readOnly !== "unlisted") return {};
+            const revisionChanged = meta?.revision !== undefined && meta.revision !== prev.revision;
+            const { sending: _s, sendingScope: _sc, readOnly: _ro, ...basePrev } = prev;
+            list[idx] = {
+              ...basePrev,
+              input,
+              origin,
+              originLabel,
+              ...(description !== undefined ? { description } : {}),
+              ...(turnId !== undefined ? { turnId } : {}),
+              ...(meta?.revision !== undefined ? { revision: meta.revision } : {}),
+              ...(meta?.network !== undefined ? { network: meta.network } : {}),
+              updatedAt: revisionChanged ? now : prev.updatedAt,
+              revisionCount: revisionChanged ? prev.revisionCount + 1 : prev.revisionCount,
+            };
+            return { networkApprovals: list };
+          }
+          const restored = !chat.isStreaming ? (true as const) : undefined;
+          list.push({
+            toolUseId,
+            toolName,
+            input,
+            ...(description !== undefined ? { description } : {}),
+            ...(turnId !== undefined ? { turnId } : {}),
+            origin,
+            originLabel,
+            ...(meta?.revision !== undefined ? { revision: meta.revision } : {}),
+            ...(meta?.network !== undefined ? { network: meta.network } : {}),
+            createdAt: now,
+            updatedAt: now,
+            revisionCount: 1,
+            ...(restored ? { restored } : {}),
+          });
+          return { networkApprovals: list };
+        }
+
         const msgs = [...chat.messages];
         const request = (previous: ToolCall | undefined, restored: boolean): ToolCall => ({
           id: toolUseId,
@@ -32,30 +290,23 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
           ...(kind === "policy" && POLICY_CHANGE_REVIEW_SCHEMA.safeParse(input.policyReview).success ? { policyChange: POLICY_CHANGE_REVIEW_SCHEMA.parse(input.policyReview) } : {}),
           ...(rememberable === false ? { approvalRememberable: false } : {}),
           ...(description ? { approvalDescription: description } : {}),
-          // Display only (#4154): a re-delivery carries the host's facts again, so they are never older than the card.
           ...(display ? { approvalDisplay: display } : {}),
-          // A card already pending keeps what it was; anything else is
-          // restored when it lands on a message no live turn is streaming.
+          ...(meta?.revision ? { approvalRevision: meta.revision } : {}),
+          ...(meta?.origin ? { approvalOrigin: meta.origin } : {}),
+          ...(meta?.network ? { approvalNetwork: meta.network } : {}),
           ...((previous?.status === "pending_approval" ? previous.restored : restored)
             ? { restored: true as const, ...(turnId ? { approvalTurnId: turnId } : {}) }
             : {}),
         });
-        // One card per request: a re-delivery updates the card wherever it
-        // is, and never draws a second one (#964).
         const holder = msgs.findLastIndex((m) => m.role === "assistant" && m.toolCalls.some((t) => t.id === toolUseId));
         if (holder !== -1) {
           const target = msgs[holder]!;
           msgs[holder] = {
             ...target,
-            // A card the host already closed with a reason (#1072) stays
-            // closed: a late duplicate of its request revives nothing.
             toolCalls: target.toolCalls.map((t) => t.id !== toolUseId || (t.readOnly && t.readOnly !== "unlisted") ? t : request(t, !target.isStreaming)),
           };
           return { messages: msgs };
         }
-        // The turn's own answer, when a message carries its id; otherwise
-        // the latest answer, if it is still streaming or comes after the
-        // user's latest message, and no other turn owns it.
         let index = turnId ? msgs.findLastIndex((m) => m.role === "assistant" && m.turnId === turnId) : -1;
         if (index === -1) {
           const last = msgs.findLastIndex((m) => m.role === "assistant");
@@ -66,9 +317,6 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
           }
         }
         if (index === -1) {
-          // No answer belongs to this turn: the replay ended on the user's
-          // message. Draw the turn's shell, holding only the card, with no
-          // invented text (D52 §4, approval recovery).
           msgs.push({
             id: nextId(),
             role: "assistant",
@@ -83,7 +331,6 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
           return { messages: msgs };
         }
         const last = msgs[index]!;
-        // Check if tool call already exists (from streaming)
         const existingIdx = last.toolCalls.findIndex(
           (t) => t.name === toolName && t.status === "streaming"
         );
@@ -93,8 +340,6 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
         if (existingIdx >= 0) {
           tools[existingIdx] = toolCall;
         } else {
-          // Approval request for a tool that never streamed a start event —
-          // give it a chronological slot too.
           parts = [...parts, { kind: "tool", toolIndex: tools.length }];
           tools.push(toolCall);
         }
@@ -107,13 +352,8 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
       const chat = get().buffers[key];
       const owns = (m: ChatMessage, t: ToolCall) => t.id === receipt.toolUseId && (t.approvalTurnId ?? m.turnId ?? m.streamTurnId) === receipt.turnId;
       if (!chat?.messages.some(m => m.toolCalls.some(t => owns(m, t) && t.voicePermission !== receipt))) return;
-      // Only the messages that own the call are replaced; every other one
-      // keeps its identity, and so its drawn bubble (#4742).
       mutateBuffer(key, current => ({ messages: current.messages.map(m => !m.toolCalls.some(t => owns(m, t) && t.voicePermission !== receipt) ? m : { ...m, toolCalls: m.toolCalls.map(t => {
         if (!owns(m, t) || t.voicePermission === receipt) return t;
-        // Receipt state locks decisions through awaitsDecision. Preserve the
-        // transcript status so ordinary result/recovery routing can still
-        // recognize an unanswered restored card and record its closure.
         return { ...t, voicePermission: receipt };
       }) }) }));
     },
@@ -126,7 +366,6 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
             ? {
               ...t,
               status: approved ? ("approved" as const) : ("denied" as const),
-              // Don't let approval wait time inflate the duration badge
               ...(approved ? { startedAt: Date.now() } : {}),
             }
             : t
@@ -144,7 +383,6 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
           const toolCalls = m.toolCalls.map((t) => {
             const closure = byId.get(t.id);
             if (!closure || !t.restored || t.readOnly === closure) return t;
-            // Decided on this page: the card already says what happened.
             if (t.status === "approved" || t.status === "denied") return t;
             if (t.readOnly && t.readOnly !== "unlisted") return t;
             touched = true;
@@ -154,44 +392,76 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
           changed = true;
           return { ...m, toolCalls };
         });
-        return changed ? { messages } : {};
+        let netChanged = false;
+        const networkApprovals = chat.networkApprovals?.map((item) => {
+          const closure = byId.get(item.toolUseId);
+          if (!closure || !item.restored || item.readOnly === closure) return item;
+          if (item.readOnly && item.readOnly !== "unlisted") return item;
+          netChanged = true;
+          return { ...item, readOnly: closure };
+        });
+        return changed || netChanged
+          ? { ...(changed ? { messages } : {}), ...(netChanged && networkApprovals ? { networkApprovals } : {}) }
+          : {};
       });
     },
 
     reopenRestoredApprovals: (key, toolUseIds) => {
       const reopen = (t: ToolCall) => toolUseIds.includes(t.id) && t.readOnly === "unlisted" && t.status === "pending_approval";
+      const reopenNet = (item: PendingNetworkApproval) => toolUseIds.includes(item.toolUseId) && item.readOnly === "unlisted";
       const chat = key === null ? get().draft : get().buffers[key];
-      if (!chat?.messages.some((m) => m.toolCalls.some(reopen))) return;
+      const hasTool = chat?.messages.some((m) => m.toolCalls.some(reopen));
+      const hasNet = chat?.networkApprovals?.some(reopenNet);
+      if (!hasTool && !hasNet) return;
       mutateBuffer(key, (current) => ({
-        messages: current.messages.map((m) => {
-          if (!m.toolCalls.some(reopen)) return m;
-          return { ...m, toolCalls: m.toolCalls.map((t) => {
-            if (!reopen(t)) return t;
-            const { readOnly: _closed, ...open } = t;
+        ...(hasTool ? {
+          messages: current.messages.map((m) => {
+            if (!m.toolCalls.some(reopen)) return m;
+            return {
+              ...m,
+              toolCalls: m.toolCalls.map((t) => {
+                if (!reopen(t)) return t;
+                const { readOnly: _closed, ...open } = t;
+                return open;
+              }),
+            };
+          }),
+        } : {}),
+        ...(hasNet && current.networkApprovals ? {
+          networkApprovals: current.networkApprovals.map((item) => {
+            if (!reopenNet(item)) return item;
+            const { readOnly: _closed, ...open } = item;
             return open;
-          }) };
-        }),
+          }),
+        } : {}),
       }));
     },
 
     revokeRestoredApprovals: () =>
       set((state) => {
         const revoke = (chat: SessionChat): SessionChat => {
-          if (!chat.messages.some((m) => m.toolCalls.some((t) => t.restored && t.readOnly !== "revoked"))) return chat;
-          const messages = chat.messages.map((m) => {
+          const hasTool = chat.messages.some((m) => m.toolCalls.some((t) => t.restored && t.readOnly !== "revoked"));
+          const hasNet = chat.networkApprovals?.some((item) => item.restored && item.readOnly !== "revoked");
+          if (!hasTool && !hasNet) return chat;
+          const messages = hasTool ? chat.messages.map((m) => {
             if (!m.toolCalls.some((t) => t.restored && t.readOnly !== "revoked")) return m;
             const toolCalls = m.toolCalls.map((t) => {
               if (!t.restored || t.readOnly === "revoked") return t;
-              // The request's identity goes with the authority to answer
-              // it: the card keeps only what it showed.
               const { approvalTurnId: _turn, ...rest } = t;
               return { ...rest, id: `revoked-${nextId()}`, readOnly: "revoked" as const };
             });
             if (!m.turnShell) return { ...m, toolCalls };
             const { turnId: _shellTurn, ...shell } = m;
             return { ...shell, toolCalls };
-          });
-          return { ...chat, messages };
+          }) : chat.messages;
+          const networkApprovals = hasNet && chat.networkApprovals
+            ? chat.networkApprovals.map((item) => {
+                if (!item.restored || item.readOnly === "revoked") return item;
+                const { turnId: _t, ...rest } = item;
+                return { ...rest, toolUseId: `revoked-${nextId()}`, readOnly: "revoked" as const };
+              })
+            : chat.networkApprovals;
+          return { ...chat, messages, ...(networkApprovals ? { networkApprovals } : {}) };
         };
         const buffers = Object.fromEntries(Object.entries(state.buffers).map(([id, chat]) => [id, revoke(chat)]));
         const changed = Object.keys(buffers).some((id) => buffers[id] !== state.buffers[id]);

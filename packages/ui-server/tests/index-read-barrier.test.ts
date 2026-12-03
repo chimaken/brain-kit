@@ -42,7 +42,7 @@ test("a failed update answers 503 index_stale, runs no read, and is retried by t
   const body = await refused.json() as { code: string; error: string };
   expect(body.code).toBe("index_stale");
   expect(body.error).toContain("notes/scheria.md");
-  expect(body.error).toContain("maintenance worker timed out");
+  expect(body.error).toContain("index update failed: Error");
   expect(reads).toEqual(["activity"]);
   failure = undefined;
   expect((await hono.request("/api/brain/search?q=Nausicaa")).status).toBe(200);

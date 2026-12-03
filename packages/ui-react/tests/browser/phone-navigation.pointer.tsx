@@ -384,7 +384,10 @@ for (const theme of ["dark", "light"]) for (const [width, height] of [[320, 640]
     expect(s.host.textContent).not.toContain("Brain stats");
     for (const c of chips) {
       const r = rect(c);
-      if (mode !== "fine") expect(r.height, `44px coarse chip: ${c.textContent}`).toBeGreaterThanOrEqual(44);
+      // Subpixel placement can measure a 44px box a hair short (43.99997 was
+      // seen on a hosted run once the chat policy disc's spacer moved the
+      // chips): the same 43.5 floor the other 44px target checks use.
+      if (mode !== "fine") expect(r.height, `44px coarse chip: ${c.textContent}`).toBeGreaterThanOrEqual(43.5);
     }
     await activate(s, chips[0]!, mode);
     expect(ui$(s).whatsupPanelOpen, "a disabled briefing chip does not run").toBe(false);

@@ -2,7 +2,7 @@
 import type { Database } from "bun:sqlite";
 import { readFileSync } from "node:fs";
 import { processAlive } from "../brain/writer-gate.js";
-import { isUsablePrincipal, resolvePrincipal } from "../db/principals.js";
+import { isHumanOwner, isUsablePrincipal, resolvePrincipal } from "../db/principals.js";
 import { bucket, type Source } from "./history-model.js";
 export const url = import.meta.url;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
@@ -15,7 +15,12 @@ export interface SharedScan {
 export function alive(worker: Worker) {
   if (!processAlive(worker.pid, worker.start)) return false;
   try { const text = readFileSync(`/proc/${worker.pid}/stat`, "utf8"); return text.slice(text.lastIndexOf(")") + 2).split(" ")[0] !== "Z"; }
-  catch { return true; }
+  catch {
+    // The stat read also fails when the process was reaped after the probe above (#5027):
+    // probe again so a vanished worker is dead, and only a missing procfs keeps the live pid.
+    try { process.kill(worker.pid, 0); } catch (error) { if ((error as NodeJS.ErrnoException).code === "ESRCH") return false; }
+    return true;
+  }
 }
 function workers(row: Row): Worker[] {
   const value = JSON.parse(row.workers_json) as Worker[];
@@ -29,7 +34,7 @@ export function results(row: Row): Result[] {
 }
 export function setup(db: Database, { brain, self: SELF }: { brain: string; self: { pid: number; start: string } }, authorized = (id: string) => {
   const principal = resolvePrincipal(db, id);
-  return !!principal && ["owner", "ambient"].includes(principal.kind) && isUsablePrincipal(principal, Date.now());
+  return !!principal && isHumanOwner(principal) && isUsablePrincipal(principal, Date.now());
 }) {
   const row = () => db.query("SELECT * FROM storage_scan_leases WHERE brain = ?").get(brain) as Row | null;
   function authorize(principal: string) { if (!authorized(principal)) throw Error("storage-scan-owner-revoked"); }

@@ -20,6 +20,8 @@ const HELP = `brain module <list|lint|enable|disable|settings>
   disable <name> Park workflows while retaining validated config and content
   settings <name> [--set key=value] [--revision REV] --json
                 Read or save validated per-module settings
+    --stdin                Save the settings object read from stdin as JSON
+    --action <id>          Run one of the module's declared settings actions
     --migrate [--preview]  Preview/apply a declared lossless content migration
 
 Legacy mixed generated instruction sections require explicit migration first.
@@ -159,7 +161,8 @@ async function moduleLint(cli: CliContext, name: string): Promise<{ findings: Li
 }
 
 export const moduleCommand: CoreCommand = {
-  summary: "List and lint brain-kit modules",
+  summary: "List, lint, enable or disable brain-kit modules and edit their settings",
+  flags: { boolean: ["migrate", "preview", "stdin"], value: ["action", "revision", "set"] },
   helpBlock: HELP,
   async run(args, cli): Promise<number | void> {
     const sub = args[0];

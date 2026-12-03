@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MaintenanceTempBusyError, reserveMaintenanceTemp } from "@schlessera/brain-ui-sdk/internal";
 import { createBrainClient, requeueWhenBusy } from "../src/brain/client.js";
+import { FAKE_INDEX_ENVELOPE } from "./helpers/fake-brain-cli.js";
 import type { BrainExecution, HostBoundary } from "../src/brain/host-boundary.js";
 
 // #3461: the automatic index and a turn's scratch-mask query share one
@@ -17,6 +19,9 @@ const held: ReturnType<typeof reserveMaintenanceTemp>[] = [];
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "odysseus-index-requeue-")));
   mkdirSync(join(root, "brain")); mkdirSync(join(root, "state"));
+  // The index a completed run leaves (#5086): admission is what is under test here.
+  mkdirSync(join(root, "brain", ".brain-index"));
+  const index = new Database(join(root, "brain", ".brain-index", "brain.db"), { create: true }); index.run("CREATE TABLE index_metadata (key TEXT, value TEXT)"); index.run("INSERT INTO index_metadata VALUES ('schema_version', '17')"); index.run("CREATE TABLE documents (path TEXT, content TEXT)"); index.close();
   domain = { statePath: join(root, "state", "ui.db") };
 });
 afterEach(() => {
@@ -35,7 +40,7 @@ function admittingBoundary(runs: (string | undefined)[]): HostBoundary {
     async run(execution: BrainExecution) {
       runs.push(execution.maintenanceKind);
       const reservation = reserveMaintenanceTemp(LIMITS, domain, execution.maintenanceKind ?? "command");
-      try { return { stdout: "", stderr: "", exitCode: 0 }; } finally { reservation.release(); }
+      try { return { stdout: JSON.stringify(FAKE_INDEX_ENVELOPE), stderr: "", exitCode: 0 }; } finally { reservation.release(); }
     },
   } as unknown as HostBoundary;
 }
