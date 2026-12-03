@@ -28,22 +28,21 @@ import { requestLog, startRequestLog } from "./tests/visual/request-log.ts";
 import { grantMicrophone } from "./tests/visual/microphone-permission.ts";
 import { formViewport, formConsumerStyles, htmlPreviewFixture, overlayImageFixture, overlayImageRelease, codeHighlightFailure, codeHighlightFailureCount } from "./tests/visual/form-browser.ts";
 import { browserIsolationSnapshot, browserIsolationCheckViewport, browserIsolationRestoreMotion } from "./tests/visual/browser-isolation-command.ts";
+import { chromiumTextArgs } from "./tests/visual/chromium-text-args.ts";
 
 /**
  * Every Chromium browser draws text with grayscale antialiasing (#5291).
  * Otherwise Chromium chooses LCD subpixel or grayscale text per composited
- * layer, from the layer's opacity, transform and raster history, so the same
- * glyphs can come out in either mode depending on what the compositor did
- * before a capture. In `browser_determinism`, a second pass of
+ * layer, so the same glyphs can come out in either mode depending on what the
+ * compositor did before a capture. In `browser_determinism`, a second pass of
  * `subjects.visual.tsx` in the same browser drew two phone screens' text with
  * LCD colour fringes where the first pass and the baselines were grayscale:
  * 8,053 pixels apart, at a tolerance of about 240. With LCD text off there is
  * one mode whatever the layer tree does, and every baseline is taken in it.
  * WebKit takes no Chromium flags and keeps the bare provider.
  */
-const CHROMIUM_TEXT_ARGS = ["--disable-lcd-text"];
 const chromiumProvider = (options: NonNullable<Parameters<typeof playwright>[0]> = {}) =>
-  playwright({ ...options, launchOptions: { ...options.launchOptions, args: [...CHROMIUM_TEXT_ARGS, ...(options.launchOptions?.args ?? [])] } });
+  playwright({ ...options, launchOptions: { ...options.launchOptions, args: [...chromiumTextArgs, ...(options.launchOptions?.args ?? [])] } });
 import { dictationThemeStyles, dictationMotion } from "./tests/visual/dictation-motion.ts";
 import { moduleSettingsScreenshot, moduleSettingsImportGate } from "./tests/visual/module-settings-browser.ts";
 import { dictationPointer } from "./tests/visual/dictation-pointer.ts";

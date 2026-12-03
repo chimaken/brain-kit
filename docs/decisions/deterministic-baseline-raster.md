@@ -5,8 +5,9 @@
 ## Decision
 
 - **Every Chromium browser project turns LCD text off.** The projects launch
-  through `chromiumProvider`, which adds `--disable-lcd-text`
-  (`chromiumProvider`, `packages/ui-kit/vitest.config.ts`). WebKit takes no
+  through `chromiumProvider`, which adds `chromiumTextArgs`, that is
+  `--disable-lcd-text` (`chromiumProvider`, `packages/ui-kit/vitest.config.ts`).
+  The diagram parity receipts list it among the launch arguments. WebKit takes no
   Chromium flags and keeps the bare provider.
   `tests/visual-text-raster.test.ts` refuses a Chromium project without it.
 - **The subject baselines are captured at full painted scale.**
@@ -46,7 +47,7 @@ that first failed. Each pass ran its full 120 or 160 tests.
 
 ## What the re-recording changed
 
-- **819 of the 890 Chromium baselines** moved when LCD text went off: 551 in
+- **819 of the 850 Chromium baselines** moved when LCD text went off: 551 in
   ui-kit and 268 in ui-react. Each was compared with its predecessor: same size,
   LCD colour gone from the changed pixels, and glyph-edge-only differences
   after a 3×3 blur, except the cases below.

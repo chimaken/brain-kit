@@ -192,9 +192,11 @@ beforeAll(async () => {
   fileOuter = await commands.formViewport(fileFrame.width, fileFrame.height);
   await page.viewport(fileFrame.width, fileFrame.height);
 });
+// The outer page goes back first, then the frame: Vitest computes the frame's
+// scale when the frame is sized, against the outer page of that moment.
 afterAll(async () => {
-  await page.viewport(fileFrame.width, fileFrame.height);
   if (fileOuter) await commands.formViewport(fileOuter.width - 100, fileOuter.height - 120);
+  await page.viewport(fileFrame.width, fileFrame.height);
 });
 
 /** A scaled frame is refused before it can become a baseline. */
@@ -481,9 +483,10 @@ async function inViewport(width: number, height: number, body: () => Promise<voi
     await page.viewport(width, height);
     await body();
   } finally {
-    await page.viewport(before.width, before.height);
     await commands.formViewport(outer.width - 100, outer.height - 120);
+    await page.viewport(before.width, before.height);
   }
+  expectFullScale();
 }
 
 // The two failure tones, with the closed disclosure on a phone and the
@@ -546,9 +549,10 @@ async function formBaseline(story: unknown, name: string, theme: "dark" | "light
     expectFullScale();
     await expect(card).toMatchScreenshot(`${name}-${theme}`, TOLERANCE);
   } finally {
-    await page.viewport(frameBefore.width, frameBefore.height);
     await commands.formViewport(outerBefore.width - 100, outerBefore.height - 120);
+    await page.viewport(frameBefore.width, frameBefore.height);
   }
+  expectFullScale();
 }
 
 test("form: FormThreeLevels", async () => { await formBaseline(conditionalForm.FormThreeLevels, "formthreelevels", "dark"); await formBaseline(conditionalForm.FormThreeLevels, "formthreelevels", "light"); });
@@ -650,9 +654,10 @@ async function inTallViewport(width: number, height: number, body: () => Promise
     await page.viewport(width, height);
     await body();
   } finally {
-    await page.viewport(frameBefore.width, frameBefore.height);
     await commands.formViewport(outerBefore.width - 100, outerBefore.height - 120);
+    await page.viewport(frameBefore.width, frameBefore.height);
   }
+  expectFullScale();
 }
 for (const light of [false, true]) {
   for (const [story, name, width, height] of GITHUB) {
