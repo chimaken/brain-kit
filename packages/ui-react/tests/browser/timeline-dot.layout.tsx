@@ -16,6 +16,7 @@ const sirens: RendererPack = { renderers: [
   { match: "odyssey_sirens", label: () => "Steering past the sirens of Anthemoessa" },
   { match: "odyssey_oar", label: () => "Oar", icon: Oar },
   { match: "odyssey_log", label: () => "odyssey_inspect_navigation_log" },
+  { match: "odyssey_blank", label: () => "Inspect the fleet navigation log", icon: () => null },
   { match: "odyssey_fleet", label: () => "odyssey_inspect_navigation_log_for_the_fleet" },
 ] };
 
@@ -116,4 +117,12 @@ test("an unbreakable label never widens the header button past its row", () => {
   const row = host!.querySelector<HTMLElement>('[data-tool-call="fleet"] > div:has(button)')!.getBoundingClientRect();
   const button = host!.querySelector<HTMLElement>('[data-tool-call="fleet"] button')!.getBoundingClientRect();
   expect(button.right, "HEADER_BUTTON_WITHIN_ROW").toBeLessThanOrEqual(row.right + 0.5);
+});
+
+test("a renderer icon that draws nothing takes no space before the label", () => {
+  mount(720, [call("blank", "odyssey_blank")]);
+  const button = host!.querySelector<HTMLElement>('[data-tool-call="blank"] button')!;
+  const label = button.querySelector<HTMLElement>(".font-medium")!;
+  // px-2: the label starts at the button's padding, as a bare null icon left it.
+  expect(label.getBoundingClientRect().left - button.getBoundingClientRect().left, "NULL_ICON_TAKES_NO_GAP").toBeCloseTo(8, 0);
 });

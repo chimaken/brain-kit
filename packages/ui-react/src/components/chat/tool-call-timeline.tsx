@@ -344,7 +344,9 @@ function ToolCallEntryView({
             : "text-muted-foreground hover:text-foreground"
         )}
       >
-        <span className="flex min-h-[1lh] shrink-0 items-center">
+        {/* Centred on the first line; hidden when the icon draws nothing, so
+            it takes no gap, as the bare icon did. */}
+        <span className="flex min-h-[1lh] shrink-0 items-center empty:hidden">
           <Icon className="h-3.5 w-3.5 shrink-0" />
         </span>
         <span className="font-[family-name:var(--font-mono)] font-medium">
