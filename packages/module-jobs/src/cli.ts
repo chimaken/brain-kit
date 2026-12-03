@@ -1,9 +1,11 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { stringify } from "yaml";
 import { ZodError } from "zod";
 import type { CommandContext, CommandModule, Taxonomy } from "@schlessera/brain";
-import { runRegistry, safeResolve } from "@schlessera/brain/module";
+import { runRegistry, safeResolve, writeFileSafely } from "@schlessera/brain/module";
 
+import type { Database } from "bun:sqlite";
 import { openDatabase } from "./db.js";
 import { reviewJobs } from "./review-operation.js";
 import { runScrape } from "./scrape.js";
@@ -25,6 +27,7 @@ import {
   formatJobSummary,
   formatJobDetail,
   formatSalaryRange,
+  parseScoreBreakdown,
 } from "./review.js";
 import { runInteractiveReview, openUrl } from "./interactive-review.js";
 import { ensurePipelineIndex } from "./pipeline.js";
@@ -110,6 +113,15 @@ function makeArgs(args: string[]) {
 
 function emitJson(value: unknown): void {
   console.log(JSON.stringify(value, null, 2));
+}
+
+/**
+ * The database for a command that only reads: an existing file is opened
+ * read-only, so the command works on a read-only file or mount; an absent one
+ * is still created, as these commands always have.
+ */
+function openForReading(path: string): Database {
+  return openDatabase(path, existsSync(path) ? { readonly: true } : {});
 }
 
 // ---------------------------------------------------------------------------
@@ -231,12 +243,15 @@ async function cmdScrape(args: string[], jctx: JobsCtx): Promise<number> {
 
   if (!dryRun && report.total_new > 0) {
     const db = openDatabase(jctx.dbPath);
-    const topJobs = getReviewQueue(db, { status: "queued", limit: 5 });
-    if (topJobs.length > 0) {
-      console.log(`\nTop queued jobs:`);
-      topJobs.forEach((j, i) => console.log(formatJobSummary(j, i + 1)));
+    try {
+      const topJobs = getReviewQueue(db, { status: "queued", limit: 5 });
+      if (topJobs.length > 0) {
+        console.log(`\nTop queued jobs:`);
+        topJobs.forEach((j, i) => console.log(formatJobSummary(j, i + 1)));
+      }
+    } finally {
+      db.close();
     }
-    db.close();
   }
   return 0;
 }
@@ -252,21 +267,25 @@ async function cmdScore(args: string[], jctx: JobsCtx): Promise<number> {
   const db = openDatabase(jctx.dbPath);
 
   let count: number;
-  if (rescore) {
-    count = rescoreAllJobs(db, scoringConfig, verbose);
-    if (reclassify) {
-      db.query(
-        `UPDATE jobs SET review_status = 'pending' WHERE review_status = 'queued' AND reviewed_at IS NULL`
-      ).run();
+  let queued: number;
+  try {
+    if (rescore) {
+      count = rescoreAllJobs(db, scoringConfig, verbose);
+      if (reclassify) {
+        db.query(
+          `UPDATE jobs SET review_status = 'pending' WHERE review_status = 'queued' AND reviewed_at IS NULL`
+        ).run();
+      }
+      autoClassify(db, scoringConfig);
+    } else {
+      count = scoreNewJobs(db, scoringConfig, verbose);
+      autoClassify(db, scoringConfig);
     }
-    autoClassify(db, scoringConfig);
-  } else {
-    count = scoreNewJobs(db, scoringConfig, verbose);
-    autoClassify(db, scoringConfig);
-  }
 
-  const queued = (db.query("SELECT COUNT(*) AS c FROM jobs WHERE review_status = 'queued'").get() as { c: number }).c;
-  db.close();
+    queued = (db.query("SELECT COUNT(*) AS c FROM jobs WHERE review_status = 'queued'").get() as { c: number }).c;
+  } finally {
+    db.close();
+  }
 
   if (jctx.json) emitJson({ scored: count, queued });
   else console.log(`${rescore ? "Rescored" : "Scored"} ${count} jobs; ${queued} queued`);
@@ -284,9 +303,9 @@ async function cmdTriage(args: string[], jctx: JobsCtx): Promise<number> {
     return cmdReview(["review", "--status", status, ...(minScore ? ["--min-score", String(minScore)] : [])], jctx);
   }
 
-  const db = openDatabase(jctx.dbPath);
   const scoring = tryLoadScoring(jctx, false);
   const maxes = scoring ? scoreMaxes(scoring) : {};
+  const db = openDatabase(jctx.dbPath);
   try {
     await runInteractiveReview(db, { status, minScore, source }, maxes);
     return 0;
@@ -338,14 +357,21 @@ function cmdReview(args: string[], jctx: JobsCtx): number {
 }
 
 function cmdStats(jctx: JobsCtx): number {
-  const db = openDatabase(jctx.dbPath);
+  const db = openForReading(jctx.dbPath);
+  try {
+    return printStats(db, jctx);
+  } finally {
+    db.close();
+  }
+}
+
+function printStats(db: Database, jctx: JobsCtx): number {
   const stats = getStats(db);
 
   if (jctx.json) {
     const lastRuns = db
       .query(`SELECT source, MAX(started_at) AS last_run, status, jobs_found, error FROM scrape_runs GROUP BY source`)
       .all();
-    db.close();
     emitJson({ stats, adapters: lastRuns });
     return 0;
   }
@@ -389,7 +415,6 @@ function cmdStats(jctx: JobsCtx): number {
     }
     console.log(line);
   }
-  db.close();
   return 0;
 }
 
@@ -411,10 +436,26 @@ function cmdScaffold(args: string[], jctx: JobsCtx): number {
   }
 
   const db = openDatabase(jctx.dbPath);
+  try {
+    return scaffoldJob(db, id, jctx);
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * A double-quoted YAML scalar on one line. Scraped company names and titles
+ * are untrusted: backslashes, quotes, line breaks and control characters are
+ * all escaped, so the value cannot end the frontmatter or add a key.
+ */
+function yamlString(value: string): string {
+  return stringify(value, { defaultStringType: "QUOTE_DOUBLE", doubleQuotedAsJSON: true, lineWidth: 0 }).trimEnd();
+}
+
+function scaffoldJob(db: Database, id: number, jctx: JobsCtx): number {
   const job = getJobById(db, id);
   if (!job) {
     console.error(`Job #${id} not found`);
-    db.close();
     return 1;
   }
 
@@ -423,32 +464,24 @@ function cmdScaffold(args: string[], jctx: JobsCtx): number {
   const dir = safeResolve(jctx.root, join(jctx.opportunitiesDir, slug));
   if (dir === null) {
     console.error(`Scaffold path escapes the brain root: ${slug}`);
-    db.close();
     return 1;
   }
   if (existsSync(dir)) {
     console.error(`Refusing to scaffold: directory already exists: ${dir}`);
-    db.close();
     return 1;
   }
 
   const today = new Date().toISOString().split("T")[0];
-  const escapeQuotes = (s: string) => s.replace(/"/g, '\\"');
 
   let salary: string | null = null;
   if (job.salary_raw) salary = job.salary_raw;
   else if (job.salary_min || job.salary_max) salary = formatSalaryRange(job, { suffix: true });
 
   let scoreLine = `${Math.round(job.relevance_score)}/100`;
-  if (job.score_breakdown) {
-    try {
-      const bd = JSON.parse(job.score_breakdown) as Record<string, number>;
-      const parts = Object.entries(bd)
-        .filter(([key, val]) => key !== "total" && typeof val === "number" && val > 0)
-        .map(([key, val]) => `${key.replace(/[-_]/g, " ")} ${val}`);
-      if (parts.length > 0) scoreLine += ` (${parts.join(", ")})`;
-    } catch {}
-  }
+  const parts = parseScoreBreakdown(job)
+    .filter(([, val]) => val > 0)
+    .map(([key, val]) => `${key.replace(/[-_]/g, " ")} ${val}`);
+  if (parts.length > 0) scoreLine += ` (${parts.join(", ")})`;
 
   const url = job.url || job.source_url;
   const overview = [`- **Company:** ${job.company}`, `- **Role:** ${job.title}`];
@@ -463,14 +496,14 @@ function cmdScaffold(args: string[], jctx: JobsCtx): number {
   // frontmatter (see pipeline.ts), not in the Overview.
   const content = `---
 type: opportunity
-title: "${escapeQuotes(`${job.company} — ${job.title}`)}"
+title: ${yamlString(`${job.company} — ${job.title}`)}
 created: ${today}
 updated: ${today}
 tags: [job-search]
 status: active
 relevance: primary
 stage: researching
-summary: "${escapeQuotes(`${job.title} at ${job.company}`)}"
+summary: ${yamlString(`${job.title} at ${job.company}`)}
 ---
 
 ## Overview
@@ -504,10 +537,9 @@ ${description || "[TODO: paste the full listing; listings get taken down]"}
 
   mkdirSync(dir, { recursive: true });
   const statusPath = resolve(dir, "status.md");
-  writeFileSync(statusPath, content);
+  writeFileSafely(statusPath, content, { replace: false });
 
   setReviewStatus(db, job.id, "interested", `Scaffolded opportunity directory ${jctx.opportunitiesDir}/${slug}/ on ${today}`);
-  db.close();
 
   if (jctx.json) {
     emitJson({ created: statusPath, slug, jobId: job.id, status: "interested" });
@@ -545,26 +577,27 @@ function cmdShow(args: string[], jctx: JobsCtx): number {
     console.error("Usage: jobs show <id>");
     return 1;
   }
-  const db = openDatabase(jctx.dbPath);
-  const job = getJobById(db, id);
-  if (!job) {
-    console.error(`Job #${id} not found`);
-    db.close();
-    return 1;
-  }
-  if (jctx.json) {
-    emitJson({ job, duplicates: getDuplicatesOf(db, id) });
-    db.close();
+  const db = openForReading(jctx.dbPath);
+  try {
+    const job = getJobById(db, id);
+    if (!job) {
+      console.error(`Job #${id} not found`);
+      return 1;
+    }
+    if (jctx.json) {
+      emitJson({ job, duplicates: getDuplicatesOf(db, id) });
+      return 0;
+    }
+    console.log(formatJobDetail(job));
+    const dupes = getDuplicatesOf(db, id);
+    if (dupes.length > 0) {
+      console.log(`\n--- Also found on ---`);
+      for (const d of dupes) console.log(`  #${d.id} via ${d.source} (${d.source_url || d.url || "no URL"})`);
+    }
     return 0;
+  } finally {
+    db.close();
   }
-  console.log(formatJobDetail(job));
-  const dupes = getDuplicatesOf(db, id);
-  if (dupes.length > 0) {
-    console.log(`\n--- Also found on ---`);
-    for (const d of dupes) console.log(`  #${d.id} via ${d.source} (${d.source_url || d.url || "no URL"})`);
-  }
-  db.close();
-  return 0;
 }
 
 function cmdOpen(args: string[], jctx: JobsCtx): number {
@@ -574,9 +607,13 @@ function cmdOpen(args: string[], jctx: JobsCtx): number {
     console.error("Usage: jobs open <id>");
     return 1;
   }
-  const db = openDatabase(jctx.dbPath);
-  const job = getJobById(db, id);
-  db.close();
+  const db = openForReading(jctx.dbPath);
+  let job: JobRow | null;
+  try {
+    job = getJobById(db, id);
+  } finally {
+    db.close();
+  }
   if (!job) {
     console.error(`Job #${id} not found`);
     return 1;
@@ -607,14 +644,17 @@ function cmdDecide(args: string[], jctx: JobsCtx): number {
     return 1;
   }
   const db = openDatabase(jctx.dbPath);
-  const job = getJobById(db, id);
+  let job: JobRow | null;
+  try {
+    job = getJobById(db, id);
+    if (job) setReviewStatus(db, id, status, notes);
+  } finally {
+    db.close();
+  }
   if (!job) {
     console.error(`Job #${id} not found`);
-    db.close();
     return 1;
   }
-  setReviewStatus(db, id, status, notes);
-  db.close();
   console.log(`Job #${id} "${job.title}" @ ${job.company} -> ${status}`);
   if (notes) console.log(`Notes: ${notes}`);
   return 0;
@@ -633,9 +673,13 @@ function cmdSearch(args: string[], jctx: JobsCtx): number {
     console.error("Usage: brain jobs search <query> [--limit <n>]");
     return 1;
   }
-  const db = openDatabase(jctx.dbPath);
-  const results = searchJobs(db, query, limit);
-  db.close();
+  const db = openForReading(jctx.dbPath);
+  let results: JobRow[];
+  try {
+    results = searchJobs(db, query, limit);
+  } finally {
+    db.close();
+  }
   if (jctx.json) {
     emitJson({ query, results });
     return 0;
@@ -660,40 +704,43 @@ function cmdGc(args: string[], jctx: JobsCtx): number {
   const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
 
   const db = openDatabase(jctx.dbPath);
-  const result = db
-    .query(
-      `UPDATE jobs SET review_status = 'dismissed', review_notes = COALESCE(review_notes || ' ', '') || '[stale: absent from scrape results since ' || last_seen_at || ']'
-       WHERE last_seen_at < ? AND review_status = 'pending' AND is_duplicate = 0`
-    )
-    .run(cutoff);
-  console.log(`GC: marked ${result.changes} stale jobs as dismissed (absent from scrape results for ${days}+ days)`);
+  try {
+    const result = db
+      .query(
+        `UPDATE jobs SET review_status = 'dismissed', review_notes = COALESCE(review_notes || ' ', '') || '[stale: absent from scrape results since ' || last_seen_at || ']'
+         WHERE last_seen_at < ? AND review_status = 'pending' AND is_duplicate = 0`
+      )
+      .run(cutoff);
+    console.log(`GC: marked ${result.changes} stale jobs as dismissed (absent from scrape results for ${days}+ days)`);
 
-  if (purge) {
-    const purgeDays = daysOpt ? Number(daysOpt) : 90;
-    const purgeCutoff = new Date(Date.now() - purgeDays * 24 * 60 * 60 * 1000).toISOString();
-    const ids = db
-      .query(`SELECT id FROM jobs WHERE (review_status = 'dismissed' OR is_duplicate = 1) AND last_seen_at < ?`)
-      .all(purgeCutoff) as Array<{ id: number }>;
-    if (ids.length === 0) {
-      console.log(`Purge: nothing to delete (no dismissed/duplicate jobs older than ${purgeDays} days)`);
-    } else {
-      const delFts = db.prepare("DELETE FROM jobs_fts WHERE rowid = ?");
-      const clearDupRef = db.prepare("UPDATE jobs SET duplicate_of = NULL WHERE duplicate_of = ?");
-      const delJob = db.prepare("DELETE FROM jobs WHERE id = ?");
-      const purgeTx = db.transaction(() => {
-        for (const { id } of ids) {
-          delFts.run(id);
-          clearDupRef.run(id);
-          delJob.run(id);
-        }
-      });
-      purgeTx();
-      db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
-      db.exec("VACUUM");
-      console.log(`Purge: hard-deleted ${ids.length} jobs (dismissed/duplicate, not seen in ${purgeDays}+ days)`);
+    if (purge) {
+      const purgeDays = daysOpt ? Number(daysOpt) : 90;
+      const purgeCutoff = new Date(Date.now() - purgeDays * 24 * 60 * 60 * 1000).toISOString();
+      const ids = db
+        .query(`SELECT id FROM jobs WHERE (review_status = 'dismissed' OR is_duplicate = 1) AND last_seen_at < ?`)
+        .all(purgeCutoff) as Array<{ id: number }>;
+      if (ids.length === 0) {
+        console.log(`Purge: nothing to delete (no dismissed/duplicate jobs older than ${purgeDays} days)`);
+      } else {
+        const delFts = db.prepare("DELETE FROM jobs_fts WHERE rowid = ?");
+        const clearDupRef = db.prepare("UPDATE jobs SET duplicate_of = NULL WHERE duplicate_of = ?");
+        const delJob = db.prepare("DELETE FROM jobs WHERE id = ?");
+        const purgeTx = db.transaction(() => {
+          for (const { id } of ids) {
+            delFts.run(id);
+            clearDupRef.run(id);
+            delJob.run(id);
+          }
+        });
+        purgeTx();
+        db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+        db.exec("VACUUM");
+        console.log(`Purge: hard-deleted ${ids.length} jobs (dismissed/duplicate, not seen in ${purgeDays}+ days)`);
+      }
     }
+  } finally {
+    db.close();
   }
-  db.close();
   return 0;
 }
 
