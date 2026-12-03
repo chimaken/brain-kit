@@ -306,11 +306,11 @@ function ToolCallEntryView({
   return (
     <div className="relative" data-tool-call={toolCall.id}>
       {/* Header row. Under a coarse pointer a safety mark reaches 8px past
-          its 28px paint (#5243). Padding of 8px minus half the 0.375rem step
-          gap keeps that reach off the steps above and below (two marked
-          steps meet at exactly 16px) at any root font size. The subagent
-          rows below take the remaining half gap. */}
-      <div className="peer/head flex min-w-0 items-center any-pointer-coarse:has-[[data-safety-indicator]]:py-[calc(8px_-_0.1875rem)]">
+          its 28px paint (#5243). Below it, 8px of padding: what follows may
+          be the next cell's rail, which owns the gap. Above it, 8px less the
+          step gap above (at least 2px), so the reach stops at the step
+          above, and two marked steps meet at no less than 16px. */}
+      <div className="flex min-w-0 items-center any-pointer-coarse:has-[[data-safety-indicator]]:pt-[max(2px,calc(8px_-_0.375rem))] any-pointer-coarse:has-[[data-safety-indicator]]:pb-[8px]">
       {/* The dot's anchor: exactly the button's box, but not the button, so
           the dot stays a passive mark with no press state. `w-full` sizes it
           as the button was sized on its own: capped at the row, never below
@@ -479,7 +479,7 @@ function SubagentEntryRows({ agentToolUseId }: { agentToolUseId: string }) {
       style={{ "--hv-bg": "var(--bk-hover-veil-strong)" } as CSSProperties}
       type="button"
       onClick={() => pushSubagentView(agentToolUseId)}
-      className="bk-row ml-6 flex w-[calc(100%-1.5rem)] items-center gap-2 rounded-md px-2 py-1 text-[11px] text-muted-foreground/80 transition-colors hover:text-foreground any-pointer-coarse:peer-has-[[data-safety-indicator]]/head:mt-[0.1875rem]"
+      className="bk-row ml-6 flex w-[calc(100%-1.5rem)] items-center gap-2 rounded-md px-2 py-1 text-[11px] text-muted-foreground/80 transition-colors hover:text-foreground"
     >
       <SpanStatusDot span={span} />
       <span className="truncate">{description}</span>

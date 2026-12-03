@@ -24,7 +24,7 @@ import { Share2 } from "lucide-react";
 import { FileViewerBinary } from "../../src/components/files/file-viewer-binary.js";
 import { PageBoundary } from "../../src/components/layout/page-boundary.js";
 import { DiagnosticReview } from "../../src/components/report/diagnostic-review.js";
-import { ToolCallTimeline } from "../../src/components/chat/tool-call-timeline.js";
+import { ToolCallTimeline, ToolCallTimelineCell } from "../../src/components/chat/tool-call-timeline.js";
 import { ChatPolicyProvider, useChatPolicyController } from "../../src/components/chat/chat-policy.js";
 import type { ToolCall } from "../../src/stores/chat-store.js";
 import { SAFETY_READ_CAPABILITIES, type SafetyRecord } from "@schlessera/brain-ui-sdk/protocol";
@@ -51,7 +51,7 @@ function rawReach(el: HTMLElement, label: string) {
  * marked Agent step with a subagent row, a marked policy-change step, and the
  * collapsed summary row between lines of answer text.
  */
-function SafetyTimelines({ collapsed }: { collapsed: boolean }) {
+function SafetyTimelines({ collapsed, cells }: { collapsed: boolean; cells: boolean }) {
   const controller = useChatPolicyController();
   const tool = (id: string, name: string): ToolCall => ({ id, name, input: {}, inputJson: "{}", status: "complete", output: `${id} output` });
   const policy: ToolCall = { ...tool("policy", "propose_policy_change"), policyChange: { requestId: "policy", turnId: "voyage", path: "context/policies/governance.md",
@@ -59,7 +59,11 @@ function SafetyTimelines({ collapsed }: { collapsed: boolean }) {
     bodyChanged: false, bodyDiff: "", sections: ["profiles.interactive"], message: "Policy change declined. Nothing was written.", warnings: [] } };
   const steps = [tool("plain_a", "Read"), policy, tool("plain_d", "Read"), tool("marked_a", "Grep"), tool("marked_b", "WebFetch"), tool("plain_b", "Read"), tool("scout", "Agent"), tool("plain_c", "Read")];
   return <ChatPolicyProvider value={controller}><div style={{ padding: 16 }}>
-    <div data-scene="expanded"><ToolCallTimeline live turnId="voyage" toolCalls={steps} onApproval={noop} /></div>
+    {/* MessageBubble draws each step as its own cell, where the gap between
+        steps is the next cell's rail rather than a margin. */}
+    <div data-scene="expanded" className={cells ? "space-y-3" : undefined}>{cells
+      ? steps.map((step, i) => <ToolCallTimelineCell key={step.id} toolCalls={steps} toolIndex={i} turnId="voyage" onApproval={noop} live collapsed={false} onExpand={noop} onCollapse={noop} />)
+      : <ToolCallTimeline live turnId="voyage" toolCalls={steps} onApproval={noop} />}</div>
     {collapsed && <div data-scene="collapsed" style={{ marginTop: 24 }}>
       <div className="chat-message-body text-sm leading-relaxed">The crew rowed past the island at dawn.</div>
       <ToolCallTimeline turnId="voyage" toolCalls={[tool("marked_a", "Grep"), tool("plain_a", "Read")]} onApproval={noop} />
@@ -171,7 +175,7 @@ for (const width of [320, 1280]) {
     await expect.poll(() => button("Go to Chat").elements().length).toBe(1);
     reach(s.host, "page failure");
   });
-  for (const rootPx of [16, 12]) test(`tool timeline safety marks at ${width} with a ${rootPx}px root font`, async ctx => {
+  for (const [rootPx, cells] of [[16, false], [12, false], [16, true], [12, true]] as const) test(`tool timeline safety marks at ${width} with a ${rootPx}px root font${cells ? " in message cells" : ""}`, async ctx => {
     const s = await mount(ctx, width, offline);
     document.documentElement.style.fontSize = `${rootPx}px`;
     ctx.onTestFinished(() => { document.documentElement.style.fontSize = ""; });
@@ -186,7 +190,7 @@ for (const width of [320, 1280]) {
     // under a collapsed row (as in MessageBubble), and at fractional
     // positions Chromium gives that contained text the paint's last pixel
     // under any pointer, on main as here.
-    s.draw(<SafetyTimelines collapsed={rootPx === 16} />);
+    s.draw(<SafetyTimelines collapsed={rootPx === 16} cells={cells} />);
     const marks = () => [...s.host.querySelectorAll<HTMLButtonElement>("[data-safety-indicator] > button")];
     await expect.poll(() => marks().length, { message: "every marked step and the summary row draw a mark" }).toBe(rootPx === 16 ? 5 : 4);
     expect(s.host.querySelector('[data-tool-call="scout"] button[class*="ml-6"]'), "the premise: the Agent step draws its subagent row").not.toBeNull();

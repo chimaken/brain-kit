@@ -52,7 +52,7 @@ function SafetyMark({entries:currentEntries}:{entries:SafetyEvidence[]}) {
   // A 28px mark that reaches 44px under a coarse pointer (#5243), so a step
   // with a mark stays as tall as its header row. The coarse 8px margin keeps
   // the reach off the header button beside it; in px, as the reach is.
-  return <span data-safety-indicator data-unresolved={unresolved>0} data-occurrences={entries.map(e=>e.occurrence.id).join(" ")} className="relative inline-flex shrink-0 items-center any-pointer-coarse:ml-[8px]">
+  return <span data-safety-indicator data-unresolved={unresolved>0} data-occurrences={entries.map(e=>e.occurrence.id).join(" ")} className="relative inline-flex shrink-0 items-center any-pointer-coarse:ms-[8px]">
     <IconButton name={name} size="sm" reach glyph={<Icon icon={unresolved?"policy":"secure"} size={14} color={color}/>} haspopup="dialog" disabled={!panel}
       onClick={()=>panel?.openAt(entries.map(e=>e.occurrence.id))}/>
     {entries.length>1&&<span className="pointer-events-none absolute right-0 top-0 font-mono text-[10px]" aria-hidden="true">{unresolved||entries.length}</span>}

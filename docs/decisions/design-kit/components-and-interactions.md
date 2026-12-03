@@ -1388,11 +1388,12 @@ mark in a 28px header row made every marked step 16px taller than its
 neighbours. As a reaching `sm` button it paints at the row's own height.
 Under a coarse pointer only, the timeline spaces the reach from its
 neighbours, in px where the reach is px:
-- an 8px margin from the header button beside it;
-- above and below a marked header row, padding of 8px minus half the
-  0.375rem step gap, so a plain step stays at least 8px away and two marked
-  steps meet at exactly 16px at any root font size;
-- half the step gap above a subagent row under a marked header;
+- an 8px inline-start margin from the header button beside it;
+- 8px of padding below a marked header row, because what follows may be the
+  next message cell's rail, which owns the gap between steps;
+- above it, 8px less the 0.375rem step gap (at least 2px), so the reach stops
+  at the step above and two marked steps meet at no less than 16px at any
+  root font size;
 - 8px above and below the mark of a policy-change step, which sits outside
   any header, and of the collapsed summary row, which can sit flush against
   answer text.
