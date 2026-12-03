@@ -15,6 +15,7 @@ function Oar() { return <svg data-oar="" width="32" height="32" viewBox="0 0 32 
 const sirens: RendererPack = { renderers: [
   { match: "odyssey_sirens", label: () => "Steering past the sirens of Anthemoessa" },
   { match: "odyssey_oar", label: () => "Oar", icon: Oar },
+  { match: "odyssey_log", label: () => "odyssey_inspect_navigation_log" },
 ] };
 
 let renderer: Root | undefined, root: BrainUiRoot | undefined, host: HTMLDivElement | undefined, extra: HTMLStyleElement | undefined, styles: HTMLStyleElement;
@@ -95,4 +96,13 @@ test("a header whose label wraps keeps the dot on its first line", () => {
   const { delta, lines } = offset("wrapped");
   expect(lines, "the premise: the label wraps").toBeGreaterThan(1);
   expect(delta, "WRAPPED_LABEL_DOT_ON_FIRST_LINE").toBeLessThanOrEqual(1);
+});
+
+test("a header narrower than its contents keeps every part inside the button", () => {
+  // A long unbreakable label in a narrow column: the header must not shrink
+  // below its contents, or its trailing parts slide under the row's sibling.
+  mount(200, [call("log", "odyssey_log")]);
+  const button = host!.querySelector<HTMLElement>('[data-tool-call="log"] button')!;
+  const check = button.querySelector(":scope > span.ml-auto")!.getBoundingClientRect();
+  expect(check.right, "HEADER_PARTS_INSIDE_BUTTON").toBeLessThanOrEqual(button.getBoundingClientRect().right + 0.5);
 });

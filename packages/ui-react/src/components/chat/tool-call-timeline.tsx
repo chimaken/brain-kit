@@ -302,7 +302,7 @@ function ToolCallEntryView({
       <div className="flex min-w-0 items-center">
       {/* The dot's anchor: exactly the button's box, but not the button, so
           the dot stays a passive mark with no press state. */}
-      <div className="relative min-w-0 flex-1">
+      <div className="relative flex-1">
       {/* Timeline dot: a bare mark with no content, so it takes the MARK
           weight — a fill sits at 1.3-1.8:1 on paper at any diameter.
           Anchored to the header button's box, not the entry (#5242): the
