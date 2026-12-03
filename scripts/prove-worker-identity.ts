@@ -111,7 +111,7 @@ const changed = (text: string, before: string, after: string) => { if(!text.incl
  * The identity cell's fixture: the native fixture with its hosted-app run
  * replaced by the identity phases. It rewrites `scripts/native-proof/fixture.py`
  * by exact text, so a change there that moves an anchor fails
- * `tests/identity-native-fixture.test.ts` locally rather than this cell in CI.
+ * `scripts/tests/identity-native-fixture.test.ts` locally rather than this cell in CI.
  */
 export function identityNativeFixture(fixture: string, options: { applicationTimeoutMs: number; sharedGit: boolean; privateGitInputs: boolean;
   applicationQualification: boolean; probeStatePlacement: boolean; applicationScenario?: string; bootPruneCapture: boolean; omitProbeStatePlacement: boolean }): string {

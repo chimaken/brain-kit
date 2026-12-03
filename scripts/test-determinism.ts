@@ -47,7 +47,7 @@ import { ensureHostAdmission } from "./host-admission.mjs";
 import { planRepetitions, type RepetitionPlan } from "./determinism-plan";
 import { DETERMINISM_PARTITIONS } from "./proof-shards";
 import { DEADLINE_FACTOR_ENV, parseDeadlineFactor } from "./test-deadlines";
-import { discoverTests } from "./test-shards";
+import { discoverTests, TEST_ROOTS } from "./test-shards";
 
 export { BUDGET_SECONDS, DEFAULT_REPETITIONS, FLOOR_REPETITIONS, planRepetitions, repetitionsFor, type FileRepetitions, type RepetitionPlan } from "./determinism-plan";
 
@@ -180,9 +180,9 @@ function describePlan(plan: RepetitionPlan, burners: number): string[] {
 async function runDeterminism(options: RunOptions): Promise<Report> {
   const { root } = options, log = options.log ?? (line => console.error(line));
   const cpus = availableParallelism(), burnerCount = options.burners ?? cpus;
-  const discovered = new Set(discoverTests(root, ["packages", "tests"]));
+  const discovered = new Set(discoverTests(root, TEST_ROOTS));
   const unknown = options.files.filter(file => !discovered.has(file));
-  if (unknown.length) throw new Error(`Not a Bun test file under packages/ or tests/: ${unknown.join(", ")}`);
+  if (unknown.length) throw new Error(`Not a Bun test file under ${TEST_ROOTS.map(dir => `${dir}/`).join(", ")}: ${unknown.join(", ")}`);
   const plan = planRepetitions([...options.files].sort(), options);
   const factor = parseDeadlineFactor(options.deadlineFactor ?? DETERMINISM_PARTITIONS.deadlineFactor);
   const deadlines = { factor, testCapMs: testCapMs(root) * factor };

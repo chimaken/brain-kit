@@ -125,7 +125,8 @@ and the CLI onboarding tests spawn a real `brain` process per assertion, which
 does not fit the 5s default — bare `bun test` fakes timeout failures.
 Paths narrow the run (`bun run test packages/ui-server tests/foo.test.ts`), and
 flags pass through (`bun run test --shard=1/3`, `bun run test -t "name"`); with
-no path it runs `./packages` and `./tests` and nothing else. A `--timeout` of
+no path it runs `./packages`, `./tests` and the tooling root `./scripts/tests`
+and nothing else. A `--timeout` of
 your own overrides the script's, because the last one wins. A flag whose value
 is optional (`--changed`) takes it only as `--changed=<ref>`.
 

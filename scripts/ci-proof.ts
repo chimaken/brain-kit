@@ -11,7 +11,7 @@ import { localChecks, requireRuntimeTools } from "./check-pr";
 import { runCommands, type Command } from "./ci-runner";
 import { git } from "./lib/git";
 import type { CheckPlan } from "./ci-plan";
-import { balanceTests, discoverTests } from "./test-shards";
+import { balanceTests, discoverTests, TEST_ROOTS, TOOLING_ROOT } from "./test-shards";
 import { planPartitions, repetitionsFor, selectPartition, type DeterminismPartition, type PartitionPlan } from "./determinism-plan";
 import { browserRepetitionsFor, pairKey, planBrowserPartitions, selectBrowserPartition, type BrowserPartition, type BrowserPartitionPlan } from "./browser-determinism-plan";
 import { resolveBrowserPin } from "./captures/provenance";
@@ -90,13 +90,16 @@ export function proofProblems(needs: Record<string, { result?: string; outputs?:
   return problems;
 }
 
-/** Complete discovery expands unknown/global inputs; root tooling tests accompany package changes. */
+/** Complete discovery expands unknown/global inputs; root product tests accompany package changes.
+ * The tooling root runs only in a global plan, or as the fast tooling tests the plan selected:
+ * verify leaves those to unit proof whenever unit proof is selected. */
 export function unitFiles(plan: CheckPlan, root: string, shard = "1/1"): string[] {
   if (!plan.local.fullTests) throw new Error("Unit proof was not selected");
-  const roots = plan.global ? ["packages", "tests"] : ["tests", ...plan.affected.map(dir => `packages/${dir}`)];
-  const discovered = discoverTests(root, !plan.global && plan.unitTests ? ["packages", "tests"] : roots);
-  const files = !plan.global && plan.unitTests ? plan.unitTests : discovered;
-  if (files.some(file => !discovered.includes(file)) || new Set(files).size !== files.length) throw new Error("Invalid selected unit inventory");
+  const explicit = !plan.global && plan.unitTests;
+  const discovered = discoverTests(root, explicit || plan.global ? TEST_ROOTS : ["tests", ...plan.affected.map(dir => `packages/${dir}`)]);
+  const tooling = explicit || plan.global ? [] : discoverTests(root, [TOOLING_ROOT]).filter(file => plan.tests.includes(file));
+  const files = explicit ? plan.unitTests! : [...discovered, ...tooling].sort();
+  if (files.some(file => !discovered.includes(file) && !tooling.includes(file)) || new Set(files).size !== files.length) throw new Error("Invalid selected unit inventory");
   const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(shard);
   if (!match) throw new Error("Expected proof --shard=M/N");
   const index = Number(match[1]), total = Number(match[2]);

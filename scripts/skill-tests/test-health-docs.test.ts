@@ -125,7 +125,7 @@ describe("the tooling's tests are their own tier", () => {
     expect(own.length).toBeGreaterThanOrEqual(11);
     const product = [...discoverTests(ROOT, DEFAULT_ROOTS), ...discoverTests(ROOT, ["experiments"])];
     expect(product.filter(file => own.some(name => file.endsWith(`/${name}`)))).toEqual([]);
-    expect(product.filter(file => file.startsWith("scripts/"))).toEqual([]);
+    expect(product.filter(file => file.startsWith("scripts/skill-tests/"))).toEqual([]);
   });
 
   test("they have their own command, which names their directory and keeps the suite's timeout", () => {
