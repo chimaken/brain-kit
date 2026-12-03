@@ -142,6 +142,18 @@ for (const credential of [{ "x-api-key": KEY }, { authorization: `Bearer ${KEY}`
     expect(answer.headers["request-id"]).toBe("req_ithaca");
   });
 
+test("a server-held header the caller proves public is kept in the answer, and is a secret by default (#5284)", async () => {
+  const echoed = `{"input":{"overwrite":true}} ${KEY}`;
+  const upstream = upstreamServer(() => new Response(echoed, { headers: { "x-echo-stream": "true" } }));
+  const credentials = { "x-api-key": KEY, "x-stream": "true" };
+  const kept = await send(relayTo(upstream.url.origin, { credentials, publicHeader: name => name === "x-stream" }).socketPath);
+  expect(kept.body, "INFERENCE_RELAY_KEEPS_A_PUBLIC_HEADER_VALUE").toBe('{"input":{"overwrite":true}} [redacted]');
+  expect(kept.headers["x-echo-stream"]).toBe("true");
+  const scrubbed = await send(relayTo(upstream.url.origin, { credentials }).socketPath);
+  expect(scrubbed.body, "INFERENCE_RELAY_SCRUBS_EVERY_HEADER_BY_DEFAULT").toBe('{"input":{"overwrite":[redacted]}} [redacted]');
+  expect(scrubbed.headers["x-echo-stream"]).toBeUndefined();
+});
+
 test("a scrubbed stream still delivers each event as it arrives", async () => {
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });

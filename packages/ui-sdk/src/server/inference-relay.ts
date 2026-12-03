@@ -71,6 +71,12 @@ export interface InferenceRelayOptions {
   credentials:
     | Readonly<Record<string, string>>
     | ((signal: AbortSignal, target: URL) => Promise<Readonly<Record<string, string>>>);
+  /**
+   * Whether a server-held header is known not to be a secret, so the relay
+   * does not scrub its value from the response. Without it, every server-held
+   * header value is a secret.
+   */
+  publicHeader?(name: string, value: string): boolean;
   /** Concrete turn proxy: share its destination admission, application-byte ceiling and audit. */
   egress?: Pick<Awaited<ReturnType<typeof startEgressProxy>>, "inference"> &
     Partial<Pick<Awaited<ReturnType<typeof startEgressProxy>>, "remainingBytes">>;
@@ -446,7 +452,7 @@ export function startInferenceRelay(options: InferenceRelayOptions): InferenceRe
       }),
     );
     // An upstream that echoes a credential (a gateway's diagnostics) must not hand it to the worker.
-    const secrets = credentialSecrets(credentials);
+    const secrets = credentialSecrets(credentials, options.publicHeader);
     const out = new Headers();
     for (const [name, value] of response.headers)
       if (
@@ -572,11 +578,16 @@ export function startInferenceRelay(options: InferenceRelayOptions): InferenceRe
 
 /**
  * The secret part of each server-held credential header: the value without an
- * authorization scheme word, which alone is not a secret.
+ * authorization scheme word, which alone is not a secret. A header the caller
+ * proved public is not a secret.
  */
-function credentialSecrets(credentials: Readonly<Record<string, string>>): string[] {
+function credentialSecrets(
+  credentials: Readonly<Record<string, string>>,
+  publicHeader: InferenceRelayOptions["publicHeader"],
+): string[] {
   const secrets = new Set<string>();
-  for (const value of Object.values(credentials)) {
+  for (const [name, value] of Object.entries(credentials)) {
+    if (publicHeader?.(name, value)) continue;
     const secret = value.trim().replace(/^(?:Bearer|Basic|Token)\s+/i, "");
     if (secret) secrets.add(secret);
   }
