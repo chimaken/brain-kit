@@ -1,6 +1,6 @@
 /** Shared execution body of the ordinary builder and fixed CI operation. */
-import { cpSync, existsSync, rmSync } from "node:fs";
-import { resolve } from "node:path";
+import { cpSync, existsSync, readFileSync, rmSync } from "node:fs";
+import { basename, dirname, resolve } from "node:path";
 import { buildReceipt } from "./build-receipt";
 import { markBinsExecutable } from "./bin-modes";
 import type { PublishablePackage } from "./publishable-packages";
@@ -18,15 +18,28 @@ export async function executeBuild(root: string, packages: PublishablePackage[],
     }
   }
 
+  // An unreadable config reads as plain: tsc then reports it as before.
+  function buildConfig(dir: string): { compilerOptions?: { composite?: boolean }; references?: { path: string }[] } {
+    try { return JSON.parse(readFileSync(resolve(root, "packages", dir, "tsconfig.build.json"), "utf8")); } catch { return {}; }
+  }
+
   async function buildPackageBody({ dir: packageName, manifest }: PublishablePackage): Promise<void> {
     const packageDir = resolve(root, "packages", packageName);
     const distDir = resolve(packageDir, "dist");
     rmSync(distDir, { recursive: true, force: true });
+    // A composite project's build info sits beside its config, outside dist.
+    // Left behind, it tells tsc the deleted outputs are current and nothing is
+    // emitted (#5255), so it goes with dist.
+    rmSync(resolve(packageDir, "tsconfig.build.tsbuildinfo"), { force: true });
 
     console.log(`Building packages/${packageName}...`);
     let subprocess: ReturnType<typeof Bun.spawn>;
     try {
-      subprocess = Bun.spawn([bun, "run", "tsc", "-p", resolve(packageDir, "tsconfig.build.json")], {
+      // A composite config (the tsc -b pilot, #5255) builds in build mode, so
+      // its referenced projects build first even when publish order puts them
+      // later, as it does for core's optional render-puppeteer peer.
+      const mode = buildConfig(packageName).compilerOptions?.composite === true ? "-b" : "-p";
+      subprocess = Bun.spawn([bun, "run", "tsc", mode, resolve(packageDir, "tsconfig.build.json")], {
         cwd: root,
         stdout: "inherit",
         stderr: "inherit",
@@ -105,6 +118,10 @@ export async function executeBuild(root: string, packages: PublishablePackage[],
     }
   }
 
+  // Package directories a package's build config references (#5255).
+  const referencedDirs = (pkg: PublishablePackage): string[] =>
+    (buildConfig(pkg.dir).references ?? []).map(ref => basename(dirname(resolve(root, "packages", pkg.dir, ref.path))));
+
   let code = 0;
   try {
     if (jobs === 1) {
@@ -113,8 +130,11 @@ export async function executeBuild(root: string, packages: PublishablePackage[],
       const pending = new Set(packages.map(pkg => pkg.name));
       const selected = new Set(pending);
       while (pending.size) {
+        // A referenced project counts as a dependency, so no two concurrent
+        // builds emit the same referenced project's output.
         const level = packages.filter(pkg => pending.has(pkg.name) &&
-          Object.keys({ ...pkg.manifest.dependencies, ...pkg.manifest.optionalDependencies })
+          [...Object.keys({ ...pkg.manifest.dependencies, ...pkg.manifest.optionalDependencies }),
+            ...referencedDirs(pkg).flatMap(dir => packages.filter(other => other.dir === dir).map(other => other.name))]
             .every(name => name === pkg.name || !selected.has(name) || !pending.has(name)));
         if (!level.length) throw new Error("Cannot schedule cyclic build dependencies");
         for (let index = 0; index < level.length; index += jobs) {

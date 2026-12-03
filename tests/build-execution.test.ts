@@ -10,6 +10,69 @@ afterEach(() => {
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
+// Composite build configs (#5255): a fixture workspace of two packages where
+// "telemachus" references "ithaca" but lists it before it, as publish order
+// does for core and its optional render-puppeteer peer.
+function compositeWorkspace(): { root: string; run: (dirs: string[], jobs: 1 | 2) => Promise<{ code: number; out: string }> } {
+  const dir = mkdtempSync(join(tmpdir(), "brain-build-composite-"));
+  tempDirs.push(dir);
+  const root = join(dir, "workspace");
+  symlinkSync(join(ROOT, "node_modules"), (mkdirSync(root, { recursive: true }), join(root, "node_modules")), "dir");
+  const write = (pkg: string, src: string, references: string[]) => {
+    mkdirSync(join(root, "packages", pkg, "src"), { recursive: true });
+    writeFileSync(join(root, "packages", pkg, "package.json"), JSON.stringify({ name: `@schlessera/brain-${pkg}`, version: "0.0.1", type: "module" }));
+    writeFileSync(join(root, "packages", pkg, "tsconfig.build.json"), JSON.stringify({
+      compilerOptions: { target: "ES2022", module: "ESNext", moduleResolution: "bundler", composite: true, incremental: true,
+        outDir: "dist", rootDir: "src", declaration: true, tsBuildInfoFile: "tsconfig.build.tsbuildinfo", customConditions: [] },
+      include: ["src/**/*.ts"],
+      references: references.map(ref => ({ path: `../${ref}/tsconfig.build.json` })),
+    }));
+    writeFileSync(join(root, "packages", pkg, "src/index.ts"), src);
+  };
+  write("ithaca", 'export const island = "Ithaca";\n', []);
+  write("telemachus", 'import { island } from "../../ithaca/src/index";\nexport const voyage = `home to ${island}`;\n', ["ithaca"]);
+  const run = async (dirs: string[], jobs: 1 | 2) => {
+    const runner = join(dir, "run.ts");
+    writeFileSync(runner, `import { executeBuild } from ${JSON.stringify(join(ROOT, "scripts/build-execution.ts"))};
+const dirs = ${JSON.stringify(dirs)};
+const code = await executeBuild(${JSON.stringify(root)}, dirs.map(dir => ({ dir, name: "@schlessera/brain-" + dir, version: "0.0.1",
+  manifest: { name: "@schlessera/brain-" + dir, version: "0.0.1" } })), ${jobs});
+process.exit(code);
+`);
+    const proc = Bun.spawn([process.execPath, runner], { cwd: root, stdout: "pipe", stderr: "pipe" });
+    const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+    return { code, out: stdout + stderr };
+  };
+  return { root, run };
+}
+
+describe("composite build configs (#5255)", () => {
+  test("a package listed before a project it references still builds", async () => {
+    const { root, run } = compositeWorkspace();
+    const result = await run(["telemachus", "ithaca"], 1);
+    expect(result.code, `REFERENCE_BUILT_FIRST: ${result.out}`).toBe(0);
+    expect(existsSync(join(root, "packages/telemachus/dist/index.js")), "DEPENDENT_EMITTED").toBe(true);
+    expect(existsSync(join(root, "packages/ithaca/dist/index.d.ts")), "REFERENCE_EMITTED").toBe(true);
+  });
+
+  test("a rebuild emits dist again although the previous build info survived", async () => {
+    const { root, run } = compositeWorkspace();
+    expect((await run(["ithaca"], 1)).code).toBe(0);
+    expect(existsSync(join(root, "packages/ithaca/tsconfig.build.tsbuildinfo")), "BUILD_INFO_WRITTEN").toBe(true);
+    const second = await run(["ithaca"], 1);
+    expect(second.code, second.out).toBe(0);
+    expect(existsSync(join(root, "packages/ithaca/dist/index.js")), "REBUILD_EMITTED").toBe(true);
+  });
+
+  test("--jobs=2 waits for a referenced project before building its dependent", async () => {
+    const { run } = compositeWorkspace();
+    const result = await run(["telemachus", "ithaca"], 2);
+    expect(result.code, result.out).toBe(0);
+    const order = [...result.out.matchAll(/^Building packages\/(\w+)\.\.\.$/gm)].map(match => match[1]);
+    expect(order, "REFERENCE_SCHEDULED_FIRST").toEqual(["ithaca", "telemachus"]);
+  });
+});
+
 describe("build-execution and typecheck ergonomics (#5157)", () => {
   test("executeBuild succeeds with PATH containing bun and node but no bunx", async () => {
     const dir = mkdtempSync(join(tmpdir(), "brain-build-no-bunx-"));
