@@ -298,11 +298,26 @@ function ToolCallEntryView({
   if (toolCall.policyChange) return <div data-tool-call={toolCall.id}><ToolSafetyIndicator turnId={turnId} toolCalls={ownCall}/><PolicyChangeCard toolCall={toolCall} onApproval={onApproval} /></div>;
   return (
     <div className="relative" data-tool-call={toolCall.id}>
+      {/* Header row */}
+      <div className="flex min-w-0 items-center">
+      {/* The dot's anchor: exactly the button's box, but not the button, so
+          the dot stays a passive mark with no press state. `w-full` sizes it
+          as the button was sized on its own: capped at the row, never below
+          contents that fit. */}
+      <div className="relative w-full">
       {/* Timeline dot: a bare mark with no content, so it takes the MARK
-          weight — a fill sits at 1.3-1.8:1 on paper at any diameter. */}
-      <div
+          weight — a fill sits at 1.3-1.8:1 on paper at any diameter.
+          Anchored to the header button's box, not the entry (#5242): the
+          row centres the button when a taller sibling grows it, and the
+          dot must stay on the first text line. The button top-aligns its
+          parts, each centred on one line (1lh), so the first line always
+          starts at the padding: 0.375rem padding + 0.5lh - half the
+          0.625rem dot. `text-xs` gives the dot the button's line height. */}
+      <span
+        aria-hidden="true"
+        data-timeline-dot=""
         className={cn(
-          "absolute -left-[21px] top-2 h-2.5 w-2.5 rounded-full border-2 border-background",
+          "absolute -left-[21px] text-xs top-[calc(0.375rem_+_0.5lh_-_0.3125rem)] h-2.5 w-2.5 rounded-full border-2 border-background",
           toolCall.status === "streaming" && "bg-primary-mark animate-pulse",
           isPending && "bg-primary-mark",
           toolCall.status === "approved" && "bg-accent-mark",
@@ -318,21 +333,21 @@ function ToolCallEntryView({
             : undefined
         }
       />
-
-      {/* Header row */}
-      <div className="flex min-w-0 items-center">
       <button
         // raw-button: row — tool header with icon, mono label and summary
         style={{ "--hv-bg": "var(--bk-hover-veil-strong)" } as CSSProperties}
         onClick={() => setExpanded(!expanded)}
         className={cn(
-          "bk-row flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs transition-colors",
+          "bk-row flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-xs transition-colors",
           toolCall.isError
             ? "text-destructive/80 hover:text-destructive"
             : "text-muted-foreground hover:text-foreground"
         )}
       >
-        <Icon className="h-3.5 w-3.5 shrink-0" />
+        {/* The bare icon, as before, centred on the first line by its top
+            margin: (line - 0.875rem icon) / 2. No wrapper, so an icon that
+            draws nothing or hides itself takes no gap. */}
+        <Icon className="mt-[calc((1lh_-_0.875rem)_/_2)] h-3.5 w-3.5 shrink-0" />
         <span className="font-[family-name:var(--font-mono)] font-medium">
           {label}
         </span>
@@ -346,7 +361,7 @@ function ToolCallEntryView({
             {summary}
           </span>
         )}
-        <span className="ml-auto flex shrink-0 items-center gap-2">
+        <span className="ml-auto flex min-h-[1lh] shrink-0 items-center gap-2">
           {/* R3 (D52 §4): the host handed this pending card back after a
               reload; it is the original request, not a new one. */}
           {(isPending || closed) && toolCall.restored && (
@@ -368,6 +383,7 @@ function ToolCallEntryView({
           )}
         </span>
       </button>
+      </div>
       <ToolSafetyIndicator turnId={turnId} toolCalls={ownCall}/>
       </div>
 
