@@ -579,10 +579,16 @@ export function releaseOnClose(server: McpServer, driver: ComputeDriver, db: Dat
   };
 }
 
+/**
+ * Start the server on stdio and resolve once it is connected, with the server
+ * so its caller can close it: the stdio transport never closes by itself when
+ * stdin ends, so whoever waits for the client to hang up calls `close()`,
+ * which releases `brain.db` through {@link releaseOnClose}.
+ */
 export async function startMcpServer(
   brainContext?: BrainContext,
   configError?: string
-): Promise<void> {
+): Promise<McpServer> {
   const brain = brainContext ?? await initContext();
   const configWarning = configError
     ? `brain.config is invalid; using degraded core defaults: ${configError.split("\n")[0]}`
@@ -665,10 +671,13 @@ export async function startMcpServer(
   const transport = new StdioServerTransport();
   await server.connect(transport);
   connected();
+  return server;
 }
 
 if (import.meta.main) {
-  startMcpServer().catch((e) => {
+  startMcpServer().then((server) => {
+    process.stdin.once("end", () => void server.close());
+  }).catch((e) => {
     console.error("Fatal error starting brain MCP server:", e);
     process.exit(1);
   });

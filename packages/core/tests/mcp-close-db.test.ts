@@ -5,16 +5,20 @@
  * stops first, so no visit it starts can meet a closed handle, and a second
  * close is a no-op.
  */
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
+import { PassThrough } from "node:stream";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { releaseOnClose } from "../src/mcp-server";
+import { mcpCommand } from "../src/cli/commands/mcp";
+import { initContext } from "../src/lib/context";
 import type { ComputeDriver } from "../src/lib/ops/compute";
+import { cleanup, makeTempBrain } from "./cli-harness";
 
 let dir: string | undefined;
 afterEach(() => { if (dir) rmSync(dir, { recursive: true, force: true }); dir = undefined; });
@@ -53,3 +57,37 @@ test("closing the MCP transport stops the compute driver, then closes brain.db e
   server.server.onclose?.();
   expect(events.filter((event) => event === "db.close"), "DB_CLOSED_ONCE").toHaveLength(1);
 });
+
+test("brain mcp closes its brain.db handle when the client ends stdin", async () => {
+  // The real command and server over the real stdio transport: only the
+  // process's stdio streams are stand-ins, so the client can hang up.
+  const root = makeTempBrain();
+  const stdin = Object.getOwnPropertyDescriptor(process, "stdin")!;
+  const stdout = Object.getOwnPropertyDescriptor(process, "stdout")!;
+  const input = new PassThrough();
+  const output = new PassThrough();
+  output.resume();
+  const realClose = Database.prototype.close;
+  const closed: string[] = [];
+  const spy = spyOn(Database.prototype, "close").mockImplementation(function (this: Database, throwOnError?: boolean) {
+    closed.push(this.filename);
+    return realClose.call(this, throwOnError);
+  });
+  try {
+    Object.defineProperty(process, "stdin", { configurable: true, enumerable: stdin.enumerable, writable: true, value: input });
+    Object.defineProperty(process, "stdout", { configurable: true, enumerable: stdout.enumerable, writable: true, value: output });
+    const brain = await initContext({ root });
+    const running = mcpCommand.run([], { brain, json: true });
+    // Let the server connect, then hang up as a client does.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(closed.filter((file) => file === brain.dbPath), "DB_OPEN_WHILE_CONNECTED").toEqual([]);
+    input.end();
+    await running;
+    expect(closed.filter((file) => file === brain.dbPath), "STDIO_END_CLOSES_DB").toEqual([brain.dbPath]);
+  } finally {
+    Object.defineProperty(process, "stdin", stdin);
+    Object.defineProperty(process, "stdout", stdout);
+    spy.mockRestore();
+    cleanup(root);
+  }
+}, 60_000);
