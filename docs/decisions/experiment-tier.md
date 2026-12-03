@@ -1,5 +1,10 @@
 # Experiment test tier
 
+> **2026-12-03 — Release gate superseded by
+> [experiment-release-decoupling.md](experiment-release-decoupling.md)
+> (Re-ruling 9).** The tier runs on demand and no longer gates
+> `bun run release`; the boundary, discovery and inventory below still stand.
+
 Tests that exercise only a measurement or eval harness live under
 `experiments/`, outside default product discovery, and run as a required step
 of preparing each release. Everything that protects what ships stays in

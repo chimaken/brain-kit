@@ -31,10 +31,7 @@ export const TEST_RUNNER_INPUTS: readonly ScriptInput[] = [
 ];
 
 /** What `bun scripts/build.ts` reads without importing it. */
-export const BUILD_INPUTS: readonly ScriptInput[] = [
-  { file: "scripts/ci-build-entry.ts", reason: "the isolated build's container entry, launched by path from ci-build-operation.ts" },
-  { file: "scripts/ci-build-qualification.json", reason: "the isolated build's policy, read by path from ci-build-operation.ts" },
-];
+export const BUILD_INPUTS: readonly ScriptInput[] = [];
 
 const SOURCE = /\.(?:[cm]?tsx?|[cm]?jsx?)$/;
 

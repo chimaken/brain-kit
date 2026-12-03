@@ -1,18 +1,18 @@
-// The experiment tier and its release gate (#1386). Product discovery never
-// selects `experiments/`; release preparation runs all of it through
-// `bun run test:experiments`, whose receipt `scripts/publish.ts` requires for
-// the exact candidate. These run the real command and the real gate against a
-// scratch Git checkout, so a failing, skipped or partial run, or any later
-// change to the source, lock or inventory, is shown to block the release.
+// The experiment tier (#1386). Product discovery never selects `experiments/`;
+// `bun run test:experiments` runs all of it on demand and records a receipt
+// naming the exact candidate. It does not gate `bun run release` (Re-ruling 9).
+// These run the real command against a scratch Git checkout, so a failing,
+// skipped or partial run leaves no receipt, and any later change to the source,
+// lock or inventory makes an existing one stale.
 import { describe, expect, test } from "bun:test";
-import { cpSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DEFAULT_ROOTS } from "../scripts/test";
 import { discoverTests } from "../scripts/test-shards";
 import { copyScriptClosure, TEST_RUNNER_INPUTS } from "./helpers/script-closure";
 import {
-  assertExperimentReceipt, candidate, COPY_INSTALL, danglingBins, EXPERIMENT_ROOT, externallyHardlinked, experimentRunArgv, missingTools, readJunit, RECEIPT_PATH,
+  candidate, COPY_INSTALL, danglingBins, EXPERIMENT_ROOT, externallyHardlinked, experimentRunArgv, missingTools, readJunit, RECEIPT_PATH,
   RECEIPT_SCHEMA, receiptProblems, REQUIRED_TOOLS, runProblems, type Candidate,
 } from "../scripts/test-experiments";
 
@@ -59,8 +59,13 @@ async function runTier(dir: string) {
   return { code, output: out + err };
 }
 
-const refusal = (dir: string) => {
-  try { assertExperimentReceipt(dir); return ""; } catch (error) { return String(error); }
+/** Why the checkout's receipt does not describe it, as text; empty when it does. */
+const receiptGap = (dir: string) => {
+  const path = join(dir, RECEIPT_PATH);
+  if (!existsSync(path)) return `no experiment-tier receipt at ${RECEIPT_PATH}`;
+  let receipt: unknown;
+  try { receipt = JSON.parse(readFileSync(path, "utf8")); } catch { receipt = null; }
+  return receiptProblems(receipt, candidate(dir)).join("\n");
 };
 
 describe("experiment tier discovery", () => {
@@ -171,9 +176,9 @@ describe("experiment tier results", () => {
   });
 });
 
-describe("the experiment command and the release gate, run for real", () => {
-  test("a clean run records a receipt the gate accepts until the source, lock or inventory changes", () => checkout(async (dir) => {
-    expect(refusal(dir)).toContain(`no experiment-tier receipt at ${RECEIPT_PATH}`);
+describe("the experiment command and its receipt, run for real", () => {
+  test("a clean run records a receipt that holds until the source, lock or inventory changes", () => checkout(async (dir) => {
+    expect(receiptGap(dir)).toContain(`no experiment-tier receipt at ${RECEIPT_PATH}`);
     const run = await runTier(dir);
     expect(run.code, run.output).toBe(0);
     expect(run.output).toContain("Experiment tier passed: 2 tests in 2 files.");
@@ -182,26 +187,26 @@ describe("the experiment command and the release gate, run for real", () => {
     const receipt = JSON.parse(readFileSync(join(dir, RECEIPT_PATH), "utf8"));
     expect(receipt.candidate).toEqual(candidate(dir));
     expect(receipt.result).toEqual({ files: 2, tests: 2, failures: 0, skipped: 0 });
-    expect(refusal(dir)).toBe("");
+    expect(receiptGap(dir)).toBe("");
 
     // Committing the same tree keeps the evidence; ignored output does not count.
     writeFileSync(join(dir, "tmp/build-output.txt"), "ignored\n");
     sh(dir, "git", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "version packages");
-    expect(refusal(dir)).toBe("");
+    expect(receiptGap(dir)).toBe("");
 
     const lock = readFileSync(join(dir, "bun.lock"), "utf8");
     writeFileSync(join(dir, "bun.lock"), lock.replace("1", "2"));
-    expect(refusal(dir)).toContain("bun.lock changed since the run");
+    expect(receiptGap(dir)).toContain("bun.lock changed since the run");
     writeFileSync(join(dir, "bun.lock"), lock);
-    expect(refusal(dir)).toBe("");
+    expect(receiptGap(dir)).toBe("");
 
     writeFileSync(join(dir, "packages/core/source.ts"), "export const changed = true;\n");
-    expect(refusal(dir)).toContain("source tree");
+    expect(receiptGap(dir)).toContain("source tree");
     rmSync(join(dir, "packages/core/source.ts"));
-    expect(refusal(dir)).toBe("");
+    expect(receiptGap(dir)).toBe("");
 
     writeFileSync(join(dir, "experiments/added.test.ts"), passing("added"));
-    expect(refusal(dir)).toContain("the experiment test inventory changed since the run");
+    expect(receiptGap(dir)).toContain("the experiment test inventory changed since the run");
   }));
 
   for (const [kind, body, message] of [
@@ -211,16 +216,16 @@ describe("the experiment command and the release gate, run for real", () => {
     ["only", `import { test } from "bun:test";\ntest.only("only", () => {});\ntest("hidden", () => {});\n`, "bun test exited"],
     ["empty", "export {};\n", "did not execute: experiments/core/judge.test.ts"],
   ] as const) {
-    test(`a ${kind} experiment test records no receipt, so the release is refused`, () => checkout(async (dir) => {
+    test(`a ${kind} experiment test records no receipt and removes the earlier one`, () => checkout(async (dir) => {
       expect((await runTier(dir)).code).toBe(0);
-      expect(refusal(dir)).toBe("");
+      expect(receiptGap(dir)).toBe("");
       writeFileSync(join(dir, "experiments/core/judge.test.ts"), body);
       const run = await runTier(dir);
       expect(run.code, run.output).not.toBe(0);
       expect(run.output).toContain("no receipt recorded");
       expect(run.output).toContain(message);
       // The earlier passing receipt is gone, not merely stale.
-      expect(refusal(dir)).toContain("no experiment-tier receipt");
+      expect(receiptGap(dir)).toContain("no experiment-tier receipt");
       // Failure reports carry absolute local paths; none is left in the
       // checkout for the whole-tree leakage gate to find.
       expect(readdirSync(join(dir, "tmp")).filter((name) => name.endsWith(".xml"))).toEqual([]);
@@ -233,7 +238,7 @@ describe("the experiment command and the release gate, run for real", () => {
     const run = await runTier(dir);
     expect(run.code).not.toBe(0);
     expect(run.output).toContain("the workspace is not built (node_modules/.bin/unbuilt dangle)");
-    expect(refusal(dir)).toContain("no experiment-tier receipt");
+    expect(receiptGap(dir)).toContain("no experiment-tier receipt");
   }));
 
   test("a hard-linked install refuses the tier with the copy-install remedy", () => checkout(async (dir) => {
@@ -244,13 +249,13 @@ describe("the experiment command and the release gate, run for real", () => {
     expect(run.code).not.toBe(0);
     expect(run.output).toContain("node_modules is hard-linked to Bun's cache (node_modules/pkg/index.js)");
     expect(run.output).toContain(COPY_INSTALL);
-    expect(refusal(dir)).toContain("no experiment-tier receipt");
+    expect(receiptGap(dir)).toContain("no experiment-tier receipt");
   }));
 
   test("arguments are refused: a partial run can never record a receipt", () => checkout(async (dir) => {
     const proc = Bun.spawnSync([process.execPath, join(dir, "scripts/test-experiments.ts"), "experiments/harness.test.ts"], { cwd: dir, stdout: "pipe", stderr: "pipe" });
     expect(proc.exitCode).not.toBe(0);
     expect(proc.stderr.toString()).toContain("takes no arguments");
-    expect(refusal(dir)).toContain("no experiment-tier receipt");
+    expect(receiptGap(dir)).toContain("no experiment-tier receipt");
   }));
 });
