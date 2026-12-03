@@ -26,7 +26,7 @@ function fixtureRepo(): string {
   const env = { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
   git(dir, ["init", "-q"], { env });
   writeFileSync(join(dir, ".oxfmtrc.json"), readFileSync(join(ROOT, ".oxfmtrc.json"), "utf8"));
-  mkdirSync(join(dir, "packages/core/src/fixtures"), { recursive: true });
+  mkdirSync(join(dir, "packages/core/src"), { recursive: true });
   return dir;
 }
 
@@ -47,15 +47,9 @@ test("oxfmtFiles covers every listed JS/TS package source except named exclusion
   ).toBe(0);
 });
 
-test("every named exclusion has a reason and still matches a listed file", () => {
-  const listed = listTree(ROOT).filter((file) => FORMATTED.test(file));
+test("every named exclusion has a reason", () => {
   for (const entry of OXFMT_EXCLUSIONS) {
     expect(entry.reason.length, entry.pattern).toBeGreaterThan(20);
-    const glob = new Bun.Glob(entry.pattern);
-    expect(
-      listed.some((file) => glob.match(file)),
-      `STALE_EXCLUSION ${entry.pattern}`,
-    ).toBe(true);
   }
 });
 
@@ -64,20 +58,27 @@ test("oxfmt checks and formats tracked package sources despite a local prettier 
   const source = "packages/core/src/odysseus.ts";
   const cleanSource = "packages/core/src/ithaca.ts";
   const inScope = join(dir, source);
-  const outScope = join(dir, "packages/core/src/fixtures/odysseus.ts");
+  const excludedFiles = ["dist", "node_modules", "fixtures"].map((directory) => {
+    const relative = `packages/core/src/${directory}`;
+    mkdirSync(join(dir, relative));
+    return `${relative}/odysseus.ts`;
+  });
   const messy =
     "export const   voyage=(a:number,b:number)=>{const sum=a+b;return {sum,island:'Ithaca'};}\n";
   writeFileSync(inScope, messy);
   writeFileSync(join(dir, cleanSource), 'export const island = "Ithaca";\n');
-  writeFileSync(outScope, messy);
-  git(dir, ["add", "--", source, cleanSource]);
+  for (const file of excludedFiles) writeFileSync(join(dir, file), messy);
+  git(dir, ["add", "--force", "--", source, cleanSource, ...excludedFiles]);
   writeFileSync(join(dir, ".prettierignore"), source + "\n");
 
-  expect(oxfmtFiles(dir)).toEqual([cleanSource, source]);
+  expect(oxfmtFiles(dir), "ONLY_ENROLLED_SOURCES").toEqual([cleanSource, source]);
   expect(runOxfmt(dir, "check", { binary: [OXFMT_BIN] }), "UNFORMATTED_IN_SCOPE_FAILS").not.toBe(0);
   expect(runOxfmt(dir, "write", { binary: [OXFMT_BIN] }), "WRITE_CONVERGES").toBe(0);
   expect(runOxfmt(dir, "check", { binary: [OXFMT_BIN] }), "FORMATTED_IN_SCOPE_PASSES").toBe(0);
-  expect(readFileSync(outScope, "utf8"), "FIXTURE_UNTOUCHED").toBe(messy);
+  for (const file of excludedFiles) {
+    expect(listTree(dir)).toContain(file);
+    expect(readFileSync(join(dir, file), "utf8"), `EXCLUDED_FILE_UNTOUCHED ${file}`).toBe(messy);
+  }
   expect(readFileSync(inScope, "utf8"), "IN_SCOPE_REFORMATTED").not.toBe(messy);
 });
 
@@ -116,11 +117,9 @@ test("config, lint registration, and .git-blame-ignore-revs stay wired", () => {
   expect(config.singleQuote, "SINGLE_QUOTE").toBe(false);
   expect(config.trailingComma, "TRAILING_COMMA").toBe("all");
   expect(config.sortPackageJson, "SORT_PACKAGE_JSON_OFF").toBe(false);
-  expect(config.ignorePatterns, "IGNORE_PATTERNS").toEqual([
-    "**/dist/**",
-    "**/node_modules/**",
-    "**/fixtures/**",
-  ]);
+  expect(config.ignorePatterns, "IGNORE_PATTERNS").toEqual(
+    OXFMT_EXCLUSIONS.map(({ pattern }) => pattern),
+  );
 
   expect(readFileSync(join(ROOT, "scripts/lint.ts"), "utf8"), "LINT_REGISTERED").toContain(
     '"check-oxfmt.ts"',

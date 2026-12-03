@@ -23,10 +23,18 @@ export const OXFMT_SCOPE = ["packages/*/src/**"] as const;
 
 /**
  * Listed files of a formatted extension excluded from the gate, each with its
- * reason. `.oxfmtrc.json`'s `ignorePatterns` says the same for editors, plus
- * build output and dependencies, which `listTree` never lists.
+ * reason. Keep the patterns aligned with `.oxfmtrc.json`'s `ignorePatterns`
+ * so a listed file the formatter would skip is explicitly excluded here.
  */
 export const OXFMT_EXCLUSIONS: ReadonlyArray<{ pattern: string; reason: string }> = [
+  {
+    pattern: "**/dist/**",
+    reason: "generated distribution output is formatted through its source",
+  },
+  {
+    pattern: "**/node_modules/**",
+    reason: "installed dependency files belong to upstream packages",
+  },
   {
     pattern: "**/fixtures/**",
     reason: "test inputs whose raw layout is part of the fixture under test",

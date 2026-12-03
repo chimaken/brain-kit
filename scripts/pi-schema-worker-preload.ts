@@ -27,14 +27,14 @@ plugin({ name: "measure-pi-native-worker", setup(build) {
     } else if (path.endsWith("native-session-runtime.ts")) {
       source = `import { createMeasurementModelRuntime, measurementToolSafety } from ${helper};\n` + source;
       source = replaceExactly(source, "await ModelRuntime.create(options.modelRuntimeOptions)", "await createMeasurementModelRuntime()", 2);
-      source = replaceExactly(source, "installPiToolSafety(session.agent,options.toolSafety,", "installPiToolSafety(session.agent,measurementToolSafety(options.toolSafety,brainPath),", 2);
+      source = replaceExactly(source, "installPiToolSafety(session.agent, options.toolSafety,", "installPiToolSafety(session.agent, measurementToolSafety(options.toolSafety, brainPath),", 2);
     } else if (path.endsWith("worker-entry.ts")) {
       source = `import { adoptMeasurementPreparedPrompt } from ${helper};\nimport { waitPiSchemaCaptures } from ${capture};\nimport { flushMeasurementFiles } from ${receipts};\n` + source;
-      source = replaceExactly(source, 'void session!.prompt(msg.text, msg.options)',
-        'adoptMeasurementPreparedPrompt(msg.__measurementPrompt);\n      void session!.prompt(msg.text, msg.options)');
+      const prompt = "void session!\n        .prompt(msg.text, msg.options)";
+      source = replaceExactly(source, prompt, `adoptMeasurementPreparedPrompt(msg.__measurementPrompt);\n      ${prompt}`);
       source = replaceExactly(source, "await syncAuth();", "await waitPiSchemaCaptures(); flushMeasurementFiles(); await syncAuth();", 2);
     } else {
-      const start = source.indexOf("    const settingsManager = ");
+      const start = source.indexOf("    const settingsManager =");
       const end = source.indexOf("    const subagentTool =", start);
       if (start < 0 || end < 0) throw new Error("Measurement settings source anchor drift.");
       source = source.slice(0, start) + '    const settingsManager = SettingsManager.inMemory({ transport: "sse", compaction: { enabled: false }, retry: { enabled: false, maxRetries: 0, provider: { maxRetries: 0, timeoutMs: 180000 } }, cacheWarming: "off", packages: [], extensions: [], skills: [], prompts: [], enableAnalytics: false, enableInstallTelemetry: false });\n' + source.slice(end);

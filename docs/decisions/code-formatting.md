@@ -41,12 +41,13 @@ into `bun run lint` (`LINTS`, `scripts/lint.ts:14-33`):
   first Stage 2 batch extends the gate to every workspace's `src/` directory.
   Size subsequent batches to fit the repeated-run proof limits.
 - **Tree-derived gate.** Like `scripts/check-oxlint.ts`, the gate reads its
-  candidate files from `listTree` (`oxfmtFiles`, `scripts/check-oxfmt.ts:40-53`)
+  candidate files from `listTree` (`oxfmtFiles`, `scripts/check-oxfmt.ts:48-61`)
   rather than the formatter's own directory walk, invokes the pinned workspace
   binary via `bun x oxfmt --config <root>/.oxfmtrc.json --disable-nested-config`
   in bounded argument batches. An explicit empty ignore path keeps local
-  formatter ignore files from overriding the tree selection. An empty scope
-  fails the check (`runOxfmt`, `scripts/check-oxfmt.ts:71-115`).
+  formatter ignore files from overriding the tree selection. The gate names
+  the config's three exemptions for generated output, dependencies, and
+  fixtures. An empty scope fails the check (`runOxfmt`, `scripts/check-oxfmt.ts:79-123`).
 - **Two-pass write convergence.** On `oxfmt@0.81.0`, four densely packed Stage 1
   files (`packages/ui-sdk/src/server/backend.ts`,
   `packages/ui-server/src/brain/compute-host.ts`,
