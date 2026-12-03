@@ -1,6 +1,6 @@
 /**
  * Apify catalog discovery and concrete Actor consent (#3160,
- * [the contract](../../../../docs/decisions/apify-capability.md)).
+ * [the contract](../../../docs/decisions/apify-capability.md)).
  *
  * Four independent facts stand between a model and a remote Actor run, and
  * none implies another: the provider is enabled and authenticated (#3159,
