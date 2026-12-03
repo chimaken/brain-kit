@@ -127,7 +127,7 @@ test("a request body that does not arrive before the upload deadline is refused 
   expect(events.at(-1)).toMatchObject({ outcome: "refused", status: 408, denialReason: "upload_timeout" });
 });
 
-for (const credential of [{ "x-api-key": KEY }, { authorization: `Bearer ${KEY}` }])
+for (const credential of [{ "x-api-key": KEY }, { authorization: `Bearer ${KEY}` }] as Record<string, string>[])
   test(`a credential an upstream echoes never reaches the worker (${Object.keys(credential)[0]})`, async () => {
     const echoed = `{"error":{"message":"invalid key ${KEY}"}}`;
     const upstream = upstreamServer(() => new Response(new ReadableStream<Uint8Array>({ start(controller) {
