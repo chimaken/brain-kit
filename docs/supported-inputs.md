@@ -393,7 +393,7 @@ reported folders decide which assets are hidden, a type selector translates
 only when no governed turn could have changed the code the taxonomy runs.
 The taxonomy worker sees only the policy's protected paths: the built-in
 tiers (`brain.config.ts`, `brain.config.json`, `package.json`, `bun.lock`,
-`node_modules`, `bunfig.toml`, `context/policies` and the rest), minus what
+`bunfig.toml`, `node_modules`, `context/policies` and the rest), minus what
 the policy releases, plus its `protect` list. The rest of the brain, `.git`
 included, is absent from that worker, and so are `.brain/` and `.brain-ui/`,
 which the server writes for turns, even when protected. Every type selector

@@ -38,13 +38,13 @@ are refused; future schemas append rather than rewrite history.
 | `summary` (`summary.json`) v1 | `summarize` and report joins: derived timings, throughput, epochs, red-main and coverage sections. Markdown is a rendering, not another schema. | Local `report` and hourly collect. | Derived from retained inputs; artifacts request 90 days. |
 | `evidence report` (`digest.json`, `weekly.json`) v1 | `evidenceReport` (`scripts/ci-evidence-report.ts`): gate, throughput headline, epochs, red-main, families, runner wait, contention, activity and coverage for one window, read from the data ref. Markdown is a rendering. | Daily digest, weekly report on Mondays ([scheduled reports](ci-timings.md#scheduled-evidence-reports)). | Derived from the data ref; the `ci-evidence-report` artifact requests 90 days. |
 
-Schema anchors: (`TimingSnapshot`, `scripts/ci-timings.ts:40-52`),
-(`PullObservation`, `scripts/ci-throughput.ts:7-13`),
-(`WorkEvent`, `scripts/ci-throughput.ts:14-20`),
-(`ReservationArchive`, `scripts/ci-coordination.ts:7-10`),
-(`RedMainArchive`, `scripts/ci-red-main.ts:45-51`),
-(`CoordinatorObservation`, `scripts/ci-red-main.ts:52-56`),
-(`ArchiveSource`, `scripts/ci-archive.ts:33-35`).
+Schema anchors: (`TimingSnapshot`, `scripts/ci-timings.ts`),
+(`PullObservation`, `scripts/ci-throughput.ts`),
+(`WorkEvent`, `scripts/ci-throughput.ts`),
+(`ReservationArchive`, `scripts/ci-coordination.ts`),
+(`RedMainArchive`, `scripts/ci-red-main.ts`),
+(`CoordinatorObservation`, `scripts/ci-red-main.ts`),
+(`ArchiveSource`, `scripts/ci-archive.ts`).
 `summary` is derived on reporting and is not archived.
 `analysis-window.json` and `scenario.json` are unversioned report inputs,
 not observed metrics or independently versioned archive kinds.

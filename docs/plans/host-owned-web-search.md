@@ -57,7 +57,7 @@ loopback SearXNG search/retrieval was exercised; every real catalog provider and
 login/browser mode below is runtime **unverified**.
 
 The curated catalog is the ten providers in (`WEB_SEARCH_PROVIDERS`,
-`packages/ui-sdk/src/server/web-search.ts:53-152`), rather than every provider
+`packages/ui-sdk/src/server/web-search.ts`), rather than every provider
 upstream happens to support.
 
 | Curated provider / auth mode | MCP | Full extension | Source and qualification limit |
@@ -216,12 +216,12 @@ runtime authority or a public plugin seam. Both candidates need them:
 
 Current source confirms why a bridge is needed: ordinary initialization copies
 only auth/models/settings (`const init`,
-`packages/ui-backend-pi/src/worker-launch.ts:115-117`), then selects private Pi
+`packages/ui-backend-pi/src/worker-launch.ts`), then selects private Pi
 state. The worker RPC schema has an existing bounded, grant-checked bridge but
 no search method (`export const piWorkerMessage`,
-`packages/ui-backend-pi/src/worker-protocol.ts:71-82`). Resource discovery remains
+`packages/ui-backend-pi/src/worker-protocol.ts`). Resource discovery remains
 worker-local (`export function createSessionResources`,
-`packages/ui-backend-pi/src/session-resources.ts:29-50`). A new production
+`packages/ui-backend-pi/src/session-resources.ts`). A new production
 search RPC/tool contract requires its own review; the experiment's activity
 carrier is not a proposed API.
 

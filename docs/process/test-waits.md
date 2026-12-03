@@ -176,8 +176,8 @@ each complete delay and awaiting each actual failed native handshake before
 advancing again. One original 20-second failure cap covers the whole drop.
 The clock observes the client's `onclose` callback and owns only its final
 registered timer: that callback ends with `scheduleReconnect`
-(`ws.onclose`, `packages/ui-sdk/src/client/ws-client.ts:268-286`;
-`scheduleReconnect`, `packages/ui-sdk/src/client/ws-client.ts:545-552`).
+(`ws.onclose`, `packages/ui-sdk/src/client/ws-client.ts`;
+`scheduleReconnect`, `packages/ui-sdk/src/client/ws-client.ts`).
 The test independently checks the three registered delays and the native
 connection-attempt/failure counts. A changed registration order or callback
 must satisfy those controls; it cannot silently become a shorter policy.
@@ -193,10 +193,10 @@ The [source-bound measurements](evidence/runtime-test-costs-2793.json) record
 the profiling and mutation controls for [#2793](https://github.com/schlessera/brain-kit/issues/2793).
 
 The rendering helper (`finishRender`,
-`packages/ui-react/tests/connection-continuity-runtime.test.ts:382-407`) waits
+`packages/ui-react/tests/connection-continuity-runtime.test.ts`) waits
 finite animation completion, fonts and two stable geometry frames. It does **not**
 claim arbitrary asynchronous work is finished. The negative-window helper
-(`settle`, `packages/ui-react/tests/connection-continuity-runtime.test.ts:415-432`)
+(`async function settle(`, `packages/ui-react/tests/connection-continuity-runtime.test.ts`)
 uses explicit per-site native horizons and the original two animation frames.
 It does not add a wait for all finite animations at these negative-observation
 sites. The rationale and execution ownership for all seven sites are below.
@@ -231,10 +231,10 @@ case observes that later effect through its retained native window.
 The history and queue receiving observer is only a barrier for the current
 synchronous production handlers, not a generic asynchronous-handler completion
 claim: `session_history` and scoped `status` update the chat store synchronously
-(`session_history`, `packages/ui-react/src/hooks/websocket-handlers/chat.ts:443-463`;
-`status`, `packages/ui-react/src/hooks/websocket-handlers/chat.ts:464-489`), while
+(`session_history`, `packages/ui-react/src/hooks/websocket-handlers/chat.ts`;
+`msg.type === "status"`, `packages/ui-react/src/hooks/websocket-handlers/chat.ts`), while
 queue adoption updates the follow-up/draft stores synchronously
-(`function queueReport(`, `packages/ui-react/src/ws-client/follow-ups.ts:85-94`). Native protocol
+(`function queueReport(`, `packages/ui-react/src/ws-client/follow-ups.ts`). Native protocol
 completion, committed store state and the retained observation window serve
 different purposes. A future asynchronous handler needs its own committed-state
 acknowledgement before this barrier remains sufficient.
@@ -286,25 +286,25 @@ per-site `sites` counters distinguish attribution from helper-definition counts.
 change, upload abort/resume or host draft reconciliation can schedule a separate
 device-context write. That write reads native browser state and enters browser
 locks/IndexedDB before adopting retained draft records back into the mounted
-stores (`context`, `packages/ui-react/src/lib/local-work.ts:305-319`;
-`flush`, `packages/ui-react/src/lib/local-work.ts:322-333`;
-`adoptDeviceRecord`, `packages/ui-react/src/lib/local-work.ts:513-519`). The real
+stores (`function context()`, `packages/ui-react/src/lib/local-work.ts`;
+`async function flush(`, `packages/ui-react/src/lib/local-work.ts`;
+`adoptDeviceRecord`, `packages/ui-react/src/lib/local-work.ts`). The real
 scroll listener schedules that work (`handleScroll`,
-`packages/ui-react/src/components/chat/chat-page.tsx:319-329`), as do draft,
+`packages/ui-react/src/components/chat/chat-page.tsx`), as do draft,
 track, selection and focus subscriptions (`stores.drafts.subscribe`,
-`packages/ui-react/src/lib/local-work.ts:643-654`). A protocol receipt or the
+`packages/ui-react/src/lib/local-work.ts`). A protocol receipt or the
 first moved wheel frame can precede this native write and its React reaction;
 late adoption can blur the field, change scroll/selection, replace an answer or
 restore a consumed pill. A disconnected upload can similarly be misclassified
 as failed after its abort (`setOnline`,
-`packages/ui-react/src/lib/track-uploads.ts:124-134`). Native offline/online
+`packages/ui-react/src/lib/track-uploads.ts`). Native offline/online
 checks, actual upload state, held-history release and scoped status/replay
 acknowledgements remain separate positive conditions.
 
 **Duration and margin.** In the quiet scenes, `changed` registers the real
 250 ms device debounce (`LOCAL_WRITE_DELAY_MS`,
-`packages/ui-react/src/lib/local-work.ts:88-90`; `changed`,
-`packages/ui-react/src/lib/local-work.ts:529-542`). The five non-IME boundaries
+`packages/ui-react/src/lib/local-work.ts`; `function changed()`,
+`packages/ui-react/src/lib/local-work.ts`). The five non-IME boundaries
 retain 500 ms: one 250 ms scheduled opportunity plus 250 ms (100%) headroom
 for native dispatch, storage/lock continuations and React work, followed by
 the original two native animation frames. This is a bounded opportunity to
@@ -317,8 +317,8 @@ requires it; host/network failure maxima and retry intervals are not sleeps to
 be added to these windows.
 
 For real IME start and commit, input also arms the **800 ms host debounce**
-(`SAVE_DELAY_MS`, `packages/ui-react/src/lib/draft-client.ts:36-38`;
-`schedule`, `packages/ui-react/src/lib/draft-client.ts:101-105`). The native horizon
+(`SAVE_DELAY_MS`, `packages/ui-react/src/lib/draft-client.ts`;
+`function schedule(`, `packages/ui-react/src/lib/draft-client.ts`). The native horizon
 is 1000 ms: that 800 ms opportunity plus 200 ms (25%) dispatch/IO/render headroom
 and the original two frames. The parallel 250 ms device debounce is inside this
 horizon. The final exact committed draft still has to reach the host. Returning
@@ -358,7 +358,7 @@ windows deliberately add 2000 ms of requested observation per complete run.
 contract callbacks against intentionally malformed in-memory implementations.
 Its six fixed-deadline fixtures and two never-settling controls use the
 private clock (`withContractClock`,
-`packages/core/tests/helpers/contract-clock.ts:9-65`). Every original case and exact
+`packages/core/tests/helpers/contract-clock.ts`). Every original case and exact
 expected failed-case list remains. The clock delivers registered callbacks in
 deadline/registration order, drains their real promise continuations between
 deliveries, and advances `performance.now()` to the delivered deadline. Each
@@ -587,7 +587,7 @@ The nine former 640 ms settlements in `packages/ui-kit/tests/ghost-text.test.tsx
 retain their assertions. The test captures every global timeout registered by
 these mounted components, including a wrongly configured delay. Its independent
 600 ms oracle checks the actual `useArrival` effect (`useArrival`,
-`packages/ui-kit/src/internal/GhostText.tsx:216-248`). happy-dom computes no CSS
+`packages/ui-kit/src/internal/GhostText.tsx`). happy-dom computes no CSS
 animations, so no fade runs and the hook ends the handoff on its 600 ms
 fallback timer. Stand-in fades cover the path where a fade runs (#3425). At 599 ms the same outgoing
 and incoming nodes must remain; at 600 ms the real callback runs inside React
@@ -1799,10 +1799,10 @@ resolves the actual inherited send descriptor owner. Constructors, instances,
 prototype chains, argument counts, return/throw behavior and timer handles stay
 intact. Extra same-stack registrations fail the ownership assertion; numeric
 matching or callback text is insufficient (`installReceiptWatchdogObserver`,
-`packages/ui-react/tests/fixtures/receipt-watchdog-observer.ts:2-88`). The actual
+`packages/ui-react/tests/fixtures/receipt-watchdog-observer.ts`). The actual
 manager arms after send and later probes liveness before asking for the same
-submission (`send`, `packages/ui-react/src/lib/answer-delivery/manager.ts:335-467`;
-`armWatchdog`, `packages/ui-react/src/lib/answer-delivery/manager.ts:258-268`).
+submission (`async function send(`, `packages/ui-react/src/lib/answer-delivery/manager.ts`;
+`armWatchdog`, `packages/ui-react/src/lib/answer-delivery/manager.ts`).
 
 The candidate checks the independently required 5000 ms registration before
 pausing at its actual deadline minus one millisecond. It observes no callback,

@@ -102,7 +102,7 @@ Higher effort did not make Haiku a viable current path:
 
 - **850 scorer.** The protected-frontmatter scorer treated an unindented
   `- item` tag list as an owner-field change and vetoed it
-  (`protectedFrontmatter`, `evals/850-import-enrichment/score.ts:26-34`). The
+  (`protectedFrontmatter`, `evals/850-import-enrichment/score.ts`). The
   new assertion in `experiments/850-import-enrichment-score.test.ts` fails on
   the old scorer. Sonnet's writes had no such vetoes, so its results are
   unchanged.

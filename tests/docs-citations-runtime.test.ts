@@ -53,7 +53,7 @@ test("the command discovers nested guides, plans and investigations outside deci
       const folder = join(directory, "docs", subject);
       mkdirSync(folder);
       const file = join(folder, "README.md");
-      writeFileSync(file, "(`citationProof`, `" + source + ":2`)\n");
+      writeFileSync(file, "(`citationProof`, `" + source + "`)\n");
     }
     const result = command();
     // Exactly three independently supplied citations must be discovered.
@@ -63,14 +63,18 @@ test("the command discovers nested guides, plans and investigations outside deci
   });
 });
 
-test("the command exits unsuccessfully for drift in a non-decision document", () => {
+test("the command exits unsuccessfully for a missing anchor or a line citation in a non-decision document", () => {
   fixture((directory, source, command) => {
     const file = join(directory, "docs", "guide.md");
-    writeFileSync(file, "(`citationProof`, `" + source + ":3`)\n");
-    const result = command();
-    expect(result.stdout.toString()).toContain(`${relative(directory, file)}:1`);
-    expect(result.stdout.toString()).toContain("does not start on `citationProof`");
-    expect(result.exitCode).toBe(1);
+    writeFileSync(file, "(`retiredProof`, `" + source + "`)\n");
+    const missing = command();
+    expect(missing.stdout.toString()).toContain(`${relative(directory, file)}:1`);
+    expect(missing.stdout.toString()).toContain("names `retiredProof`, which src/hooks.ts no longer contains");
+    expect(missing.exitCode).toBe(1);
+    writeFileSync(file, "(`citationProof`, `" + source + ":2`)\n");
+    const line = command();
+    expect(line.stdout.toString()).toContain("cite the symbol instead");
+    expect(line.exitCode).toBe(1);
   });
 });
 
