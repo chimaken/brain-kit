@@ -7,14 +7,13 @@
 import { mock } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import * as internal from "@schlessera/brain-ui-sdk/internal";
-import { PI_PIPE_MAX_BYTES } from "../../src/worker-protocol.js";
+import * as internal from "@schlessera/brain-host-runtime/internal";
 const scratch = process.argv[2]!, mode = process.argv[3]!;
 const at = "2026-07-12T10:00:00.000Z";
 // Keys deliberately out of schema order: a reordering validator would change the saved bytes.
 const usage = { totalTokens: 3, input: 2, output: 1, cacheWrite: 0, cacheRead: 0,
   cost: { total: 0, cacheWrite: 0, cacheRead: 0, output: 0, input: 0 } };
-mock.module("@schlessera/brain-ui-sdk/internal", () => ({ ...internal, WORKER_SCRATCH: scratch }));
+mock.module("@schlessera/brain-host-runtime/internal", () => ({ ...internal, WORKER_SCRATCH: scratch }));
 mock.module("../../src/session-resources.js", () => ({ createSessionResources: () => ({ buildToolkit() {} }) }));
 mock.module("../../src/native-session-runtime.js", () => ({
   createSessionRuntime(options: any) {
@@ -102,4 +101,8 @@ mock.module("../../src/native-session-runtime.js", () => ({
     };
   },
 }));
+// The redirect must reach the entry's state path, or the probe would share the host's /tmp state.
+// Loaded after the mocks: a static import would fix the state path before the redirect.
+const { PI_PIPE_MAX_BYTES, PI_WORKER_STATE } = await import("../../src/worker-protocol.js");
+if (!PI_WORKER_STATE.startsWith(`${scratch}/`)) throw new Error(`PI_WORKER_STATE_NOT_REDIRECTED: ${PI_WORKER_STATE}`);
 await import("../../src/worker-entry.js");
