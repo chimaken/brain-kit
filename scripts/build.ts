@@ -19,8 +19,8 @@ import { advanceOutputGeneration, ensureWorkspaceLease } from "./workspace-lease
 // --jobs=2 opts a single CI workspace into bounded dependency-level builds.
 // The default stays serial, including two concurrent private unit workspaces.
 //
-// Rebuild every selected package. Persistent reuse is unavailable until effective
-// configuration, installed producers and runtime inputs are qualified (#2319).
+// Rebuild every selected package. There is no persistent output reuse: the
+// dormant isolated build cache was removed (docs/decisions/ci-build-cache-removal.md).
 // --force remains accepted; ordinary builds already follow the same safe path.
 const args = process.argv.slice(2);
 let dryRun = false, force = false, dryRoot: string | undefined, directories: string[] | undefined;
@@ -57,11 +57,4 @@ if (coordinated !== undefined) process.exit(coordinated);
 // Revoke any live invocation's build before the first output mutation, so a
 // failed or cancelled build here cannot leave an outer receipt describing dist.
 const generation = advanceOutputGeneration(root);
-// Intent requests this one operation; its independent qualification and actual
-// captured input/output checks supply authority. Unqualified contexts rebuild.
-if (process.env.BRAIN_CI_BUILD_OPERATION === "isolated-v1") {
-  const { attemptCiBuild } = await import("./ci-build-operation");
-  const code = await attemptCiBuild(root, { directories, jobs: jobs as 1 | 2, force });
-  if (code !== undefined) process.exit(code);
-}
 process.exitCode = await executeBuild(root, packages, jobs as 1 | 2, directories !== undefined, generation);

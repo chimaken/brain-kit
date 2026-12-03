@@ -673,12 +673,6 @@
   },
   {
     "rule": "git-runner",
-    "file": "tests/ci-build-boundary.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4837: local Git runners in the root tests"
-  },
-  {
-    "rule": "git-runner",
     "file": "tests/ci-epochs.test.ts",
     "count": 1,
     "reason": "follow-up slice of #4837: local Git runners in the root tests"
