@@ -298,27 +298,6 @@ function ToolCallEntryView({
   if (toolCall.policyChange) return <div data-tool-call={toolCall.id}><ToolSafetyIndicator turnId={turnId} toolCalls={ownCall}/><PolicyChangeCard toolCall={toolCall} onApproval={onApproval} /></div>;
   return (
     <div className="relative" data-tool-call={toolCall.id}>
-      {/* Timeline dot: a bare mark with no content, so it takes the MARK
-          weight — a fill sits at 1.3-1.8:1 on paper at any diameter. */}
-      <div
-        className={cn(
-          "absolute -left-[21px] top-2 h-2.5 w-2.5 rounded-full border-2 border-background",
-          toolCall.status === "streaming" && "bg-primary-mark animate-pulse",
-          isPending && "bg-primary-mark",
-          toolCall.status === "approved" && "bg-accent-mark",
-          toolCall.status === "denied" && "bg-destructive-mark",
-          toolCall.status === "complete" &&
-            (toolCall.isError ? "bg-destructive-mark" : "bg-accent-mark"),
-          (!["streaming", "pending_approval", "approved", "denied", "complete"].includes(toolCall.status)
-            || (toolCall.status === "pending_approval" && !isPending)) && "bg-muted-foreground"
-        )}
-        style={
-          isPending
-            ? { animation: "breathe 2s ease-in-out infinite" }
-            : undefined
-        }
-      />
-
       {/* Header row */}
       <div className="flex min-w-0 items-center">
       <button
@@ -326,12 +305,38 @@ function ToolCallEntryView({
         style={{ "--hv-bg": "var(--bk-hover-veil-strong)" } as CSSProperties}
         onClick={() => setExpanded(!expanded)}
         className={cn(
-          "bk-row flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs transition-colors",
+          "bk-row relative flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs transition-colors",
           toolCall.isError
             ? "text-destructive/80 hover:text-destructive"
             : "text-muted-foreground hover:text-foreground"
         )}
       >
+        {/* Timeline dot: a bare mark with no content, so it takes the MARK
+            weight — a fill sits at 1.3-1.8:1 on paper at any diameter.
+            Anchored to the header button, not the entry (#5242): the row
+            centres the button when a taller sibling grows it, and the dot
+            must stay on the first text line. 9px = 6px padding + (16px
+            line - 10px dot) / 2. */}
+        <span
+          aria-hidden="true"
+          data-timeline-dot=""
+          className={cn(
+            "absolute -left-[21px] top-[9px] h-2.5 w-2.5 rounded-full border-2 border-background",
+            toolCall.status === "streaming" && "bg-primary-mark animate-pulse",
+            isPending && "bg-primary-mark",
+            toolCall.status === "approved" && "bg-accent-mark",
+            toolCall.status === "denied" && "bg-destructive-mark",
+            toolCall.status === "complete" &&
+              (toolCall.isError ? "bg-destructive-mark" : "bg-accent-mark"),
+            (!["streaming", "pending_approval", "approved", "denied", "complete"].includes(toolCall.status)
+              || (toolCall.status === "pending_approval" && !isPending)) && "bg-muted-foreground"
+          )}
+          style={
+            isPending
+              ? { animation: "breathe 2s ease-in-out infinite" }
+              : undefined
+          }
+        />
         <Icon className="h-3.5 w-3.5 shrink-0" />
         <span className="font-[family-name:var(--font-mono)] font-medium">
           {label}
