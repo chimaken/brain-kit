@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { timeMcpStartup } from "./cli/mcp-startup-timing.js";
+import { brainReadDefinitions, MAX_SEARCH_LIMIT, MAX_GRAPH_DEPTH } from "./mcp-read-definitions.js";
 /**
  * brain MCP server (stdio). Ports scripts/mcp-server.ts verbatim in tool shape:
  * the same 8 `brain_*` tools (plus the six `brain_compute_*` tools, #3107) with identical names, input schemas, annotations,
@@ -21,32 +22,25 @@ import { z } from "zod";
 import { initContext } from "./lib/context.js";
 import type { BrainContext } from "./lib/context.js";
 import { openDatabase, loadVecSupport } from "./lib/db.js";
-import { isIsoDate } from "./lib/search-engine.js";
 import { walkLinks } from "./lib/link-walk.js";
 import { resolveProviders } from "./lib/registry.js";
 import type { EmbeddingProvider } from "./lib/seams.js";
 import { EMBEDDING_DIMENSIONS } from "./lib/llm-defaults.js";
-import { SEARCH_SORTS } from "./lib/types.js";
 import { packageVersion } from "./package-version.js";
 import { registerModuleTools } from "./lib/module-mcp-tools.js";
 import { APIFY_DESCRIPTIONS, APIFY_INPUT_SCHEMAS, APIFY_OPERATIONS, APIFY_TOOL_NAMES } from "@schlessera/brain-common/internal/apify-operations";
 import { createStandaloneApify, type StandaloneApify } from "./lib/apify/standalone.js";
 import { cachedStaleness, indexStaleness, staleWarning, type StalenessCache } from "./lib/ops/staleness.js";
-import { DOCUMENT_PAGE_MAX_BYTES } from "./lib/document-page.js";
 import { coverageNote } from "./lib/context-assembler.js";
 import {
   contextBriefing,
-  contextCoverageSchema,
-  contextScopeListSchema,
-  DEFAULT_LIST_LIMIT,
   listDocuments,
-  listLimitSchema,
   MAX_LIST_LIMIT,
   pageDocuments,
   readDocument,
   searchDocuments,
 } from "./lib/ops/read.js";
-import { READ_MANY_DESCRIPTION, readMany, readManyInputShape } from "./lib/ops/read-many.js";
+import { readMany } from "./lib/ops/read-many.js";
 import { addDocument, archiveWithReindex, splitTags, updateDocumentFields } from "./lib/ops/write.js";
 import {
   COMPUTE_TOOL_NAMES,
@@ -63,15 +57,8 @@ import {
 
 // Server-side result caps — agents can ask for less, never more. Search and
 // graph clamp a larger value; `brain_list` rejects one (`listLimitSchema`).
-export const MAX_SEARCH_LIMIT = 50;
+export { MAX_SEARCH_LIMIT, MAX_GRAPH_DEPTH } from "./mcp-read-definitions.js";
 export { MAX_LIST_LIMIT };
-export const MAX_GRAPH_DEPTH = 5;
-
-/** A date input: a real calendar date written `YYYY-MM-DD`. */
-const isoDate = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "must be a date written YYYY-MM-DD")
-  .refine(isIsoDate, "is not a calendar date");
 
 /** Longest owner name, in characters, that goes into the instructions. */
 const MAX_OWNER_NAME = 80;
@@ -120,7 +107,7 @@ function stalenessWarning(db: Database, brain: BrainContext): StalenessCache {
   return cachedStaleness(() => {
     const { stale } = indexStaleness(db, brain.root, brain.taxonomy);
     return stale > 0 ? staleWarning(stale) : null;
-  }, Date.now);
+  }, () => performance.now());
 }
 
 /** Everything the core tool wrappers share, resolved once per server. */
@@ -133,7 +120,7 @@ interface CoreTools {
   /** Load the vector extension on first use. */
   ensureVec: () => Promise<void>;
   stale: () => string | null;
-  /** Called by a write tool after its index run, so no read serves a warning from before the write. */
+  /** Called by a write tool that wrote a file, after its index run, so no read serves a warning from before the write. */
   resetStale: () => void;
   /** The invalid-config warning, when the server runs on degraded defaults. */
   configWarning: string | null;
@@ -167,86 +154,12 @@ const errorResult = (e: unknown) => ({
   isError: true,
 });
 
-const searchResultSchema = z.object({
-  path: z.string(),
-  title: z.string(),
-  type: z.string(),
-  relevance: z.string().nullish(),
-  status: z.string().nullish(),
-  summary: z.string().nullish(),
-  updated: z.string().nullish(),
-  deadline: z.string().nullish(),
-  tags: z.string().nullish(),
-  score: z.number().nullish(),
-  snippet: z.string().nullish(),
-  supersededBy: z.string().optional(),
-});
-
-const listedDocumentSchema = z.object({
-  path: z.string(),
-  title: z.string(),
-  type: z.string(),
-  relevance: z.string().nullish(),
-  status: z.string().nullish(),
-  tags: z.string().nullish(),
-  // The overview projection (#3643), present only when `overview` is true.
-  summary: z.string().nullish(),
-  updated: z.string().optional(),
-  deadline: z.string().nullish(),
-  indexed_at: z.string().optional(),
-  indexed_body_bytes: z.number().int().nullish(),
-  clipped: z.array(z.string()).optional(),
-});
-
-const graphEdgeSchema = z.object({
-  source: z.string(),
-  target: z.string(),
-  resolved: z.boolean(),
-});
-const graphNodeSchema = z.object({
-  path: z.string(),
-  title: z.string(),
-  type: z.string(),
-  summary: z.string().nullable(),
-  updated: z.string().nullable(),
-});
-
 /** brain_search, brain_context, brain_read, brain_list and brain_graph, in that order. */
 function registerReadTools(server: McpServer, t: CoreTools): void {
+  const definitions = brainReadDefinitions(t.typeList);
   server.registerTool(
     "brain_search",
-    {
-      _meta: { "anthropic/alwaysLoad": true },
-      description:
-        `Search the brain knowledge base using hybrid FTS5 + vector search. Returns documents matching a query with optional filters for type, tag, relevance, and search mode. \`limit\` defaults to 10 and returns at most ${MAX_SEARCH_LIMIT} results; a larger value is capped.`,
-      inputSchema: {
-        query: z.string().describe("Search query"),
-        type: z.string().optional().describe(`Filter by document type (${t.typeList})`),
-        tag: z.string().optional().describe("Filter by tag"),
-        relevance: z.string().optional().describe("Filter by relevance (primary, secondary, historical)"),
-        mode: z.enum(["fts", "vector", "hybrid"]).default("hybrid").describe("Search mode: fts, vector, or hybrid"),
-        rerank: z
-          .enum(["none", "heuristic", "jev"])
-          .optional()
-          .describe(
-            "Reranking: jev (relevance judgment; requires reranker.enabled: true), heuristic (local lifecycle factors) or none. Omit for the configured provider when enabled and available, otherwise heuristic."
-          ),
-        include_archived: z.boolean().default(false).describe("Include archived documents"),
-        assets_only: z.boolean().default(false).describe("Only return non-markdown assets (images, PDFs)"),
-        limit: z.number().default(10).describe("Max results to return"),
-        updated_since: isoDate.optional().describe("Only documents updated on or after this date (YYYY-MM-DD)"),
-        updated_before: isoDate.optional().describe("Only documents updated on or before this date (YYYY-MM-DD)"),
-        deadline_from: isoDate.optional().describe("Only documents with a deadline on or after this date (YYYY-MM-DD)"),
-        deadline_to: isoDate.optional().describe("Only documents with a deadline on or before this date (YYYY-MM-DD)"),
-        sort: z.enum(SEARCH_SORTS).optional().describe("Result order: score (the default), updated (newest first) or deadline (earliest first, undated last)"),
-        upcoming: z.boolean().default(false).describe("Same as deadline_from today and sort deadline; an explicit deadline_from or sort wins"),
-      },
-      outputSchema: {
-        results: z.array(searchResultSchema),
-        warnings: z.array(z.string()),
-      },
-      annotations: { readOnlyHint: true },
-    },
+    definitions.brain_search,
     async (params) => {
       try {
         if (params.mode !== "fts") await t.ensureVec();
@@ -281,31 +194,7 @@ function registerReadTools(server: McpServer, t: CoreTools): void {
 
   server.registerTool(
     "brain_context",
-    {
-      _meta: { "anthropic/alwaysLoad": true },
-      description:
-        "Assemble a topic briefing. `max_tokens` defaults to 4000; output stays within this budget, estimated at about four characters per token. The identity and current-focus documents come first: whole when they fit, otherwise cut at a paragraph or heading boundary with a pointer to read the full file, and left out when not even that fits. Search hits follow as headers and one-line snippets, included whole or skipped for the next one until fewer than 20 tokens remain. Remaining budget expands placed hits in rank order into their matching source section or lead, capped at 40% of the total budget per hit. Longer sections are cut at whole-block boundaries with a read pointer; unavailable or unusable sections retain their snippets. Documents are not repeated.",
-      inputSchema: {
-        query: z.string().describe("Topic to assemble context for"),
-        max_tokens: z.number().default(4000).describe("Token budget for the assembled context"),
-        include_identity: z.boolean().default(true).describe("Include identity section"),
-        include_current_focus: z.boolean().default(true).describe("Include current focus section"),
-        include: contextScopeListSchema
-          .optional()
-          .describe(
-            'Only draw on these repository-relative paths: an exact file path, or a folder ending in "/" for everything under it. Applies to identity, current focus, search hits and related documents alike'
-          ),
-        exclude: contextScopeListSchema
-          .optional()
-          .describe('Never draw on these paths (exact, or a folder ending in "/"); an exclusion wins over include'),
-      },
-      outputSchema: {
-        context: z.string(),
-        warnings: z.array(z.string()),
-        coverage: contextCoverageSchema.optional(),
-      },
-      annotations: { readOnlyHint: true },
-    },
+    definitions.brain_context,
     async (params) => {
       try {
         await t.ensureVec();
@@ -338,25 +227,7 @@ function registerReadTools(server: McpServer, t: CoreTools): void {
 
   server.registerTool(
     "brain_read",
-    {
-      _meta: { "anthropic/alwaysLoad": true },
-      description:
-        "Read a specific document from the brain knowledge base by its relative path. By default returns the whole file, frontmatter included, however long it is. Pass `section` to get one section by its heading (matched on its visible text, ignoring case; the first of two equal headings wins), or `max_tokens` to get the frontmatter and an outline of headings with their token counts instead of a file larger than that. `max_tokens` is the threshold for switching to the outline, not a cap on the output: a large frontmatter or very many headings make the outline larger than it.",
-      inputSchema: {
-        path: z.string().describe('Relative path to the document (e.g., "me/identity.md")'),
-        section: z
-          .string()
-          .optional()
-          .describe("Heading text of one section to return, from its heading to the next heading of the same or higher level"),
-        max_tokens: z
-          .number()
-          .int()
-          .positive()
-          .optional()
-          .describe("Threshold, not a cap: when the result would be larger than this, return the frontmatter and an outline instead"),
-      },
-      annotations: { readOnlyHint: true },
-    },
+    definitions.brain_read,
     async (params) => {
       try {
         const content = readDocument(t.brain.root, { path: params.path, section: params.section, maxTokens: params.max_tokens });
@@ -369,36 +240,7 @@ function registerReadTools(server: McpServer, t: CoreTools): void {
 
   server.registerTool(
     "brain_list",
-    {
-      _meta: { "anthropic/alwaysLoad": true },
-      description:
-        `List documents in the brain knowledge base with optional filters for type, tag, status, and relevance. Returns metadata (path, title, type, relevance, status, tags) for matching documents, newest first. \`limit\` is a whole number from 1 to ${MAX_LIST_LIMIT} and defaults to ${DEFAULT_LIST_LIMIT}; any other value is rejected, not capped. ` +
-        `Pass \`path_prefix\`, \`overview\` or \`cursor\` for a paged inventory: newest \`updated\` first then path, at most ${DOCUMENT_PAGE_MAX_BYTES} bytes per page, with \`next_cursor\` (null at the end) and \`total\`. \`path_prefix\` matches whole path segments. \`overview\` adds summary, updated (the frontmatter date, not file or project activity), deadline, indexed_at and indexed_body_bytes (UTF-8 bytes of the indexed body, frontmatter excluded; not the file size).`,
-      inputSchema: {
-        type: z.string().optional().describe("Filter by document type"),
-        tag: z.string().optional().describe("Filter by tag"),
-        status: z.string().optional().describe("Filter by status (active, archived, draft)"),
-        relevance: z.string().optional().describe("Filter by relevance (primary, secondary, historical)"),
-        limit: listLimitSchema.default(DEFAULT_LIST_LIMIT).describe("Max results to return"),
-        path_prefix: z
-          .string()
-          .optional()
-          .describe("Only documents at or below this root-relative folder or file, on whole path segments (projects/active)"),
-        overview: z
-          .boolean()
-          .optional()
-          .describe("Add summary, updated, deadline, indexed_at and indexed_body_bytes to every row"),
-        cursor: z.string().optional().describe("next_cursor from the previous page of the same listing"),
-      },
-      outputSchema: {
-        documents: z.array(listedDocumentSchema),
-        next_cursor: z.string().nullable().optional(),
-        total: z.number().int().optional(),
-        truncated: z.literal(true).optional(),
-        warnings: z.array(z.string()),
-      },
-      annotations: { readOnlyHint: true },
-    },
+    definitions.brain_list,
     async (params) => {
       try {
         // Any discovery input selects the paged, byte-bounded response; a
@@ -436,21 +278,7 @@ function registerReadTools(server: McpServer, t: CoreTools): void {
 
   server.registerTool(
     "brain_graph",
-    {
-      description:
-        `Traverse the wiki-link graph from a starting document. Returns edges (source, target, resolved) showing how documents are connected via [[wiki-links]], and nodes (path, title, type, summary, updated) for every document an edge touches. \`depth\` defaults to 1 hop and is capped at ${MAX_GRAPH_DEPTH}.`,
-      inputSchema: {
-        path: z.string().describe("Starting document path"),
-        depth: z.number().default(1).describe("How many hops to traverse"),
-        direction: z.enum(["outgoing", "incoming", "both"]).default("both").describe("Link direction to traverse"),
-      },
-      outputSchema: {
-        edges: z.array(graphEdgeSchema),
-        nodes: z.array(graphNodeSchema),
-        warnings: z.array(z.string()),
-      },
-      annotations: { readOnlyHint: true },
-    },
+    definitions.brain_graph,
     async (params) => {
       try {
         const depth = Math.min(Math.max(1, params.depth), MAX_GRAPH_DEPTH);
@@ -473,7 +301,7 @@ function registerReadTools(server: McpServer, t: CoreTools): void {
 function registerReadManyTool(server: McpServer, t: CoreTools): void {
   server.registerTool(
     "brain_read_many",
-    { _meta: { "anthropic/alwaysLoad": true }, description: READ_MANY_DESCRIPTION, inputSchema: readManyInputShape, annotations: { readOnlyHint: true } },
+    brainReadDefinitions(t.typeList).brain_read_many,
     async (params, extra) => {
       try {
         return jsonText(await readMany(t.brain.root, params, { signal: extra.signal, warnings: t.toolWarnings(t.stale()) }));
@@ -486,7 +314,19 @@ function registerReadManyTool(server: McpServer, t: CoreTools): void {
 
 /** brain_add, brain_update and brain_archive, in that order. Each refuses while the config is invalid. */
 function registerWriteTools(server: McpServer, t: CoreTools): void {
-  const deps = { db: t.db, root: t.brain.root, taxonomy: t.brain.taxonomy };
+  /**
+   * One call's dependencies, and whether it wrote a file. A write refused
+   * before any file changed (a missing path, nothing to change) keeps the
+   * cached staleness answer; one that wrote resets it once it returns or
+   * throws, also when its index run failed.
+   */
+  const call = () => {
+    const state = { wrote: false };
+    return {
+      deps: { db: t.db, root: t.brain.root, taxonomy: t.brain.taxonomy, written: () => { state.wrote = true; } },
+      done: () => { if (state.wrote) t.resetStale(); },
+    };
+  };
 
   server.registerTool(
     "brain_add",
@@ -503,13 +343,14 @@ function registerWriteTools(server: McpServer, t: CoreTools): void {
     async (params) => {
       const degraded = t.degradedWriteError();
       if (degraded) return degraded;
+      const { deps, done } = call();
       try {
         const tags = params.tags ? splitTags(params.tags) : undefined;
         return jsonText(await addDocument(deps, { content: params.content, type: params.type, title: params.title, tags }));
       } catch (e) {
         return errorResult(e);
       } finally {
-        t.resetStale();
+        done();
       }
     }
   );
@@ -534,6 +375,7 @@ function registerWriteTools(server: McpServer, t: CoreTools): void {
     async (params) => {
       const degraded = t.degradedWriteError();
       if (degraded) return degraded;
+      const { deps, done } = call();
       try {
         return jsonText(await updateDocumentFields(deps, {
           path: params.path,
@@ -548,7 +390,7 @@ function registerWriteTools(server: McpServer, t: CoreTools): void {
       } catch (e) {
         return errorResult(e);
       } finally {
-        t.resetStale();
+        done();
       }
     }
   );
@@ -567,12 +409,13 @@ function registerWriteTools(server: McpServer, t: CoreTools): void {
     async (params) => {
       const degraded = t.degradedWriteError();
       if (degraded) return degraded;
+      const { deps, done } = call();
       try {
         return jsonText(await archiveWithReindex(deps, { path: params.path, dryRun: params.dry_run }));
       } catch (e) {
         return errorResult(e);
       } finally {
-        if (!params.dry_run) t.resetStale();
+        done();
       }
     }
   );

@@ -31,7 +31,7 @@ Commands:
   list          List/browse documents
   maintain      Run routine maintenance: registry tables, incremental index, vector compaction, audit snapshot, stats history, tag report, git packing, scratch prune
   mcp           Start the stdio MCP server
-  module        List and lint brain-kit modules
+  module        List, lint, enable or disable brain-kit modules and edit their settings
   okf           Export or validate an Open Knowledge Format v0.1 bundle
   policy        Validate the read-only governance policy without loading brain configuration
   process       Assimilate a note into proper brain content
@@ -322,7 +322,8 @@ Exit 0: valid result/fallback; 1: usage/input; 2: service/storage/renderer failu
 "brain google <command> [--json]
 
   status                                           Report the policy and Google home
-  connect [address] [--write] [--remote]             Unavailable until OAuth connect (#4208)
+  connect [address] [--write] [--remote [--auth-url URL]] [--credentials FILE]
+                                                   Unavailable until OAuth connect (#4208)
   gmail search <query…> [--view V] [--limit N] [--cursor C]
   gmail read thread|message|draft <id> [--view V]
   gmail labels
@@ -546,6 +547,7 @@ mechanical backend and the keyless CI smoke path.
   --type <type>           Filter by document type
   --tag <tag>             Filter by tag
   --status <status>       Filter by status (active|archived|draft)
+  --include-archived      Include archived documents (implied by --status archived)
   --relevance <level>     Filter by relevance
   --limit <n>             Max results, 1-100 (default: 20)
   --path-prefix <path>    Only documents at or below this folder or file (whole segments)
@@ -610,6 +612,8 @@ This command communicates over stdin/stdout and is intended for MCP clients.
   disable <name> Park workflows while retaining validated config and content
   settings <name> [--set key=value] [--revision REV] --json
                 Read or save validated per-module settings
+    --stdin                Save the settings object read from stdin as JSON
+    --action <id>          Run one of the module's declared settings actions
     --migrate [--preview]  Preview/apply a declared lossless content migration
 
 Legacy mixed generated instruction sections require explicit migration first.
@@ -664,6 +668,7 @@ API key). The CLI reports the decision; a skill applies the operations.
     "code": 0,
     "stdout": 
 "  brain queue add --server ORIGIN --key KEY [--credential-file FILE] [--title TITLE] [--text TEXT] [--url URL] [--json]
+  --root is accepted and ignored.
 "
 ,
   },
@@ -777,6 +782,7 @@ Chrome binary; --format html needs neither and produces the same document.
   brain schedule cancel ID --server ORIGIN [--credential-file FILE] --key KEY [--json]
   brain schedule reconcile ID --server ORIGIN [--credential-file FILE] --key KEY [--json]
   brain schedule due --server ORIGIN [--credential-file FILE] [--limit N] [--cursor CURSOR] [--json]
+  --root is accepted by every verb and ignored.
 "
 ,
   },

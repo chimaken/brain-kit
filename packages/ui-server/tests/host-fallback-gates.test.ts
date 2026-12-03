@@ -49,6 +49,8 @@ async function ready(path: string) {
 // row every `pollMs` (5 ms here) and reports nothing for a refused attempt, and
 // correct code never admits it. 30 ms, about six refused polls, is the only
 // observable that the waiter saw the holder and stayed out.
+/** A host `run` also reports each stream's raw byte count (#5088); a launched child's streams are the caller's to read. */
+const rawBytes = (method: "run" | "launch", stdoutBytes: number) => method === "run" ? { stdoutBytes, stderrBytes: 0 } : {};
 for (const method of ["run", "launch"] as const) {
   test(`${method}: a shared host child is accounted and remains concurrent with another shared holder`, async () => {
     const f = fixture();
@@ -59,7 +61,7 @@ for (const method of ["run", "launch"] as const) {
       const peer = await f.gate.acquire("shared", "Odysseus peer"); f.holds.push(peer);
       expect(f.gate.holders()).toHaveLength(2); peer.release();
       writeFileSync(f.release, "released");
-      expect(await running).toEqual({ stdout: "Odysseus finished\n", stderr: "", exitCode: 0 });
+      expect(await running).toEqual({ stdout: "Odysseus finished\n", stderr: "", exitCode: 0, ...rawBytes(method, 18) });
       const after = await f.gate.acquire("exclusive", "after host exit"); f.holds.push(after);
       expect(f.gate.holders()).toHaveLength(1);
     } finally { await f.close(); }
@@ -162,7 +164,7 @@ for (const method of ["run", "launch"] as const) {
       expect(existsSync(f.ready)).toBe(false);
       native.release();
       expect(await f.start(method, "none", f.boundary(true, true), 'console.log("Odysseus reads");'), "RELEASED_PEER_RESTORES_UNGATED_HOST_FALLBACK")
-        .toEqual({ stdout: "Odysseus reads\n", stderr: "", exitCode: 0 });
+        .toEqual({ stdout: "Odysseus reads\n", stderr: "", exitCode: 0, ...rawBytes(method, 15) });
     } finally { await f.close(); }
   });
 
@@ -173,7 +175,7 @@ for (const method of ["run", "launch"] as const) {
       writeFileSync(join(f.brain, "context/policies/governance.md"), "---\nschema_version: 1\n---\nAthena keeps the defaults.\n");
       for (const [mode, selected] of [["shared", f.boundary()], ["none", f.boundary(true, false)]] as const) {
         expect(await f.start(method, mode, selected, 'console.log("Odysseus reads");'), `NO_FOLDER_POLICY_KEEPS_HOST_FALLBACK (${mode})`)
-          .toEqual({ stdout: "Odysseus reads\n", stderr: "", exitCode: 0 });
+          .toEqual({ stdout: "Odysseus reads\n", stderr: "", exitCode: 0, ...rawBytes(method, 15) });
       }
       expect(f.gate.holders()).toEqual([]);
     } finally { await f.close(); }
@@ -209,7 +211,7 @@ for (const method of ["run", "launch"] as const) {
     const f = fixture();
     try {
       for (const [mode, selected] of [["shared", f.boundary(false, false)], ["none", f.boundary(true, false)]] as const) {
-        expect(await f.start(method, mode, selected, 'console.log("Odysseus reads");')).toEqual({ stdout: "Odysseus reads\n", stderr: "", exitCode: 0 });
+        expect(await f.start(method, mode, selected, 'console.log("Odysseus reads");')).toEqual({ stdout: "Odysseus reads\n", stderr: "", exitCode: 0, ...rawBytes(method, 15) });
       }
       expect(f.gate.holders()).toEqual([]);
     } finally { await f.close(); }

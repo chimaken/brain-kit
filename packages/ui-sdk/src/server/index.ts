@@ -19,6 +19,7 @@ export type {
   SessionHistoryRemovalResult,
   PermissionDecision,
   PermissionRequest,
+  NetworkCardController,
   AskUserResult,
   AskUserListResult,
   AskUserRankResult,
@@ -31,6 +32,7 @@ export type {
 export {
   BackendBusyError,
   BackendRequestError,
+  FastOutputUnavailableError,
   admitToolDispatch,
   assertTurnPosture,
   isCompletedAutonomousToolCall,

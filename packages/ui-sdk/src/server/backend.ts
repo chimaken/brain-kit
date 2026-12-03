@@ -107,15 +107,54 @@ export interface BackendCapabilities {
    * before it retires anything.
    */
   historyRemoval?: boolean;
+  /**
+   * Serves `outputSpeed: "fast"` (#4310). Absent or false: the host refuses a
+   * fast session for this backend before it starts, with
+   * `fast_output_unavailable`, instead of running it at standard speed.
+   */
+  fastOutput?: boolean;
 }
 
 export type PermissionDecision =
-  | { behavior: "allow"; updatedInput?: Record<string, unknown>; always?: boolean }
+  | { behavior: "allow"; updatedInput?: Record<string, unknown>; always?: boolean; networkScope?: import("../protocol.js").NetworkApprovalScope; grantedByGrant?: boolean }
   | { behavior: "deny"; message: string };
+
+/** @internal Host-only live update / expiry / grant-commit controller for Network taint cards (#4966, #3595). */
+export interface NetworkCardController {
+  /** Aborts when the waiting connection closes, expiring the card with `operation_cancelled`. */
+  readonly signal?: AbortSignal;
+  /** Re-evaluates what a safety or trust change means for this pending Network taint card. */
+  evaluateChange():
+    | "noop"
+    | { action: "update"; revision: string; description: string; network?: import("../protocol.js").NetworkApprovalOffer }
+    | { action: "withdraw"; reason: string }
+    | { action: "settle_allowed"; reason: string };
+  /** Final synchronous revalidation before settling a reply. */
+  revalidate(expectedRevision?: string): string | null;
+  /** Host-side grant persistence and sibling settlement for a chosen network scope (#3595). */
+  commitScope?(
+    scope: import("../protocol.js").NetworkApprovalScope | undefined,
+    principalId: string,
+    stillClaimed?: () => boolean
+  ): Promise<
+    | {
+        ok: true;
+        scope?: import("../protocol.js").NetworkApprovalScope;
+        grantedByGrant?: boolean;
+        onSettled?: () => void;
+        onAborted?: () => Promise<void> | void;
+      }
+    | { ok: false; reason: string; cause: "grant_storage_failed" | "safety_changed" | "operation_cancelled" }
+  >;
+  /** Called synchronously when this card is settled by a sibling or standing grant. */
+  onGrantedByGrant?(scope: import("../protocol.js").NetworkApprovalScope | undefined, grantedClasses?: readonly string[]): void;
+}
 
 export interface PermissionRequest {
   /** @internal Host snapshot for withdrawing stale cards; never client authority. */
   admissionSnapshot?: import("./admission-safety.js").AdmissionSafetySnapshot;
+  /** @internal Host-only live controller for Network taint cards (#4966, #3595). */
+  networkCard?: NetworkCardController;
   toolUseId: string;
   toolName: string;
   input: Record<string, unknown>;
@@ -145,6 +184,12 @@ export interface PermissionRequest {
    * never authority.
    */
   display?: import("../protocol.js").ApprovalDisplay;
+  /** Card revision hash for in-place Network card updates (#4966). */
+  revision?: string;
+  /** Canonical origin grouping key (`[managed:]scheme://host:port`, #4966). */
+  origin?: string;
+  /** Host-advertised scopes and destination tuple for a tainted Network card (#3595). */
+  network?: import("../protocol.js").NetworkApprovalOffer;
 }
 
 export interface AskUserResult {
@@ -705,6 +750,8 @@ export type TurnTempPromotionRefusal = "file_too_large" | "turn_too_large" | "no
 // #575), so they live beside it; the server entry keeps exporting them, from
 // the protocol module directly, so this module loads no protocol value.
 export type { SubscriptionAuthAction } from "../protocol.js";
+// The failure-class leaf has no value imports of its own (#4310 uses one class).
+import { FIRST_PARTY_FAILURE_CLASSES } from "../failure-classes.js";
 
 /** @experimental Part of the `AgentBackend` seam. */
 export interface StartTurnRequest {
@@ -763,6 +810,15 @@ export interface StartTurnRequest {
    * pinned to their original profile.
    */
   profileId?: string;
+  /**
+   * The session's fixed output speed (#4310). The host chooses it when a
+   * session starts, stores it with the session and passes that same value on
+   * every turn, resumes included; absent is a session that predates the
+   * choice and keeps the runtime's own default. A backend that cannot serve
+   * `fast` refuses the turn with `fast_output_unavailable` and never runs it
+   * at another speed.
+   */
+  outputSpeed?: import("../protocol.js").OutputSpeed;
   /** One-turn effort override. Resumes re-read defaults; this does not pin effort to a session. */
   thinkingLevel?: ThinkingLevel;
   /** Host-owned cancellation (user cancel + host timeout). */
@@ -1027,6 +1083,19 @@ export class BackendRequestError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "BackendRequestError";
+  }
+}
+
+/**
+ * A fast session that cannot be served at fast speed (#4310): an unsupported
+ * backend, profile, model or upstream. Thrown before any provider request;
+ * the turn is refused rather than run at standard speed.
+ */
+export class FastOutputUnavailableError extends BackendRequestError {
+  readonly errorClass: typeof FIRST_PARTY_FAILURE_CLASSES.fast_output_unavailable = FIRST_PARTY_FAILURE_CLASSES.fast_output_unavailable;
+  constructor(readonly reason: string) {
+    super(`fast_output_unavailable: ${reason}. This conversation was started with fast output; start a new standard-speed conversation, or use a profile and upstream that serve fast output.`);
+    this.name = "FastOutputUnavailableError";
   }
 }
 

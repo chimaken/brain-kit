@@ -260,7 +260,7 @@ test("a turn stopped while its search runs reaches neither result hook, and its 
  const voyage=db.query("SELECT failure,failure_cause FROM safety_collections WHERE turn_id='voyage'").get() as {failure:string|null;failure_cause:string|null};
  expect(voyage.failure,"SAFETY_UNRECORDED_RESULT_GAP_IS_DURABLE").toBe("recording_failed");
  // The gap names the call that still owed its record.
- expect(JSON.parse(voyage.failure_cause??"{}"),"SAFETY_UNRECORDED_RESULT_NAMES_ITS_CALL").toMatchObject({site:"safetyEnd",turnId:"voyage",message:expect.stringContaining("Grep (toolu_sirens)")});
+ expect(JSON.parse(voyage.failure_cause??"{}"),"SAFETY_UNRECORDED_RESULT_COUNTS_ITS_CALL").toMatchObject({site:"safetyEnd",turnId:"voyage",message:expect.stringContaining("A tool result was never recorded (")});expect(voyage.failure_cause??"","SAFETY_UNRECORDED_RESULT_STORES_NO_FIELD_VALUE").not.toContain("toolu_sirens");
 }),60000);
 
 test("a denial under an id the runtime admitted twice cannot settle the search that already ran, so its chat keeps a permanent gap",()=>voyageHome("duplicate",({db,writes,first,searched})=>{
@@ -278,7 +278,7 @@ test("a denial under an id the runtime admitted twice cannot settle the search t
  expect(chat.coverage.epochs.find(e=>e.reason==="recording_failed"),"SAFETY_DUPLICATE_DENIAL_IS_A_RECORDING_GAP").toBeDefined();
  const voyage=db.query("SELECT failure,failure_cause FROM safety_collections WHERE turn_id='voyage'").get() as {failure:string|null;failure_cause:string|null};
  expect(voyage.failure,"SAFETY_DUPLICATE_DENIAL_GAP_IS_DURABLE").toBe("recording_failed");
- expect(JSON.parse(voyage.failure_cause??"{}"),"SAFETY_DUPLICATE_DENIAL_NAMES_ITS_CALL").toMatchObject({site:"safetyEnd",turnId:"voyage",message:expect.stringContaining("Grep (toolu_sirens)")});
+ expect(JSON.parse(voyage.failure_cause??"{}"),"SAFETY_DUPLICATE_DENIAL_COUNTS_ITS_CALL").toMatchObject({site:"safetyEnd",turnId:"voyage",message:expect.stringContaining("A tool result was never recorded (")});expect(voyage.failure_cause??"","SAFETY_DUPLICATE_DENIAL_STORES_NO_FIELD_VALUE").not.toContain("toolu_sirens");
  // What kept it: the host saw the second admission before its denial.
  expect(first.admitted,"SAFETY_HOST_REPORTS_BOTH_ADMISSIONS").toBe(2);
 }),60000);
@@ -309,7 +309,7 @@ test("a denial of another tool under the search's id cannot settle the search th
  expect(chat.coverage.state,"SAFETY_RETOOLED_DENIAL_NEVER_LOOKS_COMPLETE").toBe("incomplete");
  const voyage=db.query("SELECT failure,failure_cause FROM safety_collections WHERE turn_id='voyage'").get() as {failure:string|null;failure_cause:string|null};
  expect(voyage.failure,"SAFETY_RETOOLED_DENIAL_GAP_IS_DURABLE").toBe("recording_failed");
- expect(JSON.parse(voyage.failure_cause??"{}"),"SAFETY_RETOOLED_DENIAL_NAMES_ITS_CALL").toMatchObject({site:"safetyEnd",turnId:"voyage",message:expect.stringContaining("(toolu_sirens)")});
+ expect(JSON.parse(voyage.failure_cause??"{}"),"SAFETY_RETOOLED_DENIAL_COUNTS_ITS_CALL").toMatchObject({site:"safetyEnd",turnId:"voyage",message:expect.stringContaining("A tool result was never recorded (")});expect(voyage.failure_cause??"","SAFETY_RETOOLED_DENIAL_STORES_NO_FIELD_VALUE").not.toContain("toolu_sirens");
  // What kept it: the Read was reported as a second admission of the id.
  expect(first.admitted,"SAFETY_HOST_REPORTS_THE_READ_AS_A_SECOND_ADMISSION").toBeGreaterThanOrEqual(2);
 }),60000);

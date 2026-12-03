@@ -410,3 +410,20 @@ test("a post-retirement backup restores its fences; an older backup restores tex
     expect(await readable(host.catalog, f.owner, "voyage"), "OLDER_IMAGE_RESTORES_TEXT").toEqual([MARKER]);
   } finally { await host.close(); }
 });
+
+// A requested retirement is a catalog write from the moment it is requested,
+// before its preflight waits for earlier writes: a caller that then awaits
+// `submitted()` reads the chat as retired, never as live (#5115).
+test("submitted() waits for a chat retirement requested before it (#5115)", async () => {
+  const f = await fixture();
+  try {
+    const { catalog } = f.host;
+    await f.host.hold();
+    const retiring = catalog.retireChat!(request(f.owner), idle);
+    const submitted = catalog.submitted!();
+    setImmediate(() => f.host.release());
+    await submitted;
+    expect(catalog.chatRetired!({ sessionId: "voyage" }), "SUBMITTED_JOINS_REQUESTED_RETIREMENT").toBe(true);
+    expect(await retiring).toMatchObject({ status: "retired" });
+  } finally { await f.host.close(); }
+});

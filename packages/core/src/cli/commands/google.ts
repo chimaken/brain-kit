@@ -6,7 +6,8 @@ import type { CoreCommand } from "../types.js";
 const USAGE = `brain google <command> [--json]
 
   status                                           Report the policy and Google home
-  connect [address] [--write] [--remote]             Unavailable until OAuth connect (#4208)
+  connect [address] [--write] [--remote [--auth-url URL]] [--credentials FILE]
+                                                   Unavailable until OAuth connect (#4208)
   gmail search <query…> [--view V] [--limit N] [--cursor C]
   gmail read thread|message|draft <id> [--view V]
   gmail labels
@@ -65,6 +66,7 @@ function human(envelope: GoogleEnvelope): void {
 }
 
 export const googleCommand: CoreCommand = {
+  flags: { boolean: ["remote", "write"], value: ["auth-url", "credentials", "cursor", "limit", "view"] },
   summary: "Google Workspace: status, connect and Gmail reads under the governance policy",
   helpBlock: USAGE,
   async run(args, cli) {
