@@ -183,6 +183,10 @@ choose, Chromium picks LCD or grayscale text per composited layer, so the same
 screen came out in either mode from one pass to the next and failed its
 baseline (#5291). A new Chromium project goes through `chromiumProvider`;
 `tests/visual-text-raster.test.ts` refuses one that does not.
+A capture is taken at full painted scale: Vitest scales its iframe to fit the
+outer page, which leaves a partly covered pixel at the capture's edge. Grow the
+outer page with `formViewport` before a capture, as the subject baselines do
+([why](../decisions/deterministic-baseline-raster.md)).
 
 ## Cost
 
