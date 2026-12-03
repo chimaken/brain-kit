@@ -1,21 +1,7 @@
-/**
- * Ithaca's Gmail, for the host Gmail tool tests (#4207): a fake gog scenario
- * built from the common gog fixtures (Odysseus mail on example.com, shaped
- * from gog 0.48's output, never copied from a real account).
- *
- * - The hall thread (`19a0c3d2e4f50601`): Penelope's message (INBOX,
- *   CATEGORY_PERSONAL) and its reply `19a0c3d2e4f50602` (INBOX, UNREAD and the
- *   owner's `Label_12`, "Ithaca/Household"). The draft `r-1234567890123456789`
- *   replies in it.
- * - The swine thread (`19a0c3d2e4f50700`): one message, INBOX and STARRED.
- * - A search for anything returns both threads and a next page token.
- */
-import { readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import type { FakeGogScenario } from "../../../common/tests/support/fake-gog.ts";
-
-const FIXTURES = resolve(import.meta.dir, "../../../common/tests/fixtures/gog");
-const fixture = (name: string): unknown => JSON.parse(readFileSync(join(FIXTURES, name), "utf8"));
+/** Synthetic Odysseus mail on example.com, 2026-07-12, served by the loopback MCP fixture. */
+import { writeGoogleTokenFile } from "@schlessera/brain-common/internal/google-token";
+import type { McpMessage } from "@schlessera/brain-common/internal/google-mcp";
+import { fakeMcp, type Step } from "../../../common/tests/support/google-mcp.js";
 
 export const HALL = "19a0c3d2e4f50601";
 export const HALL_REPLY = "19a0c3d2e4f50602";
@@ -25,20 +11,35 @@ export const MISSING = "19a0c3d2e4f5ffff";
 /** Words only the hall thread's text holds: a structured result must never carry them. */
 export const HALL_TEXT = ["Suitors at the hall", "penelope@example.com"];
 
-export function ithacaMail(): FakeGogScenario {
+export function ithacaMail(): Record<string, Step> {
+  const first: McpMessage = { id: HALL, threadId: HALL, labelIds: ["INBOX", "CATEGORY_PERSONAL"],
+    subject: HALL_TEXT[0], sender: HALL_TEXT[1], toRecipients: ["odysseus@example.com"],
+    date: "2026-07-12T08:00:00Z", internalDate: "1783843200000", plaintextBody: "The suitors are still at the hall.", snippet: "Penelope waits." };
+  const reply: McpMessage = { id: HALL_REPLY, threadId: HALL, labelIds: ["INBOX", "UNREAD", "Label_12"],
+    subject: HALL_TEXT[0], sender: "telemachus@example.com", toRecipients: ["penelope@example.com"],
+    date: "2026-07-12T09:00:00Z", internalDate: "1783846800000", plaintextBody: "I will sail for Pylos.", snippet: "The ship is ready." };
+  const swine: McpMessage = { id: SWINE, threadId: SWINE, labelIds: ["INBOX", "STARRED"],
+    subject: "The swine are fed", sender: "eumaeus@example.com", plaintextBody: "The swine are safe." };
+  const hall = { id: HALL, messages: [first, reply], messageCount: 2 };
+  const yard = { id: SWINE, messages: [swine], messageCount: 1 };
   return {
-    "gmail.search": { stdout: fixture("search-ids.json") },
-    [`gmail.thread.get ${HALL}`]: { stdout: fixture("thread-hall.json") },
-    [`gmail.thread.get ${SWINE}`]: { stdout: fixture("thread-swine.json") },
-    [`gmail.thread.get ${MISSING}`]: { exit: 5 },
-    [`gmail.get ${HALL_REPLY}`]: { stdout: fixture("message-get.json") },
-    [`gmail.get ${MISSING}`]: { exit: 5 },
-    [`gmail.drafts.get ${DRAFT}`]: { stdout: fixture("draft-raw.json") },
-    "gmail.labels.list": { stdout: fixture("labels-list.json") },
+    search_threads: { data: { threads: [hall, yard], nextPageToken: "09876543210987654321" } },
+    [`get_thread ${HALL}`]: { data: hall }, [`get_thread ${SWINE}`]: { data: yard },
+    [`get_message ${HALL_REPLY}`]: { data: reply },
+    [`get_draft ${DRAFT}`]: { data: { ...reply, id: DRAFT, messageId: HALL_REPLY } },
+    list_labels: { data: { labels: [{ labelId: "INBOX", name: "INBOX", labelType: "SYSTEM" },
+      { labelId: "Label_12", name: "Ithaca/Household", labelType: "USER" }] } },
   };
 }
 
-/** A governance policy file's front matter enabling Gmail for the alias `ithaca`, with optional extra keys. */
+export function createIthacaMcp(overrides: Record<string, Step> = {}) {
+  const mail = { ...ithacaMail(), ...overrides };
+  const fake = fakeMcp({ respond: (name, args) => mail[`${name} ${args.threadId ?? args.messageId ?? args.draftId}`]
+    ?? mail[name] ?? { result: { isError: true } } });
+  return { ...fake, callsOf: (name: string) => fake.requests.filter(request => request.method === "tools/call" && request.params.name === name) };
+}
+
+/** A governance policy file's front matter enabling Gmail for the configured account, with optional extra keys. */
 export function ithacaPolicy(options: { hidden?: string[]; extra?: string } = {}): string {
   return [
     "google:",
@@ -50,19 +51,19 @@ export function ithacaPolicy(options: { hidden?: string[]; extra?: string } = {}
   ].join("\n");
 }
 
-/**
- * The reply `19a0c3d2e4f50602` with a text body of `chars` characters,
- * longer than the model's 32 KiB cap: Telemachus's account of the voyage,
- * one numbered line after another, the last one marked.
- */
-export function longLetter(chars: number): { text: string; answer: { stdout: unknown } } {
+/** A full text body beyond the model's cap. */
+export function longLetter(chars: number): { text: string; answer: Step } {
   const lines: string[] = [];
   for (let line = 1; lines.join("\n").length < chars; line++) lines.push(`Day ${line}: the ship holds its course for Pylos.`);
   const text = `${lines.join("\n").slice(0, chars - 18)}\nThe end of Pylos.`;
-  const message = fixture("message-get.json") as { body?: string; message: { sizeEstimate: number; payload: { body: { data: string; size: number } } } };
-  const bytes = new TextEncoder().encode(text);
-  message.message.payload.body = { data: Buffer.from(bytes).toString("base64url"), size: bytes.length };
-  message.message.sizeEstimate = bytes.length + 1024;
-  message.body = text;
-  return { text, answer: { stdout: message } };
+  const message = ithacaMail()[`get_message ${HALL_REPLY}`]!.data as McpMessage;
+  return { text, answer: { data: { ...message, plaintextBody: text, sizeEstimate: text.length + 1024 } } };
 }
+
+export const GOOGLE_TEST_KEY = "penelope-weaves-by-day-unweaves-by-night-0123";
+export const googleTokenFetch = async () => Response.json({ access_token: "loom", token_type: "Bearer", expires_in: 3600 });
+export const seedGoogleToken = (home: string) => writeGoogleTokenFile(home, {
+  version: 1, clientId: "ithaca-client.apps.example.com", clientSecret: "loom-client", refreshToken: "loom-refresh",
+  account: { email: "odysseus@example.com" }, scopes: ["https://www.googleapis.com/auth/gmail.readonly"],
+  connectedAt: "2026-07-12T09:00:00Z",
+}, GOOGLE_TEST_KEY);

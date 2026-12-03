@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import type { LaunchedWorker } from "@schlessera/brain-ui-sdk/internal";
 import { createWorkerSpawn } from "../../src/worker-spawn.js";
-import { createStateLedger } from "../../src/worker-state-budget.js";
+import { createStateLedger } from "@schlessera/brain-ui-sdk/internal";
 import { nativeModelReply } from "../helpers/native-model-reply.js";
 import { createFixtureWorkerStartupView, prepareFixtureWorkerSandbox } from "../../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
 
@@ -79,7 +79,7 @@ const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) 
 } });
 const ledger = createStateLedger();
 const startupView = createFixtureWorkerStartupView(brain);
-const sandbox = prepareFixtureWorkerSandbox(brain, { home, profile, areas: [] });
+const sandbox = prepareFixtureWorkerSandbox(brain, { profile, areas: [] });
 const spawner = createWorkerSpawn(brain, { wrapper }, abort.signal, undefined, sandbox, undefined, undefined, { ledger }, undefined,
   live => { worker = live as LaunchedWorker; }, startupView);
 const requireSdk = createRequire(createRequire(import.meta.url).resolve("@anthropic-ai/claude-agent-sdk"));

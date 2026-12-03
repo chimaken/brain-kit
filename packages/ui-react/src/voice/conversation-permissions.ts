@@ -20,6 +20,13 @@ export interface VoicePermissionReceipt {
 /** The strip line while this turn's approvals wait for a tap; the live field draws its own copy for it (#3699). */
 export const PERMISSION_PENDING_LINE = "Use Deny on screen · voice can’t approve or refuse with this service";
 
+/**
+ * What a receipt says when this client closed it at the turn's end, having
+ * heard no host resolution: an inference, unlike the host's own expiry reason.
+ */
+const TURN_EXPIRED = "Expired · denied · no answer before the turn ended", TURN_CANCELLED = "Cancelled · not done";
+export const TURN_END_WORDS: readonly string[] = [TURN_EXPIRED, TURN_CANCELLED];
+
 /** Concrete permission routing. Exact-copy speech is absent, so only a local earcon is queued. */
 export function createConversationPermissions(root: BrainUiServices, send: (message: ClientMessage) => boolean,
   selected: () => { active: boolean; sessionId: string | null; micOn: boolean; quiet: boolean; isolated: boolean }, earcon: () => void, overflow: () => void) {
@@ -29,16 +36,29 @@ export function createConversationPermissions(root: BrainUiServices, send: (mess
   const announced = new Set<string>();
   let applying = false;
   let full = false;
+  // The buffers as the last pass left them, its own writes included: a chat
+  // write re-applies only the receipts of a session whose buffer moved (#4742).
+  let applied: Record<string, unknown> | null = null;
   const identity = (sessionId: string, turnId: string, toolUseId: string) => JSON.stringify([sessionId, turnId, toolUseId]);
   const pending = () => {
     const s = selected();
     return s.active && s.sessionId ? [...records.values()].filter((r) => r.sessionId === s.sessionId && r.turnId === turns.get(s.sessionId!) && r.phase === "pending") : [];
   };
-  function apply() {
+  function apply(changedOnly = false) {
     if (applying) return;
     applying = true;
-    try { for (const receipt of records.values()) root.stores.chat.getState().applyVoicePermission(receipt); }
-    finally { applying = false; }
+    try {
+      const { buffers } = root.stores.chat.getState();
+      for (const receipt of records.values()) {
+        // A receipt can arrive before its tool call, so it is applied again
+        // whenever its session's transcript changes.
+        if (changedOnly && applied !== null && buffers[receipt.sessionId] === applied[receipt.sessionId]) continue;
+        root.stores.chat.getState().applyVoicePermission(receipt);
+      }
+    } finally {
+      applied = root.stores.chat.getState().buffers;
+      applying = false;
+    }
   }
   // Both shipped engines emit unknown-origin input. Echo isolation alone does
   // not prove user attribution; keep the scoped input guard and direct decisions
@@ -90,7 +110,7 @@ export function createConversationPermissions(root: BrainUiServices, send: (mess
       publish(); quiet();
     } else if (message.type === "result" || message.type === "status" && (message.status === "idle" || message.status === "cancelled")) {
       for (const receipt of records.values()) if (receipt.sessionId === sessionId && receipt.turnId === turnId && ["pending", "sent"].includes(receipt.phase)) {
-        put({ ...receipt, phase: "expired", word: message.type === "status" && message.status === "cancelled" ? "Cancelled · not done" : "Expired · denied · no answer before the turn ended", script: "I stopped without doing it. Ask me again when you can look at a screen." });
+        put({ ...receipt, phase: "expired", word: message.type === "status" && message.status === "cancelled" ? TURN_CANCELLED : TURN_EXPIRED, script: "I stopped without doing it. Ask me again when you can look at a screen." });
       }
       publish();
     }
@@ -104,13 +124,13 @@ export function createConversationPermissions(root: BrainUiServices, send: (mess
     const phase = message.outcome === "granted" ? "granted" : message.outcome === "expired" ? "expired" : message.outcome === "denied" ? "denied" : "unknown";
     // A posture denial can have an outcome without ever having a grant card.
     const byVoice = phase === "unknown" ? previous?.byVoice === true : previous?.heardAt !== undefined && message.channel === "voice";
-    const word = phase === "granted" ? previous?.heardAt ? "The screen decision was already accepted." : "Approved on screen" : phase === "expired" ? "Expired · denied · no answer before the turn ended"
+    const word = phase === "granted" ? previous?.heardAt ? "The screen decision was already accepted." : "Approved on screen" : phase === "expired" ? (message.reason || "Approval expired before an answer")
       : phase === "unknown" ? "Couldn't confirm the refusal" : byVoice ? previous?.ambiguous ? "Denied · by voice · heard unclearly · taken as refusal" : "Denied · by voice"
       : message.reason === "voice_posture" ? "not done · denied by voice posture · no card" : "Denied on screen";
     put({ sessionId, turnId, toolUseId: message.toolUseId, announced: previous?.announced ?? false, ambiguous: previous?.ambiguous ?? false, byVoice,
       ...(previous?.heardAt ? { heardAt: previous.heardAt } : {}), ...(message.reason === "voice_posture" ? { postureDenied: true as const } : {}), label: previous?.label, phase, word,
       script: phase === "denied" && byVoice ? previous?.ambiguous ? "I couldn't hear that clearly, so I took it as a refusal. The action was denied." : "I took that as a refusal. The action was denied."
-        : phase === "expired" ? "I stopped without doing it. Ask me again when you can look at a screen." : word });
+        : phase === "expired" ? "That request closed without approval." : word });
     publish();
   }
   function input(event: Extract<ConversationWireEvent, { kind: "input_fragment" }>) {
@@ -127,7 +147,7 @@ export function createConversationPermissions(root: BrainUiServices, send: (mess
     publish();
     return true;
   }
-  const unsubscribe = root.stores.chat.subscribe(apply);
+  const unsubscribe = root.stores.chat.subscribe(() => apply(true));
   return { state, frame, resolution, input, quiet, refresh() { publish(); quiet(); },
     lost() { for (const receipt of records.values()) if (receipt.phase === "sent") put({ ...receipt, phase: "unknown", word: "Couldn't confirm the refusal" }); publish(); },
     clear() { records.clear(); turns.clear(); announced.clear(); full = false; publish(); },

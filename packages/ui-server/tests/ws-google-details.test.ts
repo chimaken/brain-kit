@@ -7,7 +7,7 @@
  * session as they found it: no taint, the same history, the next turn's
  * request the same as a session's that read nothing.
  *
- * Keyless and offline: the fake gog only; the credential home is a fresh
+ * Keyless and offline: the fake MCP server only; the credential home is a fresh
  * directory outside every temp area.
  */
 import { installFixtureNativeStartupViews } from "./helpers/fixture-native-startup.js";
@@ -22,9 +22,9 @@ import { generateSignedCookie } from "hono/cookie";
 import type { SessionHistoryMessage } from "@schlessera/brain-ui-sdk/protocol";
 import type { StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
 import { createFixtureBrain } from "../../../scripts/captures/core-fixture.js";
-import { createFakeGog } from "../../common/tests/support/fake-gog.ts";
 import { createApp } from "../src/app.js";
-import { resolveServerConfig } from "../src/config/env.js";
+import { testServerConfig } from "./helpers/test-config";
+import { until } from "../../../tests/helpers/until";
 import { createStaticBackendRegistry } from "../src/agent/backend.js";
 import { createRecordingObservability } from "../src/observability/index.js";
 import { createWsHandlers } from "../src/ws/connection.js";
@@ -32,7 +32,8 @@ import type { WSContext } from "../src/ws/clients.js";
 import { makeFakeBackend } from "./helpers/fake-backend.js";
 import { createPrincipal, type Principal } from "../src/db/principals.js";
 import { queryGovernanceEvents } from "../src/governance/events.js";
-import { HALL_REPLY, SWINE, ithacaMail, ithacaPolicy, longLetter } from "./fixtures/google-host-fixture.js";
+import { HALL_REPLY, SWINE, createIthacaMcp, GOOGLE_TEST_KEY, googleTokenFetch, seedGoogleToken, ithacaPolicy, longLetter } from "./fixtures/google-host-fixture.js";
+import { prompt } from "../../common/tests/support/google-mcp.ts";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const SECRET = "odysseus-gmail-details-cookie-secret-0123";
@@ -45,13 +46,14 @@ test("the owner reads a returned message's full body; detail reads leave the ses
   await mkdir(resolve(brain, "context/policies"), { recursive: true });
   await policy();
   mkdirSync(join(ROOT, "tmp"), { recursive: true });
-  const homeRoot = realpathSync(mkdtempSync(join(ROOT, "tmp/odysseus-gmail-details-home-"))), home = join(homeRoot, "gog-home");
+  const homeRoot = realpathSync(mkdtempSync(join(ROOT, "tmp/odysseus-gmail-details-home-"))), home = join(homeRoot, "google-home");
   mkdirSync(home, { mode: 0o700 }); chmodSync(home, 0o700);
-  const fake = createFakeGog({ ...ithacaMail(), [`gmail.get ${HALL_REPLY}`]: LETTER.answer });
-  const names = ["BRAIN_UI_GOOGLE_HOME", "BRAIN_UI_GOOGLE_KEYRING_PASSWORD", "BRAIN_UI_GOG_PATH"] as const;
+  const fake = createIthacaMcp({ [`get_message ${HALL_REPLY}`]: LETTER.answer });
+  const names = ["BRAIN_UI_GOOGLE_HOME", "BRAIN_UI_GOOGLE_TOKEN_KEY"] as const;
   const previous = Object.fromEntries(names.map(name => [name, process.env[name]]));
   for (const name of names) delete process.env[name];
-  Object.assign(process.env, { BRAIN_UI_GOOGLE_HOME: home, BRAIN_UI_GOOGLE_KEYRING_PASSWORD: "penelope-weaves-by-day" });
+  Object.assign(process.env, { BRAIN_UI_GOOGLE_HOME: home, BRAIN_UI_GOOGLE_TOKEN_KEY: GOOGLE_TEST_KEY });
+  await seedGoogleToken(process.env.BRAIN_UI_GOOGLE_HOME!);
   const histories: Record<string, SessionHistoryMessage[]> = {};
   const requests: StartTurnRequest[] = [];
   let finished = 0;
@@ -75,10 +77,10 @@ test("the owner reads a returned message's full body; detail reads leave the ses
     }
   } });
   const native = createNativeJournalFixture(brain, root), broker = native.serve();
-  const app = await createApp({ config: resolveServerConfig({ BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath, BRAIN_PATH: brain, DB_PATH: resolve(root, "ui.db"), HOST: "127.0.0.1",
+  const app = await createApp({ config: testServerConfig({ brain, db: resolve(root, "ui.db") }, { BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath,
     AUTH_MODE: "password", NODE_ENV: "test", BRAIN_UI_PASSWORD_HASH: await Bun.password.hash("the bow only Odysseus can string"),
     COOKIE_SECRET: SECRET, BRAIN_UI_MODEL_DISCOVERY: "0", BRAIN_UI_PRICING_DISCOVERY: "0" }),
-    registry: createStaticBackendRegistry([backend], backend.id), observability: createRecordingObservability(), googleBinary: fake.binary } as Parameters<typeof createApp>[0]);
+    registry: createStaticBackendRegistry([backend], backend.id), observability: createRecordingObservability(), googleOverrides: { fetch: googleTokenFetch }, googleMcpFetch: fake.fetch } as Parameters<typeof createApp>[0]);
   try {
     const owner = createPrincipal(app.db, { authMethod: "password", label: "Penelope's loom", ttlSeconds: 600 });
     const agent = createPrincipal(app.db, { authMethod: "delegated", label: "Suitor agent", createdBy: owner.id, ttlSeconds: 600 });
@@ -89,8 +91,7 @@ test("the owner reads a returned message's full body; detail reads leave the ses
       const ws = { send: (frame: string) => { sent.push(frame); }, close() {}, readyState: 1 } as WSContext;
       await handlers.onOpen(undefined as never, ws);
       handlers.onMessage({ data: JSON.stringify({ type: "chat_message", text, requestId: `gmail-details-${requests.length}`, ...(sessionId ? { sessionId } : {}) }) } as MessageEvent, ws);
-      const until = Date.now() + 45_000;
-      while (finished === before || app.isTurnActive()) { if (Date.now() > until) throw new Error(`turn did not finish: ${sent.join("\n")}`); await Bun.sleep(10); }
+      await until(() => finished > before && !app.isTurnActive(), () => sent, 45_000);
       handlers.onClose({ code: 1000 } as CloseEvent, ws);
     }
 
@@ -118,6 +119,11 @@ test("the owner reads a returned message's full body; detail reads leave the ses
     const hidden = await get(path, owner);
     expect([hidden.status, await hidden.json()], "GMAIL_DETAIL_APP_HIDDEN_SINCE").toEqual([404, { error: { code: "not_found", reason: null, message: "No such Gmail thread, message or draft was found." } }]);
     await policy();
+    // Google asks approval for the body read and this route has no card: a refusal, not an upstream failure.
+    LETTER.answer.result = prompt();
+    const asked = await get(path, owner);
+    delete LETTER.answer.result;
+    expect([asked.status, ((await asked.json()) as { error: { code: string } }).error.code], "GMAIL_DETAIL_APP_APPROVAL").toEqual([403, "approval_denied"]);
 
     expect(taints(read), "GMAIL_DETAIL_READS_NEVER_TAINT").toEqual(readTaints);
     expect(JSON.stringify(await (await get(`/sessions/${read}`, owner)).json()), "GMAIL_DETAIL_HISTORY_UNCHANGED").toBe(historyBefore);
@@ -134,7 +140,7 @@ test("the owner reads a returned message's full body; detail reads leave the ses
     expect(next.prompt, "GMAIL_DETAIL_NEVER_IN_PROMPT").not.toContain("The end of Pylos.");
   } finally {
     await app.close(); broker.close(); await native.close();
-    fake.dispose();
+    fake.stop();
     for (const name of names) { if (previous[name] === undefined) delete process.env[name]; else process.env[name] = previous[name]; }
     rmSync(root, { recursive: true, force: true }); rmSync(homeRoot, { recursive: true, force: true });
   }

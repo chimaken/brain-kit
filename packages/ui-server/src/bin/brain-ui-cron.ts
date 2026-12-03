@@ -4,7 +4,7 @@
 import { statSync, realpathSync } from "fs";
 import { join, resolve } from "path";
 
-import { resolveCronConfig, resolveStandalonePricingConfig, type CronConfig } from "../config/env.js";
+import { resolveCronConfig, type CronConfig } from "../config/env.js";
 import { createTurnBudgets } from "../brain/turn-budgets.js";
 import { maintenanceProviderMeter } from "../brain/provider-meter.js";
 import { createModelPricing } from "../pricing/model-pricing.js";
@@ -20,7 +20,7 @@ import {
 } from "../cron/emit.js";
 import { discoverModules, persistModuleDiscovery, readModuleList } from "../cron/module-discovery.js";
 import { runJob } from "../cron/run-job.js";
-import { createUiDb } from "../db/client.js";
+import { openSharedUiDb } from "../db/client.js";
 import { createHostExecution } from "../brain/host-execution.js";
 import { cronWorkerMaskPaths } from "../google/home.js";
 import type { Reconciliation } from "../brain/governed-manifest.js";
@@ -126,7 +126,7 @@ async function cronHostExecution(config: CronConfig, options: { gate: boolean })
   let relayBudgets: ReturnType<typeof createTurnBudgets> | undefined;
   const providerRelay = maintenanceProviderMeter({ brainPath: config.brainPath, origins: config.cliProviderOrigins, budgets: () => relayBudgets,
     report: message => process.stderr.write(`[brain-ui-cron] ${message}\n`) });
-  // Every job's worker view covers the host's gog home, as the server's do (#4206).
+  // Every job's worker view covers the host's Google home, as the server's do (#4206).
   const execution = createHostExecution({ nativeManager: leases.client, nativeMaskPaths: cronWorkerMaskPaths(config, ready.privatePaths), privateStatePaths, providerRelay,
     brainPath: config.brainPath, dbPath: config.dbPath, exec: config.exec, maintenanceTemp: config.maintenanceTemp, requireGate: options.gate });
   const report = (results: Reconciliation[]) => {
@@ -136,7 +136,7 @@ async function cronHostExecution(config: CronConfig, options: { gate: boolean })
         + `${result.failed.length ? `; could not move ${result.failed.map(f => f.path).join(", ")}` : ""}\n`);
     }
   };
-  let db: ReturnType<typeof createUiDb> | undefined;
+  let db: ReturnType<typeof openSharedUiDb> | undefined;
   let reconciled = true;
   try {
     // A job holds the gate on the database; emitting a crontab only needs
@@ -144,9 +144,9 @@ async function cronHostExecution(config: CronConfig, options: { gate: boolean })
     report(execution.reconcileExisting());
     await execution.boundary.prepare();
     if (options.gate) {
-      db = createUiDb(config.dbPath);
+      db = openSharedUiDb(config.dbPath);
       report(execution.attach(db));
-      relayBudgets = createTurnBudgets(db, createModelPricing(resolveStandalonePricingConfig()));
+      relayBudgets = createTurnBudgets(db, createModelPricing(config.pricing));
     }
   } catch (error) {
     reconciled = false;

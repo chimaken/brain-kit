@@ -30,29 +30,25 @@ const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
  * descriptor entry, neither the operator escape hatch nor a per-spawn
  * addition can admit one: the host makes every request that needs it.
  *
- * The Google credential home, its keyring password and the Google ledger
- * (#4206) are host-only the same way: the host runs gog itself, and a
- * worker's own `gog` or `brain google` finds no home, no keyring and no
- * ledger. The pinned gog binary's path is no secret, but it is host-only
- * too: no worker runs the host's gog, so no extra may name it.
+ * The Google home, the key its token file is sealed with and the Google
+ * ledger (#4206) are host-only the same way: the host calls Google itself,
+ * and a worker's own `brain google` finds no home, no key and no ledger.
  *
  * @internal First-party implementation; no compatibility guarantee.
  */
 export const HOST_ONLY_SECRET_ENV: readonly string[] = Object.freeze([
   "APIFY_TOKEN", "BRAIN_APIFY_LEDGER", "BRAIN_UI_GITHUB_TOOLS_TOKEN", "BRAIN_UI_MODULE_GITHUB_TOKEN",
-  "BRAIN_UI_GOOGLE_HOME", "BRAIN_UI_GOOGLE_KEYRING_PASSWORD", "BRAIN_GOOGLE_LEDGER", "BRAIN_UI_GOG_PATH",
+  "BRAIN_UI_GOOGLE_HOME", "BRAIN_UI_GOOGLE_TOKEN_KEY", "BRAIN_GOOGLE_LEDGER",
 ]);
 /**
  * Name prefixes no subprocess may receive (#4206, plan
- * `docs/plans/google-workspace.md` §10): every `GOG_*` name, which gog reads
- * its home, keyring, account, OAuth client and access token from, and every
- * `BRAIN_UI_GOOGLE_*` and `BRAIN_GOOGLE_*` name. A `GOG_*` variable set on
- * the host never reaches a worker, whatever the operator extra says. The
- * host's own gog process gets an allow-listed environment of its own.
+ * `docs/plans/google-workspace.md` §10): every `BRAIN_UI_GOOGLE_*` and
+ * `BRAIN_GOOGLE_*` name, so a Google setting the host holds, named or not,
+ * never reaches a worker, whatever the operator extra says.
  *
  * @internal First-party implementation; no compatibility guarantee.
  */
-export const HOST_ONLY_ENV_PREFIXES: readonly string[] = Object.freeze(["GOG_", "BRAIN_UI_GOOGLE_", "BRAIN_GOOGLE_"]);
+export const HOST_ONLY_ENV_PREFIXES: readonly string[] = Object.freeze(["BRAIN_UI_GOOGLE_", "BRAIN_GOOGLE_"]);
 /**
  * Whether no subprocess may receive `name`: a host-only secret or a name with
  * a host-only prefix. Every launch path drops these from what it hands a child.
@@ -142,14 +138,11 @@ export const SUBPROCESS_ENV = Object.freeze({
   // Host-only: the host GitHub tools' own credential (#3797). The host makes
   // every GitHub tool request; no audience or operator extra admits it.
   BRAIN_UI_GITHUB_TOOLS_TOKEN: NONE,
-  // Host-only: the Google credential home, its keyring password and the
-  // Google ledger (#4206). The host runs gog itself; see HOST_ONLY_SECRET_ENV.
+  // Host-only: the Google home, its token file's key and the Google ledger
+  // (#4206). The host calls Google itself; see HOST_ONLY_SECRET_ENV.
   BRAIN_UI_GOOGLE_HOME: NONE,
-  BRAIN_UI_GOOGLE_KEYRING_PASSWORD: NONE,
+  BRAIN_UI_GOOGLE_TOKEN_KEY: NONE,
   BRAIN_GOOGLE_LEDGER: NONE,
-  // Host-only: the pinned gog binary the host runs (#4206). Not a secret, but
-  // no worker runs it; see HOST_ONLY_SECRET_ENV.
-  BRAIN_UI_GOG_PATH: NONE,
 
   // Claude profile overrides built by the backend.
   ANTHROPIC_BASE_URL: AGENT,

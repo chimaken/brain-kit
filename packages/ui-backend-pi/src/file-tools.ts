@@ -11,12 +11,13 @@ import { dirname } from "path";
 import { Type } from "typebox";
 
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
-import { bashLockKey, killWrapped, rtkRewriteCommand, wrapCommand } from "@schlessera/brain-ui-sdk/server";
+import { admitToolDispatch, bashLockKey, killWrapped, rtkRewriteCommand, wrapCommand } from "@schlessera/brain-ui-sdk/server";
 import { RTK_WORKER_ENV, execWrapperSpawnOptions, WORKER_DATA_ROOT, WORKER_EGRESS_TRANSPORT_ENV } from "@schlessera/brain-ui-sdk/internal";
 
 import { resolveEnabledWebSearchEnvNames, ambientExecConfig, subprocessEnv } from "./config/env.js";
-import { clip, MAX_READ_BYTES, textResult, type BrainToolKit } from "./tool-kit.js";
-import { revalidatePiAdmission } from "./tool-admission.js";
+import { clip, MAX_READ_BYTES, MAX_OUTPUT_BYTES, textResult, type BrainToolKit } from "./tool-kit.js";
+import { pendingPiAdmission, revalidatePiAdmission, forgetPiAdmission } from "./tool-admission.js";
+
 
 /** `read_file`: one repo-contained UTF-8 file, remembered as a same-turn base. */
 export function readFileTool(kit: BrainToolKit): ToolDefinition {
@@ -42,7 +43,7 @@ export function readFileTool(kit: BrainToolKit): ToolDefinition {
 
 /** `grep`: a regular-expression search scoped to the repository. */
 export function grepTool(kit: BrainToolKit): ToolDefinition {
-  const { deps, brain, resolveOrThrow } = kit;
+  const { deps, brain, turn, resolveOrThrow } = kit;
   return {
     name: "grep",
     label: "Grep",
@@ -56,23 +57,59 @@ export function grepTool(kit: BrainToolKit): ToolDefinition {
       ),
     }),
     async execute(_id: string, params: { pattern: string; path?: string }, signal?: AbortSignal) {
+      signal = signal && turn.signal ? AbortSignal.any([signal, turn.signal]) : signal ?? turn.signal ?? undefined;
+      signal?.throwIfAborted();
       // Containment: scope the search path to the repo; grep runs with cwd=repo.
       const rel = params.path ?? ".";
       resolveOrThrow(rel);
       const exec = deps.exec ?? ambientExecConfig();
-      const proc = spawn(wrapCommand(["grep", "-rInE", "--", params.pattern, rel], exec.wrapper), {
+      const argv=wrapCommand(["grep", "-rHInZE", "--", params.pattern, rel], exec.wrapper);
+      const spawnOptions={
         cwd: brain.root,
         env: subprocessEnv([...resolveEnabledWebSearchEnvNames(), ...WORKER_EGRESS_TRANSPORT_ENV]),
-        stdout: "pipe",
-        stderr: "pipe",
+        stdout: "pipe" as const,
+        stderr: "pipe" as const,
         ...execWrapperSpawnOptions(exec.wrapper),
-      });
-      const onAbort = () => killWrapped(proc, exec);
-      signal?.addEventListener("abort", onAbort, { once: true });
-      const [out] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
-      signal?.removeEventListener("abort", onAbort);
-      const text = out.trim();
-      return textResult(text ? clip(text) : "No matches.", { pattern: params.pattern });
+      };
+      let stop=()=>{};const onAbort=()=>stop();
+      signal?.addEventListener("abort",onAbort,{once:true});
+      try {
+      signal?.throwIfAborted();
+      const proc=spawn(argv,spawnOptions);
+      stop=()=>killWrapped(proc,exec);
+      if(signal?.aborted)stop();
+      const stderrPresent=(async()=>{let present=false;for await(const chunk of proc.stderr)if(chunk.byteLength)present=true;return present;})();
+      const [outBytes,stderr,exitCode]=await Promise.all([new Response(proc.stdout).arrayBuffer(),stderrPresent,proc.exited]);
+      // A leading BOM can be part of a POSIX filename, not stream metadata.
+      let decodingLoss=false,out:string;
+      try{out=new TextDecoder("utf-8",{ignoreBOM:true,fatal:true}).decode(outBytes);}
+      catch{decodingLoss=true;out=new TextDecoder("utf-8",{ignoreBOM:true}).decode(outBytes);}
+      // Marks use Unicode path strings, not raw byte keys. Invalid filename
+      // bytes cannot prove a complete lookup; retain unknown host evidence.
+      signal?.throwIfAborted();
+      // Keep an unambiguous machine boundary in host-only result details.
+      // POSIX filenames may contain newlines, colons and edge whitespace.
+      // This changes result data only; provider tool definitions stay identical.
+      const empty=exitCode===1&&outBytes.byteLength===0&&!stderr;
+      const frame=empty?"No matches.":out.replaceAll("\0", ":\0")||"Search output unavailable.";
+      const rawText=frame.replaceAll("\0", ""),text=rawText.trim();
+      const visibleText=clip(text),displayTruncated=text.length>MAX_OUTPUT_BYTES;
+      // Frame every character actually delivered before clip's annotation.
+      // Hidden separators do not consume the visible budget. Preserve raw
+      // filename whitespace and the final row terminator for host lookup.
+      let end=frame.length;
+      if(displayTruncated){
+        const limit=rawText.length-rawText.trimStart().length+MAX_OUTPUT_BYTES;
+        let visible=0;end=0;
+        while(end<frame.length&&(visible<limit||frame[end]==="\0")){
+          if(frame[end]!=="\0")visible++;end++;
+        }
+      }
+      const bytes=Buffer.from(frame.slice(0,end)),frameClipped=bytes.length>1048576;
+      // Leave room for a decoder replacement if the byte cut splits UTF-8.
+      const framedOutput=frameClipped?bytes.subarray(0,1048573).toString('utf8'):frame.slice(0,end);
+      return textResult(visibleText, {pattern:params.pattern,search:{exitCode,stderr,decodingLoss,truncated:displayTruncated||frameClipped,stdoutEmpty:outBytes.byteLength===0,framedOutput,visibleText}});
+      } finally {signal?.removeEventListener("abort",onAbort);}
     },
   } satisfies ToolDefinition;
 }
@@ -166,6 +203,7 @@ export function bashTool(kit: BrainToolKit): ToolDefinition {
       command: Type.String({ description: "The bash command line to execute." }),
     }),
     async execute(_id: string, params: { command: string }, signal?: AbortSignal) {
+      try{
       signal = signal && turn.signal ? AbortSignal.any([signal, turn.signal]) : signal ?? turn.signal ?? undefined;
       // The tool_call gate has already confirmed a destructive-pattern match
       // by now (and may have edited the command via updatedInput). The rtk
@@ -182,38 +220,49 @@ export function bashTool(kit: BrainToolKit): ToolDefinition {
       // write path take a lock (shared bashLockKey policy) — builds, greps,
       // curls and other reads run in parallel, across sessions and across
       // sibling tool calls in one message.
-      return lock.withKey(bashLockKey(params.command), async () => {
+      return await lock.withKey(bashLockKey(params.command), async () => {
         if (signal?.aborted) throw new DOMException("Tool cancelled before subprocess execution", "AbortError");
         if (turn.bridge?.commitToolAdmission) await turn.bridge.commitToolAdmission(_id, "bash", params);
         else {
-          const stale = revalidatePiAdmission(turn, "bash", _id, params, true);
-          if (stale) throw new Error(stale);
+          try {
+            const validate=()=>{signal?.throwIfAborted();return revalidatePiAdmission(turn,"bash",_id,params);};
+            await admitToolDispatch({inputSafety:turn.bridge?.inputSafety,toolUseId:_id,validate,pending:()=>pendingPiAdmission(turn,"bash",_id),dispatchesNow:true});
+            forgetPiAdmission(turn,"bash",_id);
+          }catch(error){
+            forgetPiAdmission(turn,"bash",_id);
+            await turn.bridge?.inputSafety?.refused?.(_id,true);
+            throw error;
+          }
+
         }
+        signal?.throwIfAborted();
         const exec = deps.exec ?? ambientExecConfig();
         // Not a login shell (#2960): `-l` sourced /etc/profile and the first
         // profile under HOME before every command, so their output reached
         // the result and anything they exported, PATH included, overrode the
         // allowlisted childEnv. --noprofile --norc reads no startup file; the
         // command sees exactly childEnv.
-        const proc = spawn(wrapCommand(["bash", "--noprofile", "--norc", "-c", cmd], exec.wrapper), {
+        const argv=wrapCommand(["bash", "--noprofile", "--norc", "-c", cmd], exec.wrapper);
+        const spawnOptions={
           cwd: deps.shellCwd ?? brain.root,
           env: childEnv,
-          stdout: "pipe",
-          stderr: "pipe",
+          stdout: "pipe" as const,
+          stderr: "pipe" as const,
           ...execWrapperSpawnOptions(exec.wrapper),
-        });
-        let killedByAbort = false;
-        const onAbort = () => {
-          killedByAbort = true;
-          killWrapped(proc, exec);
         };
-        signal?.addEventListener("abort", onAbort, { once: true });
+        let killedByAbort=false,stop=()=>{};
+        const onAbort=()=>{killedByAbort=true;stop();};
+        signal?.addEventListener("abort",onAbort,{once:true});
+        try {
+        signal?.throwIfAborted();
+        const proc=spawn(argv,spawnOptions);
+        stop=()=>killWrapped(proc,exec);
+        if(signal?.aborted)onAbort();
         const [stdout, stderr, code] = await Promise.all([
           new Response(proc.stdout).text(),
           new Response(proc.stderr).text(),
           proc.exited,
         ]);
-        signal?.removeEventListener("abort", onAbort);
         const body = [stdout, stderr].filter(Boolean).join("\n").trim();
         // The exit line goes after the clip, so a long failing output still
         // ends with it: the host classifies a nonzero exit from it (#1671).
@@ -223,7 +272,13 @@ export function bashTool(kit: BrainToolKit): ToolDefinition {
         // that independently exited with the same status (including 143).
         if (killedByAbort) throw new DOMException(`Tool cancelled by abort\n${output}`, "AbortError");
         return textResult(output, { exitCode: code });
+        }finally{signal?.removeEventListener("abort",onAbort);}
       });
+      }catch(error){
+        forgetPiAdmission(turn,"bash",_id);
+        await turn.bridge?.inputSafety?.refused?.(_id,true);
+        throw error;
+      }
     },
   } satisfies ToolDefinition;
 }

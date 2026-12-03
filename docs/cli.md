@@ -402,60 +402,40 @@ approval can be reused across sessions, subject to current policy and budgets.
 
 ## Google
 
-`brain google` connects one Google account and reads its Gmail, with the same
-operations, policy and decision the hosted `brain_google_*` tools use. It is
-off until `context/policies/governance.md` has a `google` block with
-`enabled: true`, the gog `account` alias and `services: [gmail]`
-([policy fields](supported-inputs.md#governance-policy)). It drives the pinned
-gog release ([gogcli](https://github.com/openclaw/gogcli) v0.48.1) through the
-same transport as the server.
+`brain google status` reports the governance policy and Google home placement.
+`connect` and standalone Gmail reads are unavailable until #4208 implements
+OAuth PKCE connect and the standalone token store. They read and write no
+credential and send no Google request.
 
-| Command | Does | Notes |
-|---|---|---|
-| `google status` | The home, the pinned gog, the policy, the connected alias and its scopes | warns on a grant broader than the policy can use; never prints the address |
-| `google connect <address> [--write]` | Connects the policy's alias through gog's OAuth flow | read-only scopes, or with `--write` exactly `gmail.readonly` and `gmail.modify`; a broader grant is removed and refused; forgets every search cursor |
-| `google connect <address> --remote [--auth-url URL]` | The same, for a machine without a browser | prints a URL to open elsewhere; run it again with `--auth-url` and the URL the browser landed on |
-| `google gmail search <query…>` | One page of threads (Gmail search syntax) | `--limit N` (1–25, default 10), `--cursor C` from the previous page's `next_cursor` |
-| `google gmail read thread\|message\|draft <id>` | One thread, message or draft | |
-| `google gmail labels` | The account's labels | always structured |
+| Command | Current behavior |
+|---|---|
+| `google status` | Reports policy and home; no connected-account or scope claims |
+| `google connect [address] [--write] [--remote]` | Refuses with `unavailable` / `connect_unavailable` |
+| `google gmail search <query…>` | The same refusal; accepts `--view`, `--limit` and `--cursor` |
+| `google gmail read thread\|message\|draft <id>` | The same refusal; accepts `--view` |
+| `google gmail labels` | The same refusal |
 
-`--view content`, the default, adds senders, recipients, subjects, snippets
-and bodies, each under an `untrusted` key; `--view structured` returns only ids,
-label ids and names, dates, counts, size buckets and flags. Threads carrying a
-label in `google.gmail.hidden_labels` are left out of every search and read as
-a miss. `connect --credentials FILE` stores your Google Cloud **Desktop** OAuth
-client in the home first. With `--json` each command prints one
-`{ ok, operation, data }` or `{ ok: false, operation, error }` envelope;
-without it a success prints `data` and a refusal its message on stderr. Every
-command exits `0` or `1`
+With `--json`, each command prints one `{ ok, operation, data }` or
+`{ ok: false, operation, error }` envelope. Without it, status prints its data
+and a refusal prints its message on stderr. Commands exit `0` or `1`
 ([the contract](integration-contract/cli.md#google-commands-additive-0460-4208)).
+The refusal names #4208's missing connect flow. The retained connect flags
+`--auth-url` and `--credentials` do not start OAuth or read a file.
 
-**What standalone means.** The process has no chat session, so nothing it reads
-taints anything and nothing is ever asked: there is no card and no remembered
-approval, and a read runs only where the policy's read mode is `allow`. The
-`untrusted` text is still third-party text, and whatever reads it, a local
-agent included, should treat it so. A local agent with shell access runs as
-you and is inside this boundary: it can run gog or read its keyring itself, and
-brain google holds it to the policy only for what it asks brain google to do.
-Read-only scopes are the only enforcement there, which is why `connect` asks
-for them unless you pass `--write`.
+**Standalone boundary.** A local agent with shell access runs as you and can
+read your token store. Policy applies only to calls through `brain google`.
+The home is `BRAIN_GOOGLE_HOME`, by default `$XDG_DATA_HOME/brain/google` or
+`~/.local/share/brain/google`. `BRAIN_UI_GOOGLE_HOME`, when set, takes
+precedence for status. No binary path or keyring password is used.
 
-The home is `BRAIN_GOOGLE_HOME`, by default `$XDG_DATA_HOME/brain/google`,
-with its file keyring's password in `BRAIN_GOOGLE_KEYRING_PASSWORD` and the
-pinned binary in `BRAIN_GOOGLE_GOG_PATH`. It must lie outside every brain
-repository (`brain doctor` fails otherwise), be private to you, and sit below
-directories only you or root can change (a sticky directory such as `/tmp`
-counts). Inside a user namespace that does not map root, such as an
-unprivileged sandbox, root's directories show the kernel's overflow uid
-(usually 65534), which also stands for every other user the namespace does not
-map, so brain google refuses them and says which uid it saw. Set
-`BRAIN_GOOGLE_ROOT_UID` to that uid only where you know it is root: directories
-it owns above the home then count as root's. In an
-operator's shell on a host that sets `BRAIN_UI_GOOGLE_HOME`, brain google uses
-the server's home, `BRAIN_UI_GOOGLE_KEYRING_PASSWORD` and `BRAIN_UI_GOG_PATH`
-instead, which is how `brain google connect --remote` connects a hosted
-install. A chat worker holds none of these variables, so its `brain google`
-answers `unavailable`.
+The home must lie outside every brain repository (`brain doctor` fails
+otherwise), be private to you, and sit below directories only you or root can
+change (a sticky directory such as `/tmp` counts). In a user namespace that
+does not map root, root's directories show the kernel's overflow uid, which
+also stands for other unmapped users. The placement check refuses this
+uncertain ownership and reports the uid. Set `BRAIN_GOOGLE_ROOT_UID` to that
+uid only where you know it is root; directories it owns above the home then
+count as root's.
 
 ## Queue intake on a UI server
 

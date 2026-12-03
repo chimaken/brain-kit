@@ -1,5 +1,6 @@
 import type { StorageGuidance } from "../storage/guidance.js";
 import { Hono } from "hono";
+import { readJsonBody } from "../middleware/body-limit.js";
 import { requireJson } from "../middleware/origin.js";
 import type { AppEnv } from "../app-env.js";
 import type { StorageFilter, StorageTreeFilter } from "@schlessera/brain-ui-sdk/protocol";
@@ -19,10 +20,18 @@ export function createStorageRoutes(storage: StorageCoordinator, guidance?: Stor
   if (guidance) {
     routes.get("/storage/history", async c => { await guidance.settled(); return c.json(guidance.history(c.get("principal")!.id)); });
     routes.get("/storage/guidance", async c => { await guidance.settled(); return c.json(guidance.guidance(c.get("principal")!.id)); });
+    routes.get("/storage/events", async c => {
+      const raw = c.req.query();
+      if (Object.keys(raw).some(key => key !== "identity" && key !== "since") || raw.identity !== undefined && !/^[a-f0-9]{32}$/.test(raw.identity)
+        || raw.since !== undefined && (!/^\d{1,16}$/.test(raw.since) || !Number.isSafeInteger(Number(raw.since)))) return c.json({ error: "Invalid Storage event query." }, 400);
+      await guidance.settled();
+      return c.json(guidance.events(c.get("principal")!.id, { ...(raw.identity !== undefined ? { identity: raw.identity } : {}), ...(raw.since !== undefined ? { since: Number(raw.since) } : {}) }));
+    });
   }
   routes.get("/storage", c => c.json(storage.status(c.get("principal")!.id)));
   routes.post("/storage/scans", requireJson(), async c => {
-    let body: unknown; try { body = await c.req.json(); } catch { return c.json({ error: "Expected an empty JSON object." }, 400); }
+    let body: unknown; try { body = await readJsonBody(c); } catch { return c.json({ error: "Expected an empty JSON object." }, 400); }
+    if (body instanceof Response) return body;
     if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).length) return c.json({ error: "Storage roots and options are host configured." }, 400);
     return c.json(await storage.start(c.get("principal")!.id), 202);
   });

@@ -162,7 +162,7 @@ signatures (every public export and the types it is made of)
     export interface AskUserExchange {
         requestId: string;
         terminal?: true;
-        endedBy?: "timeout";
+        endedBy?: "timeout" | "host_stop";
         turnId?: string;
         questions: AskUserQuestion[];
         list?: AskUserListSpec;
@@ -904,6 +904,7 @@ signatures (every public export and the types it is made of)
         inputJson: string;
         output?: string;
         isError?: boolean;
+        hostStop?: HostStopCause;
         status: "streaming" | "pending_approval" | "approved" | "denied" | "complete";
         approvalKind?: "tool" | "command" | "policy" | "actor";
         approvalRememberable?: false;
@@ -1005,7 +1006,8 @@ signatures (every public export and the types it is made of)
     }
   TurnNotice (packages/ui-react/src/stores/chat-state.ts)
     export interface TurnNotice {
-        cause: "timeout" | "aborted" | "unspecified";
+        cause: "timeout" | "aborted" | "unspecified" | "host_stop";
+        hostStop?: HostStopCause | null;
     }
   UIShellState (packages/ui-react/src/stores/shell-stores.ts)
     export interface UIShellState {
@@ -1222,6 +1224,47 @@ signatures (every public export and the types it is made of)
             success: boolean;
         }>;
         checkWorkerHost: () => Promise<WorkerHostStatus>;
+        codeChangePreview: (sessionId: string, turnId: string, checkout: string, signal?: AbortSignal) => Promise<{
+            diff?: string;
+            inline: boolean;
+            reason?: string;
+        }>;
+        codeChangeRevert: (sessionId: string, turnId: string, checkout: string, id: string) => Promise<{
+            current?: {
+                paths: {
+                    kind: string;
+                    path: string;
+                }[];
+                tree_after: string;
+            };
+            currentPreview?: {
+                diff?: string;
+                inline: boolean;
+                reason?: string;
+            };
+            error?: string;
+            expected?: string;
+            id: string;
+            status: "conflict" | "failed" | "restored" | "unknown";
+        }>;
+        codeChangeRevertStatus: (sessionId: string, turnId: string, id: string) => Promise<{
+            current?: {
+                paths: {
+                    kind: string;
+                    path: string;
+                }[];
+                tree_after: string;
+            };
+            currentPreview?: {
+                diff?: string;
+                inline: boolean;
+                reason?: string;
+            };
+            error?: string;
+            expected?: string;
+            id: string;
+            status: "conflict" | "failed" | "restored" | "unknown";
+        }>;
         createLivePersona: (request: LivePersonaCreateRequest) => Promise<LivePersona>;
         deleteLivePersona: (id: string, baseRevision: string) => Promise<void>;
         dictationSettings: () => Promise<DictationSettings>;
@@ -2297,6 +2340,47 @@ signatures (every public export and the types it is made of)
             success: boolean;
         }>;
         checkWorkerHost: () => Promise<import("@schlessera/brain-ui-sdk").WorkerHostStatus>;
+        codeChangePreview: (sessionId: string, turnId: string, checkout: string, signal?: AbortSignal) => Promise<{
+            diff?: string;
+            inline: boolean;
+            reason?: string;
+        }>;
+        codeChangeRevert: (sessionId: string, turnId: string, checkout: string, id: string) => Promise<{
+            current?: {
+                paths: {
+                    kind: string;
+                    path: string;
+                }[];
+                tree_after: string;
+            };
+            currentPreview?: {
+                diff?: string;
+                inline: boolean;
+                reason?: string;
+            };
+            error?: string;
+            expected?: string;
+            id: string;
+            status: "conflict" | "failed" | "restored" | "unknown";
+        }>;
+        codeChangeRevertStatus: (sessionId: string, turnId: string, id: string) => Promise<{
+            current?: {
+                paths: {
+                    kind: string;
+                    path: string;
+                }[];
+                tree_after: string;
+            };
+            currentPreview?: {
+                diff?: string;
+                inline: boolean;
+                reason?: string;
+            };
+            error?: string;
+            expected?: string;
+            id: string;
+            status: "conflict" | "failed" | "restored" | "unknown";
+        }>;
         createLivePersona: (request: import("@schlessera/brain-ui-sdk").LivePersonaCreateRequest) => Promise<import("@schlessera/brain-ui-sdk").LivePersona>;
         deleteLivePersona: (id: string, baseRevision: string) => Promise<void>;
         dictationSettings: () => Promise<import("@schlessera/brain-ui-sdk").DictationSettings>;

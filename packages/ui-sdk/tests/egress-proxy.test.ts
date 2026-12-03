@@ -34,6 +34,43 @@ function tunnel(socketPath: string, target: string, body: string): Promise<strin
   });
 }
 
+test("CONNECT delivers the origin's final bytes and FIN after a pending evidence write", async () => {
+  const peer = Promise.withResolvers<nodeNet.Socket>(), waiting = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>(), closed = Promise.withResolvers<void>();
+  const origin = createServer(socket => { peer.resolve(socket); socket.once("close", () => closed.resolve()); });
+  await new Promise<void>(resolve => origin.listen(0, "127.0.0.1", resolve));
+  const port = (origin.address() as nodeNet.AddressInfo).port;
+  let held = false;
+  const records: EgressRecord[] = [];
+  const proxy = await startEgressProxy({ ...defaults(records), admissionSafety: {
+    read: () => ({ scope: "voyage", evidenceRevision: "1", trustRevision: "0", authorityEpoch: "0", policyHash: null,
+      authorityCurrent: true, operationRecordingAvailable: true, restricted: false, recordingAvailable: !held }),
+    subscribe: () => () => {},
+    *pendingRecording() { if (held) { waiting.resolve(); yield release.promise; } },
+  } });
+  const worker = connect(proxy.socketPath);
+  const established = Promise.withResolvers<void>(), ended = Promise.withResolvers<void>();
+  let wire = "";
+  worker.on("data", chunk => { wire += chunk; if (wire.includes("\r\n\r\n")) established.resolve(); });
+  worker.once("close", () => ended.resolve());
+  try {
+    worker.write(`CONNECT 127.0.0.1:${port} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`);
+    await established.promise;
+    const upstream = await peer.promise;
+    held = true;
+    upstream.end("Return to Ithaca.");
+    await waiting.promise;
+    // The origin closes while its final data is held in the proxy.
+    await closed.promise;
+    held = false; release.resolve();
+    await ended.promise;
+    expect(wire.split("\r\n\r\n")[1], "HELD_CONNECT_FINAL_BYTES_REACH_WORKER").toBe("Return to Ithaca.");
+  } finally {
+    held = false; release.resolve(); worker.destroy(); proxy.stop(); await proxy.settled();
+    await new Promise<void>(resolve => origin.close(() => resolve()));
+  }
+});
+
 test("invalid byte ceilings are rejected before creating a proxy", async () => {
   for (const maxBytes of [-1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
     await expect(startEgressProxy({ ...defaults([]), maxBytes }), `INVALID_EGRESS_BYTE_CEILING_${maxBytes}`)
@@ -329,8 +366,8 @@ test("a narrowed destination asks through taint.approve before refusing; a faile
     answer = async () => { throw new Error("Scylla"); };
     const refused = await get(proxy.socketPath, origin.url.href);
     expect(refused.status, "EGRESS_TAINT_FAILED_APPROVAL_REFUSES").toBe(403);
-    expect(refused.body, "EGRESS_TAINT_DECLINE_REASON").toContain("the user declined the connection");
-    expect(records.at(-1)).toMatchObject({ outcome: "denied", reason: "taint_not_approved", bytes: 0 });
+    expect(refused.body, "EGRESS_TAINT_UNKNOWN_REASON").toContain("could not confirm approval");
+    expect(records.at(-1)).toMatchObject({ outcome: "denied", reason: "network_approval_unconfirmed", bytes: 0 });
     // The relay's own admission is never narrowed, so never asked about.
     const relay = proxy.inference("POST", new URL(`${origin.url.href}v1/messages`), new AbortController().signal);
     expect(await relay.admit()).toBe(true); relay.finish("completed");
@@ -481,6 +518,32 @@ for(const method of ['GET','CONNECT'])test(`review14: initial recording loss is 
  try{const status=method==='GET'?(await get(proxy.socketPath,'http://127.0.0.1:443/')).status:Number(/^HTTP\/1.1 (\d+)/.exec(await tunnel(proxy.socketPath,'127.0.0.1:443',''))?.[1]);expect(status,'INITIAL_RECORDING_LOSS_USES_SAME_503_CLASS').toBe(503);expect(records[0]).toMatchObject({outcome:'denied',reason:'egress_unavailable'});}finally{proxy.stop();}
 });
 
+test("an unreadable snapshot after sibling settlement records unavailable and refuses before dispatch", async () => {
+  const records: EgressRecord[] = [], waiting = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let unreadable = false, hits = 0;
+  const origin = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch() { hits++; return new Response("Ithaca"); } });
+  const proxy = await startEgressProxy({ ...defaults(records), admissionSafety: {
+    read() {
+      if (unreadable) throw new Error("The safety snapshot is unavailable");
+      return { evidenceRevision: "1", trustRevision: "1", authorityEpoch: "1", scope: "ithaca", policyHash: null,
+        restricted: true, recordingAvailable: false, recordingPending: true, operationRecordingAvailable: true, authorityCurrent: true };
+    },
+    subscribe: () => () => {},
+    *pendingRecording() { waiting.resolve(); yield release.promise; },
+  } });
+  try {
+    const reply = get(proxy.socketPath, origin.url.href);
+    await Promise.race([waiting.promise, reply]);
+    unreadable = true; release.resolve();
+    const result = await reply;
+    expect(records, "UNREADABLE_SETTLED_SNAPSHOT_RETAINS_RECORDING_CAUSE").toMatchObject([
+      { dispatched: false, outcome: "denied", reason: "egress_unavailable" },
+    ]);
+    expect(result.status).toBe(503);
+    expect(hits).toBe(0);
+  } finally { release.resolve(); proxy.stop(); origin.stop(true); }
+});
+
 test('review14: charged preparation does not commit until final dispatch',async()=>{
  let commits=0;const records:EgressRecord[]=[];const proxy=await startEgressProxy({...defaults(records),committed:()=>{commits++;}});
  try{const op=proxy.relayed('POST',new URL('http://127.0.0.1/'),new AbortController().signal);expect(await op.admit()).toBe(true);expect(op.charge(8)).toEqual({ok:true});expect(commits,'CHARGING_IS_NOT_DISPATCH').toBe(0);op.finish('denied','invalid_request');expect(records[0]).toMatchObject({bytes:8,dispatched:false});const sent=proxy.relayed('POST',new URL('http://127.0.0.1/'),new AbortController().signal);expect(await sent.admit()).toBe(true);expect(sent.charge(8)).toEqual({ok:true});expect(sent.dispatch(()=>{})).toEqual({ok:true});expect(sent.dispatch(()=>{})).toEqual({ok:true});expect(commits).toBe(1);sent.finish('completed');expect(records[1]).toMatchObject({dispatched:true});}finally{proxy.stop();}
@@ -526,4 +589,30 @@ for(const opaque of [false,true])test(`review27: failed ${opaque?'CONNECT':'HTTP
  const mocked=opaque?spyOn(nodeNet,'connect').mockImplementation(((...args:unknown[])=>{if(typeof args[0]==='object'&&args[0]!==null&&'port' in args[0]&&Number(args[0].port)===port)throw new Error('Odysseus dial cannot start');return Reflect.apply(originalConnect,nodeNet,args);}) as typeof nodeNet.connect):spyOn(nodeHttp,'request').mockImplementation(((...args:Parameters<typeof nodeHttp.request>)=>{if(args[0] instanceof URL&&Number(args[0].port)===port)throw new Error('Odysseus HTTP cannot start');return Reflect.apply(originalHttp,nodeHttp,args);}) as typeof nodeHttp.request);
  const attempt=async()=>opaque?Number(/^HTTP\/1.1 (\d+)/.exec(await tunnel(proxy.socketPath,`127.0.0.1:${port}`,''))?.[1]??0):(await get(proxy.socketPath,`http://127.0.0.1:${port}/`)).status;
  try{expect(await attempt()).toBe(502);expect(contacted.size,'CONSTRUCTOR_THROW_NEVER_CREATES_CONTACTED_GRANT').toBe(0);expect(records[0]).toMatchObject({outcome:'failed',reason:'upstream_unreachable',dispatched:false});tainted=true;expect(await attempt(),'LATER_RESTRICTED_REQUEST_STILL_NEEDS_NETWORK_CARD').toBe(403);expect(cards).toBe(1);expect(contacted.size).toBe(0);}finally{mocked.mockRestore();proxy.stop();await new Promise<void>(r=>origin.close(()=>r()));}
+});
+
+test("a superseded Network card reports a byte budget spent by a concurrent connection", async () => {
+  const records: EgressRecord[] = [];
+  const shown = Promise.withResolvers<void>();
+  const answer = Promise.withResolvers<"superseded">();
+  const safety = { evidenceRevision: "one", trustRevision: "trust", authorityEpoch: "epoch",
+    scope: "voyage", policyHash: null, restricted: true, recordingAvailable: true, authorityCurrent: true };
+  const proxy = await startEgressProxy({ ...defaults(records), maxBytes: 8,
+    admissionSafety: { read: () => ({...safety}), subscribe: () => () => {} },
+    taint: { allow: [], tainted: () => true, contacted: () => false,
+      approve: async () => { shown.resolve(); return answer.promise; } },
+  });
+  const signal = new AbortController().signal;
+  try {
+    const pending = get(proxy.socketPath, "http://127.0.0.1/harbour");
+    await Promise.race([shown.promise, pending.then(() => { throw new Error("Request ended before its approval card"); })]);
+    const concurrent = proxy.inference("POST", new URL("https://pylos.example/"), signal);
+    expect(await concurrent.admit()).toBe(true);
+    expect(concurrent.charge(8)).toEqual({ok: true});
+    concurrent.finish("completed");
+    safety.evidenceRevision = "two";
+    answer.resolve("superseded");
+    expect((await pending).status).toBe(403);
+    expect(records.at(-1)).toMatchObject({ reason: "max_bytes_per_turn", dispatched: false });
+  } finally { answer.resolve("superseded"); proxy.stop(); }
 });
