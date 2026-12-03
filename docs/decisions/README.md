@@ -30,6 +30,7 @@ somebody already learn the hard way?*
 | [public-website.md](public-website.md) | Why the product site uses static Astro, canonical Markdown with stable routes and verified automatic repository-controlled GitHub Pages updates. |
 | [public-visitor-paths.md](public-visitor-paths.md) | Why outbound visitor paths coexist with optional Buttondown release signup, and how the selected form, confirmation, cleanup and manual sending remain separate from launch authorization. |
 | [subject-baseline-isolation.md](subject-baseline-isolation.md) | Why incumbent composed-story pixels use a separate browser after failure captures were measured to change the actual mono fallback. |
+| [deterministic-baseline-raster.md](deterministic-baseline-raster.md) | Why every Chromium browser project draws grayscale text and the subject baselines are captured at full painted scale, after both flipped between `browser_determinism` passes (#5291). |
 | [visual-fonts.md](visual-fonts.md) | Why every native browser project loads and verifies checksum-pinned design faces before baseline comparisons. |
 | [contact-card-facts.md](contact-card-facts.md) | Why complete ContactCard fact keys share a capped growing column, how supplied minimum widths behave, and why glyph measurements and fitting captures govern the layout. |
 | [approval-capture-raster.md](approval-capture-raster.md) | The original one-channel underline mismatch, bounded native non-reproduction controls and why strict equality and causal limits remain. |
