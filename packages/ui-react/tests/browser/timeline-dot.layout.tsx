@@ -16,6 +16,7 @@ const sirens: RendererPack = { renderers: [
   { match: "odyssey_sirens", label: () => "Steering past the sirens of Anthemoessa" },
   { match: "odyssey_oar", label: () => "Oar", icon: Oar },
   { match: "odyssey_log", label: () => "odyssey_inspect_navigation_log" },
+  { match: "odyssey_fleet", label: () => "odyssey_inspect_navigation_log_for_the_fleet" },
 ] };
 
 let renderer: Root | undefined, root: BrainUiRoot | undefined, host: HTMLDivElement | undefined, extra: HTMLStyleElement | undefined, styles: HTMLStyleElement;
@@ -98,11 +99,21 @@ test("a header whose label wraps keeps the dot on its first line", () => {
   expect(delta, "WRAPPED_LABEL_DOT_ON_FIRST_LINE").toBeLessThanOrEqual(1);
 });
 
-test("a header narrower than its contents keeps every part inside the button", () => {
-  // A long unbreakable label in a narrow column: the header must not shrink
-  // below its contents, or its trailing parts slide under the row's sibling.
-  mount(200, [call("log", "odyssey_log")]);
+// The header row's last child stands in for a safety mark: a 44px control at
+// the row's end. Both cases hold on main's markup, and each fails one wrong
+// wrapper: `min-w-0` shrinks the button below contents that fit, `flex-1`
+// grows it past its row for an unbreakable label.
+const SIBLING = '[data-tool-call] > div:has(button)::after { content: ""; display: block; flex: none; width: 44px; height: 44px; }';
+test("a header whose contents fit keeps every part inside its button beside a 44px sibling", () => {
+  mount(320, [call("log", "odyssey_log")], SIBLING);
   const button = host!.querySelector<HTMLElement>('[data-tool-call="log"] button')!;
-  const check = button.querySelector(":scope > span.ml-auto")!.getBoundingClientRect();
-  expect(check.right, "HEADER_PARTS_INSIDE_BUTTON").toBeLessThanOrEqual(button.getBoundingClientRect().right + 0.5);
+  const trailing = button.querySelector(":scope > span.ml-auto")!.getBoundingClientRect();
+  expect(trailing.right, "HEADER_PARTS_INSIDE_BUTTON").toBeLessThanOrEqual(button.getBoundingClientRect().right + 0.5);
+});
+
+test("an unbreakable label never widens the header button past its row", () => {
+  mount(320, [call("fleet", "odyssey_fleet")], SIBLING);
+  const row = host!.querySelector<HTMLElement>('[data-tool-call="fleet"] > div:has(button)')!.getBoundingClientRect();
+  const button = host!.querySelector<HTMLElement>('[data-tool-call="fleet"] button')!.getBoundingClientRect();
+  expect(button.right, "HEADER_BUTTON_WITHIN_ROW").toBeLessThanOrEqual(row.right + 0.5);
 });
