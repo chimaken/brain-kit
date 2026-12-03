@@ -35,7 +35,7 @@ function fixture() {
   const root = mkdtempSync(join(tmpdir(), "odysseus-startup-"));
   cleanup.push(() => rmSync(root, { recursive: true, force: true }));
   const brain = join(root, "brain"); mkdirSync(brain); mkdirSync(join(root, "state"));
-  writeFileSync(join(brain, "brain.config.ts"), 'import value from "../../ui-sdk/tests/helper.ts"; export default value;');
+  writeFileSync(join(brain, "brain.config.ts"), 'import value from "./helper.ts"; export default value;');
   writeFileSync(join(brain, "helper.ts"), 'export default "Odysseus before launch";');
   return brain;
 }

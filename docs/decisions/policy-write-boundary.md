@@ -803,7 +803,7 @@ after `--`, so a stdin gate there needs no helper change. This is the original
 runtime-state gate (step 2 above), and it reads a byte at a time, so payload
 stdin after the gate line is unchanged.
 
-**Proof.** `packages/ui-sdk/tests/identity-gate-holder-crash.test.ts` runs the
+**Proof.** `packages/host-runtime/tests/identity-gate-holder-crash.test.ts` runs the
 real launcher and coordinator in a separate server process, against
 `tests/fixtures/identity-gate-helper.py`. That fixture implements the launch,
 mount, signal and cleanup operations as the server's own UID. It SIGKILLs the

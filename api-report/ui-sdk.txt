@@ -1546,7 +1546,6 @@ export "./internal" (./src/internal.ts)
   hasWebSearchCredential
   hostComputeCredential
   hostProviderCredential
-  hostProviderCredentialNames
   hygieneReviewCountsSchema
   inferenceUsageObserver
   isEnvName
@@ -1554,15 +1553,11 @@ export "./internal" (./src/internal.ts)
   linkTarget
   linkedTurnTempPaths
   loadedSdkIdentity
-  maintenanceGitEnvironment
-  maintenanceOutputRoot
-  maintenanceTempEnvironment
   noFollowAt
   noFollowParent
   observeClassification
   observeDiagnostic
   openDirectory
-  outputStagingEnvironment
   outwardAdmissionRefusal
   outwardTarget
   planClassification
@@ -1601,11 +1596,7 @@ export "./internal" (./src/internal.ts)
   webSearchProvider
   within
   workerCommandPolicyNote
-  workerEgressEnvironment
   workerExecHelpers
-  workerIdentityHelperInput
-  workerLaunchPayload
-  workerLimitsSpec
   workerProviderCredentials
   workspaceWriteRefusal
   wrapUntrustedData

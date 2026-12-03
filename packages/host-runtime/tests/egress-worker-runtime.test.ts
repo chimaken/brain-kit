@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { startEgressProxy, type EgressRecord } from "../src/server/egress-proxy.js";
-import { belowEphemeral } from "../../ui-sdk/tests/helpers/below-ephemeral-port.js";
+import { belowEphemeral } from "./helpers/below-ephemeral-port.js";
 import { launchFixtureAgentWorker } from "./helpers/worker-startup-view-fixture.js";
 import type { WorkerSandbox } from "../src/server/worker-sandbox.js";
 

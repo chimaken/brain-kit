@@ -4,7 +4,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, renameSync, r
 import { join } from "node:path";
 import { launchAgentWorker, type LaunchedWorker } from "../src/server/worker-launcher.js";
 import { startEgressProxy, type EgressRecord } from "../src/server/egress-proxy.js";
-import { belowEphemeral } from "../../ui-sdk/tests/helpers/below-ephemeral-port.js";
+import { belowEphemeral } from "./helpers/below-ephemeral-port.js";
 
 if (process.getuid?.() !== 21001 || !existsSync("/usr/local/bin/identity-helper") || process.env.BRAIN_UI_WORKER_IDENTITY_HELPER !== "/usr/local/bin/identity-helper") {
   throw Error("EGRESS_IDENTITY_QUALIFICATION_REQUIRES_DISPOSABLE_CONTAINER");

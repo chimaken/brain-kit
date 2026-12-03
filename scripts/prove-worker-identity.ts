@@ -2,8 +2,8 @@
 import { chmodSync, closeSync, mkdtempSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync, writeSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { basename, dirname, join, resolve } from "node:path";
-import { applicationQualificationSelected, applicationQualificationScenario, APPLICATION_SKIPPED_CONTROLS } from "../packages/ui-sdk/tests/fixtures/application-qualification.js";
-import { ordinaryIdentityPhases, IDENTITY_PHASE_TIMEOUT_MS, IDENTITY_CLEANUP_TIMEOUT_MS } from "../packages/ui-sdk/tests/fixtures/ordinary-identity-phases.js";
+import { applicationQualificationSelected, applicationQualificationScenario, APPLICATION_SKIPPED_CONTROLS } from "../packages/host-runtime/tests/fixtures/application-qualification.js";
+import { ordinaryIdentityPhases, IDENTITY_PHASE_TIMEOUT_MS, IDENTITY_CLEANUP_TIMEOUT_MS } from "../packages/host-runtime/tests/fixtures/ordinary-identity-phases.js";
 import { SDK_RELAY_PROFILE_TIMEOUT_MS, SDK_RELAY_SINGLE_TURN_TIMEOUT_MS } from "../packages/ui-backend-claude/tests/fixtures/sdk-host-relay-limits.js";
 import { ownedPruneVariant, ownedPruneDiagnosticSelected, bootPruneCaptureVariant, bootPruneCaptureSelected } from "./native-proof/owned-prune-variant.js";
 import { dbRepeatStageVariant } from "./native-proof/db-repeat-variant.js";
@@ -196,14 +196,14 @@ if (import.meta.main) {
       writeFileSync(join(artifact, "db-repeat-output.fixture.ts"), dbVariant.source);
       writeFileSync(join(artifact, "db-repeat-stage-substitution.json"), JSON.stringify(dbVariant.substitution, null, 2));
     }
-    const helperSource = join(source, "packages/ui-sdk/tests/fixtures/identity-helper.c");
+    const helperSource = join(source, "packages/host-runtime/tests/fixtures/identity-helper.c");
     const helper = join(artifact, "identity-helper");
     const compile = Bun.spawnSync(["cc", "-O2", "-Wall", "-Wextra", helperSource, "-o", helper], { stdout: "pipe", stderr: "pipe" });
     writeFileSync(join(artifact, "compile.log"), compile.stdout.toString() + compile.stderr.toString());
     if (compile.exitCode !== 0) throw Error(`Identity fixture compilation failed; inspect ${artifact}`);
     chmodSync(helper, 0o755); // Host binary is never setuid; installation is container-only.
     const filter = join(artifact, "filesystem-filter.py"); writeFileSync(filter, WORKER_FILESYSTEM_FILTER_PROGRAM);
-    let helperScript=readFileSync(join(source,"packages/ui-sdk/tests/fixtures/identity-helper.py"),"utf8");
+    let helperScript=readFileSync(join(source,"packages/host-runtime/tests/fixtures/identity-helper.py"),"utf8");
     if(mutation==="ignored-signals")helperScript=changed(helperScript,'os.execve("/usr/bin/env", ["env", "--default-signal", *(prefix + argv)], {})','os.execve((prefix + argv)[0], prefix + argv, {})');
     if(mutation==="supervisor-zombie")helperScript=changed(helperScript,'if supervisor["state"] not in ("Z", "X"):', 'if True:');
     const helperScriptPath=join(artifact,"helper.py");writeFileSync(helperScriptPath,helperScript);

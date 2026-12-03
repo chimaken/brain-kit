@@ -18,7 +18,7 @@ import { runWorkerStepsAsync } from "../src/server/worker-steps";
 import { launchAgentWorkerAsync } from "../src/server/worker-launcher";
 import { runMaintenanceWorker } from "../src/server/maintenance-worker";
 import { createFixtureWorkerStartupView } from "./helpers/worker-startup-view-fixture.js";
-import { mkfifoShim } from "../../ui-sdk/tests/helpers/mkfifo-shim.js";
+import { mkfifoShim } from "./helpers/mkfifo-shim.js";
 import { holdWorkPool } from "../../ui-sdk/tests/helpers/work-pool.js";
 
 const cleanups: (() => void)[] = [];

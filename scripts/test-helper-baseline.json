@@ -907,6 +907,12 @@
   },
   {
     "rule": "polling-helper",
+    "file": "packages/host-runtime/tests/fixture-retention.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
+  },
+  {
+    "rule": "polling-helper",
     "file": "packages/host-runtime/tests/fixtures/ordinary-identity-root.ts",
     "count": 1,
     "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
@@ -940,6 +946,12 @@
     "file": "packages/host-runtime/tests/identity-broker-qualification.native.ts",
     "count": 1,
     "reason": "follow-up slice of #4835: ui-sdk"
+  },
+  {
+    "rule": "polling-helper",
+    "file": "packages/host-runtime/tests/identity-gate-holder-crash.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
   },
   {
     "rule": "polling-helper",
@@ -1231,19 +1243,7 @@
   },
   {
     "rule": "polling-helper",
-    "file": "packages/ui-sdk/tests/fixture-retention.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
-  },
-  {
-    "rule": "polling-helper",
     "file": "packages/ui-sdk/tests/helpers/registered-version-deadline.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
-  },
-  {
-    "rule": "polling-helper",
-    "file": "packages/ui-sdk/tests/identity-gate-holder-crash.test.ts",
     "count": 1,
     "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
   },

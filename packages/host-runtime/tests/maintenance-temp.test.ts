@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { maintenanceLaunch, launchMaintenanceWorker, runMaintenanceWorker, runMaintenanceWorkerSync } from "../src/server/maintenance-worker";
 import { workerCommand, probeWorkerHost } from "../src/server/worker-launcher";
 import { reserveMaintenanceTemp } from "../src/server/maintenance-temp-budget";
-import { ledgerLine } from "../../ui-sdk/tests/maintenance-temp-ledger-protocol";
+import { ledgerLine } from "./maintenance-temp-ledger-protocol";
 import { createFixtureWorkerStartupView } from "./helpers/worker-startup-view-fixture";
 import * as startup from "../src/server/worker-startup-view";
 

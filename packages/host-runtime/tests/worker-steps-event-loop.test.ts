@@ -20,7 +20,7 @@ import { claudeMaskFilename, claudeReportedMaskPath, handleRequestImageMask } fr
 import type { BackendBridge } from "@schlessera/brain-ui-sdk/server";
 import { runWorkerStepsAsync, workerStep, workerStepSleep, type WorkerSteps } from "../src/server/worker-steps";
 import { createWorkerPipes, createWorkerPipesSteps } from "../src/server/worker-pipes";
-import { mkfifoShim, mkfifoSpawns } from "../../ui-sdk/tests/helpers/mkfifo-shim.js";
+import { mkfifoShim, mkfifoSpawns } from "./helpers/mkfifo-shim.js";
 import { identityControl, identityControlSpawns } from "./helpers/identity-control-fixture.js";
 
 const ROOT = resolve(import.meta.dir, "../../..");

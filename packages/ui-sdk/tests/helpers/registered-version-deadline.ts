@@ -40,7 +40,7 @@ export function registeredVersionDeadline(kind: "host" | "maintenance" = "host")
   }
   try {
     replace(globalThis, "setTimeout", (callback: (...args: unknown[]) => void, delay: number, ...args: unknown[]) => {
-      const caller = new Error().stack?.match(/\/ui-sdk\/src\/server\/((?:version-probe|maintenance-worker)\.ts:\d+:)/)?.[1];
+      const caller = new Error().stack?.match(/\/(?:ui-sdk|host-runtime)\/src\/server\/((?:version-probe|maintenance-worker)\.ts:\d+:)/)?.[1];
       if (caller !== owner) return nativeSet(callback, delay, ...args);
       // A gated maintenance launch arms what is left of its deadline after the
       // gate releases (#4301), so its delay is the 5 s budget less setup time.

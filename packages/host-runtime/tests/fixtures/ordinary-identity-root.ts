@@ -1,7 +1,7 @@
-import { defaultIdentityPhase } from "../../../ui-sdk/tests/fixtures/default-identity-phases.js";
-import { applicationQualificationScenario } from "../../../ui-sdk/tests/fixtures/application-qualification.js";
-import { ordinaryIdentityPhases, IDENTITY_PHASE_TIMEOUT_MS, IDENTITY_CLEANUP_TIMEOUT_MS } from "../../../ui-sdk/tests/fixtures/ordinary-identity-phases.js";
-import { retainFixtureStream } from "../../../ui-sdk/tests/fixtures/retained-stream.js";
+import { defaultIdentityPhase } from "./default-identity-phases.js";
+import { applicationQualificationScenario } from "./application-qualification.js";
+import { ordinaryIdentityPhases, IDENTITY_PHASE_TIMEOUT_MS, IDENTITY_CLEANUP_TIMEOUT_MS } from "./ordinary-identity-phases.js";
+import { retainFixtureStream } from "./retained-stream.js";
 import { expect } from "bun:test";
 import { chmodSync, chownSync, mkdirSync, writeFileSync, existsSync, readdirSync, readFileSync, lstatSync } from "node:fs";
 import { join } from "node:path";

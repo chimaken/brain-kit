@@ -34,7 +34,7 @@ function body(path: string, name: string): string {
 describe("launch sites (#4301 A6)", () => {
   test("bubblewrap argv is built in exactly two files: the worker launcher and the web executor (L7, not qualified)", () => {
     const builders = sources.filter(path => /["']--unshare-(user|pid|net|ipc)["']/.test(read(path)));
-    expect(builders, "SANDBOX_BUILDERS_CLASSIFIED").toEqual(["packages/ui-backend-pi/src/web-executor.ts", "packages/host-runtime/src/server/worker-launcher.ts"]);
+    expect(builders, "SANDBOX_BUILDERS_CLASSIFIED").toEqual(["packages/host-runtime/src/server/worker-launcher.ts", "packages/ui-backend-pi/src/web-executor.ts"]);
   });
   test("workerCommand feeds only the bootstrap; the bootstrap has exactly the classified callers", () => {
     expect(calls("workerCommand"), "WORKER_COMMAND_CALLERS").toEqual(["packages/host-runtime/src/server/worker-launcher.ts:workerBootstrap"]);

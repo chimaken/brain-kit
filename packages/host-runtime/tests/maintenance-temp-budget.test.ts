@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { reserveMaintenanceTemp, type MaintenanceTempDomain, type MaintenanceTempReservation } from "../src/server/maintenance-temp-budget";
 import { hostMaintenanceTempLimits } from "../src/server/maintenance-temp-limits";
 import { resolveMaintenanceTempLimits } from "../src/server/worker-state-limits";
-import { ledgerChildLine } from "../../ui-sdk/tests/maintenance-temp-ledger-protocol";
+import { ledgerChildLine } from "./maintenance-temp-ledger-protocol";
 
 const DEFAULT = 268435456;
 const CHILD = join(import.meta.dir, "maintenance-temp-ledger-child.ts");

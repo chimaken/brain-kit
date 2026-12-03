@@ -3,7 +3,7 @@ import { writeSync } from "node:fs";
 import { basename } from "node:path";
 import { createHostExecution } from "../src/brain/host-execution";
 import { createUiDb } from "../src/db/client";
-import { ledgerChildLine } from "../../ui-sdk/tests/maintenance-temp-ledger-protocol";
+import { ledgerChildLine } from "../../host-runtime/tests/maintenance-temp-ledger-protocol";
 import { createNativeAppFixture } from "./helpers/native-app-fixture.js";
 import { createNativeBrainManagerClient } from "@schlessera/brain-host-runtime/internal";
 const [brainPath, marker, role, raw, dbPath, fault] = process.argv.slice(2);

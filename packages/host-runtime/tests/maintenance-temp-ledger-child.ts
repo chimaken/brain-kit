@@ -1,7 +1,7 @@
 /** Owned process fixture only: exercises ledger admission, no worker or namespace launch. */
 import { writeSync, writeFileSync } from "node:fs";
 import { attachMaintenanceTemp, reserveMaintenanceTemp, type MaintenanceTempReservation } from "../src/server/maintenance-temp-budget";
-import { ledgerLine } from "../../ui-sdk/tests/maintenance-temp-ledger-protocol";
+import { ledgerLine } from "./maintenance-temp-ledger-protocol";
 
 const [role, raw, action = "hold", marker] = process.argv.slice(2);
 const answer = (value: unknown) => writeSync(1, `${JSON.stringify(value)}\n`);

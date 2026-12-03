@@ -1,6 +1,6 @@
-import { defaultIdentityPhase } from "../../../ui-sdk/tests/fixtures/default-identity-phases.js";
-import { installDbRepeatObservation, repeatWarmIndex } from "../../../ui-sdk/tests/fixtures/db-repeat-observation.js";
-import { installBootPruneCapture } from "../../../ui-sdk/tests/fixtures/boot-prune-capture.js";
+import { defaultIdentityPhase } from "./default-identity-phases.js";
+import { installDbRepeatObservation, repeatWarmIndex } from "./db-repeat-observation.js";
+import { installBootPruneCapture } from "./boot-prune-capture.js";
 /** Real managed-server admission and native SDK turn; explicit fictional API profile. */
 import { expect } from "bun:test";
 import { lstatSync, mkdirSync, statSync, readdirSync } from "node:fs";

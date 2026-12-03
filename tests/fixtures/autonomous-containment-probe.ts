@@ -1,7 +1,7 @@
 import { spyOn } from "bun:test";
 import * as startup from "../../packages/host-runtime/src/server/worker-startup-view.js";
 import { createFixtureWorkerStartupView } from "../../packages/host-runtime/tests/helpers/worker-startup-view-fixture.js";
-import { belowEphemeral } from "../../packages/ui-sdk/tests/helpers/below-ephemeral-port.js";
+import { belowEphemeral } from "../../packages/host-runtime/tests/helpers/below-ephemeral-port.js";
 import { createFixtureTurnHost } from "./turn-host-fixture.js";
 /**
  * Autonomous containment proof (#676), run behind the caller's offline

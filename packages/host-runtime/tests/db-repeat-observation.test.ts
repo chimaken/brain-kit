@@ -3,7 +3,7 @@ import { closeSync, fstatSync, mkdtempSync, mkdirSync, openSync, readFileSync, r
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { installDbRepeatObservation, repeatWarmIndex } from "../../ui-sdk/tests/fixtures/db-repeat-observation";
+import { installDbRepeatObservation, repeatWarmIndex } from "./fixtures/db-repeat-observation";
 import { dbRepeatStageVariant } from "../../../scripts/native-proof/db-repeat-variant";
 const source = readFileSync(resolve(import.meta.dir, "../src/server/worker-native-output.ts"), "utf8");
 const key = Symbol.for("brain-kit.fixture.db-repeat-stage");
