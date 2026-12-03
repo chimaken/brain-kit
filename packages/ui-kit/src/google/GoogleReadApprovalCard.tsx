@@ -64,7 +64,7 @@ export interface GoogleReadRequest {
 }
 
 /** How a card closed without an answer from this screen. */
-export type GoogleReadClosure = "answered" | "ended" | "revoked" | "unlisted";
+export type GoogleReadClosure = "answered" | "expired" | "ended" | "revoked" | "unlisted";
 
 /** What the owner chose: Google's value, and whether Brain also keeps it for the session. */
 export interface GoogleReadAnswer {
@@ -79,12 +79,13 @@ export interface GoogleReadApprovalCardProps {
   /** Present once answered here: the card collapses to one line (D7). */
   answer?: GoogleReadAnswer;
   /**
-   * Settled without an answer from this screen, in the host's words for a
-   * restored card (D52 §4 R3): answered on another device (`answered`),
-   * ended before anyone answered (`ended`), no longer the owner's to answer
-   * (`revoked`), or no longer waiting for a reason not yet known
-   * (`unlisted`). The choice is not known, so the line names none.
-   * `answer` wins.
+   * Settled without an answer from this screen: answered on another device
+   * (`answered`), expired with nobody's answer, as the host confirmed
+   * (`expired`), or, in a restored card's words (D52 §4 R3), ended with its
+   * turn, which does not say whether anyone answered (`ended`), no longer
+   * the owner's to answer (`revoked`), or no longer waiting for a reason not
+   * yet known (`unlisted`). The choice is not known, so the line names
+   * none. `answer` wins.
    */
   closed?: GoogleReadClosure;
   /** Absent: the choices are drawn but cannot be tapped. */
@@ -127,7 +128,8 @@ function choiceLabel(request: GoogleReadRequest, index: number): { text: string;
 
 const CLOSED_WORDS: Record<GoogleReadClosure, string> = {
   answered: "Answered on another device",
-  ended: "Ended without an answer",
+  expired: "Ended without an answer",
+  ended: "Ended with the turn",
   revoked: "No longer yours to answer",
   unlisted: "No longer waiting",
 };
@@ -458,7 +460,7 @@ export function GoogleReadApprovalCard(p: GoogleReadApprovalCardProps) {
           data-google-answered-line=""
         >
           <Icon icon={declined ? (p.answer ? "deny" : "withdrawn") : "confirm"} size={13} color={declined ? (p.answer ? accent.red.ink : color.inkMute) : accent.teal.ink} />
-          <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} data-google-answered-text="">
             <span style={{ fontWeight: 600 }}>{answeredWords(p.request, settled) ?? <>Chose <Field text={chosenLabel!.text} /></>}</span>
             {" · "}
             {words.short}

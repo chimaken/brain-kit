@@ -322,7 +322,7 @@ export const AnsweredOnce = meta.story({
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 1 });
     const line = canvasElement.querySelector<HTMLElement>("[data-google-answered-line]")!;
     await expect(line.textContent).toBe("Allowed once · Read thread · Read the thread The loom, again · Penelope · 12 Jul");
-    const text = line.querySelector<HTMLElement>("span")!;
+    const text = line.querySelector<HTMLElement>("[data-google-answered-text]")!;
     await expect(text.getClientRects().length, "ANSWERED_ONE_LINE").toBe(1);
     await expect(text.getBoundingClientRect().height).toBeLessThan(2 * parseFloat(getComputedStyle(text).lineHeight));
     await expect(card(canvasElement).querySelector("[data-google-choices]"), "no choice is offered again").toBeNull();
@@ -376,7 +376,7 @@ export const ClosedElsewhere = meta.story({
 export const ClosedElsewhereNarrow = ClosedElsewhere.extend({ ...narrow });
 
 export const ClosedUnanswered = meta.story({
-  args: { request: searchRead, closed: "ended" },
+  args: { request: searchRead, closed: "expired" },
   ...desktop,
   play: async ({ canvas, canvasElement, userEvent }) => {
     await expect(canvasElement.querySelector("[data-google-answered-line]")!.textContent).toMatch(/^Ended without an answer · Mail search · /);

@@ -1928,7 +1928,7 @@ signatures (every public export and the types it is made of)
         onAnswer?: (answer: GoogleReadAnswer) => void;
     }
   GoogleReadClosure (packages/ui-kit/src/google/GoogleReadApprovalCard.tsx)
-    export type GoogleReadClosure = "answered" | "ended" | "revoked" | "unlisted";
+    export type GoogleReadClosure = "answered" | "expired" | "ended" | "revoked" | "unlisted";
   GoogleReadOperation (packages/ui-kit/src/google/GoogleReadApprovalCard.tsx)
     export type GoogleReadOperation = "gmail.search" | "gmail.thread.get" | "gmail.message.get" | "gmail.draft.get" | "gmail.labels.list";
   GoogleReadRequest (packages/ui-kit/src/google/GoogleReadApprovalCard.tsx)

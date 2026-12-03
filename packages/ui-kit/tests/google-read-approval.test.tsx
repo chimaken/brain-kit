@@ -168,7 +168,7 @@ describe("the taint banner and the answered line", () => {
     const elsewhere = draw(<GoogleReadApprovalCard request={threadRead} closed="answered" onAnswer={() => {}} />);
     expect(elsewhere.querySelector("[data-google-answered-line]")?.textContent).toMatch(/^Answered on another device · Read thread · /);
     expect(elsewhere.querySelector("[data-google-choices]"), "nothing can be answered again").toBeNull();
-    for (const [closed, words] of [["ended", "Ended without an answer"], ["revoked", "No longer yours to answer"], ["unlisted", "No longer waiting"]] as const) {
+    for (const [closed, words] of [["expired", "Ended without an answer"], ["ended", "Ended with the turn"], ["revoked", "No longer yours to answer"], ["unlisted", "No longer waiting"]] as const) {
       const doc = draw(<GoogleReadApprovalCard request={searchRead} closed={closed} />);
       expect(doc.querySelector("[data-google-answered-line]")?.textContent, `CLOSED_WORDS: ${closed}`).toBe(`${words} · Mail search · Search mail for from:penelope after:2026/07/01`);
     }
