@@ -494,7 +494,7 @@ the request kind, and it patches the span
 (`onApprovalDecision`, `packages/ui-server/src/activity/recorder.ts:715-730`),
 fed from the bridge's
 `recorded()` wrapper
-(`const recorded`, `packages/ui-server/src/ws/bridge-capabilities/permissions.ts:97-114`).
+(`const recorded`, `packages/ui-server/src/ws/bridge-capabilities/permissions.ts:136-153`).
 
 One thing is missing and is a follow-up: **the event does not record the
 modality.** A denial decided by a phrase a microphone heard and one decided by a
@@ -506,7 +506,7 @@ provenance.
 
 The wire needs nothing new: a spoken refusal is an ordinary `tool_denial`
 (its handler `handleToolDenial`,
-`packages/ui-server/src/ws/handlers/tool-permission.ts:137-150`) with a message naming the
+`packages/ui-server/src/ws/handlers/tool-permission.ts:218-231`) with a message naming the
 phrase that produced it.
 
 ## Containment: shared with #51, deliberately not identical
@@ -621,7 +621,7 @@ matters because a reader cannot otherwise tell a live hazard from a fixed one.
 
 **Closed, by #141 (`42a4d86`), which closed #124.** A turn now declares
 `StartTurnRequest.enforceAllowedTools`
-(`enforceAllowedTools?: boolean`, `packages/ui-sdk/src/server/backend.ts:684`)
+(`enforceAllowedTools?: boolean`, `packages/ui-sdk/src/server/backend.ts:866`)
 — the declaration this record asked for, by that name — and under it:
 
 - The input-rewrite hooks no longer grant. `createAgentHook` and `createRtkHook`

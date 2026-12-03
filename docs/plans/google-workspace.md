@@ -447,7 +447,7 @@ in common; the host supplies what only it knows.
     an unedited allow admits, once. A reversible card offers "Allow always for
     <entity>" in an untainted session and "Allow for the rest of this session"
     in a tainted one; an irreversible card offers neither. The `google` kind
-    never enters `toolAutoAllow` (`const remembers =`, `packages/ui-server/src/ws/handlers/tool-permission.ts:87-91`
+    never enters `toolAutoAllow` (`const remembers =`, `packages/ui-server/src/ws/handlers/tool-permission.ts:171-175`
     excludes only `actor`, `command` and `policy` today, so the exclusion is new
     and tested); its standing choices go to the Google ledger, as `actor` goes to
     the Apify ledger. After the card, the host re-checks the turn's authority and
@@ -459,8 +459,8 @@ in common; the host supplies what only it knows.
     timed-out write answers that it may have happened.
 13. **Provenance, then return.** A `content` result records `google_result`
     taint through the host's `untrusted` callback before it returns, as the
-    GitHub read tools do (`const githubTools = createGithubToolsHost`, `packages/ui-server/src/app.ts:831-838`):
-    a new member of the `taint` source enum (`taint: kind(1`, `packages/ui-server/src/governance/events.ts:225-235`),
+    GitHub read tools do (`const githubTools = createGithubToolsHost`, `packages/ui-server/src/app.ts:899-906`):
+    a new member of the `taint` source enum (`taint: kind(1`, `packages/ui-server/src/governance/events.ts:252-262`),
     with the read tools listed in the ingestion detector manifest
     (`hostRemotePages`, `packages/ui-server/src/activity/ingestion-taint.ts:138`).
     A failure to record it withholds the result. A `structured` result records

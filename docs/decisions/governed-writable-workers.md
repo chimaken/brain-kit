@@ -2676,7 +2676,7 @@ limits from the same policy inputs and states independent hard limits.
 
 **What exists.** The audit trail is the Activity span record: tool name, the
 full input up to its cap, output and approval decisions
-(`"tool_input"`, `packages/ui-server/src/activity/recorder.ts:368`).
+(`"tool_input"`, `packages/ui-server/src/activity/recorder.ts:397`).
 
 **What changes:**
 
@@ -4729,7 +4729,7 @@ provider no longer appends its account hint to a relay refusal
 (`const relayRefusal`, `packages/module-images/src/providers/openai.ts:258-259`).
 A cancelled connection keeps its bare 403. The system prompt's turn-lifecycle
 section names these causes and what the user can do (`A blocked connection
-says why`, `packages/ui-sdk/src/server/system-prompt.ts:167-175`). Since #3246,
+says why`, `packages/ui-sdk/src/server/system-prompt.ts:168-176`). Since #3246,
 a validated provider-relay request is never narrowed by taint, so a relay
 refusal never has the taint cause.
 
@@ -4745,7 +4745,7 @@ first source (`fileSource`,
 still names its own source first, and an absolute path outside the brain's
 host path is not matched against marks. A mark is looked up when the call
 completes; a lookup that fails counts as marked
-(`const marked: MarkedLookup`, `packages/ui-server/src/activity/recorder.ts:248-254`).
+(`const marked: MarkedLookup`, `packages/ui-server/src/activity/recorder.ts:272-278`).
 Shell reads are covered only by the Bash rules above, which do not apply on a
 turn behind the egress proxy (the known gap above); reads are never
 blocked, and a session that read the file before it was marked is not
