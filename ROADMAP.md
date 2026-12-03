@@ -106,7 +106,12 @@ Why each of these looks the way it does, and what was rejected on the way, is in
 - Pluggable storage, index engines, or protocol layers. SQLite + FTS5 +
   sqlite-vec, markdown + git, the chunking/ranking pipeline, the wire protocol,
   the Bun/Hono/React stack, and the `brain` CLI/MCP surface *are* the product.
-- Anything requiring a daemon.
+- A daemon for the local CLI or core. `brain` runs as a command and as an MCP
+  server its caller starts, and no CLI or core feature depends on a background
+  service. The optional self-hosted governed mode is the one exception: its
+  root-owned native storage service is host runtime, shipped outside the CLI
+  and core packages and never loaded by them
+  ([the daemon rule](docs/decisions/daemon-rule-package-split.md)).
 - Framework rewrites and editor plugins.
 - A hosted service. Self-hosting is the model; see
   [docs/hosting/README.md](docs/hosting/README.md).
