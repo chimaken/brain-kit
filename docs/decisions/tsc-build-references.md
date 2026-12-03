@@ -26,9 +26,11 @@ It supersedes no record. Before this ruling, the only statement of how
 
 ## The pilot
 
-The pilot covers seven packages: `common`, `core`, `ui-sdk`, and every
-workspace package they reach, which closes the subgraph. Those are `geo`,
-`render-template` and `scrape`, plus `ui-render-puppeteer`. `core` lists
+The pilot covers eight packages: `common`, `core`, `ui-sdk`, and every
+workspace package they reach, which closes the subgraph. Those are `apify`
+(joined when [#5294](https://github.com/schlessera/brain-kit/pull/5294) moved
+the Apify control plane out of `common`), `geo`, `render-template` and
+`scrape`, plus `ui-render-puppeteer`. `core` lists
 `ui-render-puppeteer` only as an optional peer, but it imports the package by
 literal specifier
 (`resolveDocumentRenderer`, `packages/core/src/providers/renderers/puppeteer.ts`),
@@ -63,32 +65,34 @@ ways:
 Host: 16 cores, 30 GB, TypeScript 6.0.3, Bun 1.4.4, one run at a time behind a
 shared lock. Wall time and peak RSS are those of the compiler process. Every
 `tsc -b` row builds `packages/core/tsconfig.build.json
-packages/ui-sdk/tsconfig.build.json`. The ranges cover two runs in each of two
-sessions.
+packages/ui-sdk/tsconfig.build.json`. The ranges cover two runs in each of
+three sessions. The first two predate `@schlessera/brain-apify` and cover seven
+packages; the third covers all eight.
 
 | Scenario | Wall | Peak RSS |
 | --- | --- | --- |
-| Today: `tsc -p` per package, main's configs, 7 packages in build order, cold | 14.1–14.5 s (sum; core 4.3–4.5 s, ui-sdk 5.2–5.3 s) | 1,070–1,079 MiB (ui-sdk) |
-| Pilot `tsc -b`, cold (no `dist/`, no build info) | 10.3–11.5 s | 1,214–1,470 MiB |
-| Pilot `tsc -b`, nothing changed | 0.08 s | 86 MiB |
-| Body-only edit in `common` (its `.d.ts` unchanged) | 0.7 s | 297–303 MiB |
+| Today: `tsc -p` per package, main's configs, the pilot packages in build order, cold | 14.1–14.5 s for 7, 15.0 s for 8 (sum; core 4.3–4.5 s, ui-sdk 5.2–5.3 s) | 1,070–1,079 MiB (ui-sdk) |
+| Pilot `tsc -b`, cold (no `dist/`, no build info) | 10.2–11.5 s | 1,195–1,470 MiB |
+| Pilot `tsc -b`, nothing changed | 0.08 s | 85–87 MiB |
+| Body-only edit in `common` (its `.d.ts` unchanged) | 0.6–0.7 s | 281–303 MiB |
 | API edit in `common` (its `.d.ts` changes) | 5.1–5.3 s | 845–854 MiB |
 | Body-only edit in `ui-sdk` | 1.2 s | 415–427 MiB |
-| `bun run build`, all 20 packages, main's configs | 78.1 s | 1,666 MiB |
-| `bun run build`, all 20 packages, pilot configs | 78.1 s | 1,653 MiB |
+| `bun run build`, all 20 packages before `apify`, main's configs | 78.1 s | 1,666 MiB |
+| `bun run build`, all 20 packages before `apify`, pilot configs | 78.1 s | 1,653 MiB |
+| `bun run build`, all 21 packages, pilot configs with `apify` | 79.5 s | 1,659 MiB |
 
 Today, core's `tsc -p` compiles 78 source files of other packages, and
 ui-sdk's compiles 31. Under the pilot both compile none and read 66 and 27
 sibling `.d.ts` files instead. A cold `tsc -b --extendedDiagnostics` over the
-subgraph reports 3,300 files, 6.4 s of checking and 1.0 GB of `Memory used` in
-one process. That is the extra peak RSS: one `tsc -b` holds the programs that
+subgraph reports 3,646 files (3,300 before `apify`), 6.8 s of checking and
+1.0 GB of `Memory used` in one process. That is the extra peak RSS: one `tsc -b` holds the programs that
 separate processes held one at a time.
 
 To rerun, from the repository root after `bun install`, with GNU `time` or
 any tool that reports peak RSS:
 
 ```sh
-P="common geo render-template scrape ui-render-puppeteer core ui-sdk"
+P="common apify geo render-template scrape ui-render-puppeteer core ui-sdk"
 B="packages/core/tsconfig.build.json packages/ui-sdk/tsconfig.build.json"
 for p in $P; do rm -rf packages/$p/dist packages/$p/tsconfig.build.tsbuildinfo; done
 /usr/bin/time -v node_modules/.bin/tsc -b $B                         # cold
@@ -105,7 +109,7 @@ printf '\n// probe\n' >> $U
 /usr/bin/time -v node_modules/.bin/tsc -b --verbose $B               # body edit, ui-sdk
 git checkout -- $U && node_modules/.bin/tsc -b $B
 node_modules/.bin/tsc -b --extendedDiagnostics $B                    # per-project detail
-# Today's baseline: check out main's tsconfig.build.json for the seven
+# Today's baseline: check out main's tsconfig.build.json for the eight
 # packages, delete their dist/, then run `tsc -p` on each in the order above.
 ```
 
@@ -160,7 +164,7 @@ Go for the repo-wide rollout. #5257 has to cover the following.
    the build info, and every shard downloads it instead of rebuilding.
    Tarball-consumer probing (`scripts/check-dist-types.ts --root`) stays in
    `pack`.
-6. **Watch peak memory.** A single `tsc -b` over all 20 packages holds every
+6. **Watch peak memory.** A single `tsc -b` over all 21 packages holds every
    program it builds. Measure it on the CI runner before you replace
    per-package invocations. If it nears the runner's limit, build in a few
    `tsc -b` invocations along the graph.
