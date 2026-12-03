@@ -170,6 +170,7 @@ export "./internal/frontmatter-block" (./src/frontmatter-block.ts)
   frontmatterLength
 
 export "./internal/google-mcp" (./src/google/mcp/index.ts)
+  type GmailReadResult
   type GoogleMcpClient
   type GoogleMcpOptions
   type McpApproval
@@ -184,7 +185,10 @@ export "./internal/google-mcp" (./src/google/mcp/index.ts)
   type McpServer
   type McpThread
   type McpValue
+  createGmailReads
   createGoogleMcpClient
+  gmailFetchFailure
+  gmailMismatch
 
 export "./internal/google-operations" (./src/google/index.ts)
   GMAIL_DRAFT_ACTIONS
@@ -327,6 +331,7 @@ export "./internal/google-operations" (./src/google/index.ts)
   gmailModifyActions
   gmailSizeBucket
   gmailThreadLabelIds
+  googleAccountsMatch
   googleOperationOf
   isGmailDraftId
   isGmailLabelId
@@ -384,9 +389,11 @@ export "./internal/google-token" (./src/google/token/index.ts)
   createGoogleTokenSession
   googleTokenKeyProblem
   googleTokenRecordSchema
+  openGoogleEnvelope
   openGoogleToken
   readGoogleTokenFile
   refreshGoogleAccessToken
+  sealGoogleEnvelope
   sealGoogleToken
   writeGoogleTokenFile
 
