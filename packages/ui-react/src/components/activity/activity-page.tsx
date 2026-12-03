@@ -133,6 +133,25 @@ export function ActivityPage() {
   const [receipt, setReceipt] = useState<{ text: string; target: string; effect: string } | null>(null);
   const [drained, setDrained] = useState(false);
   const pendingNetworkReceipts = useRef(new Map<string, { target: string }>());
+  // A Google answer's toast is withdrawn if the host says the card had already closed (#5208).
+  const googleReceipt = useRef<{ toolUseId: string; target: string } | null>(null);
+  const googleWithdrawn = useChatStore((s) => {
+    const id = googleReceipt.current?.toolUseId;
+    if (!id) return undefined;
+    for (const chat of [...Object.values(s.buffers), ...(s.draft ? [s.draft] : [])]) {
+      for (const message of chat.messages) {
+        const tool = message.toolCalls.find((t) => t.id === id);
+        if (tool) return tool.googleAnswer ? undefined : tool.googleClosed;
+      }
+    }
+    return undefined;
+  });
+  useEffect(() => {
+    const pending = googleReceipt.current;
+    if (!pending || !googleWithdrawn) return;
+    googleReceipt.current = null;
+    setReceipt({ text: googleWithdrawn === "expired" ? "Ended without an answer" : googleWithdrawn === "answered" ? "Answered on another device" : "No longer waiting", target: pending.target, effect: "google_read" });
+  }, [googleWithdrawn]);
   const networkReceipts = useChatStore(useShallow((s) =>
     [...Object.values(s.buffers), ...(s.draft ? [s.draft] : [])].flatMap((b) => b.networkReceipts ?? [])
   ));
@@ -450,6 +469,7 @@ export function ActivityPage() {
     }
     // A refused send keeps the card open and produces no decision receipt.
     if (!root.connection.send(frame)) return;
+    googleReceipt.current = tool?.approvalKind === "google" && google ? { toolUseId, target: receipt.target } : null;
     setReceipt(receipt);
     setDrained(inbox.length + approvals.length <= 1);
     resolveToolApproval(key, toolUseId, google ? google.choice !== "DENY_ONCE" : approved, google);

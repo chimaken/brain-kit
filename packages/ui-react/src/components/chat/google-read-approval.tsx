@@ -50,10 +50,10 @@ export function GoogleReadApproval({ toolCall, onApproval }: { toolCall: ToolCal
   }
 
   // How a card closed without an answer from here: a restored card's host fact
-  // (D52 §4 R3), a live card's resolution, or, for a card that can no longer be
-  // answered for a reason not recorded (a voice-held card), nothing claimed.
-  const closed = toolCall.googleAnswer || pending ? undefined
-    : toolCall.readOnly ?? toolCall.googleClosed ?? (toolCall.status === "pending_approval" ? "unlisted" : toolCall.status === "approved" ? "answered" : "ended");
+  // (D52 §4 R3) when it says more than "unlisted", else the host's resolution,
+  // else nothing claimed (a voice-held card, or no record of why).
+  const recovered = toolCall.readOnly && toolCall.readOnly !== "unlisted" ? toolCall.readOnly : undefined;
+  const closed = toolCall.googleAnswer || pending ? undefined : recovered ?? toolCall.googleClosed ?? "unlisted";
   return (
     <div ref={card} data-approval-card={pending ? "" : undefined} data-google-read-row="" data-tool-use-id={toolCall.id} tabIndex={-1} className="rounded-[14px] outline-none">
       <GoogleReadApprovalCard

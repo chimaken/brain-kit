@@ -650,11 +650,23 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
   });
 
   test("a restored card closed by recovery takes the host's closure", () => {
-    for (const [closure, words] of [["answered", "Answered on another device"], ["ended", "Ended without an answer"], ["revoked", "No longer yours to answer"], ["unlisted", "No longer waiting"]] as const) {
+    for (const [closure, words] of [["answered", "Answered on another device"], ["ended", "Ended with the turn"], ["revoked", "No longer yours to answer"], ["unlisted", "No longer waiting"]] as const) {
       const { root, view } = mount();
       try {
         act(() => root.stores.chat.getState().closeRestoredApprovals(null, [{ toolUseId: ID, closure }]));
         expect(view.container.querySelector("[data-google-answered-line]")?.textContent, `RESTORED_CLOSURE: ${closure}`).toMatch(new RegExp(`^${words} · `));
+      } finally { view.unmount(); root.dispose(); }
+    }
+  });
+
+  test("a restored card the host resolves takes the same words as a live one, and an unknown outcome claims nothing", () => {
+    for (const [outcome, words] of [["unknown", "No longer waiting"], ["expired", "Ended without an answer"], ["granted", "Answered on another device"]] as const) {
+      const { root, view, tool } = mount();
+      try {
+        expect(tool().restored).toBe(true);
+        act(() => root.stores.chat.getState().applyToolResolution({ type: "tool_resolution", toolUseId: ID, outcome }));
+        expect(view.container.querySelector("[data-google-answered-line]")?.textContent, `RESTORED_RESOLUTION: ${outcome}`).toMatch(new RegExp(`^${words} · `));
+        expect(view.container.querySelector("[data-google-choices]"), "nothing can be answered after the host resolved it").toBeNull();
       } finally { view.unmount(); root.dispose(); }
     }
   });
@@ -682,6 +694,11 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
       await act(flushPromises);
       expect(replies(), "ACTIONS_WIRE_FRAME").toEqual([{ type: "tool_approval", toolUseId: ID, updatedInput: { choice: "ALLOW_ONCE" }, forSession: true, channel: "card" }]);
       expect(activeChat(root.stores.chat.getState()).messages.flatMap(m => m.toolCalls).find(t => t.id === ID)?.googleAnswer).toEqual({ choice: "ALLOW_ONCE", forSession: true });
+      expect(page.container.textContent).toContain("Allowed for this session");
+      act(() => socket.deliver({ type: "tool_resolution", toolUseId: ID, outcome: "expired" }));
+      await act(flushPromises);
+      expect(page.container.textContent, "ACTIONS_RECEIPT_WITHDRAWN").toContain("Ended without an answer");
+      expect(page.container.textContent).not.toContain("Allowed for this session");
     } finally { page?.unmount(); release(); root.dispose(); }
   });
 
@@ -694,13 +711,41 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
       coverage: { detectorVersion: 1, state: "complete", epochs: [{ id: "epoch_1", backendId: "claude", startSequence: "0", endSequence: null, mandatory: [], acknowledged: [], status: "complete", reason: null }], exclusions: [] },
     });
     const banner = () => card.view.container.querySelector("[data-google-taint]");
+    const safety = () => card.root.stores.safety.getState();
     try {
       expect(banner(), "no projection: nothing claimed").toBeNull();
-      act(() => card.root.stores.safety.setState({ supported: true, status: "unavailable", reason: "disconnected", normal: false, projection: projection("restricted") }));
-      expect(banner(), "TRANSCRIPT_TAINT_FOLLOWS_RESTRICTION: a disconnected read of a restricted chat").not.toBeNull();
+      act(() => card.root.stores.safety.setState({ supported: true, status: "ready", reason: null, normal: false, projection: projection("restricted") }));
+      expect(banner(), "TRANSCRIPT_TAINT_FOLLOWS_RESTRICTION: a read of a restricted chat").not.toBeNull();
+      act(() => safety().begin("refresh-2"));
+      expect(safety().projection, "a refresh clears the store's projection").toBeNull();
+      expect(banner(), "TAINT_HELD_THROUGH_REFRESH").not.toBeNull();
+      act(() => safety().disconnected());
+      expect(banner(), "TAINT_HELD_THROUGH_DISCONNECT").not.toBeNull();
       act(() => card.root.stores.safety.setState({ status: "ready", reason: null, normal: true, projection: projection("normal") }));
       expect(banner(), "a normal chat carries no banner").toBeNull();
     } finally { card.done(); }
+  });
+
+  test("the Actions pane banners only the open chat's card, when that chat is restricted", async () => {
+    const root = createBrainUiRoot({ storage: null });
+    const chat = root.stores.chat.getState();
+    for (const id of ["ithaca00", "sparta00"]) chat.setMessages(id, []);
+    chat.setActiveSession("ithaca00");
+    chat.requestToolApproval("ithaca00", "google-read-ithaca", "brain_google_gmail_read", READ, undefined, "google");
+    chat.requestToolApproval("sparta00", "google-read-sparta", "brain_google_gmail_read", READ, undefined, "google");
+    root.stores.safety.setState({ supported: true, status: "ready", reason: null, normal: false, projection: {
+      session: { sessionId: "ithaca00", historyOwnerId: "odysseus", historyGeneration: "1" }, evidenceRevision: "4", unresolvedCount: 1, earliestUnresolvedId: null,
+      pendingCount: 0, restriction: "restricted", reasons: ["unresolved"],
+      coverage: { detectorVersion: 1, state: "complete", epochs: [{ id: "epoch_1", backendId: "claude", startSequence: "0", endSequence: null, mandatory: [], acknowledged: [], status: "complete", reason: null }], exclusions: [] },
+    } });
+    const page = render(<BrainUiProvider root={root}><ActivityPage /></BrainUiProvider>);
+    try {
+      await act(flushPromises);
+      const cards = [...page.container.querySelectorAll<HTMLElement>("[data-approval-card]")].filter(card => card.querySelector("[data-google-read-approval]"));
+      expect(cards.map(card => card.textContent?.includes("session ithaca00") ? "ithaca" : "sparta").sort()).toEqual(["ithaca", "sparta"]);
+      const bannered = cards.filter(card => card.querySelector("[data-google-taint]")).map(card => card.textContent?.includes("session ithaca00") ? "ithaca" : "sparta");
+      expect(bannered, "ACTIONS_TAINT_OPEN_CHAT_ONLY").toEqual(["ithaca"]);
+    } finally { page.unmount(); root.dispose(); }
   });
 
   test("the Actions card carries the taint banner only when told its chat is restricted", () => {

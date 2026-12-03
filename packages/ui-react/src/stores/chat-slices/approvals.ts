@@ -32,10 +32,11 @@ type ApprovalsSliceSlice = Pick<ChatState,
 
 /**
  * How a Google read card closed without an answer from this screen (#5208):
- * a decision elsewhere, an expiry, or an outcome the host does not know.
+ * a decision elsewhere, an expiry nobody answered, or an outcome the host
+ * does not know.
  */
-function googleClosure(outcome: ServerToolResolution["outcome"]): "answered" | "ended" | "unlisted" {
-  return outcome === "granted" || outcome === "denied" ? "answered" : outcome === "expired" ? "ended" : "unlisted";
+function googleClosure(outcome: ServerToolResolution["outcome"]): "answered" | "expired" | "unlisted" {
+  return outcome === "granted" || outcome === "denied" ? "answered" : outcome === "expired" ? "expired" : "unlisted";
 }
 
 /** Human-readable short origin label (distinguishes non-default ports & CONNECT tunnels). */
@@ -223,6 +224,17 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
               const { googleAnswer: _dropped, ...rest } = t;
               return { ...rest, status: "denied" as const, googleClosed: googleClosure(msg.outcome) };
             }
+            // A Google read card, live or restored, closes in its own words; a
+            // recovery closure that already says more is kept.
+            if (t.approvalKind === "google") {
+              if (t.readOnly && t.readOnly !== "unlisted") return t;
+              return {
+                ...t,
+                status: msg.outcome === "granted" ? ("approved" as const) : ("denied" as const),
+                approvalSending: false,
+                googleClosed: googleClosure(msg.outcome),
+              };
+            }
             // A restored card not answered from this page keeps its D52 §4 R3
             // closure semantics (`answered on another device` / `ended with the turn`).
             if (t.restored && !t.approvalSending) {
@@ -238,8 +250,6 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
               status: nextStatus,
               approvalSending: false,
               ...(msg.outcome === "granted" ? { startedAt: Date.now() } : {}),
-              // A Google read card keeps how it closed for its one-line state (#5208).
-              ...(t.approvalKind === "google" ? { googleClosed: googleClosure(msg.outcome) } : {}),
             };
           }),
         }));
