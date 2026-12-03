@@ -114,7 +114,7 @@ export function createPolicyProposals(options: {
 }) {
   const db = options.db;
   const writes = trackedCaller(procedureCaller(db, proposalWrites, undefined, options.writer));
-  const submit = (name: string, ...args: unknown[]) => writes.call(name, ...args);
+  const submit = writes.call;
   // App startup also serves hosts whose brain has not been provisioned yet.
   // Keep existing roots canonical; a missing root is resolved at the operation,
   // never created by policy publication.

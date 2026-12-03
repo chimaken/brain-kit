@@ -44,7 +44,7 @@ export function ithacaPolicy(options: { hidden?: string[]; extra?: string } = {}
   return [
     "google:",
     "  enabled: true",
-    "  account: ithaca",
+    "  account: odysseus@example.com",
     "  services: [gmail]",
     ...(options.hidden ? ["  gmail:", `    hidden_labels: [${options.hidden.join(", ")}]`] : []),
     ...(options.extra ? [options.extra] : []),

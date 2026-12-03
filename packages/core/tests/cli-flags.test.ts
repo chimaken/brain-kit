@@ -185,7 +185,7 @@ describe("read check", () => {
     expect(binReads("search")).toEqual(new Set());
     expect(binReads("geo")).toEqual(new Set());
     expect(sorted(WRITING_COMMANDS)).toEqual(sorted([
-      "accept-mtime", "add", "archive", "config", "geo", "graph", "hygiene", "import", "index", "maintain", "process",
+      "accept-mtime", "add", "archive", "config", "doctor", "geo", "graph", "hygiene", "import", "index", "maintain", "process",
       "registry", "render", "scratch", "setup", "skills", "storage", "sync", "tags",
     ]));
   });
@@ -201,6 +201,7 @@ describe("read check", () => {
 const UNDOCUMENTED: Record<string, string[]> = {
   "accept-mtime": ["dry-run"],
   add: ["dry-run"],
+  doctor: ["dry-run"],
   graph: ["dry-run"],
   import: ["dry-run"],
   index: ["dry-run"],

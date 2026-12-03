@@ -89,8 +89,8 @@ export function createActivityRuntime(
   const { log } = deps;
   const settingsWrites = deps.settingsWrites ?? createSettingsWrites(db, deps.writer);
   const store: AwaitableActivityStore = deps.writer
-    ? createOffloopActivityStore(db, deps.writer, { ...(deps.pricing ? { pricing: deps.pricing } : {}), ...(deps.pricingConfig ? { pricingConfig: deps.pricingConfig } : {}) })
-    : createActivityStore(db, deps.pricing ? { pricing: deps.pricing } : {});
+    ? createOffloopActivityStore(db, deps.writer, { ...(deps.pricing ? { pricing: deps.pricing } : {}), ...(deps.pricingConfig ? { pricingConfig: deps.pricingConfig } : {}), log })
+    : createActivityStore(db, { ...(deps.pricing ? { pricing: deps.pricing } : {}), log });
   const stream = createActivityStream(store, log);
   const governanceWrites = createGovernanceWrites(db, deps.writer);
   const runtime = createRuntimeStatus(undefined, log, (at) => settingsWrites.keepSubscriptionProof(at));

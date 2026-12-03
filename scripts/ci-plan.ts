@@ -1,5 +1,5 @@
 /** Repository-only check selection. Product CLI/MCP contracts are unaffected. */
-import { appendFileSync, closeSync, existsSync, openSync, readFileSync, readdirSync, readlinkSync, lstatSync, realpathSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, readdirSync, readlinkSync, lstatSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import ts from "typescript";
 import { closureSelects, discoverBrowserClosures, listBrowserSpecs, type BrowserClosures } from "./browser-input-closure";
@@ -108,6 +108,11 @@ export const FILE_INPUT_TESTS: Readonly<Record<string, readonly RegExp[]>> = {
   "tests/brain-db-contract.test.ts": [/^docs\/integration-contract\/frontmatter\.md$/],
   "tests/shipped-skills-lint.test.ts": [/^packages\/[^/]+\/skills\//],
   "tests/manual-only-skills.test.ts": [/^packages\/[^/]+\/skills\//],
+  "tests/module-public-imports.test.ts": [/^packages\/module-[^/]+\//],
+  "tests/bin-modes.test.ts": [/^packages\/[^/]+\/package\.json$/],
+  "tests/first-party-failure-classes.test.ts": [/^packages\/[^/]+\/src\//],
+  "tests/check-sqlite-prepare.test.ts": [/^packages\/ui-server\/src\//],
+  "tests/runtime-build-selection.test.ts": [/^packages\/ui-react\/tests\//],
   "packages/core/tests/skills-shipped-lint.test.ts": [/^packages\/core\/skills\//],
   "packages/core/tests/skills-installation.test.ts": [/^packages\/core\/skills\//],
   "packages/core/tests/skills-index-emitters.test.ts": [/^packages\/core\/CONTRACT\.md$/],
@@ -139,11 +144,13 @@ export interface CheckPlan {
   changed: string[];
   affected: string[];
   global: boolean;
+  /** Why a plan expanded globally when a named rule triggered it (e.g. "root change", #4670). */
+  reason?: string;
   cadence?: ProofCadence;
   typecheck: boolean;
   tests: string[];
   pack: boolean;
-  /** Root consumer and independent-test plans execute this exact discovered inventory. */
+  /** Independent-test and unit-import consumer plans execute this exact discovered inventory. */
   unitTests?: string[];
   // Complete proof categories, shared by hosted CI and opt-in full local checks.
   local: { fullTests: boolean; browser: boolean; layout: boolean; captures: boolean; runtime: boolean; endurance: boolean };
@@ -187,25 +194,6 @@ export function affectedWorkspaces(changed: readonly string[], packages: readonl
   return [...selected].sort();
 }
 
-/** Reviewed non-package consumers. Overlapping rules must agree, otherwise global. */
-export const ROOT_CONSUMERS = [
-  { prefix: "scripts/captures/", categories: ["captures"] },
-  { prefix: "scripts/capture", categories: ["captures"] },
-  { prefix: "scripts/native-proof/", categories: ["runtime"] },
-  { prefix: "scripts/prove-native-host.ts", categories: ["runtime"] },
-  { prefix: "scripts/prove-worker-identity.ts", categories: ["runtime"] },
-  { prefix: "scripts/prove-reference-pool.ts", categories: ["runtime"] },
-  { prefix: "scripts/visual.mjs", categories: ["browser", "layout", "endurance"] },
-  { prefix: "scripts/browser-shards.ts", categories: ["browser", "layout", "endurance"] },
-  { prefix: "scripts/browser-shard-costs.json", categories: ["browser", "layout", "endurance"] },
-  { prefix: "scripts/ci-", categories: [] },
-  { prefix: "scripts/proof-", categories: [] },
-  { prefix: "scripts/candidate-proof.ts", categories: [] },
-  { prefix: "website/", categories: [] },
-] as const;
-type RootCategory = "browser" | "layout" | "endurance" | "captures" | "runtime";
-interface ConsumerSelection { tests: string[]; categories: Set<RootCategory>; global: boolean; reason?: string; }
-
 /** How a plan reads file content. Tests inject a counting reader. */
 export interface TreeReader {
   readFile(path: string): Buffer;
@@ -245,91 +233,6 @@ function hasWord(bytes: Buffer, word: string): boolean {
   const isWord = (byte?: number) => byte !== undefined && byte < 0x80 && /\w/.test(String.fromCharCode(byte));
   for (let at = bytes.indexOf(word); at !== -1; at = bytes.indexOf(word, at + 1)) if (!isWord(bytes[at - 1]) && !isWord(bytes[at + word.length])) return true;
   return false;
-}
-
-/** Conservative reverse string/import closure, including helpers and symlink targets.
- * Any unreadable tracked input or escaping link invalidates the entire scan.
- */
-export function rootConsumers(root: string, changed: readonly string[],
-  rules: readonly { prefix: string; categories: readonly RootCategory[] }[] = ROOT_CONSUMERS, view = new TreeView(root)): ConsumerSelection {
-  const categories = new Set<RootCategory>(), selected = new Set<string>();
-  try {
-    const paths = view.listed();
-    // Every listed path is validated before any selection; this needs metadata, not content.
-    for (const path of paths) {
-      const full = join(root, path), stat = lstatSync(full);
-      if (!stat.isFile() && !stat.isSymbolicLink()) throw new Error("Unknown consumer input");
-      const target = realpathSync(full);
-      if (relative(root, target).startsWith("..") || !relative(root, target)) throw new Error("Escaping consumer input");
-      // Permission bits are checked too: root can otherwise read chmod(000) files.
-      if (!(lstatSync(target).mode & 0o444)) throw new Error("Unreadable consumer input");
-      // Opening without reading keeps the refusal for a file this process cannot read.
-      if (!stat.isSymbolicLink()) closeSync(openSync(full, "r"));
-    }
-    const listed = new Set(paths);
-    const text = (path: string) => { const content = view.content(path); return typeof content === "string" ? content : ""; };
-    // Index path/name tokens on the first lookup, and only for names a closure can
-    // reach: the basenames of listed paths. Extensionless imports and
-    // basename/string references deliberately overinclude colliding names rather than omit them.
-    let tokenIndex: { references: Map<string, Set<string>>; imports: Map<string, Set<string>> } | undefined;
-    const lookup = () => {
-      if (tokenIndex) return tokenIndex;
-      const names = new Set(paths.map(path => basename(path)));
-      const stems = new Set([...names].map(name => name.replace(/\.[^. /]+$/, "")));
-      const references = new Map<string, Set<string>>();
-      const imports = new Map<string, Set<string>>();
-      for (const path of paths) {
-        const content = text(path);
-        for (const literal of content.matchAll(/["'`]([^"'`\r\n]+)["'`]/g)) {
-          const name = basename(literal[1]!);
-          if (!stems.has(name)) continue;
-          const owners = imports.get(name) ?? new Set<string>(); owners.add(path); imports.set(name, owners);
-        }
-        for (const token of content.matchAll(/[A-Za-z0-9_@.-]+/g)) {
-          const key = token[0].replace(/^[.]+|[.]+$/g, "");
-          if (!key || !names.has(key)) continue;
-          const owners = references.get(key) ?? new Set<string>(); owners.add(path); references.set(key, owners);
-        }
-      }
-      return tokenIndex = { references, imports };
-    };
-    for (const input of changed) {
-      if (!listed.has(input)) throw new Error(`Missing changed consumer input: ${input}`);
-      const matches = rules.filter(rule => input.startsWith(rule.prefix));
-      if (new Set(matches.map(rule => JSON.stringify([...rule.categories].sort()))).size > 1) throw new Error("Conflicting consumers");
-      for (const rule of matches) for (const category of rule.categories) categories.add(category);
-      const closure = new Set([input]);
-      const pending = [input];
-      for (let index = 0; index < pending.length; index++) {
-        const dependency = pending[index]!;
-        // Test consumers are execution leaves. Referencing a test inventory
-        // from a runner/config does not make that runner a consumer of its code.
-        if (/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(dependency) && !/(?:\bmodule\.exports\b|\bexports\.|\bexport\s+(?:\{|\*|(?:async\s+)?(?:function|class|const|let|var|type|interface|enum)|default))/m.test(text(dependency))) continue;
-        const name = basename(dependency);
-        if (!/^[A-Za-z0-9_@.-]+$/.test(name)) throw new Error(`Unknown reference spelling: ${dependency}`);
-        const { references, imports } = lookup();
-        const owners = new Set([...(references.get(name) ?? []), ...(imports.get(name.replace(/\.[^. /]+$/, "")) ?? [])]);
-        for (const path of owners) {
-          if (closure.has(path)) continue;
-          closure.add(path); pending.push(path);
-        }
-      }
-      // A root input used by shipped package code has no reviewed narrow
-      // category ownership here; keep complete proof instead of guessing it.
-      const shipped = [...closure].find(path => /^packages\/[^/]+\/(?:src|assets|skills|migrations)\//.test(path));
-      if (shipped) throw new Error(`Unmapped shipped consumer: ${input} → ${shipped}`);
-      for (const path of closure) {
-        const owners = rules.filter(rule => path.startsWith(rule.prefix));
-        if (new Set(owners.map(rule => JSON.stringify([...rule.categories].sort()))).size > 1) throw new Error("Conflicting consumers");
-        for (const rule of owners) for (const category of rule.categories) categories.add(category);
-      }
-      const consumers = [...closure].filter(path => /^(?:tests\/|packages\/).*\.(?:test|spec)\.[cm]?[jt]sx?$/.test(path));
-      // A known category or a real test consumer is required, never an empty skip.
-      if (!matches.length && !consumers.length) throw new Error(`Unmapped consumer input: ${input}`);
-      for (const test of consumers) selected.add(test);
-    }
-    return { tests: [...selected].sort(), categories, global: false };
-  } catch (error) { return { tests: [], categories, global: true, reason: String(error) }; }
 }
 
 /** Fail closed to ordinary affected discovery unless every changed input is an
@@ -383,7 +286,7 @@ export function planChecks(changed: readonly string[], packages: readonly Worksp
     if (!listing) throw unavailable;
     return listing;
   };
-  const selected = explicitRoot && !plan.global ? selectBrowserClosures(plan, discoverBrowserClosures(root, list)) : plan;
+  const selected = explicitRoot && !plan.global ? selectBrowserClosures(plan, discoverBrowserClosures(root, list, view)) : plan;
   // Main pushes and their red-main replans pass enableConsumerSelection=false: repetition is pre-merge proof.
   const determinism = explicitRoot && enableConsumerSelection ? determinismTests(root, changed) : [];
   const specs = explicitRoot && enableConsumerSelection ? browserDeterminismSpecs(root, changed) : [];
@@ -457,23 +360,22 @@ function planBeforeBrowserClosures(changed: readonly string[], packages: readonl
   const prose = (path: string) => /\.(md|mdx|txt)$/.test(path) ||
     path.startsWith(".changeset/") || path.startsWith("docs/") ||
     path.startsWith(".github/ISSUE_TEMPLATE/") || path === "LICENSE";
-  const rootPaths = enableConsumerSelection ? changed.filter(path => /^(?:scripts|tests|experiments|website)\//.test(path)) : [];
-  const consumers = rootPaths.length ? rootConsumers(root, rootPaths, ROOT_CONSUMERS, view) : { tests: [], categories: new Set<RootCategory>(), global: false };
-  const global = consumers.global || changed.some(path =>
+  const rootChange = changed.some(path => /^(?:scripts|tests|experiments|website)\//.test(path));
+  const global = rootChange || changed.some(path =>
     path.startsWith(".github/workflows/") || path === "bun.lock" || path === "package.json" || path === ".changeset/config.json" ||
     (!path.startsWith("packages/") && !path.startsWith("template/") &&
-      !path.startsWith("api-report/") && !rootPaths.includes(path) && !prose(path))) || direct.some(dir => !dirs.has(dir));
+      !path.startsWith("api-report/") && !prose(path))) || direct.some(dir => !dirs.has(dir));
   const affected = global ? [...dirs].sort() : affectedWorkspaces(direct, packages);
   // Fixture Markdown and shipped skills are behavioral inputs too; only
   // package prose outside those domains can avoid the affected checks.
   const packageCode = packagePaths.some(path => !/\.(md|mdx|txt)$/.test(path) ||
     /^packages\/[^/]+\/(src|fixtures|tests|skills|migrations|assets)\//.test(path));
   const typedInputs = packagePaths.some(path => /\.(?:[cm]?[jt]sx?|json|toml)$/.test(path));
-  const tooling = global || rootPaths.length > 0 || changed.some(path => path.startsWith("api-report/") || path.startsWith("template/") || path.startsWith("docs/decisions/"));
+  const tooling = global || changed.some(path => path.startsWith("api-report/") || path.startsWith("template/") || path.startsWith("docs/decisions/"));
   const contract = global || packagePaths.some(path => /^packages\/[^/]+\/(src\/|package\.json$)/.test(path)) ||
     changed.some(path => path.startsWith("api-report/"));
   const groups = [...(tooling ? ["tooling"] : []), ...(contract ? ["contract"] : []), ...(packageCode || global ? affected : [])];
-  const tests = [...new Set([...groups.flatMap(group => FAST_TESTS[group] ?? []), ...consumers.tests, ...fileTests])].sort();
+  const tests = [...new Set([...groups.flatMap(group => FAST_TESTS[group] ?? []), ...fileTests])].sort();
   const ships = packagePaths.some(path => {
     const [, dir, ...rest] = path.split("/");
     const relative = rest.join("/");
@@ -484,14 +386,14 @@ function planBeforeBrowserClosures(changed: readonly string[], packages: readonl
   const ui = affected.some(dir => ["ui-sdk", "ui-kit", "ui-react", "ui-server", "render-template", "geo"].includes(dir));
   const captureInputs = changed.some(path => path === "docs/process/feature-captures.md" || path.startsWith("scripts/capture") || path.startsWith("scripts/captures/"));
   let plan: CheckPlan = { changed: [...changed].sort(), affected, global,
-    ...(rootPaths.length && !global && !packageCode ? { unitTests: [...new Set([...tests, ...consumers.tests])].sort() } : {}),
-    typecheck: global || rootPaths.some(path => /\.[cm]?[jt]sx?$/.test(path)) || typedInputs || changed.some(path => path.startsWith("template/") && /\.[cm]?[jt]sx?$/.test(path)),
+    ...(rootChange ? { reason: "root change" } : {}),
+    typecheck: global || typedInputs || changed.some(path => path.startsWith("template/") && /\.[cm]?[jt]sx?$/.test(path)),
     tests, pack: global || ships,
-    local: { fullTests: global || packageCode || consumers.tests.length > 0 || changed.some(path => path.startsWith("template/") && !prose(path)), browser: consumers.categories.has("browser") || ((global || packageCode) && ui),
-      layout: consumers.categories.has("layout") || ((global || packageCode) && ui), captures: consumers.categories.has("captures") || captureInputs || ((global || packageCode) && ui),
-      endurance: consumers.categories.has("endurance") || ((global || packageCode) && ui),
-      runtime: consumers.categories.has("runtime") || global || (packageCode && affected.some(dir => ["ui-backend-claude", "ui-backend-pi", "ui-server", "ui-render-puppeteer", "scrape", "core", "ui-react"].includes(dir))) } };
-  if (explicitRoot && packageCode && !global) plan = addUnitImportConsumers(plan, root, graph);
+    local: { fullTests: global || packageCode || changed.some(path => path.startsWith("template/") && !prose(path)), browser: (global || packageCode) && ui,
+      layout: (global || packageCode) && ui, captures: captureInputs || ((global || packageCode) && ui),
+      endurance: (global || packageCode) && ui,
+      runtime: global || (packageCode && affected.some(dir => ["ui-backend-claude", "ui-backend-pi", "ui-server", "ui-render-puppeteer", "scrape", "core", "ui-react"].includes(dir))) } };
+  if (explicitRoot && packageCode && !global) plan = addUnitImportConsumers(plan, root, graph, packages, view);
   return plan;
 }
 

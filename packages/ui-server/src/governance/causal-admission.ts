@@ -1,6 +1,7 @@
 /** One host-owned causal view. Its revision is not a history/review cursor. */
 import {retainSettledAdmission,type AdmissionSafety} from '@schlessera/brain-ui-sdk/internal';
-import {Database} from 'bun:sqlite';
+import type {Database} from 'bun:sqlite';
+import {readSnapshot} from '../db/write-worker.js';
 import type {GovernanceWrites} from './event-writes.js';
 import {readCausalRoot} from './effective-safety.js';
 import {safetyQueue} from './safety-queue.js';
@@ -52,7 +53,7 @@ export function createCausalAdmissionSafety(db:Database,root:AdmissionSafety,opt
   baselines.set(revision.toString(),{sequence,coverage:JSON.stringify(projection.coverage),turns:JSON.stringify(turns),externalRevision});
   return {...state,restricted,evidenceRevision:revision.toString(),recordingAvailable:state.recordingAvailable&&own.valid};
  };
- const view:AdmissionSafety={read:()=>db.inTransaction?read():Database.prototype.transaction.call(db,read).deferred() as ReturnType<AdmissionSafety['read']>,
+ const view:AdmissionSafety={read:()=>readSnapshot(db,read),
   *pendingRecording(before,signal){
    const baseline=before&&baselines.get(before.evidenceRevision),settled=new Set<string>();
    const ownPending=()=>{const own=options.own();return [...safetyQueue(db).pending].filter(item=>own.valid&&item.occurrenceId!==null&&own.ids.includes(item.occurrenceId)).map(item=>item.id);};

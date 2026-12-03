@@ -133,10 +133,19 @@ export function startInferenceRelay(options: InferenceRelayOptions): InferenceRe
         const receivedFailure=(count:number)=>chargeReceivedBytes(count,{charge:chargeFailure,remaining:allowance.remaining});
         const chargeDenied = (failure: EgressChargeFailure) => { const detail = egressChargeRefusal(failure,"Inference"); return refuse(request.method,path,detail.status,inferenceRefusalMessage(failure),operation?.reason?.() ?? detail.reason); };
         const admitFailure = async ():Promise<EgressChargeFailure|undefined> => operation && !await operation.admit() ? operation.failure() ?? {ok:false,reason:"unavailable"} : undefined;
+        const waitRecording = async (): Promise<boolean> => {
+          try {
+            for (const pending of operation?.pendingRecording?.() ?? []) await pending;
+            return true;
+          } catch {
+            operation?.finish("denied", "egress_unavailable");
+            return false;
+          }
+        };
         const initialAdmissionFailure=await admitFailure();
         if (initialAdmissionFailure) return chargeDenied(initialAdmissionFailure);
         mark("admitMs");
-        for (const pending of operation?.pendingRecording?.() ?? []) await pending;
+        if (!await waitRecording()) return chargeDenied(operation?.failure() ?? { ok: false, reason: "unavailable" });
         const initialDecision = operation?.charge(0);
         if (initialDecision && !initialDecision.ok) return chargeDenied(initialDecision);
         const requestHead=readRelayRequestHead(`${request.method} ${url.pathname}${url.search} HTTP/1.1`,request.headers,{charge:chargeFailure,remaining:allowance.remaining});
@@ -154,7 +163,10 @@ export function startInferenceRelay(options: InferenceRelayOptions): InferenceRe
         try {
           if (reader) for (;;) {
             const next = await reader.read();
-            for (const pending of operation?.pendingRecording?.() ?? []) await pending;
+            if (!await waitRecording()) {
+              await reader.cancel().catch(() => {});
+              return chargeDenied(operation?.failure() ?? { ok: false, reason: "unavailable" });
+            }
             if (next.done) break;
             length += next.value.byteLength;
             const failure = receivedFailure(next.value.byteLength + 16);
@@ -200,7 +212,7 @@ export function startInferenceRelay(options: InferenceRelayOptions): InferenceRe
         // HTTP application framing before provider TLS: never describe this as
         // measured TLS ciphertext/handshake bytes. Include every observable
         // query/header byte plus a conservative runtime framing allowance.
-        for (const pending of operation?.pendingRecording?.() ?? []) await pending;
+        if (!await waitRecording()) return chargeDenied(operation?.failure() ?? { ok: false, reason: "unavailable" });
         const requestChargeFailure = requestHead.forward(`${request.method} ${path}${url.search} HTTP/1.1`,headers);
         if (requestChargeFailure) return chargeDenied(requestChargeFailure);
         // Body/credential waits may have crossed an input-recording failure.
@@ -209,7 +221,7 @@ export function startInferenceRelay(options: InferenceRelayOptions): InferenceRe
         if (finalAdmissionFailure) return chargeDenied(finalAdmissionFailure);
         const dispatchDecision = operation?.prepare();
         if (dispatchDecision && !dispatchDecision.ok) return chargeDenied(dispatchDecision);
-        for (const pending of operation?.pendingRecording?.() ?? []) await pending;
+        if (!await waitRecording()) return chargeDenied(operation?.failure() ?? { ok: false, reason: "unavailable" });
         let response: Response;
         try {
           // Never follow a redirect: the upstream must not choose another host.
@@ -225,8 +237,19 @@ export function startInferenceRelay(options: InferenceRelayOptions): InferenceRe
           return cause.failure?chargeDenied(cause.failure):refuse(request.method,path,cause.status,"Inference upstream unreachable");
         }
         mark("headersMs");
-        for (const pending of operation?.pendingRecording?.() ?? []) await pending;
-        const incoming=readRelayResponse(response,{charge:chargeFailure,remaining:allowance.remaining,pendingRecording:operation?.pendingRecording});
+        if (!await waitRecording()) {
+          await response.body?.cancel().catch(() => {});
+          return chargeDenied(operation?.failure() ?? { ok: false, reason: "unavailable" });
+        }
+        let recordingLost = false;
+        const responseWaits = operation?.pendingRecording
+          ? function* () {
+              for (const pending of operation.pendingRecording!()) {
+                yield pending.catch((error) => { recordingLost = true; throw error; });
+              }
+            }
+          : undefined;
+        const incoming=readRelayResponse(response,{charge:chargeFailure,remaining:allowance.remaining,pendingRecording:responseWaits});
         if(incoming.headerFailure){await incoming.cancel().catch(()=>{});return chargeDenied(incoming.headerFailure);}
         if (response.status >= 300 && response.status < 400) {
           operation?.finish("failed", "upstream_redirected");
@@ -252,11 +275,21 @@ export function startInferenceRelay(options: InferenceRelayOptions): InferenceRe
             let next:Awaited<ReturnType<typeof upstreamReader.read>>;
             try { next=await upstreamReader.read(); if (!firstReadAttempted) { firstReadAttempted = true; mark("firstChunkMs"); } }
             catch {
+              if (recordingLost) {
+                operation?.finish("denied", "egress_unavailable");
+                release();
+                controller.error(new Error(inferenceRefusalMessage(operation?.failure() ?? { ok: false, reason: "unavailable" })));
+                return;
+              }
               const cause=captureEgressFailure(signal,operation);
               operation?.finish(cause.outcome,"upstream_response_failed");
               release();controller.error(new Error(cause.failure?inferenceRefusalMessage(cause.failure):"Inference response interrupted"));return;
             }
-            for (const pending of operation?.pendingRecording?.() ?? []) await pending;
+            if (!await waitRecording()) {
+              release();
+              controller.error(new Error(inferenceRefusalMessage(operation?.failure() ?? { ok: false, reason: "unavailable" })));
+              return;
+            }
             const failure=next.deliver(()=>{
               if(next.done){controller.close();operation?.finish("completed");release();}
               else { controller.enqueue(next.value); observeDiagnostic(() => observeUsage?.(next.value)); }

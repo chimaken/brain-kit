@@ -1677,7 +1677,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
       await attempt(async () => { await host.governedTurns?.close(); });
       await attempt(() => journal.close());
       await attempt(async () => { await referenceWorktrees?.close(); });
-      await attempt(async () => { await referenceSources?.close(); });
+      await attempt(async () => { await referenceSources?.close(shutdown.signal); });
       await attempt(() => { stopApifyReconciler(); apifyHost.close(); apifyLedger?.close(); apifyLedger = undefined; });
       await attempt(() => nativeLeases.close());
       if (ephemeralJournal) await attempt(() => { rmSync(journalRoot, { recursive: true, force: true }); rmSync(storageCacheRoot, { recursive: true, force: true }); });

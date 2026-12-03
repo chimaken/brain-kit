@@ -56,7 +56,8 @@ afterEach(async () => {
   outer = undefined;
 });
 async function scene(width = 320, theme = "dark") {
-  outer = await commands.formViewport(width, 1000);
+  const previous = await commands.formViewport(width, 1000);
+  outer ??= previous;
   await page.viewport(width, 1000);
   document.documentElement.dataset.theme = theme;
   const sceneFixture = fixture = await commands.hygieneServer({ op: "start" }) as NonNullable<typeof fixture>;

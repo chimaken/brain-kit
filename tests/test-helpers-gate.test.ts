@@ -102,13 +102,27 @@ describe("the polling-helper rule", () => {
     expect(scanTree(root).findings).toEqual([{ rule: "polling-helper", file: "packages/ui-sdk/tests/harbor.test.ts", line: 3, name: "deadline loop" }]);
   });
 
-  test("a bound through watchdogMs, a loop that counts attempts and a clock with no sleep pass", () => {
+  test("a bound through watchdogMs, a marked attempt loop, a non-polling sleep loop and a clock with no sleep pass", () => {
     for (const text of [
       "const deadline = Date.now() + watchdogMs(5000);\nwhile (!docked) { if (Date.now() > deadline) throw new Error(); await Bun.sleep(5); }\n",
       "const start = Date.now();\nwhile (!docked && Date.now() - start < watchdogMs(5000)) await Bun.sleep(5);\n",
-      "for (let i = 0; i < 200 && !docked; i++) await Bun.sleep(5);\n",
+      "for (let i = 0; i < watchdogMs(200) && !docked; i++) await Bun.sleep(5);\n",
+      "// attempt-loop: tests fixed 3-retry backoff\nfor (let i = 0; i < 3 && !docked; i++) await Bun.sleep(5);\n",
+      "for (let i = 0; i < 5; i++) { tick(); await Bun.sleep(5); }\n",
       "const end = Date.now() + 100;\nwhile (Date.now() < end) spin();\nawait Bun.sleep(5);\n",
     ]) expect({ text, sites: sites(text) }).toEqual({ text, sites: [] });
+  });
+
+  test("an unscaled attempt-count polling loop fails with its file and line (#5168)", () => {
+    const inline = 'test("the ship docks", async () => {\n  for (let i = 0; i < 200 && !docked; i++) await Bun.sleep(5);\n});\n';
+    expect(sites(inline), "INLINE_ATTEMPT_LOOP_FLAGGED").toEqual([{ line: 2, name: "attempt loop" }]);
+    const earlyBreak = 'test("the ship docks", async () => {\n  for (let i = 0; i < 100; i++) { if (docked) break; await Bun.sleep(5); }\n});\n';
+    expect(sites(earlyBreak), "EARLY_BREAK_ATTEMPT_LOOP_FLAGGED").toEqual([{ line: 2, name: "attempt loop" }]);
+    const root = tree({ "packages/ui-sdk/tests/harbor.test.ts": inline });
+    expect(scanTree(root).findings).toEqual([{ rule: "polling-helper", file: "packages/ui-sdk/tests/harbor.test.ts", line: 2, name: "attempt loop" }]);
+    const gate = runGate(root);
+    expect(gate.code).toBe(1);
+    expect(gate.stderr).toContain("packages/ui-sdk/tests/harbor.test.ts:2: attempt loop");
   });
 
   // The exemption reads the declaration a name resolves to, not any same-named one in the file (#5054).
@@ -274,6 +288,99 @@ describe("the tmp-path rule", () => {
     ]) expect({ text, sites: scanSource("tests/a.test.ts", text) }).toEqual({ text, sites: [] });
     expect(scanSource("tests/a.test.ts", `// tmp-path:\nconst missing = join(${TMP}, "no-such-chrome");\n`), "A_MARKER_NEEDS_A_REASON").toHaveLength(1);
     expect(scanSource("tests/helpers/temp.ts", `const db = join(${TMP}, "ithaca.db");\n`)).toEqual([]);
+  });
+});
+
+describe("the bun-timeout-watchdog rule (#5166)", () => {
+  const BUN_IMPORT = 'import { afterAll, afterEach, beforeAll, beforeEach, it, setDefaultTimeout, test } from "bun:test";\nimport { watchdogMs } from "../scripts/test-deadlines";\n';
+
+  test("refuses positional, object-option, and setDefaultTimeout watchdogMs timeouts on bun:test registrars and modifiers", () => {
+    const src = [
+      BUN_IMPORT,
+      "setDefaultTimeout(watchdogMs(45_000));",
+      'test("positional", () => {}, watchdogMs(60_000));',
+      'it("options third", () => {}, { timeout: watchdogMs(30_000) });',
+      'test("options second", { timeout: watchdogMs(30_000) }, () => {});',
+      'test.only("only", () => {}, watchdogMs(10_000));',
+      'test.skipIf(false)("skipIf", () => {}, { timeout: watchdogMs(10_000) });',
+      'test.if(true)("if", () => {}, watchdogMs(10_000));',
+      'test.each([1])("each %d", () => {}, watchdogMs(10_000));',
+      'beforeAll(() => {}, watchdogMs(20_000));',
+      'afterAll(() => {}, { timeout: watchdogMs(20_000) });',
+      'beforeEach(() => {}, watchdogMs(5_000));',
+      'afterEach(() => {}, watchdogMs(5_000));',
+      'const cap = watchdogMs(15_000);',
+      'test("bound local", () => {}, cap);',
+      "",
+    ].join("\n");
+    const root = tree({ "tests/double-scaled.test.ts": src });
+    const findings = scanTree(root).findings;
+    expect(findings.map((site) => `${site.rule}:${site.name}`), "BUN_REGISTRAR_WATCHDOG_SITES").toEqual([
+      "bun-timeout-watchdog:setDefaultTimeout",
+      "bun-timeout-watchdog:test",
+      "bun-timeout-watchdog:it",
+      "bun-timeout-watchdog:test",
+      "bun-timeout-watchdog:test.only",
+      "bun-timeout-watchdog:test.skipIf",
+      "bun-timeout-watchdog:test.if",
+      "bun-timeout-watchdog:test.each",
+      "bun-timeout-watchdog:beforeAll",
+      "bun-timeout-watchdog:afterAll",
+      "bun-timeout-watchdog:beforeEach",
+      "bun-timeout-watchdog:afterEach",
+      "bun-timeout-watchdog:test",
+    ]);
+    const gate = runGate(root);
+    expect(gate.code, "BUN_TIMEOUT_GATE_FAILS").toBe(1);
+    expect(gate.stderr).toContain("bun-timeout-watchdog");
+  });
+
+  test("tracks aliased and namespace bun:test imports and scans Bun test files anywhere in the tree", () => {
+    const aliased = 'import { test as bunTest, beforeAll as setupAll, setDefaultTimeout as setDefault } from "bun:test";\nimport { watchdogMs as scale } from "../scripts/test-deadlines";\nsetDefault(scale(30_000));\nbunTest("a", () => {}, scale(10_000));\nsetupAll(() => {}, { timeout: scale(10_000) });\n';
+    expect(scanSource("tests/aliased.test.ts", aliased).map((s) => `${s.rule}:${s.name}`)).toEqual([
+      "bun-timeout-watchdog:setDefault",
+      "bun-timeout-watchdog:bunTest",
+      "bun-timeout-watchdog:setupAll",
+    ]);
+    const ns = 'import * as b from "bun:test";\nb.setDefaultTimeout(watchdogMs(30_000));\nb.test("a", () => {}, watchdogMs(10_000));\nb.beforeEach(() => {}, watchdogMs(5_000));\n';
+    expect(scanSource("tests/ns.test.ts", ns).map((s) => `${s.rule}:${s.name}`)).toEqual([
+      "bun-timeout-watchdog:b.setDefaultTimeout",
+      "bun-timeout-watchdog:b.test",
+      "bun-timeout-watchdog:b.beforeEach",
+    ]);
+    const elsewhere = tree({
+      "scripts/native-proof/harbor.test.ts": BUN_IMPORT + 'test("native", () => {}, watchdogMs(10_000));\n',
+      "experiments/voyage.test.ts": BUN_IMPORT + "setDefaultTimeout(watchdogMs(10_000));\n",
+    });
+    expect(scanTree(elsewhere).findings.map((site) => `${site.file}:${site.rule}:${site.name}`), "SCANS_TREE_WIDE_BUN_TESTS").toEqual([
+      "experiments/voyage.test.ts:bun-timeout-watchdog:setDefaultTimeout",
+      "scripts/native-proof/harbor.test.ts:bun-timeout-watchdog:test",
+    ]);
+  });
+
+  test("allows internal waits, spawnSync, browser launch, string fixtures, and Vitest specs", () => {
+    for (const [file, text] of [
+      ["tests/internal-waits.test.ts", BUN_IMPORT + [
+        "beforeEach(() => { setTimeout(() => {}, watchdogMs(27_000)); });",
+        'test("internal", async () => {',
+        "  await Bun.sleep(watchdogMs(15_000));",
+        '  Bun.spawnSync(["echo"], { timeout: watchdogMs(10_000) });',
+        "  await chromium.launch({ timeout: watchdogMs(30_000) });",
+        "}, 60_000);",
+        'const fixture = `test("x", () => {}, watchdogMs(60_000));`;',
+        "",
+      ].join("\n")],
+      ["packages/ui-react/tests/browser/harbor.layout.tsx", [
+        'import { beforeAll, test } from "vitest";',
+        'import { watchdogMs } from "../../../../scripts/test-deadlines";',
+        'beforeAll(() => {}, watchdogMs(30_000));',
+        'test("vitest opt-in", { timeout: watchdogMs(60_000) }, () => {});',
+        'test("vitest third", () => {}, watchdogMs(60_000));',
+        "",
+      ].join("\n")],
+    ] as const) {
+      expect({ file, sites: scanSource(file, text) }, `ALLOWED_${file}`).toEqual({ file, sites: [] });
+    }
   });
 });
 

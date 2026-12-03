@@ -1,10 +1,10 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { planChecks, planUnitChecks, workspaces } from "../scripts/ci-plan";
+import { planChecks, planUnitChecks, TreeView, workspaces } from "../scripts/ci-plan";
 import { unitFiles } from "../scripts/ci-proof";
-import { addUnitImportConsumers, discoverUnitImports, selectUnitImportConsumers } from "../scripts/unit-test-consumers";
+import { addUnitImportConsumers, discoverUnitImports, selectUnitImportConsumers, UNIT_PROOF_INPUTS_PATH, type UnitInputDeclaration } from "../scripts/unit-test-consumers";
 import { browserInventory } from "../scripts/proof-inputs";
 import { auditUnitConsumers } from "./helpers/unit-consumer-audit";
 import { observePlanning } from "./helpers/planning-observer";
@@ -55,6 +55,34 @@ test("ordinary module properties do not imply a runtime loader", () => {
   f.write(consumer, 'const module = {name: "fixture", setup() {}}; module.setup(); console.log(module.name);');
   expect(unitFiles(planChecks([changed], workspaces(f.root), f.root), f.root), "ORDINARY_MODULE_PROPERTIES").not.toContain(consumer);
   expect(discoverUnitImports(f.root).unresolved.size).toBe(0);
+});
+
+test.each([
+  ["function parameter", 'function use(module: { name: string }) { return String(module); } use({ name: "odysseus" });'],
+  ["arrow parameter", 'const items = [{ name: "ithaca" }]; items.some(module => Boolean(module));'],
+  ["local const", 'const module = { name: "odysseus" }; console.log(module);'],
+  ["for-of loop", 'for (const module of [{ name: "ithaca" }]) { console.log(module); }'],
+  ["destructuring", 'const { module } = { module: "odysseus" }; console.log(module);'],
+  ["sibling loop and arrow", 'const xs = ["a"]; for (const p of xs) { xs.some(module => Boolean(module)); } for (const module of xs) { console.log(module); }'],
+])("lexical local `module` binding (%s) is not flagged as a node:module loader (#5174)", (_name, source) => {
+  const f = fixture();
+  f.write(consumer, source);
+  expect(discoverUnitImports(f.root).unresolved.size, "LOCAL_MODULE_NOT_UNRESOLVED").toBe(0);
+  expect(unitFiles(planChecks([changed], workspaces(f.root), f.root), f.root)).not.toContain(consumer);
+});
+
+test.each([
+  ["unbound global module passed to function", 'declare function inspect(x: unknown): void; inspect(module);'],
+  ["shadowed nested module binding", 'const module = { a: 1 }; function inner(module: unknown) { console.log(module); } inner(module);'],
+  ["loader-initialized local module", 'const module = globalThis.process; console.log(module);'],
+  ["reassigned local module", 'let module: unknown = "a"; module = "b"; console.log(module);'],
+  ["eval in scope", 'const module = "a"; eval("0"); console.log(module);'],
+  ["local module.require property access", 'const module = { require: (x: string) => x }; console.log(module.require("a"));'],
+])("ambiguous, shadowed or global `module` binding (%s) stays unresolved and retains owners (#5174)", (_name, source) => {
+  const f = fixture();
+  f.write(consumer, source);
+  expect(discoverUnitImports(f.root).unresolved.has(consumer), "AMBIGUOUS_MODULE_REMAINS_UNRESOLVED").toBe(true);
+  expect(unitFiles(planChecks([changed], workspaces(f.root), f.root), f.root), "AMBIGUOUS_MODULE_RETAINS_OWNER").toContain(consumer);
 });
 
 test("unit planning is full planning without the browser categories", () => {
@@ -301,7 +329,7 @@ test("the whole cross-workspace source class retains every independently discove
     "ui-sdk -> ui-backend-claude", "ui-sdk -> ui-backend-pi", "ui-sdk -> ui-server",
     "ui-server -> module-jobs", "ui-server -> ui-react",
   ]) expect(pairs, `CURRENT_SOURCE_PAIR: ${pair}`).toContain(pair);
-  const graph = discoverUnitImports(ROOT), packages = workspaces(ROOT), inventories = new Map<string, Set<string>>();
+  const graph = discoverUnitImports(ROOT), packages = workspaces(ROOT), view = new TreeView(ROOT), inventories = new Map<string, Set<string>>();
   for (const record of records) {
     // A missing runnable owner is a census failure, never a passing unit case.
     expect(record.unitOwners.length + record.runnerOwners.length, `UNRESOLVED_OWNERSHIP: ${record.importer}`).toBeGreaterThan(0);
@@ -309,7 +337,7 @@ test("the whole cross-workspace source class retains every independently discove
     if (!files) {
       // Same production additive selection and final inventory validation,
       // sharing just this immutable scan instead of rerunning browser discovery.
-      files = new Set(unitFiles(addUnitImportConsumers(planChecks([record.target], packages), ROOT, graph), ROOT));
+      files = new Set(unitFiles(addUnitImportConsumers(planChecks([record.target], packages), ROOT, graph, packages, view), ROOT));
       inventories.set(record.target, files);
     }
     for (const owner of record.unitOwners)
@@ -319,4 +347,120 @@ test("the whole cross-workspace source class retains every independently discove
   expect(conformance.length).toBeGreaterThan(0);
   for (const record of conformance)
     expect(record.unitOwners, "SPAWNED_CONFORMANCE_IS_UNIT_OWNED").toContain("packages/core/tests/paid-provider-qualification.test.ts");
+});
+
+test("bounded unit loader declarations narrow selection, own new directory descendants, and fail closed on mismatch (#5179)", () => {
+  const f = fixture();
+  f.write("packages/consumer/src/loader.ts", 'export async function loadMod(p: string) { return await import(p); }\n');
+  f.write(consumer, 'import { loadMod } from "../src/loader"; void loadMod;\n');
+  f.write("packages/source/src/plugins/a.ts", "export const a = 1;\n");
+
+  // Without declaration: loader is unresolved, so editing unrelated selects consumer via fallback.
+  const withoutDecl = discoverUnitImports(f.root);
+  expect(withoutDecl.unresolved.has("packages/consumer/src/loader.ts")).toBe(true);
+  expect(selectUnitImportConsumers(withoutDecl, ["packages/unrelated/src/index.ts"]).fallbackTests).toContain(consumer);
+
+  // With valid directory declaration: editing unrelated does NOT select consumer, while editing
+  // or adding a new descendant under packages/source/src/plugins DOES select consumer.
+  const validManifest: UnitInputDeclaration[] = [{
+    owner: "packages/consumer/src/loader.ts",
+    inputs: [{ expression: "import(p)", scope: "loadMod", targets: ["packages/source/src/plugins"] }],
+  }];
+  f.write(UNIT_PROOF_INPUTS_PATH, JSON.stringify(validManifest));
+  const withDecl = discoverUnitImports(f.root);
+  expect(withDecl.declarationErrors).toEqual([]);
+  expect(withDecl.unresolved.size, "DECLARED_LOADER_CLEAN").toBe(0);
+  expect(selectUnitImportConsumers(withDecl, ["packages/unrelated/src/index.ts"]).tests, "UNRELATED_OMITTED").not.toContain(consumer);
+  expect(selectUnitImportConsumers(withDecl, ["packages/source/src/plugins/a.ts"]).tests, "EXISTING_DESCENDANT_SELECTED").toContain(consumer);
+  expect(selectUnitImportConsumers(withDecl, ["packages/source/src/plugins/new-file.ts"]).tests, "NEW_DESCENDANT_SELECTED").toContain(consumer);
+
+  // Editing the call expression invalidates the declaration and fails closed to fallback.
+  f.write("packages/consumer/src/loader.ts", 'export async function loadMod(spec: string) { return await import(spec); }\n');
+  const edited = discoverUnitImports(f.root);
+  expect(edited.unresolved.has("packages/consumer/src/loader.ts"), "EDITED_CALL_FAILS_CLOSED").toBe(true);
+  expect(selectUnitImportConsumers(edited, ["packages/unrelated/src/index.ts"]).fallbackTests).toContain(consumer);
+  f.write("packages/consumer/src/loader.ts", 'export async function loadMod(p: string) { return await import(p); }\n');
+
+  // Missing target, self-target, escaping target, and stale declaration all fail closed.
+  for (const [label, manifest] of [
+    ["missing target", [{ owner: "packages/consumer/src/loader.ts", inputs: [{ expression: "import(p)", scope: "loadMod", targets: ["packages/source/src/missing.ts"] }] }]],
+    ["self target", [{ owner: "packages/consumer/src/loader.ts", inputs: [{ expression: "import(p)", scope: "loadMod", targets: ["packages/consumer/src/loader.ts"] }] }]],
+    ["escaping target", [{ owner: "packages/consumer/src/loader.ts", inputs: [{ expression: "import(p)", scope: "loadMod", targets: ["../outside.ts"] }] }]],
+    ["stale expression", [{ owner: "packages/consumer/src/loader.ts", inputs: [
+      { expression: "import(p)", scope: "loadMod", targets: ["packages/source/src/plugins"] },
+      { expression: "import(old)", scope: "loadMod", targets: ["packages/source/src/plugins"] },
+    ] }]],
+  ] as const) {
+    f.write(UNIT_PROOF_INPUTS_PATH, JSON.stringify(manifest));
+    const g = discoverUnitImports(f.root);
+    expect(g.unresolved.has("packages/consumer/src/loader.ts"), `FAIL_CLOSED_${label}`).toBe(true);
+    expect(selectUnitImportConsumers(g, ["packages/unrelated/src/index.ts"]).fallbackTests, `FALLBACK_${label}`).toContain(consumer);
+  }
+
+  // Malformed JSON and unused declaration owners fail closed to ALL tests.
+  f.write(UNIT_PROOF_INPUTS_PATH, "{broken");
+  const broken = discoverUnitImports(f.root);
+  expect(broken.declarationErrors.length, "MALFORMED_MANIFEST_ERROR").toBeGreaterThan(0);
+  expect(selectUnitImportConsumers(broken, []).fallbackTests, "MALFORMED_MANIFEST_ALL_TESTS").toEqual(broken.tests);
+
+  f.write("packages/unrelated/src/orphan.ts", "export const x = 1;\n");
+  f.write(UNIT_PROOF_INPUTS_PATH, JSON.stringify([
+    ...validManifest,
+    { owner: "packages/unrelated/src/orphan.ts", inputs: [{ expression: "import(p)", targets: ["packages/source/src/index.ts"] }] },
+  ]));
+  const unused = discoverUnitImports(f.root);
+  expect(unused.declarationErrors.some(e => e.includes("Unused declaration owner")), "UNUSED_OWNER_ERROR").toBe(true);
+  expect(selectUnitImportConsumers(unused, []).fallbackTests, "UNUSED_OWNER_ALL_TESTS").toEqual(unused.tests);
+});
+
+test("same-dir Bun.resolveSync and builtin literal createRequire resolve statically without declarations (#5179)", () => {
+  const f = fixture();
+  f.write("packages/consumer/src/worker.ts", 'export const x = 1;\n');
+  f.write(consumer, [
+    'import { builtinModules, createRequire } from "node:module";',
+    'void builtinModules;',
+    'const db = createRequire(import.meta.url)("bun:sqlite");',
+    'const entry = Bun.resolveSync("../src/worker", import.meta.dir);',
+    'void db; void entry;',
+  ].join("\n"));
+  const graph = discoverUnitImports(f.root);
+  expect(graph.unresolved.size, "STATIC_SAFE_LOADERS_CLEAN").toBe(0);
+  expect(selectUnitImportConsumers(graph, ["packages/consumer/src/worker.ts"]).tests, "SAME_DIR_RESOLVE_RETAINS_TARGET").toContain(consumer);
+});
+
+test("repository scripts/unit-proof-inputs.json has zero declaration errors and resolves every declared owner (#5179)", () => {
+  const manifest = JSON.parse(readFileSync(join(ROOT, UNIT_PROOF_INPUTS_PATH), "utf8")) as UnitInputDeclaration[];
+  expect(manifest.length).toBeGreaterThan(0);
+  const graph = discoverUnitImports(ROOT);
+  expect(graph.declarationErrors, "REPO_UNIT_DECLARATION_ERRORS").toEqual([]);
+  for (const entry of manifest) {
+    expect(graph.unresolved.get(entry.owner), `DECLARED_OWNER_CLEAN: ${entry.owner}`).toBeUndefined();
+  }
+});
+
+test("package PRs scope root tests via reverse reference closure and fail closed on unreadable inputs (#5179)", () => {
+  const f = fixture();
+  f.write("tests/helpers/source-harness.ts", 'export const pkg = "@schlessera/brain-source";\n');
+  f.write("tests/source-direct.test.ts", 'import { test } from "bun:test"; test("direct", () => { void "packages/source/src/index.ts"; });\n');
+  f.write("tests/source-via-helper.test.ts", 'import { pkg } from "./helpers/source-harness"; void pkg;\n');
+  f.write("tests/unrelated-root.test.ts", 'import { test } from "bun:test"; test("unrelated", () => {});\n');
+  for (const args of [["init", "-q"], ["config", "user.name", "Odysseus"], ["config", "user.email", "odysseus@example.invalid"], ["add", "."]]) {
+    expect(Bun.spawnSync(["git", ...args], { cwd: f.root, env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } }).exitCode).toBe(0);
+  }
+  const pkgs = workspaces(f.root);
+  const files = unitFiles(planUnitChecks([changed], pkgs, f.root), f.root);
+  expect(files, "DIRECT_REF_ROOT_TEST").toContain("tests/source-direct.test.ts");
+  expect(files, "HELPER_REF_ROOT_TEST").toContain("tests/source-via-helper.test.ts");
+  expect(files, "UNRELATED_ROOT_TEST_OMITTED").not.toContain("tests/unrelated-root.test.ts");
+  expect(files, "UNRELATED_ORIGINAL_ROOT_OMITTED").not.toContain("tests/root.test.ts");
+
+  // Unreadable listed file fails closed to ALL root tests.
+  chmodSync(join(f.root, "tests/unrelated-root.test.ts"), 0);
+  try {
+    const failedClosed = unitFiles(planUnitChecks([changed], pkgs, f.root), f.root);
+    expect(failedClosed, "UNREADABLE_FAILS_CLOSED_TO_ALL_ROOT_TESTS").toContain("tests/root.test.ts");
+    expect(failedClosed, "UNREADABLE_RETAINS_UNRELATED_ROOT_TEST").toContain("tests/unrelated-root.test.ts");
+  } finally {
+    chmodSync(join(f.root, "tests/unrelated-root.test.ts"), 0o644);
+  }
 });

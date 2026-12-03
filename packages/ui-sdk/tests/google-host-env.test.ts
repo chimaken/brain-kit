@@ -112,6 +112,16 @@ describe("google host-only environment in a real worker", () => {
     expect(observed.CUSTOM_TOKEN, `REAL_WORKER_KEEPS_ORDINARY_ENV: ${mode}`).toBe("ithaca");
   });
 
+  for (const mode of modes) test(`google: a ${mode} launch written as an environment array holds no google name its caller passed`, () => {
+    const f = fixture();
+    const environment: string[] = [];
+    workerCommand(launch(f, mode, [process.execPath, "-e", "0"]), environment);
+    const written = Object.fromEntries(environment.map(entry => [entry.slice(0, entry.indexOf("=")), entry.slice(entry.indexOf("=") + 1)]));
+    expect(leaked(written), `ENVIRONMENT_ARRAY_GOOGLE_NAMES_ABSENT: ${mode}`).toEqual([]);
+    // The control: the array does carry its caller's ordinary environment.
+    expect(written.CUSTOM_TOKEN, `ENVIRONMENT_ARRAY_KEEPS_ORDINARY_ENV: ${mode}`).toBe("ithaca");
+  });
+
   test("google: a worker cannot read a masked Google home inside the server's home it binds, and reads it without the mask", () => {
     // Credentialed maintenance binds the server's home back over the host
     // masks, so a Google home inside it is visible unless its own mask is laid again.

@@ -112,18 +112,28 @@ scopes whose addition or deletion can change resolution.
 Computed, unresolved, unreadable and unsupported import edges conservatively add
 their reachable runnable unit owners even when those owners are outside that
 floor. Failure to construct a trustworthy graph expands to complete unit discovery.
-An explicit unit inventory contains the entire previous manifest/root inventory,
-these additional consumers and selected fast tests exactly once; it never replaces
-the floor with only import matches. Static resolution does not execute source,
-configuration or arbitrary loader expressions. Unknown runtime loaders can
-therefore select many consumers; that widening is a correctness cost, not a
-speedup or a reason to ignore them. Runtime access to the `node:module`/`module`
-loader API (including namespace/default imports, re-exports and aliases), and
-unsupported loader object/resolver aliases, retain their runnable owners.
-The implementation keeps discovery, reverse ownership and floor-preserving
-composition separate (`discoverUnitImports`, `scripts/unit-test-consumers.ts:31-187`;
-`unitImportOwners`, `scripts/unit-test-consumers.ts:190-196`;
-`addUnitImportConsumers`, `scripts/unit-test-consumers.ts:206-225`).
+An explicit unit inventory contains the entire previous manifest floor,
+these additional consumers, referencing root tests and selected fast tests exactly
+once; it never replaces the affected-package floor with only import matches.
+Static resolution does not execute source, configuration or arbitrary loader
+expressions. Under the maintainer's 2026-12-01 ruling on
+[#5179](https://github.com/schlessera/brain-kit/issues/5179) (Option 1A),
+genuinely bounded dynamic unit loaders may use the same fail-closed declaration
+model as browser inputs (`scripts/unit-proof-inputs.json`): exact owner call-site
+matching with optional lexical scope, nonempty verified repository targets (with
+directories owning newly added descendants), refusing missing, duplicate, stale,
+unused, escaping, symbolic or self-targeted entries, never pinning source bytes,
+and falling back to unresolved owner retention (or full-suite fallback for
+manifest-level errors) on any mismatch. Same-directory `Bun.resolveSync` calls
+against literal repository paths, static `node:module` `builtinModules` imports,
+and direct `createRequire(import.meta.url)` calls with string-literal specifiers
+resolve statically; arbitrary or aliased runtime loaders still retain their
+runnable owners. The implementation keeps discovery, reverse ownership,
+root-test reference closure and floor-preserving composition separate
+(`discoverUnitImports`, `scripts/unit-test-consumers.ts:257-590`;
+`unitImportOwners`, `scripts/unit-test-consumers.ts:593-606`;
+`rootPackageTestConsumers`, `scripts/unit-test-consumers.ts:716-775`;
+`addUnitImportConsumers`, `scripts/unit-test-consumers.ts:779-816`).
 
 The whole-class audit independently resolves current cross-workspace test sources,
 then traces their runnable owners, including extension-appending launch helpers
@@ -146,16 +156,37 @@ The Linux runner setup retains the existing ephemeral namespace prerequisite;
 the test/preload and offline namespace guards remain enabled.
 
 
-Root `tests/**`, `scripts/**`, `experiments/**` and `website/**` now use a
-conservative reverse reference closure to select root and package test consumers,
-plus the reviewed category table in `scripts/ci-plan.ts`. Root test leaves select
-themselves. Narrow unit inventories include the tooling fast invariants exactly
-once: when complete unit proof is selected, verify does not repeat the fast
-subset. Package changes still discover all root tests alongside affected packages.
-Unreadable inputs, outside symlinks, conflicting mappings and inputs without a
-recognised test/category consumer remain global. Lockfiles, root manifests,
-changeset configuration, workflows and unknown roots remain global. Exhaustive
-and event/candidate/aggregate requirements are unchanged.
+Under the maintainer's 2026-11-30 ruling on
+[#4670](https://github.com/schlessera/brain-kit/issues/4670) (Option B), root
+changes under `scripts/**`, `tests/**`, `experiments/**` and `website/**` plan
+`global: true` with reason `"root change"` on pull requests as they already do
+on `main`; the former token-based reverse reference closure and category table
+in `scripts/ci-plan.ts` are deleted. The independent test-only exception
+(`independentTests`, `scripts/ci-plan.ts:242-275`) stays unchanged, so an
+unreferenced, non-exporting root test leaf still selects only itself alongside
+tooling and file-input invariants. In `#4670`'s audit at `87b96b10c`, the
+deleted closure already planned global for 651 of 959 tracked root files (and
+66 of 72 historical root-only pull requests) because bare basename matching
+reached generic hubs and aborted on unrelated filenames; re-measured at
+`9c0ece48f2` before removal, 738 of 996 tracked root files were already global,
+20 remained narrow via `independentTests`, and 238 (`33` under `scripts/`,
+`205` under `tests/`) widened to global. Under the ruling's reading of
+[#2513](https://github.com/schlessera/brain-kit/issues/2513) decision 3
+(2026-10-22), this keeps the coverage that ruling retained while dropping a
+mechanism that did not deliver narrow selection; root-only pull requests keep
+their existing fast-lane eligibility
+([Fast lane outside the core packages](#fast-lane-outside-the-core-packages)).
+Narrow unit inventories include the tooling fast invariants exactly once: when
+complete unit proof is selected, verify does not repeat the fast subset. Under
+the maintainer's 2026-12-01 ruling on
+[#5179](https://github.com/schlessera/brain-kit/issues/5179) (Option 2A), package
+changes scope root `tests/` through static imports, conservative reverse reference
+closure over `tests/` (`rootPackageTestConsumers`,
+`scripts/unit-test-consumers.ts:716-775`) and always-on fast/file-input invariants,
+falling back to all root tests on non-git fixtures, deleted/missing changed paths,
+escaping symlinks, unreadable listed files or global/unresolved changes.
+Lockfiles, root manifests, changeset configuration, workflows and unknown roots
+remain global. Exhaustive and event/candidate/aggregate requirements are unchanged.
 
 Complete local commands remain available: `check:pr --full` runs the affected
 full inventory and `check:pr --all` runs every category for releases or diagnosis.
@@ -192,10 +223,23 @@ Local import-graph feedback uses eight workers on the measured 32-CPU,
 47-GiB host. The default is
 `max(1, min(floor(cores / 4), floor(RAM * 0.7 / 2 GiB)))`, with
 `--import-graph-workers=N` as the override (`localUnitWorkerCount`,
-`scripts/unit-workers.ts:16-18`). Changed-mode workers use one fresh prepared
+`scripts/unit-workers.ts:20-22`). Changed-mode workers use one fresh prepared
 build and private overlay views; `unit-workers --private-tree` retains the
-ordinary private-build comparison. Hosted explicit-file partitions retain
-`balanceTests`, their private builds and N=2.
+ordinary private-build comparison. Under the maintainer's 2026-12-01 ruling on
+[#5178](https://github.com/schlessera/brain-kit/issues/5178) (Q1, Q2, and Q3
+tracked in [#5182](https://github.com/schlessera/brain-kit/issues/5182)), hosted
+explicit-file partitions retain N=2 with a dynamic in-runner work queue ordered
+heaviest-first (`buildWorkQueue`, `scripts/unit-queue-worker.ts:36-82`;
+`startWorkQueueServer`, `scripts/unit-queue-worker.ts:85-156`) and adopt one
+shared prepared overlayfs tree (`--prepared-tree`,
+`categoryCommands`, `scripts/ci-proof.ts:106-116`) built once per runner with
+`--jobs=2` (`prepareInvocation`, `scripts/unit-prepared-tree.ts:40`). Each worker view adopts that
+shared build once in its split-batch or queue-worker parent and serves single-use
+tickets with live generation and source verification (`prepareCopiedSplitBatchHost`,
+`scripts/test-invocation.ts:576-592`; `prepareSplitBatchBuild`,
+`scripts/test-invocation.ts:599-652`). Private two-workspace comparisons
+(`--private-tree` and local `--full`/`--all`) remain serial (`jobs === 1`).
+Outer shard partitioning across runners retains `balanceTests`.
 
 Feedback remains **opt-in** with `--import-graph`: the prepared N=8 result was
 25m 38s, above the 900-second gate for restoring default feedback. N=8 passed
@@ -297,10 +341,14 @@ in unprivileged user/mount namespaces. Ordinary private copies retain
 
 Workers drop capabilities. An offline Unix-socket client verifies the live
 owner's peer PID, receipt digest and registered destination across namespaces;
-each view publishes its own `workspace-build-copy` authority. Ordinary nested
+each view publishes its own `workspace-build-copy` authority (or, for split
+ordinary/browser-runtime batches and dynamic queue workers, adopts the prepared
+source once in the worker parent and issues single-use tickets per batch/chunk
+per [#4587](https://github.com/schlessera/brain-kit/issues/4587)). Ordinary nested
 wrappers still build afresh, and later writers revoke copied authority
-(`preparedSourceBuild`, `scripts/test-invocation.ts:129-149`;
-`prepareCopiedInvocation`, `scripts/test-invocation.ts:178-191`). There is no
+(`preparedSourceBuild`, `scripts/test-invocation.ts:132-154`;
+`prepareCopiedInvocation`, `scripts/test-invocation.ts:183-196`;
+`prepareCopiedSplitBatchHost`, `scripts/test-invocation.ts:576-592`). There is no
 cross-run build reuse. Offline preload, per-test deadlines, maintenance ledger
 and diagnostics collection remain intact. Diagnostics are copied while views
 are mounted; failed cleanup retains dirty upper layers and the prepared source.
@@ -523,7 +571,7 @@ After cheap gates, packaging, strict verification, unit shards, runtime probes,
 browser shards, layout shards, a separate endurance job and captures start independently.
 There are four measured-cost unit partitions
 ([eight on ready confirmation and draft heavy feedback](#eight-unit-partitions-for-ready-confirmation)),
-three browser and two layout partitions
+three browser and three layout partitions (raised from two layout partitions by the 2026-12-01 ruling on [#5177](https://github.com/schlessera/brain-kit/issues/5177))
 (`PROOF_SHARDS`, `scripts/proof-shards.ts`, which the workflow guard matches against the matrices),
 with full coverage assertions and original per-browser file concurrency bounds.
 The first two-unit-partition hosted run reached its 20-minute budgets while
@@ -845,9 +893,13 @@ inventories and an offline namespace on each four-vCPU Ubuntu runner.
 Two compilers reduce the one-workspace build by about 28%; four provide only
 about three seconds more. The two-workspace gain falls within serial bracket
 drift while increasing total user CPU from 338.49 to 404.47 seconds. Therefore
-only the hosted pack build and hosted browser/layout/endurance workspace-build
-commands select `--jobs=2`. Default, local, release, capture, native and private
-two-workspace unit builds remain serial. Hard and optional internal dependency
+only the hosted pack build, hosted browser/layout/endurance workspace-build
+commands, and single-workspace prepared unit builds
+([#5178](https://github.com/schlessera/brain-kit/issues/5178) Q2,
+`completedBuild`, `scripts/test-invocation.ts:45-57`;
+`prepareInvocation`, `scripts/unit-prepared-tree.ts:40`) select `--jobs=2`. Default, local, release,
+capture, native, subset, and private two-workspace unit builds remain serial
+(`jobs === 1`). Hard and optional internal dependency
 levels constrain the selected package set; peer/dev closure selection does not
 introduce a scheduling cycle. Started peers finish before a named package
 failure returns its original compiler exit code. CSS, copies and executable bins
@@ -1030,14 +1082,23 @@ If retention is wanted again, its qualification is designed afresh, without
 source pins that a product change can break.
 
 The native diagram SVG/PNG/PDF fixture runs behind a container boundary.
-The host launches each engine's native producer in a separate network-disabled,
-read-only-root Docker container, using the existing pinned Playwright image's
-actual immutable manifest reference. The only host mounts are the private six-workspace
-source view (read-only), a private external-package installation (read-only), the
-captured installed Bun bytes (read-only), and an initially empty owned output
-directory. Its HOME/temp and shared-memory filesystems are fresh container state;
-neither the original checkout nor host temporary directories or browser font
-cache are mounted.
+When a run's selected shard, filter, or repeat plan includes
+`packages/ui-react/tests/browser/diagrams-export.layout.tsx` (failing closed to
+every requested `diagrams-*` project when spec selection cannot be proved,
+#5181), the host launches one shared Chromium native producer per session in a
+network-disabled, read-only-root Docker container, using the existing pinned
+Playwright image's actual immutable manifest reference, and writes a version 2
+shared-producer `producer.json` receipt under `<session>/shared/` attesting the
+Chromium producer and the exact covered `engines` (`chromium`, `webkit`, or
+both). Shards proven to own zero `diagrams-export.layout.tsx` specs skip
+producer preparation, while `diagramArtifact` fails closed if the session env
+var, shared receipt, engine attestation, or artifact hashes are absent. The
+only host mounts are the private six-workspace source view (read-only), a
+private external-package installation (read-only), the captured installed Bun
+bytes (read-only), and an initially empty owned output directory. Its
+HOME/temp and shared-memory filesystems are fresh container state; neither the
+original checkout nor host temporary directories or browser font cache are
+mounted.
 Execution bootstrap provisions the exact manifest digest and verifies its
 RepoDigest before either producer or browser consumption. Acquisition stays
 outside the offline producer; execution requires that exact manifest reference with no pull.
@@ -1718,8 +1779,8 @@ stay pre-merge; heavy categories move to the squash's own main run.
 - **Ready confirmation** runs the `changeset` gates, `verify`, `pack` and
   `unit` (complete affected unit/integration discovery, unchanged). It no
   longer runs `runtime`, `runtime_host`, `browser`, `layout`, `captures` or
-  `endurance`. The exclusion lives in one place:
-  `proofSelections` (`scripts/ci-plan.ts:490-505`) applies
+  `endurance`. The exclusion lives in one place
+  (`proofSelections`, `scripts/ci-plan.ts:457-472`), which applies
   `POST_MERGE_CATEGORIES` (`scripts/red-main.ts:20-25`). Candidate admission,
   the aggregate and the merge path validate that same selection, so none of
   them can require a post-merge category.
@@ -1796,7 +1857,7 @@ Proof content does not change.
   run needs no more runners than before.
 - **One owner.** One table holds both caps (`UNIT_PARTITIONS`,
   `scripts/proof-shards.ts:17`). The planner reads it by cadence (`unitShards`,
-  `scripts/ci-plan.ts:443-445`) and publishes the partition numbers as
+  `scripts/ci-plan.ts:410-412`) and publishes the partition numbers as
   `unit_shards`. The `unit` matrix is that output, and each partition's divisor
   is the matrix size. The hosted aggregate plans again and refuses a published
   set that differs from the plan (`selections.unit`,
@@ -1829,8 +1890,8 @@ a measurement of eight.
 
 **What does not change.** Every selected file still runs exactly once. The
 two-process queue inside a partition, the 12-minute setup, 30-minute proof and
-45-minute job limits, every per-test deadline, the browser and layout shard
-counts and the weight table are unchanged. No test leaves the pre-merge unit
+45-minute job limits, every per-test deadline, the browser shard count
+and the weight table are unchanged (the layout shard count later rose from two to three under the 2026-12-01 ruling on [#5177](https://github.com/schlessera/brain-kit/issues/5177)). No test leaves the pre-merge unit
 tier.
 
 **Known costs.** A confirmation uses eight unit runners instead of four, and
@@ -1971,7 +2032,7 @@ test more than once before it merged.
 - **What runs.** `bun scripts/test-determinism.ts --base <ref>` selects the
   Bun test files under `packages/` and `tests/` that the change adds or
   modifies against its merge base (`determinismTests`,
-  `scripts/ci-plan.ts:355-360`). It runs them in one invocation of the offline
+  `scripts/ci-plan.ts:323-328`). It runs them in one invocation of the offline
   wrapper with Bun's `--rerun-each=<n> --bail=1` (`repetitionArgv`,
   `scripts/test-determinism.ts:86-90`), so the offline preload applies and
   preparation builds once. One busy loop per CPU runs for the duration. Each
@@ -2001,7 +2062,7 @@ test more than once before it merged.
 - **Where it is required.** The hosted `determinism` job is selected whenever
   the plan lists such a file, at every pull-request cadence: draft, ready
   `synchronize` feedback and ready confirmation. Draft heavy feedback runs it
-  too (`proofSelections`, `scripts/ci-plan.ts:490-505`). This amends "drafts
+  too (`proofSelections`, `scripts/ci-plan.ts:457-472`). This amends "drafts
   run cheap gates only" for this one job, so the
   [fast lane](#fast-lane-outside-the-core-packages)'s newest run includes it.
   `draft gates`, `proof` and the merge path require it when selected and
@@ -2070,12 +2131,12 @@ except splitting the change.
   The message names the selection's weight and the limit. Nothing is skipped
   and the count is never reduced below the floor: the change has to be split.
 - **Wiring.** The planner publishes the partition numbers as
-  `determinism_shards` (`determinismShards`, `scripts/ci-plan.ts:452-455`).
+  `determinism_shards` (`determinismShards`, `scripts/ci-plan.ts:419-422`).
   The `determinism` matrix is that output, and each partition's divisor is the
   matrix's own job total, so neither is written in the workflow. Each
   partition's command reads its files from the same plan and refuses a divisor
   that is not the planned count (`determinismPartition`,
-  `scripts/ci-proof.ts:27-31`). The hosted aggregate refuses a published set
+  `scripts/ci-proof.ts:52-56`). The hosted aggregate refuses a published set
   that differs from the planned one (`validateSelections`,
   `scripts/candidate-proof.ts:54-71`). The merge path requires one successful
   `determinism (n)` job for every published number and no other
@@ -2234,7 +2295,7 @@ and 9 of 16 with burners inside it. A further pass cost the spec's own time,
   themes for a story, Chromium and WebKit for a diagram spec (`expandSpecs`,
   `scripts/browser-determinism-plan.ts:45-54`). The planner reads that listing once
   per plan and shares it with category selection (`listBrowserSpecs`,
-  `scripts/browser-input-closure.ts:242-260`). A changed spec that no project lists,
+  `scripts/browser-input-closure.ts:263-281`). A changed spec that no project lists,
   or a listing that cannot be read, fails the plan: it never becomes an empty
   selection.
 - **Mechanism: further passes in one Vitest process.**
@@ -2303,7 +2364,7 @@ and 9 of 16 with burners inside it. A further pass cost the spec's own time,
   `browser_determinism_shards`. The job's matrix is that output and each
   partition's divisor is the matrix's own job total. Each partition's command
   reads its pairs from the same plan (`browserDeterminismPartition`,
-  `scripts/ci-proof.ts:41-45`), the hosted aggregate refuses a published set that
+  `scripts/ci-proof.ts:66-70`), the hosted aggregate refuses a published set that
   differs from the planned one (`validateSelections`,
   `scripts/candidate-proof.ts:54-73`), and the merge path requires one successful
   `browser_determinism (n)` job for every published number and no other.

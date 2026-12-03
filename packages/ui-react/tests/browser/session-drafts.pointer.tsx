@@ -158,6 +158,7 @@ type Scene = { ui: BrainUiRoot; host: HTMLDivElement; socket: FixtureSocket; dra
 
 let styles: HTMLStyleElement | undefined;
 let viewport: { width: number; height: number };
+let outerViewport: { width: number; height: number } | undefined;
 let sized: string | undefined;
 
 beforeAll(async () => {
@@ -169,10 +170,15 @@ beforeAll(async () => {
 afterAll(async () => {
   styles?.remove();
   await page.viewport(viewport.width, viewport.height);
+  if (outerViewport) {
+    await commands.formViewport(outerViewport.width - 100, outerViewport.height - 120);
+    outerViewport = undefined;
+  }
 });
 afterEach(async () => {
   await commands.rankTouch("touchCancel", []);
   document.documentElement.dataset.theme = "dark";
+  localStorage.removeItem("brain-ui:notice-client");
   vi.unstubAllGlobals();
 });
 
@@ -200,7 +206,8 @@ async function resize(width: number, height: number) {
   if (sized === `${width}x${height}`) return;
   sized = undefined;
   await page.viewport(width, height);
-  await commands.formViewport(width, height);
+  const previous = await commands.formViewport(width, height);
+  outerViewport ??= previous;
   sized = `${width}x${height}`;
 }
 
@@ -762,7 +769,16 @@ test("share actions have names, pointer targets, focus rings and busy state", as
   host.style.cssText = "padding:16px;background:var(--bk-color-canvas)";
   document.body.append(host);
   const renderer = createRoot(host);
-  ctx.onTestFinished(() => { flushSync(() => renderer.unmount()); ui.dispose(); host.remove(); });
+  ctx.onTestFinished(async () => {
+    flushSync(() => renderer.unmount());
+    await ui.localWork?.restoring();
+    ui.dispose();
+    host.remove();
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith(`${account}:`)) localStorage.removeItem(key);
+    }
+    sessionStorage.removeItem(`brain-ui:work-tab:root:${account}`);
+  });
   const form = new FormData(); form.set("text", "Inspect the raft lashings.");
   const received = await handleShareTargetRequest(new Request(`${location.origin}/share-target`, { method: "POST", body: form }));
   expect(received.status, "the real share target stashed the pointer fixture").toBe(303);

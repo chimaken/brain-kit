@@ -53,9 +53,9 @@ test("upgrading a near-cap journal preserves writes and admits receipt tables on
     journal = createTurnJournal(db, { nativeManager: native.manager, brainPath: brain, dbPath: path, objectsRoot: objects, capBytes: cap, codeChanges: { maintenance },
       writer: { ...writer, channel(module, options, revive) {
         const channel = writer.channel(module, options, revive);
-        return { ...channel, call<T>(name: string, ...args: unknown[]): Promise<T> {
-          if (name === "ensureCodeReceiptTables" && !refused) { refused = true; return Promise.resolve(false as T); }
-          return channel.call<T>(name, ...args);
+        return { ...channel, call(name, ...args) {
+          if (name === "ensureCodeReceiptTables" && !refused) { refused = true; return Promise.resolve(false as never); }
+          return channel.call(name, ...args);
         } };
       } },
     });

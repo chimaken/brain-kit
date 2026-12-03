@@ -17,7 +17,11 @@ export interface AdmissionSafetySnapshot {
 export interface AdmissionSafety {
   /** Host-owned reservations only; exclusions never alter retained evidence or recorder failures. */
   read(excludedPending?:readonly string[]): AdmissionSafetySnapshot;
-  /** Wait at most two seconds for in-scope evidence, then recheck in the dispatching continuation. */
+  /**
+   * Wait at most two seconds for in-scope evidence, then recheck in the dispatching continuation.
+   * Implementations should resolve yielded promises rather than reject (reporting recording loss
+   * via `read().recordingAvailable === false`); callers also fail closed if a yielded wait rejects.
+   */
   pendingRecording?(before: AdmissionSafetySnapshot | undefined, signal: AbortSignal | undefined,
     excludedPending?: () => readonly string[] | undefined): Iterable<Promise<void>>;
   /** Invalidation is a hint; every commit still reads synchronously. */

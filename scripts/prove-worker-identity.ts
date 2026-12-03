@@ -1,5 +1,5 @@
 /** Real cross-UID broker proof; fixture elevation exists only in this container. */
-import { chmodSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, mkdtempSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync, writeSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { basename, dirname, join, resolve } from "node:path";
 import { applicationQualificationSelected, applicationQualificationScenario, APPLICATION_SKIPPED_CONTROLS } from "../packages/ui-sdk/tests/fixtures/application-qualification.js";
@@ -10,6 +10,27 @@ import { dbRepeatStageVariant } from "./native-proof/db-repeat-variant.js";
 import { NATIVE_PROOF_IMAGE } from "./prove-native-host.js";
 import { WORKER_FILESYSTEM_FILTER_PROGRAM } from "../packages/ui-sdk/src/server/worker-filesystem-filter.js";
 import { repoArtifactMask } from "./native-proof/repo-artifact-mask.js";
+
+/** Stream a child output channel to a sink and log file in O(N) incremental writes. */
+export async function streamChannelToLog(
+  stream: ReadableStream<Uint8Array>,
+  logPath: string,
+  sink: (text: string) => void,
+): Promise<void> {
+  const decoder = new TextDecoder();
+  const fd = openSync(logPath, "w");
+  try {
+    for await (const chunk of stream) {
+      if (chunk.byteLength > 0) writeSync(fd, chunk);
+      const text = decoder.decode(chunk, { stream: true });
+      if (text) sink(text);
+    }
+    const tail = decoder.decode();
+    if (tail) sink(tail);
+  } finally {
+    closeSync(fd);
+  }
+}
 
 /** Fixed, diagnostic-only source variant; never changes the checked-out product files. */
 export function collectorInventoryVariant(collectorSource: string, hostSource: string) {
@@ -362,10 +383,10 @@ exit "$case_code"
     for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, forward);
     let code: number | undefined, cleanupFailure: Error | undefined, captureFailure: unknown;
     const timeout = setTimeout(() => child.kill("SIGTERM"), containerTimeoutMs);
-    const capture = async (stream: ReadableStream<Uint8Array>, channel: "stdout" | "stderr") => {
-      let text = "";
-      for await (const chunk of stream) { const current = new TextDecoder().decode(chunk); text += current; if (channel === "stdout") process.stdout.write(current); else process.stderr.write(current); writeFileSync(join(artifact, channel + ".log"), text); }
-    };
+    const capture = (stream: ReadableStream<Uint8Array>, channel: "stdout" | "stderr") =>
+      streamChannelToLog(stream, join(artifact, channel + ".log"), text => {
+        if (channel === "stdout") process.stdout.write(text); else process.stderr.write(text);
+      });
     try {
       const [, , exit] = await Promise.all([capture(child.stdout, "stdout"), capture(child.stderr, "stderr"), child.exited]); code = exit;
     } catch (error) { captureFailure = error; }

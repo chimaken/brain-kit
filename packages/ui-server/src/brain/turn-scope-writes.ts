@@ -8,13 +8,12 @@
 import type { Database } from "bun:sqlite";
 import type { TurnScopeSummary } from "@schlessera/brain-ui-sdk/protocol";
 
-import type { WriteProcedures } from "../db/write-worker.js";
 import { recordTurnRoadblocks } from "../governance/roadblocks.js";
 import { processAlive } from "./writer-gate.js";
 
 export const url = import.meta.url;
 
-export function setup(db: Database): WriteProcedures {
+export function setup(db: Database) {
   return {
     /** A restart cannot resume a kernel process or turn whose authority ended. */
     recover(now: number) {

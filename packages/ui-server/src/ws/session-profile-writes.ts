@@ -7,7 +7,7 @@
  */
 import type { Database } from "bun:sqlite";
 
-import type { WireError, WriteProcedures } from "../db/write-worker.js";
+import { registerWireError } from "../db/write-worker.js";
 import { resolveChat, chatOwnedBy } from "./chat-lifecycle.js";
 import { SESSION_DRAFT_LIMITS } from "@schlessera/brain-ui-sdk/protocol";
 import { isUsablePrincipal, resolvePrincipal } from "../db/principals.js";
@@ -114,11 +114,10 @@ export function saveCodeChanges(db: Database, principalId: string, kind: "sessio
 }
 
 /** A refusal keeps its class and status across the worker. */
-export function reviveProfileError(error: WireError): Error | undefined {
-  return error.name === "SessionProfileError" ? new SessionProfileError(error.fields.status as SessionProfileError["status"], error.message) : undefined;
-}
+registerWireError("SessionProfileError", error =>
+  new SessionProfileError(error.fields.status as SessionProfileError["status"], error.message));
 
-export function setup(db: Database): WriteProcedures {
+export function setup(db: Database) {
   return {
     saveCodeChanges: (principalId: string, kind: "session" | "draft", id: string, enabled: boolean, now: number) => saveCodeChanges(db, principalId, kind, id, enabled, now),
     save: (principalId: string, kind: "session" | "draft", id: string, preference: Profile, policyProfiles: Record<"interactive" | "voice", Profile>, now: number) =>

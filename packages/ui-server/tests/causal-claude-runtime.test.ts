@@ -59,4 +59,4 @@ for(const mode of ['healthy','evidence','trust'] as const)test(`installed Claude
   if(mode==='healthy')expect(readFileSync(marker,'utf8'),'NATIVE_CLAUDE_PROCESS_EFFECT_IS_INDEPENDENT_OF_RESULT_FRAMES').toBe('Ithaca\n');
   expect(db.query('SELECT COUNT(*) n FROM safety_obligations').get(),'NATIVE_CLAUDE_REFUSAL_LEAVES_NO_FALSE_RESULT_GAP').toEqual({n:0});
  }finally{release.resolve();controller.abort();await running?.catch(()=>{});clearTimeout(timer);origin.stop(true);await writer.close();db.close();rmSync(root,{recursive:true,force:true});}
-},watchdogMs(40000));
+},40000);

@@ -289,3 +289,315 @@ test("before any complete read, each page of the first read is shown, so a disco
   const queue = [...p.view.container.querySelectorAll<HTMLElement>('[data-policy-slot="review"] [data-safety-trigger]')].map(r => r.dataset.safetyTrigger);
   expect(queue, "FIRST_READ_SHOWS_ITS_NEWEST_PAGE").toEqual(["occ_network"]);
 });
+
+test("a safety review settling after switching chats preserves session B's outcomes and retains session A's outcomes on return (#5142)", async () => {
+  const sessionB = { sessionId: "scheria", historyOwnerId: "odysseus", historyGeneration: "1" };
+  let releaseSessionA!: () => void;
+  const holdSessionA = new Promise<void>(resolve => { releaseSessionA = resolve; });
+  let failSessionBCommit = false;
+  root.dispose();
+  root = createBrainUiRoot({ storage: null, request: async (url, init) => {
+    const path = new URL(String(url), "http://fixture.invalid").pathname;
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    requests.push({ path, body });
+    const reqSession = body?.session ?? session;
+    if (path.endsWith("/safety/reviews/prepare")) {
+      return Response.json({ version: 1, currentProjection: null,
+        receipt: { version: 1, requestId: `req_${reqSession.sessionId}`, operationId: null, session: reqSession, occurrenceId: body.occurrenceId, stage: "prepared", verdict: "unresolved", projection: null, reason: null } });
+    }
+    if (path.endsWith("/commit")) {
+      if (reqSession.sessionId === "ithaca") {
+        await holdSessionA;
+        throw new TypeError("Network connection lost in Ithaca");
+      }
+      if (failSessionBCommit) throw new TypeError("Network connection lost in Scheria");
+      return Response.json({ version: 1, currentProjection: null,
+        receipt: { version: 1, requestId: `req_${reqSession.sessionId}`, operationId: "op_b", session: reqSession, occurrenceId: body.occurrenceId, stage: "verdict_committed", verdict: "committed", projection: null, reason: null } });
+    }
+    return Response.json({});
+  } });
+  const setSessionA = (records?: Record<string, SafetyRecord>, unresolvedCount = 2) => {
+    act(() => {
+      root.stores.chat.setState({
+        activeSessionId: "ithaca",
+        buffers: {
+          ithaca: { messages: [], isStreaming: false, askUser: null, lastTouched: at },
+          scheria: { messages: [], isStreaming: false, askUser: null, lastTouched: at },
+        },
+      });
+      root.stores.safety.setState({
+        supported: true, status: "ready", reason: null, identity: session, normal: false, revision: "7",
+        historyScopeKey: "ithaca:1",
+        records: records ?? {
+          occ_fetch: occurrence("occ_fetch", { entry: { kind: "tool", toolUseId: "tool_a" } }),
+          occ_network: occurrence("occ_network", { source: "egress_connection", observedAt: at + 1000 }),
+        },
+        capabilities: { ...SAFETY_READ_CAPABILITIES, review: true, readOnlyReason: null },
+        projection: projection({ unresolvedCount }),
+      });
+    });
+  };
+  const setSessionB = () => {
+    act(() => {
+      root.stores.chat.setState({ activeSessionId: "scheria" });
+      root.stores.safety.setState({
+        supported: true, status: "ready", reason: null, identity: sessionB, normal: false, revision: "3",
+        historyScopeKey: "scheria:1",
+        records: {
+          // Same occurrence id as session A plus a distinct id: tests both
+          // cross-scope reuse of ReviewRow and isolated scope outcome maps.
+          occ_fetch: occurrence("occ_fetch", { turnId: "phaiakia", observedAt: at + 2000 }),
+          occ_scheria: occurrence("occ_scheria", { turnId: "phaiakia", observedAt: at + 3000 }),
+        },
+        capabilities: { ...SAFETY_READ_CAPABILITIES, review: true, readOnlyReason: null },
+        projection: projection({ session: sessionB, evidenceRevision: "3", unresolvedCount: 2, earliestUnresolvedId: "occ_fetch" }),
+      });
+    });
+  };
+
+  root.authLock.state.setState({ phase: "active" } as never);
+  setSessionA();
+  const p = mount();
+  p.open();
+
+  // Start a review in session A (commit held in flight).
+  confirmAccept(p, "occ_fetch");
+  await flush(); await flush();
+  expect(requests.map(r => r.path).at(-1)).toBe("/api/sessions/ithaca/safety/reviews/req_ithaca/commit");
+
+  // Switch to session B while session A's review is in flight, then record a
+  // real outcome in session B on occ_scheria and on occ_fetch.
+  setSessionB();
+  failSessionBCommit = true;
+  confirmAccept(p, "occ_scheria");
+  await flush(); await flush();
+  expect(p.row("occ_scheria")!.textContent, "SESSION_B_OUTCOME_RECORDED").toContain("The result is unknown");
+
+  // Also test session B's occ_fetch row (same occurrence id as session A): its
+  // reviewer must report into session B's scope, not session A's stale scope.
+  confirmAccept(p, "occ_fetch");
+  await flush(); await flush();
+  expect(p.row("occ_fetch")!.textContent, "SESSION_B_SAME_ID_OUTCOME_VISIBLE").toContain("The result is unknown");
+  expect(p.row("occ_scheria")!.textContent, "SESSION_B_OTHER_OUTCOME_PRESERVED").toContain("The result is unknown");
+
+  // Release session A's held commit and verify session B's outcomes stay intact.
+  releaseSessionA();
+  await flush(); await flush();
+  expect(p.row("occ_scheria")!.textContent, "SESSION_B_OUTCOME_INTACT_AFTER_A_SETTLES").toContain("The result is unknown");
+  expect(p.row("occ_fetch")!.textContent, "SESSION_B_FETCH_OUTCOME_INTACT_AFTER_A_SETTLES").toContain("The result is unknown");
+
+  // Switch back to session A: session A's outcome recorded when its review
+  // cancelled/settled must still be preserved for session A.
+  setSessionA();
+  expect(p.row("occ_fetch")!.textContent, "SESSION_A_OUTCOME_RETAINED_ON_RETURN").toContain("the result is unknown");
+});
+
+test("prepareFuture resolving after scope change does not leak prepared rule state into the new scope (#5142)", async () => {
+  const sessionB = { sessionId: "scheria", historyOwnerId: "odysseus", historyGeneration: "1" };
+  let releaseFuture!: () => void;
+  const holdFuture = new Promise<void>(resolve => { releaseFuture = resolve; });
+  root.dispose();
+  root = createBrainUiRoot({ storage: null, request: async (url, init) => {
+    const path = new URL(String(url), "http://fixture.invalid").pathname;
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    requests.push({ path, body });
+    if (path.endsWith("/safety/reviews/future/prepare")) {
+      await holdFuture;
+      return Response.json({
+        version: 1,
+        requestId: "req_future_ithaca",
+        session,
+        occurrenceId: body.occurrenceId,
+        rule: { requestId: "req_future_ithaca", operationId: null, currentRule: "absent" },
+        review: { reviewId: "rev_ithaca", reviewedBytesHash: "a".repeat(64), diff: "+ allow https://harbour.ogygia.example:443" },
+      });
+    }
+    return Response.json({});
+  } });
+  const originProv = { kind: "web_origin" as const, origin: { scheme: "https" as const, host: "harbour.ogygia.example", port: 443 }, verifiedBy: "host_transport" as const };
+  root.authLock.state.setState({ phase: "active" } as never);
+  act(() => {
+    root.stores.chat.setState({
+      activeSessionId: "ithaca",
+      buffers: {
+        ithaca: { messages: [], isStreaming: false, askUser: null, lastTouched: at },
+        scheria: { messages: [], isStreaming: false, askUser: null, lastTouched: at },
+      },
+    });
+    root.stores.safety.setState({
+      supported: true, status: "ready", reason: null, identity: session, normal: false, revision: "7",
+      historyScopeKey: "ithaca:1",
+      records: { occ_fetch: occurrence("occ_fetch", { provenance: originProv }) },
+      capabilities: { ...SAFETY_READ_CAPABILITIES, review: true, originRules: true, readOnlyReason: null },
+      projection: projection({ unresolvedCount: 1 }),
+    });
+  });
+
+  const p = mount();
+  p.open();
+  act(() => { fireEvent.click(p.row("occ_fetch")!.querySelector<HTMLElement>("[data-accept]")!); });
+  const checkbox = p.row("occ_fetch")!.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+  act(() => { fireEvent.click(checkbox); });
+  const reviewRule = [...p.row("occ_fetch")!.querySelectorAll<HTMLElement>("button,[role=button]")].find(b => b.textContent?.includes("Review rule"))!;
+  act(() => { fireEvent.click(reviewRule); });
+  await flush();
+
+  // Switch to session B with the same occurrence id while future prepare is in flight.
+  act(() => {
+    root.stores.chat.setState({ activeSessionId: "scheria" });
+    root.stores.safety.setState({
+      supported: true, status: "ready", reason: null, identity: sessionB, normal: false, revision: "3",
+      historyScopeKey: "scheria:1",
+      records: { occ_fetch: occurrence("occ_fetch", { turnId: "phaiakia", provenance: originProv }) },
+      capabilities: { ...SAFETY_READ_CAPABILITIES, review: true, originRules: true, readOnlyReason: null },
+      projection: projection({ session: sessionB, evidenceRevision: "3", unresolvedCount: 1 }),
+    });
+  });
+  releaseFuture();
+  await flush(); await flush();
+
+  // Session B's row must stay clean and still offer Accept (not Ithaca's prepared diff).
+  expect(p.row("occ_fetch")!.textContent).not.toContain("+ allow https://harbour.ogygia.example:443");
+  expect(p.row("occ_fetch")!.querySelector("[data-accept]"), "SESSION_B_ROW_NOT_POLLUTED_BY_STALE_PREPARE").not.toBeNull();
+});
+
+test("an in-flight ReviewRow settling asynchronously after a scope change does not overwrite the active scope's outcomes and retains its own scope's outcome on return (#5142)", async () => {
+  let releaseScopeA!: () => void;
+  const holdScopeA = new Promise<void>(resolve => { releaseScopeA = resolve; });
+  root.dispose();
+  root = createBrainUiRoot({ storage: null, request: async (url, init) => {
+    const path = new URL(String(url), "http://fixture.invalid").pathname;
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    if (path.endsWith("/safety/reviews/prepare")) {
+      return Response.json({ version: 1, currentProjection: null,
+        receipt: { version: 1, requestId: `req_${body.occurrenceId}`, operationId: null, session, occurrenceId: body.occurrenceId, stage: "prepared", verdict: "unresolved", projection: null, reason: null } });
+    }
+    if (path.endsWith("/commit")) {
+      if (body.occurrenceId === "occ_ithaca") await holdScopeA;
+      throw new TypeError("Network connection lost");
+    }
+    return Response.json({});
+  } });
+  const openScope = (historyScopeKey: string, occId: string) => {
+    act(() => {
+      root.stores.chat.setState({
+        activeSessionId: "ithaca",
+        buffers: { ithaca: { messages: [], isStreaming: false, askUser: null, lastTouched: at } },
+      });
+      root.stores.safety.setState({
+        supported: true, status: "ready", reason: null, identity: session, normal: false, revision: "7",
+        historyScopeKey,
+        records: { [occId]: occurrence(occId) },
+        capabilities: { ...SAFETY_READ_CAPABILITIES, review: true, readOnlyReason: null },
+        projection: projection({ unresolvedCount: 1, earliestUnresolvedId: occId }),
+      });
+    });
+  };
+  root.authLock.state.setState({ phase: "active" } as never);
+  openScope("ithaca:1", "occ_ithaca");
+  const p = mount();
+  p.open();
+
+  // Start commit on occ_ithaca in scope A and hold it in flight.
+  confirmAccept(p, "occ_ithaca");
+  await flush(); await flush();
+
+  // Switch to scope B (historyScopeKey changes; activeSessionId/identity/revision
+  // stay ready so scope A's unmounted busy reviewer stays alive until releaseScopeA).
+  openScope("ithaca:2", "occ_scheria");
+  confirmAccept(p, "occ_scheria");
+  await flush(); await flush();
+  expect(p.row("occ_scheria")!.textContent, "SCOPE_B_OUTCOME_RECORDED").toContain("The result is unknown");
+
+  // NOW release scope A's in-flight commit: its reviewer settles into scope A's
+  // report closure and must NOT overwrite scope B's active outcome. Close and
+  // reopen the panel so ReviewRow reads outcomes from ChatPolicyControl state
+  // (not only its mounted local state).
+  releaseScopeA();
+  await flush(); await flush();
+  p.open(); // close
+  p.open(); // reopen
+  expect(p.row("occ_scheria")!.textContent, "SCOPE_B_OUTCOME_PRESERVED_WHEN_SCOPE_A_SETTLES").toContain("The result is unknown");
+  expect(p.row("occ_scheria")!.querySelector("[data-accept]"), "SCOPE_B_OFFERS_NO_SECOND_ACCEPT").toBeNull();
+
+  // Switching back to scope A retains scope A's settled outcome.
+  openScope("ithaca:1", "occ_ithaca");
+  expect(p.row("occ_ithaca")!.textContent, "SCOPE_A_OUTCOME_RETAINED_ON_RETURN").toContain("The result is unknown");
+});
+
+test("switching from session B to session A and back to session B while session A's review cancels preserves session B's outcomes (#5142)", async () => {
+  const sessionB = { sessionId: "scheria", historyOwnerId: "odysseus", historyGeneration: "1" };
+  let releaseSessionA!: () => void;
+  const holdSessionA = new Promise<void>(resolve => { releaseSessionA = resolve; });
+  root.dispose();
+  root = createBrainUiRoot({ storage: null, request: async (url, init) => {
+    const path = new URL(String(url), "http://fixture.invalid").pathname;
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    const reqSession = body?.session ?? session;
+    if (path.endsWith("/safety/reviews/prepare")) {
+      return Response.json({ version: 1, currentProjection: null,
+        receipt: { version: 1, requestId: `req_${reqSession.sessionId}`, operationId: null, session: reqSession, occurrenceId: body.occurrenceId, stage: "prepared", verdict: "unresolved", projection: null, reason: null } });
+    }
+    if (path.endsWith("/commit")) {
+      if (reqSession.sessionId === "ithaca") await holdSessionA;
+      throw new TypeError("Network connection lost");
+    }
+    return Response.json({});
+  } });
+  const openSessionA = () => {
+    act(() => {
+      root.stores.chat.setState({
+        activeSessionId: "ithaca",
+        buffers: {
+          ithaca: { messages: [], isStreaming: false, askUser: null, lastTouched: at },
+          scheria: { messages: [], isStreaming: false, askUser: null, lastTouched: at },
+        },
+      });
+      root.stores.safety.setState({
+        supported: true, status: "ready", reason: null, identity: session, normal: false, revision: "7",
+        historyScopeKey: "ithaca:1",
+        records: { occ_ithaca: occurrence("occ_ithaca") },
+        capabilities: { ...SAFETY_READ_CAPABILITIES, review: true, readOnlyReason: null },
+        projection: projection({ unresolvedCount: 1, earliestUnresolvedId: "occ_ithaca" }),
+      });
+    });
+  };
+  const openSessionB = () => {
+    act(() => {
+      root.stores.chat.setState({
+        activeSessionId: "scheria",
+        buffers: {
+          ithaca: { messages: [], isStreaming: false, askUser: null, lastTouched: at },
+          scheria: { messages: [], isStreaming: false, askUser: null, lastTouched: at },
+        },
+      });
+      root.stores.safety.setState({
+        supported: true, status: "ready", reason: null, identity: sessionB, normal: false, revision: "3",
+        historyScopeKey: "scheria:1",
+        records: { occ_scheria: occurrence("occ_scheria", { turnId: "phaiakia" }) },
+        capabilities: { ...SAFETY_READ_CAPABILITIES, review: true, readOnlyReason: null },
+        projection: projection({ session: sessionB, evidenceRevision: "3", unresolvedCount: 1, earliestUnresolvedId: "occ_scheria" }),
+      });
+    });
+  };
+  root.authLock.state.setState({ phase: "active" } as never);
+  openSessionB();
+  const p = mount();
+  p.open();
+  confirmAccept(p, "occ_scheria");
+  await flush(); await flush();
+  expect(p.row("occ_scheria")!.textContent, "SESSION_B_INITIAL_OUTCOME").toContain("The result is unknown");
+
+  // Switch to session A, start a review, then switch back to session B (cancelling
+  // session A's review into session A's scope as the active session becomes B).
+  openSessionA();
+  confirmAccept(p, "occ_ithaca");
+  await flush(); await flush();
+  openSessionB();
+  releaseSessionA();
+  await flush(); await flush();
+
+  expect(p.row("occ_scheria")!.textContent, "SESSION_B_PRESERVED_AFTER_A_CANCEL_SETTLES").toContain("The result is unknown");
+  openSessionA();
+  expect(p.row("occ_ithaca")!.textContent, "SESSION_A_PRESERVED_ON_RETURN").toContain("the result is unknown");
+});

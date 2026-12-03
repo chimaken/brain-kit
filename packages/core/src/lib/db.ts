@@ -681,7 +681,11 @@ export function vecTableExists(db: Database): boolean {
  * that is about to (re-)embed, and pass the width that caller will write at.
  * Anything that merely reads vectors wants `loadVecSupport`.
  */
-export async function migrateVecSchema(db: Database, dimensions: number): Promise<boolean> {
+export async function migrateVecSchema(
+  db: Database,
+  dimensions: number,
+  options?: { recreate?: boolean }
+): Promise<boolean> {
   try {
     const { load } = await import("sqlite-vec");
     load(db);
@@ -691,6 +695,17 @@ export async function migrateVecSchema(db: Database, dimensions: number): Promis
   }
 
   try {
+    // Fast read-only check when no recreate was requested and another writer
+    // already brought this database to the current vector schema.
+    if (
+      !options?.recreate &&
+      getMeta(db, "vec_distance_metric") === "cosine" &&
+      getMeta(db, "vec_schema") === "v2-metadata" &&
+      vecTableExists(db)
+    ) {
+      return true;
+    }
+
     // Cosine because it is scale-invariant: MRL-truncated Gemini vectors are
     // not guaranteed unit-length (gemini-embedding-2 normalizes truncated
     // output, but stored vectors may predate that) — switching to L2 or raw
@@ -698,22 +713,25 @@ export async function migrateVecSchema(db: Database, dimensions: number): Promis
     // Recreating the table drops all vectors; the self-healing backfill in the
     // indexer re-embeds them on the next --embeddings run.
     //
-    // Each migration runs in a transaction. Half of one — a table dropped and
-    // not rebuilt, or rebuilt and not refilled — is the vector index gone, and
-    // these used to swallow their own failure and still report success.
-    if (getMeta(db, "vec_distance_metric") !== "cosine") {
-      db.transaction(() => {
+    // Re-read metadata and apply every schema step inside one BEGIN IMMEDIATE
+    // transaction so two concurrent connections opening a legacy index cannot
+    // both observe stale pre-migration metadata and race to drop a freshly
+    // migrated `vec_chunks` table, and so a failed recreate rolls back intact.
+    db.transaction(() => {
+      if (options?.recreate) {
+        db.run("DROP TABLE IF EXISTS vec_chunks");
+      }
+
+      if (getMeta(db, "vec_distance_metric") !== "cosine") {
         db.run("DROP TABLE IF EXISTS vec_chunks");
         setMeta(db, "vec_distance_metric", "cosine");
-      })();
-    }
+      }
 
-    // v2 vec schema: metadata columns enable pre-filtered KNN. Without them,
-    // archived chunks (~40% of the corpus after the archival pass) crowd the
-    // KNN candidate window and get discarded post-filter, hurting recall.
-    // Existing vectors are copied over — no re-embedding needed.
-    if (getMeta(db, "vec_schema") !== "v2-metadata") {
-      db.transaction(() => {
+      // v2 vec schema: metadata columns enable pre-filtered KNN. Without them,
+      // archived chunks (~40% of the corpus after the archival pass) crowd the
+      // KNN candidate window and get discarded post-filter, hurting recall.
+      // Existing vectors are copied over — no re-embedding needed.
+      if (getMeta(db, "vec_schema") !== "v2-metadata") {
         let existing: { chunk_id: number; embedding: Uint8Array; is_archived: number; doc_type: string }[] = [];
         try {
           existing = db
@@ -747,15 +765,15 @@ export async function migrateVecSchema(db: Database, dimensions: number): Promis
           }
         }
         setMeta(db, "vec_schema", "v2-metadata");
-      })();
-    }
+      }
 
-    db.run(`CREATE VIRTUAL TABLE IF NOT EXISTS vec_chunks USING vec0(
-      chunk_id INTEGER PRIMARY KEY,
-      embedding float[${dimensions}] distance_metric=cosine,
-      is_archived INTEGER,
-      doc_type TEXT
-    )`);
+      db.run(`CREATE VIRTUAL TABLE IF NOT EXISTS vec_chunks USING vec0(
+        chunk_id INTEGER PRIMARY KEY,
+        embedding float[${dimensions}] distance_metric=cosine,
+        is_archived INTEGER,
+        doc_type TEXT
+      )`);
+    }).immediate();
 
     return true;
   } catch (e) {

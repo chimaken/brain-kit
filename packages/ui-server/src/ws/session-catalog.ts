@@ -248,9 +248,10 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
   // Every catalog write is one procedure call, committed in submission order
   // (#2850), or a governance write recorded onto the same tail. The tail
   // settles once every write recorded so far has settled (#5115).
-  let caller: ProcedureCall | undefined;
+  type CatalogProcedures = ReturnType<typeof writes.setup>;
+  let caller: ProcedureCall<CatalogProcedures> | undefined;
   // Built on the first write; a throw while building it rejects that write.
-  const written = trackedCaller((name, ...args) => (caller ??= procedureCaller(db(), { url: writes.url, setup: writes.setup }, accounting?.writer
+  const written = trackedCaller<ProcedureCall<CatalogProcedures>>((name, ...args) => (caller ??= procedureCaller(db(), { url: writes.url, setup: writes.setup }, accounting?.writer
     ? { activity: { writer: accounting.store.writer, ...(accounting.pricingConfig ? { pricing: accounting.pricingConfig } : {}) } }
     : { local: () => ({ store: getAccounting().store as ActivityStore, pricing: getAccounting().pricing }) }, accounting?.writer))(name, ...args));
   const settle = written.record, submit = written.call;
@@ -263,9 +264,9 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
     // The current clock, after the wait above: never the request's stamp.
     if (!authorizedOwner(db(), input.principalId, Date.now())) return { status: "refused", reason: "unauthorized" };
     const preview = resolveChat(db(), input.target);
-    if ("refused" in preview || !chatOwnedBy(db(), preview, input.principalId)) return submit<RetireChatResult>("retireChat", input);
+    if ("refused" in preview || !chatOwnedBy(db(), preview, input.principalId)) return submit("retireChat", input);
     if (busy(preview.identities)) return { status: "refused", reason: "busy" };
-    const result = await submit<RetireChatResult>("retireChat", input);
+    const result = await submit("retireChat", input);
     if (result.status === "retired") {
       const owners = new Set(result.identities.dialogueOwners), conversations = new Set(result.identities.conversations);
       for (const [id, scope] of activeDialogueEpochs) if (conversations.has(id) || owners.has(scope.owner.id)) activeDialogueEpochs.delete(id);
@@ -309,7 +310,7 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
   const upsert = (sessionId: string, promptText: string, providerId: string | null, backendId: string, costUsd: number, turns: number, ownerPrincipalId?: string, creatorTurnId?: string, outputSpeed?: OutputSpeed) => {
     const row: writes.SessionRow = { id: sessionId, title: promptText.slice(0, 100), at: Date.now(), costUsd, turns, providerId, backendId,
       ...(ownerPrincipalId ? { ownerPrincipalId, creatorTurnId } : {}), ...(outputSpeed ? { outputSpeed } : {}) };
-    return trackPendingEffect(rowEffects, sessionId, { upsert: { providerId, backendId, ...(outputSpeed ? { outputSpeed } : {}) } }, submit<void>("upsertSession", row));
+    return trackPendingEffect(rowEffects, sessionId, { upsert: { providerId, backendId, ...(outputSpeed ? { outputSpeed } : {}) } }, submit("upsertSession", row));
   };
   /** Highest revision issued per session; it never goes down, so a failed acceptance's revision is never reused. */
   const issued = new Map<string, number>();
@@ -368,7 +369,7 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
       pendingDialogueEpochs.add(scope);
       const live=new Map([...activeDialogueEpochs].map(([id,scope])=>[id,{epoch:scope.epoch,principalId:scope.principalId,owner:{...scope.owner}}]));
       try {
-        const owner=await submit<DialogueOwner>("dialogueOpen", input, live, pending);
+        const owner=await submit("dialogueOpen", input, live, pending);
         if(!scope.closed && (activeDialogueEpochs.get(input.conversationId)?.epoch ?? 0)<=input.epoch) activeDialogueEpochs.set(input.conversationId,{owner,epoch:input.epoch,principalId:input.principalId});
         return owner;
       } finally { pendingDialogueEpochs.delete(scope); }
@@ -379,7 +380,7 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
       // bind, which retires that owner's id behind an alias.
       const previousId=activeDialogueEpochs.get(conversationId)?.owner.id
         ?? (db().query("SELECT owner_id FROM dialogue_conversations WHERE id=?").get(conversationId) as {owner_id:string}|null)?.owner_id;
-      const owner=await submit<DialogueOwner | null>("dialogueBind", conversationId, principalId, sessionId);
+      const owner=await submit("dialogueBind", conversationId, principalId, sessionId);
       if(!owner || previousId===undefined) return owner;
       // Pending callbacks still hold these objects across adoption. Replacing
       // them would hide their genuine failure behind a fresh healthy owner.
@@ -434,7 +435,7 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
       catch (err) { reportWriteFailure(sessionId, err); return false; }
     },
     recordTurnFailure(sessionId, backendId, record) {
-      return submit<boolean>("turnFailure", sessionId, backendId, record).then(stored => stored === true, err => { reportWriteFailure(sessionId, err); return false; });
+      return submit("turnFailure", sessionId, backendId, record).then(stored => stored === true, err => { reportWriteFailure(sessionId, err); return false; });
     },
     attachTurnFailures(sessionId, messages) {
       try {
@@ -447,7 +448,7 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
     },
     saveRetryRequest(sessionId, turnId, principalId, request, prompt, failure) {
       const generation = retryGenerations.get(sessionId) ?? 0;
-      const save = () => submit<void>("saveRetryRequest", sessionId, turnId, principalId, request, prompt, failure).then(() => {
+      const save = () => submit("saveRetryRequest", sessionId, turnId, principalId, request, prompt, failure).then(() => {
         if ((retryGenerations.get(sessionId) ?? 0) === generation) invalidatedRetries.delete(sessionId);
       });
       // Keep the pending session row ahead of its retry, and do not retain a
@@ -499,7 +500,7 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
     latestWork,
     hasSession: hasRow,
     recordTurnBoundary(sessionId, backendId, boundary) {
-      return submit<boolean>("turnBoundary", sessionId, backendId, boundary).then(stored => stored === true, err => { reportWriteFailure(sessionId, err); return false; });
+      return submit("turnBoundary", sessionId, backendId, boundary).then(stored => stored === true, err => { reportWriteFailure(sessionId, err); return false; });
     },
     attachTurnBoundaries(sessionId, messages) {
       try {
@@ -541,7 +542,7 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
     // Settles once stored (#2850). Until then a pending exchange is still
     // taken by the next prompt handed over, as when it committed inline.
     recordLocalExchange(sessionId, exchange, delivered) {
-      const done = submit<void>("localExchange", sessionId, exchange, delivered, Date.now());
+      const done = submit("localExchange", sessionId, exchange, delivered, Date.now());
       if (!delivered) trackPendingEffect(pendingExchanges, sessionId, exchange, done);
       return done.then(() => true, (err: unknown) => { reportWriteFailure(sessionId, err); return false; });
     },
@@ -600,7 +601,7 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
     },
 
     recordHandoff(sessionId, handoffId, sourceSessionId, sourceTurns) {
-      return submit<boolean>("handoff", sessionId, handoffId, sourceSessionId, sourceTurns)
+      return submit("handoff", sessionId, handoffId, sourceSessionId, sourceTurns)
         .catch((err: unknown) => { reportWriteFailure(sessionId, err); return false; });
     },
 

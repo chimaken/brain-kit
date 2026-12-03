@@ -3,7 +3,7 @@ import type { Database } from "bun:sqlite";
 import type { ShareIntakeResult } from "@schlessera/brain-ui-sdk/protocol";
 import { SHARE_STAGING_TTL_MS } from "@schlessera/brain-ui-sdk/protocol";
 import { isUsablePrincipal, resolvePrincipal, type Principal } from "../db/principals.js";
-import { procedureCaller, type WriteProcedures, type WireError } from "../db/write-worker.js";
+import { procedureCaller, registerWireErrors } from "../db/write-worker.js";
 import { inboxWriter } from "./write-runtime.js";
 import { createInboxStore } from "./store.js";
 import { recordInboxProvenance } from "./provenance.js";
@@ -22,7 +22,7 @@ interface Receipt {
 
 
 export const url = import.meta.url;
-export function setup(db: Database): WriteProcedures {
+export function setup(db: Database) {
   const store = createInboxStore(db);
   function authorize(principal: Principal, isCurrent?: () => boolean): void {
     if (isCurrent && !isCurrent()) throw new IntakeAuthorizationError("Intake turn is no longer authorized");
@@ -85,10 +85,10 @@ export function setup(db: Database): WriteProcedures {
     reconcile(id: string, at: number) { db.query("UPDATE inbox_intake_receipts SET state = 'cleanup' WHERE staging_id = ? AND state = 'preparing' AND reconcile_after <= ?").run(id, at); },
   };
 }
-function revive(error: WireError): Error | undefined {
-  if (error.name === "IntakeAuthorizationError") return new IntakeAuthorizationError(error.message);
-  if (error.name === "IntakeKeyConflictError") return new IntakeKeyConflictError(error.message);
-}
+registerWireErrors({
+  IntakeAuthorizationError: error => new IntakeAuthorizationError(error.message),
+  IntakeKeyConflictError: error => new IntakeKeyConflictError(error.message),
+});
 export function inboxIntakeWrites(db: Database) {
-  return procedureCaller(db, { url, setup }, undefined, inboxWriter(db), revive);
+  return procedureCaller(db, { url, setup }, undefined, inboxWriter(db));
 }

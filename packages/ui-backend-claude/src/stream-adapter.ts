@@ -13,6 +13,22 @@ import { hostRefusal } from "./host-refusal.js";
 import { AUTH_ERROR_CLASSES } from "./subscription.js";
 import { usageFromResult, CompletedResponseUsage } from "./usage.js";
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function parseToolProgress(msg: unknown): { toolName: string; elapsedSeconds?: number } | null {
+  if (!isRecord(msg) || msg.type !== "tool_progress") return null;
+  if (typeof msg.tool_name !== "string" || msg.tool_name.trim().length === 0) return null;
+  const elapsed =
+    typeof msg.elapsed_time_seconds === "number" &&
+    Number.isFinite(msg.elapsed_time_seconds) &&
+    msg.elapsed_time_seconds >= 0
+      ? msg.elapsed_time_seconds
+      : undefined;
+  return { toolName: msg.tool_name, ...(elapsed !== undefined ? { elapsedSeconds: elapsed } : {}) };
+}
+
 /**
  * Stateful adapter that converts Claude SDK streaming messages to our
  * WebSocket protocol messages, and reports activity enrichment (subagent
@@ -194,10 +210,12 @@ export class StreamAdapter {
       case "user": {
         // User messages in the SDK stream contain tool_result blocks
         // (the output of tools that were executed)
-        const content = (msg as any).message?.content;
+        const rawMessage = (msg as { message?: { content?: unknown } }).message;
+        const content = rawMessage?.content;
         if (Array.isArray(content)) {
           for (const block of content) {
-            if (block.type === "tool_result") {
+            if (!isRecord(block)) continue;
+            if (block.type === "tool_result" && typeof block.tool_use_id === "string") {
               const output =
                 typeof block.content === "string"
                   ? block.content
@@ -211,7 +229,7 @@ export class StreamAdapter {
                 output,
                 isError: block.is_error === true,
               });
-            } else if (block.type === "text" && parentToolUseId && block.text) {
+            } else if (block.type === "text" && parentToolUseId && typeof block.text === "string" && block.text) {
               this.report({
                 kind: "subagent_transcript",
                 toolUseId: parentToolUseId,
@@ -356,20 +374,20 @@ export class StreamAdapter {
         break;
       }
 
-      case "tool_progress" as any: {
-        const tp = msg as any;
-        // Subagent tool progress stays off the main status line.
-        if (parentToolUseId) break;
-        messages.push({
-          type: "status",
-          status: "tool_executing",
-          detail: `${tp.tool_name}... (${Math.round(tp.elapsed_time_seconds)}s)`,
-        });
+      default: {
+        const progress = parseToolProgress(msg);
+        if (progress && !parentToolUseId) {
+          messages.push({
+            type: "status",
+            status: "tool_executing",
+            detail:
+              progress.elapsedSeconds !== undefined
+                ? `${progress.toolName}... (${Math.round(progress.elapsedSeconds)}s)`
+                : `${progress.toolName}...`,
+          });
+        }
         break;
       }
-
-      default:
-        break;
     }
 
     return messages;

@@ -25,11 +25,13 @@ export type Result = z.infer<typeof resultSchema>;
 export interface Attempt { id: string; item_id: string; principal_id: string; request_json: string; effect_json: string; wait_until: number | null }
 export class HygieneAuthorityError extends Error {}
 
-import { procedureCaller, type WriteProcedures, type WireError } from "../db/write-worker.js";
+import { procedureCaller, registerWireError } from "../db/write-worker.js";
 import { inboxWriter } from "./write-runtime.js";
 
 export const url = import.meta.url;
-export function setup(db: Database, { timeZone }: { timeZone?: string }): WriteProcedures {
+registerWireError("HygieneAuthorityError", error => new HygieneAuthorityError(error.message));
+
+export function setup(db: Database, { timeZone }: { timeZone?: string }) {
   let at = 0;
   const now = () => at, store = createInboxStore(db, { now });
   const resolver = createInboxResolver(db, { now, timeZone, allowedOperations: () => [], applyHygiene: async () => { throw new Error("Effects run on the host"); } });
@@ -284,5 +286,5 @@ export function setup(db: Database, { timeZone }: { timeZone?: string }): WriteP
   };
 }
 export function hygieneWrites(db: Database, timeZone?: string) {
-  return procedureCaller(db, { url, setup }, { timeZone }, inboxWriter(db), (error: WireError) => error.name === "HygieneAuthorityError" ? new HygieneAuthorityError(error.message) : undefined);
+  return procedureCaller(db, { url, setup }, { timeZone }, inboxWriter(db));
 }

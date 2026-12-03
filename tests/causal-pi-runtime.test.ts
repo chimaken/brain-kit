@@ -28,4 +28,4 @@ for(const mode of ['healthy','evidence','evidence-blind'] as const)test(`install
   expect(result.owed,'NATIVE_PI_REFUSED_CALL_LEAVES_NO_FALSE_RESULT_GAP').toEqual({n:0});
   expect(result.failure).toEqual({failure:null});
  }finally{clearTimeout(timer);if(child.exitCode===null){child.kill();await child.exited;}rmSync(root,{recursive:true,force:true});}
-},watchdogMs(120000));
+},120000);

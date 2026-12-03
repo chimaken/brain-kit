@@ -17,6 +17,6 @@ export async function watchWriteSites(db: Database, writer: SqliteWriter, tables
   await channel.ready;
   return {
     /** The watched tables each committed write landed in, in commit order, once everything submitted so far has committed. */
-    async log() { await writer.idle(); return channel.call<string[]>("log"); },
+    async log() { await writer.idle(); return channel.call("log"); },
   };
 }

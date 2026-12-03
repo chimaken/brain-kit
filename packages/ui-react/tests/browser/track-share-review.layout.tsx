@@ -35,7 +35,17 @@ async function mountedShare(ctx: TestContext) {
   expect((await handleShareTargetRequest(new Request(`${location.origin}/share-target`, { method: "POST", body: form }))).status).toBe(303);
   const host = document.createElement("div"); document.body.append(host);
   const renderer = createRoot(host);
-  ctx.onTestFinished(() => { flushSync(() => renderer.unmount()); sendSpy.mockRestore(); root.dispose(); host.remove(); });
+  ctx.onTestFinished(async () => {
+    flushSync(() => renderer.unmount());
+    sendSpy.mockRestore();
+    await root.localWork?.restoring();
+    root.dispose();
+    host.remove();
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith(`${account}:`)) localStorage.removeItem(key);
+    }
+    sessionStorage.removeItem(`brain-ui:work-tab:root:${account}`);
+  });
   flushSync(() => renderer.render(<BrainUiProvider root={root}><ShareIntake /></BrainUiProvider>));
   await expect.poll(() => root.stores.share.getState().queue.length).toBe(1);
   const ready = (index: number) => { const file = trackView().file; uploads[index]!.resolve(Response.json({ id: "odysseus-track-intake", receivedAt: Date.now(), text: "Review this synthetic loop", dir: file.path.slice(0, file.path.lastIndexOf("/")), files: [file] })); };

@@ -28,5 +28,11 @@ export function setup(db: Database, options: { table: string }) {
     levelOf(schema: string) { return (db.query(`PRAGMA "${schema}".synchronous`).get() as { synchronous: number }).synchronous; },
     loweredIn(schema: string, label: string) { db.exec(`PRAGMA "${schema}".synchronous = NORMAL`); return db.transaction(() => insert(label)).immediate(); },
     refuse(message: string) { throw Object.assign(new Error(message), { reason: "odysseus_refused" }); },
+    refuseNamed(message: string) {
+      class OdysseusProbeError extends Error {
+        readonly reason = "odysseus_refused";
+      }
+      throw new OdysseusProbeError(message);
+    },
   };
 }

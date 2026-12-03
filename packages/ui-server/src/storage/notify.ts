@@ -25,14 +25,14 @@ export function createStorageNotifier(db: Database, history: StorageHistory, wri
   const procedures = writer ? null : noticeWrites.setup(db, options, history.read);
   const call = writer ? procedureCaller(db, noticeWrites, options, writer) : null;
   return {
-    sweep(now = Date.now()) { return call ? call<void>("sweep", now) : procedures!.sweep(now); },
+    sweep(now = Date.now()) { return call ? call("sweep", now) : procedures!.sweep(now); },
     begin(endpoint: string, now = Date.now()): StorageNoticeAttempt | null | Promise<StorageNoticeAttempt | null> {
       if (!Number.isSafeInteger(now) || now < lastClock) return call ? Promise.resolve(null) : null;
       lastClock = now;
-      return call ? call<StorageNoticeAttempt | null>("begin", endpoint, now, history.status()) : procedures!.begin(endpoint, now, history.status);
+      return call ? call("begin", endpoint, now, history.status()) : procedures!.begin(endpoint, now, history.status);
     },
     finish(id: string, outcome: StorageNoticeOutcome, now = Date.now()) {
-      return call ? call<void>("finish", id, outcome, now) : procedures!.finish(id, outcome, now);
+      return call ? call("finish", id, outcome, now) : procedures!.finish(id, outcome, now);
     },
     receipts(principalId: string, now = Date.now()): Array<{ episode: string; state: StorageNoticeState; attempts: number; nextAt: number | null }> {
       if (!owner(principalId, now)) throw Error("Storage requires current human-owner access.");

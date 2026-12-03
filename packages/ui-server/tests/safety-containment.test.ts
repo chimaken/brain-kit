@@ -5,12 +5,14 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createUiDb } from "../src/db/client";
-import { openSqliteWriter } from "../src/db/write-worker";
-import { attemptSafetyRecovery, createGovernanceWrites } from "../src/governance/event-writes";
+import { markAppPhase, observeAppWrites, openSqliteWriter, type SqliteWriter } from "../src/db/write-worker";
+import { attemptSafetyRecovery, createGovernanceWrites, scheduleSafetyRecovery } from "../src/governance/event-writes";
 import { createSafetyCollector } from "../src/governance/safety-collector";
+import { retainSafetyLoss, safetyQueue } from "../src/governance/safety-queue";
 import { latchSafety, safetyCatalogCreated, safetyFailureCause, SafetyCapacityExhausted, safetyFailureReason,
   SafetyRecordingUnavailable, SafetyUnavailable } from "../src/governance/safety-store";
 import { emitTurnError } from "../src/ws/bridge-capabilities/turn-error";
+import { guardAppWrites } from "./helpers/app-write-guard";
 import { holdSafetyRecovery } from "./helpers/hold-safety-recovery";
 import { failurePresentation, refusalReason } from "../../ui-react/src/lib/turn-failure";
 
@@ -224,11 +226,12 @@ test("owner recovery clears an idle latch, refuses while a producer is open, and
     await chat(f, "voyage", "ithaca");
     latchSafety(f.db, "voyage", "recording_failed", safetyFailureCause(new Error("disk I/O error"), "safetyCommit", "voyage"));
     // The reconciler would race this test; the owner route is the fallback under test.
-    expect(() => f.writes.recoverRecording("penelope"), "SAFETY_OWNER_RECOVERY_REFUSES_WITH_OPEN_PRODUCER").toThrow("Stop all safety producers");
+    const refused = await f.writes.recoverRecording("penelope").then(() => null, error => error as Error);
+    expect(refused?.message, "SAFETY_OWNER_RECOVERY_REFUSES_WITH_OPEN_PRODUCER").toContain("Stop all safety producers");
     expect(failed(f), "SAFETY_REFUSED_RECOVERY_CHANGES_NOTHING").toBe(1);
     expect(f.db.query("SELECT COUNT(*) n FROM safety_recoveries").get()).toEqual({ n: 0 });
     await f.writes.safetyEnd("voyage");
-    const recovery = f.writes.recoverRecording("penelope");
+    const recovery = await f.writes.recoverRecording("penelope");
     expect(recovery, "SAFETY_OWNER_RECOVERY_RECORDS_ACTOR_AND_CAUSE").toMatchObject({ recovered: true, trigger: "owner", actor: "penelope", cause: { site: "safetyCommit", turnId: "voyage" } });
     expect(f.db.query("SELECT trigger,actor FROM safety_recoveries").get()).toEqual({ trigger: "owner", actor: "penelope" });
     await next(f, "siege", null);
@@ -293,10 +296,10 @@ test("automatic recovery waits for an uncovered producer to drain", async () => 
   const f = fixture(); try {
     await chat(f, "voyage", "ithaca");
     latchSafety(f.db, null, "recording_failed", safetyFailureCause(new Error("disk I/O error"), "record", null));
-    expect(attemptSafetyRecovery(f.db), "SAFETY_AUTOMATIC_RECOVERY_WAITS_FOR_UNCOVERED_PRODUCERS").toBe(false);
+    expect(await attemptSafetyRecovery(f.db), "SAFETY_AUTOMATIC_RECOVERY_WAITS_FOR_UNCOVERED_PRODUCERS").toBe(false);
     expect(failed(f)).toBe(1);
     await f.writes.safetyEnd("voyage");
-    expect(attemptSafetyRecovery(f.db)).toBe(true);
+    expect(await attemptSafetyRecovery(f.db)).toBe(true);
     expect(failed(f)).toBe(0);
   } finally { await f.close(); }
 });
@@ -312,7 +315,7 @@ test("a producer refused under a brain latch still leaves its own chat a durable
     expect(() => f.writes.firstTaint(occurrence("voyage", "ithaca"))).toThrow("requires recovery");
     await until(() => !!(f.db.query("SELECT failure FROM safety_collections WHERE turn_id='voyage'").get() as { failure: string | null }).failure);
     await f.writes.safetyEnd("voyage");
-    expect(attemptSafetyRecovery(f.db)).toBe(true);
+    expect(await attemptSafetyRecovery(f.db)).toBe(true);
     expect(f.writes.safety(null, "ithaca").restriction, "SAFETY_REFUSED_PRODUCER_UNDER_LATCH_KEEPS_ITS_GAP").toBe("restricted");
   } finally { await f.close(); }
 });
@@ -369,12 +372,12 @@ for (const loss of ["retained", "durable"] as const) test(`automatic recovery wa
     }
     // The failed producer is still running.
     expect(f.db.query("SELECT ended FROM safety_collections WHERE turn_id='voyage'").get()).toEqual({ ended: 0 });
-    expect(attemptSafetyRecovery(f.db), "SAFETY_AUTOMATIC_RECOVERY_DRAINS_FAILED_PRODUCERS").toBe(false);
+    expect(await attemptSafetyRecovery(f.db), "SAFETY_AUTOMATIC_RECOVERY_DRAINS_FAILED_PRODUCERS").toBe(false);
     expect(f.writes.recordingStatus().latched, "SAFETY_UNDRAINED_RECOVERY_KEEPS_THE_LATCH").toBe(true);
     // A turn begun under the latch never holds recovery back.
     await next(f, "siege", null);
     await f.writes.safetyEnd("voyage");
-    expect(attemptSafetyRecovery(f.db), "SAFETY_AUTOMATIC_RECOVERY_RUNS_BESIDE_RESTRICTED_TURNS").toBe(true);
+    expect(await attemptSafetyRecovery(f.db), "SAFETY_AUTOMATIC_RECOVERY_RUNS_BESIDE_RESTRICTED_TURNS").toBe(true);
     expect(f.writes.recordingStatus().latched).toBe(false);
     expect(f.writes.safety(null, "ithaca").restriction, "SAFETY_DRAINED_RECOVERY_KEEPS_THE_GAP").toBe("restricted");
   } finally { await f.close(); }
@@ -386,7 +389,7 @@ for (const loss of ["retained", "durable"] as const) test(`a turn begun restrict
     latchSafety(f.db, null, "recording_failed", safetyFailureCause(new Error("the first storm"), "record", null));
     // Begun restricted under the first latch, and still sailing when it clears.
     await next(f, "still-sailing", null);
-    expect(attemptSafetyRecovery(f.db), "SAFETY_LATCH_CLEARS_BESIDE_ITS_OWN_RESTRICTED_TURN").toBe(true);
+    expect(await attemptSafetyRecovery(f.db), "SAFETY_LATCH_CLEARS_BESIDE_ITS_OWN_RESTRICTED_TURN").toBe(true);
     expect(f.writes.recordingStatus().latched).toBe(false);
     // A second latch while that turn is still open: it predates this one.
     if (loss === "retained") {
@@ -396,12 +399,12 @@ for (const loss of ["retained", "durable"] as const) test(`a turn begun restrict
     } else latchSafety(f.db, null, "recording_failed", safetyFailureCause(new Error("the second storm"), "record", null));
     expect(f.writes.recordingStatus().latched).toBe(true);
     expect(f.db.query("SELECT ended FROM safety_collections WHERE turn_id='still-sailing'").get()).toEqual({ ended: 0 });
-    expect(attemptSafetyRecovery(f.db), "SAFETY_LATER_LATCH_DRAINS_AN_EARLIER_RESTRICTED_TURN").toBe(false);
+    expect(await attemptSafetyRecovery(f.db), "SAFETY_LATER_LATCH_DRAINS_AN_EARLIER_RESTRICTED_TURN").toBe(false);
     expect(f.writes.recordingStatus().latched, "SAFETY_UNDRAINED_LATER_LATCH_STAYS_SET").toBe(true);
     // A turn begun under the second latch never holds it back.
     await next(f, "new-voyage", null);
     await f.writes.safetyEnd("still-sailing");
-    expect(attemptSafetyRecovery(f.db), "SAFETY_LATER_LATCH_CLEARS_BESIDE_ITS_OWN_RESTRICTED_TURN").toBe(true);
+    expect(await attemptSafetyRecovery(f.db), "SAFETY_LATER_LATCH_CLEARS_BESIDE_ITS_OWN_RESTRICTED_TURN").toBe(true);
     expect(f.writes.recordingStatus().latched).toBe(false);
     // Neither restricted turn's gap is cleared.
     expect(f.db.query("SELECT turn_id,gap FROM safety_collections WHERE turn_id IN ('still-sailing','new-voyage') ORDER BY turn_id").all())
@@ -517,4 +520,219 @@ test("room held only by pending writes stays a retryable refusal", () => {
   // Across the write worker the class arrives as a name and its own fields.
   const revived = Object.assign(new Error("Safety coverage capacity exhausted"), { name: "SafetyCapacityExhausted", scope: "chat" });
   expect(new SafetyRecordingUnavailable(true, revived).full, "SAFETY_FULL_OUTRANKS_PAUSED").toBe("chat");
+});
+
+test("serving-phase automatic and owner safety recovery commit through writer with zero app writes (#5135)", async () => {
+  const { createStatusRoutes } = await import("../src/routes/health");
+  const { Hono } = await import("hono");
+  const f = fixture();
+  const guard = guardAppWrites(f.db);
+  let server: ReturnType<typeof Bun.serve> | undefined;
+  try {
+    await chat(f, "voyage", "ithaca");
+    await f.writes.safetyEnd("voyage");
+    // Seed a legacy unmigrated taint row on the ended turn so migrateSafetyHistory also commits during automatic recovery.
+    f.db.query(`INSERT INTO governance_events(session_id,turn_id,at,kind,payload,schema_version,actor,model,profile,dedupe_key)
+      VALUES('ithaca','voyage',0,'taint',?,1,'interactive',NULL,NULL,NULL)`).run(JSON.stringify({ source: "web_fetch", tool: "WebFetch", detail: null }));
+    markAppPhase(f.db, "serving");
+
+    // 1. Automatic recovery via scheduled timer must not write on the app connection.
+    latchSafety(f.db, null, "recording_failed", safetyFailureCause(new Error("storm"), "record", null));
+    scheduleSafetyRecovery(f.db);
+    await until(() => !f.writes.recordingStatus().latched);
+    expect(failed(f)).toBe(0);
+    expect((f.db.query("SELECT failure FROM safety_collections WHERE turn_id='voyage'").get() as { failure: string | null }).failure).toBe("recording_failed");
+
+    // 2. Owner-triggered recovery via real HTTP route must not write on the app connection.
+    latchSafety(f.db, null, "recording_failed", safetyFailureCause(new Error("second storm"), "record", null));
+    const app = new Hono<never>()
+      .use(async (c, nextHandler) => { (c as unknown as { set(k: string, v: unknown): void }).set("principal", { id: "odysseus", kind: "owner" }); await nextHandler(); })
+      .route("/api", createStatusRoutes({
+        sourceCommit: "dev",
+        getCronStatus: () => [],
+        isTurnActive: () => false,
+        getSafetyRecording: f.writes.recordingStatus.bind(f.writes),
+        recoverSafetyRecording: f.writes.recoverRecording.bind(f.writes),
+      }) as never);
+    server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch });
+    guard.assertClean();
+    const ownerAppWrites: number[] = [];
+    observeAppWrites(f.db, write => { if (write.phase === "serving") ownerAppWrites.push(write.rows); });
+    const response = await fetch(`http://127.0.0.1:${server.port}/api/status/safety-recording/recover`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+    expect(response.status).toBe(200);
+    expect(failed(f)).toBe(0);
+    expect(ownerAppWrites, "OWNER_RECOVERY_ZERO_APP_WRITES").toEqual([]);
+  } finally {
+    guard.stop();
+    observeAppWrites(f.db, undefined);
+    server?.stop(true);
+    await f.close();
+  }
+});
+
+test("serving-phase safety recovery retries when writer is temporarily unavailable with no inline fallback (#5135)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "odysseus-safety-retry-")); roots.push(root);
+  const db = createUiDb(join(root, "ui.db"));
+  const realWriter = openSqliteWriter(db);
+  let failRecover = true;
+  let attempts = 0;
+  const flakyWriter: SqliteWriter = {
+    offloop: true,
+    channel(module, options, revive) {
+      const ch = realWriter.channel(module, options, revive);
+      return {
+        ready: ch.ready,
+        close: () => ch.close(),
+        call: ((name: string, ...args: unknown[]) => {
+          if (name === "safetyRecover") {
+            attempts++;
+            if (failRecover) return Promise.reject(new Error("worker temporarily unavailable"));
+          }
+          return (ch.call as (n: string, ...a: unknown[]) => Promise<unknown>)(name, ...args);
+        }) as typeof ch.call,
+      };
+    },
+    idle: () => realWriter.idle(),
+    close: () => realWriter.close(),
+  };
+  const writes = createGovernanceWrites(db, flakyWriter);
+  const appWrites: number[] = [];
+  try {
+    markAppPhase(db, "serving");
+    latchSafety(db, null, "recording_failed", safetyFailureCause(new Error("storm"), "record", null));
+    observeAppWrites(db, write => { if (write.phase === "serving") appWrites.push(write.rows); });
+    expect(await attemptSafetyRecovery(db), "UNAVAILABLE_WORKER_RETRIES_NO_INLINE_FALLBACK").toBe(false);
+    expect(attempts).toBe(1);
+    expect(writes.recordingStatus().latched).toBe(true);
+    expect(appWrites).toEqual([]);
+    // Automatic retry clears once the worker becomes available again, still with zero app writes.
+    failRecover = false;
+    scheduleSafetyRecovery(db);
+    await until(() => !writes.recordingStatus().latched);
+    expect(attempts).toBeGreaterThanOrEqual(2);
+    expect(appWrites).toEqual([]);
+  } finally {
+    observeAppWrites(db, undefined);
+    await realWriter.close();
+    db.close();
+  }
+});
+
+test("worker safety recovery clears captured lostTurns even when another turn records a scoped loss mid-recovery (#5135)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "odysseus-safety-concurrent-loss-")); roots.push(root);
+  const db = createUiDb(join(root, "ui.db"));
+  const realWriter = openSqliteWriter(db);
+  let releaseRecover!: () => void;
+  const enteredRecover = Promise.withResolvers<void>();
+  const recoverGate = new Promise<void>(resolve => { releaseRecover = resolve; });
+  const gatedWriter: SqliteWriter = {
+    offloop: true,
+    channel(module, options, revive) {
+      const ch = realWriter.channel(module, options, revive);
+      return {
+        ready: ch.ready,
+        close: () => ch.close(),
+        call: (async (name: string, ...args: unknown[]) => {
+          if (name === "safetyRecover") {
+            enteredRecover.resolve();
+            await recoverGate;
+          }
+          return await (ch.call as (n: string, ...a: unknown[]) => Promise<unknown>)(name, ...args);
+        }) as typeof ch.call,
+      };
+    },
+    idle: () => realWriter.idle(),
+    close: () => realWriter.close(),
+  };
+  const writes = createGovernanceWrites(db, gatedWriter);
+  try {
+    // Seed two ended chats: turnA (ithaca) and turnB (phthia).
+    for (const [turnId, sessionId] of [["turnA", "ithaca"], ["turnB", "phthia"]] as const) {
+      await writes.safetyBegin({ turnId, bindingId: crypto.randomUUID(), sessionId: null, principalId: "odysseus", backendId: "pi", at: 0 });
+      db.query("INSERT INTO sessions(id,created_at,last_active_at) VALUES(?,0,0)").run(sessionId);
+      db.query("INSERT INTO chat_session_owners(session_id,principal_id,created_at) VALUES(?,'odysseus',0)").run(sessionId);
+      safetyCatalogCreated(db, sessionId, "odysseus", turnId);
+      await writes.bind(turnId, sessionId);
+      await writes.safetyReady(turnId, "pi", 1);
+      await writes.safetyEnd(turnId);
+    }
+
+    // Durable brain latch + scoped turnA loss (local.failed stays false).
+    latchSafety(db, null, "recording_failed", safetyFailureCause(new Error("storm"), "record", "turnA"));
+    retainSafetyLoss(db, "turnA", false);
+    expect(safetyQueue(db).failed).toBe(false);
+    expect(safetyQueue(db).lostTurns.has("turnA")).toBe(true);
+
+    // Start automatic recovery and wait until safetyRecover is in flight on the worker.
+    const recovering = attemptSafetyRecovery(db);
+    await enteredRecover.promise;
+
+    // While safetyRecover is in flight, turnB records a scoped loss (advancing lossEpoch while local.failed remains false).
+    retainSafetyLoss(db, "turnB", false);
+    expect(safetyQueue(db).failed).toBe(false);
+
+    // Release recovery; turnA (whose durable gap committed) must be cleared while turnB stays preserved.
+    releaseRecover();
+    expect(await recovering, "CONCURRENT_SCOPED_LOSS_RECOVERY_SUCCEEDS").toBe(true);
+    expect(safetyQueue(db).lostTurns.has("turnA"), "CAPTURED_TURN_A_CLEARED_FROM_LOST_TURNS").toBe(false);
+    expect(safetyQueue(db).lostTurns.has("turnB"), "CONCURRENT_TURN_B_PRESERVED_IN_LOST_TURNS").toBe(true);
+    expect(
+      (db.query("SELECT gap FROM safety_collections WHERE turn_id='turnA'").get() as { gap: string | null }).gap,
+      "TURN_A_DURABLE_GAP_COMMITTED",
+    ).toBe("recording_failed_recovered");
+  } finally {
+    await realWriter.close();
+    db.close();
+  }
+});
+
+test("scheduleSafetyRecovery called while a completing attempt is still inFlight reschedules cleanly (#5135)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "odysseus-safety-reschedule-")); roots.push(root);
+  const db = createUiDb(join(root, "ui.db"));
+  const realWriter = openSqliteWriter(db);
+  let recoverCalls = 0;
+  let inFlightWhenRescheduled = false;
+  const hookedWriter: SqliteWriter = {
+    offloop: true,
+    channel(module, options, revive) {
+      const ch = realWriter.channel(module, options, revive);
+      return {
+        ready: ch.ready,
+        close: () => ch.close(),
+        call: (async (name: string, ...args: unknown[]) => {
+          const out = await (ch.call as (n: string, ...a: unknown[]) => Promise<unknown>)(name, ...args);
+          if (name === "safetyRecover" && ++recoverCalls === 1) {
+            // Queue microtasks to land right after attemptSafetyRecovery reads stillFailed=false and returns true,
+            // while scheduleSafetyRecovery's .then() has not yet cleared state.inFlight.
+            queueMicrotask(() => {
+              queueMicrotask(() => {
+                inFlightWhenRescheduled = safetyQueue(db).recovery.inFlight;
+                latchSafety(db, null, "recording_failed", safetyFailureCause(new Error("second storm"), "record", null));
+                scheduleSafetyRecovery(db);
+              });
+            });
+          }
+          return out;
+        }) as typeof ch.call,
+      };
+    },
+    idle: () => realWriter.idle(),
+    close: () => realWriter.close(),
+  };
+  const writes = createGovernanceWrites(db, hookedWriter);
+  try {
+    latchSafety(db, null, "recording_failed", safetyFailureCause(new Error("first storm"), "record", null));
+    scheduleSafetyRecovery(db);
+    await until(() => recoverCalls >= 2 && !writes.recordingStatus().latched);
+    expect(inFlightWhenRescheduled, "RESCHEDULE_HIT_INFLIGHT_WINDOW").toBe(true);
+    expect(writes.recordingStatus().latched, "SECOND_LATCH_RECOVERED_AUTOMATICALLY").toBe(false);
+    expect(recoverCalls, "SECOND_RECOVERY_RAN").toBeGreaterThanOrEqual(2);
+  } finally {
+    await realWriter.close();
+    db.close();
+  }
 });

@@ -403,6 +403,7 @@ signatures (every public export and the types it is made of)
         count?: number;
         examples?: string[];
         target?: string;
+        evidence?: string;
     }
   BUILTIN_EMITTERS (packages/core/src/lib/skills/index.ts)
     const BUILTIN_EMITTERS: Record<string, SkillEmitter>;

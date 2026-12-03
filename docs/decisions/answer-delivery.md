@@ -120,13 +120,13 @@ retry receipt is: another principal learns nothing.
 
 Every Submit goes through one queue. It saves the answer, sends it, and
 waits for the receipt (`createAnswerDelivery`,
-`packages/ui-react/src/lib/answer-delivery/manager.ts:90`). The card shows
+`packages/ui-react/src/lib/answer-delivery/manager.ts:96`). The card shows
 "saved on this device" only after the storage write has committed. A write
 that fails leaves the card editable and sends nothing, because sending an
 answer that would not survive a reload breaks the promise the queued state
 makes. After a reconnect or a takeover, every held answer asks for its
 status first and is sent again only while the host reports it `pending`
-(`function replay(entry`, `manager.ts:319-323`).
+(`function replay(entry`, `manager.ts:329-333`).
 
 Admission against Queue A is decided, and its storage write committed, under
 one lock that every tab shares. The count and byte totals are read from what
@@ -174,7 +174,7 @@ A host hello can arrive while startup is still reading the previously stored
 principal. The completed storage read is only a fallback: it cannot replace
 the newer host identity, even with an empty first-visit value. A read begun
 before logout or disposal cannot restore admission authority (`async function
-restore`, `packages/ui-react/src/lib/answer-delivery/manager.ts:703-723`). Without
+restore`, `packages/ui-react/src/lib/answer-delivery/manager.ts:836-859`). Without
 the check after the await, a real offline Submit could incorrectly say Not
 saved, or queue its answer under an older principal.
 

@@ -10,7 +10,6 @@ import type {
   DialogueAppend,
   DialogueOpen,
 } from "../src/ws/dialogue-storage.js";
-import type { DialogueRecord } from "@schlessera/brain-ui-sdk/protocol";
 
 const opening: DialogueOpen = {
   conversationId: "ithaca",
@@ -68,11 +67,11 @@ test("native FULL writer retains exact deltas and empty finish across close/reop
     ];
     const rows = await Promise.all(
       inputs.map((input) =>
-        channel.call<DialogueRecord>("dialogueAppend", input)
+        channel.call("dialogueAppend", input)
       )
     );
     expect(rows.map((r) => r.sequence)).toEqual([1, 2, 3, 4]);
-    const duplicate = await channel.call<DialogueRecord>(
+    const duplicate = await channel.call(
       "dialogueAppend",
       inputs[0]
     );
@@ -267,8 +266,8 @@ test("slow FULL writer keeps the app loop responsive and preserves submission or
       if (Date.now() > deadline) throw Error("worker did not enter hold");
       await Bun.sleep(1);
     }
-    const a = c.call<DialogueRecord>("dialogueAppend", fragment(0, "first")),
-      b = c.call<DialogueRecord>("dialogueAppend", fragment(1, "second"));
+    const a = c.call("dialogueAppend", fragment(0, "first")),
+      b = c.call("dialogueAppend", fragment(1, "second"));
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
@@ -372,7 +371,7 @@ test("byte-bounded cursor pages preserve Unicode, fence owner/generation and omi
           pcm: "never-retain-audio",
           credential: "never-retain-credential",
         },
-      },
+      } as unknown as typeof unsafe.evidence,
     });
     const payload = (
       db
@@ -722,7 +721,7 @@ for(const fence of ["healthy","generation","principal","epoch","provider","previ
  const f=await r7Fixture(),q=f.writer.channel({url:writes.url,setup:writes.setup},{});try{
  await q.call("dialogueOpen",{...opening,sessionId:"voyage"});
  const pending={input:{...opening,sessionId:fence==="session"?"sparta":"voyage",...(fence==="history"?{historyOwnerId:"missing"}:{}),...(fence==="principal"?{principalId:"penelope"}:{}),...(fence==="epoch"?{epoch:2}:{}),...(fence==="provider"?{providerId:"gpt-live"}:{})},generation:fence==="generation"?2:1,...(fence==="previous"?{previousEpoch:1}:{}),...(fence==="owner"?{ownerId:"missing"}:fence==="session"||fence==="history"?{ownerId:"ithaca"}:{})};
- const owner=await q.call<{coverage:string}>("dialogueOpen",{...opening,conversationId:"pylos",sessionId:"voyage"},new Map(),[pending]);
+ const owner=await q.call("dialogueOpen",{...opening,conversationId:"pylos",sessionId:"voyage"},new Map(),[pending]);
  expect(owner.coverage,`PENDING_IDENTITY_FENCE_${fence}`).toBe(fence==="healthy"?"complete":"partial");
  }finally{await q.close();await f.close();}
 });
@@ -776,6 +775,6 @@ for(const fence of ["healthy","target","principal","generation"] as const)test(`
  await q.call("dialogueOpen",opening);await q.call("dialogueClose","ithaca","odysseus",1,false);await q.call("dialogueOpen",{...opening,conversationId:"pylos",historyOwnerId:"ithaca"});await q.call("dialogueBind","pylos","odysseus","voyage");
  await q.call("dialogueOpen",{...opening,conversationId:"argos"});
  const pending={input:{...opening,conversationId:"pylos",historyOwnerId:fence==="target"?"argos":"ithaca",principalId:fence==="principal"?"penelope":"odysseus"},ownerId:"ithaca",generation:fence==="generation"?2:1};
- const owner=await q.call<{coverage:string}>("dialogueOpen",{...opening,conversationId:"troy",sessionId:"voyage"},new Map(),[pending]);expect(owner.coverage,`ADOPTED_PENDING_ALIAS_FENCE_${fence}`).toBe(fence==="healthy"?"complete":"partial");
+ const owner=await q.call("dialogueOpen",{...opening,conversationId:"troy",sessionId:"voyage"},new Map(),[pending]);expect(owner.coverage,`ADOPTED_PENDING_ALIAS_FENCE_${fence}`).toBe(fence==="healthy"?"complete":"partial");
  }finally{await q.close();await f.close();}
 });

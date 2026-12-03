@@ -42,7 +42,7 @@ import {
 } from "./catalog.js";
 import { classifyGoogleCall, type GoogleCallFacts } from "./classify.js";
 import {
-  effectiveGoogleMode, GOOGLE_ACCOUNT_ALIAS_PATTERN, GOOGLE_POLICY_BOUNDS,
+  effectiveGoogleMode, GOOGLE_POLICY_BOUNDS, isGoogleAccountAddress,
   type GoogleModeSource, type GooglePolicy, type GooglePolicyMode,
 } from "./policy.js";
 
@@ -270,7 +270,7 @@ function readable(policy: unknown): policy is GooglePolicy {
   if (!isRecord(policy)) return false;
   const { enabled, account, services, modes, operations, gmail, standalone, limits } = policy;
   return typeof enabled === "boolean"
-    && (account === null || (typeof account === "string" && GOOGLE_ACCOUNT_ALIAS_PATTERN.test(account) && account.toLowerCase() !== "auto"))
+    && (account === null || isGoogleAccountAddress(account))
     && isStrings(services) && services.every(service => oneOf(GOOGLE_SERVICES, service))
     && isRecord(modes) && isRecord(operations) && Object.keys(operations).every(isGoogleOperation)
     && isRecord(gmail) && isStrings(gmail.send_to) && isCount(gmail.max_recipients, GOOGLE_POLICY_BOUNDS.maxRecipients) && isStrings(gmail.hidden_labels)

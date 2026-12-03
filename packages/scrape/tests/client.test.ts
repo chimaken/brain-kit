@@ -750,6 +750,110 @@ describe("the proxy path", () => {
     expect(requested).toEqual(["https://example.com/jobs", "https://example.com/[1-3]"]);
     expect(page.body).toBe("page");
   });
+
+  test("curl receives -- immediately before the URL and refuses non-http(s) URLs even under addressPolicy 'any' (#5149)", async () => {
+    const { spawned } = stubCurl(() => ({ status: 200, body: "ok" }));
+    const client = new ScrapeClient({ respectRobots: false, addressPolicy: "any" });
+
+    await client.get("https://example.com/harbour", PROXY);
+    expect(spawned).toHaveLength(1);
+    expect(spawned[0]!.slice(-2), "CURL_OPTION_TERMINATOR_BEFORE_URL").toEqual(["--", "https://example.com/harbour"]);
+
+    spawned.length = 0;
+    for (const bad of ["file:///etc/passwd", "ftp://example.com/a", "-o/tmp/pwn", "--config=/etc/passwd"]) {
+      await expect(client.get(bad, { ...PROXY, retries: 0 })).rejects.toThrow(/invalid|unsupported/i);
+      await expect(client.get(bad, { retries: 0 })).rejects.toThrow(/invalid|unsupported/i);
+    }
+    expect(spawned, "NON_HTTP_URL_NEVER_SPAWNS_CURL").toEqual([]);
+  });
+
+  test("an oversized proxied body aborts during streaming and kills curl without buffering the rest (#5149)", async () => {
+    let chunksPulled = 0;
+    let killed = false;
+    let cancelled = false;
+    let spawns = 0;
+    (Bun as any).spawn = () => {
+      spawns++;
+      let resolveExit!: (code: number) => void;
+      const exited = new Promise<number>((resolve) => { resolveExit = resolve; });
+      const stdout = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          chunksPulled++;
+          if (chunksPulled > 20) {
+            controller.enqueue(new TextEncoder().encode("\n200\n"));
+            controller.close();
+            resolveExit(0);
+            return;
+          }
+          controller.enqueue(new Uint8Array(4096).fill(0x6f));
+        },
+        cancel() {
+          cancelled = true;
+          resolveExit(143);
+        },
+      });
+      return {
+        stdout,
+        stderr: new Response("").body,
+        exited,
+        kill() {
+          killed = true;
+          resolveExit(143);
+        },
+      };
+    };
+
+    const client = new ScrapeClient({ respectRobots: false });
+    await expect(
+      client.getText("https://example.com/big", { ...PROXY, maxBytes: 1024, retries: 2, retryDelayMs: 1 })
+    ).rejects.toThrow(/exceeds 1024 bytes/);
+    expect(spawns, "OVERSIZED_PROXY_RESPONSE_NOT_RETRIED").toBe(1);
+    expect(killed, "CURL_KILLED_ON_MAX_BYTES").toBe(true);
+    expect(cancelled, "CURL_STDOUT_CANCELLED_ON_MAX_BYTES").toBe(true);
+    expect(chunksPulled, "STREAM_STOPPED_BEFORE_FULL_PAYLOAD").toBeLessThan(10);
+  });
+
+  test("a curl exit-0 response with HTTP status 0 reports a proxy transport error rather than RangeError (#5149)", async () => {
+    stubCurl(() => ({ status: 0, body: "" }));
+    const client = new ScrapeClient({ respectRobots: false });
+    const err = await client.get("https://example.com/reset", { ...PROXY, retries: 0 }).catch((e) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toBeInstanceOf(RangeError);
+    expect((err as Error).message).toMatch(/status 0|transport|proxy/i);
+  });
+});
+
+describe("native retry body cleanup (#5149)", () => {
+  test("cancels unread response.body before retrying 429 and 503 responses", async () => {
+    const cancelled: number[] = [];
+    const makeStreamedResponse = (status: number, extraHeaders?: Record<string, string>) => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("retry me"));
+        },
+        cancel() {
+          cancelled.push(status);
+        },
+      });
+      return new Response(stream, { status, headers: extraHeaders });
+    };
+    const calls = stubFetch([
+      () => makeStreamedResponse(429, { "retry-after": "1" }),
+      () => makeStreamedResponse(503),
+      () => new Response("ok", { status: 200 }),
+    ]);
+    const client = new ScrapeClient({ respectRobots: false });
+    await withRetryClock(async (clock) => {
+      const req = clock.track(client.get("https://example.com/retry-cancel", { retryDelayMs: 1 }));
+      await clock.turn();
+      expect(cancelled, "BODY_CANCELLED_BEFORE_FIRST_RETRY_SLEEP").toEqual([429]);
+      await retryAt(clock, calls, 1000, 1);
+      expect(cancelled, "BODY_CANCELLED_BEFORE_SECOND_RETRY_SLEEP").toEqual([429, 503]);
+      await retryAt(clock, calls, 252, 2);
+      expect((await req).status).toBe(200);
+      await retriesFinished(clock, calls, 3);
+    });
+  });
 });
 
 describe("maxBytes bounds the bodies the helpers read (#4768)", () => {

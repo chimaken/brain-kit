@@ -2,7 +2,7 @@
 import type { Database } from "bun:sqlite";
 import { randomBytes } from "node:crypto";
 import { isHumanOwner, isUsablePrincipal, resolvePrincipal, type Principal } from "../db/principals.js";
-import { procedureCaller, type SqliteWriter, type WireError, type WriteProcedures } from "../db/write-worker.js";
+import { procedureCaller, registerWireError, reviveWireError, type SqliteWriter, type WireError } from "../db/write-worker.js";
 import { canonicalJson, scheduleFingerprint, sha256Hex } from "./canonical.js";
 import type { StoredDefinition } from "./definition.js";
 import { ScheduleError, type ScheduleErrorCode } from "./errors.js";
@@ -13,13 +13,10 @@ import type { ApprovalRow, ExecutionPolicy, ProposalRow, TaskRow } from "./servi
 export const url = import.meta.url;
 interface Root { path: string; identity: string }
 
-function revive(error: WireError): Error | undefined {
-  if (error.name === "ScheduleError")
-    return new ScheduleError(error.fields.code as ScheduleErrorCode, error.message, error.fields.status as number);
-  return undefined;
-}
+registerWireError("ScheduleError", error =>
+  new ScheduleError(error.fields.code as ScheduleErrorCode, error.message, error.fields.status as number));
 
-export function setup(db: Database, root: Root): WriteProcedures {
+export function setup(db: Database, root: Root) {
   // Production reads its clock inside the worker's transaction. Tests can
   // supply the service's injected clock without sending a closure to a worker.
   let suppliedNow: number | undefined;
@@ -190,7 +187,7 @@ export function setup(db: Database, root: Root): WriteProcedures {
     },
     reopen(actor: Principal, row: TaskRow, key: string, before: TaskRow, drifted: boolean,
       policyResult: { value: ExecutionPolicy } | { error: WireError }) {
-      const policy = "error" in policyResult ? revive(policyResult.error) ?? new Error(policyResult.error.message) : policyResult.value;
+      const policy = "error" in policyResult ? reviveWireError(policyResult.error) ?? new Error(policyResult.error.message) : policyResult.value;
       const replay = () => {
         const receipt = db.query("SELECT task_id FROM schedule_reconciliations WHERE principal_id = ? AND request_key = ?")
           .get(actor.id, key) as { task_id: string } | null;
@@ -234,5 +231,5 @@ export function setup(db: Database, root: Root): WriteProcedures {
 
 /** Each call posts at once and settles only after this ledger step commits. */
 export function scheduleWrites(db: Database, root: Root, writer?: SqliteWriter) {
-  return procedureCaller(db, { url, setup }, root, writer, revive);
+  return procedureCaller(db, { url, setup }, root, writer);
 }

@@ -46,4 +46,4 @@ console.log("PRIVATE_FIXTURE_HOMES_WITH_READONLY_PASSWD_HOME");
     expect(code, err || out).toBe(0);
     expect(out).toContain("PRIVATE_FIXTURE_HOMES_WITH_READONLY_PASSWD_HOME");
   } finally { rmSync(root, { recursive: true, force: true }); }
-}, watchdogMs(180_000));
+}, 180_000);
