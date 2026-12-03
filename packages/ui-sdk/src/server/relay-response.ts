@@ -143,3 +143,93 @@ export function readRelayResponse(
     },
   };
 }
+
+/** One request's place in a relay: its request bytes held against the aggregate cap, and its exit. */
+export interface RelaySlot {
+  /** Hold `bytes` more; false, holding nothing more, when the relay's aggregate cap would be passed. */
+  reserve(bytes: number): boolean;
+  /** Release this request's held bytes once the upstream has its body. */
+  free(): void;
+  /** Leave the relay; runs once, later calls do nothing. */
+  leave(): void;
+}
+
+/**
+ * The requests one relay serves at once and the request bytes it holds across
+ * them: host memory a worker cannot grow. Both relays enforce theirs this way.
+ */
+export function relayCapacity(maxRequests: number, maxBufferedBytes: number) {
+  let active = 0,
+    buffered = 0;
+  const idle = new Set<() => void>();
+  return {
+    /** A slot, or undefined when `maxRequests` are already in flight. */
+    enter(): RelaySlot | undefined {
+      if (active >= maxRequests) return undefined;
+      active++;
+      let held = 0,
+        left = false;
+      const free = () => {
+        buffered -= held;
+        held = 0;
+      };
+      return {
+        reserve(bytes) {
+          if (buffered + bytes > maxBufferedBytes) return false;
+          buffered += bytes;
+          held += bytes;
+          return true;
+        },
+        free,
+        leave() {
+          if (left) return;
+          left = true;
+          free();
+          active--;
+          if (active === 0) for (const wake of idle) wake();
+        },
+      };
+    },
+    /** Resolves once no request is in flight, or after `ms`, whichever comes first. */
+    async settled(ms: number): Promise<void> {
+      if (active === 0) return;
+      let wake!: () => void;
+      const settled = new Promise<void>((resolve) => {
+        wake = resolve;
+        idle.add(wake);
+      });
+      await Promise.race([settled, Bun.sleep(ms)]);
+      idle.delete(wake);
+    },
+  };
+}
+
+/**
+ * Replace every occurrence of `secret` in a byte stream with `[redacted]`,
+ * including one split across chunks. Only a chunk's tail that could still
+ * start a match is held for the next chunk, so a stream whose chunks end
+ * elsewhere (an SSE event's blank line) is never delayed.
+ */
+export function keyScrubber(secret: string): (chunk: Uint8Array, final: boolean) => Uint8Array {
+  const needle = Buffer.from(secret),
+    redacted = Buffer.from("[redacted]");
+  let carry = Buffer.alloc(0);
+  return (chunk, final) => {
+    const data = carry.byteLength
+      ? Buffer.concat([carry, chunk])
+      : Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+    const parts: Buffer[] = [];
+    let start = 0;
+    for (let found = data.indexOf(needle); found !== -1; found = data.indexOf(needle, start)) {
+      parts.push(data.subarray(start, found), redacted);
+      start = found + needle.byteLength;
+    }
+    const rest = data.subarray(start);
+    let keep = final ? 0 : Math.min(rest.byteLength, needle.byteLength - 1);
+    while (keep > 0 && !needle.subarray(0, keep).equals(rest.subarray(rest.byteLength - keep)))
+      keep--;
+    parts.push(rest.subarray(0, rest.byteLength - keep));
+    carry = Buffer.from(rest.subarray(rest.byteLength - keep));
+    return new Uint8Array(Buffer.concat(parts));
+  };
+}

@@ -23,6 +23,7 @@ import {
   realpathSync,
   existsSync,
   unlinkSync,
+  rmSync,
   ftruncateSync,
 } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
@@ -2149,6 +2150,10 @@ export function serveNativeBrainRequests(
   return Bun.serve({
     unix: socketPath,
     maxRequestBodySize: NATIVE_REQUEST_BYTES,
+    // A stalled `btrfs send` delta may pause longer than Bun's 10 s default;
+    // the client's operation deadline bounds it instead. bun-types declares
+    // idleTimeout only for hostname servers; the runtime honours it on Unix too.
+    ...({ idleTimeout: 0 } as object),
     async fetch(request) {
       try {
         if (
@@ -2190,6 +2195,33 @@ export function serveNativeBrainRequests(
   });
 }
 
+/**
+ * @internal Binds the endpoint and hands it to root:appGid 0660. A failed
+ * ownership step stops the server and removes the socket it bound, so the next
+ * boot is not refused by an orphaned path.
+ */
+export function bindNativeBrainSocket(
+  socketPath: string,
+  appGid: number,
+  manager: Parameters<typeof serveNativeBrainRequests>[1],
+) {
+  if (existsSync(socketPath))
+    throw new NativeBrainManagerError(
+      "unsupported",
+      "Native manager socket already exists; reconcile its service ownership before starting.",
+    );
+  const server = serveNativeBrainRequests(socketPath, manager);
+  try {
+    chownSync(socketPath, 0, appGid);
+    chmodSync(socketPath, 0o660);
+  } catch (error) {
+    server.stop(true);
+    rmSync(socketPath, { force: true });
+    throw error;
+  }
+  return server;
+}
+
 /** Unix socket only; filesystem ownership is authentication, and workers must mask the endpoint. */
 export async function serveNativeBrainManager(
   config: NativeBrainManagerConfig,
@@ -2197,18 +2229,9 @@ export async function serveNativeBrainManager(
 ) {
   const fixed = Object.freeze({ ...config }),
     manager = await createNativeBrainManager(fixed, options);
-  if (existsSync(fixed.socketPath)) {
-    await manager.close();
-    throw new NativeBrainManagerError(
-      "unsupported",
-      "Native manager socket already exists; reconcile its service ownership before starting.",
-    );
-  }
   let server: ReturnType<typeof Bun.serve>;
   try {
-    server = serveNativeBrainRequests(fixed.socketPath, manager);
-    chownSync(fixed.socketPath, 0, fixed.appGid);
-    chmodSync(fixed.socketPath, 0o660);
+    server = bindNativeBrainSocket(fixed.socketPath, fixed.appGid, manager);
   } catch (error) {
     await manager.close();
     throw error;

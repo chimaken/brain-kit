@@ -303,7 +303,9 @@ try {
         if (snapshot()) send({ type: "done", cost: session!.getSessionStats().cost, error: String(error) });
       }).catch(error => { if (!snapshotFailed) send({ type: "error", message: String(error) }); });
     } else if (msg.type === "followUp") {
-      void session!.prompt(msg.text, { ...msg.options, streamingBehavior: "followUp" });
+      // A refused follow-up fails the turn like a refused prompt; never an unhandled rejection.
+      void session!.prompt(msg.text, { ...msg.options, streamingBehavior: "followUp" })
+        .catch(error => { if (!snapshotFailed) send({ type: "error", message: String(error) }); });
     } else throw new Error("Unknown server message");
   }
 } catch (error) {

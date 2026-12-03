@@ -1,7 +1,9 @@
 import { chargeReceivedBytes, relayAllowance } from "./egress-accounting.js";
 import {
+  keyScrubber,
   readRelayResponse,
   readRelayRequestHead,
+  relayCapacity,
   relayHeaderBytes,
   RelayResponseRefused,
   RelayResponseTooLarge,
@@ -472,9 +474,7 @@ export function startProviderRelay(options: ProviderRelayOptions = {}): Provider
   const dir = createPrivateSocketDirectory(join(tmpdir(), "brain-providers-"), separateIdentity);
   const socketPath = join(dir, "relay.sock");
   let server: ReturnType<typeof Bun.serve>;
-  let active = 0,
-    buffered = 0;
-  const idle = new Set<() => void>();
+  const capacity = relayCapacity(MAX_PROVIDER_CONCURRENT_REQUESTS, MAX_PROVIDER_BUFFERED_BYTES);
   // Private to this relay, so to its turn (#2738): the upload URLs the provider
   // issued, by the token the worker holds instead, and the Files handles this
   // relay's own uploads created, by key variable and name.
@@ -483,10 +483,6 @@ export function startProviderRelay(options: ProviderRelayOptions = {}): Provider
   const ownedId = (key: string, name: string): string => `${key}\n${name}`;
   const owns = (key: string, origin: string, name: string): boolean =>
     owned.get(ownedId(key, name))?.origin === origin;
-  const leave = () => {
-    active--;
-    if (active === 0) for (const wake of idle) wake();
-  };
   try {
     server = Bun.serve({
       unix: socketPath,
@@ -498,7 +494,8 @@ export function startProviderRelay(options: ProviderRelayOptions = {}): Provider
       // honours it on a Unix socket too (#3441 regression tests prove it).
       ...({ idleTimeout: 0 } as object),
       async fetch(request) {
-        if (active >= MAX_PROVIDER_CONCURRENT_REQUESTS) {
+        const slot = capacity.enter();
+        if (!slot) {
           try {
             options.refused?.({
               family: null,
@@ -517,34 +514,10 @@ export function startProviderRelay(options: ProviderRelayOptions = {}): Provider
             { status: 503 },
           );
         }
-        active++;
-        let held = 0,
-          left = false;
-        const done = () => {
-          if (left) return;
-          left = true;
-          buffered -= held;
-          held = 0;
-          leave();
-        };
         try {
-          const response = await handle(
-            request,
-            (bytes) => {
-              if (buffered + bytes > MAX_PROVIDER_BUFFERED_BYTES) return false;
-              buffered += bytes;
-              held += bytes;
-              return true;
-            },
-            () => {
-              buffered -= held;
-              held = 0;
-            },
-            done,
-          );
-          return response;
+          return await handle(request, slot.reserve, slot.free, slot.leave);
         } catch (error) {
-          done();
+          slot.leave();
           throw error;
         }
       },
@@ -1389,15 +1362,7 @@ export function startProviderRelay(options: ProviderRelayOptions = {}): Provider
         // Closing every connection cancels each in-flight attempt, which then reports.
         void server.stop(true);
         rmSync(dir, { recursive: true, force: true });
-        if (active > 0) {
-          let wake!: () => void;
-          const settled = new Promise<void>((resolve) => {
-            wake = resolve;
-            idle.add(wake);
-          });
-          await Promise.race([settled, Bun.sleep(STOP_SETTLE_MS)]);
-          idle.delete(wake);
-        }
+        await capacity.settled(STOP_SETTLE_MS);
         const left = [...owned.values()];
         owned.clear();
         uploads.clear();
@@ -1407,10 +1372,6 @@ export function startProviderRelay(options: ProviderRelayOptions = {}): Provider
   };
 }
 
-/**
- * Replace every occurrence of `secret` in a byte stream, including one split
- * across chunks: the tail that could start a match is held for the next chunk.
- */
 /**
  * The host's recording waits for one attempt, each rejection marked as a
  * recording loss (#4370). Callers wait on them inline, never through another
@@ -1427,27 +1388,6 @@ function recordingWaits(
         lost();
         throw error;
       });
-  };
-}
-function keyScrubber(secret: string): (chunk: Uint8Array, final: boolean) => Uint8Array {
-  const needle = Buffer.from(secret),
-    redacted = Buffer.from("[redacted]");
-  let carry = Buffer.alloc(0);
-  return (chunk, final) => {
-    const data = carry.byteLength
-      ? Buffer.concat([carry, chunk])
-      : Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
-    const parts: Buffer[] = [];
-    let start = 0;
-    for (let found = data.indexOf(needle); found !== -1; found = data.indexOf(needle, start)) {
-      parts.push(data.subarray(start, found), redacted);
-      start = found + needle.byteLength;
-    }
-    const rest = data.subarray(start);
-    const keep = final ? 0 : Math.min(rest.byteLength, needle.byteLength - 1);
-    parts.push(rest.subarray(0, rest.byteLength - keep));
-    carry = Buffer.from(rest.subarray(rest.byteLength - keep));
-    return new Uint8Array(Buffer.concat(parts));
   };
 }
 
