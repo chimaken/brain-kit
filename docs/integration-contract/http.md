@@ -1865,7 +1865,10 @@ measurement and does not reconstruct formatting that Fetch does not expose.
 
 ## Google read grants (additive, #4207)
 
-Both routes require the current Google owner and ownership of the session.
+Both routes are internal UI transport for the chat's read-grant list (#5215):
+the [HTTP inventory](../http-api.md) classes them `I`, so their raw paths and
+payloads carry no compatibility guarantee, while the authority rules below are
+security properties. Both require the current Google owner and ownership of the session.
 They return `Cache-Control: private, no-store`; missing authentication is 401,
 non-owner is 403, unavailable or unowned session is 404, and a storage failure
 is a scoped 503. They never create authority.
