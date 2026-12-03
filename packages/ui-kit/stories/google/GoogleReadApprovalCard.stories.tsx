@@ -323,8 +323,8 @@ export const AnsweredOnce = meta.story({
     const line = canvasElement.querySelector<HTMLElement>("[data-google-answered-line]")!;
     await expect(line.textContent).toBe("Allowed once · Read thread · Read the thread The loom, again · Penelope · 12 Jul");
     const text = line.querySelector<HTMLElement>("[data-google-answered-text]")!;
-    await expect(text.getClientRects().length, "ANSWERED_ONE_LINE").toBe(1);
-    await expect(text.getBoundingClientRect().height).toBeLessThan(2 * parseFloat(getComputedStyle(text).lineHeight));
+    // Half a line of slack: two lines measure a hair under twice the line height.
+    await expect(text.getBoundingClientRect().height, "ANSWERED_ONE_LINE").toBeLessThan(1.5 * parseFloat(getComputedStyle(text).lineHeight));
     await expect(card(canvasElement).querySelector("[data-google-choices]"), "no choice is offered again").toBeNull();
   },
 });
