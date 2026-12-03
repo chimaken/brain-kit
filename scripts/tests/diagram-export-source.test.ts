@@ -16,7 +16,7 @@ function fixture(){
  git("init","-q");git("add",".");git("-c","user.name=Odysseus","-c","user.email=odysseus@example.com","-c","core.hooksPath=/dev/null","-c","commit.gpgSign=false","commit","-qm","owned native source fixture");
  return{root,write,git,view:()=>{const state=mkdtempSync(join(tmpdir(),"odysseus-diagram-view-"));roots.push(state);return state;}};
 }
-test("tracked source views preserve bytes/modes and rebase all six workspace roots",()=>{
+test("tracked source views preserve bytes/modes and rebase every workspace root",()=>{
  const {root,write,git,view}=fixture();write("packages/core/src/executable.ts","export const Odysseus=1;");chmodSync(join(root,"packages/core/src/executable.ts"),0o755);git("add",".");
  const record=prepareDiagramExportSource(root),source=materializeDiagramExportSource(root,view());
  expect(record.immutable).toBe(false);expect(record.checkout).toBeNull();expect(readFileSync(join(source,"packages/core/src/executable.ts"),"utf8")).toContain("Odysseus");

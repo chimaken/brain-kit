@@ -29,13 +29,13 @@
  * unopenable ledger refuses as `accounting_unavailable`.
  */
 import { existsSync } from "node:fs";
-import { apifyOperationOf, type ApifyEnvelope, type ApifyToolName } from "@schlessera/brain-common/internal/apify-operations";
+import { apifyOperationOf, type ApifyEnvelope, type ApifyToolName } from "@schlessera/brain-apify/internal/catalog";
 import {
   apifyBrainId, callApifyOperation, createApifyConsent, createApifyRequestMeter, createApifyRuns, governanceApifyConsentPolicy,
   governanceApifyRunPolicy, openApifyLedger,
   type ApifyAbortView, type ApifyApprovalSurface, type ApifyAuthority, type ApifyCallContext, type ApifyConsent, type ApifyInferenceSpend,
   type ApifyLedger, type ApifyQualifiedProfile, type ApifyRuns, type ApifySitePermission,
-} from "@schlessera/brain-common/internal/apify";
+} from "@schlessera/brain-apify/internal";
 import type { ProviderExposure } from "../brain/governance-policy.js";
 import { APIFY_PROVIDER_ROUTING } from "./routing.js";
 import { coreSitePermission } from "./site-permission.js";
@@ -90,7 +90,7 @@ export interface ApifyHost {
   /** For the owner's UI (#3163): per-run accounting and coverage, never model-facing. */
   readonly consent: ApifyConsent;
   readonly runs: ApifyRuns;
-  actorApprovals(principalId: string): Promise<import("@schlessera/brain-common/internal/apify").ApifyActorApproval[]>;
+  actorApprovals(principalId: string): Promise<import("@schlessera/brain-apify/internal").ApifyActorApproval[]>;
   revokeActor(principalId: string, actor_id: string): Promise<void>;
   /** One bridge call, on the turn the host authenticated. */
   call(turn: ApifyHostTurn, call: { tool: ApifyToolName; input: unknown }): Promise<ApifyEnvelope>;

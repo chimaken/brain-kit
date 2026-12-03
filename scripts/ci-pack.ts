@@ -78,6 +78,15 @@ export const PACK_TABLE: Record<string, PackRow> = {
     node: ["@schlessera/brain-common/internal/env", "@schlessera/brain-common/internal/frontmatter", "@schlessera/brain-common/internal/governance-policy"],
     react18: true,
   },
+  apify: {
+    // Internal-only Apify control plane; no root entry. The catalog is the
+    // browser-safe half the SDK's tool contracts re-export, so Node and the
+    // React 18 consumer load it; the control plane is Bun-hosted.
+    files: ["dist/internal.js", "dist/catalog.js"],
+    bun: ["@schlessera/brain-apify/internal", "@schlessera/brain-apify/internal/catalog"],
+    node: ["@schlessera/brain-apify/internal/catalog"],
+    react18: true,
+  },
   geo: {
     files: ["dist/index.js", "assets/IBMPlexSans-Regular.ttf", "assets/IBMPlexSans-Medium.ttf", "assets/OFL.txt"],
     bun: ["@schlessera/brain-geo"],

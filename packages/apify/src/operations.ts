@@ -2,7 +2,7 @@
  * The one dispatcher behind every Apify front door (#3162): `brain apify`,
  * the core MCP server's `brain_apify_*` tools and both chat backends' bridge
  * tools. Each validates against the shared strict schema
- * (`@schlessera/brain-common/internal/apify-operations`) and reaches the same
+ * (`@schlessera/brain-apify/internal/catalog`) and reaches the same
  * consent, reservation and request functions here, so no transport carries a
  * second billing, consent or account path.
  *
@@ -15,7 +15,7 @@
  */
 import {
   APIFY_INPUT_SCHEMAS, type ApifyEnvelope, type ApifyErrorCode, type ApifyOperation,
-} from "../apify-operations.js";
+} from "./catalog.js";
 import { ApifyAuthorityError } from "./authority.js";
 import { ApifyConsentError, ApifyInputError, type ApifyCallContext, type ApifyConsent } from "./consent.js";
 import { ApifyLedgerRefusal, ApifyLedgerUnavailable } from "./ledger.js";

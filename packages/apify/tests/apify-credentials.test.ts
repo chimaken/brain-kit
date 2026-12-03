@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { apifyCredentialRisk } from "../src/apify/credentials.js";
+import { apifyCredentialRisk } from "../src/credentials.js";
 
 test("credential extraction is detected without filtering ordinary Actor inputs, labels or documentation", () => {
   for (const value of [

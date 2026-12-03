@@ -8,7 +8,7 @@ import { priceProviderAttempt } from "../pricing/provider-pricing.js";
 import type { ProviderRelayReceipt } from "@schlessera/brain-ui-sdk/internal";
 import type { BudgetObservation, TurnBudgetReceipt } from "@schlessera/brain-ui-sdk/protocol";
 import { procedureCaller, trackedCaller, type SqliteWriter } from "../db/write-worker.js";
-import type { ApifyInferenceSpend } from "@schlessera/brain-common/internal/apify";
+import type { ApifyInferenceSpend } from "@schlessera/brain-apify/internal";
 export class BudgetUnavailable extends Error {
   constructor() {
     super(

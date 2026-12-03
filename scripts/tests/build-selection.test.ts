@@ -15,13 +15,13 @@ test("--for ui-react prints exactly its forward closure in unchanged publish ord
   const result = dryRun("--for", "ui-react");
   expect(result.code, result.error).toBe(0);
   expect(result.out.trim().split("\n")).toEqual([
-    "common", "geo", "render-template", "ui-kit", "ui-sdk", "ui-react",
+    "common", "apify", "geo", "render-template", "ui-kit", "ui-sdk", "ui-react",
   ].map(dir => `Would build packages/${dir}`));
   expect(dryRun().out.trim().split("\n")).toEqual(listPublishablePackages(repo).map(pkg => `Would build packages/${pkg.dir}`));
   expect(dryRun("--jobs=2", "--for", "ui-react").out).toBe(result.out);
   expect(dryRun("--jobs=1").out).toBe(dryRun().out);
   expect(selectBuildPackages(repo, ["ui-react", "ui-server", "core"]).map(pkg => pkg.dir)).toEqual([
-    "common", "compute-boat", "geo", "render-template", "scrape", "core", "ui-kit", "ui-render-puppeteer", "ui-sdk",
+    "common", "apify", "compute-boat", "geo", "render-template", "scrape", "core", "ui-kit", "ui-render-puppeteer", "ui-sdk",
     "ui-backend-claude", "ui-backend-pi", "ui-react", "ui-server",
   ]);
 });

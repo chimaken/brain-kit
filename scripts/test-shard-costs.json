@@ -1,6 +1,6 @@
 {
-  "packages/common/tests/apify-canonical.test.ts": 0.1,
-  "packages/common/tests/apify-credentials.test.ts": 0.1,
+  "packages/apify/tests/apify-canonical.test.ts": 0.1,
+  "packages/apify/tests/apify-credentials.test.ts": 0.1,
   "packages/common/tests/claude-subscription.test.ts": 0.1,
   "packages/common/tests/frontmatter-block.test.ts": 0.1,
   "packages/common/tests/frontmatter-parse.test.ts": 0.1,
