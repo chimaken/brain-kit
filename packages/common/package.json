@@ -61,6 +61,11 @@
       "types": "./dist/governance-policy.d.ts",
       "default": "./dist/governance-policy.js"
     },
+    "./internal/bounded-http": {
+      "bun": "./src/bounded-http.ts",
+      "types": "./dist/bounded-http.d.ts",
+      "default": "./dist/bounded-http.js"
+    },
     "./internal/cache-location": {
       "bun": "./src/cache-location.ts",
       "types": "./dist/cache-location.d.ts",

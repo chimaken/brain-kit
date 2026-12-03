@@ -17,7 +17,7 @@
  * clock and a fake robots fetcher and touches no network at all.
  */
 import { DEFAULT_USER_AGENT } from "../config/env.js";
-import { BodyTooLargeError, checkMaxBytes, readBoundedText } from "./bounded-body.js";
+import { BodyTooLargeError, checkMaxBytes, readBoundedText } from "@schlessera/brain-common/internal/bounded-http";
 import { RateLimiter, hostOf } from "../politeness/rate-limit.js";
 import { RobotsCache } from "../politeness/robots.js";
 import { checkPublicUrl, fetchPinned } from "../politeness/address.js";
