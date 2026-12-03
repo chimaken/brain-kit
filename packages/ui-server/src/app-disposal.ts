@@ -9,7 +9,7 @@
  * leases before host execution, and the shared SQLite writer before its
  * reader, last.
  */
-export const APP_DISPOSAL_ORDER = [
+const APP_DISPOSAL_ORDER = [
   // Synchronous signals, back to back before the first await.
   "closing", "cancellation", "request-bodies",
   // Cancel turn work, then the owners an HTTP handler may be waiting on.
@@ -29,11 +29,11 @@ export const APP_DISPOSAL_ORDER = [
   "writer", "db", "owner-continuity", "grace",
 ] as const;
 
-export type AppDisposalStep = (typeof APP_DISPOSAL_ORDER)[number];
+type AppDisposalStep = (typeof APP_DISPOSAL_ORDER)[number];
 
 const SYNCHRONOUS: ReadonlySet<AppDisposalStep> = new Set<AppDisposalStep>(["closing", "cancellation", "request-bodies"]);
 
-export interface AppDisposal {
+interface AppDisposal {
   /** Register a step's disposer; each step is owned once. */
   own(step: AppDisposalStep, dispose: () => unknown): void;
   /**
