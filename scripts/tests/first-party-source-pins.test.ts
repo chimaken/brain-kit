@@ -95,7 +95,7 @@ test("a byte change to product source a binding used to pin fails neither planni
 
   // Planning: the change selects every browser category, from closures discovered in the copy.
   const closures = discoverBrowserClosures(copy);
-  for (const file of changed) expect(closures.browser.files, `CLOSURE_DISCOVERED_IN_THE_COPY:${file}`).toContain(file);
+  for (const file of changed) expect(closures.browser.files, `CLOSURE_DISCOVERED_IN_THE_COPY:${file} (${closures.browser.unresolved.join("; ")})`).toContain(file);
   for (const category of ["browser", "layout", "endurance"] as const)
     expect(closureSelects(changed, closures[category], false), `CLOSURE_SELECTS_WITHOUT_THE_BROAD_RULE:${category}`).toBe(true);
   const plan = selectBrowserClosures(planUnitChecks(changed, workspaces(copy), copy), closures);
