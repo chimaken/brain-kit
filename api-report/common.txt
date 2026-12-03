@@ -133,6 +133,16 @@ export "./internal/apify-operations" (./src/apify-operations.ts)
   type ApifyToolName
   apifyOperationOf
 
+export "./internal/bounded-http" (./src/bounded-http.ts)
+  BodyTooLargeError
+  type BoundedFetchOptions
+  type BoundedResponse
+  DeadlineExceededError
+  checkMaxBytes
+  fetchBounded
+  readBoundedBody
+  readBoundedText
+
 export "./internal/cache-location" (./src/cache-location.ts)
   ASSET_CACHE_PATH
   CACHE_DIR

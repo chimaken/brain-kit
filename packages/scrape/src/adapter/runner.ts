@@ -61,6 +61,7 @@ export async function runAdapters<T>(options: RunAdaptersOptions<T>): Promise<Ar
           robots: browserOptions.robots ?? http.robots,
           rateLimiter: browserOptions.rateLimiter ?? http.rateLimiter,
           userAgent: browserOptions.userAgent ?? http.userAgent,
+          addressPolicy: browserOptions.addressPolicy ?? http.addressPolicy,
         });
         ownBrowser = true;
       } catch (e) {

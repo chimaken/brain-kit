@@ -1763,7 +1763,8 @@ body. A refusal is a failed fetch and keeps the existing permissive
 outcome. `ScrapeClient` and `createBrowserSession` pass their User-Agent
 into the cache they construct. Every HTTP redirect to a URL with embedded
 credentials is now refused. All of this is additive and ships in a minor.
-Browser navigation has no address policy.
+Browser navigation had no address policy until
+[#5252](#browser-session-address-policy-5252).
 
 <a id="robots-txt-cache-lifetime-additive-0450-4813"></a>
 
@@ -1805,6 +1806,41 @@ such a `RobotsCacheOptions.maxBytes` when it is built. Before, `NaN` and
 `Infinity` read the whole body and a negative bound refused every non-empty
 one. `0` reads only an empty body. Every valid value keeps its meaning; ships
 in a patch.
+
+<a id="scrape-body-deadline-1817"></a>
+
+## Body reads within the request deadline (#1817)
+
+`ScrapeClient.getJson`, `getPage` and `getText` now read a response body
+within the final attempt's `timeoutMs`, which before stopped at the response
+headers. A body still arriving at the deadline, including the body of a
+non-2xx response they quote in their error, is cancelled and the call rejects
+with `response body not read within N ms` (a non-2xx error keeps its status
+and names the timeout in place of the body). A body timeout is not retried.
+`get` still returns its `Response` with an unread body that has no deadline.
+`FetchOptions.timeoutMs` gains documentation for both. A behaviour correction;
+ships in a patch.
+
+<a id="browser-session-address-policy-5252"></a>
+
+## Browser session address policy and draining close (additive, 0.45.0, #5252)
+
+`BrowserSessionOptions` (`@schlessera/brain-scrape`) gains optional
+`addressPolicy` (`"any" | "public-only"`, default `"any"`) and `lookup`.
+With `"public-only"`, every HTTP(S) request a page makes is checked against
+the HTTP client's address rules before robots.txt or pacing, and any other
+scheme except `data:`, `blob:` and `about:` is refused. A refused main-frame
+navigation rejects `load` with `NonPublicAddressError`; any other refused
+request is aborted and the page carries on. A supplied `robots` cache must
+carry the same policy, or `createBrowserSession` throws a `TypeError`.
+`runAdapters` passes its client's `addressPolicy` to the browser it
+constructs. The default policy changes nothing.
+
+`BrowserSession.close()` now lets loads already running finish, each within
+its page budget, before it closes or disconnects the browser; queued and new
+loads are still refused at once, and every call returns the same settlement.
+Before, it closed the browser under running loads. Additive; ships in a
+minor.
 
 <a id="browser-scraping-navigation-policy"></a>
 

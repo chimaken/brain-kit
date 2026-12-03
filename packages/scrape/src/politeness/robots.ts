@@ -23,7 +23,7 @@
 import robotsParser from "robots-parser";
 
 import { DEFAULT_USER_AGENT } from "../config/env.js";
-import { checkMaxBytes, readBoundedText } from "../fetch/bounded-body.js";
+import { checkMaxBytes, readBoundedText } from "@schlessera/brain-common/internal/bounded-http";
 import { checkPublicUrl, fetchUnderPolicy } from "./address.js";
 import type { AddressLookup, AddressPolicy } from "./address.js";
 
