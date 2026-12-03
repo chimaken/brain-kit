@@ -30,6 +30,7 @@ import { logMcpStaticPhase, timeMcpStartup } from "./mcp-startup-timing.js";
 import { buildRegistry, helpText } from "./registry.js";
 import type { CliContext } from "./types.js";
 import { computeJson, parseArgs, scanCliArgs, UsageError } from "./io.js";
+import { writesBrain } from "./write-intent.js";
 
 // Commands that must still run when brain.config is missing or invalid — they
 // either report the config problem or operate on core-default taxonomy.
@@ -37,66 +38,15 @@ const TOLERATE_CONFIG_ERROR = new Set([
   "queue", "schedule", "policy", "init", "doctor", "setup", "config", "validate", "module", "skills", "mcp", "okf",
 ]);
 
-// Commands that write to the brain tree or its database. They refuse to run
-// when no brain.config was found: resolveRoot's .git-ancestor/cwd fallbacks
-// would otherwise let e.g. `brain index` create an index in any directory
-// the CLI happens to be invoked from.
-const MUTATING_COMMANDS = new Set([
-  "add", "import", "index", "archive", "accept-mtime", "process", "maintain", "sync",
-  // skills sync writes/deletes under .agents/.claude; setup writes git hooks,
-  // skill links, and a ~/.local/bin symlink. Both stay in TOLERATE_CONFIG_ERROR
-  // (that list is about an INVALID config); with NO config they must refuse
-  // like every other writer. `brain init` writes the config before setup runs.
-  "skills", "setup",
-  // graph compute rebuilds the derived tables through a writable open.
-  "graph",
-  // render writes the rendered file into the repo.
-  "render",
-  // scratch removes files from the brain's scratch area.
-  "scratch", "storage",
-]);
-
-/**
- * Commands from the set above that only write in ONE subcommand form; the rest
- * of their surface is read-only and must keep working in an uninitialized
- * directory (`skills lint`, `graph export`, `graph stats`).
- */
-const MUTATING_SUBCOMMAND: Record<string, string> = {
-  skills: "sync",
-  graph: "compute",
-  storage: "pack",
-};
-
 /**
  * The arguments that can be flags: everything before a `--`. After it every
- * argument is positional, as `parseArgs` reads them, so `brain registry --
- * --check` is not a check and must be classified as the write it runs as.
+ * argument is positional, as `parseArgs` reads them. The write target reads
+ * only these.
  */
 function beforeTerminator(args: string[]): string[] {
   const end = args.indexOf("--");
   return end === -1 ? args : args.slice(0, end);
 }
-
-// Commands that write only under a flag, or only without one: `brain tags`
-// reports, and rewrites frontmatter only with --apply and no --dry-run;
-// `brain doctor` writes only with --fix;
-// `brain hygiene` writes under `reconcile` and `media` without --dry-run,
-// and under `dismiss`, `snooze`, `keep-copy`, and `unkeep`;
-// `brain registry` rewrites index tables unless --check;
-// `brain config media` edits the config unless --dry-run.
-const MUTATING_WITH_FLAGS: Record<string, (args: string[]) => boolean> = {
-  config: (args) => args[0] === "media" && !args.includes("--dry-run"),
-  doctor: (args) => args.includes("--fix"),
-  geo: (args) => args[0] === "map",
-  tags: (args) => args.includes("--apply") && !args.includes("--dry-run"),
-  hygiene: (args) =>
-    ((args[0] === "reconcile" || args[0] === "media") && !args.includes("--dry-run")) ||
-    args[0] === "dismiss" ||
-    args[0] === "snooze" ||
-    args[0] === "keep-copy" ||
-    args[0] === "unkeep",
-  registry: (args) => !args.includes("--check"),
-};
 
 /**
  * Providers for a command, with availability decided by the registry. Each
@@ -221,25 +171,25 @@ async function main(argv: string[]): Promise<number> {
   }
 
   // Read the actual positional subcommand, including one after `--`.
-  const hygieneArgs = command === "hygiene" ? parseArgs(argv.slice(1)) : null;
-  const hygienePositionals = hygieneArgs?.args ?? [];
+  const hygienePositionals = command === "hygiene" ? parseArgs(argv.slice(1)).args : [];
   const hygieneNext = hygienePositionals[0] === "next";
   // An invalid config blocks commands that depend on a correct taxonomy.
   const configBlockerCheck = hygienePositionals[0] === "check" && hygienePositionals[1] === "configuration-blocker";
-  const hygieneRepairWrite = (["resolve", "undo", "propagation", "media"].includes(hygienePositionals[0]) && hygieneArgs?.flags["dry-run"] !== true) ||
-    ["keep-copy", "unkeep"].includes(hygienePositionals[0]) ||
-    (hygienePositionals[0] === "check" && !configBlockerCheck);
   if (configError && !TOLERATE_CONFIG_ERROR.has(command) && !hygieneNext && !configBlockerCheck) {
     console.error(`Invalid brain.config:\n${configError}`);
     return 1;
   }
 
-  // No config found at all → refuse anything that writes.
-  const mutatingSub = MUTATING_SUBCOMMAND[command];
-  const mutates = hygieneNext || hygieneRepairWrite ||
-    (MUTATING_COMMANDS.has(command) && (mutatingSub === undefined || argv[1] === mutatingSub)) ||
-    (MUTATING_WITH_FLAGS[command]?.(beforeTerminator(argv.slice(1))) ?? false);
-  if (brain.configPath === null && mutates) {
+  // One write classification for both guards below, read from the arguments
+  // as the command's handler reads them (#1460).
+  const mutates = writesBrain(command, argv.slice(1));
+
+  // No config found at all → refuse anything that writes. The fallbacks of
+  // resolveRoot (.git ancestor, cwd) would otherwise let e.g. `brain index`
+  // create an index in any directory the CLI happens to be invoked from.
+  // `hygiene next` is refused here in every form, its preview included, as
+  // it always has been; on a read-only mount its preview runs.
+  if (brain.configPath === null && (mutates || hygieneNext)) {
     console.error(
       `No ${CONFIG_FILENAMES.join(" or ")} found from ${process.cwd()} — ` +
         `refusing to modify an uninitialized directory.\n` +
@@ -259,7 +209,7 @@ async function main(argv: string[]): Promise<number> {
   // A scratch write asks about the scratch area, its own writable mount in a
   // hosted worker (#1626).
   const target = writeTarget(command, beforeTerminator(argv.slice(1)), brain.root);
-  if (mutates && !beforeTerminator(argv.slice(1)).includes("--dry-run") && isReadOnlyBrainMount(target)) {
+  if (mutates && isReadOnlyBrainMount(target)) {
     const refusal = readOnlyBrainError(command, { code: "EROFS" }, brain.root)!;
     if (json) console.log(JSON.stringify(refusal));
     else console.error(refusal.error.message);
