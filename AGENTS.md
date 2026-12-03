@@ -129,7 +129,7 @@ on, links to or describes them.
   declared with `defineModule({ name, configSchema, setup })`. Run
   `brain module lint` before submitting one.
 - Cite code from docs and source comments as an anchor followed by its range:
-  (`enforcementHookFor`, `packages/ui-backend-claude/src/permission-hooks.ts:493-601`),
+  (`enforcementHook`, `packages/ui-backend-claude/src/permission-hooks.ts:493-601`),
   starting on the anchor's line. A PR that moves lines under a citation should
   fix it when it can (`git grep -n '<file>.ts:' -- docs packages`), but drift
   never blocks a merge or turns main red: it is a **release check**.

@@ -9,7 +9,7 @@
 // wrong. The convention (`docs/decisions/README.md`) is to name the symbol and
 // let the range follow it:
 //
-//   (`enforcementHookFor`, `packages/ui-backend-claude/src/permission-hooks.ts:493-601`)
+//   (`enforcementHook`, `packages/ui-backend-claude/src/permission-hooks.ts:493-601`)
 //
 // The anchor is the code span immediately before the citation, joined to it by
 // a comma. Each cited range must START on a line containing the anchor, so an

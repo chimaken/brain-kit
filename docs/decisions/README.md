@@ -195,7 +195,7 @@ it is told something confidently wrong. So name what you point at, and let the
 range follow it:
 
 ```md
-(`enforcementHookFor`, `packages/ui-backend-claude/src/permission-hooks.ts:493-601`)
+(`enforcementHook`, `packages/ui-backend-claude/src/permission-hooks.ts:493-601`)
 ```
 
 - **The anchor** is the code span immediately before the citation, joined to it
