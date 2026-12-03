@@ -87,6 +87,20 @@ export const unknownChoiceBare: GoogleReadRequest = {
   labels: undefined,
 };
 
+/** A raw value carrying a zero-width space, with no labels: drawn with its marker on the button and in the request. */
+export const unknownChoiceHostileValue: GoogleReadRequest = {
+  ...threadRead,
+  choices: ["ALLOW_ONCE", "ALLOW_\u200BDOMAIN_ALWAYS", "DENY_ONCE"],
+  labels: undefined,
+};
+
+/** Google's label at its 256-character bound with no break opportunity. */
+export const unknownChoiceLongLabel: GoogleReadRequest = {
+  ...threadRead,
+  choices: ["ALLOW_ONCE", "ALLOW_DOMAIN_ALWAYS", "DENY_ONCE"],
+  labels: ["Allow", `Alwaysallow${"ithaca".repeat(40)}`, "Don't allow"],
+};
+
 /** The host cannot record a grant here, so Brain's session choice is absent. */
 export const noSessionGrant: GoogleReadRequest = { ...threadRead, sessionGrant: false };
 

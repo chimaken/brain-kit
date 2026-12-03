@@ -3,7 +3,7 @@ import { expect, fn, waitFor } from "storybook/test";
 
 import {
   draftRead, labelsList, longQuery, messageHostile, messageLong, messageRead, messageRepeatsQuestion, noMessage, noSessionGrant, searchRead,
-  threadRead, threadReadNoResource, unknownChoiceBare, unknownChoiceLabelled,
+  threadRead, threadReadNoResource, unknownChoiceBare, unknownChoiceHostileValue, unknownChoiceLabelled, unknownChoiceLongLabel,
 } from "../../fixtures/google-read-approvals.js";
 import { GoogleReadApprovalCard } from "../../src/google/GoogleReadApprovalCard.js";
 import { stage } from "../_stage.js";
@@ -157,7 +157,7 @@ export const Tainted = meta.story({
   play: async ({ canvasElement, parameters }) => {
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 6 });
     const banner = canvasElement.querySelector("[data-google-taint]");
-    await expect(banner?.textContent).toContain("This chat has read text you didn't write");
+    await expect(banner?.textContent).toBe("This chat may have read text you didn't write, and that text can steer this read. Allow it only if you asked for it.");
   },
 });
 export const TaintedNarrow = Tainted.extend({ ...narrow });
@@ -263,23 +263,68 @@ export const Answers = meta.story({
   ...desktop,
   play: async ({ canvas, args, userEvent }) => {
     const onAnswer = args.onAnswer as ReturnType<typeof fn>;
-    await userEvent.click(canvas.getByRole("button", { name: "Always allow this thread, Google account" }));
-    await expect(onAnswer).toHaveBeenLastCalledWith({ choice: "ALLOW_RESOURCE_ALWAYS" });
-    await userEvent.click(canvas.getByRole("button", { name: "Allow for this session, Brain" }));
-    await expect(onAnswer).toHaveBeenLastCalledWith({ choice: "ALLOW_ONCE", forSession: true });
-    await userEvent.click(canvas.getByRole("button", { name: "Don't allow" }));
-    await expect(onAnswer).toHaveBeenLastCalledWith({ choice: "DENY_ONCE" });
+    for (const [name, answer] of [
+      ["Allow once", { choice: "ALLOW_ONCE" }],
+      ["Allow for this session, Brain", { choice: "ALLOW_ONCE", forSession: true }],
+      ["Always allow this thread, Google account", { choice: "ALLOW_RESOURCE_ALWAYS" }],
+      ["Always allow reading any thread, Google account", { choice: "ALLOW_TOOL_ALWAYS" }],
+      ["Don't allow", { choice: "DENY_ONCE" }],
+    ] as const) {
+      await userEvent.click(canvas.getByRole("button", { name }));
+      await expect(onAnswer).toHaveBeenLastCalledWith(answer);
+    }
+    await expect(onAnswer).toHaveBeenCalledTimes(5);
   },
 });
 
+/** An unknown choice answers with its raw value, unchanged. */
+export const AnswersUnknown = meta.story({
+  args: { request: unknownChoiceBare },
+  ...desktop,
+  play: async ({ canvas, args, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "ALLOW_TEAM_ALWAYS, Google's words" }));
+    await expect(args.onAnswer).toHaveBeenLastCalledWith({ choice: "ALLOW_TEAM_ALWAYS" });
+  },
+});
+
+/** A hidden character in a raw choice value: a marker on the button and in the opened request, never the character. */
+export const UnknownChoiceHostileValue = meta.story({
+  args: { request: unknownChoiceHostileValue },
+  ...desktop,
+  play: async ({ canvas, canvasElement, parameters, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Google's request" }));
+    const raw = canvasElement.querySelector<HTMLElement>("[data-google-raw-choices]")!;
+    await expect(raw.querySelector("[data-hidden-char]")?.getAttribute("data-hidden-char"), "RAW_VALUE_MARKED").toBe("‹U+200B›");
+    await expect(raw.textContent).not.toContain("\u200B");
+    const button = [...canvasElement.querySelectorAll<HTMLElement>("[data-google-choices] [data-bk-button]")].at(-2)!;
+    await expect(button.textContent).toContain("‹U+200B›");
+    await expect(button.textContent).not.toContain("\u200B");
+    await holdsTogether(canvasElement, widthOf(parameters), { controls: 5 });
+  },
+});
+export const UnknownChoiceHostileValueNarrow = UnknownChoiceHostileValue.extend({ ...narrow });
+
+/** Google's label at its 256-character bound, unbroken: it wraps inside its button at 320px. */
+export const UnknownChoiceLongLabel = meta.story({
+  args: { request: unknownChoiceLongLabel },
+  ...desktop,
+  play: async ({ canvasElement, parameters }) => {
+    await holdsTogether(canvasElement, widthOf(parameters), { controls: 5 });
+  },
+});
+export const UnknownChoiceLongLabelNarrow = UnknownChoiceLongLabel.extend({ ...narrow });
+
 /** Answered: one line with the choice, the operation and the first line of Google's message (D7). */
 export const AnsweredOnce = meta.story({
-  args: { request: threadRead, answer: { choice: "ALLOW_ONCE" } },
+  args: { request: messageLong, answer: { choice: "ALLOW_ONCE" } },
   ...desktop,
   play: async ({ canvasElement, parameters }) => {
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 1 });
     const line = canvasElement.querySelector<HTMLElement>("[data-google-answered-line]")!;
     await expect(line.textContent).toBe("Allowed once · Read thread · Read the thread The loom, again · Penelope · 12 Jul");
+    const text = line.querySelector<HTMLElement>("span")!;
+    await expect(text.getClientRects().length, "ANSWERED_ONE_LINE").toBe(1);
+    await expect(text.getBoundingClientRect().height).toBeLessThan(2 * parseFloat(getComputedStyle(text).lineHeight));
     await expect(card(canvasElement).querySelector("[data-google-choices]"), "no choice is offered again").toBeNull();
   },
 });
@@ -308,7 +353,7 @@ export const AnsweredOpen = meta.story({
   args: { request: threadRead, answer: { choice: "ALLOW_RESOURCE_ALWAYS" } },
   ...desktop,
   play: async ({ canvas, canvasElement, parameters, userEvent }) => {
-    const line = canvas.getByRole("button", { name: /^Always allowed · Read thread/ });
+    const line = canvas.getByRole("button", { name: /^Always allowed this thread · Read thread/ });
     await userEvent.click(line);
     await expect(line).toHaveAttribute("aria-expanded", "true");
     await expect(canvas.getByRole("heading", { name: "Read this email thread?" })).toBeVisible();
@@ -325,7 +370,7 @@ export const ClosedElsewhere = meta.story({
   ...desktop,
   play: async ({ canvasElement, parameters }) => {
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 1 });
-    await expect(canvasElement.querySelector("[data-google-answered-line]")!.textContent).toMatch(/^Answered elsewhere · Read thread · /);
+    await expect(canvasElement.querySelector("[data-google-answered-line]")!.textContent).toMatch(/^Answered on another device · Read thread · /);
   },
 });
 export const ClosedElsewhereNarrow = ClosedElsewhere.extend({ ...narrow });
@@ -334,8 +379,8 @@ export const ClosedUnanswered = meta.story({
   args: { request: searchRead, closed: "ended" },
   ...desktop,
   play: async ({ canvas, canvasElement, userEvent }) => {
-    await expect(canvasElement.querySelector("[data-google-answered-line]")!.textContent).toMatch(/^Closed without an answer · Mail search · /);
-    await userEvent.click(canvas.getByRole("button", { name: /^Closed without an answer/ }));
+    await expect(canvasElement.querySelector("[data-google-answered-line]")!.textContent).toMatch(/^Ended without an answer · Mail search · /);
+    await userEvent.click(canvas.getByRole("button", { name: /^Ended without an answer/ }));
     await expect(canvasElement.querySelector("[data-google-answer]"), "no choice is claimed").toBeNull();
     await expect(canvasElement.querySelector("[data-google-choices]")).toBeNull();
   },

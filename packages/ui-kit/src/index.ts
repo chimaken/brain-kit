@@ -414,6 +414,7 @@ export {
   GoogleReadApprovalCard,
   type GoogleReadAnswer,
   type GoogleReadApprovalCardProps,
+  type GoogleReadClosure,
   type GoogleReadOperation,
   type GoogleReadRequest,
 } from "./google/GoogleReadApprovalCard.js";

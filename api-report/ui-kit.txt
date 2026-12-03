@@ -200,6 +200,7 @@ export "." (./src/index.ts)
   type GoogleReadAnswer
   GoogleReadApprovalCard
   type GoogleReadApprovalCardProps
+  type GoogleReadClosure
   type GoogleReadOperation
   type GoogleReadRequest
   type GraphEdge
@@ -1923,9 +1924,11 @@ signatures (every public export and the types it is made of)
         request: GoogleReadRequest;
         tainted?: boolean;
         answer?: GoogleReadAnswer;
-        closed?: "answered" | "ended";
+        closed?: GoogleReadClosure;
         onAnswer?: (answer: GoogleReadAnswer) => void;
     }
+  GoogleReadClosure (packages/ui-kit/src/google/GoogleReadApprovalCard.tsx)
+    export type GoogleReadClosure = "answered" | "ended" | "revoked" | "unlisted";
   GoogleReadOperation (packages/ui-kit/src/google/GoogleReadApprovalCard.tsx)
     export type GoogleReadOperation = "gmail.search" | "gmail.thread.get" | "gmail.message.get" | "gmail.draft.get" | "gmail.labels.list";
   GoogleReadRequest (packages/ui-kit/src/google/GoogleReadApprovalCard.tsx)

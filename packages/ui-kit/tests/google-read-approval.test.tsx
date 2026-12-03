@@ -11,7 +11,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { GoogleReadApproval } from "@schlessera/brain-ui-sdk/tool-contracts";
 
 import {
-  messageHostile, noSessionGrant, searchRead, threadRead, threadReadNoResource, unknownChoiceBare, unknownChoiceLabelled,
+  messageHostile, messageLong, noSessionGrant, searchRead, threadRead, threadReadNoResource, unknownChoiceBare, unknownChoiceLabelled,
 } from "../fixtures/google-read-approvals.js";
 import { GoogleReadApprovalCard, type GoogleReadRequest } from "../src/google/GoogleReadApprovalCard.js";
 
@@ -114,8 +114,12 @@ describe("every choice, in Google's order, one tap each (D5, D6)", () => {
     ]);
   });
 
-  test("the session choice is offered only where the host can record it", () => {
-    expect(choices(draw(<GoogleReadApprovalCard request={noSessionGrant} onAnswer={() => {}} />))).not.toContain("Allow for this session, Brain");
+  test("the session choice is offered only where the host can record it and Google offers Allow once", () => {
+    expect(choices(draw(<GoogleReadApprovalCard request={noSessionGrant} onAnswer={() => {}} />)), "SESSION_NEEDS_GRANT").not.toContain("Allow for this session, Brain");
+    const noOnce = { ...threadRead, choices: ["ALLOW_TOOL_ALWAYS", "DENY_ONCE"], labels: undefined };
+    expect(choices(draw(<GoogleReadApprovalCard request={noOnce} onAnswer={() => {}} />)), "SESSION_NEEDS_ALLOW_ONCE").toEqual([
+      "Always allow reading any thread, Google account", "Don't allow",
+    ]);
   });
 
   test("the Always note follows the last Always choice, and each Always choice is described by it", () => {
@@ -145,12 +149,29 @@ describe("the taint banner and the answered line", () => {
     expect(denied.querySelector("[data-google-answered-line]")?.textContent).toMatch(/^Not allowed · Read thread/);
   });
 
+  test("the line names an Always choice's scope, and quotes Google's label for a value Brain does not know", () => {
+    const line = (request: GoogleReadRequest, choice: string) =>
+      draw(<GoogleReadApprovalCard request={request} answer={{ choice }} />).querySelector("[data-google-answered-line]")?.textContent;
+    expect(line(threadRead, "ALLOW_RESOURCE_ALWAYS"), "ANSWERED_SCOPE_RESOURCE").toMatch(/^Always allowed this thread · Read thread · /);
+    expect(line(threadRead, "ALLOW_TOOL_ALWAYS"), "ANSWERED_SCOPE_TOOL").toMatch(/^Always allowed reading any thread · Read thread · /);
+    expect(line(searchRead, "ALLOW_TOOL_ALWAYS")).toMatch(/^Always allowed searching your mail · Mail search · /);
+    expect(line(unknownChoiceLabelled, "ALLOW_DOMAIN_ALWAYS"), "ANSWERED_UNKNOWN_QUOTES_LABEL")
+      .toMatch(/^Chose Always allow mail from ‹U\+202E› hidden character: right-to-left override example\.ithaca · Read thread · /);
+  });
+
+  test("the line carries only the first line of Google's message", () => {
+    const text = draw(<GoogleReadApprovalCard request={messageLong} answer={{ choice: "ALLOW_ONCE" }} />).querySelector("[data-google-answered-line]")?.textContent;
+    expect(text, "ANSWERED_FIRST_LINE").toBe("Allowed once · Read thread · Read the thread The loom, again · Penelope · 12 Jul");
+  });
+
   test("settled without an answer from this screen, the line says how and names no choice", () => {
     const elsewhere = draw(<GoogleReadApprovalCard request={threadRead} closed="answered" onAnswer={() => {}} />);
-    expect(elsewhere.querySelector("[data-google-answered-line]")?.textContent).toMatch(/^Answered elsewhere · Read thread · /);
+    expect(elsewhere.querySelector("[data-google-answered-line]")?.textContent).toMatch(/^Answered on another device · Read thread · /);
     expect(elsewhere.querySelector("[data-google-choices]"), "nothing can be answered again").toBeNull();
-    const ended = draw(<GoogleReadApprovalCard request={searchRead} closed="ended" />);
-    expect(ended.querySelector("[data-google-answered-line]")?.textContent).toMatch(/^Closed without an answer · Mail search · /);
+    for (const [closed, words] of [["ended", "Ended without an answer"], ["revoked", "No longer yours to answer"], ["unlisted", "No longer waiting"]] as const) {
+      const doc = draw(<GoogleReadApprovalCard request={searchRead} closed={closed} />);
+      expect(doc.querySelector("[data-google-answered-line]")?.textContent, `CLOSED_WORDS: ${closed}`).toBe(`${words} · Mail search · Search mail for from:penelope after:2026/07/01`);
+    }
     const both = draw(<GoogleReadApprovalCard request={threadRead} answer={{ choice: "ALLOW_ONCE" }} closed="ended" />);
     expect(both.querySelector("[data-google-answered-line]")?.textContent, "an answer given here wins").toMatch(/^Allowed once · /);
   });

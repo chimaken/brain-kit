@@ -63,6 +63,9 @@ export interface GoogleReadRequest {
   sessionGrant: boolean;
 }
 
+/** How a card closed without an answer from this screen. */
+export type GoogleReadClosure = "answered" | "ended" | "revoked" | "unlisted";
+
 /** What the owner chose: Google's value, and whether Brain also keeps it for the session. */
 export interface GoogleReadAnswer {
   choice: string;
@@ -76,11 +79,14 @@ export interface GoogleReadApprovalCardProps {
   /** Present once answered here: the card collapses to one line (D7). */
   answer?: GoogleReadAnswer;
   /**
-   * Settled without an answer from this screen: answered on another one
-   * (`answered`), or closed by the host before anyone answered (`ended`).
-   * The choice is not known, so the line does not name one. `answer` wins.
+   * Settled without an answer from this screen, in the host's words for a
+   * restored card (D52 §4 R3): answered on another device (`answered`),
+   * ended before anyone answered (`ended`), no longer the owner's to answer
+   * (`revoked`), or no longer waiting for a reason not yet known
+   * (`unlisted`). The choice is not known, so the line names none.
+   * `answer` wins.
    */
-  closed?: "answered" | "ended";
+  closed?: GoogleReadClosure;
   /** Absent: the choices are drawn but cannot be tapped. */
   onAnswer?: (answer: GoogleReadAnswer) => void;
 }
@@ -119,15 +125,25 @@ function choiceLabel(request: GoogleReadRequest, index: number): { text: string;
   return { text: google !== undefined && google !== "" ? google : value, known: false };
 }
 
-/** The answered line's first words (D7). */
-function answeredWords(answer: GoogleReadAnswer | "answered" | "ended"): string {
-  if (answer === "answered") return "Answered elsewhere";
-  if (answer === "ended") return "Closed without an answer";
+const CLOSED_WORDS: Record<GoogleReadClosure, string> = {
+  answered: "Answered on another device",
+  ended: "Ended without an answer",
+  revoked: "No longer yours to answer",
+  unlisted: "No longer waiting",
+};
+
+/**
+ * The answered line's first words (D7): the choice, with an Always choice's
+ * scope ("Always allowed this thread"), or `null` for a value Brain does not
+ * know, whose line quotes Google's own label instead.
+ */
+function answeredWords(request: GoogleReadRequest, answer: GoogleReadAnswer | GoogleReadClosure): string | null {
+  if (typeof answer === "string") return CLOSED_WORDS[answer];
   if (answer.forSession) return "Allowed for this session";
   if (answer.choice === "ALLOW_ONCE") return "Allowed once";
   if (answer.choice === "DENY_ONCE") return "Not allowed";
-  if (ALWAYS.has(answer.choice)) return "Always allowed";
-  return "Answered";
+  const known = knownChoiceLabel(request.operation, answer.choice);
+  return known?.startsWith("Always allow ") ? `Always allowed ${known.slice("Always allow ".length)}` : null;
 }
 
 /** The first line of Google's message, with its bold markers dropped: the answered line's summary. */
@@ -136,7 +152,7 @@ function firstLine(message: string | undefined): string | null {
   return line ? line : null;
 }
 
-const TAINT_LINE = "This chat has read text you didn't write, and that text may be steering this read. Allow it only if you asked for it.";
+const TAINT_LINE = "This chat may have read text you didn't write, and that text can steer this read. Allow it only if you asked for it.";
 const SESSION_NOTE = "Kept by Brain for this chat, up to 24 hours. Google gets Allow once each time.";
 const ALWAYS_NOTE = "Always choices are saved on your Google account, and Google stops asking for that tool, item or owner.";
 
@@ -307,7 +323,7 @@ function GoogleRequest({ request }: { request: GoogleReadRequest }) {
                   const label = request.labels?.[i];
                   return (
                     <li key={`${i}-${value}`} style={{ overflowWrap: "anywhere" }}>
-                      <span style={{ color: color.ink }}>{value}</span>
+                      <span style={{ color: color.ink }}><Field text={value} /></span>
                       {" · "}
                       {label !== undefined && label !== "" ? (
                         <span style={{ fontFamily: font.body }}><Field text={label} />{request.labelsTruncated?.[i] ? " (cut)" : ""}</span>
@@ -373,7 +389,8 @@ function Choices({ request, onAnswer }: { request: GoogleReadRequest; onAnswer?:
   const sessionNote = useId(), alwaysNote = useId();
   const pick = (answer: GoogleReadAnswer) => (onAnswer ? () => onAnswer(answer) : undefined);
   // A decision takes a 44px box, as ApprovalCard's do; no `reach`, which is for smaller paint.
-  const decision: CSSProperties = { minHeight: 44 };
+  // Google's own label can be long and unbroken: it wraps inside the button.
+  const decision: CSSProperties = { minHeight: 44, overflowWrap: "anywhere" };
   const buttons: ReactNode[] = [];
   request.choices.forEach((value, i) => {
     const { text, known } = choiceLabel(request, i);
@@ -428,7 +445,7 @@ export function GoogleReadApprovalCard(p: GoogleReadApprovalCardProps) {
     const chosen = p.answer ? p.request.choices.indexOf(p.answer.choice) : -1;
     const chosenLabel = !p.answer ? null : p.answer.forSession ? { text: "Allow for this session", known: true }
       : chosen === -1 ? { text: p.answer.choice, known: false } : choiceLabel(p.request, chosen);
-    const declined = p.answer ? p.answer.choice === "DENY_ONCE" : p.closed === "ended";
+    const declined = p.answer ? p.answer.choice === "DENY_ONCE" : p.closed !== "answered";
     return (
       <div style={{ ...box, gap: 8, padding: open ? 12 : "0 12px", borderWidth: 1 }} data-google-read-approval="" data-answered="">
         <button
@@ -442,7 +459,7 @@ export function GoogleReadApprovalCard(p: GoogleReadApprovalCardProps) {
         >
           <Icon icon={declined ? (p.answer ? "deny" : "withdrawn") : "confirm"} size={13} color={declined ? (p.answer ? accent.red.ink : color.inkMute) : accent.teal.ink} />
           <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            <span style={{ fontWeight: 600 }}>{answeredWords(settled)}</span>
+            <span style={{ fontWeight: 600 }}>{answeredWords(p.request, settled) ?? <>Chose <Field text={chosenLabel!.text} /></>}</span>
             {" · "}
             {words.short}
             {summary ? <>{" · "}<Field text={summary} /></> : null}
