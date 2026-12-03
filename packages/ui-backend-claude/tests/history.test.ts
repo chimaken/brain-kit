@@ -9,7 +9,7 @@ import type {
   SDKSessionInfo,
   SessionMessage,
 } from "@anthropic-ai/claude-agent-sdk";
-import { sessionPromptContext, sessionPromptContextLocation } from "@schlessera/brain-ui-sdk/internal";
+import { sessionPromptContext, sessionPromptContextLocation } from "@schlessera/brain-ui-sdk/server";
 import { installTestHome } from "../../../scripts/test-home.js";
 import { buildSessionHistory, createHistory } from "../src/history";
 import { StreamAdapter } from "../src/stream-adapter";

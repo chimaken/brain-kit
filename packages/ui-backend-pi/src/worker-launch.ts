@@ -8,7 +8,8 @@
  */
 import { isWithin } from "@schlessera/brain-common/internal/safe-path";
 import { brainWorkerPath } from "@schlessera/brain-common/internal/worker-areas";
-import { WORKER_PROVIDER_CREDENTIAL_ENV, workerProviderCredentials } from "@schlessera/brain-ui-sdk/internal";
+import { WORKER_PROVIDER_CREDENTIAL_ENV } from "@schlessera/brain-ui-sdk/internal";
+import { workerProviderCredentials } from "@schlessera/brain-host-runtime";
 import { processCleanupReconciler, type CleanupReconciler, workerCleanupUnconfirmed, reportStrandedWorkerCleanup } from "@schlessera/brain-host-runtime/internal";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join, relative, isAbsolute } from "node:path";
@@ -18,8 +19,10 @@ import type { Model } from "@earendil-works/pi-ai";
 import { safeStartupTiming, BackendRequestError, type compileConfirmPatterns, type ExecWrapperConfig } from "@schlessera/brain-ui-sdk/server";
 import {
   workerCommandPolicyNote,
+} from "@schlessera/brain-host-runtime";
+import {
   type sessionPromptContext,
-} from "@schlessera/brain-ui-sdk/internal";
+} from "@schlessera/brain-ui-sdk/server";
 import {
   workerOutwardNote,
   createLimitTracker,

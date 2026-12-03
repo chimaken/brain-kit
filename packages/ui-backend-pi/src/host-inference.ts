@@ -25,7 +25,7 @@ import { ModelRuntime, readStoredCredential } from "@earendil-works/pi-coding-ag
 import type { CredentialStore } from "@earendil-works/pi-ai";
 import {
   AGENT_INFERENCE_CREDENTIAL_ENV,
-} from "@schlessera/brain-ui-sdk/internal";
+} from "@schlessera/brain-ui-sdk/server";
 import {
   INFERENCE_PLACEHOLDER,
   startInferenceRelay,

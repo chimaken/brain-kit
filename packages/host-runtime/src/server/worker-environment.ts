@@ -12,8 +12,8 @@ import { PROVIDER_RELAY_SOCKET_ENV } from "@schlessera/brain-common/internal/pro
 import {
   HOST_GIT_CREDENTIAL_ENV,
   WORKER_PROVIDER_CREDENTIAL_ENV,
-  workerProviderCredentials,
 } from "@schlessera/brain-ui-sdk/internal";
+import { workerProviderCredentials } from "./worker-provider-credentials.js";
 import { hostProviderCredentialNames } from "@schlessera/brain-ui-sdk/internal/env";
 
 /** The variable naming the module GitHub relay's socket inside the worker. */

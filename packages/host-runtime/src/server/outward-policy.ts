@@ -6,10 +6,12 @@ import type { BackendBridge, PermissionDecision } from "@schlessera/brain-ui-sdk
 import {
   safetySnapshotRefusal,
   STALE_SAFETY_ADMISSION,
-  type AdmissionSafety,
-  type AdmissionSafetySnapshot,
   outwardAdmissionRefusal,
 } from "@schlessera/brain-ui-sdk/internal";
+import {
+  type AdmissionSafety,
+  type AdmissionSafetySnapshot,
+} from "@schlessera/brain-ui-sdk/server";
 import { bashCommand } from "@schlessera/brain-ui-sdk/internal";
 import type { CompiledConfirmPattern } from "@schlessera/brain-ui-sdk/server";
 import { runMaintenanceWorkerSync, type MaintenanceHost } from "./maintenance-worker.js";

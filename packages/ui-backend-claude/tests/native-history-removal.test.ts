@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getSessionMessages, listSessions } from "@anthropic-ai/claude-agent-sdk";
 import { BackendRequestError, type AgentBackend, type StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
-import { sessionPromptContextLocation, sessionReplayLocation } from "@schlessera/brain-ui-sdk/internal";
+import { sessionPromptContextLocation, sessionReplayLocation } from "@schlessera/brain-ui-sdk/server";
 import { nativeObservationIdentity } from "@schlessera/brain-host-runtime/internal";
 import { createClaudeBackend } from "../src/backend.js";
 import { restoreArchivedSession, transcriptPaths } from "../src/transcript-archive.js";

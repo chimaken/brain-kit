@@ -69,12 +69,12 @@ export {
   turnTempSpace,
   turnTempUsage,
   within,
-  type TurnTempAccess,
   type TurnTempEntry,
   type TurnTempPurgeResult,
   type TurnTempPurgeSkip,
   type TurnTempSpace,
 } from "@schlessera/brain-ui-sdk/internal";
+export { type TurnTempAccess } from "@schlessera/brain-ui-sdk/server";
 
 /** Where promoted files go, brain-relative; each turn gets its own directory below it. */
 export const PROMOTED_SCRATCH_DIR = `${BRAIN_SCRATCH_DIR}/turns`;

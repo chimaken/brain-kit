@@ -1,4 +1,5 @@
-import { sessionPromptContext, describeClient, workerExecHelpers } from "@schlessera/brain-ui-sdk/internal";
+import { workerExecHelpers } from "@schlessera/brain-host-runtime";
+import { sessionPromptContext, describeClient } from "@schlessera/brain-ui-sdk/server";
 import { NativeFileVersions } from "@schlessera/brain-host-runtime/internal";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";

@@ -15,6 +15,7 @@ import { PassThrough, Writable } from "node:stream";
 import { linkRule, READ_ONLY_BRAIN_RULE, TURN_TEMP_RULE } from "@schlessera/brain-common/internal/worker-areas";
 import * as worker from "@schlessera/brain-host-runtime/internal";
 import * as sdkInternal from "@schlessera/brain-ui-sdk/internal";
+import { workerCommandPolicyNote } from "@schlessera/brain-host-runtime";
 import { createKeyedLock } from "@schlessera/brain-ui-sdk/server";
 import { readOnlyBrainError } from "../packages/core/src/cli/read-only.js";
 import { createClaudeSdkTurn } from "../packages/ui-backend-claude/src/sdk-options.js";
@@ -62,7 +63,7 @@ function expectedNote(extra: worker.WorkerNoteLimit[] = [], sandbox?: worker.Wor
   const resolved = sandbox ?? worker.prepareWorkerSandbox(brain, { maintenance });
   return [worker.workerSandboxNote(resolved,
     { limits: [...worker.workerNoteLimits(worker.launchLimits({}).status), ...extra, worker.outputStagingLimit()] }),
-    sdkInternal.workerCommandPolicyNote(resolved.commandPolicy, []), worker.workerOutwardNote()].filter(Boolean).join("\n\n");
+    workerCommandPolicyNote(resolved.commandPolicy, []), worker.workerOutwardNote()].filter(Boolean).join("\n\n");
 }
 
 async function claudeContext(sandbox?: worker.WorkerSandbox): Promise<{ append: string; text: string }> {

@@ -1,6 +1,7 @@
 import { claudePromptContext } from "./prompt-context.js";
 import { textOfParts } from "@schlessera/brain-ui-sdk/server";
-import { sessionReplay, stripHostContextFromTitle } from "@schlessera/brain-ui-sdk/internal";
+import { stripHostContextFromTitle } from "./host-context-title.js";
+import { sessionReplay } from "@schlessera/brain-ui-sdk/server";
 import { dirname } from "node:path";
 import { FIRST_PARTY_FAILURE_CLASSES } from "@schlessera/brain-ui-sdk/protocol";
 import {

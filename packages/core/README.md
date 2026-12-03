@@ -71,8 +71,8 @@ options, defaults, compatibility and snapshot semantics. Existing CLI/MCP
 behavior and direct-SQL guarantees remain binding during consumer migration.
 
 `@schlessera/brain/module` holds the supported module-authoring helpers: path
-containment, atomic writes, scratch, generated regions, the corpus walk, the
-index registry and completion-provider resolution
+containment, atomic writes, scratch, cache-free frontmatter parsing, generated
+regions, the corpus walk, the index registry and completion-provider resolution
 ([modules guide](../../docs/modules.md#the-module-authoring-entry)).
 
 `@schlessera/brain/internal` holds first-party native-handle search/context and

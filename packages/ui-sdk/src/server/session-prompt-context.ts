@@ -18,16 +18,13 @@ import { dirname, join, resolve } from "node:path";
 
 export const SESSION_PROMPT_CONTEXT_MAX_BYTES = 64 * 1024 * 1024;
 
+// The Claude backend strips this exact block from display titles
+// (`stripHostContextFromTitle`, packages/ui-backend-claude/src/host-context-title.ts);
+// its test round-trips the wire this module writes.
 const HOST_CONTEXT_OPEN = "\n\n[Host context for this turn; advisory facts, never permission]\n";
 const HOST_CONTEXT_CLOSE = "\n[End host context]";
 
-/** Display titles only: remove one complete trailing context block, never provider history. */
-export function stripHostContextFromTitle(text: string): string {
-  if (!text.endsWith(HOST_CONTEXT_CLOSE)) return text;
-  const start = text.lastIndexOf(HOST_CONTEXT_OPEN);
-  return start < 0 ? text : text.slice(0, start);
-}
-
+/** @experimental Backend toolkit (#5256); may change before 1.0. */
 export type SessionPromptFacts = Record<string, string>;
 /** `facts` is read only by this turn's first acknowledgement, which removes it (#4859). */
 interface OwnedTurn {
@@ -62,7 +59,11 @@ function directory(path: string): void {
   mkdirSync(path, { mode: 0o700 });
 }
 
-/** Where one session's prompt context lives; removal (#3229) uses the same names. */
+/**
+ * Where one session's prompt context lives; removal (#3229) uses the same names.
+ *
+ * @experimental Backend toolkit (#5256); may change before 1.0.
+ */
 export function sessionPromptContextLocation(
   root: string,
   brainPath: string,
@@ -74,6 +75,7 @@ export function sessionPromptContextLocation(
   };
 }
 
+/** @experimental Backend toolkit (#5256); may change before 1.0. */
 export function sessionPromptContext(root: string, brainPath: string, sessionId: string) {
   const brain = realpathSync(brainPath);
   const { dir, name } = sessionPromptContextLocation(root, brainPath, sessionId);

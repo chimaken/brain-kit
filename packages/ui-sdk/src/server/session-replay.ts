@@ -44,7 +44,11 @@ function directory(path: string): void {
   directory(dirname(path));
   mkdirSync(path, { mode: 0o700 });
 }
-/** Where one session's display metadata lives; removal (#3229) uses the same names. */
+/**
+ * Where one session's display metadata lives; removal (#3229) uses the same names.
+ *
+ * @experimental Backend toolkit (#5256); may change before 1.0.
+ */
 export function sessionReplayLocation(
   root: string,
   brainPath: string,
@@ -53,7 +57,11 @@ export function sessionReplayLocation(
   const brain = existsSync(brainPath) ? realpathSync(brainPath) : resolve(brainPath);
   return { dir: resolve(root, "session-replay", digest(brain)), name: `${digest(sessionId)}.json` };
 }
-/** Concrete first-party storage, keyed by native session, message and text part. */
+/**
+ * Concrete first-party storage, keyed by native session, message and text part.
+ *
+ * @experimental Backend toolkit (#5256); may change before 1.0.
+ */
 export function sessionReplay(root: string, brainPath: string, sessionId: string) {
   const brain = existsSync(brainPath) ? realpathSync(brainPath) : resolve(brainPath),
     { dir, name } = sessionReplayLocation(root, brainPath, sessionId);

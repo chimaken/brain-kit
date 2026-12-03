@@ -196,7 +196,6 @@
       "version": "0.44.0",
       "dependencies": {
         "@schlessera/brain": "workspace:*",
-        "@schlessera/brain-common": "workspace:*",
         "zod": "^4.4.3",
       },
       "devDependencies": {
@@ -234,7 +233,6 @@
       "version": "0.44.0",
       "dependencies": {
         "@schlessera/brain": "workspace:*",
-        "@schlessera/brain-common": "workspace:*",
         "@schlessera/brain-scrape": "workspace:*",
         "yaml": "^2.9.0",
         "zod": "^4.4.3",

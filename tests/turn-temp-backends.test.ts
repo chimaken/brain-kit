@@ -2,7 +2,7 @@ import { launchFixtureAgentWorker as launchAgentWorker } from "../packages/host-
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { type TurnTempAccess } from "@schlessera/brain-ui-sdk/internal";
+import { type TurnTempAccess } from "@schlessera/brain-ui-sdk/server";
 import { prepareWorkerSandbox, WORKER_SCRATCH } from "@schlessera/brain-host-runtime/internal";
 import { createTurnTempTool, createTurnTempPressureHook } from "../packages/ui-backend-claude/src/turn-temp-tool";
 import { createSessionResources } from "../packages/ui-backend-pi/src/session-resources";

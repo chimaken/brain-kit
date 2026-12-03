@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import type { YAMLMap } from "yaml";
 import { type ModuleSettings, type ModuleSettingsField, type ModuleSettingsMigrationPlan } from "@schlessera/brain";
 import { safeResolve } from "@schlessera/brain/module";
-import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter";
+import { parseFrontmatter } from "@schlessera/brain/module";
 import { parseScoringConfig, scoreMaxes } from "./score.js";
 import { getAdapterOptions } from "./boards.js";
 

@@ -4,8 +4,19 @@
 # Names marked `type` are type-only exports; the rest are runtime values.
 
 export "." (./src/index.ts)
+  type CompiledWorkerCommandPolicy
   type ImageMaskHandlerOptions
+  RTK_WORKER_ENV
+  type WorkerCommandPolicy
+  type WorkerCommandRule
+  compileWorkerCommandPolicy
+  denyWorkerCommand
   handleRequestImageMask
+  requestPolicyPermission
+  workerCommandPolicyNote
+  workerExecHelpers
+  workerProviderCredentials
+  workspaceWriteRefusal
 
 export "./internal" (./src/internal.ts)
   ANTHROPIC_INFERENCE_ROUTES
@@ -215,6 +226,16 @@ export "./internal" (./src/internal.ts)
 export "./package.json" (./package.json) [asset]
 
 signatures (every public export and the types it is made of)
+  CompiledRule (packages/host-runtime/src/server/command-policy.ts)
+    type CompiledRule = CompiledConfirmPattern & {
+        readonly rule: WorkerCommandRule;
+    };
+  CompiledWorkerCommandPolicy (packages/host-runtime/src/server/command-policy.ts)
+    export interface CompiledWorkerCommandPolicy {
+        readonly hash: string | null;
+        readonly deny: readonly CompiledRule[];
+        readonly confirm: readonly CompiledRule[];
+    }
   ImageMaskHandlerOptions (packages/host-runtime/src/server/bridge-tools/mask.ts)
     export interface ImageMaskHandlerOptions {
         brainPath: string;
@@ -232,10 +253,124 @@ signatures (every public export and the types it is made of)
     export interface MaintenanceTempDomain {
         statePath: string;
     }
+  ProtectedWorkerPath (packages/ui-sdk/src/server/host-types.ts)
+    export interface ProtectedWorkerPath {
+        readonly rel: string;
+        readonly reason: string;
+        readonly mode: "read_only" | "mask_file" | "mask_directory" | "absent";
+    }
+  RTK_WORKER_ENV (packages/ui-sdk/src/server/rtk.ts)
+    const RTK_WORKER_ENV: {
+        readonly RTK_SUPPRESS_HOOK_WARNING: "1";
+    };
+  WORKER_AREAS (packages/ui-sdk/src/server/host-types.ts)
+    const WORKER_AREAS: {
+        readonly scratch: ".brain/scratch";
+        readonly workspaces: "workspaces";
+    };
+  WorkerArea (packages/ui-sdk/src/server/host-types.ts)
+    export interface WorkerArea {
+        readonly name: WorkerAreaName;
+        readonly rel: string;
+        readonly mount: WorkerMount;
+    }
+  WorkerAreaName (packages/ui-sdk/src/server/host-types.ts)
+    export type WorkerAreaName = keyof typeof WORKER_AREAS;
+  WorkerCommandPolicy (packages/ui-sdk/src/server/host-types.ts)
+    export interface WorkerCommandPolicy {
+        readonly outwardAllow?: readonly WorkerOutwardRule[];
+        readonly hash: string | null;
+        readonly deny: readonly WorkerCommandRule[];
+        readonly confirm: readonly WorkerCommandRule[];
+    }
+  WorkerCommandRule (packages/ui-sdk/src/server/host-types.ts)
+    export interface WorkerCommandRule {
+        readonly pattern: string;
+        readonly reason?: string;
+        readonly index: number;
+    }
+  WorkerHome (packages/ui-sdk/src/server/host-types.ts)
+    export type WorkerHome = {
+        mode: "xdg";
+    };
+  WorkerMount (packages/ui-sdk/src/server/host-types.ts)
+    export type WorkerMount = {
+        writable: true;
+        path: string;
+    } | {
+        writable: false;
+        reason: string;
+        missing?: true;
+        readOnlyPath?: string;
+    };
+  WorkerOutwardRule (packages/ui-sdk/src/server/host-types.ts)
+    export interface WorkerOutwardRule {
+        readonly command: string;
+        readonly remotes: readonly string[];
+        readonly index: number;
+    }
+  WorkerProfile (packages/ui-sdk/src/server/host-types.ts)
+    export type WorkerProfile = "governed" | "strict" | "restricted";
+  WorkerProtection (packages/ui-sdk/src/server/host-types.ts)
+    export interface WorkerProtection {
+        readonly paths: readonly ProtectedWorkerPath[];
+        readonly ancestors: readonly string[];
+    }
+  WorkerSandbox (packages/ui-sdk/src/server/host-types.ts)
+    export interface WorkerSandbox {
+        readonly scopePolicy?: {
+            max_files_changed: number;
+            max_minutes: number;
+            max_tool_calls: number;
+            max_bytes_written: number;
+        };
+        readonly commandPolicy?: WorkerCommandPolicy;
+        readonly brain: string;
+        readonly codeChanges?: boolean;
+        readonly restricted: boolean;
+        readonly profile?: WorkerProfile;
+        readonly fallbackReason?: string;
+        readonly protection?: WorkerProtection;
+        readonly retainedFolders?: readonly string[];
+        readonly readPaths?: readonly string[];
+        readonly maskPaths?: readonly string[];
+        readonly areas: readonly WorkerArea[];
+        readonly scratchAliasesRemoved: readonly string[];
+        readonly home?: WorkerHome;
+    }
   WorkerStateLimits (packages/ui-sdk/src/server/host-types.ts)
     export interface WorkerStateLimits {
         allowanceBytes: number;
         budgetBytes: number;
     }
+  compileWorkerCommandPolicy (packages/host-runtime/src/server/command-policy.ts)
+    export function compileWorkerCommandPolicy(policy?: WorkerCommandPolicy): CompiledWorkerCommandPolicy;
+  denyWorkerCommand (packages/host-runtime/src/server/command-policy.ts)
+    export function denyWorkerCommand(policy: CompiledWorkerCommandPolicy, options: {
+        bridge?: Pick<BackendBridge, "activity"> | null;
+        toolName: string;
+        shellToolName: string;
+        input: unknown;
+        toolUseId: string;
+    }): string | null;
   handleRequestImageMask (packages/host-runtime/src/server/bridge-tools/mask.ts)
     export function handleRequestImageMask(input: RequestImageMaskInput, bridge: BackendBridge, options: ImageMaskHandlerOptions): Promise<ImageMaskPayload>;
+  requestPolicyPermission (packages/host-runtime/src/server/command-policy.ts)
+    export function requestPolicyPermission(policy: CompiledWorkerCommandPolicy, options: {
+        bridge?: BackendBridge | null;
+        request: PermissionRequest;
+        shellToolName: string;
+        permission: RequestToolPermissionOptions;
+        signal?: AbortSignal | null;
+    }): Promise<PermissionDecision>;
+  workerCommandPolicyNote (packages/host-runtime/src/server/command-policy.ts)
+    export function workerCommandPolicyNote(policy: WorkerCommandPolicy | undefined, configured: readonly CompiledConfirmPattern[]): string;
+  workerExecHelpers (packages/host-runtime/src/server/worker-exec-helpers.ts)
+    export function workerExecHelpers(config: ExecWrapperConfig): string[];
+  workerProviderCredentials (packages/host-runtime/src/server/worker-provider-credentials.ts)
+    export function workerProviderCredentials(env: Readonly<Record<string, string | undefined>>, keep: readonly string[]): {
+        kept: string[];
+        withheld: string[];
+    };
+  workspaceWriteRefusal (packages/host-runtime/src/server/workspace-refusal.ts)
+    export function workspaceWriteRefusal(sandbox: WorkerSandbox | undefined, _toolName: string, _input: unknown, _cwd?: string, failure?: unknown): string | undefined;

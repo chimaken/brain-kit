@@ -1009,6 +1009,39 @@ declarations the SDK's own `@internal` and `@experimental` fields name
 (`WorkerSandbox`, `WorkerStartupView`, `MaintenanceHost` and what they
 reach), which stay in the SDK and are re-exported by the host runtime.
 
+**Additive (0.45.0, #5256): the rest of the shared backend toolkit.** Under
+[the toolkit rule](../decisions/backend-authoring-toolkit.md) (a helper both
+shipped backends import is public; one backend's helper lives in that
+backend), what both backends still imported from
+`@schlessera/brain-ui-sdk/internal` is public and `@experimental` until 1.0:
+
+- on `@schlessera/brain-ui-sdk/server`: `describeClient`,
+  `promptPrefixFingerprint`, `sessionPromptContext`,
+  `sessionPromptContextLocation` and `SessionPromptFacts`, `sessionReplay` and
+  `sessionReplayLocation`, `projectConversationGuidance`,
+  `toolAdmissionSafety`, `safetyAdmissionRefusal`, `AdmissionSafety`,
+  `AdmissionSafetySnapshot` and `AGENT_INFERENCE_CREDENTIAL_ENV`;
+- on `@schlessera/brain-host-runtime`, the worker-execution and
+  sandbox-policy helpers: `compileWorkerCommandPolicy`, `denyWorkerCommand`,
+  `requestPolicyPermission`, `workerCommandPolicyNote` with
+  `CompiledWorkerCommandPolicy`, `WorkerCommandPolicy` and `WorkerCommandRule`,
+  and `workerExecHelpers`, `workerProviderCredentials`,
+  `workspaceWriteRefusal` and `RTK_WORKER_ENV`.
+
+Their behaviour is unchanged. They leave `/internal`, which carries no
+compatibility promise, as do the `/internal` copies of `handleTurnTemp`,
+`TurnTempPurgeRecord` and `TurnTempAccess`, already public on `/server`. The
+Claude backend's display-title helper `stripHostContextFromTitle` moved into
+that backend. A test (`packages/ui-sdk/tests/backend-toolkit.test.ts`) fails
+when a name on the SDK's `/internal` is imported by both backends, or by one
+backend alone without the SDK, the host server or the host runtime sharing it.
+
+**Additive (0.45.0, #5256): cache-free frontmatter parsing for modules.**
+`@schlessera/brain/module` exports `parseFrontmatter` with
+`FrontmatterParseOptions` and `ParsedFrontmatter`, the parser every package
+uses, which never reads or writes gray-matter's process-wide cache. The
+first-party modules use it instead of `@schlessera/brain-common`.
+
 **Additive in 0.42.0 (#1703):** `/server` exports `handleTurnTemp`,
 `TurnTempAccess` and `TurnTempPurgeRecord` for the scoped usage/purge tool.
 Its input contract is exported alongside the other bridge contracts; the

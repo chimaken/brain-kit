@@ -8,7 +8,7 @@ import { existsSync, statSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import {
   workerExecHelpers,
-} from "@schlessera/brain-ui-sdk/internal";
+} from "@schlessera/brain-host-runtime";
 import {
   prepareRecoveredWorkerFiles,
   createTurnTempPromoter,

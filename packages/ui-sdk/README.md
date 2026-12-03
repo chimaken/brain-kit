@@ -107,8 +107,10 @@ to gate execution and check approved edits. The toolkit is experimental until
 surface. The helpers both shipped backends share (the bridge-tool handlers
 and `BRIDGE_TOOL_POSTURE`, the exec wrapper, the subprocess environment filter,
 lock keys, `describeRetry`, `resolveThinkingLevel`, `assertLoadedSdk`,
-`rtkRewriteCommand` and `DEFAULT_CONFIRM_BASH_PATTERNS`) are public on
-`./server` too, `@experimental` until 1.0; see the
+`rtkRewriteCommand`, `DEFAULT_CONFIRM_BASH_PATTERNS`, and the prompt and
+session-state helpers such as `describeClient`, `sessionPromptContext` and
+`sessionReplay`) are public on `./server` too, `@experimental` until 1.0; the
+worker-execution helpers are public on `@schlessera/brain-host-runtime`; see the
 [shared backend toolkit](../../docs/extending/agent-backends.md#the-shared-backend-toolkit).
 
 The image-mask handler, `handleRequestImageMask`, ships in

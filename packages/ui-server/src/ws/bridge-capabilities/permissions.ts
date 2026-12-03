@@ -1,7 +1,8 @@
 import { PROPOSE_POLICY_CHANGE_TOOL_NAME, type PolicyChangeInput } from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { ApprovalChannel } from "@schlessera/brain-ui-sdk/protocol";
 import type { BackendBridge, PermissionDecision } from "@schlessera/brain-ui-sdk/server";
-import { sameAuthority, sameSafetyAdmission, toolAdmissionSafety, safetyAdmissionRefusal, STALE_SAFETY_ADMISSION, type AdmissionSafetySnapshot } from "@schlessera/brain-ui-sdk/internal";
+import { sameAuthority, sameSafetyAdmission, STALE_SAFETY_ADMISSION } from "@schlessera/brain-ui-sdk/internal";
+import { toolAdmissionSafety, safetyAdmissionRefusal, type AdmissionSafetySnapshot } from "@schlessera/brain-ui-sdk/server";
 
 import { approvalRequestFrame, withTurnScope } from "../frames.js";
 import type { BridgeContext, BridgeSlice } from "./context.js";

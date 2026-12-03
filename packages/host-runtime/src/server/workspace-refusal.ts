@@ -1,8 +1,9 @@
 /** Explain a failed tool result; the kernel and host routes enforce writes. */
 import { WORKSPACES_WRITE_REFUSAL } from "@schlessera/brain-common/internal/worker-areas";
-import type { WorkerSandbox } from "./host-types.js";
-import { textParts } from "./content-text.js";
+import type { WorkerSandbox } from "@schlessera/brain-ui-sdk/internal";
+import { textParts } from "@schlessera/brain-ui-sdk/server";
 
+/** @experimental Backend toolkit (#5256); may change before 1.0. */
 export function workspaceWriteRefusal(
   sandbox: WorkerSandbox | undefined,
   _toolName: string,

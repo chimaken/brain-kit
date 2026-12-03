@@ -13,7 +13,7 @@
 
 import type { AutonomousTurnOptions, BackendBridge } from "@schlessera/brain-ui-sdk/server";
 
-import type { TurnTempAccess } from "@schlessera/brain-ui-sdk/internal";
+import type { TurnTempAccess } from "@schlessera/brain-ui-sdk/server";
 
 export interface TurnContext {
   configurationRoot?: string;
