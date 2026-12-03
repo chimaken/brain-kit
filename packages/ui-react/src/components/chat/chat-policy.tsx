@@ -175,6 +175,16 @@ function useChatPolicyFacts(){
   return {facts,entries,projection,state,allowed,auth,scope};
 }
 
+/**
+ * The open chat has read input its owner did not write (#5208): its policy
+ * holds inputs to review, or the host reports it restricted. A card shown
+ * in it carries the taint banner. Unknown is not claimed either way.
+ */
+export function useActiveChatTainted():boolean {
+  const {facts}=useChatPolicyFacts();
+  return facts.state==="review"||facts.state==="restricted";
+}
+
 const byObserved=(a:SafetyEvidence,b:SafetyEvidence)=>a.occurrence.observedAt-b.occurrence.observedAt||(BigInt(a.occurrence.sequence)<BigInt(b.occurrence.sequence)?-1:1);
 
 interface ChatPolicyControlProps {

@@ -11,10 +11,11 @@ import { effectOf, getToolLabel } from "./tool-views.js";
 import { riskHints } from "./risk-hints.js";
 import { APIFY_APPROVAL_TOOLS, apifyApprovalTarget } from "./renderers/apify-tools.js";
 import { githubApproval } from "./renderers/github-tools.js";
+import { GoogleReadApproval, type ApprovalHandler } from "./google-read-approval.js";
 
 export function ToolPermissionCard({ toolCall, onApproval, backendId, renderer: forced }: {
   toolCall: ToolCall;
-  onApproval?: (id: string, approved: boolean, always?: boolean) => boolean | void;
+  onApproval?: ApprovalHandler;
   backendId?: string;
   /** Skip resolution: the timeline row's boundary caught this tool's renderer throwing. */
   renderer?: ToolRenderer;
@@ -29,6 +30,8 @@ export function ToolPermissionCard({ toolCall, onApproval, backendId, renderer: 
     decision.current = { id: toolCall.id, revision: toolCall.approvalRevision, sent: false };
   }
   registerBuiltinRenderers(root.renderers);
+  // Google's approval of a read answers with one of Google's choices, on its own card (#5208).
+  if (toolCall.approvalKind === "google") return awaitsDecision(toolCall) ? <GoogleReadApproval toolCall={toolCall} onApproval={onApproval} /> : null;
   const renderer = forced ?? root.renderers.resolve(toolCall, backendId ?? activeBackend) ?? GENERIC_RENDERER;
   if (!awaitsDecision(toolCall)) return null;
   const label = typeof renderer.label === "function" ? renderer.label(toolCall) : renderer.label ?? getToolLabel(toolCall.name);

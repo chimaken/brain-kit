@@ -216,6 +216,18 @@ export interface ToolCall {
   /** Reply sent and awaiting host `tool_resolution` (#4967). */
   approvalSending?: boolean;
   /**
+   * The owner's answer on a Google read card (#5208): Google's value, and
+   * whether Brain also keeps it for the session. Display only, for the
+   * card's answered line; never part of `input`.
+   */
+  googleAnswer?: { choice: string; forSession?: boolean };
+  /**
+   * A Google read card the host settled without an answer from this screen
+   * (#5208): answered on another one, or closed before anyone answered.
+   * The choice is not known, so the card's line names none.
+   */
+  googleClosed?: "answered" | "ended";
+  /**
    * The host re-delivered this pending approval after the transcript was
    * rebuilt from history (#964, D52 §4 R3): it is the original request,
    * restored, not one raised while this client watched the turn.
@@ -559,7 +571,7 @@ export interface ChatState {
     meta?: ToolApprovalMeta
   ) => void;
   applyVoicePermission: (receipt: VoicePermissionReceipt) => void;
-  resolveToolApproval: (key: ChatKey, toolUseId: string, approved: boolean) => void;
+  resolveToolApproval: (key: ChatKey, toolUseId: string, approved: boolean, googleAnswer?: { choice: string; forSession?: boolean }) => void;
   /**
    * Make restored approval cards read-only, each with the host fact that
    * closed it (#1072, D52 §4 R3). Only a restored card that is not already

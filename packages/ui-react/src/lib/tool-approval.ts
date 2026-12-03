@@ -1,14 +1,48 @@
 import type { ClientMessage, NetworkApprovalScope } from "@schlessera/brain-ui-sdk/protocol";
+import { GOOGLE_READ_APPROVAL_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { BrainUiRoot } from "../root.js";
-import { awaitsDecision, offersAlwaysAllow, type PendingNetworkApproval } from "../stores/chat-store.js";
+import { awaitsDecision, offersAlwaysAllow, type PendingNetworkApproval, type ToolCall } from "../stores/chat-store.js";
+
+/** The owner's answer on a Google read card (#5208): Google's value, and whether Brain keeps it for the session. */
+export interface GoogleReadChoice { choice: string; forSession?: boolean }
+
+/**
+ * The one frame a Google read card sends (#5208, #4207): exactly the value
+ * the owner chose, which must be one this card offered, as `updatedInput`.
+ * Brain's session choice sends Allow once and asks for the grant, and only
+ * where the host offered it. Anything else sends nothing: the host would
+ * refuse it and raise the card again.
+ */
+export function googleReadApprovalFrame(tool: ToolCall, answer: GoogleReadChoice): Extract<ClientMessage, { type: "tool_approval" }> | null {
+  if (tool.approvalKind !== "google") return null;
+  const card = GOOGLE_READ_APPROVAL_SCHEMA.safeParse(tool.input);
+  if (!card.success || !card.data.choices.includes(answer.choice)) return null;
+  if (answer.forSession && (answer.choice !== "ALLOW_ONCE" || !card.data.sessionGrant)) return null;
+  return {
+    type: "tool_approval",
+    toolUseId: tool.id,
+    updatedInput: { choice: answer.choice },
+    ...(answer.forSession ? { forSession: true } : {}),
+    ...(tool.approvalRevision ? { revision: tool.approvalRevision } : {}),
+    ...(tool.approvalTurnId ? { turnId: tool.approvalTurnId } : {}),
+    channel: "card",
+  };
+}
 
 /** Existing card reply, guarded by the current shared request state. */
 export function replyToToolApproval(root: BrainUiRoot, sessionId: string | null,
-  send: (message: ClientMessage) => boolean, toolUseId: string, approved: boolean, always?: boolean) {
+  send: (message: ClientMessage) => boolean, toolUseId: string, approved: boolean, always?: boolean, google?: GoogleReadChoice) {
   const chat = root.stores.chat.getState();
   const buffer = sessionId === null ? chat.draft : chat.buffers[sessionId];
   const pending = buffer?.messages.flatMap(message => message.toolCalls).find(tool => tool.id === toolUseId);
   if (!pending || !awaitsDecision(pending)) return false;
+  // A Google read card answers with one of its own choices, never a bare allow (#5208).
+  if (pending.approvalKind === "google" && approved) {
+    const frame = google ? googleReadApprovalFrame(pending, google) : null;
+    if (!frame || !send(frame)) return false;
+    chat.resolveToolApproval(sessionId, toolUseId, google!.choice !== "DENY_ONCE", google);
+    return true;
+  }
   const sent = approved
     ? send({
         type: "tool_approval",

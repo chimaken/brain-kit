@@ -1,4 +1,5 @@
 import { PolicyChangeCard } from "./policy-change-card.js";
+import { GoogleReadApproval, type ApprovalHandler } from "./google-read-approval.js";
 import { ToolSafetyIndicator } from "./safety-indicator.js";
 import { useBrainUiRoot } from "../../root-context.js";
 import { TextButton } from "@schlessera/brain-ui-kit";
@@ -50,7 +51,7 @@ export function ToolCallTimeline({
   turnId,
 }: {
   toolCalls: ToolCall[];
-  onApproval: (toolUseId: string, approved: boolean, always?: boolean) => void;
+  onApproval: ApprovalHandler;
   /** Parent message still streaming — keep the timeline open while work runs. */
   live?: boolean;
   turnId?: string;
@@ -112,7 +113,7 @@ export function ToolCallTimelineCell({
 }: {
   toolCalls: ToolCall[];
   toolIndex: number;
-  onApproval: (toolUseId: string, approved: boolean, always?: boolean) => void;
+  onApproval: ApprovalHandler;
   live: boolean;
   collapsed: boolean;
   onExpand: () => void;
@@ -202,7 +203,7 @@ function TimelineSummaryRow({
 type EntryProps = {
   toolCall: ToolCall;
   backendId: string;
-  onApproval: (toolUseId: string, approved: boolean, always?: boolean) => void;
+  onApproval: ApprovalHandler;
   turnId?: string;
 };
 
@@ -302,6 +303,8 @@ function ToolCallEntryView({
   const Output = renderer.Output;
 
   if (toolCall.policyChange) return <div data-tool-call={toolCall.id}><ToolSafetyIndicator turnId={turnId} toolCalls={ownCall}/><PolicyChangeCard toolCall={toolCall} onApproval={onApproval} /></div>;
+  // Google's approval of a read is its own row (#5208): no tool ran under this id, and no result follows.
+  if (toolCall.approvalKind === "google") return <div data-tool-call={toolCall.id}><GoogleReadApproval toolCall={toolCall} onApproval={onApproval} /></div>;
   return (
     <div className="relative" data-tool-call={toolCall.id}>
       {/* Timeline dot: a bare mark with no content, so it takes the MARK

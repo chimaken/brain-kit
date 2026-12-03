@@ -14,6 +14,7 @@ import { formatDuration } from "../../lib/duration.js";
 import { ToolPermissionCard } from "./tool-permission-card.js";
 import { ToolRendererBoundary } from "./tool-renderer-boundary.js";
 import { GENERIC_RENDERER } from "./renderers/index.js";
+import type { ApprovalHandler } from "./google-read-approval.js";
 import { SpanPayload, SpanStatusDot, spanToolLabel } from "../activity/span-bits.js";
 
 /**
@@ -36,7 +37,7 @@ export function SubagentView({
 }: {
   spanId: string;
   backRef?: Ref<HTMLButtonElement>;
-  onApproval?: (toolUseId: string, approved: boolean, always?: boolean) => void;
+  onApproval?: ApprovalHandler;
 }) {
   const popSubagentView = useUIStore((s) => s.popSubagentView);
   const pushSubagentView = useUIStore((s) => s.pushSubagentView);

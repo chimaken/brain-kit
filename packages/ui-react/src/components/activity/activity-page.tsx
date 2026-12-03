@@ -32,6 +32,7 @@ import { useChatStore, pendingApprovals } from "../../stores/chat-store.js";
 import { EmptyState, FilterRow, InlineToast, Label } from "@schlessera/brain-ui-kit";
 import { cn } from "../../lib/utils.js";
 import { ApprovalCard, approvalOutcome } from "./approval-card.js";
+import type { GoogleReadChoice } from "../../lib/tool-approval.js";
 import { useUIStore } from "../../stores/ui-store.js";
 import { formatRelativeTime } from "../chat/tool-views.js";
 import { RollupCards } from "./activity-rollups.js";
@@ -426,10 +427,11 @@ export function ActivityPage() {
     toolUseId: string,
     approved: boolean,
     asked?: boolean,
-    networkScope?: import("@schlessera/brain-ui-sdk/protocol").NetworkApprovalScope
+    networkScope?: import("@schlessera/brain-ui-sdk/protocol").NetworkApprovalScope,
+    google?: GoogleReadChoice
   ) {
     const tool = approvals.find((a) => a.tool.id === toolUseId)?.tool;
-    const { receipt, frame } = approvalOutcome(tool, toolUseId, approved, asked, networkScope);
+    const { receipt, frame } = approvalOutcome(tool, toolUseId, approved, asked, networkScope, google);
     if (!frame) return;
     // Network approvals are host-owned (#4967): mark Sending… and wait for tool_resolution.
     if (tool?.approvalNetwork || tool?.approvalOrigin) {
@@ -446,7 +448,7 @@ export function ActivityPage() {
     if (!root.connection.send(frame)) return;
     setReceipt(receipt);
     setDrained(inbox.length + approvals.length <= 1);
-    resolveToolApproval(key, toolUseId, approved);
+    resolveToolApproval(key, toolUseId, google ? google.choice !== "DENY_ONCE" : approved, google);
   }
   /**
    * The badge's one number (#684): live approvals plus open, non-FYI durable
@@ -735,7 +737,7 @@ export function ActivityPage() {
                           tool={tool}
                           origin={key ? `session ${key.slice(0, 8)}` : "this conversation"}
                           keys={keys}
-                          onDecide={(approved, always, networkScope) => decideApproval(key, tool.id, approved, always, networkScope)}
+                          onDecide={(approved, always, networkScope, google) => decideApproval(key, tool.id, approved, always, networkScope, google)}
                         />
                       ))}
                     </div>

@@ -223,6 +223,10 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
               status: nextStatus,
               approvalSending: false,
               ...(msg.outcome === "granted" ? { startedAt: Date.now() } : {}),
+              // A Google read card keeps how it closed for its one-line state (#5208).
+              ...(t.approvalKind === "google"
+                ? { googleClosed: msg.outcome === "granted" || msg.outcome === "denied" ? ("answered" as const) : ("ended" as const) }
+                : {}),
             };
           }),
         }));
@@ -358,7 +362,7 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
       }) }) }));
     },
 
-    resolveToolApproval: (key, toolUseId, approved) =>
+    resolveToolApproval: (key, toolUseId, approved, googleAnswer) =>
       mutateToolHolder(key, toolUseId, (last) => ({
         ...last,
         toolCalls: last.toolCalls.map((t) =>
@@ -367,6 +371,7 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
               ...t,
               status: approved ? ("approved" as const) : ("denied" as const),
               ...(approved ? { startedAt: Date.now() } : {}),
+              ...(googleAnswer ? { googleAnswer } : {}),
             }
             : t
         ),
