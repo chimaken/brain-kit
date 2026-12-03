@@ -168,8 +168,13 @@ for the shared settings workflow.
 Available in 0.40.0+, `jobs_review` reads the review queue through `brain mcp`.
 It calls the same validated operation as `brain jobs review --json`, using
 this module's configured `dbPath`. Missing databases yield `{ jobs: [] }`
-without creating a file. Existing databases retain the CLI's schema
-initialization/migration behavior. The tool reaches no external service.
+without creating a file. Existing databases are opened read-only, as by
+`brain jobs review`, `search`, `show`, `stats` and `open`: no journal-mode
+change and no schema migration, so the tool works on a read-only file or
+mount; the writing commands (`scrape`, `score`, `decide`, `gc`) migrate. A
+WAL database whose `-shm` index cannot be created there is read as immutable
+when no `-wal` holds unmerged content, and refused when one does. The tool
+reaches no external service.
 
 | Input | Default | Meaning |
 | --- | --- | --- |
