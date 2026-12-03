@@ -1386,11 +1386,18 @@ a coarse pointer. A `md` IconButton is already 44px and gains nothing.
 The first caller is a tool step's safety mark in the chat timeline. A 44px
 mark in a 28px header row made every marked step 16px taller than its
 neighbours. As a reaching `sm` button it paints at the row's own height.
-Under a coarse pointer only, the row spaces the reach from its neighbours:
-an 8px margin from the header button beside it, 5px of padding above and
-below a marked header row (which, with the 6px step gap, keeps 8px from a
-plain step and 16px between two marked steps), and 3px above a subagent row
-under a marked header. Fine-pointer layout is unchanged.
+Under a coarse pointer only, the timeline spaces the reach from its
+neighbours, in px where the reach is px:
+- an 8px margin from the header button beside it;
+- above and below a marked header row, padding of 8px minus half the
+  0.375rem step gap, so a plain step stays at least 8px away and two marked
+  steps meet at exactly 16px at any root font size;
+- half the step gap above a subagent row under a marked header;
+- 8px above and below the mark of a policy-change step, which sits outside
+  any header, and of the collapsed summary row, which can sit flush against
+  answer text.
+
+Fine-pointer layout is unchanged.
 `hit-reach.app.pointer.tsx` probes the scene in all three pointer lanes.
 
 **Rejected.** Keeping D55's 44px paint for the mark: the touch row would

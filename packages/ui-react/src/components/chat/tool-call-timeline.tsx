@@ -43,6 +43,11 @@ function useBackendId(): string {
   );
 }
 
+/** The collapsed summary row. Under a coarse pointer a safety mark reaches
+ * 8px past its paint (#5243), so a row carrying one keeps 8px clear of the
+ * answer text above and below it. */
+const SUMMARY_ROW = "flex min-w-0 items-center any-pointer-coarse:has-[[data-safety-indicator]]:py-[8px]";
+
 export function ToolCallTimeline({
   toolCalls,
   onApproval,
@@ -78,7 +83,7 @@ export function ToolCallTimeline({
 
   if (effectiveCollapsed) {
     return (
-      <div className="flex min-w-0 items-center"><TimelineSummaryRow
+      <div className={SUMMARY_ROW}><TimelineSummaryRow
         toolCalls={toolCalls}
         backendId={backendId}
         onExpand={() => setCollapsed(false)}
@@ -130,7 +135,7 @@ export function ToolCallTimelineCell({
       marginTop: first ? undefined : 0,
       marginBottom: toolIndex === toolCalls.length - 1 ? undefined : 0,
     }}>
-      {first && effectiveCollapsed && <div className="flex min-w-0 items-center"><TimelineSummaryRow toolCalls={toolCalls} backendId={backendId} onExpand={onExpand} /><ToolSafetyIndicator turnId={turnId} toolCalls={toolCalls}/></div>}
+      {first && effectiveCollapsed && <div className={SUMMARY_ROW}><TimelineSummaryRow toolCalls={toolCalls} backendId={backendId} onExpand={onExpand} /><ToolSafetyIndicator turnId={turnId} toolCalls={toolCalls}/></div>}
       {first && !effectiveCollapsed && !live && !hasPending && (
         <TextButton tone="meta" label="Hide steps" glyph={<ChevronDown />} onClick={onCollapse} style={{ marginBottom: 4 }} />
       )}
@@ -295,14 +300,17 @@ function ToolCallEntryView({
   const Input = renderer.Input;
   const Output = renderer.Output;
 
-  if (toolCall.policyChange) return <div data-tool-call={toolCall.id}><ToolSafetyIndicator turnId={turnId} toolCalls={ownCall}/><PolicyChangeCard toolCall={toolCall} onApproval={onApproval} /></div>;
+  // A coarse pointer's 8px mark reach (#5243) needs 8px clear of the card
+  // below and the step above; nothing is added when there is no mark.
+  if (toolCall.policyChange) return <div data-tool-call={toolCall.id}><div className="any-pointer-coarse:has-[[data-safety-indicator]]:py-[8px]"><ToolSafetyIndicator turnId={turnId} toolCalls={ownCall}/></div><PolicyChangeCard toolCall={toolCall} onApproval={onApproval} /></div>;
   return (
     <div className="relative" data-tool-call={toolCall.id}>
       {/* Header row. Under a coarse pointer a safety mark reaches 8px past
-          its 28px paint (#5243); 5px of padding plus the 6px step gap keeps
-          that reach off the steps above and below, and two marked steps meet
-          at 16px. The subagent rows below take the remaining 3px. */}
-      <div className="peer/head flex min-w-0 items-center any-pointer-coarse:has-[[data-safety-indicator]]:py-[5px]">
+          its 28px paint (#5243). Padding of 8px minus half the 0.375rem step
+          gap keeps that reach off the steps above and below (two marked
+          steps meet at exactly 16px) at any root font size. The subagent
+          rows below take the remaining half gap. */}
+      <div className="peer/head flex min-w-0 items-center any-pointer-coarse:has-[[data-safety-indicator]]:py-[calc(8px_-_0.1875rem)]">
       {/* The dot's anchor: exactly the button's box, but not the button, so
           the dot stays a passive mark with no press state. `w-full` sizes it
           as the button was sized on its own: capped at the row, never below
@@ -471,7 +479,7 @@ function SubagentEntryRows({ agentToolUseId }: { agentToolUseId: string }) {
       style={{ "--hv-bg": "var(--bk-hover-veil-strong)" } as CSSProperties}
       type="button"
       onClick={() => pushSubagentView(agentToolUseId)}
-      className="bk-row ml-6 flex w-[calc(100%-1.5rem)] items-center gap-2 rounded-md px-2 py-1 text-[11px] text-muted-foreground/80 transition-colors hover:text-foreground any-pointer-coarse:peer-has-[[data-safety-indicator]]/head:mt-[3px]"
+      className="bk-row ml-6 flex w-[calc(100%-1.5rem)] items-center gap-2 rounded-md px-2 py-1 text-[11px] text-muted-foreground/80 transition-colors hover:text-foreground any-pointer-coarse:peer-has-[[data-safety-indicator]]/head:mt-[0.1875rem]"
     >
       <SpanStatusDot span={span} />
       <span className="truncate">{description}</span>

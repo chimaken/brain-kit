@@ -48,15 +48,23 @@ function rawReach(el: HTMLElement, label: string) {
  * height, and reaches 44px under a coarse pointer without taking an edge from
  * the header beside it, the steps around it, a subagent row under it, or
  * another mark. The scene stacks two marked steps between plain ones, a
- * marked Agent step with a subagent row, and the collapsed summary row.
+ * marked Agent step with a subagent row, a marked policy-change step, and the
+ * collapsed summary row between lines of answer text.
  */
-function SafetyTimelines() {
+function SafetyTimelines({ collapsed }: { collapsed: boolean }) {
   const controller = useChatPolicyController();
   const tool = (id: string, name: string): ToolCall => ({ id, name, input: {}, inputJson: "{}", status: "complete", output: `${id} output` });
-  const steps = [tool("plain_a", "Read"), tool("marked_a", "Grep"), tool("marked_b", "WebFetch"), tool("plain_b", "Read"), tool("scout", "Agent"), tool("plain_c", "Read")];
+  const policy: ToolCall = { ...tool("policy", "propose_policy_change"), policyChange: { requestId: "policy", turnId: "voyage", path: "context/policies/governance.md",
+    state: "declined", rationale: "Keep the crew from the cattle of the sun.", baseHash: null, proposedHash: "a".repeat(64), frontmatterDiff: "+profiles.interactive: strict",
+    bodyChanged: false, bodyDiff: "", sections: ["profiles.interactive"], message: "Policy change declined. Nothing was written.", warnings: [] } };
+  const steps = [tool("plain_a", "Read"), policy, tool("plain_d", "Read"), tool("marked_a", "Grep"), tool("marked_b", "WebFetch"), tool("plain_b", "Read"), tool("scout", "Agent"), tool("plain_c", "Read")];
   return <ChatPolicyProvider value={controller}><div style={{ padding: 16 }}>
     <div data-scene="expanded"><ToolCallTimeline live turnId="voyage" toolCalls={steps} onApproval={noop} /></div>
-    <div data-scene="collapsed" style={{ marginTop: 24 }}><ToolCallTimeline turnId="voyage" toolCalls={[tool("marked_a", "Grep")]} onApproval={noop} /></div>
+    {collapsed && <div data-scene="collapsed" style={{ marginTop: 24 }}>
+      <div className="chat-message-body text-sm leading-relaxed">The crew rowed past the island at dawn.</div>
+      <ToolCallTimeline turnId="voyage" toolCalls={[tool("marked_a", "Grep"), tool("plain_a", "Read")]} onApproval={noop} />
+      <div className="chat-message-body text-sm leading-relaxed">No one answered the sirens.</div>
+    </div>}
   </div></ChatPolicyProvider>;
 }
 function safetyRecords(ids: string[]): Record<string, SafetyRecord> {
@@ -163,17 +171,24 @@ for (const width of [320, 1280]) {
     await expect.poll(() => button("Go to Chat").elements().length).toBe(1);
     reach(s.host, "page failure");
   });
-  test(`tool timeline safety marks at ${width}`, async ctx => {
+  for (const rootPx of [16, 12]) test(`tool timeline safety marks at ${width} with a ${rootPx}px root font`, async ctx => {
     const s = await mount(ctx, width, offline);
+    document.documentElement.style.fontSize = `${rootPx}px`;
+    ctx.onTestFinished(() => { document.documentElement.style.fontSize = ""; });
     s.ui.stores.chat.setState({ activeSessionId: "ithaca", buffers: { ithaca: { messages: [], isStreaming: false, askUser: null, lastTouched: Date.UTC(2026, 6, 12, 9) } } });
     s.ui.authLock.state.setState({ phase: "active" } as never);
     s.ui.stores.safety.setState({ supported: true, status: "ready", reason: null, identity: { sessionId: "ithaca", historyOwnerId: "odysseus", historyGeneration: "1" }, normal: false, revision: "7",
-      records: safetyRecords(["marked_a", "marked_b", "scout"]), capabilities: { ...SAFETY_READ_CAPABILITIES, review: true, readOnlyReason: null } } as never);
+      records: safetyRecords(["marked_a", "marked_b", "scout", "policy"]), capabilities: { ...SAFETY_READ_CAPABILITIES, review: true, readOnlyReason: null } } as never);
     const scout = { spanId: "scout", runId: "voyage-run", kind: "subagent" as const, origin: "session" as const, name: "Agent", startedAt: Date.UTC(2026, 6, 12, 9), subagent: { description: "Scout the island of the Cyclopes" } };
     s.ui.stores.activity.setState({ spans: { [scout.runId]: { [scout.spanId]: scout } }, spanRun: { [scout.spanId]: scout.runId } } as never);
-    s.draw(<SafetyTimelines />);
+    // The 12px root checks that px reach and rem gaps still clear at another
+    // root size. It draws the expanded steps only: answer text sits flush
+    // under a collapsed row (as in MessageBubble), and at fractional
+    // positions Chromium gives that contained text the paint's last pixel
+    // under any pointer, on main as here.
+    s.draw(<SafetyTimelines collapsed={rootPx === 16} />);
     const marks = () => [...s.host.querySelectorAll<HTMLButtonElement>("[data-safety-indicator] > button")];
-    await expect.poll(() => marks().length, { message: "every marked step and the summary row draw a mark" }).toBe(4);
+    await expect.poll(() => marks().length, { message: "every marked step and the summary row draw a mark" }).toBe(rootPx === 16 ? 5 : 4);
     expect(s.host.querySelector('[data-tool-call="scout"] button[class*="ml-6"]'), "the premise: the Agent step draws its subagent row").not.toBeNull();
     for (const mark of marks()) {
       const r = mark.getBoundingClientRect(), name = describeHit(mark);
@@ -181,10 +196,12 @@ for (const width of [320, 1280]) {
       expect(touchFloor(mark), `${name}: meets the touch floor by reaching`).toBe("met");
     }
     const row = (id: string) => s.host.querySelector<HTMLElement>(`[data-scene="expanded"] [data-tool-call="${id}"] > div.min-w-0`)!.getBoundingClientRect().height;
-    expect(row("plain_a"), "a plain step's header row").toBe(28);
-    // Under a coarse pointer a marked row keeps 5px each side for the reach;
-    // under a fine one it is exactly as tall as a plain row.
-    expect(row("marked_a"), "a marked step's header row").toBe(coarsePointer() ? 38 : 28);
+    // Under a fine pointer a marked row is as tall as a plain one (28px at
+    // the default root), or the mark's fixed 28px where the header is
+    // shorter; under a coarse one it adds padding for the reach.
+    if (coarsePointer()) expect(row("marked_a"), "a marked step's header row").toBeGreaterThan(row("plain_a"));
+    else expect(row("marked_a"), "a marked step's header row").toBeCloseTo(Math.max(row("plain_a"), 28), 1);
+    if (rootPx === 16) expect(row("plain_a"), "a plain step's header row at the default root").toBe(28);
     const stolen = probeScope(s.host).filter(r => JSON.stringify(r.owners) !== JSON.stringify(OWNED));
     expect(stolen, "every control owns each edge of its target").toEqual([]);
     // Edge probes sit at each edge's midpoint, and the subagent row's top
@@ -194,6 +211,15 @@ for (const width of [320, 1280]) {
     subagent.scrollIntoView({ block: "center" });
     const under = document.elementFromPoint(mark.left + mark.width / 2, subagent.getBoundingClientRect().top + 1);
     expect(describeHit(under), "the subagent row owns its top edge under the mark").toBe(describeHit(subagent));
+    // A policy-change step draws its mark above its card, outside any header:
+    // the step above keeps its bottom edge, and the card its top, under it.
+    const policyMark = s.host.querySelector<HTMLElement>('[data-tool-call="policy"] [data-safety-indicator] > button')!;
+    policyMark.scrollIntoView({ block: "center" });
+    const pm = policyMark.getBoundingClientRect(), x = pm.left + pm.width / 2;
+    const above = s.host.querySelector<HTMLElement>('[data-scene="expanded"] [data-tool-call="plain_a"] button')!;
+    expect(document.elementFromPoint(x, above.getBoundingClientRect().bottom - 1)?.closest("[data-safety-indicator]") ?? null, "the step above owns its bottom edge over the policy mark").toBeNull();
+    const card = policyMark.closest("[data-tool-call]")!.lastElementChild!.getBoundingClientRect();
+    expect(document.elementFromPoint(x, card.top + 1)?.closest("[data-safety-indicator]") ?? null, "the policy card owns its top edge under the mark").toBeNull();
   });
   test(`diagnostic review actions at ${width}`, async ctx => {
     const s = await mount(ctx, width, offline);
