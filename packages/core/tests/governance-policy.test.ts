@@ -247,7 +247,8 @@ test("google refuses irreversible allow, allow on an irreversible operation and 
 
 test("google account names one plain address, never auto, an alias, a display name or a list (#4204)", () => {
   for (const account of ["auto", "AUTO", "Auto", "ithaca", "household.mail", "self", "*@example.com", "Odysseus <odysseus@example.com>",
-    "odysseus@example.com, penelope@example.com", "odysseus@example.com (king)", "\"odysseus king\"@example.com", "odysseus@", "@example.com", ""]) {
+    "odysseus@example.com, penelope@example.com", "odysseus@example.com,penelope@example.com", "odysseus@example.com (king)", "\"odysseus king\"@example.com",
+    "<odysseus@example.com>", "crew: odysseus@example.com;", " odysseus@example.com", "odysseus@example.com.", "odysseus@", "@example.com", ""]) {
     const parsed = parse(`google: { enabled: true, account: ${JSON.stringify(account)} }`);
     expect(parsed.ok, `GOOGLE_ACCOUNT_REFUSED: ${account}`).toBe(false);
     expect(parsed.errors.join(" "), `GOOGLE_ACCOUNT_PATH: ${account}`).toContain("at google.account");

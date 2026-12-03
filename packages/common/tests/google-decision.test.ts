@@ -651,6 +651,7 @@ describe("availability", () => {
       { ...base, account: "ithaca" },
       { ...base, account: "Odysseus <odysseus@example.com>" },
       { ...base, account: "odysseus@example.com, penelope@example.com" },
+      { ...base, account: "odysseus@example.com,penelope@example.com" },
       { ...base, account: ["odysseus@example.com"] },
       { ...base, services: ["gmail", "calendar"] },
       { ...base, operations: { "gmail.filters.create": "allow" } },

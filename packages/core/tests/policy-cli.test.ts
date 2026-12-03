@@ -94,6 +94,7 @@ test("policy check refuses google irreversible: allow, an unknown google key, ac
     ["google: { enabled: true, account: auto, services: [gmail] }", "google.account"],
     ["google: { enabled: true, account: ithaca, services: [gmail] }", "google.account"],
     ["google: { enabled: true, account: \"odysseus@example.com, penelope@example.com\", services: [gmail] }", "google.account"],
+    ["google: { enabled: true, account: \"odysseus@example.com,penelope@example.com\", services: [gmail] }", "google.account"],
     ["google: { enabled: true, account: [odysseus@example.com, penelope@example.com], services: [gmail] }", "google.account"],
   ] as const) {
     const { code, envelope } = await checkGoogle(google);
