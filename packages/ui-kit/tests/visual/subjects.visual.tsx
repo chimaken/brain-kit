@@ -84,7 +84,7 @@
 // which is `["bun"]`: the augmentation belongs to the two files that run in a
 // browser, not to every file in the repo.
 /// <reference types="@vitest/browser/matchers" />
-import { expect, test } from "vitest";
+import { afterAll, beforeAll, expect, test } from "vitest";
 import { page, commands } from "vitest/browser";
 
 import * as agentOrbit from "../../stories/agents/AgentOrbit.stories.js";
@@ -174,8 +174,37 @@ interface ComposedStory {
  */
 const TOLERANCE = { comparatorOptions: { threshold: 0.01, allowedMismatchedPixelRatio: 0.001 } } as const;
 
+/**
+ * Every subject is captured at full painted scale (#5291). Vitest fits its
+ * iframe into the outer page with a CSS scale, and Playwright's 1280×720 page
+ * held the default 414×896 frame at 0.8036. The capture then ended in a partly
+ * covered pixel column, which blended with the white page outside in one
+ * `browser_determinism` pass and not in the next: 720 pixels apart on every
+ * dark screen. The outer page is grown here to hold the frame whole, and
+ * `inViewport` and `inTallViewport` grow it for every larger frame, so each
+ * edge is a whole pixel. Restored after, as `storage-map.visual.tsx` does, so
+ * no later file inherits the size.
+ */
+let fileFrame: { width: number; height: number };
+let fileOuter: { width: number; height: number } | undefined;
+beforeAll(async () => {
+  fileFrame = { width: innerWidth, height: innerHeight };
+  fileOuter = await commands.formViewport(fileFrame.width, fileFrame.height);
+  await page.viewport(fileFrame.width, fileFrame.height);
+});
+afterAll(async () => {
+  await page.viewport(fileFrame.width, fileFrame.height);
+  if (fileOuter) await commands.formViewport(fileOuter.width - 100, fileOuter.height - 120);
+});
+
+/** A scaled frame is refused before it can become a baseline. */
+function expectFullScale() {
+  expect(window.frameElement!.getBoundingClientRect().width, "the subject is captured at full painted scale").toBe(innerWidth);
+}
+
 async function looksRight(story: unknown, name: string, globals?: Record<string, unknown>) {
   await (story as ComposedStory).run(globals ? { globals } : undefined);
+  expectFullScale();
   await expect(document.body).toMatchScreenshot(name, TOLERANCE);
 }
 
@@ -191,6 +220,7 @@ async function looksRightOnPaper(story: unknown, name: string) {
   await (story as ComposedStory).run({ globals: { theme: "light" } });
   expect(getComputedStyle(document.documentElement).colorScheme).toBe("light");
   expect(document.documentElement.dataset.theme).toBe("light");
+  expectFullScale();
   await expect(document.body).toMatchScreenshot(`${name}-light`, TOLERANCE);
 }
 
@@ -204,6 +234,7 @@ async function looksRightInPrint(story: unknown, name: string) {
   expect(document.documentElement.dataset.theme).toBe("print");
   expect(getComputedStyle(document.documentElement).colorScheme).toBe("light");
   expect(getComputedStyle(document.documentElement).getPropertyValue("--bk-color-canvas").trim()).toBe("#ffffff");
+  expectFullScale();
   await expect(document.body).toMatchScreenshot(name, TOLERANCE);
 }
 
@@ -445,11 +476,13 @@ for (const light of [false, true]) {
 
 async function inViewport(width: number, height: number, body: () => Promise<void>) {
   const before = { width: window.innerWidth, height: window.innerHeight };
-  await page.viewport(width, height);
+  const outer = await commands.formViewport(width, height);
   try {
+    await page.viewport(width, height);
     await body();
   } finally {
     await page.viewport(before.width, before.height);
+    await commands.formViewport(outer.width - 100, outer.height - 120);
   }
 }
 
@@ -510,6 +543,7 @@ async function formBaseline(story: unknown, name: string, theme: "dark" | "light
     expect(card.getBoundingClientRect().width).toBe(width);
     if (card.dataset.state === "pending") expect(card.querySelector("[data-form-submit]")).not.toBeNull();
     console.info(`form layout ${name} ${theme}: ${card.getBoundingClientRect().width}×${card.getBoundingClientRect().height} CSS px`);
+    expectFullScale();
     await expect(card).toMatchScreenshot(`${name}-${theme}`, TOLERANCE);
   } finally {
     await page.viewport(frameBefore.width, frameBefore.height);
