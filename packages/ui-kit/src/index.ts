@@ -409,6 +409,14 @@ export {
   type GmailStructuredMessage,
 } from "./google/GmailMessage.js";
 export { GmailLabels, type GmailLabelsProps } from "./google/GmailLabels.js";
+/* Google's approval of a read, answered on the owner's card (#5208, ruling 8, D1–D7). */
+export {
+  GoogleReadApprovalCard,
+  type GoogleReadAnswer,
+  type GoogleReadApprovalCardProps,
+  type GoogleReadOperation,
+  type GoogleReadRequest,
+} from "./google/GoogleReadApprovalCard.js";
 export type { GmailDate, GmailFlags, GmailLabel, GmailSizeBucket } from "./google/shared.js";
 /* The shared pure helper every Google component reveals hidden characters with (G4). */
 export { invisibleSegments, revealInvisibles, type InvisibleSegment } from "./google/reveal-invisibles.js";

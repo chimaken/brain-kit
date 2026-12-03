@@ -1,0 +1,127 @@
+/**
+ * Google's read approvals as the host relays them (#5208, #4207), in the
+ * Odysseus world. Every Google string here (a label, a message, a question)
+ * is invented for the stories: the shapes follow the elicitation guide, and
+ * no live Google text is copied (#5122, rule 6).
+ */
+import type { GoogleReadRequest } from "../src/google/GoogleReadApprovalCard.js";
+
+const BASE = ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"] as const;
+const WITH_RESOURCE = ["ALLOW_ONCE", "ALLOW_RESOURCE_ALWAYS", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"] as const;
+
+/** A mail search: the query is the model's, and Google's message repeats it. */
+export const searchRead: GoogleReadRequest = {
+  operation: "gmail.search",
+  tool: "search_threads",
+  arguments: { query: "from:penelope after:2026/07/01", pageSize: 10 },
+  choices: [...BASE],
+  labels: ["Allow", "Always allow", "Don't allow"],
+  message: "Search mail for **from:penelope after:2026/07/01**",
+  question: "Allow Brain to run search_threads?",
+  sessionGrant: true,
+};
+
+/** A thread read whose message names the thread: subject, sender and date. */
+export const threadRead: GoogleReadRequest = {
+  operation: "gmail.thread.get",
+  tool: "get_thread",
+  arguments: { threadId: "19a1c0de0f2b4a01", messageFormat: "full" },
+  choices: [...WITH_RESOURCE],
+  labels: ["Allow", "Always allow this thread", "Always allow", "Don't allow"],
+  message: "Read the thread **The loom, again** · Penelope · 12 Jul",
+  question: "Allow Brain to run get_thread?",
+  sessionGrant: true,
+};
+
+/** The same read without the resource choice: Allow once, the tool-wide Always, and Deny. */
+export const threadReadNoResource: GoogleReadRequest = {
+  ...threadRead,
+  choices: [...BASE],
+  labels: ["Allow", "Always allow", "Don't allow"],
+};
+
+export const messageRead: GoogleReadRequest = {
+  operation: "gmail.message.get",
+  tool: "get_message",
+  arguments: { messageId: "19a1b97e44c0aa12", messageFormat: "full" },
+  choices: [...WITH_RESOURCE],
+  labels: ["Allow", "Always allow this message", "Always allow", "Don't allow"],
+  message: "Read the message **Pigs, and a stranger at the hut** · Eumaeus · 10 Jul",
+  question: "Allow Brain to run get_message?",
+  sessionGrant: true,
+};
+
+export const draftRead: GoogleReadRequest = {
+  operation: "gmail.draft.get",
+  tool: "get_draft",
+  arguments: { draftId: "r-4471902215" },
+  choices: [...BASE],
+  labels: ["Allow", "Always allow", "Don't allow"],
+  message: "Read the draft **Leaving for Sparta**",
+  question: "Allow Brain to run get_draft?",
+  sessionGrant: true,
+};
+
+export const labelsList: GoogleReadRequest = {
+  operation: "gmail.labels.list",
+  tool: "list_labels",
+  arguments: {},
+  choices: [...BASE],
+  labels: ["Allow", "Always allow", "Don't allow"],
+  message: "List the labels in this mailbox",
+  question: "Allow Brain to run list_labels?",
+  sessionGrant: true,
+};
+
+/** A value Brain does not know, with Google's own label: shown under that label, inert, hidden characters drawn. */
+export const unknownChoiceLabelled: GoogleReadRequest = {
+  ...threadRead,
+  choices: ["ALLOW_ONCE", "ALLOW_DOMAIN_ALWAYS", "DENY_ONCE"],
+  labels: ["Allow", "Always allow mail from ‮example.ithaca", "Don't allow"],
+};
+
+/** A value Brain does not know and Google sent no labels at all: the raw value is the label. */
+export const unknownChoiceBare: GoogleReadRequest = {
+  ...threadRead,
+  choices: ["ALLOW_ONCE", "ALLOW_TEAM_ALWAYS", "DENY_ONCE"],
+  labels: undefined,
+};
+
+/** The host cannot record a grant here, so Brain's session choice is absent. */
+export const noSessionGrant: GoogleReadRequest = { ...threadRead, sessionGrant: false };
+
+/** A long query, with operators, that has to wrap at 320px. */
+export const longQuery: GoogleReadRequest = {
+  ...searchRead,
+  arguments: {
+    query:
+      "from:(penelope OR telemachus OR eumaeus) to:odysseus subject:(\"the loom\" OR shroud OR suitors) after:2026/06/01 before:2026/07/12 -label:archived has:attachment larger:2M filename:shroud-pattern.pdf",
+    pageSize: 25,
+  },
+  message: "Search mail for **from:(penelope OR telemachus OR eumaeus) to:odysseus subject:(\"the loom\" OR shroud OR suitors) after:2026/06/01**",
+};
+
+/** Google's message only repeats the question: the tool has no preview of its own. */
+export const messageRepeatsQuestion: GoogleReadRequest = { ...threadRead, message: "Allow Brain to run get_thread?" };
+
+/** A message past three lines: it folds behind "Show all". */
+export const messageLong: GoogleReadRequest = {
+  ...threadRead,
+  message: [
+    "Read the thread **The loom, again** · Penelope · 12 Jul",
+    "Participants: Penelope, Eurycleia, Antinous, Eurymachus, Amphinomus",
+    "Messages: 14 · Attachments: shroud-pattern.pdf, suitors-list.ods",
+    "Labels: Household, Suitors, Follow up",
+    "Last message: The shroud for Laertes is unpicked again tonight; the suitors suspect nothing yet.",
+  ].join("\n"),
+};
+
+/** A message carrying a link, an image, a tag and a right-to-left override: all of it stays text. */
+export const messageHostile: GoogleReadRequest = {
+  ...threadRead,
+  message:
+    "Read the thread **Invoice for the shroud wool ‮txt.exe** · see [the ledger](https://ithaca-steward.example/ledger) ![seal](https://ithaca-steward.example/seal.png) <img src=\"https://ithaca-steward.example/pixel.png\">",
+};
+
+/** No message from Google at all. */
+export const noMessage: GoogleReadRequest = { ...threadRead, message: undefined };
