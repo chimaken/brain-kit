@@ -133,6 +133,7 @@ export function ConversationField({ backend, onLeave }: { backend: string; onLea
   // hands focus on rather than dropping it to the page (#3701): to Mute, or
   // to the first control still usable here (End, or L9's Close).
   const held = useRef<HTMLElement | null>(null);
+  const controls = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const control = held.current;
     if (!control || control.isConnected && !(control as HTMLButtonElement).disabled) return;
@@ -144,7 +145,7 @@ export function ConversationField({ backend, onLeave }: { backend: string; onLea
   });
   const onFocus = (event: FocusEvent) => {
     const target = event.target as HTMLElement;
-    held.current = target.closest(".bk-voice-controls") ? target : null;
+    held.current = controls.current?.contains(target) ? target : null;
   };
   // Focus the user moved elsewhere is theirs. The check waits a task, since a
   // control being removed may blur while still attached; the effect above runs first.
@@ -192,7 +193,7 @@ export function ConversationField({ backend, onLeave }: { backend: string; onLea
       ? <div className="pb-2"><VoiceNotice tone="fail" icon="attention" live="assertive" title="Live conversation stopped" body={s.notice || undefined}
           actions={[{ label: "Close", onClick: leave }, { label: "Start again", tone: "brain", onClick: client.details }]} /></div>
       : state && <div className="pb-2">
-        <VoiceField shape="tall" name="Live conversation" tone={LOOKS[state].tone} outline={LOOKS[state].outline}
+        <VoiceField controlsRef={controls} shape="tall" name="Live conversation" tone={LOOKS[state].tone} outline={LOOKS[state].outline}
           label={{ icon: LOOKS[state].icon, word: LOOKS[state].word, spin: LOOKS[state].spin, meta, live: "polite" }}
           meter={meter} level={meter === "level" ? level : undefined}
           controls={<>
