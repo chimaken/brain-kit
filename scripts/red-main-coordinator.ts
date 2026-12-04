@@ -242,6 +242,9 @@ async function handleMainRun(io: CoordinatorIO, run: WorkflowRun) {
     if (verdict.verdict === "real") real.push({ test: failure.test, category: failure.category, verdict: "real", reasons: verdict.reasons, run: run.id, sha: run.head_sha });
     else suspects.push(failure);
   }
+  // Real failures open the record before any suspect is written: a suspect that cannot be
+  // recorded must never cost the run its red record (#5309).
+  if (real.length) await recordRed(io, run, real);
   for (const suspect of suspects) {
     const key = failureKey(suspect);
     await updateRecord(io, (current, at) => addSuspect(current, { test: key, category: suspect.category, run: run.id, sha: run.head_sha, at }, at));
@@ -250,7 +253,10 @@ async function handleMainRun(io: CoordinatorIO, run: WorkflowRun) {
   }
   const probeTests = suspects.flatMap(s => s.test ? [s.test] : []);
   if (probeTests.length) await dispatchProbe(io, "flake", run.id, run.head_sha, probeTests);
-  if (!real.length) return;
+}
+
+/** Opens or updates the record for a failed main run's real failures, files its incident and cancels doomed proof. */
+async function recordRed(io: CoordinatorIO, run: WorkflowRun, real: RedFailure[]) {
   // First bad: the first red after the last run where the failing category actually ran green.
   // With several failing categories, the oldest of their last greens bounds the range;
   // a category with no green run in the window keeps the conservative current SHA.

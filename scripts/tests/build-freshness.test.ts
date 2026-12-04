@@ -14,7 +14,7 @@ function fixture() {
   const outer = mkdtempSync(join(tmpdir(), "odysseus-build-freshness-")); roots.push(outer);
   const root = join(outer, "checkout"); mkdirSync(root);
   expect(Bun.spawnSync(["git", "init", "-q", root]).exitCode).toBe(0);
-  write(root, ".gitignore", "node_modules/\npackages/*/dist/\ntmp/\n");
+  write(root, ".gitignore", "node_modules/\npackages/*/dist/\npackages/*/tsconfig.build.fingerprint.json\ntmp/\n");
   write(root, "package.json", JSON.stringify({ name: "odysseus-workspace", private: true }));
   write(root, "bun.lock", "{}\n");
   write(root, "tsconfig.json", JSON.stringify({ compilerOptions: { target: "ES2019", module: "ESNext", moduleResolution: "Bundler", types: [], skipLibCheck: true } }));
@@ -42,11 +42,14 @@ async function build(root: string, ...args: string[]) {
   for (const name of names) rmSync(join(root, "tmp", name));
   return { out, receipt };
 }
-function compiled(result: Awaited<ReturnType<typeof build>>, names = ["ithaca", "troy"]) {
+type ReceiptPackage = { name: string; state: string; reused?: boolean; children: { compiler: string; code: number }[] };
+/** Every selected package compiled (`names`), or reused when its fingerprint matched (`reused`), in receipt order. */
+function compiled(result: Awaited<ReturnType<typeof build>>, names = ["ithaca", "troy"], reused: string[] = []) {
   expect(result.receipt.success).toBe(true);
-  expect(result.receipt.packages.map((pkg: { name: string; state: string; children: { compiler: string; code: number }[] }) => ({
-    name: pkg.name, state: pkg.state, children: pkg.children.map(child => `${child.compiler}:${child.code}`),
-  })), "UNQUALIFIED_INPUTS_RUN_ACTUAL_COMPILERS").toEqual(names.map(name => ({ name, state: "complete", children: ["tsc:0"] })));
+  expect(result.receipt.packages.map((pkg: ReceiptPackage) => ({
+    name: pkg.name, state: pkg.state, reused: pkg.reused === true, children: pkg.children.map(child => `${child.compiler}:${child.code}`),
+  })), "CHANGED_INPUTS_RUN_ACTUAL_COMPILERS").toEqual(["ithaca", "troy"].filter(name => names.includes(name) || reused.includes(name)).map(name =>
+    reused.includes(name) ? { name, state: "complete", reused: true, children: [] } : { name, state: "complete", reused: false, children: ["tsc:0"] }));
 }
 function output(root: string) { return readFileSync(join(root, "packages/ithaca/dist/index.js"), "utf8"); }
 function consume(root: string): number {
@@ -68,6 +71,14 @@ test("effective aliased compiler configuration is rebuilt before consuming outpu
   compiled(await build(root)); expect(output(root), "RESTORED_CONFIG_RESTORES_OUTPUT").toBe(warm);
 }, 60_000);
 
+test("an unchanged repeat reuses every package (#5257)", async () => {
+  const { root } = fixture(); compiled(await build(root, "--jobs=2")); const warm = output(root);
+  compiled(await build(root, "--jobs=2"), [], ["ithaca", "troy"]); expect(output(root)).toBe(warm);
+  compiled(await build(root), [], ["ithaca", "troy"]); expect(consume(root)).toBe(1);
+  // Git metadata is no build input: without it an unchanged tree is still reused.
+  rmSync(join(root, ".git"), { recursive: true }); compiled(await build(root), [], ["ithaca", "troy"]);
+}, 60_000);
+
 test("effective installed compiler changes reach the ordinary built consumer", async () => {
   const { root, compiler } = fixture(); compiled(await build(root)); expect(consume(root)).toBe(1); const warm = output(root);
   const entry = join(compiler, "lib/_tsc.js"), original = readFileSync(entry, "utf8");
@@ -82,24 +93,32 @@ test("effective installed compiler changes reach the ordinary built consumer", a
   compiled(await build(root)); expect(consume(root)).toBe(1); expect(output(root), "RESTORED_COMPILER_RESTORES_OUTPUT").toBe(warm);
 }, 60_000);
 
+
 test("unqualified repeats, damaged output, source and producer changes keep ordinary compilation", async () => {
   const { root } = fixture(); compiled(await build(root, "--jobs=2")); const warm = output(root);
-  compiled(await build(root, "--jobs=2")); expect(output(root)).toBe(warm);
-  for (const damage of [() => rmSync(join(root, "packages/ithaca/dist/index.js")), () => write(root, "packages/ithaca/dist/index.js", "stale"), () => write(root, "packages/ithaca/dist/extra.js", "stale")]) {
-    damage(); compiled(await build(root)); expect(output(root)).toBe(warm); expect(Bun.file(join(root, "packages/ithaca/dist/extra.js")).size).toBe(0);
+  for (const [label, damage] of [["DELETED_OUTPUT", () => rmSync(join(root, "packages/ithaca/dist/index.js"))], ["EDITED_OUTPUT", () => write(root, "packages/ithaca/dist/index.js", "stale")],
+    ["ADDED_OUTPUT", () => write(root, "packages/ithaca/dist/extra.js", "stale")], ["EDITED_BUILD_INFO", () => write(root, "packages/ithaca/tsconfig.build.tsbuildinfo", "{}")],
+    ["MALFORMED_FINGERPRINT", () => write(root, "packages/ithaca/tsconfig.build.fingerprint.json", "{")],
+    ["MISSING_FINGERPRINT", () => rmSync(join(root, "packages/ithaca/tsconfig.build.fingerprint.json"))]] as const) {
+    damage(); const result = await build(root);
+    expect(result.receipt.packages.find((pkg: ReceiptPackage) => pkg.name === "ithaca")?.reused, label).toBeUndefined();
+    compiled(result, ["ithaca"], ["troy"]); expect(output(root)).toBe(warm); expect(Bun.file(join(root, "packages/ithaca/dist/extra.js")).size).toBe(0);
   }
-  write(root, "packages/troy/src/index.ts", 'export const cargo = 3;\n'); compiled(await build(root));
+  write(root, "packages/troy/src/index.ts", 'export const cargo = 3;\n'); compiled(await build(root), ["troy"], ["ithaca"]);
   expect(readFileSync(join(root, "packages/troy/dist/index.js"), "utf8")).toContain("cargo = 3");
-  write(root, "packages/troy/src/new.ts", 'export const voyage = "Ithaca";\n'); compiled(await build(root)); expect(Bun.file(join(root, "packages/troy/dist/new.js")).size).toBeGreaterThan(0);
+  write(root, "packages/troy/src/new.ts", 'export const voyage = "Ithaca";\n'); compiled(await build(root), ["troy"], ["ithaca"]); expect(Bun.file(join(root, "packages/troy/dist/new.js")).size).toBeGreaterThan(0);
+  write(root, "packages/troy/package.json", JSON.stringify({ name: "@odysseus/troy", version: "1.0.1", type: "module" })); compiled(await build(root), ["troy"], ["ithaca"]);
+  write(root, "packages/troy/tsconfig.build.json", JSON.stringify({ extends: "../../tsconfig.json", compilerOptions: { outDir: "dist", rootDir: "src", declaration: true, removeComments: true }, include: ["src"] }));
+  compiled(await build(root), ["troy"], ["ithaca"]);
   write(root, "bun.lock", '{"lockfileVersion":2}\n'); compiled(await build(root));
   write(root, "scripts/build-receipt.ts", readFileSync(join(root, "scripts/build-receipt.ts"), "utf8") + "\n// Odysseus observed the next voyage.\n"); compiled(await build(root));
-  compiled(await build(root, "--force")); compiled(await build(root, "--for", "ithaca"), ["ithaca"]);
-  // Old/foreign admission records are inert; no stamp is read or written.
+  compiled(await build(root, "--force")); compiled(await build(root, "--for", "ithaca"), [], ["ithaca"]);
+  compiled(await build(root, "--force", "--for", "ithaca"), ["ithaca"]);
+  // Old/foreign admission records are inert: only the fingerprint beside the build info is read.
   write(root, "node_modules/.cache/brain-build/ithaca.json", JSON.stringify({ version: 1, input: "old", output: "old" }));
-  compiled(await build(root));
-  // Missing output in another checkout and absent Git metadata also rebuild.
+  compiled(await build(root), [], ["ithaca", "troy"]);
+  // Missing output in another checkout rebuilds.
   const copied = fixture();
   cpSync(join(root, "node_modules/.cache"), join(copied.root, "node_modules/.cache"), { recursive: true });
   compiled(await build(copied.root));
-  rmSync(join(root, ".git"), { recursive: true }); compiled(await build(root));
 }, 60_000);
