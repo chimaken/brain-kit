@@ -1340,8 +1340,12 @@ signatures (every public export and the types it is made of)
     export type GoogleReadGrantContext = z.infer<typeof contextSchema>;
   GoogleReadGrants (packages/ui-server/src/google/read-grants.ts)
     export type GoogleReadGrants = ReturnType<typeof createGoogleReadGrants>;
+  GoogleReadItemRecord (packages/ui-server/src/google/read-grants.ts)
+    export type GoogleReadItemRecord = z.infer<typeof itemRecord>;
   GoogleReadMode (packages/common/src/google/policy.ts)
     export type GoogleReadMode = "deny" | "allow";
+  GoogleReadNamedItem (packages/ui-server/src/google/read-grants.ts)
+    export type GoogleReadNamedItem = z.infer<typeof namedItem>;
   GoogleReversibleMode (packages/common/src/google/policy.ts)
     export type GoogleReversibleMode = "deny" | "ask" | "allow";
   GoogleService (packages/common/src/google/catalog.ts)
@@ -2870,6 +2874,7 @@ signatures (every public export and the types it is made of)
         end: (sessionId: string, principalId: string, brainId: string, grantId: string) => Promise<boolean>;
         grant: (c: GoogleReadGrantContext, operation: Operation, grantId: string) => Promise<void>;
         invalidate: (brainId: string) => Promise<void>;
+        item(sessionId: string, kind: "message" | "thread", itemId: string): GoogleReadNamedItem | null;
         list(raw: GoogleReadGrantContext): {
             answeredCount: number;
             expiresAt: number;
@@ -2880,6 +2885,7 @@ signatures (every public export and the types it is made of)
         }[];
         reconcile: (c: GoogleReadGrantContext) => Promise<void>;
         recordAnswer: (answer: GoogleReadAnswered) => Promise<void>;
+        recordItems: (sessionId: string, items: GoogleReadItemRecord[], at: number) => Promise<void>;
         reserve: (c: GoogleReadGrantContext, operation: Operation) => Promise<GrantRow | null>;
     };
   createGptLiveConversationProvider (packages/ui-server/src/voice/gpt-live-conversation.ts)
@@ -3078,8 +3084,33 @@ signatures (every public export and the types it is made of)
         worktrees(turnId: string): string[];
         writeOperation(statements: readonly JournalStatement[]): Promise<number[]>;
     };
+  itemRecord (packages/ui-server/src/google/read-grants.ts)
+    const itemRecord: z.ZodObject<{
+        id: z.ZodString;
+        item: z.ZodObject<{
+            date: z.ZodNullable<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
+            known: z.ZodLiteral<true>;
+            sender: z.ZodNullable<z.ZodString>;
+            senderTruncated: z.ZodOptional<z.ZodBoolean>;
+            subject: z.ZodNullable<z.ZodString>;
+            subjectTruncated: z.ZodOptional<z.ZodBoolean>;
+        }, z.core.$strict>;
+        kind: z.ZodEnum<{
+            message: "message";
+            thread: "thread";
+        }>;
+    }, z.core.$strict>;
   maintain (packages/ui-server/src/brain/turn-journal.ts)
     function maintain(): Promise<void>;
+  namedItem (packages/ui-server/src/google/read-grants.ts)
+    const namedItem: z.ZodObject<{
+        date: z.ZodNullable<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
+        known: z.ZodLiteral<true>;
+        sender: z.ZodNullable<z.ZodString>;
+        senderTruncated: z.ZodOptional<z.ZodBoolean>;
+        subject: z.ZodNullable<z.ZodString>;
+        subjectTruncated: z.ZodOptional<z.ZodBoolean>;
+    }, z.core.$strict>;
   normaliseLabel (packages/ui-server/src/labels/normalise.ts)
     export function normaliseLabel(raw: string): string | null;
   openBrainDb (packages/ui-server/src/db/brain-db.ts)
