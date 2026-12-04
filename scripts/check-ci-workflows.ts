@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { BROWSER_DETERMINISM_PARTITIONS, DETERMINISM_PARTITIONS, PROOF_SHARDS, shardNumbers, type ShardedDomain } from "./proof-shards";
 import { FEEDBACK_AGGREGATE } from "./heavy-feedback";
-import { CATEGORY_JOBS, FEEDBACK_GROUP, renderHeavyFeedbackWorkflow, sameWorkflow } from "./heavy-feedback-workflow";
+import { expandWorkflow, loadActions, LOCAL_ACTION, type Action } from "./workflow-actions";
 
 /** The categories that run built packages and unpack the run's one workspace build (#5257). */
 export const WORKSPACE_BUILD_CONSUMERS = ["pack", "browser", "layout", "endurance", "browser_determinism"] as const;
@@ -13,6 +13,13 @@ import { actionPinProblems, pinned } from "./action-pins";
 import { listTree } from "./lib/source";
 
 export const CI_WORKFLOWS = ["ci.yml", "contract.yml"] as const;
+/** ci.yml's proof categories; draft heavy feedback runs the same jobs (#3272). */
+export const CATEGORY_JOBS = ["verify", "pack", "unit", "runtime", "runtime_host", "browser", "layout", "captures", "endurance", "determinism", "browser_determinism"] as const;
+/** Jobs the category jobs need that are not categories themselves: the run's one workspace build (#5257). */
+export const SUPPORT_JOBS = ["build"] as const;
+export const FEEDBACK_GROUP = "heavy-feedback-${{ github.event.pull_request.number || inputs.pr }}";
+const REPOSITORY_ROOT = resolve(import.meta.dir, "..");
+type Actions = Record<string, { action: Action; text: string }>;
 const RUN_EXPRESSIONS = new Set(["matrix.shard", "github.event_name", "github.base_ref", "github.event.before"]);
 type Step = { id?: string; name?: string; "continue-on-error"?: unknown; uses?: string; run?: string; if?: string; "timeout-minutes"?: unknown; env?: Record<string, unknown>; with?: Record<string, unknown> };
 type Workflow = {
@@ -23,44 +30,32 @@ type Workflow = {
 };
 
 /**
- * The diagnostic upload seven ci.yml jobs end with (#4675): the shared path
- * list, in order, and each job's own additions, in order. A job's list must
- * hold the shared entries as an ordered subsequence and nothing else but its
- * own additions, so a new diagnostic path missed in one copy fails here. Order
- * matters: a `!` negation only excludes what a glob before it matched.
+ * The steps every copy of a job used to repeat (#4675) live once, in a local
+ * composite action (#5259); each job that needs one must call it rather than
+ * carry a copy. `setup` is every job's but `verify`'s, which times its install
+ * separately.
  */
+const SHARED_STEPS: Record<string, readonly string[]> = {
+  setup: ["changeset", "build", "pack", "unit", "runtime", "runtime_host", "browser", "layout", "captures", "endurance", "determinism", "browser_determinism", "proof"],
+  plan: ["verify", "unit", "runtime", "runtime_host", "browser", "layout", "captures", "endurance", "determinism", "browser_determinism"],
+  "workspace-build": ["pack", "browser", "layout", "endurance", "browser_determinism"],
+  "proof-diagnostics": ["unit", "runtime", "runtime_host", "browser", "layout", "captures", "endurance"],
+};
+
+/** The diagnostic upload the shared action makes: kept after a failure, with every hidden file, for a week. */
 const DIAGNOSTIC_UPLOAD = {
   step: "Proof receipts and failure diagnostics",
   settings: { if: "always()", "include-hidden-files": true, "if-no-files-found": "warn", "retention-days": 7 },
-  shared: [
-    "tmp/proof-checkout.json", "tmp/proof-resources.json", "tmp/unit-report.xml", "tmp/docker-driver-*", "tmp/unit-timings.json",
-    "tmp/measure-claude-*.json", "tmp/*-probe.json", "tmp/feature-capture-verification/",
-    "packages/ui-kit/.vitest-attachments/", "packages/ui-react/.vitest-attachments/", ".vitest-attachments/",
-    "tmp/diagram-renderer-proof/", "tmp/mermaid-renderer-proof/", "tmp/diagram-export-proof/",
-    "tmp/cold-capture/", "tmp/share-review/", "tmp/svg-proof/",
-    "packages/ui-kit/**/__screenshots__/**/*-[0-9]*.png", "packages/ui-react/**/__screenshots__/**/*-[0-9]*.png",
-    "!packages/ui-kit/**/__screenshots__/**/*-linux.png", "!packages/ui-react/**/__screenshots__/**/*-linux.png",
-  ],
-  own: {
-    unit: ["tmp/runner-disk.json", "tmp/unit-memory.jsonl", "tmp/unit-report-summary.json", "tmp/unit-worker-*.xml", "tmp/unit-worker-*.json", "tmp/unit-worker-diagnostics/"],
-    runtime: ["tmp/native-host-proof/"],
-    runtime_host: ["tmp/native-host-proof/", "tmp/reference-pool-proof/", "tmp/worker-identity-proof/"],
-    browser: ["tmp/proof-cases.json",
-      ...["release", "origin"].flatMap(kind => ["svg", "png", "pdf"].map(ext => `tmp/diagram-export-native-prepared/*/*/${kind}.${ext}`)),
-      "tmp/diagram-export-native-prepared/*/*/producer.json"],
-    layout: ["tmp/proof-cases.json", "tmp/hygiene-proof/"],
-    captures: [],
-    endurance: ["tmp/proof-cases.json"],
-  } as Record<string, string[]>,
 };
 
 /**
  * The environment of the planner step every proof job reruns on its own
- * checkout (#4675). RED_MAIN_OID makes every job of one run read the same
- * coordination snapshot; a copy without it resolves the ref again by itself.
+ * checkout (#4675), once its action's inputs are filled in. RED_MAIN_OID makes
+ * every job of one run read the same coordination snapshot; a copy without it
+ * resolves the ref again by itself.
  */
 const PLAN_RECOMPUTE = {
-  jobs: ["verify", "unit", "runtime", "runtime_host", "browser", "layout", "captures", "endurance", "determinism", "browser_determinism"],
+  jobs: SHARED_STEPS.plan!,
   env: {
     BASE_SHA: "${{ github.event.pull_request.base.sha }}",
     BEFORE_SHA: "${{ github.event.before }}",
@@ -69,37 +64,59 @@ const PLAN_RECOMPUTE = {
   } as Record<string, string>,
 };
 
-/** Problems with the repeated diagnostic upload and planner steps of ci.yml. */
-function repeatedBlockProblems(workflow: Workflow, fail: (message: string) => void) {
-  for (const [name, own] of Object.entries(DIAGNOSTIC_UPLOAD.own)) {
+/** Problems with the shared steps of ci.yml: each job calls the one action, which runs what it must. */
+function sharedStepProblems(raw: Workflow, workflow: Workflow, fail: (message: string) => void) {
+  for (const [action, jobs] of Object.entries(SHARED_STEPS)) for (const name of jobs) {
+    if (!raw.jobs?.[name]?.steps?.some(step => step.uses === `./.github/actions/${action}`)) fail(`${name}: must use the shared ./.github/actions/${action} step, not a copy of it`);
+  }
+  for (const name of SHARED_STEPS["proof-diagnostics"]!) {
+    if (raw.jobs?.[name]?.steps?.find(s => s.uses === "./.github/actions/proof-diagnostics")?.if !== "always()") fail(`${name}: diagnostic upload must run always(), after a failed step too`);
     const step = workflow.jobs?.[name]?.steps?.find(s => s.name === DIAGNOSTIC_UPLOAD.step);
     if (!step?.uses?.startsWith("actions/upload-artifact@")) { fail(`${name}: "${DIAGNOSTIC_UPLOAD.step}" upload step is missing`); continue; }
     for (const [key, value] of Object.entries(DIAGNOSTIC_UPLOAD.settings)) {
-      if ((key === "if" ? step.if : step.with?.[key]) !== value) fail(`${name}: diagnostic upload ${key} must be ${JSON.stringify(value)}, as in every copy`);
-    }
-    const lines = String(step.with?.path ?? "").split("\n").map(line => line.trim()).filter(Boolean);
-    const rest: string[] = [];
-    let next = 0;
-    for (const line of lines) {
-      if (next < DIAGNOSTIC_UPLOAD.shared.length && line === DIAGNOSTIC_UPLOAD.shared[next]) next++;
-      else rest.push(line);
-    }
-    for (const missing of DIAGNOSTIC_UPLOAD.shared.slice(next)) fail(`${name}: diagnostic upload lacks shared path ${missing} (or lists it out of order)`);
-    if (next === DIAGNOSTIC_UPLOAD.shared.length && JSON.stringify(rest) !== JSON.stringify(own)) {
-      fail(`${name}: diagnostic upload's own paths must be exactly ${JSON.stringify(own)} in order, found ${JSON.stringify(rest)}; a path every job needs belongs in DIAGNOSTIC_UPLOAD.shared`);
+      if ((key === "if" ? step.if : step.with?.[key]) !== value) fail(`${name}: diagnostic upload ${key} must be ${JSON.stringify(value)}`);
     }
   }
   for (const name of PLAN_RECOMPUTE.jobs) {
     const step = workflow.jobs?.[name]?.steps?.find(s => s.run === "bun scripts/ci-plan.ts");
     if (!step) { fail(`${name}: planner recompute step is missing`); continue; }
     for (const [key, value] of Object.entries(PLAN_RECOMPUTE.env)) {
-      if (step.env?.[key] === undefined) fail(`${name}: planner recompute step lacks ${key}`);
+      if (!step.env?.[key]) fail(`${name}: planner recompute step lacks ${key}`);
       else if (step.env[key] !== value) fail(`${name}: planner recompute step must set ${key} to ${value}, as every copy does`);
     }
   }
 }
 
-export function workflowProblems(text: string, file: string): string[] {
+/**
+ * A local composite action runs inside every job that calls it, with that
+ * job's token, so it obeys the workflow rules: composite only, bash run steps
+ * that interpolate nothing, no secrets, and reviewed action pins.
+ */
+export function actionProblems(name: string, text: string, action: Action): string[] {
+  const errors: string[] = [], fail = (message: string) => errors.push(`.github/actions/${name}: ${message}`);
+  errors.push(...actionPinProblems(text, `.github/actions/${name}/action.yml`));
+  if (action?.runs?.using !== "composite" || !action.runs.steps?.length) fail("must be a composite action with steps");
+  if (/\bsecrets\./.test(text)) fail("must not read secrets");
+  for (const step of action?.runs?.steps ?? []) {
+    if (step.uses && LOCAL_ACTION.test(step.uses)) fail("must not call another local action");
+    if (step.run === undefined) continue;
+    if (step.shell !== "bash") fail("run steps must declare shell: bash");
+    if (step.run.includes("${{")) fail("run steps must not interpolate expressions; pass inputs through env");
+  }
+  return errors;
+}
+
+let repositoryActions: Actions | undefined;
+/** This repository's local actions, read once: the default for checking a workflow's text. */
+const ownActions = (): Actions => repositoryActions ??= loadActions(REPOSITORY_ROOT);
+
+/** `workflow` with its local action steps expanded, or a problem naming the step that cannot be. */
+function expanded<W extends Workflow>(workflow: W, actions: Actions, fail: (message: string) => void): W {
+  try { return expandWorkflow(workflow, actions); }
+  catch (error) { fail(error instanceof Error ? error.message : String(error)); return workflow; }
+}
+
+export function workflowProblems(text: string, file: string, actions: Actions = ownActions()): string[] {
   const problems: string[] = [];
   const keys = new Set<string>();
   for (const match of text.matchAll(/^([A-Za-z_-]+):/gm)) {
@@ -112,6 +129,9 @@ export function workflowProblems(text: string, file: string): string[] {
   if (!workflow || typeof workflow !== "object") return [`${file}: workflow must be a mapping`];
   const fail = (message: string) => problems.push(`${file}: ${message}`);
   if (/\bsecrets\.|\bpull_request_target\b|\bworkflow_run\b/.test(text)) fail("CI must not expose secrets or privileged triggers");
+  // The step checks below read what each job runs: its local actions' steps, inputs filled in.
+  const raw = workflow;
+  workflow = expanded(raw, actions, fail);
   const permissions = file === "ci.yml" ? { contents: "read", actions: "read" } : { contents: "read" };
   if (JSON.stringify(workflow.permissions) !== JSON.stringify(permissions)) fail("workflow permissions must be the specified read-only contents/actions scope");
   const expectedTriggers = file === "ci.yml" ? ["pull_request", "push", "schedule", "workflow_dispatch"] : ["pull_request"];
@@ -256,7 +276,7 @@ export function workflowProblems(text: string, file: string): string[] {
     const discovery = metadata.findIndex(step => step.run === "bun scripts/proof-inventory.ts");
     if (admission <= planning || discovery <= admission || metadata[admission]?.if !== "steps.plan.outputs.cadence == 'confirmation'" ||
         metadata[admission]?.env?.GH_TOKEN !== "${{ github.token }}") fail("metadata: confirmation admission must validate identity after planning and before product discovery");
-    repeatedBlockProblems(workflow, fail);
+    sharedStepProblems(raw, workflow, fail);
   }
   if (file === "contract.yml") {
     // The event's base is wrong for native stack layers on some triggers (#2650).
@@ -300,15 +320,18 @@ export function checkCIWorkflows(root: string): string[] {
   // Every workflow, authoritative or not, runs only reviewed action commits (#4111).
   for (const file of files.filter(file => /\.ya?ml$/.test(file))) problems.push(...actionPinProblems(readFileSync(join(directory, file), "utf8"), file));
   if (depotFiles.some(file => /\.ya?ml$/.test(file))) problems.push("Active Depot CI workflow definitions must be removed");
+  // The local actions the workflows share (#5259) run with the calling job's token.
+  const actions = loadActions(root);
+  for (const [name, { action, text }] of Object.entries(actions)) problems.push(...actionProblems(name, text, action));
   for (const file of CI_WORKFLOWS) {
     const path = join(directory, file);
     if (!existsSync(path)) problems.push(`${file}: missing authoritative GitHub workflow`);
-    else problems.push(...workflowProblems(readFileSync(path, "utf8"), file));
+    else problems.push(...workflowProblems(readFileSync(path, "utf8"), file, actions));
   }
   const pages = join(directory, "publish-pages.yml");
   if (existsSync(pages)) problems.push(...publicationWorkflowProblems(readFileSync(pages, "utf8")));
   const feedback = join(directory, "heavy-feedback.yml");
-  if (existsSync(feedback) && existsSync(join(directory, "ci.yml"))) problems.push(...heavyFeedbackWorkflowProblems(readFileSync(feedback, "utf8"), readFileSync(join(directory, "ci.yml"), "utf8")));
+  if (existsSync(feedback) && existsSync(join(directory, "ci.yml"))) problems.push(...heavyFeedbackWorkflowProblems(readFileSync(feedback, "utf8"), readFileSync(join(directory, "ci.yml"), "utf8"), actions));
   const timings = join(directory, "ci-timings.yml");
   if (existsSync(timings)) problems.push(...timingWorkflowProblems(readFileSync(timings, "utf8")));
   const archive = join(directory, "ci-evidence-archive.yml");
@@ -378,23 +401,44 @@ export function reportWorkflowProblems(text: string): string[] {
   return errors;
 }
 
+const HEAD = "${{ inputs.head_sha }}";
+
+/**
+ * ci.yml's job as draft heavy feedback runs it (#3272): it checks out the
+ * requested head and plans it against the admitted PR base. Nothing else differs.
+ */
+export function feedbackJob<J extends { steps?: Step[] }>(job: J): J {
+  const copy = structuredClone(job);
+  for (const step of copy.steps ?? []) {
+    if (step.uses?.startsWith("actions/checkout@")) step.with = { ...step.with, ref: HEAD };
+    if (step.uses === "./.github/actions/plan") step.with = { "base-sha": "${{ needs.changeset.outputs.base_sha }}", "head-sha": HEAD, "feedback-pr": "${{ inputs.pr }}" };
+  }
+  return copy;
+}
+
 /** Draft heavy feedback (#3272): ci.yml's own category jobs, per-PR cancellation, never `proof`. */
-export function heavyFeedbackWorkflowProblems(text: string, ciText: string): string[] {
+export function heavyFeedbackWorkflowProblems(text: string, ciText: string, actions: Actions = ownActions()): string[] {
   const errors: string[] = [], fail = (message: string) => errors.push(`heavy-feedback.yml: ${message}`);
   let workflow: Workflow & { concurrency?: Record<string, unknown> };
   try { workflow = Bun.YAML.parse(text) as typeof workflow; }
   catch { return ["heavy-feedback.yml: invalid YAML"]; }
   if (!workflow || typeof workflow !== "object") return ["heavy-feedback.yml: workflow must be a mapping"];
-  let rendered = "";
-  try { rendered = renderHeavyFeedbackWorkflow(ciText); } catch (error) { fail(`cannot derive from ci.yml: ${String(error)}`); }
-  if (rendered && !sameWorkflow(text, rendered)) fail("stale copy of ci.yml's category jobs and pins; run bun scripts/heavy-feedback-workflow.ts");
+  // Feedback runs the same jobs and pins as confirmation: each is ci.yml's, read from ci.yml itself.
+  let ci: Workflow | undefined;
+  try { ci = Bun.YAML.parse(ciText) as Workflow; } catch { fail("cannot read ci.yml's category jobs"); }
+  for (const name of [...SUPPORT_JOBS, ...CATEGORY_JOBS]) {
+    const own = ci?.jobs?.[name];
+    if (!own || !Bun.deepEquals(workflow.jobs?.[name], feedbackJob(own), true)) {
+      fail(`${name}: must be ci.yml's ${name} job, checking out the requested head and planning it against the admitted PR base; edit both files`);
+    }
+  }
   if (/\bsecrets\.|\bpull_request_target\b|\bworkflow_run\b/.test(text)) fail("feedback must not expose secrets or privileged triggers");
   if (JSON.stringify(workflow.permissions) !== JSON.stringify({ contents: "read", actions: "read" })) fail("token must stay read-only");
   if (JSON.stringify(Object.keys(workflow.on ?? {}).sort()) !== JSON.stringify(["pull_request", "workflow_dispatch"])) fail("only a dispatch requests feedback; pull_request only cancels it");
   const inputs = (workflow.on?.workflow_dispatch as any)?.inputs;
   if (inputs?.pr?.required !== true || inputs?.head_sha?.required !== true) fail("dispatch must name the PR and its exact head");
   if (workflow.concurrency?.group !== FEEDBACK_GROUP || workflow.concurrency?.["cancel-in-progress"] !== true) fail("at most one draft heavy run per PR: per-PR group with cancel-in-progress");
-  const jobs = workflow.jobs ?? {};
+  const jobs = expanded(workflow, actions, fail).jobs ?? {};
   // A job's check name is its `name`, or its id when unnamed.
   if (Object.entries(jobs).some(([id, job]) => String(job.name ?? id).trim().toLowerCase() === "proof")) fail("feedback must never be named proof");
   if (jobs.aggregate?.name !== FEEDBACK_AGGREGATE) fail(`aggregate must be named ${FEEDBACK_AGGREGATE}`);
@@ -405,6 +449,11 @@ export function heavyFeedbackWorkflowProblems(text: string, ciText: string): str
   const admit = admission.findIndex(step => step.run === "bun scripts/heavy-feedback.ts admit");
   const headCheckout = admission.findIndex(step => step.uses?.startsWith("actions/checkout@") && step.with?.ref === "${{ inputs.head_sha }}");
   if (admit < 0 || headCheckout <= admit) fail("admission must refuse a stale, ready, closed or foreign head before checking it out");
+  // Feedback on a head that contains main's recorded bad commit is doomed too (#2942).
+  const gate = admission.findIndex(step => step.run === "bun scripts/red-main-cli.ts gate" && step.env?.PR_NUMBER === "${{ inputs.pr }}");
+  const plan = admission.findIndex(step => step.id === "plan" && step.run === "bun scripts/ci-plan.ts" && step.env?.HEAD_SHA === HEAD &&
+    step.env?.BASE_SHA === "${{ steps.admit.outputs.base_sha }}" && step.env?.FEEDBACK_PR === "${{ inputs.pr }}");
+  if (gate <= headCheckout || plan <= gate) fail("admission must refuse a head while main is red, then plan it against the admitted base");
   for (const [name, job] of Object.entries(jobs)) {
     if (job["runs-on"] !== "ubuntu-24.04") fail(`${name}: unmapped GitHub-hosted runner`);
     if (job.permissions !== undefined) fail(`${name}: job permissions must inherit the read-only workflow token`);

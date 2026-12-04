@@ -3,8 +3,9 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { CI_WORKFLOWS, checkCIWorkflows, publicationWorkflowProblems, WORKSPACE_BUILD_ARTIFACT, WORKSPACE_BUILD_CONSUMERS, workflowProblems } from "../check-ci-workflows.ts";
-import { ACTION_PINS, actionPinProblems, annotateActionPins, pinned } from "../action-pins.ts";
+import { actionProblems, CI_WORKFLOWS, checkCIWorkflows, publicationWorkflowProblems, WORKSPACE_BUILD_ARTIFACT, WORKSPACE_BUILD_CONSUMERS, workflowProblems } from "../check-ci-workflows.ts";
+import { ACTION_PINS, actionPinProblems, pinned } from "../action-pins.ts";
+import { expandWorkflow, loadActions } from "../workflow-actions.ts";
 import { BROWSER_DETERMINISM_PARTITIONS, DETERMINISM_PARTITIONS } from "../proof-shards.ts";
 import { git } from "../../packages/core/tests/git-fixture";
 const ROOT = resolve(import.meta.dir, "../..");
@@ -15,7 +16,20 @@ type Job = Obj & { steps: Step[]; "runs-on": string; if?: string; name?: string 
 type Workflow = Obj & { name: string; on: Obj; jobs: Record<string, Job> };
 const read = (file: string) => readFileSync(join(ROOT, ".github/workflows", file), "utf8");
 const workflows = CI_WORKFLOWS.map(file => ({ file, workflow: Bun.YAML.parse(read(file)) as Workflow }));
-const ci = workflows.find(w => w.file === "ci.yml")!.workflow;
+const ACTIONS = loadActions(ROOT);
+/** ci.yml as each job runs it: its local composite actions' steps expanded, inputs filled in (#5259). */
+const ci = expandWorkflow(workflows.find(w => w.file === "ci.yml")!.workflow, ACTIONS);
+/** A step's command as the runner executes it: the shared setup action's install names its backend only when one is given. */
+const command = (step: Step) => step.run?.replace(' ${INSTALL_BACKEND:+--backend="$INSTALL_BACKEND"}', step.env?.INSTALL_BACKEND ? ` --backend=${step.env.INSTALL_BACKEND}` : "");
+/** Copies the tree's workflows and local actions into `root`, as the lint reads them. */
+function copyWorkflowTree(root: string) {
+  mkdirSync(join(root, ".github/workflows"), { recursive: true });
+  for (const file of readdirSync(join(ROOT, ".github/workflows"))) writeFileSync(join(root, ".github/workflows", file), read(file));
+  for (const name of Object.keys(ACTIONS)) {
+    mkdirSync(join(root, ".github/actions", name), { recursive: true });
+    writeFileSync(join(root, ".github/actions", name, "action.yml"), ACTIONS[name]!.text);
+  }
+}
 const REPO = "schlessera/brain-kit";
 test("confirmation metadata cannot omit identity admission or apply it to draft feedback", () => {
   const source = read("ci.yml");
@@ -144,7 +158,7 @@ describe("the authoritative jobs retain their important phases", () => {
       const bun = job.steps.find(s => s.uses === pinned("oven-sh/setup-bun@v2"));
       expect(bun?.with?.["bun-version"]).toBe("1.4.2");
       const install=name==="unit"||name==="determinism"?"bun install --frozen-lockfile --backend=copyfile":"bun install --frozen-lockfile";
-      expect(job.steps.some(s => s.run === install)).toBe(true);
+      expect(job.steps.some(s => command(s) === install), `${name}: ${install}`).toBe(true);
     }
     expect(ci.jobs.changeset!["timeout-minutes"]).toBe(3);
     expect(ci.jobs.verify!["timeout-minutes"]).toBe(7);
@@ -532,8 +546,7 @@ describe("the workflow lint refuses unsafe or duplicate execution shapes", () =>
   test("the workflow directories are read from the shared tree listing: an ignored local file is not a workflow (#5064)", () => {
     const dir = mkdtempSync(join(tmpdir(), "ci-workflow-tree-"));
     try {
-      mkdirSync(join(dir, ".github/workflows"), { recursive: true }); mkdirSync(join(dir, ".depot/workflows"), { recursive: true });
-      for (const file of readdirSync(join(ROOT, ".github/workflows"))) writeFileSync(join(dir, ".github/workflows", file), read(file));
+      copyWorkflowTree(dir); mkdirSync(join(dir, ".depot/workflows"), { recursive: true });
       writeFileSync(join(dir, ".gitignore"), "*.local.yml\n");
       git(dir, "init", "-q"); git(dir, "add", ".");
       expect(checkCIWorkflows(dir), "TRACKED_WORKFLOWS_PASS").toEqual([]);
@@ -606,7 +619,7 @@ test("a unit matrix or divisor that disagrees with the planner's partition set i
   }
 });
 
-describe("repeated ci.yml blocks stay equal (#4675)", () => {
+describe("repeated ci.yml steps live once, in a shared local action (#4675, #5259)", () => {
   // Edits one job's block of the workflow text, so the rule is proved on the file's own shape.
   const inJob = (text: string, job: string, edit: (block: string) => string) => {
     const start = text.indexOf(`\n  ${job}:\n`);
@@ -617,37 +630,95 @@ describe("repeated ci.yml blocks stay equal (#4675)", () => {
     expect(edited, `EDIT_APPLIED: ${job}`).not.toBe(block);
     return text.slice(0, start) + edited + text.slice(end);
   };
+  /** The tree's actions with one action's text edited. */
+  const withAction = (name: string, edit: (text: string) => string) => {
+    const text = edit(ACTIONS[name]!.text);
+    expect(text, `ACTION_EDIT_APPLIED: ${name}`).not.toBe(ACTIONS[name]!.text);
+    return { ...ACTIONS, [name]: { text, action: Bun.YAML.parse(text) as any } };
+  };
 
   test("the current ci.yml passes with no workflow edit", () => {
     expect(workflowProblems(read("ci.yml"), "ci.yml")).toEqual([]);
   });
 
-  test("a shared diagnostic path missing from one job fails naming the job and the path", () => {
-    const text = inJob(read("ci.yml"), "layout", block => block.replace("            packages/ui-react/.vitest-attachments/\n", ""));
-    expect(workflowProblems(text, "ci.yml")).toContain("ci.yml: layout: diagnostic upload lacks shared path packages/ui-react/.vitest-attachments/ (or lists it out of order)");
+  test("one diagnostic path list: a job's own paths come first, the shared list and its trailing negations after", () => {
+    const upload = (name: string) => String(ci.jobs[name]!.steps.find(s => s.name === "Proof receipts and failure diagnostics")!.with!.path).split("\n").map(line => line.trim()).filter(Boolean);
+    const shared = upload("captures");
+    expect(shared, "SHARED_LIST").toContain("packages/ui-react/.vitest-attachments/");
+    expect(shared.slice(-2).every(line => line.startsWith("!")), "NEGATIONS_LAST").toBe(true);
+    for (const name of ["unit", "runtime", "runtime_host", "browser", "layout", "endurance"]) expect(upload(name).slice(-shared.length), `SHARED_TAIL:${name}`).toEqual(shared);
+    expect(upload("layout"), "OWN_PATHS_KEPT").toContain("tmp/hygiene-proof/");
   });
 
-  test("a path added to one job's list only fails", () => {
-    const text = inJob(read("ci.yml"), "captures", block => block.replace("            tmp/svg-proof/\n", "            tmp/svg-proof/\n            tmp/new-diagnostic/\n"));
-    expect(workflowProblems(text, "ci.yml").filter(problem => problem.startsWith("ci.yml: captures: diagnostic upload's own paths must be exactly []"))).toHaveLength(1);
+  test("a job that carries its own copy of a shared step fails naming the job and the action", () => {
+    const inlined = inJob(read("ci.yml"), "layout", block => block.replace("        uses: ./.github/actions/proof-diagnostics\n", `        uses: ${pinned("actions/upload-artifact@v7")} # v7\n`)
+      .replace("          paths: |\n", "          path: |\n"));
+    expect(workflowProblems(inlined, "ci.yml")).toContain("ci.yml: layout: must use the shared ./.github/actions/proof-diagnostics step, not a copy of it");
+    const plan = inJob(read("ci.yml"), "captures", block => block.replace("        uses: ./.github/actions/plan\n        with:\n          red-main-oid: ${{ needs.changeset.outputs.red_main_oid }}\n",
+      "        env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha }}\n          BEFORE_SHA: ${{ github.event.before }}\n          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}\n          RED_MAIN_OID: ${{ needs.changeset.outputs.red_main_oid }}\n        run: bun scripts/ci-plan.ts\n"));
+    expect(workflowProblems(plan, "ci.yml")).toEqual(["ci.yml: captures: must use the shared ./.github/actions/plan step, not a copy of it"]);
   });
 
-  test("a shared path moved out of order fails", () => {
-    const text = inJob(read("ci.yml"), "endurance", block => block.replace("            tmp/proof-checkout.json\n", "").replace("            tmp/svg-proof/\n", "            tmp/svg-proof/\n            tmp/proof-checkout.json\n"));
-    expect(workflowProblems(text, "ci.yml").some(problem => problem.startsWith("ci.yml: endurance: diagnostic upload lacks shared path"))).toBe(true);
+  test("a diagnostic upload that does not run after a failed step fails", () => {
+    const text = inJob(read("ci.yml"), "endurance", block => block.replace("        if: always()\n        uses: ./.github/actions/proof-diagnostics\n", "        uses: ./.github/actions/proof-diagnostics\n"));
+    const problems = workflowProblems(text, "ci.yml");
+    expect(problems).toContain("ci.yml: endurance: diagnostic upload must run always(), after a failed step too");
+    expect(problems).toContain('ci.yml: endurance: diagnostic upload if must be "always()"');
   });
 
-  test("a different retention in one copy fails", () => {
-    const text = inJob(read("ci.yml"), "browser", block => block.replace("          retention-days: 7\n", "          retention-days: 3\n"));
-    expect(workflowProblems(text, "ci.yml")).toContain("ci.yml: browser: diagnostic upload retention-days must be 7, as in every copy");
+  test("a different retention in the shared action fails every job that uses it", () => {
+    const actions = withAction("proof-diagnostics", text => text.replace("        retention-days: 7\n", "        retention-days: 3\n"));
+    const problems = workflowProblems(read("ci.yml"), "ci.yml", actions);
+    for (const name of ["unit", "runtime", "runtime_host", "browser", "layout", "captures", "endurance"]) expect(problems).toContain(`ci.yml: ${name}: diagnostic upload retention-days must be 7`);
   });
 
   test("a recompute step without RED_MAIN_OID, or with a different value, fails naming the job", () => {
-    const line = "          RED_MAIN_OID: ${{ needs.changeset.outputs.red_main_oid }}\n";
-    const dropped = inJob(read("ci.yml"), "browser", block => block.replace(line, ""));
+    const line = "          red-main-oid: ${{ needs.changeset.outputs.red_main_oid }}\n";
+    const dropped = inJob(read("ci.yml"), "browser", block => block.replace("        with:\n" + line, ""));
     expect(workflowProblems(dropped, "ci.yml")).toContain("ci.yml: browser: planner recompute step lacks RED_MAIN_OID");
-    const respelled = inJob(read("ci.yml"), "verify", block => block.replace("BASE_SHA: ${{ github.event.pull_request.base.sha }}", "BASE_SHA: ${{ github.base_ref }}"));
+    const respelled = inJob(read("ci.yml"), "verify", block => block.replace(line, line + "          base-sha: ${{ github.base_ref }}\n"));
     expect(workflowProblems(respelled, "ci.yml")).toContain("ci.yml: verify: planner recompute step must set BASE_SHA to ${{ github.event.pull_request.base.sha }}, as every copy does");
+    // The action's own default is the event's candidate; a different one fails every job.
+    const actions = withAction("plan", text => text.replace("default: ${{ github.event.pull_request.head.sha || github.sha }}", "default: ${{ github.sha }}"));
+    expect(workflowProblems(read("ci.yml"), "ci.yml", actions)).toContain("ci.yml: unit: planner recompute step must set HEAD_SHA to ${{ github.event.pull_request.head.sha || github.sha }}, as every copy does");
+  });
+
+  test("an unknown local action, an undeclared input or a missing required one cannot pass unread", () => {
+    const text = read("ci.yml");
+    expect(workflowProblems(text.replace("uses: ./.github/actions/workspace-build\n", "uses: ./.github/actions/odyssey\n"), "ci.yml")).toContain("ci.yml: local action ./.github/actions/odyssey has no composite steps");
+    expect(workflowProblems(text.replace("          red-main-oid: ${{ needs.changeset.outputs.red_main_oid }}\n", "          red-main-old: ${{ needs.changeset.outputs.red_main_oid }}\n"), "ci.yml")).toContain("ci.yml: local action ./.github/actions/plan declares no input red-main-old");
+    expect(workflowProblems(inJob(text, "captures", block => block.replace("          name: captures-proof\n", "")), "ci.yml").join("\n")).toContain("local action ./.github/actions/proof-diagnostics requires input name");
+    expect(workflowProblems(text.replace("uses: ./.github/actions/workspace-build\n", "uses: ./scripts/odyssey\n"), "ci.yml").join("\n")).toContain("is not a directory under .github/actions/");
+  });
+});
+
+describe("the shared local actions obey the workflow rules (#5259)", () => {
+  test("each action in the tree passes", () => {
+    expect(Object.keys(ACTIONS).sort()).toEqual(["plan", "proof-diagnostics", "setup", "workspace-build"]);
+    for (const [name, { action, text }] of Object.entries(ACTIONS)) expect({ name, problems: actionProblems(name, text, action) }).toEqual({ name, problems: [] });
+  });
+  test("an interpolated run step, a missing shell, a secret, a JavaScript action or an unpinned action is refused", () => {
+    const { text } = ACTIONS.plan!;
+    for (const [label, mutated, problem] of [
+      ["INTERPOLATED_RUN", text.replace("run: bun scripts/ci-plan.ts", "run: bun scripts/ci-plan.ts ${{ inputs.head-sha }}"), "run steps must not interpolate expressions; pass inputs through env"],
+      ["NO_SHELL", text.replace("    - shell: bash\n      env:", "    - env:"), "run steps must declare shell: bash"],
+      ["SECRET", text.replace("BASE_SHA: ${{ inputs.base-sha }}", "BASE_SHA: ${{ secrets.NPM_TOKEN }}"), "must not read secrets"],
+      ["JAVASCRIPT_ACTION", text.replace("using: composite", "using: node24"), "must be a composite action with steps"],
+      ["UNPINNED_ACTION", ACTIONS.setup!.text.replace(`${pinned("oven-sh/setup-bun@v2")} # v2`, "oven-sh/setup-bun@v2"), "oven-sh/setup-bun@v2"],
+    ] as const) {
+      expect(mutated, `MUTATION_APPLIED:${label}`).not.toBe(text);
+      expect(actionProblems("plan", mutated, Bun.YAML.parse(mutated) as any).join("\n"), label).toContain(problem);
+    }
+  });
+  test("the repository lint checks the actions directory", () => {
+    const root = mkdtempSync(join(tmpdir(), "ci-actions-"));
+    try {
+      copyWorkflowTree(root);
+      expect(checkCIWorkflows(root), "COPIED_TREE_PASSES").toEqual([]);
+      const target = join(root, ".github/actions/setup/action.yml");
+      writeFileSync(target, readFileSync(target, "utf8").replace("    - shell: bash\n", "    - shell: sh\n"));
+      expect(checkCIWorkflows(root)).toContain(".github/actions/setup: run steps must declare shell: bash");
+    } finally { rmSync(root, { recursive: true, force: true }); }
   });
 });
 
@@ -662,11 +733,11 @@ test("the determinism job has the unit job's prerequisites and both aggregates o
   const original = read("ci.yml");
   const job = ci.jobs.determinism!, unit = ci.jobs.unit!;
   const REPEAT = 'bun scripts/ci-proof.ts determinism --shard=${{ matrix.shard }}/"$DETERMINISM_SHARDS"';
-  const runs = (steps: typeof job.steps) => steps.filter(step => step.run).map(step => step.run);
+  const runs = (steps: typeof job.steps) => steps.filter(step => step.run).map(command);
   // Changed files may drive real Chrome: the same install, plan and runtime setup as unit.
-  for (const command of ["bun install --frozen-lockfile --backend=copyfile", "bun scripts/ci-plan.ts", "bash scripts/ci-runtime-setup.sh"]) {
-    expect(runs(unit.steps), command).toContain(command);
-    expect(runs(job.steps), `UNIT_PREREQUISITE:${command}`).toContain(command);
+  for (const prerequisite of ["bun install --frozen-lockfile --backend=copyfile", "bun scripts/ci-plan.ts", "bash scripts/ci-runtime-setup.sh"]) {
+    expect(runs(unit.steps), prerequisite).toContain(prerequisite);
+    expect(runs(job.steps), `UNIT_PREREQUISITE:${prerequisite}`).toContain(prerequisite);
   }
   expect(runs(job.steps).indexOf("bash scripts/ci-runtime-setup.sh"), "SETUP_BEFORE_REPETITION").toBeLessThan(runs(job.steps).indexOf(REPEAT));
   expect(runs(job.steps), "THE_PARTITION_COMMAND").toContain(REPEAT);
@@ -821,11 +892,11 @@ test("the browser repetition job enters the pinned container as the browser jobs
   const original = read("ci.yml");
   const job = ci.jobs.browser_determinism!, layout = ci.jobs.layout!;
   const REPEAT = 'bun scripts/ci-proof.ts browser_determinism --shard=${{ matrix.shard }}/"$BROWSER_REPEAT_SHARDS"';
-  const runs = (steps: typeof job.steps) => steps.filter(step => step.run).map(step => step.run);
+  const runs = (steps: typeof job.steps) => steps.filter(step => step.run).map(command);
   // A container job: the layout job's install and plan, and no native runtime setup.
-  for (const command of ["bun install --frozen-lockfile", "bun scripts/ci-plan.ts"]) {
-    expect(runs(layout.steps), command).toContain(command);
-    expect(runs(job.steps), `CONTAINER_PREREQUISITE:${command}`).toContain(command);
+  for (const prerequisite of ["bun install --frozen-lockfile", "bun scripts/ci-plan.ts"]) {
+    expect(runs(layout.steps), prerequisite).toContain(prerequisite);
+    expect(runs(job.steps), `CONTAINER_PREREQUISITE:${prerequisite}`).toContain(prerequisite);
   }
   expect(runs(job.steps)).toEqual(["bun install --frozen-lockfile", "bun scripts/ci-plan.ts", REPEAT]);
   expect(job.if).toBe("${{ !cancelled() && (needs.changeset.result == 'success' || github.event_name == 'push') && needs.changeset.outputs.browser_determinism == 'true' && needs.build.result == 'success' }}");
@@ -892,8 +963,9 @@ test("a main push whose metadata job fails still runs its selected proof (#2942)
 describe("workflow actions are pinned by commit (#4111)", () => {
   const sha = ACTION_PINS["actions/checkout@v7"];
   const workflow = (uses: string) => `name: fixture\non: push\njobs:\n  one:\n    runs-on: ubuntu-24.04\n    steps:\n      - ${uses}\n      - run: echo done\n`;
-  test("every workflow in the repository names reviewed commits with their tag comment", () => {
+  test("every workflow and local action in the repository names reviewed commits with their tag comment", () => {
     for (const file of readdirSync(join(ROOT, ".github/workflows")).sort()) expect({ file, problems: actionPinProblems(read(file), file) }).toEqual({ file, problems: [] });
+    for (const [name, { text }] of Object.entries(ACTIONS)) expect({ name, problems: actionPinProblems(text, name) }).toEqual({ name, problems: [] });
   });
   test("a tag, a branch, an unreviewed commit and a missing or wrong tag comment are refused", () => {
     expect(actionPinProblems(workflow(`uses: actions/checkout@${sha} # v7`), "fixture.yml")).toEqual([]);
@@ -905,7 +977,12 @@ describe("workflow actions are pinned by commit (#4111)", () => {
       [`uses: actions/checkout@${sha} # v6`, "WRONG_TAG_COMMENT"],
       [`uses: "actions/checkout@${sha}" # v7`, "QUOTED_REFERENCE"],
       ["uses: ./local-action", "LOCAL_ACTION"],
+      ["uses: ./.github/actions/../../odyssey", "LOCAL_ACTION_OUTSIDE_THE_ACTIONS_DIRECTORY"],
+      ["uses: ./.github/actions/setup/nested", "NESTED_LOCAL_ACTION"],
+      ['uses: "./.github/actions/setup"', "QUOTED_LOCAL_ACTION"],
     ] as const) expect(actionPinProblems(workflow(uses), "fixture.yml").length, reason).toBeGreaterThan(0);
+    // The repository's own composite actions are the one other reference (#5259).
+    expect(actionPinProblems(workflow("uses: ./.github/actions/setup"), "fixture.yml"), "SHARED_LOCAL_ACTION").toEqual([]);
   });
   test("a reusable workflow call and a flow-style step cannot carry an unpinned action past the line check", () => {
     expect(actionPinProblems("name: fixture\non: push\njobs:\n  call:\n    uses: odysseus/ithaca/.github/workflows/sail.yml@v1\n", "fixture.yml").length).toBeGreaterThan(0);
@@ -914,18 +991,21 @@ describe("workflow actions are pinned by commit (#4111)", () => {
   test("the repository lint reports an unpinned action in any workflow file", () => {
     const root = mkdtempSync(join(tmpdir(), "action-pins-"));
     try {
-      mkdirSync(join(root, ".github/workflows"), { recursive: true });
-      for (const file of readdirSync(join(ROOT, ".github/workflows"))) writeFileSync(join(root, ".github/workflows", file), read(file));
+      copyWorkflowTree(root);
       expect(checkCIWorkflows(root)).toEqual([]);
       const target = join(root, ".github/workflows/project-sync.yml");
       writeFileSync(target, readFileSync(target, "utf8").replace(`${pinned("actions/checkout@v7")} # v7`, "actions/checkout@v7"));
       expect(checkCIWorkflows(root).some(problem => problem.startsWith("project-sync.yml:") && problem.includes("actions/checkout@v7"))).toBe(true);
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
-  test("the generated heavy-feedback workflow keeps the tag comments its YAML rendering drops", () => {
-    const bare = `      - uses: ${pinned("oven-sh/setup-bun@v2")}\n      - uses: "${pinned("actions/checkout@v7")}"\n`;
-    expect(annotateActionPins(bare)).toBe(`      - uses: ${pinned("oven-sh/setup-bun@v2")} # v2\n      - uses: ${pinned("actions/checkout@v7")} # v7\n`);
-    expect(actionPinProblems(read("heavy-feedback.yml"), "heavy-feedback.yml")).toEqual([]);
+  test("the repository lint reports an unpinned action in a local action", () => {
+    const root = mkdtempSync(join(tmpdir(), "action-pins-"));
+    try {
+      copyWorkflowTree(root);
+      const target = join(root, ".github/actions/workspace-build/action.yml");
+      writeFileSync(target, readFileSync(target, "utf8").replace(`${pinned("actions/download-artifact@v8")} # v8`, "actions/download-artifact@v8"));
+      expect(checkCIWorkflows(root).some(problem => problem.startsWith(".github/actions/workspace-build/action.yml:") && problem.includes("actions/download-artifact@v8"))).toBe(true);
+    } finally { rmSync(root, { recursive: true, force: true }); }
   });
 });
 
@@ -933,7 +1013,7 @@ test("one workspace build per run feeds every built-package category, which neve
   const original = read("ci.yml");
   expect(workflowProblems(original, "ci.yml")).toEqual([]);
   const build = ci.jobs.build!;
-  expect(build.steps.filter(s => s.run).map(s => s.run)).toEqual(["bun install --frozen-lockfile",
+  expect(build.steps.filter(s => s.run).map(command)).toEqual(["bun install --frozen-lockfile",
     "if [ -x /usr/bin/time ]; then /usr/bin/time -v bun run build --jobs=2; else bun run build --jobs=2; fi\n",
     `bun scripts/workspace-build-artifact.ts pack tmp/${WORKSPACE_BUILD_ARTIFACT}`]);
   const upload = build.steps.find(s => s.uses === pinned("actions/upload-artifact@v7"))!;
