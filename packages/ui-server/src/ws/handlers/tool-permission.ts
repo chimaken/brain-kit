@@ -85,6 +85,11 @@ export const handleToolApproval: ClientMessageHandler<"tool_approval"> = async (
     return;
   }
   if (!mayAnswer(ctx, pending)) {
+    host.log.emit({
+      severityText: "WARN",
+      body: "google card answer from a non-owner ignored",
+      attributes: { "tool.name": pending.request.toolName, "toolUse.id": pending.request.toolUseId },
+    });
     replyResolution(ctx, msg.toolUseId, msg.turnId);
     return;
   }
@@ -228,6 +233,11 @@ export const handleToolDenial: ClientMessageHandler<"tool_denial"> = (ctx, msg) 
   const { host, connection, requireEcho } = ctx;
   const waiting = host.coordinator.pendingApprovals.get(msg.toolUseId);
   if (waiting && !mayAnswer(ctx, waiting)) {
+    host.log.emit({
+      severityText: "WARN",
+      body: "google card denial from a non-owner ignored",
+      attributes: { "tool.name": waiting.request.toolName, "toolUse.id": waiting.request.toolUseId },
+    });
     replyResolution(ctx, msg.toolUseId, msg.turnId);
     return;
   }

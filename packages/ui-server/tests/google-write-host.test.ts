@@ -72,6 +72,14 @@ function fixture(mode: "ask" | "allow" = "ask", limit?: number) {
     call: (call = GOOGLE_MODIFY, context = turn) => host.call(context, call) };
 }
 
+test("google missing write factory uses the transport availability refusal", async () => {
+  const f = fixture();
+  const result = await f.host.call(f.turn, { tool: "brain_google_gmail_trash", input: { message_ids: ["19a0c3d2e4f50601"] } });
+  expect(result, "GOOGLE_MISSING_FACTORY_REFUSAL").toMatchObject({ ok: false, error: { code: "transport_incompatible", reason: "writes_unavailable" } });
+  expect([f.prepares(), f.dispatched(), f.cards.length]).toEqual([0, 0, 0]);
+  expect(f.db.query("SELECT COUNT(*) n FROM governance_events").get()).toEqual({ n: 0 });
+});
+
 test("google remembers an unedited always answer for the next reversible call", async () => {
   const f = fixture(); f.answer(async () => ({ behavior: "allow", always: true }));
   expect(await f.call(), "GOOGLE_ALWAYS_GRANTS").toMatchObject({ ok: true, admission: "card" });

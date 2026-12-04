@@ -166,9 +166,10 @@ export type GmailReadPayload = z.infer<typeof GMAIL_READ_PAYLOAD_SCHEMA>;
 
 /**
  * Why a call did nothing. The host's reasons beside the decision function's
- * causes: `writes_unavailable` (a write tool before #4211), `no_host` (no
- * host handler in this turn), a host availability reason from the credential
- * (`home_unset`, `not_connected`, `binary_refused`, …), `cursor` (a cursor
+ * causes: `writes_unavailable` (`transport_incompatible` until the MCP write
+ * ports #4213/#4214), `no_host` (no host handler in this turn), a host
+ * availability reason from the token credential (`token_missing`,
+ * `token_unreadable`, …), `cursor` (a cursor
  * this conversation was not given, or one that expired) and
  * `recording_unavailable` (the session's taint could not be recorded, so the
  * text was withheld). A hidden thread answers exactly as a missing one does:

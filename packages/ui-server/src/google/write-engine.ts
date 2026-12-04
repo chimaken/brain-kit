@@ -1,6 +1,6 @@
 import { redactCredentials } from "../activity/runtime-status.js";
-/** Concrete Google write sequencing, shared by production Gmail factories and
- * offline test factories. */
+/** Transport-neutral Google write sequencing, retained for MCP factories and
+ * exercised by offline test factories. */
 import { createHash, randomUUID } from "node:crypto";
 import { createKeyedLock, type PermissionDecision, type PermissionRequest } from "@schlessera/brain-ui-sdk/server";
 import { sameSafetyAdmission } from "@schlessera/brain-ui-sdk/internal";
@@ -13,9 +13,10 @@ import { GOOGLE_APPROVAL_CARD_BYTES, GOOGLE_MAIL_APPROVAL_SCHEMA, GOOGLE_WRITE_S
 import type { GoogleLedger } from "@schlessera/brain-common/internal/google-ledger";
 import { GooglePreparationError } from "@schlessera/brain-common/internal/google-operations";
 import type { createGoogleAllowances, GoogleAllowanceContext, GoogleAllowanceRow } from "./allowances.js";
-const SEND_MAY_HAVE_GONE = "This send may have gone out. Check Gmail's Sent folder, or edit the draft to send new input. This input will not be sent again.";
 import type { GoogleToolsTurn, GoogleCallAudit } from "./host.js";
 import type { createGoogleStateWrites, GoogleDecisionEvent, GoogleInversePrepared, GoogleInverseResult } from "./state-writes.js";
+
+const SEND_MAY_HAVE_GONE = "This send may have gone out. Check Gmail's Sent folder, or edit the draft to send new input. This input will not be sent again.";
 
 type State = ReturnType<typeof createGoogleStateWrites>;
 type Operation = GoogleMailApproval["operation"];
@@ -110,7 +111,7 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
     const refuse = (failure: GoogleError): GoogleToolResult => ({ ok: false, tool: call.tool, error: failure });
     if (!options.ready()) return refuse(stateUnavailable);
     const factory = options.preparedWrites?.[operation];
-    if (!factory) return refuse(error("writes_unavailable", "Gmail changes are not available on this host yet: only search and read are. Nothing was changed.", "unavailable"));
+    if (!factory) return refuse(error("writes_unavailable", "Gmail writes are unavailable until the MCP write port is ready.", "transport_incompatible"));
     const ctx = turn.write;
     if (!ctx) return refuse(error("no_write_surface", "This turn cannot authorize Google writes."));
     const policy = turn.policy(), policyHash = hash(policy), callId = randomUUID(), cardId = `google-${randomUUID()}`;

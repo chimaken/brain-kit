@@ -3765,7 +3765,7 @@ The real host currently refuses all five Gmail write operations at availability
 with `transport_incompatible/writes_unavailable`, before a card, decision,
 inverse, digest, journal effect or request. The transport-neutral engine and
 its stub-backed tests retain the following contracts for the MCP port in
-#4213 and #4214; they do not enable production writes on this branch.
+#4213 and #4214. Production writes remain unavailable until those MCP ports.
 
 A successful write returns `{ ok: true, tool, operation, effect, admission,
 result }`. `effect` is `reversible` or `irreversible`; `admission` is `card`,
@@ -4133,7 +4133,7 @@ The real host currently refuses all five Gmail write operations at availability
 with `transport_incompatible/writes_unavailable`, before a card, decision,
 inverse, digest, journal effect or request. The transport-neutral engine and
 its stub-backed tests retain the following contracts for the MCP port in
-#4213 and #4214; they do not enable production writes on this branch.
+#4213 and #4214. Production writes remain unavailable until those MCP ports.
 
 An unedited screen allow with `always` remembers (principal, brain, resolved
 account identity, operation, entity) in a private common SQLite ledger. Memory
@@ -4203,7 +4203,7 @@ The real host currently refuses all five Gmail write operations at availability
 with `transport_incompatible/writes_unavailable`, before a card, decision,
 inverse, digest, journal effect or request. The transport-neutral engine and
 its stub-backed tests retain the following contracts for the MCP port in
-#4213 and #4214; they do not enable production writes on this branch.
+#4213 and #4214. Production writes remain unavailable until those MCP ports.
 
 The port binds the send card and digest to the exact explicit `send_message`
 input: To, Cc, Bcc, Subject, reply thread and complete text body. From is the

@@ -6893,7 +6893,7 @@ The real host currently refuses all five Gmail write operations at availability
 with `transport_incompatible/writes_unavailable`, before a card, decision,
 inverse, digest, journal effect or request. The transport-neutral engine and
 its stub-backed tests retain the following contracts for the MCP port in
-#4213 and #4214; they do not enable production writes on this branch.
+#4213 and #4214. Production writes remain unavailable until those MCP ports.
 
 `@schlessera/brain-ui-sdk/tool-contracts` exports `GoogleMailApproval`,
 `GoogleApprovalMessage`, `GOOGLE_MAIL_APPROVAL_SCHEMA` and

@@ -270,6 +270,11 @@ for (const surface of ["card", "timeline", "restored", "actions", "subagent"] as
   expect(s.view.container.querySelector("[data-kit-approval-card]") !== null, "GOOGLE_MAIL_RENDER_ROUTE").toBe(shape === "mail");
   act(() => { s.decide("google-card", true, shape === "read", shape === "mail" ? { choice: "ALLOW_ONCE" } : undefined); });
   expect(s.sent, "GOOGLE_UI_CROSS_ANSWER_NO_FRAME").toEqual([]);
+  if (shape === "read" && (surface === "timeline" || surface === "restored")) {
+    fireEvent.click(s.view.getByRole("button", { name: /^Allow once$/ }));
+    expect(s.sent).toHaveLength(1);
+    expect(s.view.container.querySelector("[data-google-read-approval][data-answered]")?.textContent ?? "", "GOOGLE_READ_TIMELINE_RECEIPT").toContain("Allowed once");
+  }
   if (surface === "actions") {
     const tool = activeChat(s.root.stores.chat.getState()).messages.flatMap(m => m.toolCalls)[0]!;
     expect(approvalOutcome(tool, tool.id, true, shape === "read", undefined, shape === "mail" ? { choice: "ALLOW_ONCE" } : undefined).frame, "GOOGLE_ACTIONS_CROSS_ANSWER_NO_FRAME").toBeNull();

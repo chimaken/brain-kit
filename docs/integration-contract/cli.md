@@ -1648,7 +1648,7 @@ reason, message } }` envelope (`unavailable / ledger_unavailable` for storage).
 `gmail send` retain their command grammar and operation names. All refuse
 with `{ ok: false, operation, error: { code: "transport_incompatible", reason:
 "writes_unavailable", message } }`, exit 1, before any credential, inverse,
-lock or digest store is opened. No policy option enables them on this branch.
+lock or digest store is opened. No policy option enables them before the MCP ports in #4213 and #4214.
 
 The MCP port targets `update_message_labels`, `create_draft`, `update_draft`,
 `delete_draft`, `send_message` and `update_message_labels` with TRASH added and

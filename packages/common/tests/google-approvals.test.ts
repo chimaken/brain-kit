@@ -40,6 +40,33 @@ test("Google ledger deletion and replacement never retain old authority", () => 
   renameSync(replacement, path);
   expect(ledger.approvals(scope).map(r => r.entity), "GOOGLE_REPLACED_LEDGER_CURRENT").toEqual(["label:IMPORTANT"]);
 });
+test("Google v1 ledger upgrades on remember without losing approvals", () => {
+  const path = resolve(scratch(), "ledger.sqlite");
+  const scope = { brain_id: "ithaca", principal_id: "odysseus", account_identity: "odysseus@example.com" };
+  const old = new Database(path);
+  try {
+    old.exec(`CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT);
+      INSERT INTO meta VALUES('schema_version','1');
+      CREATE TABLE remembered_approvals(id TEXT PRIMARY KEY,principal_id TEXT,brain_id TEXT,account_identity TEXT,
+        operation TEXT,entity TEXT,approved_at INTEGER,UNIQUE(principal_id,brain_id,account_identity,operation,entity));
+      INSERT INTO remembered_approvals VALUES('kept','odysseus','ithaca','odysseus@example.com','gmail.modify','archive',1);`);
+  } finally { old.close(); }
+  chmodSync(path, 0o600);
+  const ledger = openGoogleLedger(path); cleanups.push(() => ledger.close());
+  ledger.remember(scope, "gmail.modify", ["label:STARRED"], 2);
+  expect(ledger.approvals(scope), "GOOGLE_V1_LEDGER_APPROVALS_KEPT").toEqual(expect.arrayContaining([
+    { id: "kept", ...scope, operation: "gmail.modify", entity: "archive", approved_at: 1 },
+    { id: expect.any(String), ...scope, operation: "gmail.modify", entity: "label:STARRED", approved_at: 2 },
+  ]));
+  const db = new Database(path, { readonly: true });
+  try {
+    expect(db.query("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all(), "GOOGLE_V1_LEDGER_NEW_TABLES").toEqual([
+      { name: "meta" }, { name: "remembered_approvals" }, { name: "sent_digests" }, { name: "standalone_inverses" },
+    ]);
+    expect(db.query("SELECT value FROM meta WHERE key='schema_version'").get()).toEqual({ value: "1" });
+  } finally { db.close(); }
+});
+
 test("Google ledger refuses incompatible schema versions", () => {
   const path = resolve(scratch(), "ledger.sqlite"), ledger = openGoogleLedger(path);
   cleanups.push(() => ledger.close());

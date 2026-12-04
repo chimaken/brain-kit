@@ -28,12 +28,6 @@ added. The dated sections below are a frozen history of changes before that
 ruling, folded into the components as they are next touched. Code is cited by
 symbol and path, never by line ([Re-ruling 1](decisions/symbol-citations.md)).
 
-## UI-kit Google journal calls (additive, 0.46.0, #4216)
-
-`GoogleJournalCalls`, its row and props types, and `googleOperationWords`
-add a presentational list of reversible Google decisions and shared operation
-words. See [the package API](integration-contract/package-api.md#ui-kit-google-journal-calls-additive-0460-4216).
-
 ## Tool renderers choose what Copy output copies (additive, 0.46.0, #4210)
 
 `ToolRenderer` gains the optional method `copyText(tool)`: what the chat
@@ -61,15 +55,17 @@ mail cards, approvals, allowances, inverse storage and journal contracts remain
 available for the MCP port, but the real host refuses every Gmail write at
 availability with `transport_incompatible/writes_unavailable`. This happens
 before any card, decision, inverse, digest, journal effect or Google request.
-#4213 and #4214 supply the future MCP write implementations. See
+#4213 and #4214 supply the future MCP write implementations. The retained
+`GoogleJournalCalls` component presents reversible admission decisions; see
+[the package API](integration-contract/package-api.md#ui-kit-google-journal-calls-additive-0460-4216). See
 [write admission and results](integration-contract/wire.md#google-write-results-and-admission-additive-4211). Results are typed
 payloads in two views: `structured`, only host-validated ids, label ids and
 names, timestamps, counts, size buckets and flags, which taints nothing; and
 `content`, which adds the untrusted text, marked in the schema, and taints the
 session with the new governance taint source `google_result` before it
-returns, withholding the result when that record fails; every call the host
-decides records the new governance event `google_call`, never safety
-evidence. `hidden_labels` keeps
+returns, withholding the result when that record fails. Read calls record the
+governance event `google_call`, never safety evidence; write availability
+refusals record no event. `hidden_labels` keeps
 a thread out of every search and makes every read of it `not_found`. While any
 label is hidden, a search omits each hit whose thread read fails in a
 target-dependent way, keeping visible hits; account, rate-limit and local-call
@@ -101,11 +97,12 @@ home, token, identity and scope facts. Connect runs Desktop OAuth PKCE and
 stores a sealed token; reads enforce the common policy and projections over
 Workspace MCP. `brain doctor` checks the standalone home's placement. See
 [the CLI component](integration-contract/cli.md#google-commands-additive-0460-4208).
-Standalone modify and draft create require both `standalone.reversible: allow`
-and effective operation mode `allow`, plus `BRAIN_GOOGLE_LEDGER` for their
-body-free inverses. Standalone update refuses as
-`policy_denied/standalone_update_requires_card`.
-This ships in a minor; no breaking ruling is required.
+Every standalone Gmail write (`gmail.modify`, `gmail.trash`, `gmail.draft.save`,
+`gmail.draft.delete`, `gmail.draft.send`) refuses with
+`transport_incompatible/writes_unavailable` before policy, credential or storage
+access until #4213 and #4214 port writes to MCP. The engine, mail cards,
+approvals, allowances and inverse/digest storage remain present; no policy
+setting enables a real write before that port.
 
 ## Explicitly typed `@schlessera/brain-ui-sdk/schemas` exports (breaking, 0.45.0, #5138)
 

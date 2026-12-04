@@ -372,7 +372,7 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
     async call(turn, call) {
       // Availability is first: the MCP transport has no write implementation yet.
       // Keep reads and offline engine factories usable without recording a write attempt.
-      if (!write && ["brain_google_gmail_modify", "brain_google_gmail_trash", "brain_google_gmail_draft", "brain_google_gmail_send"].includes(call.tool))
+      if (!write && [GMAIL_TOOL_NAMES.modify, GMAIL_TOOL_NAMES.trash, GMAIL_TOOL_NAMES.draft, GMAIL_TOOL_NAMES.send].some(tool => tool === call.tool))
         return refusal(call.tool, WRITES_UNAVAILABLE);
       const approvalAudit: GoogleReadApprovalAudit[] = [];
       const callScope: GoogleCallContext = { turn, audit: approvalAudit };

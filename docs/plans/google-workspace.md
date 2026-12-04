@@ -18,7 +18,7 @@ The real host currently refuses all five Gmail write operations at availability
 with `transport_incompatible/writes_unavailable`, before a card, decision,
 inverse, digest, journal effect or request. The transport-neutral engine and
 its stub-backed tests retain the following contracts for the MCP port in
-#4213 and #4214; they do not enable production writes on this branch.
+#4213 and #4214. Production writes remain unavailable until those MCP ports.
 
 ## 1. Outcome
 
@@ -1040,7 +1040,7 @@ G1b every interactive session carries the tools and the brief line.
 | --- | --- |
 | G0 (docs, straight to `main`) | This plan; the decision record of the 2026-11-17 rulings and of the remaining questions once ruled; the integration-branch rule in `docs/process/github.md`; the epics' track mapping in `scripts/sync-project.ts`. |
 | G1a: foundation, no roster change | A read-only spike against Google's MCP servers (#5122); this plan and the decision record amended for the transport and the data rules (#5123); catalog, classifier, address parsing, structured projections; policy block, decision function and `brain policy check`; the MCP transport with its request layer, allow-list, approval retry, Gmail read codecs, fake MCP server and the test-guard refusal; the token file, credential isolation and the native proof. |
-| G1b: Gmail reads | The six Gmail tools on both backends (writes answering `unavailable`); provenance (`google_result` taint, structured discharge), routing and the brief line; the `google` permission kind for Google's read approvals, its host relay and its card (#5208), the read session grant and the answered line (#5215); `brain google status`, `connect` through OAuth PKCE (with the scope proof on a disposable account) and `gmail` read commands; the Gmail result components; the chat marker and `brain google disconnect` (#5124); Activity without Google values (#5125); the note rule (#5126); the training warning (#5127). |
+| G1b: Gmail reads | The six Gmail tools on both backends (writes answering `transport_incompatible/writes_unavailable` until #4213/#4214 provide MCP writes); provenance (`google_result` taint, structured discharge), routing and the brief line; the `google` permission kind for Google's read approvals, its host relay and its card (#5208), the read session grant and the answered line (#5215); `brain google status`, `connect` through OAuth PKCE (with the scope proof on a disposable account) and `gmail` read commands; the Gmail result components; the chat marker and `brain google disconnect` (#5124); Activity without Google values (#5125); the note rule (#5126); the training warning (#5127). |
 | G2: writes | The write engine (the `google` card kind's mail payload, ledgers, recording, locks, session allowances, remembered approvals, journal effect class); Google's approval requests on writes (#4211); listing and revoking remembered approvals (`brain google approvals` and `revoke`, a minimal Settings list) and session allowances (on the session); reversible Gmail writes with inverses; the send path and draft delete; the card's design and components; the trash-inverse proof; standalone reversible writes; the hourly inverse prune and the disconnect purge across G2's stores (#5128). |
 | G3: undo and settings | Undo from the journal; the full Settings panel, with disconnect and the training confirmations; hosting and security docs, with the data disclosure. A privacy and Limited Use statement template ships in brain-hosting-template. |
 

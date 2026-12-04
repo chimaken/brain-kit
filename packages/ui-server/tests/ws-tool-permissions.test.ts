@@ -5,7 +5,7 @@ import { approvalRequestFrame } from "../src/ws/frames.js";
  * confirmations (destructive-bash patterns) can neither be remembered nor
  * auto-answered — the seatbelt stays per-use. Plus the management routes.
  */
-import { describe, test, expect, beforeEach, afterEach } from "bun:test";
+import { describe, test, expect, beforeEach, afterEach, spyOn } from "bun:test";
 import type {
   AgentBackend,
   PermissionDecision,
@@ -267,18 +267,22 @@ describe("always-allow grants over the ws bridge", () => {
       void controls[0]!.request({ toolName: "gmail_modify", input: googleCard, kind: "google" }, "google-owner").then(value => { decision = value; });
       await waitFor(() => host.coordinator.pendingApprovals.size === 1);
       const frame = client.sent.find(frame => frame.type === "tool_approval_request") as { turnId: string };
-      const other = fakeClient();
-      for (const answer of [{ type: "tool_approval" as const }, { type: "tool_denial" as const, message: "No." }]) {
-        await dispatchAs(testHost(), other.ws, { ...answer, toolUseId: "google-owner", turnId: frame.turnId, channel: "card" },
-          { principal: testPrincipal("penelope"), authorization: testAuthorization("penelope") });
-      }
-      await new Promise(resolve => setTimeout(resolve, 20));
-      expect(decision, "GOOGLE_CARD_OWNER_ONLY_ANSWER").toBeNull();
-      expect(host.coordinator.pendingApprovals.size).toBe(1);
-      await handleClientMessage(client.ws, { type: "tool_approval", toolUseId: "google-owner", turnId: frame.turnId, channel: "card" });
-      await waitFor(() => decision !== null);
-      expect(decision as PermissionDecision | null).toEqual({ behavior: "allow" });
-      controls[0]!.finish();
+      const other = fakeClient(), emits = spyOn(host.log, "emit");
+      try {
+        for (const answer of [{ type: "tool_approval" as const }, { type: "tool_denial" as const, message: "No." }]) {
+          await dispatchAs(testHost(), other.ws, { ...answer, toolUseId: "google-owner", turnId: frame.turnId, channel: "card" },
+            { principal: testPrincipal("penelope"), authorization: testAuthorization("penelope") });
+        }
+        expect(emits.mock.calls.map(([record]) => record).filter(record => String(record.body).includes("from a non-owner ignored")), "GOOGLE_NON_OWNER_WARNINGS").toEqual([
+          { severityText: "WARN", body: "google card answer from a non-owner ignored", attributes: { "tool.name": "gmail_modify", "toolUse.id": "google-owner" } },
+          { severityText: "WARN", body: "google card denial from a non-owner ignored", attributes: { "tool.name": "gmail_modify", "toolUse.id": "google-owner" } },
+        ]);
+        expect(decision, "GOOGLE_CARD_OWNER_ONLY_ANSWER").toBeNull();
+        expect(host.coordinator.pendingApprovals.size).toBe(1);
+        await handleClientMessage(client.ws, { type: "tool_approval", toolUseId: "google-owner", turnId: frame.turnId, channel: "card" });
+        await waitFor(() => decision !== null);
+        expect(decision as PermissionDecision | null).toEqual({ behavior: "allow" });
+      } finally { emits.mockRestore(); controls[0]!.finish(); }
     });
   }
   for (const shape of ["read", "mail"] as const) test(`google cross-answer refuses ${shape} pending shape`, async () => {

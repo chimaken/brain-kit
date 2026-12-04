@@ -5,4 +5,6 @@
 "@schlessera/brain": minor
 ---
 
-Send Gmail drafts only after approval of their complete plain-text contents, using the exact reviewed raw bytes and durable digest replay protection. Add card-only draft deletion and trash, report incomplete draft cleanup after a confirmed send, and explicitly refuse irreversible operations in standalone commands. Only a send that failed before any request reached Google (gog could not start, or its credentials are missing) lets a freshly approved card send the same bytes; every other failure, Google refusals and gog exit 2 included, keeps them blocked and says the send may have gone out. Report unknown draft cleanup as null.
+Retain the Gmail send approval contract, exact message previews, card-only draft deletion and trash, account-scoped digest replay ledger, draft locks and truthful cleanup receipts for the MCP port (#4214). The engine and cards are present, but every real-host and standalone Gmail write refuses with `transport_incompatible/writes_unavailable` until #4213 and #4214 port writes to MCP. No card, decision, inverse, digest, journal effect or Google request is produced by that refusal.
+
+The send port must bind the approved explicit `send_message` fields, keep uncertain sends reserved, and report incomplete draft cleanup after a confirmed send. The retired raw-byte transport is not available.
