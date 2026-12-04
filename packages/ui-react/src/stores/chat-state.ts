@@ -1,5 +1,5 @@
 import type { VoicePermissionReceipt } from "../voice/conversation-permissions.js";
-import type { PolicyChangeReview } from "@schlessera/brain-ui-sdk/tool-contracts";
+import type { GoogleReadAnswered, PolicyChangeReview } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { createStore } from "zustand/vanilla";
 import type {
   SharedFileMeta,
@@ -366,6 +366,35 @@ export interface ToolApprovalMeta {
  * session accumulate in THAT session's transcript instead of being discarded —
  * the multi-session contract the old single-active-buffer store violated.
  */
+/** One live Google read grant as `GET /api/sessions/:id/google/read-grants` lists it (#4207). Times are epoch milliseconds. */
+export interface GoogleReadGrantRow {
+  id: string;
+  operation: GoogleReadAnswered["operation"];
+  grantedAt: number;
+  expiresAt: number;
+  answeredCount: number;
+  limit: number;
+}
+
+/**
+ * A session's Google read grants (#5215): the host's last list (`null` until
+ * one answers), whether the latest read of it succeeded, the ends on their
+ * way from this screen, and the grants this screen ended, kept as the host
+ * last listed them so their rows can say so.
+ */
+export interface GoogleReadGrantsView {
+  grants: readonly GoogleReadGrantRow[] | null;
+  /**
+   * The latest read of the list succeeded, so `grants` is the host's current
+   * word. False after a failed read: `grants` is then only the last evidence,
+   * and nothing in it is shown as live or offers an end until a read succeeds.
+   */
+  verified: boolean;
+  ending: readonly string[];
+  /** A grant ended from a line before any list named it has no `operation`: no row draws it. */
+  ended: readonly (Omit<GoogleReadGrantRow, "operation"> & { operation: GoogleReadGrantRow["operation"] | null })[];
+}
+
 export interface SessionChat {
   /** Turn-scoped receipts may precede the first assistant frame. Never persisted in browser storage. */
   journals?: Record<string, TurnJournalSummary>;
@@ -374,6 +403,19 @@ export interface SessionChat {
   networkApprovals?: PendingNetworkApproval[];
   /** One-line terminal Network approval receipts kept in this chat's transcript (#4967). */
   networkReceipts?: NetworkApprovalReceipt[];
+  /**
+   * Google read requests the host answered without a card (#5215, #4207),
+   * oldest first, once each by id. Session-only display data: never sent to
+   * the host, never provider history, never persisted in browser storage.
+   */
+  googleReadAnswers?: GoogleReadAnswered[];
+  /**
+   * Calls the flat transcript does not hold (a subagent's steps) whose result
+   * arrived after they caused a Google card answered "Allow for this session"
+   * (#5215, #5288). The grant list reads again on each. Display bookkeeping only;
+   * one id per answered session-grant card at most, so the chat's cards bound it.
+   */
+  googleGrantCallsSettled?: string[];
   isStreaming: boolean;
   /**
    * The currently-pending ask-user exchange in this session (no answers yet).
@@ -555,6 +597,17 @@ export interface ChatState {
   /** Ephemeral active session network grants pushed by the host or read via REST (#3595). */
   networkGrants: Record<string, NetworkGrantView[]>;
   setNetworkGrants: (sessionId: string, grants: NetworkGrantView[]) => void;
+  /** A Google read request the host answered without a card (#5215): kept once by id, in the host's order. */
+  addGoogleReadAnswer: (key: ChatKey, answer: GoogleReadAnswered) => void;
+  /** The session's Google read grants as the host last listed them, and the ends this screen sent (#5215). */
+  googleReadGrants: Record<string, GoogleReadGrantsView>;
+  setGoogleReadGrants: (sessionId: string, grants: GoogleReadGrantRow[]) => void;
+  /** The latest read of the list failed: what it last said is kept, unverified (#5215). */
+  markGoogleReadGrantsUnverified: (sessionId: string) => void;
+  /** A tool result arrived: kept when it settles a call that caused a session-grant card and is not a flat tool call (#5215). */
+  noteGoogleGrantCallResult: (key: ChatKey, toolUseId: string) => void;
+  /** `ending` while this screen's end is on its way, `ended` once the host answered it, `live` when it failed. */
+  markGoogleReadGrant: (sessionId: string, grantId: string, state: "ending" | "ended" | "live") => void;
   markNetworkApprovalSending: (key: ChatKey, toolUseId: string, scope?: NetworkApprovalScope) => void;
   resetNetworkApprovalSending: (key: ChatKey, toolUseId: string) => void;
   applyToolResolution: (msg: ServerToolResolution) => void;
