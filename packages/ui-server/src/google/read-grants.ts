@@ -162,10 +162,14 @@ export function createGoogleReadGrants(db: Database, writer?: SqliteWriter, repo
   /**
    * Answers this host has selected, or is selecting, but has not served (#5388). An id stays here from just
    * before its select until `serveAnswer`, or until a delete of its row succeeds. A select refused as not
-   * pending leaves the set as it was. If the approval declines the read and the delete fails, the id stays
-   * until the process ends. After a restart the selected row is shown again, as an answered read.
+   * pending leaves the set as it was, unless another select of the same id started after it. If the approval
+   * declines the read and the delete fails, the id stays until the process ends. After a restart the selected
+   * row is shown again, as an answered read.
    */
   const withheld = new Set<string>();
+  /** The latest select started for each id while one is on its way, so a refusal undoes only its own hold. */
+  const selecting = new Map<string, number>();
+  let selects = 0;
   return {
     clearOldEpochs: (epoch: string) => call("clearOldEpochs", epoch),
     invalidate: (brainId: string) => call("invalidate", brainId),
@@ -181,13 +185,18 @@ export function createGoogleReadGrants(db: Database, writer?: SqliteWriter, repo
     /** Withheld from the owner until `serveAnswer`: its commit can succeed even when its reply is lost. */
     selectAnswer: async (sessionId: string, answerId: string) => {
       const held = withheld.has(answerId);
+      const mine = ++selects;
+      selecting.set(answerId, mine);
       withheld.add(answerId);
       try { await call("selectAnswer", sessionId, answerId); }
       catch (error) {
-        // Refused, so nothing was selected: an answer already served stays served. Any other failure may follow
-        // a commit whose reply was lost, so the answer stays withheld.
-        if ((error as { code?: unknown } | null)?.code === NOT_PENDING && !held) withheld.delete(answerId);
+        // Refused, so this call selected nothing: an answer already served stays served. Any other failure may
+        // follow a commit whose reply was lost, and a later select of the same id may have committed, so in
+        // either case the answer stays withheld.
+        if ((error as { code?: unknown } | null)?.code === NOT_PENDING && !held && selecting.get(answerId) === mine) withheld.delete(answerId);
         throw error;
+      } finally {
+        if (selecting.get(answerId) === mine) selecting.delete(answerId);
       }
     },
     /** The approval's last check passed after the select: the owner may now see the answer. */

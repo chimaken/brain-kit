@@ -148,6 +148,20 @@ test("a refused select leaves a served answer served and a withheld one withheld
   expect(h.store.answers("voyage"), "GOOGLE_REFUSED_SELECT_KEEPS_WITHHELD").toEqual([h.answer]);
 });
 
+test("a refused select never releases a select of the same answer that started after it (#5388)", async () => {
+  const h = fixture();
+  await h.store.recordAnswer(h.answer);
+  // The wrong chat's select is refused while the right chat's, started after it, commits and is never served.
+  const refused = h.store.selectAnswer("aeaea", h.answer.id).then(() => null, (error: unknown) => error);
+  const selected = h.store.selectAnswer("voyage", h.answer.id).then(() => null, (error: unknown) => error);
+  expect(await refused, "GOOGLE_OVERLAPPING_WRONG_CHAT_SELECT_REFUSED").toBeInstanceOf(Error);
+  expect(await selected, "GOOGLE_OVERLAPPING_SELECT_COMMITS").toBeNull();
+  expect(h.db.query("SELECT selected FROM google_read_answers").all(), "GOOGLE_OVERLAPPING_SELECT_SELECTED").toEqual([{ selected: 1 }]);
+  expect(h.store.answers("voyage"), "GOOGLE_OVERLAPPING_SELECT_STAYS_WITHHELD").toEqual([]);
+  h.store.serveAnswer(h.answer.id);
+  expect(h.store.answers("voyage"), "GOOGLE_OVERLAPPING_SELECT_SERVED").toEqual([h.answer]);
+});
+
 test("through the write worker, a refused select still leaves a served answer served (#5388)", async () => {
   const { answer } = fixture();
   const dir = mkdtempSync(join(tmpdir(), "odysseus-read-answers-worker-")); dispose.push(() => rmSync(dir, { recursive: true, force: true }));
