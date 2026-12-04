@@ -224,6 +224,64 @@ test("google search owns its hit approvals but a model thread read still raises 
   expect(h.cards[1]!.input.operation).toBe("gmail.thread.get");
 });
 
+// #5376: a search answers its own hit's read itself (`answeredBy` of kind `search`), with no card. Each decline
+// before that answer ends the hit's read locally: Google gets no answer, and the host records and delivers nothing.
+// The reason lives only in the owner's audit; Google receives none. The search still returns, without the hit.
+function expectSearchHitDeclined(h: ReturnType<typeof harness>, result: unknown, reason: string) {
+  expect(h.audits[0]?.approvals, "GOOGLE_SEARCH_HIT_DECLINE_REASON").toEqual([
+    { tool: "search_threads", answeredBy: "card", choice: "ALLOW_ONCE", reason: null },
+    { tool: "get_thread", answeredBy: "none", choice: null, reason },
+  ]);
+  expect(h.answers().map(p => [p.name, p.inputResponses]), "GOOGLE_SEARCH_HIT_NO_ALLOW_ONCE").toEqual([
+    ["search_threads", { approval_choice: { action: "accept", content: { approval_choice: "ALLOW_ONCE" } } }],
+  ]);
+  // Counted across every chat: a row left under another session is still a recorded answer.
+  expect(h.db.query("SELECT COUNT(*) AS n FROM google_read_answers").get(), "GOOGLE_SEARCH_HIT_NOTHING_RECORDED").toEqual({ n: 0 });
+  expect(h.events, "GOOGLE_SEARCH_HIT_NOTHING_DELIVERED").toEqual([]);
+  expect(result, "GOOGLE_SEARCH_RETURNS_WITHOUT_ITS_HIT").toMatchObject({ ok: true, result: { kind: "search", threads: [] } });
+}
+
+test("a policy edit while the host prepares a search's hit answer declines it before anything is recorded (#5376)", async () => {
+  const h = harness({ incompleteSearch: true });
+  // The hit's approval reconciles grants once Google has asked to read the hit; the owner edits the policy meanwhile.
+  const original = h.store.reconcile.bind(h.store);
+  const edit = spyOn(h.store, "reconcile").mockImplementation(async c => {
+    await original(c);
+    if (h.fake.calls.includes("get_thread")) h.state.hash = "ithaca-policy-next";
+  });
+  const recorded = spyOn(h.store, "recordAnswer");
+  try {
+    const result = await h.search();
+    expect(recorded, "GOOGLE_SEARCH_STALE_BEFORE_RECORDING").not.toHaveBeenCalled();
+    expectSearchHitDeclined(h, result, "stale_authority");
+  } finally { edit.mockRestore(); recorded.mockRestore(); }
+});
+
+for (const cause of ["the host keeps no record", "the turn has no chat"] as const)
+  test(`a search's hit answer with no answered record to keep (${cause}) is declined (#5376)`, async () => {
+    const h = harness({ incompleteSearch: true, record: cause !== "the host keeps no record" });
+    const result = await h.search(cause === "the turn has no chat" ? { sessionId: () => null } : {});
+    expectSearchHitDeclined(h, result, "answer_recording_unavailable");
+  });
+
+for (const fault of ["credential loss", "uncertain commit"] as const)
+  test(`${fault} while a search's hit answer is recorded discards it and sends nothing (#5376)`, async () => {
+    const h = harness({ incompleteSearch: true });
+    const original = h.store.recordAnswer.bind(h.store);
+    let written: GoogleReadAnswered[] = [];
+    const record = spyOn(h.store, "recordAnswer").mockImplementation(async answer => {
+      await original(answer);
+      written = h.store.answers(answer.sessionId);
+      if (fault === "credential loss") h.state.status.state = "unavailable";
+      else throw new Error("The loom ledger reply was lost");
+    });
+    try {
+      const result = await h.search();
+      expect(written, "GOOGLE_SEARCH_HIT_ANSWER_WRITTEN").toEqual([expect.objectContaining({ sessionId: "session-ithaca", tool: "get_thread", answeredBy: { kind: "search" } })]);
+      expectSearchHitDeclined(h, result, fault === "credential loss" ? "stale_authority" : "approval_storage_unavailable");
+    } finally { record.mockRestore(); }
+  });
+
 test("google grant storage failure refuses only that read before any answer", async () => {
   const h = harness(); h.decide(async () => ({ behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" }, forSession: true }));
   const fault = spyOn(h.store, "grant").mockRejectedValue(new Error("The loom ledger is full"));
