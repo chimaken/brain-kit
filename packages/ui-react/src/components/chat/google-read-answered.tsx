@@ -1,0 +1,288 @@
+/**
+ * Google read requests the host answered without a card, and the chat's read
+ * grants (#5215; #4207's records and routes, the 2026-12-02 session-grant
+ * ruling).
+ *
+ * While a session grant holds, or once a search has run, the host answers
+ * Google's read requests with Allow once and records each answer. Google's
+ * elicitation guide still wants every request shown, so each record is one
+ * line in the transcript, at the end of the turn it belongs to. A record
+ * names no call, so this client never infers that two records share one: the
+ * kit's grouped line waits for records that carry an explicit call identity.
+ * The records are session-only display data: they live beside the
+ * transcript's messages, never in one, so nothing this client sends the host
+ * can carry Google's dialog.
+ *
+ * The chat's live grants are listed beside its network grants, and each
+ * grant ends from its list row or from a line it answered: one press, one
+ * call to the host's end route. Only the host's latest successful list is
+ * shown as live; after a failed read the rows say they are unconfirmed.
+ */
+import { useEffect, useMemo, useRef } from "react";
+import { GoogleReadAnsweredLine, GoogleReadGrantList, type GoogleReadGrant, type GoogleReadGrantState } from "@schlessera/brain-ui-kit";
+import type { GoogleReadAnswered } from "@schlessera/brain-ui-sdk/tool-contracts";
+import { useBrainUiRoot, useRootStore } from "../../root-context.js";
+import type { BrainUiRoot } from "../../root.js";
+import type { ActivityState } from "../../stores/activity-store-types.js";
+import { activeChat, useChatStore, type GoogleReadGrantRow, type SessionChat } from "../../stores/chat-store.js";
+import { gmailDate } from "./renderers/gmail-mapping.js";
+
+/**
+ * Ends one grant, once: a press while that end is on its way, or after it
+ * was answered, sends nothing. A failed send leaves the grant live and the
+ * control there to press again.
+ */
+async function endGoogleReadGrant(root: BrainUiRoot, sessionId: string, grantId: string): Promise<void> {
+  const chat = root.stores.chat;
+  const view = chat.getState().googleReadGrants[sessionId];
+  if (view?.ending.includes(grantId) || view?.ended.some((row) => row.id === grantId)) return;
+  chat.getState().markGoogleReadGrant(sessionId, grantId, "ending");
+  try {
+    // `ended: false` is a grant that had already lapsed: ended all the same.
+    await root.api.endGoogleReadGrant(sessionId, grantId);
+  } catch {
+    chat.getState().markGoogleReadGrant(sessionId, grantId, "live");
+    return;
+  }
+  chat.getState().markGoogleReadGrant(sessionId, grantId, "ended");
+  refreshGoogleReadGrants(root, sessionId);
+}
+
+/** The latest read issued per root and session: only its answer may change the list. */
+const latestReads = new WeakMap<BrainUiRoot, Map<string, number>>();
+
+/**
+ * Reads the host's list. Every trigger (the panel's, the lapse timer's, the
+ * one after an End) comes through here, and each read takes the next
+ * revision for its root and session: an answer is applied only while its
+ * read is still the latest one issued, so an older answer arriving late
+ * never undoes a newer one. A success is the host's current word; a
+ * failure (not the Google owner, an older host, storage down, the network)
+ * leaves what the list last said as unverified evidence: nothing in it shows
+ * as live or offers an end until a read succeeds again.
+ */
+function refreshGoogleReadGrants(root: BrainUiRoot, sessionId: string): void {
+  const reads = latestReads.get(root) ?? new Map<string, number>();
+  latestReads.set(root, reads);
+  const revision = (reads.get(sessionId) ?? 0) + 1;
+  reads.set(sessionId, revision);
+  const latest = () => reads.get(sessionId) === revision;
+  void root.api.listGoogleReadGrants(sessionId).then(
+    (res) => {
+      if (!latest()) return;
+      if (Array.isArray(res?.grants)) root.stores.chat.getState().setGoogleReadGrants(sessionId, res.grants);
+      else root.stores.chat.getState().markGoogleReadGrantsUnverified(sessionId);
+    },
+    () => { if (latest()) root.stores.chat.getState().markGoogleReadGrantsUnverified(sessionId); },
+  );
+}
+
+/**
+ * Where a grant stands for its lines: an end on its way or answered from this
+ * screen, live in the host's latest successful list, or not known (not
+ * listed: lapsed, ended elsewhere or newer than the list; or the latest read
+ * failed). Only a live grant offers an end.
+ */
+function useGrantState(sessionId: string, answeredBy: GoogleReadAnswered["answeredBy"]): GoogleReadGrantState | null {
+  const grantId = answeredBy.kind === "grant" ? answeredBy.id : null;
+  return useChatStore((s) => {
+    if (grantId === null) return null;
+    const view = s.googleReadGrants[sessionId];
+    if (!view) return "unknown";
+    if (view.ending.includes(grantId)) return "ending";
+    if (view.ended.some((row) => row.id === grantId)) return "ended";
+    return view.verified && view.grants?.some((g) => g.id === grantId) ? "live" : "unknown";
+  });
+}
+
+/** One answered record, as one line. */
+function AnsweredRecord({ answer }: { answer: GoogleReadAnswered }) {
+  const root = useBrainUiRoot();
+  const grant = useGrantState(answer.sessionId, answer.answeredBy);
+  const entries = useMemo(() => [{ id: answer.id, request: answer.approval, choice: answer.choice }], [answer]);
+  const grantId = answer.answeredBy.kind === "grant" ? answer.answeredBy.id : null;
+  return (
+    <div data-google-read-answered-record={answer.id}>
+      <GoogleReadAnsweredLine
+        entries={entries}
+        answeredBy={grant === null ? { kind: "search" } : { kind: "grant", grant }}
+        onEndGrant={grantId === null ? undefined : () => { void endGoogleReadGrant(root, answer.sessionId, grantId); }}
+      />
+    </div>
+  );
+}
+
+function AnsweredRecords({ answers, turnId }: { answers: readonly GoogleReadAnswered[]; turnId?: string }) {
+  if (answers.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-1.5 pt-2" data-google-read-answered-turn={turnId ?? ""}>
+      {answers.map((answer) => <AnsweredRecord key={answer.id} answer={answer} />)}
+    </div>
+  );
+}
+
+const NO_ANSWERS: GoogleReadAnswered[] = [];
+
+/** The open chat's records for one turn, one line each, drawn by that turn's last message. */
+export function GoogleReadAnsweredTurn({ turnId }: { turnId: string | undefined }) {
+  const answers = useChatStore((s) => activeChat(s).googleReadAnswers ?? NO_ANSWERS);
+  const mine = useMemo(() => (turnId ? answers.filter((a) => a.turnId === turnId) : NO_ANSWERS), [answers, turnId]);
+  return <AnsweredRecords answers={mine} turnId={turnId} />;
+}
+
+/**
+ * The open chat's records whose turn has no message in the transcript yet (a
+ * read answered before the turn's first output), after the transcript: every
+ * record is drawn, and once.
+ */
+export function GoogleReadAnsweredOrphans() {
+  const answers = useChatStore((s) => activeChat(s).googleReadAnswers ?? NO_ANSWERS);
+  const messages = useChatStore((s) => activeChat(s).messages);
+  const orphans = useMemo(() => {
+    if (answers.length === 0) return NO_ANSWERS;
+    const turns = new Set(messages.flatMap((m) => (m.role === "assistant" && (m.turnId ?? m.streamTurnId) ? [m.turnId ?? m.streamTurnId] : [])));
+    return answers.filter((a) => !turns.has(a.turnId));
+  }, [answers, messages]);
+  return <AnsweredRecords answers={orphans} />;
+}
+
+/** A host time, formatted in the reader's zone: the kit never computes a time. */
+const when = (ms: number) => gmailDate(new Date(ms).toISOString(), { time: true })!;
+
+function kitGrant(row: GoogleReadGrantRow, state: GoogleReadGrant["state"]): GoogleReadGrant {
+  return { id: row.id, operation: row.operation, grantedAt: when(row.grantedAt), expiresAt: when(row.expiresAt), answeredCount: row.answeredCount, limit: row.limit, state };
+}
+
+/** How many Google cards in the chat were answered "Allow for this session". */
+const sessionGrantAnswers = (chat: SessionChat) =>
+  chat.messages.reduce((n, m) => n + m.toolCalls.filter((t) => t.approvalKind === "google" && t.googleAnswer?.forSession).length, 0);
+
+/**
+ * The calls whose results the list waits for, one per line: each card
+ * answered "Allow for this session" names the call that caused it (#5288's
+ * `approvalSourceToolUseId`, a flat call or a subagent's step), else its own
+ * id. The host stores the grant before it answers Google, so the causing
+ * call's result is the first moment the list is sure to name it. The card
+ * keeps its own id for its answer; this only watches.
+ */
+const grantCauses = (chat: SessionChat) =>
+  chat.messages.flatMap((m) => m.toolCalls.filter((t) => t.approvalKind === "google" && t.googleAnswer?.forSession)
+    .map((t) => t.approvalSourceToolUseId ?? t.id)).join("\n");
+
+/** Sorted ids, one per line: a stable primitive for a selector, so equal sets never re-render. */
+const idKey = (list: Iterable<string>) => [...new Set(list)].sort().join("\n");
+const splitIds = (key: string) => (key ? key.split("\n") : []);
+
+/**
+ * Whether the activity store holds this session's own closed span for `id`.
+ * Its reverse index is keyed by id alone, and the last run applied wins, so
+ * the runs are searched for a span of this session: another chat's span
+ * under a reused id never counts.
+ */
+function closedInSession(state: ActivityState, sessionId: string, id: string): boolean {
+  for (const run of Object.values(state.spans)) {
+    const span = run[id];
+    if (span && span.sessionId === sessionId && span.outcome !== undefined) return true;
+  }
+  return false;
+}
+
+/** Which of those calls have a result in the chat: a flat call's output, or a subagent step's result the chat remembered. */
+function causesSettledInChat(chat: SessionChat, causes: string): string {
+  if (!causes) return "";
+  const watched = new Set(splitIds(causes));
+  const settled: string[] = [];
+  for (const m of chat.messages) for (const t of m.toolCalls) if (watched.has(t.id) && t.output !== undefined) settled.push(t.id);
+  for (const id of chat.googleGrantCallsSettled ?? []) if (watched.has(id)) settled.push(id);
+  return idKey(settled);
+}
+
+/**
+ * For a card that names no causing call (an older host, or a backend that
+ * gives none): while its turn runs, how many of that turn's flat tool calls
+ * have their result; -1 otherwise.
+ */
+function resultsAfterUnnamedSessionGrant(chat: SessionChat): number {
+  if (!chat.isStreaming) return -1;
+  const turn = chat.messages.findLast((m) => m.role === "assistant");
+  if (!turn?.toolCalls.some((t) => t.approvalKind === "google" && t.googleAnswer?.forSession && !t.approvalSourceToolUseId)) return -1;
+  // A result, not a finished input: `complete` also marks a call whose input arrived and that still runs.
+  return turn.toolCalls.filter((t) => t.output !== undefined).length;
+}
+
+/** A clock past a grant's lapse never asks again faster than this. */
+const LAPSED_RECHECK_MS = 60_000;
+/** The largest delay a timer takes. */
+const MAX_TIMER_MS = 2_147_483_647;
+
+/**
+ * The open chat's Google read grants, beside its network grants. The list is
+ * read again whenever what it says may have changed: a new answered record
+ * (by identity, not count), an authoritative history (a resume), a new
+ * socket (a reconnect), a turn's start and end, a card answered "Allow for
+ * this session" and the result of the call that caused it (a subagent's step
+ * included), the earliest listed lapse,
+ * and after an end. The grants this screen ended stay as ended rows. Drawn
+ * only when there is a row: a chat with no grants shows nothing here.
+ */
+export function GoogleReadGrantsPanel() {
+  const root = useBrainUiRoot();
+  const sessionId = useChatStore((s) => s.activeSessionId);
+  const view = useChatStore((s) => (s.activeSessionId ? s.googleReadGrants[s.activeSessionId] : undefined));
+  const records = useChatStore((s) => activeChat(s).googleReadAnswers);
+  const histories = useChatStore((s) => (s.activeSessionId ? s.historyLoads[s.activeSessionId] ?? 0 : 0));
+  const sockets = useRootStore("connection", (s) => s.socketOpens);
+  const running = useChatStore((s) => activeChat(s).isStreaming);
+  const granted = useChatStore((s) => sessionGrantAnswers(activeChat(s)));
+  const causes = useChatStore((s) => grantCauses(activeChat(s)));
+  const inChat = useChatStore((s) => causesSettledInChat(activeChat(s), causes));
+  // A subagent's step may be known only to the activity store: this chat's own span closes when it settles.
+  const inActivity = useRootStore("activity", (s) => (sessionId ? idKey(splitIds(causes).filter((id) => closedInSession(s, sessionId, id))) : ""));
+  // One signal per cause, by identity. A cause a second source also reports (its result, then its
+  // closed span) is already in the set and changes nothing.
+  const settled = useMemo(() => idKey([...splitIds(inChat), ...splitIds(inActivity)]), [inChat, inActivity]);
+  const results = useChatStore((s) => resultsAfterUnnamedSessionGrant(activeChat(s)));
+  // The causes seen settled, per session, and the other triggers as last seen. One read per commit: when
+  // any other trigger changed, or when a cause joined the settled set. A cause that leaves the set (its run
+  // pruned from the activity store, a history replaced) triggers nothing, and one that comes back is not
+  // new. A session's first sight of its settled causes is covered by the read its own change starts.
+  const seen = useRef(new Map<string, Set<string>>());
+  const last = useRef<readonly unknown[] | null>(null);
+  useEffect(() => {
+    if (!sessionId) {
+      // No chat open: the next chat opened, the same one included, reads its list. Its seen causes stay.
+      last.current = null;
+      return;
+    }
+    const triggers = [root, sessionId, records, histories, sockets, running, granted, results] as const;
+    const changed = !last.current || triggers.some((value, i) => !Object.is(value, last.current![i]));
+    last.current = triggers;
+    let known = seen.current.get(sessionId);
+    const first = !known;
+    if (!known) seen.current.set(sessionId, (known = new Set()));
+    const joined = splitIds(settled).filter((id) => !known.has(id));
+    for (const id of joined) known.add(id);
+    // A newer read supersedes this one by revision; nothing else cancels it.
+    if (changed || (!first && joined.length > 0)) refreshGoogleReadGrants(root, sessionId);
+  }, [root, sessionId, records, histories, sockets, running, granted, results, settled]);
+  // The host lists only live grants: past the earliest lapse, ask again.
+  const lapse = view?.verified && view.grants?.length ? Math.min(...view.grants.map((g) => g.expiresAt)) : null;
+  useEffect(() => {
+    if (!sessionId || lapse === null) return;
+    const wait = lapse - Date.now();
+    const timer = setTimeout(() => refreshGoogleReadGrants(root, sessionId), Math.min(wait > 0 ? wait + 250 : LAPSED_RECHECK_MS, MAX_TIMER_MS));
+    return () => clearTimeout(timer);
+  }, [root, sessionId, lapse, view]);
+  const rows = useMemo(() => {
+    if (!view) return [];
+    const listed = (view.grants ?? []).map((g) => kitGrant(g, !view.verified ? "unverified" : view.ending.includes(g.id) ? "ending" : "live"));
+    const ended = view.ended.flatMap((r) => (r.operation === null ? [] : [kitGrant({ ...r, operation: r.operation }, "ended")]));
+    return [...listed, ...ended];
+  }, [view]);
+  if (!sessionId || rows.length === 0) return null;
+  return (
+    <div className="py-2" data-google-read-grants-panel="" data-verified={view?.verified ? "" : undefined}>
+      <GoogleReadGrantList grants={rows} onEnd={(id) => { void endGoogleReadGrant(root, sessionId, id); }} />
+    </div>
+  );
+}

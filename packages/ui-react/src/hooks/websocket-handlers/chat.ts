@@ -1,7 +1,7 @@
 import { FIRST_PARTY_FAILURE_CLASSES, HOST_TIMEOUT_OUTCOME_DETAIL, hostStopFromOutcomeDetail } from "@schlessera/brain-ui-sdk/protocol";
 import { hostStopToolOutput } from "../../lib/host-stop.js";
 import { unownedReplyIndex } from "../../stores/chat-slices/turn-reply.js";
-import { ASK_USER_FORM_INPUT_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
+import { ASK_USER_FORM_INPUT_SCHEMA, GOOGLE_READ_ANSWERED_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { askUserFormSpec, askUserFormPayload } from "@schlessera/brain-ui-sdk/internal/client";
 import type { ChatMessage, ToolCall, AskUserExchange } from "../../stores/chat-store.js";
 import type {
@@ -303,8 +303,14 @@ export function runStateForFrame(msg: ServerMessage): "streaming" | "queued" | "
 }
 
 export const chatFrameHandlers = {
-  // The display-only Google answered item is rendered by #5215.
-  google_read_answered() {},
+  // A Google read the host answered without a card (#5215, #4207): a
+  // session-only display record for this chat's transcript, kept once by id.
+  // It never joins a message, so nothing sent to the host can carry it.
+  google_read_answered: (msg, context) => {
+    const answer = GOOGLE_READ_ANSWERED_SCHEMA.safeParse(msg.answer);
+    if (!answer.success || answer.data.sessionId !== msg.sessionId) return;
+    context.state.addGoogleReadAnswer(context.key, answer.data);
+  },
   text_delta: (msg, context) => {
     // Opening the bubble stays immediate — the first token should show a
     // message starting, and every later delta needs isStreaming to be true.
@@ -375,6 +381,8 @@ export const chatFrameHandlers = {
     // refusal text (#4565); the model already received that text as written.
     context.state.setToolResult(context.key, msg.toolUseId, msg.hostStop ? hostStopToolOutput(msg.hostStop) : msg.output,
       msg.isError, msg.policyChange, msg.hostStop);
+    // A subagent's step that caused a session-grant card: the grant list reads again (#5215).
+    context.state.noteGoogleGrantCallResult(context.key, msg.toolUseId);
     // Once the agent receives the ask_user tool result, the exchange is
     // complete — drop any leftover ask_user UI state.
     const chat = context.buffer();

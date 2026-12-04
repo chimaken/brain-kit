@@ -1,0 +1,861 @@
+// Google reads the host answered without a card, and the chat's read grants,
+// in the open chat (#5215): every answered record is exactly one line or one
+// entry in a grouped line, at the end of its turn; a search's reads offer no
+// end; Google's words stay inert; nothing of the dialog reaches what this
+// client sends. Then, against the host's real grant store, relay and routes
+// (#4207) behind a loopback MCP fixture: ending a grant from a line or from
+// the list sends one end per press, and the next read for that operation
+// raises the card again. Keyless; nothing leaves 127.0.0.1.
+//
+// The DOM module import MUST stay first (./dom.ts explains why).
+import { nativeFetch, registerGoogleReadAnsweredDom, unregisterGoogleReadAnsweredDom } from "./google-read-answered-dom.js";
+registerGoogleReadAnsweredDom();
+
+import { installSmokeHarness, PageSocket, flushPromises, render } from "./smoke-harness.js";
+import { describe, expect, test } from "bun:test";
+import { act, fireEvent, waitFor, within } from "@testing-library/react";
+import { Hono } from "hono";
+import { resolveGooglePolicy } from "@schlessera/brain-common/internal/google-operations";
+import type { PermissionDecision, PermissionRequest } from "@schlessera/brain-ui-sdk/server";
+import type { GoogleReadAnswered } from "@schlessera/brain-ui-sdk/tool-contracts";
+import { fakeMcp, prompt } from "../../../common/tests/support/google-mcp.js";
+import type { AppEnv } from "../../../ui-server/src/app-env.js";
+import { createUiDb } from "../../../ui-server/src/db/client.js";
+import { createPrincipal } from "../../../ui-server/src/db/principals.js";
+import type { GoogleAvailabilityStatus } from "../../../ui-server/src/google/credential.js";
+import { createGoogleToolsHost, type GoogleToolsTurn } from "../../../ui-server/src/google/host.js";
+import { createGoogleReadApprovals, type GoogleReadApprovalStorage } from "../../../ui-server/src/google/read-approvals.js";
+import { createGoogleReadGrants } from "../../../ui-server/src/google/read-grants.js";
+import { createGoogleReadGrantRoutes } from "../../../ui-server/src/routes/google-read-grants.js";
+import { HALL, ithacaMail } from "../../../ui-server/tests/fixtures/google-host-fixture.js";
+import { ChatPage } from "../../src/components/chat/chat-page.js";
+import { GoogleReadGrantsPanel } from "../../src/components/chat/google-read-answered.js";
+import { BrainUiProvider } from "../../src/root-context.js";
+import { createBrainUiRoot } from "../../src/root.js";
+
+installSmokeHarness(unregisterGoogleReadAnsweredDom);
+
+const SESSION = "ithaca-loom";
+const AT = Date.parse("2026-07-12T09:00:00Z");
+const CHOICES = ["ALLOW_ONCE", "ALLOW_RESOURCE_ALWAYS", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"];
+const LABELS = ["Allow", "Always allow this thread", "Always allow", "Don't allow"];
+
+/** One answered record, as the host's `google_read_answered` frame carries it. */
+function record(id: string, turnId: string, at: number, subject: string, answeredBy: GoogleReadAnswered["answeredBy"], search = false): GoogleReadAnswered {
+  const operation = search ? "gmail.search" : "gmail.thread.get";
+  return {
+    id, sessionId: SESSION, turnId, at, operation, tool: "get_thread", choice: "ALLOW_ONCE", answeredBy,
+    approval: {
+      request: "read", operation, tool: "get_thread", arguments: { threadId: `19a1c0de0f2b${id.length}a0${at % 10}`, messageFormat: "full" },
+      choices: CHOICES, labels: LABELS, message: `Read the thread **${subject}** · Penelope · 12 Jul`, question: "Allow Brain to run get_thread?", sessionGrant: false,
+    },
+  };
+}
+
+const GRANT = { kind: "grant", id: "grant-threads" } as const;
+const SEARCH = { kind: "search" } as const;
+const HOSTILE = "Wool for the shroud \u202Etxt.exe** · see [the ledger](https://ithaca-steward.example/ledger) **";
+
+/** A root whose read-grant routes answer as `grants` says, every other route with an empty page, and every request recorded. */
+function pageRoot(grants: (url: URL, init?: RequestInit) => Promise<Response> | Response) {
+  const requests: { method: string; path: string; body?: unknown }[] = [];
+  const root = createBrainUiRoot({
+    storage: null,
+    request: async (url, init) => {
+      const at = new URL(String(url), "http://localhost");
+      if (!at.pathname.includes("/google/read-grants")) return Response.json({ entries: [], providers: [], backends: {}, slugs: {}, models: [], sessions: [] });
+      requests.push({ method: init?.method ?? "GET", path: at.pathname, ...(typeof init?.body === "string" ? { body: JSON.parse(init.body) } : {}) });
+      return grants(at, init ?? undefined);
+    },
+  });
+  return { root, requests, ends: () => requests.filter((r) => r.method === "POST").map((r) => r.body), gets: () => requests.filter((r) => r.method === "GET").length };
+}
+
+/** The open chat, on a connected page socket, drawn by the public ChatPage. */
+function openChat(root: ReturnType<typeof createBrainUiRoot>) {
+  globalThis.WebSocket = PageSocket as unknown as typeof WebSocket;
+  const chat = root.stores.chat.getState();
+  chat.setMessages(SESSION, []);
+  chat.setActiveSession(SESSION);
+  const release = root.connection.connect();
+  const socket = PageSocket.instances.at(-1)!;
+  act(() => socket.open());
+  const view = render(<BrainUiProvider root={root}><ChatPage /></BrainUiProvider>);
+  const say = (turnId: string, text: string) => act(() => {
+    socket.deliver({ type: "text_delta", text, sessionId: SESSION, turnId });
+    root.connection.flushChatDeltas();
+  });
+  const end = (turnId: string) => act(() => socket.deliver({ type: "result", sessionId: SESSION, turnId, costUsd: 0, durationMs: 1, numTurns: 1, isError: false }));
+  const answered = (answer: GoogleReadAnswered) => act(() => socket.deliver({ type: "google_read_answered", sessionId: answer.sessionId, turnId: answer.turnId, answer }));
+  const lines = () => [...view.container.querySelectorAll<HTMLElement>("[data-google-read-answered]")];
+  const done = () => { view.unmount(); release(); root.dispose(); };
+  return { socket, view, say, end, answered, lines, done };
+}
+
+const END = "End this chat's grant for reading threads";
+/** The end controls drawn on the transcript's lines. */
+const lineEnds = (page: ReturnType<typeof openChat>) => page.lines().flatMap((line) => within(line).queryAllByRole("button", { name: END }));
+
+/** Opens every line and returns the record id of each dialog drawn, in order. */
+function openAll(container: HTMLElement): string[] {
+  for (const toggle of container.querySelectorAll<HTMLElement>("[data-google-answered-toggle][aria-expanded='false']")) fireEvent.click(toggle);
+  return [...container.querySelectorAll<HTMLElement>("[data-google-answered-dialog]")].map((el) => el.getAttribute("data-google-answered-dialog")!);
+}
+
+describe("answered Google reads in the open chat (#5215)", () => {
+  const LIVE = [{ id: "grant-threads", operation: "gmail.thread.get", grantedAt: AT - 60_000, expiresAt: AT + 86_340_000, answeredCount: 3, limit: 100 }];
+
+  test("every answered record is exactly one line, at the end of its turn, and a replay adds nothing", async () => {
+    const { root } = pageRoot(() => Response.json({ grants: LIVE }));
+    const page = openChat(root);
+    try {
+      page.say("t1", "Reading the loom thread.");
+      const records = [
+        record("a1", "t1", AT + 1, "The loom, again", GRANT),
+        record("h1", "t1", AT + 2, "The loom, again", SEARCH, true),
+        record("h2", "t1", AT + 3, "Wool for the shroud", SEARCH, true),
+        record("h3", "t1", AT + 4, "Suitors at supper, a count", SEARCH, true),
+        record("a2", "t1", AT + 5, HOSTILE, GRANT),
+        // A read answered before its turn drew anything.
+        record("o1", "t2", AT + 6, "Suitors at supper, a count", GRANT),
+      ];
+      for (const answer of records) page.answered(answer);
+      // Session resume replays records by id.
+      page.answered(records[0]!);
+      page.answered(records[2]!);
+      await act(flushPromises);
+      const ids = records.map((r) => r.id).sort();
+
+      expect(page.lines().map((line) => [line.dataset.answeredBy, line.dataset.entries]), "ONE_LINE_PER_RECORD").toEqual([
+        ["grant", "1"], ["search", "1"], ["search", "1"], ["search", "1"], ["grant", "1"], ["grant", "1"],
+      ]);
+      const t1 = page.view.container.querySelector<HTMLElement>("[data-google-read-answered-turn='t1']")!;
+      expect(t1.querySelectorAll("[data-google-read-answered]"), "t1's lines close t1's turn").toHaveLength(5);
+      expect(page.view.container.querySelector("[data-google-read-answered-turn='']")!.querySelectorAll("[data-google-read-answered]"),
+        "a record whose turn drew nothing yet is drawn after the transcript").toHaveLength(1);
+      expect(openAll(page.view.container).sort(), "EXACTLY_ONE_ENTRY_EACH").toEqual(ids);
+
+      // Its turn starts drawing: the record moves into it, still once.
+      page.end("t1");
+      page.say("t2", "Counting the suitors.");
+      expect(page.view.container.querySelector("[data-google-read-answered-turn='']"), "no record left without its turn").toBeNull();
+      expect(page.view.container.querySelector("[data-google-read-answered-turn='t2']")!.querySelectorAll("[data-google-read-answered]")).toHaveLength(1);
+      expect(openAll(page.view.container).sort(), "EXACTLY_ONE_ENTRY_EACH_AFTER_MOVE").toEqual(ids);
+    } finally { page.done(); }
+  });
+
+  test("a grant's lines offer its end once the list names it live; a search's line never does", async () => {
+    const { root } = pageRoot(() => Response.json({ grants: LIVE }));
+    const page = openChat(root);
+    try {
+      page.say("t1", "Reading the loom thread.");
+      for (const answer of [record("a1", "t1", AT + 1, "The loom, again", GRANT), record("h1", "t1", AT + 2, "Wool for the shroud", SEARCH, true)]) page.answered(answer);
+      await waitFor(() => expect(page.view.getAllByRole("button", { name: "End this chat's grant for reading threads" }).length).toBeGreaterThan(0));
+      const [grantLine, searchLine] = page.lines();
+      expect(grantLine!.querySelectorAll("[data-bk-button]"), "the grant's line ends it").toHaveLength(1);
+      expect(searchLine!.querySelectorAll("[data-bk-button]"), "SEARCH_LINE_NO_END").toHaveLength(0);
+      expect(searchLine!.dataset.answeredBy, "the search's line names the search").toBe("search");
+      expect(page.view.container.querySelector("[data-google-read-grants]"), "the list sits with the chat's grants").not.toBeNull();
+    } finally { page.done(); }
+  });
+
+  test("records never share a line by inference: two calls in one turn, and two grants, are separate lines", async () => {
+    const { root } = pageRoot(() => Response.json({ grants: LIVE }));
+    const page = openChat(root);
+    try {
+      page.say("t1", "Searching twice.");
+      const records = [
+        // Two searches in one turn, two hit reads each, back to back: nothing says which search a read belongs to.
+        record("s1a", "t1", AT + 1, "The loom, again", SEARCH, true),
+        record("s1b", "t1", AT + 2, "Wool for the shroud", SEARCH, true),
+        record("s2a", "t1", AT + 3, "Suitors at supper, a count", SEARCH, true),
+        record("s2b", "t1", AT + 4, "The bow of Eurytus", SEARCH, true),
+        // The same operation answered by two grants, one after the other.
+        record("g1", "t1", AT + 5, "The loom, again", GRANT),
+        record("g2", "t1", AT + 6, "Wool for the shroud", { kind: "grant", id: "grant-threads-again" }),
+      ];
+      for (const answer of records) page.answered(answer);
+      await act(flushPromises);
+      const drawn = [...page.view.container.querySelectorAll<HTMLElement>("[data-google-read-answered-record]")].map((el) => el.dataset.googleReadAnsweredRecord);
+      expect(drawn, "SEPARATE_CALLS_SEPARATE_LINES").toEqual(records.map((r) => r.id));
+      expect(page.lines().map((line) => line.dataset.entries), "no line holds two records").toEqual(records.map(() => "1"));
+    } finally { page.done(); }
+  });
+
+  test("a failed read after a success shows the listed grants unconfirmed, an empty list is not stale, and the next success recovers", async () => {
+    let answer: "live" | "fail" | "empty" = "live";
+    const SEARCHES = { id: "grant-search", operation: "gmail.search", grantedAt: AT - 120_000, expiresAt: AT + 86_280_000, answeredCount: 7, limit: 100 };
+    const { root } = pageRoot((_url, init) => init?.method === "POST" ? Response.json({ ended: true })
+      : answer === "fail" ? Response.json({ error: "Google read grant storage is temporarily unavailable." }, { status: 503 })
+      : Response.json({ grants: answer === "live" ? [...LIVE, SEARCHES] : [] }));
+    const page = openChat(root);
+    const row = () => page.view.container.querySelector<HTMLElement>("[data-google-read-grant='grant-threads']");
+    const searches = () => page.view.container.querySelector<HTMLElement>("[data-google-read-grant='grant-search']");
+    try {
+      page.say("t1", "Reading the loom thread.");
+      page.answered(record("a1", "t1", AT + 1, "The loom, again", GRANT));
+      await act(flushPromises);
+      await waitFor(() => expect(row()?.dataset.state).toBe("live"));
+      expect(lineEnds(page)).toHaveLength(1);
+      // The search grant is ended here first: that end is this screen's own evidence.
+      fireEvent.click(within(searches()!).getByRole("button", { name: "End this chat's grant for searching your mail" }));
+      await waitFor(() => expect(searches()?.dataset.state).toBe("ended"));
+      await act(flushPromises);
+
+      answer = "fail";
+      page.answered(record("a2", "t1", AT + 2, "Wool for the shroud", GRANT));
+      await act(flushPromises);
+      await waitFor(() => expect(row()?.dataset.state, "FAILED_READ_UNVERIFIED").toBe("unverified"));
+      expect(row()!.querySelector("[data-bk-button]"), "FAILED_READ_NO_LIST_END").toBeNull();
+      expect(lineEnds(page), "FAILED_READ_NO_LINE_END").toHaveLength(0);
+      expect(page.view.container.querySelector("[data-google-grants-unverified]"), "the list says it could not check").not.toBeNull();
+      expect(searches()?.dataset.state, "FAILED_READ_KEEPS_ENDED").toBe("ended");
+
+      answer = "live";
+      page.answered(record("a3", "t1", AT + 3, "Suitors at supper, a count", GRANT));
+      await act(flushPromises);
+      await waitFor(() => expect(row()?.dataset.state, "NEXT_SUCCESS_RECOVERS").toBe("live"));
+      expect(page.view.container.querySelector("[data-google-grants-unverified]")).toBeNull();
+      expect(lineEnds(page)).toHaveLength(3);
+
+      expect(searches()?.dataset.state, "an ended grant is not listed live again").toBe("ended");
+      // An authoritative empty list is the host's word: no listed row, no stale claim; the ended row stays.
+      answer = "empty";
+      page.answered(record("a4", "t1", AT + 4, "The bow of Eurytus", GRANT));
+      await act(flushPromises);
+      await waitFor(() => expect(row(), "AUTHORITATIVE_EMPTY_NO_ROW").toBeNull());
+      expect(page.view.container.querySelector("[data-google-grants-unverified]"), "AUTHORITATIVE_EMPTY_NOT_STALE").toBeNull();
+      expect(searches()?.dataset.state).toBe("ended");
+      expect(lineEnds(page)).toHaveLength(0);
+    } finally { page.done(); }
+  });
+
+  test("an idle resume with the same answer ids reads the list again and keeps every line", async () => {
+    let grants: typeof LIVE = LIVE;
+    const { root, gets } = pageRoot(() => Response.json({ grants }));
+    const page = openChat(root);
+    try {
+      page.say("t1", "Reading the loom thread.");
+      const a1 = record("a1", "t1", AT + 1, "The loom, again", GRANT);
+      page.answered(a1);
+      page.end("t1");
+      await waitFor(() => expect(lineEnds(page)).toHaveLength(1));
+      await act(flushPromises);
+      const before = gets();
+      // Ended on another device while this screen was away; the resume replays the same history and the same record.
+      grants = [];
+      act(() => {
+        page.socket.deliver({ type: "session_history", sessionId: SESSION, messages: [{ role: "assistant", content: "Reading the loom thread.", toolCalls: [], turnId: "t1" }] });
+        page.socket.deliver({ type: "google_read_answered", sessionId: SESSION, turnId: "t1", answer: a1 });
+      });
+      await waitFor(() => expect(gets(), "RESUME_READS_LIST").toBeGreaterThan(before));
+      await waitFor(() => expect(lineEnds(page), "RESUME_DROPS_STALE_END").toHaveLength(0));
+      expect(page.lines(), "the replaced history keeps the line, once").toHaveLength(1);
+      expect(page.view.container.querySelector("[data-google-read-grants]")).toBeNull();
+    } finally { page.done(); }
+  });
+
+  test("a reconnect reads the list again", async () => {
+    let grants: typeof LIVE = LIVE;
+    const { root, gets } = pageRoot(() => Response.json({ grants }));
+    const page = openChat(root);
+    try {
+      page.say("t1", "Reading the loom thread.");
+      page.answered(record("a1", "t1", AT + 1, "The loom, again", GRANT));
+      page.end("t1");
+      await waitFor(() => expect(lineEnds(page)).toHaveLength(1));
+      grants = [];
+      const sockets = PageSocket.instances.length;
+      act(() => page.socket.close(1006));
+      await waitFor(() => expect(PageSocket.instances.length).toBeGreaterThan(sockets), { timeout: 5_000 });
+      await act(flushPromises);
+      const before = gets();
+      act(() => PageSocket.instances.at(-1)!.open());
+      await waitFor(() => expect(gets(), "RECONNECT_READS_LIST").toBeGreaterThan(before));
+      await waitFor(() => expect(lineEnds(page), "RECONNECT_DROPS_STALE_END").toHaveLength(0));
+    } finally { page.done(); }
+  });
+
+  test("Google's words in a line are inert, and none of the dialog reaches the transcript's messages or anything sent", async () => {
+    const { root } = pageRoot(() => Response.json({ grants: [] }));
+    const page = openChat(root);
+    try {
+      page.say("t1", "Reading the shroud thread.");
+      page.answered(record("a2", "t1", AT + 1, HOSTILE, GRANT));
+      await act(flushPromises);
+      const summary = page.lines()[0]!.querySelector<HTMLElement>("[data-google-answered-summary]")!;
+      expect(summary.querySelectorAll("a, img").length, "TRANSCRIPT_LINE_NO_LINK").toBe(0);
+      expect(summary.querySelector("[data-hidden-char]")?.getAttribute("data-hidden-char"), "TRANSCRIPT_LINE_BIDI_VISIBLE").toBe("‹U+202E›");
+      expect(summary.textContent).not.toContain("\u202E");
+      openAll(page.view.container);
+      const messages = JSON.stringify(root.stores.chat.getState().buffers[SESSION]!.messages);
+      const sent = page.socket.sent.join("\n");
+      for (const words of ["Wool for the shroud", "Allow Brain to run get_thread?", "ithaca-steward.example"]) {
+        expect(messages, `NOT_IN_MESSAGES: ${words}`).not.toContain(words);
+        expect(sent, `NOT_SENT: ${words}`).not.toContain(words);
+      }
+    } finally { page.done(); }
+  });
+});
+
+describe("the grant list reads the host again without a new line (#5215)", () => {
+  /** The panel alone, for the open chat, over `pageRoot`'s routes. */
+  function panel(root: ReturnType<typeof createBrainUiRoot>) {
+    const chat = root.stores.chat.getState();
+    chat.setMessages(SESSION, []);
+    chat.setActiveSession(SESSION);
+    const view = render(<BrainUiProvider root={root}><GoogleReadGrantsPanel /></BrainUiProvider>);
+    const row = () => view.container.querySelector<HTMLElement>("[data-google-read-grant='grant-threads']");
+    return { view, row, done: () => { view.unmount(); root.dispose(); } };
+  }
+  const grant = (over: { expiresAt?: number; answeredCount?: number } = {}) =>
+    ({ id: "grant-threads", operation: "gmail.thread.get", grantedAt: AT - 60_000, expiresAt: AT + 86_340_000, answeredCount: 3, limit: 100, ...over });
+
+  test("the 501st answer of a turn reads the list again, though the kept records stay at 500", async () => {
+    let grants = [grant({ answeredCount: 99 })];
+    const { root, gets } = pageRoot(() => Response.json({ grants }));
+    const p = panel(root);
+    try {
+      act(() => {
+        for (let i = 0; i < 500; i++) root.stores.chat.getState().addGoogleReadAnswer(SESSION, record(`r${String(i).padStart(3, "0")}`, "t1", AT + i, "The loom, again", GRANT));
+      });
+      await waitFor(() => expect(p.row()?.dataset.state).toBe("live"));
+      await act(flushPromises);
+      expect(root.stores.chat.getState().buffers[SESSION]!.googleReadAnswers).toHaveLength(500);
+      const before = gets();
+      // The 501st answer used the grant's last request: the host no longer lists it.
+      grants = [];
+      act(() => root.stores.chat.getState().addGoogleReadAnswer(SESSION, record("r500", "t1", AT + 500, "Wool for the shroud", GRANT)));
+      expect(root.stores.chat.getState().buffers[SESSION]!.googleReadAnswers).toHaveLength(500);
+      await waitFor(() => expect(gets(), "ANSWER_501_READS_LIST").toBeGreaterThan(before));
+      await waitFor(() => expect(p.view.container.querySelector("[data-google-read-grants]"), "the spent grant is gone").toBeNull());
+    } finally { p.done(); }
+  });
+
+  /** Read-grant routes whose every read waits for the test to answer it, in any order; an End is answered at once. */
+  function heldRoutes() {
+    const reads: ((response: Response) => void)[] = [];
+    const { root, ends } = pageRoot((_url, init) => init?.method === "POST" ? Response.json({ ended: true })
+      : new Promise<Response>((resolve) => { reads.push(resolve); }));
+    const answer = async (index: number, response: Response) => { await act(async () => { reads[index]!(response); await flushPromises(); }); };
+    return { root, ends, reads, answer };
+  }
+  const unavailable = () => Response.json({ error: "Google read grant storage is temporarily unavailable." }, { status: 503 });
+  const answerArrives = (root: ReturnType<typeof createBrainUiRoot>, id: string) =>
+    act(() => root.stores.chat.getState().addGoogleReadAnswer(SESSION, record(id, "t1", AT + id.length, "The loom, again", GRANT)));
+
+  test("an older success from the main read does not undo a newer empty list from the lapse timer", async () => {
+    const lapse = Date.now() + 300;
+    const held = heldRoutes();
+    const p = panel(held.root);
+    try {
+      await waitFor(() => expect(held.reads).toHaveLength(1));
+      await held.answer(0, Response.json({ grants: [grant({ expiresAt: lapse })] }));
+      expect(p.row()?.dataset.state).toBe("live");
+      // A new answer starts the main read; the host snapshots the still-live grant, and its answer is held.
+      answerArrives(held.root, "a1");
+      await waitFor(() => expect(held.reads).toHaveLength(2));
+      // The lapse timer's read, issued later, is answered first: the host lists nothing.
+      await waitFor(() => expect(held.reads).toHaveLength(3), { timeout: 3_000 });
+      await held.answer(2, Response.json({ grants: [] }));
+      expect(p.view.container.querySelector("[data-google-read-grants]"), "the newer read: no grant").toBeNull();
+      await held.answer(1, Response.json({ grants: [grant({ expiresAt: lapse })] }));
+      expect(p.view.container.querySelector("[data-google-read-grants]"), "STALE_SUCCESS_AFTER_EMPTY").toBeNull();
+    } finally { p.done(); }
+  });
+
+  test("an older success does not undo a newer failed read", async () => {
+    const lapse = Date.now() + 300;
+    const held = heldRoutes();
+    const p = panel(held.root);
+    try {
+      await waitFor(() => expect(held.reads).toHaveLength(1));
+      await held.answer(0, Response.json({ grants: [grant({ expiresAt: lapse })] }));
+      answerArrives(held.root, "a1");
+      await waitFor(() => expect(held.reads).toHaveLength(2));
+      await waitFor(() => expect(held.reads).toHaveLength(3), { timeout: 3_000 });
+      await held.answer(2, unavailable());
+      expect(p.row()?.dataset.state, "the newer read failed: unconfirmed").toBe("unverified");
+      await held.answer(1, Response.json({ grants: [grant({ expiresAt: lapse })] }));
+      expect(p.row()?.dataset.state, "STALE_SUCCESS_AFTER_FAILURE").toBe("unverified");
+      expect(p.row()!.querySelector("[data-bk-button]"), "no end on an unconfirmed grant").toBeNull();
+    } finally { p.done(); }
+  });
+
+  test("an older failure does not undo a newer success", async () => {
+    const lapse = Date.now() + 300;
+    const later = Date.now() + 3_600_000;
+    const held = heldRoutes();
+    const p = panel(held.root);
+    try {
+      await waitFor(() => expect(held.reads).toHaveLength(1));
+      await held.answer(0, Response.json({ grants: [grant({ expiresAt: lapse })] }));
+      answerArrives(held.root, "a1");
+      await waitFor(() => expect(held.reads).toHaveLength(2));
+      await waitFor(() => expect(held.reads).toHaveLength(3), { timeout: 3_000 });
+      // The newer read confirms the grant, renewed; the older one then fails.
+      await held.answer(2, Response.json({ grants: [grant({ expiresAt: later, answeredCount: 4 })] }));
+      expect(p.row()?.dataset.state).toBe("live");
+      await held.answer(1, unavailable());
+      expect(p.row()?.dataset.state, "STALE_FAILURE_AFTER_SUCCESS").toBe("live");
+      expect(p.view.container.querySelector("[data-google-grants-unverified]")).toBeNull();
+    } finally { p.done(); }
+  });
+
+  /** The thread read's card as the host relays it, naming the call that caused it (#5288). */
+  const CARD_INPUT = {
+    request: "read", operation: "gmail.thread.get", tool: "get_thread", arguments: { threadId: "19a1c0de0f2b4a01", messageFormat: "full" },
+    choices: CHOICES, labels: LABELS, message: "Read the thread **The loom, again** · Penelope · 12 Jul", question: "Allow Brain to run get_thread?", sessionGrant: true,
+  };
+  const LIVE_GRANT = () => ({ ...grant({ expiresAt: Date.now() + 3_600_000 }) });
+
+  /**
+   * A turn whose read is a call `cause` names, answered "Allow for this session" on its card, with the
+   * early read on pressing answered empty (the host has not stored the grant yet). `step` frames the call.
+   */
+  async function sessionGrantFromStep(step: "subagent" | "flat") {
+    const held = heldRoutes();
+    const p = panel(held.root);
+    const frame = (msg: Record<string, unknown>) => act(() => { held.root.connection.handleServerMessage({ sessionId: SESSION, turnId: "t1", ...msg } as never); held.root.connection.flushChatDeltas(); });
+    const cause = step === "subagent" ? "toolu-child-read" : "toolu-read";
+    const input = { target: "thread", id: "19a1c0de0f2b4a01", view: "structured" };
+    await waitFor(() => expect(held.reads).toHaveLength(1));
+    await held.answer(0, Response.json({ grants: [] }));
+    frame({ type: "text_delta", text: step === "subagent" ? "Sending a researcher to the loom." : "Reading the loom thread." });
+    await waitFor(() => expect(held.reads).toHaveLength(2));
+    await held.answer(1, Response.json({ grants: [] }));
+    if (step === "subagent") {
+      frame({ type: "tool_use_start", toolUseId: "toolu-agent", toolName: "Agent" });
+      frame({ type: "tool_use_complete", toolUseId: "toolu-agent", toolName: "Agent", input: { description: "Read the loom thread" } });
+      frame({ type: "tool_use_start", toolUseId: cause, toolName: "brain_google_gmail_read", parentToolUseId: "toolu-agent" });
+      frame({ type: "tool_use_complete", toolUseId: cause, toolName: "brain_google_gmail_read", input, parentToolUseId: "toolu-agent" });
+    } else {
+      frame({ type: "tool_use_start", toolUseId: cause, toolName: "brain_google_gmail_read" });
+      frame({ type: "tool_use_complete", toolUseId: cause, toolName: "brain_google_gmail_read", input });
+    }
+    frame({ type: "tool_approval_request", toolUseId: "google-read-hall", toolName: "brain_google_gmail_read", input: CARD_INPUT, kind: "google",
+      description: "Allow Google to complete this mail read?", sourceToolUseId: cause });
+    act(() => held.root.stores.chat.getState().resolveToolApproval(SESSION, "google-read-hall", true, { choice: "ALLOW_ONCE", forSession: true }));
+    await waitFor(() => expect(held.reads).toHaveLength(3));
+    await held.answer(2, Response.json({ grants: [] }));
+    expect(p.row(), "the early read found no grant yet").toBeNull();
+    return { held, p, frame, cause };
+  }
+  const flatCall = (root: ReturnType<typeof createBrainUiRoot>, id: string) =>
+    root.stores.chat.getState().buffers[SESSION]!.messages.flatMap((m) => m.toolCalls).find((t) => t.id === id);
+
+  test("a session grant made on a subagent step's card is listed when that step's result arrives, while the Agent still runs", async () => {
+    const { held, p, frame, cause } = await sessionGrantFromStep("subagent");
+    try {
+      expect(flatCall(held.root, cause), "the step stays out of the flat transcript").toBeUndefined();
+      frame({ type: "tool_result", toolUseId: cause, output: "{\"ok\":true}", isError: false });
+      await waitFor(() => expect(held.reads.length, "SUBAGENT_RESULT_READS_LIST").toBe(4));
+      await held.answer(3, Response.json({ grants: [LIVE_GRANT()] }));
+      expect(p.row()?.dataset.state, "SUBAGENT_GRANT_LISTED").toBe("live");
+      expect(flatCall(held.root, "toolu-agent")?.output, "the Agent has no result yet").toBeUndefined();
+      expect(held.root.stores.chat.getState().buffers[SESSION]!.googleReadAnswers, "no automatic answer arrived").toBeUndefined();
+      expect(flatCall(held.root, cause), "still out of the flat transcript").toBeUndefined();
+      expect(flatCall(held.root, "google-read-hall")?.googleAnswer, "the card keeps its own id for its answer").toEqual({ choice: "ALLOW_ONCE", forSession: true });
+    } finally { p.done(); }
+  });
+
+  test("a subagent step known only to the activity store settles the same way when its span closes", async () => {
+    const { held, p, cause } = await sessionGrantFromStep("subagent");
+    const span = (seq: number, extra: Record<string, unknown>) => act(() => held.root.connection.handleServerMessage({ type: "activity_delta", runId: "loom-run", seq,
+      span: { runId: "loom-run", sessionId: SESSION, origin: "session", startedAt: AT, ...extra } } as never));
+    try {
+      span(1, { spanId: "toolu-agent", kind: "subagent", name: "Agent" });
+      span(2, { spanId: cause, parentSpanId: "toolu-agent", kind: "tool", name: "brain_google_gmail_read" });
+      await act(flushPromises);
+      expect(held.reads, "a running step reads nothing").toHaveLength(3);
+      span(3, { spanId: cause, parentSpanId: "toolu-agent", kind: "tool", name: "brain_google_gmail_read", outcome: "success", endedAt: AT + 900 });
+      await waitFor(() => expect(held.reads.length, "ACTIVITY_CLOSE_READS_LIST").toBe(4));
+      await held.answer(3, Response.json({ grants: [LIVE_GRANT()] }));
+      expect(p.row()?.dataset.state, "ACTIVITY_GRANT_LISTED").toBe("live");
+    } finally { p.done(); }
+  });
+
+  test("a session grant made on a flat call's card, named as its source, is listed when that call's result arrives", async () => {
+    const { held, p, frame, cause } = await sessionGrantFromStep("flat");
+    try {
+      frame({ type: "tool_result", toolUseId: cause, output: "{\"ok\":true}", isError: false });
+      await waitFor(() => expect(held.reads.length, "FLAT_RESULT_READS_LIST").toBe(4));
+      await held.answer(3, Response.json({ grants: [LIVE_GRANT()] }));
+      expect(p.row()?.dataset.state, "FLAT_GRANT_LISTED").toBe("live");
+    } finally { p.done(); }
+  });
+
+  test("the 101st settled named cause still reads the list again: no settled cause is forgotten", async () => {
+    const held = heldRoutes();
+    const p = panel(held.root);
+    const chat = () => held.root.stores.chat.getState();
+    const frame = (msg: Record<string, unknown>) => act(() => { held.root.connection.handleServerMessage({ sessionId: SESSION, turnId: "t1", ...msg } as never); held.root.connection.flushChatDeltas(); });
+    const description = "Allow Google to complete this mail read?";
+    try {
+      await waitFor(() => expect(held.reads).toHaveLength(1));
+      await held.answer(0, Response.json({ grants: [] }));
+      frame({ type: "text_delta", text: "Sending researchers through the mail." });
+      await waitFor(() => expect(held.reads).toHaveLength(2));
+      await held.answer(1, Response.json({ grants: [] }));
+      // A hundred earlier session-grant cards, each named after a subagent step, and each step settled.
+      act(() => {
+        for (let i = 0; i < 100; i++) {
+          chat().requestToolApproval(SESSION, `google-read-${i}`, "brain_google_gmail_read", CARD_INPUT, description, "google", undefined, "t1", undefined, { sourceToolUseId: `toolu-step-${i}` });
+          chat().resolveToolApproval(SESSION, `google-read-${i}`, true, { choice: "ALLOW_ONCE", forSession: true });
+          chat().noteGoogleGrantCallResult(SESSION, `toolu-step-${i}`);
+        }
+      });
+      await waitFor(() => expect(held.reads).toHaveLength(3));
+      await held.answer(2, Response.json({ grants: [] }));
+      expect(chat().buffers[SESSION]!.googleGrantCallsSettled).toHaveLength(100);
+      // The next named card, answered for the session; its early read finds no grant yet.
+      frame({ type: "tool_approval_request", toolUseId: "google-read-new", toolName: "brain_google_gmail_read", input: CARD_INPUT, kind: "google", description, sourceToolUseId: "toolu-step-new" });
+      act(() => chat().resolveToolApproval(SESSION, "google-read-new", true, { choice: "ALLOW_ONCE", forSession: true }));
+      await waitFor(() => expect(held.reads).toHaveLength(4));
+      await held.answer(3, Response.json({ grants: [] }));
+      // Its step's result, with no activity frame at all.
+      frame({ type: "tool_result", toolUseId: "toolu-step-new", output: "{\"ok\":true}", isError: false });
+      await waitFor(() => expect(held.reads.length, "CAUSE_101_READS_LIST").toBe(5));
+      await held.answer(4, Response.json({ grants: [LIVE_GRANT()] }));
+      expect(p.row()?.dataset.state, "CAUSE_101_GRANT_LISTED").toBe("live");
+    } finally { p.done(); }
+  });
+
+  for (const order of ["result first", "span first"] as const) {
+    test(`one cause settling in both stores reads the list once (${order})`, async () => {
+      const { held, p, frame, cause } = await sessionGrantFromStep("subagent");
+      const span = (seq: number, extra: Record<string, unknown>) => act(() => held.root.connection.handleServerMessage({ type: "activity_delta", runId: "loom-run", seq,
+        span: { runId: "loom-run", sessionId: SESSION, origin: "session", startedAt: AT, ...extra } } as never));
+      const result = () => frame({ type: "tool_result", toolUseId: cause, output: "{\"ok\":true}", isError: false });
+      const close = () => span(3, { spanId: cause, parentSpanId: "toolu-agent", kind: "tool", name: "brain_google_gmail_read", outcome: "success", endedAt: AT + 900 });
+      try {
+        span(1, { spanId: "toolu-agent", kind: "subagent", name: "Agent" });
+        span(2, { spanId: cause, parentSpanId: "toolu-agent", kind: "tool", name: "brain_google_gmail_read" });
+        await act(flushPromises);
+        expect(held.reads, "a running step reads nothing").toHaveLength(3);
+        (order === "result first" ? result : close)();
+        await waitFor(() => expect(held.reads, "the first report of the cause reads the list").toHaveLength(4));
+        await held.answer(3, Response.json({ grants: [LIVE_GRANT()] }));
+        expect(p.row()?.dataset.state).toBe("live");
+        // The same cause, reported by the other store after a render and an effect flush.
+        (order === "result first" ? close : result)();
+        await act(flushPromises);
+        await act(flushPromises);
+        expect(held.reads.length, `ONE_READ_PER_CAUSE: ${order}`).toBe(4);
+        expect(p.row()?.dataset.state, "the list stays as the one read left it").toBe("live");
+      } finally { p.done(); }
+    });
+  }
+
+  test("another chat's closed span under a reused id never settles this chat's cause: its own result still reads the list", async () => {
+    const OTHER = "ithaca-swine";
+    const reads: { session: string; resolve: (response: Response) => void }[] = [];
+    const sessionOf = (url: URL) => decodeURIComponent(url.pathname.split("/sessions/")[1]!.split("/")[0]!);
+    const { root } = pageRoot((url, init) => init?.method === "POST" ? Response.json({ ended: true })
+      : new Promise<Response>((resolve) => { reads.push({ session: sessionOf(url), resolve }); }));
+    const p = panel(root);
+    const answer = async (index: number, session: string, response: Response) => {
+      await waitFor(() => expect(reads.length).toBeGreaterThan(index));
+      expect(reads[index]!.session).toBe(session);
+      await act(async () => { reads[index]!.resolve(response); await flushPromises(); });
+    };
+    const frame = (sessionId: string, msg: Record<string, unknown>) =>
+      act(() => { root.connection.handleServerMessage({ sessionId, turnId: "t1", ...msg } as never); root.connection.flushChatDeltas(); });
+    try {
+      await answer(0, SESSION, Response.json({ grants: [] }));
+      // Chat A's own step under the id `toolu-cause` has closed, and its span stays in the activity store.
+      act(() => root.connection.handleServerMessage({ type: "activity_delta", runId: "run-loom", seq: 1, span: { spanId: "toolu-cause", runId: "run-loom",
+        sessionId: SESSION, origin: "session", kind: "tool", name: "brain_google_gmail_read", startedAt: AT, outcome: "success", endedAt: AT + 900 } } as never));
+      // Chat B reuses that id for its own step.
+      act(() => { root.stores.chat.getState().setMessages(OTHER, []); root.stores.chat.getState().setActiveSession(OTHER); });
+      await answer(1, OTHER, Response.json({ grants: [] }));
+      frame(OTHER, { type: "text_delta", text: "Reading the swineherd's thread." });
+      await answer(2, OTHER, Response.json({ grants: [] }));
+      frame(OTHER, { type: "tool_approval_request", toolUseId: "google-read-swine", toolName: "brain_google_gmail_read", input: CARD_INPUT, kind: "google",
+        description: "Allow Google to complete this mail read?", sourceToolUseId: "toolu-cause" });
+      act(() => root.stores.chat.getState().resolveToolApproval(OTHER, "google-read-swine", true, { choice: "ALLOW_ONCE", forSession: true }));
+      // B's early read, before the host stores its grant.
+      await answer(3, OTHER, Response.json({ grants: [] }));
+      // B's own step result arrives, with no activity frame of B's.
+      frame(OTHER, { type: "tool_result", toolUseId: "toolu-cause", output: "{\"ok\":true}", isError: false });
+      await waitFor(() => expect(reads.length, "REUSED_CAUSE_OWN_RESULT_READS_LIST").toBe(5));
+      await answer(4, OTHER, Response.json({ grants: [{ ...LIVE_GRANT(), id: "grant-swine" }] }));
+      expect(p.view.container.querySelector("[data-google-read-grant='grant-swine']")?.getAttribute("data-state"), "REUSED_CAUSE_GRANT_LISTED").toBe("live");
+    } finally { p.done(); }
+  });
+
+  test("an activity-only settled cause pruned by unrelated terminal runs reads nothing", async () => {
+    const { held, p, cause } = await sessionGrantFromStep("subagent");
+    const span = (runId: string, seq: number, extra: Record<string, unknown>) => act(() => held.root.connection.handleServerMessage({ type: "activity_delta", runId, seq,
+      span: { runId, sessionId: SESSION, origin: "session", startedAt: AT, ...extra } } as never));
+    try {
+      span("loom-run", 1, { spanId: "toolu-agent", kind: "subagent", name: "Agent" });
+      span("loom-run", 2, { spanId: cause, parentSpanId: "toolu-agent", kind: "tool", name: "brain_google_gmail_read" });
+      span("loom-run", 3, { spanId: cause, parentSpanId: "toolu-agent", kind: "tool", name: "brain_google_gmail_read", outcome: "success", endedAt: AT + 900 });
+      await waitFor(() => expect(held.reads, "the cause settles through activity alone").toHaveLength(4));
+      await held.answer(3, Response.json({ grants: [LIVE_GRANT()] }));
+      expect(p.row()?.dataset.state).toBe("live");
+      // The Agent's run ends, then fifty later runs in other chats end too: the mirror prunes the oldest terminal run.
+      span("loom-run", 4, { spanId: "toolu-agent", kind: "subagent", name: "Agent", outcome: "success", endedAt: AT + 1_000 });
+      act(() => {
+        for (let i = 0; i < 50; i++) {
+          held.root.connection.handleServerMessage({ type: "activity_delta", runId: `harbour-run-${i}`, seq: 1, span: { spanId: `harbour-agent-${i}`, runId: `harbour-run-${i}`,
+            sessionId: `harbour-chat-${i}`, origin: "session", kind: "subagent", name: "Agent", startedAt: AT + 10_000 + i, outcome: "success", endedAt: AT + 20_000 + i } } as never);
+        }
+      });
+      expect(held.root.stores.activity.getState().spans["loom-run"], "the cause's run was pruned").toBeUndefined();
+      await act(flushPromises);
+      await act(flushPromises);
+      expect(held.reads.length, "EVICTION_NO_READ").toBe(4);
+      expect(p.row()?.dataset.state, "the list stays as it was").toBe("live");
+    } finally { p.done(); }
+  });
+
+  test("returning to a chat from no open chat reads its list again, once", async () => {
+    const { root, gets } = pageRoot(() => Response.json({ grants: [LIVE_GRANT()] }));
+    const p = panel(root);
+    try {
+      await waitFor(() => expect(p.row()?.dataset.state).toBe("live"));
+      await act(flushPromises);
+      expect(gets()).toBe(1);
+      // The owner leaves the chat with the panel still mounted; nothing about the chat changes meanwhile.
+      act(() => root.stores.chat.getState().setActiveSession(null));
+      await act(flushPromises);
+      expect(gets(), "no open chat, no read").toBe(1);
+      act(() => root.stores.chat.getState().setActiveSession(SESSION));
+      await waitFor(() => expect(gets(), "RETURN_FROM_NO_CHAT_READS_LIST").toBe(2));
+      await act(flushPromises);
+      await act(flushPromises);
+      expect(gets(), "one read on return").toBe(2);
+    } finally { p.done(); }
+  });
+
+  test("an End's read for one chat never discards another chat's read", async () => {
+    const OTHER = "ithaca-swine";
+    const reads: { session: string; resolve: (response: Response) => void }[] = [];
+    const posts: { session: string; resolve: (response: Response) => void }[] = [];
+    const sessionOf = (url: URL) => decodeURIComponent(url.pathname.split("/sessions/")[1]!.split("/")[0]!);
+    const { root, ends } = pageRoot((url, init) => new Promise<Response>((resolve) => (init?.method === "POST" ? posts : reads).push({ session: sessionOf(url), resolve })));
+    const p = panel(root);
+    const settle = async (entry: { resolve: (response: Response) => void }, response: Response) => { await act(async () => { entry.resolve(response); await flushPromises(); }); };
+    const swineGrant = { id: "grant-swine", operation: "gmail.search" as const, grantedAt: AT - 30_000, expiresAt: Date.now() + 3_600_000, answeredCount: 2, limit: 100 };
+    const views = () => root.stores.chat.getState().googleReadGrants;
+    try {
+      await waitFor(() => expect(reads).toHaveLength(1));
+      await settle(reads[0]!, Response.json({ grants: [LIVE_GRANT()] }));
+      // Chat A: the owner ends its grant; the End stays pending.
+      fireEvent.click(within(p.row()!).getByRole("button", { name: END }));
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(ends()).toEqual([{ id: "grant-threads" }]);
+      // The owner opens chat B, whose read starts.
+      act(() => { root.stores.chat.getState().setMessages(OTHER, []); root.stores.chat.getState().setActiveSession(OTHER); });
+      await waitFor(() => expect(reads.map((r) => r.session)).toEqual([SESSION, OTHER]));
+      // A's End completes, and its own read starts.
+      await settle(posts[0]!, Response.json({ ended: true }));
+      await waitFor(() => expect(reads.map((r) => r.session)).toEqual([SESSION, OTHER, SESSION]));
+      // B's read answers: it is still B's latest, whatever A did since.
+      await settle(reads[1]!, Response.json({ grants: [swineGrant] }));
+      expect(views()[OTHER]?.grants, "SESSION_B_APPLIED").toEqual([swineGrant]);
+      expect(p.view.container.querySelector("[data-google-read-grant='grant-swine']")?.getAttribute("data-state"), "B's list draws its grant").toBe("live");
+      // A's read answers into A alone.
+      await settle(reads[2]!, Response.json({ grants: [] }));
+      expect(views()[SESSION]?.grants, "SESSION_A_STAYS_IN_A").toEqual([]);
+      expect(views()[SESSION]?.ended.map((r) => r.id), "A keeps its ended grant").toEqual(["grant-threads"]);
+      expect(views()[OTHER]?.grants, "B is untouched by A's read").toEqual([swineGrant]);
+    } finally { p.done(); }
+  });
+
+  test("the read after an End does not undo a newer read", async () => {
+    const searchGrant = { id: "grant-search", operation: "gmail.search", grantedAt: AT - 120_000, expiresAt: Date.now() + 3_600_000, answeredCount: 7, limit: 100 };
+    const held = heldRoutes();
+    const p = panel(held.root);
+    const searches = () => p.view.container.querySelector<HTMLElement>("[data-google-read-grant='grant-search']");
+    try {
+      await waitFor(() => expect(held.reads).toHaveLength(1));
+      await held.answer(0, Response.json({ grants: [grant({ expiresAt: Date.now() + 3_600_000 }), searchGrant] }));
+      fireEvent.click(within(p.row()!).getByRole("button", { name: END }));
+      // The End is answered, and the read after it starts and is held.
+      await waitFor(() => expect(held.reads).toHaveLength(2));
+      expect(held.ends()).toEqual([{ id: "grant-threads" }]);
+      // A newer read, from a new answer, finds the search grant ended elsewhere.
+      answerArrives(held.root, "a1");
+      await waitFor(() => expect(held.reads).toHaveLength(3));
+      await held.answer(2, Response.json({ grants: [] }));
+      expect(searches(), "the newer read: the search grant is gone").toBeNull();
+      await held.answer(1, Response.json({ grants: [searchGrant] }));
+      expect(searches(), "STALE_END_REFRESH").toBeNull();
+      expect(p.row()?.dataset.state, "the ended grant stays ended").toBe("ended");
+    } finally { p.done(); }
+  });
+
+  test("a listed lapse reads the list again with no frame at all", async () => {
+    const lapse = Date.now() + 400;
+    // The host lists only grants that have not lapsed.
+    const { root, gets } = pageRoot(() => Response.json({ grants: Date.now() < lapse ? [grant({ expiresAt: lapse })] : [] }));
+    const p = panel(root);
+    try {
+      await waitFor(() => expect(p.row()?.dataset.state).toBe("live"));
+      const before = gets();
+      await waitFor(() => expect(p.view.container.querySelector("[data-google-read-grants]"), "LAPSE_READS_LIST").toBeNull(), { timeout: 3_000 });
+      expect(gets()).toBeGreaterThan(before);
+    } finally { p.done(); }
+  });
+});
+
+/* ── Against the host's real grant store, relay and routes (#4207) ───────── */
+
+const POLICY = resolveGooglePolicy({ enabled: true, account: "odysseus@example.com", services: ["gmail"] });
+const HASH = "ithaca-policy";
+
+/**
+ * The host's Google read path as `createApp` wires it: the real relay, grant
+ * store and owner routes over an in-memory session database, Google's MCP
+ * server as the loopback fixture asking before every read. The relay's
+ * answered records and cards reach the page as the host's frames.
+ */
+function googleHost(deliver: (frame: unknown) => void, decide: (request: PermissionRequest) => Promise<PermissionDecision>) {
+  const db = createUiDb(":memory:");
+  const owner = createPrincipal(db, { authMethod: "password", label: "Odysseus", ttlSeconds: 86400 * 365 });
+  const store = createGoogleReadGrants(db);
+  const status = { state: "available", reason: null, detail: null, home: { path: "/ithaca/google", check: "ok" }, token: { present: true, opens: true },
+    account: { email: "odysseus@example.com", subject: "ithaca-account" }, scopes: [], connectedAt: "2026-07-12T08:00:00Z", revoked: false } as GoogleAvailabilityStatus;
+  const credential = { status: async () => structuredClone(status), accessToken: async () => "loom", onInvalidToken: async () => false };
+  const mail = ithacaMail();
+  const asked = new Map<string, number>();
+  // Google asks before every mail read: the first call of each pair is the dialog, the answered one returns the mail.
+  // The label names the structured view resolves are answered without a dialog, as in the host's own suite.
+  const fake = fakeMcp({ respond: (name, args) => {
+    if (name === "list_labels") return mail.list_labels;
+    const key = `${name}:${args.threadId ?? args.query}`;
+    const n = asked.get(key) ?? 0;
+    asked.set(key, n + 1);
+    return n % 2 === 0 ? { result: prompt(CHOICES, LABELS) } : mail[`${name} ${args.threadId}`] ?? mail[name];
+  } });
+  const storage: GoogleReadApprovalStorage = { store, brainId: "ithaca", hostEpoch: "ithaca-host", policyHash: () => HASH,
+    answered: (answer) => deliver({ type: "google_read_answered", sessionId: answer.sessionId, turnId: answer.turnId, answer }) };
+  // The fixture calls the global fetch: the host's calls take Bun's, not the page's happy-dom one.
+  const hostFetch = (url: string, init: RequestInit) => {
+    const page = globalThis.fetch;
+    globalThis.fetch = nativeFetch;
+    try { return fake.fetch(url, init); } finally { globalThis.fetch = page; }
+  };
+  const tools = createGoogleToolsHost({ credential, fetch: hostFetch, principal: () => "owner", now: () => AT, untrusted: async () => {}, audit: () => {}, readApprovals: storage });
+  const contexts = createGoogleReadApprovals({ credential, principal: () => "owner", storage, now: () => AT });
+  const routes = createGoogleReadGrantRoutes({ brainId: "ithaca", store, authorized: () => true, owns: (_principal, sessionId) => sessionId === SESSION,
+    context: (principalId, sessionId) => contexts.context({ principalId, sessionId: () => sessionId, policy: () => POLICY, policyHash: () => HASH }) });
+  const app = new Hono<AppEnv>().use("*", async (c, next) => { c.set("principal", owner); await next(); }).route("/api", routes);
+  const cards: PermissionRequest[] = [];
+  const turn = (turnId: string): GoogleToolsTurn => ({ turnId, sessionId: () => SESSION, principalId: owner.id, posture: "interactive", policy: () => POLICY,
+    policyHash: () => HASH, routing: async () => null, tainted: () => false, isCurrent: () => true,
+    requestPermission: async (request) => { cards.push(request); return decide(request); } });
+  const read = (turnId: string) => tools.call(turn(turnId), { tool: "brain_google_gmail_read", input: { target: "thread", id: HALL, view: "structured" } });
+  const grants = () => (db.query("SELECT id FROM google_read_grants").all() as { id: string }[]).map((row) => row.id);
+  return { app, read, cards, grants, close: async () => { await fake.stop(); db.close(); } };
+}
+
+describe("ending a read grant against the host (#5215, #4207)", () => {
+  test("from a line and from the list: one end per press, and the next read raises the card again", async () => {
+    let page: ReturnType<typeof openChat> | undefined;
+    // A card the host raises reaches the page as its frame; the page's answer, read off the socket, ends the host's wait.
+    const host = googleHost((frame) => page!.socket.deliver(frame), (request) => {
+      page!.socket.deliver({ type: "tool_approval_request", sessionId: SESSION, turnId: "t1", toolUseId: request.toolUseId, toolName: request.toolName,
+        input: request.input, kind: "google", description: request.description });
+      return new Promise((resolve) => {
+        const poll = setInterval(() => {
+          const reply = page!.socket.sent.map((data) => JSON.parse(data) as { type: string; toolUseId?: string; updatedInput?: Record<string, unknown>; forSession?: boolean })
+            .find((frame) => frame.toolUseId === request.toolUseId && (frame.type === "tool_approval" || frame.type === "tool_denial"));
+          if (!reply) return;
+          clearInterval(poll);
+          // The host learns the answer over the network: here after the page's own read on pressing, so a
+          // grant the answer creates is stored only after that read, as it may be in production.
+          setTimeout(() => resolve(reply.type === "tool_approval"
+            ? { behavior: "allow", updatedInput: reply.updatedInput!, ...(reply.forSession ? { forSession: true } : {}) }
+            : { behavior: "deny", message: "", userDenied: true }), 100);
+        }, 5);
+      });
+    });
+    const { root, ends } = pageRoot((url, init) => host.app.fetch(new Request(url, init)));
+    page = openChat(root);
+    const view = page.view;
+    let calls = 0;
+    /** The model's read call, framed as the host frames it: its start, then its result once the read completes. */
+    async function modelRead(during: (pending: ReturnType<typeof host.read>) => Promise<void>) {
+      const toolUseId = `toolu-read-${++calls}`;
+      const input = { target: "thread", id: HALL, view: "structured" };
+      act(() => {
+        page!.socket.deliver({ type: "tool_use_start", toolUseId, toolName: "brain_google_gmail_read", sessionId: SESSION, turnId: "t1" });
+        page!.socket.deliver({ type: "tool_use_complete", toolUseId, toolName: "brain_google_gmail_read", input, sessionId: SESSION, turnId: "t1" });
+      });
+      const pending = host.read("t1");
+      await during(pending);
+      const result = await pending;
+      expect(result.ok).toBe(true);
+      act(() => page!.socket.deliver({ type: "tool_result", toolUseId, output: JSON.stringify(result), isError: false, sessionId: SESSION, turnId: "t1" }));
+    }
+    /** A read the host carries to a card: the card is drawn, the owner presses `choice`, the read completes. */
+    async function readThroughCard(choice: string) {
+      const before = host.cards.length;
+      await modelRead(async () => {
+        await waitFor(() => expect(host.cards.length).toBe(before + 1));
+        await waitFor(() => expect(view.queryAllByRole("button", { name: choice }).length).toBeGreaterThan(0));
+        fireEvent.click(view.getAllByRole("button", { name: choice }).at(-1)!);
+      });
+    }
+    /** A read the host answers itself, through a grant: no card. */
+    async function readThroughGrant() {
+      const before = host.cards.length;
+      await act(async () => { await modelRead(async () => {}); });
+      expect(host.cards.length, "the grant answered: no card").toBe(before);
+    }
+    const list = () => view.container.querySelector<HTMLElement>("[data-google-read-grants]");
+    try {
+      page.say("t1", "Reading the hall thread.");
+
+      // The owner grants reading threads for the session; the next read is answered without a card, as one line.
+      await readThroughCard("Allow for this session, Brain");
+      const [first] = host.grants();
+      expect(first, "the host keeps the session grant").toBeDefined();
+      // Before any read is answered through it, the list names the new grant, ready to end.
+      await waitFor(() => expect(list()?.querySelector(`[data-google-read-grant='${first}'][data-state='live']`) ?? null, "LIST_SHOWS_NEW_GRANT").not.toBeNull());
+      await readThroughGrant();
+      await waitFor(() => expect(within(page!.lines()[0]!).getByRole("button", { name: "End this chat's grant for reading threads" })).toBeTruthy());
+      expect(page.lines()).toHaveLength(1);
+
+      // Ended from the line: one press, one end; a second press while it is on its way sends nothing.
+      const fromLine = within(page.lines()[0]!).getByRole("button", { name: "End this chat's grant for reading threads" });
+      fireEvent.click(fromLine);
+      fireEvent.click(fromLine);
+      await waitFor(() => expect(ends(), "LINE_END_SENT_ONCE").toEqual([{ id: first }]));
+      await waitFor(() => expect(page!.lines()[0]!.querySelector("[data-google-grant-ended]")).not.toBeNull());
+      await act(flushPromises);
+      expect(ends(), "LINE_END_SENT_ONCE").toEqual([{ id: first }]);
+      expect(host.grants(), "the host ended it").toEqual([]);
+
+      // The next read for that operation raises the card again, with the session choice.
+      await readThroughCard("Allow for this session, Brain");
+      expect(host.cards, "NEXT_READ_RAISES_CARD").toHaveLength(2);
+      const [second] = host.grants();
+      expect(second).toBeDefined();
+      expect(second).not.toBe(first);
+
+      // Ended from the list: one press, one end.
+      await readThroughGrant();
+      await waitFor(() => expect(list()!.querySelector(`[data-google-read-grant='${second}'][data-state='live']`)).not.toBeNull());
+      const row = list()!.querySelector<HTMLElement>(`[data-google-read-grant='${second}']`)!;
+      fireEvent.click(within(row).getByRole("button", { name: "End this chat's grant for reading threads" }));
+      await waitFor(() => expect(ends(), "LIST_END_SENT_ONCE").toEqual([{ id: first }, { id: second }]));
+      await waitFor(() => expect(list()!.querySelector(`[data-google-read-grant='${second}'][data-state='ended']`)).not.toBeNull());
+      await act(flushPromises);
+      expect(ends(), "LIST_END_SENT_ONCE").toEqual([{ id: first }, { id: second }]);
+      expect(list()!.querySelector(`[data-google-read-grant='${first}']`)?.getAttribute("data-state"), "the first grant's row says it ended").toBe("ended");
+      expect(host.grants()).toEqual([]);
+
+      await readThroughCard("Allow once");
+      expect(host.cards, "NEXT_READ_RAISES_CARD_AFTER_LIST_END").toHaveLength(3);
+      expect(page.lines().filter((line) => line.dataset.answeredBy === "grant"), "two reads answered by grants: two lines").toHaveLength(2);
+    } finally {
+      page.done();
+      await host.close();
+    }
+  });
+});
