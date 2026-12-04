@@ -2,16 +2,18 @@
  * #4206: the host's Google masks under a separate worker identity, run by
  * `google-credential.test.ts` in a namespace of its own: `/opt` is a fresh
  * tmpfs and this process is its root (uid 0 maps to the test's own user), so
- * the layouts below lie outside every host mask (`HOST_MASKS`) and the
+ * the original layouts lie outside every host mask (`HOST_MASKS`) and the
  * launcher's widening runs for real, with no second user. Credentialed and
  * synchronous maintenance run as the server, so the identity helper is only qualified,
- * never run. Prints one JSON line.
+ * never run. The parent-repository case uses a private `/root` tmpfs so its
+ * homes fold into a host mask before Git binds their parent back. Prints one JSON line.
  */
-import { chmodSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { GOOGLE_TOKEN_FILE } from "@schlessera/brain-common/internal/google-token";
+import { gitResult } from "../../../core/tests/git-fixture.js";
 import { watchdogMs } from "../../../../scripts/test-deadlines.js";
-import { runMaintenanceWorker } from "../../../host-runtime/src/server/maintenance-worker.js";
+import { brainGitSync, runMaintenanceWorker } from "../../../host-runtime/src/server/maintenance-worker.js";
 import { parseMountinfo, WORKER_NAMESPACE_SEAL } from "../../../host-runtime/src/server/namespace-qualification.js";
 import { workerCommand } from "../../../host-runtime/src/server/worker-launcher.js";
 import { unqualifiedLaunches, workerPrivateStateProviders, type WorkerPrivateStateEvent } from "../../../host-runtime/src/server/worker-private-state.js";
@@ -31,6 +33,10 @@ const directories: [path: string, mode: number][] = [
   ["/opt/ithaca-server-home", 0o755], ["/opt/ithaca-server-home/.local", 0o755], ["/opt/ithaca-server-home/.local/share", 0o755],
   ["/opt/ithaca-server-home/.local/share/brain", 0o755], ["/opt/ithaca-server-home/.local/share/brain/google", 0o700],
   ["/opt/state", 0o755],
+  ...(process.argv[2] === "parent" ? [
+    ["/root/odysseus", 0o700], ["/root/odysseus/brain", 0o755], ["/root/odysseus/brain/.brain/scratch", 0o755], ["/root/odysseus/google-home", 0o700],
+    ["/root/odysseus/.local/share/brain/google", 0o700], ["/root/odysseus/private-state", 0o700], ["/root/odysseus/native-private", 0o700],
+  ] as [string, number][] : []),
 ];
 for (const [path, mode] of directories) { mkdirSync(path, { recursive: true }); chmodSync(path, mode); }
 
@@ -61,17 +67,24 @@ function boot(root: string, serverHome: string) {
 }
 
 /** Qualified credentialed maintenance plus the synchronous boundary path, which retains its unqualified walk. */
-async function qualified(booted: ReturnType<typeof boot>, synchronous = false) {
+async function qualified(booted: ReturnType<typeof boot>, synchronous = false, parentRepository = false) {
   const { brain, serverHome, masks } = booted;
-  writeFileSync(dbPath, "Penelope's private state");
+  const stateFile = parentRepository ? join(serverHome, "private-state/ui.db") : dbPath;
+  const privateDirectory = join(serverHome, "private-state"), privateFile = join(serverHome, "native-loop.img");
+  const nativeDirectory = join(serverHome, "native-private");
+  writeFileSync(stateFile, "Penelope's private state");
+  if (parentRepository) {
+    writeFileSync(join(nativeDirectory, "checkpoint"), "Telemachus's private checkpoint");
+    writeFileSync(privateFile, "Telemachus's private backing file");
+  }
   const home = booted.result.home, token = join(home, GOOGLE_TOKEN_FILE);
   const standalone = booted.result.standalone, standaloneToken = join(standalone, GOOGLE_TOKEN_FILE);
   writeFileSync(token, "Odysseus's fixture credential", { mode: 0o600 });
   writeFileSync(standaloneToken, "Penelope's fixture credential", { mode: 0o600 });
   const hostHome = statSync(home), hostStandalone = statSync(standalone);
   const events: WorkerPrivateStateEvent[] = [];
-  const boundary = createHostBoundary({ brainPath: brain, dbPath, home: serverHome,
-    nativeMaskPaths: masks.paths, serverMaskPaths: masks.serverPaths, history: () => true, privateStateEvents: event => events.push(event) });
+  const boundary = createHostBoundary({ brainPath: brain, dbPath: stateFile, home: serverHome,
+    nativeMaskPaths: [...masks.paths, ...(parentRepository ? [nativeDirectory, privateFile] : [])], serverMaskPaths: masks.serverPaths, history: () => true, privateStateEvents: event => events.push(event) });
   let startupView: ReturnType<typeof createFixtureWorkerStartupView> | undefined;
   const before = unqualifiedLaunches().count;
   try {
@@ -98,7 +111,31 @@ async function qualified(booted: ReturnType<typeof boot>, synchronous = false) {
           token: { stat: outcome(fs.statSync, token), lstat: outcome(fs.lstatSync, token) },
           standaloneToken: { stat: outcome(fs.statSync, standaloneToken), lstat: outcome(fs.lstatSync, standaloneToken) } }));
       `] };
-    const result = synchronous
+    let result;
+    if (parentRepository) {
+      const gitExecutable = Bun.which("git")!;
+      const init = gitResult(serverHome, "init", "-q");
+      if (init.code !== 0) throw Error(init.stderr);
+      // A real scratch query must still find its parent repository and ignore rule.
+      writeFileSync(join(serverHome, ".gitignore"), "brain/.brain/scratch/\n");
+      const privateInfo = statSync(privateDirectory), nativeInfo = statSync(nativeDirectory);
+      const sink = "/opt/odysseus-observation.json", witness = "/opt/odysseus-mask-witness.ts";
+      writeFileSync(sink, "");
+      const errors = "/opt/odysseus-errors.txt"; writeFileSync(errors, "");
+      // Only the fixture observation and error sinks are writable. The Git alias runs
+      // inside brainGitSteps' namespace, after its automatic parent bind-back.
+      const program = input.command.at(-1)!
+        .replace('console.log(JSON.stringify({ complete:', 'fs.writeFileSync(' + JSON.stringify(sink) + ', JSON.stringify({ complete:')
+        .replace('table: fs.readFileSync', `scratchExitCode: Bun.spawnSync([${JSON.stringify(gitExecutable)}, "-C", ${JSON.stringify(brain)}, "-c", ${JSON.stringify("safe.directory=" + serverHome)}, "check-ignore", "-q", "--no-index", "--", ".brain/scratch"], { stdout: "pipe", stderr: "pipe" }).exitCode,
+          privateDirectory: view(${JSON.stringify(privateDirectory)}, ${privateInfo.dev}, ${privateInfo.ino}),
+          nativeDirectory: view(${JSON.stringify(nativeDirectory)}, ${nativeInfo.dev}, ${nativeInfo.ino}),
+          privateFile: (() => { try { return fs.readFileSync(${JSON.stringify(privateFile)}, "utf8"); } catch (error) { return error.code; } })(), table: fs.readFileSync`);
+      writeFileSync(witness, program);
+      const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
+      const maintenance = { ...boundary.maintenance, startupView, writeFiles: [sink, errors] };
+      const exitCode = brainGitSync(brain, ["-c", `alias.ithaca-mask-witness=!${quote(process.execPath)} --no-install --config=/dev/null --no-env-file ${quote(witness)} 2>${quote(errors)}`, "ithaca-mask-witness"], maintenance);
+      result = { exitCode, stdout: readFileSync(sink, "utf8"), stderr: readFileSync(errors, "utf8") };
+    } else result = synchronous
       ? await boundary.runSync({ argv: input.command, env: input.env, credentials: false, purpose: "Odysseus checks scratch", startupView, timeoutMs: input.timeoutMs })
       : await runMaintenanceWorker(input);
     if (result.exitCode === 0) {
@@ -118,9 +155,10 @@ async function qualified(booted: ReturnType<typeof boot>, synchronous = false) {
 }
 
 const closed = boot("/opt/odysseus", "/opt/odysseus-server-home"), open = boot("/opt/ithaca", "/opt/ithaca-server-home");
-const launch = process.argv[2] ? await qualified(process.argv[2] === "open" ? open : closed, process.argv[2] === "sync") : undefined;
+const parent = process.argv[2] === "parent" ? boot("/root/odysseus", "/root/odysseus") : undefined;
+const launch = parent ? await qualified(parent, false, true) : process.argv[2] ? await qualified(process.argv[2] === "open" ? open : closed, process.argv[2] === "sync") : undefined;
 // Opened to the worker identity after boot: the home boot left unmasked is reachable now.
 chmodSync("/opt/odysseus", 0o755);
 const reopened = checkGoogleHome(closed.result.home, googleHomeAreas(closed.layout), { mask: closed.masks.home });
-closed.masks.close(); open.masks.close();
+closed.masks.close(); open.masks.close(); parent?.masks.close();
 console.log(JSON.stringify({ uid: process.getuid?.(), closed: closed.result, open: open.result, reopened, launch }));

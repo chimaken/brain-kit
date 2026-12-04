@@ -1067,7 +1067,7 @@ describe("google and the host", () => {
 });
 
 describe("google homes in a qualified credentialed maintenance launch", () => {
-  function identityFixture(layout: "closed" | "open" | "sync") {
+  function identityFixture(layout: "closed" | "open" | "sync" | "parent") {
     mkdirSync(join(ROOT, "tmp"), { recursive: true });
     const root = realpathSync(mkdtempSync(join(ROOT, "tmp/odysseus-google-identity-")));
     cleanups.push(() => rmSync(root, { recursive: true, force: true }));
@@ -1077,8 +1077,8 @@ describe("google homes in a qualified credentialed maintenance launch", () => {
     // The outer uid-0 namespace needs capabilities to create a nested uid map.
     // The real maintenance sandbox still drops ALL; the payload verifies that.
     const result = Bun.spawnSync([Bun.which("bwrap")!, "--unshare-user", "--cap-add", "ALL", "--uid", "0", "--gid", "0", "--unshare-net", "--die-with-parent",
-      "--ro-bind", "/", "/", "--tmpfs", "/opt", "--tmpfs", "/tmp", "--proc", "/proc", "--dev", "/dev",
-      "--setenv", "HOME", "/opt/odysseus-server-home", "--setenv", "TMPDIR", "/tmp", "--setenv", "BUN_RUNTIME_TRANSPILER_CACHE_PATH", "0",
+      "--ro-bind", "/", "/", "--tmpfs", "/opt", "--tmpfs", "/tmp", ...(layout === "parent" ? ["--tmpfs", "/root"] : []), "--proc", "/proc", "--dev", "/dev",
+      "--setenv", "HOME", layout === "parent" ? "/root/odysseus" : "/opt/odysseus-server-home", "--setenv", "TMPDIR", "/tmp", "--setenv", "BUN_RUNTIME_TRANSPILER_CACHE_PATH", "0",
       "--setenv", "BRAIN_UI_WORKER_IDENTITY_HELPER", helper,
       "--", process.execPath, "--no-install", "--config=/dev/null", "--no-env-file", join(import.meta.dir, "fixtures/google-identity-masks.ts"), layout],
     { env: { PATH: "/usr/bin:/bin", BRAIN_TEST_DEADLINE_FACTOR: process.env.BRAIN_TEST_DEADLINE_FACTOR ?? "1" }, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: watchdogMs(60_000) });
@@ -1102,6 +1102,23 @@ describe("google homes in a qualified credentialed maintenance launch", () => {
     });
     return payload;
   }
+
+  for (const [field, expected] of [
+    ["home", { stat: "ok", lstat: "ok", hostInode: false, entries: [], fstype: "tmpfs" }],
+    ["token", { stat: "ENOENT", lstat: "ENOENT" }],
+    ["standalone", { stat: "ok", lstat: "ok", hostInode: false, entries: [], fstype: "tmpfs" }],
+    ["standaloneToken", { stat: "ENOENT", lstat: "ENOENT" }],
+    ["privateDirectory", { stat: "ok", lstat: "ok", hostInode: false, entries: [] }],
+    ["nativeDirectory", { stat: "ok", lstat: "ok", hostInode: false, entries: [] }],
+    ["privateFile", expect.stringMatching(/^(?:EACCES)?$/)],
+  ] as const) test(`google: parent-repository scratch maintenance keeps ${field} masked`, () => {
+    const launch = identityFixture("parent").launch!;
+    expect(launch.exitCode, `PARENT_REPOSITORY_PAYLOAD_COMPLETES: ${JSON.stringify(launch)}`).toBe(0);
+    expect(launch.unqualified, "PARENT_REPOSITORY_USES_SYNCHRONOUS_PATH").toBe(1);
+    const payload = JSON.parse(launch.stdout!);
+    expect(payload.scratchExitCode, "PARENT_REPOSITORY_SCRATCH_CHECK_STILL_SUCCEEDS").toBe(0);
+    expect(payload[field], `PARENT_REPOSITORY_${field.toUpperCase()}_STAYS_MASKED`).toEqual(expected);
+  }, 90_000);
 
   // Each observation has its own test so an exposed directory cannot hide a token regression.
   for (const layout of ["closed", "open"] as const) {
@@ -1157,10 +1174,12 @@ describe("google masks under a separate worker identity", () => {
     // A searchable chain: the home is masked and the launcher covers exactly it.
     expect(seen.open.masks, "MASK_FOR_A_REACHABLE_HOME").toContain(seen.open.home);
     expect(seen.open.check, "REACHABLE_HOME_PASSES_ITS_CHECK").toEqual({ ok: true, path: seen.open.home });
-    expect(seen.open.plan.ok && seen.open.plan.tmpfs, "LAUNCH_PLAN_COVERS_THE_REACHABLE_HOME").toContain(seen.open.home);
+    expect(seen.open.plan.ok && seen.open.plan.tmpfs, "SERVER_PLAN_COVERS_THE_REACHABLE_HOME").toContain(seen.open.home);
+    expect(seen.open.separatePlan.ok && seen.open.separatePlan.tmpfs, "SEPARATE_PLAN_COVERS_THE_REACHABLE_HOME").toContain(seen.open.home);
     // The standalone default home follows the same rule: masked where reachable, not behind a 0700 directory.
     expect(seen.open.masks, "REACHABLE_DEFAULT_MASKED").toContain(seen.open.standalone);
-    expect(seen.open.plan.ok && seen.open.plan.tmpfs, "LAUNCH_PLAN_COVERS_THE_REACHABLE_DEFAULT").toContain(seen.open.standalone);
+    expect(seen.open.plan.ok && seen.open.plan.tmpfs, "SERVER_PLAN_COVERS_THE_REACHABLE_DEFAULT").toContain(seen.open.standalone);
+    expect(seen.open.separatePlan.ok && seen.open.separatePlan.tmpfs, "SEPARATE_PLAN_COVERS_THE_REACHABLE_DEFAULT").toContain(seen.open.standalone);
     expect(seen.closed.masks, "NO_MASK_FOR_AN_UNREACHABLE_DEFAULT").not.toContain(seen.closed.standalone);
     // Opened to the worker identity after boot: the unmasked home is refused until a restart.
     expect(seen.reopened, "REOPENED_HOME_REFUSED").toMatchObject({ ok: false, reason: "home_moved", detail: expect.stringContaining("no longer behind a directory workers cannot pass") });

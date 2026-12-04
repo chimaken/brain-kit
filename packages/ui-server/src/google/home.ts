@@ -269,7 +269,7 @@ function maskable(path: string, areas: readonly GoogleHomeArea[]): boolean {
  * needs no mask, and none is laid. A cover the launcher would refuse
  * (an ancestor linked, changed or owned by another user) counts as
  * unreachable too: laying it would refuse every launch. This says nothing
- * about credentialed maintenance, which runs as the server and needs an exact mask.
+ * about maintenance running as the server, which needs an exact mask.
  */
 function reachable(path: string): boolean {
   try { return workerMaskCover(path) === path; } catch { return false; }
