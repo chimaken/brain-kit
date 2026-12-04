@@ -5,6 +5,11 @@
 // drag it (and any future non-lint check script) into every lint run. The
 // price of an explicit list is that a new lint must be added here — which is
 // the point: joining the lint gate is a decision, not a filename side effect.
+//
+// The order is the report's order. The first five in-process gates read the
+// files most other gates read too (ui-react, ui-server, ui-kit and module
+// sources), so theirs are the parses the run's bounded cache keeps (#5321,
+// `PARSE_CACHE_TEXT_LENGTH` in scripts/lib/source.ts).
 
 import { existsSync } from "fs";
 import { join, resolve } from "path";
@@ -13,21 +18,21 @@ import { withSourceCache } from "./lib/source";
 const ROOT = resolve(import.meta.dir, "..");
 
 const LINTS = [
+  "check-raw-buttons.ts", // raw <button> in ui-react needs a kit control or a raw-button marker (#1379)
+  "check-icon-imports.ts", // ui-react names lucide-react only in components/icons.ts, which re-exports only used glyphs (#4737)
+  "check-sqlite-prepare.ts", // ui-server db.prepare() with fixed SQL text, which recompiles on every call, outside its allow list (#4808)
+  "check-kit-purity.ts", // ui-kit stays prop-driven: no store, no I/O, no ambient globals
+  "check-module-casts.ts", // `as` casts papering over the module config contract
   "check-invisibles.ts", // raw control/invisible characters in tracked source
   "check-env-access.ts", // ambient process.env outside per-package chokepoints
   "check-frontmatter-parse.ts", // gray-matter parsing outside the cache-free parseFrontmatter helper (#142)
   "check-inline-containment.ts", // hand-written `startsWith(`${root}/`)` containment outside isWithin (#3423)
   "check-test-helpers.ts", // local copies of a test need that has a shared owner, against a shrinking baseline (#4835)
-  "check-module-casts.ts", // `as` casts papering over the module config contract
   "check-leakage.ts", // personal strings anywhere in the tree (CI's leakage gate, runnable locally)
-  "check-kit-purity.ts", // ui-kit stays prop-driven: no store, no I/O, no ambient globals
-  "check-raw-buttons.ts", // raw <button> in ui-react needs a kit control or a raw-button marker (#1379)
   "check-root-stores.ts", // internal imperative store access must use an explicit root
   "check-layer-direction.ts", // ui-react stores/, lib/ and connection.ts never import components/ (#1380)
-  "check-icon-imports.ts", // ui-react names lucide-react only in components/icons.ts, which re-exports only used glyphs (#4737)
   "check-unused-exports.ts", // ui-server, ui-kit and ui-react exports no other file imports (#2536)
   "check-import-cycles.ts", // runtime import cycles between the source files of a package (#4816)
-  "check-sqlite-prepare.ts", // ui-server db.prepare() with fixed SQL text, which recompiles on every call, outside its allow list (#4808)
   "check-oxlint.ts", // oxlint correctness pass (ruleset in .oxlintrc.json)
   "check-oxfmt.ts", // oxfmt formatting pass over the staged rollout scope (.oxfmtrc.json, #5137)
   "check-ci-workflows.ts", // Single GitHub provider, safe fork execution and no active Depot definitions (#1320)
@@ -41,7 +46,9 @@ const LINTS = [
  * `withSourceCache`). Each exports `lintGate(root)`, which prints what its
  * standalone run prints and returns its exit code. Every other gate keeps its
  * own process: none of them parses TypeScript, and oxlint and oxfmt run their
- * own binaries.
+ * own binaries. Those processes all start before the first gate runs and work
+ * beside the in-process gates; each one's output is printed whole in its place
+ * in the list (#5321).
  */
 export const IN_PROCESS = new Set([
   "check-env-access.ts", "check-frontmatter-parse.ts", "check-inline-containment.ts", "check-module-casts.ts",
@@ -60,6 +67,8 @@ export async function runLints(root: string, lints: readonly string[] = LINTS,
 
 async function runEach(root: string, lints: readonly string[], load: (path: string) => Promise<Gate>): Promise<boolean> {
   let failed = false;
+  const spawned = new Map(lints.filter(lint => !IN_PROCESS.has(lint) && existsSync(join(ROOT, "scripts", lint)))
+    .map(lint => [lint, spawnGate(join(ROOT, "scripts", lint), root)]));
   for (const lint of lints) {
     const path = join(ROOT, "scripts", lint);
     console.log(`\n== ${lint}`);
@@ -79,13 +88,19 @@ async function runEach(root: string, lints: readonly string[], load: (path: stri
       // No forced collection between gates: the run's shared parses stay live (#5258).
       continue;
     }
-    const run = Bun.spawnSync(["bun", path, root], {
-      stdout: "inherit",
-      stderr: "inherit",
-    });
+    const run = await spawned.get(lint)!;
+    process.stdout.write(run.stdout);
+    process.stderr.write(run.stderr);
     if (run.exitCode !== 0) failed = true;
   }
   return failed;
+}
+
+/** Starts a gate in its own process, reading its output as it comes so a full pipe never stalls it. */
+async function spawnGate(path: string, root: string): Promise<{ stdout: string; stderr: string; exitCode: number }> {
+  const run = Bun.spawn(["bun", path, root], { stdout: "pipe", stderr: "pipe" });
+  const [stdout, stderr, exitCode] = await Promise.all([new Response(run.stdout).text(), new Response(run.stderr).text(), run.exited]);
+  return { stdout, stderr, exitCode };
 }
 
 if (import.meta.main) {

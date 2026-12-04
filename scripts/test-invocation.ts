@@ -22,7 +22,7 @@ const event = (event: string, data: Record<string, unknown> = {}) => console.err
 
 type Authority = { version: 1; nonce: string; ownerPid: number; ownerStart: string; fd: number; dev: number; ino: number; sha256: string };
 type CompletedBuild = { schemaVersion: number; kind: string; pid: number; id: string; generation: string; state: string; success: boolean; code: number; jobs: number;
-  packages: { name: string; state: string; children: { compiler: string; pid: number; code: number; elapsedMs: number }[] }[] };
+  packages: { name: string; state: string; reused?: boolean; children: { compiler: string; pid: number; code: number; elapsedMs: number }[] }[] };
 type PreparedSource = { target: string; root: string; authority: string; nonce: string };
 const preparedTargets = new Map<string, ReturnType<typeof identity>>();
 type InvocationRecord = { version: 1; nonce: string; ownerPid: number; ownerStart: string; root: ReturnType<typeof identity>; lease: NonNullable<ReturnType<typeof workspaceLeaseIdentity>>; build: CompletedBuild; preparedSource?: PreparedSource; preparedSingleWorkspace?: true };
@@ -51,9 +51,11 @@ function completedBuild(root: string, build: CompletedBuild, pid: number, id: st
   const names = build.packages.map(pkg => pkg?.name);
   if (names.some(name => typeof name !== "string") || new Set(names).size !== names.length ||
       (expected && !same(names, expected)) || !same(names, selectBuildPackages(root, names).map(pkg => pkg.dir))) return false;
+  // A reused package ran no compiler: its build fingerprint matched its inputs and outputs (#5257).
   return build.packages.every(pkg => pkg.state === "complete" && Array.isArray(pkg.children) &&
-    same(pkg.children.map(child => child.compiler), ["tsc", ...(["ui-react", "ui-kit"].includes(pkg.name) ? ["css"] : [])]) &&
-    pkg.children.every(child => positive(child.pid) && child.code === 0 && Number.isFinite(child.elapsedMs) && child.elapsedMs >= 0));
+    (pkg.reused === true ? pkg.children.length === 0 :
+      same(pkg.children.map(child => child.compiler), ["tsc", ...(["ui-react", "ui-kit"].includes(pkg.name) ? ["css"] : [])]) &&
+      pkg.children.every(child => positive(child.pid) && child.code === 0 && Number.isFinite(child.elapsedMs) && child.elapsedMs >= 0)));
 }
 
 /** Check the live owner's descriptor, never a pathname from the environment. */
