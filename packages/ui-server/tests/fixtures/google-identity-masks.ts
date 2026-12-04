@@ -3,8 +3,8 @@
  * `google-credential.test.ts` in a namespace of its own: `/opt` is a fresh
  * tmpfs and this process is its root (uid 0 maps to the test's own user), so
  * the layouts below lie outside every host mask (`HOST_MASKS`) and the
- * launcher's widening runs for real, with no second user. Credentialed
- * maintenance runs as the server, so the identity helper is only qualified,
+ * launcher's widening runs for real, with no second user. Credentialed and
+ * synchronous maintenance run as the server, so the identity helper is only qualified,
  * never run. Prints one JSON line.
  */
 import { chmodSync, mkdirSync, statSync, writeFileSync } from "node:fs";
@@ -34,11 +34,11 @@ const directories: [path: string, mode: number][] = [
 ];
 for (const [path, mode] of directories) { mkdirSync(path, { recursive: true }); chmodSync(path, mode); }
 
-/** A credentialed maintenance worker's launch plan, as the host boundary builds it: refused, or the directories it lays an empty tmpfs over. */
-function plan(brain: string, serverHome: string, maskPaths: readonly string[]) {
+/** Credentialed plan; without exact masks, also the historical separate-identity mask-widening control (not an identity launch). */
+function plan(brain: string, serverHome: string, maskPaths: readonly string[], exactMaskPaths?: readonly string[]) {
   try {
     const argv = workerCommand({ brainPath: brain, command: [process.execPath, "-e", "0"], env: { PATH: "/usr/bin:/bin" },
-      maintenance: { network: false, credentials: true, home: { path: serverHome }, readPaths: [process.execPath], maskPaths } });
+      maintenance: { network: false, credentials: true, home: { path: serverHome }, readPaths: [process.execPath], maskPaths, ...(exactMaskPaths ? { exactMaskPaths } : {}) } });
     return { ok: true as const, tmpfs: argv.flatMap((arg, index) => arg === "--tmpfs" ? [argv[index + 1]!] : []) };
   } catch (error) { return { ok: false as const, error: error instanceof Error ? error.message : String(error) }; }
 }
@@ -52,14 +52,16 @@ function boot(root: string, serverHome: string) {
   return { brain, serverHome, layout, masks, result: {
     home, standalone: join(serverHome, ".local/share/brain/google"), masks: masks.paths, unreachable: masks.home.unreachable === true, held: typeof masks.home.descriptor === "number",
     check: checkGoogleHome(home, googleHomeAreas(layout), { mask: masks.home }),
-    plan: plan(brain, serverHome, list),
+    plan: plan(brain, serverHome, [...new Set([...list, ...masks.serverPaths])], masks.serverPaths),
+    // Preserve the old widening-control argv byte-for-byte, using only the separate identity's list.
+    separatePlan: plan(brain, serverHome, list),
     // The control: the same list with the home's mask, which the launcher must widen over the brain.
     control: plan(brain, serverHome, [...list, home]),
   } };
 }
 
-/** The same qualified maintenance harness as host-runtime's launch-qualification tests. */
-async function qualified(booted: ReturnType<typeof boot>) {
+/** Qualified credentialed maintenance plus the synchronous boundary path, which retains its unqualified walk. */
+async function qualified(booted: ReturnType<typeof boot>, synchronous = false) {
   const { brain, serverHome, masks } = booted;
   writeFileSync(dbPath, "Penelope's private state");
   const home = booted.result.home, token = join(home, GOOGLE_TOKEN_FILE);
@@ -69,12 +71,12 @@ async function qualified(booted: ReturnType<typeof boot>) {
   const hostHome = statSync(home), hostStandalone = statSync(standalone);
   const events: WorkerPrivateStateEvent[] = [];
   const boundary = createHostBoundary({ brainPath: brain, dbPath, home: serverHome,
-    nativeMaskPaths: masks.paths, serverMaskPaths: masks.serverPaths, privateStateEvents: event => events.push(event) });
+    nativeMaskPaths: masks.paths, serverMaskPaths: masks.serverPaths, history: () => true, privateStateEvents: event => events.push(event) });
   let startupView: ReturnType<typeof createFixtureWorkerStartupView> | undefined;
   const before = unqualifiedLaunches().count;
   try {
     startupView = createFixtureWorkerStartupView(brain);
-    const result = await runMaintenanceWorker({ ...boundary.maintenance, brainPath: brain, startupView,
+    const input = { ...boundary.maintenance, brainPath: brain, startupView,
       credentials: true, network: false, home: serverHome, env: { PATH: "/usr/bin:/bin" }, timeoutMs: watchdogMs(20_000),
       command: [process.execPath, "--no-install", "-e", `
         const fs = require("node:fs");
@@ -95,7 +97,10 @@ async function qualified(booted: ReturnType<typeof boot>) {
           standalone: view(standalone, ${hostStandalone.dev}, ${hostStandalone.ino}),
           token: { stat: outcome(fs.statSync, token), lstat: outcome(fs.lstatSync, token) },
           standaloneToken: { stat: outcome(fs.statSync, standaloneToken), lstat: outcome(fs.lstatSync, standaloneToken) } }));
-      `] });
+      `] };
+    const result = synchronous
+      ? await boundary.runSync({ argv: input.command, env: input.env, credentials: false, purpose: "Odysseus checks scratch", startupView, timeoutMs: input.timeoutMs })
+      : await runMaintenanceWorker(input);
     if (result.exitCode === 0) {
       const payload = JSON.parse(result.stdout);
       const rows = parseMountinfo(payload.table);
@@ -113,7 +118,7 @@ async function qualified(booted: ReturnType<typeof boot>) {
 }
 
 const closed = boot("/opt/odysseus", "/opt/odysseus-server-home"), open = boot("/opt/ithaca", "/opt/ithaca-server-home");
-const launch = process.argv[2] ? await qualified(process.argv[2] === "closed" ? closed : open) : undefined;
+const launch = process.argv[2] ? await qualified(process.argv[2] === "open" ? open : closed, process.argv[2] === "sync") : undefined;
 // Opened to the worker identity after boot: the home boot left unmasked is reachable now.
 chmodSync("/opt/odysseus", 0o755);
 const reopened = checkGoogleHome(closed.result.home, googleHomeAreas(closed.layout), { mask: closed.masks.home });

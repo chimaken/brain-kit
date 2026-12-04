@@ -27,6 +27,8 @@ import { GOOGLE_TOKEN_FILE, GoogleTokenError, writeGoogleTokenFile, type GoogleT
 import { workerSystemPaths } from "@schlessera/brain-host-runtime/internal";
 import { createFixtureBrain } from "../../../scripts/captures/core-fixture.js";
 import { fakeMcp } from "../../common/tests/support/google-mcp.ts";
+import * as turnJournal from "../src/brain/turn-journal.js";
+import * as codeChangeHistory from "../src/brain/code-change-history.js";
 import { createApp } from "../src/app.js";
 import { createStaticBackendRegistry } from "../src/agent/backend.js";
 import { createHostBoundary } from "../src/brain/host-boundary.js";
@@ -925,7 +927,7 @@ describe("google and the host", () => {
         await until(() => finished && !app.isTurnActive(), () => `turn did not finish: ${sent.join("\n")}`, 45_000);
         if (scriptError) throw scriptError;
         const warnings = observability.logs.find({ severity: "WARN" }).map(log => String(log.body));
-        return { frames: sent.map(text => JSON.parse(text) as Record<string, unknown>), maskPaths: [...(app.wsHost.maintenance?.maskPaths ?? [])], warnings,
+        return { frames: sent.map(text => JSON.parse(text) as Record<string, unknown>), maskPaths: [...(app.wsHost.maintenance?.maskPaths ?? [])], serverMaskPaths: [...(app.wsHost.maintenance?.serverMaskPaths ?? [])], warnings,
           logs: JSON.stringify(observability.logs.records()) };
       } finally { await app.close(); }
     } finally {
@@ -1010,6 +1012,8 @@ describe("google and the host", () => {
   });
 
   test("google: a host with a good home masks it, serves a chat, refreshes and revokes through its credential, and no secret reaches a file of the home or the host's log", async () => {
+    const journal = spyOn(turnJournal, "createTurnJournal"), history = spyOn(codeChangeHistory, "createCodeChangeHistory");
+    cleanups.push(() => { journal.mockRestore(); history.mockRestore(); });
     let status: GoogleAvailabilityStatus | undefined, revokedStatus: GoogleAvailabilityStatus | undefined;
     let whileServing: string[] = [];
     let access = "", second = "", invalid: boolean | undefined;
@@ -1030,6 +1034,9 @@ describe("google and the host", () => {
     }, token.fetch);
     expect(served(outcome.frames), "CHAT_SERVED_WITH_A_GOOD_HOME").toBe(true);
     expect(outcome.maskPaths, "GOOD_HOME_IS_A_WORKER_MASK").toContain(f.home);
+    expect(outcome.serverMaskPaths, "APP_BOUNDARY_RECEIVES_SERVER_MASKS").toContain(f.home);
+    expect(journal.mock.calls[0]?.[1]?.codeChanges?.maintenance?.serverMaskPaths ?? [], "APP_JOURNAL_RECEIVES_SERVER_MASKS").toContain(f.home);
+    expect(history.mock.calls[0]?.[1]?.maintenance?.serverMaskPaths ?? [], "APP_CODE_HISTORY_RECEIVES_SERVER_MASKS").toContain(f.home);
     expect(status, "GOOD_HOME_AVAILABLE").toMatchObject({ state: "available", account: { email: "odysseus@example.com" } });
     expect([access, second, invalid], "TOKENS_THEN_REVOKED").toEqual([ACCESS, `${ACCESS}-2`, true]);
     expect(revokedStatus, "HOST_PROBE_REPORTS_REVOKED").toMatchObject({ state: "unavailable", reason: "revoked", revoked: true });
@@ -1060,7 +1067,7 @@ describe("google and the host", () => {
 });
 
 describe("google homes in a qualified credentialed maintenance launch", () => {
-  function identityFixture(layout: "closed" | "open") {
+  function identityFixture(layout: "closed" | "open" | "sync") {
     mkdirSync(join(ROOT, "tmp"), { recursive: true });
     const root = realpathSync(mkdtempSync(join(ROOT, "tmp/odysseus-google-identity-")));
     cleanups.push(() => rmSync(root, { recursive: true, force: true }));
@@ -1077,7 +1084,7 @@ describe("google homes in a qualified credentialed maintenance launch", () => {
     { env: { PATH: "/usr/bin:/bin", BRAIN_TEST_DEADLINE_FACTOR: process.env.BRAIN_TEST_DEADLINE_FACTOR ?? "1" }, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: watchdogMs(60_000) });
     expect(result.exitCode, result.stderr.toString()).toBe(0);
     type Plan = { ok: true; tmpfs: string[] } | { ok: false; error: string };
-    type Boot = { home: string; standalone: string; masks: string[]; unreachable: boolean; held: boolean; check: GoogleHomeCheck; plan: Plan; control: Plan };
+    type Boot = { home: string; standalone: string; masks: string[]; unreachable: boolean; held: boolean; check: GoogleHomeCheck; plan: Plan; separatePlan: Plan; control: Plan };
     type Launch = { exitCode?: number; stdout?: string; stderr?: string; error?: string; registered?: number; unqualified?: number; events: unknown[] };
     return JSON.parse(result.stdout.toString().trim().split("\n").at(-1)!) as { uid: number; closed: Boot; open: Boot; reopened: GoogleHomeCheck; launch?: Launch };
   }
@@ -1096,29 +1103,26 @@ describe("google homes in a qualified credentialed maintenance launch", () => {
     return payload;
   }
 
-  test.each(["closed", "open"] as const)("google: a qualified maintenance launch completes with the %s Google home layout", layout => {
-    const payload = qualifiedPayload(layout);
-    // Like the native Google witness: stat sees an empty tmpfs, never the
-    // host directory's inode; the token file itself cannot be statted.
-    expect(payload.home, `QUALIFIED_${layout === "open" ? "REACHABLE" : "CLOSED"}_GOOGLE_HOME_STAT_SEES_ONLY_MASK`).toEqual({
-      stat: "ok", lstat: "ok", hostInode: false, entries: [], fstype: "tmpfs",
-    });
-    expect(payload.token, `QUALIFIED_${layout === "open" ? "REACHABLE" : "CLOSED"}_GOOGLE_TOKEN_CANNOT_STAT`).toEqual({ stat: "ENOENT", lstat: "ENOENT" });
-    if (layout === "open") {
-      expect(payload.standalone, "QUALIFIED_REACHABLE_STANDALONE_HOME_STAT_SEES_ONLY_MASK").toEqual({
-        stat: "ok", lstat: "ok", hostInode: false, entries: [], fstype: "tmpfs",
-      });
-      expect(payload.standaloneToken, "QUALIFIED_REACHABLE_STANDALONE_TOKEN_CANNOT_STAT").toEqual({ stat: "ENOENT", lstat: "ENOENT" });
+  // Each observation has its own test so an exposed directory cannot hide a token regression.
+  for (const layout of ["closed", "open"] as const) {
+    const label = layout === "open" ? "REACHABLE" : "CLOSED";
+    for (const [field, assertion, expected] of [
+      ["home", "GOOGLE_HOME_STAT_SEES_ONLY_MASK", { stat: "ok", lstat: "ok", hostInode: false, entries: [], fstype: "tmpfs" }],
+      ["token", "GOOGLE_TOKEN_CANNOT_STAT", { stat: "ENOENT", lstat: "ENOENT" }],
+      ["standalone", "STANDALONE_HOME_STAT_SEES_ONLY_MASK", { stat: "ok", lstat: "ok", hostInode: false, entries: [], fstype: "tmpfs" }],
+      ["standaloneToken", "STANDALONE_TOKEN_CANNOT_STAT", { stat: "ENOENT", lstat: "ENOENT" }],
+    ] as const) {
+      test(`google: a qualified maintenance launch masks ${field} in the ${layout} layout`, () => {
+        expect(qualifiedPayload(layout)[field], `QUALIFIED_${label}_${assertion}`).toEqual(expected);
+      }, 90_000);
+      if (layout === "closed") test(`google: synchronous boundary maintenance masks ${field} in the closed layout`, () => {
+        const launch = identityFixture("sync").launch!;
+        expect(launch.exitCode, `SYNC_SERVER_PAYLOAD_COMPLETES: ${JSON.stringify(launch)}`).toBe(0);
+        expect(launch.unqualified, "SYNC_USES_ITS_EXISTING_UNQUALIFIED_PATH").toBe(1);
+        expect(JSON.parse(launch.stdout!)[field], `SYNC_CLOSED_${assertion}`).toEqual(expected);
+      }, 90_000);
     }
-  }, 90_000);
-
-  test("google: a qualified maintenance launch masks the closed standalone home after binding HOME back", () => {
-    const payload = qualifiedPayload("closed");
-    expect(payload.standalone, "QUALIFIED_CLOSED_STANDALONE_HOME_STAT_SEES_ONLY_MASK").toEqual({
-      stat: "ok", lstat: "ok", hostInode: false, entries: [], fstype: "tmpfs",
-    });
-    expect(payload.standaloneToken, "QUALIFIED_CLOSED_STANDALONE_TOKEN_CANNOT_STAT").toEqual({ stat: "ENOENT", lstat: "ENOENT" });
-  }, 90_000);
+  }
 });
 
 describe("google masks under a separate worker identity", () => {
@@ -1137,14 +1141,17 @@ describe("google masks under a separate worker identity", () => {
     { env: { PATH: "/usr/bin:/bin" }, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 60_000 });
     expect(result.exitCode, result.stderr.toString()).toBe(0);
     type Plan = { ok: true; tmpfs: string[] } | { ok: false; error: string };
-    type Boot = { home: string; standalone: string; masks: string[]; unreachable: boolean; held: boolean; check: GoogleHomeCheck; plan: Plan; control: Plan };
+    type Boot = { home: string; standalone: string; masks: string[]; unreachable: boolean; held: boolean; check: GoogleHomeCheck; plan: Plan; separatePlan: Plan; control: Plan };
     const seen = JSON.parse(result.stdout.toString().trim().split("\n").at(-1)!) as { uid: number; closed: Boot; open: Boot; reopened: GoogleHomeCheck };
     expect(seen.uid, "NAMESPACE_ROOT_IS_THE_SERVER").toBe(0);
-    // Brain and home under a server-owned 0700 directory: no worker can reach the home, so no mask, and the launch plan stands.
+    // Brain and home under a server-owned 0700 directory: the separate identity cannot reach the home, so its mask-list control omits it.
     expect(seen.closed.masks, "NO_MASK_FOR_AN_UNREACHABLE_HOME").not.toContain(seen.closed.home);
     expect(seen.closed.unreachable, "UNREACHABLE_HOME_MARKED").toBe(true);
     expect(seen.closed.check, "UNREACHABLE_HOME_PASSES_ITS_CHECK").toEqual({ ok: true, path: seen.closed.home });
-    expect(seen.closed.plan, "LAUNCH_PLAN_STANDS_WITHOUT_THE_UNREACHABLE_MASK").toMatchObject({ ok: true });
+    expect(seen.closed.separatePlan, "SEPARATE_MASK_PLAN_STANDS_WITHOUT_THE_UNREACHABLE_MASK").toMatchObject({ ok: true });
+    expect(seen.closed.plan.ok && seen.closed.plan.tmpfs, "SERVER_PLAN_COVERS_BOTH_CLOSED_HOMES_EXACTLY").toEqual(expect.arrayContaining([seen.closed.home, seen.closed.standalone]));
+    expect(seen.closed.plan.ok && seen.closed.plan.tmpfs, "SERVER_PLAN_DOES_NOT_WIDEN_OVER_THE_BRAIN").not.toContain(dirname(seen.closed.home));
+    expect(seen.closed.separatePlan.ok && seen.closed.separatePlan.tmpfs, "SEPARATE_MASK_PLAN_OMITS_CLOSED_HOME").not.toContain(seen.closed.home);
     // The control: with that mask the launcher widens it over the brain and refuses the launch.
     expect(seen.closed.control, "CONTROL_WIDENED_MASK_REFUSED").toEqual({ ok: false, error: expect.stringContaining("a private mask ancestor overlaps the brain or required runtime") });
     // A searchable chain: the home is masked and the launcher covers exactly it.

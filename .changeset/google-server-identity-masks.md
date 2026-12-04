@@ -4,4 +4,4 @@
 "@schlessera/brain-ui-sdk": patch
 ---
 
-Keep configured and standalone Google token homes hidden from credentialed maintenance running as the server identity.
+Keep configured and standalone Google token homes hidden from every maintenance launch running as the server identity, including synchronous credential-free readers.

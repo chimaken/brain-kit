@@ -392,7 +392,7 @@ export interface MaintenanceEnvelope {
   readPaths: readonly string[];
   /** Private host directories or regular files masked in addition to {@link HOST_MASKS}. */
   maskPaths?: readonly string[];
-  /** Subset of maskPaths that credentialed maintenance covers exactly: it runs as the server, not the separate identity. */
+  /** Subset of maskPaths that maintenance covers exactly: it runs as the server, not the separate identity. */
   exactMaskPaths?: readonly string[];
   /** Existing host files bound read-write at their own path, such as a cron job's span sink. */
   writeFiles?: readonly string[];
@@ -690,10 +690,7 @@ function maintenanceMounts(
   // Every mask as asked, before nested ones fold into an ancestor.
   const resolved: string[] = [];
   const coverageRoot = (path: string): string => {
-    const covered =
-      envelope.credentials && envelope.exactMaskPaths?.includes(path)
-        ? path
-        : workerMaskCover(path);
+    const covered = envelope.exactMaskPaths?.includes(path) ? path : workerMaskCover(path);
     if (
       covered !== path &&
       (holds(covered, brain) ||

@@ -387,7 +387,7 @@ export function googleWorkerMasks(home: string | undefined, layout: GoogleHomeLa
  * The cron runner's worker masks: the native manager's private paths and the
  * Google masks for its brain, database and HOME, as the server lays them. It
  * calls no Google endpoint and checks no home, so it holds nothing open.
- * `serverIdentity` selects the exact masks for credentialed maintenance;
+ * `serverIdentity` selects exact masks for any maintenance running as the server;
  * pass no native paths there, since their existing widening stays unchanged.
  */
 export function cronWorkerMaskPaths(config: Pick<CronConfig, "googleHome" | "brainPath" | "dbPath" | "moduleDiscoveryEnv" | "childEnv">, privatePaths: readonly string[], serverIdentity = false): string[] {

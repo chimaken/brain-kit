@@ -614,12 +614,16 @@ hidden; nothing the brain names is a runtime exception.
 Google credential homes are also hidden: the configured `BRAIN_UI_GOOGLE_HOME`
 and the standalone default `.local/share/brain/google` under the server's
 `HOME`, wherever an existing directory is safe to mask. A separate worker
-identity needs no mask behind an ancestor it cannot search. Credentialed
-maintenance runs as the server, so it always receives an exact mask for those
-homes, including behind server-owned `0700` ancestors. These masks do not widen
-over a neighboring brain, and masks inside `HOME` are laid again after its
-read-only bind. Workers see an empty tmpfs or an absent home, never the host
-directory or `token.enc` (`googleWorkerMasks`,
+identity needs no mask behind an ancestor it cannot search. Every maintenance
+launch that runs as the server receives exact masks for those homes, including
+behind server-owned `0700` ancestors. This includes synchronous readers,
+credentialed maintenance, and asynchronous maintenance without a separate
+identity. These masks do not widen over a neighboring brain, and masks inside
+`HOME` are laid again after its
+read-only bind. At these safe-to-mask homes, sandboxed workers see an empty
+tmpfs, an absent path, or (under the separate identity) `EACCES` behind an
+unsearchable ancestor; the host directory and `token.enc` stay out of reach
+(`googleWorkerMasks`,
 `packages/ui-server/src/google/home.ts`; `maintenanceMounts`,
 `packages/host-runtime/src/server/worker-launcher.ts`). The Git transport uses
 an explicit mount list without the host root or complete `HOME`; its read
