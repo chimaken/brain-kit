@@ -263,6 +263,10 @@ for (const s of MATRIX) {
   for (const cell of s.cells) {
     const [width, theme] = cell.split("-") as [string, "dark" | "light"];
     test(`Proof matrix ${s.name} ${cell}`, async () => {
+      // The pointer starts outside the frame, not wherever an earlier test's
+      // click left it: a control under it would paint its hover into the
+      // baseline (#5266).
+      await commands.parkPointer();
       await matrixScene(s, Number(width), theme);
       await accessible(host);
       named(host);
