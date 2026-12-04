@@ -167,10 +167,13 @@ process.exit(code);
     // build-repeat-observation.ts only observes the launcher for a receipt; a
     // missing bunx leaves that observation unknown and never fails a build.
     const observesOnly = new Set(["build-repeat-observation.ts"]);
-    const launches = [/\bwhich\(\s*["']bunx["']\s*\)/, /\[\s*["']bunx["']\s*,/];
-    const offenders = [...new Bun.Glob("**/*.{ts,tsx,mjs,js}").scanSync(join(ROOT, "scripts"))]
+    // Any string that is, or starts a shell command with, bunx: an argv entry,
+    // a spawn or exec command name, or a `which` lookup. Comment lines are not code.
+    const launches = /["'`]bunx(?:["'`]|\s)/;
+    const code = (text: string) => text.split("\n").filter(line => !/^\s*(?:\/\/|\/?\*)/.test(line)).join("\n");
+    const offenders = [...new Bun.Glob("**/*.{ts,tsx,mjs,cjs,js}").scanSync(join(ROOT, "scripts"))]
       .filter(file => !file.startsWith("tests/") && !observesOnly.has(file))
-      .filter(file => launches.some(pattern => pattern.test(readFileSync(join(ROOT, "scripts", file), "utf8"))));
+      .filter(file => launches.test(code(readFileSync(join(ROOT, "scripts", file), "utf8"))));
     expect(offenders, "SCRIPTS_LAUNCH_BUNX").toEqual([]);
   });
 
