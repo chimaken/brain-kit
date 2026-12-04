@@ -1966,7 +1966,7 @@ signatures (every public export and the types it is made of)
         expiresAt: GmailDate;
         answeredCount: number;
         limit: number;
-        state?: "live" | "ending" | "ended";
+        state?: "live" | "ending" | "ended" | "unverified";
     }
   GoogleReadGrantList (packages/ui-kit/src/google/GoogleReadGrantList.tsx)
     export function GoogleReadGrantList(p: GoogleReadGrantListProps): import("react").JSX.Element;
