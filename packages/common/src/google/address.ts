@@ -46,7 +46,7 @@ export type GoogleMailboxListResult =
   | { ok: false; reason: GoogleAddressRefusal; index: number };
 export type GoogleDomainResult = { ok: true; domain: string } | { ok: false; reason: "invalid_domain" };
 
-/** The longest single mailbox, display name included, and the longest header value, in characters. */
+/** The longest single mailbox, display name included, and the longest header value, in UTF-16 code units. */
 export const GOOGLE_MAILBOX_MAX_CHARS = 512;
 export const GOOGLE_ADDRESS_LIST_MAX_CHARS = 32_768;
 

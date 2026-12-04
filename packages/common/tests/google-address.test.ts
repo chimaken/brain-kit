@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-  matchesAllowList, matchGoogleAllowList, normalizeGoogleDomain, parseGoogleAllowListEntry, parseGoogleMailbox, parseGoogleMailboxList,
+  GOOGLE_MAILBOX_MAX_CHARS, matchesAllowList, matchGoogleAllowList, normalizeGoogleDomain, parseGoogleAllowListEntry, parseGoogleMailbox, parseGoogleMailboxList,
 } from "@schlessera/brain-common/internal/google-operations";
 
 /** A mailbox's matched address, or its refusal reason. */
@@ -140,6 +140,55 @@ describe("allow-list entries", () => {
       { ok: false, reason: "invalid_domain" },
     ]);
   });
+});
+
+describe("the address parser's length cap counts UTF-16 code units", () => {
+  // GOOGLE_MAILBOX_MAX_CHARS bounds each parser's work before it reads any
+  // structure. U+1F600 is one code point and two UTF-16 code units, so an
+  // astral row one unit over the cap still holds far fewer code points than it.
+  const CAP = GOOGLE_MAILBOX_MAX_CHARS;
+  const ASTRAL = "\u{1F600}";
+  /** `units` UTF-16 code units of `character`, then `tail`; an odd unit left over is a leading "P". */
+  const filled = (character: string, units: number, tail: string) => {
+    const room = units - tail.length;
+    return character === ASTRAL ? "P".repeat(room % 2) + ASTRAL.repeat(Math.floor(room / 2)) + tail : character.repeat(room) + tail;
+  };
+  const kinds = [["ascii", "P"], ["astral", ASTRAL]] as const;
+  const units = (texts: string[]) => texts.map(text => [text.length, [...text].length <= CAP]);
+
+  for (const [kind, character] of kinds) {
+    const label = kind.toUpperCase();
+
+    test(`parseGoogleMailbox reads an ${kind} mailbox of ${CAP} units and refuses ${CAP + 1} as too_long`, () => {
+      const at = filled(character, CAP, " <penelope@example.com>"), over = filled(character, CAP + 1, " <penelope@example.com>");
+      expect(units([at, over]), `MAILBOX_${label}_UNITS`).toEqual([[CAP, true], [CAP + 1, kind === "astral"]]);
+      expect(address(at), `MAILBOX_${label}_AT_CAP`).toBe("penelope@example.com");
+      expect(address(over), `MAILBOX_${label}_OVER_CAP`).toBe("refused: too_long");
+    });
+
+    test(`parseGoogleMailboxList reads an ${kind} element of ${CAP} units and refuses ${CAP + 1} as too_long`, () => {
+      const list = (piece: string) => {
+        const parsed = parseGoogleMailboxList(`telemachus@example.com,${piece}`);
+        return parsed.ok ? parsed.mailboxes.map(mailbox => mailbox.address) : `refused: ${parsed.reason} at ${parsed.index}`;
+      };
+      const at = filled(character, CAP, " <penelope@example.com>"), over = filled(character, CAP + 1, " <penelope@example.com>");
+      expect(units([at, over]), `LIST_${label}_UNITS`).toEqual([[CAP, true], [CAP + 1, kind === "astral"]]);
+      expect(list(at), `LIST_${label}_AT_CAP`).toEqual(["telemachus@example.com", "penelope@example.com"]);
+      expect(list(over), `LIST_${label}_OVER_CAP`).toBe("refused: too_long at 1");
+    });
+
+    test(`parseGoogleAllowListEntry lets an ${kind} entry of ${CAP} units past the length cap and refuses ${CAP + 1} as too_long`, () => {
+      // No entry this long is valid; the row at the cap passes the length check and fails on its domain.
+      const entry = (text: string) => {
+        const parsed = parseGoogleAllowListEntry(text);
+        return parsed.ok ? parsed.entry : `refused: ${parsed.reason}`;
+      };
+      const at = `*@${filled(character, CAP - 2, ".example")}`, over = `*@${filled(character, CAP - 1, ".example")}`;
+      expect(units([at, over]), `ENTRY_${label}_UNITS`).toEqual([[CAP, true], [CAP + 1, kind === "astral"]]);
+      expect(entry(at), `ENTRY_${label}_AT_CAP`).toBe("refused: invalid_domain");
+      expect(entry(over), `ENTRY_${label}_OVER_CAP`).toBe("refused: too_long");
+    });
+  }
 });
 
 describe("matchesAllowList", () => {

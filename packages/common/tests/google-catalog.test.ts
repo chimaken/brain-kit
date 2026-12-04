@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   GMAIL_LIMITS, GMAIL_OPERATIONS, GMAIL_SYSTEM_LABELS, GMAIL_TOOL_NAMES, GOOGLE_ERROR_CODES, GOOGLE_INPUT_SCHEMAS,
-  GOOGLE_OPERATION_SPECS, GOOGLE_TOOL_NAMES, gmailLabelKind, gmailModifyActions, isGmailDraftId, isGmailMessageId,
+  GOOGLE_MAILBOX_MAX_CHARS, GOOGLE_OPERATION_SPECS, GOOGLE_TOOL_NAMES, gmailLabelKind, gmailModifyActions, isGmailDraftId, isGmailMessageId,
   isGoogleHostCursor, parseGoogleToolCall,
 } from "@schlessera/brain-common/internal/google-operations";
 
@@ -245,6 +245,55 @@ describe("Gmail text limits count Unicode code points", () => {
       });
     }
   }
+});
+
+describe("a mailbox refused for its length says so", () => {
+  // The tool input holds a mailbox to GMAIL_LIMITS.mailboxChars code points, and
+  // the address parser refuses one over GOOGLE_MAILBOX_MAX_CHARS UTF-16 code
+  // units. U+1F600 is one code point and two code units, so a display name of
+  // them reaches the parser's cap before the code-point limit.
+  const MAX = GMAIL_LIMITS.mailboxChars;
+  const TAIL = " <penelope@example.com>";
+  const ASTRAL = "\u{1F600}";
+  const TOO_BIG = `to.0: Too big: expected string to have <=${MAX} characters`;
+  const TOO_LONG = `to.0: must be at most ${GOOGLE_MAILBOX_MAX_CHARS} UTF-16 code units, display name included (a character above U+FFFF, such as most emoji, counts as two)`;
+  /** Penelope's address after a display name of `character`, `codePoints` code points in all. */
+  const mailbox = (character: string, codePoints: number) => character.repeat(codePoints - TAIL.length) + TAIL;
+  /** Penelope's address after a display name of U+1F600, `units` UTF-16 code units in all; an odd unit is a leading "P". */
+  const astralUnits = (units: number) => "P".repeat((units - TAIL.length) % 2) + ASTRAL.repeat(Math.floor((units - TAIL.length) / 2)) + TAIL;
+  const lengths = (text: string) => [[...text].length, text.length];
+  /** The draft tool's verdict on one recipient: the recipients it kept, or every issue it raised. */
+  const draft = (to: string) => {
+    const result = parseGoogleToolCall(GMAIL_TOOL_NAMES.draft, { action: "create", to: [to], subject: "Home", body: "Soon." });
+    return result.ok ? (result.call.input as { to: string[] }).to : result.issues;
+  };
+
+  test(`a mailbox of ${MAX} code points is accepted in ASCII and refused for its length when astral`, () => {
+    const ascii = mailbox("P", MAX), astral = mailbox(ASTRAL, MAX);
+    expect([lengths(ascii), lengths(astral)], "MAILBOX_AT_LIMIT_LENGTHS").toEqual([[MAX, MAX], [MAX, 2 * MAX - TAIL.length]]);
+    expect(astral.length, "MAILBOX_AT_LIMIT_ASTRAL_OVER_PARSER_CAP").toBeGreaterThan(GOOGLE_MAILBOX_MAX_CHARS);
+    expect(draft(ascii), "MAILBOX_ASCII_AT_LIMIT_ACCEPTED").toEqual([ascii]);
+    expect(draft(astral), "MAILBOX_ASTRAL_AT_LIMIT_REFUSED_FOR_LENGTH").toEqual([TOO_LONG]);
+  });
+
+  test(`a mailbox of ${MAX + 1} code points is refused for its length, ASCII and astral`, () => {
+    const ascii = mailbox("P", MAX + 1), astral = mailbox(ASTRAL, MAX + 1);
+    expect([lengths(ascii), lengths(astral)], "MAILBOX_OVER_LIMIT_LENGTHS").toEqual([[MAX + 1, MAX + 1], [MAX + 1, 2 * (MAX + 1) - TAIL.length]]);
+    expect(draft(ascii), "MAILBOX_ASCII_OVER_LIMIT_REFUSED_FOR_LENGTH").toEqual([TOO_BIG]);
+    expect(draft(astral), "MAILBOX_ASTRAL_OVER_LIMIT_REFUSED_FOR_LENGTH").toEqual([TOO_BIG, TOO_LONG]);
+  });
+
+  test(`the parser's cap refuses a mailbox over ${GOOGLE_MAILBOX_MAX_CHARS} UTF-16 code units for its length, ASCII and astral`, () => {
+    const cap = GOOGLE_MAILBOX_MAX_CHARS;
+    const astralAt = astralUnits(cap), astralOver = astralUnits(cap + 1);
+    const asciiAt = mailbox("P", cap), asciiOver = mailbox("P", cap + 1);
+    expect([lengths(astralAt), lengths(astralOver)].map(([, units]) => units), "MAILBOX_PARSER_CAP_ASTRAL_UNITS").toEqual([cap, cap + 1]);
+    expect([astralAt, astralOver].every(text => [...text].length <= MAX), "MAILBOX_PARSER_CAP_ASTRAL_WITHIN_LIMIT").toBe(true);
+    expect(draft(astralAt), "MAILBOX_ASTRAL_AT_PARSER_CAP_ACCEPTED").toEqual([astralAt]);
+    expect(draft(astralOver), "MAILBOX_ASTRAL_OVER_PARSER_CAP_REFUSED_FOR_LENGTH").toEqual([TOO_LONG]);
+    expect(draft(asciiAt), "MAILBOX_ASCII_AT_PARSER_CAP_REFUSED_FOR_LENGTH").toEqual([TOO_BIG]);
+    expect(draft(asciiOver), "MAILBOX_ASCII_OVER_PARSER_CAP_REFUSED_FOR_LENGTH").toEqual([TOO_BIG, TOO_LONG]);
+  });
 });
 
 describe("modify approval entities", () => {
