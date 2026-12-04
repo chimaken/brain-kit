@@ -332,6 +332,99 @@ describe("the grant list reads the host again without a new line (#5215)", () =>
     } finally { p.done(); }
   });
 
+  /** Read-grant routes whose every read waits for the test to answer it, in any order; an End is answered at once. */
+  function heldRoutes() {
+    const reads: ((response: Response) => void)[] = [];
+    const { root, ends } = pageRoot((_url, init) => init?.method === "POST" ? Response.json({ ended: true })
+      : new Promise<Response>((resolve) => { reads.push(resolve); }));
+    const answer = async (index: number, response: Response) => { await act(async () => { reads[index]!(response); await flushPromises(); }); };
+    return { root, ends, reads, answer };
+  }
+  const unavailable = () => Response.json({ error: "Google read grant storage is temporarily unavailable." }, { status: 503 });
+  const answerArrives = (root: ReturnType<typeof createBrainUiRoot>, id: string) =>
+    act(() => root.stores.chat.getState().addGoogleReadAnswer(SESSION, record(id, "t1", AT + id.length, "The loom, again", GRANT)));
+
+  test("an older success from the main read does not undo a newer empty list from the lapse timer", async () => {
+    const lapse = Date.now() + 300;
+    const held = heldRoutes();
+    const p = panel(held.root);
+    try {
+      await waitFor(() => expect(held.reads).toHaveLength(1));
+      await held.answer(0, Response.json({ grants: [grant({ expiresAt: lapse })] }));
+      expect(p.row()?.dataset.state).toBe("live");
+      // A new answer starts the main read; the host snapshots the still-live grant, and its answer is held.
+      answerArrives(held.root, "a1");
+      await waitFor(() => expect(held.reads).toHaveLength(2));
+      // The lapse timer's read, issued later, is answered first: the host lists nothing.
+      await waitFor(() => expect(held.reads).toHaveLength(3), { timeout: 3_000 });
+      await held.answer(2, Response.json({ grants: [] }));
+      expect(p.view.container.querySelector("[data-google-read-grants]"), "the newer read: no grant").toBeNull();
+      await held.answer(1, Response.json({ grants: [grant({ expiresAt: lapse })] }));
+      expect(p.view.container.querySelector("[data-google-read-grants]"), "STALE_SUCCESS_AFTER_EMPTY").toBeNull();
+    } finally { p.done(); }
+  });
+
+  test("an older success does not undo a newer failed read", async () => {
+    const lapse = Date.now() + 300;
+    const held = heldRoutes();
+    const p = panel(held.root);
+    try {
+      await waitFor(() => expect(held.reads).toHaveLength(1));
+      await held.answer(0, Response.json({ grants: [grant({ expiresAt: lapse })] }));
+      answerArrives(held.root, "a1");
+      await waitFor(() => expect(held.reads).toHaveLength(2));
+      await waitFor(() => expect(held.reads).toHaveLength(3), { timeout: 3_000 });
+      await held.answer(2, unavailable());
+      expect(p.row()?.dataset.state, "the newer read failed: unconfirmed").toBe("unverified");
+      await held.answer(1, Response.json({ grants: [grant({ expiresAt: lapse })] }));
+      expect(p.row()?.dataset.state, "STALE_SUCCESS_AFTER_FAILURE").toBe("unverified");
+      expect(p.row()!.querySelector("[data-bk-button]"), "no end on an unconfirmed grant").toBeNull();
+    } finally { p.done(); }
+  });
+
+  test("an older failure does not undo a newer success", async () => {
+    const lapse = Date.now() + 300;
+    const later = Date.now() + 3_600_000;
+    const held = heldRoutes();
+    const p = panel(held.root);
+    try {
+      await waitFor(() => expect(held.reads).toHaveLength(1));
+      await held.answer(0, Response.json({ grants: [grant({ expiresAt: lapse })] }));
+      answerArrives(held.root, "a1");
+      await waitFor(() => expect(held.reads).toHaveLength(2));
+      await waitFor(() => expect(held.reads).toHaveLength(3), { timeout: 3_000 });
+      // The newer read confirms the grant, renewed; the older one then fails.
+      await held.answer(2, Response.json({ grants: [grant({ expiresAt: later, answeredCount: 4 })] }));
+      expect(p.row()?.dataset.state).toBe("live");
+      await held.answer(1, unavailable());
+      expect(p.row()?.dataset.state, "STALE_FAILURE_AFTER_SUCCESS").toBe("live");
+      expect(p.view.container.querySelector("[data-google-grants-unverified]")).toBeNull();
+    } finally { p.done(); }
+  });
+
+  test("the read after an End does not undo a newer read", async () => {
+    const searchGrant = { id: "grant-search", operation: "gmail.search", grantedAt: AT - 120_000, expiresAt: Date.now() + 3_600_000, answeredCount: 7, limit: 100 };
+    const held = heldRoutes();
+    const p = panel(held.root);
+    const searches = () => p.view.container.querySelector<HTMLElement>("[data-google-read-grant='grant-search']");
+    try {
+      await waitFor(() => expect(held.reads).toHaveLength(1));
+      await held.answer(0, Response.json({ grants: [grant({ expiresAt: Date.now() + 3_600_000 }), searchGrant] }));
+      fireEvent.click(within(p.row()!).getByRole("button", { name: END }));
+      // The End is answered, and the read after it starts and is held.
+      await waitFor(() => expect(held.reads).toHaveLength(2));
+      expect(held.ends()).toEqual([{ id: "grant-threads" }]);
+      // A newer read, from a new answer, finds the search grant ended elsewhere.
+      answerArrives(held.root, "a1");
+      await waitFor(() => expect(held.reads).toHaveLength(3));
+      await held.answer(2, Response.json({ grants: [] }));
+      expect(searches(), "the newer read: the search grant is gone").toBeNull();
+      await held.answer(1, Response.json({ grants: [searchGrant] }));
+      expect(searches(), "STALE_END_REFRESH").toBeNull();
+      expect(p.row()?.dataset.state, "the ended grant stays ended").toBe("ended");
+    } finally { p.done(); }
+  });
+
   test("a listed lapse reads the list again with no frame at all", async () => {
     const lapse = Date.now() + 400;
     // The host lists only grants that have not lapsed.

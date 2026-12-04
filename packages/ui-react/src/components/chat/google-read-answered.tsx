@@ -47,20 +47,32 @@ async function endGoogleReadGrant(root: BrainUiRoot, sessionId: string, grantId:
   refreshGoogleReadGrants(root, sessionId);
 }
 
+/** The latest read issued per root and session: only its answer may change the list. */
+const latestReads = new WeakMap<BrainUiRoot, Map<string, number>>();
+
 /**
- * Reads the host's list. A success is the host's current word; a failure
- * (not the Google owner, an older host, storage down, the network) leaves
- * what the list last said as unverified evidence: nothing in it shows as
- * live or offers an end until a read succeeds again.
+ * Reads the host's list. Every trigger (the panel's, the lapse timer's, the
+ * one after an End) comes through here, and each read takes the next
+ * revision for its root and session: an answer is applied only while its
+ * read is still the latest one issued, so an older answer arriving late
+ * never undoes a newer one. A success is the host's current word; a
+ * failure (not the Google owner, an older host, storage down, the network)
+ * leaves what the list last said as unverified evidence: nothing in it shows
+ * as live or offers an end until a read succeeds again.
  */
-function refreshGoogleReadGrants(root: BrainUiRoot, sessionId: string, cancelled: () => boolean = () => false): void {
+function refreshGoogleReadGrants(root: BrainUiRoot, sessionId: string): void {
+  const reads = latestReads.get(root) ?? new Map<string, number>();
+  latestReads.set(root, reads);
+  const revision = (reads.get(sessionId) ?? 0) + 1;
+  reads.set(sessionId, revision);
+  const latest = () => reads.get(sessionId) === revision;
   void root.api.listGoogleReadGrants(sessionId).then(
     (res) => {
-      if (cancelled()) return;
+      if (!latest()) return;
       if (Array.isArray(res?.grants)) root.stores.chat.getState().setGoogleReadGrants(sessionId, res.grants);
       else root.stores.chat.getState().markGoogleReadGrantsUnverified(sessionId);
     },
-    () => { if (!cancelled()) root.stores.chat.getState().markGoogleReadGrantsUnverified(sessionId); },
+    () => { if (latest()) root.stores.chat.getState().markGoogleReadGrantsUnverified(sessionId); },
   );
 }
 
@@ -182,20 +194,17 @@ export function GoogleReadGrantsPanel() {
   const running = useChatStore((s) => activeChat(s).isStreaming);
   const granted = useChatStore((s) => sessionGrantAnswers(activeChat(s)));
   const results = useChatStore((s) => resultsAfterSessionGrant(activeChat(s)));
+  // A newer read supersedes this one by revision; nothing else cancels it.
   useEffect(() => {
-    if (!sessionId) return;
-    let cancelled = false;
-    refreshGoogleReadGrants(root, sessionId, () => cancelled);
-    return () => { cancelled = true; };
+    if (sessionId) refreshGoogleReadGrants(root, sessionId);
   }, [root, sessionId, records, histories, sockets, running, granted, results]);
   // The host lists only live grants: past the earliest lapse, ask again.
   const lapse = view?.verified && view.grants?.length ? Math.min(...view.grants.map((g) => g.expiresAt)) : null;
   useEffect(() => {
     if (!sessionId || lapse === null) return;
-    let cancelled = false;
     const wait = lapse - Date.now();
-    const timer = setTimeout(() => refreshGoogleReadGrants(root, sessionId, () => cancelled), Math.min(wait > 0 ? wait + 250 : LAPSED_RECHECK_MS, MAX_TIMER_MS));
-    return () => { cancelled = true; clearTimeout(timer); };
+    const timer = setTimeout(() => refreshGoogleReadGrants(root, sessionId), Math.min(wait > 0 ? wait + 250 : LAPSED_RECHECK_MS, MAX_TIMER_MS));
+    return () => clearTimeout(timer);
   }, [root, sessionId, lapse, view]);
   const rows = useMemo(() => {
     if (!view) return [];
