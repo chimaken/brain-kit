@@ -53,7 +53,7 @@
 // Keyless and offline: no API key, loopback only. Run it inside the offline
 // test container or directly:
 //
-//   bun scripts/measure-serving-lag.ts [--seconds 20] [--clients 4] [--writers 3] \
+//   bun scripts/measure-serving-lag.ts [--seconds 20] [--clients 3] [--writers 3] \
 //     [--fsync-mib 8] [--commit-stall-ms 250] [--dir <parent for the state directory>] \
 //     [--out report.json]
 //
@@ -76,7 +76,7 @@ const summary = (values: readonly number[]) => {
   return { count: sorted.length, p50: ms(percentile(sorted, 50)), p95: ms(percentile(sorted, 95)), max: ms(sorted.at(-1) ?? 0) };
 };
 
-if (flag("driver")) await drive(flag("driver")!, number("seconds", 20), number("clients", 4));
+if (flag("driver")) await drive(flag("driver")!, number("seconds", 20), number("clients", 3));
 else await measure();
 
 // ---------------------------------------------------------------- driver
@@ -121,6 +121,9 @@ async function drive(base: string, seconds: number, clients: number) {
     // A watching client: the Activity index (1.5 s poller) and the inbox queue (100 ms poller).
     ws.send(JSON.stringify({ type: "activity_subscribe", view: "index" }));
     ws.send(JSON.stringify({ type: "inbox_subscribe", view: "queue" }));
+    // Each client owns one conversation: the scripted backend names it from
+    // the prompt, so this client tells its frames from everyone else's.
+    const own = `ogygia-${Date.now()}-${client}`;
     let sessionId: string | undefined, revision = 0, turn = 0;
     const draft = `odysseus-draft-${client}-${Date.now()}`;
     // Turns and HTTP run side by side, so reads keep arriving while the write
@@ -128,11 +131,17 @@ async function drive(base: string, seconds: number, clients: number) {
     const turns = async () => {
       while (Date.now() < deadline) {
         const started = performance.now();
-        const done = next(frame => frame.type === "result" || frame.type === "error", 30_000);
-        ws.send(JSON.stringify({ type: "chat_message", text: `Log the crossing from Ogygia, entry ${++turn}.`, requestId: crypto.randomUUID(), ...(sessionId ? { sessionId } : {}) }));
-        const frame = await done;
-        record(`WS turn${frame ? ` ${frame.type}` : " timeout"}`, started, frame?.type === "result" ? 200 : 0);
-        sessionId ??= frame?.sessionId;
+        const requestId = crypto.randomUUID();
+        const done = next(frame => (frame.type === "result" && frame.sessionId === own) || (frame.type === "error" && (frame as { requestId?: string }).requestId === requestId), 30_000);
+        ws.send(JSON.stringify({ type: "chat_message", text: `[${own}] Log the crossing from Ogygia, entry ${++turn}.`, requestId, ...(sessionId ? { sessionId } : {}) }));
+        const frame = await done as { type: string; sessionId?: string; code?: string } | undefined;
+        if (frame?.type === "result") sessionId = own;
+        // The session takes its next message as a new turn only once its
+        // teardown has sent `status: idle`; before that it would queue it.
+        const idle = frame?.type === "result" && await next(f => f.type === "status" && (f as { status?: string }).status === "idle" && f.sessionId === sessionId, 30_000);
+        record(`WS turn ${frame ? frame.type === "error" ? `error ${frame.code ?? ""}`.trim() : idle ? "idle" : "result, no idle" : "timeout"}`, started, idle ? 200 : 0);
+        // A refused turn is counted and retried after a pause, never in a tight loop.
+        if (!idle) await Bun.sleep(250);
       }
     };
     const reads = async () => {
@@ -163,7 +172,7 @@ type Kind = "atomics" | "timer" | "sqlite" | "transaction" | "fs" | "http" | "ws
 interface Span { start: number; end: number; kind: Kind; label: string }
 
 async function measure() {
-  const seconds = number("seconds", 20), clients = number("clients", 4), writers = number("writers", 3), fsyncMib = number("fsync-mib", 8), stallMs = number("commit-stall-ms", 250);
+  const seconds = number("seconds", 20), clients = number("clients", 3), writers = number("writers", 3), fsyncMib = number("fsync-mib", 8), stallMs = number("commit-stall-ms", 250);
   const original = { setTimeout: globalThis.setTimeout, setInterval: globalThis.setInterval, wait: Atomics.wait };
 
   // Spans of 1 ms or more, kept for stall attribution; every span feeds totals.
@@ -182,7 +191,10 @@ async function measure() {
       if (!match || /\/db\/write-worker\.ts|measure-serving-lag\.ts/.test(match[2]!) || !/\/packages\/[^/]+\/src\//.test(match[2]!)) continue;
       return `${relative(root, match[2]!)}:${match[3]}${match[1] ? ` ${match[1]}` : ""}`;
     }
-    return "(no product frame)";
+    // No product frame (an async continuation, or a runtime internal): name
+    // the first frame outside this script instead.
+    const first = stack.split("\n").slice(1).map(line => line.trim().replace(/^at /, "")).find(line => !line.includes("measure-serving-lag.ts"));
+    return `(no product frame: ${first ? first.replace(root + "/", "") : "none"})`;
   };
   const note = (kind: Kind, label: string, start: number, where?: string) => {
     const end = performance.now(), duration = end - start;
@@ -190,7 +202,8 @@ async function measure() {
     const total = totals.get(key) ?? totals.set(key, { kind, label, durations: [], sites: new Map() }).get(key)!;
     total.durations.push(duration);
     if (duration >= 1) spans.push({ start, end, kind, label });
-    const at = where ?? (duration >= 5 ? site() : undefined);
+    // A call site for every slow call and for the first 20 of each label.
+    const at = where ?? (duration >= 5 || total.durations.length <= 20 ? site() : undefined);
     if (at) total.sites.set(at, (total.sites.get(at) ?? 0) + 1);
   };
 
@@ -334,20 +347,21 @@ Database.prototype.transaction = function (body) {
   } as typeof Worker;
   let sessions = 0;
   const backend = makeFakeBackend({ id: "fixture", async startTurn(request) {
-    const sessionId = request.sessionId ?? `ogygia-${++sessions}`;
+    const sessionId = request.sessionId ?? request.prompt.match(/\[(ogygia-[\d-]+)\]/)?.[1] ?? `ogygia-${++sessions}`;
     request.bridge.emit({ type: "session_info", sessionId, isNew: !request.sessionId });
     for (let i = 0; i < 8; i++) { request.bridge.emit({ type: "text_delta", sessionId, text: `The raft holds, league ${i + 1}. ` }); await Bun.sleep(2); }
     request.bridge.emit(resultFrame(sessionId));
   } });
   const app = await createApp({
-    config: testServerConfig({ brain: brainPath, db: join(state, "ui.db") }, { VOICE_PROVIDER: "webspeech", ...native.env }),
+    // One conversation per client, all running at once: the production default is 3.
+    config: testServerConfig({ brain: brainPath, db: join(state, "ui.db") }, { VOICE_PROVIDER: "webspeech", MAX_CONCURRENT_SESSIONS: String(clients), ...native.env }),
     observability: createRecordingObservability(),
     registry: createStaticBackendRegistry([backend]),
   });
   await app.wsHost.scratchPrune?.();
 
   // HTTP and WebSocket handlers, synchronous part only.
-  const route = (url: string) => new URL(url).pathname.replace(/\/(ogygia-\d+|odysseus-draft-[\d-]+|[0-9a-f-]{36})(?=\/|$)/g, "/:id");
+  const route = (url: string) => new URL(url).pathname.replace(/\/(ogygia-[\d-]+|odysseus-draft-[\d-]+|[0-9a-f-]{36})(?=\/|$)/g, "/:id");
   const websocket = { ...app.websocket, message(ws: unknown, message: unknown) {
     const start = performance.now();
     let label = "message";
@@ -468,13 +482,14 @@ const tick = () => { const t = performance.now(); insert.run("raft"); times.push
     console.error(`[serving-lag] ${phase}: ${waits.length} Atomics.wait calls, drift p95 ${ms(percentile([...drift].sort((a, b) => a - b), 95))} ms, ${stalls.length} stalls over 20 ms${driver ? `, driver ${JSON.stringify(Object.fromEntries(Object.entries(driver).map(([k, v]) => [k, (v as { count: number }).count])))}` : ""}`);
   }
   clearInterval(sampler);
-  server.stop(true);
-  try { await app.close(); } finally { await native.close(); rmSync(state, { recursive: true, force: true }); }
-
   const report = { tool: "scripts/measure-serving-lag.ts", bun: Bun.version, platform: `${process.platform}-${process.arch}`,
     options: { seconds, clients, writers, fsyncMib, commitStallMs: stallMs, filesystem: flag("dir") ? "--dir" : "os temp dir" }, phases };
   const out = flag("out");
   if (out) writeFileSync(out, JSON.stringify(report, null, 2) + "\n");
   console.log(JSON.stringify(report, null, 2));
+  // The stall ends before shutdown, so the writes still queued drain at disk speed.
+  writeFileSync(stallFile, "0");
+  server.stop(true);
+  try { await app.close(); } finally { await native.close(); rmSync(state, { recursive: true, force: true }); }
   process.exit(0);
 }
