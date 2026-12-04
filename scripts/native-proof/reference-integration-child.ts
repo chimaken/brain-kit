@@ -9,6 +9,7 @@ import { appendFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { INTEGRATION_STEPS, stepKey, type IntegrationState, type IntegrationStep } from "./reference-integration-steps.js";
+import { seedServingDb } from "../../packages/ui-server/tests/helpers/serving-seed.ts";
 
 const [source, dir, brain, socket, selectedBackend, repository] = process.argv.slice(2) as [string, string, string, string, "claude" | "pi", string];
 const SECRET = "odysseus-probe-cookie-secret-0123456789";
@@ -165,7 +166,7 @@ try {
       BRAIN_UI_REFERENCE_REFRESH_SECONDS: "2",
     }), registry: createStaticBackendRegistry([backend], selectedBackend), observability,
   });
-  const owner = createPrincipal(app.db, { authMethod: "password", label: "Odysseus", ttlSeconds: 3600 });
+  const owner = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus", ttlSeconds: 3600 }));
   server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch, websocket: app.websocket });
   // Published by rename: the parent polls for ready.json and then parses it.
   writeFileSync(join(dir, "ready.json.tmp"), JSON.stringify({ port: server.port, principalId: owner.id, secret: SECRET, pid: process.pid,

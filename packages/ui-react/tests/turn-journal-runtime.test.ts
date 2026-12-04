@@ -15,6 +15,7 @@ import { createStateLedger } from "../../host-runtime/src/server/worker-state-bu
 import { makeFakeBackend } from "../../ui-server/tests/helpers/fake-backend.js";
 import { brainCliCommand, MIN_BRAIN_CLI_VERSION } from "../../ui-server/src/brain/client";
 import { watchdogMs } from "../../../scripts/test-deadlines.ts";
+import { seedServingDb, writableTestConnection } from "../../ui-server/tests/helpers/serving-seed.js";
 const executablePath = chromePath("turn-journal-runtime.test.ts");
 // Every test in this file drives Chrome; without one they all skip.
 const test = bunTest.skipIf(!executablePath);
@@ -50,10 +51,12 @@ beforeAll(async () => {
       await writeFile(resolve(brain, "notes/voyage.md"), "Athena charts the return.\r\n");
       await writeFile(resolve(brain, "journal-ignored.tmp"), "Athena revises the temporary draft.\n");
       await writeFile(resolve(brain, skillPath), "# Voyage log\nAthena reviews the crossing.\n");
-      app.db.query("INSERT INTO sessions (id,title,created_at,last_active_at) VALUES ('ithaca','Homeward',1,1)").run();
-      taintSourceEventId = recordGovernanceEvent(app.db, { kind: "taint", sessionId: "ithaca", turnId, actor: "interactive", model: null, profile: "governed", payload: { source: "web_fetch", tool: "WebFetch", detail: "Odysseus reads a harbour notice." } }).id;
-      for (const decision of ["approved", "declined"] as const) recordGovernanceEvent(app.db, { kind: "outward_action", sessionId: "ithaca", turnId, actor: "interactive", model: null, profile: "governed",
-        payload: { tool: "Bash", input: JSON.stringify({ command: "git push origin main" }), inputTruncated: false, action: "git_push", target: "github.com/odysseus/voyage.git", historyRewrite: false, tainted: false, decision, rule: null } });
+      seedServingDb(app.db, db => db.query("INSERT INTO sessions (id,title,created_at,last_active_at) VALUES ('ithaca','Homeward',1,1)").run());
+      taintSourceEventId = seedServingDb(app.db, db => recordGovernanceEvent(db, { kind: "taint", sessionId: "ithaca", turnId, actor: "interactive", model: null, profile: "governed", payload: { source: "web_fetch", tool: "WebFetch", detail: "Odysseus reads a harbour notice." } })).id;
+      seedServingDb(app.db, () => {
+        for (const decision of ["approved", "declined"] as const) recordGovernanceEvent(app.db, { kind: "outward_action", sessionId: "ithaca", turnId, actor: "interactive", model: null, profile: "governed",
+          payload: { tool: "Bash", input: JSON.stringify({ command: "git push origin main" }), inputTruncated: false, action: "git_push", target: "github.com/odysseus/voyage.git", historyRewrite: false, tainted: false, decision, rule: null } });
+      });
       await app.wsHost.journal!.finish(turnId);
       const seed = JSON.stringify({ turnId, summary: app.wsHost.journal!.summary(turnId) });
       const conflictPath=resolve(brain,"notes/crossing.md"), conflictId="odysseus-conflict";
@@ -78,7 +81,10 @@ beforeAll(async () => {
   });
   ({ scratch: root, origin, browser } = host);
 }, 180_000);
-afterAll(() => host?.close());
+// The tests' own writer gate, on a connection of their own: the app's is read-only while it serves.
+let gateDb: Database | undefined;
+const testGate = () => createWriterGate(gateDb ??= writableTestConnection(app.db), resolve(root, "brain"));
+afterAll(() => { gateDb?.close(); return host?.close(); });
 async function scene(width = 1280, theme = "dark", replay = false, conflict = false, memory = false) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, reducedMotion: "reduce" }), outside: string[] = [];
   await context.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : (outside.push(route.request().url()), route.abort()));
@@ -334,7 +340,7 @@ test("journal stale-session responses and expired receipts expose no retained re
 
 test("whole-turn review reads first; Escape has no effect, waiting receipt stays beneath the turn, and Undo uses the same stale-safe flow", async () => {
   const { context, page, outside } = await scene(320, "light", true);
-  const hold = await createWriterGate(app.db, resolve(root, "brain")).acquire("shared", "turn:athena", { turn: true });
+  const hold = await testGate().acquire("shared", "turn:athena", { turn: true });
   try {
     await page.getByRole("button", { name: /changed file/ }).click();
     const trigger = page.getByRole("button", { name: "Review whole-turn revert", exact: true }); await trigger.waitFor();
@@ -380,14 +386,14 @@ test("stale bytes skip the reviewed path and a refused journal produces a named 
     await writeFile(resolve(root,"brain/notes/voyage.md"),"Penelope's later work\r\n");await page.getByRole("button",{name:"Revert notes/voyage.md",exact:true}).click();await page.getByRole("button",{name:"Close",exact:true}).click();
     await page.locator("[data-revert-receipt='partial']").waitFor();expect(await page.locator("[data-revert-receipt]").innerText(),"REVERT_BROWSER_CONFLICT_NAMED").toContain("notes/voyage.md: conflict");expect(await readFile(resolve(root,"brain/notes/voyage.md"),"utf8")).toBe("Penelope's later work\r\n");expect(await page.getByRole("button",{name:"Undo",exact:true}).count()).toBe(0);
     await writeFile(resolve(root,"brain/notes/voyage.md"),"Athena charts the return.\r\n");
-    app.db.exec("CREATE TRIGGER journal.refuse_user_journal BEFORE UPDATE OF started_at ON turn_journal_turns WHEN NEW.turn_id LIKE 'revert_%' BEGIN SELECT RAISE(ABORT,'fixture user journal unavailable'); END");
+    seedServingDb(app.db, db => db.exec("CREATE TRIGGER journal.refuse_user_journal BEFORE UPDATE OF started_at ON turn_journal_turns WHEN NEW.turn_id LIKE 'revert_%' BEGIN SELECT RAISE(ABORT,'fixture user journal unavailable'); END"));
     await page.getByRole("button",{name:"Review notes/voyage.md",exact:true}).click();await page.getByRole("button",{name:"Revert notes/voyage.md",exact:true}).click();await page.getByRole("button",{name:"Close",exact:true}).click();await page.locator("[data-revert-receipt='failed']").waitFor();
     expect(await readFile(resolve(root,"brain/notes/voyage.md"),"utf8"),"REVERT_FAILED_ADMISSION_NO_EFFECT").toBe("Athena charts the return.\r\n");expect(await page.getByRole("button",{name:"Undo",exact:true}).count()).toBe(0);
-  } finally { app.db.exec("DROP TRIGGER IF EXISTS refuse_user_journal");await writeFile(resolve(root,"brain/notes/voyage.md"),"Athena charts the return.\r\n");await context.close(); }
+  } finally { seedServingDb(app.db, db => db.exec("DROP TRIGGER IF EXISTS refuse_user_journal"));await writeFile(resolve(root,"brain/notes/voyage.md"),"Athena charts the return.\r\n");await context.close(); }
 });
 
 test("voice and expired facts remove actions; an old POST response cannot attach its receipt to another session", async () => {
-  const { context, page } = await scene(); const hold=await createWriterGate(app.db,resolve(root,"brain")).acquire("shared","turn:athena",{turn:true});let releaseResponse:(()=>void)|undefined;
+  const { context, page } = await scene(); const hold=await testGate().acquire("shared","turn:athena",{turn:true});let releaseResponse:(()=>void)|undefined;
   try {
     await page.getByRole("button",{name:/changed file/}).click();await page.getByRole("button",{name:"Review whole-turn revert",exact:true}).waitFor();
     await page.evaluate(id=>(window as any).__journalFixture.frame({type:"turn_journal",sessionId:"ithaca",turnId:id,journal:{...(window as any).__journalSeed.summary,actor:"voice"}}),turnId);

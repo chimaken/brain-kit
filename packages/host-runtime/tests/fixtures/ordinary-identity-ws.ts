@@ -13,6 +13,7 @@ import { createPrincipal } from "../../../ui-server/src/db/principals.js";
 import { createClaudeBackend } from "../../../ui-backend-claude/src/backend.js";
 import { nativeModelReply } from "../../../ui-backend-claude/tests/helpers/native-model-reply.js";
 import { serializeSigned } from "hono/utils/cookie";
+import { seedServingDb } from "../../../ui-server/tests/helpers/serving-seed.js";
 
 const sharedGit = new URL(import.meta.url).searchParams.has("shared-git");
 const bootPruneCapture = sharedGit && process.argv.includes("--boot-prune-capture");
@@ -122,7 +123,7 @@ try {
     BRAIN_UI_NATIVE_BRAIN_SOCKET: "/native-runtime/server-ws-manager.sock" }), registry: createStaticBackendRegistry([observedBackend], "claude"), observability });
   if (ownedBootPrune) { ownedBootPrune.capture(); stage("boot-prune:captured"); }
   stage("app-create:done");
-  const principal = createPrincipal(app.db, { authMethod: "password", label: "Odysseus inference", ttlSeconds: 3600 });
+  const principal = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus inference", ttlSeconds: 3600 }));
   server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch, websocket: app.websocket });
   const cookie = await serializeSigned("brain_ui_session", principal.id, secret), frames: Array<Record<string, unknown>> = [];
   if (warm) {

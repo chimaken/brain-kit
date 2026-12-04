@@ -21,6 +21,7 @@ import { createRecordingObservability, createStaticBackendRegistry, resolveServe
 import { createFixtureApp as createApp } from "../../ui-server/tests/helpers/native-app-fixture.js";
 import { createPrincipal } from "../../ui-server/src/db/principals.ts";
 import { makeFakeBackend } from "../../ui-server/tests/helpers/fake-backend.ts";
+import { seedServingDb } from "../../ui-server/tests/helpers/serving-seed.js";
 
 const executablePath = [process.env.PUPPETEER_EXECUTABLE_PATH, process.env.BRAIN_UI_CHROME_PATH,
   "/usr/bin/google-chrome-stable", "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"]
@@ -128,7 +129,7 @@ async function serve(mode: "password" | "none", brain: string, assets: string): 
     registry: createStaticBackendRegistry([backend], backend.id), staticRoot: assets, observability: createRecordingObservability(),
   });
   if (mode === "password") {
-    const principal = createPrincipal(app.db, { authMethod: "password", label: "Penelope", ttlSeconds: 3600 });
+    const principal = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Penelope", ttlSeconds: 3600 }));
     sessionCookie = (await generateSignedCookie("brain_ui_session", principal.id, SECRET)).split(";")[0]!.split("=").slice(1).join("=");
   }
   const arrivals: string[] = [];

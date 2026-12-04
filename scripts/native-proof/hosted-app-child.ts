@@ -2,6 +2,7 @@ import { traceObserverBootstrap } from "./observation-tree.js";
 import { recordingCursors, recordedWindows } from "./observation-recording.js";
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { seedServingDb } from "../../packages/ui-server/tests/helpers/serving-seed.ts";
 
 const [source, dir, brain, socket, selectedBackend = "claude"] = process.argv.slice(2);
 const dbPath = join(dir!, "ui.db");
@@ -342,7 +343,7 @@ try {
   }
   const replayBegin = app.wsHost.failureReplay.begin.bind(app.wsHost.failureReplay);
   app.wsHost.failureReplay.begin = async (...args: any[]) => { const answer = await replayBegin(...args), finish = answer.finish.bind(answer); answer.finish = async (...values: any[]) => { const start = performance.now(); event("failure_replay_finish_start"); try { return await finish(...values); } finally { event("failure_replay_finish_end", { elapsedMs: performance.now() - start }); } }; return answer; };
-  const principal = createPrincipal(app.db, { authMethod: "password", label: "Odysseus admission", ttlSeconds: 3600 });
+  const principal = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus admission", ttlSeconds: 3600 }));
   let pathMatrix: Promise<unknown> | undefined;
   server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request: Request, server: any) {
     // Fixture-only endpoint; no product route or provider request is added.
