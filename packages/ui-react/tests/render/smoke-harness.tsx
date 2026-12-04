@@ -257,21 +257,25 @@ export function installSmokeHarness(unregisterDom: () => Promise<void>): void {
     await act(async () => cleanup());
     await unregisterDom();
   });
-  const realFetch = globalThis.fetch;
-  const RealWebSocket = globalThis.WebSocket;
-  const realConfirm = window.confirm;
-  const realClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
-  const realDateNow = Date.now;
-  afterEach(() => {
-    globalThis.fetch = realFetch;
-    globalThis.WebSocket = RealWebSocket;
-    window.confirm = realConfirm;
-    Date.now = realDateNow;
-    if (realClipboard) {
-      Object.defineProperty(navigator, "clipboard", realClipboard);
+  const restoreProperty = (target: object, key: PropertyKey, descriptor: PropertyDescriptor | undefined) => {
+    if (descriptor) {
+      Object.defineProperty(target, key, descriptor);
     } else {
-      Reflect.deleteProperty(navigator, "clipboard");
+      Reflect.deleteProperty(target, key);
     }
+  };
+  const realFetch = Object.getOwnPropertyDescriptor(globalThis, "fetch");
+  const realWebSocket = Object.getOwnPropertyDescriptor(globalThis, "WebSocket");
+  const realConfirm = Object.getOwnPropertyDescriptor(window, "confirm");
+  const realClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const realDateNow = Object.getOwnPropertyDescriptor(Date, "now");
+  afterEach(() => {
+    PageSocket.instances.length = 0;
+    restoreProperty(globalThis, "fetch", realFetch);
+    restoreProperty(globalThis, "WebSocket", realWebSocket);
+    restoreProperty(window, "confirm", realConfirm);
+    restoreProperty(Date, "now", realDateNow);
+    restoreProperty(navigator, "clipboard", realClipboard);
     history.replaceState(null, "", "/");
     clearGraphSceneCache();
     useActivityStore.setState({
