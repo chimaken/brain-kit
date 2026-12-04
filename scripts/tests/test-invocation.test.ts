@@ -35,6 +35,7 @@ for (const [name, damage] of Object.entries({
   "interrupted-receipt": 'replaceRecord(r=>r.build.state="running");',
   "missing-package": 'replaceRecord(r=>r.build.packages=[]);',
   "missing-compiler": 'replaceRecord(r=>r.build.packages[0].children=[]);',
+  "reused-with-compiler-children": 'replaceRecord(r=>r.build.packages[0].reused=true);',
   "wrong-schema": 'replaceRecord(r=>r.version=2);',
   "parallel-non-prepared-jobs": 'replaceRecord(r=>r.build.jobs=2);',
   "replaced-receipt": 'const loc=JSON.parse(process.env.BRAIN_TEST_BUILD_AUTHORITY);writeFileSync("/proc/"+loc.ownerPid+"/fd/"+loc.fd,"{}");',
@@ -42,6 +43,12 @@ for (const [name, damage] of Object.entries({
   const { root, write } = fixture();
   write("probe.ts", consumerProbe + `expect(invocationBuild(root,["ithaca"])).toBeDefined();source(2);${damage}await hook();expect(consume(),"INVALID_AUTHORITY_REBUILDS_CONSUMER").toBe(2);`);
   const result = await run(root); expect(result.code, result.output).toBe(0); expect(receipts(root)).toHaveLength(2);
+});
+
+test("a package the build reused by its fingerprint still attests the invocation (#5257)", async () => {
+  const { root, write } = fixture();
+  write("probe.ts", consumerProbe + `replaceRecord(r=>{r.build.packages[0].children=[];r.build.packages[0].reused=true;});expect(invocationBuild(root,["ithaca"]),"REUSED_PACKAGE_ATTESTS").toBeDefined();source(2);await hook();expect(consume(),"REUSED_BUILD_NOT_REPEATED").toBe(1);`);
+  const result = await run(root); expect(result.code, result.output).toBe(0); expect(receipts(root)).toHaveLength(1);
 });
 
 test("a readable lease descriptor without its own held flock cannot attest a build", async () => {

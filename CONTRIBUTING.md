@@ -52,13 +52,13 @@ packages. Coordinated runtime invocations freshly build their selected package
 closure once before tests; hooks verify that same live invocation, checkout,
 exclusive lease and successful build before omitting duplicate compilation.
 Direct or unattested hooks rebuild. Source edits made during a run take effect
-on the next invocation. Ordinary explicit builds still rebuild every selected
-package. Watch/hot runs remain unattested. Persistent build-output reuse is
-disabled
-until its effective configuration, installed toolchain, runtime and stylesheet
-inputs can be qualified; package versions and symlink target strings are not
-complete input identities. `bun scripts/build.ts --force` remains accepted and
-follows the same rebuild path. Old files under `node_modules/.cache/brain-build/`
+on the next invocation. An explicit build reuses a package only while the
+fingerprint recorded beside its build info still matches the contents of its
+sources, configs, referenced declarations, lockfile, builder scripts, compiler
+and outputs, and nothing it references was rebuilt; anything missing or
+unreadable rebuilds ([incremental-build.md](docs/decisions/incremental-build.md)).
+`bun scripts/build.ts --force` rebuilds every selected package from clean.
+Watch/hot runs remain unattested. Old files under `node_modules/.cache/brain-build/`
 are inert and are not read. Browser ownership is acquired inside the pinned
 container against the
 same bind-mounted lock file. Nested builds reuse an inherited descriptor, or

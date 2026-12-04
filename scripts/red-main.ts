@@ -61,13 +61,15 @@ export const emptyRedMain = (): RedMainRecord => ({ version: 1, updated: 0, open
 const positive = (value: unknown) => Number.isSafeInteger(value) && Number(value) > 0;
 const testPath = (value: unknown) => typeof value === "string" && value.length <= 300 && /^[A-Za-z0-9_./@-]+$/.test(value) && !value.split("/").includes("..");
 const category = (value: unknown): value is Category => CATEGORIES.includes(value as Category);
+/** A suspect's key (`key`): its test file, or `category:<its own category>` when the failure named none (#5309). */
+const suspectKey = (s: Suspect) => testPath(s.test) || (category(s.category) && s.test === key({ test: null, category: s.category }));
 
 export function parseRedMain(text: string): RedMainRecord {
   if (text.length > 64_000) throw new Error("Unbounded red-main record");
   const r = JSON.parse(text) as RedMainRecord;
   if (r?.version !== 1 || !Number.isSafeInteger(r.updated) || r.updated < 0 || !Array.isArray(r.suspects) || r.suspects.length > MAX_SUSPECTS ||
       !Object.hasOwn(r, "open") || !Object.hasOwn(r, "last")) throw new Error("Invalid red-main record");
-  for (const s of r.suspects) if (!s || !testPath(s.test) || !category(s.category) || !positive(s.run) || !SHA.test(s.sha) || !Number.isSafeInteger(s.at) ||
+  for (const s of r.suspects) if (!s || !suspectKey(s) || !category(s.category) || !positive(s.run) || !SHA.test(s.sha) || !Number.isSafeInteger(s.at) ||
       !["pending", "passed", "failed", "unavailable"].includes(s.probe) || !(s.issue === null || positive(s.issue))) throw new Error("Invalid red-main suspect");
   const o = r.open;
   if (o !== null && (!o || !SHA.test(o.firstBad) || !positive(o.run) || !Number.isSafeInteger(o.opened) || !Array.isArray(o.failures) ||
