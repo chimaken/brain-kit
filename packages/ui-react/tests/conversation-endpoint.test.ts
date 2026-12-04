@@ -43,6 +43,9 @@ function fakeAudio() {
     onstatechange: (() => void) | null = null;
     audioWorklet = { addModule: async () => undefined };
     createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
+    // Reply audio: scheduled, never played, on a clock that does not move.
+    createBuffer(_channels: number, length: number, sampleRate: number) { const data = new Float32Array(length); return { duration: length / sampleRate, getChannelData: () => data }; }
+    createBufferSource() { return { buffer: null, onended: null, connect() {}, disconnect() {}, start() {}, stop() {} }; }
     resume() { return Promise.resolve(); }
     close() { this.state = "closed"; return Promise.resolve(); }
   }
@@ -169,5 +172,20 @@ describe("live conversation endpoint timers (#5264)", () => {
     final("Steer clear of Scylla.");
     clock.advance(500);
     expect(sent.filter((m) => m.type === "conversation_commit"), "the second is sent within its own window").toHaveLength(1);
+  });
+});
+
+describe("live conversation playback (#5264)", () => {
+  test("more reply audio than may be scheduled stops speech as lost, instead of stalling or throwing", async () => {
+    const { client, sent } = await liveConversation();
+    // 64 KiB chunks (the frame limit) at 24 kHz are about 1.4 s each: 60 of them pass 80 s.
+    const chunk = btoa(String.fromCharCode(...new Uint8Array(65_536).fill(7)));
+    for (let sequence = 0; sequence < 60; sequence++) {
+      client.receive({ type: "conversation_event", conversationId: "ithaca-voice", epoch: 1, event: { kind: "audio", outputId: "siren-song", sequence, format: { encoding: "pcm16", channels: 1, sampleRate: 24000 }, pcm: chunk } });
+    }
+    await turns();
+    expect(sent.filter((m) => m.type === "conversation_stop"), "the conversation stops").toHaveLength(1);
+    expect(client.state.getState().connection, "and says speech was lost").toBe("Speech lost");
+    expect(client.state.getState().micOn).toBe(false);
   });
 });

@@ -420,7 +420,7 @@ export function createConversationClient(root: BrainUiServices, send: (message: 
     playback.enqueue(outputId, bytes, { encoding: "pcm16", channels: 1, sampleRate: 24000 });
     playback.quiet(true);
   }, () => { pause(); state.setState({ notice: "Too many pending approvals. Use Deny on screen." }); });
-  function makePlayback() { const made = createConversationPlayback((outputId, playbackState) => {
+  function makePlayback() { let losing = false; const made = createConversationPlayback((outputId, playbackState) => {
     if (localTones.has(outputId)) return;
     const profile = scope();
     if (profile) {
@@ -432,7 +432,10 @@ export function createConversationClient(root: BrainUiServices, send: (message: 
     // More reply audio than may be scheduled (#5264): speech is lost, as for
     // a chunk that cannot be played. After the call that found it, which may
     // be opening the floor, so its own announcements come first.
-    queueMicrotask(() => { if (!disposed && playback === made) pause(true); });
+    // Once per burst: every chunk after the first that does not fit says so too.
+    if (losing) return;
+    losing = true;
+    queueMicrotask(() => { losing = false; if (!disposed && playback === made) pause(true); });
   }); return made; }
   function updateOutput(epoch: number, outputId: string, patch: Partial<ConversationClientOutput>, restored = false) {
     const s = state.getState();

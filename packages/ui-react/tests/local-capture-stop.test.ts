@@ -41,10 +41,13 @@ describe("local capture stop (#5264)", () => {
     const clock = controlledClock();
     const track = { stops: 0, stop() { this.stops++; }, addEventListener() {} };
     const ended: LocalCaptureStopReason[] = [];
+    const calls: string[] = [];
+    const made: SilentRecorder[] = [];
+    class Captured extends SilentRecorder { constructor() { super(); made.push(this); } }
     const capture = await startLocalCapture({
-      MediaRecorder: SilentRecorder as unknown as typeof MediaRecorder,
+      MediaRecorder: Captured as unknown as typeof MediaRecorder,
       mediaDevices: { getUserMedia: async () => ({ getTracks: () => [track] }) as unknown as MediaStream },
-      sink: { chunk() {}, end(reason) { ended.push(reason); } },
+      sink: { chunk(chunk) { calls.push(`chunk ${chunk.index}`); }, end(reason) { ended.push(reason); calls.push(`end ${reason}`); } },
     });
     const stopping = capture.stop("user");
     await turns();
@@ -60,6 +63,10 @@ describe("local capture stop (#5264)", () => {
     expect(await capture.ended).toBe("interrupted");
     expect(ended, "the sink hears it ended cut short").toEqual(["interrupted"]);
     expect(clock.pending(), "no timer is left behind").toBe(0);
+    // The recorder hands over its last chunk after all: the sink has ended, and hears nothing more.
+    made[0]!.dispatchEvent(Object.assign(new Event("dataavailable"), { data: new Blob(["late tail of the song"]) }));
+    await turns();
+    expect(calls, "nothing reaches the sink after its end").toEqual(["end interrupted"]);
   });
 
   test("a recorder that fires stop releases the microphone at once, with no deadline left behind", async () => {

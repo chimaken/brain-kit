@@ -152,10 +152,12 @@ export async function startLocalCapture(options: StartLocalCaptureOptions): Prom
   const stopped = new Promise<void>((resolve) => { resolveStopped = resolve; });
 
   const duration = createEncodedDurationMeter(mimeType);
+  /** The wait for the recorder ended (#5264): nothing it delivers after that reaches the sink, whose end comes next. */
+  let closed = false;
   const deliver = (data: Blob) => {
     // After a sink failure nothing more is handed over: the sink said it
     // cannot hold audio, and a later chunk would leave a gap behind it.
-    if (data.size === 0 || sinkFailed) return;
+    if (data.size === 0 || sinkFailed || closed) return;
     const at = now();
     const chunkIndex = index++;
     delivery = delivery.then(async () => {
@@ -195,6 +197,7 @@ export async function startLocalCapture(options: StartLocalCaptureOptions): Prom
       let deadline: ReturnType<typeof setTimeout> | undefined;
       const stoppedInTime = await Promise.race([stopped.then(() => true), new Promise<false>((resolve) => { deadline = setTimeout(() => resolve(false), LOCAL_CAPTURE_STOP_TIMEOUT_MS); })]);
       clearTimeout(deadline);
+      closed = true;
       // A recorder that never said it stopped may not have handed over its
       // last chunk: the recording ends as one the browser cut short.
       if (!stoppedInTime) reason = "interrupted";
