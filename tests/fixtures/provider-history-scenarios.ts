@@ -7,7 +7,7 @@
  * these tables and handlers, so a scenario cannot exist for one backend only;
  * each `provider-history.test.ts` asserts its capture holds every name here.
  */
-import type { ComputeToolCall, ReferenceToolCall } from "@schlessera/brain-ui-sdk/tool-contracts";
+import type { ComputeToolCall, GoogleToolCall, GoogleToolResult, ReferenceToolCall } from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { HistoryCapture } from "../helpers/provider-history.js";
 import { HALL, HALL_REPLY } from "../../packages/ui-server/tests/fixtures/google-host-fixture.js";
 
@@ -27,11 +27,22 @@ export const REFERENCE_SCENARIOS = ["reference", "renewal", "freshness", "immuta
  */
 export const COMPUTE_STATES = ["running", "running", "succeeded"] as const;
 /** Scenarios whose every turn calls a host bridge tool. Both probes run every one. */
-export const TOOL_SCENARIOS = [...REFERENCE_SCENARIOS, "compute"];
+export const TOOL_SCENARIOS = [...REFERENCE_SCENARIOS, "compute", "google"];
+
+/** #5288: changing call ids stay host metadata through allowed and denied reads. */
+export const GOOGLE_HISTORY_RESULTS: GoogleToolResult[] = [
+  { ok: true, tool: "brain_google_gmail_search", result: { kind: "search", view: "structured", threads: [], next_cursor: null, result_size_estimate: 0 } },
+  { ok: false, tool: "brain_google_gmail_search", error: { code: "approval_denied", reason: "denied", message: "Penelope declined the read." } },
+  { ok: true, tool: "brain_google_gmail_search", result: { kind: "search", view: "structured", threads: [], next_cursor: null, result_size_estimate: 0 } },
+];
 
 /** The host bridge handlers `scenario` has on turn `turnIndex`, recording each call into `capture.calls`. */
 export function hostToolHandlers(scenario: string, turnIndex: number, capture: HistoryCapture) {
   return {
+    ...(scenario === "google" ? { async google(call: GoogleToolCall, sourceToolUseId?: string) {
+      (capture.calls ??= []).push({ call, sourceToolUseId });
+      return GOOGLE_HISTORY_RESULTS[turnIndex]!;
+    } } : {}),
     ...(scenario === "compute" && turnIndex !== 1 ? { async compute(call: ComputeToolCall) {
       (capture.calls ??= []).push(call);
       return { ok: true as const, job: { id: "cj_ithaca", instance: "boat-small", provider: "boat", state: COMPUTE_STATES[turnIndex]!,

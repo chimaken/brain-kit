@@ -7069,7 +7069,7 @@ signatures (every public export and the types it is made of)
         compute?(call: import("../tool-contracts/compute.js").ComputeToolCall): Promise<import("../tool-contracts/compute.js").ComputeToolResult>;
         apify?(call: import("../tool-contracts/apify.js").ApifyToolCall): Promise<import("../tool-contracts/apify.js").ApifyToolResult>;
         github?(call: import("../tool-contracts/github.js").GithubToolCall): Promise<import("../tool-contracts/github.js").GithubToolResult>;
-        google?(call: import("../tool-contracts/google.js").GoogleToolCall): Promise<import("../tool-contracts/google.js").GoogleToolResult>;
+        google?(call: import("../tool-contracts/google.js").GoogleToolCall, sourceToolUseId?: string): Promise<import("../tool-contracts/google.js").GoogleToolResult>;
         readAttachment?(input: import("../tool-contracts/attachment.js").ReadAttachmentInput): Promise<import("../tool-contracts/attachment.js").AttachmentReadResult>;
         webAccess?(call: import("../tool-contracts/web.js").WebToolCall): Promise<import("../tool-contracts/web.js").WebToolEnvelope>;
     }
@@ -14000,6 +14000,7 @@ signatures (every public export and the types it is made of)
   PermissionRequest (packages/ui-sdk/src/server/backend.ts)
     export interface PermissionRequest {
         toolUseId: string;
+        sourceToolUseId?: string;
         toolName: string;
         input: Record<string, unknown>;
         description?: string;
@@ -16544,6 +16545,7 @@ signatures (every public export and the types it is made of)
     export interface ServerToolApprovalRequest extends SessionScoped {
         type: "tool_approval_request";
         toolUseId: string;
+        sourceToolUseId?: string;
         toolName: string;
         input: Record<string, unknown>;
         description?: string;
@@ -18664,7 +18666,7 @@ signatures (every public export and the types it is made of)
         isError: boolean;
     }>;
   handleGoogleTool (packages/ui-sdk/src/server/bridge-tools/google.ts)
-    export function handleGoogleTool(name: GmailToolName, input: unknown, bridge: Pick<BackendBridge, "google">): Promise<{
+    export function handleGoogleTool(name: GmailToolName, input: unknown, bridge: Pick<BackendBridge, "google">, sourceToolUseId?: string): Promise<{
         text: string;
         isError: boolean;
     }>;

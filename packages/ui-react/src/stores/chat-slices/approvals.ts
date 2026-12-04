@@ -318,6 +318,7 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
           ...(rememberable === false ? { approvalRememberable: false } : {}),
           ...(description ? { approvalDescription: description } : {}),
           ...(display ? { approvalDisplay: display } : {}),
+          ...(meta?.sourceToolUseId ? { approvalSourceToolUseId: meta.sourceToolUseId } : {}),
           ...(meta?.revision ? { approvalRevision: meta.revision } : {}),
           ...(meta?.origin ? { approvalOrigin: meta.origin } : {}),
           ...(meta?.network ? { approvalNetwork: meta.network } : {}),

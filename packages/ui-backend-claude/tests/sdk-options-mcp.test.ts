@@ -206,7 +206,8 @@ describe("the SDK options a turn is built with", () => {
     let finish: (() => Promise<void>) | undefined;
     try {
       const calls: unknown[] = [];
-      const bridge = { google: async (call: unknown) => { calls.push(call);
+      const sources: (string | undefined)[] = [];
+      const bridge = { google: async (call: unknown, sourceToolUseId?: string) => { calls.push(call); sources.push(sourceToolUseId);
         return { ok: false, tool: "brain_google_gmail_search", error: { code: "unavailable", reason: "not_enabled", message: "Google is not enabled." } }; } };
       const turn = turnFor(brain, bridge, false, undefined, undefined);
       finish = turn.finishWorker;
@@ -216,8 +217,9 @@ describe("the SDK options a turn is built with", () => {
       const client = new Client({ name: "google-call", version: "0.1.0" }, {});
       await (turn.options.mcpServers!["brain-ui"] as { instance: { connect(t: unknown): Promise<void> } }).instance.connect(serverTransport);
       await client.connect(clientTransport);
-      const answer = await client.callTool({ name: "brain_google_gmail_search", arguments: { query: "from:penelope" } }) as { isError?: boolean; content: { text: string }[] };
+      const answer = await client.callTool({ name: "brain_google_gmail_search", arguments: { query: "from:penelope" }, _meta: { "claudecode/toolUseId": "step-loom" } }) as { isError?: boolean; content: { text: string }[] };
       expect(calls, "GOOGLE_CLAUDE_FORWARDS_PARSED_INPUT").toEqual([{ tool: "brain_google_gmail_search", input: { query: "from:penelope", view: "content" } }]);
+      expect(sources, "GOOGLE_CLAUDE_SOURCE_CALL").toEqual(["step-loom"]);
       expect(answer.isError, "GOOGLE_CLAUDE_REFUSAL_IS_TOOL_ERROR").toBe(true);
       expect(JSON.parse(answer.content[0]!.text), "GOOGLE_CLAUDE_ENVELOPE").toMatchObject({ ok: false, error: { code: "unavailable", reason: "not_enabled" } });
       const bad = await client.callTool({ name: "brain_google_gmail_read", arguments: { target: "thread", id: "Penelope" } }) as { isError?: boolean; content: { text: string }[] };

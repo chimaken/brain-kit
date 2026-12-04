@@ -57,6 +57,7 @@ import type { PermissionDecision, PermissionRequest } from "@schlessera/brain-ui
 import { createGoogleReadApprovals, type GoogleReadApprovalAudit, type GoogleReadApprovalStorage } from "./read-approvals.js";
 import { createItemGaps, itemsOf, mailSeen, seeMail, type GoogleMailSeen } from "./read-items.js";
 import { randomBytes } from "node:crypto";
+import { readGoogleGeneration } from "@schlessera/brain-common/internal/google-token";
 import {
   createGoogleMcpClient, createGmailReads, gmailFetchFailure, gmailHiddenLabels, gmailMismatch,
   type GoogleMcpClient, type McpFetch, type McpInput, type McpMessage, type McpReadOperation,
@@ -97,6 +98,8 @@ const GOOGLE_RECIPIENT = "google";
 /** The turn a call belongs to, bound by the host, never by the call. */
 export interface GoogleToolsTurn {
   readonly turnId: string;
+  /** Runtime-issued causing call id for card placement, never approval authority. */
+  readonly sourceToolUseId?: string;
   readonly signal?: AbortSignal;
   readonly principalId: string;
   readonly sessionId: () => string | null;
@@ -190,6 +193,8 @@ const SHAPE: GoogleError = { code: "transport_incompatible", reason: "unexpected
   message: "The Google transport answered in a shape brain-kit does not read." };
 const CURSOR: GoogleError = { code: "invalid_input", reason: "cursor",
   message: "That cursor is not one this conversation's search for this query returned, or it expired. Search again without it." };
+const CONNECTION_CHANGED: GoogleError = { code: "unavailable", reason: "connection_changed",
+  message: "The Google connection changed or its generation could not be read. Search again without the cursor." };
 const NOT_RECORDED: GoogleError = { code: "recording_unavailable", reason: "recording_unavailable",
   message: "The read could not be recorded as untrusted input, so its content was withheld." };
 const NOT_FOUND: GoogleError = { code: "not_found", reason: null, message: GOOGLE_NOT_FOUND_MESSAGE };
@@ -233,6 +238,9 @@ function cut(text: string, max: number): string {
   return text.slice(0, end);
 }
 
+interface GoogleConnection { identity: string; generation: string | symbol }
+const sameConnection = (a: GoogleConnection | null, b: GoogleConnection): boolean =>
+  a?.identity === b.identity && a.generation === b.generation;
 type GoogleCallContext = { turn?: GoogleToolsTurn; audit: GoogleReadApprovalAudit[]; omitted?: GoogleCallAudit["omitted"]; seen?: GoogleMailSeen };
 
 export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleToolsHost {
@@ -248,17 +256,40 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
   const shown = (error: unknown) => error instanceof Error ? error.message : String(error);
   const cursorTtl = options.cursorTtlMs ?? GOOGLE_CURSOR_TTL_MS;
   const labelTtl = options.labelTtlMs ?? GOOGLE_LABEL_TTL_MS;
-  const cursors = new Map<string, { scope: string; query: string; token: string; expires: number }>();
-  // One client per policy account; each request rechecks the credential.
-  const clients = new Map<string, GoogleMcpClient>();
+  const cursors = new Map<string, { token: string; connection: GoogleConnection }>();
+  // Token-free bindings preserve a useful connection_changed refusal after a
+  // purge. Both maps share the original 512-entry and 30-minute bounds.
+  const cursorBindings = new Map<string, { scope: string; query: string; expires: number }>();
+  let currentConnection: GoogleConnection | null = null;
+  let reportedGeneration: string | undefined;
+  // The shared labelCache is keyed by transport (createGmailReads in common's
+  // google/mcp/reads.ts). Replace that transport when either file-backed key
+  // changes, so an older in-flight read cannot populate the new cache.
+  // Replacing a token file by hand outside brain google connect is unsupported:
+  // restart the server or wait for both the label and cursor lifetimes to pass.
+  const clients = new Map<string, { generation: GoogleConnection["generation"]; transport: GoogleMcpClient }>();
   const { read, labelsOf, targetLabels, finalDecision, searchResult } = createGmailReads(now, labelTtl);
 
-  function mintCursor(scope: string, query: string, token: string): string {
+  function observeConnection(connection: GoogleConnection | null): void {
+    currentConnection = connection;
+    for (const [cursor, entry] of cursors) {
+      if (!connection || !sameConnection(entry.connection, connection)) cursors.delete(cursor);
+    }
+  }
+
+  function mintCursor(scope: string, query: string, token: string, connection: GoogleConnection): string | null {
+    // Keep the call's starting keys. A later call may already have observed a
+    // reconnect and purged them while this request was in flight.
+    if (typeof connection.generation === "symbol" || !sameConnection(currentConnection, connection)) return null;
     const at = now();
-    for (const [key, entry] of cursors) if (entry.expires <= at) cursors.delete(key);
-    while (cursors.size >= GOOGLE_CURSOR_LIMIT) cursors.delete(cursors.keys().next().value!);
+    for (const [key, entry] of cursorBindings) if (entry.expires <= at) { cursors.delete(key); cursorBindings.delete(key); }
+    while (cursorBindings.size >= GOOGLE_CURSOR_LIMIT) {
+      const key = cursorBindings.keys().next().value!;
+      cursors.delete(key); cursorBindings.delete(key);
+    }
     const cursor = `${GOOGLE_HOST_CURSOR_PREFIX}${randomBytes(18).toString("base64url")}`;
-    cursors.set(cursor, { scope, query, token, expires: at + cursorTtl });
+    cursorBindings.set(cursor, { scope, query, expires: at + cursorTtl });
+    cursors.set(cursor, { token, connection });
     return cursor;
   }
 
@@ -301,20 +332,36 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
   }
 
   /** Probe before using cached labels, and build the client with the policy's account. */
-  async function transportFor(account: string): Promise<{ ok: true; transport: GoogleMcpClient } | { ok: false; error: GoogleError }> {
+  async function transportFor(account: string): Promise<{ ok: true; transport: GoogleMcpClient; connection: GoogleConnection } | { ok: false; error: GoogleError }> {
     try {
       const status = await options.credential.status(account);
       if (status.state !== "available") {
         clients.clear();
+        observeConnection(null);
+        reportedGeneration = undefined;
         return { ok: false, error: { code: "unavailable", reason: status.reason, message: `Google is unavailable on this host: ${status.detail}` } };
       }
       if (!googleAccountsMatch(account, status.account?.email)) {
         clients.clear();
+        observeConnection(null);
+        reportedGeneration = undefined;
         return { ok: false, error: { code: "unavailable", reason: "account_mismatch", message: "The connected Google account differs from the policy account. Connect the policy account again." } };
       }
-      let transport = clients.get(account);
-      if (!transport) {
-        transport = observed(createGoogleMcpClient({ account, server: "gmail", fetch: options.fetch,
+      // status reads the current token's stored identity, never the access token.
+      const identity = JSON.stringify([status.home.path, status.account!.email, status.account!.subject]);
+      const readGeneration = status.home.path ? readGoogleGeneration(status.home.path) : null;
+      const generationState = JSON.stringify([identity, readGeneration]);
+      if (generationState !== reportedGeneration) {
+        reportedGeneration = generationState;
+        if (readGeneration === null) report(() => "Google connection generation is unreadable or invalid. Gmail cache reuse and pagination are disabled. Run brain google connect to repair it.");
+      }
+      const generation = readGeneration ?? Symbol("unknown generation");
+      const connection = { identity, generation };
+      observeConnection(connection);
+      let cached = clients.get(identity);
+      if (!cached || cached.generation !== generation) {
+        // One observing wrapper per client (#5268), so the label cache keyed by it still holds.
+        const transport = observed(createGoogleMcpClient({ account, server: "gmail", fetch: options.fetch,
           accessToken: signal => options.credential.accessToken(signal, account),
           onInvalidToken: signal => options.credential.onInvalidToken(signal, account),
           // Google's read approval (#4207): the owner's card, a session grant, or the search the read belongs to.
@@ -322,21 +369,27 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
             const scope = approvalScope.getStore();
             return approvals.approve(request, scope?.turn, scope?.audit ?? [], signal);
           } }));
+        cached = { generation, transport };
         clients.clear();
-        clients.set(account, transport);
+        clients.set(identity, cached);
       }
-      return { ok: true, transport };
+      return { ok: true, transport: cached.transport, connection };
     } catch {
+      clients.clear();
+      observeConnection(null);
+      reportedGeneration = undefined;
       return { ok: false, error: { code: "unavailable", reason: "probe_failed", message: "The Google availability check failed unexpectedly; the next call checks again." } };
     }
   }
 
-  async function search(turn: GoogleToolsTurn, transport: GoogleMcpClient, policy: GooglePolicy, input: GmailSearchInput, names: boolean): Promise<GmailSearchPayload | GoogleError> {
+  async function search(turn: GoogleToolsTurn, transport: GoogleMcpClient, policy: GooglePolicy, input: GmailSearchInput, names: boolean, connection: GoogleConnection): Promise<GmailSearchPayload | GoogleError> {
     const scope = turn.sessionId() ?? `turn:${turn.turnId}`;
     let token: string | undefined;
     if (input.cursor !== undefined) {
+      const binding = cursorBindings.get(input.cursor);
+      if (!binding || binding.expires <= now() || binding.scope !== scope || binding.query !== input.query) return CURSOR;
       const found = cursors.get(input.cursor);
-      if (!found || found.expires <= now() || found.scope !== scope || found.query !== input.query) return CURSOR;
+      if (!found || !sameConnection(found.connection, connection)) return CONNECTION_CHANGED;
       token = found.token;
     }
     const [page, labels] = await Promise.all([
@@ -346,7 +399,7 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
     if (!page.ok) return page.error;
     const audit = approvalScope.getStore();
     if (audit && page.omitted?.length) audit.omitted = { count: page.omitted.length, causes: page.omitted };
-    const cursor = page.value.nextPageToken ? mintCursor(scope, input.query, page.value.nextPageToken) : null;
+    const cursor = page.value.nextPageToken ? mintCursor(scope, input.query, page.value.nextPageToken, connection) : null;
     return searchResult(policy, input, page.value, labels, cursor);
   }
 
@@ -373,7 +426,7 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         // Label names come from reading the label list, so only where the policy admits that read itself.
         const names = decideGoogleCall(admitted, { operation: "gmail.labels.list", input: { target: "labels" } }, facts).outcome === "admitted";
         const result = tool === GMAIL_TOOL_NAMES.search
-          ? await search(turn, opened.transport, admitted, input as GmailSearchInput, names)
+          ? await search(turn, opened.transport, admitted, input as GmailSearchInput, names, opened.connection)
           : await read(opened.transport, admitted, input as GmailReadInput, facts, operation, names, turn.signal);
         if (!("kind" in result)) return refusal(tool, result);
         // Provenance before return: a content view taints first, and an unrecorded taint withholds it.

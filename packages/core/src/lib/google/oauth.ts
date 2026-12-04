@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { z } from "zod";
 import { googleAccountsMatch, isGoogleAccountAddress } from "@schlessera/brain-common/internal/google-operations";
-import { GOOGLE_TOKEN_ENDPOINT, openGoogleEnvelope, sealGoogleEnvelope, writeGoogleTokenFile, type GoogleTokenFetch, type GoogleTokenRecord } from "@schlessera/brain-common/internal/google-token";
+import { GOOGLE_GENERATION_FILE, GOOGLE_TOKEN_ENDPOINT, openGoogleEnvelope, sealGoogleEnvelope, writeGoogleTokenFile, type GoogleTokenFetch, type GoogleTokenRecord } from "@schlessera/brain-common/internal/google-token";
 import type { GoogleConnectInput } from "./standalone.js";
 
 const AUTHORIZE = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -63,6 +63,16 @@ async function savePending(home: string, pending: Pending, key: string): Promise
     writeFileSync(temporary, sealed, { mode: 0o600, flag: "wx" });
     chmodSync(temporary, 0o600);
     renameSync(temporary, join(home, GOOGLE_PENDING_FILE));
+  } finally { try { unlinkSync(temporary); } catch { /* Renamed or never created. */ } }
+}
+
+/** Replace the marker atomically; "connecting" withdraws cache authority before token publication. */
+function publishGeneration(home: string, value: string): void {
+  const temporary = join(home, `.generation-${randomBytes(12).toString("hex")}.tmp`);
+  try {
+    writeFileSync(temporary, `${value}\n`, { flag: "wx", mode: 0o600 });
+    chmodSync(temporary, 0o600);
+    renameSync(temporary, join(home, GOOGLE_GENERATION_FILE));
   } finally { try { unlinkSync(temporary); } catch { /* Renamed or never created. */ } }
 }
 
@@ -243,9 +253,14 @@ export async function connectGoogleOAuth(input: GoogleConnectInput, context: {
     const account = identity(body.id_token, pending.client.client_id, address, now());
     const connectedAt = new Date(now()).toISOString();
     context.checkHome();
+    // Unknown during publication: even a failed token/marker write must never
+    // leave the previous generation authorizing cached labels or cursors.
+    publishGeneration(home, "connecting");
     await writeGoogleTokenFile(home, { version: 1, clientId: pending.client.client_id,
       ...(pending.client.client_secret ? { clientSecret: pending.client.client_secret } : {}), refreshToken: body.refresh_token,
       account, scopes: granted, connectedAt }, key);
+    context.checkHome();
+    publishGeneration(home, randomBytes(16).toString("hex"));
     return { account: account.email, scopes: granted, home, connectedAt };
   } finally { listener?.close(); }
 }

@@ -188,6 +188,7 @@ export function createGoogleReadApprovals(options: {
       const item = itemFor(request, turn);
       if (item) approval.item = item;
       const decision = await turn.requestPermission({ kind: "google", toolUseId: `google-read-${randomUUID()}`,
+        ...(turn.sourceToolUseId ? { sourceToolUseId: turn.sourceToolUseId } : {}),
         toolName: turn.toolName?.(request.operation === "gmail.search" ? "brain_google_gmail_search" : "brain_google_gmail_read")
           ?? (request.operation === "gmail.search" ? "brain_google_gmail_search" : "brain_google_gmail_read"),
         input: approval, description: "Allow Google to complete this mail read?" });

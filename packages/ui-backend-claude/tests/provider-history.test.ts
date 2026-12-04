@@ -1,8 +1,8 @@
 import { beforeAll, expect, test } from "bun:test";
 import { join } from "node:path";
 import { DEFAULT_PROFILES } from "../src/profiles.js";
-import { providerTools, body, bytes, captureOffline, canonicalMessageContent, newest, sentMessages, withoutMessageCacheControls, type Exchange, history, identical, identicalSystemPromptOptions, main, noInternalNotes, pairs, sameProviderRequests, system, type Captures } from "../../../tests/helpers/provider-history.js";
-import { GMAIL_NAMED_CARDS, GMAIL_SCENARIOS, TOOL_SCENARIOS } from "../../../tests/fixtures/provider-history-scenarios.js";
+import { providerTools, body, bytes, captureOffline, canonicalMessageContent, newest, sentMessages, withoutMessageCacheControls, type Exchange, history, identical, identicalSystemPromptOptions, main, messages, noInternalNotes, pairs, sameProviderRequests, system, type Captures } from "../../../tests/helpers/provider-history.js";
+import { GMAIL_NAMED_CARDS, GMAIL_SCENARIOS, GOOGLE_HISTORY_RESULTS, TOOL_SCENARIOS } from "../../../tests/fixtures/provider-history-scenarios.js";
 
 /** This backend's own plain-history scenarios; the host-tool ones are shared with the other backend. */
 const PLAIN_SCENARIOS = ["control", "repository", "facts", "posture", "promotion", "title", "datatree", "safety", "budget", "retained", "retained_read"];
@@ -331,8 +331,11 @@ test("google session retained before read approvals keeps its earlier append byt
 // same system prompt.
 test("Claude Gmail reads send the provider the same bytes with and without the record that names their mail (#5268)", () => {
   const named = captures.gmail_named!, unnamed = captures.gmail_unnamed!;
-  expect(named.gmail!.cards, "GMAIL_CARDS_NAMED: the record is there to leak").toEqual(GMAIL_NAMED_CARDS);
-  expect(unnamed.gmail!.cards, "without the record no card names anything").toEqual([null, null, null]);
+  expect(named.gmail!.cards.map(card => card.item), "GMAIL_CARDS_NAMED: the record is there to leak").toEqual(GMAIL_NAMED_CARDS);
+  expect(unnamed.gmail!.cards.map(card => card.item), "without the record no card names anything").toEqual([null, null, null]);
+  // #5288's recorded data is present too: each card names the step that caused it, in both runs.
+  for (const capture of [named, unnamed]) expect(capture.gmail!.cards.map(card => card.sourceToolUseId), "GMAIL_CARDS_CARRY_SOURCE_IDS")
+    .toEqual([0, 1, 2].map(turn => `toolu_odysseus_${turn}`));
   expect(unnamed.gmail!.calls, "both runs asked Google exactly the same").toEqual(named.gmail!.calls);
   expect(main(named).map(e => e.turn), "every turn calls Gmail and reads its result").toEqual([0, 0, 1, 1, 2, 2]);
   for (const exchange of main(named).filter((_, index) => index % 2 === 1)) {
@@ -347,4 +350,34 @@ test("Claude Gmail reads send the provider the same bytes with and without the r
     history(a, b);
   }
   expect(named.exchanges.map(e => e.raw).join("\n"), "GMAIL_DISPLAY_NAME_NOT_PROVIDER: only the record holds it").not.toContain("Telemachus");
+});
+
+// #5288: real runtime calls carry changing host-only source ids. A denial
+// between successful reads changes only the new result, never the prefix.
+test("Claude Gmail calls keep source ids out of results and preserve provider history", () => {
+  const capture = captures.google!;
+  expect(capture.sessions).toHaveLength(3);
+  expect(new Set(capture.sessions).size).toBe(1);
+  expect(main(capture).map(exchange => exchange.turn), "GOOGLE_EVERY_TURN_CALLS").toEqual([0, 0, 1, 1, 2, 2]);
+  expect(capture.calls, "GOOGLE_RUNTIME_CALL_CORRELATION").toEqual([0, 1, 2].map(turn => ({
+    call: { tool: "brain_google_gmail_search", input: { query: "loom", view: "structured" } },
+    sourceToolUseId: `toolu_odysseus_${turn}`,
+  })));
+  expect(capture.rosters, "GOOGLE_ASSEMBLED_ROSTER_STABLE").toEqual([capture.rosters![0], capture.rosters![0], capture.rosters![0]]);
+  expect(capture.rosters![0]).toMatch(/^[a-f0-9]{64}$/);
+  identicalSystemPromptOptions(capture.appends, "GOOGLE_SYSTEM_OPTION_STABLE");
+  for (const [a, b] of pairs(capture)) {
+    identical(body(a).tools, body(b).tools, "GOOGLE_TOOLS_STABLE");
+    identical(system(a), system(b), "GOOGLE_SYSTEM_STABLE");
+    history(a, b);
+  }
+  for (const exchange of main(capture).filter((_, index) => index % 2 === 1)) {
+    const results = messages(exchange).flatMap(message => Array.isArray(message.content) ? message.content : [])
+      .filter(block => block.type === "tool_result").map(block => block.content);
+    // Exact result bytes, including every earlier result on resume: no
+    // sourceToolUseId field or call id may be inserted into the host answer.
+    // The CLI sends successful MCP results as blocks and errors as strings.
+    expect(results, "GOOGLE_RESULTS_UNCHANGED").toEqual(GOOGLE_HISTORY_RESULTS.slice(0, exchange.turn + 1)
+      .map(result => result.ok ? [{ type: "text", text: JSON.stringify(result) }] : JSON.stringify(result)));
+  }
 });

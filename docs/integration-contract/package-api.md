@@ -944,9 +944,20 @@ route `GMAIL_DETAIL_LIMITS`, `GMAIL_MESSAGE_BODY_SCHEMA` and
 `GmailWriteToolName`, each payload and input). Content-view text is marked
 `untrusted: true` in its JSON Schema; nothing structured is.
 `@schlessera/brain-ui-sdk/server` adds the experimental backend toolkit helper
-`handleGoogleTool(name, input, bridge)`, which validates the strict input and
-forwards `{ tool, input }` to the optional new `BackendBridge.google(call)`;
-without it the tool refuses `unavailable` (`no_host`). `buildSystemPromptAppend`
+`handleGoogleTool(name, input, bridge, sourceToolUseId?)`, which validates the
+strict input and forwards `{ tool, input }` to the optional
+`BackendBridge.google(call, sourceToolUseId?)`; without it the tool refuses
+`unavailable` (`no_host`). The optional runtime-issued id associates host-raised
+read cards with the causing activity step (#5288); it is display metadata,
+separate from the parsed input and never approval authority. `PermissionRequest`
+can retain it as `sourceToolUseId` for delivery and redelivery.
+`@schlessera/brain-ui-react` exposes the optional
+`ToolCall.approvalSourceToolUseId` (`ToolCall`,
+`packages/ui-react/src/stores/chat-state.ts`) for the same display correlation.
+`SubagentView` (`packages/ui-react/src/components/chat/subagent-view.tsx`)
+matches either the card's own id or this source id to a child activity span;
+answers continue to use the card's own id.
+`buildSystemPromptAppend`
 accepts optional `googleTools`, of the type `GoogleToolsBrief`
 (`{ search, read, modify, trash, draft, send }`, the visible tool names); with
 it the brief gains one fixed bullet that sends Gmail through those tools, and

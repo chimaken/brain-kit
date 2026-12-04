@@ -1873,7 +1873,9 @@ write tool before #4211), `no_host` (no host handler in this turn), `schema`
 field and the rule, never a value or an unknown key the call supplied; a
 backend runtime that validates the registered schema first answers in its own
 format), `cursor` (a cursor this
-conversation's search for this query did not return, or one that expired) and
+conversation's search for this query did not return, or one that expired),
+`connection_changed` with code `unavailable` (an earlier account identity or
+connection generation, or an unreadable generation; search again without the cursor) and
 `recording_unavailable` (below). A hidden thread answers exactly as a missing one does: `not_found`,
 `reason: null`, `message: "No such Gmail thread, message or draft was found."`.
 
@@ -1962,11 +1964,51 @@ includes hidden threads. Pagination is Google's:
 a page is filtered after it is read, so a page can come back shorter than `limit`, or empty, with
 a `next_cursor`.
 
+Label names are cached for at most five minutes, keyed on the current token's
+stored account identity (email and subject) and the home's connection
+generation. The host reads both files on each admitted read. A reconnect through
+`brain google connect` invalidates cached names on the next call, even for the
+same account; the next result uses a freshly read label list. A missing marker
+uses a stable legacy generation, so homes connected before this change retain
+caching and pagination, still bound to their stored account identity. The next
+completed connect replaces legacy with a real generation.
+
+An unreadable, malformed, symlinked or oversized marker is unknown on every
+call: reads continue, but the host reloads both the MCP catalog and label list,
+reuses no cached state and returns `next_cursor: null`. On entering this state
+for an identity, the host reports one owner-visible warning naming
+`brain google connect` as the repair; repeated calls in that state do not
+repeat it. Recovery resets that warning. The host never writes the marker.
+The shared name and reader are `GOOGLE_GENERATION_FILE` and
+`readGoogleGeneration` (`packages/common/src/google/token/generation.ts`).
+
 **Cursors.** `next_cursor` is minted by the host (`gc_` and 24 base64url
 characters) and maps, on the host only, to Google's page token: the token
 never reaches the model. A cursor is bound to the conversation and the query
-that produced it and kept in memory for at most 30 minutes; the host keeps at
-most 512, dropping the oldest first, and forgets them at a restart.
+that produced it, the token's stored account identity and the connection
+generation, and kept in memory for at most 30 minutes; the host keeps at most
+512, dropping the oldest first, and forgets them at a restart. A cursor for
+this conversation and query that predates an identity or generation change
+refuses `unavailable` / `connection_changed` before any request reaches Google,
+with the instruction to search again without it. An unreadable generation
+also refuses earlier continuation; a fresh search remains available without a
+cursor. A missing token refuses reads before either cache can answer. On
+observing a changed identity or generation, or an unavailable credential, the
+host immediately drops the old page tokens. Only token-free conversation/query
+bindings remain within the same count and lifetime limits to explain the
+`connection_changed` refusal. Restoring the old keys cannot revive those tokens.
+Completing connect restores caching and pagination automatically.
+
+A page's cursor uses the keys captured at the start of its call. A delayed
+response offers no cursor if a later call has already observed a reconnect.
+This cache invalidation does not bind credentials for an in-flight request: a
+same-email reconnect with a different subject between cursor validation and
+access-token acquisition can still send the admitted request with the replacement
+token. Closing that window requires request-level credential binding; the next
+call rechecks the connection.
+
+Replacing the token file by hand outside `brain google connect` is unsupported:
+restart the server or wait for both cache lifetimes to pass.
 
 **Provenance.** Before a `content` result returns, the host records the
 session's taint with the new source `google_result`

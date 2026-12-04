@@ -13,8 +13,9 @@ function bounded(text: string): string {
 
 /**
  * Validate a Gmail tool's input and run it on the host (#4207). Only the
- * tool and its parsed input cross: the host binds principal, session and
- * turn, holds the credential and decides the call under the turn's policy.
+ * tool, its parsed input and an optional runtime-issued call id cross: the
+ * id only places approval cards. The host binds principal, session and turn,
+ * holds the credential and decides the call under the turn's policy.
  * Input that does not parse, an extra key included, refuses `invalid_input`
  * before the host sees it; the issues name the schema's field and the rule,
  * never a value or an unknown key the call supplied. A turn without a host handler refuses `unavailable` (`no_host`). A
@@ -26,6 +27,7 @@ export async function handleGoogleTool(
   name: GmailToolName,
   input: unknown,
   bridge: Pick<BackendBridge, "google">,
+  sourceToolUseId?: string,
 ): Promise<{ text: string; isError: boolean }> {
   const contract = GOOGLE_TOOL_CONTRACTS.find((contract) => contract.name === name)!;
   const parsed = contract.input.safeParse(input);
@@ -64,6 +66,9 @@ export async function handleGoogleTool(
       } satisfies GoogleToolResult),
     };
   }
-  const result = await bridge.google({ tool: name, input: parsed.data } as GoogleToolCall);
+  const result = await bridge.google(
+    { tool: name, input: parsed.data } as GoogleToolCall,
+    sourceToolUseId,
+  );
   return { isError: !result.ok, text: JSON.stringify(result) };
 }

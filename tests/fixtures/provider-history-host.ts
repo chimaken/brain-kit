@@ -64,8 +64,8 @@ export function historyHost(brainPath: string, backend: AgentBackend, options: {
     } });
   const authorization = host.coordinator.openAuthorization({ principalId: principal.id, valid: true, expiresAt: principal.expiresAt });
   const frames: ServerMessage[] = [];
-  /** What each Google card named (#5268), in order: the payload's `item`, or null. */
-  const cards: unknown[] = [];
+  /** Each Google card in order: what it named (#5268), the payload's `item` or null, and the step that caused it (#5288), or null. */
+  const cards: { item: unknown; sourceToolUseId: string | null }[] = [];
   const client = { send(text: string) {
     const frame = JSON.parse(text) as ServerMessage;
     frames.push(frame);
@@ -73,7 +73,7 @@ export function historyHost(brainPath: string, backend: AgentBackend, options: {
     if (gmail && frame.type === "tool_approval_request") queueMicrotask(() => { void answer(frame); });
   } };
   async function answer(frame: Extract<ServerMessage, { type: "tool_approval_request" }>) {
-    if (frame.kind === "google") cards.push((frame.input as { item?: unknown }).item ?? null);
+    if (frame.kind === "google") cards.push({ item: (frame.input as { item?: unknown }).item ?? null, sourceToolUseId: frame.sourceToolUseId ?? null });
     await handleToolApproval({ host, ws: client, requireEcho: false, connection: { principal: resolvePrincipal(db, principal.id)!, authorization } } as never,
       { type: "tool_approval", toolUseId: frame.toolUseId, channel: "card", ...(frame.revision ? { revision: frame.revision } : {}),
         ...(frame.kind === "google" ? { updatedInput: { choice: "ALLOW_ONCE" } } : {}) });
