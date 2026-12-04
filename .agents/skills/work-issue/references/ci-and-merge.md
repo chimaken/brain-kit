@@ -393,6 +393,40 @@ the full lane, use `integrate.ts confirm` as above. Otherwise:
 5. Verify the merge as in **Merge and verify** below, and watch the squash's
    main run until it is green. A red run is an ordinary red-main incident.
 
+## Server-side merge workflow
+
+`.github/workflows/merge.yml` is available alongside `integrate.ts`
+([decision](../../../../docs/decisions/server-side-merge.md)). It needs no
+lease, renewal or local checkout. Dispatch it with the exact head and every
+delivered or advanced issue:
+
+```sh
+gh workflow run merge.yml --repo schlessera/brain-kit -f pr=<pr> -f head_sha=<verified-head> \
+  -f issues=schlessera/brain-kit#<n>,... -f dry_run=false
+gh run list --repo schlessera/brain-kit --workflow merge.yml --limit 3
+```
+
+The workflow runs these gates, from the same code as `integrate.ts`, before it
+squashes:
+
+- exact-main candidate and exact head;
+- no live client-side lease;
+- main not red for this candidate;
+- milestones;
+- the `check:pr` receipt and its coverage;
+- the recorded review for a core-package PR;
+- the proof-system lane and off-main qualification;
+- the fast-lane evidence, or exact-head confirmation for a core-package PR.
+  Add `-f confirm=true` to have the workflow request confirmation and wait for
+  it inside the queue.
+
+Leave `dry_run` at its default to see the decision without merging.
+
+A refusal fails the run, and its log names the gate. A moved head or base
+means: merge main, push, and dispatch again. A real merge runs only from main,
+and only once the merge app's secrets exist. Then verify the squash as in
+**Merge and verify** below.
+
 ## Merge and verify
 
 Before every merge, assign the PR and each completed/advanced issue a release

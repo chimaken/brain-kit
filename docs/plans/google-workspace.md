@@ -863,9 +863,14 @@ client's requests. An in-app connect flow is a later issue (§14 Q10).
   mode 0700, owned by the host user, outside the brain root, the database
   directory, every worker mount and every temp area. A violation disables the
   Google tools with a status reason; it never fails the boot. Worker views cover
-  it from boot wherever a worker could reach it, so it must exist before the
-  server starts: a home created, replaced or moved later is refused until a
-  restart.
+  it from boot wherever a worker could reach it. Maintenance running as the
+  server gets exact masks for this home and the standalone default under the
+  server's `HOME`, even behind an ancestor the separate worker identity cannot
+  search. This includes synchronous readers and asynchronous maintenance that
+  does not use a separate identity, regardless of credentials. Launches under
+  the separate identity keep omitting those unreachable masks and see `EACCES`
+  behind the unsearchable ancestor. The home must exist before the server
+  starts: a home created, replaced or moved later is refused until a restart.
 - **The token file** holds the refresh token, the client id, the client secret
   where the client type has one, and the account identity. It is encrypted at
   rest with a key from a new host-only secret, `BRAIN_UI_GOOGLE_TOKEN_KEY`, mode
@@ -875,8 +880,9 @@ client's requests. An in-app connect flow is a later issue (§14 Q10).
   (`HOST_ONLY_SECRET_ENV`, `packages/ui-sdk/src/server/subprocess-env.ts`),
   so no audience or operator extra can admit them. Every `BRAIN_UI_GOOGLE_*` and
   `BRAIN_GOOGLE_*` name is stripped from every subprocess audience.
-- The native proof shows that a real sandboxed worker cannot stat or read the
-  Google home, the token file or the standalone default home; holds no
+- The native proof covers the reachable configured home (empty tmpfs) and the
+  standalone default (absent path); a separate identity behind a `0700` ancestor
+  instead sees `EACCES`. The worker cannot stat or read the token file; holds no
   `BRAIN_UI_GOOGLE_*` or `BRAIN_GOOGLE_*` variable and not the key secret;
   cannot read the host's memory or environment (workers already run with their
   own PID namespace and `/proc`); and cannot make an authenticated call to
@@ -1052,7 +1058,7 @@ card, and the event card) needs G2's write engine and lands after it.
 
 The maintainer chose integration branches on 2026-11-17. The repo's merge helper
 (`scripts/integrate.ts`) admits only `main`-based candidates (`An open ordinary exact-main candidate is required`,
-`scripts/integrate.ts`), while CI's candidate proof and the review receipt
+`scripts/merge-gates.ts`), while CI's candidate proof and the review receipt
 accept any base. G0 records this as a ruled exception to the stack rules in
 `docs/process/github.md`:
 
