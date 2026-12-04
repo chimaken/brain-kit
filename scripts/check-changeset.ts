@@ -13,11 +13,15 @@
  * would fire on a build artifact that is not tracked anyway.
  *
  *   bun scripts/check-changeset.ts <base-ref>
+ *
+ * It runs the migration order gate (`scripts/check-migration-order.ts`) on the
+ * same base first.
  */
 
 import { readFileSync, readdirSync } from "fs";
 import { join, resolve } from "path";
 import { gitResult } from "./lib/git";
+import { migrationOrderGate } from "./check-migration-order";
 
 const ROOT = resolve(import.meta.dir, "..");
 
@@ -144,6 +148,10 @@ if (import.meta.main) {
       .map((line) => line.trim())
       .filter(Boolean);
   };
+
+  // The migration order gate needs the same base, and CI and check:pr give
+  // it here (#5262): a migration added before the base's latest fails first.
+  if (migrationOrderGate(git, base) !== 0) process.exit(1);
 
   const changed = git(["diff", "--name-only", `${base}...HEAD`]);
   const addedChangesets = contributedChangesets(git, base);
