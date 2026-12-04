@@ -35,10 +35,10 @@ const ROOT = resolve(import.meta.dir, "..");
 // Bun 1.4.2: src/install/lockfile/bun.lock.rs, Version::from_int.
 const SUPPORTED_LOCKFILE_VERSIONS = [0, 1, 2, 3];
 
-/** The bun `.github/workflows/ci.yml` installs for every job. */
+/** The bun `.github/workflows/ci.yml` installs for every job, directly or through its shared setup action (#5259). */
 function pinnedBunVersions(): string[] {
-  const workflow = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
-  return [...workflow.matchAll(/bun-version:\s*"([^"]+)"/g)].map((match) => match[1]!);
+  const sources = [".github/workflows/ci.yml", ".github/actions/setup/action.yml"].map((file) => readFileSync(join(ROOT, file), "utf8"));
+  return sources.flatMap((text) => [...text.matchAll(/bun-version:\s*"([^"]+)"/g)].map((match) => match[1]!));
 }
 
 describe("bun.lock", () => {

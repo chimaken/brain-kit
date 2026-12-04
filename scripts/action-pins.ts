@@ -1,9 +1,12 @@
 /**
  * Workflow actions run with the workflow's token, so each `uses:` names the
  * full commit its release tag pointed at when the pin was reviewed, never the
- * mutable tag itself (#4111). One table owns every pin; the workflow lint and
- * the generated heavy-feedback workflow read it.
+ * mutable tag itself (#4111). One table owns every pin; the workflow lint
+ * reads it. The repository's own composite actions (#5259) are the one other
+ * reference, `./.github/actions/<name>`; their files are checked the same way.
  */
+import { LOCAL_ACTION } from "./workflow-actions";
+
 export const ACTION_PINS = {
   "actions/checkout@v7": "3d3c42e5aac5ba805825da76410c181273ba90b1",
   "actions/deploy-pages@v4": "d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e",
@@ -39,8 +42,9 @@ function parsedUses(value: unknown, found: string[] = []): string[] {
 /**
  * A workflow may run only reviewed action commits. Each reference is one block
  * line, `uses: owner/name@<40-hex commit> # <tag>`, whose commit and tag match
- * `ACTION_PINS`. Parsed references are counted against those lines, so a quoted,
- * flow-style or reusable-workflow reference cannot pass unread.
+ * `ACTION_PINS`, or `uses: ./.github/actions/<name>`. Parsed references are
+ * counted against those lines, so a quoted, flow-style or reusable-workflow
+ * reference cannot pass unread.
  */
 export function actionPinProblems(text: string, file: string): string[] {
   const problems: string[] = [], fail = (message: string) => problems.push(`${file}: ${message}`);
@@ -51,6 +55,7 @@ export function actionPinProblems(text: string, file: string): string[] {
     const value = USES_LINE.exec(line)?.[1];
     if (value === undefined) continue;
     lines++;
+    if (LOCAL_ACTION.test(value)) continue;
     const match = /^([^\s@"'#]+)@([0-9a-f]{40})\s+#\s+(\S+)$/.exec(value);
     if (!match) { fail(`action reference must be a full commit followed by its tag comment, not: ${value}`); continue; }
     const tag = REVIEWED.get(`${match[1]}@${match[2]}`);
@@ -58,16 +63,7 @@ export function actionPinProblems(text: string, file: string): string[] {
     else if (tag !== match[3]) fail(`${match[1]}@${match[2]} is the reviewed commit of ${tag}, not ${match[3]}`);
   }
   const uses = parsedUses(parsed);
-  for (const value of uses) if (!REVIEWED.has(value)) fail(`${value} is not a reviewed action commit`);
+  for (const value of uses) if (!REVIEWED.has(value) && !LOCAL_ACTION.test(value)) fail(`${value} is not a reviewed action commit`);
   if (uses.length !== lines) fail(`${uses.length} action references but ${lines} readable uses: lines; write each as its own block line`);
   return [...new Set(problems)];
-}
-
-/** Restore the tag comments a YAML stringifier drops, for generated workflows. */
-export function annotateActionPins(text: string): string {
-  return text.split("\n").map(line => {
-    const match = /^(\s*(?:-\s*)?uses:\s*)["']?([^\s"'#]+@[0-9a-f]{40})["']?\s*$/.exec(line);
-    const tag = match && REVIEWED.get(match[2]!);
-    return match && tag ? `${match[1]}${match[2]} # ${tag}` : line;
-  }).join("\n");
 }

@@ -1,0 +1,20 @@
+name: Set up Bun and install
+description: >-
+  Installs the pinned Bun and the workspace's frozen dependencies. Every CI and
+  draft heavy feedback job but `verify`, which times its install separately,
+  runs this instead of its own copy (#5259).
+inputs:
+  backend:
+    description: The Bun install backend. `copyfile` gives the checkout its own dependency inodes, which native source freezes need.
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      with:
+        bun-version: "1.4.2"
+    - shell: bash
+      env:
+        INSTALL_BACKEND: ${{ inputs.backend }}
+      run: bun install --frozen-lockfile ${INSTALL_BACKEND:+--backend="$INSTALL_BACKEND"}
