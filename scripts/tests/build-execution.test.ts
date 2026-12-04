@@ -177,10 +177,10 @@ process.exit(code);
     expect(offenders, "SCRIPTS_LAUNCH_BUNX").toEqual([]);
   });
 
-  test("root package.json typecheck sets the 6 GB Node heap limit", () => {
+  test("root package.json typecheck runs the partitioned typecheck (#5257)", () => {
     const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
       scripts?: Record<string, string>;
     };
-    expect(pkg.scripts?.typecheck, "TYPECHECK_SCRIPT_HAS_6GB_HEAP").toContain("--max-old-space-size=6144");
+    expect(pkg.scripts?.typecheck, "TYPECHECK_SCRIPT_IS_PARTITIONED").toBe("bun scripts/typecheck.ts");
   });
 });

@@ -14,6 +14,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "fs";
 import { basename, dirname, join, resolve } from "path";
 import { listPublishablePackages } from "../scripts/publishable-packages";
+import { PARTITIONS } from "../scripts/typecheck";
 
 const ROOT = resolve(import.meta.dir, "..");
 const packages = listPublishablePackages(ROOT);
@@ -105,5 +106,27 @@ describe("package build configs", () => {
     expect(solution.include).toBeUndefined();
     expect(referencedDirs(ROOT, solution).sort(), "tsconfig.build.json references")
       .toEqual(packages.map(pkg => pkg.dir).sort());
+  });
+});
+
+// The typecheck (#5257) mirrors the build graph with declaration-only check
+// projects that never write dist/, so its references must follow the same edges.
+describe("typecheck projects", () => {
+  const CACHE = "node_modules/.cache/brain-typecheck";
+  test.each(packages.map(pkg => [pkg.dir] as const))("%s has a check project that mirrors its build references", (dir) => {
+    const path = join(ROOT, "packages", dir, "tsconfig.check.json");
+    const config = readConfig(path) as BuildConfig & { extends?: string };
+    expect(config.extends).toBe("./tsconfig.build.json");
+    expect(config.compilerOptions).toEqual({ emitDeclarationOnly: true, declarationMap: false, sourceMap: false,
+      outDir: `../../${CACHE}/${dir}`, tsBuildInfoFile: `../../${CACHE}/${dir}.tsbuildinfo`, customConditions: ["bun"] });
+    expect((config.references ?? []).map(ref => ref.path), `packages/${dir}/tsconfig.check.json references`)
+      .toEqual((readConfig(join(ROOT, "packages", dir, "tsconfig.build.json")).references ?? [])
+        .map(ref => ref.path.replace(/tsconfig\.build\.json$/, "tsconfig.check.json")));
+  });
+
+  test.each(["tsconfig.check.json", ...PARTITIONS])("%s references every package's check project", (path) => {
+    const config = readConfig(join(ROOT, path));
+    expect((config.references ?? []).map(ref => ref.path).sort())
+      .toEqual(packages.map(pkg => `packages/${pkg.dir}/tsconfig.check.json`).sort());
   });
 });
