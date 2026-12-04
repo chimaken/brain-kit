@@ -9,6 +9,41 @@ async function harness(scenario: Parameters<typeof fakeMcp>[0] = {}) {
   return { ...f, fake };
 }
 
+test.each(["structured", "content"].flatMap(view => [false, true].flatMap(mixed => [false, true].map(forbidden =>
+  [`${view} ${mixed ? "mixed" : "only"} ${forbidden ? "forbidden" : "shape"}`, view, mixed, forbidden] as const))))(
+  "standalone search with hidden labels omits unreadable hits in the %s page", async (_name, view, mixed, forbidden) => {
+    let threads: { id: string }[] = [];
+    const h = await harness({ respond: (name, args) => name === "search_threads" ? { data: { threads, resultCountEstimate: "9" } }
+      : name === "get_thread" ? args.threadId === "abc1" ? forbidden ? { status: 403 } : { data: { id: "abc1", messages: "Ithaca" } }
+        : { data: { id: "abc3", messageCount: 1, messages: [{ id: "abc31", labelIds: ["INBOX"], subject: "The swine are fed" }] } } : undefined });
+    googlePolicy(h.root, "  gmail:\n    hidden_labels: [Label_12]\n");
+    const diagnostics: string[] = [];
+    const service = h.service({ fetch: h.fake.fetch, tokenFetch: fakeTokenFetch, stderr: line => diagnostics.push(line) });
+    const search = () => service.read("gmail.search", { query: "from:penelope", view });
+    const empty = await search();
+    expect(empty).toMatchObject({ ok: true, data: { threads: [], next_cursor: null, result_size_estimate: null } });
+    threads = [{ id: "abc3" }];
+    const visible = await search();
+    expect(visible).toMatchObject({ ok: true, data: { threads: [{ thread_id: "abc3" }] } });
+    threads = mixed ? [{ id: "abc1" }, { id: "abc3" }] : [{ id: "abc1" }];
+    expect(JSON.stringify(await search())).toBe(JSON.stringify(mixed ? visible : empty));
+    expect(diagnostics).toEqual([`Gmail search omitted 1 unreadable hit: ${forbidden ? "forbidden/http_403" : "transport_incompatible/unexpected_shape"}.`]);
+  });
+
+test.each([[429, "rate_limited", "http_429"], [401, "unavailable", "token_rejected"], [404, "transport_incompatible", "http_404"]] as const)(
+  "standalone search hidden labels preserve target-independent HTTP %i failures", async (status, code, reason) => {
+    const h = await harness({ respond: name => name === "get_thread" ? { status } : undefined });
+    googlePolicy(h.root, "  gmail:\n    hidden_labels: [Label_12]\n");
+    expect(await h.service({ fetch: h.fake.fetch, tokenFetch: fakeTokenFetch }).read("gmail.search", { query: "loom" }))
+      .toMatchObject({ ok: false, error: { code, reason } });
+  });
+
+test("standalone search without hidden labels preserves the failure byte for byte", async () => {
+  const h = await harness({ respond: name => name === "get_thread" ? { status: 403 } : undefined });
+  expect(JSON.stringify(await h.service({ fetch: h.fake.fetch, tokenFetch: fakeTokenFetch }).read("gmail.search", { query: "loom" })))
+    .toBe(JSON.stringify({ ok: false, operation: "gmail.search", error: { code: "forbidden", reason: "http_403", message: "Google refused access." } }));
+});
+
 test("Google terminal approval preserves display names and passes the selected value unchanged", async () => {
   const h = await harness({ steps: { get_message: [{ result: prompt(["ITHACA_ONCE", "DENY_ONCE"], ["Allow at the loom", "Decline"]) }] } });
   const seen: McpApproval[] = [];

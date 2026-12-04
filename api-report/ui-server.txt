@@ -781,6 +781,13 @@ signatures (every public export and the types it is made of)
                     tool: z.ZodString;
                 }, z.core.$strict>>>;
                 code: z.ZodNullable<z.ZodString>;
+                omitted: z.ZodOptional<z.ZodObject<{
+                    causes: z.ZodArray<z.ZodObject<{
+                        code: z.ZodString;
+                        reason: z.ZodNullable<z.ZodString>;
+                    }, z.core.$strict>>;
+                    count: z.ZodNumber;
+                }, z.core.$strict>>;
                 operation: z.ZodNullable<z.ZodString>;
                 outcome: z.ZodEnum<{
                     refused: "refused";

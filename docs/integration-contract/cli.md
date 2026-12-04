@@ -61,6 +61,16 @@ Read operations are `gmail.search`, `gmail.thread.get`, `gmail.message.get`,
 projections, with `kind: "search" | "thread" | "message" | "draft" | "labels"`
 and `view: "content" | "structured"` (default content; labels always
 structured). Policy and hidden-label decisions are shared with the host.
+While any label is hidden, a target-dependent failure of a search hit's thread
+read omits only that hit, as described in the
+[host's hidden-label rules](mcp.md#host-gmail-tools-additive-0460-4207).
+Account unavailability, rate limiting and local input or catalog refusal
+still fail the page; with no hidden labels, search behaviour is unchanged.
+When a successful search omits unreadable hits while labels are hidden, one
+owner-facing line on stderr reports their count and host-owned codes/reasons,
+without target ids or mail text. This diagnostic is absent when nothing was
+omitted or no labels are hidden; `--json` stdout stays identical to the empty
+or visible-only page.
 Search returns one page, `next_cursor: null`; supplied cursors refuse with
 `invalid_input` / `cursor` because host cursors require a server conversation.
 Google approvals use the controlling terminal; without one a request ends as
