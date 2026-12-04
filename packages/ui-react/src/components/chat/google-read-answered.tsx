@@ -53,11 +53,12 @@ async function endGoogleReadGrant(root: BrainUiRoot, sessionId: string, grantId:
 const latestReads = new WeakMap<BrainUiRoot, Map<string, number>>();
 
 /**
- * Why a list read failed (#5401): the host answered with an error status
- * (refused); an answer came, but not a list this client can trust
- * (unreadable); or no answer came, or a failure this client cannot place
- * (unreachable). Unreachable is the fallback, so its words claim no cause:
- * a cancelled read, a sign-out and a lost network all land there.
+ * How a list read failed (#5401), by the shape of the failure, not its
+ * cause: an error with a status (refused); an answer that is not a list this
+ * client can trust, or a `SyntaxError` (unreadable); any other rejection
+ * (unreachable). Unreachable is the fallback, so its words claim no cause.
+ * An `AbortError` lands there without this client knowing why the read was
+ * cancelled.
  */
 type ReadFailure = "refused" | "unreadable" | "unreachable";
 
@@ -78,7 +79,9 @@ const reportedReadFailures = new WeakMap<BrainUiRoot, Map<string, Set<ReadFailur
  * Sorts a rejected read. `requestResponse` (`lib/api-client.ts`) throws
  * `ApiRequestError` for an error status and lets a network failure through
  * as it is. A 2xx body that is not JSON fails in `Response.json()` with a
- * `SyntaxError`: what came back could not be read. A reason that throws as
+ * `SyntaxError`: what came back could not be read. An api passed to the root
+ * can throw a `SyntaxError` for its own reasons; it is sorted the same way,
+ * and the words claim no more than that. A reason that throws as
  * it is examined is one this client cannot place. An error status is
  * recognised by its name and status, as `createRoot` (`root.ts`) recognises
  * a 401, so one from another copy of this client is still refused.
