@@ -6,6 +6,7 @@ import { Handoff, playHandoff } from "../../stories/_ghost.js";
 import { ActionCard } from "../../src/decisions/ActionCard.js";
 import { actions } from "../../fixtures/actions.js";
 import "../../src/tokens.css";
+import "../../src/components.css";
 import "../../src/theme.css";
 
 async function withCard(theme: string, run: (host: HTMLElement) => Promise<void>) {

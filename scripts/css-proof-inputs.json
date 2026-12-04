@@ -32,6 +32,8 @@
         "expression": "@import \"@schlessera/brain-ui-kit/tokens.css\";",
         "targets": [
           "packages/ui-kit/src/tokens.css",
+          "packages/ui-kit/src/components.css",
+          "packages/ui-kit/tools/published-css.ts",
           "packages/ui-kit/package.json",
           "packages/ui-react/package.json"
         ]

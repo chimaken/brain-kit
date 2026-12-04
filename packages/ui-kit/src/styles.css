@@ -1,7 +1,10 @@
 /* Precompiled-stylesheet entry: `bunx @tailwindcss/cli -i src/styles.css -o dist/styles.css`.
  *
  * Also the stylesheet `.storybook/preview.ts` imports, so the Storybook and
- * the published CSS are generated from the same entry and cannot drift. */
+ * the published CSS are generated from the same entry and cannot drift. The
+ * component rules follow the tokens, in the order the published `tokens.css`
+ * export carries them. */
 @import "tailwindcss" source(none);
 @source "./";
 @import "./theme.css";
+@import "./components.css";
