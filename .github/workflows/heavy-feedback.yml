@@ -88,13 +88,14 @@ jobs:
         env:
           PR_NUMBER: ${{ inputs.pr }}
         run: bun scripts/red-main-cli.ts gate
+      # A run step: its outputs are this job's, and a composite action publishes none.
       - name: Plan the PR's affected selection with feedback-heavy cadence
         id: plan
-        uses: ./.github/actions/plan
-        with:
-          base-sha: ${{ steps.admit.outputs.base_sha }}
-          head-sha: ${{ inputs.head_sha }}
-          feedback-pr: ${{ inputs.pr }}
+        env:
+          BASE_SHA: ${{ steps.admit.outputs.base_sha }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+          FEEDBACK_PR: ${{ inputs.pr }}
+        run: bun scripts/ci-plan.ts
 
   verify:
     # Packaging and verification are independent after cheap rejection gates.

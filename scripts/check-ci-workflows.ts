@@ -88,6 +88,23 @@ function sharedStepProblems(raw: Workflow, workflow: Workflow, fail: (message: s
 }
 
 /**
+ * A step whose outputs a workflow reads must publish them itself. The shared
+ * actions declare no outputs, so `GITHUB_OUTPUT` written inside one never
+ * reaches `steps.<id>.outputs`, and every reader sees an empty value (#5259).
+ */
+export function hiddenOutputProblems(workflow: Workflow, actions: Actions, fail: (message: string) => void) {
+  for (const [name, job] of Object.entries(workflow.jobs ?? {})) {
+    const read = new Set([...JSON.stringify(job).matchAll(/steps\.([A-Za-z0-9_-]+)\.outputs\./g)].map(match => match[1]!));
+    for (const step of job.steps ?? []) {
+      const action = LOCAL_ACTION.exec(step.uses ?? "")?.[1];
+      if (action && step.id && read.has(step.id) && !Object.keys((actions[action]?.action as { outputs?: object })?.outputs ?? {}).length) {
+        fail(`${name}: step ${step.id}'s outputs are read, but ./.github/actions/${action} publishes none; run the command in the step itself`);
+      }
+    }
+  }
+}
+
+/**
  * A local composite action runs inside every job that calls it, with that
  * job's token, so it obeys the workflow rules: composite only, bash run steps
  * that interpolate nothing, no secrets, and reviewed action pins.
@@ -131,6 +148,7 @@ export function workflowProblems(text: string, file: string, actions: Actions = 
   if (/\bsecrets\.|\bpull_request_target\b|\bworkflow_run\b/.test(text)) fail("CI must not expose secrets or privileged triggers");
   // The step checks below read what each job runs: its local actions' steps, inputs filled in.
   const raw = workflow;
+  hiddenOutputProblems(raw, actions, fail);
   workflow = expanded(raw, actions, fail);
   const permissions = file === "ci.yml" ? { contents: "read", actions: "read" } : { contents: "read" };
   if (JSON.stringify(workflow.permissions) !== JSON.stringify(permissions)) fail("workflow permissions must be the specified read-only contents/actions scope");
@@ -438,6 +456,7 @@ export function heavyFeedbackWorkflowProblems(text: string, ciText: string, acti
   const inputs = (workflow.on?.workflow_dispatch as any)?.inputs;
   if (inputs?.pr?.required !== true || inputs?.head_sha?.required !== true) fail("dispatch must name the PR and its exact head");
   if (workflow.concurrency?.group !== FEEDBACK_GROUP || workflow.concurrency?.["cancel-in-progress"] !== true) fail("at most one draft heavy run per PR: per-PR group with cancel-in-progress");
+  hiddenOutputProblems(workflow, actions, fail);
   const jobs = expanded(workflow, actions, fail).jobs ?? {};
   // A job's check name is its `name`, or its id when unnamed.
   if (Object.entries(jobs).some(([id, job]) => String(job.name ?? id).trim().toLowerCase() === "proof")) fail("feedback must never be named proof");

@@ -141,6 +141,10 @@ test("the workflow is ci.yml's category jobs with per-PR cancellation and an agg
     ["NO_CANCELLATION", text.replace("cancel-in-progress: true", "cancel-in-progress: false"), "at most one draft heavy run per PR"],
     ["GLOBAL_GROUP", text.replace(FEEDBACK_GROUP, "heavy-feedback"), "at most one draft heavy run per PR"],
     ["NAMED_PROOF", text.replace(`name: ${FEEDBACK_AGGREGATE}`, "name: proof"), "never be named proof"],
+    // A composite action publishes no outputs: admission's selection would be empty and every category skipped.
+    ["PLAN_OUTPUTS_HIDDEN", text.replace("        env:\n          BASE_SHA: ${{ steps.admit.outputs.base_sha }}\n          HEAD_SHA: ${{ inputs.head_sha }}\n          FEEDBACK_PR: ${{ inputs.pr }}\n        run: bun scripts/ci-plan.ts\n",
+      "        uses: ./.github/actions/plan\n        with:\n          base-sha: ${{ steps.admit.outputs.base_sha }}\n          head-sha: ${{ inputs.head_sha }}\n          feedback-pr: ${{ inputs.pr }}\n"),
+    "changeset: step plan's outputs are read, but ./.github/actions/plan publishes none"],
     ["DRIFTED_LIMIT", text.replace("timeout-minutes: 45", "timeout-minutes: 44"), "unit: must be ci.yml's unit job"],
     ["DRIFTED_PIN", text.replace("          node-version: \"24\"", "          node-version: \"22\""), "pack: must be ci.yml's pack job"],
     ["INLINED_COPY", text.replace("      - name: Download the shared workspace build\n        uses: ./.github/actions/workspace-build\n",

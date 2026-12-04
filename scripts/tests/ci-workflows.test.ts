@@ -683,6 +683,13 @@ describe("repeated ci.yml steps live once, in a shared local action (#4675, #525
     expect(workflowProblems(read("ci.yml"), "ci.yml", actions)).toContain("ci.yml: unit: planner recompute step must set HEAD_SHA to ${{ github.event.pull_request.head.sha || github.sha }}, as every copy does");
   });
 
+  test("a step whose outputs a job reads cannot be a shared action, which publishes none", () => {
+    const text = read("ci.yml"), plan = "        run: bun scripts/ci-plan.ts\n      - name: Validate requested candidate";
+    expect(text.split(plan), "ONE_SITE").toHaveLength(2);
+    const hidden = text.replace(plan, "        uses: ./.github/actions/plan\n      - name: Validate requested candidate").replace(/      - name: Plan affected fast and local checks\n        id: plan\n        env:\n(?:          .*\n)+?(?=        uses:)/, "      - name: Plan affected fast and local checks\n        id: plan\n");
+    expect(workflowProblems(hidden, "ci.yml")).toContain("ci.yml: changeset: step plan's outputs are read, but ./.github/actions/plan publishes none; run the command in the step itself");
+  });
+
   test("an unknown local action, an undeclared input or a missing required one cannot pass unread", () => {
     const text = read("ci.yml");
     expect(workflowProblems(text.replace("uses: ./.github/actions/workspace-build\n", "uses: ./.github/actions/odyssey\n"), "ci.yml")).toContain("ci.yml: local action ./.github/actions/odyssey has no composite steps");
