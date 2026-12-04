@@ -294,3 +294,20 @@ test("retry generations and invalidations are forgotten once nothing is in fligh
     expect(f.catalog.retryStateSessions!(), "ONLY_THE_FAILED_CLEAR_IS_REMEMBERED").toBe(1);
   } finally { await f.close(); }
 });
+
+test("a clear that settles before its session's deferred save keeps the generation that refuses the save (#5263)", async () => {
+  const f = fixture();
+  try {
+    f.catalog.persistSessionStub("pylos", "Sail for Pylos", null, "claude");
+    f.catalog.saveRetryRequest!("pylos", "voyage", "athena", request, request.text, failure);
+    f.catalog.persistSessionStub("sparta", "Sail for Sparta", null, "claude");
+    f.catalog.saveRetryRequest!("sparta", "voyage", "athena", request, request.text, failure);
+    // Sparta's save waits behind the earlier writes; its clear does not.
+    f.catalog.clearRetryRequest!("sparta");
+    await f.catalog.settled!(); await Bun.sleep(0);
+    expect(f.db.query("SELECT 1 FROM retry_requests WHERE session_id='sparta'").get(), "DEFERRED_SAVE_BEHIND_A_SETTLED_CLEAR_IS_REFUSED").toBeNull();
+    expect(f.catalog.peekRetry!("sparta"), "CLEARED_RETRY_STAYS_HIDDEN").toBeNull();
+    expect(f.catalog.peekRetry!("pylos")?.turnId, "OTHER_SESSION_KEEPS_ITS_RETRY").toBe("voyage");
+    expect(f.catalog.retryStateSessions!(), "RETRY_STATE_RETURNS_TO_EMPTY_AFTER_BOTH").toBe(0);
+  } finally { await f.close(); }
+});
