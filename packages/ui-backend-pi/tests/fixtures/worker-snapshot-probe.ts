@@ -1,10 +1,9 @@
 // Isolated process: replace inference/session collaborators, run the real entry.
 import { mock } from "bun:test";
-import * as internal from "@schlessera/brain-ui-sdk/internal";
-import { PI_PIPE_MAX_BYTES } from "../../src/worker-protocol.js";
+import * as internal from "@schlessera/brain-host-runtime/internal";
 const scratch = process.argv[2]!;
 const queued = process.argv[3] === "queued";
-mock.module("@schlessera/brain-ui-sdk/internal", () => ({ ...internal, WORKER_SCRATCH: scratch }));
+mock.module("@schlessera/brain-host-runtime/internal", () => ({ ...internal, WORKER_SCRATCH: scratch }));
 mock.module("../../src/session-resources.js", () => ({ createSessionResources: () => ({ buildToolkit() {} }) }));
 mock.module("../../src/native-session-runtime.js", () => ({
   createSessionRuntime(options: any) {
@@ -24,4 +23,8 @@ mock.module("../../src/native-session-runtime.js", () => ({
     return { newSession: async () => ({ session, loadedExtensions: 3 }) };
   },
 }));
+// The redirect must reach the entry's state path, or the probe would share the host's /tmp state.
+// Loaded after the mocks: a static import would fix the state path before the redirect.
+const { PI_PIPE_MAX_BYTES, PI_WORKER_STATE } = await import("../../src/worker-protocol.js");
+if (!PI_WORKER_STATE.startsWith(`${scratch}/`)) throw new Error(`PI_WORKER_STATE_NOT_REDIRECTED: ${PI_WORKER_STATE}`);
 await import("../../src/worker-entry.js");

@@ -1,6 +1,18 @@
 [
   {
     "rule": "boot-config",
+    "file": "packages/host-runtime/tests/fixtures/ordinary-identity-ws.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4838: ui-sdk"
+  },
+  {
+    "rule": "boot-config",
+    "file": "packages/host-runtime/tests/fixtures/scratch-mask-identity-ws.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4838: ui-sdk"
+  },
+  {
+    "rule": "boot-config",
     "file": "packages/ui-react/tests/answer-delivery-runtime.test.ts",
     "count": 1,
     "reason": "follow-up slice of #4838: ui-react, after #4841"
@@ -148,18 +160,6 @@
     "file": "packages/ui-react/tests/untrusted-marks-runtime.test.ts",
     "count": 1,
     "reason": "follow-up slice of #4838: ui-react, after #4841"
-  },
-  {
-    "rule": "boot-config",
-    "file": "packages/ui-sdk/tests/fixtures/ordinary-identity-ws.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4838: ui-sdk"
-  },
-  {
-    "rule": "boot-config",
-    "file": "packages/ui-sdk/tests/fixtures/scratch-mask-identity-ws.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4838: ui-sdk"
   },
   {
     "rule": "boot-config",
@@ -403,6 +403,42 @@
   },
   {
     "rule": "git-runner",
+    "file": "packages/host-runtime/tests/fixtures/ordinary-identity-root.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4837: local Git runners in ui-sdk"
+  },
+  {
+    "rule": "git-runner",
+    "file": "packages/host-runtime/tests/native-git-discard.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4837: local Git runners in ui-sdk"
+  },
+  {
+    "rule": "git-runner",
+    "file": "packages/host-runtime/tests/private-git-inputs.native.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4837: local Git runners in ui-sdk"
+  },
+  {
+    "rule": "git-runner",
+    "file": "packages/host-runtime/tests/probe-state-placement.native.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4837: local Git runners in ui-sdk"
+  },
+  {
+    "rule": "git-runner",
+    "file": "packages/host-runtime/tests/shared-git-maintenance.native.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4837: local Git runners in ui-sdk"
+  },
+  {
+    "rule": "git-runner",
+    "file": "packages/host-runtime/tests/worker-launcher.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4837: local Git runners in ui-sdk"
+  },
+  {
+    "rule": "git-runner",
     "file": "packages/module-diagrams/tests/upstream-report.test.ts",
     "count": 1,
     "reason": "follow-up slice of #4837: local Git runners in module-diagrams"
@@ -448,42 +484,6 @@
     "file": "packages/ui-react/tests/storage-volumes.test.ts",
     "count": 1,
     "reason": "follow-up slice of #4837: local Git runners in ui-react"
-  },
-  {
-    "rule": "git-runner",
-    "file": "packages/ui-sdk/tests/fixtures/ordinary-identity-root.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4837: local Git runners in ui-sdk"
-  },
-  {
-    "rule": "git-runner",
-    "file": "packages/ui-sdk/tests/native-git-discard.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4837: local Git runners in ui-sdk"
-  },
-  {
-    "rule": "git-runner",
-    "file": "packages/ui-sdk/tests/private-git-inputs.native.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4837: local Git runners in ui-sdk"
-  },
-  {
-    "rule": "git-runner",
-    "file": "packages/ui-sdk/tests/probe-state-placement.native.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4837: local Git runners in ui-sdk"
-  },
-  {
-    "rule": "git-runner",
-    "file": "packages/ui-sdk/tests/shared-git-maintenance.native.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4837: local Git runners in ui-sdk"
-  },
-  {
-    "rule": "git-runner",
-    "file": "packages/ui-sdk/tests/worker-launcher.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4837: local Git runners in ui-sdk"
   },
   {
     "rule": "git-runner",
@@ -895,6 +895,138 @@
   },
   {
     "rule": "polling-helper",
+    "file": "packages/host-runtime/tests/egress-destinations.test.ts",
+    "count": 1,
+    "reason": "existing attempt-count sleep loop; convert to until() or watchdogMs when touched (#5168)"
+  },
+  {
+    "rule": "polling-helper",
+    "file": "packages/host-runtime/tests/egress-proxy.test.ts",
+    "count": 3,
+    "reason": "existing attempt-count sleep loop; convert to until() or watchdogMs when touched (#5168)"
+  },
+  {
+    "rule": "polling-helper",
+    "file": "packages/host-runtime/tests/fixture-retention.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
+  },
+  {
+    "rule": "polling-helper",
+    "file": "packages/host-runtime/tests/fixtures/ordinary-identity-root.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
+  },
+  {
+    "rule": "polling-helper",
+    "file": "packages/host-runtime/tests/fixtures/ordinary-identity-ws.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4835: ui-sdk"
+  },
+  {
+    "rule": "polling-helper",
+    "file": "packages/host-runtime/tests/fixtures/scratch-mask-identity-ws.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4835: ui-sdk"
+  },
+  {
+    "rule": "polling-helper",
+    "file": "packages/host-runtime/tests/gate-holder-crash.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
+  },
+  {
+    "rule": "polling-helper",
+    "file": "packages/host-runtime/tests/helpers/identity-control-fixture.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
+  },
+  {
+    "rule": "polling-helper",
+    "file": "packages/host-runtime/tests/identity-broker-qualification.native.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4835: ui-sdk"
+  },
+  {
+    "rule": "polling-helper",
+    "file": "packages/host-runtime/tests/identity-gate-holder-crash.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
+  },
+  {
+    "rule": "polling-helper",
+    "file": "packages/host-runtime/tests/maintenance-stage-provenance.native.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
+  },
+  {
+    "rule": "polling-helper",
+    "file": "packages/host-runtime/tests/maintenance-start-gate.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
+  },
+  {
+    "rule": "polling-helper",
+    "file": "packages/host-runtime/tests/maintenance-temp-budget.test.ts",
+    "count": 1,
+    "reason": "existing attempt-count sleep loop; convert to until() or watchdogMs when touched (#5168)"
+  },
+  {
+    "rule": "polling-helper",
+    "file": "packages/host-runtime/tests/maintenance-worker-kill-child.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4835: ui-sdk"
+  },
+  {
+    "rule": "polling-helper",
+    "file": "packages/host-runtime/tests/probe-state-placement.native.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
+  },
+  {
+    "rule": "polling-helper",
+    "file": "packages/host-runtime/tests/provider-relay.test.ts",
+    "count": 1,
+    "reason": "existing attempt-count sleep loop; convert to until() or watchdogMs when touched (#5168)"
+  },
+  {
+    "rule": "polling-helper",
+    "file": "packages/host-runtime/tests/refused-launch-gate.test.ts",
+    "count": 2,
+    "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
+  },
+  {
+    "rule": "polling-helper",
+    "file": "packages/host-runtime/tests/startup-input-accounting.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
+  },
+  {
+    "rule": "polling-helper",
+    "file": "packages/host-runtime/tests/turn-temp-tool.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
+  },
+  {
+    "rule": "polling-helper",
+    "file": "packages/host-runtime/tests/worker-identity-progress.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
+  },
+  {
+    "rule": "polling-helper",
+    "file": "packages/host-runtime/tests/worker-pipes.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
+  },
+  {
+    "rule": "polling-helper",
+    "file": "packages/host-runtime/tests/worker-turn-temp.test.ts",
+    "count": 1,
+    "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
+  },
+  {
+    "rule": "polling-helper",
     "file": "packages/scrape/tests/browser-politeness.test.ts",
     "count": 1,
     "reason": "existing attempt-count sleep loop; convert to until() or watchdogMs when touched (#5168)"
@@ -1105,145 +1237,13 @@
   },
   {
     "rule": "polling-helper",
-    "file": "packages/ui-sdk/tests/egress-destinations.test.ts",
-    "count": 1,
-    "reason": "existing attempt-count sleep loop; convert to until() or watchdogMs when touched (#5168)"
-  },
-  {
-    "rule": "polling-helper",
-    "file": "packages/ui-sdk/tests/egress-proxy.test.ts",
-    "count": 3,
-    "reason": "existing attempt-count sleep loop; convert to until() or watchdogMs when touched (#5168)"
-  },
-  {
-    "rule": "polling-helper",
     "file": "packages/ui-sdk/tests/exec-wrapper.test.ts",
     "count": 4,
     "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
   },
   {
     "rule": "polling-helper",
-    "file": "packages/ui-sdk/tests/fixture-retention.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
-  },
-  {
-    "rule": "polling-helper",
-    "file": "packages/ui-sdk/tests/fixtures/ordinary-identity-root.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
-  },
-  {
-    "rule": "polling-helper",
-    "file": "packages/ui-sdk/tests/fixtures/ordinary-identity-ws.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4835: ui-sdk"
-  },
-  {
-    "rule": "polling-helper",
-    "file": "packages/ui-sdk/tests/fixtures/scratch-mask-identity-ws.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4835: ui-sdk"
-  },
-  {
-    "rule": "polling-helper",
-    "file": "packages/ui-sdk/tests/gate-holder-crash.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
-  },
-  {
-    "rule": "polling-helper",
-    "file": "packages/ui-sdk/tests/helpers/identity-control-fixture.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
-  },
-  {
-    "rule": "polling-helper",
     "file": "packages/ui-sdk/tests/helpers/registered-version-deadline.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
-  },
-  {
-    "rule": "polling-helper",
-    "file": "packages/ui-sdk/tests/identity-broker-qualification.native.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4835: ui-sdk"
-  },
-  {
-    "rule": "polling-helper",
-    "file": "packages/ui-sdk/tests/identity-gate-holder-crash.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
-  },
-  {
-    "rule": "polling-helper",
-    "file": "packages/ui-sdk/tests/maintenance-stage-provenance.native.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
-  },
-  {
-    "rule": "polling-helper",
-    "file": "packages/ui-sdk/tests/maintenance-start-gate.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
-  },
-  {
-    "rule": "polling-helper",
-    "file": "packages/ui-sdk/tests/maintenance-temp-budget.test.ts",
-    "count": 1,
-    "reason": "existing attempt-count sleep loop; convert to until() or watchdogMs when touched (#5168)"
-  },
-  {
-    "rule": "polling-helper",
-    "file": "packages/ui-sdk/tests/maintenance-worker-kill-child.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4835: ui-sdk"
-  },
-  {
-    "rule": "polling-helper",
-    "file": "packages/ui-sdk/tests/probe-state-placement.native.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
-  },
-  {
-    "rule": "polling-helper",
-    "file": "packages/ui-sdk/tests/provider-relay.test.ts",
-    "count": 1,
-    "reason": "existing attempt-count sleep loop; convert to until() or watchdogMs when touched (#5168)"
-  },
-  {
-    "rule": "polling-helper",
-    "file": "packages/ui-sdk/tests/refused-launch-gate.test.ts",
-    "count": 2,
-    "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
-  },
-  {
-    "rule": "polling-helper",
-    "file": "packages/ui-sdk/tests/startup-input-accounting.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
-  },
-  {
-    "rule": "polling-helper",
-    "file": "packages/ui-sdk/tests/turn-temp-tool.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
-  },
-  {
-    "rule": "polling-helper",
-    "file": "packages/ui-sdk/tests/worker-identity-progress.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
-  },
-  {
-    "rule": "polling-helper",
-    "file": "packages/ui-sdk/tests/worker-pipes.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
-  },
-  {
-    "rule": "polling-helper",
-    "file": "packages/ui-sdk/tests/worker-turn-temp.test.ts",
     "count": 1,
     "reason": "follow-up slice of #4835: ui-sdk, deadline loops the structural match found (#5045)"
   },
@@ -2059,6 +2059,12 @@
   },
   {
     "rule": "tmp-path",
+    "file": "packages/host-runtime/tests/bridge-tools.test.ts",
+    "count": 1,
+    "reason": "names an outside path that must not exist"
+  },
+  {
+    "rule": "tmp-path",
     "file": "packages/ui-backend-claude/tests/autonomous-envelope.test.ts",
     "count": 2,
     "reason": "names the private-index location a mask points at and asserts production did not create it"
@@ -2086,12 +2092,6 @@
     "file": "packages/ui-react/tests/browser/offline/fake-microphone-file.ts",
     "count": 1,
     "reason": "the fake-microphone staging directory, shared on purpose (#2615)"
-  },
-  {
-    "rule": "tmp-path",
-    "file": "packages/ui-sdk/tests/bridge-tools.test.ts",
-    "count": 1,
-    "reason": "names an outside path that must not exist"
   },
   {
     "rule": "tmp-path",

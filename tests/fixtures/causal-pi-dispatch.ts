@@ -14,7 +14,7 @@ import {createFixtureTurnHost} from './turn-host-fixture';
 import {startFixtureTurn} from './worker-input-fixture';
 import {watchdogMs} from '../../scripts/test-deadlines';
 import {createPiDispatchObservations} from './causal-pi-observations';
-import {prepareWorkerSandbox} from '../../packages/ui-sdk/src/server/worker-launcher';
+import {prepareWorkerSandbox} from '../../packages/host-runtime/src/server/worker-launcher';
 
 const [mode,root,parentNetwork]=process.argv.slice(2) as [string,string,string];
 const isolatedNetwork=readlinkSync('/proc/self/ns/net')!==parentNetwork;

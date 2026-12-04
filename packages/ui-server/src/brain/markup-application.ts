@@ -38,7 +38,7 @@ import {
   type BrainApplicationResult,
   type KeyedLock,
 } from "@schlessera/brain-ui-sdk/server";
-import { assertScratchMaskAsync } from "@schlessera/brain-ui-sdk/internal";
+import { assertScratchMaskAsync } from "@schlessera/brain-host-runtime/internal";
 import { createProtectedTargetCheck, protectedPlaces } from "./protected-target.js";
 import { admitHeld, AuthorityHeld, retryHeld, type AuthorityHold } from "./authority-hold.js";
 import type { AppliedEffect, TurnDataTree } from "./turn-data-tree.js";
@@ -383,7 +383,7 @@ interface MarkupOutcome {
 }
 
 export function createMarkupApplication(options: {
-  maintenance?: import("@schlessera/brain-ui-sdk/internal").MaintenanceHost;
+  maintenance?: import("@schlessera/brain-host-runtime/internal").MaintenanceHost;
   root: string;
   principalId: string;
   turnId: string;

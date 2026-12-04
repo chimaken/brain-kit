@@ -1,6 +1,6 @@
 /** #3070: real adapters/host/application policy with scripted inference and synthetic PCM.
  * A release barrier, not elapsed time, keeps the actual backend task pending. */
-import { workerHostBoundary } from "../../../ui-sdk/src/server/worker-launcher.js";
+import { workerHostBoundary } from "../../../host-runtime/src/server/worker-launcher.js";
 // In-process scripted inference has no external worker; containment is separate proof.
 workerHostBoundary.probe = () => ({ ok: true });
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
@@ -16,7 +16,7 @@ import { WsHost } from "../../../ui-server/src/ws/host.js";
 import { createSessionCatalog } from "../../../ui-server/src/ws/session-catalog.js";
 import { boundaryPlanner } from "../../../ui-server/src/brain/application.js";
 import { createNativeAppFixture } from "../../../ui-server/tests/helpers/native-app-fixture.js";
-import { createNativeBrainManagerClient } from "@schlessera/brain-ui-sdk/internal";
+import { createNativeBrainManagerClient } from "@schlessera/brain-host-runtime/internal";
 import { createHostBoundary } from "../../../ui-server/src/brain/host-boundary.js";
 import { makeFakeBackend } from "../../../ui-server/tests/helpers/fake-backend.js";
 import { testPrincipal } from "../../../ui-server/tests/helpers/principal.js";

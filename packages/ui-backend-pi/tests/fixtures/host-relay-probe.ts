@@ -6,11 +6,11 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { zstdDecompressSync } from "node:zlib";
-import { startEgressProxy, type EgressRecord } from "@schlessera/brain-ui-sdk/internal";
+import { startEgressProxy, type EgressRecord } from "@schlessera/brain-host-runtime/internal";
 import type { ServerMessage } from "@schlessera/brain-ui-sdk/server";
 import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
 import { createPiBackend } from "../../src/backend.js";
-import { prepareFixtureWorkerSandbox } from "../../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { prepareFixtureWorkerSandbox } from "../../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { startFixtureTurn } from "../../../../tests/fixtures/worker-input-fixture.js";
 
 const scratch = process.argv[2]!;

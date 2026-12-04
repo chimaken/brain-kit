@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createIndexBatch, IndexFlushError } from "../src/brain/index-batch.js";
 import type { IndexUpdateReceipt } from "../src/brain/index-update-receipt.js";
-import { reserveMaintenanceTemp } from "../../ui-sdk/src/server/maintenance-temp-budget.js";
+import { reserveMaintenanceTemp } from "../../host-runtime/src/server/maintenance-temp-budget.js";
 
 test("one receipt per index update carries generation, duration and outcome for every causing turn", async () => {
   const receipts: { receipt: IndexUpdateReceipt; turns: string[] }[] = [];

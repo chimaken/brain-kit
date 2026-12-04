@@ -15,7 +15,7 @@ import type {
   TurnFailure,
 } from "@schlessera/brain-ui-sdk";
 import { subscriptionAuthAction } from "@schlessera/brain-ui-sdk";
-import type { SessionRetirement } from "@schlessera/brain-ui-sdk/internal";
+import type { SessionRetirement } from "@schlessera/brain-host-runtime/internal";
 import { listArchivedSessions, restoreArchivedSession, transcriptPaths } from "./transcript-archive.js";
 import { isSessionId } from "./worker-state.js";
 import { hostRefusal } from "./host-refusal.js";

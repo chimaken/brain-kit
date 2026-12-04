@@ -933,6 +933,7 @@ Entry points named `/internal` (`@schlessera/brain/internal`,
 `@schlessera/brain/internal/graph`, `@schlessera/brain/internal/apify` (additive, #3162),
 `@schlessera/brain/internal/read-definitions` (additive, #4325: the read tools' static definitions, loading no database),
 `@schlessera/brain-apify/internal` and `@schlessera/brain-apify/internal/catalog` (additive, #3162; moved out of `brain-common` by #5256),
+`@schlessera/brain-host-runtime/internal` (#5256),
 `@schlessera/brain-common/internal/module-settings-fields` (additive, #4716),
 `@schlessera/brain-scrape/internal`, `@schlessera/brain-render-template/internal`,
 `@schlessera/brain-ui-kit/internal`, `@schlessera/brain-ui-sdk/internal`,
@@ -988,6 +989,26 @@ uncertain, follow a maintainer ruling per item:
   `applyExportLinkPolicy` and `protectExportLinkDestinations`; geo's
   `MAX_ROUTE_BYTES`, in the new `@schlessera/brain-geo/internal`.
 
+**Breaking pre-1.0 (0.45.0, #5256): the host runtime package.** The Linux
+worker sandbox and launcher, the maintenance worker, the egress proxy, the
+provider and inference relays and the root-owned native Btrfs storage service
+ship in `@schlessera/brain-host-runtime`, which builds on the SDK
+([the package split](../decisions/daemon-rule-package-split.md), maintainer
+Re-ruling 7). Its ordinary entry exports `handleRequestImageMask` and
+`ImageMaskHandlerOptions`, `@experimental` until 1.0, which leave
+`@schlessera/brain-ui-sdk/server` under the
+[maintainer's ruling on #5256](https://github.com/schlessera/brain-kit/issues/5256#issuecomment-7390799303)
+(option A): a mask beside a scratch draft may be checked by `git check-ignore`
+in a sandboxed maintenance worker, which is host runtime. Its behaviour is
+unchanged. It is the one bridge tool a backend cannot build from `/server`
+names alone. The `brain-native-store` bin moves with the service: install
+`@schlessera/brain-host-runtime`, not `@schlessera/brain-ui-sdk`, to run it.
+The runtime's first-party names move from `@schlessera/brain-ui-sdk/internal`
+to `@schlessera/brain-host-runtime/internal`, apart from the type
+declarations the SDK's own `@internal` and `@experimental` fields name
+(`WorkerSandbox`, `WorkerStartupView`, `MaintenanceHost` and what they
+reach), which stay in the SDK and are re-exported by the host runtime.
+
 **Additive in 0.42.0 (#1703):** `/server` exports `handleTurnTemp`,
 `TurnTempAccess` and `TurnTempPurgeRecord` for the scoped usage/purge tool.
 Its input contract is exported alongside the other bridge contracts; the
@@ -1000,8 +1021,7 @@ shipped backends need to give the host the same behavior and security posture
 is public on `@schlessera/brain-ui-sdk/server`, each declaration tagged
 `@experimental` until 1.0: the bridge-tool handlers (`handleAskUser`,
 `handleAskUserForm`, `handleAskUserList`, `handleAskUserRank`,
-`handleGetCurrentLocation`, `handleQueryActivity`, `handleRequestImageMask`,
-`handleShowBlock`, with `ImageMaskHandlerOptions` and
+`handleGetCurrentLocation`, `handleQueryActivity`, `handleShowBlock`, with
 `LocationHandlerOptions`) and `BRIDGE_TOOL_POSTURE`; the exec wrapper
 (`wrapCommand`, `validateExecWrapper`, `EXEC_WRAPPER_ENV`, `EXEC_KILLER_ENV`);
 the subprocess environment filter (`filterSubprocessEnv`,
@@ -4697,7 +4717,8 @@ that the configured brain is the manager's authoritative live subvolume.
 Unsupported, absent or mismatched storage refuses startup with setup guidance;
 there is no full-copy fallback.
 
-The SDK ships the host-only `brain-native-store` launcher. It reads one fixed,
+The host runtime (`@schlessera/brain-host-runtime`, #5256) ships the host-only
+`brain-native-store` launcher. It reads one fixed,
 root-owned configuration file and serves a Unix socket; it cannot provision,
 format or resize storage. Its manager operations and checkpoint identities are
 internal implementation details, not a new general filesystem API.

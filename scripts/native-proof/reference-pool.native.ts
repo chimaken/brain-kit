@@ -3,13 +3,13 @@ import { expect, spyOn } from "bun:test";
 import { closeSync, existsSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, truncateSync, unlinkSync, writeFileSync, writeSync, chmodSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
-import { createNativeBrainManager, serveNativeBrainManager, type NativeBrainManagerConfig } from "../../packages/ui-sdk/src/server/native-brain-manager.js";
-import { createNativeBrainManagerClient } from "../../packages/ui-sdk/src/server/native-brain-manager-client.js";
-import { reservePhysical } from "../../packages/ui-sdk/src/server/native-reference-pool.js";
-import type { NativePoolGrowth, NativePoolRecord, NativePoolStatus } from "../../packages/ui-sdk/src/server/native-brain-manager-protocol.js";
+import { createNativeBrainManager, serveNativeBrainManager, type NativeBrainManagerConfig } from "../../packages/host-runtime/src/server/native-brain-manager.js";
+import { createNativeBrainManagerClient } from "../../packages/host-runtime/src/server/native-brain-manager-client.js";
+import { reservePhysical } from "../../packages/host-runtime/src/server/native-reference-pool.js";
+import type { NativePoolGrowth, NativePoolRecord, NativePoolStatus } from "../../packages/host-runtime/src/server/native-brain-manager-protocol.js";
 
 import { createFixtureWorktrees } from "./reference-worktree-allocation.js";
-import { NativeRecoveryIndex } from "../../packages/ui-sdk/src/server/native-recovery-index.js";
+import { NativeRecoveryIndex } from "../../packages/host-runtime/src/server/native-recovery-index.js";
 import type { Database } from "bun:sqlite";
 import { settledWorktreeRelease } from "./reference-worktree-release.js";
 
@@ -530,7 +530,7 @@ const shapes = await create("staging", 32 * MIB);
 // access generation bound into an already running non-root sandbox gains
 // exactly the granted worktree without any mount in that namespace.
 {
-  const { parseNativeBrainDelta } = await import("../../packages/ui-sdk/src/server/native-brain-delta.js");
+  const { parseNativeBrainDelta } = await import("../../packages/host-runtime/src/server/native-brain-delta.js");
   type Checkpoint = NativePoolRecord & { transaction: string; readOnly: true };
   const base = await create("source", 4 * MIB);
   mkdirSync(join(base.path!, "odyssey"), { mode: 0o775 });
@@ -552,7 +552,7 @@ const shapes = await create("staging", 32 * MIB);
   rmSync(join(tree.path!, "odyssey", "book-2.md"));
   const second = await call<Checkpoint>({ operation: "poolCheckpoint", id: randomUUID(), from: tree.id });
   const response = await manager.run({ operation: "poolDelta", from: first.id, to: second.id } as never);
-  const framed = (await import("../../packages/ui-sdk/src/server/native-brain-manager-client.js")).decodeNativeDelta(response.body!, 64 * MIB);
+  const framed = (await import("../../packages/host-runtime/src/server/native-brain-manager-client.js")).decodeNativeDelta(response.body!, 64 * MIB);
   const changed = new Set<string>();
   for await (const candidate of parseNativeBrainDelta(framed.stream, { before: { uuid: first.root!.uuid, transaction: BigInt(first.transaction) },
     after: { uuid: second.root!.uuid, transaction: BigInt(second.transaction) } })) for (const path of candidate.paths) changed.add(path);
@@ -671,7 +671,7 @@ const shapes = await create("staging", 32 * MIB);
   const { referenceWorktreeDependents } = await import("../../packages/ui-server/src/brain/reference-worktrees.js");
   const { createTurnJournal } = await import("../../packages/ui-server/src/brain/turn-journal.js");
   const { referenceWorktreeJournalPath } = await import("../../packages/ui-server/src/brain/reference-worktree-journal.js");
-  const { prepareWorkerSandbox, workerCommand } = await import("../../packages/ui-sdk/src/server/worker-launcher.js");
+  const { prepareWorkerSandbox, workerCommand } = await import("../../packages/host-runtime/src/server/worker-launcher.js");
   const srv = "/native-runtime/srv", state = "/native-runtime/case-18";
   mkdirSync(state, { recursive: true });
   await manager.close();
@@ -959,7 +959,7 @@ const shapes = await create("staging", 32 * MIB);
   const served = await serveNativeBrainManager(config);
   try {
     writeFileSync("/native-runtime/config.json", JSON.stringify(config)); chmodSync("/native-runtime/config.json", 0o600);
-    const child = Bun.spawn(["/usr/local/bin/bun", "/repo/packages/ui-sdk/src/bin/brain-native-store.ts", "pool", "growth", "/native-runtime/config.json"], { stdout: "pipe", stderr: "pipe" });
+    const child = Bun.spawn(["/usr/local/bin/bun", "/repo/packages/host-runtime/src/bin/brain-native-store.ts", "pool", "growth", "/native-runtime/config.json"], { stdout: "pipe", stderr: "pipe" });
     const [stdout, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
     note("growth-cli", { code, stderr });
     expect(code, `REFERENCE_POOL_GROWTH_CLI_EXIT ${stderr}`).toBe(0);
@@ -995,7 +995,7 @@ const shapes = await create("staging", 32 * MIB);
     writeFileSync("/native-runtime/config.json", JSON.stringify(config)); chmodSync("/native-runtime/config.json", 0o600);
     // The manager serves from this process: a synchronous child would block its event loop.
     const cli = async (...args: string[]) => {
-      const child = Bun.spawn(["/usr/local/bin/bun", "/repo/packages/ui-sdk/src/bin/brain-native-store.ts", "pool", ...args, "/native-runtime/config.json"], { stdout: "pipe", stderr: "pipe" });
+      const child = Bun.spawn(["/usr/local/bin/bun", "/repo/packages/host-runtime/src/bin/brain-native-store.ts", "pool", ...args, "/native-runtime/config.json"], { stdout: "pipe", stderr: "pipe" });
       const [stdout, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
       return { code, value: JSON.parse(stdout), stderr };
     };

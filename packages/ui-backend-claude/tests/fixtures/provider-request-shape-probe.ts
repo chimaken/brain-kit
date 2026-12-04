@@ -1,6 +1,6 @@
 import { spyOn } from "bun:test";
 import { spawn } from "node:child_process";
-import * as workerApi from "@schlessera/brain-ui-sdk/internal";
+import * as workerApi from "@schlessera/brain-host-runtime/internal";
 /**
  * Production SDK assembly and hooks through the pinned runtime and Unix relay.
  * captureOffline isolates networking. This probe launches the runtime directly:
@@ -14,13 +14,13 @@ import { baseline, legacySdkTurn } from "./legacy-sdk-turn.js";
 import { TurnTerminal, TurnFrames } from "../../src/turn-terminal.js";
 import { gatedPrompt, promptGateCheck } from "../../src/turn-prompt-gate.js";
 import { query } from "@anthropic-ai/claude-agent-sdk";
-import { INFERENCE_PLACEHOLDER, startInferenceRelay } from "@schlessera/brain-ui-sdk/internal";
+import { INFERENCE_PLACEHOLDER, startInferenceRelay } from "@schlessera/brain-host-runtime/internal";
 import { createClaudeSdkTurn } from "../../src/sdk-options.js";
 import { createTurnLockBinding } from "../../src/turn-lock.js";
 import { createKeyedLock } from "@schlessera/brain-ui-sdk/server";
 import { SessionRosterIncompatibleError } from "../../src/session-request-shape.js";
 import { claudePromptContext } from "../../src/prompt-context.js";
-import { createFixtureWorkerStartupView, prepareFixtureWorkerSandbox } from "../../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureWorkerStartupView, prepareFixtureWorkerSandbox } from "../../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { replaceNativeStartupAcquisitionForFixture } from "../../../ui-server/tests/helpers/fixture-native-startup.js";
 import { fixtureBrain } from "../../../../tests/fixtures/provider-history-brain.js";
 import type { Captures, HistoryCapture } from "../../../../tests/helpers/provider-history.js";

@@ -1,4 +1,4 @@
-import { NativeFileVersions } from "@schlessera/brain-ui-sdk/internal";
+import { NativeFileVersions } from "@schlessera/brain-host-runtime/internal";
 import { BackendRequestError } from "@schlessera/brain-ui-sdk/server";
 import type { CreatePiBackendOptions, PiSessionLike, SessionEnv } from "./backend-options.js";
 import type { TurnContext } from "./turn-context.js";

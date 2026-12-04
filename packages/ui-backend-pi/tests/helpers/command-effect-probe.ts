@@ -1,11 +1,11 @@
-import { createFixtureMaintenanceHost } from "../../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureMaintenanceHost } from "../../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 /** Actual offline fake-git effects behind pi's host RPC and in-process tool gate. */
 import { expect, spyOn } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { PassThrough, Writable } from "node:stream";
-import * as worker from "@schlessera/brain-ui-sdk/internal";
+import * as worker from "@schlessera/brain-host-runtime/internal";
 import type { BackendActivityEvent, PermissionDecision, PermissionRequest } from "@schlessera/brain-ui-sdk/server";
 import { createPiBackend } from "../../src/backend";
 import { createPermissionGate } from "../../src/permission-gate";

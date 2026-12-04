@@ -11,8 +11,8 @@ import { join, resolve } from "node:path";
 import { openDatabase } from "@schlessera/brain/internal";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { launchLimits, processStateLedger, restrictedReadPaths, resolveTurnTempLimits } from "@schlessera/brain-ui-sdk/internal";
-import { createFixtureWorkerStartupView, prepareFixtureWorkerSandbox } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { launchLimits, processStateLedger, restrictedReadPaths, resolveTurnTempLimits } from "@schlessera/brain-host-runtime/internal";
+import { createFixtureWorkerStartupView, prepareFixtureWorkerSandbox } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { replaceNativeStartupAcquisitionForFixture } from "../../ui-server/tests/helpers/fixture-native-startup.js";
 import { createBrainToolForwarder, startBrainToolWorker, probeBrainBridgeInventory, brainInventoryEntry } from "../src/brain-tool-forwarder.js";
 

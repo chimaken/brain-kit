@@ -2,9 +2,10 @@ import { workspaceWriteRefusal } from "@schlessera/brain-ui-sdk/internal";
 import { toolAvailabilityRefusal } from "./tool-availability.js";
 import { createHash } from "node:crypto";
 import { relative, resolve } from "node:path";
-import { createWorkerFileObserver, NativeFileVersions, WORKER_AREA_ROOT, type ObservedWorkerFile } from "@schlessera/brain-ui-sdk/internal";
+import { createWorkerFileObserver, NativeFileVersions, WORKER_AREA_ROOT, type ObservedWorkerFile } from "@schlessera/brain-host-runtime/internal";
 import type { HookCallback, Options, PermissionResult } from "@anthropic-ai/claude-agent-sdk";
-import { type AdmissionSafety, type AdmissionSafetySnapshot, type CompiledWorkerCommandPolicy, compileWorkerCommandPolicy, denyWorkerCommand, requestPolicyPermission, prepareOutwardPlan, commitOutwardPlan, safetyAdmissionRefusal, toolAdmissionSafety, outwardAdmissionRefusal, observeOutwardPlan, OUTWARD_VOICE_REFUSAL } from "@schlessera/brain-ui-sdk/internal";
+import { type AdmissionSafety, type AdmissionSafetySnapshot, type CompiledWorkerCommandPolicy, compileWorkerCommandPolicy, denyWorkerCommand, requestPolicyPermission, safetyAdmissionRefusal, toolAdmissionSafety, outwardAdmissionRefusal } from "@schlessera/brain-ui-sdk/internal";
+import { prepareOutwardPlan, commitOutwardPlan, observeOutwardPlan, OUTWARD_VOICE_REFUSAL } from "@schlessera/brain-host-runtime/internal";
 import type { StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
 import {
   admitToolDispatch,
@@ -60,7 +61,7 @@ export interface PermissionWiringOptions {
   /** Host-held actual startup view, never worker-supplied authority. */
   configurationRoot?: () => string | undefined;
   /** Trusted host ledger and limits; never copied to worker initialization. */
-  maintenance?: import("@schlessera/brain-ui-sdk/internal").MaintenanceHost;
+  maintenance?: import("@schlessera/brain-host-runtime/internal").MaintenanceHost;
   fileVersions?: NativeFileVersions;
   observeFile?: (path: string) => ObservedWorkerFile | undefined;
 }

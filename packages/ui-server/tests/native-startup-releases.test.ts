@@ -3,8 +3,8 @@ import { expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as startup from "../../ui-sdk/src/server/worker-startup-view.js";
-import * as sandbox from "../../ui-sdk/src/server/worker-launcher.js";
+import * as startup from "../../host-runtime/src/server/worker-startup-view.js";
+import * as sandbox from "../../host-runtime/src/server/worker-launcher.js";
 import { createNativeStartupReleases, setNativeStartupReleases, STARTUP_RELEASE_BACKLOG, STARTUP_QUALIFICATION_BACKLOG, type StartupReleaseResult } from "../src/brain/native-startup-releases.js";
 import { createGovernedTurns } from "../src/brain/governed-turn.js";
 import { createNativeJournalFixture } from "./helpers/native-journal-fixture.js";
@@ -372,7 +372,7 @@ for (const mode of ["release_wait", "checkpoint_refresh"] as const) test(`reacqu
 
 test("sequential provider-index proof cases acquire independent admission lifetimes over the same manager", async () => {
   const { createProviderIndexTurns } = await import("../../../scripts/native-proof/provider-index-turns.js");
-  const { createFixtureWorkerStartupView } = await import("../../ui-sdk/tests/helpers/worker-startup-view-fixture.js");
+  const { createFixtureWorkerStartupView } = await import("../../host-runtime/tests/helpers/worker-startup-view-fixture.js");
   const root = mkdtempSync(join(tmpdir(), "odysseus-provider-lifetime-")), brain = join(root, "brain"); mkdirSync(brain);
   const native = createNativeJournalFixture(brain, root);
   const acquire = spyOn(startup, "prepareNativeWorkerStartupView").mockImplementation(async () => createFixtureWorkerStartupView(brain));

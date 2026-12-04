@@ -1,6 +1,6 @@
 import { createFixtureTurnHost } from "./turn-host-fixture.js";
 import { Database } from "bun:sqlite";
-import { createFixtureWorkerStartupView } from "../../packages/ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureWorkerStartupView } from "../../packages/host-runtime/tests/helpers/worker-startup-view-fixture.js";
 /**
  * Follow-up scope proof (#689, moved from #676 AC3), run behind the caller's
  * offline network namespace. Nothing here reaches a real network or provider.

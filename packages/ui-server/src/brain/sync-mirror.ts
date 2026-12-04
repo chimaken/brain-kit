@@ -19,12 +19,12 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { isWithin } from "@schlessera/brain-common/internal/safe-path";
+import { ProtectedMaintenanceOutputError } from "@schlessera/brain-ui-sdk/internal";
 import {
   runMaintenanceWorker,
   prepareNativeWorkerStartupView,
-  ProtectedMaintenanceOutputError,
   type MaintenanceCommand,
-} from "@schlessera/brain-ui-sdk/internal";
+} from "@schlessera/brain-host-runtime/internal";
 import { GOVERNANCE_POLICY_PATH } from "@schlessera/brain-common/internal/governance-policy";
 import { createKeyedLock } from "@schlessera/brain-ui-sdk/server";
 import { prepareMaintenanceOutput } from "./maintenance-output.js";

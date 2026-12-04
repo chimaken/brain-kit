@@ -1,7 +1,7 @@
 # A fresh /proc for agent workers in a container
 
 The agent worker launcher gives every worker its own user and PID namespaces
-and a fresh procfs (`workerCommand`, `packages/ui-sdk/src/server/worker-launcher.ts`).
+and a fresh procfs (`workerCommand`, `packages/host-runtime/src/server/worker-launcher.ts`).
 Under Docker's default masked `/proc` paths the kernel refuses that procfs
 mount, so every turn on such a host refuses with
 `bwrap: Can't mount proc on /newroot/proc: Operation not permitted` (#1622,
@@ -22,7 +22,7 @@ does not change.
    /proc because the parent /proc has masked or covered paths; in Docker, run
    the container with --security-opt systempaths=unconfined", followed by
    bubblewrap's own line. Every other launch failure keeps the generic list
-   (`FRESH_PROC_REFUSED`, `packages/ui-sdk/src/server/worker-launcher.ts`).
+   (`FRESH_PROC_REFUSED`, `packages/host-runtime/src/server/worker-launcher.ts`).
    The match is on bubblewrap's literal message, not a guess from the
    environment: a host that refuses for another reason is not told to change
    Docker options.
@@ -105,7 +105,7 @@ with the repository and Bun `1.4.2` bind-mounted:
 - The component proof from the host doc (five files): 84 pass, 0 fail.
 - `tests/policy-write-boundary.test.ts`: all 14 pass, both adapters.
 - `tests/autonomous-containment.test.ts`: all 4 pass, and
-  `packages/ui-sdk/tests/inference-relay.test.ts` passed. The pi containment
+  `packages/host-runtime/tests/inference-relay.test.ts` passed. The pi containment
   case fails on any host when the repository path is long, independent of the
   container (#1630); this run mounted the checkout at a short path.
 
@@ -145,7 +145,7 @@ most host-global `/proc` files check only the file mode, not a capability.
 **Ruling on #1629 (2026-10-11): a root-run server's worker gets its whole
 `/proc` read-only. Root servers still qualify.** `workerCommand` adds
 `--remount-ro /proc` after `--proc /proc` when the server's uid or effective
-uid is 0 (`rootProcCover`, `packages/ui-sdk/src/server/worker-launcher.ts`).
+uid is 0 (`rootProcCover`, `packages/host-runtime/src/server/worker-launcher.ts`).
 Measured as container root with `systempaths=unconfined` and the seccomp
 profile above, with bubblewrap `0.9.0` from the image and the host's `0.12.0`,
 each in the ordinary and the restricted mode:

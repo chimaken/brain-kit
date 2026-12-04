@@ -1,5 +1,8 @@
 /** A receipt failure removes write access only to its checkout before worker launch. */
-import { resolveWorkerProtection, type WorkerSandbox } from "@schlessera/brain-ui-sdk/internal";
+import {
+  resolveWorkerProtection,
+  type WorkerSandbox,
+} from "@schlessera/brain-host-runtime/internal";
 
 export function restrictFailedCheckouts(sandbox: WorkerSandbox, failed: readonly string[]): void {
   if (!failed.length) return;

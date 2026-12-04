@@ -9,10 +9,10 @@
 import { mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { connect, createServer, Socket, type Server } from "node:net";
 import { join, normalize, resolve } from "node:path";
-import { startEgressProxy, type EgressRecord } from "../../packages/ui-sdk/src/server/egress-proxy.js";
-import type { WorkerSandbox } from "../../packages/ui-sdk/src/server/worker-sandbox.js";
-import { HOST_MASKS } from "../../packages/ui-sdk/src/server/worker-launcher.js";
-import { launchFixtureAgentWorker } from "../../packages/ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { startEgressProxy, type EgressRecord } from "../../packages/host-runtime/src/server/egress-proxy.js";
+import type { WorkerSandbox } from "../../packages/host-runtime/src/server/worker-sandbox.js";
+import { HOST_MASKS } from "../../packages/host-runtime/src/server/worker-launcher.js";
+import { launchFixtureAgentWorker } from "../../packages/host-runtime/tests/helpers/worker-startup-view-fixture.js";
 
 export const ORIGIN_HOST = "ithaca.odysseus.test";
 export const HOST_RUN_SOCKET = "/run/odysseus-host.sock";

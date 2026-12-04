@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import * as identity from "../../ui-sdk/src/server/worker-identity.js";
+import * as identity from "../../host-runtime/src/server/worker-identity.js";
 import { mockQualifiedIdentityHelper } from "./helpers/qualified-identity-helper";
 
 test("qualified helper fixture scopes its one marker and restores real configuration validation", () => {

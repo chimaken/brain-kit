@@ -16,7 +16,7 @@
 import { join } from "path";
 import { isPiSessionId, piRetiredDirectory, piSessionDirectory, removePiSession } from "./session-storage.js";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { createSessionRetirement } from "@schlessera/brain-ui-sdk/internal";
+import { createSessionRetirement } from "@schlessera/brain-host-runtime/internal";
 import { projectConversationGuidance } from "@schlessera/brain-ui-sdk/internal";
 import { PI_PIPE_MAX_BYTES } from "./worker-protocol.js";
 import type {

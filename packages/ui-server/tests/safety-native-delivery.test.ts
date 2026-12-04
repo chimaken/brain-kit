@@ -1,7 +1,7 @@
 /** Installed Claude file tools against a scripted loopback model and the real host ledger. */
 import {expect,test} from "bun:test";
 import {request as httpRequest} from "node:http";
-import {startInferenceRelay,ANTHROPIC_INFERENCE_ROUTES} from "@schlessera/brain-ui-sdk/internal";
+import { startInferenceRelay, ANTHROPIC_INFERENCE_ROUTES } from "@schlessera/brain-host-runtime/internal";
 import {resolveGovernancePolicy} from "@schlessera/brain-common/internal/governance-policy";
 import {prepareTurnEgress} from "../src/brain/turn-egress";
 import {query} from "@anthropic-ai/claude-agent-sdk";

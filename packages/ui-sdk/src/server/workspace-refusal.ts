@@ -1,6 +1,6 @@
 /** Explain a failed tool result; the kernel and host routes enforce writes. */
 import { WORKSPACES_WRITE_REFUSAL } from "@schlessera/brain-common/internal/worker-areas";
-import type { WorkerSandbox } from "./worker-sandbox.js";
+import type { WorkerSandbox } from "./host-types.js";
 import { textParts } from "./content-text.js";
 
 export function workspaceWriteRefusal(

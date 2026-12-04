@@ -21,7 +21,7 @@ import {
   type BillingMode,
   type SubscriptionAuthAction,
 } from "@schlessera/brain-ui-sdk/server";
-import type { WorkerHostProbe } from "@schlessera/brain-ui-sdk/internal";
+import type { WorkerHostProbe } from "@schlessera/brain-host-runtime/internal";
 import type { GovernedStatus, WorkerHostCheck, WorkerHostStatus, WorkerLimitsStatus } from "@schlessera/brain-ui-sdk/protocol";
 
 import type { Logger } from "@opentelemetry/api-logs";

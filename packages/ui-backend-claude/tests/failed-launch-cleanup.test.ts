@@ -4,9 +4,9 @@ import * as fs from "node:fs";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as internal from "@schlessera/brain-ui-sdk/internal";
-import * as identity from "../../ui-sdk/src/server/worker-identity.js";
-import { workerStep, type WorkerSteps } from "../../ui-sdk/src/server/worker-steps.js";
+import * as internal from "@schlessera/brain-host-runtime/internal";
+import * as identity from "../../host-runtime/src/server/worker-identity.js";
+import { workerStep, type WorkerSteps } from "../../host-runtime/src/server/worker-steps.js";
 import { createWorkerSpawn } from "../src/worker-spawn.js";
 const MiB = 1024 * 1024;
 

@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import { safeResolve } from "@schlessera/brain/internal";
 import { admitToolDispatch, BRAIN_APPLICATION_TOOLS, brainApplicationInput, brainReadBaseInput, bashLockKey, BRAIN_LOCK_KEY, isCompletedAutonomousToolCall,
   type BackendBridge, type compileConfirmPatterns, type KeyedLock } from "@schlessera/brain-ui-sdk/server";
-import type { LaunchedWorker, NativeFileVersions, WorkerSandbox } from "@schlessera/brain-ui-sdk/internal";
+import type { LaunchedWorker, NativeFileVersions, WorkerSandbox } from "@schlessera/brain-host-runtime/internal";
 
 import type { SessionCaps } from "./backend-options.js";
 import { createPiBridgeTools, REQUEST_IMAGE_MASK_INPUT_SCHEMA } from "./bridge-tools.js";

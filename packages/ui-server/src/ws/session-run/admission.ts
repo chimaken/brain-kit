@@ -1,6 +1,6 @@
 import type { AgentBackend } from "@schlessera/brain-ui-sdk/server";
 import { BackendRequestError, FastOutputUnavailableError } from "@schlessera/brain-ui-sdk/server";
-import type { WorkerNoteFacts } from "@schlessera/brain-ui-sdk/internal";
+import type { WorkerNoteFacts } from "@schlessera/brain-host-runtime/internal";
 import { requireWorkerHostRecorded } from "../../agent/worker-host.js";
 import { createTurnRecorder, type TurnRecorder } from "../../activity/recorder.js";
 import { restrictFailedCheckouts } from "../../brain/checkout-restrictions.js";

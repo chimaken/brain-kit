@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type { StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
 import { BackendRequestError } from "@schlessera/brain-ui-sdk/server";
-import { ANTHROPIC_INFERENCE_ROUTES, startInferenceRelay, type InferenceRelay } from "@schlessera/brain-ui-sdk/internal";
+import { ANTHROPIC_INFERENCE_ROUTES, startInferenceRelay, type InferenceRelay } from "@schlessera/brain-host-runtime/internal";
 
 import { apiKeyRelayCredential, type ApiKeyRelayCredential } from "./api-key-relay.js";
 import { resolveEnv } from "./config/env.js";

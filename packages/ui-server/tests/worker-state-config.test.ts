@@ -28,7 +28,7 @@ test("invalid values refuse the boot by name", () => {
 });
 
 test("the recorded host probe mounts the Claude allowance when given one (#1625)", async () => {
-  const { workerHostBoundary } = await import("@schlessera/brain-ui-sdk/internal");
+  const { workerHostBoundary } = await import("@schlessera/brain-host-runtime/internal");
   const { probeWorkerHostRecorded } = await import("../src/agent/worker-host.js");
   const seen: unknown[] = [];
   const probe = spyOn(workerHostBoundary, "probe").mockImplementation((_brain: string, options?: unknown) => {
@@ -62,7 +62,7 @@ test("turn temp: 256 MiB per worker by default, its own budget, overrides and re
 });
 
 test("the recorded host probe mounts the turn-temp allowance when given one (#1703)", async () => {
-  const { workerHostBoundary } = await import("@schlessera/brain-ui-sdk/internal");
+  const { workerHostBoundary } = await import("@schlessera/brain-host-runtime/internal");
   const { probeWorkerHostRecorded } = await import("../src/agent/worker-host.js");
   const seen: unknown[] = [];
   const probe = spyOn(workerHostBoundary, "probe").mockImplementation((_brain: string, options?: unknown) => {

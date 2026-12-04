@@ -487,9 +487,12 @@ promises.
 
 - **Bridge tools.** `handleAskUser`, `handleAskUserList`, `handleAskUserRank`,
   `handleAskUserForm`, `handleGetCurrentLocation` (with
-  `LocationHandlerOptions`), `handleRequestImageMask` (with
-  `ImageMaskHandlerOptions`), `handleQueryActivity` and `handleShowBlock` run
-  one bridge tool each against the turn's `BackendBridge`. Pair them with the
+  `LocationHandlerOptions`), `handleQueryActivity` and `handleShowBlock` run
+  one bridge tool each against the turn's `BackendBridge`.
+  `handleRequestImageMask` (with `ImageMaskHandlerOptions`) is the one
+  exception to `/server`: it comes from `@schlessera/brain-host-runtime`,
+  because a mask beside a scratch draft may be checked in a sandboxed
+  maintenance worker (#5256). Pair them with the
   public contracts (`BRIDGE_TOOL_CONTRACTS`, the input schemas and briefs)
   for the tool definitions, and auto-allow them from
   `BRIDGE_TOOL_POSTURE.allowedTools(adapter)`, never from a local list. A

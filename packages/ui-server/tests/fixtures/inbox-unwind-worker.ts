@@ -1,4 +1,4 @@
-import { createNativeBrainManagerClient } from "@schlessera/brain-ui-sdk/internal";
+import { createNativeBrainManagerClient } from "@schlessera/brain-host-runtime/internal";
 import { replaceNativeStartupAcquisitionForFixture } from "../helpers/fixture-native-startup.js";
 import type { AgentBackend, InboxActionItem, InboxOperation } from "@schlessera/brain-ui-sdk/server";
 import { requestToolPermission } from "@schlessera/brain-ui-sdk/server";

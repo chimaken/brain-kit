@@ -289,7 +289,7 @@ try {
     await proveCodeChangeReceipts({ db: app.db, journal: app.wsHost.journal, execution: hostExecution }, event);
   }
   const {spyOn} = await import("bun:test");
-  const workerSandbox = await import(join(source!,"packages/ui-sdk/src/server/worker-sandbox.ts"));
+  const workerSandbox = await import(join(source!,"packages/host-runtime/src/server/worker-sandbox.ts"));
   const scan = workerSandbox.scanForOutsideLinks;
   spyOn(workerSandbox,"scanForOutsideLinks").mockImplementation((brain:string,path:string,limit?:number) => {
     if(brain===path)event("whole_brain_alias_scan");

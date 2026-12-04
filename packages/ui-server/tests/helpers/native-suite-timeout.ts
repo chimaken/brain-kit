@@ -4,8 +4,8 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import * as native from "./native-app-fixture.js";
-import * as startup from "../../../ui-sdk/src/server/worker-startup-view.js";
-import * as output from "../../../ui-sdk/src/server/worker-native-output.js";
+import * as startup from "../../../host-runtime/src/server/worker-startup-view.js";
+import * as output from "../../../host-runtime/src/server/worker-native-output.js";
 import { installNativeHostFixtures } from "./native-host-fixture.js";
 import { installNativeBrainClientFixtures } from "./native-brain-client-fixture.js";
 import { installRegressionScopes, ownClose, ownInvocation } from "./native-suite-cleanup.js";

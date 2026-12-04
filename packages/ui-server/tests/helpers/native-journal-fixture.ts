@@ -3,8 +3,8 @@ import { createHash } from "node:crypto";
 import { cpSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { NativeJournalCheckpoint, NativeJournalManager } from "../../src/brain/native-journal-observer.js";
-import type { createNativeBrainManagerClient } from "../../../ui-sdk/src/server/native-brain-manager-client.js";
-import { nativeManagerFrame, nativeManagerRequest, NATIVE_DATA_CHUNK_BYTES } from "../../../ui-sdk/src/server/native-brain-manager-protocol.js";
+import type { createNativeBrainManagerClient } from "../../../host-runtime/src/server/native-brain-manager-client.js";
+import { nativeManagerFrame, nativeManagerRequest, NATIVE_DATA_CHUNK_BYTES } from "../../../host-runtime/src/server/native-brain-manager-protocol.js";
 
 export type Entry = { kind: "directory" | "file" | "symlink" | "other"; mode: number; bytes: number; identity: string; ino: bigint; target?: string };
 const bytes = (text: string) => Buffer.from(text, "utf8");

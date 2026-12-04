@@ -19,7 +19,7 @@ const indexFamilyPaths = new Set(INDEX_FAMILY_PATHS);
 /**
  * Maintenance publication stages each changed file as `.maintenance-<uuid>`
  * beside its target, then renames it over the target (`fd: preparationDirectory(brain, rel)`,
- * `packages/ui-sdk/src/server/worker-native-output.ts:970-973`). Inside the index
+ * `packages/host-runtime/src/server/worker-native-output.ts:970-973`). Inside the index
  * directory such a copy is an index refresh in progress. As a SQLite GLOB.
  */
 const hex = (count: number) => "[0-9a-f]".repeat(count);

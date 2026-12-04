@@ -2,15 +2,15 @@ import { expect, spyOn, test } from "bun:test";
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as startup from "../../ui-sdk/src/server/worker-startup-view.js";
-import * as sandbox from "../../ui-sdk/src/server/worker-sandbox.js";
-import type { MaintenanceGitManifest } from "../../ui-sdk/src/server/maintenance-git-input.js";
+import * as startup from "../../host-runtime/src/server/worker-startup-view.js";
+import * as sandbox from "../../host-runtime/src/server/worker-sandbox.js";
+import type { MaintenanceGitManifest } from "../../host-runtime/src/server/maintenance-git-input.js";
 import { createHostBoundary, hostExecution } from "../src/brain/host-boundary.js";
 import { prepareMaintenanceGitTargets } from "../src/brain/maintenance-git.js";
 import { createTestApp } from "./helpers/test-app.js";
 import { createRecordingObservability } from "../src/observability/index.js";
-import * as sdk from "@schlessera/brain-ui-sdk/internal";
-import { createFixtureWorkerStartupView } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import * as sdk from "@schlessera/brain-host-runtime/internal";
+import { createFixtureWorkerStartupView } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { runMirrorSync } from "../src/brain/sync-mirror.js";
 
 for (const operation of ["run", "launch", "sync-run", "sync-launch"] as const) test(`maintenance ${operation} prepares missing fixed Git targets before checkpoint acquisition without a boot probe`, async () => {
@@ -29,7 +29,7 @@ for (const operation of ["run", "launch", "sync-run", "sync-launch"] as const) t
       files: ["config.json", "empty-config", "bin/git"].map(path => ({ path, data: Buffer.from("Odysseus fixture").toString("base64"), executable: path === "bin/git" })),
       scaffolds: (["hooks", "info", "modules"] as const).filter(name => !existsSync(join(stage, ".git", name))).map(name => ({ name })) };
     const installed = Bun.spawnSync([process.execPath, "--config=/dev/null", "--no-env-file",
-      join(import.meta.dir, "../../ui-sdk/src/server/maintenance-git-input.ts"), String(input.maximum)],
+      join(import.meta.dir, "../../host-runtime/src/server/maintenance-git-input.ts"), String(input.maximum)],
     { env: { BRAIN_ROOT: stage }, stdin: Buffer.from(JSON.stringify(input)), stdout: "pipe", stderr: "pipe" });
     results.push(installed.exitCode);
     throw captured;

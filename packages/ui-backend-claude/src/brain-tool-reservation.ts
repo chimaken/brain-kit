@@ -1,6 +1,6 @@
 /** Runtime and brain relay divide one turn's admitted temp allowance. */
-import { processStateLedger, type Reservation, type StateLedger } from "@schlessera/brain-ui-sdk/internal";
-import type { WorkerStateLimits } from "@schlessera/brain-ui-sdk/internal";
+import { processStateLedger, type Reservation, type StateLedger } from "@schlessera/brain-host-runtime/internal";
+import type { WorkerStateLimits } from "@schlessera/brain-host-runtime/internal";
 
 const PAGE = 4096;
 export function createBridgedTurnReservation(state: WorkerStateLimits, temp: WorkerStateLimits, ledger: StateLedger = processStateLedger()) {

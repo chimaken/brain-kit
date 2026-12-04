@@ -6,9 +6,9 @@ import { join } from "node:path";
 import * as context from "../../src/prompt-context.js";
 import * as shape from "../../src/session-request-shape.js";
 import { sessionPromptContext } from "@schlessera/brain-ui-sdk/internal";
-import * as workerRtk from "../../../ui-sdk/src/server/worker-rtk.js";
+import * as workerRtk from "../../../host-runtime/src/server/worker-rtk.js";
 import { rtkRewriteCommand } from "../../../ui-sdk/src/server/rtk.js";
-import { workerHostBoundary } from "@schlessera/brain-ui-sdk/internal";
+import { workerHostBoundary } from "@schlessera/brain-host-runtime/internal";
 const retainSelection = shape.retainSessionRequestShape;
 const ownedPromptContext = context.claudePromptContext;
 export function mockWorkerHostForSdkStream() {

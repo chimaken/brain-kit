@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentBackend, BrainApplicationInput } from "@schlessera/brain-ui-sdk/server";
 import { createKeyedLock } from "@schlessera/brain-ui-sdk/server";
-import { workerHostBoundary } from "../../../ui-sdk/src/server/worker-launcher.js";
+import { workerHostBoundary } from "../../../host-runtime/src/server/worker-launcher.js";
 import { type CreateAppOptions } from "../../../ui-server/src/app";
 import { createFixtureApp as createApp } from "../../../ui-server/tests/helpers/native-app-fixture.js";
 import { resolveServerConfig } from "../../../ui-server/src/config/env.js";

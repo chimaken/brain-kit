@@ -12,9 +12,9 @@ import * as fsp from "node:fs/promises";
 import { Database } from "bun:sqlite";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import * as startup from "../../ui-sdk/src/server/worker-startup-view";
-import { prepareNativeWorkerStartupView } from "../../ui-sdk/src/server/worker-startup-view";
-import { createFixtureWorkerStartupView } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture";
+import * as startup from "../../host-runtime/src/server/worker-startup-view";
+import { prepareNativeWorkerStartupView } from "../../host-runtime/src/server/worker-startup-view";
+import { createFixtureWorkerStartupView } from "../../host-runtime/tests/helpers/worker-startup-view-fixture";
 import { createTurnDataTree, TURN_TREE_EFFECT_BYTES, turnTreeAllowance } from "../src/brain/turn-data-tree";
 import { usePrivateTmpdir } from "./helpers/private-tmpdir.js";
 

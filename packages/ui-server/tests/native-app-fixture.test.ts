@@ -2,7 +2,7 @@ import { expect, mock, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createNativeBrainManagerClient, prepareNativeWorkerStartupView } from "@schlessera/brain-ui-sdk/internal";
+import { createNativeBrainManagerClient, prepareNativeWorkerStartupView } from "@schlessera/brain-host-runtime/internal";
 import { createNativeAppFixture } from "./helpers/native-app-fixture.js";
 
 test("a new explicit fixture restores native acquisition after another suite restores all spies", async () => {

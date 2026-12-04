@@ -1,7 +1,7 @@
 /** Frozen pre-upgrade SDK inputs. Never calls createClaudeSdkTurn or the migration. */
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import baseline from "./legacy-sdk-inputs.json" with { type: "json" };
-import { INFERENCE_PLACEHOLDER } from "@schlessera/brain-ui-sdk/internal";
+import { INFERENCE_PLACEHOLDER } from "@schlessera/brain-host-runtime/internal";
 import { createBrainUiMcpServer } from "../../src/ask-user-tool.js";
 import { createTurnTempTool } from "../../src/turn-temp-tool.js";
 export { baseline };

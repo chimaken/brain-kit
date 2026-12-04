@@ -11,7 +11,7 @@ import type { BackendModuleContext, BackendRuntimeReport } from "@schlessera/bra
 import { createBrainClient, probeBrainCliVersion } from "../src/brain/client";
 import { createRecordingObservability } from "../src/observability";
 import { resolveServerConfig } from "../src/config/env";
-import { createNativeBrainManagerClient } from "@schlessera/brain-ui-sdk/internal";
+import { createNativeBrainManagerClient } from "@schlessera/brain-host-runtime/internal";
 import { createHostBoundary } from "../src/brain/host-boundary.js";
 import { hostProcessAlive, waitForHostProcesses } from "./helpers/host-processes";
 import { makeFakeBackend } from "./helpers/fake-backend";

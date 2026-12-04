@@ -8,7 +8,7 @@
  * re-records the latest outcome on the runtime status, so `/api/status` and
  * the client say what the newest real probe found.
  */
-import { requireWorkerHost, requireWorkerHostAsync, WorkerHostError, workerLimitsStatus, type WorkerHostProbe } from "@schlessera/brain-ui-sdk/internal";
+import { requireWorkerHost, requireWorkerHostAsync, WorkerHostError, workerLimitsStatus, type WorkerHostProbe } from "@schlessera/brain-host-runtime/internal";
 
 import type { RuntimeStatus, WorkerHostMode } from "../activity/runtime-status.js";
 import type { WorkerHostCheck } from "@schlessera/brain-ui-sdk/protocol";

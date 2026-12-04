@@ -8,7 +8,7 @@ import type {
   ThinkingLevel,
 } from "@schlessera/brain-ui-sdk/protocol";
 import type { AgentBackend } from "@schlessera/brain-ui-sdk/server";
-import type { ProviderRelay, WorkerNoteFacts } from "@schlessera/brain-ui-sdk/internal";
+import type { ProviderRelay, WorkerNoteFacts } from "@schlessera/brain-host-runtime/internal";
 import type { createTurnLifecycle } from "../../activity/turn-lifecycle.js";
 import type { TurnRecorder } from "../../activity/recorder.js";
 import type { prepareTurnEgress } from "../../brain/turn-egress.js";

@@ -96,12 +96,12 @@ The explicitly prepared ordinary egress proxy follows that same helper
 selection. Its directory and socket remain owned by the server and use its
 shared primary group, with exact `0750`/`0660` modes; a setgid temporary parent
 cannot choose another IPC group (`const separateIdentity`,
-`packages/ui-sdk/src/server/egress-proxy.ts`). Without a helper they retain
+`packages/host-runtime/src/server/egress-proxy.ts`). Without a helper they retain
 owner-only `0700`/`0600` modes. Before mounting the proxy, the launcher checks
 canonical paths, server ownership, the expected helper group, exact modes and
 socket type. Missing entries, symlinks and widened permissions refuse before
 the payload starts (`if (input.egress)`,
-`packages/ui-sdk/src/server/worker-launcher.ts`). This does not select
+`packages/host-runtime/src/server/worker-launcher.ts`). This does not select
 the ordinary inference route or enable the proxy by default.
 
 Native output stages use the existing manager's active stage identity. The
@@ -871,7 +871,7 @@ the host root, `/home`, `/etc`, `/run`, `/var`, `/tmp` or an ancestor of the
 brain. No host home, stored login or `/run` socket is visible.
 
 The worker's only route out is the server-owned inference relay
-(`export function startInferenceRelay(`, `packages/ui-sdk/src/server/inference-relay.ts`).
+(`export function startInferenceRelay(`, `packages/host-runtime/src/server/inference-relay.ts`).
 It is a Unix socket in a private `0700` directory, bind-mounted read-only at
 `/run/brain-inference`. It forwards only `POST` to the provider's inference
 routes, such as `/v1/messages` and `/v1/messages/count_tokens` for Anthropic,
@@ -1148,7 +1148,7 @@ root-owned files and connect to root-owned and abstract Unix sockets.
 
 Native storage accepts the server's fixed UID/GID, including UID 0 under this
 same warning (`validateNativeBrainManagerConfig`,
-`packages/ui-sdk/src/server/native-brain-manager.ts`). This does not give
+`packages/host-runtime/src/server/native-brain-manager.ts`). This does not give
 the worker capabilities or remove its masks, filesystem filter or read-only
 root `/proc`. The host still has to qualify for user namespaces. Since Linux
 5.12, mapping a child namespace to parent UID 0 requires `CAP_SETFCAP` at the
@@ -1285,7 +1285,7 @@ peaks were:
 | A Chromium render through `brain render` | 189–203 MiB |
 
 All four also passed with `data=1GiB,processes=256,open_files=1024`, far below
-the defaults. `packages/ui-sdk/tests/worker-limits.test.ts` proves the bounds.
+the defaults. `packages/host-runtime/tests/worker-limits.test.ts` proves the bounds.
 A fixture that forks without bound stops at `RLIMIT_NPROC` while the host still
 starts processes. An allocation past `RLIMIT_DATA` fails inside the worker.
 Inside a delegated scope, `pids.max` stops a fork bomb, `memory.max`
@@ -1308,7 +1308,7 @@ per-turn capability check; an OS name alone never admits a turn.
 | --- | --- | --- | --- | --- |
 | Linux x86_64, measured 2026-10-10 | `7.2.5-3-omarchy` / `1.4.2` / `0.12.0` | Claude adapter `0.40.0`, Agent SDK `0.3.293`, native Claude Code `2.1.293`; pi adapter `0.40.0`, coding-agent `0.99.2` | Brain Btrfs (`0x9123683e`); isolated scratch tmpfs (`0x01021994`) | Runnable bubblewrap; permitted unprivileged user/mount/PID/IPC/UTS namespaces; fresh proc/dev; `mkfifo`; Linux proc descriptor metadata and Bun execve. Actual probe, hardlink/scratch-alias bytes and membership checks, scratch readback, stdio/descriptor refusals, and active-gate turn regressions passed. The integrated proof `tests/policy-write-boundary.test.ts` (all 14 tests, both adapters) passed on this tuple on 2026-10-10. |
 | Ubuntu 24.04 CI x86_64, measured 2026-10-10 | `6.17.0-1022-azure` / `1.4.2` / `0.9.0` | Claude adapter `0.40.0`, Agent SDK `0.3.293`, native Claude Code `2.1.293`; pi adapter `0.40.0`, coding-agent `0.99.2` | Brain ext4 (`0xef53`, confirmed with findmnt); isolated scratch tmpfs (`0x01021994`) | Same capabilities as the Linux row above. All seven real launcher/probe tests and all six refusal/authority gate tests passed in [the automatic unit job](https://github.com/schlessera/brain-kit/actions/runs/38014138934/job/114100926349). The exact tuple is retained in its logs/artifact; this component receipt is distinct from the full PR verdict. The integrated proof `tests/policy-write-boundary.test.ts` (all 14 tests, both adapters) passed on this tuple in [its automatic unit job](https://github.com/schlessera/brain-kit/actions/runs/38053535597/job/114217419653) on 2026-10-10; `tmp/policy-boundary-probe.json` in that job's artifact records the tuple. |
-| Docker 29.7.2 container, Ubuntu 24.04 image, on Linux x86_64, measured 2026-10-11 | `7.2.5-3-omarchy` / `1.4.2` / `0.9.0` | Claude adapter `0.41.0`, Agent SDK `0.3.293`, native Claude Code `2.1.292`; pi adapter `0.41.0`, coding-agent `0.99.2` | Launcher tests: brain Btrfs bind mount (`0x9123683e`). Integrated proof: brain on the container's overlayfs (`0x794c7630`). Scratch tmpfs (`0x01021994`) | Same capabilities as the Linux row, with the [container options above](#running-the-server-in-a-docker-container): the derived seccomp profile and `systempaths=unconfined`, run as a non-root user, no added capabilities, on a host without AppArmor. The actual probe passed in both modes. The component proof passed (84 tests across the five files), as did `tests/policy-write-boundary.test.ts` (all 14 tests, both adapters) and `tests/autonomous-containment.test.ts` (all 4) with `packages/ui-sdk/tests/inference-relay.test.ts`. Without `systempaths=unconfined` the probe refused at the `/proc` step. With Docker's default seccomp profile it refused at namespace creation, or at `pivot_root` with `SYS_ADMIN` added. |
+| Docker 29.7.2 container, Ubuntu 24.04 image, on Linux x86_64, measured 2026-10-11 | `7.2.5-3-omarchy` / `1.4.2` / `0.9.0` | Claude adapter `0.41.0`, Agent SDK `0.3.293`, native Claude Code `2.1.292`; pi adapter `0.41.0`, coding-agent `0.99.2` | Launcher tests: brain Btrfs bind mount (`0x9123683e`). Integrated proof: brain on the container's overlayfs (`0x794c7630`). Scratch tmpfs (`0x01021994`) | Same capabilities as the Linux row, with the [container options above](#running-the-server-in-a-docker-container): the derived seccomp profile and `systempaths=unconfined`, run as a non-root user, no added capabilities, on a host without AppArmor. The actual probe passed in both modes. The component proof passed (84 tests across the five files), as did `tests/policy-write-boundary.test.ts` (all 14 tests, both adapters) and `tests/autonomous-containment.test.ts` (all 4) with `packages/host-runtime/tests/inference-relay.test.ts`. Without `systempaths=unconfined` the probe refused at the `/proc` step. With Docker's default seccomp profile it refused at namespace creation, or at `pivot_root` with `SYS_ADMIN` added. |
 | Native macOS / Windows | No qualified tuple | No qualified runtime pair | No qualified backing filesystems | Refused before writer initialization: required Linux namespaces unavailable. |
 
 No new WSL2 tuple has passed this implementation's checks. WSL2 may qualify
@@ -1322,8 +1322,8 @@ The browser client's operating system is independent of this backend-host rule.
 After the frozen dependency install, run:
 
 ```sh
-bun run test packages/ui-sdk/tests/worker-launcher.test.ts \
-  packages/ui-sdk/tests/worker-sandbox.test.ts \
+bun run test packages/host-runtime/tests/worker-launcher.test.ts \
+  packages/host-runtime/tests/worker-sandbox.test.ts \
   packages/core/tests/cli-read-only.test.ts \
   packages/ui-server/tests/worker-host-gate.test.ts \
   packages/ui-server/tests/run-session.test.ts \
@@ -1336,7 +1336,7 @@ It needs bubblewrap, unprivileged namespaces and `python3`, and makes no request
 beyond the loopback fixture inside its own network namespace.
 
 For the autonomous containment proof, run `bun run test tests/autonomous-containment.test.ts
-packages/ui-sdk/tests/inference-relay.test.ts`. It also needs `/usr/bin/python3`,
+packages/host-runtime/tests/inference-relay.test.ts`. It also needs `/usr/bin/python3`,
 which the attack runs inside the restricted envelope. Listeners outside the
 worker and the server count every connection and datagram, and the fixture
 upstream records the credential the relay injected.
@@ -1401,7 +1401,7 @@ its working directory. No first-party code reads `.env` any other way. The
 launcher binds `/dev/null` over every present `.env*` name at the brain root,
 and over the file an `.env*` link leads to, after every other mount, so no
 later bind can restore it (`maintenanceEnvMasks`,
-`packages/ui-sdk/src/server/maintenance-env-masks.ts`). The worker cannot
+`packages/host-runtime/src/server/maintenance-env-masks.ts`). The worker cannot
 open them: a read fails with `EACCES`, so Bun loads nothing and `cat .env`
 prints nothing. A new `.env*` name is a protected tier A path, so a turn
 cannot create one in the brain either.

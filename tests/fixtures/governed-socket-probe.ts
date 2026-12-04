@@ -1,5 +1,5 @@
 /** Disposable host /run inside an offline namespace; the worker must mask its socket. */
-import { prepareWorkerSandbox, workerCommand } from "../../packages/ui-sdk/src/server/worker-launcher.js";
+import { prepareWorkerSandbox, workerCommand } from "../../packages/host-runtime/src/server/worker-launcher.js";
 const brain = process.argv[2]!;
 const socket = "/run/odysseus-host.sock";
 let hits = 0;

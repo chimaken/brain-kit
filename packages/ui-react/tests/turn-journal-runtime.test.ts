@@ -1,6 +1,6 @@
 import { chromePath, startRuntimeHost, type RuntimeHost } from "./fixtures/runtime-host";
 import { runtimeHookPhases } from "./fixtures/runtime-hook-phases.ts";
-import { createFixtureWorkerStartupView } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureWorkerStartupView } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { afterAll, beforeAll, expect, test as bunTest } from "bun:test";
 import { Database } from "bun:sqlite";
 import { pathToFileURL } from "node:url";
@@ -11,7 +11,7 @@ import { createRecordingObservability, resolveServerConfig } from "@schlessera/b
 import { createWriterGate } from "../../ui-server/src/brain/writer-gate.js";
 import { recordGovernanceEvent } from "../../ui-server/src/governance/events.js";
 import { createClaudeWorkerState } from "../../ui-backend-claude/src/worker-state.js";
-import { createStateLedger } from "../../ui-sdk/src/server/worker-state-budget.js";
+import { createStateLedger } from "../../host-runtime/src/server/worker-state-budget.js";
 import { makeFakeBackend } from "../../ui-server/tests/helpers/fake-backend.js";
 import { brainCliCommand, MIN_BRAIN_CLI_VERSION } from "../../ui-server/src/brain/client";
 import { watchdogMs } from "../../../scripts/test-deadlines.ts";

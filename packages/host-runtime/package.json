@@ -1,0 +1,65 @@
+{
+  "name": "@schlessera/brain-host-runtime",
+  "version": "0.44.0",
+  "description": "brain-kit host runtime for the optional self-hosted governed mode: the Linux worker sandbox and launcher, the maintenance worker, the egress proxy, the provider and inference relays, and the root-owned native Btrfs storage service (brain-native-store)",
+  "license": "MIT",
+  "keywords": [
+    "brain-kit",
+    "sandbox",
+    "btrfs",
+    "linux",
+    "bun"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/schlessera/brain-kit.git",
+    "directory": "packages/host-runtime"
+  },
+  "homepage": "https://github.com/schlessera/brain-kit",
+  "bugs": {
+    "url": "https://github.com/schlessera/brain-kit/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "bun": ">=1.3.5"
+  },
+  "sideEffects": false,
+  "type": "module",
+  "exports": {
+    ".": {
+      "bun": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json",
+    "./internal": {
+      "bun": "./src/internal.ts",
+      "types": "./dist/internal.d.ts",
+      "default": "./dist/internal.js"
+    }
+  },
+  "files": [
+    "src",
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "bun test tests --timeout 30000",
+    "prepublishOnly": "bun ../../scripts/check-dist.ts"
+  },
+  "dependencies": {
+    "@schlessera/brain-common": "workspace:*",
+    "@schlessera/brain-ui-sdk": "workspace:*",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.14",
+    "typescript": "^6.0.3"
+  },
+  "bin": {
+    "brain-native-store": "./dist/bin/brain-native-store.js"
+  }
+}

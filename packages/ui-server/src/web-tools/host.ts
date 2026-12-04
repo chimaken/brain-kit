@@ -28,7 +28,8 @@
  * while one is lent is refused rather than relayed under the wrong turn.
  */
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
-import { EgressAdmissionRefused, startEgressProxy, webSearchBrief, type EgressDestinationPolicy, type EgressRecord } from "@schlessera/brain-ui-sdk/internal";
+import { webSearchBrief } from "@schlessera/brain-ui-sdk/internal";
+import { EgressAdmissionRefused, startEgressProxy, type EgressDestinationPolicy, type EgressRecord } from "@schlessera/brain-host-runtime/internal";
 import type { WebModelEgress, WebModelGrant } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { createWebBroker, type WebBroker, type WebBrokerLimits, type WebCallRefusal, type WebExecutor, type WebExecutorRequest, type WebReceipt } from "./broker.js";
 import { configuredWebHosts, webHostRecipient } from "./recipients.js";

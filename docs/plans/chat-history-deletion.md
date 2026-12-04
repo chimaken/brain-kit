@@ -25,7 +25,7 @@ owner for typed chats created after it.)
 Claude (`removeClaudeSession`, `packages/ui-backend-claude/src/transcript-archive.ts`)
 and Pi (`removePiSession`, `packages/ui-backend-pi/src/session-storage.ts`)
 name their owned artifacts; the shared fence
-(`createSessionRetirement`, `packages/ui-sdk/src/server/native-history-removal.ts`)
+(`createSessionRetirement`, `packages/host-runtime/src/server/native-history-removal.ts`)
 writes a content-free tombstone before anything is removed, drains turns and
 readers, and reports `partial` for links, hard links, redirected roots and
 replaced files instead of touching them. The host records the native store
