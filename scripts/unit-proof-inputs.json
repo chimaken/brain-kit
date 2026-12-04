@@ -382,17 +382,5 @@
         ]
       }
     ]
-  },
-  {
-    "owner": "scripts/integrate.ts",
-    "inputs": [
-      {
-        "expression": "`${import.meta.dir}/ci-timings.ts`",
-        "scope": "runIntegrate/recordExpeditedFix",
-        "targets": [
-          "scripts/ci-timings.ts"
-        ]
-      }
-    ]
   }
 ]
