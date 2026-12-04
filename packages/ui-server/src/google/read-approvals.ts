@@ -1,13 +1,14 @@
 /** Google's read dialog is UI data only. It never becomes a model tool request. */
 import { createHash, randomUUID } from "node:crypto";
 import type { McpApproval } from "@schlessera/brain-common/internal/google-mcp";
+import type { SessionHistoryMessage } from "@schlessera/brain-ui-sdk/protocol";
 import { googleAccountsMatch, type GooglePrincipalKind } from "@schlessera/brain-common/internal/google-operations";
 import { GOOGLE_READ_APPROVAL_LIMITS as LIMITS, GOOGLE_READ_APPROVAL_SCHEMA, GOOGLE_READ_ANSWER_SCHEMA,
   type GoogleReadApproval, type GoogleReadAnswered } from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { GoogleCredential } from "./credential.js";
 import type { GoogleToolsTurn } from "./host.js";
 import type { GoogleReadGrantContext, GoogleReadGrants } from "./read-grants.js";
-import { errorClass, type GoogleItemGaps } from "./read-items.js";
+import { errorClass, transcriptIds, type GoogleItemGaps } from "./read-items.js";
 
 export interface GoogleReadApprovalAudit {
   tool: string; answeredBy: "card" | "grant" | "search" | "none"; choice: string | null; reason: string | null;
@@ -19,7 +20,15 @@ export interface GoogleReadApprovalStorage {
   policyHash(): string;
   /** Called after the session-only record commits. Never send this through a model bridge. */
   answered(answer: GoogleReadAnswered): void;
+  /**
+   * The chat's transcript as its backend records it, kept outside ui.db (#5268 round 3 F5). A card may say a
+   * mail is not from the chat's results only when this shows it; without it, an unrecorded id is unavailable.
+   */
+  history?(sessionId: string): Promise<readonly SessionHistoryMessage[]>;
 }
+
+/** The card's neutral unknown: Brain cannot name the mail and cannot say it is not from this chat (#5268). */
+const UNAVAILABLE = Object.freeze({ known: false, reason: "unavailable" } as const);
 
 function cut(value: string, limit: number): string {
   let end = Math.min(value.length, limit);
@@ -60,7 +69,7 @@ export function createGoogleReadApprovals(options: {
   /** Where a voided grant's cause is recorded. A failing report changes nothing. */
   report?: (message: string) => void;
   /** Chats whose record of their results has a gap still held in memory (#5268 review F1). */
-  itemGaps?: Pick<GoogleItemGaps, "held" | "retry">;
+  itemGaps?: Pick<GoogleItemGaps, "held" | "retry" | "mark">;
 }) {
   const storage = options.storage;
   const report = (message: string) => { try { options.report?.(message); } catch { /* Dropped. */ } };
@@ -97,13 +106,16 @@ export function createGoogleReadApprovals(options: {
 
   /**
    * The mail a thread or message read is for (#5268): the names this chat's
-   * own successful results gave the id the read names; `not_returned` only
-   * when none returned it and the chat's record is whole; `unavailable` when
-   * the record has a gap, saved or still held in memory, or cannot be read
-   * (review F1). Undefined when the host keeps no record or the turn has no
-   * chat. Nothing is fetched to name it.
+   * own successful results gave the id the read names. `not_returned` only
+   * when the chat's record is whole and its transcript proves no successful
+   * result returned the id; `unavailable` whenever that cannot be proven: the
+   * record has a gap (saved or still held in memory) or cannot be read, the
+   * transcript cannot be read or holds a Gmail output that cannot, or the id
+   * is in it but was never recorded (review F1, round 3 F5). Undefined when
+   * the host keeps no record or the turn has no chat. Nothing is fetched from
+   * Google to name it, and a read is never refused for it.
    */
-  function itemFor(request: McpApproval, turn: GoogleToolsTurn): GoogleReadApproval["item"] {
+  async function itemFor(request: McpApproval, turn: GoogleToolsTurn): Promise<GoogleReadApproval["item"]> {
     const kind = request.operation === "gmail.thread.get" ? "thread" : request.operation === "gmail.message.get" ? "message" : null;
     const id = kind && request.arguments[kind === "thread" ? "threadId" : "messageId"];
     if (!storage || !kind || typeof id !== "string") return undefined;
@@ -112,13 +124,41 @@ export function createGoogleReadApprovals(options: {
     if (!sessionId) return undefined;
     const held = options.itemGaps?.held(sessionId) === true;
     if (held) void options.itemGaps!.retry(sessionId);
-    try {
-      const item = storage.store.item(sessionId, kind, id);
-      return !item.known && held ? { known: false, reason: "unavailable" } : item;
-    } catch (error) {
+    let item: NonNullable<GoogleReadApproval["item"]>;
+    try { item = storage.store.item(sessionId, kind, id); }
+    catch (error) {
       report(`Google read card in chat ${sessionId} cannot name its mail: the chat's record of its results could not be read (${errorClass(error)}).`);
-      return { known: false, reason: "unavailable" };
+      return UNAVAILABLE;
     }
+    if (item.known || item.reason === "unavailable") return item;
+    return held ? UNAVAILABLE : notReturned(sessionId, kind, id);
+  }
+
+  /**
+   * The one place a card may say a mail is not from the chat's results (round
+   * 3 F5). A missing row is no proof: a record and its gap marker can both
+   * fail and the host restart before it retries. The chat's transcript is
+   * kept by its backend outside ui.db, so it is the proof: no successful Gmail
+   * result in it returned the id, and every Gmail output in it can be read.
+   */
+  async function notReturned(sessionId: string, kind: "thread" | "message", id: string): Promise<NonNullable<GoogleReadApproval["item"]>> {
+    if (!storage?.history) return UNAVAILABLE;
+    let seen: ReturnType<typeof transcriptIds>;
+    try { seen = transcriptIds(await storage.history(sessionId)); }
+    catch (error) {
+      report(`Google read card in chat ${sessionId} cannot name its mail: the chat's transcript could not be read (${errorClass(error)}).`);
+      return UNAVAILABLE;
+    }
+    if ((kind === "thread" ? seen.threads : seen.messages).has(id)) {
+      // Returned, yet never recorded: the record and its gap marker were lost, as in a restart before the retry.
+      if (options.itemGaps) await options.itemGaps.mark(sessionId, "record_failed", null, "found_in_transcript");
+      return UNAVAILABLE;
+    }
+    if (!seen.complete) {
+      report(`Google read card in chat ${sessionId} cannot say a mail is not from its results: a Gmail result in the chat's transcript could not be read whole.`);
+      return UNAVAILABLE;
+    }
+    return { known: false, reason: "not_returned" };
   }
 
   async function approve(request: McpApproval, turn: GoogleToolsTurn | undefined, audit: GoogleReadApprovalAudit[], signal: AbortSignal): Promise<string | null> {
@@ -185,7 +225,8 @@ export function createGoogleReadApprovals(options: {
       }
       if (turn.posture !== "interactive" || !turn.requestPermission || !stable()) return decline("no_card");
       approval.sessionGrant = !!c && !!storage && approval.choices.includes("ALLOW_ONCE");
-      const item = itemFor(request, turn);
+      const item = await itemFor(request, turn);
+      if (!stable()) return decline("stale_authority");
       if (item) approval.item = item;
       const decision = await turn.requestPermission({ kind: "google", toolUseId: `google-read-${randomUUID()}`,
         ...(turn.sourceToolUseId ? { sourceToolUseId: turn.sourceToolUseId } : {}),

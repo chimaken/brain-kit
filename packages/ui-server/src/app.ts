@@ -950,7 +950,13 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
       turnId: answer.turnId, answer }, undefined, undefined, principalId => {
         const principal = resolvePrincipal(db, principalId), chat = resolveChat(db, { sessionId: answer.sessionId });
         return !!principal && googleOwner(principal) && !("refused" in chat) && chatOwnedBy(db, chat, principalId);
-      }) };
+      }),
+    // The chat's transcript, as its owning backend replays it (#5268 round 3): only it can prove a read's mail
+    // never came from the chat's results, because it is kept outside ui.db.
+    history: async sessionId => {
+      const stored = db.query("SELECT backend_id AS backendId FROM sessions WHERE id = ?").get(sessionId) as { backendId: string | null } | null;
+      return (await registry.getBackendForSession(stored?.backendId ?? null)).getHistory(sessionId);
+    } };
   const googleReadContext = createGoogleReadApprovals({ credential: google,
     principal: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()), storage: googleReadStorage, now: Date.now,
     report: body => brainLog.emit({ severityText: "WARN", body }) });

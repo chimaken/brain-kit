@@ -105,9 +105,12 @@ export function setup(db: Database) {
       db.query("INSERT INTO google_read_answers (id,session_id,turn_id,at,answer_json) VALUES(?,?,?,?,?)")
         .run(answer.id, answer.sessionId, answer.turnId, answer.at, JSON.stringify(answer));
     },
-    /** What one successful result named; a newer result's names for the same id win. Display data only. */
-    recordItems(sessionId: string, raw: GoogleReadItemRecord[], at: number): void {
-      id.parse(sessionId); z.number().int().nonnegative().parse(at);
+    /**
+     * What one successful result named; a newer result's names for the same id win. Display data only. `cut` is
+     * how many of the result's records the bound left out: their gap commits with the records kept (round 3 F4).
+     */
+    recordItems(sessionId: string, raw: GoogleReadItemRecord[], at: number, cut = 0): void {
+      id.parse(sessionId); z.number().int().nonnegative().parse(at); z.number().int().nonnegative().parse(cut);
       const records = z.array(itemRecord).max(GOOGLE_READ_ITEM_LIMITS.perSession).parse(raw);
       if (records.length === 0) return;
       db.transaction(() => {
@@ -118,7 +121,8 @@ export function setup(db: Database) {
         const dropped = db.query(`DELETE FROM google_read_items WHERE session_id=? AND rowid NOT IN
           (SELECT rowid FROM google_read_items WHERE session_id=? ORDER BY seen_at DESC, rowid DESC LIMIT ?)`)
           .run(sessionId, sessionId, GOOGLE_READ_ITEM_LIMITS.perSession).changes;
-        // In the same transaction: a dropped name can never read as "not returned".
+        // In the same transaction: a dropped or cut name can never read as "not returned".
+        if (cut > 0) insertGap(sessionId, at, "evicted", "result_over_bound");
         if (dropped > 0) insertGap(sessionId, at, "evicted", null);
       }).immediate();
     },
@@ -146,7 +150,7 @@ export function createGoogleReadGrants(db: Database, writer?: SqliteWriter, repo
     end: (sessionId: string, principalId: string, brainId: string, grantId: string) => call("end", sessionId, principalId, brainId, grantId),
     discardAnswer: (sessionId: string, answerId: string) => call("discardAnswer", sessionId, answerId),
     recordAnswer: (answer: GoogleReadAnswered) => call("recordAnswer", answer),
-    recordItems: (sessionId: string, items: GoogleReadItemRecord[], at: number) => call("recordItems", sessionId, items, at),
+    recordItems: (sessionId: string, items: GoogleReadItemRecord[], at: number, cut = 0) => call("recordItems", sessionId, items, at, cut),
     /**
      * The names this chat's own results gave `itemId` (#5268); `not_returned` when none of them returned it and
      * the chat's record is whole; `unavailable` when the record has a gap (review F1). Throws when it cannot be

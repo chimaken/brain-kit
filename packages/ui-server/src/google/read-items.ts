@@ -10,10 +10,19 @@
  * bounded like the card's other untrusted text, and never enters a result, so
  * it never reaches the model. Nothing here asks Google, or anything else, to
  * name an item: it reads only what the call already received.
+ *
+ * The record can say what a result named; it cannot by itself prove an id was
+ * never returned, because a write that failed leaves nothing behind. That
+ * claim is checked against the chat's own transcript (`transcriptIds`), which
+ * the chat's backend keeps outside ui.db (round 3 F5).
  */
 import type { McpDraft, McpMessage, McpSearchPage, McpThread } from "@schlessera/brain-common/internal/google-mcp";
 import { isRfc3339Timestamp, parseGoogleMailbox } from "@schlessera/brain-common/internal/google-operations";
-import { GOOGLE_READ_APPROVAL_LIMITS as LIMITS, type GmailReadPayload, type GmailSearchPayload } from "@schlessera/brain-ui-sdk/tool-contracts";
+import type { SessionHistoryMessage } from "@schlessera/brain-ui-sdk/protocol";
+import {
+  BRIDGE_MCP_PREFIX, GMAIL_TOOL_NAMES, GOOGLE_RESULT_SCHEMAS, GOOGLE_READ_APPROVAL_LIMITS as LIMITS, type GmailReadPayload, type GmailSearchPayload,
+  type GoogleToolResult,
+} from "@schlessera/brain-ui-sdk/tool-contracts";
 import { GOOGLE_READ_ITEM_LIMITS, type GoogleReadGrants, type GoogleReadItemGapCause, type GoogleReadItemRecord, type GoogleReadNamedItem } from "./read-grants.js";
 
 /** The mail one call's successful Google answers carried, by id. */
@@ -122,10 +131,11 @@ function named(message: McpMessage | undefined): GoogleReadNamedItem {
  * Each thread and message a successful result returned, named from what the
  * call received. Only ids the result itself carries: a search names its
  * threads, a thread read the thread and its messages, a message or draft read
- * its message. The label list names nothing. A thread longer than a chat's
- * bound keeps the thread and its first messages.
+ * its message. The label list names nothing. A result longer than a chat's
+ * bound keeps the thread and its first messages, and says how many it cut, so
+ * storage marks the gap in the transaction that keeps the rest (round 3 F4).
  */
-export function itemsOf(result: GmailSearchPayload | GmailReadPayload, seen: GoogleMailSeen): GoogleReadItemRecord[] {
+export function itemsOf(result: GmailSearchPayload | GmailReadPayload, seen: GoogleMailSeen): { records: GoogleReadItemRecord[]; cut: number } {
   const records: GoogleReadItemRecord[] = [];
   const thread = (id: string) => records.push({ kind: "thread", id, item: named(newest(seen.threads.get(id) ?? [])) });
   const message = (id: string) => records.push({ kind: "message", id, item: named(seen.messages.get(id)) });
@@ -136,7 +146,8 @@ export function itemsOf(result: GmailSearchPayload | GmailReadPayload, seen: Goo
     case "draft": if (result.message) message(result.message.message_id); break;
     case "labels": break;
   }
-  return records.slice(0, GOOGLE_READ_ITEM_LIMITS.perSession);
+  const kept = records.slice(0, GOOGLE_READ_ITEM_LIMITS.perSession);
+  return { records: kept, cut: records.length - kept.length };
 }
 
 /** An error's class and code, never its message, which could quote mail. */
@@ -167,10 +178,10 @@ export function createItemGaps(store: Pick<GoogleReadGrants, "markItemGap">, rep
     }
   }
   return {
-    /** Marks the chat incomplete, reports why, and saves the mark. */
-    async mark(sessionId: string, cause: GoogleReadItemGapCause, error: unknown): Promise<void> {
-      if (!held.has(sessionId)) held.set(sessionId, { since: now(), cause, detail: errorClass(error) });
-      report(`Gmail read cards in chat ${sessionId} can no longer say a mail is not from its results: a result's names were not recorded (${cause}, ${errorClass(error)}).`);
+    /** Marks the chat incomplete, reports why, and saves the mark. `detail` names a cause that is no error. */
+    async mark(sessionId: string, cause: GoogleReadItemGapCause, error: unknown, detail: string = errorClass(error)): Promise<void> {
+      if (!held.has(sessionId)) held.set(sessionId, { since: now(), cause, detail });
+      report(`Gmail read cards in chat ${sessionId} can no longer say a mail is not from its results: a result's names were not recorded (${cause}, ${detail}).`);
       await write(sessionId);
     },
     /** Whether a gap is held in memory, unsaved, for this chat. */
@@ -180,3 +191,46 @@ export function createItemGaps(store: Pick<GoogleReadGrants, "markItemGap">, rep
   };
 }
 export type GoogleItemGaps = ReturnType<typeof createItemGaps>;
+
+/** A Gmail tool's output as its own envelope, or null when it is not one, whole. */
+function readEnvelope(tool: typeof GMAIL_TOOL_NAMES.search | typeof GMAIL_TOOL_NAMES.read, output: unknown): GoogleToolResult | null {
+  if (typeof output !== "string" || output.length > 4_000_000) return null;
+  try {
+    const parsed = GOOGLE_RESULT_SCHEMAS[tool].safeParse(JSON.parse(output));
+    return parsed.success ? parsed.data as GoogleToolResult : null;
+  } catch { return null; }
+}
+
+/** The Gmail tools whose results return ids, as a transcript names them: bare (pi) or under the bridge's MCP prefix (Claude). */
+const RESULT_TOOLS = new Map<string, typeof GMAIL_TOOL_NAMES.search | typeof GMAIL_TOOL_NAMES.read>(
+  [GMAIL_TOOL_NAMES.search, GMAIL_TOOL_NAMES.read].flatMap(tool => [[tool, tool], [`${BRIDGE_MCP_PREFIX}${tool}`, tool]] as const));
+
+/**
+ * The thread and message ids the chat's own transcript shows its successful
+ * Gmail results returned (round 3 F5), as `githubSessionScope` reads GitHub's.
+ * An error names nothing, and neither does a call with no output yet (the
+ * read being approved). A Gmail output that cannot be read whole (cut,
+ * edited, too long or not the tool's envelope) leaves `complete` false: it
+ * may have returned any id, so nothing can be proven absent.
+ */
+export function transcriptIds(messages: readonly SessionHistoryMessage[]): { threads: Set<string>; messages: Set<string>; complete: boolean } {
+  const ids = { threads: new Set<string>(), messages: new Set<string>(), complete: true };
+  for (const message of messages) {
+    for (const call of message.toolCalls ?? []) {
+      const tool = RESULT_TOOLS.get(call.name);
+      if (!tool || call.output === undefined || call.output === null || call.isError === true) continue;
+      const envelope = readEnvelope(tool, call.output);
+      if (!envelope) { ids.complete = false; continue; }
+      if (!envelope.ok) continue;
+      const result = envelope.result;
+      switch (result.kind) {
+        case "search": for (const hit of result.threads) ids.threads.add(hit.thread_id); break;
+        case "thread": ids.threads.add(result.thread_id); for (const item of result.messages) ids.messages.add(item.message_id); break;
+        case "message": ids.messages.add(result.message.message_id); break;
+        case "draft": if (result.message) ids.messages.add(result.message.message_id); break;
+        case "labels": break;
+      }
+    }
+  }
+  return ids;
+}

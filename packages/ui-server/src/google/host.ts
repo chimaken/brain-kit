@@ -323,8 +323,8 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
     // A gap still held in memory is saved first: the chat's next call is the reconciler.
     await itemGaps.retry(sessionId);
     try {
-      const records = itemsOf(result, seen);
-      if (records.length > 0) await store.recordItems(sessionId, records, now());
+      const { records, cut } = itemsOf(result, seen);
+      if (records.length > 0) await store.recordItems(sessionId, records, now(), cut);
     } catch (error) {
       // The read still answers; the chat's record is marked incomplete, durably where it can be (review F1).
       await itemGaps.mark(sessionId, "record_failed", error);
