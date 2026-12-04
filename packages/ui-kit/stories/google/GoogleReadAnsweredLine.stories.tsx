@@ -3,6 +3,7 @@ import { expect, fn, waitFor } from "storybook/test";
 
 import { answeredHostile, answeredLong, answeredThread, searchHits } from "../../fixtures/google-read-answered.js";
 import { GoogleReadAnsweredLine, type GoogleReadAnsweredBy } from "../../src/google/GoogleReadAnsweredLine.js";
+import { drawnText } from "../../tests/_drawn-text.js";
 import { stage } from "../_stage.js";
 import { containment, desktop, holdsTogether, narrow, widthOf } from "./_gmail.js";
 
@@ -149,14 +150,22 @@ export const HostileDialog = meta.story({
   play: async ({ canvas, canvasElement, parameters, userEvent }) => {
     const line = summary(canvasElement);
     await expect(line.querySelectorAll("a, img").length, "the line's summary is text").toBe(0);
+    // Each chip's name, which says nothing about what the chip draws.
     await expect([...line.querySelectorAll("[data-hidden-char]")].map((el) => el.getAttribute("data-hidden-char")), "HOSTILE_LINE_MARKED").toEqual(["‹U+202E›", "‹U+200F›"]);
+    // What a sighted reader sees: Google's first line, without its bold marks, each marker drawn where its character was.
+    await expect(drawnText(line.querySelector("[data-untrusted-field]")!), "HOSTILE_LINE_DRAWN: Google's words as drawn")
+      .toBe('Read the thread Invoice for the shroud wool ‹U+202E›txt.exe · see‹U+200F› [the ledger](https://ithaca-steward.example/ledger) ![seal](https://ithaca-steward.example/seal.png) <img src="https://ithaca-steward.example/pixel.png">');
     await userEvent.click(canvas.getByRole("button", { name: /^Google asked to read a thread/ }));
     const message = canvasElement.querySelector<HTMLElement>("[data-google-answered-dialog] [data-google-message]")!;
     await expect(message.querySelectorAll("a, img, button[data-link], [role='link']").length, "HOSTILE_NO_LINK_OR_IMAGE").toBe(0);
     await expect(message.textContent).toContain("[the ledger](https://ithaca-steward.example/ledger)");
     await expect(message.textContent).toContain("![seal](https://ithaca-steward.example/seal.png)");
     await expect(message.textContent).toContain("<img src=");
+    // Each chip's name, which says nothing about what the chip draws.
     await expect([...message.querySelectorAll("[data-hidden-char]")].map((el) => el.getAttribute("data-hidden-char")), "HOSTILE_BIDI_VISIBLE").toEqual(["‹U+202E›", "‹U+200F›"]);
+    // What a sighted reader sees: the message with each marker drawn where its character was, in the bold part and outside it.
+    await expect(drawnText(message.querySelector("[data-untrusted-text]")!), "HOSTILE_BIDI_DRAWN: the message as drawn")
+      .toBe('Read the thread Invoice for the shroud wool ‹U+202E›txt.exe · see‹U+200F› [the ledger](https://ithaca-steward.example/ledger) ![seal](https://ithaca-steward.example/seal.png) <img src="https://ithaca-steward.example/pixel.png">');
     await expect(canvasElement.textContent).not.toContain("\u202E");
     await expect(canvasElement.textContent).not.toContain("\u200F");
     await holdsTogether(canvasElement, widthOf(parameters), { controls: 2 });
