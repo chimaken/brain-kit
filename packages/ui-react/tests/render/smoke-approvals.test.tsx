@@ -17,6 +17,7 @@ import { SpanEventBlock } from "../../src/components/activity/span-bits.js";
 import { ActivityPage } from "../../src/components/activity/activity-page.js";
 import { ToolCallTimeline } from "../../src/components/chat/tool-call-timeline.js";
 import { ChatPage } from "../../src/components/chat/chat-page.js";
+import { MessageBubble } from "../../src/components/chat/message-bubble.js";
 import type { ToolCall } from "../../src/stores/chat-store.js";
 import { ApprovalCard, approvalOutcome } from "../../src/components/activity/approval-card.js";
 import { BrainUiProvider } from "../../src/root-context.js";
@@ -658,9 +659,11 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
 
   /**
    * Wire delivery retains the causing step independently of the synthetic card id.
-   * With `composer`, the chat's composer follows, where focus goes once the card is answered.
+   * `"transcript"` draws the last message the way the chat page does (`MessageBubble`, each step in a
+   * `ToolCallTimelineCell`); `"main"` draws the bare timeline. With `composer`, the chat's composer
+   * follows, where focus goes once the card is answered.
    */
-  function subagentCard(location: "main" | "subagent", composer = false) {
+  function subagentCard(location: "main" | "transcript" | "subagent", composer = false) {
     installActivityFetch();
     globalThis.WebSocket = PageSocket as unknown as typeof WebSocket;
     const root = createBrainUiRoot({ storage: null });
@@ -685,8 +688,11 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
     const decide = (id: string, approved: boolean, always?: boolean, google?: { choice: string; forSession?: boolean }) =>
       replyToToolApproval(root, null, frame => root.connection.send(frame), id, approved, always, google);
     function Pending() {
-      const calls = useChatStore(s => activeChat(s).messages.at(-1)?.toolCalls ?? []);
-      const surface = location === "main" ? <ToolCallTimeline live toolCalls={calls} onApproval={decide} /> : <PermissionSubagentView spanId={agent.spanId} onApproval={decide} />;
+      const last = useChatStore(s => activeChat(s).messages.at(-1));
+      const calls = last?.toolCalls ?? [];
+      const surface = location === "main" ? <ToolCallTimeline live toolCalls={calls} onApproval={decide} />
+        : location === "transcript" ? (last ? <MessageBubble message={last} onToolApproval={decide} onAskUserSubmit={() => {}} onAskUserCancel={() => {}} onAskUserListSubmit={() => {}} /> : null)
+        : <PermissionSubagentView spanId={agent.spanId} onApproval={decide} />;
       return composer ? <>{surface}<textarea data-composer aria-label="continue" /></> : surface;
     }
     const view = render(<BrainUiProvider root={root}><Pending /></BrainUiProvider>);
@@ -1219,7 +1225,7 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
 
   for (const row of REFUSED_CARD_ANSWERS) test(row.title, async () => {
     const named = (name: string) => `${name}: ${row.surface} ${row.row}`;
-    const card = subagentCard(row.surface === "transcript" ? "main" : "subagent", true);
+    const card = subagentCard(row.surface === "transcript" ? "transcript" : "subagent", true);
     try {
       // 1. The row's Google read card, raised during the subagent's step.
       if (row.fromStore) {
