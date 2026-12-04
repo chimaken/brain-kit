@@ -95,8 +95,19 @@ describe("approval cards follow rememberability (#147)", () => {
    * Driven from the wire: the frame the host sends, through the socket
    * handler and the store, to the Actions page and the receipt it prints.
    */
-  async function actionsFrom(frame: Record<string, unknown>, before: Record<string, unknown>[] = []) {
-    installActivityFetch();
+  async function actionsFrom(
+    frame: Record<string, unknown>,
+    before: Record<string, unknown>[] = [],
+    options: { openRun?: boolean } = {}
+  ) {
+    if (options.openRun) {
+      history.replaceState(null, "", "#/activity/run-evidence");
+    }
+    installActivityFetch(
+      options.openRun
+        ? (url) => (url.includes("/activity/runs/run-evidence") ? Response.json(activityDetail("run-evidence", "Evidence")) : undefined)
+        : undefined
+    );
     globalThis.WebSocket = PageSocket as unknown as typeof WebSocket;
     const root = createBrainUiRoot({ storage: null });
     const release = root.connection.connect();
@@ -141,19 +152,20 @@ describe("approval cards follow rememberability (#147)", () => {
     }
   }
 
-  for (const [label, key, control, approved, always] of [
-    ["Allow with Enter", "Enter", /^Allow$/, true, false],
-    ["Deny with Space", " ", /^Deny$/, false, false],
-    ["Always allow with Enter", "Enter", /^Always allow/, true, true],
-    ["shortcut a on the card", "a", null, true, false],
-    ["shortcut d on a control", "d", /^Allow$/, false, false],
+  for (const [label, key, control, approved, always, receiptText] of [
+    ["Allow with Enter", "Enter", /^Allow$/, true, false, "Allowed"],
+    ["Deny with Space", " ", /^Deny$/, false, false, "Denied"],
+    ["Always allow with Enter", "Enter", /^Always allow/, true, true, "Always allowed"],
+    ["shortcut a on the card", "a", null, true, false, "Allowed"],
+    ["shortcut d on a control", "d", /^Allow$/, false, false, "Denied"],
   ] as const) {
-    test(`Actions ${label} retains focus after a refused send and advances after one accepted retry (#5289)`, async () => {
-      const { page, approvals, done, tools, socket } = await actionsFrom({});
+    test(`Actions ${label} retains focus after a refused send and advances after one accepted retry (#5289, #5365)`, async () => {
+      const { page, approvals, done, tools, socket } = await actionsFrom({}, [], { openRun: true });
       try {
         act(() => socket.deliver({
           type: "tool_approval_request", toolUseId: "t2", toolName: "Write", input: {}, kind: "tool",
         }));
+        const evidence = page.getByRole("complementary", { name: "Run evidence" });
         const cards = page.container.querySelectorAll<HTMLElement>("[data-approval-card]");
         expect(cards).toHaveLength(2);
         const pressed = control ? page.getAllByRole("button", { name: control })[0]! : cards[0]!;
@@ -170,7 +182,10 @@ describe("approval cards follow rememberability (#147)", () => {
         expect(page.container.querySelectorAll("[data-approval-card]")).toHaveLength(2);
         expect(pressed.isConnected).toBe(true);
         expect(pressed.getAttribute("aria-disabled")).not.toBe("true");
-        expect(page.queryByText(/^(Allowed|Denied|Always allowed)$/)).toBeNull();
+        // The open run's evidence rail mounts the receipt whenever setReceipt runs,
+        // so a regression that sets it before the send guard fails here (#5365).
+        expect(evidence.textContent, "a refused Actions decision sets no receipt in Run evidence").not.toContain("Last decision");
+        expect(evidence.textContent, "a refused Actions decision prints no receipt text in Run evidence").not.toContain(receiptText);
 
         socket.readyState = 1;
         fireEvent.keyDown(pressed, { key });
@@ -181,65 +196,151 @@ describe("approval cards follow rememberability (#147)", () => {
         expect(tools().find((tool) => tool.id === "t1")!.status).toBe(approved ? "approved" : "denied");
         expect(page.container.querySelectorAll("[data-approval-card]")).toHaveLength(1);
         expect(document.activeElement?.id, "an accepted Actions decision advances to the next card").toBe("approval-next");
+        expect(evidence.textContent, "an accepted Actions decision records its receipt in Run evidence").toContain("Last decision");
+        expect(evidence.textContent, "an accepted Actions decision prints the expected receipt in Run evidence").toContain(receiptText);
       } finally {
         done();
       }
     });
   }
 
-  test("Actions network approval retains focus on refusal and waits for host resolution after retry (#5289)", async () => {
-    const network = { transport: "http", scheme: "https", host: "ithaca.example", port: 443, scopes: ["once"] };
-    const { page, approvals, done, socket } = await actionsFrom({
-      toolName: "Network", origin: "https://ithaca.example:443", revision: "rev-1", network,
-    });
-    try {
-      act(() => socket.deliver({
-        type: "tool_approval_request", toolUseId: "t2", toolName: "Network", input: {}, kind: "tool",
-        origin: "https://pylos.example:443", network: { ...network, host: "pylos.example" },
-      }));
-      const cards = page.container.querySelectorAll<HTMLElement>("[data-approval-card]");
-      expect(cards).toHaveLength(2);
-      const pressed = page.getAllByRole("button", { name: "Allow once" })[0]!;
-      pressed.id = "network-choice";
-      cards[1]!.id = "network-next";
-      pressed.focus();
-      socket.readyState = 3;
-      fireEvent.keyDown(pressed, { key: "Enter" });
-      expect(document.activeElement?.id, "a refused network decision retains focus").toBe("network-choice");
-      expect(cards[0]!.textContent, "a refused network decision resets Sending").not.toContain("Sending…");
-      expect(cards[0]!.textContent).toContain("Live approval");
-      expect(pressed.getAttribute("aria-disabled")).not.toBe("true");
-      expect(approvals()).toEqual([]);
+  for (const [kind, toolName, hasAlways, choices] of [
+    ["command", "Bash", false, [
+      ["Allow with Enter", "Enter", /^Allow$/, true, false, "Allowed"],
+      ["Deny with Space", " ", /^Deny$/, false, false, "Denied"],
+    ]],
+    ["policy", "update_governance", false, [
+      ["Allow with Enter", "Enter", /^Allow$/, true, false, "Allowed"],
+      ["Deny with Space", " ", /^Deny$/, false, false, "Denied"],
+    ]],
+    ["actor", "actor_action", true, [
+      ["Allow with Enter", "Enter", /^Allow$/, true, false, "Allowed"],
+      ["Always allow with Enter", "Enter", /^Always allow/, true, true, "Always allowed"],
+      ["Deny with Space", " ", /^Deny$/, false, false, "Denied"],
+    ]],
+  ] as const) {
+    for (const [label, key, control, approved, always, receiptText] of choices) {
+      test(`Actions ${kind} card ${label} retains focus and prints no receipt on refusal, then accepts retry (#5365)`, async () => {
+        const { page, approvals, done, tools, socket } = await actionsFrom({ kind, toolName }, [], { openRun: true });
+        try {
+          act(() => socket.deliver({
+            type: "tool_approval_request", toolUseId: "t2", toolName: "Write", input: {}, kind: "tool",
+          }));
+          const evidence = page.getByRole("complementary", { name: "Run evidence" });
+          const cards = page.container.querySelectorAll<HTMLElement>("[data-approval-card]");
+          expect(cards).toHaveLength(2);
+          expect(cards[0]!.textContent?.includes("Always allow") ?? false, `${kind} card always-allow availability`).toBe(hasAlways);
+          const pressed = page.getAllByRole("button", { name: control })[0]!;
+          pressed.id = "approval-choice";
+          cards[1]!.id = "approval-next";
+          pressed.focus();
+          socket.readyState = 3;
+          fireEvent.keyDown(pressed, { key });
+          expect(document.activeElement?.id, `refused ${kind} ${label} retains focus`).toBe("approval-choice");
+          expect(tools().find((tool) => tool.id === "t1")!.status, `refused ${kind} ${label} stays pending`).toBe("pending_approval");
+          expect(approvals(), `refused ${kind} ${label} sends nothing`).toEqual([]);
+          expect(page.container.querySelectorAll("[data-approval-card]")).toHaveLength(2);
+          expect(pressed.isConnected).toBe(true);
+          expect(pressed.getAttribute("aria-disabled")).not.toBe("true");
+          expect(evidence.textContent, `refused ${kind} ${label} prints no receipt`).not.toContain("Last decision");
+          expect(evidence.textContent, `refused ${kind} ${label} prints no receipt text`).not.toContain(receiptText);
 
-      socket.readyState = 1;
-      fireEvent.keyDown(pressed, { key: "Enter" });
-      await act(flushPromises);
-      const expected = [{ type: "tool_approval", toolUseId: "t1", revision: "rev-1", networkScope: "once", channel: "card" }];
-      expect(approvals()).toEqual(expected);
-      expect(document.activeElement?.id, "an accepted network decision advances focus").toBe("network-next");
-      expect(page.container.querySelectorAll("[data-approval-card]")).toHaveLength(2);
-      expect(cards[0]!.textContent).toContain("Sending…");
-      expect(cards[0]!.textContent).toContain("waiting on host");
-      expect(pressed.getAttribute("aria-disabled")).toBe("true");
-      expect(page.queryByText("Allowed once")).toBeNull();
-      // Neither the disabled control nor its card shortcut resends while the
-      // host owns the pending decision. Focus remains on the next card.
-      fireEvent.keyDown(pressed, { key: "Enter" });
-      fireEvent.keyDown(cards[0]!, { key: "a" });
-      expect(approvals()).toEqual(expected);
-      expect(cards[0]!.textContent).toContain("Sending…");
-
-      act(() => socket.deliver({ type: "tool_resolution", toolUseId: "t1", outcome: "granted", networkScope: "once" }));
-      await act(flushPromises);
-      expect(cards[0]!.isConnected).toBe(false);
-      expect(page.container.querySelectorAll("[data-approval-card]")).toHaveLength(1);
-      expect(page.queryByText("Sending…")).toBeNull();
-      expect(document.activeElement?.id).toBe("network-next");
-      expect(approvals()).toEqual(expected);
-    } finally {
-      done();
+          socket.readyState = 1;
+          fireEvent.keyDown(pressed, { key });
+          await act(flushPromises);
+          expect(approvals(), `accepted ${kind} ${label} sends one frame`).toEqual([approved
+            ? { type: "tool_approval", toolUseId: "t1", ...(always ? { always: true } : {}), channel: "card" }
+            : { type: "tool_denial", toolUseId: "t1", message: "Denied by user", channel: "card" }]);
+          expect(tools().find((tool) => tool.id === "t1")!.status).toBe(approved ? "approved" : "denied");
+          expect(page.container.querySelectorAll("[data-approval-card]")).toHaveLength(1);
+          expect(document.activeElement?.id, `accepted ${kind} ${label} advances focus`).toBe("approval-next");
+          expect(evidence.textContent, `accepted ${kind} ${label} records receipt`).toContain("Last decision");
+          expect(evidence.textContent, `accepted ${kind} ${label} prints expected receipt`).toContain(receiptText);
+        } finally {
+          done();
+        }
+      });
     }
-  });
+  }
+
+  for (const [label, scopes, key, control, approved, scope, hostReceipt] of [
+    ["Allow once with Enter", ["once", "origin", "session"], "Enter", "Allow once", true, "once", "Allowed once"],
+    ["Allow for this site with Enter", ["once", "origin", "session"], "Enter", "Allow ithaca.example for this chat", true, "origin", "Allowed ithaca.example for this chat"],
+    ["Allow all sites with Enter", ["once", "origin", "session"], "Enter", "Allow all sites for this chat", true, "session", "Allowed all sites for this chat"],
+    ["Deny with Enter", ["once", "origin", "session"], "Enter", "Deny", false, undefined, "Denied · ithaca.example"],
+    ["shortcut a picks narrowest scope (once)", ["once", "origin", "session"], "a", null, true, "once", "Allowed once"],
+    ["shortcut a picks narrowest scope (origin)", ["origin", "session"], "a", null, true, "origin", "Allowed ithaca.example for this chat"],
+    ["shortcut d denies on the card", ["once", "origin", "session"], "d", "Allow once", false, undefined, "Denied · ithaca.example"],
+  ] as const) {
+    test(`Actions network ${label} retains focus on refusal and waits for host resolution after retry (#5289, #5365)`, async () => {
+      const network = { transport: "http", scheme: "https", host: "ithaca.example", port: 443, scopes: [...scopes] };
+      const { page, approvals, done, socket } = await actionsFrom({
+        toolName: "Network", origin: "https://ithaca.example:443", revision: "rev-1", network,
+      }, [], { openRun: true });
+      try {
+        act(() => socket.deliver({
+          type: "tool_approval_request", toolUseId: "t2", toolName: "Network", input: {}, kind: "tool",
+          origin: "https://pylos.example:443", network: { ...network, host: "pylos.example" },
+        }));
+        const evidence = page.getByRole("complementary", { name: "Run evidence" });
+        const cards = page.container.querySelectorAll<HTMLElement>("[data-approval-card]");
+        expect(cards).toHaveLength(2);
+        const pressed = control ? page.getAllByRole("button", { name: control })[0]! : cards[0]!;
+        pressed.id = "network-choice";
+        cards[1]!.id = "network-next";
+        pressed.focus();
+        socket.readyState = 3;
+        fireEvent.keyDown(pressed, { key });
+        expect(document.activeElement?.id, `refused network ${label} retains focus`).toBe("network-choice");
+        expect(cards[0]!.textContent, `refused network ${label} resets Sending`).not.toContain("Sending…");
+        expect(cards[0]!.textContent).toContain("Live approval");
+        expect(pressed.getAttribute("aria-disabled")).not.toBe("true");
+        expect(approvals(), `refused network ${label} sends nothing`).toEqual([]);
+        expect(evidence.textContent, `refused network ${label} sets no receipt in Run evidence`).not.toContain("Last decision");
+        expect(evidence.textContent, `refused network ${label} prints no receipt text`).not.toContain(hostReceipt);
+
+        socket.readyState = 1;
+        fireEvent.keyDown(pressed, { key });
+        await act(flushPromises);
+        const expected = [approved
+          ? { type: "tool_approval", toolUseId: "t1", revision: "rev-1", networkScope: scope, channel: "card" }
+          : { type: "tool_denial", toolUseId: "t1", message: "Denied by user", revision: "rev-1", channel: "card" }];
+        expect(approvals(), `accepted network ${label} sends one frame`).toEqual(expected);
+        expect(document.activeElement?.id, `accepted network ${label} advances focus`).toBe("network-next");
+        expect(page.container.querySelectorAll("[data-approval-card]")).toHaveLength(2);
+        expect(cards[0]!.textContent).toContain("Sending…");
+        expect(cards[0]!.textContent).toContain("waiting on host");
+        if (control) expect(pressed.getAttribute("aria-disabled")).toBe("true");
+        // Host owns the terminal receipt: Run evidence shows nothing until tool_resolution arrives (#5365).
+        expect(evidence.textContent, `pending host-owned network ${label} prints no premature receipt`).not.toContain("Last decision");
+        expect(evidence.textContent, `pending host-owned network ${label} prints no premature receipt text`).not.toContain(hostReceipt);
+        // Neither the disabled control nor its card shortcut resends while the
+        // host owns the pending decision. Focus remains on the next card.
+        fireEvent.keyDown(pressed, { key });
+        fireEvent.keyDown(cards[0]!, { key: "a" });
+        fireEvent.keyDown(cards[0]!, { key: "d" });
+        expect(approvals()).toEqual(expected);
+        expect(cards[0]!.textContent).toContain("Sending…");
+
+        act(() => socket.deliver({
+          type: "tool_resolution",
+          toolUseId: "t1",
+          outcome: approved ? "granted" : "denied",
+          ...(scope ? { networkScope: scope } : {}),
+        }));
+        await act(flushPromises);
+        expect(cards[0]!.isConnected).toBe(false);
+        expect(page.container.querySelectorAll("[data-approval-card]")).toHaveLength(1);
+        expect(page.queryByText("Sending…")).toBeNull();
+        expect(document.activeElement?.id).toBe("network-next");
+        expect(approvals()).toEqual(expected);
+        expect(evidence.textContent, `resolved network ${label} records host receipt in Run evidence`).toContain("Last decision");
+        expect(evidence.textContent, `resolved network ${label} prints expected host receipt`).toContain(hostReceipt);
+      } finally {
+        done();
+      }
+    });
+  }
 
   test("Actions no-frame approval keeps focus when a managed offer omits once (#5289)", async () => {
     // The wire schema permits this offer. The managed-reference card renders
