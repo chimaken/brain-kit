@@ -16,7 +16,7 @@ const APP_DISPOSAL_ORDER = [
   "turns", "storage-sampling", "storage-removal", "storage-maintenance", "inbox",
   "requests", "host", "dialogue", "turn-tasks",
   // Users of turns and of the policy writer, once turns have ended.
-  "web-tools", "sync-policy-reviews", "apify-edits",
+  "web-tools", "sync-policy-reviews", "apify-edits", "trust-settings",
   "compute", "subscription", "intake", "storage", "storage-history-flush", "storage-history",
   "scratch-prune", "scratch-pins", "code-history", "reverts",
   // An index flush hands its causing turns to the keyed refresh.

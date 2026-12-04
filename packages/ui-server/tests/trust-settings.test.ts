@@ -976,3 +976,43 @@ test("round2 F4 list exposes stable observation instances and retires reused IDs
   await f.commit(await f.prepare());
   expect((await f.settings.list("odysseus")).instances[rule.id]).not.toBe(birth);
 });
+
+/** Longer than the policy watch's and the recovery retry's one-second cadence, twice over. */
+const PAST_WATCH_AND_RETRY_MS = 2_500;
+const durableRevision = (db: { query(sql: string): { get(): unknown } }) =>
+  (db.query("SELECT revision FROM trust_settings_projection").get() as { revision: string }).revision;
+
+test("close() stops the policy watch: an out-of-band edit after close starts no reconciliation", async () => {
+  const f = await fixture({ originEnforcement: true });
+  await f.commit(await f.prepare());
+  const before = durableRevision(f.db);
+  let notified = 0;
+  const unsubscribe = f.settings.live.subscribe(() => { notified++; });
+  try {
+    f.settings.close();
+    writeFileSync(f.path, initial);
+    await Bun.sleep(PAST_WATCH_AND_RETRY_MS);
+    expect(durableRevision(f.db), "CLOSED_TRUST_SETTINGS_WATCH_STARTS_NO_RECONCILIATION").toBe(before);
+    expect(notified, "CLOSED_TRUST_SETTINGS_WATCH_NOTIFIES_NO_FENCE").toBe(0);
+    expect(f.settings.live.read().rules, "CLOSED_READER_STAYS_RESTRICTED").toEqual([]);
+  } finally { unsubscribe(); }
+});
+
+test("close() cancels a failed recovery's retry timer", async () => {
+  const f = await fixture({ originEnforcement: true, recoveryWaitMs: 50 });
+  await f.commit(await f.prepare());
+  const before = durableRevision(f.db);
+  const waits: Promise<unknown>[] = [], original = f.lock.withLock.bind(f.lock);
+  f.lock.withLock = (key, fn, options) => { const pending = original(key, fn, options); if (key === TRUST_PROJECTION_LOCK_KEY) waits.push(pending); return pending; };
+  const release = await f.lock.acquire(TRUST_PROJECTION_LOCK_KEY);
+  try {
+    writeFileSync(f.path, initial);
+    expect(f.settings.live.read().rules).toEqual([]);
+    expect(waits.length).toBe(1);
+    expect((await Promise.allSettled(waits)).map(result => result.status), "RECOVERY_FAILED_AND_SCHEDULED_ITS_RETRY").toEqual(["rejected"]);
+  } finally { release(); }
+  f.settings.close();
+  await Bun.sleep(PAST_WATCH_AND_RETRY_MS);
+  expect(waits.length, "CLOSED_TRUST_SETTINGS_RETRY_NEVER_FIRES").toBe(1);
+  expect(durableRevision(f.db), "CLOSED_TRUST_SETTINGS_RETRY_WRITES_NO_REVISION").toBe(before);
+});
