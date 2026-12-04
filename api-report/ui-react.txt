@@ -162,7 +162,7 @@ signatures (every public export and the types it is made of)
     export interface AskUserExchange {
         requestId: string;
         terminal?: true;
-        endedBy?: "timeout";
+        endedBy?: "timeout" | "host_stop";
         turnId?: string;
         questions: AskUserQuestion[];
         list?: AskUserListSpec;
@@ -624,8 +624,40 @@ signatures (every public export and the types it is made of)
         expiresAt: number;
         cookie: string;
     }
+  NetworkApprovalReceipt (packages/ui-react/src/stores/chat-state.ts)
+    export interface NetworkApprovalReceipt {
+        id: string;
+        toolUseId: string;
+        turnId?: string;
+        origin: string;
+        originLabel: string;
+        state: "granted" | "withdrawn" | "expired" | "unknown";
+        scope?: NetworkApprovalScope | "legacy";
+        grantedByGrant?: boolean;
+        reason?: string;
+        at: number;
+    }
   PartitionId (packages/ui-react/src/lib/local-partitions.ts)
     export type PartitionId = `account:${string}` | "unassigned";
+  PendingNetworkApproval (packages/ui-react/src/stores/chat-state.ts)
+    export interface PendingNetworkApproval {
+        toolUseId: string;
+        toolName: string;
+        input: Record<string, unknown>;
+        description?: string;
+        turnId?: string;
+        origin: string;
+        originLabel: string;
+        revision?: string;
+        network?: NetworkApprovalOffer;
+        createdAt: number;
+        updatedAt: number;
+        revisionCount: number;
+        sending?: boolean;
+        sendingScope?: NetworkApprovalScope;
+        restored?: true;
+        readOnly?: RestoredApprovalClosure;
+    }
   PiAuthProviderStatus (packages/ui-react/src/lib/api-client.ts)
     export interface PiAuthProviderStatus {
         providerId: string;
@@ -757,6 +789,8 @@ signatures (every public export and the types it is made of)
     export interface SessionChat {
         journals?: Record<string, TurnJournalSummary>;
         messages: ChatMessage[];
+        networkApprovals?: PendingNetworkApproval[];
+        networkReceipts?: NetworkApprovalReceipt[];
         isStreaming: boolean;
         askUser: AskUserExchange | null;
         lastTouched: number;
@@ -904,11 +938,21 @@ signatures (every public export and the types it is made of)
         inputJson: string;
         output?: string;
         isError?: boolean;
+        hostStop?: HostStopCause;
         status: "streaming" | "pending_approval" | "approved" | "denied" | "complete";
         approvalKind?: "tool" | "command" | "policy" | "actor" | "google";
         approvalRememberable?: false;
         approvalDescription?: string;
         approvalDisplay?: ApprovalDisplay;
+        approvalRevision?: string;
+        approvalOrigin?: string;
+        approvalNetwork?: NetworkApprovalOffer;
+        approvalSending?: boolean;
+        googleAnswer?: {
+            choice: string;
+            forSession?: boolean;
+        };
+        googleClosed?: "answered" | "expired" | "unlisted";
         restored?: true;
         approvalTurnId?: string;
         readOnly?: RestoredApprovalClosure;
@@ -1005,7 +1049,8 @@ signatures (every public export and the types it is made of)
     }
   TurnNotice (packages/ui-react/src/stores/chat-state.ts)
     export interface TurnNotice {
-        cause: "timeout" | "aborted" | "unspecified";
+        cause: "timeout" | "aborted" | "unspecified" | "host_stop";
+        hostStop?: HostStopCause | null;
     }
   UIShellState (packages/ui-react/src/stores/shell-stores.ts)
     export interface UIShellState {
@@ -1222,6 +1267,47 @@ signatures (every public export and the types it is made of)
             success: boolean;
         }>;
         checkWorkerHost: () => Promise<WorkerHostStatus>;
+        codeChangePreview: (sessionId: string, turnId: string, checkout: string, signal?: AbortSignal) => Promise<{
+            diff?: string;
+            inline: boolean;
+            reason?: string;
+        }>;
+        codeChangeRevert: (sessionId: string, turnId: string, checkout: string, id: string) => Promise<{
+            current?: {
+                paths: {
+                    kind: string;
+                    path: string;
+                }[];
+                tree_after: string;
+            };
+            currentPreview?: {
+                diff?: string;
+                inline: boolean;
+                reason?: string;
+            };
+            error?: string;
+            expected?: string;
+            id: string;
+            status: "conflict" | "failed" | "restored" | "unknown";
+        }>;
+        codeChangeRevertStatus: (sessionId: string, turnId: string, id: string) => Promise<{
+            current?: {
+                paths: {
+                    kind: string;
+                    path: string;
+                }[];
+                tree_after: string;
+            };
+            currentPreview?: {
+                diff?: string;
+                inline: boolean;
+                reason?: string;
+            };
+            error?: string;
+            expected?: string;
+            id: string;
+            status: "conflict" | "failed" | "restored" | "unknown";
+        }>;
         createLivePersona: (request: LivePersonaCreateRequest) => Promise<LivePersona>;
         deleteLivePersona: (id: string, baseRevision: string) => Promise<void>;
         dictationSettings: () => Promise<DictationSettings>;
@@ -1245,6 +1331,7 @@ signatures (every public export and the types it is made of)
         hygieneMediaUndo: (journalId: string) => Promise<HygieneReviewRead>;
         hygienePreview: (request: HygienePreviewRequest, signal?: AbortSignal) => Promise<HygienePreviewResponse>;
         hygieneReview: () => Promise<HygieneReviewRead>;
+        listNetworkGrants: (sessionId: string) => Promise<SessionNetworkGrantsResponse>;
         livePersona: (id: string) => Promise<LivePersona>;
         livePersonas: () => Promise<LivePersonaListResponse>;
         liveSettings: () => Promise<VoiceLiveSettings>;
@@ -1349,9 +1436,17 @@ signatures (every public export and the types it is made of)
             timeZone: null | string;
         }>;
         refreshModels: () => Promise<ModelCatalogResponse>;
+        revokeNetworkGrant: (sessionId: string, grantId: string) => Promise<{
+            grantId: string;
+            revoked: boolean;
+        }>;
         safetyCommit: (requestId: string, body: SafetyReviewBody, signal: AbortSignal) => Promise<{
             code: "capacity" | "not_finalized" | "recording_failed" | "request_conflict" | "request_expired" | "resync_required" | "retired" | "stale_revision" | "unauthorized" | "unavailable";
             currentProjection: null | {
+                attributionUnknown?: undefined | {
+                    bindingId: string;
+                    toolUseIds: null | string[];
+                }[];
                 coverage: {
                     detectorVersion: 1;
                     epochs: {
@@ -1384,6 +1479,10 @@ signatures (every public export and the types it is made of)
                 occurrenceId: string;
                 operationId: null | string;
                 projection: null | {
+                    attributionUnknown?: undefined | {
+                        bindingId: string;
+                        toolUseIds: null | string[];
+                    }[];
                     coverage: {
                         detectorVersion: 1;
                         epochs: {
@@ -1426,6 +1525,10 @@ signatures (every public export and the types it is made of)
             version: 1;
         } | {
             currentProjection: null | {
+                attributionUnknown?: undefined | {
+                    bindingId: string;
+                    toolUseIds: null | string[];
+                }[];
                 coverage: {
                     detectorVersion: 1;
                     epochs: {
@@ -1457,6 +1560,10 @@ signatures (every public export and the types it is made of)
                 occurrenceId: string;
                 operationId: null | string;
                 projection: null | {
+                    attributionUnknown?: undefined | {
+                        bindingId: string;
+                        toolUseIds: null | string[];
+                    }[];
                     coverage: {
                         detectorVersion: 1;
                         epochs: {
@@ -1499,6 +1606,10 @@ signatures (every public export and the types it is made of)
         }>;
         safetyFutureCommit: (sessionId: string, body: SafetyFutureCommit, signal: AbortSignal) => Promise<{
             currentProjection: {
+                attributionUnknown?: undefined | {
+                    bindingId: string;
+                    toolUseIds: null | string[];
+                }[];
                 coverage: {
                     detectorVersion: 1;
                     epochs: {
@@ -1550,6 +1661,10 @@ signatures (every public export and the types it is made of)
                 occurrenceId: string;
                 operationId: null | string;
                 projection: null | {
+                    attributionUnknown?: undefined | {
+                        bindingId: string;
+                        toolUseIds: null | string[];
+                    }[];
                     coverage: {
                         detectorVersion: 1;
                         epochs: {
@@ -1592,6 +1707,10 @@ signatures (every public export and the types it is made of)
         }>;
         safetyFuturePrepare: (body: SafetyFuturePrepare, signal: AbortSignal) => Promise<{
             currentProjection: null | {
+                attributionUnknown?: undefined | {
+                    bindingId: string;
+                    toolUseIds: null | string[];
+                }[];
                 coverage: {
                     detectorVersion: 1;
                     epochs: {
@@ -1656,6 +1775,10 @@ signatures (every public export and the types it is made of)
             version: 1;
         }, signal: AbortSignal) => Promise<null | {
             currentProjection: {
+                attributionUnknown?: undefined | {
+                    bindingId: string;
+                    toolUseIds: null | string[];
+                }[];
                 coverage: {
                     detectorVersion: 1;
                     epochs: {
@@ -1707,6 +1830,10 @@ signatures (every public export and the types it is made of)
                 occurrenceId: string;
                 operationId: null | string;
                 projection: null | {
+                    attributionUnknown?: undefined | {
+                        bindingId: string;
+                        toolUseIds: null | string[];
+                    }[];
                     coverage: {
                         detectorVersion: 1;
                         epochs: {
@@ -1750,6 +1877,10 @@ signatures (every public export and the types it is made of)
         safetyPrepare: (body: SafetyReviewBody, signal: AbortSignal) => Promise<{
             code: "capacity" | "not_finalized" | "recording_failed" | "request_conflict" | "request_expired" | "resync_required" | "retired" | "stale_revision" | "unauthorized" | "unavailable";
             currentProjection: null | {
+                attributionUnknown?: undefined | {
+                    bindingId: string;
+                    toolUseIds: null | string[];
+                }[];
                 coverage: {
                     detectorVersion: 1;
                     epochs: {
@@ -1782,6 +1913,10 @@ signatures (every public export and the types it is made of)
                 occurrenceId: string;
                 operationId: null | string;
                 projection: null | {
+                    attributionUnknown?: undefined | {
+                        bindingId: string;
+                        toolUseIds: null | string[];
+                    }[];
                     coverage: {
                         detectorVersion: 1;
                         epochs: {
@@ -1824,6 +1959,10 @@ signatures (every public export and the types it is made of)
             version: 1;
         } | {
             currentProjection: null | {
+                attributionUnknown?: undefined | {
+                    bindingId: string;
+                    toolUseIds: null | string[];
+                }[];
                 coverage: {
                     detectorVersion: 1;
                     epochs: {
@@ -1855,6 +1994,10 @@ signatures (every public export and the types it is made of)
                 occurrenceId: string;
                 operationId: null | string;
                 projection: null | {
+                    attributionUnknown?: undefined | {
+                        bindingId: string;
+                        toolUseIds: null | string[];
+                    }[];
                     coverage: {
                         detectorVersion: 1;
                         epochs: {
@@ -2297,6 +2440,47 @@ signatures (every public export and the types it is made of)
             success: boolean;
         }>;
         checkWorkerHost: () => Promise<import("@schlessera/brain-ui-sdk").WorkerHostStatus>;
+        codeChangePreview: (sessionId: string, turnId: string, checkout: string, signal?: AbortSignal) => Promise<{
+            diff?: string;
+            inline: boolean;
+            reason?: string;
+        }>;
+        codeChangeRevert: (sessionId: string, turnId: string, checkout: string, id: string) => Promise<{
+            current?: {
+                paths: {
+                    kind: string;
+                    path: string;
+                }[];
+                tree_after: string;
+            };
+            currentPreview?: {
+                diff?: string;
+                inline: boolean;
+                reason?: string;
+            };
+            error?: string;
+            expected?: string;
+            id: string;
+            status: "conflict" | "failed" | "restored" | "unknown";
+        }>;
+        codeChangeRevertStatus: (sessionId: string, turnId: string, id: string) => Promise<{
+            current?: {
+                paths: {
+                    kind: string;
+                    path: string;
+                }[];
+                tree_after: string;
+            };
+            currentPreview?: {
+                diff?: string;
+                inline: boolean;
+                reason?: string;
+            };
+            error?: string;
+            expected?: string;
+            id: string;
+            status: "conflict" | "failed" | "restored" | "unknown";
+        }>;
         createLivePersona: (request: import("@schlessera/brain-ui-sdk").LivePersonaCreateRequest) => Promise<import("@schlessera/brain-ui-sdk").LivePersona>;
         deleteLivePersona: (id: string, baseRevision: string) => Promise<void>;
         dictationSettings: () => Promise<import("@schlessera/brain-ui-sdk").DictationSettings>;
@@ -2320,6 +2504,7 @@ signatures (every public export and the types it is made of)
         hygieneMediaUndo: (journalId: string) => Promise<import("@schlessera/brain-ui-sdk").HygieneReviewRead>;
         hygienePreview: (request: import("@schlessera/brain-ui-sdk").HygienePreviewRequest, signal?: AbortSignal) => Promise<import("@schlessera/brain-ui-sdk").HygienePreviewResponse>;
         hygieneReview: () => Promise<import("@schlessera/brain-ui-sdk").HygieneReviewRead>;
+        listNetworkGrants: (sessionId: string) => Promise<import("@schlessera/brain-ui-sdk").SessionNetworkGrantsResponse>;
         livePersona: (id: string) => Promise<import("@schlessera/brain-ui-sdk").LivePersona>;
         livePersonas: () => Promise<import("@schlessera/brain-ui-sdk").LivePersonaListResponse>;
         liveSettings: () => Promise<import("@schlessera/brain-ui-sdk").VoiceLiveSettings>;
@@ -2424,9 +2609,17 @@ signatures (every public export and the types it is made of)
             timeZone: null | string;
         }>;
         refreshModels: () => Promise<import("@schlessera/brain-ui-sdk").ModelCatalogResponse>;
+        revokeNetworkGrant: (sessionId: string, grantId: string) => Promise<{
+            grantId: string;
+            revoked: boolean;
+        }>;
         safetyCommit: (requestId: string, body: import("@schlessera/brain-ui-sdk").SafetyReviewBody, signal: AbortSignal) => Promise<{
             code: "capacity" | "not_finalized" | "recording_failed" | "request_conflict" | "request_expired" | "resync_required" | "retired" | "stale_revision" | "unauthorized" | "unavailable";
             currentProjection: null | {
+                attributionUnknown?: undefined | {
+                    bindingId: string;
+                    toolUseIds: null | string[];
+                }[];
                 coverage: {
                     detectorVersion: 1;
                     epochs: {
@@ -2459,6 +2652,10 @@ signatures (every public export and the types it is made of)
                 occurrenceId: string;
                 operationId: null | string;
                 projection: null | {
+                    attributionUnknown?: undefined | {
+                        bindingId: string;
+                        toolUseIds: null | string[];
+                    }[];
                     coverage: {
                         detectorVersion: 1;
                         epochs: {
@@ -2501,6 +2698,10 @@ signatures (every public export and the types it is made of)
             version: 1;
         } | {
             currentProjection: null | {
+                attributionUnknown?: undefined | {
+                    bindingId: string;
+                    toolUseIds: null | string[];
+                }[];
                 coverage: {
                     detectorVersion: 1;
                     epochs: {
@@ -2532,6 +2733,10 @@ signatures (every public export and the types it is made of)
                 occurrenceId: string;
                 operationId: null | string;
                 projection: null | {
+                    attributionUnknown?: undefined | {
+                        bindingId: string;
+                        toolUseIds: null | string[];
+                    }[];
                     coverage: {
                         detectorVersion: 1;
                         epochs: {
@@ -2574,6 +2779,10 @@ signatures (every public export and the types it is made of)
         }>;
         safetyFutureCommit: (sessionId: string, body: import("@schlessera/brain-ui-sdk").SafetyFutureCommit, signal: AbortSignal) => Promise<{
             currentProjection: {
+                attributionUnknown?: undefined | {
+                    bindingId: string;
+                    toolUseIds: null | string[];
+                }[];
                 coverage: {
                     detectorVersion: 1;
                     epochs: {
@@ -2625,6 +2834,10 @@ signatures (every public export and the types it is made of)
                 occurrenceId: string;
                 operationId: null | string;
                 projection: null | {
+                    attributionUnknown?: undefined | {
+                        bindingId: string;
+                        toolUseIds: null | string[];
+                    }[];
                     coverage: {
                         detectorVersion: 1;
                         epochs: {
@@ -2667,6 +2880,10 @@ signatures (every public export and the types it is made of)
         }>;
         safetyFuturePrepare: (body: import("@schlessera/brain-ui-sdk").SafetyFuturePrepare, signal: AbortSignal) => Promise<{
             currentProjection: null | {
+                attributionUnknown?: undefined | {
+                    bindingId: string;
+                    toolUseIds: null | string[];
+                }[];
                 coverage: {
                     detectorVersion: 1;
                     epochs: {
@@ -2731,6 +2948,10 @@ signatures (every public export and the types it is made of)
             version: 1;
         }, signal: AbortSignal) => Promise<null | {
             currentProjection: {
+                attributionUnknown?: undefined | {
+                    bindingId: string;
+                    toolUseIds: null | string[];
+                }[];
                 coverage: {
                     detectorVersion: 1;
                     epochs: {
@@ -2782,6 +3003,10 @@ signatures (every public export and the types it is made of)
                 occurrenceId: string;
                 operationId: null | string;
                 projection: null | {
+                    attributionUnknown?: undefined | {
+                        bindingId: string;
+                        toolUseIds: null | string[];
+                    }[];
                     coverage: {
                         detectorVersion: 1;
                         epochs: {
@@ -2825,6 +3050,10 @@ signatures (every public export and the types it is made of)
         safetyPrepare: (body: import("@schlessera/brain-ui-sdk").SafetyReviewBody, signal: AbortSignal) => Promise<{
             code: "capacity" | "not_finalized" | "recording_failed" | "request_conflict" | "request_expired" | "resync_required" | "retired" | "stale_revision" | "unauthorized" | "unavailable";
             currentProjection: null | {
+                attributionUnknown?: undefined | {
+                    bindingId: string;
+                    toolUseIds: null | string[];
+                }[];
                 coverage: {
                     detectorVersion: 1;
                     epochs: {
@@ -2857,6 +3086,10 @@ signatures (every public export and the types it is made of)
                 occurrenceId: string;
                 operationId: null | string;
                 projection: null | {
+                    attributionUnknown?: undefined | {
+                        bindingId: string;
+                        toolUseIds: null | string[];
+                    }[];
                     coverage: {
                         detectorVersion: 1;
                         epochs: {
@@ -2899,6 +3132,10 @@ signatures (every public export and the types it is made of)
             version: 1;
         } | {
             currentProjection: null | {
+                attributionUnknown?: undefined | {
+                    bindingId: string;
+                    toolUseIds: null | string[];
+                }[];
                 coverage: {
                     detectorVersion: 1;
                     epochs: {
@@ -2930,6 +3167,10 @@ signatures (every public export and the types it is made of)
                 occurrenceId: string;
                 operationId: null | string;
                 projection: null | {
+                    attributionUnknown?: undefined | {
+                        bindingId: string;
+                        toolUseIds: null | string[];
+                    }[];
                     coverage: {
                         detectorVersion: 1;
                         epochs: {

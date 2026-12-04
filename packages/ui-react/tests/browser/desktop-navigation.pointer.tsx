@@ -57,6 +57,7 @@ let renderer: Root | undefined;
 let ui: BrainUiRoot | undefined;
 let host: HTMLDivElement | undefined;
 let style: HTMLStyleElement | undefined;
+let outerViewport: { width: number; height: number } | undefined;
 const originalTheme = document.documentElement.dataset.theme;
 
 beforeEach(() => {
@@ -76,7 +77,12 @@ afterEach(async () => {
   ui = undefined;
   host = undefined;
   style = undefined;
+  if (outerViewport) {
+    await commands.formViewport(outerViewport.width - 100, outerViewport.height - 120);
+    outerViewport = undefined;
+  }
   vi.unstubAllGlobals();
+  localStorage.removeItem("brain-ui:notice-client");
   if (originalTheme === undefined) delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = originalTheme;
 });
@@ -90,7 +96,8 @@ function pointerScene() {
 
 async function mount(width: number, height: number, theme: "dark" | "light", connected = false, pages = false) {
   await page.viewport(width, height);
-  await commands.formViewport(width, height);
+  const previous = await commands.formViewport(width, height);
+  outerViewport ??= previous;
   style = document.createElement("style");
   style.textContent = await commands.formConsumerStyles();
   document.head.append(style);
@@ -225,35 +232,41 @@ async function settled() {
   await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined)));
 }
 
+const railMode = inject("railPointer");
+
 for (const theme of ["dark", "light"] as const) {
-  for (const width of [320, 390]) {
-    test(`no rail and no palette below 480: ${theme}, ${width}`, async () => {
-      pointerScene();
-      const { rail, ui } = await mount(width, 640, theme);
-      expect(rail.getClientRects().length, "rail hidden on a phone").toBe(0);
-      ui.stores.ui.getState().setPaletteOpen(true);
-      await expect.poll(() => ui.stores.ui.getState().paletteOpen, { message: "phone guard clears even a programmatic opening" }).toBe(false);
-      expect(host!.querySelector('[data-palette]'), "no hidden modal palette below 480").toBeNull();
-    });
+  if (railMode === "fine") {
+    for (const width of [320, 390]) {
+      test(`no rail and no palette below 480: ${theme}, ${width}`, async () => {
+        pointerScene();
+        const { rail, ui } = await mount(width, 640, theme);
+        expect(rail.getClientRects().length, "rail hidden on a phone").toBe(0);
+        ui.stores.ui.getState().setPaletteOpen(true);
+        await expect.poll(() => ui.stores.ui.getState().paletteOpen, { message: "phone guard clears even a programmatic opening" }).toBe(false);
+        expect(host!.querySelector('[data-palette]'), "no hidden modal palette below 480").toBeNull();
+      });
+    }
   }
 
-  test(`a short viewport keeps All commands pinned and operable: ${theme}`, async () => {
-    const mode = pointerScene();
-    expect(matchMedia("(prefers-reduced-motion: reduce)").matches, "reduced motion premise").toBe(true);
-    const { rail } = await mount(900, 360, theme);
-    const { acts, all } = parts(rail);
-    const a = all!.getBoundingClientRect();
-    expect(a.bottom, "All commands inside the viewport").toBeLessThanOrEqual(innerHeight);
-    expect(document.elementFromPoint(a.left + a.width / 2, a.top + a.height / 2)?.closest("button")).toBe(all);
-    // The middle scrolls to the last act rather than pushing the footer out.
-    acts[0]!.focus();
-    await userEvent.keyboard("{End}");
-    const last = acts[acts.length - 1]!;
-    expect(document.activeElement).toBe(last);
-    expect(last.getBoundingClientRect().bottom, "the last act is scrolled into view").toBeLessThanOrEqual(a.top);
-    await press(all!, mode);
-    await expect.poll(() => host!.querySelector('[role="dialog"][aria-label="Command palette"]'), { message: "opens when short" }).not.toBeNull();
-  });
+  if (railMode !== "mixed") {
+    test(`a short viewport keeps All commands pinned and operable: ${theme}`, async () => {
+      const mode = pointerScene();
+      expect(matchMedia("(prefers-reduced-motion: reduce)").matches, "reduced motion premise").toBe(true);
+      const { rail } = await mount(900, 360, theme);
+      const { acts, all } = parts(rail);
+      const a = all!.getBoundingClientRect();
+      expect(a.bottom, "All commands inside the viewport").toBeLessThanOrEqual(innerHeight);
+      expect(document.elementFromPoint(a.left + a.width / 2, a.top + a.height / 2)?.closest("button")).toBe(all);
+      // The middle scrolls to the last act rather than pushing the footer out.
+      acts[0]!.focus();
+      await userEvent.keyboard("{End}");
+      const last = acts[acts.length - 1]!;
+      expect(document.activeElement).toBe(last);
+      expect(last.getBoundingClientRect().bottom, "the last act is scrolled into view").toBeLessThanOrEqual(a.top);
+      await press(all!, mode);
+      await expect.poll(() => host!.querySelector('[role="dialog"][aria-label="Command palette"]'), { message: "opens when short" }).not.toBeNull();
+    });
+  }
 
   for (const width of [480, 900, 1280, 1440]) {
     const expanded = width >= 900;
@@ -353,126 +366,130 @@ for (const theme of ["dark", "light"] as const) {
       expect(ui.stores.ui.getState().activeView, "Graph runs from the palette").toBe("graph");
     });
 
-    test(`⌘1–⌘5 reach D52's destinations, and Graph has no chord: ${theme}, ${width}`, async () => {
-      pointerScene();
-      const { rail, ui } = await mount(width, 720, theme);
-      const state = () => ui.stores.ui.getState();
-      const amber = () => parts(rail).tabs.findIndex((t) => t.getAttribute("aria-selected") === "true");
-      document.body.focus();
-      await userEvent.keyboard("{Meta>}3{/Meta}");
-      expect(state().activeView, "⌘3 is Actions").toBe("activity");
-      expect(amber()).toBe(2);
-      await userEvent.keyboard("{Meta>}2{/Meta}");
-      expect(state().activeView, "⌘2 lands in Chat").toBe("chat");
-      expect(state().sessionPanelOpen, "⌘2 is Sessions").toBe(true);
-      expect(amber()).toBe(1);
-      await userEvent.keyboard("{Control>}4{/Control}");
-      expect(state().filePanelOpen, "⌘4 is Files").toBe(true);
-      expect(amber()).toBe(3);
-      await userEvent.keyboard("{Meta>}5{/Meta}");
-      expect(state().settingsPanelOpen, "⌘5 is Settings").toBe(true);
-      await userEvent.keyboard("{Meta>}1{/Meta}");
-      expect(state().activeView).toBe("chat");
-      expect(amber()).toBe(0);
-      expect(state().activeView === "graph", "no chord reaches Graph").toBe(false);
-    });
-
-    test(`the panel destination you are on never closes, by chord or rail (D52 N3): ${theme}, ${width}`, async () => {
-      const mode = pointerScene();
-      const { rail, ui } = await mount(width, 720, theme, false, true);
-      const state = () => ui.stores.ui.getState() as unknown as Record<string, unknown>;
-      let railPresses = 0;
-      for (const [title, n, flag] of PANELS) {
-        const to = lands(title, width);
+    if (railMode === "fine") {
+      test(`⌘1–⌘5 reach D52's destinations, and Graph has no chord: ${theme}, ${width}`, async () => {
+        pointerScene();
+        const { rail, ui } = await mount(width, 720, theme);
+        const state = () => ui.stores.ui.getState();
+        const amber = () => parts(rail).tabs.findIndex((t) => t.getAttribute("aria-selected") === "true");
         document.body.focus();
-        await userEvent.keyboard(`{Meta>}${n}{/Meta}`);
-        await expect.poll(() => shown(title), { message: `⌘${n} draws ${title}` }).toBe(true);
-        // The same chord again, on the panel already open.
-        await userEvent.keyboard(`{Meta>}${n}{/Meta}`);
-        expect(state()[flag], `⌘${n} again: ${title} stays open`).toBe(to.flag);
-        await expect.poll(() => shown(title), { message: `⌘${n} again: ${title} still drawn` }).toBe(true);
-        // The rail row. Every panel, drawer or pane, stops beside the rail
-        // (#1075), so it is pressable at every rail width.
-        await settled();
-        const tab = parts(rail).tabs[n - 1]!;
-        expect(reachable(tab), `rail ${title} beside its panel`).toBe(true);
-        railPresses++;
-        await press(tab, mode);
-        expect(state()[flag], `rail ${title} again: ${title} stays open`).toBe(to.flag);
-        await expect.poll(() => shown(title), { message: `rail ${title} again: still drawn` }).toBe(true);
-        expect(parts(rail).tabs[to.amber]!.getAttribute("aria-selected"), `rail ${title} again: the amber row`).toBe("true");
-        if (!to.flag) {
-          // The pane is Sessions here: focus moved into it, and Chat stays the destination.
-          await expect.poll(() => pane()?.contains(document.activeElement) ?? false, { message: "focus is in the Sessions pane" }).toBe(true);
-          expect(state().activeView).toBe("chat");
-        }
-      }
-      expect(railPresses, "rail presses exercised").toBe(PANELS.length);
-    });
+        await userEvent.keyboard("{Meta>}3{/Meta}");
+        expect(state().activeView, "⌘3 is Actions").toBe("activity");
+        expect(amber()).toBe(2);
+        await userEvent.keyboard("{Meta>}2{/Meta}");
+        expect(state().activeView, "⌘2 lands in Chat").toBe("chat");
+        expect(state().sessionPanelOpen, "⌘2 is Sessions").toBe(true);
+        expect(amber()).toBe(1);
+        await userEvent.keyboard("{Control>}4{/Control}");
+        expect(state().filePanelOpen, "⌘4 is Files").toBe(true);
+        expect(amber()).toBe(3);
+        await userEvent.keyboard("{Meta>}5{/Meta}");
+        expect(state().settingsPanelOpen, "⌘5 is Settings").toBe(true);
+        await userEvent.keyboard("{Meta>}1{/Meta}");
+        expect(state().activeView).toBe("chat");
+        expect(amber()).toBe(0);
+        expect(state().activeView === "graph", "no chord reaches Graph").toBe(false);
+      });
+    }
 
-    for (const [title] of PANELS) {
-      test(`with ${title} open, every destination is one rail press (D52 §2, #1075): ${theme}, ${width}`, async () => {
+    if (railMode !== "mixed") {
+      test(`the panel destination you are on never closes, by chord or rail (D52 N3): ${theme}, ${width}`, async () => {
         const mode = pointerScene();
         const { rail, ui } = await mount(width, 720, theme, false, true);
-        for (const [i, target] of DESTINATIONS.entries()) {
-          ui.stores.ui.getState().setActiveView("chat");
-          ui.stores.ui.getState().openPanel(title.toLowerCase() as DestinationPanel);
-          await expect.poll(() => shown(title), { message: `${title} drawn before ${target}` }).toBe(true);
+        const state = () => ui.stores.ui.getState() as unknown as Record<string, unknown>;
+        let railPresses = 0;
+        for (const [title, n, flag] of PANELS) {
+          const to = lands(title, width);
+          document.body.focus();
+          await userEvent.keyboard(`{Meta>}${n}{/Meta}`);
+          await expect.poll(() => shown(title), { message: `⌘${n} draws ${title}` }).toBe(true);
+          // The same chord again, on the panel already open.
+          await userEvent.keyboard(`{Meta>}${n}{/Meta}`);
+          expect(state()[flag], `⌘${n} again: ${title} stays open`).toBe(to.flag);
+          await expect.poll(() => shown(title), { message: `⌘${n} again: ${title} still drawn` }).toBe(true);
+          // The rail row. Every panel, drawer or pane, stops beside the rail
+          // (#1075), so it is pressable at every rail width.
           await settled();
-          // Every rail tab, not only the target: a backdrop or drawer over
-          // the rail fails here, before any press is spent.
-          reach(parts(rail).tabs, mode !== "fine");
-          await press(parts(rail).tabs[i]!, mode);
-          await expect.poll(() => drawn(target), { message: `${target} drawn after one press with ${title} open` }).toBe(true);
-          expect(parts(rail).tabs[lands(target, width).amber]!.getAttribute("aria-selected"), `${target}: the amber row`).toBe("true");
+          const tab = parts(rail).tabs[n - 1]!;
+          expect(reachable(tab), `rail ${title} beside its panel`).toBe(true);
+          railPresses++;
+          await press(tab, mode);
+          expect(state()[flag], `rail ${title} again: ${title} stays open`).toBe(to.flag);
+          await expect.poll(() => shown(title), { message: `rail ${title} again: still drawn` }).toBe(true);
+          expect(parts(rail).tabs[to.amber]!.getAttribute("aria-selected"), `rail ${title} again: the amber row`).toBe("true");
+          if (!to.flag) {
+            // The pane is Sessions here: focus moved into it, and Chat stays the destination.
+            await expect.poll(() => pane()?.contains(document.activeElement) ?? false, { message: "focus is in the Sessions pane" }).toBe(true);
+            expect(state().activeView).toBe("chat");
+          }
+        }
+        expect(railPresses, "rail presses exercised").toBe(PANELS.length);
+      });
+
+      for (const [title] of PANELS) {
+        test(`with ${title} open, every destination is one rail press (D52 §2, #1075): ${theme}, ${width}`, async () => {
+          const mode = pointerScene();
+          const { rail, ui } = await mount(width, 720, theme, false, true);
+          for (const [i, target] of DESTINATIONS.entries()) {
+            ui.stores.ui.getState().setActiveView("chat");
+            ui.stores.ui.getState().openPanel(title.toLowerCase() as DestinationPanel);
+            await expect.poll(() => shown(title), { message: `${title} drawn before ${target}` }).toBe(true);
+            await settled();
+            // Every rail tab, not only the target: a backdrop or drawer over
+            // the rail fails here, before any press is spent.
+            reach(parts(rail).tabs, mode !== "fine");
+            await press(parts(rail).tabs[i]!, mode);
+            await expect.poll(() => drawn(target), { message: `${target} drawn after one press with ${title} open` }).toBe(true);
+            expect(parts(rail).tabs[lands(target, width).amber]!.getAttribute("aria-selected"), `${target}: the amber row`).toBe("true");
+          }
+        });
+      }
+
+      for (const start of ["activity", "graph"] as const) for (const [title, n, flag] of PANELS) {
+        test(`one rail ${title} activation from ${start} draws it (D52 N1): ${theme}, ${width}`, async () => {
+          const mode = pointerScene();
+          const { rail, ui } = await mount(width, 720, theme, false, true);
+          ui.stores.ui.getState().setActiveView(start);
+          await expect.poll(() => PANELS.some(([t]) => shown(t)), { message: `${start} starts with no panel` }).toBe(false);
+          const tab = parts(rail).tabs[n - 1]!;
+          expect(reachable(tab), `rail ${title} reachable from ${start}`).toBe(true);
+          await press(tab, mode);
+          const to = lands(title, width);
+          expect((ui.stores.ui.getState() as unknown as Record<string, unknown>)[flag], `${title} flag from ${start}`).toBe(to.flag);
+          await expect.poll(() => shown(title), { message: `${title} visible from ${start}` }).toBe(true);
+          expect(parts(rail).tabs[to.amber]!.getAttribute("aria-selected"), `${title}: the amber row`).toBe("true");
+          // From 1280: Chat opens with the pane focused (D52 §2).
+          if (!to.flag) await expect.poll(() => pane()?.contains(document.activeElement) ?? false, { message: "focus is in the Sessions pane" }).toBe(true);
+        });
+      }
+
+      test(`acts run the palette's handlers, mid-turn too, and the briefing says why: ${theme}, ${width}`, async () => {
+        const mode = pointerScene();
+        const { rail, ui } = await mount(width, 720, theme, true);
+        ui.stores.ui.getState().setActiveView("activity");
+        ui.stores.chat.getState().startAssistantMessage(null);
+        await expect.poll(() => parts(rail).acts[0]?.getAttribute("aria-label")).toBe("Search the brain");
+        const { acts } = parts(rail);
+        if (expanded) {
+          expect(acts[2]!.getAttribute("aria-label")).toBe("Daily briefing, unavailable: a turn is running");
+          await press(acts[2]!, mode);
+          expect(ui.stores.ui.getState().whatsupPanelOpen, "a disabled briefing runs nothing").toBe(false);
+          expect(ui.stores.ui.getState().activeView).toBe("activity");
+        }
+        // Search is REST: a running turn does not stop it, and it lands in Chat.
+        await press(acts[0]!, mode);
+        await expect.poll(() => ui.stores.ui.getState().searchPanelOpen, { message: "Search opens mid-turn" }).toBe(true);
+        expect(ui.stores.ui.getState().activeView).toBe("chat");
+        ui.stores.ui.getState().setActiveView("activity");
+        await press(parts(rail).acts[1]!, mode);
+        await expect.poll(() => ui.stores.ui.getState().addPanelOpen, { message: "Add opens mid-turn" }).toBe(true);
+        ui.stores.chat.getState().finishAssistantMessage(null);
+        if (expanded) {
+          await expect.poll(() => parts(rail).acts[2]!.getAttribute("aria-label")).toBe("Daily briefing");
+          await press(parts(rail).acts[2]!, mode);
+          await expect.poll(() => ui.stores.ui.getState().whatsupPanelOpen, { message: "a quiet host runs the briefing" }).toBe(true);
         }
       });
     }
-
-    for (const start of ["activity", "graph"] as const) for (const [title, n, flag] of PANELS) {
-      test(`one rail ${title} activation from ${start} draws it (D52 N1): ${theme}, ${width}`, async () => {
-        const mode = pointerScene();
-        const { rail, ui } = await mount(width, 720, theme, false, true);
-        ui.stores.ui.getState().setActiveView(start);
-        await expect.poll(() => PANELS.some(([t]) => shown(t)), { message: `${start} starts with no panel` }).toBe(false);
-        const tab = parts(rail).tabs[n - 1]!;
-        expect(reachable(tab), `rail ${title} reachable from ${start}`).toBe(true);
-        await press(tab, mode);
-        const to = lands(title, width);
-        expect((ui.stores.ui.getState() as unknown as Record<string, unknown>)[flag], `${title} flag from ${start}`).toBe(to.flag);
-        await expect.poll(() => shown(title), { message: `${title} visible from ${start}` }).toBe(true);
-        expect(parts(rail).tabs[to.amber]!.getAttribute("aria-selected"), `${title}: the amber row`).toBe("true");
-        // From 1280: Chat opens with the pane focused (D52 §2).
-        if (!to.flag) await expect.poll(() => pane()?.contains(document.activeElement) ?? false, { message: "focus is in the Sessions pane" }).toBe(true);
-      });
-    }
-
-    test(`acts run the palette's handlers, mid-turn too, and the briefing says why: ${theme}, ${width}`, async () => {
-      const mode = pointerScene();
-      const { rail, ui } = await mount(width, 720, theme, true);
-      ui.stores.ui.getState().setActiveView("activity");
-      ui.stores.chat.getState().startAssistantMessage(null);
-      await expect.poll(() => parts(rail).acts[0]?.getAttribute("aria-label")).toBe("Search the brain");
-      const { acts } = parts(rail);
-      if (expanded) {
-        expect(acts[2]!.getAttribute("aria-label")).toBe("Daily briefing, unavailable: a turn is running");
-        await press(acts[2]!, mode);
-        expect(ui.stores.ui.getState().whatsupPanelOpen, "a disabled briefing runs nothing").toBe(false);
-        expect(ui.stores.ui.getState().activeView).toBe("activity");
-      }
-      // Search is REST: a running turn does not stop it, and it lands in Chat.
-      await press(acts[0]!, mode);
-      await expect.poll(() => ui.stores.ui.getState().searchPanelOpen, { message: "Search opens mid-turn" }).toBe(true);
-      expect(ui.stores.ui.getState().activeView).toBe("chat");
-      ui.stores.ui.getState().setActiveView("activity");
-      await press(parts(rail).acts[1]!, mode);
-      await expect.poll(() => ui.stores.ui.getState().addPanelOpen, { message: "Add opens mid-turn" }).toBe(true);
-      ui.stores.chat.getState().finishAssistantMessage(null);
-      if (expanded) {
-        await expect.poll(() => parts(rail).acts[2]!.getAttribute("aria-label")).toBe("Daily briefing");
-        await press(parts(rail).acts[2]!, mode);
-        await expect.poll(() => ui.stores.ui.getState().whatsupPanelOpen, { message: "a quiet host runs the briefing" }).toBe(true);
-      }
-    });
   }
 }

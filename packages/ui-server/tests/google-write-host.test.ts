@@ -51,7 +51,7 @@ function fixture(mode: "ask" | "allow" = "ask", limit?: number) {
   if (limit !== undefined) policy = { ...policy, limits: { ...policy.limits, reversible_per_turn: limit } };
   const frozen = structuredClone(policy);
   safety = { ...safety, policyHash: JSON.stringify(policy) };
-  const host = createGoogleToolsHost({ credential: { transport: () => { throw new Error("No Google binary in write tests"); } },
+  const host = createGoogleToolsHost({ credential: { status: async () => { throw new Error("No credential reads in write-engine tests"); }, accessToken: async () => { throw new Error("No token reads in write-engine tests"); }, onInvalidToken: async () => false },
     principal: () => owner ? "owner" : "not_owner", untrusted: async () => {},
     audit: async (scope, event) => { if (!event.standingFailures?.length) return; const { insertGovernanceEvent, governanceEventRow } = await import("../src/governance/events.js");
       insertGovernanceEvent(db, governanceEventRow({ kind: "google_call", payload: event, ...scope, model: null, profile: null })); }, now: () => clock,
@@ -337,7 +337,7 @@ test("google withdrawal and unknown marking that fail are retried until they lan
     if (Date.now() > until) throw new Error("GOOGLE_UNKNOWN_MARKING_RETRIED: the dispatched inverse stayed prepared");
     await Bun.sleep(20);
   }
-}, watchdogMs(30_000));
+}, 30_000);
 
 test("google startup cleanup failure restricts writes until a retry restores readiness", async () => {
   let failing = true;
@@ -352,7 +352,7 @@ test("google startup cleanup failure restricts writes until a retry restores rea
       await Bun.sleep(20);
     }
   } finally { startup.close(); }
-}, watchdogMs(30_000));
+}, 30_000);
 
 test("google final admission closes when execute settles, so a retained callback never dispatches late", async () => {
   const f = fixture("allow");

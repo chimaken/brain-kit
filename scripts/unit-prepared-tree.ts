@@ -7,8 +7,9 @@ import { selectBuildPackages } from "./publishable-packages";
 import { runPreparedUnitWorkers, type UnitWorkerOptions } from "./unit-workers";
 
 if (import.meta.main) {
-  const [root, caller, reports, rawOptions, rawFiles, chrome, invocation] = process.argv.slice(2);
-  if (!root || !caller || !reports || !rawOptions || !rawFiles || !invocation || /[,:\\\n]/.test(root)) throw new Error("Invalid prepared unit tree entry");
+  const [root, caller, reports, rawOptions, filesPath, chrome, invocation] = process.argv.slice(2);
+  if (!root || !caller || !reports || !rawOptions || !filesPath || !invocation || /[,:\\\n]/.test(root)) throw new Error("Invalid prepared unit tree entry");
+  const files = JSON.parse(readFileSync(filesPath, "utf8")) as string[];
   const admission = await ensureWorkspaceLease(root, "write");
   if (admission !== undefined) process.exit(admission);
   clearInvocation();
@@ -36,7 +37,7 @@ if (import.meta.main) {
   try {
     command(["mount", "--make-rprivate", "/"]);
     const before = performance.now();
-    const preparation = await prepareInvocation(root, undefined, child => { active = child; if (cancelled) void child.stop(cancelled); }, { dropCapabilities: true });
+    const preparation = await prepareInvocation(root, undefined, child => { active = child; if (cancelled) void child.stop(cancelled); }, { dropCapabilities: true, jobs: 2 });
     preparationMs = performance.now() - before; dispose = preparation.dispose;
     if (preparation.code || cancelled || !invocationBuild(root, selectBuildPackages(root).map(pkg => pkg.dir))) throw new Error("Prepared unit build did not attest successfully");
     // Descriptor-relative Unix paths avoid sockaddr_un's short path limit.
@@ -60,7 +61,7 @@ if (import.meta.main) {
     command(["mount", "--bind", root, root]); readonly = true;
     command(["mount", "-o", "remount,bind,ro", root]);
     enteredWorkers = true;
-    await runPreparedUnitWorkers(root, JSON.parse(rawFiles) as string[], chrome || undefined, reports,
+    await runPreparedUnitWorkers(root, files, chrome || undefined, reports,
       JSON.parse(rawOptions) as UnitWorkerOptions, caller, invocation);
     result = 0;
   } catch (error) { console.error(error); }

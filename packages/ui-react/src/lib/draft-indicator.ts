@@ -3,6 +3,8 @@ import type { ComposerDraft, DraftStoreState } from "../stores/draft-state.js";
 import { draftFiles } from "../stores/draft-state.js";
 import { queuedPending, type QueuedFile } from "./attachment-queue.js";
 import { trackBytes } from "./track-uploads.js";
+import { formatBytes } from "./format-bytes.js";
+import { clockTime } from "./format-time.js";
 
 /**
  * The composer's draft indicator (#3155, design brief rev 4 §1): one compact
@@ -31,6 +33,8 @@ type DraftIndicatorKey =
   | "detached"
   | "too_large"
   | "full"
+  /** The brain refused this edit and would again (#4566): not sent again until it changes. */
+  | "refused"
   | "unavailable"
   | "conflict"
   | "device_conflict";
@@ -52,6 +56,14 @@ export type DraftIndicatorView =
     action?: DraftIndicatorAction;
   };
 
+/** Why Open other version did not open it (#4567), in the indicator's words. */
+const VERSION_SWITCH_COPY = {
+  cancelled: "Other version not opened: you moved away first",
+  failed: "Couldn't open the other version",
+  missing: "The other version isn't on this device any more",
+  chat_gone: "The other version's chat is gone; its unsent messages stay there",
+} as const;
+
 export interface DraftIndicatorInput {
   draft: ComposerDraft | undefined;
   store: Pick<DraftStoreState, "supported" | "limits">;
@@ -63,20 +75,11 @@ export interface DraftIndicatorInput {
   localFailed?: boolean;
   /** Formats a timestamp as the reader's clock; injectable for tests. */
   clock?: (ms: number) => string;
+  /** How the last Open other version from this draft ended, when it did not open it (#4567). */
+  switchNote?: keyof typeof VERSION_SWITCH_COPY | null;
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
-function clockTime(ms: number): string {
-  return new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-}
-
-function bytesLabel(n: number): string {
-  if (n >= 1024 * 1024 && n % (1024 * 1024) === 0) return `${n / (1024 * 1024)} MB`;
-  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-  if (n >= 1024) return `${Math.round(n / 1024)} KB`;
-  return `${n} bytes`;
-}
 
 /** The host acknowledged this exact edit, every original bound and none still uploading. */
 export function draftAcknowledged(d: ComposerDraft | undefined, queued: readonly QueuedFile[]): boolean {
@@ -102,16 +105,33 @@ export function draftIndicatorView(input: DraftIndicatorInput): DraftIndicatorVi
   const own = input.queued;
   const files = draftFiles(d);
 
+  const note = input.switchNote ? VERSION_SWITCH_COPY[input.switchNote] : null;
+  // A branch's refused save is said beside the other version, not hidden by it (#4566).
+  const refusedHere = d?.failure?.kind === "refused" && d.failure.edit === d.edit ? d.failure.reason : null;
   if (d?.deviceConflict && !d.conflict && !input.localFailed) {
-    return { key: "device_conflict", state: "attention", stateLabel: "Another tab changed this draft",
-      summary: "Another tab changed this draft. Both versions are kept.", facts: [], action: "other_version" };
+    return { key: "device_conflict", state: refusedHere ? "refused" : "attention", stateLabel: "Another tab changed this draft",
+      summary: `Another tab changed this draft. Both versions are kept.${refusedHere ? " This one isn't saved: the brain refused it." : ""}${note ? ` ${note}.` : ""}`,
+      facts: [...(refusedHere ? [{ key: "Brain said", value: refusedHere }] : []), ...(note ? [{ key: "Other version", value: note }] : [])], action: "other_version" };
+  }
+  // A failed device write takes back "both versions are kept", not the switch's outcome (#4567).
+  if (d?.deviceConflict && !d.conflict && note) {
+    return { key: "device_conflict", state: "attention", stateLabel: note, summary: `${note}.`,
+      facts: [{ key: "Other version", value: note }], action: "other_version" };
   }
   // Shown even over an emptied composer: the other version still waits.
   if (d?.conflict) {
     return { key: "conflict", state: "attention", stateLabel: "Draft changed on another device",
-      summary: "Draft changed on another device. Compare to choose which to keep.",
-      facts: [{ key: "This device", value: `edited ${clock(d.editedAt)}` }, { key: "Other device", value: `edited ${clock(d.conflict.other.updatedAt)}` }],
+      summary: `Draft changed on another device. Compare to choose which to keep.${note ? ` ${note}.` : ""}`,
+      facts: [{ key: "This device", value: `edited ${clock(d.editedAt)}` }, { key: "Other device", value: `edited ${clock(d.conflict.other.updatedAt)}` },
+        ...(note ? [{ key: "Other version", value: note }] : [])],
       action: "compare" };
+  }
+  // Shown even over an emptied composer: a Send's refused snapshot list is this draft's too (#4566).
+  if (d?.failure?.kind === "refused" && d.failure.edit === d.edit) {
+    return { key: "refused", state: "refused", stateLabel: "Draft not saved: the brain refused it",
+      summary: `Draft not saved: the brain refused it.${kept}`,
+      explanation: "This tab stopped sending it. Change the draft to try again.",
+      facts: [{ key: "Brain said", value: d.failure.reason }] };
   }
   const content = !!d && (d.text.length > 0 || d.attachments.length > 0 || files.length > 0);
   if (!content && own.length === 0) return { key: "none" };
@@ -140,12 +160,12 @@ export function draftIndicatorView(input: DraftIndicatorInput): DraftIndicatorVi
       facts: failed.map((item) => ({ key: "Not stored", value: item.name })) };
   }
   if (d?.failure?.kind === "too_large") {
-    const limit = d.failure.bound === "imageCount" ? `${d.failure.limit} images` : bytesLabel(d.failure.limit);
+    const limit = d.failure.bound === "imageCount" ? `${d.failure.limit} images` : formatBytes(d.failure.limit);
     return { key: "too_large", state: "refused", stateLabel: "Draft too large to save",
       summary: `Draft not saved: too large to save (${limit} max).${input.localFailed ? "" : " Your text is kept on this device."}`, facts: [{ key: "Limit", value: limit }] };
   }
   if (d?.failure?.kind === "full") {
-    const held = d.failure.bound === "drafts" ? `${d.failure.limit} drafts` : `${bytesLabel(d.failure.limit)} of drafts`;
+    const held = d.failure.bound === "drafts" ? `${d.failure.limit} drafts` : `${formatBytes(d.failure.limit)} of drafts`;
     return { key: "full", state: "refused", stateLabel: "Draft not saved: the host is full",
       summary: `Draft not saved: ${held} saved. Delete one to save this.`, facts: [{ key: "Saved", value: held }] };
   }
@@ -200,5 +220,3 @@ export function draftIndicatorView(input: DraftIndicatorInput): DraftIndicatorVi
   return { key: "saving", state: "active", stateLabel: "Saving draft…", summary: "Saving draft…", facts: [] };
 }
 
-/** Every state except saved and absent is work a reload could lose: the leave guards hold for it. */
-export const draftIndicatorAtRisk = (view: DraftIndicatorView): boolean => view.key !== "none" && view.key !== "saved";

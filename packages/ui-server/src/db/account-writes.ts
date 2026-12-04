@@ -1,6 +1,6 @@
 /** Account/security administration on the shared FULL write worker (#3002). */
 import type { Database } from "bun:sqlite";
-import { procedureCaller, type SqliteWriter, type WireError } from "./write-worker.js";
+import { procedureCaller, registerWireErrors, type SqliteWriter } from "./write-worker.js";
 import { createPrincipal, revokePrincipal, revokeAllPrincipals, revokeByCredential, PrincipalLimitError,
   PrincipalCredentialNotFoundError, PrincipalCreatorNotUsableError, type CreatePrincipalInput } from "./principals.js";
 import { createReferenceGrant, revokeReferenceGrant, ReferenceRepositoryError, ReferenceGrantPrincipalError,
@@ -24,21 +24,21 @@ export function setup(db: Database) {
     passkeyCounter(id: string, rpId: string, counter: number, at: number) {
       const row = db.query("SELECT rp_id FROM passkey_credentials WHERE id = ?").get(id) as { rp_id: string } | null;
       if (!row || row.rp_id !== rpId) return false;
-      db.prepare("UPDATE passkey_credentials SET counter = ?, last_used_at = ? WHERE id = ?").run(counter, at, id);
+      db.query("UPDATE passkey_credentials SET counter = ?, last_used_at = ? WHERE id = ?").run(counter, at, id);
       return true;
     },
     registerPasskey(input: PasskeyRegistration) {
-      db.prepare(`INSERT INTO passkey_credentials
+      db.query(`INSERT INTO passkey_credentials
         (id, public_key, counter, transports, rp_id, aaguid, device_type, backed_up, label, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(input.id, input.publicKey, input.counter, input.transports, input.rpId, input.aaguid,
           input.deviceType, input.backedUp, input.label, input.createdAt);
     },
     labelPasskey(id: string, label: string | null) {
-      return db.prepare("UPDATE passkey_credentials SET label = ? WHERE id = ?").run(label, id).changes;
+      return db.query("UPDATE passkey_credentials SET label = ? WHERE id = ?").run(label, id).changes;
     },
     deletePasskey(id: string, at: number) {
-      const changes = db.prepare("DELETE FROM passkey_credentials WHERE id = ?").run(id).changes;
+      const changes = db.query("DELETE FROM passkey_credentials WHERE id = ?").run(id).changes;
       // Keep the original two autocommits and their order: delete first, then
       // revoke the credential's sessions, before runtime invalidation/HTTP.
       return { changes, revokedIds: changes ? revokeByCredential(db, id, at) : [] };
@@ -47,21 +47,15 @@ export function setup(db: Database) {
   };
 }
 
-function revive(error: WireError): Error | undefined {
-  const as = <E extends Error>(made: E) => Object.assign(made, { message: error.message });
-  switch (error.name) {
-    case "PrincipalLimitError": return as(new PrincipalLimitError());
-    case "PrincipalCredentialNotFoundError": return as(new PrincipalCredentialNotFoundError(""));
-    case "PrincipalCreatorNotUsableError": return as(new PrincipalCreatorNotUsableError(undefined));
-    case "ReferenceRepositoryError": return new ReferenceRepositoryError(error.message);
-    case "ReferenceGrantPrincipalError": return as(new ReferenceGrantPrincipalError());
-    case "ReferenceGrantDuplicateError": return as(new ReferenceGrantDuplicateError());
-    case "ReferenceGrantLimitError": return as(new ReferenceGrantLimitError());
-    case "TypeError": return new TypeError(error.message);
-    case "RangeError": return new RangeError(error.message);
-    default: return undefined;
-  }
-}
+registerWireErrors({
+  PrincipalLimitError: () => new PrincipalLimitError(),
+  PrincipalCredentialNotFoundError: () => new PrincipalCredentialNotFoundError(""),
+  PrincipalCreatorNotUsableError: () => new PrincipalCreatorNotUsableError(undefined),
+  ReferenceRepositoryError: error => new ReferenceRepositoryError(error.message),
+  ReferenceGrantPrincipalError: () => new ReferenceGrantPrincipalError(),
+  ReferenceGrantDuplicateError: () => new ReferenceGrantDuplicateError(),
+  ReferenceGrantLimitError: () => new ReferenceGrantLimitError(),
+});
 
 type Procedures = ReturnType<typeof setup>;
 type AccountWrites = { [K in keyof Procedures]: (...args: Parameters<Procedures[K]>) => Promise<ReturnType<Procedures[K]>> };
@@ -81,7 +75,7 @@ export function registerAccountWrites(db: Database, writer: SqliteWriter): Accou
 }
 
 function createAccountWrites(db: Database, writer?: SqliteWriter): AccountWrites {
-  const call = procedureCaller(db, { url, setup }, undefined, writer, revive);
+  const call = procedureCaller(db, { url, setup }, undefined, writer);
   return {
     createPrincipal: input => call("createPrincipal", input),
     revokePrincipal: (id, now) => call("revokePrincipal", id, now),

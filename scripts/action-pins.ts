@@ -7,6 +7,7 @@
 export const ACTION_PINS = {
   "actions/checkout@v7": "3d3c42e5aac5ba805825da76410c181273ba90b1",
   "actions/deploy-pages@v4": "d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e",
+  "actions/download-artifact@v8": "9000827ccba6bdab643e8b6fd33ac0654aef8333",
   "actions/setup-node@v6": "249970729cb0ef3589644e2896645e5dc5ba9c38",
   "actions/setup-node@v7": "949feb2413d6458794dcd2491c4babbbce0c15c1",
   "actions/upload-artifact@v4": "ea165f8d65b6e75b540449e92b4886f43607fa02",
@@ -14,7 +15,7 @@ export const ACTION_PINS = {
   "actions/upload-pages-artifact@v4": "7b1f4a764d45c48632c6b24a0339c27f5614fb0b",
   "oven-sh/setup-bun@v2": "0c5077e51419868618aeaa5fe8019c62421857d6",
 } as const;
-export type ActionPin = keyof typeof ACTION_PINS;
+type ActionPin = keyof typeof ACTION_PINS;
 
 const split = (pin: string): [string, string] => [pin.slice(0, pin.lastIndexOf("@")), pin.slice(pin.lastIndexOf("@") + 1)];
 

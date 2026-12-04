@@ -6,7 +6,6 @@ import { describe, expect, test } from "bun:test";
 import {
   BAR_CAP,
   TREND_CAP,
-  VALUE_BUDGET,
   composeStatsAnswer,
   cost,
   judgedPair,
@@ -14,6 +13,16 @@ import {
   type StatsSection,
 } from "../src/lib/stats/compose-stats.js";
 import { actionableTrends, corpusStats, emptyRuntime, runtimeStats, statsHistory } from "./stats-fixtures.js";
+
+/**
+ * Characters a receipt value may take at 320px with `RECEIPT_KEY_WIDTH`:
+ * 24 on a plain row and 21 on a toned one, whose cue glyph takes three
+ * (measured at the default key width in
+ * `packages/ui-kit/tests/visual/receipt-value-budget.visual.tsx`: 28 and 25,
+ * less the 22px this column adds). One figure per row keeps every value
+ * inside it, so no number ever breaks across lines.
+ */
+const VALUE_BUDGET = { plain: 24, toned: 21 } as const;
 
 const ok = <T>(value: T) => ({ ok: true as const, value });
 const failed = (error: string) => ({ ok: false as const, error });
@@ -166,7 +175,7 @@ describe("the full answer", () => {
 
   test("retention is said once, in the window's footnote, with its count", () => {
     const runtime = receipt(sections, "Runtime");
-    expect(runtime.footnote).toBe("per-run detail is kept 14 days · 38 of these 142 runs are totals only");
+    expect(runtime.footnote).toBe("Chat turns and scheduled jobs · per-run detail is kept 14 days · 38 of these 142 runs are totals only");
     expect(runtime.footTone).toBe("gold");
     const labels = all(sections, "tiles")[1].tiles.map((t) => t.label);
     expect(labels).toEqual(["runs · 30d", "spent · 30d"]);
@@ -285,7 +294,7 @@ describe("unavailable and empty states", () => {
 
   test("no run ever recorded: one plain notice, no runtime receipts, no $0", () => {
     const sections = composeStatsAnswer({ corpus: ok(corpusStats()), runtime: ok(emptyRuntime()) });
-    expect(all(sections, "callout").map((c) => c.title)).toContain("No agent runs recorded yet.");
+    expect(all(sections, "callout").map((c) => c.title)).toContain("No runs recorded yet.");
     expect(all(sections, "tiles").map((t) => t.source)).toEqual(["corpus"]);
     const titles = all(sections, "receipt").map((r) => r.title);
     expect(titles).toEqual(["Corpus", "On disk"]);
@@ -451,4 +460,16 @@ describe("trends from the recorded history (#581)", () => {
     const partial = { dates: h.dates, documents: h.documents } as unknown as typeof h;
     expect(all(compose(ok(partial)), "trend").map((t) => t.label)).toEqual(["documents · 3 snapshots"]);
   });
+});
+
+test("failure totals disclose the combined chat and scheduled-job window", () => {
+  const sections = composeStatsAnswer({ corpus: failed("unavailable"), runtime: ok(runtimeStats({ window: { runs: 18, failures: 7 } })) });
+  const warning = all(sections, "callout").find(c => c.tone === "gold");
+  expect(warning?.title).toContain("7 of 18 runs");
+  expect(warning?.body).toContain("chat turns and scheduled jobs");
+  expect(warning?.body).toContain("timeouts");
+  expect(all(sections, "tiles").flatMap(s => s.tiles).find(t => t.value === "18")?.meta).toContain("all origins");
+  const runtime = receipt(sections, "Runtime");
+  expect(row(runtime, "failed").v).toBe("7");
+  expect(runtime.footnote).toContain("Chat turns and scheduled jobs");
 });

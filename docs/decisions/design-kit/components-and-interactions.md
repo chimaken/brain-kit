@@ -124,6 +124,14 @@ the next list item, never to the top of the document.
 What never scales: one primary action per pane, one ambient animation, two
 background colours, and the effect chip on anything that writes.
 
+**Amended 2026-11-25 (#4538):** the 720px figure above is the measure of
+answer prose, not a cap on every pane. Settings panes keep a 720px column
+unless they opt in as wide panes, which grow to 1200px; prose inside them
+keeps a 68ch reading measure. Multi-column content in a Settings pane stacks
+at **560** and **840** CSS px of the pane's own container (`@container`), not
+of the viewport. The opt-in rule and the pane table are in
+[navigation.md](navigation.md#2026-11-25--wide-settings-panes-4538).
+
 Mobile-first still holds as the authoring order, and `PhoneFrame` stays a
 Storybook decorator — `browser-window.jsx` presumably becomes its desktop
 counterpart.
@@ -749,7 +757,7 @@ to press. #86 and #100 answered that by printing those keys — the rail's
 `⌘1`–`⌘5`, the approval cards' `a` / `d`, the search and add panels' hint
 lines, and the Actions pane's `j` / `k` / `d` — only while
 `(any-pointer: fine)` matches (`useFinePointer()`,
-`packages/ui-react/src/hooks/use-fine-pointer.ts:13-15`). The palette's `⌘K`
+`packages/ui-react/src/hooks/use-fine-pointer.ts`). The palette's `⌘K`
 on the rail was initially left out. #1774 extends the same print policy to
 that cap, the command picker’s Escape/Enter and footer, the Files pane’s
 footer, the composer’s key instructions and the answer field’s Enter glyph.
@@ -1106,7 +1114,9 @@ The [design ruling](https://github.com/schlessera/brain-kit/issues/1379#issuecom
 adopts `IconButton` for icon-only controls and `TextButton` for inline text
 actions. Both render native `button type="button"`, forward refs for React 18,
 and pass `data-*` hooks. `Button` retains its existing API and element;
-`DiscButton` remains limited to D52's three transcript discs.
+`DiscButton` remains limited to D52's transcript discs, which
+[D59](#2026-11-29--d59-the-chat-policy-disc-and-panel-5092) (2026-11-29)
+extends with the chat policy disc.
 
 `IconButton` has mute, danger and overlay tones. Its md box is 44px; sm is
 28px with a 14px glyph and grows its paint and target to 44px under
@@ -1365,6 +1375,36 @@ gap arithmetic. Its geometry applies unchanged to the default-reach branch.
 Only its `reach` prop and its opt-in recommendation (P1) are replaced by this
 ruling.
 
+### 2026-12-03 — A small `IconButton` can reach instead of growing (#5243)
+
+**Decision (maintainer, 2026-12-03).** `IconButton` gains an opt-in `reach`,
+mirroring `Button`'s. A reaching `sm` IconButton keeps its 28px paint under a
+coarse pointer and carries `.bk-hit`, so its target reaches 44px, 8px a side.
+Without the prop, D55 stands: a `sm` IconButton grows its paint to 44px under
+a coarse pointer. A `md` IconButton is already 44px and gains nothing.
+
+The first caller is a tool step's safety mark in the chat timeline. A 44px
+mark in a 28px header row made every marked step 16px taller than its
+neighbours. As a reaching `sm` button it paints at the row's own height.
+Under a coarse pointer only, the timeline spaces the reach from its
+neighbours, in px where the reach is px:
+- an 8px inline-start margin from the header button beside it;
+- 8px of padding below a marked header row, because what follows may be the
+  next message cell's rail, which owns the gap between steps;
+- above it, 8px less the 0.375rem step gap (at least 2px), so the reach stops
+  at the step above and two marked steps meet at no less than 16px at any
+  root font size;
+- 8px above and below the mark of a policy-change step, which sits outside
+  any header, and of the collapsed summary row, which can sit flush against
+  answer text.
+
+Fine-pointer layout is unchanged.
+`hit-reach.app.pointer.tsx` probes the scene in all three pointer lanes.
+
+**Rejected.** Keeping D55's 44px paint for the mark: the touch row would
+still grow, which is the defect. A row-level `min-height: 44px`: the same
+reservation, moved.
+
 ## 2026-11-02 — D57: collapsibles follow the job, not one Disclosure (#3253)
 
 App screens drew raw `<details>` and ad-hoc `aria-expanded` toggles for four
@@ -1444,8 +1484,8 @@ implements them with the session store:
 
 | Site | Was | Now |
 | --- | --- | --- |
-| `storage/storage-guidance.tsx` `HistoryTable` | `<details>` section | Settings section: visible, headed "Observations · Recent, Daily and Weekly". The Storage redesign (#3250) decides its content. |
-| `storage/storage-guidance.tsx` `Notices` | `<details>` section | Settings section: visible, headed "Critical notifications". |
+| `storage/storage-history-table.tsx` `StorageHistoryTable` | `<details>` section, then a visible section | Evidence: `Disclosure`, "Measurements behind this chart", under the visible **Available space over time** section ([#4537 D3](storage.md#2026-11-25--the-composed-pane-volumes-history-breakdown-and-tools-4537-4549)). |
+| `storage/storage-alerts.tsx` `StorageAlertsRow` | `<details>` section, then a visible section | Optional control: the visible Alerts row's **Change** reveals the push switch and devices; the receipts are Evidence: `Disclosure`, "Delivery receipts" (#4549). |
 | `settings/modules-tab.tsx` complete source values | `<details>` | Evidence: `Complete source values · {n} keys`. |
 | `settings/module-settings-fields.tsx` collapsible lists | `Surface` and `<details>` | Editable item: `ItemCard`. |
 | `voice/conversation-unassigned.tsx` | `<details>` "Optional voice review" | Optional control: `Callout` and "Review in composer". |
@@ -1492,7 +1532,7 @@ details. On 2026-11-02 they approved the specification on the issue
 
 Every state has its own existing `Icon` key and an existing semantic ink, so
 neither colour nor motion carries meaning alone
-(`STATES`, `packages/ui-kit/src/chrome/StatusIndicator.tsx:52-61`).
+(`STATES`, `packages/ui-kit/src/chrome/StatusIndicator.tsx`).
 
 | State | Glyph key | Tone | Motion |
 | --- | --- | --- | --- |
@@ -1517,7 +1557,7 @@ neither colour nor motion carries meaning alone
 ### Interaction
 
 The control
-(`StatusIndicator`, `packages/ui-kit/src/chrome/StatusIndicator.tsx:127-229`)
+(`StatusIndicator`, `packages/ui-kit/src/chrome/StatusIndicator.tsx`)
 draws a 20px glyph inside a native 44px `<button>`. A square `::before` keeps
 the target's corners inside the rounded paint. The control has no native
 `title`, so it composes the `TranscriptQualifiers` pattern and does not use
@@ -1538,7 +1578,7 @@ the target's corners inside the rounded paint. The control has no native
   user is on keeps focus.
 - **One polite live region** sits beside the trigger, or inside the modal while
   it is open, because the rest of the page is inert then
-  (`useAnnouncement`, `packages/ui-kit/src/chrome/StatusIndicator.tsx:87-124`).
+  (`useAnnouncement`, `packages/ui-kit/src/chrome/StatusIndicator.tsx`).
   It announces after a 1s coalescing window, and only when the derived state
   changes or an operation newly enters attention, unknown, failed or refused.
   Progress, summary and fact changes stay silent.
@@ -1547,7 +1587,7 @@ the target's corners inside the rounded paint. The control has no native
 
 The display state is derived, worst first: refused, failed, unknown,
 attention, active, queued, success, idle
-(`statusIndicatorLead`, `packages/ui-kit/src/chrome/StatusIndicator.tsx:69-75`).
+(`statusIndicatorLead`, `packages/ui-kit/src/chrome/StatusIndicator.tsx`).
 Two or more operations show a count. Details list every operation separately,
 keyed by the consumer's id, never by array index. An empty list renders a
 reserved 44px slot with no control. It is idle, never success, and it is how
@@ -1564,3 +1604,131 @@ deletion-recovery placements and a generic sync example with fixture data;
 
 The animation is a scoped amendment to D52's static row, recorded
 [there](sessions-and-drafts.md#3-the-shared-row-above-the-composer-amends-d22).
+
+<a id="2026-11-29--d59-the-chat-policy-disc-and-panel-5092"></a>
+
+## 2026-11-29 — D59: the chat policy disc and panel (#5092)
+
+**Source.** The maintainer's rulings on the
+[chat policy indicator epic](https://github.com/schlessera/brain-kit/issues/5092),
+2026-11-29. They amend [D52 §7](sessions-and-drafts.md#7-what-the-kit-gains)
+and [D55](#2026-10-09--d55-native-icon-and-text-actions-1379): `DiscButton`
+now draws four transcript discs. The rulings are UI-only. They are consistent
+with the [safety review ADR](../session-safety-reviews.md) and change no wire
+value, host rule or provider history.
+
+**The problem.** The chat's safety summary was the first row of the
+transcript (the `SessionSafety` component, removed by #5095), so in a long
+thread it scrolled away with its reasons. Review happened only in each tool
+step's own popover (the `SafetyIndicator` dialog, removed by #5096), so
+working through several inputs meant hopping across the thread. The chat's
+profile and limits lived in the model picker, and nothing in Chat said what
+"restricted" does.
+
+### The rulings
+
+The codes D1–D6 are the epic's and are local to this entry. They are not
+the design kit's own D1–D6.
+
+| Code | Question | Chosen |
+| --- | --- | --- |
+| D1 | Form | **One disc in the top-left of the transcript**, mirroring the Search and New chat discs on the right. It is a `DiscButton`: a 32px paint in a 44px box, in the same vertical band as the right-hand discs. At rest it shows a glyph and, when inputs wait for review, a count badge. Hover or keyboard focus expands the label "Chat policy" **rightward**. The disc is drawn in every state, including normal. |
+| D2 | Scope | **The panel holds the safety state and the chat's profile and limits.** The model picker keeps model and effort only. A Strict chat shows a small lock pip on the disc. |
+| D3 | Step marks | **The shield on a tool step stays as a mark**: amber while an input is open, a check once accepted. A tap opens the panel focused on that input. The per-step popover and its review flow go: there is one review UI. |
+| D4 | Divider | **No transcript divider** where the chat became restricted. The step marks already show where input arrived. |
+| D5 | Wide layout | **From 1280px the disc stays top-left of the transcript**, beside the Sessions pane. It is the only disc in the transcript's top band at that width: Search and New chat are not drawn there. Scroll-to-latest, the navigation aid at the bottom, is unchanged. |
+| D6 | Wording | **"Accept" and "Accepted"**, replacing "Mark as safe" and "Marked safe by you". The ADR says a human verdict accepts retained input and never proves it objectively safe. The wire value stays `verdict: "safe"`. |
+
+**D22 holds.** The label is the act's name, "Chat policy", never the state
+(the rule as restated in `export interface DiscButtonProps`,
+`packages/ui-kit/src/chrome/DiscButton.tsx`). The state is printed at
+rest by the glyph and the count badge. The accessible name and the panel
+header carry it in words, for example "Chat policy: restricted, 2 inputs to
+review".
+
+### The disc states
+
+The glyph changes **shape** in every state, so no state relies on colour
+alone. Amber is a second cue, never the only one.
+
+| Code | State | Glyph | State words (accessible name, panel title) | Source in the projection |
+| --- | --- | --- | --- | --- |
+| S1 | Normal | shield-check, mute | Normal policy | `restriction: "normal"`, coverage complete, nothing unresolved or pending |
+| S2 | Inputs to review | shield-alert, amber, count badge | N inputs to review | reason `unresolved`, coverage complete |
+| S3 | Recording | shield with dots, amber, pulse (static under reduced motion) | Recording input… | `pendingCount > 0`, or an open exposure |
+| S4 | Restricted for this chat | shield-x, amber | Restricted for this chat | coverage gap, `recording_failed` or `capacity`: accepting cannot restore normal |
+| S5 | Unknown | help circle, dashed outline | Policy state unknown | evidence unavailable, disconnected, or history still loading |
+| S6 | Strict | the S1–S5 glyph plus a lock pip | … · Strict | profile `strict` |
+
+The projection is the host's safety sidecar
+(`export const safetyProjectionSchema`, `packages/ui-sdk/src/safety.ts`). The count badge caps at `99+`.
+
+### The panel
+
+Tapping the disc opens one panel. Below 480px it is a bottom sheet; from
+480px it is a popover anchored to the disc. Escape and an outside press close
+it and return focus to the disc, except that focus the user has moved to
+another control stays there: the popover is not modal, and taking focus back
+would undo the user's own move. Top to bottom:
+
+- **P1 Headline and reason.** The state in plain words and its most important
+  reason.
+- **P2 While restricted.** The concrete effects, shown only while restricted,
+  in words that match what the host enforces: outward actions ask first, web
+  access is limited to the untrusted allow-list and sites the chat already
+  contacted, and changes to skills, instructions or memory are flagged in the
+  journal.
+- **P3 To review.** Unresolved inputs, oldest first, including inputs with no
+  drawn tool step. Each row has Accept and Show in chat. Accept opens a
+  one-line confirmation in place ("Its content stays in the model's context.
+  This gives no permission to send data."), with an optional "Also trust
+  <origin> from now on" for a verified origin, which leads to the existing
+  exact rule review. After a commit, focus moves to the next row, and to the
+  panel header when none is left.
+- **P4 Accepted.** One collapsed line, for example "3 accepted · 1 from a
+  trusted source · 2 by you", that opens to the history, including fetches
+  refused before delivery.
+- **P5 This chat.** Governed or Strict from the next turn, and the chat's
+  limits.
+- **P6 Footer.** "Manage trusted sources" opens Settings › Trust. "What the
+  record covers" holds the coverage disclaimer. In S4, "Start a new chat" is
+  the panel's primary action.
+
+Show in chat closes the panel, expands the message window when the input's
+turn is behind "Show N earlier messages", scrolls to the step (or the turn
+when no step is drawn) and focuses it.
+
+**No bulk accept.** The ADR's rule binds the panel: there is no session-wide
+clear, range verdict or verdict inherited by later input. The panel speeds up
+one-by-one review and never offers "accept all".
+
+### Geometry
+
+The policy disc sits at the left edge of the message area, in the same
+vertical band as the right-hand `DiscRow`. The existing resting spacer
+(`pt-10` below an 888px container) clears both halves, as it cleared the
+right-hand row alone. From 888px the centred 768px column clears a 60px
+target on each side, so the spacer still goes there. At 320px the expanded
+label never reaches the right-hand discs.
+
+### What leaves the transcript
+
+- The safety summary is no longer a transcript row. Its headline, notices,
+  coverage disclosure and turn events with no drawn step move into the panel.
+- A step's mark opens the panel at its input instead of its own popover, and
+  the "Show next unresolved input" flow goes with that popover.
+
+Turn-bound cards stay inline: the policy change card, the scope limit card,
+network approval cards and the turn journal's "Review recommended" lines
+answer a waiting turn and keep their transcript slot. Settings › Trust is
+unchanged, and the panel links to it.
+
+### Rejected
+
+- **A transcript divider** at the point the chat became restricted (D4).
+- **A disc only while restricted.** A disc that appears and disappears
+  cannot be found when it is needed, and its absence would be the only cue
+  for "normal".
+- **Keeping profile and limits in the model picker.** They are policy, not a
+  choice of model (D2).
+- **"Accept all".** Forbidden by the ADR.

@@ -297,6 +297,18 @@ test("live authority: a revoked turn's attachment read never runs", async () => 
   } finally { f.cleanup(); }
 });
 
+test("live authority: a revoked turn's Google read never runs", async () => {
+  const f = fixture();
+  try {
+    let ran = 0;
+    const bridge = { google: async () => { ran++; return {}; } } as unknown as BackendBridge;
+    applyLiveAuthority(f.ctx, bridge);
+    f.revoke();
+    await expect(bridge.google!({ tool: "brain_google_gmail_read", input: { target: "labels", view: "structured" } })).rejects.toThrow("current principal authority");
+    expect(ran).toBe(0);
+  } finally { f.cleanup(); }
+});
+
 for (const backendId of ["claude", "pi"]) test(`policy proposal: ${backendId} bridge rejects ambiguous bytes before permission or card (#3666)`, async () => {
   const f = fixture({ backendId }), db = createUiDb(":memory:");
   const original = "---\nschema_version: 1\n---\nOdysseus reviews.\n";

@@ -31,10 +31,11 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { binModeProblems } from "./bin-modes";
+import { cleanTestEnvironment } from "./offline-command";
 import { listPublishablePackages, type PublishablePackage } from "./publishable-packages";
 
 /** The named probes in scripts/ci-pack-probe.mjs, run inside the consumer. */
-export const PROBES = ["diagrams-static", "geo-static-map", "claude-backend-export", "core-testing-suites", "ui-kit-brand", "travel-cli"] as const;
+export const PROBES = ["diagrams-static", "geo-static-map", "geo-admission", "claude-backend-export", "core-testing-suites", "ui-kit-brand", "travel-cli"] as const;
 export type Probe = (typeof PROBES)[number];
 /**
  * Probes that run in a Bun process of their own, as they always did, rather
@@ -77,12 +78,21 @@ export const PACK_TABLE: Record<string, PackRow> = {
     node: ["@schlessera/brain-common/internal/env", "@schlessera/brain-common/internal/frontmatter", "@schlessera/brain-common/internal/governance-policy"],
     react18: true,
   },
+  apify: {
+    // Internal-only Apify control plane; no root entry. The catalog is the
+    // browser-safe half the SDK's tool contracts re-export, so Node and the
+    // React 18 consumer load it; the control plane is Bun-hosted.
+    files: ["dist/internal.js", "dist/catalog.js"],
+    bun: ["@schlessera/brain-apify/internal", "@schlessera/brain-apify/internal/catalog"],
+    node: ["@schlessera/brain-apify/internal/catalog"],
+    react18: true,
+  },
   geo: {
     files: ["dist/index.js", "assets/IBMPlexSans-Regular.ttf", "assets/IBMPlexSans-Medium.ttf", "assets/OFL.txt"],
     bun: ["@schlessera/brain-geo"],
-    bunProbes: ["geo-static-map"],
+    bunProbes: ["geo-static-map", "geo-admission"],
     node: ["@schlessera/brain-geo", "@schlessera/brain-geo/server"],
-    nodeProbes: ["geo-static-map"],
+    nodeProbes: ["geo-static-map", "geo-admission"],
     react18: true,
   },
   core: {
@@ -95,9 +105,16 @@ export const PACK_TABLE: Record<string, PackRow> = {
     bins: ["brain-version"],
     react18: true,
   },
-  "ui-sdk": {
-    files: ["dist/index.js", "dist/bin/brain-native-store.js"],
+  "host-runtime": {
+    // The Linux worker runtime and the root-owned native storage service
+    // (#5256): Bun-hosted, so Node consumers do not import it.
+    files: ["dist/index.js", "dist/internal.js", "dist/bin/brain-native-store.js"],
     bins: ["brain-native-store-usage"],
+    bun: ["@schlessera/brain-host-runtime", "@schlessera/brain-host-runtime/internal"],
+    node: "bun-only",
+  },
+  "ui-sdk": {
+    files: ["dist/index.js"],
     bun: ["@schlessera/brain-ui-sdk", "@schlessera/brain-ui-sdk/render"],
     node: [
       "@schlessera/brain-ui-sdk",
@@ -329,13 +346,17 @@ async function node(): Promise<string> {
 }
 const PROBE = ".brainkit-pack-probe.mjs";
 
-async function run(label: string, argv: string[], cwd: string, capture = false): Promise<{ code: number; output: string }> {
+/** Runs one pack, install or probe child with the job's environment, minus every provider credential. */
+export async function run(label: string, argv: string[], cwd: string, capture = false): Promise<{ code: number; output: string }> {
   const child = Bun.spawn(argv, {
     cwd, stdin: "ignore", stdout: capture ? "pipe" : "inherit", stderr: capture ? "pipe" : "inherit",
-    // The job's environment: no provider key reaches a packed probe.
-    // Appended, not prepended: a bun for bins with an `env bun` shebang, never
-    // a replacement for anything already on PATH.
-    env: { ...process.env, PATH: `${process.env.PATH ?? ""}:${dirname(process.execPath)}`, GEMINI_API_KEY: "", ANTHROPIC_API_KEY: "" },
+    // No provider credential reaches a packed probe (scripts/test-credential-names.json).
+    // PATH is appended, not prepended: a bun for bins with an `env bun` shebang,
+    // never a replacement for anything already on PATH.
+    env: {
+      ...cleanTestEnvironment(process.env), PATH: `${process.env.PATH ?? ""}:${dirname(process.execPath)}`,
+      GEMINI_API_KEY: "", ANTHROPIC_API_KEY: "", // present but empty: a Bun child does not override a set variable with its cwd's .env
+    },
   });
   const [out, err, code] = await Promise.all([
     capture ? new Response(child.stdout as ReadableStream).text() : "",

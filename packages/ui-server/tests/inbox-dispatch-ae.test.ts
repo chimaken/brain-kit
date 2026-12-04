@@ -1,4 +1,4 @@
-import { createNativeBrainManagerClient } from "@schlessera/brain-ui-sdk/internal";
+import { createNativeBrainManagerClient } from "@schlessera/brain-host-runtime/internal";
 import { createNativeAppFixture } from "./helpers/native-app-fixture.js";
 /**
  * #689 AC2: the design's acceptance examples composed through the production

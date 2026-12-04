@@ -28,45 +28,45 @@ worker-backed sessions.
 
 **The pool.** A production backend has no `sessionFactory`, so it never
 retains a session (`createSessionPool(runtime, Boolean(options.sessionFactory), options.log)`,
-`packages/ui-backend-pi/src/backend.ts:118-121`). `finish()` removes and
+`packages/ui-backend-pi/src/backend.ts`). `finish()` removes and
 disposes every interactive entry when its turn ends. That makes every resume
 non-resident, and every resume opens a worker. A resumed acquisition checks
 the map, awaits `runtime.openSession` and then checks the map again. If
 another acquisition registered the session in the meantime, it calls
 synchronous `disposeSession(opened.session)` and then either refuses
 `BackendBusyError` or claims the idle entry (`if (req.sessionId)`,
-`packages/ui-backend-pi/src/session-pool.ts:77-101`). Without retention, an
+`packages/ui-backend-pi/src/session-pool.ts`). Without retention, an
 entry in the map is always running, so in production the loser always
 refuses busy. The runner re-throws that refusal to its caller unchanged
-(`let acquired`, `packages/ui-backend-pi/src/turn-runner.ts:63-86`).
+(`let acquired`, `packages/ui-backend-pi/src/turn-runner.ts`).
 
 **The new-session branch.** A worker-backed session's identity is
 `resumeId ?? randomUUID()` (`const sessionId = resumeId`,
-`packages/ui-backend-pi/src/worker-session.ts:88`). Autonomous acquisitions
-return before the map is consulted (`runtime.newSession`, `packages/ui-backend-pi/src/session-pool.ts:103-105`).
+`packages/ui-backend-pi/src/worker-session.ts`). Autonomous acquisitions
+return before the map is consulted (`runtime.newSession`, `packages/ui-backend-pi/src/session-pool.ts`).
 So the duplicate check
-(`sessions.get(created.session.sessionId)`, `packages/ui-backend-pi/src/session-pool.ts:106-119`)
+(`sessions.get(created.session.sessionId)`, `packages/ui-backend-pi/src/session-pool.ts`)
 fires only for injected `sessionFactory` doubles, which reuse identities.
 
 **ui-server.** The interactive turn path admits one in-flight `startTurn` per
 session. `handleChatMessage` queues a message for a session found in
 `startingBySession` or `bySession`
-(`const runningTurn`, `packages/ui-server/src/ws/run-session.ts:1226-1257`). Otherwise it calls
+(`const runningTurn`, `packages/ui-server/src/ws/run-session.ts`). Otherwise it calls
 `runSession`, which calls `runRetainedSession`. That registers
 `startingBySession` before its first await
-(`runRetainedSession`, `packages/ui-server/src/ws/run-session.ts:201-216`). Nothing on that path
+(`runRetainedSession`, `packages/ui-server/src/ws/run-session.ts`). Nothing on that path
 awaits between the check and the registration. The turn then moves to
-`bySession` (`coordinator.running.add(turn)`, `packages/ui-server/src/ws/run-session.ts:288-289`), awaits
-`backend.startTurn` directly (`await backend.startTurn`, `packages/ui-server/src/ws/run-session.ts:792`),
+`bySession` (`coordinator.running.add(turn)`, [run-session.ts at b7b087d3ba](https://github.com/schlessera/brain-kit/blob/b7b087d3bab444c071f943157c0c4f62df7a7e9b/packages/ui-server/src/ws/run-session.ts#L288)), awaits
+`backend.startTurn` directly (`await backend.startTurn`, [run-session.ts at b7b087d3ba](https://github.com/schlessera/brain-kit/blob/b7b087d3bab444c071f943157c0c4f62df7a7e9b/packages/ui-server/src/ws/run-session.ts#L792)),
 and releases `bySession` only in the slot's final `finally`
-(`coordinator.bySession.get(turn.sessionId) === turn`, `packages/ui-server/src/ws/run-session.ts:1003-1005`). Retry admission refuses
-on the same two maps (`coordinator.bySession.has(msg.sessionId)`, `packages/ui-server/src/ws/dispatch.ts:242`). The other
+(`coordinator.bySession.get(turn.sessionId) === turn`, [run-session.ts at b7b087d3ba](https://github.com/schlessera/brain-kit/blob/b7b087d3bab444c071f943157c0c4f62df7a7e9b/packages/ui-server/src/ws/run-session.ts#L1003)). Retry admission refuses
+on the same two maps (`coordinator.bySession.has(msg.sessionId)`, [dispatch.ts at b7b087d3ba](https://github.com/schlessera/brain-kit/blob/b7b087d3bab444c071f943157c0c4f62df7a7e9b/packages/ui-server/src/ws/dispatch.ts#L242)). The other
 two backend callers run autonomous turns and pass no `sessionId`: the handoff
-summary (`await backend.startTurn`, `packages/ui-server/src/ws/handoff.ts:374-388`) and inbox work
-(`installApplication(request`, `packages/ui-server/src/inbox/autonomous-turn.ts:409-417`).
+summary (`await backend.startTurn`, `packages/ui-server/src/ws/handoff.ts`) and inbox work
+(`installApplication(request`, `packages/ui-server/src/inbox/autonomous-turn.ts`).
 
 The SDK contract suite also resumes a session while it is running
-(`busy-ness is per session`, `packages/ui-sdk/src/testing/index.ts:558-575`). That entry is resident, so
+(`busy-ness is per session`, `packages/ui-sdk/src/testing/index.ts`). That entry is resident, so
 the pool refuses before any worker opens. The contract treats a concurrent
 same-session resume as supported input that must refuse busy. A host that
 calls the backend directly, without ui-server's coordinator, can therefore
@@ -75,16 +75,16 @@ reach the loser branch.
 ## Losing-worker lifecycle today
 
 `dispose()` sets `ended`, ends stdin and requests SIGKILL synchronously
-(`dispose()`, `packages/ui-backend-pi/src/worker-session.ts:230`). For a worker that was
+(`dispose()`, `packages/ui-backend-pi/src/worker-session.ts`). For a worker that was
 never prompted, the only turn-temp close is a detached hook on exit, and its
-refusal is swallowed (`A worker that never ran a turn`, `packages/ui-backend-pi/src/worker-session.ts:173-177`).
+refusal is swallowed (`A worker that never ran a turn`, `packages/ui-backend-pi/src/worker-session.ts`).
 Nothing calls the launcher's `released()` (`stdioReleased`,
-`packages/ui-backend-pi/src/worker-session.ts:219`) for this worker. The
+`packages/ui-backend-pi/src/worker-session.ts`) for this worker. The
 awaited owner already exists: the session's shared inactive `abort()` waits
 for exit and protocol consumption, then the turn-temp close, then the bounded
-stdio release (`abort()`, `packages/ui-backend-pi/src/worker-session.ts:212-228`).
+stdio release (`abort()`, `packages/ui-backend-pi/src/worker-session.ts`).
 #2880 uses it for cancelled acquisitions (`cancelAcquiredSession`,
-`packages/ui-backend-pi/src/session-pool.ts:176-183`).
+`packages/ui-backend-pi/src/session-pool.ts`).
 
 ## Runtime receipt
 

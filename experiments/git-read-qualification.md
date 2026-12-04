@@ -86,7 +86,7 @@ is not green.
   is access authority, independently of any incoming-source trust rule. Grant
   presence never establishes repo ownership. A token must be taken only after
   live principal/brain/grant checks and must not reach a worker-facing relay.
-- `startEgressProxy`, `packages/ui-sdk/src/server/egress-proxy.ts:123-352`,
+- `startEgressProxy`, `packages/host-runtime/src/server/egress-proxy.ts:123-352`,
   remains unchanged: CONNECT cannot see a repository path. Its allow/deny,
   recipient permissions and turn byte limits are not waived.
 - `inputTaintSource`, `packages/ui-server/src/activity/ingestion-taint.ts:95-109`,

@@ -45,6 +45,8 @@ export interface EnvVarSpec {
 }
 
 export const ENV_VARS: readonly EnvVarSpec[] = [
+  { name: "BRAIN_GOOGLE_TOKEN_KEY", description: "Secret sealing the standalone Google token and pending OAuth attempt. At least 32 characters; generate with `openssl rand -base64 32`. Never passed to workers.", required: false },
+  { name: "BRAIN_UI_GOOGLE_TOKEN_KEY", description: "Host token key used by brain google when BRAIN_UI_GOOGLE_HOME is set. At least 32 characters, used verbatim.", required: false },
   { name: "BRAIN_STORAGE_GIT_ROOTS", description: "Trusted storage inventory allowlist: JSON array of up to 16 absolute external Git store roots. Request flags cannot expand it.", default: "no external Git stores", required: false },
   { name: "BRAIN_WORKER_DATA_ROOT", description: "Internal data root for maintenance and hosted turn workers, supplied by the trusted worker launch together with BRAIN_WORKER_CONFIG_ROOT; not an operator input.", required: false },
   { name: "BRAIN_WITHHELD_KEYS", description: "Internal: comma-separated names (never values) of the provider keys the server withheld from this governed or strict agent worker. A command that needs one names the provider with a `provider_unavailable` notice and degrades where it can; set by the worker launcher, not an operator input.", default: "no key is withheld; a missing key keeps the ordinary keyless behaviour", required: false },
@@ -159,28 +161,16 @@ export const ENV_VARS: readonly EnvVarSpec[] = [
   },
   {
     name: "BRAIN_GOOGLE_LEDGER",
-    description: "Absolute host-only shared Google ledger, outside the brain. Required for standalone reversible-write inverses, approvals and revoke. Never passed to workers.",
-    default: "unset: standalone writes and approval management refuse as unavailable/ledger_unset",
+    description: "Absolute host-only shared Google ledger, outside the brain. Required for standalone approvals and revoke. Never passed to workers.",
+    default: "unset: approval management refuses as unavailable/ledger_unset",
     required: false,
   },
   {
     name: "BRAIN_GOOGLE_HOME",
     description:
-      "Absolute gog home (config and file keyring) of a standalone `brain google` process (#4208). Never inside a brain " +
-      "repository: `brain doctor` fails, and `connect` and every read refuse, when it is. A chat worker never receives it.",
+      "Absolute Google credential home of a standalone `brain google` process (#4208). Never inside a brain " +
+      "repository: `brain doctor` fails when it is. Connect stores an encrypted OAuth token; standalone Gmail reads use it under the governance policy. A chat worker never receives it.",
     default: "$XDG_DATA_HOME/brain/google, else ~/.local/share/brain/google",
-    required: false,
-  },
-  {
-    name: "BRAIN_GOOGLE_KEYRING_PASSWORD",
-    description: "Password of the file keyring in BRAIN_GOOGLE_HOME, for a standalone `brain google` process (#4208); never printed. A chat worker never receives it.",
-    default: "unset: Google is unavailable",
-    required: false,
-  },
-  {
-    name: "BRAIN_GOOGLE_GOG_PATH",
-    description: "Absolute path of the pinned gog release binary a standalone `brain google` process runs (#4208), checked against the pin list at first use.",
-    default: "unset: Google is unavailable",
     required: false,
   },
   {
@@ -193,24 +183,13 @@ export const ENV_VARS: readonly EnvVarSpec[] = [
   {
     name: "BRAIN_UI_GOOGLE_HOME",
     description:
-      "The chat server's gog home. Set in an operator's shell on the host, `brain google` uses it, BRAIN_UI_GOOGLE_KEYRING_PASSWORD and BRAIN_UI_GOG_PATH " +
-      "instead of the standalone names, so `brain google connect --remote` connects the host's account (#4208).",
+      "The chat server's Google token home. Set in an operator's shell, every `brain google` command uses it instead of the standalone home, with the server's BRAIN_UI_GOOGLE_TOKEN_KEY. It must exist before server boot; the server's status is authoritative for its placement rules.",
     default: "unset: the standalone home",
     required: false,
   },
   {
-    name: "BRAIN_UI_GOOGLE_KEYRING_PASSWORD",
-    description: "The chat server's file keyring password, read by `brain google` only while BRAIN_UI_GOOGLE_HOME is set; never printed.",
-    required: false,
-  },
-  {
-    name: "BRAIN_UI_GOG_PATH",
-    description: "The chat server's pinned gog binary, run by `brain google` only while BRAIN_UI_GOOGLE_HOME is set.",
-    required: false,
-  },
-  {
     name: "XDG_DATA_HOME",
-    description: "Base directory of the default standalone gog home (`brain google`); a relative value is ignored.",
+    description: "Base directory of the default standalone Google home (`brain google`); a relative value is ignored.",
     default: "~/.local/share",
     required: false,
   },
@@ -269,20 +248,18 @@ export interface CoreEnv {
   apifyToken: string | undefined;
   /** BRAIN_APIFY_LEDGER, trimmed, or undefined when unset or blank. */
   apifyLedger: string | undefined;
-  /** Absolute shared host Google ledger, required for standalone writes and management. */
+  /** Absolute shared host Google ledger, required for standalone approval management. */
   googleLedger: string | undefined;
   /**
-   * The Google home, keyring password and gog binary `brain google` uses
+   * The Google home `brain google` uses
    * (#4208): the host's while BRAIN_UI_GOOGLE_HOME is set, else the standalone
    * names. Each trimmed, undefined when unset or blank; validated by the caller.
    */
   google: {
     hostHome: string | undefined;
-    hostKeyringPassword: string | undefined;
-    hostGogPath: string | undefined;
+    tokenKey: string | undefined;
+    hostTokenKey: string | undefined;
     home: string | undefined;
-    keyringPassword: string | undefined;
-    gogPath: string | undefined;
     /** XDG_DATA_HOME as given, undefined when unset or blank (a relative value is the caller's to ignore). */
     dataHome: string | undefined;
     /** The user's home directory, for the default when XDG_DATA_HOME is unusable. */
@@ -335,13 +312,10 @@ export function resolveEnv(env: NodeJS.ProcessEnv = process.env): CoreEnv {
     apifyLedger: env.BRAIN_APIFY_LEDGER?.trim() || undefined,
     googleLedger: env.BRAIN_GOOGLE_LEDGER?.trim() || undefined,
     google: {
+      tokenKey: env.BRAIN_GOOGLE_TOKEN_KEY,
+      hostTokenKey: env.BRAIN_UI_GOOGLE_TOKEN_KEY,
       hostHome: env.BRAIN_UI_GOOGLE_HOME?.trim() || undefined,
-      // A password is used as given: gog reads every byte of it.
-      hostKeyringPassword: env.BRAIN_UI_GOOGLE_KEYRING_PASSWORD || undefined,
-      hostGogPath: env.BRAIN_UI_GOG_PATH?.trim() || undefined,
       home: env.BRAIN_GOOGLE_HOME?.trim() || undefined,
-      keyringPassword: env.BRAIN_GOOGLE_KEYRING_PASSWORD || undefined,
-      gogPath: env.BRAIN_GOOGLE_GOG_PATH?.trim() || undefined,
       dataHome: env.XDG_DATA_HOME?.trim() || undefined,
       userHome: homedir(),
       rootUid: parseUid(env.BRAIN_GOOGLE_ROOT_UID),
@@ -366,4 +340,11 @@ export function workerOutputAllowance(raw: string | undefined = process.env.BRAI
 /** @internal The trusted maintenance or hosted turn launch's separate data and execution roots. */
 export function maintenanceConfigRoots(): { data: string | undefined; config: string | undefined } {
   return { data: process.env.BRAIN_WORKER_DATA_ROOT, config: process.env.BRAIN_WORKER_CONFIG_ROOT };
+}
+
+/** Git ignore queries use literal stdin names and must not inherit pathspec modes. */
+export function gitIgnoreEnvironment(): NodeJS.ProcessEnv {
+  const env={...process.env};
+  for(const key of ["GIT_LITERAL_PATHSPECS","GIT_GLOB_PATHSPECS","GIT_NOGLOB_PATHSPECS","GIT_ICASE_PATHSPECS"])delete env[key];
+  return env;
 }

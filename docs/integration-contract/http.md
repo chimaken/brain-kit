@@ -44,6 +44,130 @@ optional `googleActions` contains reversible admission receipts, bounded by
 completion nor undo. [The wire contract](wire.md#google-action-receipts-additive-4211)
 defines their fields.
 
+### Checkout change receipts (#4297)
+
+**Breaking narrowing, authorized 2026-11-20:** new turns replace per-file
+history of covered writable Git checkouts with one `codeChanges` entry per
+checkout in `TurnJournalDetails`. Retained legacy `changes` rows remain
+readable. Notes and non-checkout workspace files retain their previous
+before-images and revert rules. This is a pre-1.0 minor with the restriction
+named in its changeset.
+
+Each entry has `checkout` (a logical `workspaces/<name>` or
+`reference-worktree://<id>/` identity), `state` (`recording`, `complete`, or
+`partial`), `head_before` and `head_after` (`{ commit, ref }`, where a detached
+HEAD has `ref: null`), `tree_before`, `tree_after`, `paths` (each
+`{ path, kind: added|deleted|modified, untracked }`), `bytes` (sum of the two
+changed blob sizes), `untracked` (count of added, untracked paths), and
+`ignore_changed` (any changed `.gitignore`). The starting tree is the previous
+completed receipt's endpoint or the starting commit's tree. Tracked files and
+untracked files Git does not ignore are captured as raw bytes. Ignored output
+and intermediate versions are not retained. Submodules, linked worktrees, unborn checkouts, LFS and filter/encoding attributes refuse writable
+receipt admission rather than claim faithful coverage.
+
+Both endpoint trees and their reachable blobs are copied as self-contained
+Git packs into host-owned journal object storage beside the journal database.
+Their stored bytes and receipt rows count toward its existing quota. Turn pins
+retain them through checkout deletion, source GC and restart, until ordinary
+journal retention expires. Git runs only in a credential-free maintenance
+worker, with source configuration never installed and hooks, filters and
+fsmonitor disabled. The evidence repository and journal rows are not worker
+mounts. A durable baseline receipt precedes exclusion of file coverage. A checkout
+created after admission keeps ordinary file coverage until its next admission. A final
+receipt is captured after writers exit, before the access generation closes;
+release captures the held endpoint under the existing worker hold. An
+interrupted recording remains partial, never a completed endpoint.
+
+Managed worktrees retain the pool's per-operation allowance, replacing the
+journal's `turn_bytes` charge. In-brain checkouts have a 16 MiB total captured
+content bound. The existing maintenance transport bounds combined capture output to 64 MiB
+(including base64 and path metadata); an endpoint pack that cannot fit refuses
+that operation without granting uncovered writes. A
+receipt-capacity refusal cannot grant uncovered writes.
+
+From the same authenticated turn-history entry:
+
+- `GET /api/sessions/:sessionId/turns/:turnId/journal/code/preview?checkout=...`
+  returns `{ inline: true, diff }` or `{ inline: false, reason }`. Preview reads
+  only owned endpoint evidence, with a 256 KiB inline bound.
+- Owner/ambient-authorized `POST .../journal/code/revert` accepts exactly
+  `{ id, checkout }`, with a UUID operation identity. It drains writers, holds
+  the brain/Git locks, captures a fresh tree and restores the changed paths
+  from `tree_before` only when that tree equals `tree_after`. Added paths are
+  removed. Commits, branch refs and ignored output are unchanged.
+- `GET .../journal/code/revert/:id` reconciles that principal/session/turn-bound
+  operation. Results have `id`, `status` (`restored`, `conflict`, `unknown`, or
+  `failed`); a conflict includes `expected`, `current` endpoint facts and a bounded
+  `currentPreview` (`{ inline, diff?, reason? }`) for
+  owner review. Reusing an identity never dispatches its effect again. Lost
+  responses read the original identity; interrupted effects stay unknown.
+
+These UI history transports do not introduce an Activity record kind. Receipt
+facts never enter a provider's history. Existing tool definitions remain
+byte-identical; updated recording guidance is emitted only in a new tool
+result.
+
+### Default workspace inspection and code-changes preference (#4295)
+
+**Breaking narrowing, authorized 2026-11-20:** default governed and strict
+turns bind an existing `workspaces/` read-only. Their retained journal coverage excludes
+workspace paths, checkout ignore-policy reads and observed workspace bytes.
+Notes keep their existing coverage. This applies per turn even during shared
+observations with an opted-in writer. Retained history from earlier turns
+remains readable with its existing routes and shapes. If the optional area
+is absent at launch, governed note writes stay live, no mountpoint is created,
+and workspace exclusion does not apply: new content under that name is
+retained and charged as ordinary brain content for that turn, including the
+brain's frozen root ignore rules, root journal scope and ordinary Git-internal
+exclusions. Steering references and unavailable markers also remain per turn;
+an overlapping writer cannot donate its ignore policy. The next default
+turn binds the new directory read-only. Status describes the same default
+qualification, including an unqualified workspace root or unenforceable policy-protected
+parent selecting strict. An unqualified workspace symlink protects only its
+namespace; it never makes unrelated note destinations protected. Explicit
+owner protections still cover their symlink destinations. Status inspection
+never creates protection prerequisites on the live brain. It includes literal
+provider folder pins. When provider type folders still require checkpoint taxonomy
+qualification, the optional `profile` and `configurationView` are omitted and the
+existing `profileFallback` explains the uncertainty; status does not execute
+brain configuration or report a guessed profile. Captured versions
+remain per turn through storage, so one participant’s retained hash never
+replaces another participant’s ignored metadata. Superseded checkpoint
+accounting includes excluded checkout bytes until release succeeds.
+
+**Additive API:** authenticated `GET` and `PUT`
+`/api/sessions/:id/code-changes` and `/api/drafts/:id/code-changes` return
+`{ enabled: boolean }`, default false. PUT accepts exactly that JSON object;
+unknown fields or a non-boolean give 400, non-JSON gives 415, an oversized
+body gives 413, an unknown session or one without proven ownership by the
+authenticated principal gives 404, and unusable authentication gives 401.
+Session reads, writes and enabled draft binds all require proven ownership;
+legacy ownership gaps cannot grant writable admission. Drafts are scoped to
+the authenticated principal and share the existing bounded profile-draft
+storage (507 when full). Successful saves are durable before acknowledgement. All responses are `Cache-Control: no-store`.
+
+The switch is independent of the worker profile, preserves that preference,
+and cannot weaken strict or provider restrictions. A first-send profile draft
+carries its code-changes preference into the named session. Saves survive
+resume and are frozen before admission awaits; changing a save never changes
+an active turn. Enabled turns retain writable workspace qualification, the
+alias scan and byte bounds. Ordinary workspace files keep per-file journaling; covered Git checkouts use the receipt narrowing below. The saved switch is intent:
+host application writes remain protected unless admission actually qualifies
+a writable mount. Mode changes reach the worker through append-only new-turn context, without altering tools, the
+system prompt or earlier messages. The refusal note names both writable
+alternatives: the session's code-changes switch and a managed worktree. Read-only tool failures in
+an inspected turn receive the fixed conditional sentence quoted in the
+[workspace decision](../decisions/worker-writable-areas.md#workspace-inspection-amendment-2026-11-20-4295-4298),
+without path attribution. Explicit host workspace refusals use that same text.
+Result codes, record fields and closed HTTP/WS enums remain unchanged.
+Commands execute against the read-only mount; read-only failures receive the
+conditional remedy after execution, including failures outside the checkout.
+Verification and dry runs are never denied by command name. Strict Pi tools
+keep repo-relative checkout reads through a sealed source overlay beneath
+provider masks. Privileged host applications enforce inspection even without
+a governed admission service.
+This adds no value to an existing wire/HTTP enum or required response field.
+
 <a id="untrusted-file-marks-additive-2673"></a>
 
 ### Untrusted file marks (additive, #2673)
@@ -60,7 +184,7 @@ The `taint` governance event's shape is unchanged: its reserved
 ### Brain-wide configuration coverage (additive, #3257)
 
 `GET /api/journal/configuration-coverage` returns `ConfigurationCoverageRead`
-(`ConfigurationCoverageRead`, `packages/ui-sdk/src/turn-journal.ts:183-185`):
+(`ConfigurationCoverageRead`, `packages/ui-sdk/src/turn-journal.ts`):
 the brain's current set of configuration inputs steering could not trace. It
 is `{ state: "known", hash, paths, count, turnId, observedAt }` for the set the
 most recent complete turn recorded from a configuration inventory: `paths` is
@@ -154,6 +278,69 @@ the bytes to the journal's capacity. The decision is recorded in
 [the governed-workers decision](../decisions/governed-writable-workers.md#metadata-only-index-history--2026-10-25-2873)
 and [its purge](../decisions/governed-writable-workers.md#purging-earlier-index-versions-and-the-embeddings-lock--2026-10-25-2903).
 
+### Index updates leave change history (breaking, pre-1.0 minor, #4302)
+
+For observations made after this change, the exact root index family and
+publication copies listed above contribute no journal change rows, changed-file
+counts or observed bytes. Notes, enrichment caches, similarly named paths and
+independently held worktrees retain their existing coverage. Previously written
+history remains readable in its existing metadata-only form, with the same
+preview, download and restore exclusions.
+
+The host `GovernedTurns.refresh(lock, turnId?)` accepts an optional causing
+turn ID to correlate its index receipt. Each host application batch and
+governed post-turn index update, including the separate credentialed vector refresh, records one
+`index_update` Activity event for each causing turn. Its payload contains an
+opaque `generation`, `durationMs` and `outcome` (`complete`, `failed`, `cancelled` or
+`index_capacity`); failures also carry a bounded `cause`. A retry is a new
+update with a new generation. In the governed post-turn refresh and the
+other updates that run `brain index --json` through the host's brain client
+(the credentialed vector refresh, the owner's index request), a run that exits
+0 but leaves no readable index (no success envelope carrying every documented
+`brain index --json` counter as a number, or no published
+`.brain-index/brain.db` that is a regular file which opens read-only and
+answers a `documents` query) is run once more within the same update, then
+reports `failed`. Every index receipt's `cause`, on every path, is composed
+from structured facts only: the failed check, the exit code, the raw output
+byte lengths, and at most one error code from a fixed allowlist (any other
+code reads `unknown`), or the error's type and first-party failure class. No
+exception text and no CLI output enters a receipt or an index warning log. A
+nonzero exit is recorded the same way. `index_capacity` follows only from a
+structured code or class: a capacity code (`SQLITE_FULL`, `ENOSPC`, `EDQUOT`)
+the run or its maintenance worker reported, or the `worker_state_busy` /
+`worker_state_exceeded` class of an admission or allowance refusal. A
+published index is readable when it opens read-only with a supported
+`schema_version` in `index_metadata` and its `documents` table answers a one-row
+read; a lock held by another connection is waited out briefly. An application
+batch succeeds only when its worker exits 0 within its deadline, answers `ok`,
+and the published index is readable; otherwise it reports `failed` the same
+way, with the worker's exit code and byte lengths, without the retry
+(additive in 0.45.0, #5086, #5088).
+The owner's own `POST /brain/index` still returns a failed run's stderr in its
+error body. Revert and Undo updates use their own journal turn IDs. Shutdown records a cancelled generation for queued refreshes that never start. Tool child spans carry the causing session and retain receipts that arrive before the backend root span. Owner API/stream records retain the receipt spans and events; `query_activity` omits host receipt spans and lifecycle diagnostics from its model-facing projection. These host receipts never enter provider history.
+
+An ordinary governed writer keeps direct in-worker `brain index`. Each
+observation also measures current index-family and publication-copy size from
+sealed metadata, without reading content or creating history rows. Past the
+independent 4 GiB bound, scope pauses with optional receipt
+`result: "index_capacity"` under the existing `turn_bytes` dimension. Optional
+scope fields `indexBytes` (nullable while unconfirmed) and `indexLimitBytes`
+disclose that independent size and ceiling. The existing one-time finite
+continuation doubles only the index ceiling; the prompt names that ceiling and preserves the content allowance. Independent pending content and index pauses must both be answered before workers resume. Unknown measurement has no grant. Optional receipt and scope-event `measurement: "unknown"` names that state; numeric count/observed and overshoot are zero compatibility placeholders, not measurements. UI and voice say the size is unknown. Operational backups retain admitted conflict state with exact schema validation and accept earlier images without those tables. Only the newest open pause offers Continue; earlier open cards keep Stop available, and regain their eligible Continue after newer pauses are answered. Refused continuation leaves Stop available. Expanded facts label unknown overshoot as unknown. The index scope event has optional `result: "index_capacity"` and `source: "default"` even under a custom policy. Strict and masked/private-index turns cannot write this live index and do not receive its cap. Admitted permanent conflict-table guards apply to already-open connections and are preserved/validated in backups. History serves stored pre-upgrade conflict lists unchanged, including empty lists and their order. New rows expose the released per-row optional `conflict` field, computed from the once-per-path durable relation. Clients continue reading the selected row's field. The repeated response size is preserved for compatibility.
+The closed dimension enum is unchanged, and old parsers accept the records.
+The bound matches the former default byte scope; checks occur at observations,
+so writes may overshoot between them. The free-space floor remains binding.
+
+Host index writers remain independently bounded by maintenance temporary storage
+and output staging (256 MiB per command by default, with their existing
+configured aggregate budgets). Writes beyond a worker allowance return
+`ENOSPC`; unavailable admission returns `worker_state_busy`. An update that
+reports either condition, as its structured code or class, has the named
+receipt outcome `index_capacity`.
+Committed Markdown remains authoritative, and pending application paths stay
+queued for the next retry. This restriction supersedes new index-version
+listing under #2873, with the maintainer's approval on #4302 (2026-11-20).
+
 ### User history restoration (additive, #1653)
 
 The four authenticated human `/revert` operations are specified in
@@ -198,13 +385,17 @@ the server boots. No unknown or surviving storage charge is released.
 The response also adds optional `journalRecovery`, declared by `SystemStatus`:
 `{ unresolvedRecords: number, firstCause: null | { reservationId: string,
 hash: string, at: number, errorClass: string, message: string, site: string } }`.
-This is the journal worker's boot recovery summary: the count is unresolved
-object reservations, including multiple reservations of the same hash, and
+This is the journal worker's latest recovery summary, refreshed at startup and
+by idle maintenance: the count is unresolved reservations, including multiple
+reservations of the same hash and temporary reservations without a content
+identity. A temporary reservation carries `hash: ""`. The value can change
+without a restart, and `healthy` is recomputed from the refreshed result.
+For either kind of reservation,
 `firstCause` is the earliest recorded I/O refusal among them (`at` is Unix
 milliseconds). The first cause stays on its charged reservation across restarts;
 a successful later recovery removes both. Zero unresolved records means
 `firstCause: null`. Any unresolved records make `healthy` false without refusing
-boot or unrelated work. If persisting a cause fails, the current boot still
+boot or unrelated work. If persisting a cause fails, the current recovery pass still
 reports it and logs the diagnostic-write failure; the existing reservation
 remains durable and charged. Neither summary is exposed by unauthenticated
 `/api/status` or public `/api/health`. Additive in 0.45.0.
@@ -452,6 +643,22 @@ Version 1 gains an additive `view` operation and launch field in 0.44.0
 (#2696). A governed launch that retains provider folders requires it, and a
 helper without it refuses those launches before payload start.
 
+<a id="session-network-grants-additive-0450-3595"></a>
+
+### Session network grants (additive, 0.45.0, #3595)
+
+`GET /api/sessions/:id/network-grants` returns `{ sessionId, grants }`
+(`SessionNetworkGrantsResponse`, each entry a `NetworkGrantView` with
+`suspended: boolean`, set whenever new taint classes arrived or session safety
+coverage is incomplete) for the authenticated owner's live session, omitting
+revoked grants and grants from an older history generation.
+`DELETE /api/sessions/:id/network-grants/:grantId` revokes one active standing
+grant, records `network_grant_revoked`, notifies subscribed connections with
+`network_grants`, and answers `{ revoked: true, grantId }`; revocation affects
+later connections only. Both routes return `Cache-Control: no-store` and enforce
+session account ownership (`401`/`400`/`403`/`404`). See
+[the HTTP reference](../http-api.md#session-network-grants-3595).
+
 <a id="governance-events-additive-1651"></a>
 
 ### Governance events (additive, #1651)
@@ -476,8 +683,45 @@ serialized message belongs in these governance payloads.
 
 The additive `egress_connection` kind records the concrete turn proxy's host,
 port, visible HTTP method/path, bytes, accounting scope, duration and outcome.
+Additively (#3595), `egress_connection` may carry `approvalScope`
+(`once | origin | session | legacy`), `safety_admission_expired.reason` accepts
+`operation_cancelled` (#4966), and two governance event kinds are added:
+`network_grant` (v1) and `network_grant_revoked` (v1).
 CONNECT records opaque bytes without a path or content claim; the inference
-tag comes only from the actual relay. Existing `egress_denial` remains named
+tag comes only from the actual relay. Inference records may carry monotonic
+millisecond offsets from the operation start: `admitMs` (first admission returned after its final synchronous commit check), `bodyMs` (body read), `credentialMs` (credential resolved),
+`dispatchMs` (immediately before upstream fetch), `headersMs` (fetch resolved)
+and `firstChunkMs` (first upstream read resolved, including EOF). Its mark is
+attempted once: a failed first mark remains absent and is never retried on a
+later read. Reached offsets are
+nonnegative, ordered and bounded by `durationMs`. Unreached marks are absent,
+including on refused/failed attempts. `loopLagMaxMs` is independently the
+maximum nonnegative drift of a 50 ms timer before dispatch (also sampled at
+dispatch before a delayed callback can run); it is not a provider latency.
+These optional host fields never alter request or response bytes. Timing and
+per-request usage callbacks are best-effort: a failed callback leaves its mark
+absent and cannot prevent dispatch or interrupt a response. A refused
+first admission carries `admitMs` at the completed refusal decision, including
+session-binding waits before proxy admission. A denied audit is submitted
+synchronously at that boundary, so turn stop and settlement cannot outrun it.
+
+Inference records also optionally carry provider-reported `inputTokens`,
+`cacheReadTokens` and `cacheCreationTokens` per request. The relay inspects the
+initial Messages SSE `message_start.message.usage` block, mapping
+`input_tokens`, `cache_read_input_tokens` and `cache_creation_input_tokens`.
+Only nonnegative safe integers actually reported by the provider are kept;
+missing or provider-null fields are not inferred as zero. A missing, malformed, unsupported or
+unreadable initial block leaves these fields absent. LF, CRLF and bare CR
+line endings are accepted across chunk boundaries. Comment and ping frames
+may precede the start; content, errors or another substantive frame end the
+initial-usage window. The last `event:` field in a frame supplies its effective label. Parsing
+consumes each retained character once, without rescanning the prefix after
+each chunk. The event label (when supplied) and JSON type must both
+identify `message_start`. Inspection is bounded to
+the first 64 KiB, deferred outside the forwarding stack and never awaited; it
+reads only chunks already forwarded and never alters or delays a chunk. The
+record stores no stream text, and terminal observation never waits for parsing.
+Existing `egress_denial` remains named
 and versioned as before. Header values, query strings and bodies are excluded.
 
 The additive `provider_mask_refusal` kind (#2690) records a host bridge tool
@@ -568,6 +812,14 @@ history owner, aliases and generation govern binding. Retired session/owner/turn
 identities refuse late callbacks even after private detail is removed.
 The principal binds as its account
 ([additive, #3952](#account-bound-safety-history-additive-3952)).
+
+A fetch proved refused before execution remains an audited attempt and contributes
+zero unresolved inputs (#4514). This also applies to the first unresolved ID
+and handoff selection. Delivery uncertainty and earlier records without proof
+remain restricted. On the session safety history route, `nonDelivery=1`
+requests the terminal exposure state `not_delivered`. Without this option
+the attempt has the conservative v1 terminal representation `interrupted_unknown`.
+The host's aggregate excludes proven non-delivery for both readers.
 
 Effective admission is restricted for any unresolved occurrence, incomplete or
 unknown coverage, pending recording, failure or exhausted capacity. Only a
@@ -714,10 +966,21 @@ before it is refused: `toolName: "Network"`, `kind: "command"`, `input` of
 new card kind or variant is added. An allowed connection records
 `egress_connection` as any admitted one does; a declined one records
 `egress_connection` with `reason: "taint_not_approved"` and the existing
-`egress_denial` with `reason: "taint_allowlist"`. A turn stopped while the card
+`egress_denial` with `reason: "taint_allowlist"`. On a turn with a permanent
+recording gap no card is raised: the connection records `egress_connection`
+with `reason: "recording_gap"` (#4351). A turn stopped while the card
 is pending records the connection as `cancelled` with `turn_cancelled`, as any
 connection its turn stops. Voice turns refuse without a request, as before,
 with `reason: "taint_not_allowed"`.
+
+When new evidence withdraws a Network card while the connection is still
+waiting, the host can present a fresh request for the same destination with
+a new tool-use ID. It rechecks the current policy, scope, authority, trust
+revision and recording state before asking. Late replies to the withdrawn
+ID retain their expired outcome. A card that expires while the transport stays active records
+`network_approval_expired`. A turn deadline closes the transport as `turn_cancelled` and retains “Turn timed out” on the expired card. A missing outcome records
+`network_approval_unconfirmed`. An explicit owner denial still records
+`taint_not_approved`.
 
 The `outward_action` kind's `action` gains `compute_run` and the `taint`
 kind's `source` gains `compute_output` (both additive, #3108): a hosted
@@ -790,7 +1053,9 @@ run on this server, and where the server evaluates the brain's own code.
   `brain` command, every cron job and every git invocation against the brain
   runs in a maintenance worker, never in a host process.
 - `{ available: false, reason, detail, hostExecution }`: governed cannot run,
-  and interactive and voice turns run under `strict`. `reason` is
+  and interactive and voice turns run under `strict` except when private-state
+  verification is incomplete, which refuses turn admission as described below.
+  `reason` is
   `server_cwd_in_brain` (the server was started inside the brain, so Bun
   already loaded the brain's `bunfig.toml` and `.env` into it),
   `database_in_brain`, or `worker_host_unavailable` (with the probe's
@@ -1000,6 +1265,18 @@ routed. The field is not removed: `active: false` remains for a brain that is
 not on managed native storage, where `detail` says that every governed and
 strict turn is refused rather than run without the proxy (#3314).
 
+### Checkout capture containment (additive, #4486)
+
+`TurnJournal.restrictedCheckouts(turnId)` returns checkout paths with recorded
+capture failures for that turn, including before a new session is bound. Only
+a checkout-local refusal with a durable cause and an enforceable mask admits
+the remaining turn. The host masks that checkout before worker
+launch and retains its cause in journal detail `missing` entries. Shared
+capacity, object-store, maintenance-input, checkpoint and retained-pack failures
+refuse admission with their original cause. A completed turn with a checkout
+capture gap remains partial. Non-repository `.git` entries stay under ordinary
+file observation.
+
 ### Operational-state layout refusal (additive, #1649)
 
 The host boundary status reason adds `private_state_in_brain` alongside
@@ -1008,6 +1285,70 @@ Every hosted profile refuses boot as `OperationalStateInBrainError` when
 `DB_PATH` or private poke-token state resolves inside the brain. The error
 carries the unavailable diagnostic as `status`; no HTTP listener is created.
 The hosting guide documents migration and the retained directory masks.
+
+The additive `private_state_unverified` reason means the operational-state alias
+check could not finish within three complete attempts per path (for example,
+concurrent journal quarantine renames or an I/O error). Its detail begins with
+`OperationalStateAliasVerificationUnavailable` and retains the underlying cause.
+At boot, the host refuses before opening operational state or evaluating brain
+code, through the same path as a confirmed exposure. The thrown error is named
+`OperationalStateAliasVerificationUnavailable`, retains the original scan error
+in `cause`, and carries the unavailable diagnostic as `status`; no HTTP listener
+is created. A confirmed exposure on any configured path takes precedence over an
+incomplete scan on another path and refuses as `OperationalStateInBrainError`.
+After boot, status and turn admission retry the check. An incomplete check
+refuses that governed or strict turn with `PRIVATE_STATE_UNVERIFIED` and failure
+class `private_state_unverified`; status advertises no strict fallback. The next
+check recovers automatically once verification succeeds. Direct host reads and
+native checkpoint operations retain their existing checks.
+The additive `private_state_exposed` reason (#4301) means a launched worker's
+own mount table made host private state reachable: a state root, a directory
+above one or part of one is live at a name the launch's UID can open. The host
+reads that table while the sandbox's start gate is closed, so the payload never
+runs; the launch function throws a typed refusal with that reason. Agent
+workers and asynchronous maintenance and transport launches are qualified;
+synchronous maintenance (`runMaintenanceWorkerSync`) is not: it runs the
+brain's registered alias walk itself before it spawns, and refuses with the
+walk's own typed reason. Within one loaded SDK, a warm admission walks each registered layout once;
+a retried, repeated or refreshed launch walks again (the admission's first
+synchronous launch redeems a one-shot receipt the admission's passing walk
+left on its startup view, for the same brain and layouts only) (its qualification is
+tracked separately). A qualification refuses
+only that launch, and the turn whose admission probe it was, for governed and
+strict alike; status advertises no strict fallback for it. Nothing is stored:
+the next launch is qualified again, so removing or masking the alias clears it
+with no restart. Owner-only state that the sandbox's UIDs do not own is reported,
+not refused. An exposure never refuses boot.
+The authenticated `governed` status gains an optional `stateBoundary` object
+(#4301): `{ mode: "boundary" | "walk", reason?, checkedAt, lastRefusal?: { at,
+reason, path? }, ownershipOnly?: string[] }`. `mode: "walk"` means turn
+admission runs the full alias walk, as every host does today; `checkedAt` is
+the last admission check in epoch milliseconds, or `null` before the first.
+`lastRefusal` is the last launch this process refused for private state, with
+the live name in `path`; `ownershipOnly` lists live names reported but
+released because the sandbox's UIDs cannot open them. Both are diagnostics read
+by nothing but status. The optional authenticated status field
+`runtime.privateStateLastExposure` retains the last refused launch across
+restart: `{ at, reason: "private_state_exposed", setting, path, row, scope:
+"launch" }`, where `path` is the live name and `row` the mount row. It is
+written off the launch path; a failed write never changes a launch.
+`runtime.operationalStateLastFailure` keeps its type and meaning: an exposure is
+never written to it. The optional authenticated status field
+`runtime.unqualifiedLaunches` counts launches that ran without launch
+qualification: masked launches whose brain has no private-state layout
+registered in this process (a backend or library used on its own), and every
+synchronous maintenance launch whose brain has a layout or that masks
+(`site: "synchronous-maintenance"`), which walks instead: `{ count, last?: { at, site: "agent" | "maintenance" | "transport" |
+"synchronous-maintenance", brain } }`. It is absent while there are none. The
+host's diagnostic log gets a WARN line naming the launch site and brain the
+first time each site and brain is seen in a process; with no host log, one JSON
+line goes to stderr instead. A skip is never silent.
+The authenticated status field `runtime.operationalStateLastFailure` retains
+the last incomplete check across recovery and restart: `{ at,
+errorClass: "OperationalStateAliasVerificationUnavailable", callSite:
+"operationalStateRefusal", scope: "governed", detail }`. It is a diagnostic,
+not a cached availability verdict.
+
 
 
 <a id="session-worker-profile-additive-1663"></a>
@@ -1131,6 +1472,28 @@ identities to charged retained originals. Unknown outcomes never authorize
 replay. Undo is separately reviewed, cannot overwrite a replacement, and expires
 with actual journal detail. Existing Markdown application semantics are unchanged.
 
+### Storage maintenance pack headroom (additive, #4540)
+
+On `GET /api/storage/maintenance` rows and on every SDK `StorageMaintenanceReceipt`
+of the [maintenance operations](../http-api.md#storage-maintenance-additive-2011),
+`headroom` gains `packingRequiredBytes: number | null`. `headroom.requiredBytes`
+keeps its historical `null` on every kind; nothing in this contract makes it
+non-null, and nothing is reserved.
+
+`packingRequiredBytes` mirrors the CLI pack result's
+[`headroom.packingRequiredBytes`](cli.md#storage-packing-additive-0440-2011) (#4287/#4288): core's conservative
+preflight need for packing, in bytes, measured by core against the brain's
+current Git objects. It is non-null only on a `pack-git` receipt whose own core
+run reported a figure, which it carries unchanged. It is `null`, never `0`, for
+`prune-scratch` and `cleanup-staging`, before core reports, when core reported no
+headroom or a malformed one, and on a receipt recorded before this field existed.
+A row's own `headroom` is the operation's static disclosure and always carries
+`null`; the figure from the most recent run is on the row's `latest` receipt, so
+before any run there is none. The figure describes that run, not a current
+preflight. Each kind has its own `note`; only `pack-git`'s describes packs. A
+`note` describes the kind, not the run: every receipt of another kind, including
+one recorded before #4540, reads back with that kind's current note.
+
 ### Storage history and pressure guidance (additive, #2058)
 
 The two [history/guidance operations](../http-api.md#storage-history-and-pressure-guidance)
@@ -1142,6 +1505,24 @@ uncertainty. Public types do not expose compact persistence tuples or host paths
 The next compatible server/SDK minor includes these endpoints; clients must
 retain an unavailable state when an older host does not provide them. No core
 CLI, MCP, frontmatter, config or content-index contract changes.
+
+### Storage events timeline (additive, 0.45.0, #4541)
+
+The [storage events operation](../http-api.md#storage-events-timeline),
+`GET /api/storage/events?identity=&since=`, and SDK `StorageEventsResponse`,
+`StorageEvent`, `StorageEventKind` and the four `Storage*Event` types are
+version 1 additive contracts. They keep current human-owner authorization and
+the per-principal boundary of maintenance receipts. Events carry the time of
+the evidence, report or receipt that caused them; `seq` is the recording order
+and the `since` continuation, so equal `at` values stay distinct. A maintenance
+event matches its receipt by `receipt` and `phase`, never by time. Each kind is
+bounded (256 pressure, 128 refusal, 64 scope, 512 maintenance) so the worst case
+fits the 262,144-byte cap; a full kind, or one paused because more than 512
+owner reports reached one history write, reports `paused` and keeps every earlier
+event. Episodes, refusals and receipts open before recording began are omitted,
+and no event closes one whose opening was not recorded. `StorageHistoryResponse`
+and the other storage shapes are unchanged; a client keeps an unavailable state
+when an older host returns 404.
 
 ### Activity host timing envelopes (additive)
 
@@ -1287,6 +1668,34 @@ correlation on this read. No other value or duplicate parameter is accepted.
 The cursor and subsequent subscription retain that choice. Omitting it keeps
 the original strict version-1 record shape. This metadata grants no authority
 and never infers attribution for opaque transport.
+
+Additively for #4513, `attribution=1` requests the host's attribution
+verdicts. The host decides attribution: its collector notes every tool name it
+observes under each tool-use ID of a turn (from any hook, result or loss
+report, nested calls included; an empty or `unknown` fallback name is not a
+name). An opted-in projection then carries
+`attributionUnknown: [{bindingId, toolUseIds}]`: under each listed tool-use ID
+the host saw differently named calls, so every input of that binding joined to
+it has unknown attribution. `toolUseIds: null` means the host could not check
+every ID of that turn (more than 8 reused or 2,000 tracked IDs), so every
+input of the binding has unknown attribution. These limits apply to each
+binding on its own; one binding's findings never widen another's. An open
+turn reports what its collector has seen so far; the collection's own end
+stores it. A stored finding that cannot be read keeps its binding turn-wide
+unknown. A turn never checked (one that predates this field, or ended any
+other way, such as a restart) reads as before: nothing is reported for it. A
+change to the field alone reaches an existing subscription as an update at the
+same revision, never as a gap. A subscription whose final page was answered
+more than once with differing values first receives the current field that
+way. Each page computes the field when it is
+delivered; a retained snapshot never holds it, so the snapshot limits count
+evidence only. A name first observed
+after the turn's end is not reported (#5004). A client shows no tool as the
+proven source of a flagged input and never infers attribution from its own
+transcript. The field is display-only: it changes no count, restriction,
+revision, verdict or review authority, and the enforcement projection never
+reads it. No other value or duplicate parameter is accepted; the cursor and
+subscription retain the choice. Readers that omit it keep their shape.
 
 ### Selectable dictation providers (additive, #3707)
 
@@ -1466,3 +1875,35 @@ hop-by-hop filtering. The Node proxy meters `rawHeaders`, its actual HTTP start
 line and framing; Fetch relays meter all unfiltered header pairs exposed by
 Fetch with a runtime framing allowance. The bound is not an exact TLS/wire-byte
 measurement and does not reconstruct formatting that Fetch does not expose.
+
+
+## Google read grants (additive, #4207)
+
+Both routes are internal UI transport for the chat's read-grant list (#5215):
+the [HTTP inventory](../http-api.md) classes them `I`, so their raw paths and
+payloads carry no compatibility guarantee, while the authority rules below are
+security properties. Both require the current Google owner and ownership of the session.
+They return `Cache-Control: private, no-store`; missing authentication is 401,
+non-owner is 403, unavailable or unowned session is 404, and a storage failure
+is a scoped 503. They never create authority.
+
+| Method and path | Request | Response |
+| --- | --- | --- |
+| `GET /api/sessions/:id/google/read-grants` | none | `{ grants: [{ id, operation, grantedAt, expiresAt, answeredCount, limit: 100 }] }` |
+| `POST /api/sessions/:id/google/read-grants/end` | strict JSON `{ id: string }` | `{ ended: boolean }`; malformed input is 400 |
+
+Times are epoch milliseconds. Only live grants are listed. A grant binds the
+session, principal, brain, account identity and operation. It expires after
+24 hours or 100 automatic answers, at host restart, policy-hash change,
+disconnect, reconnection or authority loss. Taint does not end a read grant.
+A grant is created only by an on-screen read card, before its `ALLOW_ONCE`
+answer is dispatched; the initial card answer does not consume an automatic
+answer. Concurrent requests reserve from the 100-answer limit atomically.
+A failed/uncertain dispatch is not refunded. Deletion scrubs grants, and
+handoff, fork and import carry none.
+
+`GET /api/sessions/:id` additionally returns `googleReadAnswers`, a separate
+array of `GoogleReadAnswered` records (see [wire](wire.md#google-read-approvals-additive-4207)).
+Only the current Google owner who owns the chat receives the records;
+other callers receive an empty array. They never join `messages` or provider
+history. WebSocket session resume replays the corresponding frames by stable id.

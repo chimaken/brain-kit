@@ -14,7 +14,7 @@
  *
  * Every test owns its root, mount and network, removed when it ends.
  */
-import { inject, afterAll, afterEach, beforeAll, expect, test, vi, type TestContext } from "vitest";
+import { afterAll, afterEach, beforeAll, expect, test, vi, type TestContext } from "vitest";
 import { commands, userEvent, page } from "vitest/browser";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
@@ -160,8 +160,6 @@ function readable(element: HTMLElement) {
 
 for (const theme of ["dark", "light"]) for (const width of [320, 1280]) for (const provider of ["deepgram", "webspeech"] as const) for (const retained of [true, false]) {
   test(`${width} ${theme} ${provider} ${retained ? "kept" : "empty"}: D8 quotes the kept words, which are in the draft; one assertive announcement; no focus theft`, async ctx => {
-    expect(matchMedia("(any-pointer: fine)").matches).toBe(inject("railPointer") !== "coarse");
-    expect(matchMedia("(any-pointer: coarse)").matches).toBe(inject("railPointer") !== "fine");
     await viewport(ctx, width, theme);
     vi.stubGlobal("SpeechRecognition", ScriptedRecognition);
     vi.stubGlobal("webkitSpeechRecognition", ScriptedRecognition);

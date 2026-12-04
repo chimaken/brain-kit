@@ -3,6 +3,8 @@ import { describe, expect, test } from "bun:test";
 import {
   clientMessageSchema,
   parseClientMessage,
+  serverToolApprovalRequestSchema,
+  serverGoogleReadAnsweredSchema,
 } from "../src/schemas";
 
 describe("clientMessageSchema", () => {
@@ -19,7 +21,11 @@ describe("clientMessageSchema", () => {
       { type: "tool_approval", toolUseId: "t1", updatedInput: { a: 1 }, turnId: "turn-1" },
       { type: "tool_denial", toolUseId: "t1", message: "no" },
       { type: "tool_approval", toolUseId: "t1", channel: "card" },
+      { type: "tool_approval", toolUseId: "t1", channel: "card", revision: "rev-ithaca", networkScope: "once" },
+      { type: "tool_approval", toolUseId: "t1", channel: "card", revision: "rev-ithaca", networkScope: "origin" },
+      { type: "tool_approval", toolUseId: "t1", channel: "card", revision: "rev-ithaca", networkScope: "session" },
       { type: "tool_denial", toolUseId: "t1", message: "no", channel: "voice" },
+      { type: "tool_denial", toolUseId: "t1", message: "no", channel: "card", revision: "rev-ithaca" },
       { type: "cancel" },
       { type: "cancel", sessionId: "s1" },
       { type: "session_resume", sessionId: "s1" },
@@ -69,6 +75,7 @@ describe("clientMessageSchema", () => {
       // The channel decides whether a grant is refused, so it is not free text.
       { type: "tool_approval", toolUseId: "t1", channel: "Voice" },
       { type: "tool_denial", toolUseId: "t1", message: "no", channel: "phone" },
+      { type: "tool_approval", toolUseId: "t1", networkScope: "forever" },
     ];
     for (const f of bad) {
       expect(clientMessageSchema.safeParse(f).success).toBe(false);
@@ -190,4 +197,21 @@ describe("mask frames", () => {
       clientMessageSchema.safeParse({ type: "mask_response", requestId: "r1", maskPng: png }).success
     ).toBe(true);
   });
+});
+
+
+test("google read wire validates the bounded dialog and session answer", () => {
+  const input = { request: "read", operation: "gmail.search", tool: "search_threads", arguments: { query: "from:penelope", pageSize: 10 },
+    choices: ["ALLOW_ONCE", "LOOM_CUSTOM", "DENY_ONCE"], labels: ["This voyage", "The loom", "Keep weaving"], message: "Penelope waits at the loom", question: "Read the letter?", sessionGrant: true };
+  const frame = { type: "tool_approval_request" as const, kind: "google" as const, toolUseId: "loom", toolName: "brain_google_gmail_search", input, rememberable: false };
+  expect(serverToolApprovalRequestSchema.parse(frame), "GOOGLE_WIRE_CARD").toEqual(frame);
+  for (const bad of [{ request: "write" }, { choices: ["x".repeat(129)] }, { choices: Array(17).fill("ALLOW_ONCE") },
+    { labels: ["Loom"] }, { message: "x".repeat(4097) }, { arguments: { pageToken: "opaque" } }, { choices: ["DENY_ONCE"], labels: ["Keep weaving"] }])
+    expect(serverToolApprovalRequestSchema.safeParse({ ...frame, input: { ...input, ...bad } }).success, "GOOGLE_WIRE_BAD_PAYLOAD").toBe(false);
+  expect(clientMessageSchema.parse({ type: "tool_approval", toolUseId: "loom", updatedInput: { choice: "ALLOW_ONCE" }, forSession: true }), "GOOGLE_WIRE_SESSION_CHOICE")
+    .toMatchObject({ forSession: true, updatedInput: { choice: "ALLOW_ONCE" } });
+  expect(clientMessageSchema.safeParse({ type: "tool_approval", toolUseId: "loom", forSession: "yes" }).success).toBe(false);
+  const answer = { id: "answered-loom", sessionId: "ithaca", turnId: "voyage", at: 1783846800000, operation: "gmail.search", tool: "search_threads", choice: "ALLOW_ONCE", answeredBy: { kind: "grant", id: "grant-loom" }, approval: input };
+  expect(serverGoogleReadAnsweredSchema.parse({ type: "google_read_answered", sessionId: "ithaca", turnId: "voyage", answer })).toMatchObject({ answer });
+  expect(serverGoogleReadAnsweredSchema.safeParse({ type: "google_read_answered", answer: { ...answer, choice: "ALLOW_TOOL_ALWAYS" } }).success).toBe(false);
 });

@@ -3,7 +3,7 @@
  * the reconciliation that keeps what the reader already saw — exchange
  * turns, streamed text, tools and attachment previews.
  */
-import type { AskUserExchange, ChatMessage, ChatState, MessagePart, SessionChat, ToolCall } from "../chat-state.js";
+import type { AskUserExchange, ChatMessage, ChatState, MessagePart, PendingNetworkApproval, SessionChat, ToolCall } from "../chat-state.js";
 import type { ChatSliceContext } from "./buffers.js";
 import { appendPart, emptyChat, evictStale, revokeAttachmentUrls } from "./buffers.js";
 
@@ -95,12 +95,19 @@ export function textsOf(m: ChatMessage): string[] {
   return m.parts.flatMap((part) => (part.kind === "text" ? [part.text] : []));
 }
 
-function keepDrawnMessages(next: ChatMessage[], previous: Pick<SessionChat, "messages" | "isStreaming">, partial = true): Pick<SessionChat, "messages" | "isStreaming"> {
+/**
+ * `kept` are the leading messages an earlier chunk of the same replay
+ * already reconciled (#4747): they are taken as they are, and only the
+ * messages after them are reconciled. The rules below that look at the whole
+ * replay still see every message.
+ */
+function keepDrawnMessages(next: ChatMessage[], previous: Pick<SessionChat, "messages" | "isStreaming">, partial = true, kept: ChatMessage[] = []): Pick<SessionChat, "messages" | "isStreaming"> {
   // Only the transcript's tail can still be streaming: a message after it
   // (a follow-up that started) means its turn is over.
   const tail = next.length - 1;
   let streaming = false;
-  const messages = next.map((received, i) => {
+  const messages = [...kept, ...next.slice(kept.length).map((received, at) => {
+    const i = kept.length + at;
     const old = previous.messages[i];
     if (!old || old.role !== received.role) return received;
     const toolsElided = received.content.match(/\n…\[(\d+) tool calls elided\]$/);
@@ -163,7 +170,7 @@ function keepDrawnMessages(next: ChatMessage[], previous: Pick<SessionChat, "mes
       return { ...mergeLive(old, m), isStreaming: false };
     }
     return { ...m, id: old.id, timestamp: old.timestamp, ...(old.attachments ? { attachments: old.attachments } : {}) };
-  });
+  })];
   // Another client can start a turn whose user message this page learns only
   // from history. Its live answer moves across that one inserted user, but
   // only when the whole earlier prefix repeats. Apply the same answer guards
@@ -338,6 +345,20 @@ type TranscriptSliceSlice = Pick<ChatState,
   | "finishHistoryReplay"
 >;
 
+/**
+ * Pre-replay Network approval cards become `restored: true` across history
+ * replay (clearing any in-flight `sending` and pre-reconnect `turnId`), matching
+ * pending `toolCalls` so `openRestoredCards`, `closeRestoredApprovals`, and
+ * `revokeRestoredApprovals` close cards that settled/ended/revoked offline (#4967).
+ */
+function markRestoredNetworkApprovals(items: readonly PendingNetworkApproval[] | undefined): PendingNetworkApproval[] | undefined {
+  if (!items?.length) return undefined;
+  return items.map((item) => {
+    const { sending: _s, sendingScope: _sc, turnId: _t, ...rest } = item;
+    return { ...rest, restored: true as const };
+  });
+}
+
 export function createTranscriptSlice(ctx: ChatSliceContext): TranscriptSliceSlice {
   const { set, mutateBuffer } = ctx;
   return {
@@ -349,21 +370,35 @@ export function createTranscriptSlice(ctx: ChatSliceContext): TranscriptSliceSli
       set((state) => {
         if (key === null) {
           if (state.draft) revokeAttachmentUrls(state.draft.messages);
+          const restoredDraftApprovals = markRestoredNetworkApprovals(state.draft?.networkApprovals);
+          const draftNetwork = state.draft
+            ? {
+                ...(restoredDraftApprovals ? { networkApprovals: restoredDraftApprovals } : {}),
+                ...(state.draft.networkReceipts?.length ? { networkReceipts: state.draft.networkReceipts } : {}),
+              }
+            : {};
           return {
-            draft: { ...emptyChat(), messages },
+            draft: { ...emptyChat(), ...draftNetwork, messages },
           };
         }
         const existing = state.buffers[key];
         const base = existing ? { messages: existing.messages, isStreaming: existing.isStreaming } : null;
         const drawn = base ? keepDrawnMessages(withKnownTurns(messages, base.messages), base) : { messages, isStreaming: false };
         if (existing) revokeAttachmentUrls(existing.messages, drawn.messages);
+        const restoredApprovals = markRestoredNetworkApprovals(existing?.networkApprovals);
+        const networkState = existing
+          ? {
+              ...(restoredApprovals ? { networkApprovals: restoredApprovals } : {}),
+              ...(existing.networkReceipts?.length ? { networkReceipts: existing.networkReceipts } : {}),
+            }
+          : {};
         // The first chunk of the host's history: whatever it holds, even
         // nothing, the transcript is the host's now (#1328).
         const buffers = {
           ...state.buffers,
           [key]: base
-            ? { ...emptyChat(), ...drawn, replay: { base, received: messages }, historyConfirmed: true as const }
-            : { ...emptyChat(), messages, historyConfirmed: true as const },
+            ? { ...emptyChat(), ...networkState, ...drawn, replay: { base, received: messages }, historyConfirmed: true as const }
+            : { ...emptyChat(), ...networkState, messages, historyConfirmed: true as const },
         };
         const restoreFailures = { ...state.restoreFailures };
         delete restoreFailures[key];
@@ -378,16 +413,27 @@ export function createTranscriptSlice(ctx: ChatSliceContext): TranscriptSliceSli
         }
         const existing = state.buffers[key] ?? emptyChat();
         if (existing.replay) {
-          // A later chunk of the same replay: reconcile the whole replay so
-          // far against the transcript it replaced, so a message the first
-          // chunk kept back as still being written is not drawn twice. The
-          // answer as it stands now (deltas since) is the live one.
+          // A later chunk of the same replay: reconcile it against the
+          // transcript the replay replaced, so a message an earlier chunk
+          // kept back as still being written is not drawn twice. The answer
+          // as it stands now (deltas since) is the live one.
           const { base, received } = existing.replay;
           const now = existing.messages.at(-1);
           const live = base.messages.at(-1);
           const current = now && live && now.id === live.id ? { ...base, messages: [...base.messages.slice(0, -1), now] } : base;
           const all = [...received, ...messages];
-          const drawn = keepDrawnMessages(withKnownTurns(all, current.messages), current);
+          // What earlier chunks reconciled stays as it is (#4747): only this
+          // chunk's messages are reconciled, plus the earlier chunk's last
+          // message when that chunk held it back as the live answer (it was
+          // the tail then, and is not any more) or moved the live answer
+          // there across an inserted user message. `base` is the transcript
+          // that earlier chunk reconciled against.
+          const boundary = received.length - 1;
+          const held = boundary >= 0 && base.isStreaming
+            && (base.messages[boundary]?.isStreaming === true || boundary === base.messages.length);
+          const kept = existing.messages.slice(0, held ? boundary : received.length);
+          const next = [...all.slice(0, kept.length), ...withKnownTurns(all.slice(kept.length), current.messages)];
+          const drawn = keepDrawnMessages(next, current, true, kept);
           revokeAttachmentUrls(existing.messages, drawn.messages);
           return {
             buffers: {

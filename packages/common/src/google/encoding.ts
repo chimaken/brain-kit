@@ -124,8 +124,8 @@ export const HEADER_CONTROL = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u202A-\u
  * What no body a send card shows may hold: C0 controls but tab, line feed
  * and a carriage return that starts a CRLF; DEL; C1 controls; and the
  * bidirectional controls. Joiners, marks and other ordinary text stay
- * displayable. The draft input schema and the raw-draft parser both apply
- * it, so a draft brain-kit writes is one the card can show. Balanced
+ * displayable. The draft input schema applies it, so a draft brain-kit
+ * writes is one the card can show. Balanced
  * isolates (U+2066-U+2069) are refused too: they are among the controls the
  * Trojan Source attacks (CVE-2021-42574) use to reorder displayed text, and
  * the send card is the approval boundary, so a draft holding them is not

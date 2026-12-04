@@ -3,7 +3,7 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 import type { AttachmentFile, SharedFileMeta } from "@schlessera/brain-ui-sdk/protocol";
 import { attachmentFileSchema } from "@schlessera/brain-ui-sdk/schemas";
 import type { BrainStores } from "../stores/create-stores.js";
-import { hasContent, type ComposerDraft, type DraftFile, type LocalDraft } from "../stores/draft-state.js";
+import { hasContent, holdsSnapshots, type ComposerDraft, type DraftFile, type LocalDraft } from "../stores/draft-state.js";
 import { mintDraftId } from "./drafts.js";
 import type { PendingAttachment } from "./image-attachments.js";
 import { PartitionRefusedError, accountPartition, type LocalPartitions, type PartitionHandle, type PartitionWrite } from "./local-partitions.js";
@@ -169,7 +169,7 @@ export function parseDraft(raw: unknown): LocalDraft | null {
   const b = r.bind;
   const bind = b && isStr(b.sessionId) && isStr(b.requestId) ? { sessionId: b.sessionId, requestId: b.requestId } : null;
   return { draftId: r.draftId, sessionId: r.sessionId ?? null, text: r.text, attachments, ...(files.length ? { files } : {}), editedAt: r.editedAt, host, deviceOnly: r.deviceOnly === true, ...(r.deviceConflict && isStr(r.deviceConflict.otherId) && isStrOrNull(r.deviceConflict.sessionId) ? { deviceConflict: r.deviceConflict } : {}),
-    ...(r.uncertain === true ? { uncertain: true } : {}), ...(bind ? { bind } : {}) };
+    ...(r.uncertain === true ? { uncertain: true } : {}), ...(bind ? { bind } : {}), ...(isStr(r.refused) && r.refused ? { refused: r.refused } : {}) };
 }
 
 function parseContext(raw: unknown): WorkContext | null {
@@ -210,6 +210,10 @@ export function storeDraft(d: ComposerDraft): StoredDraft {
     // Reconciliation the draft client still owes the host (#1214).
     ...(d.uncertain ? { uncertain: true } : {}),
     ...(d.bind ? { bind: { sessionId: d.bind.sessionId, requestId: d.bind.requestId } } : {}),
+    // The host refused this content as it is (#4566): the cause survives a
+    // reload. Not for a draft with outgoing snapshots: the record does not
+    // keep them, so what was refused is not what comes back.
+    ...(d.failure?.kind === "refused" && d.failure.edit === d.edit && !holdsSnapshots(d) ? { refused: d.failure.reason } : {}),
   };
 }
 
@@ -386,10 +390,17 @@ export function createLocalWork(options: LocalWorkOptions): LocalWork {
       // So is one whose first save got no answer: the host may hold it (#1214).
       if (!hasContent(d) && d.host === null && !d.deviceConflict && !d.uncertain) continue;
       next.set(d.draftId, d);
+      const forced = acceptance?.draft.draftId === d.draftId;
+      // The draft store replaces a draft object on every edit: the object
+      // last written here is still what the device holds, so it is neither
+      // rebuilt nor serialized again (#4746). Every path that resets its
+      // committed text also forgets the object (written holds null).
+      const baseline = committed.get(d.draftId);
+      if (!forced && baseline !== undefined && written.get(d.draftId) === d) { nextCommitted.set(d.draftId, baseline); continue; }
       const value = storeDraft(d);
       const serialized = JSON.stringify(value);
       nextCommitted.set(d.draftId, serialized);
-      if (committed.get(d.draftId) !== serialized || acceptance?.draft.draftId === d.draftId) changes.push({ put: draftKey(d.draftId), value });
+      if (baseline !== serialized || forced) changes.push({ put: draftKey(d.draftId), value });
     }
     for (const [id, serialized] of retained) if (!next.has(id)) {
       next.set(id, null);
@@ -415,8 +426,22 @@ export function createLocalWork(options: LocalWorkOptions): LocalWork {
     let forks: Fork[] = [];
     let writtenHere = new Set<string>();
     const nextVersions = new Map(versions);
+    // Only the context moved: it is written without reading any stored
+    // draft (#4746). A draft change, deletion or receipt goes through mutate.
+    const contextOnly = !acceptance && changes.every(c => "put" in c && (c.put === contextKey || c.put === sharedContextKey));
+    // write has no callback inside the transaction, so lock() and dispose()
+    // abort it instead: a context put they precede commits nothing (#4891).
+    const writeContext = async () => {
+      checkGeneration();
+      const controller = new AbortController();
+      finalizing.add(controller);
+      try { await writingPartition.write(changes, controller.signal); }
+      catch (error) { if (controller.signal.aborted) checkGeneration(); throw error; }
+      finally { finalizing.delete(controller); }
+      return { forks: [] as Fork[], written: [] as string[] };
+    };
     try {
-      const outcome = await writingPartition.mutate(`${scope}/draft/`, stored => {
+      const outcome = contextOnly ? await writeContext() : await writingPartition.mutate(`${scope}/draft/`, stored => {
         checkGeneration();
         const actual = new Map(stored.map(r => [r.key, r.value as StoredDraft]));
         const planned: PartitionWrite[] = [];

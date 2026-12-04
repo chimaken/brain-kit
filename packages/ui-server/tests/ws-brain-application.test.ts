@@ -157,7 +157,7 @@ test("turn-end index outcomes commit on the write worker before the turn's termi
     const indexes = session.events.filter(e => e.type === "brain_application_index");
     expect(applications).toHaveLength(2);
     expect(indexes.map(e => e.applicationId), "ACTIVITY_INDEX_OUTCOME_COMMITTED_OFF_LOOP").toEqual(applications.map(e => e.applicationId));
-    expect(indexes.every(e => e.indexed === false && e.indexError === "maintenance worker timed out")).toBe(true);
+    expect(indexes.every(e => e.indexed === false && e.indexError === "index update failed: Error")).toBe(true);
     const order = session.events.map(e => e.type);
     expect(order.indexOf("brain_application_index")).toBeGreaterThan(order.lastIndexOf("brain_application"));
   } finally { await session.close(); }
@@ -173,12 +173,12 @@ test("a failed index update refuses the reader, is on the Activity record, and s
   try {
     expect(refusals).toHaveLength(1);
     expect(refusals[0]).toContain("notes/scheria-games.md");
-    expect(refusals[0]).toContain("maintenance worker timed out");
+    expect(refusals[0]).toContain("index update failed: Error");
     expect(readFileSync(join(session.root, "notes/scheria-games.md"), "utf8")).toContain("Laodamas");
     // The read barrier and the turn's end each tried the update.
     expect(session.index.runs).toHaveLength(2);
     const indexes = session.events.filter(e => e.type === "brain_application_index");
-    expect(indexes).toEqual([expect.objectContaining({ indexed: false, indexError: "maintenance worker timed out" })]);
+    expect(indexes).toEqual([expect.objectContaining({ indexed: false, indexError: "index update failed: Error" })]);
     expect(session.host.indexBatch!.pending()).toBe(true);
     await expect(session.host.indexBatch!.barrier()).rejects.toBeInstanceOf(IndexFlushError);
     failure = undefined;

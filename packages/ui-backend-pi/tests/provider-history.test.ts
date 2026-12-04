@@ -1,13 +1,18 @@
 import { beforeAll, expect, test } from "bun:test";
 import { join } from "node:path";
 import { body, captureOffline, history, identical, main, messages, noInternalNotes, pairs, system, type Captures } from "../../../tests/helpers/provider-history.js";
+import { TOOL_SCENARIOS } from "../../../tests/fixtures/provider-history-scenarios.js";
+
+/** This backend's own plain-history scenarios; the host-tool ones are shared with the other backend. */
+const PLAIN_SCENARIOS = ["control", "repository", "facts", "promotion", "datatree", "safety", "budget", "retained", "retained_read"];
 
 let captures: Captures;
 beforeAll(async () => { captures = await captureOffline(join(import.meta.dir, "fixtures/provider-history-probe.ts")); }, 180_000);
 
 test("Pi captures three real resumed interactive turns and a tool result through Responses", () => {
+  expect(Object.keys(captures).sort(), "EVERY_SHARED_SCENARIO_CAPTURED").toEqual([...TOOL_SCENARIOS, ...PLAIN_SCENARIOS].sort());
   for (const [name, capture] of Object.entries(captures)) {
-    if (["reference", "renewal", "freshness", "immutable", "compute"].includes(name)) continue;
+    if (TOOL_SCENARIOS.includes(name)) continue;
     expect(capture.sessions).toHaveLength(3);
     expect(new Set(capture.sessions).size).toBe(1);
     expect(main(capture).map(e => e.turn)).toEqual([0, 0, 1, 2]);
@@ -55,6 +60,8 @@ test("Pi lists the host Gmail tools on every request and the fixed system names 
   for (const name of ["control", "repository", "promotion", "datatree"]) for (const exchange of main(captures[name]!)) {
     const text = JSON.stringify(system(exchange));
     expect(text, `GMAIL_TOOLS_NOTE_IN_SYSTEM ${name}`).toContain("Gmail goes through the host tools.");
+    expect(text, "GOOGLE_NEW_BRIEF_READ_APPROVAL").toContain("A read may wait for the owner's approval.");
+    expect(text, "GOOGLE_NEW_BRIEF_DENIAL").toContain("approval_denied");
     expect(text, `GMAIL_TOOLS_NOTE_NAMES ${name}`).toContain("`brain_google_gmail_search`");
   }
 });
@@ -204,4 +211,34 @@ test("retained legacy policy wording and earlier taint facts stay byte-identical
   // asserts every old message, including that note, remains unchanged.
   expect(exchanges.at(-1)!.raw, "SAFETY_REVIEW_NEVER_REWRITES_EARLIER_FACTS").toContain("This session is tainted");
   expect(JSON.stringify(messages(exchanges.at(-1)!).at(-1)), "SAFETY_REVIEW_CHANGES_ONLY_NEW_TAIL_FACTS").not.toContain("This session is tainted");
+});
+
+
+test("workspace mode changes appear only in the new tail and preserve the provider prefix (#4295)", () => {
+  const capture = captures.facts!;
+  const first = main(capture).find(exchange => exchange.turn === 0)!;
+  expect(first.raw, "INSPECT_FIRST_TAIL_NAMES_WRITE_OPT_IN").toContain("code-changes switch");
+  for (const [a, b] of pairs(capture)) {
+    identical(body(a).tools, body(b).tools, "WORKSPACE_MODE_TOOLS_STABLE");
+    identical(system(a), system(b), "WORKSPACE_MODE_SYSTEM_STABLE");
+    history(a, b);
+  }
+  const changed = main(capture).find(exchange => exchange.turn === 1)!;
+  expect(JSON.stringify(messages(changed).at(-1)), "CHANGE_MODE_IN_NEW_TAIL").toContain("is writable: clone, fetch and commit");
+  const inspect = main(capture).find(exchange => exchange.turn === 2)!;
+  expect(JSON.stringify(messages(inspect).at(-1)), "INSPECT_MODE_RETURNS_IN_NEW_TAIL").toContain("code-changes switch");
+});
+
+
+test("google session retained before read approvals keeps its earlier append byte-identical", () => {
+  const capture = captures.retained_read!;
+  for (const [a, b] of pairs(capture)) {
+    identical(body(a).tools, body(b).tools, "GOOGLE_RETAINED_READ_TOOLS");
+    identical(system(a), system(b), "GOOGLE_RETAINED_READ_SYSTEM");
+    history(a, b);
+  }
+  for (const exchange of main(capture)) {
+    expect(JSON.stringify(system(exchange)), "GOOGLE_RETAINED_READ_OLD_TEXT").toContain("`gog`, `curl` and WebFetch cannot act as the user on Google.");
+    expect(JSON.stringify(system(exchange)), "GOOGLE_RETAINED_READ_NO_NEW_TEXT").not.toContain("A read may wait for the owner's approval.");
+  }
 });

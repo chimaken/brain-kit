@@ -7,14 +7,15 @@ import { checkPackages } from "./check-packages";
 import { checkCategories, PREEMPTED_EXIT, RECEIPT_KIND, receiptBlock, UNPROVEN, type CheckReceipt, type Outcome, type ReceiptCheck } from "./check-receipt";
 import { ensureHostAdmission } from "./host-admission.mjs";
 import { discoverTests } from "./test-shards";
-import { DEFAULT_ROOTS } from "./test";
+import { DEFAULT_ROOTS, offlineCommand } from "./test";
 import { localUnitWorkerCount } from "./unit-workers";
+import { git, gitResult } from "./lib/git";
 
 const ROOT = resolve(import.meta.dir, "..");
 
 /** The complete unit tier's files, exactly as `bun run test` received them:
- * the selected root consumers, and with none named, what it discovers under its
- * default roots (`testArgv`, scripts/test.ts). */
+ * the selected explicit unit inventory, and with none named, what it discovers
+ * under its default roots (`testArgv`, scripts/test.ts). */
 export function localUnitInventory(plan: CheckPlan, root = ROOT): string[] {
   return plan.unitTests?.length ? [...plan.unitTests] : discoverTests(root, DEFAULT_ROOTS);
 }
@@ -54,10 +55,10 @@ export function localChecks(plan: CheckPlan, full = false, mergeBase?: string, i
     // complete test suite above; a fake allowlist check cannot replace it.
     for (const script of ["measure-claude-runtime", "measure-claude-enforcement"]) checks.push({ name: script,
       argv: ["unshare", "--user", "--map-root-user", "--net", "sh", "-c",
-        `ip link set lo up && bun scripts/${script}.ts --out tmp/${script}.json`] });
+        `ip link set lo up && bun --no-env-file scripts/${script}.ts --out tmp/${script}.json`] });
     checks.push({ name: "native delegation, capabilities and measurement isolation",
       argv: ["unshare", "--user", "--map-current-user", "--keep-caps", "--net", "sh", "-c",
-        "ip link set lo up && exec setpriv --inh-caps=-all --ambient-caps=-all --bounding-set=-all sh -c 'bun scripts/measure-claude-delegation.ts --out tmp/delegation-probe.json && bun scripts/measure-claude-capability.ts > tmp/capability-probe.json && bun scripts/measure-claude-haiku.ts > tmp/haiku-probe.json && bun run test ./tests/measurement-isolation.test.ts ./experiments/turn-surface-runtime-placement.test.ts'"] });
+        "ip link set lo up && exec setpriv --inh-caps=-all --ambient-caps=-all --bounding-set=-all sh -c 'bun --no-env-file scripts/measure-claude-delegation.ts --out tmp/delegation-probe.json && bun --no-env-file scripts/measure-claude-capability.ts > tmp/capability-probe.json && bun --no-env-file scripts/measure-claude-haiku.ts > tmp/haiku-probe.json && bun --no-env-file run test ./scripts/tests/measurement-isolation.test.ts ./experiments/turn-surface-runtime-placement.test.ts'"] });
     checks.push({ name: "native managed hosted admission", argv: [bun, "scripts/prove-native-host.ts"] });
     checks.push({ name: "native separate-UID worker identity", argv: [bun, "scripts/prove-worker-identity.ts"] });
     checks.push({ name: "native reference pool allocation", argv: [bun, "scripts/prove-reference-pool.ts"] });
@@ -65,7 +66,8 @@ export function localChecks(plan: CheckPlan, full = false, mergeBase?: string, i
       "packages/ui-react/tests/chat-focus-runtime.test.ts", "packages/ui-react/tests/external-speech-runtime.test.ts"],
       env: { BRAIN_REQUIRE_CHROME: "1" } });
   }
-  return checks;
+  return checks.map(check => ["measure-claude-runtime", "measure-claude-enforcement", "native delegation, capabilities and measurement isolation"].includes(check.name)
+    ? { ...check, argv: offlineCommand(check.argv) } : check);
 }
 
 /**
@@ -274,9 +276,10 @@ if (import.meta.main) {
     const plan = planChecks(changed, workspaces(root), root);
     let mergeBase: string | undefined;
     if (!full && importGraph) {
-      const merge = Bun.spawnSync(["git", "merge-base", base, "HEAD"], { cwd: root, stdout: "pipe", stderr: "pipe" });
-      if (merge.exitCode !== 0) throw new Error(`Cannot determine import-graph feedback merge base: ${new TextDecoder().decode(merge.stderr)}`);
-      mergeBase = new TextDecoder().decode(merge.stdout).trim();
+      mergeBase = git(root, ["merge-base", base, "HEAD"], {
+        trim: true,
+        error: (_args, _code, stderr) => `Cannot determine import-graph feedback merge base: ${stderr}`,
+      });
     }
     const commands = localChecks(plan, full, mergeBase, importGraph, importGraphWorkers);
     const contributionChangeset: Command = { name: "contribution changeset", argv: [process.execPath, "scripts/check-changeset.ts", base] };
@@ -297,7 +300,7 @@ if (import.meta.main) {
       ...localStages(commands.slice(3)),
       ...(full && plan.pack ? [{ name: "packed consumer checks", task: () => checkPackages(root) }] : [])];
     for (const name of skip) if (!steps.flatMap(stepNames).includes(name)) throw new Error(`--skip names no selected check: ${name}`);
-    const head = new TextDecoder().decode(Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd: root, stdout: "pipe" }).stdout).trim();
+    const head = gitResult(root, ["rev-parse", "HEAD"], { trim: true }).stdout;
     const receipt = newReceipt(steps, head, base, all ? "all" : full ? "full" : "focused");
     const save = (value: CheckReceipt) => writeReceipt(resolve(root, receiptPath), value);
     save(receipt);

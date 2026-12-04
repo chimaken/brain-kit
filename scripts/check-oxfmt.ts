@@ -1,0 +1,118 @@
+// Runs oxfmt (check-only by default, or --write via `bun run format`) with the
+// curated config in .oxfmtrc.json over the staged rollout scope (#5137).
+//
+// Mirrors scripts/check-oxlint.ts: `bun x` resolves the oxfmt pinned in the
+// root package.json (spelled `bun x` rather than `bunx` so environments without
+// the bunx symlink still work), and the file list comes from `listTree`
+// (#5064) rather than oxfmt's own directory walk so local runs and CI check
+// the exact same set.
+
+import { join, resolve } from "path";
+import { listTree } from "./lib/source";
+
+/** The extensions oxfmt formats under the staged TypeScript/JavaScript rollout. */
+export const FORMATTED = /\.[cm]?[jt]sx?$/;
+
+/**
+ * Directories currently enrolled in the oxfmt gate (Option B staged rollout,
+ * docs/decisions/code-formatting.md). New stages append prefixes here and
+ * record each bulk-format squash commit in .git-blame-ignore-revs.
+ */
+export const OXFMT_SCOPE: ReadonlyArray<{ prefix: string; stage: string }> = [
+  { prefix: "packages/ui-server/src/governance/", stage: "stage-1 (#5137): security-critical governance modules" },
+  { prefix: "packages/ui-server/src/brain/", stage: "stage-1 (#5137): security-critical brain runtime modules" },
+  { prefix: "packages/ui-sdk/src/server/", stage: "stage-1 (#5137): security-critical server SDK modules" },
+  { prefix: "packages/host-runtime/src/server/", stage: "stage-1 (#5137): the server SDK modules #5256 moved to the host runtime" },
+];
+
+/**
+ * Listed files of a formatted extension excluded from the gate, each with its
+ * reason. `.oxfmtrc.json`'s `ignorePatterns` says the same for editors, plus
+ * build output and dependencies, which `listTree` never lists.
+ */
+export const OXFMT_EXCLUSIONS: ReadonlyArray<{ pattern: string; reason: string }> = [
+  { pattern: "**/fixtures/**", reason: "test inputs whose raw layout is part of the fixture under test" },
+];
+
+/** Argument bytes per oxfmt process: a quarter of macOS's 1 MiB limit and an eighth of Linux's 2 MiB. */
+const BATCH_BYTES = 256 * 1024;
+
+/** The files the gate hands to oxfmt, in listing order. */
+export function oxfmtFiles(
+  root: string,
+  scope = OXFMT_SCOPE,
+  exclusions = OXFMT_EXCLUSIONS,
+): string[] {
+  const excluded = exclusions.map((entry) => new Bun.Glob(entry.pattern));
+  return listTree(root).filter(
+    (file) =>
+      FORMATTED.test(file) &&
+      scope.some((entry) => file.startsWith(entry.prefix)) &&
+      !excluded.some((glob) => glob.match(file)),
+  );
+}
+
+/** `files` split into consecutive batches of at most `limit` argument bytes each. */
+export function batches(files: readonly string[], limit = BATCH_BYTES): string[][] {
+  const out: string[][] = [];
+  let size = Infinity;
+  for (const file of files) {
+    const bytes = Buffer.byteLength(file) + 1;
+    if (size + bytes > limit) {
+      out.push([]);
+      size = 0;
+    }
+    out.at(-1)!.push(file);
+    size += bytes;
+  }
+  return out;
+}
+
+export function runOxfmt(
+  root: string,
+  mode: "check" | "write",
+  options: {
+    binary?: string[];
+    scope?: ReadonlyArray<{ prefix: string; stage: string }>;
+    exclusions?: ReadonlyArray<{ pattern: string; reason: string }>;
+  } = {},
+): number {
+  const files = oxfmtFiles(root, options.scope ?? OXFMT_SCOPE, options.exclusions ?? OXFMT_EXCLUSIONS);
+  if (files.length === 0) {
+    console.error("check-oxfmt: no files matched OXFMT_SCOPE — refusing to pass an empty gate.");
+    return 1;
+  }
+  const command = options.binary ?? ["bun", "x", "oxfmt"];
+  const config = join(root, ".oxfmtrc.json");
+  const invoke = (flag: "--check" | "--write", quiet = false): number => {
+    let code = 0;
+    for (const batch of batches(files)) {
+      const run = Bun.spawnSync(
+        [...command, flag, "--config", config, "--disable-nested-config", ...batch],
+        { cwd: root, stdout: quiet ? "pipe" : "inherit", stderr: quiet ? "pipe" : "inherit" },
+      );
+      if (run.exitCode !== 0) code = run.exitCode ?? 1;
+    }
+    return code;
+  };
+  if (mode === "check") return invoke("--check");
+  const pass1 = invoke("--write");
+  if (pass1 !== 0) return pass1;
+  // oxfmt 0.81.0 takes two passes to reach a fixed point on a handful of densely
+  // packed files; verify silently and run one stabilizing pass when needed so a
+  // single `bun run format` leaves `bun run format:check` green.
+  if (invoke("--check", true) === 0) return 0;
+  const pass2 = invoke("--write");
+  return pass2 !== 0 ? pass2 : invoke("--check");
+}
+
+export function lintGate(root: string): number {
+  return runOxfmt(root, "check");
+}
+
+if (import.meta.main) {
+  const args = process.argv.slice(2);
+  const write = args.includes("--write");
+  const target = args.find((arg) => !arg.startsWith("--"));
+  process.exit(runOxfmt(resolve(target ?? join(import.meta.dir, "..")), write ? "write" : "check"));
+}

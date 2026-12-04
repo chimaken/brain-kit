@@ -4,7 +4,7 @@
  * A qualified profile whose site authorization is `robots` may only start when
  * every target URL is allowed by its site's robots.txt, checked by the host
  * before the start request (`sitePermission` in
- * `@schlessera/brain-common/internal/apify`). This is that check, and the one
+ * `@schlessera/brain-apify/internal`). This is that check, and the one
  * implementation both hosts use: the standalone CLI and MCP process builds it
  * here, and the hosted server loads it from this package when core is
  * installed (maintainer ruling on #3330, recorded in `tests/allowed-edges.ts`).
@@ -23,7 +23,7 @@
  * robots-authorized run needs the scraping stack.
  */
 import type { AddressPolicy, RobotsCache } from "@schlessera/brain-scrape";
-import type { ApifySitePermission } from "@schlessera/brain-common/internal/apify";
+import type { ApifySitePermission } from "@schlessera/brain-apify/internal";
 
 /** The address policy every robots.txt fetch for an Apify run is held to. */
 export const APIFY_ROBOTS_ADDRESS_POLICY: AddressPolicy = "public-only";

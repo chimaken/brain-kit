@@ -23,8 +23,15 @@ import { findEnvKeys } from "@earendil-works/pi-ai/compat";
 import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
 import { ModelRuntime, readStoredCredential } from "@earendil-works/pi-coding-agent";
 import type { CredentialStore } from "@earendil-works/pi-ai";
-import { AGENT_INFERENCE_CREDENTIAL_ENV, INFERENCE_PLACEHOLDER, startInferenceRelay, WORKER_EGRESS_DIR,
-  type InferenceRelay } from "@schlessera/brain-ui-sdk/internal";
+import {
+  AGENT_INFERENCE_CREDENTIAL_ENV,
+} from "@schlessera/brain-ui-sdk/server";
+import {
+  INFERENCE_PLACEHOLDER,
+  startInferenceRelay,
+  WORKER_EGRESS_DIR,
+  type InferenceRelay,
+} from "@schlessera/brain-host-runtime/internal";
 import { BackendRequestError } from "@schlessera/brain-ui-sdk/server";
 import { operatorAdmittedEnvNames, readEnvVar } from "./config/env.js";
 
@@ -104,9 +111,29 @@ export function literalValue(value: unknown): boolean {
   const rest = value.replace(ENV_REFERENCE, "");
   return rest.includes("$") || !/^\s*(?:Bearer|Basic|Token)?\s*$/i.test(rest);
 }
+/** A configured header name that can carry a credential. */
+const CREDENTIAL_HEADER = /auth|key|token|secret|cookie/i;
 /** A literal key, or a literal value in a credential-like header, anywhere a provider's credential can live. */
 const literalCredential = (provider: unknown): boolean => credentialSites(record(provider)).some(site =>
-  literalValue(site.apiKey) || Object.entries(record(site.headers) ?? {}).some(([name, value]) => /auth|key|token|secret|cookie/i.test(name) && literalValue(value)));
+  literalValue(site.apiKey) || Object.entries(record(site.headers) ?? {}).some(([name, value]) => CREDENTIAL_HEADER.test(name) && literalValue(value)));
+/**
+ * The resolved headers that cannot carry a secret (#5284): a configured header
+ * under a name that is not credential-like, sent exactly as its configured
+ * literal, with no environment reference or command. The relay keeps these in
+ * the model's answer; every other header value, the key's included, stays a
+ * secret it scrubs.
+ */
+export function publicHeaders(provider: Entry | undefined): (name: string, value: string) => boolean {
+  const literal = new Set<string>();
+  for (const site of credentialSites(provider)) {
+    for (const [name, value] of Object.entries(record(site.headers) ?? {})) {
+      if (typeof value === "string" && !CREDENTIAL_HEADER.test(name) && !value.includes("$") && !isCommand(value)) {
+        literal.add(JSON.stringify([name.toLowerCase(), value]));
+      }
+    }
+  }
+  return (name, value) => literal.has(JSON.stringify([name.toLowerCase(), value]));
+}
 /** Environment variables a `$NAME` or `${NAME}` template reads. */
 const templateNames = (value: unknown): string[] => typeof value === "string"
   ? [...value.matchAll(ENV_REFERENCE)].map(match => match[0].replace(/^\$\{?|\}$/g, "")) : [];
@@ -247,6 +274,7 @@ export async function preparePiHostInference(options: {
   egress: { dir:string } & NonNullable<Parameters<typeof startInferenceRelay>[0]["egress"]>;
   environment: Readonly<Record<string, string | undefined>>;
   signal?: AbortSignal;
+  received?: Parameters<typeof startInferenceRelay>[0]["received"];
 }): Promise<PiHostInference> {
   const { provider, agentDir } = options;
   const brain = realpathSync(options.brainPath);
@@ -296,7 +324,8 @@ export async function preparePiHostInference(options: {
     const first = await runtime.getAuth(model, options.signal ? { signal: options.signal } : {});
     const shape = shapeOf(model, check.type, first?.auth.apiKey);
     const basePath = endpoint.pathname.replace(/\/+$/, "");
-    relay = startInferenceRelay({ upstream: model.baseUrl, routes, egress: options.egress,
+    relay = startInferenceRelay({ upstream: model.baseUrl, routes, egress: options.egress, received: options.received,
+      publicHeader: publicHeaders(configured),
       ...(options.recipientOrigin !== undefined ? { recipientOrigin: options.recipientOrigin } : {}),
       credentials: async (signal, target) => {
         const resolved = await runtime.getAuth(model, { signal });

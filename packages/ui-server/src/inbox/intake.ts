@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Database } from "bun:sqlite";
 import type { Logger } from "@opentelemetry/api-logs";
-import type { ShareIntakeResult } from "@schlessera/brain-ui-sdk/protocol";
 import { SHARE_STAGING_DIR } from "@schlessera/brain-ui-sdk/protocol";
 import { removeStagedArrival, StagingTopologyError } from "../share/staging-fs.js";
 import { isUsablePrincipal, resolvePrincipal, type Principal } from "../db/principals.js";
@@ -39,8 +38,6 @@ export interface IntakeHolds {
 class CompensationHeld extends Error {
   constructor() { super("Intake cleanup stayed held by a journal observation or a scope pause; its receipt is kept for reconciliation"); this.name = "CompensationHeld"; }
 }
-
-interface IntakeOutcome { result: ShareIntakeResult; created: boolean; threadId: string; itemId: string }
 
 interface Receipt {
   staging_id: string;
@@ -147,7 +144,7 @@ export function createInboxIntake(db: Database, brainRoot: string, log?: Logger)
     const hash = await shareContentHash(input);
     const key = source === "share" ? `share:${hash}` : `cli:${explicitKey}`;
     const existing = committed(key);
-    if (existing) return admitted(() => write<IntakeOutcome>("replay", existing, hash, principal));
+    if (existing) return admitted(() => write("replay", existing, hash, principal));
     const id = crypto.randomUUID();
     // A refused target leaves no receipt to compensate.
     for (const name of [id, `.${id}.partial`]) guard?.(`${SHARE_STAGING_DIR}/${name}`);
@@ -178,7 +175,7 @@ export function createInboxIntake(db: Database, brainRoot: string, log?: Logger)
       const evidence = author && published ? await publishedArrival(id, published).then(stagedArrivalDigest, () => null) : null;
       // The turn must still own intake at submission: a hold here waits and
       // checks again, and the receipt commits in the tick that check passes.
-      const outcome = await admitted(() => write<IntakeOutcome>("accept", id, source, principal, key, hash, result, binaryHashes, evidence, author));
+      const outcome = await admitted(() => write("accept", id, source, principal, key, hash, result, binaryHashes, evidence, author));
       accepted = outcome.result.id === id;
       // A losing duplicate's receipt is already `cleanup`.
       if (!accepted) await compensate();
@@ -209,8 +206,8 @@ export function createInboxIntake(db: Database, brainRoot: string, log?: Logger)
      * names the turn. With the turn's admitted protection set, every staging
      * effect refuses a protected target as the turn's application does (#2876).
      */
-    conversation: (input: ShareInput, key: string, principal: Principal, turnId: string, isCurrent: () => boolean, protectedPaths?: readonly string[], holds?: IntakeHolds) => {
-      const isProtected = protectedPaths ? createProtectedTargetCheck(brainRoot, protectedPaths) : undefined;
+    conversation: (input: ShareInput, key: string, principal: Principal, turnId: string, isCurrent: () => boolean, protectedPaths?: readonly string[], holds?: IntakeHolds, workspaceReadOnly = false) => {
+      const isProtected = protectedPaths || workspaceReadOnly ? createProtectedTargetCheck(brainRoot, protectedPaths ?? [], { workspaceReadOnly }) : undefined;
       const guard = isProtected && ((path: string) => { if (isProtected(path)) throw new ProtectedTargetRefusedError(); });
       return tracked(() => ingest("cli", input, principal, key, isCurrent, { conversationTurn: turnId }, guard, holds));
     },

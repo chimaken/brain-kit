@@ -190,7 +190,8 @@ what an address a model chose may do: absolute `http(s)` only, no credentials,
 no invisible or bidi characters, and no hostname label that mixes scripts
 (UTS #39 Highly Restrictive). It is pure and imports no React, so a server can
 use it: `@schlessera/brain-ui-sdk`'s `show_block` handler rejects a refused
-link with it. `LinkPreviewCard` calls it on its own `url` prop, so the host a
+link with the same function, imported from its leaf
+`@schlessera/brain-render-template/links`. `LinkPreviewCard` calls it on its own `url` prop, so the host a
 card shows and the address it opens always come from the same parse. The
 reasoning is D48 in `docs/decisions/design-kit.md`.
 

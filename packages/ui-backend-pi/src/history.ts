@@ -1,5 +1,6 @@
-import { sessionPromptContext, sessionReplay } from "@schlessera/brain-ui-sdk/internal";
-import { dirname } from "node:path";
+import { sessionPromptContext, sessionReplay } from "@schlessera/brain-ui-sdk/server";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 /**
  * Session listing + history normalization for the pi backend.
  *
@@ -13,7 +14,7 @@ import { dirname } from "node:path";
  * back onto the assistant tool call they belong to.
  */
 
-import { SessionManager, type SessionEntry } from "@earendil-works/pi-coding-agent";
+import { parseSessionEntries, SessionManager, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type {
   AssistantMessage,
@@ -30,10 +31,11 @@ import type {
   MessagePart,
   SessionHistoryMessage,
 } from "@schlessera/brain-ui-sdk/server";
+import { textOfParts } from "@schlessera/brain-ui-sdk/server";
 
 import { failureFromPiError } from "./turn-failure.js";
-import { isPiSessionId } from "./session-storage.js";
-import type { SessionRetirement } from "@schlessera/brain-ui-sdk/internal";
+import { isPiSessionId, piSessionHeader } from "./session-storage.js";
+import type { SessionRetirement } from "@schlessera/brain-host-runtime/internal";
 
 /** List the pi sessions rooted at this brain repo, newest activity first. */
 export async function listPiSessions(
@@ -77,17 +79,48 @@ export async function getPiHistory(
   } finally { release?.(); }
 }
 
+/**
+ * The server-owned fixed name `<sessionDir>/<id>.jsonl`, when it is a plain
+ * file whose header names this session in this brain (#4858). Anything else
+ * takes the listing path, which also finds older SDK-managed names.
+ */
+function fixedNameTranscript(cwd: string, sessionId: string, sessionDir: string | undefined): { path: string } | undefined {
+  if (!sessionDir || !isPiSessionId(sessionId)) return undefined;
+  const path = join(sessionDir, `${sessionId}.jsonl`), header = piSessionHeader(path);
+  return header?.type === "session" && header.id === sessionId && header.cwd === cwd ? { path } : undefined;
+}
+
+/**
+ * A transcript's active branch, loaded without writing it (#4866).
+ * `SessionManager.open` rewrites an older-version transcript in its migrated
+ * form, an empty one with a new header, and a torn last line with a newline. A
+ * history read migrates in memory instead, so opening a chat never changes the
+ * bytes its next resumed turn starts from. A non-empty file that is not a pi
+ * session is still refused by `open`, which refuses it before any write.
+ */
+function transcriptBranch(path: string, sessionDir: string | undefined, cwd: string): SessionEntry[] {
+  let content: string;
+  try { content = readFileSync(path, "utf8"); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return []; throw error; }
+  if (content === "") return [];
+  const entries = parseSessionEntries(content), header = entries[0];
+  if (header?.type !== "session" || typeof header.id !== "string") return SessionManager.open(path, sessionDir).getBranch();
+  return SessionManager.inMemory(cwd, undefined, entries).getBranch();
+}
+
 async function readPiHistory(cwd: string, sessionId: string, sessionDir?: string): Promise<SessionHistoryMessage[]> {
-  const infos = await SessionManager.list(cwd, sessionDir);
-  const info = infos.find((i) => i.id === sessionId);
+  const info = fixedNameTranscript(cwd, sessionId, sessionDir)
+    ?? (await SessionManager.list(cwd, sessionDir)).find((i) => i.id === sessionId);
   if (!info && !sessionDir) return [];
 
   // A committed direct effect may be the session's only retained history.
   // Reading host metadata must not manufacture a provider transcript to find it.
   // getBranch() returns the active path root → leaf (chronological order).
-  const branch = info ? SessionManager.open(info.path, sessionDir).getBranch() : [];
+  const branch = info ? transcriptBranch(info.path, sessionDir, cwd) : [];
   const omitted = retriedAttempts(branch);
   const context = sessionDir ? sessionPromptContext(sessionDir, cwd, sessionId) : undefined;
+  // One prompt-context read per history read, taken at the first user message (#4859).
+  let userText: ((providerId: string, wire: string) => string) | undefined;
   const display = sessionReplay(sessionDir ?? dirname(info!.path), cwd, sessionId);
   const displayText = display.texts();
   const messages: AgentMessage[] = [];
@@ -98,8 +131,8 @@ async function readPiHistory(cwd: string, sessionId: string, sessionDir?: string
       const message = structuredClone(entry.message);
       if (context && message.role === "user") {
         const content = message.content;
-        const wire = typeof content === "string" ? content : content.filter(part => part.type === "text").map(part => (part as { text: string }).text).join("");
-        const text = context.userText(entry.id, wire);
+        const wire = typeof content === "string" ? content : textOfParts(content, "");
+        const text = (userText ??= context.userTexts())(entry.id, wire);
         message.content = typeof content === "string" ? text : [
           { type: "text", text }, ...content.filter(part => part.type !== "text"),
         ];
@@ -273,10 +306,7 @@ export function stripImageNotes(text: string): string {
 
 /** Join the text parts of a pi content array (images/other parts ignored). */
 function textOf(content: (TextContent | ImageContent)[]): string {
-  return content
-    .filter((p): p is TextContent => p.type === "text")
-    .map((p) => p.text)
-    .join("");
+  return textOfParts(content, "");
 }
 
 function firstLine(text: string | undefined): string | null {

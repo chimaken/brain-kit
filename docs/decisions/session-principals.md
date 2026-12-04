@@ -35,7 +35,7 @@ laptop, an agent — holds a session:
    tool is rotating `COOKIE_SECRET`, which is a deploy.
 2. **Nothing is attributable.** The request log records method, path, status and
    duration (`app.ts:280-294`); the activity record stamps sessions, jobs, models
-   and cost (`activity_spans`, `migrations/007_activity.sql:12-35`) — but no
+   and cost (`activity_spans`, `migrations/007_activity.sql`) — but no
    actor. Every action an agent takes reads exactly like the owner taking it.
 
 This plan replaces the epoch with a **principals table**: a named, individually
@@ -66,7 +66,7 @@ incident; neither should be the standing answer.
 - **Scopes / least privilege per route.** The one exception is R9's kind check on
   the principal-management routes — a single check on a single route family, the
   same shape as the existing password-disabled guard (`deps.passwordDisabled`,
-  `packages/ui-server/src/middleware/auth.ts:697`), not a scope system.
+  `packages/ui-server/src/middleware/auth.ts`), not a scope system.
 - **Multi-user.** One owner, several principals.
 - **Bearer tokens.** Additive later and cheap (see Q5); not in this plan.
 - **Containment of a compromised principal.** See the Summary.
@@ -96,22 +96,22 @@ Both reviewers verified every row below against the source.
 | Cookie verify | `auth.ts:265-296` | strict `^(\d+)\.(\d+)$`, safe integers, future/expired rejection, `cookieEpoch === sessionsEpoch(db)` |
 | Global epoch | `auth.ts:302-318` | `settings` row; missing = 0; non-integer **throws** |
 | Global revoke | `auth.ts:321-330` | `setSetting` (overflow-guarded) + `clients.closeAll(1008, …)` |
-| Auth routes | `authRoutes`, `app.ts:1113` | mounted **before** the guard at `authGuard(authMode`, `app.ts:1128`; logout guards itself (`resolveCookiePrincipal(c, auth, deps.db)`, `auth.ts:798`) |
-| Passkey management | `passkeyManagementRoutes`, `app.ts:1137` | mounted **after** the guard ("Mount AFTER the auth guard") |
-| WS guard | `"/ws"`, `app.ts:1378-1395` | origin → `isWsAuthorized` (returns a boolean, `auth.ts:221-237`) → capacity → upgrade |
+| Auth routes | `authRoutes`, `app.ts` | mounted **before** the guard at `authGuard(authMode`, `app.ts`; logout guards itself (`resolveCookiePrincipal(c, auth, deps.db)`, `auth.ts`) |
+| Passkey management | `passkeyManagementRoutes`, `app.ts` | mounted **after** the guard ("Mount AFTER the auth guard") |
+| WS guard | `"/ws"`, `app.ts` | origin → `isWsAuthorized` (returns a boolean, `auth.ts:221-237`) → capacity → upgrade |
 | WS upgrade | `ws/connection.ts:262-264` | `createWsUpgrade` ignores the request context |
 | WS admission | `ws/connection.ts:84` | `clients.add(ws)` — the socket's identity is unknown |
 | Turn record | `ws/run-session.ts:136-144` | recorder built from `{turnId, sessionId, billing}`; `RunningTurn` (`ws/turns.ts:55-77`) has no actor |
-| Follow-up queue | `QueuedFollowUp`, `ws/turns.ts:61-103`; `slot.queue.push(entry)`, `run-session.ts:1135` | queued entries re-mint `turnId` in the same slot and may come from another socket |
-| Password login | `acquirePasswordVerification(key)`, `auth.ts:739` | argon2id verify, failure counting, in-flight reservation, then `issueSessionCookie` |
-| Passkey login | `issueLoginSession`, `packages/ui-server/src/middleware/passkeys.ts:441` | assertion verified, then `issueSessionCookie`; `row.id` is in scope |
-| Passkey **registration** | `INSERT INTO passkey_credentials`, `packages/ui-server/src/db/account-writes.ts:31-36` | inserts a credential; calls **neither** helper |
+| Follow-up queue | `QueuedFollowUp`, `ws/turns.ts`; `slot.queue.push(entry)`, `run-session.ts` | queued entries re-mint `turnId` in the same slot and may come from another socket |
+| Password login | `acquirePasswordVerification(key)`, `auth.ts` | argon2id verify, failure counting, in-flight reservation, then `issueSessionCookie` |
+| Passkey login | `issueLoginSession`, `packages/ui-server/src/middleware/passkeys.ts` | assertion verified, then `issueSessionCookie`; `row.id` is in scope |
+| Passkey **registration** | `INSERT INTO passkey_credentials`, `packages/ui-server/src/db/account-writes.ts` | inserts a credential; calls **neither** helper |
 | Passkey delete | `passkeys.ts:578-586` | deletes the credential, then a **global** bump |
-| Sockets | `ClientSet`, `ws/clients.ts:41` | `ClientSet` keyed on `ws.raw` — hono mints a fresh `WSContext` per callback |
+| Sockets | `ClientSet`, `ws/clients.ts` | `ClientSet` keyed on `ws.raw` — hono mints a fresh `WSContext` per callback |
 | Activity subscriptions | `activity/stream.ts:153` | a **separate** registry keyed on the wrapper, not `ws.raw` |
-| Rollups | `migrations/007_activity.sql`; `upsertRollup`, `activity/sql.ts:19-24` | `activity_run_rollups` survives span pruning and carries its own origin/session/job |
-| Client logout | `logout: () =>`, `packages/ui-react/src/lib/api-client.ts:792-793`; `Sign out everywhere`, `passkey-list.tsx:108-108` | "Sign out everywhere" POSTs `/auth/logout` with no arguments |
-| Unauthorized in the UI | `res.status === 401`, `ui-react/src/hooks/use-vpn-status.ts:36` | reached by `/api/vpn-check` returning 401, not by a close code |
+| Rollups | `migrations/007_activity.sql`; `upsertRollup`, `activity/sql.ts` | `activity_run_rollups` survives span pruning and carries its own origin/session/job |
+| Client logout | `logout: () =>`, `packages/ui-react/src/lib/api-client.ts`; `Sign out everywhere`, `passkey-list.tsx` | "Sign out everywhere" POSTs `/auth/logout` with no arguments |
+| Unauthorized in the UI | `status === 401`, `ui-react/src/hooks/use-vpn-status.ts` | reached by `/api/vpn-check` returning 401, not by a close code |
 
 Two findings that are true today, independent of this plan:
 
@@ -130,8 +130,8 @@ Two findings that are true today, independent of this plan:
   `ClientSet` keys on `ws.raw`. Entries outlive the socket and keep the poller
   awake. U5 fixes the keying; worth a standalone fix if this plan slips.
 - **`docs/integration-contract.md` covers the WebSocket and activity surfaces**
-  (`Revision negotiation`, `docs/integration-contract/wire.md:248-262`;
-  `Activity stream`, `:621-635`), so how attribution reaches a client is a
+  (`Revision negotiation`, `docs/integration-contract/wire.md`;
+  `Activity stream`, `docs/integration-contract/wire.md`), so how attribution reaches a client is a
   contract decision (Key decision 7), not an implementation detail.
 
 ## Key technical decisions
@@ -163,7 +163,7 @@ edited without breaking the signature.
 must not be able to drive database reads with arbitrary ids. The corrupt-row
 throw sits after signature verification and outside the cookie-parser catch,
 exactly as today's code does (`Deliberately after signature`,
-`auth.ts:415-417`) — so a corrupt row 500s only that principal's requests
+`auth.ts`) — so a corrupt row 500s only that principal's requests
 instead of everyone's.
 
 **4. Principals carry their lineage, and passkey deletion uses it.**
@@ -172,19 +172,19 @@ instead of everyone's.
 bumping a global epoch — the narrower kill the 0.32.0 behaviour was standing in
 for. The credential must also be re-checked **after** the asynchronous assertion
 verification and before the principal is created: today's lookup precedes
-verification (`credentialById(ctx.db, response.id)`, `passkeys.ts:362`), so a
+verification (`credentialById(ctx.db, response.id)`, `passkeys.ts`), so a
 ceremony in flight can mint a session for a credential deleted meanwhile.
 
 **5. Revocation is a boundary that outlives admission.** Closing a socket is not
 revocation: `onMessage` dispatches without re-checking (`ws/connection.ts:173`),
 turn startup awaits routing and billing before `startTurn`
-(`resolveTurnTarget`, `ws/run-session.ts:105`; `const billing = await resolveRunBilling`,
-`ws/session-run/turn.ts:35`), and queued follow-ups execute later. Each connection holds a
+(`resolveTurnTarget`, `ws/run-session.ts`; `await resolveRunBilling(`,
+`ws/session-run/turn.ts`), and queued follow-ups execute later. Each connection holds a
 server-resolved authorization context; revocation marks it invalid
 synchronously, refuses later frames, drops that principal's queued unstarted
 follow-ups, and leaves running work running (cancelling a slot would take other
 principals' queued work with it — `drop its queued follow-ups`,
-`ws/turns.ts:677`). The revocation itself is recorded in the activity record.
+`ws/turns.ts`). The revocation itself is recorded in the activity record.
 
 > **2026-09-30 — Implementation context (decision 5's missing re-check).** The
 > [old dispatch](https://github.com/schlessera/brain-kit/blob/ea2c3d840920a4e73adc650566a6cfc110e9646e/packages/ui-server/src/ws/connection.ts#L162-L220)
@@ -201,11 +201,11 @@ credentials, not people.
 
 **7. Attribution rides on explicit optional fields and survives retention.**
 `activity_spans.principal_id`, plus `principal_id` on `activity_run_rollups`
-(`upsertRollup`, `activity/sql.ts:19-24`) — the rollup is what survives span
+(`upsertRollup`, `activity/sql.ts`) — the rollup is what survives span
 pruning, so cost-by-actor dies at prune time without it. The precedent is
 profile/billing: a root-span attr that the rollup reads (`spanId: rootSpanId`,
-`activity/recorder.ts:265-280`). Nullable for cron (`origin: "cron"`,
-`activity/span-sink.ts:102`, `cron/run-job.ts:113`) and for pre-migration rows;
+`activity/recorder.ts`). Nullable for cron (`origin: "cron"`,
+`activity/span-sink.ts`, `cron/run-job.ts:113`) and for pre-migration rows;
 nothing is backfilled.
 
 > **2026-09-30 — Implementation context (decision 7's cron example).** The
@@ -216,8 +216,8 @@ nothing is backfilled.
 > example does not describe the current root span.
 
 **8. Ambient modes keep the identity they already have.** `proxy` mode reads an
-upstream user header (`auth.proxyAuthHeader`, `auth.ts:475`) — that becomes the
-ambient principal's label, bounded like `sanitizeLabel`, `passkeys.ts:273-275`.
+upstream user header (`auth.proxyAuthHeader`, `auth.ts`) — that becomes the
+ambient principal's label, bounded like `sanitizeLabel`, `passkeys.ts`.
 `tailscale` carries the client IP; `none` is fixed. Minting and revocation are
 disabled in these modes. Cron is attributed to an explicit system principal, never to the owner.
 
@@ -258,7 +258,7 @@ revoke  ──► revoked_at = now
 `POST /api/auth/logout` keeps meaning **everywhere** (`UPDATE principals SET
 revoked_at = now WHERE revoked_at IS NULL`); the caller-only operation is a new
 endpoint, so the shipped button (`Sign out everywhere`,
-`passkey-list.tsx:108-108`) does not silently become "sign out this device".
+`passkey-list.tsx`) does not silently become "sign out this device".
 
 ## System-wide impact
 
@@ -312,10 +312,10 @@ from a random seed in the host's operational database, the canonical brain root
 and the account scope. A different database or root changes the key; resetting
 the database can lock old partitions. The digest names a partition, is not a
 secret, and authorizes nothing on the host
-(`createAccountPartitionKeys`, `packages/ui-server/src/middleware/account-partition.ts:84-97`).
+(`createAccountPartitionKeys`, `packages/ui-server/src/middleware/account-partition.ts`).
 The [real-auth proof](https://github.com/schlessera/brain-kit/pull/1209) establishes
 this table; the scope function covers every principal kind
-(`accountScope`, `packages/ui-server/src/middleware/account-partition.ts:64-69`):
+(`accountScope`, `packages/ui-server/src/middleware/account-partition.ts`):
 
 | Auth mode / principal | Local account scope | Reauthentication identity |
 | --- | --- | --- |
@@ -339,16 +339,16 @@ only aggregate locked audio size; these are application access rules, not
 cryptographic isolation. Unassigned recordings are device-local and playable
 by anyone using the same browser profile. The actual partition read checks
 recheck access after asynchronous database operations
-(`async get(key)`, `packages/ui-react/src/lib/local-partitions.ts:305-312`;
-`async list(prefix)`, `packages/ui-react/src/lib/local-partitions.ts:313-321`).
+(`async get(key)`, `packages/ui-react/src/lib/local-partitions.ts`;
+`async list(prefix)`, `packages/ui-react/src/lib/local-partitions.ts`).
 
 Transport failure leaves the mounted app and local account context intact;
 auth expiry/revocation follows a different sequence. Capture stops immediately,
 at most its already-started chunk write is retained, and the draft/context
 snapshot commits before protected views unmount. Then the gate drops account
 context and managers (`expire(reason`,
-`packages/ui-react/src/lib/auth-lock.ts:51-78`; `dropContext`,
-`packages/ui-react/src/lib/auth-lock.ts:21-44`). The
+`packages/ui-react/src/lib/auth-lock.ts`; `dropContext`,
+`packages/ui-react/src/lib/auth-lock.ts`). The
 [auth runtime proof](https://github.com/schlessera/brain-kit/pull/1240) holds the
 native transaction while observing stopped tracks and still-mounted protected
 views, so unmount cleanup cannot masquerade as the stop boundary. An inert
@@ -360,7 +360,7 @@ composition cannot be restored through auth loss; only committed text is kept.
 Another account reloads and cannot read/play prior account work. Missing or
 failed snapshots report failure and retain the existing reload/cold recovery
 path; no new complete-save claim follows from a failed write
-(`signedIn(key`, `packages/ui-react/src/lib/auth-lock.ts:83-101`). Uploaded track
+(`signedIn(key`, `packages/ui-react/src/lib/auth-lock.ts`). Uploaded track
 references may survive warm restoration, but staged track queues keep their
 [approved tab-only lifetime](https://github.com/schlessera/brain-kit/issues/1112#issuecomment-6030933778).
 The [manual-leave warning](https://github.com/schlessera/brain-kit/issues/1150#issuecomment-6033781561)
@@ -379,6 +379,6 @@ Deletion is fenced against late peer-tab writers; other accounts' partitions
 are untouched. A clear failure does not veto the logout attempt, and local or
 server failure is reported afterwards without claiming complete deletion or
 successful logout (`signOut(loss`,
-`packages/ui-react/src/lib/local-work-flow.ts:190-223`). This preserves the
+`packages/ui-react/src/lib/local-work-flow.ts`). This preserves the
 existing meaning of Sign out everywhere on the host while applying the
 warned device-local policy.

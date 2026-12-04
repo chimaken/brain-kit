@@ -1,7 +1,7 @@
 {
   // Curated check-only ruleset for `bun run lint` (scripts/check-oxlint.ts):
   // the correctness category over oxlint's default plugins, plus the react
-  // plugin scoped to ui-react. Style/pedantic/perf categories stay off — the
+  // plugin scoped to ui-react and ui-kit. Style/pedantic/perf categories stay off — the
   // bespoke AST gates in scripts/ cover repo-specific concerns; this gate is
   // only about code that is outright wrong. oxlint parses this file as JSONC,
   // so each disabled rule carries its reason inline.
@@ -29,7 +29,7 @@
     {
       // React rules only where React actually runs; ui-server test helpers
       // named use* are not hooks.
-      "files": ["packages/ui-react/**"],
+      "files": ["packages/ui-react/**", "packages/ui-kit/**"],
       "plugins": ["react"],
       "rules": {
         "react-hooks/rules-of-hooks": "error",
@@ -45,5 +45,8 @@
       }
     }
   ],
+  // `bun run lint` hands oxlint its files from the shared tree listing and names
+  // its exclusions, with their reasons, in scripts/check-oxlint.ts;
+  // scripts/tests/oxlint-gate.test.ts fails when a pattern here drops a file it lints.
   "ignorePatterns": ["**/dist/**", "**/node_modules/**", "**/fixtures/**"]
 }

@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from "bun:test";
 
-import { codeLabel, hasInvisibles, invisibleName, invisibleSegments, revealInvisibles, scanInvisibles, type ScanMeter } from "../src/google/reveal-invisibles.js";
+import { codeLabel, invisibleName, invisibleSegments, revealInvisibles, scanInvisibles, type ScanMeter } from "../src/google/reveal-invisibles.js";
 
 describe("revealInvisibles: hidden characters become markers", () => {
   test.each([
@@ -25,7 +25,7 @@ describe("revealInvisibles: hidden characters become markers", () => {
     ["a lone surrogate", "a\u{D800}b", "a‹U+D800›b"],
   ])("%s", (_name, input, expected) => {
     expect(revealInvisibles(input)).toBe(expected);
-    expect(hasInvisibles(input)).toBe(true);
+    expect(invisibleSegments(input).some(segment => segment.kind === "hidden")).toBe(true);
   });
 
   test("three or more of one character read as one counted run", () => {
@@ -66,7 +66,7 @@ describe("revealInvisibles: ordinary spelling stays as written", () => {
     ["an ideographic variation selector after its ideograph", "\u{845B}\u{E0100}"],
   ])("%s", (_name, input) => {
     expect(revealInvisibles(input)).toBe(input);
-    expect(hasInvisibles(input)).toBe(false);
+    expect(invisibleSegments(input).some(segment => segment.kind === "hidden")).toBe(false);
   });
 
   test("a joiner between a pictograph and a letter is not spelling", () => {
@@ -122,7 +122,7 @@ describe("revealInvisibles: a shape that only looks like spelling is revealed", 
     ["two joiners between pictographs", "\u{1F469}\u{200D}\u{200D}\u{1F4BB}", "\u{1F469}‹U+200D›‹U+200D›\u{1F4BB}"],
   ])("%s", (_name, input, expected) => {
     expect(revealInvisibles(input)).toBe(expected);
-    expect(hasInvisibles(input)).toBe(true);
+    expect(invisibleSegments(input).some(segment => segment.kind === "hidden")).toBe(true);
   });
 });
 

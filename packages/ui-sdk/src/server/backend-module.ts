@@ -7,7 +7,7 @@ import type { BackendVersionRequirements } from "./version-requirements.js";
 export type BackendLogFn = (
   level: "debug" | "info" | "warn" | "error",
   message: string,
-  attrs?: Record<string, string | number | boolean>
+  attrs?: Record<string, string | number | boolean>,
 ) => void;
 
 /** @experimental Common metadata every backend profile declaration exposes. */
@@ -97,7 +97,7 @@ export interface BackendModuleContext {
   /** Resolved host wrapper. Explicit {} disables wrapping; omission retains ambient compatibility. */
   exec?: import("./exec-wrapper.js").ExecWrapperConfig;
   /** Trusted host maintenance admission for startup helpers; never worker authority. */
-  maintenance?: import("./maintenance-worker.js").MaintenanceHost;
+  maintenance?: import("./host-types.js").MaintenanceHost;
   brainPath: string;
   /** Resolved host configuration. Backend modules own the keys they consume. */
   config: Readonly<Record<string, unknown>>;
@@ -161,7 +161,7 @@ export type BackendModuleResolution =
 export interface BackendModule {
   id: string;
   resolveFromEnv(
-    context: BackendModuleContext
+    context: BackendModuleContext,
   ): BackendModuleResolution | Promise<BackendModuleResolution>;
   profileSchema: BackendProfileSchema;
   settingsHooks: BackendSettingsHooks;

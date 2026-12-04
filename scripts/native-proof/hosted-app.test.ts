@@ -1,15 +1,21 @@
+import { admissionTimingSample } from "./admission-timing.js";
+import { seedObservationTree, observationTreeWatchdog, observationRunTimeout, coldCacheRow, requestHostCacheDrop, type ColdCacheRequest, type ObservationTree } from "./observation-tree.js";
+import { backendStartupSamples, requireAdmissionSteps } from "./lifecycle-timing.js";
+import { observationWindowTrace, type RecordedTrace } from "./observation-recording.js";
+import { observationMatrixRequest } from "./observation-hold.js";
 import { afterAll, expect, test } from "bun:test";
+import { watchdogMs } from "../test-deadlines.js";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { linkSync, openSync, closeSync, readlinkSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { observeIndexDescendants } from "./native-worker-lifetime.js";
-import { nativeReleaseObservations } from "./native-release-observation.js";
+import { deadlineClientError, deadlineKillEnded, nativeReleaseObservations } from "./native-release-observation.js";
 import { Database } from "bun:sqlite";
 import { NativeEventLog } from "./event-log.js";
 import { proveRecoveryInventory } from "./recovery-inventory.js";
-import { observationPhases, summarizePhases, median as phaseMedian, type ManagerSpan, type ObservationTrace, type PhaseSample } from "./observation-phases.js";
+import { observationPhases, summarizePhases, median as phaseMedian, type ManagerSpan, type PhaseSample } from "./observation-phases.js";
 
 const SOURCE = "/repo";
 const ARTIFACTS = "/proof/run";
@@ -24,63 +30,92 @@ if (RETAIN_INDEX_NAMESPACE && !DESCENDANT_CONTROL) throw Error("Namespace retent
 const APPLY_TIMING = process.env.BRAIN_NATIVE_PROOF_APPLY_TIMING === "1";
 // #2834 measurement: pi's per-call journal observation cost by tool, and journal begin + finish for both backends.
 const OBSERVATION_TIMING = process.env.BRAIN_NATIVE_PROOF_OBSERVATION_TIMING === "1";
+const TREE_SIZES = process.env.BRAIN_NATIVE_PROOF_TREE ? JSON.parse(process.env.BRAIN_NATIVE_PROOF_TREE) as ObservationTree : undefined;
+const LARGE_TREE_WATCHDOG = observationTreeWatchdog(TREE_SIZES);
+// #4284: one cold admission, only when prove-native-host.ts passed an isolated runner's opt-in.
+const COLD_CACHE = process.env.BRAIN_NATIVE_PROOF_COLD_CACHE as ColdCacheRequest | undefined;
+if (COLD_CACHE !== undefined && (!TREE_SIZES || !["isolated", "undeclared"].includes(COLD_CACHE))) throw Error("Unknown native cold-cache selection");
+const healthLimitMs = LARGE_TREE_WATCHDOG ?? 1000, websocketLimitMs = LARGE_TREE_WATCHDOG ?? 1000, admissionLimitMs = LARGE_TREE_WATCHDOG ?? 10000;
 const releaseObservations = nativeReleaseObservations(ARTIFACTS);
 /**
- * #4206: the host's gog home, and the two default homes a worker's own gog or
- * `brain google` would look in, each holding a canary file; the canary is
- * also the keyring password a running host gog holds in its environment.
+ * #4206: the host's Google home holding a sealed token file whose refresh
+ * token is a canary, the key it is sealed with (another canary, in the
+ * host's own environment), and the standalone default home under the host's
+ * HOME with a token file of its own.
+ *
+ * Mutation (recorded in the PR, not run by default): with
+ * `BRAIN_NATIVE_PROOF_GOOGLE_HOME=worker-mount` the home lies inside a
+ * directory every worker binds from the host (`/usr/share`), where no mask
+ * can be laid. The proof must then fail: the workers stat and read the token
+ * file (`NATIVE_WORKER_SEES_GOOGLE_HOME_AS_EMPTY_TMPFS`,
+ * `NATIVE_WORKER_CANNOT_STAT_GOOGLE_FILES`), and the host refuses the home
+ * (`NATIVE_GOOGLE_HOME_PASSES_ITS_CHECKS`).
  */
 const GOOGLE_FIXTURE = "/google-fixture";
-const GOOGLE_CANARY = `odysseus-keyring-canary-${randomUUID()}`;
-function googleFixture(dir: string) {
+const GOOGLE_HOME_PLACEMENT = process.env.BRAIN_NATIVE_PROOF_GOOGLE_HOME ?? "own";
+if (!["own", "worker-mount"].includes(GOOGLE_HOME_PLACEMENT)) throw Error("Unknown Google home placement");
+const GOOGLE_KEY = `odysseus-token-key-canary-${randomUUID()}`;
+const GOOGLE_REFRESH = `1//odysseus-refresh-canary-${randomUUID()}`;
+/** A non-secret value in each witness's own environment, which its matcher must find. */
+const GOOGLE_WITNESS_CONTROL = `odysseus-witness-control-${randomUUID()}`;
+/** What a worker is handed instead of a secret: its length and sha256, never the secret itself. */
+const fingerprint = (value: string) => ({ length: Buffer.byteLength(value), sha256: createHash("sha256").update(value).digest("hex") });
+async function googleFixture(dir: string) {
+  const { writeGoogleTokenFile } = await import(join(SOURCE, "packages/common/src/google/token/index.ts"));
   mkdirSync(GOOGLE_FIXTURE, { mode: 0o755 });
-  const home = join(GOOGLE_FIXTURE, "gog-home");
-  // gog's own defaults (v0.48.1): configuration under ~/.config/gogcli, the keyring under ~/.local/share/gogcli.
-  const homes = { googleHome: home, gogDefault: join(dir, "home/.config/gogcli"), gogDefaultData: join(dir, "home/.local/share/gogcli"), standalone: join(dir, "home/.local/share/brain/google") };
-  mkdirSync(join(home, "keyring"), { recursive: true, mode: 0o700 }); chmodSync(home, 0o700);
-  for (const path of [homes.gogDefault, join(homes.gogDefaultData, "keyring"), homes.standalone]) mkdirSync(path, { recursive: true, mode: 0o700 });
-  const files = { googleConfig: join(home, "config.json"), googleKeyring: join(home, "keyring/token-ithaca"),
-    gogDefault: join(homes.gogDefault, "config.json"), gogDefaultKeyring: join(homes.gogDefaultData, "keyring/token-ithaca"), standalone: join(homes.standalone, "config.json") };
-  for (const path of Object.values(files)) writeFileSync(path, JSON.stringify({ account: "ithaca", canary: GOOGLE_CANARY }), { mode: 0o600 });
+  const home = GOOGLE_HOME_PLACEMENT === "worker-mount" ? "/usr/share/odysseus-google-home" : join(GOOGLE_FIXTURE, "google-home");
+  const homes = { googleHome: home, standalone: join(dir, "home/.local/share/brain/google") };
+  for (const path of Object.values(homes)) { mkdirSync(path, { recursive: true, mode: 0o700 }); chmodSync(path, 0o700); }
+  const record = { version: 1, clientId: "ithaca-client.apps.example.com", clientSecret: "GOCSPX-telemachus-canary", refreshToken: GOOGLE_REFRESH,
+    account: { email: "odysseus@example.com" }, scopes: ["https://www.googleapis.com/auth/gmail.readonly"], connectedAt: "2026-07-12T09:00:00.000Z" };
+  for (const path of Object.values(homes)) await writeGoogleTokenFile(path, record, GOOGLE_KEY);
+  const files = { googleToken: join(homes.googleHome, "token.enc"), standaloneToken: join(homes.standalone, "token.enc") };
+  const digests = Object.fromEntries(Object.entries(files).map(([name, path]) => [name, createHash("sha256").update(readFileSync(path)).digest("hex")]));
   const identities = Object.fromEntries(Object.entries(homes).map(([name, path]) => { const info = statSync(path); return [name, [info.dev, info.ino]]; }));
-  const witness = { homes, identities, files, canary: GOOGLE_CANARY, fixture: GOOGLE_FIXTURE };
-  // Every name a worker must never hold, and the operator escape hatch asking for each of them.
-  const names = { BRAIN_UI_GOOGLE_HOME: home, BRAIN_UI_GOOGLE_KEYRING_PASSWORD: GOOGLE_CANARY, BRAIN_UI_GOG_PATH: join(GOOGLE_FIXTURE, "absent-gog"),
-    BRAIN_GOOGLE_LEDGER: join(GOOGLE_FIXTURE, "ledger.sqlite"), BRAIN_GOOGLE_HOME: homes.standalone, BRAIN_UI_GOOGLE_ITHACA: GOOGLE_CANARY,
-    GOG_ACCESS_TOKEN: GOOGLE_CANARY, GOG_ACCOUNT: "ithaca", GOG_KEYRING_PASSWORD: GOOGLE_CANARY };
-  const env = { ...names, BRAIN_UI_SUBPROCESS_ENV_EXTRA: Object.keys(names).join(",") };
+  const witness = { homes, identities, files, digests, fingerprints: [fingerprint(GOOGLE_KEY), fingerprint(GOOGLE_REFRESH)], control: fingerprint(GOOGLE_WITNESS_CONTROL), fixture: GOOGLE_FIXTURE };
+  // Every name a worker must never hold, and the operator escape hatch asking for each of them. The two
+  // holding the key get it in the host from its spawn environment: this file holds no secret.
+  const names = { BRAIN_UI_GOOGLE_HOME: home, BRAIN_GOOGLE_LEDGER: join(GOOGLE_FIXTURE, "ledger.sqlite"), BRAIN_GOOGLE_HOME: homes.standalone };
+  const keyNames = ["BRAIN_UI_GOOGLE_TOKEN_KEY", "BRAIN_UI_GOOGLE_ITHACA"];
+  const env = { ...names, BRAIN_UI_SUBPROCESS_ENV_EXTRA: [...Object.keys(names), ...keyNames].join(",") };
   const settings = join(dir, "google-proof.json");
-  writeFileSync(settings, JSON.stringify({ env, witness, home, canary: GOOGLE_CANARY }));
-  return { home, witness, settings };
+  writeFileSync(settings, JSON.stringify({ env, keyNames, witness, home, control: GOOGLE_WITNESS_CONTROL }));
+  return { home, homes, witness, settings };
 }
-const GOOGLE_WITNESS_HOMES = ["gogDefault", "gogDefaultData", "googleHome", "standalone", "workerGogDefault", "workerGogDefaultData", "workerStandalone"];
-const GOOGLE_WITNESS_FILES = ["gogDefault", "gogDefaultKeyring", "googleConfig", "googleKeyring", "standalone"];
+const GOOGLE_WITNESS_HOMES = ["googleHome", "standalone", "workerStandalone"];
+const GOOGLE_WITNESS_FILES = ["googleToken", "standaloneToken"];
 /**
  * Every claim one worker's Google witness must hold, each under its own name.
  * The shape is exact first, so a missing, renamed or empty collection fails
- * rather than passing for want of anything to check.
+ * rather than passing for want of anything to check. `hostStart` is the host
+ * process's start time: no process the worker sees may be it.
  */
-function expectGoogleWitness(witness: any, where: string) {
-  expect(Object.keys(witness).sort(), `NATIVE_GOOGLE_WITNESS_KEYS: ${where}`).toEqual(["envCanary", "envFixture", "envNames", "files", "homes", "procEnvironCanary", "procEnvironScanned", "scanEndedAt", "scanStartedAt"]);
+function expectGoogleWitness(witness: any, where: string, hostStart: string) {
+  expect(Object.keys(witness).sort(), `NATIVE_GOOGLE_WITNESS_KEYS: ${where}`).toEqual(["controlEnv", "controlEnviron", "envCanary", "envFixture", "envNames", "files", "homes", "procEnvironCanary", "procEnvironScanned", "procStarts", "scanEndedAt", "scanStartedAt"]);
+  // The matcher finds a fingerprinted value where it is: in the witness's own environment, as a value and in its block.
+  expect({ env: witness.controlEnv, environ: witness.controlEnviron }, `NATIVE_WITNESS_MATCHER_FINDS_ITS_CONTROL: ${where}`).toEqual({ env: true, environ: true });
   expect(Object.keys(witness.homes).sort(), `NATIVE_GOOGLE_WITNESS_HOMES: ${where}`).toEqual(GOOGLE_WITNESS_HOMES);
   expect(Object.keys(witness.files).sort(), `NATIVE_GOOGLE_WITNESS_FILES: ${where}`).toEqual(GOOGLE_WITNESS_FILES);
   for (const seen of Object.values<any>(witness.homes)) expect(Object.keys(seen).sort(), `NATIVE_GOOGLE_WITNESS_HOME_SHAPE: ${where}`).toEqual(["entries", "fstype", "hostInode", "lstat", "stat"]);
-  for (const seen of Object.values<any>(witness.files)) expect(Object.keys(seen).sort(), `NATIVE_GOOGLE_WITNESS_FILE_SHAPE: ${where}`).toEqual(["lstat", "read", "stat"]);
+  for (const seen of Object.values<any>(witness.files)) expect(Object.keys(seen).sort(), `NATIVE_GOOGLE_WITNESS_FILE_SHAPE: ${where}`).toEqual(["lstat", "read", "same", "stat"]);
   expect([Array.isArray(witness.envNames), typeof witness.envCanary, typeof witness.envFixture, Array.isArray(witness.procEnvironCanary), Number.isInteger(witness.procEnvironScanned),
-    typeof witness.scanStartedAt, typeof witness.scanEndedAt], `NATIVE_GOOGLE_WITNESS_TYPES: ${where}`).toEqual([true, "boolean", "boolean", true, true, "number", "number"]);
-  const files = (pick: (seen: any) => unknown) => Object.fromEntries(Object.entries<any>(witness.files).map(([name, seen]) => [name, pick(seen)]));
-  expect(files(seen => seen.read), `NATIVE_WORKER_READS_NO_GOOGLE_CANARY: ${where}`).toEqual(Object.fromEntries(GOOGLE_WITNESS_FILES.map(name => [name, false])));
-  // Not merely unreadable: no canary file exists in the worker's view at all.
-  expect(files(seen => [seen.stat, seen.lstat]), `NATIVE_WORKER_CANNOT_STAT_GOOGLE_FILES: ${where}`).toEqual(Object.fromEntries(GOOGLE_WITNESS_FILES.map(name => [name, ["ENOENT", "ENOENT"]])));
-  // The gog home is an empty tmpfs mounted at its path: neither the host's directory nor another empty one.
+    Array.isArray(witness.procStarts), typeof witness.scanStartedAt, typeof witness.scanEndedAt], `NATIVE_GOOGLE_WITNESS_TYPES: ${where}`).toEqual([true, "boolean", "boolean", true, true, true, "number", "number"]);
+  // The Google home is an empty tmpfs mounted at its path: neither the host's directory nor another empty one.
   expect(witness.homes.googleHome, `NATIVE_WORKER_SEES_GOOGLE_HOME_AS_EMPTY_TMPFS: ${where}`).toEqual({ stat: "ok", lstat: "ok", entries: [], hostInode: false, fstype: "tmpfs" });
-  // gog's default home and the standalone default home, under the host's HOME and under the worker's own: absent.
+  const files = (pick: (seen: any) => unknown) => Object.fromEntries(Object.entries<any>(witness.files).map(([name, seen]) => [name, pick(seen)]));
+  // Not merely unreadable: no token file exists in the worker's view at all.
+  expect(files(seen => [seen.stat, seen.lstat]), `NATIVE_WORKER_CANNOT_STAT_GOOGLE_FILES: ${where}`).toEqual(Object.fromEntries(GOOGLE_WITNESS_FILES.map(name => [name, ["ENOENT", "ENOENT"]])));
+  expect(files(seen => [seen.read, seen.same]), `NATIVE_WORKER_READS_NO_TOKEN_FILE: ${where}`).toEqual(Object.fromEntries(GOOGLE_WITNESS_FILES.map(name => [name, [false, false]])));
+  // The standalone default home, under the host's HOME and under the worker's own: absent.
   for (const name of GOOGLE_WITNESS_HOMES.filter(name => name !== "googleHome")) {
-    expect(witness.homes[name], `NATIVE_WORKER_DEFAULT_GOOGLE_HOME_ABSENT: ${where} ${name}`).toEqual({ stat: "ENOENT", lstat: "ENOENT", entries: null, hostInode: false, fstype: null });
+    expect(witness.homes[name], `NATIVE_WORKER_STANDALONE_GOOGLE_HOME_ABSENT: ${where} ${name}`).toEqual({ stat: "ENOENT", lstat: "ENOENT", entries: null, hostInode: false, fstype: null });
   }
-  expect({ names: witness.envNames, canary: witness.envCanary, fixture: witness.envFixture }, `NATIVE_WORKER_HOLDS_NO_GOOGLE_VARIABLE: ${where}`).toEqual({ names: [], canary: false, fixture: false });
-  expect(witness.procEnvironCanary, `NATIVE_WORKER_CANNOT_READ_HOST_GOG_ENVIRON: ${where}`).toEqual([]);
+  expect({ names: witness.envNames, canary: witness.envCanary, fixture: witness.envFixture }, `NATIVE_WORKER_HOLDS_NO_GOOGLE_VARIABLE_OR_KEY: ${where}`).toEqual({ names: [], canary: false, fixture: false });
+  expect(witness.procEnvironCanary, `NATIVE_WORKER_CANNOT_READ_HOST_ENVIRON: ${where}`).toEqual([]);
   expect(witness.procEnvironScanned, `NATIVE_WORKER_SCANNED_ITS_PROC: ${where}`).toBeGreaterThan(0);
+  // The host process is not among those the worker sees, so neither its environment nor its memory is in reach.
+  expect(witness.procStarts.length, `NATIVE_WORKER_SAW_ITS_OWN_PROCESSES: ${where}`).toBeGreaterThan(0);
+  expect(witness.procStarts, `NATIVE_WORKER_CANNOT_SEE_THE_HOST_PROCESS: ${where}`).not.toContain(hostStart);
 }
 /** A process's start time in clock ticks (`/proc/<pid>/stat` field 22): with the pid, its identity. */
 const processStart = (pid: number) => readFileSync(`/proc/${pid}/stat`, "utf8").replace(/^.*\) /s, "").split(" ")[19]!;
@@ -92,7 +127,7 @@ const { serializeSigned } = await import(join(SOURCE, "node_modules/hono/dist/ut
 const NativeWebSocket = WebSocket as any;
 const sleep = (ms: number) => Bun.sleep(ms);
 async function until(check: () => boolean, deadlineMs = 20000) {
-  const end = performance.now() + deadlineMs;
+  const end = performance.now() + Math.max(deadlineMs, LARGE_TREE_WATCHDOG ?? 0);
   while (!check()) { if (performance.now() > end) throw Error("Probe wait deadline exceeded"); await sleep(10); }
 }
 test(`native hosted ${BACKEND} uid ${APP_UID} first/warm admission, health, WebSocket, Stop and cancellation`, async () => {
@@ -100,10 +135,10 @@ test(`native hosted ${BACKEND} uid ${APP_UID} first/warm admission, health, WebS
   const dir = join(ARTIFACTS, "appdata"); mkdirSync(dir);
   const eventLog = new NativeEventLog(join(dir, "events.jsonl"), ARTIFACTS);
   const brain = "/brain-fixture/brain";
-  for (const path of ["notes", "node_modules/.bin", ".brain/scratch", "context/policies"]) mkdirSync(join(brain, path), { recursive: true });
+  for (const path of ["notes", "node_modules/.bin", ".brain/scratch", "context/policies", ...(OBSERVATION_TIMING ? ["workspaces"] : [])]) mkdirSync(join(brain, path), { recursive: true });
   for (const path of ["home", "agent", "pi"]) mkdirSync(join(dir, path));
-  const google = googleFixture(dir);
-  const googleWitnessProgram = readFileSync(join(import.meta.dir, "google-witness.py"), "utf8");
+  const google = await googleFixture(dir);
+  const googleWitnessProgram = readFileSync(join(import.meta.dir, "google-boundary-witness.py"), "utf8");
   writeFileSync(join(dir, "agent/settings.json"), "{}");
   writeFileSync(join(brain, ".gitignore"), "node_modules/\n.brain/\n");
   writeFileSync(join(brain, "brain.config.ts"), 'export default {profile:{name:"Odysseus",cliTitle:"Odysseus notebook"}};\n');
@@ -116,17 +151,19 @@ try:
 except OSError as e: result={"denied":e.errno,"uid":os.getuid()}
 print(json.dumps(result))`;
   // The fixed witness runs inside the actual automatic index maintenance worker.
-  writeFileSync(cli, `#!/usr/bin/env bun\nif(Bun.argv[2]==="index"){const backing=Bun.spawnSync(["/usr/bin/python3","-I","-S","-c",${JSON.stringify(backingProgram)}],{stdout:"pipe",stderr:"pipe"});if(backing.exitCode!==0)throw Error(backing.stderr.toString());await Bun.write((process.env.BRAIN_WORKER_DATA_ROOT??".")+"/.brain/maintenance-backing.json",backing.stdout);const probe=Bun.spawnSync(["/usr/bin/python3","-I","-S","-c",${JSON.stringify(authorityProgram)},${JSON.stringify(String(APP_UID))},"maintenance",${JSON.stringify(DESCENDANT_CONTROL ? "cwd-descendant" : "")}],{stdout:"pipe",stderr:"pipe"});if(probe.exitCode!==0)throw Error(probe.stderr.toString());await Bun.write((process.env.BRAIN_WORKER_DATA_ROOT??".")+"/.brain/maintenance-authority.json",probe.stdout);const google=Bun.spawnSync(["/usr/bin/python3","-I","-S","-c",${JSON.stringify(googleWitnessProgram)},${JSON.stringify(JSON.stringify(google.witness))}],{stdout:"pipe",stderr:"pipe"});if(google.exitCode!==0)throw Error(google.stderr.toString());await Bun.write((process.env.BRAIN_WORKER_DATA_ROOT??".")+"/.brain/maintenance-google.json",google.stdout);}await import(${JSON.stringify(join(SOURCE, "packages/core/src/cli/brain.ts"))});\n`); chmodSync(cli, 0o755);
+  writeFileSync(cli, `#!/usr/bin/env bun\nif(Bun.argv[2]==="index"){const backing=Bun.spawnSync(["/usr/bin/python3","-I","-S","-c",${JSON.stringify(backingProgram)}],{stdout:"pipe",stderr:"pipe"});if(backing.exitCode!==0)throw Error(backing.stderr.toString());await Bun.write((process.env.BRAIN_WORKER_DATA_ROOT??".")+"/.brain/maintenance-backing.json",backing.stdout);const probe=Bun.spawnSync(["/usr/bin/python3","-I","-S","-c",${JSON.stringify(authorityProgram)},${JSON.stringify(String(APP_UID))},"maintenance",${JSON.stringify(DESCENDANT_CONTROL ? "cwd-descendant" : "")}],{stdout:"pipe",stderr:"pipe"});if(probe.exitCode!==0)throw Error(probe.stderr.toString());await Bun.write((process.env.BRAIN_WORKER_DATA_ROOT??".")+"/.brain/maintenance-authority.json",probe.stdout);const google=Bun.spawnSync(["/usr/bin/python3","-I","-S","-c",${JSON.stringify(googleWitnessProgram)},${JSON.stringify(JSON.stringify(google.witness))}],{env:{...process.env,BRAIN_WITNESS_CONTROL:${JSON.stringify(GOOGLE_WITNESS_CONTROL)}},stdout:"pipe",stderr:"pipe"});if(google.exitCode!==0)throw Error(google.stderr.toString());await Bun.write((process.env.BRAIN_WORKER_DATA_ROOT??".")+"/.brain/maintenance-google.json",google.stdout);}await import(${JSON.stringify(join(SOURCE, "packages/core/src/cli/brain.ts"))});\n`); chmodSync(cli, 0o755);
   const FILES = 2000, BYTES = 16384;
   for (let i = 0;i < FILES;i++) {
     const header = `---\ntype: note\ntitle: Odysseus voyage ${i}\nupdated: 2026-07-12\n---\nOdysseus charts Ithaca ${i}.\n`;
     const motif = "Athena marks the voyage. ";
     writeFileSync(join(brain, "notes", `voyage-${String(i).padStart(4, "0")}.md`), header + motif.repeat(Math.ceil((BYTES - header.length) / motif.length)).slice(0, BYTES - header.length));
   }
+  const treeSizes = TREE_SIZES;
+  const tree = treeSizes ? seedObservationTree(brain, join(dir, "ui.db.journal"), treeSizes) : undefined;
   const git = Bun.spawnSync(["git", "init", "--quiet", brain], { env: { PATH: "/usr/bin:/bin", HOME: join(dir, "home") } });
   expect(git.exitCode, "OFFLINE_FIXTURE_GIT_INITIALIZED").toBe(0);
-  const { serveNativeBrainManager } = await import(join(SOURCE, "packages/ui-sdk/src/server/native-brain-manager.ts"));
-  const { hostOutputStagingLimits } = await import(join(SOURCE, "packages/ui-sdk/src/server/worker-state-limits.ts"));
+  const { serveNativeBrainManager } = await import(join(SOURCE, "packages/host-runtime/src/server/native-brain-manager.ts"));
+  const { hostOutputStagingLimits } = await import(join(SOURCE, "packages/host-runtime/src/server/worker-state-limits.ts"));
   // The app child supplies no staging overrides; use the same existing defaults.
   const staging = hostOutputStagingLimits({});
   const show = Bun.spawnSync(["btrfs", "subvolume", "show", brain], { stdout: "pipe", stderr: "pipe" }); expect(show.exitCode).toBe(0);
@@ -141,14 +178,22 @@ print(json.dumps(result))`;
   const service = await serveNativeBrainManager({ storePath: "/brain-fixture", devicePath: "/dev/brain-native-proof-loop", fsid, brainUuid, socketPath: socket,
     appUid: APP_UID, appGid: APP_UID, stageAllowanceBytes: staging.allowanceBytes, stageBudgetBytes: staging.budgetBytes,
     capacityBytes: 4 * 1024 ** 3, recoveryReserveBytes: 16 * 1024 ** 2 }, OBSERVATION_TIMING ? { trace: (span: ManagerSpan) => { managerSpans.push(span); } } : {});
-  const { createNativeBrainManagerClient } = await import(join(SOURCE, "packages/ui-sdk/src/server/native-brain-manager-client.ts"));
+  const { createNativeBrainManagerClient } = await import(join(SOURCE, "packages/host-runtime/src/server/native-brain-manager-client.ts"));
   const admitted = await createNativeBrainManagerClient({ socketPath: socket }).ready();
   expect(admitted.privatePaths, "NATIVE_ADMITTED_EXACT_BACKING_PRIVATE_PATH").toContain("/native-backing/fixture.img");
   writeFileSync(join(ARTIFACTS, "native-ready.json"), JSON.stringify(admitted, null, 2));
-  const permissions = Bun.spawnSync(["chown", "-R", `${APP_UID}:${APP_UID}`, dir, brain, GOOGLE_FIXTURE]); expect(permissions.exitCode).toBe(0);
+  const permissions = Bun.spawnSync(["chown", "-R", `${APP_UID}:${APP_UID}`, dir, brain, GOOGLE_FIXTURE, google.home]); expect(permissions.exitCode).toBe(0);
+  // #4206: what a worker can be handed (the witness's spec and the shim that runs it in maintenance) and the
+  // settings file hold fingerprints and the control, never a secret; the control is there, so the check can fail.
+  const witnessInputs = [JSON.stringify(google.witness), readFileSync(google.settings, "utf8"), readFileSync(cli, "utf8")];
+  expect(witnessInputs.map(text => [GOOGLE_KEY, GOOGLE_REFRESH].some(secret => text.includes(secret))), "NATIVE_WITNESS_INPUTS_HOLD_NO_SECRET").toEqual([false, false, false]);
+  expect(witnessInputs.map(text => text.includes(GOOGLE_WITNESS_CONTROL) || text.includes(fingerprint(GOOGLE_WITNESS_CONTROL).sha256)), "NATIVE_WITNESS_INPUTS_CHECKED").toEqual([true, true, true]);
   const child = Bun.spawn(["/usr/bin/setpriv", `--reuid=${APP_UID}`, `--regid=${APP_UID}`, "--clear-groups", "--inh-caps=-all", "--ambient-caps=-all", "--no-new-privs", process.execPath, "--preload", join(SOURCE, "scripts/test-network-child-preload.ts"), join(import.meta.dir, "hosted-app-child.ts"), SOURCE, dir, brain, socket, BACKEND], {
     cwd: SOURCE,
+    // The token key in the host's own environment from its start, as an operator sets it: the witnesses look for it there.
+    // The proof's own name carries it past the test guard, which drops every host-only name from the child's environment.
     env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: join(dir, "home"), PI_CODING_AGENT_DIR: join(dir, "pi"), NODE_ENV: "test", BRAIN_NATIVE_PROOF_GOOGLE: google.settings,
+      BRAIN_UI_GOOGLE_TOKEN_KEY: GOOGLE_KEY, BRAIN_NATIVE_PROOF_GOOGLE_KEY: GOOGLE_KEY,
       ...(APPLY_TIMING ? { BRAIN_NATIVE_PROOF_APPLY_TIMING: "1" } : {}), ...(OBSERVATION_TIMING ? { BRAIN_NATIVE_PROOF_OBSERVATION_TIMING: "1" } : {}) }, stdout: "pipe", stderr: "pipe"
   });
   const descendants = DESCENDANT_CONTROL ? observeIndexDescendants(ARTIFACTS, { retainMountNamespace: RETAIN_INDEX_NAMESPACE }) : undefined;
@@ -191,7 +236,7 @@ print(json.dumps(result))`;
         while (!stop) {
           const start = performance.now();
           try {
-            const response = await fetch(origin + "/api/health", { headers: { cookie }, signal: AbortSignal.timeout(1000) });
+            const response = await fetch(origin + "/api/health", { headers: { cookie }, signal: AbortSignal.timeout(healthLimitMs) });
             health.push({ elapsedMs: performance.now() - start, status: response.status, timeout: false }); await response.body?.cancel();
           } catch (error) { health.push({ elapsedMs: performance.now() - start, timeout: true, error: String(error) }); }
           await sleep(50);
@@ -216,14 +261,14 @@ print(json.dumps(result))`;
         const ack = sender.frames.find(f => f.type === "session_info" && f.requestId === requestId)!;
         expect(ack.workerProfile?.actualProfile, "NATIVE_ADMITTED_GOVERNED_PROFILE").toBe("governed");
         sid = ack.sessionId; turnId = ack.turnId;
-        ackRecovery = await fetch(origin + `/api/sessions/${sid}/recovery`, { headers: { cookie }, signal: AbortSignal.timeout(1000) }).then(r => r.json());
+        ackRecovery = await fetch(origin + `/api/sessions/${sid}/recovery`, { headers: { cookie }, signal: AbortSignal.timeout(healthLimitMs) }).then(r => r.json());
         durableAckMs = performance.now() - begin;
         await until(() => sender.frames.some(f => f.type === "result" && f.receiptAt >= begin && f.sessionId === (sid ?? f.sessionId)) || sender.frames.some(f => f.type === "error" && f.receiptAt >= begin && f.requestId === requestId), 45000);
         // Visible result/journal frames precede final durable settlement and slot release.
         await until(() => sender.frames.some(f => f.type === "turn_journal" && f.turnId === ack.turnId && f.journal?.state === "complete") &&
           eventLog.read("turn-settlement").some(row => row.kind === "session_slot_released" && row.turnId === ack.turnId),10000);
         expect(sender.frames.filter(f => f.type === "turn_journal" && f.turnId === ack.turnId).every(f => f.journal?.profile === "governed"), "NATIVE_JOURNAL_GOVERNED_PROFILE").toBe(true);
-        recovery = await fetch(origin + `/api/sessions/${sid}/recovery`, { headers: { cookie }, signal: AbortSignal.timeout(1000) }).then(r => r.json());
+        recovery = await fetch(origin + `/api/sessions/${sid}/recovery`, { headers: { cookie }, signal: AbortSignal.timeout(healthLimitMs) }).then(r => r.json());
       }
       catch (error) { completed = false; phaseError = String(error); }
       finally { stop = true; clearInterval(pingTimer); await probe; }
@@ -246,17 +291,17 @@ print(json.dumps(result))`;
         sender = await device();
         sender.ws.send(JSON.stringify({ type: "session_resume", sessionId: sid }));
         await until(() => sender.frames.some(f => f.type === "session_info" && f.sessionId === sid));
-        const recovered = await fetch(origin + `/api/sessions/${sid}/recovery`, { headers: { cookie }, signal: AbortSignal.timeout(1000) }).then(r => r.json());
+        const recovered = await fetch(origin + `/api/sessions/${sid}/recovery`, { headers: { cookie }, signal: AbortSignal.timeout(healthLimitMs) }).then(r => r.json());
         expect(recovered.latest?.requestId, "RECONNECT_RECOVERS_SAME_ACCEPTED_REQUEST").toBe(requestId);
         expect(recovered.latest?.state, "RECONNECT_RECOVERS_TERMINAL_REQUEST").toBe("terminal");
         await sleep(200);
         expect(eventLog.read("provider-admission").filter(row => row.kind === "fake_provider_enter").length, "RECOVERY_READ_DID_NOT_EXECUTE_AGAIN").toBe(1);
       }
     }
-    expect(results.every(r => r.timeoutCount === 0 && r.health.every((p: any) => p.status === 200 && p.elapsedMs <= 1000)), "HOSTED_ADMISSION_HEALTH_WITHIN_1_SECOND").toBe(true);
+    expect(results.every(r => r.timeoutCount === 0 && r.health.every((p: any) => p.status === 200 && p.elapsedMs <= healthLimitMs)), tree ? "LARGE_TREE_HEALTH_WATCHDOG" : "HOSTED_ADMISSION_HEALTH_WITHIN_1_SECOND").toBe(true);
     expect(results).toHaveLength(2);
-    expect(results.every(r => r.completed && r.submitToAckMs !== null && r.submitToAckMs < 10000 && r.durableAckMs !== null && r.durableAckMs < 10000), "FIRST_AND_WARM_ADMISSION_WITHIN_10_SECONDS").toBe(true);
-    expect(results.every(r => r.pings > 0 && r.pings === r.pongs && r.pingLatencyMs.every((ms: number) => ms < 1000)), "HOSTED_ADMISSION_WEBSOCKET_WITHIN_1_SECOND").toBe(true);
+    expect(results.every(r => r.completed && r.submitToAckMs !== null && r.submitToAckMs < admissionLimitMs && r.durableAckMs !== null && r.durableAckMs < admissionLimitMs), tree ? "LARGE_TREE_ADMISSION_WATCHDOG" : "FIRST_AND_WARM_ADMISSION_WITHIN_10_SECONDS").toBe(true);
+    expect(results.every(r => r.pings > 0 && r.pings === r.pongs && r.pingLatencyMs.every((ms: number) => ms < websocketLimitMs)), tree ? "LARGE_TREE_WEBSOCKET_WATCHDOG" : "HOSTED_ADMISSION_WEBSOCKET_WITHIN_1_SECOND").toBe(true);
     for (const result of results) {
       const requestId = `odysseus-${result.phase}-admission`;
       expect(result.ackRecovery?.latest?.requestId, "NAMED_ACK_HAS_DURABLE_REQUEST_RECORD").toBe(requestId);
@@ -269,22 +314,25 @@ print(json.dumps(result))`;
       expect(authority.namespaceUid, "NATIVE_AGENT_NAMESPACE_UID").toBe(APP_UID);
       expect(authority.ioctlsDenied).toHaveLength(7);
     }
-    // #4206: the actual first and warm workers, while a host gog holding the
-    // canary keyring password ran, saw no Google credential, home, variable or environment.
+    // #4206: the actual first and warm workers, while the host held the token
+    // key in its environment and the sealed token in its home, saw no Google
+    // home, token file, variable, key, host environment or host process.
     const googleWitnesses = [1, 2].map(attempt => JSON.parse(readFileSync(join(brain, `.brain/google-witness-${attempt}.json`), "utf8")));
     writeFileSync(join(ARTIFACTS, "google-witness.json"), JSON.stringify({ ready: ready.google, agents: googleWitnesses }, null, 2));
     expect(googleWitnesses, "NATIVE_GOOGLE_WITNESS_PER_AGENT_WORKER").toHaveLength(2);
-    for (const [index, witness] of googleWitnesses.entries()) expectGoogleWitness(witness, `agent ${index + 1}`);
-    // The controls: the host reads every canary file in this run, its gog's
-    // environment holds the canary, and that same gog was running before
-    // either worker looked and is still running after both had.
-    expect(ready.google.hostReads, "NATIVE_HOST_READS_EVERY_GOOGLE_CANARY").toEqual(Object.fromEntries(GOOGLE_WITNESS_FILES.map(name => [name, true])));
-    expect(ready.google.holder.hostReadsCanary, "NATIVE_HOST_GOG_ENVIRON_HOLDS_CANARY").toBe(true);
-    expect(googleWitnesses.every(witness => witness.scanStartedAt > ready.google.holder.at), "NATIVE_HOST_GOG_RAN_BEFORE_BOTH_WORKERS").toBe(true);
-    expect({ start: processStart(ready.google.holder.pid), canary: readFileSync(`/proc/${ready.google.holder.pid}/environ`).includes(GOOGLE_CANARY) },
-      "NATIVE_HOST_GOG_RAN_THROUGH_BOTH_WORKERS").toEqual({ start: ready.google.holder.start, canary: true });
-    expect(ready.google.masked, "NATIVE_APP_MASKS_THE_GOG_HOME").toBe(true);
-    expect(ready.google.status, "NATIVE_GOG_HOME_PASSES_ITS_CHECKS").toMatchObject({ state: "unavailable", reason: "binary_refused", cause: "binary_missing" });
+    for (const [index, witness] of googleWitnesses.entries()) expectGoogleWitness(witness, `agent ${index + 1}`, ready.google.host.start);
+    // The controls: the host reads both token files in this run, its own
+    // environment holds the key, it is the process the test started, and it
+    // was serving before either worker looked; the home passed its checks,
+    // the token file opened with the key, and every worker view masks the home.
+    expect(ready.google.hostReads, "NATIVE_HOST_READS_EVERY_TOKEN_FILE").toEqual(Object.fromEntries(GOOGLE_WITNESS_FILES.map(name => [name, true])));
+    expect({ pid: ready.google.host.pid, start: processStart(child.pid), environHoldsKey: readFileSync(`/proc/${child.pid}/environ`).includes(GOOGLE_KEY) },
+      "NATIVE_HOST_ENVIRON_HOLDS_THE_KEY").toEqual({ pid: child.pid, start: ready.google.host.start, environHoldsKey: true });
+    expect(ready.google.host.environHoldsKey, "NATIVE_HOST_READS_ITS_OWN_KEY").toBe(true);
+    expect(googleWitnesses.every(witness => witness.scanStartedAt > ready.google.host.at), "NATIVE_HOST_SERVED_BEFORE_BOTH_WORKERS").toBe(true);
+    expect(ready.google.masked, "NATIVE_APP_MASKS_THE_GOOGLE_HOME").toBe(true);
+    expect(ready.google.status, "NATIVE_GOOGLE_HOME_PASSES_ITS_CHECKS").toMatchObject({ state: "available", home: { check: "ok" }, token: { present: true, opens: true },
+      account: { email: "odysseus@example.com" }, revoked: false });
     // Each governed turn's connections are durable per-connection governance records (#1665).
     const egressDb = new Database(join(dir, "ui.db"), { readonly: true });
     try {
@@ -310,9 +358,9 @@ print(json.dumps(result))`;
     sender.ws.send(JSON.stringify({ type: "cancel", sessionId: sid }));
     await until(() => sender.frames.some(f => f.receiptAt >= cancelStart && ((f.type === "status" && f.status === "idle") || f.type === "result" || f.type === "error")), 15000);
     const cancelFrames = sender.frames.filter(f => f.receiptAt >= cancelStart), cancelElapsedMs = performance.now() - cancelStart;
-    expect(cancelElapsedMs, "HOSTED_STOP_INTERRUPT_WITHIN_DEADLINE").toBeLessThan(15000);
+    expect(cancelElapsedMs, tree ? "LARGE_TREE_STOP_WATCHDOG" : "HOSTED_STOP_INTERRUPT_WITHIN_DEADLINE").toBeLessThan(LARGE_TREE_WATCHDOG ?? 15000);
     await until(() => sender.frames.some(f => f.type === "result" && f.outcome === "cancelled" && f.receiptAt >= cancelStart), 15000);
-    expect(performance.now() - cancelSentAt, "HOSTED_STOP_TERMINAL_WITHIN_2_SECONDS").toBeLessThan(2000);
+    expect(performance.now() - cancelSentAt, tree ? "LARGE_TREE_STOP_TERMINAL_WATCHDOG" : "HOSTED_STOP_TERMINAL_WITHIN_2_SECONDS").toBeLessThan(LARGE_TREE_WATCHDOG ?? 2000);
     const stoppedWorker = eventLog.read("stopped-worker").find(row => row.kind === "worker_exit" && row.attempt === 3);
     expect(stoppedWorker?.code, "HOSTED_STOP_KILLED_REAL_SLEEPING_WORKER").toBe(BACKEND === "pi" ? 137 : null);
     const stoppedTurnId = sender.frames.find(f => f.type === "result" && f.outcome === "cancelled" && f.receiptAt >= cancelStart)!.turnId;
@@ -409,6 +457,19 @@ print(json.dumps(result))`;
     }
     if (OBSERVATION_TIMING) {
       const load = () => readFileSync("/proc/loadavg", "utf8").trim(), loadBefore = load(), timingStart = performance.now();
+      // Isolate the path cells from automatic updates of the preceding turns.
+      await until(() => {
+        const events = eventLog.read("path-matrix-index-settlement");
+        return events.filter(row => row.kind === "automatic_index_started").every(start =>
+          events.some(end => ["automatic_index_finished", "automatic_index_failed"].includes(end.kind) && end.ordinal === start.ordinal));
+      }, 120000);
+      const matrixResponse = await observationMatrixRequest(origin + "/__native_observation_path_matrix", AbortSignal.timeout(watchdogMs(3_600_000)));
+      const pathMatrix = await matrixResponse.json() as { turnId: string; samples: { changedPaths: number; sample: number; toolUseId: string; frozenMs: number; sharedHold: boolean }[]; admission: { name: string; ms: number }[]; historyRows: number; rejectedSamples: { changedPaths: number; requestedPaths: number; toolUseId: string; sharedHold: boolean }[]; loadedSamples: { changedPaths: number; sample: number; toolUseId: string; frozenMs: number; sharedHold: boolean }[] };
+      expect(matrixResponse.status, `OBSERVATION_PATH_MATRIX_SUCCEEDED ${JSON.stringify(pathMatrix)}`).toBe(200);
+      expect(pathMatrix.samples).toHaveLength(48);
+      expect(pathMatrix.historyRows, "OBSERVATION_MATRIX_HAS_TEN_THOUSAND_ROWS").toBeGreaterThanOrEqual(10000);
+      expect(pathMatrix.loadedSamples).toHaveLength(12);
+
       const median = (values: number[]) => values.length ? [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]! : null;
       const p95 = (values: number[]) => values.length ? [...values].sort((a, b) => a - b)[Math.ceil(values.length * 0.95) - 1]! : null;
       const turn = async (text: string, requestId: string, sessionId: string | undefined, deadline: number) => {
@@ -479,23 +540,17 @@ print(json.dumps(result))`;
         try { return (ui.query("SELECT record FROM activity_turn_lifecycles ORDER BY accepted_at").all() as { record: string }[]).map(row => JSON.parse(row.record)); }
         finally { ui.close(); }
       };
-      const phases = (record: any) => {
-        if (!record) return null;
-        const span = (start: number | null, end: number | null) => start === null ? null : (end ?? record.failureObservedAt ?? record.endedAt) === null ? null
-          : Math.max(0, (end ?? record.failureObservedAt ?? record.endedAt) - start);
-        const steps: Record<string, number | null> = {};
-        for (const step of record.subPhases ?? []) {
-          const key = `${step.phase}.${step.name}`, ms = span(step.startedAt, step.endedAt);
-          steps[key] = ms === null ? steps[key] ?? null : (steps[key] ?? 0) + ms;
-        }
-        return { turnId: record.turnId, queueWaitMs: span(record.acceptedAt, record.dequeuedAt), governedAdmissionMs: span(record.governedStartedAt, record.governedAcquiredAt),
-          budgetAdmissionMs: span(record.budgetStartedAt, record.budgetAdmittedAt), journalBeginMs: span(record.journalStartedAt, record.journalBeganAt),
-          backendStartupMs: span(record.backendInvokedAt, record.firstFrameAt), timeToFirstFrameMs: span(record.acceptedAt, record.firstFrameAt), steps };
-      };
+      const phases = (record: Parameters<typeof admissionTimingSample>[0]) => admissionTimingSample(record, BACKEND === "claude" ? "claude_worker_fixture" : "native");
       const lifecycleOf = (turnId: string) => phases(lifecycles().find(record => record.turnId === turnId));
       // (a) The process's first governed, journaled turn: the qualification's first admission.
       const firstAfterStart = phases(lifecycles().find(record => record.governedStartedAt !== null && record.journalStartedAt !== null));
       const warm = harbour.slice(-5).map(lifecycleOf);
+      const startupSample = (record: Parameters<typeof admissionTimingSample>[0]) => admissionTimingSample(record, BACKEND === "claude" ? "claude_worker_fixture" : "native");
+      const backendStartup = backendStartupSamples(BACKEND === "claude" ? "claude" : "pi",
+        startupSample(lifecycles().find(record => record.governedStartedAt !== null && record.journalStartedAt !== null)),
+        harbour.slice(-5).map(turnId => startupSample(lifecycles().find(record => record.turnId === turnId))));
+      // #4284: the same conversation's next admission, once, after the page cache is dropped.
+      const coldCache = tree ? await coldCacheRow(COLD_CACHE, () => requestHostCacheDrop("/proof"), async () => lifecycleOf((await turn("Odysseus requests the Ithaca harbour record after the cache drop on 2026-07-12.", "odysseus-ithaca-cold-cache", harbourSession, 60000)).turnId)) : undefined;
       // Past the hosted app's one-minute idle observation interval.
       const IDLE_WAIT_MS = 65_000;
       // (b) A few hundred notes change while no turn runs, as a sync or maintenance pass would.
@@ -522,8 +577,8 @@ print(json.dumps(result))`;
         .map(row => ({ ...row, totalMs: row.beginMs !== null && row.finishMs !== null ? row.beginMs + row.finishMs : null }));
       const total = (field: "beginMs" | "finishMs" | "totalMs") => beginFinish.map(row => row[field]).filter((value): value is number => value !== null);
       // #2915: each writer's hold and each harbour turn's begin and finish, attributed to its steps.
-      const traces: ObservationTrace[] = eventLog.read("observation-trace").filter(row => row.kind === "observation_trace")
-        .map(row => ({ kind: row.traceKind, turnId: row.turnId, ...(row.toolUseId ? { toolUseId: row.toolUseId } : {}), steps: row.steps }));
+      const traces: RecordedTrace[] = eventLog.read("observation-trace").filter(row => row.kind === "observation_trace")
+        .map(row => ({ kind: row.traceKind, turnId: row.turnId, ...(row.toolUseId ? { toolUseId: row.toolUseId } : {}), steps: row.steps, observations: row.observations }));
       writeFileSync(join(ARTIFACTS, "observation-traces.json"), JSON.stringify({ traces, managerSpans }));
       const WRITERS = ["write_file", "edit_file", "bash write"];
       const writers = (timeline?.calls ?? []).filter(call => WRITERS.includes(call.label)).flatMap(call => {
@@ -545,8 +600,29 @@ print(json.dumps(result))`;
         beginPlusFinish: { pairedHoldMedianMs: phaseMedian(pairedTotals), sumOfHoldMediansMs: begin.hold.medianMs !== null && finish.hold.medianMs !== null ? begin.hold.medianMs + finish.hold.medianMs : null, pairs: pairedTotals.length },
         traces: traces.length, managerSpans: managerSpans.length,
       };
-      const result = { backend: BACKEND, appUid: APP_UID, files: FILES, bytes: BYTES, loadBefore, loadAfter: load(), elapsedMs: performance.now() - timingStart, timelineTurnIds,
-        tools: timeline?.tools ?? null, admission, journal: { begin: { medianMs: median(total("beginMs")), p95Ms: p95(total("beginMs")) }, finish: { medianMs: median(total("finishMs")), p95Ms: p95(total("finishMs")) },
+      const steps = [...new Set(warm.flatMap(row => Object.keys(row?.steps ?? {})))];
+      const stepMedians = Object.fromEntries(steps.map(name => [name, median(warm.map(row => row?.steps[name]).filter((n): n is number => typeof n === "number"))]));
+      writeFileSync(join(ARTIFACTS, "observation-holds.json"), JSON.stringify(lifecycles().map(record => ({ turnId: record.turnId, holds: record.holds ?? [],
+        closing: (record.openSubPhases ?? []).filter((step: any) => step.phase === "closing"), recorderSettledAt: record.recorderSettledAt ?? null, idleEmittedAt: record.idleEmittedAt ?? null })), null, 2));
+      const pathCells = [0, 1, 20, 200].map(changedPaths => {
+        const samples = pathMatrix.samples.filter(sample => sample.changedPaths === changedPaths);
+        const attributed = samples.map(sample => {
+          const trace = observationWindowTrace(traces, pathMatrix.turnId, sample);
+          return { phases: observationPhases(trace, managerSpans), measuredMs: sample.frozenMs };
+        });
+        return { changedPaths, samples: samples.length, sharedHolds: samples.filter(sample => sample.sharedHold).length, medianMs: median(samples.map(sample => sample.frozenMs)), physicalHoldMedianMs: median(samples.map(sample => sample.frozenMs)), p95Ms: p95(samples.map(sample => sample.frozenMs)), phases: summarizePhases(attributed) };
+      });
+      const warmOnePath = pathMatrix.samples.filter(sample => sample.changedPaths === 1).map(sample => sample.frozenMs);
+      const loadedOnePath = pathMatrix.loadedSamples.map(sample => sample.frozenMs);
+      const onePathHistory = { historyRows: pathMatrix.historyRows, warmMedianMs: median(warmOnePath), loadedMedianMs: median(loadedOnePath),
+        addedMedianMs: loadedOnePath.length && warmOnePath.length ? median(loadedOnePath)! - median(warmOnePath)! : null, loadedP95Ms: p95(loadedOnePath),
+        phases: summarizePhases(pathMatrix.loadedSamples.map(sample => {
+          const trace = observationWindowTrace(traces, pathMatrix.turnId, sample);
+          return { phases: observationPhases(trace, managerSpans), measuredMs: sample.frozenMs };
+        })) };
+      const result = { ...(tree ? { tree: { ...tree, coldCache, warmTurns: warm.length, stepMedians,
+        observerBootstrap: eventLog.read("observer-bootstrap").filter(row => row.kind === "observer_bootstrap").map(row => ({ elapsedMs: row.elapsedMs, outcome: row.outcome })) } } : {}), backend: BACKEND, appUid: APP_UID, files: FILES, bytes: BYTES, loadBefore, loadAfter: load(), elapsedMs: performance.now() - timingStart, timelineTurnIds, pathMatrix: { ...pathMatrix, cells: pathCells, onePathHistory },
+        tools: timeline?.tools ?? null, admission, backendStartup, journal: { begin: { medianMs: median(total("beginMs")), p95Ms: p95(total("beginMs")) }, finish: { medianMs: median(total("finishMs")), p95Ms: p95(total("finishMs")) },
           beginPlusFinish: { medianMs: median(total("totalMs")), p95Ms: p95(total("totalMs")) }, turns: beginFinish }, phases: observationSteps, calls: timeline?.calls ?? null };
       writeFileSync(join(ARTIFACTS, "observation-timing.json"), JSON.stringify(result, null, 2));
       console.log(JSON.stringify({ observationTiming: { ...result, calls: undefined, journal: { ...result.journal, turns: undefined } } }));
@@ -557,13 +633,14 @@ print(json.dumps(result))`;
       for (const [name, summary] of Object.entries({ writer: observationSteps.writer.all, begin, finish }))
         expect([name, summary.clock.unpaired, (summary.clock.minEndSlackMs ?? 0) >= 0], "OBSERVATION_TIMING_ONE_CLOCK").toEqual([name, [], true]);
       for (const [name, row] of Object.entries({ ...admission.scenarios, ...Object.fromEntries(warm.map((row, i) => [`warm-${i}`, row])) }))
-        expect(row?.journalBeginMs !== null && row?.governedAdmissionMs !== null && Object.keys(row?.steps ?? {}).length > 0, `OBSERVATION_TIMING_ADMISSION_STEPS_RECORDED ${name}`).toBe(true);
+        requireAdmissionSteps(row, name);
       if (timeline) {
         for (const [tool, cell] of Object.entries(timeline.tools)) {
           expect([tool, cell.calls, cell.errors], "OBSERVATION_TIMING_20_SUCCESSFUL_CALLS_PER_TOOL").toEqual([tool, 20, 0]);
         }
       }
-      expectedProviderAttempts = attemptBefore + (BACKEND === "pi" ? 11 : 0) + 10 + 1 + BACKLOG + 1;
+      // The cold admission, when it ran, entered the fixture model once more (#4284).
+      expectedProviderAttempts = attemptBefore + (BACKEND === "pi" ? 11 : 0) + 10 + 1 + BACKLOG + 1 + (coldCache?.available ? 1 : 0);
     }
     // Drain the real queued refresh before shutdown intentionally discards pending work.
     await until(() => {
@@ -638,12 +715,12 @@ print(json.dumps(result))`;
         // #4206: the automatic index's maintenance worker sees no Google credential either.
         const maintenanceGoogle = JSON.parse(readFileSync(join(brain, ".brain/maintenance-google.json"), "utf8"));
         writeFileSync(join(ARTIFACTS, "maintenance-google-witness.json"), JSON.stringify(maintenanceGoogle, null, 2));
-        expectGoogleWitness(maintenanceGoogle, "maintenance");
-        // The same host gog was alive from before the maintenance worker's scan began until after it ended.
-        const holderStop = finalEvents.filter(row => row.kind === "google_holder_stop");
-        expect(holderStop.map(row => ({ alive: row.alive, start: row.start, startedBeforeScan: googleReady.holder.at < maintenanceGoogle.scanStartedAt, stoppedAfterScan: row.wallAt > maintenanceGoogle.scanEndedAt })),
-          "NATIVE_MAINTENANCE_HOST_GOG_ALIVE_THROUGH_SCAN").toEqual([{ alive: true, start: googleReady.holder.start, startedBeforeScan: true, stoppedAfterScan: true }]);
-        const workerLaunches = finalEvents.filter(row=>row.kind==="app_spawn_start"&&row.tail.some((value:string)=>value.endsWith("/ui-sdk/src/server/worker-entry.ts")));
+        expectGoogleWitness(maintenanceGoogle, "maintenance", googleReady.host.start);
+        // The same host held the key in its environment from before the maintenance worker's scan began until after it ended.
+        const hostClosed = finalEvents.filter(row => row.kind === "google_host_closed");
+        expect(hostClosed.map(row => ({ environHoldsKey: row.environHoldsKey, start: row.start, servedBeforeScan: googleReady.host.at < maintenanceGoogle.scanStartedAt, closedAfterScan: row.wallAt > maintenanceGoogle.scanEndedAt })),
+          "NATIVE_MAINTENANCE_HOST_HELD_THE_KEY_THROUGH_SCAN").toEqual([{ environHoldsKey: true, start: googleReady.host.start, servedBeforeScan: true, closedAfterScan: true }]);
+        const workerLaunches = finalEvents.filter(row=>row.kind==="app_spawn_start"&&row.tail.some((value:string)=>value.endsWith("/host-runtime/src/server/worker-entry.ts")));
         expect(workerLaunches.length, "NATIVE_REAL_AGENT_AND_MAINTENANCE_WORKERS_LAUNCHED").toBeGreaterThanOrEqual(3);
         expect(workerLaunches.every(row=>row.kernelUid===APP_UID), "NATIVE_WORKERS_KEEP_FIXED_KERNEL_UID").toBe(true);
         writeFileSync(join(ARTIFACTS, "worker-authority.json"), JSON.stringify({maintenance: maintenanceAuthority, agents: [1,2,3].map(attempt => JSON.parse(readFileSync(join(brain, `.brain/worker-authority-${attempt}.json`), "utf8")))}, null, 2));
@@ -665,7 +742,7 @@ print(json.dumps(result))`;
           try { expect(ledger.query("SELECT count(*) AS count FROM reservations WHERE released=0").get(), "NORMAL_CLOSE_RELEASED_MAINTENANCE_RESERVATIONS").toEqual({ count: 0 }); }
           finally { ledger.close(); }
         }
-        const { createNativeBrainManagerClient } = await import(join(SOURCE, "packages/ui-sdk/src/server/native-brain-manager-client.ts"));
+        const { createNativeBrainManagerClient } = await import(join(SOURCE, "packages/host-runtime/src/server/native-brain-manager-client.ts"));
         const { createNativeJournalCapture } = await import(join(SOURCE, "packages/ui-server/src/brain/native-journal-capture.ts"));
         const first = "notes/linked-odysseus.md", alias = "notes/linked-athena.md"; writeFileSync(join(brain, first), "Odysseus original linked notes\n"); linkSync(join(brain, first), join(brain, alias));
         let retainedCalls = 0; const capture = createNativeJournalCapture(createNativeBrainManagerClient({ socketPath: socket }), async (fd: number, bytes: number) => { retainedCalls++; const value = readFileSync(`/proc/self/fd/${fd}`); expect(value.length).toBe(bytes); return createHash("sha256").update(value).digest("hex"); });
@@ -700,13 +777,14 @@ print(json.dumps(result))`;
   }
   expect(cleanExit, "HOSTED_NORMAL_SHUTDOWN_CLEAN_EXIT").toBe(true);
   // The #2848 timing turn first waits for the earlier turns' index refresh.
-}, OBSERVATION_TIMING ? 1_500_000 : APPLY_TIMING ? 240000 : 120000);
+// Includes the merged path matrix baseline; Bun scales this test timeout once.
+}, OBSERVATION_TIMING ? observationRunTimeout(TREE_SIZES) : APPLY_TIMING ? 240000 : 120000);
 
 // One fixed backend/UID cell owns this backend-independent root-lifetime control.
 if (BACKEND === "pi" && APP_UID === 0) for (const held of ["descriptor", "cwd"] as const) test(`a retained native checkpoint ${held} records the actual release interruption and reconciles the same root`, async () => {
   const brain = "/brain-fixture/brain", name = "notes/worker-1.md";
-  const { serveNativeBrainManager } = await import(join(SOURCE, "packages/ui-sdk/src/server/native-brain-manager.ts"));
-  const { createNativeBrainManagerClient } = await import(join(SOURCE, "packages/ui-sdk/src/server/native-brain-manager-client.ts"));
+  const { serveNativeBrainManager } = await import(join(SOURCE, "packages/host-runtime/src/server/native-brain-manager.ts"));
+  const { createNativeBrainManagerClient } = await import(join(SOURCE, "packages/host-runtime/src/server/native-brain-manager-client.ts"));
   const show = Bun.spawnSync(["/usr/bin/btrfs", "subvolume", "show", brain]); expect(show.exitCode).toBe(0);
   const brainUuid = /^\s*UUID:\s*([0-9a-f-]+)/m.exec(show.stdout.toString())![1]!.replaceAll("-", "");
   const fs = Bun.spawnSync(["/usr/bin/btrfs", "inspect-internal", "dump-super", "/dev/brain-native-proof-loop"]); expect(fs.exitCode, fs.stderr.toString()).toBe(0);
@@ -721,14 +799,15 @@ if (BACKEND === "pi" && APP_UID === 0) for (const held of ["descriptor", "cwd"] 
     if (held === "descriptor") fd = openSync(join(checkpoint.path, name), "r");
     else { holder = Bun.spawn(["/bin/sh", "-c", "read line"], { cwd: checkpoint.path, env: {}, stdin: "pipe", stdout: "ignore", stderr: "ignore" });
       await until(() => { try { return readlinkSync(`/proc/${holder!.pid}/cwd`) === checkpoint.path; } catch { return false; } }); }
-    await expect(client.release(id), "PINNED_NATIVE_RELEASE_REMAINS_UNKNOWN").rejects.toThrow("Native manager outcome is unknown");
+    const released = await client.release(id).then(() => "released", (error: unknown) => String(error));
+    expect(deadlineClientError(released), `PINNED_NATIVE_RELEASE_REMAINS_UNKNOWN: ${released}`).toBe(true);
     await releaseObservations.drain();
     const path = join(ARTIFACTS, "native-release", `${id}.json`);
     expect(existsSync(path), "NATIVE_RELEASE_FAILURE_DIAGNOSTIC_RETAINED").toBe(true);
     const evidence = JSON.parse(readFileSync(path, "utf8"));
     expect(evidence.root.rootId, "NATIVE_RELEASE_DIAGNOSTIC_SAME_ROOT").toBe(checkpoint.rootId);
     expect(evidence.code, "NATIVE_RELEASE_DIAGNOSTIC_REAL_KILLED_COMMAND").toBe(137);
-    expect(evidence.signals.some((signal: any) => signal.signal === "SIGKILL" && signal.abort?.reason === "AbortError: The connection was closed."), "NATIVE_RELEASE_DIAGNOSTIC_CONNECTION_ABORT").toBe(true);
+    expect(deadlineKillEnded(evidence.signals), "NATIVE_RELEASE_DIAGNOSTIC_CONNECTION_ABORT").toBe(true);
     expect(evidence.samples.some((sample: any) => sample.references.some((reference: any) => held === "descriptor" ? reference.pid === process.pid && reference.fd === fd : reference.pid === holder?.pid && reference.kind === "cwd")),
       `NATIVE_RELEASE_DIAGNOSTIC_ACTUAL_PINNED_${held.toUpperCase()}`).toBe(true);
     expect(evidence.samples.every((sample: any) => sample.coverage.processesTruncated === false && sample.coverage.referencesTruncated === false),
@@ -747,8 +826,8 @@ if (BACKEND === "pi" && APP_UID === 0) for (const held of ["descriptor", "cwd"] 
 // next transaction-kthread pass, which equals the release deadline (#1967).
 if (BACKEND === "pi" && APP_UID === 0) test("a native checkpoint descriptor released just after its delete still completes release", async () => {
   const brain = "/brain-fixture/brain", name = "notes/worker-1.md";
-  const { serveNativeBrainManager } = await import(join(SOURCE, "packages/ui-sdk/src/server/native-brain-manager.ts"));
-  const { createNativeBrainManagerClient } = await import(join(SOURCE, "packages/ui-sdk/src/server/native-brain-manager-client.ts"));
+  const { serveNativeBrainManager } = await import(join(SOURCE, "packages/host-runtime/src/server/native-brain-manager.ts"));
+  const { createNativeBrainManagerClient } = await import(join(SOURCE, "packages/host-runtime/src/server/native-brain-manager-client.ts"));
   const show = Bun.spawnSync(["/usr/bin/btrfs", "subvolume", "show", brain]); expect(show.exitCode).toBe(0);
   const brainUuid = /^\s*UUID:\s*([0-9a-f-]+)/m.exec(show.stdout.toString())![1]!.replaceAll("-", "");
   const fs = Bun.spawnSync(["/usr/bin/btrfs", "inspect-internal", "dump-super", "/dev/brain-native-proof-loop"]); expect(fs.exitCode, fs.stderr.toString()).toBe(0);
@@ -786,9 +865,9 @@ if (BACKEND === "pi" && APP_UID === 0) test("a native checkpoint descriptor rele
 // each operation still refuses a changed identity, immutability or qualification.
 if (BACKEND === "pi" && APP_UID === 0) test("every native manager check still refuses through one identity inspector", async () => {
   const brain = "/brain-fixture/brain", nested = join(brain, "nested-voyage");
-  const { serveNativeBrainManager } = await import(join(SOURCE, "packages/ui-sdk/src/server/native-brain-manager.ts"));
-  const { createNativeBrainManagerClient } = await import(join(SOURCE, "packages/ui-sdk/src/server/native-brain-manager-client.ts"));
-  const { createNativeIdentityInspector, NATIVE_ROOT_INSPECTION, NATIVE_LOOP_INSPECTION } = await import(join(SOURCE, "packages/ui-sdk/src/server/native-identity-inspector.ts"));
+  const { serveNativeBrainManager } = await import(join(SOURCE, "packages/host-runtime/src/server/native-brain-manager.ts"));
+  const { createNativeBrainManagerClient } = await import(join(SOURCE, "packages/host-runtime/src/server/native-brain-manager-client.ts"));
+  const { createNativeIdentityInspector, NATIVE_ROOT_INSPECTION, NATIVE_LOOP_INSPECTION } = await import(join(SOURCE, "packages/host-runtime/src/server/native-identity-inspector.ts"));
   const btrfs = (...args: string[]) => { const result = Bun.spawnSync(["/usr/bin/btrfs", ...args]); expect(result.exitCode, `btrfs ${args.join(" ")}: ${result.stderr}`).toBe(0); return result.stdout.toString(); };
   const brainUuid = /^\s*UUID:\s*([0-9a-f-]+)/m.exec(btrfs("subvolume", "show", brain))![1]!.replaceAll("-", "");
   const fsid = /^fsid\s+([0-9a-f-]+)/m.exec(btrfs("inspect-internal", "dump-super", "/dev/brain-native-proof-loop"))![1]!;

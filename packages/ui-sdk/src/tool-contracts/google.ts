@@ -28,7 +28,7 @@ import {
   GMAIL_DRAFT_INPUT, GMAIL_LABEL_NAME_ESCAPED_MAX, GMAIL_LABEL_TYPES, GMAIL_LIMITS, GMAIL_MODIFY_INPUT, GMAIL_READ_INPUT,
   GMAIL_SEARCH_INPUT, GMAIL_SEND_INPUT, GMAIL_SIZE_BUCKETS, GMAIL_SYSTEM_LABELS, GMAIL_TOOL_NAMES, GMAIL_TRASH_INPUT, GMAIL_USER_LABEL_ID_PATTERN,
   GMAIL_DRAFT_ID_PATTERN, GMAIL_MESSAGE_ID_PATTERN, GMAIL_THREAD_ID_PATTERN, GOOGLE_ERROR_CODES, GOOGLE_HOST_CURSOR_PATTERN, GOOGLE_TOOL_NAMES,
-  isRfc3339Timestamp, parseGoogleMailbox, GOOGLE_ACCOUNT_ALIAS_PATTERN, type GmailRawDraft,
+  isRfc3339Timestamp, parseGoogleMailbox, type GoogleMailbox,
   type GmailDraftInput, type GmailModifyInput, type GmailReadInput, type GmailSearchInput, type GmailSendInput, type GmailToolName,
   type GmailTrashInput,
 } from "@schlessera/brain-common/internal/google-operations";
@@ -311,10 +311,21 @@ export const GOOGLE_DETAIL_ERROR_RESPONSE_SCHEMA = z.strictObject({ error: GOOGL
 
 /** Complete parsed mail, never the truncatable content projection. The host must
  * reject parser problems, HTML, attachments and unreadable fields before construction.
- * Its digest binds this display to the raw bytes retained only by the host. */
-export type GoogleApprovalMessage = Pick<GmailRawDraft,
-  "digest" | "bytes" | "from" | "to" | "cc" | "bcc" | "reply_to" |
-  "subject" | "in_reply_to" | "references" | "body_text">;
+ * Its digest binds the complete prepared input; legacy byte metadata remains
+ * in this compatibility shape while MCP writes are unavailable. */
+export interface GoogleApprovalMessage {
+  digest: string;
+  bytes: number;
+  from: GoogleMailbox | null;
+  to: GoogleMailbox[];
+  cc: GoogleMailbox[];
+  bcc: GoogleMailbox[];
+  reply_to: GoogleMailbox[];
+  subject: string | null;
+  in_reply_to: string[];
+  references: string[];
+  body_text: string | null;
+}
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const mailbox = z.strictObject({
   address: z.string().min(1).max(GMAIL_LIMITS.mailboxChars),
@@ -366,7 +377,7 @@ export const GOOGLE_MAIL_APPROVAL_SCHEMA = z.discriminatedUnion("operation", [
   z.strictObject({ ...approvalBase, operation: z.literal("gmail.draft.send"), effect: z.literal("irreversible"), payload: z.strictObject({
     draft_id: draftId, thread_id: threadId.nullable(), send_as: mailbox, message: GOOGLE_APPROVAL_MESSAGE_SCHEMA,
     /** Display-only host metadata; optional for earlier card producers. */
-    account_alias: z.string().regex(GOOGLE_ACCOUNT_ALIAS_PATTERN).optional(),
+    account_alias: z.string().min(1).max(64).regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/).optional(),
     recipient_matches: z.array(z.strictObject({
       field: z.enum(["to", "cc", "bcc"]), address: z.string().min(1).max(GMAIL_LIMITS.mailboxChars),
       entry: z.string().min(1).max(GMAIL_LIMITS.mailboxChars).nullable(),
@@ -379,3 +390,51 @@ export const GOOGLE_MAIL_APPROVAL_SCHEMA = z.discriminatedUnion("operation", [
   }
 });
 export type GoogleMailApproval = z.infer<typeof GOOGLE_MAIL_APPROVAL_SCHEMA>;
+
+/** Display-only Google dialog limits, in UTF-16 code units; cuts preserve code points. */
+export const GOOGLE_READ_APPROVAL_LIMITS = Object.freeze({
+  choices: 16, choiceChars: 128, messageChars: 4096, questionChars: 512,
+  labelChars: 256, queryChars: 2048, idChars: 256, formatChars: 64,
+});
+export const GOOGLE_READ_OPERATIONS = ["gmail.search", "gmail.thread.get", "gmail.message.get", "gmail.draft.get", "gmail.labels.list"] as const;
+export const GOOGLE_READ_APPROVAL_SCHEMA = z.strictObject({
+  request: z.literal("read"),
+  operation: z.enum(GOOGLE_READ_OPERATIONS),
+  tool: z.enum(["search_threads", "get_thread", "get_message", "get_draft", "list_labels"]),
+  arguments: z.strictObject({
+    query: untrusted(GOOGLE_READ_APPROVAL_LIMITS.queryChars).optional(),
+    pageSize: z.number().int().min(1).max(25).optional(),
+    threadId: untrusted(GOOGLE_READ_APPROVAL_LIMITS.idChars).optional(),
+    messageId: untrusted(GOOGLE_READ_APPROVAL_LIMITS.idChars).optional(),
+    draftId: untrusted(GOOGLE_READ_APPROVAL_LIMITS.idChars).optional(),
+    messageFormat: untrusted(GOOGLE_READ_APPROVAL_LIMITS.formatChars).optional(),
+  }),
+  argumentsTruncated: z.boolean().optional(),
+  choices: z.array(z.string().min(1).max(GOOGLE_READ_APPROVAL_LIMITS.choiceChars)).min(1).max(GOOGLE_READ_APPROVAL_LIMITS.choices),
+  labels: z.array(untrusted(GOOGLE_READ_APPROVAL_LIMITS.labelChars)).max(GOOGLE_READ_APPROVAL_LIMITS.choices).optional(),
+  labelsTruncated: z.array(z.boolean()).max(GOOGLE_READ_APPROVAL_LIMITS.choices).optional(),
+  message: untrusted(GOOGLE_READ_APPROVAL_LIMITS.messageChars).optional(),
+  messageTruncated: z.boolean().optional(),
+  question: untrusted(GOOGLE_READ_APPROVAL_LIMITS.questionChars).optional(),
+  questionTruncated: z.boolean().optional(),
+  sessionGrant: z.boolean(),
+}).refine(value => (value.labels === undefined || value.labels.length === value.choices.length)
+  && (value.labelsTruncated === undefined || value.labelsTruncated.length === value.labels?.length)
+  && (!value.sessionGrant || value.choices.includes("ALLOW_ONCE")), "Invalid Google read approval choices");
+/** Untrusted display data. Never tool input, provider history or an audit payload. */
+export type GoogleReadApproval = z.infer<typeof GOOGLE_READ_APPROVAL_SCHEMA>;
+
+/** Sent as tool_approval.updatedInput; the host checks membership in the pending card. */
+export const GOOGLE_READ_ANSWER_SCHEMA = z.strictObject({ choice: z.string().min(1).max(GOOGLE_READ_APPROVAL_LIMITS.choiceChars) });
+
+export const GOOGLE_READ_ANSWERED_SCHEMA = z.strictObject({
+  id: z.string().min(1).max(200), sessionId: z.string().min(1).max(2048), turnId: z.string().min(1).max(2048),
+  at: z.number().int().nonnegative(),
+  operation: z.enum(GOOGLE_READ_OPERATIONS),
+  tool: GOOGLE_READ_APPROVAL_SCHEMA.shape.tool,
+  choice: z.literal("ALLOW_ONCE"),
+  answeredBy: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("grant"), id: z.string().min(1).max(200) }), z.strictObject({ kind: z.literal("search") })]),
+  approval: GOOGLE_READ_APPROVAL_SCHEMA,
+});
+/** A session-only chat item, replayed by id, never a provider message. */
+export type GoogleReadAnswered = z.infer<typeof GOOGLE_READ_ANSWERED_SCHEMA>;

@@ -14,7 +14,9 @@ import { expect, test } from "vitest";
 import { page } from "vitest/browser";
 import type { SafetyHistoryProjection } from "@schlessera/brain-ui-sdk/protocol";
 import { PasskeyTab } from "../../src/components/settings/passkey-tab.js";
-import { SessionSafety } from "../../src/components/chat/safety-indicator.js";
+import { ChatPolicyControl } from "../../src/components/chat/chat-policy.js";
+const policyController = { open: true, target: null, openAt() {}, close() {} };
+function OpenChatPolicy() { return <ChatPolicyControl controller={policyController} phone={false} onNewChat={() => {}} canShow={() => false} onShow={() => {}} />; }
 import type { TrustSettingsRead } from "../../src/lib/trust-settings.js";
 import { mount, reach } from "./hit-reach-scene.js";
 import { OWNED, describeHit, probeScope, touchFloor } from "./hit-reach.js";
@@ -71,7 +73,7 @@ for (const width of [320, 1280]) {
       : Response.json({ providers: [] }));
     s.ui.stores.chat.setState({ activeSessionId: SESSION });
     s.ui.stores.safety.setState({ supported: true, status: "ready", reason: null, projection, normal: false });
-    s.draw(<div className="px-4 md:px-6"><div className="mx-auto max-w-3xl"><SessionSafety /></div></div>);
+    s.draw(<div className="px-4 md:px-6"><div className="mx-auto max-w-3xl"><OpenChatPolicy /></div></div>);
     await expect.poll(() => s.host.querySelector("[data-google-allowances]")?.getAttribute("data-google-allowances")).toBe("ready");
     const notice = s.host.querySelector<HTMLElement>("[data-session-safety]")!;
     const revokes = [...notice.querySelectorAll<HTMLElement>("[data-google-allowances] [data-bk-button][role=button]")];
@@ -105,7 +107,7 @@ for (const width of [320, 1280]) {
       : Response.json({ providers: [] }));
     s.ui.stores.chat.setState({ activeSessionId: SESSION });
     s.ui.stores.safety.setState({ supported: true, status: "ready", reason: null, projection, normal: false });
-    s.draw(<div className="px-4 md:px-6"><div className="mx-auto max-w-3xl"><SessionSafety /></div></div>);
+    s.draw(<div className="px-4 md:px-6"><div className="mx-auto max-w-3xl"><OpenChatPolicy /></div></div>);
     await expect.poll(() => s.host.querySelector("[data-google-allowances]")?.getAttribute("data-google-allowances")).toBe("failed");
     const notice = s.host.querySelector<HTMLElement>("[data-session-safety]")!;
     const retry = [...notice.querySelectorAll<HTMLElement>("[data-google-allowances] [data-bk-button][role=button]")];

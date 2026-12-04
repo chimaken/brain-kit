@@ -3,6 +3,7 @@ import { occurrence } from "../src/governance/occurrence";
 import { expect,test } from "bun:test";
 import { createPrincipal,revokePrincipal } from "../src/db/principals";
 import { SafetyHistory } from "../src/governance/safety-history";
+import { retainSafetyLoss, safetyQueue } from "../src/governance/safety-queue";
 import { pruneSafetyDetail,recoverSafetyCollections } from "../src/governance/safety-store";
 import { retireChat } from "../src/ws/chat-lifecycle";
 import { cleanChatStore } from "../src/ws/chat-store-cleanup";
@@ -226,5 +227,26 @@ test("replaced or concurrent delta reads retain bounded ownership until their as
     if(!refused.ok)expect(refused.error.message).toBe("capacity");
     const results=await Promise.all(requests);expect(results.filter(r=>r.ok)).toHaveLength(32);
     expect((await f.history.delta(f.principal,initial.identity,initial.highWater,initial.snapshotId)).projection.unresolvedCount).toBe(0);
+  }finally{await f.close();}
+});
+
+test("history projection reflects scoped local lostTurns matching enforcement (#5134)",async()=>{
+  const f=await safetyHistoryFixture();try{
+    const before=await f.history.read(f.principal,{sessionId:"ithaca"});
+    expect(before.projection.restriction).toBe("normal");
+    // Scoped recording loss adds the turn to local lostTurns without latching brain-wide failed.
+    retainSafetyLoss(f.db,"voyage",false);
+    expect(safetyQueue(f.db).failed).toBe(false);
+    expect(safetyQueue(f.db).lostTurns.has("voyage")).toBe(true);
+    const enforced=f.writes.safety(null,"ithaca");
+    expect(enforced.restriction).toBe("restricted");
+    expect(enforced.coverage.state).toBe("incomplete");
+    expect(enforced.reasons).toContain("recording_failed");
+    const displayed=await f.history.read(f.principal,{sessionId:"ithaca"});
+    expect(displayed.projection.restriction,"HISTORY_MATCHES_ENFORCEMENT_LOST_TURNS").toBe(enforced.restriction);
+    expect(displayed.projection.coverage.state,"HISTORY_COVERAGE_INCOMPLETE_ON_LOST_TURNS").toBe(enforced.coverage.state);
+    expect([...displayed.projection.reasons],"HISTORY_REASONS_INCLUDE_RECORDING_FAILED").toEqual(enforced.reasons as typeof displayed.projection.reasons);
+    // Delivery fence also sees scoped lostTurns against an earlier normal snapshot.
+    expect(()=>f.history.delivery(f.principal,before.identity,before.snapshotId),"DELIVERY_FENCES_SCOPED_LOST_TURNS").toThrow("gap");
   }finally{await f.close();}
 });

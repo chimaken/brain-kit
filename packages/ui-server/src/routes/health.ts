@@ -6,6 +6,7 @@ import type { ContentRendererDeclaration } from "@schlessera/brain-ui-sdk";
 import type { SystemStatus, WorkerHostStatus } from "@schlessera/brain-ui-sdk/protocol";
 
 import type { AppEnv } from "../app-env.js";
+import { boundedCauseText, failureText } from "../governance/safety-store.js";
 import type { RuntimeStatusSnapshot } from "../activity/runtime-status.js";
 import type { BackendBootFailure } from "../agent/backend.js";
 import type { SafetyRecordingStatus, SafetyRecovery } from "../governance/safety-store.js";
@@ -67,7 +68,7 @@ interface StatusDeps {
   /** The brain-wide safety recorder: latched, since, reason, first cause (#3810). Owner only. */
   getSafetyRecording?(): SafetyRecordingStatus;
   /** Owner fallback for automatic safety-recording recovery (#3810). */
-  recoverSafetyRecording?(actor: string): SafetyRecovery;
+  recoverSafetyRecording?(actor: string): SafetyRecovery | Promise<SafetyRecovery>;
 }
 
 // Operational status. Registered BEHIND the auth guard: it exposes the git SHA,
@@ -116,17 +117,18 @@ export function createStatusRoutes(deps: StatusDeps): Hono<AppEnv> {
     // every turn still runs its own probe.
     if (!deps.checkWorkerHost) return c.json({ error: "Not found" }, 404);
     return c.json(await deps.checkWorkerHost());
-  }).post("/status/safety-recording/recover", requireOwner(), requireJson(), (c) => {
+  }).post("/status/safety-recording/recover", requireOwner(), requireJson(), async (c) => {
     // Runs the same recovery the host runs by itself, with its preconditions:
     // it refuses, changing nothing, while any safety producer is open.
     if (!deps.recoverSafetyRecording) return c.json({ error: "Not found" }, 404);
     c.header("Cache-Control", "no-store");
     try {
-      const recovery = deps.recoverSafetyRecording(c.get("principal")!.id);
+      const recovery = await deps.recoverSafetyRecording(c.get("principal")!.id);
       return c.json({ recovery, safetyRecording: deps.getSafetyRecording?.() });
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      return c.json({ code: /producers/.test(message) ? "producers_open" : "unavailable", message, retryable: true }, 409);
+      // The refusal passes the same sink as every stored cause (#5103).
+      const raw = failureText(error);
+      return c.json({ code: /producers/.test(raw) ? "producers_open" : "unavailable", message: boundedCauseText(raw), retryable: true }, 409);
     }
   });
 }

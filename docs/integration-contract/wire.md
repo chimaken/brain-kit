@@ -21,8 +21,8 @@ actor, model and policy hash are nullable observed facts. `sharedAttribution`
 states that overlapping writable windows share observations. `observedAt`
 names the retained window observation, not a guessed receipt time.
 The type is defined by (`TurnJournalSummary`,
-`packages/ui-sdk/src/turn-journal.ts:2-29`); validation uses
-(`turnJournalSummarySchema`, `packages/ui-sdk/src/schemas.ts:1108-1126`).
+`packages/ui-sdk/src/turn-journal.ts`); validation uses
+(`turnJournalSummarySchema`, `packages/ui-sdk/src/schemas-definitions.ts`).
 `actor` additionally accepts `user` for a server-recorded history operation.
 Optional `kind` is `turn` or `revert`; a revert may name its original
 `sourceTurnId`. These facts do not create an assistant message or an inference
@@ -55,7 +55,7 @@ reports the paths observed so far, a lower bound, and an empty partial reports
 summary retained before this field, or sent by an older server, omits it or
 reports `null`: the count is unknown, never zero, and a client names the
 `changedFiles` figure as recorded entries rather than files. The count is
-(`const KEPT_CHANGE`, `packages/ui-server/src/brain/turn-journal.ts:55-58`).
+(`const KEPT_CHANGE`, `packages/ui-server/src/brain/turn-journal.ts`).
 
 **Configuration coverage set (additive, #3257).** Untraced configuration inputs
 are a property of the brain's configuration, so the host stores each distinct
@@ -151,8 +151,8 @@ previous observation rather than adding it. The frame never opens a message,
 reopens run state or moves focus. Older clients may ignore it. The same optional
 `budget` is retained on `TurnJournalSummary` and replayed with the existing
 single below-turn disclosure. The additive types and validation are
-(`ServerUsage`, `packages/ui-sdk/src/protocol.ts:4236-4242`) and
-(`serverUsageSchema`, `packages/ui-sdk/src/schemas.ts:1983-1985`).
+(`ServerUsage`, `packages/ui-sdk/src/protocol.ts`) and
+(`serverUsageSchema`, `packages/ui-sdk/src/schemas-definitions.ts`).
 
 Budget list-price inference cost is separate from the journal's billing-aware
 `costUsd`. Unpriced totals remain null; known lower bounds, estimated rates,
@@ -226,17 +226,21 @@ frame, authenticated history and HTTP journal summary. Its facts are
 The byte count sums captured changed hashed regular-file versions. Ignored
 regular files have no content hash and contribute their largest observed after-size
 once per turn per path, rather than their full size on every observation (#2027).
+Receipt-covered checkout paths likewise contribute their largest observed
+after-size once per path, without retaining file content. Each in-brain checkout
+also has a fixed 16 MiB content ceiling, checked during observation independently
+of the turn byte policy. Exceeding it produces a Stop-only `turn_bytes` scope
+receipt whose reason identifies the checkout ceiling and whose count is that
+checkout's current content size.
 This corrects repeated metadata observations inflating the existing observed-write
-counter; field shapes and scope decisions are unchanged. The brain root's
-disposable index (`.brain-index/brain.db` and its SQLite sidecars, and since
-0.44.0 the embeddings lock database beside it, #2903) is counted
-the same way, ignored or not, and a `.brain-index/.maintenance-<uuid>` publication
-copy that a later observation saw removed is neither a changed path nor bytes;
-one that stays counts like any other file (#2831). Since 0.44.0 every one of
-those index versions is metadata-only (#2873), and a staying publication copy
-counts its largest observed size once, like the index itself. Every host index refresh
-rewrites the whole database, so a strict turn's host applies otherwise charged
-it the index's full size per edit. The counter does not
+counter. Before #4302 the root disposable index and staying publication
+copies counted their largest observed after-size, with metadata-only history.
+New observations omit that family from rows, changed paths and retained turn
+bytes. Instead optional `indexBytes`/`indexLimitBytes` report its independent
+observation-time size cap (4 GiB initially). A cap receipt uses the existing
+`turn_bytes` dimension with optional `result: "index_capacity"`; there is no
+new enum value. Its one-time finite doubling changes only the index ceiling;
+an independent pending content pause remains binding. Unknown size permits no grant. Optional receipt `measurement: "unknown"` identifies an unreadable index; required numeric `count` and `overshoot` then contain zero compatibility placeholders, not observed values. Clients display unknown and offer no Continue grant. Older schemas keep parsing the optional field. The byte counter does not
 claim to capture writes overwritten between observations. Missing snapshots
 remain unknown. Shared windows may include other writers. No autonomous Queue
 counter or budget usage field changes.
@@ -268,7 +272,8 @@ The existing ask-user card displays this host operation without a free-text
 answer or model-tool grant. Arrival preserves composer focus; activating an
 answer moves focus to its receipt only while that chat is still active. Limits
 and retained scope facts share the existing under-turn Disclosure, with upfront
-limits in the picker's This chat section. Explicit legacy restricted-voice work
+limits in the chat policy panel's This chat section (moved from the model
+picker by #5097). Explicit legacy restricted-voice work
 stops with a short written/spoken explanation; Pi rejects that explicit posture.
 Live-conversation host work uses ordinary interactive scope decisions (#3071).
 Older clients may ignore the additive facts and decision frames; independent
@@ -578,17 +583,152 @@ backend run and span tree. Its distinct `lifecycleId` is `lifecycle:<turnId>`; `
 is null until observed, and `backendRunId` is null until a backend root is
 actually recorded. It never owns tokens, costs, spans or rollups. Inference
 aggregation continues to read backend rollups exactly once.
+The whole envelope is host-only: `query_activity` never includes it in a
+provider-facing tool result, including on recent, full, pruned or lifecycle-only
+run queries. The owner-facing Activity API and stream retain the envelope.
+
+#### Client frame-arrival receipt (additive, #4282)
+
+A host whose Activity store supports receipt writes advertises the optional boolean capability
+`server_hello.capabilities.clientTurnReceipts: true`. Without this flag the
+client sends no receipt, so an older host never receives an unknown message.
+Negotiation resets with each socket. After receiving the host's final
+`status: idle` with optional `hostTurnComplete: true`, the initiating client may
+send exactly one best-effort `{ type: "client_turn_receipt", turnId, timing }` frame.
+Backend idle frames do not carry this marker; the host strips any backend-supplied
+marker. It describes completed host cleanup, decided only from in-memory state,
+not a lifecycle database commit. Final idle performs no lifecycle read and never
+waits for timing persistence or a writer lock. A receipt that arrives before its
+terminal commits is held by the receipt handler, off the turn path, until that
+turn's queued lifecycle writes settle. The atomic storage guard still checks
+completion and ownership; a failed commit loses only the optional measurement.
+The host retains at most 256 pending persistence gates, accepts only one waiting
+owner report per gate, and refuses a report whose authorization expires or is
+revoked while it waits. Full gate capacity drops only new optional samples and
+recovers automatically as writes settle.
+Initial thinking, accepted retry acknowledgements, and `session_queue.started`
+correlate by `requestId` before `session_info`. Pending queue entries can establish
+the first acknowledgement without binding a turn identity. `timing` contains non-negative finite millisecond pairs measured entirely on
+the client's monotonic clock:
+
+- `sendToFirstHostFrameMs`: send to the first received host frame for this turn
+  (including its queued acknowledgement and lifecycle Activity frames received before
+  request-to-turn correlation). Send begins at the composer action, before snapshot
+  persistence or upload waits, and stays on that same monotonic clock until dispatch.
+  Capturing Send alone never authorizes a receipt: this client must successfully
+  dispatch that request on its own socket. A peer acknowledgement carrying the
+  same request id before local dispatch disqualifies that saved Send, including
+  queued entries and starts; later local dispatch cannot adopt the peer's turn.
+  Earlier uncorrelated turn arrivals also cannot become its first host frame.
+- Optional `sendToFirstContentFrameMs`: send to the first non-empty
+  `thinking_delta` or `text_delta` frame received.
+- Optional `lastContentFrameToIdleMs`: last such content frame received to
+  the host's final `status: idle` received.
+- Optional `sendToFirstPhaseStatusFrameMs`: reserved for the first phase status
+  frame received; absent until phase-specific statuses are supported (#4311).
+
+These measure frame arrival, not presentation or paint. No host timestamp is
+subtracted from a client timestamp. Missing content boundaries are absent, not
+zero. A request without correlation, or a client disconnected during the turn,
+reports nothing; reconnect/history replay cannot reconstruct arrival evidence.
+The React client caps pending request observations and turn-arrival correlations
+at 256 entries each. If eviction loses a possible first arrival, affected pending
+requests lose their measurement rather than reporting a later frame as first.
+A snapshot dispatched without its original Send boundary also reports nothing;
+dispatch after reload or eviction cannot invent a new Send timestamp. A failed/lost report is never retried and never affects the turn.
+
+Receipt frames are capped at 4096 encoded bytes and have an independent rate
+bucket. A bounded lexical routing probe identifies their message kind before
+JSON decoding; only metered frames are decoded. A rejected or
+schema-invalid receipt is recorded in diagnostics without a chat error or a voice
+capture gap. Unidentifiable or oversized transport input retains the general
+transport guard. Only `turnId` and `timing` are accepted; unknown envelope/timing fields and
+negative or non-finite values are refused. The host binds ownership to the
+accepting principal, independently of the session's creator. A report for a
+missing, unfinished, unowned or differently owned turn is refused. The first
+accepted report wins atomically; all later reports, even identical ones, are
+refused without changing it. The host records refusals in its inbound-frame
+rejection diagnostics; this telemetry message has no reply or turn-control effect.
+Server-read `clientTiming` objects preserve unknown optional keys, while incoming
+receipt timing remains strict.
+
+The receipt is separate from the host envelope, keyed by turn id, and joined
+as optional `ActivityTurnLifecycle.clientTiming` on single, list and stream
+reads. Receipt acceptance advances the lifecycle's stream sequence without
+changing its completed host record. Lifecycle snapshots read the joined record
+and its sequence in one read transaction, so a racing receipt delta cannot be
+marked as already included in an older snapshot. Legacy store readers capture a
+conservative sequence floor before reading data; replay is safe. Its owner binding and receipt are deleted
+with the lifecycle record. Older records without an owner binding accept no
+report and remain readable. Stored receipts are bounded by the original UTF-8 byte length, including bytes
+after any embedded NUL or beyond the bounded read slice. A malformed stored receipt remains retained, omits its
+pairs and exposes optional `clientTimingUnavailable: "invalid_receipt"` on that
+record; the host envelope and other records remain readable. Client pairs and
+receipt diagnostics never enter provider history, inference usage or cost accounting.
+
+#### Turn timing summary
+
+`GET /api/activity/turn-timings/summary` requires an authenticated owner.
+`since` (inclusive) and `before` (exclusive) select by acceptance time in
+epoch milliseconds. The server takes the newest `limit` records in that
+window (default 100, maximum 200), then applies optional `outcome` and
+Activity `origin` filters. Origin comes from the linked backend rollup or
+root span and is `unknown` if neither supplies it.
+
+The response is `{ limit, groups }`. Each group carries `packageVersion`,
+`buildRevision` (null for missing identities), and `turns`. `intervals` maps
+milestone duration names to statistics, including `timeToFirstRelayMs`,
+`terminalToRecorderMs` and `terminalToIdleMs`. `steps` lists statistics by
+`phase` and `name`, including steps seen only in another selected build.
+`count` is the number of completed observations, `median` averages the two
+central values for even counts, `p90` is nearest rank and `max` is the
+largest value. All three are null with no completed observations. `open`
+counts started, unended observations. `absent` counts turns without the
+observation, including milestones omitted by an older build. Historical
+backend observations have the same read limits as a single lifecycle record.
+A queued follow-up records its enqueue timestamp as optional `queuedAt` on its
+first lifecycle write. Its wait is open until dequeue, including when cancelled
+before dequeue. A direct turn has no queue wait. For older turns only a recorded
+dequeue establishes a completed wait from acceptance.
+Repeated steps contribute individual samples. Timing values are
+milliseconds. `measurements` applies the same statistics in native units to
+observed host load, alias scan counts, queue depths, stopped-time fields and
+index breakdowns. Each group includes every measurement observed in the
+selected builds. A group with no samples reports its turn count in `absent`.
+`frequencies` counts journal operation kinds, index states
+and MCP status/source categories. No turn or session identities, hold IDs,
+file paths or transcripts are returned.
+
+#### Host milestones
 
 `acceptedAt` is the observed host acceptance time, before routing/admission.
 Queued requests retain their observed queue acceptance and `dequeuedAt`;
 `queueWaitMs` is null when no queue interval was observed. Milestones are
 `governedStartedAt`/`governedAcquiredAt`, `budgetStartedAt`/`budgetAdmittedAt`,
 `journalStartedAt`/`journalBeganAt`, `backendInvokedAt` and `firstFrameAt`.
-All timestamps are epoch milliseconds. `skippedPhases` explicitly identifies
+All timestamps are epoch milliseconds. Each new lifecycle anchors its host
+observations to one wall-clock reading plus elapsed monotonic time. Its
+admission/backend steps, milestones, receipt points and terminal boundary
+share that basis, so later wall-clock corrections do not reorder them.
+`acceptedAt` retains the observed acceptance time. `skippedPhases` explicitly identifies
 governed/budget/journal phases not configured for this turn. Other null
 milestones mean not reached or unavailable; they never claim zero-duration
 success. A started phase whose completion is null is pending, or incomplete
-when the enclosing record is terminal.
+when the enclosing record is terminal. After a host restart the previous
+monotonic clock is unavailable: interruption closes at the latest persisted
+host observation (milestone, step endpoint or host event), without inventing
+elapsed downtime from the new wall clock.
+
+Backend additions are bounded independently of the original admission steps:
+at most 16 backend steps and 2,048 encoded JSON bytes, plus 8 missing-evidence
+diagnostics and 256 encoded bytes; individual names are at most 96 UTF-8 bytes.
+These bounds also apply when reading earlier backend records. Optional
+`backendEvidenceOmitted` counts step/diagnostic observations removed by those
+limits, including the SDK sampler's omitted observations. Absence on historical
+records means unknown. The Claude sampler reads at most 8 MCP entries and
+retains at most 192 encoded bytes of names, with a counted remainder. No mark
+is invented for an omitted observation, and original governed/journal steps
+and other open phases remain intact.
 
 `totalElapsedMs` measures acceptance to `endedAt`; `timeToFirstFrameMs` measures
 acceptance to the first observed backend frame/Activity event or backend bridge
@@ -606,14 +746,15 @@ phases to their steps, in start order. Each entry is `{ phase, name, startedAt,
 endedAt, elapsedMs }`, where `phase` is `governed` or `journal`. A step that has
 not finished has a null `endedAt`; its `elapsedMs` follows the phase rule above,
 measuring to `failureObservedAt` or terminal time once the record is terminal,
-and null before. Every step lies inside its phase's paired milestones, and the
+and null before. Admission steps lie inside their phase's paired milestones, and the
 `observe_*` steps lie inside `observe`. Steps are carried by the record's next
-milestone or terminal write, never written on their own. `name` is open
+milestone or terminal write, never written on their own; the one exception
+is a late `failure_recording` end (below). `name` is open
 vocabulary, so a consumer tolerates names it does not know. A step that does
 not apply to a turn is absent. The current names are:
 
 - `governed`: `inference_origin` (the backend's relay origin, looked up before
-  admission), `gate_acquire`, `startup_checkpoint`, `boundary_prepare`,
+  admission), `gate_acquire`, `gate_reacquire`, `gate_reacquire_refresh`, `startup_release_reserve`, `startup_checkpoint`, `boundary_prepare`,
   `type_translation`, `exposure_settle`, `folder_retention`, `sandbox_resolve`,
   `startup_checkpoint_refresh`, `sandbox_resolve_refresh`,
   `type_translation_refresh`, `peer_folder_plans`, `private_index`, `data_tree`,
@@ -627,7 +768,233 @@ not apply to a turn is absent. The current names are:
   `observe_facts` repeat once per other active turn the observation records,
   and are absent when there is none (#2915).
 
-Records written before this field have no `subPhases`; nothing is backfilled.
+A journal or closing `hold_wait` can carry `queueAhead: { count, kinds }`.
+The count includes the active operation and all earlier queued operations at
+enqueue. A hold refused before enqueue has no queue snapshot. The list gives the first eight in order, using only `begin`, `finish`,
+`tool`, `periodic`, `scope`, `refresh`, `worktree` or `memory`.
+
+On the closing `index_settle` step, `indexSettle` records the number of
+distinct paths queued by this turn at entry (`queuedPaths`), the number of
+updates the barrier waited through (`updates`), whether the first was already
+running (`firstAlreadyRunning`), and the sum of their receipt durations
+(`updateMs`). `lastOutcome` is null without a receipt, otherwise `complete`,
+`failed`, `index_capacity` or `cancelled`. Failure leaves the step unended
+and preserves the breakdown reached. If a pending batch cannot supply
+receipts, its step omits the breakdown. No paths or other turn identifiers appear.
+
+Optional `admissionLoad` samples host load at dequeue and backend invocation
+(`atDequeue`, `atBackendStart`). Each sample carries the one-minute load
+average (`load1`) and available CPU count (`cpuCount`) when available.
+For direct dispatch, `atDequeue` samples entry to admission and adds no queue milestone.
+`eventLoopMaxMs` and `eventLoopP99Ms` summarize event-loop delay observed
+between those milestones, or until admission fails or authority is revoked before cleanup.
+At a 10 ms cadence each sample takes the larger of the native event-loop
+measurement and the full interval between callbacks. This captures stalls
+before the first native tick and an overdue tick at the admission boundary. Missing samples
+are omitted. These fields ride the existing lifecycle writes.
+
+Inside `boundary_prepare`, `boundary_private_state` checks private state.
+Cold preparation can also record `boundary_output_lock` (time until the lock
+is acquired), `boundary_maintenance_probe` and `boundary_recheck`.
+Each private-state check carries `aliasScan: { scans, entries }`, counting
+alias-check calls and directory entries visited across private and brain
+trees, including retries. Inside `sandbox_resolve` and its refresh,
+`sandbox_workspaces`, `sandbox_scratch`, `sandbox_protection`,
+`sandbox_code_workspaces` and `sandbox_legacy_workspaces` appear when run.
+
+Optional `openSubPhases` (#4285/#4286) carries **all new phases**, using the
+same entry shape `{ phase, name, startedAt, endedAt, elapsedMs }` with an open
+string vocabulary for `phase` as well as `name`. Consumers must tolerate
+unknown phase names. The original `subPhases[].phase` enum is frozen at
+`governed` and `journal`: previously published SDKs reject a whole Activity
+snapshot or delta when that array contains an unknown phase. Their loose
+lifecycle object accepts the new optional field without dropping the frame.
+Never put a new phase into `subPhases`, or widen its enum.
+
+`openSubPhases` has the same pending, null, failure/interruption and persistence
+rules as `subPhases`. Each array is in nondecreasing `startedAt` order, keeping
+observation order for ties. A milestone interval learned after later-starting
+steps is inserted at its start position. The first-frame milestone and its
+step share one clock observation. Open steps are carried by the same milestone
+or terminal writes, except that a `failure_recording` end confirmed after the
+terminal is written on its own, once, and emits a lifecycle change. The current
+open phase names are:
+
+- `backend` (#4285/#4286): host `host_probe`, Claude's separate
+  `worker_host_probe`, `worker_launch` and `runtime_to_sdk_init`; new hosted
+  Claude sessions also record `brain_tool_inventory` (#4325), the module
+  inventory helper until its verdict; its worker cleanup runs detached
+  afterwards and is not included. Every new session runs the sandboxed
+  helper alongside independent preparation before `query()`; resumed sessions
+  skip it. The span has no cache attribute and never enters provider-facing
+  history. Pi's
+  `preparation` and `worker_spawn`; worker-reported Pi `bootstrap_imports`,
+  `resources`, `session` and `initialize`; and host `first_backend_frame`
+  and `first_relay_request`. The last two measure from backend invocation
+  to the observed mark. `first_backend_frame` is absent if the first frame
+  follows relay receipt; the existing `backendStartupMs` still records it.
+
+- `closing`: `backend_exit` (zero-width confirmation when the backend returns
+  or throws), `index_settle` (optional `pending` boolean records whether an
+  update was queued), `egress_settle`, `journal_finish`,
+  `worktree_generation_close`, `scope_finish`, `governed_reconcile`,
+  `failure_recording`. The journal finish also carries its existing
+  `hold_wait`, `final_observation` (with the `observe_*` steps above),
+  `finish_worktrees`, `finish_record`, `finish_collect`, `finish_publish`
+  timers. `final_observation` is a lifecycle container only, never an
+  additional leaf in the native observation trace. Repeated cleanup calls
+  remain repeated steps in start order. Absent operations have no step;
+  caught cleanup failures leave their reached step unended. `scope_finish`
+  confirms both successful final scope writes only if their result arrives
+  before the existing lifecycle terminal. An unopened scope, failed write or
+  pending write cannot complete that step. `index_settle` and
+  `failure_recording` also stay unended when the flush, history read or catalog
+  write failed, or a catalog write remains unconfirmed. A `failure_recording`
+  whose catalog writes are confirmed only after the terminal ends then, with
+  its actual end, so its `endedAt` may follow the record's `endedAt`; one
+  that fails stays unended. Catalog confirmation
+checks the stored turn and failure after an ignored insert conflict; an
+unrelated result-reader wait expiring does not invalidate a later successful
+recording. Logging or absorbing
+  an error does not turn it into successful work. These clocks add no
+  close-path wait. Closing steps record reached work on failure/cancellation too; they lie
+  between backend exit (when a backend ran) and status emission, except that a
+  late `failure_recording` end may follow both the terminal and status emission.
+
+
+The backend bracket ends at optional `firstRelayRequestAt` (host epoch
+milliseconds), the first model request received on an authorized inference
+relay route, before admission, body reading and dispatch. Token-count routes
+do not end it. Null means not observed; historical records omit the field.
+Backend steps start only after `backendInvokedAt`; new steps and completions
+after relay receipt are ignored except for the CLI result durations below. An unfinished backend step has a null
+`endedAt`; its elapsed value is bounded by relay receipt when observed,
+otherwise the same failure/interruption rule as other steps. The receipt
+persists a milestone; other startup observations add no writes of their own.
+
+For worker-reported open steps, `timeBase: "worker"` and `workerElapsedMs`
+are additive fields. `elapsedMs` is that observed worker duration, while
+both timestamps are the host's receipt time. They do **not** identify a
+worker start on the host clock. Worker `bootstrap_imports` is measured from
+the worker process's monotonic time origin to its entry after static imports.
+Pi `session` includes resource loading, and `initialize` includes both; steps
+can overlap and must not be summed as disjoint costs. A Pi worker contributes
+at most one observation per startup phase (four total), before readiness;
+duplicate and post-readiness reports are ignored in both timing and debug totals.
+
+Claude's first result supplies up to three worker durations. All start at
+the CLI's monotonic turn-loop sample. `cli_time_to_request` ends at first
+request send, `cli_ttft` at the first top-level assistant message, and
+`cli_ttft_stream` at the first stream message-start event. They arrive
+after relay receipt and before terminal recording. Missing, non-finite,
+negative or longer-than-one-day durations are reported as missing.
+Continuation results do not replace them.
+
+Optional `backendMissingEvidence` lists unavailable SDK marks, rather than
+inventing durations: Claude `first_enqueue`, `prompt_recorded`, and
+`mcp_connect:<server-name>` for the in-process server and each server named by
+system/init. The installed SDK exposes connection state without per-server
+start/end marks. Unknown marks have no timed step; an empty list does not
+claim complete runtime coverage. These observations stay in host storage and
+never enter provider history.
+Names are sampled from the first Claude system/init frame only: at most 8
+server names, each at most 48 UTF-8 bytes, within the 192-byte encoded sample
+budget. Configured names retain their authored key, including punctuation,
+spaces and repeated colons. The SDK's source identifies plugin and cloud
+connector names. The same path and control exclusions apply inside a scoped
+`plugin:<plugin>:<server>` or a `claude.ai <display name>`, including when an
+older CLI omits the source. Cloud display names retain disambiguating suffixes
+such as `(2)`. A path, control character or empty cloud display name counts as
+omitted.
+An incomplete sample reports `mcp_connect:additional_servers_omitted`
+when that summary label fits the lifecycle's diagnostic budget. The lifecycle
+retains at most 8 diagnostic names within 256 encoded bytes; individual
+lifecycle names are at most 96 UTF-8 bytes. `backendEvidenceOmitted` replaces
+the dropped `additional_missing_evidence_omitted` marker and counts omitted
+observations. Omitted names are not retained for deduplication. Continuation
+init frames do not expand the sample; limits keep missing evidence explicit.
+Optional `backendMcpInit` records sampled external servers from the first init.
+The in-process `brain-ui` keeps its missing connection mark without consuming
+the state sample. An explicitly external config source can use the same name,
+including an unrecognized source string mapped to `other`. For that name a
+missing, empty or non-string source leaves the state omitted and counted.
+Each external entry carries its name with
+`status` (connected, failed, needs-auth, pending, disabled) and `source`
+(sdk, plugin, user, project, local, dynamic, managed, enterprise, claudeai,
+agent). Unknown values become `other`. The array has its own 192-byte JSON
+limit and uses the same bounded name sample. When a sampled state cannot
+fit, `backendEvidenceOmitted` includes it. An observed empty list is `[]`.
+
+Malformed MCP diagnostic lists or entries also mark the sample incomplete.
+Null or absent lists are unavailable evidence; an explicit empty array is an
+observed empty list. These diagnostics cannot fail an otherwise usable stream.
+Without a timing observer, the
+backend does not read the MCP diagnostic list.
+
+Historical records may omit either timing array; neither is backfilled.
+
+Optional nullable `recorderSettledAt` and `idleEmittedAt` milestones follow
+`endedAt`: they confirm recorder settlement and the actual idle emission,
+respectively. They never move the existing end stamp or backend duration.
+Cancelled-before-start status is not idle, so it has no idle timestamp. Only
+these trailing receipts and a late `failure_recording` end may enrich a
+terminal record, once each; restart
+interruption remains terminal and cannot be enriched by a stale writer. Replaying
+an identical terminal or trailing receipt performs no write and emits no delta.
+
+Optional `packageVersion` identifies the running ui-server package. Optional
+`buildRevision` comes only from `BRAIN_UI_BUILD_REVISION`, a host-supplied
+1–64 character ASCII token (`[A-Za-z0-9._+-]`). Unset or invalid input is
+absent. Optional `runtimeVersion` is the selected backend's reported runtime
+version for this turn, absent when it reports none. These are host metadata
+and never enter the provider conversation.
+
+On its first terminal write, a lifecycle records `stoppedTime`. `totalMs`
+is the duration of the union of closed stop/resume intervals. `intervals`
+counts distinct endpoint pairs, `sharedHolds` counts additional holds with
+identical endpoints, and `openHolds` counts stops awaiting resume. An open
+stop contributes no elapsed estimate. Within the union, `inferenceMs`
+counts time covered by a hold reporting inference, `unknownMs` covers
+remaining time with unknown inference, and `noInferenceMs` covers the rest.
+The three durations sum to `totalMs`. New lifecycles start with an empty
+hold list and report zero if no hold was observed. When recovery closes a
+historical record that lacks the hold list, `stoppedTime` stays absent.
+
+Optional `holds` lists observation intervals joinable by `holdId`. Each
+record has `cause` (`begin`, `finish`, `tool`, `periodic`, `scope`),
+`causeTurnId` (this turn when it caused the hold, otherwise null), optional
+`toolUseId` (only on the causing turn), `requestedAt`, nullable `stoppedAt`
+and `resumedAt`, nullable `changedPaths`, `otherTurnsStopped` and
+nullable `inferenceInFlight`. Stop/resume mean **the host's worker control
+acknowledged the stop/resume** under that control's existing confirmation
+semantics (PID namespace, cgroup or broker). During its own begin and finish
+holds, a turn has no running worker to stop. Both marks are null in that case. They do not independently prove
+kernel process state. A false or void return leaves the corresponding mark
+null. Timing adds no `/proc` or cgroup evidence reads and performs no stop-state
+rechecks. Diagnostic callbacks and clock failures are best-effort: a throw
+leaves a missing mark and cannot fail a freeze, kill a worker or prevent thaw.
+Each successful worker acknowledgement is stamped immediately, including a
+resume preceding another worker's failed resume. A completed interval cannot
+acquire a later worker's stop. Nested observations share the earlier stop
+acknowledgement for registered workers held across both intervals. Worker exit
+unregisters that worker; a replacement cannot complete its earlier interval.
+Late-admitted turns join the existing interval with its original `holdId` and
+`requestedAt`. Late workers resample inference overlap at their acknowledged
+stop and update every participant's
+`otherTurnsStopped` count. A scope cap and its ensuing shared observation use
+the same `holdId`, preserving the causing turn's `toolUseId`. Approved policy
+writes and targeted retention keep their known causing turn as well.
+`changedPaths` is the union of distinct paths recorded across this held
+operation's captures, including a managed worktree's qualified path, not the
+turn's cumulative scope count. A cap triggered by an observation retains that
+observation's count; subsequent quiet observations cannot overwrite it. Other turns' identities are never exposed.
+Inference overlap includes request setup and response streaming at the stop
+acknowledgement; null means its callback failed. Evidence accumulates in
+memory and rides the next existing milestone/terminal write; it adds no
+awaited write before the hold or after a tool result. Evidence callbacks are
+unregistered even when teardown fails. A registered callback alone is not an
+observation window: finished journal participants receive no new hold records.
+
 
 The envelope terminates once with the existing outcome vocabulary: `success`,
 `error`, `timeout`, `cancelled`, `denied` or `interrupted`, optional explanation
@@ -662,7 +1029,25 @@ Hosts that record agent activity advertise `capabilities.activity` on
 `activity_delta` frames; a server never sends activity frames to a connection
 without a matching subscription. Ordering: a snapshot carries per-run
 high-water `seq`, every delta carries its `seq`, and the client discards
-deltas at or below the snapshot's high-water for that run. Deltas are
+deltas at or below the snapshot's high-water for that run. Snapshots use
+the existing count-based span/event chunks, with the complete scope watermark
+map in every append frame. There are no pagination or refetch marker fields.
+Lifecycle/floor pairs and index roots come from consistent store reads. An
+index floor is the full run sequence unless a run change is still above the
+shared pump cursor; then it stops immediately before that pending change.
+Previously delivered live deltas therefore do not make a reconnect discard a
+current root. Legacy lifecycle stores read the sequence before the row, so
+concurrent writes can advance the row without acknowledging unseen data.
+REST also returns that conservative `lifecycleSeq` when a legacy store lacks
+both atomic lifecycle readers, reading the sequence before the row.
+
+If a lifecycle survives intact in no snapshot chunk, that lifecycle's floor
+is lowered to its paired sequence minus one (not below zero), and its own
+`activity_delta` follows the snapshot on the subscribing socket only. Snapshot
+handling never rewinds the shared pump cursor or scans prior pump history.
+Span/event display shrinking retains its existing behavior. This preserves
+existing client scope and append behavior.
+Deltas are
 append-only increments (a small span row, or exactly one event) — they never
 grow with run length. The `result` frame additionally carries an optional
 `usage` block (token totals + per-model breakdown; absent cost means unknown,
@@ -724,7 +1109,7 @@ exists or sits behind a qualified native host, so a host that never qualified
 and has no database reports on stderr alone. No module job can carry the
 name: theirs are always `<module>-<entry>`.
 A scheduled `brain sync` run (a `cron` root span with `jobName` `sync`,
-written by the in-process scheduler or the container cron wrapper; additive in
+written only by the container cron wrapper; additive in
 0.40.0, #290) carries `brain.sync.agent`: `not-invoked`, `invoked`, or
 `unknown` when the run ended without a readable `brain sync --json` result.
 It may also carry `brain.sync.run_status` (the result's `run.status`),
@@ -829,6 +1214,43 @@ Rules a consumer may rely on:
   original link until it reloads the conversation.
 
 No wire revision or required field changes.
+
+<a id="per-session-output-speed-additive-4310"></a>
+
+### Per-session output speed (additive, #4310)
+
+`chat_message.outputSpeed?: "standard" | "fast"` chooses the speed of a NEW
+conversation only. Like `providerId`, it is ignored on a message that resumes
+a session: the host stores the speed a session started with and runs every
+turn of it at that speed, so its provider request shape and cache never
+change mid-session. Absent on a new conversation means `standard`; a session
+that predates the field keeps the runtime's own default. An invalid value is
+rejected by frame validation. `fast` is the provider's faster output mode.
+Each fast run is priced at the fast rate as both its list and effective cost,
+on a subscription too, where it is usage beyond the plan: the host prices a
+fast session's Claude usage from the pinned runtime's fast-rate table, never
+from its standard catalog, and a Claude model without a fast rate is unpriced,
+never zero. Live budget accounting uses the same fast rates, so every dollar
+cap holds; an independent relayed provider completion keeps its own rate. A
+fast session that its backend, profile, account or upstream cannot serve is
+refused before any model request with `failure.errorClass:
+"fast_output_unavailable"`, whose message names the reason; it is never run at
+standard speed. The route is the one the runtime actually uses. On a relayed
+turn the relay qualifies it, and a settings conflict there refuses the turn at
+any speed with its existing class. On a direct turn the runtime itself runs
+under a first-party-only provider policy that the host pins, and the turn is
+admitted only on positive proof that the policy is in force; a runtime that
+reports no such policy, a pin that only project or user settings supply,
+settings errors, or a refused provider at startup refuses the session
+(`not_first_party`). A host whose admin managed tier
+replaces that policy therefore refuses direct fast sessions by name. The
+network path and TLS trust (for example `HTTPS_PROXY`, `NODE_EXTRA_CA_CERTS`)
+are not judged, on a direct turn as through the relay. A fast turn during which the runtime served any response at
+standard speed (a usage report of `standard`, or a final fast-mode state other
+than `on`, such as `cooldown` after a rate limit) ends with an error result
+carrying that class instead of a plain success; its output and usage are
+kept. A standard session whose native settings turn fast output on is refused
+with `settings_conflict`.
 
 <a id="per-message-reasoning-effort-additive-543"></a>
 
@@ -977,6 +1399,25 @@ SessionHistoryMessage.failure?: TurnFailure   // on the assistant message the fa
   does not update subscription authentication status. Its message names a
   known, unambiguous host denial cause; conflicting observed causes and replay
   with only relay text claim no finer cause.
+  `session_roster_incompatible` means the retained native tool roster cannot
+  satisfy current mandatory exclusions without changing provider history. That
+  resume is refused before SDK startup, with the original roster and context
+  unchanged. A compatible authority can resume it, or the owner can start a new
+  conversation. It carries no authentication action.
+  `fast_output_unavailable` (additive, #4310) means a fast session could not
+  be served at fast speed: its backend has no fast mode, its upstream is not
+  the provider's first-party origin, or the runtime reported fast output off
+  (with its own reason, for example `model_not_allowed` or
+  `extra_usage_disabled`). The turn is refused before any model request and
+  never runs at standard speed. A fast turn the runtime dropped to standard
+  speed mid-turn also ends with this class. It carries no `authAction`.
+  `settings_conflict` means the native runtime could not honor a retained host
+  setting before prompt release, including an unreadable or rejected native
+  settings-control request after successful initialization. It carries no `authAction`, emits no
+  `auth_failure` event and does not update subscription authentication status.
+  Correcting the conflicting settings permits the next attempt; changing login
+  credentials does not resolve it. It uses the existing free-form failure-class
+  field, with no new frame kind or required field.
   `worker_host_unsupported` means
   the host refused before runtime initialization because its required worker
   boundary probe failed; the message names the requirement and the verified
@@ -1023,6 +1464,16 @@ SessionHistoryMessage.failure?: TurnFailure   // on the assistant message the fa
   third-party classes still appear as `unknown` in the default outgoing review;
   the wire field remains free-form. This additive SDK export ships in a minor
   release under the contract versioning rules.
+  `code_receipt_malformed` identifies an unusable retained checkout receipt;
+  the journal keeps that turn partial and records the recovery cause.
+  `private_state_unverified` identifies a turn refused because the private-state
+  alias check could not finish. `OperationalStateAliasVerificationUnavailable`
+  identifies its retained status diagnostic and persistent boot refusal. Both
+  are registered so reviewed diagnostics preserve their named causes.
+  `private_state_exposed` (#4301) identifies a turn refused because a launched
+  worker's mount table made host private state reachable; its wire code is
+  `PRIVATE_STATE_EXPOSED`. The refusal happens before the payload starts and
+  clears with the alias, with no restart.
   `input_safety_unavailable` identifies refusal because the runtime's input
   collector is unqualified or unavailable, including externally configured Pi
   extensions. It is a registered host safety failure, not a provider error or
@@ -1114,6 +1565,56 @@ HOST_TIMEOUT_OUTCOME_DETAIL = "host_timeout"          // exported from @schlesse
   cancelled turn, and a notice-only assistant message as an empty one. A
   client that validates with `@schlessera/brain-ui-sdk/schemas` drops an
   unreadable `runtimeNotice` and keeps the message.
+
+<a id="host-stops-additive-in-0450"></a>
+
+### Host stops (additive in 0.45.0, #4565)
+
+```
+result.outcomeDetail?: "host_stop:<cause>"            // on outcome: "cancelled"
+status.detail?: "Stopped by the host"                 // on the same turn's status: "cancelled"
+tool_result.hostStop?: HostStopCause                  // on a tool the host cut short
+HostStopCause = "safety_recording" | "change_journal" | "approval_record" | "inbox_share" | "egress_record"
+HOST_STOP_CAUSES, HOST_STOP_OUTCOME_DETAIL_PREFIX = "host_stop:",
+hostStopOutcomeDetail(cause), hostStopFromOutcomeDetail(detail)   // exported from @schlessera/brain-ui-sdk/protocol
+```
+
+- **A host stop** is the host itself ending a turn because something it must
+  keep for that turn failed: its safety checks, its change journal, an
+  approval's outcome, the chat's inbox shares or its network requests could
+  not be recorded. Like a
+  timeout it is set by the owner that stopped the turn, never inferred from an
+  aborted signal, and never over a cancel or a timeout that ended the turn
+  first. The turn stays `outcome: "cancelled"` and `isError: false`.
+- **`tool_result.hostStop`** marks the result of a tool that was still
+  running when the host stopped its turn. Display only: `output` is still the
+  runtime's own text, which the model received as written. For a Claude turn
+  that text reads as the user refusing the tool; a client shows the host's
+  stop instead.
+- **Activity.** The turn's run ends `outcome: "error"` with a reason naming
+  the cause (`Stopped by the host: …`) where it used to end `timeout`. A
+  journal stop the turn's own journal raised keeps the journal's words on the
+  run instead. The interrupted tool's span records the cause's
+  `Stopped by the host: …` reason instead of the runtime's text. A host stop no longer records `timeout`; the host's elapsed-time
+  limit and a runtime's own `max_turns` or `max_budget` stop still do, and
+  `timeout` keeps its meaning.
+- **Apify.** Actor runs that a host-stopped turn started and that are still
+  running when the turn tears down are stopped with the ledger note
+  `stopped:host_stop`, not `stopped:timeout`. A run whose own polling sees the
+  aborted signal first keeps its existing `stopped:cancelled` note.
+- **Governance.** A `policy_confirm` event whose confirmation was pending when
+  the host stopped the turn records `decision: "host_stopped"`, not
+  `timed_out`. The value is new, so the kind's `schema_version` is now 2;
+  stored version 1 rows keep their version and never carry it. Only the host
+  sets it: a backend's own `host_stopped` before any host stop is recorded as
+  `declined`. Its lifecycle record ends `error` with the host-stop reason.
+- **Attestation.** Only the host sets these: a backend's own
+  `tool_result.hostStop` or `host_stop:` result detail is dropped.
+- **Tolerance.** A client that does not read these shows a cancelled turn and
+  the runtime's tool text, as before. A cause it does not know is still a host
+  stop: `hostStopFromOutcomeDetail` returns `null` for it. A client that
+  validates with `@schlessera/brain-ui-sdk/schemas` drops an unreadable
+  `hostStop` and keeps the result.
 
 <a id="manual-retry-receipts-additive-in-0400"></a>
 
@@ -2475,7 +2976,7 @@ reviewed server-held bytes; changed input requires a new proposal.
 the host verified for the card and nothing else. Today it has one member,
 `github`, on a `brain_github_issue_comment` card:
 `{ poster: { login, is_bot } | null, target: { kind: "issue" | "pull_request", html_url } | null }`
-(`GithubApprovalDisplay`, `packages/ui-sdk/src/protocol.ts:1324-1327`).
+(`GithubApprovalDisplay`, `packages/ui-sdk/src/protocol.ts`).
 `poster` is the account the host's GitHub tools credential posts as, resolved
 for that same credential; `target` is the kind of the object at the card's own
 repository and number, read from GitHub for exactly that repository and
@@ -2489,7 +2990,7 @@ number, with its `html_url` validated by the contract or `null`.
   fact is unknown. A client shows its neutral state ("The host's GitHub
   account"; `repository #number` with no kind and no link) and the approval
   works as before. Clients validate the shape
-  (`approvalDisplaySchema`, `packages/ui-sdk/src/schemas.ts:1386-1391`);
+  (`approvalDisplaySchema`, `packages/ui-sdk/src/schemas-definitions.ts`);
   a fact that fails it reads as `null`, never as a refused card.
 - **Re-delivery.** A pending card re-delivered after a reconnect carries the
   host's facts for it again; a client replaces what it had.
@@ -3260,6 +3761,12 @@ authority before dispatch. Decline retains the existing `tool_denial` shape.
 
 ### Google write results and admission (additive, #4211)
 
+The real host currently refuses all five Gmail write operations at availability
+with `transport_incompatible/writes_unavailable`, before a card, decision,
+inverse, digest, journal effect or request. The transport-neutral engine and
+its stub-backed tests retain the following contracts for the MCP port in
+#4213 and #4214; they do not enable production writes on this branch.
+
 A successful write returns `{ ok: true, tool, operation, effect, admission,
 result }`. `effect` is `reversible` or `irreversible`; `admission` is `card`,
 `policy`, `remembered_approval` or `session_allowance`. The tool and operation
@@ -3302,28 +3809,21 @@ metadata only. Card-owned send locks end with the card and are cleared at host
 startup. A failed startup cleanup restricts only Google writes and retries
 with bounded backoff; reads and chats remain available.
 
-Additively (#4213), production executes modify and draft save. Modify pre-reads
-labels under the account lock and records an opposite delta for each message
-that actually changes; already-satisfied targets are absent from the inverse
-and returned `message_ids`. At most 25 resolved message ids are admitted.
-Only INBOX, UNREAD, STARRED and user label ids are supported; other system
-labels refuse as `policy_denied/unsupported_label`. Hidden threads and hidden
-label deltas refuse as `not_found`.
+The #4213 MCP port targets `update_message_labels` once per message, and
+`create_draft` / `update_draft`. Modify must pre-read labels under the account
+lock, record the inverse before each call, and stop on the first failure,
+retaining inverses for changed messages and reporting the rest unchanged.
+At most 25 resolved messages are admitted. Only INBOX, UNREAD, STARRED and
+user label ids are supported; hidden threads and hidden deltas stay concealed.
 
-Draft create/reply cards carry the host-composed recipients, subject and full
-quoted plain text; gog never receives `--reply-all` or `--quote`. The card's
-message digest covers the composed fields, not a raw send. Update pre-reads
-raw bytes and asks unless this session's owner/account records prove a
-brain-created draft with an unchanged last confirmed fingerprint. The old
-raw snapshot commits before every admitted update, including an escalated
-update. Unreadable, HTML, attachment-bearing or unrepresentable sender/Reply-To
-snapshots refuse as `draft_not_displayable`. A post-save raw read must match
-the composed contents before its fingerprint is confirmed. Failure leaves an
-unknown inverse and returns `outcome_unknown`, without retrying the write.
+Reply cards and post-write fingerprints must cover the stored draft, including
+the quote Google appends. Only host-composed fields go to `create_draft`.
+Updates require an exact snapshot and escalate unless session/account/owner
+provenance and the last confirmed fingerprint still match. Unreadable, HTML,
+attachment-bearing or unrepresentable fields refuse as `draft_not_displayable`.
+An unconfirmed post-write fingerprint leaves an unknown inverse and must not
+retry the write. Snapshot expiry and disconnect purge are #5128.
 
-All write pre-reads and dispatches use the resolved account address, so a
-later alias change cannot redirect them. #4214 also connects trash, send and
-draft deletion through irreversible cards (below).
 The engine's prepared-operation injection is internal test plumbing, absent
 from the public package API and configuration.
 
@@ -3441,7 +3941,14 @@ the final-page subscription replays from the pinned watermark.
 Local pending input and recording-loss latches can change without a committed
 revision, including when the failure notice itself rolls back. A subscription
 whose projection changes at an unchanged revision emits `gap` and requires a
-fresh snapshot. Final delivery also rejects a view that omits newly pending
+fresh snapshot. The one exception is the opted-in, display-only
+`attributionUnknown` field (#4513): when only it changes, the subscription
+sends `safety_update` with `fromRevision` equal to `toRevision`, no records and
+the new projection. A client adopts that field and keeps the rest of its
+aggregate; this is not a gap. A subscription starts from the field its
+snapshot's final page delivered; when responses of that page differed (a
+retried page), it receives one such update as soon as it starts, carrying the
+current field. Final delivery also rejects a view that omits newly pending
 input or known local recording loss. A same-revision restrictive update is not
 an ordinary duplicate: clients retain the more restrictive aggregate and
 resynchronize; a same-revision normal frame cannot loosen that state.
@@ -3478,7 +3985,52 @@ admission semantics or Settings policy. The semantic G6 break remains governed
 by the prior maintainer ruling in the session-safety ADR.
 
 
+Idle journal maintenance records scrub results in the existing `journal_scrub`
+Activity event payload. The optional numeric `capacityBlocked` field counts
+candidates whose quarantine charge could not fit this pass; those verified
+candidates still contribute to `unaccounted` / `unaccountedBytes`. Optional
+`readFailures` is an array of `{ path, errorClass, message }` diagnostics for
+individual stat/open/read refusals; paths are relative to the private object
+root (with `quarantine/` when applicable), and messages are bounded to 2000
+characters. Either condition leaves the result `partial` with the existing
+`quarantine_pending` reason. Read refusals do not assert corruption. No existing
+event, outcome or reason discriminator changes. The optional
+`schemaSkipReason: "quarantine_schema_not_admitted"` names a skipped pass whose
+quarantine schema could not be admitted within quota. That result uses existing
+`state: "skipped"` and `reason: "quarantine_pending"`, lists no files, and retries
+on a later idle pass. Ordinary journal writes remain available. This optional
+metadata ships in a minor.
+
+
+Routine-maintenance cron Activity adds a `git_publication` event and the optional
+`maintenance.git_publication` span attribute (a JSON string). Its small payload
+is `{ state: "published" | "discarded", reason: string | null }`, generated by
+the host after publication selection. Named discard reasons include
+`maintenance_report_incomplete`, `maintenance_report_invalid`,
+`maintenance_report_too_large`, `maintenance_report_read_failed`,
+`maintenance_failed`, `git_step_not_ok`, `publication_disabled` and
+`maintenance_interrupted`. A missing or unusable report ends the cron span with
+the existing `error` outcome and the named `git_publication_discarded` reason;
+the recorded child exit code is unchanged. Other discard conditions retain the
+normal command outcome and carry their cause in this optional metadata. No
+existing outcome or reason enum gains a value. This ships in a minor.
+
 ### Historical admission evidence (additive, #3609)
+
+A server advertising `sessionSafetyAttribution:true` accepts
+`includeAttribution:true` on `safety_read`. This opts the snapshot, all its
+pages and its subscription into the projection's optional
+`attributionUnknown` field (#4513): per binding, the tool-use IDs under which
+the host saw differently named calls, or `null` when it could not check every
+ID of that turn. A turn never checked reports nothing. Older readers never
+receive the field. The client takes attribution only from it.
+
+A server advertising `sessionSafetyNonDelivery:true` accepts
+`includeNonDelivery:true` on `safety_read`. This opts the snapshot, all its
+pages and its subscription into the terminal exposure state `not_delivered`
+for a fetch the host proved never ran. Legacy readers receive
+`interrupted_unknown` for that record. The aggregate excludes the proven
+attempt in both cases. The original occurrence remains inspectable (#4514).
 
 A server advertising `sessionSafetyAdmissionEvidence:true` accepts optional
 `includeAdmissions:true` on `safety_read`. Only opted-in snapshot pages and
@@ -3577,6 +4129,12 @@ success or failure cannot replace a newer rule-presence result.
 
 ### Google standing admission (additive, #4212)
 
+The real host currently refuses all five Gmail write operations at availability
+with `transport_incompatible/writes_unavailable`, before a card, decision,
+inverse, digest, journal effect or request. The transport-neutral engine and
+its stub-backed tests retain the following contracts for the MCP port in
+#4213 and #4214; they do not enable production writes on this branch.
+
 An unedited screen allow with `always` remembers (principal, brain, resolved
 account identity, operation, entity) in a private common SQLite ledger. Memory
 is inert while tainted, and cannot override deny, hidden labels, routing,
@@ -3593,24 +4151,12 @@ handoff, fork or imported session, and chat deletion scrubs them. Final
 admission rereads grant liveness, policy, safety, authority and routing;
 revocation applies to the next call, including an awaiting dispatch.
 
-The host first resolves the alias using `auth alias list --json` under the
-alias lock, before preparing an approval, then acquires the resolved account
-lock. It re-reads under that account lock before storing a standing choice.
-A session grant awaits the writer and is followed by one final identity read;
-if that read changes or fails, the new session grant is revoked and the call
-refuses. The last identity read is the last await before execution.
-The lowercased address keys grants, inverses and locks; an alias never does.
-A different address refuses that call as `unavailable / account_changed`.
-Missing aliases refuse as `unavailable / account_unresolved`, and malformed
-alias lists as `transport_incompatible / unexpected_shape`. Identity failure
-restricts that write; the next call resolves again. A failed standing store
-removes its card-less admission; an exact once card remains available.
-
-Residual risk: the owner can repoint an alias between the last resolution and
-gog's write spawn. Passing the resolved address to `--account` could close
-this window, but its pinned-gog behavior has not been verified; #4213 must
-resolve it before changing the alias-only argv contract. No provider-facing
-tool, prompt or earlier message changes with a grant.
+The engine reads the verified token account before preparation and again before
+recording a standing choice. It checks identity after the session writer await;
+a mismatch withdraws the new grant and refuses the call. The lowercased account
+address keys grants, inverses and locks. A changed identity refuses as
+`unavailable/account_changed`; unavailable identity restricts only that write.
+No provider-facing tool, prompt or earlier message changes with a grant.
 
 A `google_call` audit may add `standingFailures`, at most four authenticated-audit-reader
 storage diagnostics with `store` (`remembered_approvals` or
@@ -3642,154 +4188,183 @@ A→B→A file edit, with no intervening turn or Google call, cannot be detected
 
 ### Gmail preparation refinements (#4213)
 
-Modify reads the account's label directory under its account lock before
-checking requested label ids. Missing user ids, hidden ids and ids colliding
-case-insensitively with another label's name all answer the same `not_found`
-refusal at that preparation boundary, before admission. The relevant id/name
-set joins the precondition checked on re-preparation. Target-independent
-pre-read failures, including rate limiting and authentication, keep their real
-error codes even with hidden labels configured, and so does any failure of the
-label-directory read itself, which names no target.
-
-Reply cards carry the pre-read Message-ID and ordered References that gog will
-store, raw as gog reads them (encoded words are not decoded); the post-save
-read must match both. Each id must be `<local@domain>` in printable ASCII,
-with no `<` or `>` inside the brackets, padded only by spaces or tabs, and
-References hold at most 100 ids. Anything else, or an
-unsent reply target, refuses as `draft_not_displayable/reply_threading_unreadable`.
-An empty recipient set after excluding the account refuses as
-`invalid_input/reply_no_recipient`. A complete draft body, including any quote,
-exceeding 32,768 characters refuses as `draft_not_displayable/composed_body_too_large`.
-Blank bodies and existing blank subjects refuse before admission as
-`invalid_input/draft_body_blank` and `invalid_input/draft_subject_blank`.
-Updates retain omitted recipients, with their display names (a blank name is
-dropped, as gog drops it), and the stored
-threading under gog's rule: lineage is carried only with an In-Reply-To, and
-an empty References takes the In-Reply-To. The host explicitly supplies the
-current subject because gog requires it. No tool names or wire schemas change.
-
+These are MCP port targets. Before admission, validate exact label ids against
+the directory and conceal hidden/missing targets. Target-independent failures
+keep their real error codes. Replies exclude the account from recipients,
+require a representable target thread, and show the complete body and appended
+quote within 32,768 characters. Empty recipients, blank bodies and unreadable
+threading refuse before a card. Updates preserve omitted fields through the
+MCP fields the tool actually accepts; no retired command-line behavior is
+assumed. Public-reference fixtures must prove the input and stored-body shapes.
 
 ### Irreversible Gmail writes (#4214)
 
-`gmail.draft.send`, `gmail.draft.delete` and `gmail.trash` execute through the
-existing tools and approval shapes. All three require one unedited card and
-never offer either standing choice. An irreversible dispatch without a card
-refuses as `policy_denied/card_required`.
+The real host currently refuses all five Gmail write operations at availability
+with `transport_incompatible/writes_unavailable`, before a card, decision,
+inverse, digest, journal effect or request. The transport-neutral engine and
+its stub-backed tests retain the following contracts for the MCP port in
+#4213 and #4214; they do not enable production writes on this branch.
 
-Send pre-reads raw RFC 822 bytes, parses their headers and complete plain-text
-body, and checks every parsed To, Cc and Bcc address against `gmail.send_to` and
-`max_recipients`. Display names confer no authority. HTML parts, attachments,
-unreadable fields, bodies over 32,768 characters or a card over 256,000 UTF-8
-JSON bytes refuse as `draft_not_displayable`. Nothing is truncated. The card
-carries From, send-as, To, Cc, Bcc, Reply-To, subject, threading and the full
-body, with the SHA-256 of the retained raw bytes. Its payload additively includes
-`account_alias` and `recipient_matches` (`{ field: "to" | "cc" | "bcc",
-address, entry }[]`), naming each policy match. These two fields are optional
-for earlier card producers; production supplies both, and denied recipients
-never reach a shown card. A field that the card schema cannot represent
-refuses as `draft_not_displayable/card_schema`, naming the field class (mailbox,
-threading, subject, body or message); the total serialized byte bound remains
-`draft_not_displayable/card_too_large`. gog validates the raw sender
-against the connected account and its verified send-as identities; the host
-never overrides it. The host resolves `self` conservatively to the primary
-account address; it does not infer verified aliases from a draft.
+The port binds the send card and digest to the exact explicit `send_message`
+input: To, Cc, Bcc, Subject, reply thread and complete text body. From is the
+connected account, Gmail's signature is off, and `draftId` is never sent.
+Signature suppression still requires disposable-account proof. Refuse an HTML
+part, attachment, oversized body, unreadable header, Reply-To, or another From
+before a card. Validate every recipient against `gmail.send_to` and
+`max_recipients`; display names grant no authority. The schema's legacy optional
+`account_alias` remains for compatibility and is not an alias lookup contract.
 
-A card-owned draft lock refuses concurrent save, delete and send before their
-pre-read (`draft_locked`). A lost or expired lock refuses that card as
-`unavailable/card_lock_expired`: the owner must make a new request. On allow,
-the host reacquires its account write lock before releasing the card's own
-send lock, then checks again for another card’s send lock (including saves
-and deletes whose cards opened earlier), and re-prepares. The release and
-recheck both run under the account lock; waiting for the card answer does not.
-Any payload change refuses as
-`policy_denied/prepared_changed`. It sends the retained bytes on stdin with
-`gmail send --raw-file -` and the draft's thread id, never `drafts send`.
+Send, draft delete and trash require an exact unedited irreversible card and
+never offer standing choices. A card-owned draft lock blocks concurrent save,
+delete or send. After allow, reacquire the account write lock and recheck live
+authority, safety, the prepared input and competing send locks. Changes require
+a fresh card. Draft delete targets `delete_draft`; trash targets
+`update_message_labels` with exact TRASH/INBOX ids and stays irreversible until
+the disposable-account inverse proof is recorded.
 
-An account-scoped digest reservation commits immediately before dispatch.
-Successful send confirms the digest before attempting to delete the draft.
-A recorded send refuses as the additive `already_sent/digest_recorded` code;
-an uncertain reserved send refuses as `outcome_unknown/digest_pending`,
-including after process restart. The refusal tells the owner to check Gmail’s
-Sent folder or edit the draft to send new bytes. The new `sent_digests` table
-has a nullable `cause` column. Failed pending rows retain their cause as a
-`code/reason` pair (`null` is stored literally for a null reason). Only
-`transport_incompatible/spawn_failed` and `unavailable/config` permit a new
-card to reserve the same digest atomically (`GOG_PRE_REQUEST_FAILURES`,
-`packages/common/src/google/gog/errors.ts`). These fail before any HTTP
-request: the host spawn catch (`runGogProcess`,
-`packages/common/src/google/gog/runner.ts:94-108`), and missing credentials
-(`ClientCredentialsStore.ReadMetadata`,
-`internal/config/client_credentials_store.go:103-137`, propagated before
-transport creation by `clientCredentialsForAccount`,
-`internal/googleapi/client_auth.go:343-355`, and
-`authenticatedTransportWithStoredScopeCheck`, `internal/googleapi/client.go:125-182`).
-The exit mapping is `stableExitCode` (`internal/cmd/exit_codes.go:54-126`),
-all upstream citations at 44364d31; the host maps them in `gogProcessError`
-(`packages/common/src/google/gog/errors.ts`). Exit 2,
-`transport_incompatible/usage`, is not among them. gog's own usage errors
-precede any request, but the Go runtime also ends an unrecovered panic or a
-fatal error with status 2, and gog re-panics anything but its own exit
-(`executeWithRuntime`, `internal/cmd/root.go:125-175`), so an exit 2 can
-follow a request. It stays pending.
+The retained account-scoped digest ledger commits a reservation before dispatch.
+A recorded digest refuses as `already_sent/digest_recorded`; an uncertain one
+as `outcome_unknown/digest_pending`, including after restart. An ambiguous send
+is never retried. The port must classify pre-request failures from MCP facts,
+not process exit codes. Historical pre-request cause pairs remain readable;
+they do not establish that a future MCP error is safe to retry.
 
-`unavailable/auth_required`, `not_found/null`, `forbidden/null` and
-`rate_limited/null` after reservation stay pending: gog can return that refusal
-after retrying an earlier attempt that may have delivered. gog can also return
-some of these before any request, such as missing tokens or a send-as check;
-the host cannot tell them apart, so they stay pending too. The answer is
-`outcome_unknown`, with the original reason or, for a null reason, the original
-code. Its message is: "This send was refused, but gog retries a send after a
-server error, so an earlier attempt may have gone out. Check Gmail's Sent
-folder, or edit the draft to send new bytes. These bytes will not be sent again."
-Every other failure after reservation stays pending too: exit 1, 2, 3, 8, 11
-and any other exit, a timeout, a signal, oversized output, an answer brain-kit
-cannot read, and a failure after dispatch. Each answers `outcome_unknown` with
-its reason and the message: "This send may have gone out. Check Gmail's Sent
-folder, or edit the draft to send new bytes. These bytes will not be sent
-again." The engine keeps the send's own message. Failure
-to record the cause retains pending and returns
-`outcome_unknown/digest_failure_recording_failed`. A reservation refusal at
-dispatch records a refusal and retains its specific recovery message; nothing
-spawned on that call. The ledger stores no body, address headers
-or session content. An unreadable digest store refuses this send as
-`unavailable/digest_store_unavailable`; failed receipt confirmation retains
-the reservation and returns `outcome_unknown/digest_confirmation_failed`.
+Confirm the sent digest before attempting draft cleanup. A cleanup failure
+never permits a resend. The existing optional `draft_deleted: boolean | null`
+receipt distinguishes confirmed removal, retained draft, and unknown cleanup;
+the port must supply it on success and report `draft_cleanup_incomplete` when
+false or null. Changed drafts remain intact. Missing or unreadable digest
+storage refuses the send; failed confirmation retains the reservation. The
+ledger stores no body, address headers or conversation content.
 
-Known limitation ([#4657](https://github.com/schlessera/brain-kit/issues/4657)):
-one approved send can deliver twice if Gmail accepts an attempt whose response
-is a 5xx, because pinned gog retries it inside one process. `RetryTransport.RoundTrip`
-(`internal/googleapi/transport.go:82-232`) retries once after a 5xx and up to six
-times after a 429 or rate-limit 403 (`MaxRateLimitRetries`,
-`internal/googleapi/retry_constants.go:10-16`, at 44364d31). The raw send does
-not set `WithoutRetries` (`internal/googleapi/transport.go:33-35`;
-`runRaw`, `internal/cmd/gmail_send.go:259-292`). The host's replay ledger cannot
-see or prevent that internal retry. The same retry covers draft deletion and
-trash: a delete or trash that took effect can still end in a refusal, such as a
-404 after a retried 5xx or a 429, so their refusals do not prove that nothing
-changed.
+<a id="stable-scoped-network-approvals-and-expiry-attribution-additive-0450-4966-1763-3595"></a>
 
-The structured send result additively carries `draft_deleted: boolean | null`
-(optional in the schema for existing producers; always present from the
-production factory). `true` confirms draft deletion. `false` means cleanup did
-not delete it: the draft changed or could not be re-read, its final authority
-check refused, or gog failed before any request. `null` means the deletion
-outcome is unknown: any refusal or failure after the request, which may follow
-a retried delete that worked, exit 8, a timeout, a signal, an unreadable
-response, a reply naming another draft id, or an error during the delete.
-Google confirmed sending
-in all three cases. It never means the send should be repeated. Cleanup has its
-own once-only final authority check and re-reads the draft digest before
-removal; changed drafts are retained. The call audit records
-`draft_cleanup_incomplete` when cleanup is false or null. The host never retries
-a write; the gog-internal retry limitation above still applies.
+## Stable, scoped network approvals and expiry attribution (additive, 0.45.0, #4966, #1763, #3595)
 
-Draft deletion binds its card to the target draft's digest. Trash resolves
-threads to at most 25 exact message ids and pre-reads their labels. Both
-respect hidden threads and refuse before a card. Pinned gog resolves the exact
-uppercase system ids TRASH and INBOX before lowercased label names, so user
-label names cannot redirect trash (`fetchLabelNameToID`,
-`internal/cmd/gmail_labels.go:389-405`; `resolveLabelIDs`,
-`internal/cmd/gmail_labels_utils.go:15-38`, at 44364d31). Mismatched deletion
-ids or trash counts return
-`outcome_unknown`. Trash remains irreversible until a separate disposable
-account proof establishes its inverse; this implementation does not claim it.
+Three optional capability booleans are added to `client_hello.capabilities` and
+`server_hello.capabilities` (`PROTOCOL_REV` stays 5; older clients and servers
+ignore unknown fields):
+
+- `approvalUpdates` (#4966): the client handles in-place `tool_approval_request`
+  updates carrying the same `toolUseId` and an updated opaque `revision` string.
+- `networkApprovalScopes` (#3595): the client supports `network.scopes` on
+  `tool_approval_request` and sending `networkScope` (`"once" | "origin" | "session"`)
+  on `tool_approval`.
+- `networkGrants` (#3595): the client accepts `network_grants` frames reporting
+  active standing grants for a session.
+
+### In-place network card updates and arming (#4966)
+
+A `tool_approval_request` for `toolName: "Network"` may carry optional
+`revision` (opaque revision string computed from the card's origin, method,
+restriction state, sorted taint classes, coverage state and non-pending loss
+reasons), `origin` (canonical origin key string, e.g.
+`https://host:port` or `managed:connect://host:port`), and `network`
+(`NetworkApprovalOffer`: `{ transport, scheme, host, port, scopes,
+managedReference?, suspendedGrant?, classes? }`). When a new taint class
+arrives while a `Network` card is waiting, the host updates the pending card in
+place and broadcasts an updated `tool_approval_request` with the same
+`toolUseId`, new `revision` string, updated `description` and updated `network`
+offer. `tool_approval` and `tool_denial` accept optional `revision` (and
+`tool_approval` accepts optional `networkScope`). The host enforces a 500 ms
+arming window after each revision update: a reply whose echoed `revision` does
+not match the card's current `revision`, or a revisionless reply arriving during
+the arming window, is refused without settling the card and the host redelivers
+the current `tool_approval_request`.
+
+If the waiting proxy connection closes before the user answers, the host
+records `safety_admission_expired` with `reason: "operation_cancelled"` and
+emits `tool_resolution` with `outcome: "expired"` and
+`expiryCause: "operation_cancelled"`.
+
+### Truthful approval expiry attribution (#1763)
+
+`tool_resolution.outcome` (`"granted" | "denied" | "expired" | "unknown"`)
+and Activity span outcomes distinguish non-denial endings from explicit user
+denials:
+
+- Approval deadline expiry resolves with `outcome: "expired"` on
+  `tool_resolution` and `outcome: "timeout"` on the Activity permission span.
+- Host stop, safety-change withdrawal, turn end, orphan connection close, or
+  grant-storage failure resolves with `outcome: "expired"` (and optional
+  `expiryCause`: `"safety_changed" | "turn_ended" | "grant_storage_failed" |
+  "operation_cancelled"`) on `tool_resolution`, and `outcome: "cancelled"` on
+  the Activity permission span.
+- Only an explicit user denial emits `outcome: "denied"`.
+- Roadblock extraction does not count `timeout` or `cancelled` permission
+  expiries as user `permission_denied` denials.
+
+### Scoped network approvals and standing grants (#3595)
+
+Interactive tainted-destination `Network` cards offer `scopes: ["once",
+"origin", "session"]` when safety coverage is complete (`coverage.state ===
+"complete"`) and the turn is bound to a persisted session with grant storage, or
+`["once"]` only for `managedReference` GitHub acquisitions, unbound turns, and
+sessions with incomplete or legacy safety coverage. The host refuses an
+unadvertised `networkScope` on `tool_approval` without settling the card and
+redelivers the current `tool_approval_request`. Settling a card emits
+`tool_resolution` with optional `networkScope` and, for sibling cards or
+subsequent connections covered by a standing grant, `grantedByGrant: true`.
+
+Approving with `origin` or `session` (only permitted while safety coverage is
+complete) persists a `network_grant` governance event bound to the session and
+its `historyGeneration`, and pushes `{ type: "network_grants", sessionId,
+grants }` (`ServerNetworkGrants`) only to connections that advertised
+`networkGrants` and belong to the session's account. Grants suspend
+automatically (`suspended: true`, never auto-applied) whenever a new taint class
+arrives that was not in `grantedClasses` or session safety coverage is not
+complete, never bypass `network.deny` or voice restrictions, and can be revoked
+through the HTTP grant routes (affecting later connections only). Nothing here
+enters provider history.
+
+
+## Google read approvals (additive, #4207)
+
+`tool_approval_request.kind` accepts `google`. A Google input must match exactly
+one of the strict read and mail schemas. Their operation enums are disjoint;
+reads additionally require `request: "read"`. Server/client unions preserve
+both shapes. Host answers route by the stored pending input, never a client
+kind or answer shape: a read choice cannot approve mail and a bare mail allow
+cannot answer a read. UI rows, subagents, Actions and restored transcripts
+select the card by the same input schema. For a read, `input` is
+`GoogleReadApproval` (`@schlessera/brain-ui-sdk/tool-contracts`), validated on
+receipt: `request: "read"`, `operation` (one of the five Gmail reads), `tool`
+(the MCP tool), `arguments`, `choices` in Google's order, optional parallel
+`labels`, optional `message` and `question`, and `sessionGrant: boolean`.
+Display arguments whitelist `query`, `pageSize`, `threadId`, `messageId`,
+`draftId` and `messageFormat`; Google's page token is never included.
+
+`GOOGLE_READ_APPROVAL_LIMITS` bounds choices to 16, each value to 128 UTF-16
+code units, message to 4096, question to 512, each label to 256, query to 2048,
+ids to 256 and format to 64. Display strings are cut at code-point boundaries,
+with `messageTruncated`, `questionTruncated`, parallel `labelsTruncated` or
+`argumentsTruncated` when cut. Choice values are never cut; an oversized choice
+or count refuses the read without a card or answer. Google text is untrusted
+owner display data, never provider history or an audit payload.
+
+Only a current owner can answer. A Google read card is `rememberable: false`,
+never auto-allowed by generic tool grants and never saved to `toolAutoAllow`.
+`tool_approval.updatedInput` is strictly `{ choice: string }`, naming an
+exact offered value. Optional `forSession: true` is accepted only with
+`ALLOW_ONCE` and an offered `sessionGrant`; it commits a session grant before
+sending that value. Invalid replies leave the card pending, return a resolution
+when supported and redeliver the card. `always` has no generic tool authority;
+Google's Always choices are relayed unchanged and belong to its account.
+`tool_denial` sends `DENY_ONCE` only if offered. Expiry, withdrawal and a turn
+without a screen send no answer. A denied host tool read returns
+`approval_denied`, except that while any label is hidden a thread, message or
+draft read whose approval is denied answers `not_found`, as a missing target
+does ([mcp.md](mcp.md)). Voice cannot grant; it can consume an existing
+session grant.
+
+`google_read_answered` is a server frame with `sessionId`, `turnId` and
+`answer: GoogleReadAnswered`. The answer has `id`, `sessionId`, `turnId`, `at`
+(epoch milliseconds), `operation`, `tool`, `choice: "ALLOW_ONCE"`,
+`answeredBy: { kind: "grant", id } | { kind: "search" }`, and `approval`
+(the bounded read payload). Each automatic answer commits one session-owned
+record before dispatch and emits it once live. A reload replays the same ids;
+clients deduplicate by `answer.id`. These are selected answers, not Google
+acceptance receipts. They do not enter canonical dialogue or provider history.
+Only the owner of the chat receives them. Deleting that chat scrubs them;
+handoff, fork and import do not copy them. The owner read card is present
+(#5208); the answered/grant UI remains separate work (#5215).

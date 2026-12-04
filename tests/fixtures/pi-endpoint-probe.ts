@@ -1,5 +1,5 @@
 import { spyOn } from "bun:test";
-import * as workers from "@schlessera/brain-ui-sdk/internal";
+import * as workers from "@schlessera/brain-host-runtime/internal";
 import { startFixtureTurn } from "./worker-input-fixture.js";
 /** Real pi adapter in a network namespace; observe destinations without rewriting them. */
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";

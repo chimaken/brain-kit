@@ -10,7 +10,7 @@ export type Surface = "web_fetch" | "bash" | "mcp" | "brain_cli" | "provider_rel
 /**
  * The host's existing classification of the call, before this classifier:
  * the command policy's read/outward split (`prepareOutwardPlan`,
- * `packages/ui-sdk/src/server/outward-policy.ts:45`). `opaque` is a call
+ * `packages/host-runtime/src/server/outward-policy.ts:45`). `opaque` is a call
  * the host cannot read, such as a script file.
  */
 export type ToolClass = "read" | "outward" | "opaque";

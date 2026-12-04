@@ -17,6 +17,7 @@
  * clock and a fake robots fetcher and touches no network at all.
  */
 import { DEFAULT_USER_AGENT } from "../config/env.js";
+import { BodyTooLargeError, checkMaxBytes, readBoundedText } from "@schlessera/brain-common/internal/bounded-http";
 import { RateLimiter, hostOf } from "../politeness/rate-limit.js";
 import { RobotsCache } from "../politeness/robots.js";
 import { checkPublicUrl, fetchPinned } from "../politeness/address.js";
@@ -61,6 +62,13 @@ export interface ScrapeClientOptions {
 export interface FetchOptions {
   /** Proxy URL; forces the curl path (see `fetchThroughProxy`). */
   proxy?: string;
+  /**
+   * Milliseconds one attempt may take; default 30 seconds. For `getJson`,
+   * `getPage` and `getText` the final attempt's deadline also covers reading
+   * its body, the body of a non-2xx response included: a body still arriving
+   * then is cancelled and the call rejects, with no retry. `get` returns its
+   * `Response` before the body is read, and that body has no deadline.
+   */
   timeoutMs?: number;
   retries?: number;
   retryDelayMs?: number;
@@ -76,7 +84,31 @@ export interface FetchOptions {
    * which sites it applies to.
    */
   allowDisallowed?: boolean;
+  /**
+   * The most bytes `getJson`, `getPage` and `getText` read of a response body
+   * for this call, the body of a non-2xx response included. A longer body is
+   * refused as it streams in, and the request fails. Unset reads the whole
+   * body. `get` returns its `Response` unread and unbounded either way. A
+   * whole number of bytes, `0` or more: anything else (`NaN`, `Infinity`, a
+   * negative or fractional value) is refused with a `RangeError` before any
+   * request is made.
+   */
+  maxBytes?: number;
 }
+
+/**
+ * Hands the final attempt's deadline from `get` to the helper that reads its
+ * body, so `timeoutMs` bounds the body as well as the headers (#1817). `get`
+ * fills it only when a helper passed one: its own `Response` stays unread and
+ * unbounded. A subclass that overrides `get` and forwards its options keeps it.
+ */
+const BODY_DEADLINE = Symbol("bodyDeadline");
+interface BodyDeadline {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  clear?: () => void;
+}
+type HelperOptions = FetchOptions & { [BODY_DEADLINE]?: BodyDeadline };
 
 /** A text body, and the URL the response was actually served from. */
 export interface FetchedPage {
@@ -122,6 +154,24 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** Maximum headroom above `maxBytes` for curl's `\n%{http_code}\n%{redirect_url}` trailer. */
+const CURL_TRAILER_ALLOWANCE_BYTES = 8 * 1024;
+/** curl exit code for CURLE_FILESIZE_EXCEEDED (`--max-filesize`). */
+const CURL_EXIT_FILESIZE_EXCEEDED = 63;
+
+function assertHttpUrl(url: string): URL {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error(`Invalid URL: ${url}`);
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(`Unsupported URL protocol "${parsed.protocol}": ${url}`);
+  }
+  return parsed;
+}
+
 /**
  * Fetch through a proxy by shelling out to curl.
  *
@@ -141,8 +191,11 @@ async function fetchThroughProxy(
   url: string,
   proxy: string,
   headers: Record<string, string>,
-  timeoutMs: number
-): Promise<{ status: number; body: string; location: string }> {
+  timeoutMs: number,
+  maxBytes?: number
+): Promise<{ status: number; body: Uint8Array; location: string }> {
+  assertHttpUrl(url);
+  if (maxBytes !== undefined) checkMaxBytes(maxBytes, "FetchOptions.maxBytes");
   const args = [
     "curl",
     "-s",
@@ -156,24 +209,63 @@ async function fetchThroughProxy(
     "-A",
     headers["User-Agent"] ?? DEFAULT_USER_AGENT,
   ];
+  if (maxBytes !== undefined) {
+    args.push("--max-filesize", String(maxBytes));
+  }
   for (const [key, value] of Object.entries(headers)) {
     if (key.toLowerCase() === "user-agent") continue; // already set via -A
     args.push("-H", `${key}: ${value}`);
   }
-  args.push(url);
+  args.push("--", url);
 
   const proc = Bun.spawn(args, { stdout: "pipe", stderr: "pipe" });
-  const output = await new Response(proc.stdout).text();
+  const streamLimit = maxBytes === undefined ? undefined : maxBytes + CURL_TRAILER_ALLOWANCE_BYTES;
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  const reader = proc.stdout.getReader();
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      totalBytes += chunk.value.byteLength;
+      if (streamLimit !== undefined && totalBytes > streamLimit) {
+        proc.kill?.();
+        await reader.cancel().catch(() => {});
+        await proc.exited.catch(() => {});
+        throw new BodyTooLargeError("response body", maxBytes!);
+      }
+      chunks.push(chunk.value);
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
   const exitCode = await proc.exited;
   if (exitCode !== 0) {
+    if (exitCode === CURL_EXIT_FILESIZE_EXCEEDED && maxBytes !== undefined) {
+      throw new BodyTooLargeError("response body", maxBytes);
+    }
     const stderr = await new Response(proc.stderr).text();
     throw new Error(`curl failed (exit ${exitCode}): ${stderr.trim()}`);
   }
 
-  const lines = output.split("\n");
-  const location = lines.pop()?.trim() ?? "";
-  const status = Number.parseInt(lines.pop()?.trim() || "0", 10);
-  return { status, body: lines.join("\n"), location };
+  const output = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    output.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  const lastNl = output.lastIndexOf(0x0a);
+  const prevNl = lastNl > 0 ? output.lastIndexOf(0x0a, lastNl - 1) : -1;
+  if (lastNl < 0 || prevNl < 0) {
+    throw new Error(`curl proxy transport error for ${url}: malformed status trailer`);
+  }
+  const decoder = new TextDecoder();
+  const location = decoder.decode(output.subarray(lastNl + 1)).trim();
+  const status = Number.parseInt(decoder.decode(output.subarray(prevNl + 1, lastNl)).trim() || "0", 10);
+  if (!Number.isInteger(status) || status < 200 || status > 599) {
+    throw new Error(`curl proxy transport error for ${url} (HTTP status ${Number.isNaN(status) ? 0 : status})`);
+  }
+  return { status, body: output.subarray(0, prevNl), location };
 }
 
 function originOf(url: string): string {
@@ -204,6 +296,38 @@ function forAnotherOrigin(headers: Record<string, string>): Record<string, strin
   return Object.fromEntries(
     Object.entries(headers).filter(([key]) => CROSS_ORIGIN_HEADERS.has(key.toLowerCase()))
   );
+}
+
+/**
+ * Read a helper's body as text, within `maxBytes` when set and within the
+ * request's deadline when `get` handed one over. A body still arriving at the
+ * deadline is cancelled, which closes its connection.
+ */
+async function readBody(response: Response, maxBytes: number | undefined, deadline: BodyDeadline): Promise<string> {
+  const { signal, timeoutMs } = deadline;
+  try {
+    return await readBoundedText(response, maxBytes ?? Number.POSITIVE_INFINITY, { signal });
+  } catch (error) {
+    if (signal?.aborted && !(error instanceof BodyTooLargeError)) {
+      throw new Error(`response body not read within ${timeoutMs} ms`);
+    }
+    throw error;
+  }
+}
+
+/**
+ * The error for a non-2xx response, carrying its body as the diagnostic. A
+ * body past `maxBytes`, or one still arriving at the request's deadline, is
+ * not read further and the error says so in its place.
+ */
+async function httpFailure(response: Response, url: string, maxBytes: number | undefined, deadline: BodyDeadline): Promise<Error> {
+  let detail: string;
+  try { detail = await readBody(response, maxBytes, deadline); }
+  catch (error) {
+    if (!(error instanceof BodyTooLargeError) && !deadline.signal?.aborted) throw error;
+    detail = `(${(error as Error).message})`;
+  }
+  return new Error(`HTTP ${response.status} from ${url}: ${detail}`);
 }
 
 export class ScrapeClient {
@@ -310,9 +434,11 @@ export class ScrapeClient {
     opts: FetchOptions,
     headers: Record<string, string>
   ): Promise<Response> {
-    // Before robots.txt or pacing, so a refused address is never contacted for either.
+    // Before robots.txt or pacing, so a refused address or non-HTTP(S) URL is never contacted.
     const pinned: ResolvedAddress | null =
-      this.addressPolicy === "public-only" ? await checkPublicUrl(url, this.lookup) : null;
+      this.addressPolicy === "public-only"
+        ? await checkPublicUrl(url, this.lookup)
+        : (assertHttpUrl(url), null);
     const delayMs = await this.clearToFetch(url, opts);
 
     const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -327,7 +453,7 @@ export class ScrapeClient {
         // same Crawl-delay and per-host spacing as the first attempt did.
         if (attempt > 0) await this.rateLimiter.acquire(hostOf(url), delayMs);
         if (opts.proxy) {
-          const result = await fetchThroughProxy(url, opts.proxy, headers, timeoutMs);
+          const result = await fetchThroughProxy(url, opts.proxy, headers, timeoutMs, opts.maxBytes);
           if (result.status === 429 || result.status >= 500) {
             // Record the status, so a final-attempt failure throws something
             // specific instead of a generic "failed after N retries".
@@ -340,7 +466,7 @@ export class ScrapeClient {
             }
             break;
           }
-          return new Response(result.body, {
+          return new Response(result.body as Uint8Array<ArrayBuffer>, {
             status: result.status,
             statusText: result.status === 200 ? "OK" : `HTTP ${result.status}`,
             headers: result.location ? { location: result.location } : undefined,
@@ -356,24 +482,37 @@ export class ScrapeClient {
             signal: controller.signal,
             redirect: "manual",
           }, pinned);
-        } finally {
+        } catch (error) {
           clearTimeout(timer);
+          throw error;
         }
 
         if (response.status === 429 || response.status >= 500) {
+          clearTimeout(timer);
+          const retryAfter = parseRetryAfterMs(response.headers.get("retry-after"));
+          await response.body?.cancel().catch(() => {});
           lastError = new Error(
             `HTTP ${response.status} from ${url} (after ${attempt + 1} attempts)`
           );
           if (attempt < retries) {
-            const retryAfter = parseRetryAfterMs(response.headers.get("retry-after"));
             await sleep(retryAfter ?? backoffMs(retryDelayMs, attempt));
             continue;
           }
           break;
         }
 
+        // A helper reads this body next: its deadline runs on until it has.
+        // A redirect hop's deadline is replaced by the next hop's.
+        const deadline = (opts as HelperOptions)[BODY_DEADLINE];
+        if (deadline) {
+          deadline.clear?.();
+          Object.assign(deadline, { signal: controller.signal, timeoutMs, clear: () => clearTimeout(timer) });
+        } else {
+          clearTimeout(timer);
+        }
         return response;
       } catch (err) {
+        if (err instanceof BodyTooLargeError) throw err;
         lastError = err as Error;
         if (attempt < retries) await sleep(backoffMs(retryDelayMs, attempt));
       }
@@ -382,16 +521,16 @@ export class ScrapeClient {
     throw lastError ?? new Error(`Failed to fetch ${url} after ${retries} retries`);
   }
 
-  /** GET and parse JSON, throwing on a non-2xx. */
+  /**
+   * GET and parse JSON, throwing on a non-2xx. `timeoutMs` bounds the final
+   * attempt's headers and body together; a body still arriving at the
+   * deadline is cancelled and the call rejects without a retry.
+   */
   async getJson<T = unknown>(url: string, opts: FetchOptions = {}): Promise<T> {
-    const response = await this.get(url, {
+    return JSON.parse((await this.read(url, {
       ...opts,
       headers: { Accept: "application/json", ...opts.headers },
-    });
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status} from ${url}: ${await response.text()}`);
-    }
-    return response.json() as Promise<T>;
+    })).body) as T;
   }
 
   /**
@@ -399,13 +538,25 @@ export class ScrapeClient {
    *
    * The primitive `getText` delegates to, so a test double that overrides one
    * of them covers both rather than leaving the other reaching the network.
+   * `timeoutMs` bounds the body as `getJson` describes.
    */
   async getPage(url: string, opts: FetchOptions = {}): Promise<FetchedPage> {
-    const response = await this.get(url, opts);
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status} from ${url}: ${await response.text()}`);
+    return this.read(url, opts);
+  }
+
+  /** `get`, then the body within `maxBytes` and the final attempt's deadline. */
+  private async read(url: string, opts: FetchOptions): Promise<FetchedPage> {
+    if (opts.maxBytes !== undefined) checkMaxBytes(opts.maxBytes, "FetchOptions.maxBytes");
+    const deadline: BodyDeadline = {};
+    const withDeadline: HelperOptions = { ...opts, [BODY_DEADLINE]: deadline };
+    try {
+      const response = await this.get(url, withDeadline);
+      if (!response.ok) throw await httpFailure(response, url, opts.maxBytes, deadline);
+      const body = await readBody(response, opts.maxBytes, deadline);
+      return { body, url: response.url || url };
+    } finally {
+      deadline.clear?.();
     }
-    return { body: await response.text(), url: response.url || url };
   }
 
   /** GET and read the body as text, throwing on a non-2xx. */

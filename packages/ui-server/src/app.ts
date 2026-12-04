@@ -1,7 +1,11 @@
-import { createGmailWriteFactories } from "./google/reversible.js";
 import { createGoogleApprovalRoutes } from "./routes/google-approvals.js";
 import { googleBrainId, googleLedgerPath, openGoogleLedger } from "@schlessera/brain-common/internal/google-ledger";
 import { createGoogleAllowances } from "./google/allowances.js";
+import { credentialedIndexRefresh } from "./brain/credentialed-index-refresh.js";
+import { indexFailureLog } from "./brain/index-failure.js";
+import { recordMaintenanceReceipt, startupReleaseFailure } from "./brain/host-maintenance-receipts.js";
+import { createNativeStartupReleases, setNativeStartupReleases } from "./brain/native-startup-releases.js";
+import type { IndexUpdateReceipt } from "./brain/index-update-receipt.js";
 import { CombinedSafetyReviews } from "./governance/combined-safety-reviews.js";
 import { createReferenceOwnerContinuity } from "./brain/reference-owner-resolution.js";
 import { createTrustSettings } from "./brain/trust-settings.js";
@@ -9,12 +13,14 @@ import { createTrustSettingsRoutes } from "./routes/trust-settings.js";
 import { createTrustGitHubIdentity } from "./brain/trust-github-identity.js";
 import { SafetyHistory } from "./governance/safety-history.js";
 import { createSessionSafetyRoutes } from "./routes/session-safety.js";
+import { createNetworkGrantRoutes } from "./routes/network-grants.js";
 import { createOwnerSafetyReviewRoutes } from "./routes/owner-safety-review.js";
 import { OwnerSafetyReviews } from "./governance/owner-safety-reviews.js";
 import { occurrence } from "./governance/occurrence.js";
 import { isWithin } from "@schlessera/brain-common/internal/safe-path";
 import { STORAGE_SETTLEMENT_MS } from "./db/settlement.js";
 import { guardSqliteCleanup } from "./db/write-worker.js";
+import { createAppDisposal } from "./app-disposal.js";
 import { createStorageHistory } from "./storage/history-store.js";
 import { aggregateCollection } from "./storage/history-model.js";
 import { createSharedStorageScan } from "./storage/shared-scan.js";
@@ -41,10 +47,12 @@ import { HTTPException } from "hono/http-exception";
 import type { Database } from "bun:sqlite";
 import { cors } from "hono/cors";
 import { serveStatic } from "hono/bun";
-import { basename, dirname, isAbsolute, join, resolve } from "path";
+import { dirname, isAbsolute, join, resolve } from "path";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { createTurnScope } from "./brain/turn-scope.js";
+import { onUnqualifiedLaunch, prepareNativeWorkerStartupView, unqualifiedLaunches, type WorkerPrivateStateEvent } from "@schlessera/brain-host-runtime/internal";
+import { createCodeChangeHistory } from "./brain/code-change-history.js";
 import { createTurnJournal } from "./brain/turn-journal.js";
 import { createJournalRoutes } from "./routes/journal.js";
 import { createTurnReverts } from "./brain/turn-revert.js";
@@ -54,11 +62,14 @@ import { createGoogleStateWrites, isDraftSendLocked } from "./google/state-write
 import { initializeGoogleWrites } from "./google/startup.js";
 import { createGoogleToolsHost, googlePrincipalKind } from "./google/host.js";
 import { governancePolicyReaderFor } from "./brain/governance-policy.js";
+import { createGoogleReadGrants } from "./google/read-grants.js";
+import { createGoogleReadApprovals, type GoogleReadApprovalStorage } from "./google/read-approvals.js";
+import { createGoogleReadGrantRoutes } from "./routes/google-read-grants.js";
 import { createGoogleDetailRoutes } from "./routes/google-details.js";
 import { googleHostLayout, googleWorkerMasks } from "./google/home.js";
-import { ambientExecConfig, apifyLedgerPath, apifyTokenSource, githubToolsTokenSource, googleHostEnv, referenceCredentialValues, resolveComputeConfig, resolveServerConfig, resolveWebSearchEnv, subprocessEnv, type ServerConfig } from "./config/env.js";
+import { ambientExecConfig, apifyLedgerPath, apifyTokenSource, computeConfigForDbPath, githubToolsTokenSource, googleHostEnv, referenceCredentialValues, resolveComputeConfig, resolveServerConfig, resolveWebSearchEnv, subprocessEnv, type ServerConfig } from "./config/env.js";
 import { createHostWebTools } from "./web-tools/host.js";
-import { APIFY_AUTHORITY_SETTING, apifyBrainId, createApifyAuthority, governanceApifyPolicy, openApifyLedger, type ApifyLedger } from "@schlessera/brain-common/internal/apify";
+import { APIFY_AUTHORITY_SETTING, apifyBrainId, createApifyAuthority, governanceApifyPolicy, openApifyLedger, type ApifyLedger } from "@schlessera/brain-apify/internal";
 import { createApifyRoutes } from "./routes/apify.js";
 import { createApifyHost } from "./apify/host.js";
 import { createGithubToolsHost } from "./github/host.js";
@@ -72,7 +83,8 @@ import { createHealthRoutes, createStatusRoutes } from "./routes/health.js";
 import { createSubscriptionMonitor } from "./agent/subscription.js";
 import { probeWorkerHostRecorded, probeWorkerHostRecordedAsync, ROOT_SERVER_WARNING, serverRunsAsRoot } from "./agent/worker-host.js";
 import type { WorkerHostMode } from "./activity/runtime-status.js";
-import { createNativeBrainManagerClient, PROVIDER_CACHE_FILES, resolveWebSearchConfigPath, workerLimitsStatus, type WorkerHostProbe } from "@schlessera/brain-ui-sdk/internal";
+import { resolveWebSearchConfigPath } from "@schlessera/brain-ui-sdk/internal";
+import { createNativeBrainManagerClient, PROVIDER_CACHE_FILES, workerLimitsStatus, type WorkerHostProbe } from "@schlessera/brain-host-runtime/internal";
 import type { WorkerHostStatus } from "@schlessera/brain-ui-sdk/protocol";
 import { createBrainRoutes } from "./routes/brain.js";
 import { createOwnerPolicyReviews, OwnerPolicyReviewError } from "./brain/owner-policy-reviews.js";
@@ -85,7 +97,7 @@ import { createDraftRoutes } from "./routes/drafts.js";
 import { createMarkupRoutes } from "./routes/markup.js";
 import { createSessionRecoveryRoutes } from "./routes/session-recovery.js";
 import { supportsSessionRecovery } from "./ws/recovery.js";
-import { createDraftStore } from "./drafts/store.js";
+import { createDraftWrites } from "./drafts/writes.js";
 import { createAttachmentRoutes } from "./attachments/routes.js";
 import { createAttachmentReadRoutes } from "./routes/attachment-reads.js";
 import { ATTACHMENT_SWEEP_INTERVAL_MS, reconcileAttachments, sweepAttachments } from "./attachments/sweep.js";
@@ -148,7 +160,7 @@ import { createHygieneReview } from "./inbox/hygiene-review.js";
 import { createMediaEffects } from "./inbox/media-effects.js";
 import { createHygieneReviewRoutes } from "./routes/hygiene-review.js";
 import { createInboxStream } from "./inbox/stream.js";
-import { isUsablePrincipal, prunePrincipals, resolvePrincipal } from "./db/principals.js";
+import { isUsablePrincipal, prunePrincipals, resolvePrincipal, type Principal } from "./db/principals.js";
 import {
   getAutoAllowedTools,
   getBillingOverrides,
@@ -183,7 +195,7 @@ import { createBrainClient, probeBrainCliVersion, requeueWhenBusy } from "./brai
 import { boundaryPlanner } from "./brain/application.js";
 import { createIndexBatch } from "./brain/index-batch.js";
 import { INDEX_READ_ROUTES, indexReadBarrier } from "./routes/index-barrier.js";
-import { coalesced, createHostExecution } from "./brain/host-execution.js";
+import { createHostExecution } from "./brain/host-execution.js";
 import { ensureIndexDirectory, retireLegacyIndex } from "./brain/index-directory.js";
 import { createGovernedTurns } from "./brain/governed-turn.js";
 import { createProviderExposures } from "./brain/provider-exposure.js";
@@ -212,7 +224,7 @@ import { createComputeHost, readHostedComputeConfig } from "./brain/compute-host
 import { createReferenceTransport } from "./brain/reference-transport.js";
 import { createReferenceWorktreeHygiene } from "./brain/reference-worktree-hygiene.js";
 import { createReferenceWorktrees, forgetReferenceWorktreeCheckpoint, recordReferenceWorktreeCheckpoint, referenceWorktreeDependents, referenceWorktreeOwner } from "./brain/reference-worktrees.js";
-import { assertOperationalStateOutsideBrain, operationalStateMasks } from "./brain/operational-state.js";
+import { assertOperationalStateOutsideBrain, operationalStateMasks, privateStateLayout } from "./brain/operational-state.js";
 
 export type { AppRenderer };
 
@@ -230,26 +242,35 @@ export interface CreateAppOptions {
    * a masked worker and imports the optional `@schlessera/brain` peer.
    */
   computeOverrides?: Partial<Pick<import("./brain/compute-host.js").ComputeHostOptions, "readConfig" | "core" | "serviceOptions" | "driver" | "credential" | "clock" | "workerEnvExtra">>;
+  /**
+   * @internal Test overrides for the host's Google credential (#4206): the
+   * OAuth token endpoint's transport. Production calls Google's endpoint.
+   */
+  googleOverrides?: Pick<import("./google/credential.js").GoogleCredentialOptions, "fetch">;
   /** Tighten ordinary hosted turns to the read-only brain profile. Default: governed. */
   workerProfile?: "governed" | "strict";
   /** @internal `false` starts no host web executor even where pi is configured (#3686). */
   webTools?: false;
-  /**
-   * @internal A test's fake gog (`createFakeGog().binary`) for the host's
-   * Google credential (#4207). Never configuration: production always runs
-   * the pinned `BRAIN_UI_GOG_PATH`.
-   */
-  googleBinary?: import("@schlessera/brain-common/internal/google-gog").GogBinary;
+  /** @internal A test's loopback MCP server; production uses Google's fixed endpoint. */
+  googleMcpFetch?: import("@schlessera/brain-common/internal/google-mcp").McpFetch;
   /** @internal Prepared writes for offline tests; production has no write factories. */
   googlePreparedWrites?: import("./google/write-engine.js").GoogleWriteFactories;
   /** Full SemVer minima composed with package requirements; unknown explicit identities refuse startup. */
   versionRequirements?: HostVersionRequirements;
   /**
    * Fully-resolved configuration. When omitted, `createApp` resolves it from
-   * the process environment ONCE, here at the edge — nothing deeper in the
-   * package touches the ambient environment. Pass an explicit object (e.g. from
-   * `resolveServerConfig(customEnv)`) to run two differently-configured apps
-   * in one process or to vary configuration in tests without env mutation.
+   * the process environment ONCE, here at the edge. Pass an explicit object
+   * (e.g. from `resolveServerConfig(customEnv)`) to vary what
+   * `ServerConfig` holds without env mutation.
+   *
+   * It does not cover everything. Whatever `config` holds, these are still
+   * read from the process environment: child-process environments
+   * (`subprocessEnv`, at each spawn), the reference, Apify and GitHub-tools
+   * credentials (`referenceCredentialValues`, `apifyTokenSource`,
+   * `githubToolsTokenSource`, once per app), the Apify ledger path
+   * (`apifyLedgerPath`, once per app), the web-search provider keys
+   * (`resolveWebSearchEnv`) and the standalone pricing fallback
+   * (`resolveStandalonePricingConfig`). Two apps in one process share those.
    */
   config?: ServerConfig;
   /**
@@ -258,6 +279,15 @@ export interface CreateAppOptions {
    * has no client build of its own and no NODE_ENV heuristics.
    */
   staticRoot?: string;
+  /**
+   * A URL path prefix under `staticRoot`, such as `"/assets/"`, whose files
+   * the build names by content hash. A file found under it is served as
+   * `Cache-Control: public, max-age=31536000, immutable`; every other static
+   * response, the `index.html` fallback included, is `no-cache`. It must start
+   * and end with `/` and may not be `/` itself. No default: unset, nothing is
+   * immutable. No effect without `staticRoot`.
+   */
+  staticImmutablePrefix?: string;
   /** Display name used in connection/status copy. Default "Brain UI". */
   appName?: string;
   /**
@@ -384,6 +414,10 @@ function isWebSocketUpgradeAttempt(request: Request): boolean {
 }
 
 export async function createApp(options: CreateAppOptions = {}): Promise<BrainUiApp> {
+  const immutablePrefix = options.staticImmutablePrefix;
+  if (immutablePrefix !== undefined && (immutablePrefix === "/" || !immutablePrefix.startsWith("/") || !immutablePrefix.endsWith("/"))) {
+    throw new TypeError(`staticImmutablePrefix must start and end with "/" and name a directory below the root; got ${JSON.stringify(immutablePrefix)}.`);
+  }
   // The edge: ambient environment becomes explicit configuration exactly once.
   // options.dbPath folds into the config here, so the handle's `config` and
   // the database actually opened can never disagree.
@@ -396,7 +430,11 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   // unwrapped. Resolved here, once; every spawn below uses `config.exec`.
   const config: ServerConfig & { exec: ExecWrapperConfig } = {
     ...resolved,
-    ...(options.dbPath !== undefined ? { dbPath: options.dbPath } : {}),
+    // A compute state directory derived from the resolved DB_PATH follows the
+    // folded path, like every other path derived from it below (#4821), and
+    // the handle reports the settings compute uses (#4904).
+    ...(options.dbPath !== undefined ? { dbPath: options.dbPath,
+      compute: resolved.compute ? computeConfigForDbPath(resolved.compute, resolved.dbPath, options.dbPath) : resolveComputeConfig({}, options.dbPath) } : {}),
     exec: resolved.exec ?? ambientExecConfig(),
   };
   const speechProviders = createSpeechProviderRegistry(config.voice, options);
@@ -410,30 +448,15 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   if (realpathSync(config.brainPath) !== nativeReady.brainPath) throw new Error("The native storage manager serves a different brain. Correct the configured managed brain path before starting hosted workers.");
   const ephemeralJournal = config.dbPath === "" || config.dbPath === ":memory:";
   if (ephemeralJournal && !config.nativeBrain.leasePath) throw new Error("An ephemeral UI database requires BRAIN_UI_NATIVE_BRAIN_LEASE_PATH outside the brain for durable native checkpoint ownership.");
-  const nativeLeasePath = resolve(config.nativeBrain.leasePath ?? `${config.dbPath}.native-leases.sqlite`);
-  const journalRoot = ephemeralJournal ? mkdtempSync(join(tmpdir(), "brain-ui-journal-"))
-    : join(dirname(resolve(config.dbPath)), `${basename(config.dbPath)}.journal`);
-  const storageCacheRoot = `${journalRoot}.storage-cache`;
-  const privateStatePaths = config.inbox?.pokeTokenFile
-    ? [{ setting: "BRAIN_UI_INBOX_POKE_TOKEN_FILE", path: config.inbox.pokeTokenFile }] : [];
-  privateStatePaths.push({ setting: "Storage transfer cache", path: storageCacheRoot }, { setting: "turn journal", path: journalRoot }, { setting: "BRAIN_UI_NATIVE_BRAIN_LEASE_PATH", path: nativeLeasePath });
-  // The host web executor's per-session private directories (#3686): host
-  // operational state beside the journal, refused inside the brain and masked
-  // from workers like the rest.
-  const webExecutorRoot = `${journalRoot}.web-executor`;
-  privateStatePaths.push({ setting: "web executor state", path: webExecutorRoot });
-  // Hosted external compute state (#3108, ruling R5): host operational state
-  // beside the database, refused inside the brain and masked from workers.
-  // An ephemeral database has no durable place for it, so compute is off.
-  // An unconfigured host (no bound credential, no earlier state) creates and
-  // masks nothing, so it boots exactly as before hosted compute existed.
   const computeSettings = config.compute ?? resolveComputeConfig({}, config.dbPath);
-  const computeConfigured = Object.keys(computeSettings.keys).length > 0
-    || (computeSettings.stateDir !== null && existsSync(computeSettings.stateDir));
-  if (computeSettings.stateDir && computeConfigured) {
-    privateStatePaths.push({ setting: "BRAIN_UI_COMPUTE_STATE_DIR", path: computeSettings.stateDir });
-    mkdirSync(computeSettings.stateDir, { recursive: true, mode: 0o700 });
-  }
+  const layout = privateStateLayout({ dbPath: config.dbPath, nativeLeasePath: config.nativeBrain.leasePath, pokeTokenFile: config.inbox?.pokeTokenFile, compute: computeSettings,
+    ...(ephemeralJournal ? { ephemeralJournalRoot: mkdtempSync(join(tmpdir(), "brain-ui-journal-")) } : {}) });
+  const { nativeLeasePath, privateStatePaths } = layout, journalRoot = layout.journalRoot!;
+  const storageCacheRoot = `${journalRoot}.storage-cache`;
+  const webExecutorRoot = `${journalRoot}.web-executor`;
+  // Hosted compute is off for an ephemeral database: it has no durable place
+  // for the state directory. The directory is created here, not by the layout.
+  if (layout.computeStateDir) mkdirSync(layout.computeStateDir, { recursive: true, mode: 0o700 });
   // The manager verifies its fixed topology and root-private state. These are
   // exact masks, not app-owned directories to enumerate or mask by parent.
   // The Google home (#4206) is one too: the configured home as it resolves at
@@ -462,11 +485,29 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   }
   const nativeLeases = await createNativeBrainLeaseManager(nativeClient, { statePath: nativeLeasePath, brainPath: nativeReady.brainPath, fsid: nativeReady.fsid, brainUuid: nativeReady.brainUuid })
     .catch(error => { googleMasks.close(); if (ephemeralJournal) rmSync(journalRoot, { recursive: true, force: true }); throw error; });
-  const bootCleanup: (() => void | Promise<void>)[] = [() => googleMasks.close()];
-  const ownerContinuity = await createReferenceOwnerContinuity(config.brainPath, nativeReady)
-    .catch(error => { googleMasks.close(); throw error; });
-  bootCleanup.push(() => ownerContinuity.close());
+  // One disposer stack for a failed start and close() (#2514).
+  const disposal = createAppDisposal();
+  // The Google masks (#4206) are released last, once every worker that could see under them has ended.
+  disposal.own("google-masks", () => googleMasks.close());
+  disposal.own("native-leases", () => nativeLeases.close());
+  // An ephemeral journal's siblings go with it, once their users have drained.
+  if (ephemeralJournal) disposal.own("ephemeral-state", () => {
+    for (const root of [journalRoot, storageCacheRoot, webExecutorRoot]) rmSync(root, { recursive: true, force: true });
+  });
+  // Aborted when disposal begins: cancels module metadata still waiting for
+  // admission (#2457). Aborted when its short grace period ends: cancels
+  // in-flight shared CLI runs, admitted metadata included, so they cannot
+  // hold close open (#2473).
+  const closeBegun = new AbortController(), shutdown = new AbortController();
+  let grace: ReturnType<typeof setTimeout> | undefined;
+  disposal.own("cancellation", () => {
+    closeBegun.abort(new Error("Server shutting down"));
+    grace = setTimeout(() => shutdown.abort(new Error("Server shutting down")), CLOSE_GRACE_MS);
+  });
+  disposal.own("grace", () => clearTimeout(grace));
   try {
+  const ownerContinuity = await createReferenceOwnerContinuity(config.brainPath, nativeReady);
+  disposal.own("owner-continuity", () => ownerContinuity.close());
   const nativeRecovery = await nativeLeases.recoverDeadOwners();
   if (nativeRecovery.unknown.length || nativeRecovery.retainedUnverifiable) observability.logger("brain").emit({ severityText: "WARN",
     body: `Native storage recovery retained ${nativeRecovery.unknown.length + nativeRecovery.retainedUnverifiable} unresolved checkpoint ownership record(s). Reconcile the native storage service before reclaiming their capacity.` });
@@ -536,9 +577,23 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   const providerRelay = nativeManager ? maintenanceProviderMeter({ brainPath: config.brainPath,
     ...(config.cliProviderOrigins ? { origins: config.cliProviderOrigins } : {}), budgets: () => relayBudgets,
     report: message => brainLog.emit({ severityText: "WARN", body: message }) }) : undefined;
+  // Bound once Activity exists: the durable record of a refused launch (#4301).
+  // Events before Activity exists are kept and recorded once it does (F9).
+  const bootPrivateStateEvents: { event: WorkerPrivateStateEvent; at: number }[] = [];
+  let onPrivateStateEvent: ((event: WorkerPrivateStateEvent, at?: number) => void) = event => { bootPrivateStateEvents.push({ event, at: Date.now() }); };
   const hostExecution = createHostExecution({ nativeManager, nativeMaskPaths, ...(providerRelay ? { providerRelay } : {}), profile: options.workerProfile, brainPath: config.brainPath, dbPath: config.dbPath, exec: config.exec, maintenanceTemp: config.maintenanceTemp, privateStatePaths,
-    ...(subprocessEnv("brainCli").HOME ? { home: subprocessEnv("brainCli").HOME! } : {}), log: brainLog, workerHost: latestOrdinary });
-  bootCleanup.push(() => hostExecution.release());
+    ...(subprocessEnv("brainCli").HOME ? { home: subprocessEnv("brainCli").HOME! } : {}), log: brainLog, workerHost: latestOrdinary,
+    privateStateEvents: event => onPrivateStateEvent(event) });
+  disposal.own("host-execution", () => hostExecution.release());
+  // Gate releases commit off the event loop (#2850): every one lands first.
+  disposal.own("execution-gate", async () => { await hostExecution.gate()?.settled(); });
+  // A masked launch for a brain with no registered layout runs unqualified, never silently (#4301 Q1 ruling).
+  // One WARN per site and brain: synchronous maintenance is never qualified and runs often (#4301 path O5).
+  const loggedUnqualified = new Set<string>();
+  const stopUnqualifiedLog = onUnqualifiedLaunch(launch => loggedUnqualified.has(`${launch.site} ${launch.brain}`) ? undefined : (loggedUnqualified.add(`${launch.site} ${launch.brain}`), brainLog.emit({ severityText: "WARN",
+    body: `a masked ${launch.site} launch skipped private-state qualification: ${launch.site === "synchronous-maintenance" ? `synchronous maintenance is not qualified and walks instead (brain ${launch.brain})` : `no private-state layout is registered for brain ${launch.brain} in this process`}`,
+    attributes: { "launch.site": launch.site, "launch.brain": launch.brain } })));
+  disposal.own("unqualified-log", stopUnqualifiedLog);
   const boundary = hostExecution.boundary;
   const reconciled = (results: ReturnType<typeof hostExecution.attach>) => {
     for (const result of results) {
@@ -551,7 +606,10 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   // must still leave no new database behind.
   reconciled(hostExecution.reconcileExisting());
   await boundary.prepare();
-  await probeBrainCliVersion(config.brainPath, brainLog, { exec: config.exec, minimumVersion: brainCliMinimum, boundary });
+  // An exposure refuses no boot: the version check is then repeated before any later execution (#4301).
+  const probeVersion = (gate?: "shared" | "none", signal?: AbortSignal) => probeBrainCliVersion(config.brainPath, brainLog, { exec: config.exec, minimumVersion: brainCliMinimum, boundary,
+    ...(gate ? { gate } : {}), ...(signal ? { signal } : {}) });
+  if ((await probeVersion())?.deferred) boundary.deferPreflight?.(async (gate, signal) => (await probeVersion(gate, signal))?.deferred);
   // The CLI now keeps its index in .brain-index/. Delete the root-level copy
   // an earlier release left (it holds document bodies a provider-restricted
   // turn must not read); the index is rebuilt below, never moved (#1668).
@@ -569,11 +627,11 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   const inboxPokeAuth = createInboxPokeAuth(config.inbox?.pokeTokenFile ?? null);
   const dbLog = observability.logger("db");
   const db = createUiDb(config.dbPath, { log: dbLog });
-  bootCleanup.push(() => db.close());
+  disposal.own("db", () => db.close());
   // Journal and Activity commits run on this worker's connection, off the event loop (#2814).
   // It owns the journal's own file too (#2789), attached as it is here.
   const writer = openSqliteWriter(db, { attach: [{ schema: JOURNAL_SCHEMA, path: journalDatabasePath(config.dbPath) }] });
-  bootCleanup.push(() => writer.close());
+  disposal.own("writer", () => writer.close());
   markAppPhase(db, "boot");
   // Authentication's per-request principal writes commit on it too (#2850).
   registerPrincipalWrites(db, writer);
@@ -595,9 +653,10 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   // Worktree lifecycle (#2430); every grant is covered by the turn journal first.
   const referenceWorktrees = referenceSources ? createReferenceWorktrees({ db, pool: nativeManager, sources: referenceSources, log: brainLog,
     // Every grant is covered by the turn journal first; the journal exists once a turn can run.
-    coverage: (input, signal) => journal.attachWorktree(input.turnId, input.worktreeId, signal) }) : undefined;
+    coverage: (input, signal) => journal.attachWorktree(input.turnId, input.worktreeId, signal),
+    released: input => journal.releaseWorktree(input.turnId, input.worktreeId) }) : undefined;
   if (referenceSources) {
-    bootCleanup.push(() => referenceSources.close());
+    disposal.own("reference-sources", () => referenceSources.close(shutdown.signal));
     const recovered = await referenceSources.recover().catch((error: Error) => ({ released: [], retained: [error.message] }));
     if (recovered.retained.length) brainLog.emit({ severityText: "WARN", body: `Reference source recovery retained ${recovered.retained.length} unresolved pool root(s).` });
   }
@@ -606,7 +665,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
     reads: createReferenceReads({ db, ownerRoot: ownerContinuity.root, ownerPolicy: () => trustSettings.ownerPolicy(), brain: nativeReady.brainUuid, sources: referenceSources, pool: nativeManager, transport: referenceTransport }),
     log: brainLog }) : undefined;
   if (referenceWorktrees) {
-    bootCleanup.push(() => referenceWorktrees.close());
+    disposal.own("reference-worktrees", () => referenceWorktrees.close());
     const recovered = await referenceWorktrees.recover().catch((error: Error) => ({ discarded: [], closed: [], retained: [error.message] }));
     if (recovered.retained.length) brainLog.emit({ severityText: "WARN", body: `Managed worktree recovery retained ${recovered.retained.length} unresolved worktree or generation record(s).` });
   }
@@ -652,15 +711,11 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   } : {};
   const inbox = createInboxRuntime(db, { log: observability.logger("inbox"),
     brainRoot: config.brainPath, budget: inboxBudget, now: dispatchFixture?.now, afterCleanupRemove: dispatchFixture?.afterCleanupRemove, ...engine });
-  bootCleanup.push(() => inbox.close());
+  disposal.own("inbox", () => inbox.close());
   prunePrincipals(db, Date.now());
   const intake = createInboxIntake(db, config.brainPath, observability.logger("inbox"));
-  bootCleanup.push(() => intake.close());
+  disposal.own("intake", () => intake.close());
   await inbox.ready; await intake.recover();
-  // Aborted when close() begins: cancels module metadata still waiting for
-  // admission. Aborted when close()'s grace period ends: cancels in-flight
-  // shared CLI runs, admitted metadata included.
-  const closeBegun = new AbortController(), shutdown = new AbortController();
   const brain = createBrainClient({ brainPath: config.brainPath, exec: config.exec, minimumVersion: brainCliMinimum, log: brainLog, boundary, closing: closeBegun.signal, shutdown: shutdown.signal });
   // After a curated application, a credential-free worker indexed the change
   // without provider keys (#1648). The credentialed reindex that fills in its
@@ -669,19 +724,22 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   // A refresh cancelled by close(), or still pending for maintenance
   // admission when close() begins (#3461), is not a failure; every other
   // error still reports.
-  const ignoreShutdown = (error: unknown) => { if (error !== shutdown.signal.reason && error !== closeBegun.signal.reason) throw error; };
-  const keyedReindex = coalesced(() => brain.index(requeueWhenBusy({})).catch(ignoreShutdown), error => brainLog.emit({ severityText: "WARN",
-    body: `the keyed reindex after an application failed: ${error instanceof Error ? error.message : String(error)}` }));
-  bootCleanup.push(() => keyedReindex.idle());
+  const keyedReindex = credentialedIndexRefresh({ index: () => brain.index(requeueWhenBusy({})),
+    receipt: (receipt, turns) => indexReceipt(receipt, turns), cancellation: [closeBegun.signal, shutdown.signal],
+    report: error => brainLog.emit({ severityText: "WARN", body: indexFailureLog("the keyed reindex after an application failed", error) }) });
+  disposal.own("keyed-reindex", () => keyedReindex.idle());
   // A migrating brain rebuilds its index in the new directory once, at boot,
   // and that run moves root-level generated-text caches into `.brain-cache/`
   // (#2725): it keeps their lines, so the index run does the move, not the host.
   if (legacyIndex.removed.length || legacyCaches.length) keyedReindex();
-  const applicationPlanner = boundaryPlanner(boundary, { afterIndex: keyedReindex });
+  const applicationPlanner = boundaryPlanner(boundary);
   // Applications return after their Markdown commits; the paths they changed
   // are indexed together before the next read that needs them (#2835).
-  const indexBatch = createIndexBatch({ index: paths => applicationPlanner.index(config.brainPath, undefined, paths) });
-  bootCleanup.push(() => indexBatch.idle());
+  const indexReceipt = async (receipt: IndexUpdateReceipt, turnIds: string[]) => {
+    await Promise.all(turnIds.map(turnId => recordMaintenanceReceipt(activity.store, turnId, "index_update", receipt, (db.query("SELECT session_id FROM turn_journal_turns WHERE turn_id=?").get(turnId) as { session_id: string | null } | null)?.session_id ?? undefined).catch(error => brainLog.emit({ severityText: "ERROR", body: `Index receipt could not be recorded: ${String(error)}` }))));
+  };
+  const indexBatch = createIndexBatch({ index: paths => applicationPlanner.index(config.brainPath, undefined, paths), receipt: indexReceipt, cancellation: [closeBegun.signal, shutdown.signal], afterIndex: keyedReindex });
+  disposal.own("index-batch", () => indexBatch.idle());
   // Managed worktree findings (#2431) reuse core's hygiene rules; without core there is no review to join.
   const hygieneCore = referenceWorktrees ? await import("@schlessera/brain/internal").catch(() => undefined) : undefined;
   const worktreeHygiene = referenceWorktrees && hygieneCore
@@ -704,14 +762,15 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
     writer,
     pricingConfig: { brainPath: config.brainPath, enabled: config.pricing.enabled, ttlMs: config.pricing.ttlMs },
   });
-  bootCleanup.push(() => activity.close());
+  onPrivateStateEvent = (event, at = Date.now()) => {
+    if (event.kind !== "refused" || event.reason !== "private_state_exposed" || !event.exposure) return;
+    activity.runtime.recordPrivateStateExposure({ at, reason: "private_state_exposed", setting: event.exposure.setting,
+      path: event.exposure.name, row: event.exposure.row, scope: "launch" });
+  };
+  for (const { event, at } of bootPrivateStateEvents.splice(0)) onPrivateStateEvent(event, at);
+  disposal.own("activity", () => activity.close());
   activity.runtime.setBoot(runtimeProbes);
-  const cron = createCronScheduler({
-    db,
-    brain,
-    log: observability.logger("cron"),
-    activity: activity.store,
-  });
+  const cron = createCronScheduler({ db });
   const registry =
     options.registry ??
     createBackendRegistry({
@@ -729,9 +788,9 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
       log: observability.logger("agent"),
     });
   const scratchPins = createScratchPins(config.brainPath, registry);
-  bootCleanup.push(() => scratchPins.close());
+  disposal.own("scratch-pins", () => scratchPins.close());
   const scratchPrune = startScratchPrune({ brain, pins: scratchPins, governance: activity.governanceWrites, log: observability.logger("cron") });
-  bootCleanup.push(() => scratchPrune.close());
+  disposal.own("scratch-prune", () => scratchPrune.close());
   // The subscription token (#254): boot warnings now, the expiry check daily,
   // and what /api/status says about it.
   const subscription = createSubscriptionMonitor({
@@ -742,7 +801,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
     lastTurnFailure: () => activity.runtime.subscriptionAuthFailure(),
     modelSource: () => registry.getModelSource(),
   });
-  bootCleanup.push(() => subscription.close());
+  disposal.own("subscription", () => subscription.close());
   // The classification pass (D42): always constructed so persisted blocks
   // replay, calling out only when a key is configured.
   const classifier = createTurnClassifier({
@@ -757,7 +816,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   });
   // Per-session composer drafts (#979): the UI's operational database, one
   // namespace for this host, shared by its principals.
-  const drafts = createDraftStore(db, { attachmentPoolBytes: config.attachmentPoolBytes }, writer);
+  const drafts = createDraftWrites(db, { attachmentPoolBytes: config.attachmentPoolBytes }, writer);
   // Composer originals (#3153): one instance id per process, so reservations
   // an earlier process left are discarded at boot.
   const attachmentInstanceId = crypto.randomUUID();
@@ -772,18 +831,25 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   }, ATTACHMENT_SWEEP_INTERVAL_MS);
   attachmentSweep.unref?.();
   const stopAttachmentSweep = async () => { clearInterval(attachmentSweep); await attachmentSweepRun; };
-  bootCleanup.push(stopAttachmentSweep);
+  disposal.own("attachment-sweep", stopAttachmentSweep);
   const turnMaskPaths = [...operationalStateMasks({ brainPath: config.brainPath, dbPath: config.dbPath, privateStatePaths }), ...nativeMaskPaths];
   const governedRecords = procedureCaller(db, governedTurnWrites, undefined, writer);
+  setNativeStartupReleases(nativeManager, createNativeStartupReleases(async result => {
+    await recordMaintenanceReceipt(activity.store, result.turnId, "startup_checkpoint_release", result).catch(error => brainLog.emit({ severityText: "ERROR", body: `Checkpoint release result could not be recorded: ${String(error)}` }));
+    if (result.outcome === "retry") {
+      brainLog.emit({ severityText: "WARN", body: `Startup checkpoint ${result.checkpointId} release failed; retrying`, attributes: { cause: result.cause ?? "unknown" } });
+      await Promise.resolve(settingsWrites.setSetting("journal.cleanup.lastFailure", startupReleaseFailure(result))).catch(() => {});
+    }
+  }));
   const governedTurns = createGovernedTurns({ nativeManager, brainPath: config.brainPath, execution: hostExecution,
       profile: options.workerProfile ?? "governed",
       // Admission records commit on the write worker before the turn goes on (#2850).
       recordPolicy: (turnId, origin, profile, policy) => governedRecords("recordPolicy", turnId, origin, profile, policy.hash, policy.source,
         JSON.stringify(policy.policy), JSON.stringify(policy.errors), Date.now()),
       maskPaths: turnMaskPaths,
-      index: lock => brain.index(requeueWhenBusy({ lock })).catch(ignoreShutdown), report: message => brainLog.emit({ severityText: "WARN", body: message }),
-      exposures: createProviderExposures(db, writer), ...(config.providerRecipientOrigins ? { recipientOrigins: config.providerRecipientOrigins } : {}), indexBatch });
-  bootCleanup.push(() => governedTurns.close());
+      index: lock => brain.index(requeueWhenBusy({ lock })), report: message => brainLog.emit({ severityText: "WARN", body: message }),
+      indexCancellation: [closeBegun.signal, shutdown.signal], indexReceipt, exposures: createProviderExposures(db, writer), ...(config.providerRecipientOrigins ? { recipientOrigins: config.providerRecipientOrigins } : {}), indexBatch });
+  disposal.own("governed-turns", () => governedTurns.close());
   // Budget writes commit on the write worker (#2850).
   // Apify (#3162, #3307): one ledger opener for the run service and the turn budgets. Until a run was ever
   // recorded there is no file and no liability, and reading the budgets never creates one.
@@ -801,13 +867,13 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   const sessionProfiles = createSessionProfiles(db, governedTurns, budgets, { hardTimeoutMs: () => host.turnTimeoutMs }, { writer, catalog });
   // Idle passes keep the observer initialized and current, and expire old
   // turns, off the next admission's path (#3355).
-  const journal = createTurnJournal(db, { nativeManager, brainPath: config.brainPath, dbPath: config.dbPath, objectsRoot: journalRoot, writer, idleObservationMs: 60_000, log: brainLog,
+  const journal = createTurnJournal(db, { codeChanges: { prepare: signal => prepareNativeWorkerStartupView(config.brainPath, nativeManager, signal), maintenance: { ...(config.maintenanceTemp ? { tempLimits: config.maintenanceTemp } : {}), ...(config.dbPath !== ":memory:" ? { tempDomain: { statePath: resolve(config.dbPath) } } : {}), maskPaths: turnMaskPaths } }, nativeManager, brainPath: config.brainPath, dbPath: config.dbPath, objectsRoot: journalRoot, writer, idleObservationMs: 60_000, log: brainLog,
     ...(referencePoolConfigured ? { referencePool: nativeManager, referenceCheckpoints: (() => {
       const owner = referenceWorktreeOwner();
       return { record: (id: string, worktreeId: string) => recordReferenceWorktreeCheckpoint(db, owner, id, worktreeId), forget: (id: string) => forgetReferenceWorktreeCheckpoint(db, id) };
     })() } : {}),
     changed(turnId, sessionId, summary) { host.clients.broadcast({ type: "turn_journal", sessionId, turnId, journal: { ...summary, ...(host.budgets?.saved(turnId) ? { budget: host.budgets.saved(turnId) } : {}) } }); } });
-  bootCleanup.push(() => journal.close());
+  disposal.own("journal", () => journal.close());
   // Startup recovery commits, or refuses boot, before any turn can run.
   await journal.ready;
   const policyProposals = createPolicyProposals({ afterPublication: () => trustSettings.refreshLocked(), root: config.brainPath, db, writer,
@@ -821,15 +887,21 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
     changed(turnId, sessionId) { host.clients.broadcast({ type: "turn_journal", sessionId, turnId, journal: { ...journal.summary(turnId), ...(host.budgets?.saved(turnId) ? { budget: host.budgets.saved(turnId) } : {}) } }); } });
   // Built before the host it is handed to, so the two share one worker lock.
   const workerLock = createKeyedLock();
+  const codeHistory = createCodeChangeHistory(db, { brainPath: config.brainPath, journal, gate: hostExecution.gate()!, lock: workerLock, boundary, nativeManager,
+    maintenance: { ...(config.maintenanceTemp ? { tempLimits: config.maintenanceTemp } : {}), ...(config.dbPath !== ":memory:" ? { tempDomain: { statePath: resolve(config.dbPath) } } : {}), maskPaths: turnMaskPaths },
+    ...(referenceWorktrees ? { worktrees: referenceWorktrees } : {}),
+    isAuthorized(id) { const principal = resolvePrincipal(db, id); return !!principal && ["owner", "ambient"].includes(principal.kind) && isUsablePrincipal(principal, Date.now()); } });
+  disposal.own("code-history", () => codeHistory.settled());
   const reverts = createTurnReverts(db, { brainPath: config.brainPath, journal, gate: hostExecution.gate()!, lock: workerLock, governance: activity.governanceWrites,
     isAuthorized(id) { const principal = resolvePrincipal(db, id); return !!principal && ["owner", "ambient"].includes(principal.kind) && isUsablePrincipal(principal, Date.now()); },
-    refresh() { host.governedTurns?.refresh(host.workerLock); } });
+    refresh(turnId) { host.governedTurns?.refresh(host.workerLock, turnId); } });
   const computeHost = createComputeHost({ db, brainPath: config.brainPath, stateDir: computeSettings.stateDir,
-    stateMasked: computeConfigured && computeSettings.stateDir !== null && turnMaskPaths.includes(realpathSync(computeSettings.stateDir)),
+    stateMasked: layout.computeStateDir !== undefined && turnMaskPaths.includes(realpathSync(layout.computeStateDir)),
     keys: computeSettings.keys, workerEnvExtra: computeSettings.workerEnvExtra,
     readConfig: ctx => readHostedComputeConfig({ brainPath: config.brainPath, nativeManager, maskPaths: turnMaskPaths, policy: ctx.policy, signal: AbortSignal.timeout(60_000) }),
     budgets, activity, log: brainLog, ...options.computeOverrides });
-  bootCleanup.push(() => computeHost.close());
+  // Hosted compute jobs outlive turns; those without remote expiry are cancelled (R7).
+  disposal.own("compute", () => computeHost.close());
   // Apify (#3159): off unless the governance policy enables it; the token never leaves the host.
   const apify = createApifyAuthority({ policy: governanceApifyPolicy(config.brainPath), token: apifyTokenSource(),
     store: { read: () => getSetting<unknown>(db, APIFY_AUTHORITY_SETTING, null), write: record => settingsWrites.setSetting(APIFY_AUTHORITY_SETTING, record) } });
@@ -854,7 +926,9 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   const stopApifyReconciler = apifyHost.startReconciler();
   // Host GitHub tools (#3797): the dedicated credential only, never GITHUB_TOKEN.
   // The session's G6 taint commits before any GitHub text reaches a turn.
-  const githubTools = createGithubToolsHost({ token: githubToolsTokenSource(),
+  // One closure for the tools and the detail pages below: one read per app.
+  const githubToolsToken = githubToolsTokenSource();
+  const githubTools = createGithubToolsHost({ token: githubToolsToken,
     untrusted: async (turn, event) => {
       const collection=db.query("SELECT id,policy_hash FROM safety_collections WHERE turn_id=?").get(turn.turnId) as {id:string;policy_hash:string|null}|null;
       const observed=occurrence(collection?.id??crypto.randomUUID(),"compute_input",null,"finalized");
@@ -863,14 +937,14 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
         sessionId: turn.sessionId(), turnId: turn.turnId, actor: "interactive", model: null, profile: null });
     },
     report: message => brainLog.emit({ severityText: "WARN", body: message }) });
-  bootCleanup.push(() => { stopApifyReconciler(); apifyHost.close(); apifyLedger?.close(); apifyLedger = undefined; });
-  // The host's Google credential (#4206): the home is checked at first use,
-  // and a home that fails a check makes Google unavailable with its reason,
-  // never this boot. Its masks are in nativeMaskPaths above.
-  const google = createGoogleCredential({ env: googleEnv, layout: googleLayout, masks: googleMasks,
-    ...(options.googleBinary ? { binary: options.googleBinary } : {}),
-    report: (message, status) => brainLog.emit({ severityText: status.state === "available" ? "INFO" : "WARN", body: message,
-      attributes: { "google.state": status.state, ...(status.state === "unavailable" ? { "google.reason": status.reason } : {}) } }) });
+  disposal.own("apify", () => { stopApifyReconciler(); apifyHost.close(); apifyLedger?.close(); apifyLedger = undefined; });
+  // The host's Google credential (#4206): the home, the key and the token
+  // file are checked at first use, and one that fails a check makes Google
+  // unavailable with its reason, never this boot. Its masks are in
+  // nativeMaskPaths above.
+  const google = createGoogleCredential({ env: googleEnv, layout: googleLayout, masks: googleMasks, ...options.googleOverrides,
+    report: (message, { severity, state, reason }) => brainLog.emit({ severityText: severity, body: message,
+      attributes: { "google.state": state, ...(reason ? { "google.reason": reason } : {}) } }) });
   // Host Gmail tools (#4207): the owner only, under the turn's frozen policy.
   // The owner is the owner account as the account partition knows it: an
   // owner login, or the ambient principal where the auth mode makes it the
@@ -878,23 +952,37 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   // account and never the owner of the host's Google credential. The
   // session's G6 taint commits before any content view reaches a turn, and a
   // record that is not made withholds it; a structured view records nothing.
+  const googleEpoch = crypto.randomUUID();
   const googleState = createGoogleStateWrites(db, writer);
-  const googleAllowances = createGoogleAllowances(db, writer), googleEpoch = crypto.randomUUID();
+  const googleAllowances = createGoogleAllowances(db, writer);
   const googleStartup = await initializeGoogleWrites(googleState, message => brainLog.emit({ severityText: "WARN", body: message }),
     () => googleAllowances.clearOldEpochs(googleEpoch));
-  bootCleanup.push(() => googleStartup.close());
+  disposal.own("google-startup", () => googleStartup.close());
   const openCurrentGoogleLedger = () => {
     if (!googleEnv.ledgerPath) throw new Error("Google standing approvals require an explicit absolute ledger path with an in-memory database");
     return openGoogleLedger(googleLedgerPath(googleEnv.ledgerPath, config.brainPath));
   };
+  const googleReadGrants = createGoogleReadGrants(db, writer, body => brainLog.emit({ severityText: "WARN", body }));
   const googlePolicyHash = () => governancePolicyReaderFor(config.brainPath).load().hash ?? "missing";
-  const googleTools = createGoogleToolsHost({ writes: {
+  const googleOwner = (principal: Principal) => googlePrincipalKind(resolvePrincipal(db, principal.id), authMode, Date.now()) === "owner";
+  // Old epochs are unusable even if cleanup fails; the next read reconciles again.
+  await googleReadGrants.clearOldEpochs(googleEpoch).catch(() => brainLog.emit({ severityText: "WARN", body: "Old Google read grants could not be removed; old epochs remain unusable." }));
+  const googleReadStorage: GoogleReadApprovalStorage = { store: googleReadGrants, brainId: googleBrain, hostEpoch: googleEpoch,
+    policyHash: googlePolicyHash, answered: answer => host.clients.broadcast({ type: "google_read_answered", sessionId: answer.sessionId,
+      turnId: answer.turnId, answer }, undefined, undefined, principalId => {
+        const principal = resolvePrincipal(db, principalId), chat = resolveChat(db, { sessionId: answer.sessionId });
+        return !!principal && googleOwner(principal) && !("refused" in chat) && chatOwnedBy(db, chat, principalId);
+      }) };
+  const googleReadContext = createGoogleReadApprovals({ credential: google,
+    principal: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()), storage: googleReadStorage, now: Date.now,
+    report: body => brainLog.emit({ severityText: "WARN", body }) });
+  const googleTools = createGoogleToolsHost({ writes: options.googlePreparedWrites ? {
     brainId: googleBrain, hostEpoch: googleEpoch, ledger: openCurrentGoogleLedger, allowances: googleAllowances,
-    resolveAccount: alias => google.resolveAccount(alias), currentPolicyHash: googlePolicyHash, state: googleState, ready: googleStartup.ready,
+    resolveAccount: account => google.resolveAccount(account), currentPolicyHash: googlePolicyHash, state: googleState, ready: googleStartup.ready,
     currentPolicy: () => governancePolicyReaderFor(config.brainPath).load().policy.google,
     isDraftLocked: (account, draft, epoch, now) => isDraftSendLocked(db, googleBrain, account, draft, epoch, now),
-    preparedWrites: options.googlePreparedWrites ?? createGmailWriteFactories({ db, credential: google, brainId: googleBrain, ledger: openCurrentGoogleLedger }),
-  }, credential: google, principal: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()),
+    preparedWrites: options.googlePreparedWrites,
+  } : undefined, readApprovals: googleReadStorage, credential: google, fetch: options.googleMcpFetch, principal: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()),
     untrusted: async (turn, event) => {
       const collection=db.query("SELECT id,policy_hash FROM safety_collections WHERE turn_id=?").get(turn.turnId) as {id:string;policy_hash:string|null}|null;
       const observed=occurrence(collection?.id??crypto.randomUUID(),"compute_input",null,"finalized");
@@ -908,7 +996,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
       await activity.governanceWrites.record({ kind: "google_call", payload: event, sessionId: scope.sessionId, turnId: scope.turnId, actor: scope.actor, model: null, profile: null });
     },
     report: message => brainLog.emit({ severityText: "WARN", body: message }) });
-  bootCleanup.push(() => googleTools.close?.());
+  disposal.own("google-tools", () => googleTools.close?.());
   const safetyHistory = new SafetyHistory(db, principal => { const current=resolvePrincipal(db,principal.id); return !!current && isUsablePrincipal(current,Date.now()); }, () => writer.idle());
   const accountSeed = await accountWrites(db).partitionSeed();
   const accountKeys = createAccountPartitionKeys(db, config.brainPath, authMode, accountSeed);
@@ -934,7 +1022,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
         onReceipt: receipt => { if (receipt.kind === "executor") webLog.emit({ severityText: receipt.exit.exited && receipt.exit.cleaned !== false ? "INFO" : "WARN",
           body: `web executor session ended: ${receipt.exit.reason}`, attributes: { "web.calls": receipt.calls, "web.exit_code": receipt.exit.code ?? -1,
             "web.exited": receipt.exit.exited, "web.cleaned": receipt.exit.cleaned ?? true } }); } });
-      bootCleanup.push(() => webTools?.close());
+      disposal.own("web-tools", () => webTools?.close());
     } catch (error) {
       webLog.emit({ severityText: "WARN", body: `Pi web tools are unavailable on this host: ${error instanceof Error ? error.message : String(error)}` });
     }
@@ -956,8 +1044,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
     apify: apifyHost,
     githubTools,
     google,
-    googleTools, googleState,
-    googleOwner: principal => googlePrincipalKind(resolvePrincipal(db, principal.id), authMode, Date.now()) === "owner",
+    googleTools, googleState, googleOwner, googleReadGrants,
     sessionProfiles,
     maintenance: boundary.maintenance,
     budgets,
@@ -1014,6 +1101,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
         settingsWrites.addAutoAllowedTool(toolName),
     },
     activity: {
+      buildRevision: config.buildRevision,
       store: activity.store,
       stream: activity.stream,
       pushSender: activity.pushSender,
@@ -1024,7 +1112,16 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
       governanceWrites: activity.governanceWrites,
     },
   });
-  bootCleanup.push(async () => { try { await host.close(); } finally { await Promise.allSettled([...host.turnTasks]); } });
+  // Refuse new requests immediately; every remaining owner drains even when a
+  // native deletion reply is unknown and its durable row stays.
+  disposal.own("closing", () => host.beginClosing());
+  // Cancel turn work before joining HTTP handlers that may be waiting for its
+  // locks. Keep operational state alive until admitted dispatch ends.
+  disposal.own("turns", () => { host.coordinator.cancelAll("Server shutting down"); });
+  disposal.own("host", () => host.close());
+  // The public close deadline never releases a still-owned storage borrower.
+  disposal.own("dialogue", () => host.dialogue.settled(true));
+  disposal.own("turn-tasks", async () => { await Promise.allSettled([...host.turnTasks]); });
   // Every unsettled hosted compute job is reattached before any turn can run (#3108).
   await computeHost.recover();
   // A retired conversation's compute jobs are cancelled with it.
@@ -1037,8 +1134,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
     return result;
   };
   if (dispatchFixture && inboxBudget) dispatcher = createInboxDispatcher(db, { identitySentinelDirectory, brainRoot: config.brainPath, nativeManager,
-    privateIndex: { maskPaths: turnMaskPaths }, applicationPlanner: host.applicationPlanner, indexBatch,
-    select: () => dispatchFixture.select(registry), budget: inboxBudget, fetch: dispatchFixture.fetch, now: dispatchFixture.now,
+    privateIndex: { maskPaths: turnMaskPaths, preflight: signal => boundary.awaitPreflight?.(signal) ?? Promise.resolve() }, applicationPlanner: host.applicationPlanner, indexBatch,
+    select: () => dispatchFixture.select(registry), budget: inboxBudget, fetch: dispatchFixture.fetch, now: dispatchFixture.now, yieldAfterMs: config.inbox?.yieldAfterMs,
     classification: { apiKey: dispatchFixture.classificationKey ?? config.classification.apiKey },
     store: activity.store, runtime: activity.runtime, governanceWrites: activity.governanceWrites, onWrite: () => activity.stream.pump(), log: observability.logger("inbox") });
   // The agent worker boundary, probed now (#1632) so the server knows at boot
@@ -1253,7 +1350,15 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
       // Chat's runtime beside what scheduled syncs ran (#290). A failed read
       // leaves the sync half out rather than failing the status.
       getRuntime: () => {
-        const snapshot = { ...activity.runtime.snapshot(), compute: computeHost.status() };
+        const recorded = activity.runtime.snapshot();
+        // Launch-qualification diagnostics are live, not the copy recorded at boot or recheck (#4301 F8).
+        const live = boundary.privateStateStatus?.(), governed = recorded.workerHost?.governed;
+        const current = !live || !governed ? governed : live.refusal ? (({ profile: _profile, profileFallback: _fallback, ...rest }) => ({ ...rest, available: false as const, ...live.refusal!, stateBoundary: live.stateBoundary }))(governed as typeof governed & { profileFallback?: string })
+          : governed.available === false && governed.reason === "private_state_exposed" ? { ...boundary.status(), stateBoundary: live.stateBoundary }
+            : { ...governed, stateBoundary: live.stateBoundary };
+        const skipped = unqualifiedLaunches();
+        const snapshot = { ...recorded, ...(current && recorded.workerHost ? { workerHost: { ...recorded.workerHost, governed: current } } : {}),
+          ...(skipped.count ? { unqualifiedLaunches: skipped } : {}), compute: computeHost.status() };
         try {
           return { ...snapshot, sync: readSyncRuntime(db) };
         } catch {
@@ -1279,17 +1384,21 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   const policyOwner = (id: string) => { const principal = resolvePrincipal(db, id); return !!principal && ["owner", "ambient"].includes(principal.kind) && isUsablePrincipal(principal, Date.now()); };
   const syncPolicyReviews = createOwnerPolicyReviews({ root: config.brainPath, proposals: policyProposals, journal, authorized: policyOwner,
     turnPrefix: "sync-policy", requestPrefix: "sync", fail: (status, code, message) => new OwnerPolicyReviewError(status, code, message) });
-  bootCleanup.push(() => syncPolicyReviews.close());
+  disposal.own("sync-policy-reviews", () => syncPolicyReviews.close());
   app.route(
     "/api",
     createBrainRoutes({ syncingRoots: new Map(), activity: activity.store, policyReviews: syncPolicyReviews, brain, brainPath: config.brainPath, exec: config.exec, keyterms, brainCliMinimum, log: brainLog, boundary })
   );
   app.route("/api", createSessionProfileRoutes(sessionProfiles));
-  app.route("/api", createSessionRoutes({ registry, db, labels: host.labels !== null, prepareHistory: (id, messages) => host.prepareHistory(id, messages),
+  app.route("/api", createSessionRoutes({ registry, db, googleReadAnswers: (id, principalId) => {
+    const principal = principalId ? resolvePrincipal(db, principalId) : null;
+    const chat = resolveChat(db, { sessionId: id });
+    return principal && googleOwner(principal) && !("refused" in chat) && chatOwnedBy(db, chat, principal.id) ? googleReadGrants.answers(id) : [];
+  }, labels: host.labels !== null, prepareHistory: (id, messages) => host.prepareHistory(id, messages),
     settled: () => host.historySettled(), retired: target => host.catalog.chatRetired?.(target) === true }));
   // GitHub detail pages and avatars for the chat components (#3796): display
   // data under the tools' dedicated credential, never provider context.
-  app.route("/api", createGithubDetailRoutes({ details: createGithubDetails({ token: githubToolsTokenSource() }),
+  app.route("/api", createGithubDetailRoutes({ details: createGithubDetails({ token: githubToolsToken }),
     principalValid: principal => host.isPrincipalValid(principal),
     owns: (principal, sessionId) => { const chat = resolveChat(db, { sessionId }); return !("refused" in chat) && chatOwnedBy(db, chat, principal.id); },
     retired: sessionId => host.catalog.chatRetired?.({ sessionId }) === true,
@@ -1314,6 +1423,11 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
     authorized: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()) === "owner",
     owns: (id, sessionId) => { const chat = resolveChat(db, { sessionId }); return !("refused" in chat) && chatOwnedBy(db, chat, id); },
     tainted: sessionId => !!activity.governanceWrites.taint(null, sessionId) }));
+  app.route("/api", createGoogleReadGrantRoutes({ brainId: googleBrain, store: googleReadGrants,
+    authorized: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()) === "owner",
+    owns: (id, sessionId) => { const chat = resolveChat(db, { sessionId }); return !("refused" in chat) && chatOwnedBy(db, chat, id) && !host.catalog.chatRetired?.({ sessionId }); },
+    context: (principalId, sessionId) => googleReadContext.context({ principalId, sessionId: () => sessionId,
+      policy: () => governancePolicyReaderFor(config.brainPath).load().policy.google, policyHash: googlePolicyHash }) }));
   // Explicit local chat deletion (#3230), on a catalog that can retire chats.
   if (host.catalog.retireChat && host.catalog.cleanChatStore) {
     const chatDeletion = host.chatDeletion = createChatDeletion({ catalog: host.catalog, backends: () => registry.getBackends(),
@@ -1323,9 +1437,10 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
     void chatDeletion.reconcile().catch(err => brainLog.emit({ severityText: "WARN", body: "chat deletion reconciliation failed",
       attributes: { error: err instanceof Error ? err.message : String(err) } }));
   }
-  app.route("/api", createJournalRoutes({ journal }));
+  app.route("/api", createJournalRoutes({ journal, codeHistory }));
   const storageHistory = createStorageHistory(db, config.brainPath, { writer });
-  bootCleanup.push(() => storageHistory.close());
+  disposal.own("storage-history-flush", async () => { await storageHistory.flush(); });
+  disposal.own("storage-history", () => storageHistory.close());
   const storageAuthorized = (id: string) => { const principal = resolvePrincipal(db, id); return !!principal && ["owner", "ambient"].includes(principal.kind) && isUsablePrincipal(principal, Date.now()); };
   const storageShared = createSharedStorageScan(db, config.brainPath, storageCacheRoot, storageAuthorized, writer);
   const storageNotices = createStorageNotifier(db, storageHistory, writer);
@@ -1365,25 +1480,25 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
       return { stores, unavailable };
     },
   });
-  bootCleanup.push(() => storage.close());
+  disposal.own("storage", () => storage.close());
   const storageGuidance = createStorageGuidance(db, storageHistory, storage, storageNotices);
   const storageSampling = createStorageSampling(db, storage, storageHistory, storageShared, storageNotices, activity.pushSender);
-  bootCleanup.push(() => storageSampling.close());
+  disposal.own("storage-sampling", () => storageSampling.close());
   app.route("/api", createStorageRoutes(storage, storageGuidance));
   const storageMaintenance = createStorageMaintenance(db, { writer, brainPath: config.brainPath, storage, brain, scratch: scratchPrune, inbox, boundary,
     authorized(id) { const principal = resolvePrincipal(db, id); return !!principal && ["owner", "ambient"].includes(principal.kind) && isUsablePrincipal(principal, Date.now()); },
   });
-  bootCleanup.push(() => storageMaintenance.close());
+  disposal.own("storage-maintenance", () => storageMaintenance.close());
   app.route("/api", createStorageMaintenanceRoutes(storageMaintenance));
 
   const storageRemoval = createStorageRemoval(db, { brainPath: config.brainPath, retainedRoot: journalRoot, boundary, journal, gate: hostExecution.gate()!, lock: host.workerLock, storage,
     protectedPaths: [...storageStores.map(store => store.path), ...config.storage?.gitRoots ?? []].filter(path => isWithin(config.brainPath, path)).map(path => path === config.brainPath ? "." : path.slice(config.brainPath.length + 1)),
     authorized(id) { const principal = resolvePrincipal(db, id); return !!principal && ["owner", "ambient"].includes(principal.kind) && isUsablePrincipal(principal, Date.now()); },
   });
-  bootCleanup.push(() => storageRemoval.close());
+  disposal.own("storage-removal", () => storageRemoval.close());
   app.route("/api", createStorageRemovalRoutes(storageRemoval));
 
-  bootCleanup.push(() => reverts.close());
+  disposal.own("reverts", () => reverts.close());
   // Media review effects (#2781) capture in this same journal under the same
   // writer gate. Once attached, an effect a restart interrupted is compensated.
   const mediaGate = hostExecution.gate();
@@ -1399,6 +1514,12 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   // which a client reads as a host too old to answer (#964).
   if (supportsSessionRecovery(host)) app.route("/api", createSessionRecoveryRoutes(host));
   app.route("/api", createSessionSafetyRoutes(safetyHistory,principal=>host.isPrincipalValid(principal)));
+  app.route("/api", createNetworkGrantRoutes({
+    db,
+    governanceWrites: activity.governanceWrites,
+    isPrincipalValid: (principal) => host.isPrincipalValid(principal),
+    onGrantsChanged: (sessionId) => host.broadcastNetworkGrants(sessionId),
+  }));
 
   app.route("/api", createPolicyProposalRoutes(host));
   app.route("/api", createAgentPolicyRoutes(host, () => activity.runtime.snapshot().workerHost?.limits ?? null));
@@ -1462,7 +1583,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   const apifyOwner = (id: string) => { const principal = resolvePrincipal(db, id); return !!principal && ["owner", "ambient"].includes(principal.kind) && isUsablePrincipal(principal, Date.now()); };
   // Settings edits (#3163) go through the existing policy proposals, the only policy writer, in a user journal window.
   const apifyEdits = createApifyPolicyEdits({ root: config.brainPath, proposals: policyProposals, journal, authorized: apifyOwner });
-  bootCleanup.push(() => apifyEdits.close());
+  disposal.own("apify-edits", () => apifyEdits.close());
   app.route("/api", createApifyRoutes({ authority: apify, authorized: apifyOwner, brainPath: config.brainPath, edits: apifyEdits,
     actorApprovals: principalId => apifyHost.actorApprovals(principalId), revokeActor: (principalId, actor_id) => apifyHost.revokeActor(principalId, actor_id),
     spend: { ledgerPath: apifyLedgerFile, ledger: openApifyLedgerOnce, runs: apifyHost.runs, brain_id: apifyHost.brain_id },
@@ -1513,7 +1634,13 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   // Static files: the deployment shell passes its built client explicitly.
   if (options.staticRoot) {
     const staticRoot = options.staticRoot;
-    app.use("/*", serveStatic({ root: staticRoot }));
+    // Only a file that exists gets a policy; a build's hashed directory may
+    // be cached for good, everything else is revalidated (#4815).
+    app.use("/*", serveStatic({ root: staticRoot, precompressed: true,
+      onFound: (_path, c) => {
+        c.header("Cache-Control", immutablePrefix !== undefined && c.req.path.startsWith(immutablePrefix)
+          ? "public, max-age=31536000, immutable" : "no-cache");
+      } }));
 
     // SPA fallback, served directly rather than through serveStatic({ path }).
     //
@@ -1529,7 +1656,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
       const file = Bun.file(indexPath);
       if (!(await file.exists())) return c.notFound();
       return new Response(file, {
-        headers: { "Content-Type": "text/html; charset=utf-8" },
+        headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" },
       });
     });
   }
@@ -1589,6 +1716,9 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
     try { return Promise.resolve(app.fetch(request, env, executionCtx)).finally(complete); }
     catch (error) { complete(); throw error; }
   };
+  // In-flight bodies are cancelled at once; their handlers join after turn work is cancelled.
+  disposal.own("request-bodies", () => { for (const cancelBody of httpRequests.values()) cancelBody(); });
+  disposal.own("requests", async () => { await Promise.allSettled([...httpRequests.keys()]); });
   let closing: Promise<void> | undefined;
   markAppPhase(db, "serving");
   return {
@@ -1602,69 +1732,13 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
     isTurnActive: () => host.coordinator.isTurnActive(),
     cancelActiveTurns: () => host.coordinator.cancelAll("Server shutting down"),
     close: () => closing ??= guardSqliteCleanup([writer, nativeLeases.writer], (async () => {
-      // Refuse new requests immediately; every remaining owner drains even
-      // when a native deletion reply is unknown and its durable row stays.
-      host.beginClosing();
-      // Queued module metadata is cancelled now (#2457). In-flight work gets a
-      // short grace period; then shared CLI runs (reads and plain index) are
-      // cancelled so they cannot hold close open (#2473).
-      closeBegun.abort(new Error("Server shutting down"));
-      const grace = setTimeout(() => shutdown.abort(new Error("Server shutting down")), CLOSE_GRACE_MS);
-      const failures: unknown[] = [];
-      const attempt = async (close: () => void | Promise<void>) => { try { await close(); } catch (error) { if (!failures.includes(error)) failures.push(error); } };
-      for (const cancelBody of httpRequests.values()) cancelBody();
-      // Cancel turn work before joining HTTP handlers that may be waiting for
-      // its locks. Keep operational state alive until admitted dispatch ends.
-      await attempt(() => { host.coordinator.cancelAll("Server shutting down"); });
-      await attempt(() => storageSampling.close());
-      await attempt(() => storageRemoval.close());
-      await attempt(() => storageMaintenance.close());
-      await attempt(() => inbox.close());
-      await Promise.allSettled([...httpRequests.keys()]);
-      await attempt(() => host.close());
-      // The public close deadline never releases a still-owned storage borrower.
-      await attempt(() => host.dialogue.settled(true));
-      await attempt(async () => { await Promise.allSettled([...host.turnTasks]); });
-      // Hosted compute jobs outlive turns; those without remote expiry are cancelled (R7).
-      await attempt(() => computeHost.close());
-      await attempt(() => subscription.close());
-      await attempt(() => intake.close());
-      await attempt(() => storage.close());
-      await attempt(async () => { await storageHistory.flush(); });
-      await attempt(() => storageHistory.close());
-      await attempt(() => scratchPrune.close());
-      await attempt(() => scratchPins.close());
-      await attempt(() => reverts.close());
-      await attempt(() => keyedReindex.idle());
-      await attempt(async () => { await host.governedTurns?.close(); });
-      await attempt(() => journal.close());
-      await attempt(async () => { await referenceWorktrees?.close(); });
-      await attempt(async () => { await referenceSources?.close(); });
-      await attempt(() => { stopApifyReconciler(); apifyHost.close(); apifyLedger?.close(); apifyLedger = undefined; });
-      await attempt(() => nativeLeases.close());
-      if (ephemeralJournal) await attempt(() => { rmSync(journalRoot, { recursive: true, force: true }); rmSync(storageCacheRoot, { recursive: true, force: true }); });
-      // Gate releases commit off the event loop (#2850): every one lands first.
-      await attempt(async () => { await hostExecution.gate()?.settled(); });
-      await attempt(() => activity.close());
-      await attempt(stopAttachmentSweep);
-      await attempt(() => hostExecution.release());
-      // Consumers have drained; close the shared write connection before its reader.
-      await attempt(() => googleTools.close?.());
-      await attempt(() => googleStartup.close());
-      await attempt(() => writer.close());
-      await attempt(() => db.close());
-      await attempt(() => ownerContinuity.close());
-      await attempt(() => googleMasks.close());
-      clearTimeout(grace);
+      const failures = await disposal.dispose();
       if (failures.length === 1) throw failures[0];
       if (failures.length) throw new AggregateError(failures, "Application shutdown retained failed cleanup outcomes.");
     })()),
   };
   } catch (error) {
-    const failures: unknown[] = [];
-    for (const close of bootCleanup.reverse()) { try { await close(); } catch (cleanupError) { failures.push(cleanupError); } }
-    try { await nativeLeases.close(); } catch (cleanupError) { failures.push(cleanupError); }
-    if (ephemeralJournal) { try { rmSync(journalRoot, { recursive: true, force: true }); } catch (cleanupError) { failures.push(cleanupError); } }
+    const failures = await disposal.dispose();
     if (failures.length) throw new AggregateError([error, ...failures], "Application boot failed and retained failed cleanup outcomes.");
     throw error;
   }

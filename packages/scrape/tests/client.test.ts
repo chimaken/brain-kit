@@ -3,9 +3,11 @@
  * itself, it retries the things worth retrying, and it identifies itself
  * honestly. No network — `fetch` is stubbed per test.
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { DEFAULT_USER_AGENT } from "../src/config/env.js";
+import { runAdapters } from "../src/adapter/runner.js";
+import { ok, type SiteAdapter } from "../src/adapter/types.js";
 import { ScrapeClient, parseRetryAfterMs } from "../src/fetch/http.js";
 import { RateLimiter, type RateLimiterClock } from "../src/politeness/rate-limit.js";
 import { RobotsCache, RobotsDisallowedError } from "../src/politeness/robots.js";
@@ -749,6 +751,361 @@ describe("the proxy path", () => {
 
     expect(requested).toEqual(["https://example.com/jobs", "https://example.com/[1-3]"]);
     expect(page.body).toBe("page");
+  });
+
+  test("curl receives -- immediately before the URL and refuses non-http(s) URLs even under addressPolicy 'any' (#5149)", async () => {
+    const { spawned } = stubCurl(() => ({ status: 200, body: "ok" }));
+    const client = new ScrapeClient({ respectRobots: false, addressPolicy: "any" });
+
+    await client.get("https://example.com/harbour", PROXY);
+    expect(spawned).toHaveLength(1);
+    expect(spawned[0]!.slice(-2), "CURL_OPTION_TERMINATOR_BEFORE_URL").toEqual(["--", "https://example.com/harbour"]);
+
+    spawned.length = 0;
+    for (const bad of ["file:///etc/passwd", "ftp://example.com/a", "-o/tmp/pwn", "--config=/etc/passwd"]) {
+      await expect(client.get(bad, { ...PROXY, retries: 0 })).rejects.toThrow(/invalid|unsupported/i);
+      await expect(client.get(bad, { retries: 0 })).rejects.toThrow(/invalid|unsupported/i);
+    }
+    expect(spawned, "NON_HTTP_URL_NEVER_SPAWNS_CURL").toEqual([]);
+  });
+
+  test("an oversized proxied body aborts during streaming and kills curl without buffering the rest (#5149)", async () => {
+    let chunksPulled = 0;
+    let killed = false;
+    let cancelled = false;
+    let spawns = 0;
+    (Bun as any).spawn = () => {
+      spawns++;
+      let resolveExit!: (code: number) => void;
+      const exited = new Promise<number>((resolve) => { resolveExit = resolve; });
+      const stdout = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          chunksPulled++;
+          if (chunksPulled > 20) {
+            controller.enqueue(new TextEncoder().encode("\n200\n"));
+            controller.close();
+            resolveExit(0);
+            return;
+          }
+          controller.enqueue(new Uint8Array(4096).fill(0x6f));
+        },
+        cancel() {
+          cancelled = true;
+          resolveExit(143);
+        },
+      });
+      return {
+        stdout,
+        stderr: new Response("").body,
+        exited,
+        kill() {
+          killed = true;
+          resolveExit(143);
+        },
+      };
+    };
+
+    const client = new ScrapeClient({ respectRobots: false });
+    await expect(
+      client.getText("https://example.com/big", { ...PROXY, maxBytes: 1024, retries: 2, retryDelayMs: 1 })
+    ).rejects.toThrow(/exceeds 1024 bytes/);
+    expect(spawns, "OVERSIZED_PROXY_RESPONSE_NOT_RETRIED").toBe(1);
+    expect(killed, "CURL_KILLED_ON_MAX_BYTES").toBe(true);
+    expect(cancelled, "CURL_STDOUT_CANCELLED_ON_MAX_BYTES").toBe(true);
+    expect(chunksPulled, "STREAM_STOPPED_BEFORE_FULL_PAYLOAD").toBeLessThan(10);
+  });
+
+  test("a curl exit-0 response with HTTP status 0 reports a proxy transport error rather than RangeError (#5149)", async () => {
+    stubCurl(() => ({ status: 0, body: "" }));
+    const client = new ScrapeClient({ respectRobots: false });
+    const err = await client.get("https://example.com/reset", { ...PROXY, retries: 0 }).catch((e) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toBeInstanceOf(RangeError);
+    expect((err as Error).message).toMatch(/status 0|transport|proxy/i);
+  });
+});
+
+describe("native retry body cleanup (#5149)", () => {
+  test("cancels unread response.body before retrying 429 and 503 responses", async () => {
+    const cancelled: number[] = [];
+    const makeStreamedResponse = (status: number, extraHeaders?: Record<string, string>) => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("retry me"));
+        },
+        cancel() {
+          cancelled.push(status);
+        },
+      });
+      return new Response(stream, { status, headers: extraHeaders });
+    };
+    const calls = stubFetch([
+      () => makeStreamedResponse(429, { "retry-after": "1" }),
+      () => makeStreamedResponse(503),
+      () => new Response("ok", { status: 200 }),
+    ]);
+    const client = new ScrapeClient({ respectRobots: false });
+    await withRetryClock(async (clock) => {
+      const req = clock.track(client.get("https://example.com/retry-cancel", { retryDelayMs: 1 }));
+      await clock.turn();
+      expect(cancelled, "BODY_CANCELLED_BEFORE_FIRST_RETRY_SLEEP").toEqual([429]);
+      await retryAt(clock, calls, 1000, 1);
+      expect(cancelled, "BODY_CANCELLED_BEFORE_SECOND_RETRY_SLEEP").toEqual([429, 503]);
+      await retryAt(clock, calls, 252, 2);
+      expect((await req).status).toBe(200);
+      await retriesFinished(clock, calls, 3);
+    });
+  });
+});
+
+describe("maxBytes bounds the bodies the helpers read (#4768)", () => {
+  const MAX = 64 * 1024;
+  /**
+   * Only an unbounded reader on the tree before #4768 waits this out: it
+   * releases a held body so that reader resolves and the rows fail on their
+   * assertions instead of hanging. A bounded reader cancels first.
+   */
+  const HOLD_RELEASE_MS = 3_000;
+  type Served = { cancelled: boolean; finished: boolean; settled: Promise<void> };
+  let served: Served[] = [];
+  let route: (path: string) => { size: number; status?: number; hold?: boolean; location?: string; text?: string } = () => ({ size: 0 });
+  let requests = 0;
+  let server: ReturnType<typeof Bun.serve>;
+  let origin = "";
+
+  /** A JSON string literal of exactly `size` bytes, streamed in 8 KiB chunks with no Content-Length. */
+  function streamed(size: number, hold: boolean): { body: ReadableStream<Uint8Array>; record: Served } {
+    const text = new TextEncoder().encode(`"${"o".repeat(size - 2)}"`);
+    let settle!: () => void;
+    const record: Served = { cancelled: false, finished: false, settled: new Promise<void>((resolve) => { settle = resolve; }) };
+    let sent = 0;
+    let release!: () => void;
+    const cancelled = new Promise<void>((resolve) => { release = resolve; });
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        if (sent < text.byteLength) {
+          const next = text.subarray(sent, sent + 8192);
+          sent += next.byteLength;
+          controller.enqueue(next);
+          return;
+        }
+        // Every byte is out; the stream ends only when nothing cancelled it.
+        if (hold) await Promise.race([cancelled, Bun.sleep(HOLD_RELEASE_MS)]);
+        if (record.cancelled) return;
+        record.finished = true;
+        controller.close();
+        settle();
+      },
+      cancel() {
+        record.cancelled = true;
+        release();
+        settle();
+      },
+    });
+    return { body, record };
+  }
+
+  beforeEach(() => {
+    served = [];
+    requests = 0;
+    globalThis.fetch = realFetch;
+    server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        requests++;
+        const answer = route(new URL(request.url).pathname);
+        if (answer.text !== undefined) return new Response(answer.text);
+        if (answer.location) return new Response(null, { status: 302, headers: { location: answer.location } });
+        const { body, record } = streamed(answer.size, answer.hold ?? false);
+        served.push(record);
+        return new Response(body, { status: answer.status ?? 200 });
+      },
+    });
+    origin = `http://127.0.0.1:${server.port}`;
+  });
+  afterEach(() => { server.stop(true); });
+
+  const client = () => new ScrapeClient({ respectRobots: false, rateLimiter: new RateLimiter({ defaultDelayMs: 0 }) });
+  const call = {
+    getPage: (c: ScrapeClient, url: string, maxBytes?: number) => c.getPage(url, { retries: 0, maxBytes }).then((page) => page.body),
+    getText: (c: ScrapeClient, url: string, maxBytes?: number) => c.getText(url, { retries: 0, maxBytes }),
+    getJson: (c: ScrapeClient, url: string, maxBytes?: number) => c.getJson<string>(url, { retries: 0, maxBytes }).then((value) => JSON.stringify(value)),
+  };
+
+  test.each(Object.keys(call) as Array<keyof typeof call>)("%s refuses a body one byte over maxBytes, and the server sees the read stop before its end", async (name) => {
+    route = () => ({ size: MAX + 1, hold: true });
+    const scraper = client();
+    const outcome = await call[name](scraper, `${origin}/${name}`, MAX).then((body) => `resolved with ${body.length} bytes`, (error: Error) => error.message);
+    expect(outcome, `${name}_REFUSES_PAST_MAX_BYTES`).toBe(`response body exceeds ${MAX} bytes`);
+    const record = served.at(-1)!;
+    await record.settled;
+    expect({ cancelled: record.cancelled, finished: record.finished }, `${name}_CLOSED_BEFORE_THE_SERVER_FINISHED`).toEqual({ cancelled: true, finished: false });
+    // The refusal costs that request only: the same client reads the next body.
+    route = () => ({ size: 16 });
+    expect(await call[name](scraper, `${origin}/next`, MAX), `${name}_CLIENT_STAYS_USABLE`).toHaveLength(16);
+  });
+
+  test("a body of exactly maxBytes is read whole, and without maxBytes a larger one is too", async () => {
+    route = () => ({ size: MAX });
+    const scraper = client();
+    for (const [name, read] of Object.entries(call)) {
+      expect((await read(scraper, `${origin}/${name}`, MAX)).length, `${name}_READS_EXACTLY_MAX_BYTES`).toBe(MAX);
+    }
+    route = () => ({ size: 4 * MAX });
+    for (const [name, read] of Object.entries(call)) {
+      expect((await read(scraper, `${origin}/${name}`)).length, `${name}_UNBOUNDED_WITHOUT_MAX_BYTES`).toBe(4 * MAX);
+    }
+  });
+
+  test.each(Object.keys(call) as Array<keyof typeof call>)("%s does not read a non-2xx body past maxBytes, and its error keeps the status", async (name) => {
+    route = () => ({ size: MAX + 1, status: 404, hold: true });
+    const outcome = await call[name](client(), `${origin}/${name}`, MAX).then(() => "resolved", (error: Error) => error.message);
+    expect(outcome, `${name}_NON_2XX_REFUSED`).toBe(`HTTP 404 from ${origin}/${name}: (response body exceeds ${MAX} bytes)`);
+    const record = served.at(-1)!;
+    await record.settled;
+    expect({ cancelled: record.cancelled, finished: record.finished }, `${name}_NON_2XX_CLOSED_EARLY`).toEqual({ cancelled: true, finished: false });
+  });
+
+  // Before #4963, NaN and Infinity read the whole body and a negative bound let an empty one through.
+  test.each((Object.keys(call) as Array<keyof typeof call>).flatMap((name) => [NaN, Infinity, -1, 1.5].map((bound) => [name, bound] as const)))(
+    "%s refuses maxBytes %p before any request", async (name, bound) => {
+      route = () => ({ size: 16 });
+      const outcome = await call[name](client(), `${origin}/${name}`, bound).then((body) => `resolved with ${body.length} bytes`, (error: Error) => error.message);
+      expect(outcome, `${name}_INVALID_MAX_BYTES_REFUSED`).toBe(`FetchOptions.maxBytes must be a whole number of bytes, 0 or more; got ${bound}`);
+      expect(requests, `${name}_NO_REQUEST_FOR_INVALID_MAX_BYTES`).toBe(0);
+    });
+
+  test("maxBytes 0 reads an empty body and refuses a one-byte one", async () => {
+    route = () => ({ size: 0, text: "" });
+    expect(await client().getText(`${origin}/empty`, { retries: 0, maxBytes: 0 }), "ZERO_BOUND_READS_EMPTY").toBe("");
+    route = () => ({ size: 0, text: "o" });
+    const outcome = await client().getText(`${origin}/one`, { retries: 0, maxBytes: 0 }).then(() => "resolved", (error: Error) => error.message);
+    expect(outcome, "ZERO_BOUND_REFUSES_ONE_BYTE").toBe("response body exceeds 0 bytes");
+  });
+
+  test("get with maxBytes returns the Response itself: final url, redirect state and an unread, unbounded body", async () => {
+    route = (path) => (path === "/start" ? { size: 0, location: "/final" } : { size: 4 * MAX });
+    const bounded = await client().get(`${origin}/start`, { retries: 0, maxBytes: MAX });
+    const unbounded = await client().get(`${origin}/start`, { retries: 0 });
+    expect(bounded.url, "GET_REPORTS_THE_FINAL_URL").toBe(`${origin}/final`);
+    expect([bounded.url, bounded.redirected], "GET_UNCHANGED_BY_MAX_BYTES").toEqual([unbounded.url, unbounded.redirected]);
+    expect((await bounded.text()).length, "GET_BODY_IS_NOT_BOUNDED").toBe(4 * MAX);
+    await unbounded.body?.cancel();
+  });
+});
+
+describe("timeoutMs bounds the bodies the helpers read (#1817)", () => {
+  const TIMEOUT_MS = 200;
+  /**
+   * A stalled body ends by itself after this long, so a reader with no body
+   * deadline (the tree before #1817) resolves and its row fails on its
+   * assertions instead of hanging. A bounded reader cancels well before.
+   */
+  const STALL_RELEASE_MS = 3_000;
+  type Served = { cancelled: boolean; finished: boolean; settled: Promise<void> };
+  let served: Served[] = [];
+  let requests = 0;
+  let status = 200;
+  let server: ReturnType<typeof Bun.serve>;
+  let origin = "";
+
+  /** Headers and a first chunk at once, then nothing until cancelled or released. */
+  function stalled(first: string, rest: string): { body: ReadableStream<Uint8Array>; record: Served } {
+    let settle!: () => void;
+    const record: Served = { cancelled: false, finished: false, settled: new Promise<void>((resolve) => { settle = resolve; }) };
+    let release!: () => void;
+    const cancelled = new Promise<void>((resolve) => { release = resolve; });
+    let sentFirst = false;
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        if (!sentFirst) {
+          sentFirst = true;
+          controller.enqueue(new TextEncoder().encode(first));
+          return;
+        }
+        await Promise.race([cancelled, Bun.sleep(STALL_RELEASE_MS)]);
+        if (record.cancelled) return;
+        controller.enqueue(new TextEncoder().encode(rest));
+        record.finished = true;
+        controller.close();
+        settle();
+      },
+      cancel() {
+        record.cancelled = true;
+        release();
+        settle();
+      },
+    });
+    return { body, record };
+  }
+
+  beforeEach(() => {
+    served = [];
+    requests = 0;
+    status = 200;
+    globalThis.fetch = realFetch;
+    server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        requests++;
+        if (new URL(request.url).pathname === "/fine") return new Response("fine");
+        const { body, record } = stalled('{"held":', '"released"}');
+        served.push(record);
+        return new Response(body, { status, headers: { "content-type": "application/json" } });
+      },
+    });
+    origin = `http://127.0.0.1:${server.port}`;
+  });
+  afterEach(() => { server.stop(true); });
+
+  const client = () => new ScrapeClient({ respectRobots: false, rateLimiter: new RateLimiter({ defaultDelayMs: 0 }) });
+  const call = {
+    getPage: (c: ScrapeClient, url: string) => c.getPage(url, { retries: 0, timeoutMs: TIMEOUT_MS }).then((page) => page.body),
+    getText: (c: ScrapeClient, url: string) => c.getText(url, { retries: 0, timeoutMs: TIMEOUT_MS }),
+    getJson: (c: ScrapeClient, url: string) => c.getJson(url, { retries: 0, timeoutMs: TIMEOUT_MS }).then((value) => JSON.stringify(value)),
+  };
+
+  test.each(Object.keys(call) as Array<keyof typeof call>)("%s rejects a body that stalls after its first chunk, and the server sees it cancelled", async (name) => {
+    const outcome = await call[name](client(), `${origin}/${name}`).then((body) => `resolved with ${body}`, (error: Error) => error.message);
+    expect(outcome, `${name}_STALLED_BODY_TIMES_OUT`).toBe(`response body not read within ${TIMEOUT_MS} ms`);
+    const record = served.at(-1)!;
+    await record.settled;
+    expect({ cancelled: record.cancelled, finished: record.finished }, `${name}_STALLED_BODY_CANCELLED`).toEqual({ cancelled: true, finished: false });
+  });
+
+  test.each(Object.keys(call) as Array<keyof typeof call>)("%s stops a stalled non-2xx diagnostic body, and its error keeps the status", async (name) => {
+    status = 404;
+    const outcome = await call[name](client(), `${origin}/${name}`).then(() => "resolved", (error: Error) => error.message);
+    expect(outcome, `${name}_STALLED_DIAGNOSTIC_TIMES_OUT`).toBe(`HTTP 404 from ${origin}/${name}: (response body not read within ${TIMEOUT_MS} ms)`);
+    const record = served.at(-1)!;
+    await record.settled;
+    expect({ cancelled: record.cancelled, finished: record.finished }, `${name}_STALLED_DIAGNOSTIC_CANCELLED`).toEqual({ cancelled: true, finished: false });
+  });
+
+  test("a body timeout is not retried: retry policy covers the request, not the read", async () => {
+    const outcome = await client().getText(`${origin}/once`, { retries: 2, retryDelayMs: 1, timeoutMs: TIMEOUT_MS }).then(() => "resolved", (error: Error) => error.message);
+    expect(outcome, "BODY_TIMEOUT_REJECTS").toBe(`response body not read within ${TIMEOUT_MS} ms`);
+    expect(requests, "BODY_TIMEOUT_SENT_ONCE").toBe(1);
+  });
+
+  test("get returns its Response with no body deadline: the caller reads past timeoutMs", async () => {
+    const response = await client().get(`${origin}/get`, { retries: 0, timeoutMs: 50 });
+    expect(await response.text(), "GET_BODY_OUTLIVES_TIMEOUT").toBe('{"held":"released"}');
+    expect(served.at(-1)!.finished, "GET_BODY_READ_TO_ITS_END").toBe(true);
+  }, STALL_RELEASE_MS + 10_000);
+
+  test("a source whose body stalls cannot hold up the adapters after it", async () => {
+    const adapter = (id: string, path: string): SiteAdapter<string> => ({
+      id, name: id, needsBrowser: false, needsProxy: false,
+      async scrape(ctx) { return ok([await ctx.http.getText(`${origin}${path}`, { retries: 0, timeoutMs: TIMEOUT_MS })]); },
+    });
+    const outcomes = await runAdapters({ adapters: [adapter("stalled", "/stalled"), adapter("later", "/fine")], client: client(), browser: false });
+    expect(outcomes.map(({ id, status, items, errors }) => ({ id, status, items, errors })), "LATER_ADAPTER_RUNS").toEqual([
+      { id: "stalled", status: "not_run", items: [], errors: [`response body not read within ${TIMEOUT_MS} ms`] },
+      { id: "later", status: "ok", items: ["fine"], errors: [] },
+    ]);
   });
 });
 

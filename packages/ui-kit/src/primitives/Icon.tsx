@@ -126,7 +126,9 @@ import {
   Shield,
   ShieldAlert,
   ShieldCheck,
+  ShieldEllipsis,
   ShieldQuestion,
+  ShieldX,
   SlidersHorizontal,
   Sparkles,
   Square,
@@ -286,6 +288,11 @@ export const ICONS = {
   commit: GitCommitHorizontal,
   "changes-requested": Diff,
   "review-pending": CircleDashed,
+  // The chat policy disc (D59): each state is its own shape. Normal is
+  // `secure`, inputs to review `policy`, unknown `unverified`; Strict adds
+  // `scope` as a pip.
+  "policy-recording": ShieldEllipsis,
+  "policy-restricted": ShieldX,
 } as const satisfies Record<string, LucideIcon>;
 
 /** Every semantic name the kit knows. The kit's icon vocabulary. */

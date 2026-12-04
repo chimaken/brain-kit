@@ -32,11 +32,10 @@ to touch `process.env`.
 | `BRAIN_APIFY_LEDGER` | Absolute path of the shared Apify ledger a standalone `brain apify` or `brain mcp` process accounts in (#3162): the file the UI server opens, so the account's day limit and concurrency bound every process. A chat worker never receives it. | unset: every Apify operation refuses as accounting_unavailable |
 | `BRAIN_CHROME_NO_SANDBOX` | "1" launches the render Chrome without its sandbox (required when running as root). | sandbox on |
 | `BRAIN_COMPUTE_STATE_DIR` | Absolute directory for external compute job records, leases, reservations and artifacts. Must lie outside the brain checkout; it is never in brain.config because the brain is agent-editable. | $XDG_STATE_HOME/brain/compute/<brain key> |
-| `BRAIN_GOOGLE_GOG_PATH` | Absolute path of the pinned gog release binary a standalone `brain google` process runs (#4208), checked against the pin list at first use. | unset: Google is unavailable |
-| `BRAIN_GOOGLE_HOME` | Absolute gog home (config and file keyring) of a standalone `brain google` process (#4208). Never inside a brain repository: `brain doctor` fails, and `connect` and every read refuse, when it is. A chat worker never receives it. | $XDG_DATA_HOME/brain/google, else ~/.local/share/brain/google |
-| `BRAIN_GOOGLE_KEYRING_PASSWORD` | Password of the file keyring in BRAIN_GOOGLE_HOME, for a standalone `brain google` process (#4208); never printed. A chat worker never receives it. | unset: Google is unavailable |
-| `BRAIN_GOOGLE_LEDGER` | Absolute host-only shared Google ledger, outside the brain. Required for standalone reversible-write inverses, approvals and revoke. Never passed to workers. | unset: standalone writes and approval management refuse as unavailable/ledger_unset |
+| `BRAIN_GOOGLE_HOME` | Absolute Google credential home of a standalone `brain google` process (#4208). Never inside a brain repository: `brain doctor` fails when it is. Connect stores an encrypted OAuth token; standalone Gmail reads use it under the governance policy. A chat worker never receives it. | $XDG_DATA_HOME/brain/google, else ~/.local/share/brain/google |
+| `BRAIN_GOOGLE_LEDGER` | Absolute host-only shared Google ledger outside the brain, for standalone approvals and revoke. Never passed to workers. | unset: approval management refuses as unavailable/ledger_unset |
 | `BRAIN_GOOGLE_ROOT_UID` | The uid root's directories show as to a `brain google` process when it is not 0 (#4208): inside a user namespace that does not map root, the kernel's overflow uid, usually 65534. Directories above the Google home that it owns then count as root's. That uid also stands for every other unmapped user, so set it only where you know it is root; a home refuses and names this variable when it is needed. | unset: only uid 0 counts as root |
+| `BRAIN_GOOGLE_TOKEN_KEY` | Secret sealing the standalone Google token and pending OAuth attempt. At least 32 characters; generate with `openssl rand -base64 32`. Never passed to workers. | — |
 | `BRAIN_MEDIA_PINNED_PATH_LIMIT` | Trusted host bound on the distinct conversation-pinned scratch paths one media inventory reads (`brain hygiene`, review and `brain sync`'s media count). A positive integer; past it the inventory reports that conversation links were not fully checked, and never claims an exhaustive scan. Anything else stops media detection rather than being guessed. | 5000 |
 | `BRAIN_MEDIA_REFERENCE_LIMITS` | Trusted host bounds on the declared reference scan behind every media finding (`brain hygiene`, review and `brain sync`'s media count): comma-separated `<limit>=<positive integer>` pairs over `notes` (50000), `noteBytes` (268435456), `perNote` (4194304), `scanTime` in milliseconds (20000), `refsPerFinding` (500), and for a media effect's plan `rewrittenNotes` (200) and `preview` in bytes (1048576), with `perNote` at most `noteBytes`. Past a limit the scan or plan is refused and nothing claims the references were checked. Anything else stops media detection rather than being guessed. | the Q1 defaults |
 | `BRAIN_PROVIDER_RELAY_SOCKET` | Internal: absolute path of the server's provider relay socket in a governed or strict agent worker or a relayed maintenance worker. A built-in Gemini, Anthropic or OpenAI image provider whose key the server withheld sends its native request there, and the server adds the key, meters the request and refuses it once a budget is blocked; set by the worker launcher, not an operator input. | no relay; a provider uses its key from the environment |
@@ -44,9 +43,8 @@ to touch `process.env`.
 | `BRAIN_ROOT` | Brain repository root, overriding cwd-based discovery. | nearest ancestor with brain.config.* or .git, else cwd |
 | `BRAIN_STORAGE_GIT_ROOTS` | Trusted storage inventory allowlist: JSON array of up to 16 absolute external Git store roots. Request flags cannot expand it. | no external Git stores |
 | `BRAIN_UI_CHROME_NO_SANDBOX` | Same as BRAIN_CHROME_NO_SANDBOX, in the BRAIN_UI_* spelling a chat-server deployment sets; the server passes it to the brain CLI it spawns. | sandbox on |
-| `BRAIN_UI_GOG_PATH` | The chat server's pinned gog binary, run by `brain google` only while BRAIN_UI_GOOGLE_HOME is set. | — |
-| `BRAIN_UI_GOOGLE_HOME` | The chat server's gog home. Set in an operator's shell on the host, `brain google` uses it, BRAIN_UI_GOOGLE_KEYRING_PASSWORD and BRAIN_UI_GOG_PATH instead of the standalone names, so `brain google connect --remote` connects the host's account (#4208). | unset: the standalone home |
-| `BRAIN_UI_GOOGLE_KEYRING_PASSWORD` | The chat server's file keyring password, read by `brain google` only while BRAIN_UI_GOOGLE_HOME is set; never printed. | — |
+| `BRAIN_UI_GOOGLE_HOME` | The chat server's Google token home. Set in an operator's shell, every `brain google` command uses it instead of the standalone home, with the server's BRAIN_UI_GOOGLE_TOKEN_KEY. It must exist before server boot; the server's status is authoritative for its placement rules. | unset: the standalone home |
+| `BRAIN_UI_GOOGLE_TOKEN_KEY` | Host token key used by brain google when BRAIN_UI_GOOGLE_HOME is set. At least 32 characters, used verbatim. | — |
 | `BRAIN_WITHHELD_KEYS` | Internal: comma-separated names (never values) of the provider keys the server withheld from this governed or strict agent worker. A command that needs one names the provider with a `provider_unavailable` notice and degrades where it can; set by the worker launcher, not an operator input. | no key is withheld; a missing key keeps the ordinary keyless behaviour |
 | `BRAIN_WORKER_CONFIG_ROOT` | Internal immutable configuration execution root for maintenance and hosted turn workers, supplied by the trusted worker launch. Root discovery maps it to BRAIN_WORKER_DATA_ROOT; configuration loading maps the data root back here. | — |
 | `BRAIN_WORKER_DATA_ROOT` | Internal data root for maintenance and hosted turn workers, supplied by the trusted worker launch together with BRAIN_WORKER_CONFIG_ROOT; not an operator input. | — |
@@ -56,7 +54,7 @@ to touch `process.env`.
 | `NO_COLOR` | Any non-empty value suppresses ANSI color in CLI output. | — |
 | `TYPESAFE_API_KEY` | Default TypeSafe AI key for Jev: the built-in jev search reranker (default name only — a config `apiKeyEnv` can point elsewhere) and the judgments `brain sync` asks, plus opted-in hygiene propagation review. Search also requires reranker.enabled: true; propagation requires hygiene.propagation.enabled: true. Absent key keeps the lifecycle (heuristic) search ordering, and every sync judgment takes its conservative default. | — |
 | `XDG_BIN_HOME` | Directory the `brain` CLI symlink is installed into. | ~/.local/bin |
-| `XDG_DATA_HOME` | Base directory of the default standalone gog home (`brain google`); a relative value is ignored. | ~/.local/share |
+| `XDG_DATA_HOME` | Base directory of the default standalone Google home (`brain google`); a relative value is ignored. | ~/.local/share |
 | `XDG_STATE_HOME` | Base directory for the default external compute state directory. | ~/.local/state |
 
 Reads whose variable *name* is configuration rather than code:
@@ -80,8 +78,8 @@ options, defaults, compatibility and snapshot semantics. Existing CLI/MCP
 behavior and direct-SQL guarantees remain binding during consumer migration.
 
 `@schlessera/brain/module` holds the supported module-authoring helpers: path
-containment, atomic writes, scratch, generated regions, the corpus walk, the
-index registry and completion-provider resolution
+containment, atomic writes, scratch, cache-free frontmatter parsing, generated
+regions, the corpus walk, the index registry and completion-provider resolution
 ([modules guide](../../docs/modules.md#the-module-authoring-entry)).
 
 `@schlessera/brain/internal` holds first-party native-handle search/context and

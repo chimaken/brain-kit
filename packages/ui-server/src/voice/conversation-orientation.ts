@@ -5,7 +5,7 @@ import type { FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter";
 import { openGovernancePolicyAnchored, parseGovernancePolicy } from "@schlessera/brain-common/internal/governance-policy";
-import { projectConversationGuidance } from "@schlessera/brain-ui-sdk/internal";
+import { projectConversationGuidance } from "@schlessera/brain-ui-sdk/server";
 import type { ConversationOrientation } from "@schlessera/brain-ui-sdk/server";
 import { readAnchoredSnapshot, safeResolve } from "../files/walker.js";
 import type { WsHost } from "../ws/host.js";

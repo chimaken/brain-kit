@@ -59,6 +59,7 @@
     "eval:triage:validate": "bun run evals/triage/validate.ts"
   },
   "dependencies": {
+    "@schlessera/brain-apify": "workspace:*",
     "@schlessera/brain-common": "workspace:*",
     "@opentelemetry/api": "^1.9.1",
     "@opentelemetry/api-logs": "0.221.0",
@@ -71,7 +72,8 @@
     "pdfjs-dist": "^6.3.289",
     "web-push": "^3.6.7",
     "zod": "^4.4.3",
-    "@schlessera/brain-geo": "workspace:*"
+    "@schlessera/brain-geo": "workspace:*",
+    "@schlessera/brain-host-runtime": "workspace:*"
   },
   "peerDependencies": {
     "@schlessera/brain": "*",

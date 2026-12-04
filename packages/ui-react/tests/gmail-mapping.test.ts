@@ -108,6 +108,7 @@ describe("detailErrorState", () => {
     rate_limited: "rate-limited",
     invalid_input: "error",
     approval_declined: "error",
+    approval_denied: "error",
     forbidden: "error",
     upstream_error: "error",
     draft_not_displayable: "error",

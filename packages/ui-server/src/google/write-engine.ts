@@ -3,16 +3,17 @@ import { redactCredentials } from "../activity/runtime-status.js";
  * offline test factories. */
 import { createHash, randomUUID } from "node:crypto";
 import { createKeyedLock, type PermissionDecision, type PermissionRequest } from "@schlessera/brain-ui-sdk/server";
-import { safetyAdmissionRefusal, sameSafetyAdmission, type AdmissionSafetySnapshot } from "@schlessera/brain-ui-sdk/internal";
+import { sameSafetyAdmission } from "@schlessera/brain-ui-sdk/internal";
+import { safetyAdmissionRefusal, type AdmissionSafetySnapshot } from "@schlessera/brain-ui-sdk/server";
 import { decideGoogleCall, type GoogleCallFacts, type GoogleDecision, type GoogleDecisionFacts, type GoogleError,
   type GooglePolicy } from "@schlessera/brain-common/internal/google-operations";
 
 import { GOOGLE_APPROVAL_CARD_BYTES, GOOGLE_MAIL_APPROVAL_SCHEMA, GOOGLE_WRITE_SUCCESS_SCHEMA, type GoogleMailApproval,
   type GoogleToolCall, type GoogleToolResult, type GoogleWriteSuccess } from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { GoogleLedger } from "@schlessera/brain-common/internal/google-ledger";
-import { GooglePreparationError, type GogResult } from "@schlessera/brain-common/internal/google-gog";
+import { GooglePreparationError } from "@schlessera/brain-common/internal/google-operations";
 import type { createGoogleAllowances, GoogleAllowanceContext, GoogleAllowanceRow } from "./allowances.js";
-import { SEND_MAY_HAVE_GONE } from "./irreversible.js";
+const SEND_MAY_HAVE_GONE = "This send may have gone out. Check Gmail's Sent folder, or edit the draft to send new input. This input will not be sent again.";
 import type { GoogleToolsTurn, GoogleCallAudit } from "./host.js";
 import type { createGoogleStateWrites, GoogleDecisionEvent, GoogleInversePrepared, GoogleInverseResult } from "./state-writes.js";
 
@@ -35,8 +36,8 @@ export interface GoogleWriteTurn {
  * preconditions, so an approval cannot silently change targets.
  * execute MUST call finalAdmission synchronously immediately before its SINGLE
  * dispatch, after all transport waits, and MUST NOT dispatch on an error.
- * The gog transport invokes this callback at its final spawn boundary.
- * A confirmed raw send alone may use cleanupAdmission for one draft deletion,
+ * A transport invokes this callback immediately before its request.
+ * A confirmed send alone may use cleanupAdmission for one draft deletion,
  * after recording its digest; cleanup cannot authorize another send. */
 export interface PreparedGoogleWrite {
   operation: Operation;
@@ -56,7 +57,7 @@ export interface GoogleWriteOptions {
   hostEpoch: string;
   ledger(): GoogleLedger;
   allowances: ReturnType<typeof createGoogleAllowances>;
-  resolveAccount(alias: string): Promise<GogResult<string>>;
+  resolveAccount(alias: string): Promise<{ ok: true; value: string } | { ok: false; error: GoogleError }>;
   /** Full governance hash, not merely the Google block. */
   currentPolicyHash(): string;
   state: State;
@@ -74,7 +75,7 @@ const hash = (value: unknown) => createHash("sha256").update(canonical(value ?? 
 const error = (reason: string, message: string, code: GoogleError["code"] = "policy_denied"): GoogleError => ({ code, reason, message });
 const recordingUnavailable = error("recording_unavailable", "The decision could not be recorded, so nothing was sent.", "unavailable");
 const stateUnavailable = error("state_unavailable", "Google write state is unavailable; the host will retry initialization.", "unavailable");
-const gogError = (code: "draft_locked" | "outcome_unknown", reason: string): GoogleError => ({ code, reason,
+const writeError = (code: "draft_locked" | "outcome_unknown", reason: string): GoogleError => ({ code, reason,
   message: code === "draft_locked" ? "This draft is waiting on an open send card." : "The write may or may not have happened at Google; check before trying again." });
 const cancelled = error("cancelled", "The turn ended before dispatch; nothing was sent. Call again in a current turn.");
 const changed = error("policy_changed", "The Google policy changed during this turn. Nothing was sent; the current policy applies from the next message.");
@@ -240,7 +241,7 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
       failure = live();
       if (failure) return await refused(failure);
       const draft = "draft_id" in call.input ? call.input.draft_id : undefined;
-      if (draft && options.isDraftLocked(account, draft, hostEpoch, now())) return await refused(gogError("draft_locked", "draft_locked"));
+      if (draft && options.isDraftLocked(account, draft, hostEpoch, now())) return await refused(writeError("draft_locked", "draft_locked"));
       prepared = await prepare();
       const routed = await turn.routing("google");
       failure = live();
@@ -267,7 +268,7 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
             await cleanup("Google card lock release", () => options.state.releaseSendLock(sessionId, cardId));
             throw cause;
           }
-          if (acquired !== "acquired") return await refused(gogError("draft_locked", "draft_locked"));
+          if (acquired !== "acquired") return await refused(writeError("draft_locked", "draft_locked"));
           sendLocked = true;
         }
         held(); held = undefined;
@@ -304,7 +305,7 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
         if (failure) return await refused(failure);
         // This card's own send lock was released under the account lock.
         // An older save/delete card must still respect another send's lock.
-        if (draft && options.isDraftLocked(account, draft, hostEpoch, now())) return await refused(gogError("draft_locked", "draft_locked"));
+        if (draft && options.isDraftLocked(account, draft, hostEpoch, now())) return await refused(writeError("draft_locked", "draft_locked"));
         const refreshed = await prepare();
         if (preparedKey(refreshed) !== preparedKey(prepared)) return await refused(error("prepared_changed", "The prepared change no longer matches the approved card; call again."));
         prepared = refreshed;
@@ -406,7 +407,7 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
         // and anything else already says the bytes stay pending.
         if (operation === "gmail.draft.send") return refuse(outcome.error);
         const ambiguous = outcome.error.code === "outcome_unknown" || outcome.error.code === "upstream_error" || ctx.signal.aborted;
-        return refuse(ambiguous ? gogError("outcome_unknown", outcome.error.reason ?? "dispatch_failed") : outcome.error);
+        return refuse(ambiguous ? writeError("outcome_unknown", outcome.error.reason ?? "dispatch_failed") : outcome.error);
       }
       const result = GOOGLE_WRITE_SUCCESS_SCHEMA.parse({ ok: true, tool: call.tool, operation, effect: decision.effect, admission, result: outcome.result, ...(standingChoiceNotKept ? { standingChoice: "not_kept" } : {}) });
       if (result.operation === "gmail.draft.send" && result.result.draft_deleted !== true) {
@@ -422,7 +423,7 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
         // A send's bytes stay pending: never suggest trying them again.
         return refuse(operation === "gmail.draft.send"
           ? { code: "outcome_unknown", reason: "dispatch_failed", message: SEND_MAY_HAVE_GONE }
-          : gogError("outcome_unknown", "dispatch_failed"));
+          : writeError("outcome_unknown", "dispatch_failed"));
       }
       return await withdraw(ctx.signal.aborted ? cancelled : cause instanceof GooglePreparationError ? cause.error : error("state_unavailable", "Google write preparation or state failed; nothing was sent.", "unavailable"));
     } finally { releaseAlias?.(); held?.(); }

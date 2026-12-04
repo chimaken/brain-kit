@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { GOOGLE_MAIL_APPROVAL_SCHEMA, GMAIL_LIMITS, type GoogleMailApproval } from "../src/tool-contracts/google.js";
-import { serverToolApprovalRequestSchema, clientToolApprovalSchema } from "../src/schemas.js";
+import { GOOGLE_MAIL_APPROVAL_SCHEMA, GOOGLE_READ_APPROVAL_SCHEMA, GMAIL_LIMITS, type GoogleMailApproval } from "../src/tool-contracts/google.js";
+import { serverToolApprovalRequestSchema, serverMessageSchema, clientMessageSchema, clientToolApprovalSchema } from "../src/schemas.js";
 
 const sender = { address: "odysseus@ithaca.invalid", local: "odysseus", domain: "ithaca.invalid", display_name: "Odysseus" };
 const message = { digest: "a".repeat(64), bytes: 400, from: sender, to: [sender], cc: [], bcc: [], reply_to: [],
@@ -69,5 +69,20 @@ test("google approval accepts only the standing choice appropriate to its taint"
       offers: { allow_always: false, allow_for_session: true } }).success).toBe(true);
     expect(GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse({ ...card,
       offers: { allow_always: true, allow_for_session: true } }).success).toBe(false);
+  }
+});
+
+test("google shared kind accepts exactly one strict shape through the server union", () => {
+  const read = { request: "read", operation: "gmail.thread.get", tool: "get_thread", arguments: {}, choices: ["ALLOW_ONCE"], sessionGrant: true };
+  for (const input of [read, ...cards]) {
+    expect(Number(GOOGLE_READ_APPROVAL_SCHEMA.safeParse(input).success) + Number(GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse(input).success), "GOOGLE_DISJOINT_SHAPES").toBe(1);
+    const frame = { type: "tool_approval_request", toolUseId: "card", toolName: "gmail", kind: "google", input };
+    expect(serverMessageSchema.safeParse(frame).success, "GOOGLE_UNION_ACCEPTS_BOTH").toBe(true);
+  }
+  for (const input of [{}, { ...cards[0], ...read }, { ...read, operation: "gmail.modify" }]) {
+    expect(serverMessageSchema.safeParse({ type: "tool_approval_request", toolUseId: "card", toolName: "gmail", kind: "google", input }).success, "GOOGLE_UNION_REJECTS_MIXED").toBe(false);
+  }
+  for (const answer of [{ updatedInput: { choice: "ALLOW_ONCE" }, forSession: true }, { always: true }]) {
+    expect(clientMessageSchema.safeParse({ type: "tool_approval", toolUseId: "card", ...answer }).success).toBe(true);
   }
 });

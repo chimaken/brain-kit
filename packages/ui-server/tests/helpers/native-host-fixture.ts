@@ -3,7 +3,7 @@ import { afterAll, afterEach } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createNativeBrainManagerClient } from "@schlessera/brain-ui-sdk/internal";
+import { createNativeBrainManagerClient } from "@schlessera/brain-host-runtime/internal";
 import { createHostBoundary } from "../../src/brain/host-boundary.js";
 import { createHostExecution } from "../../src/brain/host-execution.js";
 import { createNativeAppFixture } from "./native-app-fixture.js";

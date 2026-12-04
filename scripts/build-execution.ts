@@ -1,44 +1,54 @@
 /** Shared execution body of the ordinary builder and fixed CI operation. */
-import { cpSync, existsSync, rmSync } from "node:fs";
-import { resolve } from "node:path";
+import { cpSync, existsSync, readFileSync, rmSync } from "node:fs";
+import { basename, dirname, resolve } from "node:path";
 import { buildReceipt } from "./build-receipt";
 import { markBinsExecutable } from "./bin-modes";
 import type { PublishablePackage } from "./publishable-packages";
 
 export async function executeBuild(root: string, packages: PublishablePackage[], jobs: 1 | 2, subset = true, generation?: string): Promise<number> {
   const receipt = buildReceipt(root, { jobs, subset, generation, packages: packages.map(pkg => pkg.dir) });
-  const bunx = Bun.which("bunx");
-  if (!bunx) {
-    console.error(
-      "Build failed: could not find `bunx` on PATH. Install Bun >= 1.3 from https://bun.sh."
-    );
-    receipt.finish(1);
-    return 1;
-  }
-
-  const compilerLauncher = bunx;
+  // Invoke local workspace binaries via `bun run` rather than requiring a
+  // separate `bunx` symlink on PATH (#84, #5157): `bun run` resolves
+  // `node_modules/.bin/*` offline without network installs and stays compatible
+  // with `scripts/test-network-guard.ts`'s child preload wrapping.
+  const bun = Bun.which("bun") ?? process.execPath;
   class PackageBuildFailure extends Error {
     constructor(readonly packageName: string, readonly code: number, detail: string) {
       super(`Build failed: packages/${packageName}: ${detail}`);
     }
   }
 
+  // An unreadable config reads as plain: tsc then reports it as before.
+  function buildConfig(dir: string): { compilerOptions?: { composite?: boolean }; references?: { path: string }[] } {
+    try { return JSON.parse(readFileSync(resolve(root, "packages", dir, "tsconfig.build.json"), "utf8")); } catch { return {}; }
+  }
+
   async function buildPackageBody({ dir: packageName, manifest }: PublishablePackage): Promise<void> {
     const packageDir = resolve(root, "packages", packageName);
     const distDir = resolve(packageDir, "dist");
     rmSync(distDir, { recursive: true, force: true });
+    // A composite project's build info sits beside its config, outside dist.
+    // Left behind, it tells tsc the deleted outputs are current and nothing is
+    // emitted (#5255), so it goes with dist.
+    rmSync(resolve(packageDir, "tsconfig.build.tsbuildinfo"), { force: true });
 
     console.log(`Building packages/${packageName}...`);
     let subprocess: ReturnType<typeof Bun.spawn>;
     try {
-      subprocess = Bun.spawn([compilerLauncher, "tsc", "-p", resolve(packageDir, "tsconfig.build.json")], {
+      // A composite config (every package since #5257) builds in build mode,
+      // so its referenced projects build first even when publish order puts
+      // them later, as it does for core's optional render-puppeteer peer.
+      // tests/build-references.test.ts keeps every package composite; `tsc -p`
+      // remains only for a plain config, which exits 2 on type errors.
+      const mode = buildConfig(packageName).compilerOptions?.composite === true ? "-b" : "-p";
+      subprocess = Bun.spawn([bun, "run", "tsc", mode, resolve(packageDir, "tsconfig.build.json")], {
         cwd: root,
         stdout: "inherit",
         stderr: "inherit",
       });
     } catch (error) {
       console.error(
-        `Build failed: could not spawn \`bunx tsc\` for packages/${packageName}: ${(error as Error).message}`
+        `Build failed: could not spawn \`bun run tsc\` for packages/${packageName}: ${(error as Error).message}`
       );
       throw new PackageBuildFailure(packageName, 1, "could not spawn compiler");
     }
@@ -54,7 +64,7 @@ export async function executeBuild(root: string, packages: PublishablePackage[],
       const cssEntry = resolve(packageDir, "src", "styles.css");
       const cssOut = resolve(distDir, "styles.css");
       const css = Bun.spawn(
-        [compilerLauncher, "-p", "@tailwindcss/cli", "tailwindcss", "-i", cssEntry, "-o", cssOut, "--minify"],
+        [bun, "run", "tailwindcss", "-i", cssEntry, "-o", cssOut, "--minify"],
         { cwd: packageDir, stdout: "inherit", stderr: "inherit" }
       );
       receipt.childStart(packageName, "css", css.pid);
@@ -110,6 +120,18 @@ export async function executeBuild(root: string, packages: PublishablePackage[],
     }
   }
 
+  // Package directories a package's build config references (#5255).
+  const referencedDirs = (pkg: PublishablePackage): string[] =>
+    (buildConfig(pkg.dir).references ?? []).map(ref => basename(dirname(resolve(root, "packages", pkg.dir, ref.path))));
+
+  // Every selected package is rebuilt, so its build info, and that of every
+  // project it references, is stale. Clear it before the first compile: a
+  // dependent's tsc -b builds a reference that publish order puts later, and
+  // must not trust that reference's previous run (#5255).
+  for (const dir of new Set(packages.flatMap(pkg => [pkg.dir, ...referencedDirs(pkg)]))) {
+    rmSync(resolve(root, "packages", dir, "tsconfig.build.tsbuildinfo"), { force: true });
+  }
+
   let code = 0;
   try {
     if (jobs === 1) {
@@ -118,8 +140,11 @@ export async function executeBuild(root: string, packages: PublishablePackage[],
       const pending = new Set(packages.map(pkg => pkg.name));
       const selected = new Set(pending);
       while (pending.size) {
+        // A referenced project counts as a dependency, so no two concurrent
+        // builds emit the same referenced project's output.
         const level = packages.filter(pkg => pending.has(pkg.name) &&
-          Object.keys({ ...pkg.manifest.dependencies, ...pkg.manifest.optionalDependencies })
+          [...Object.keys({ ...pkg.manifest.dependencies, ...pkg.manifest.optionalDependencies }),
+            ...referencedDirs(pkg).flatMap(dir => packages.filter(other => other.dir === dir).map(other => other.name))]
             .every(name => name === pkg.name || !selected.has(name) || !pending.has(name)));
         if (!level.length) throw new Error("Cannot schedule cyclic build dependencies");
         for (let index = 0; index < level.length; index += jobs) {

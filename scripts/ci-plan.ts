@@ -1,5 +1,5 @@
 /** Repository-only check selection. Product CLI/MCP contracts are unaffected. */
-import { appendFileSync, existsSync, readFileSync, readdirSync, readlinkSync, lstatSync, realpathSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, readdirSync, readlinkSync, lstatSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import ts from "typescript";
 import { closureSelects, discoverBrowserClosures, listBrowserSpecs, type BrowserClosures } from "./browser-input-closure";
@@ -9,6 +9,11 @@ import { includeRedSet, isPostMerge, type Category, type IncludedRedSet, type Re
 import { unitPartitions } from "./proof-shards";
 import { planPartitions } from "./determinism-plan";
 import { expandSpecs, isRepeatedSpec, planBrowserPartitions, type SpecPair } from "./browser-determinism-plan";
+import { git } from "./lib/git";
+import { TOOLING_ROOT } from "./test-shards";
+
+/** The planner's git reads; a failure names what could not be determined. */
+const PLAN_GIT = { error: "Cannot determine changed files: " } as const;
 
 export interface Workspace {
   dir: string;
@@ -23,17 +28,17 @@ export interface Workspace {
 // without real browsers, installed model runtimes or real-time deadline waits.
 export const FAST_TESTS: Readonly<Record<string, readonly string[]>> = {
   tooling: [
-    "tests/ci-plan.test.ts", "tests/ci-runner.test.ts", "tests/browser-input-closure.test.ts",
-    "tests/diagram-export-source.test.ts", // 0.3s tracked native-producer source controls.
-    "tests/diagram-export-installation.test.ts", // 0.03s finite installed input controls.
-    "tests/local-checks.test.ts", "tests/hosted-proof.test.ts", "tests/browser-shards.test.ts",
-    "tests/candidate-proof.test.ts", "tests/proof-inventory.test.ts",
-    "tests/measurement-fixture-lifetime.test.ts", // 0.13s owner/exit regression (#1330).
-    "tests/ci-workflows.test.ts", "tests/heavy-feedback.test.ts", "tests/release-manifest.test.ts", "tests/ci-pack.test.ts",
+    "scripts/tests/ci-plan.test.ts", "scripts/tests/ci-runner.test.ts", "scripts/tests/browser-input-closure.test.ts",
+    "scripts/tests/diagram-export-source.test.ts", // 0.3s tracked native-producer source controls.
+    "scripts/tests/diagram-export-installation.test.ts", // 0.03s finite installed input controls.
+    "scripts/tests/local-checks.test.ts", "scripts/tests/hosted-proof.test.ts", "scripts/tests/browser-shards.test.ts",
+    "scripts/tests/candidate-proof.test.ts", "scripts/tests/proof-inventory.test.ts",
+    "scripts/tests/measurement-fixture-lifetime.test.ts", // 0.13s owner/exit regression (#1330).
+    "scripts/tests/ci-workflows.test.ts", "scripts/tests/heavy-feedback.test.ts", "tests/release-manifest.test.ts", "scripts/tests/ci-pack.test.ts",
     "tests/lockfile.test.ts",
     "tests/changeset-gate.test.ts", "tests/contract-gate.test.ts",
     "tests/decision-citations.test.ts", "tests/dependency-edges.test.ts",
-    "tests/frontmatter-parse-gate.test.ts",
+    "scripts/tests/frontmatter-parse-gate.test.ts",
   ],
   contract: ["tests/api-surface.test.ts", "tests/dependency-edges.test.ts", "tests/decision-citations.test.ts"],
   common: ["packages/common/tests/frontmatter-parse.test.ts"],
@@ -105,6 +110,20 @@ export const FILE_INPUT_TESTS: Readonly<Record<string, readonly RegExp[]>> = {
   "tests/brain-db-contract.test.ts": [/^docs\/integration-contract\/frontmatter\.md$/],
   "tests/shipped-skills-lint.test.ts": [/^packages\/[^/]+\/skills\//],
   "tests/manual-only-skills.test.ts": [/^packages\/[^/]+\/skills\//],
+  "tests/module-public-imports.test.ts": [/^packages\/module-[^/]+\//],
+  "tests/bin-modes.test.ts": [/^packages\/[^/]+\/package\.json$/],
+  // Build and check configs mirror the manifests; core's source holds the one exempt edge.
+  "tests/build-references.test.ts": [
+    /^packages\/[^/]+\/(?:package|tsconfig\.build|tsconfig\.check)\.json$/, /^tsconfig\.(?:build|check(?:\.[a-z-]+)?)\.json$/,
+    /^packages\/core\/src\//, /^scripts\/typecheck\.ts$/,
+  ],
+  // The typecheck's projects must cover every tracked source file.
+  "tests/typecheck-coverage.test.ts": [
+    /^packages\/[^/]+\/tsconfig\.(?:build|check)\.json$/, /^tsconfig(?:\.check(?:\.[a-z-]+)?)?\.json$/, /^scripts\/typecheck\.ts$/,
+  ],
+  "tests/first-party-failure-classes.test.ts": [/^packages\/[^/]+\/src\//],
+  "tests/check-sqlite-prepare.test.ts": [/^packages\/ui-server\/src\//],
+  "tests/runtime-build-selection.test.ts": [/^packages\/ui-react\/tests\//],
   "packages/core/tests/skills-shipped-lint.test.ts": [/^packages\/core\/skills\//],
   "packages/core/tests/skills-installation.test.ts": [/^packages\/core\/skills\//],
   "packages/core/tests/skills-index-emitters.test.ts": [/^packages\/core\/CONTRACT\.md$/],
@@ -125,22 +144,24 @@ export const FILE_INPUT_TESTS: Readonly<Record<string, readonly RegExp[]>> = {
   "packages/ui-backend-claude/tests/voice-posture.test.ts": [/^docs\/decisions\/voice-permission\.md$/],
   // Workflows still trigger global proof; these additional local invariants
   // record their actual file reads rather than narrowing workflow ownership.
-  "tests/ci-workflows.test.ts": [/^\.github\/workflows\//],
+  "scripts/tests/ci-workflows.test.ts": [/^\.github\/workflows\//],
   "tests/lockfile.test.ts": [/^\.github\/workflows\/ci\.yml$/, /^bun\.lock$/, /^packages\/[^/]+\/package\.json$/],
-  "tests/candidate-admission.test.ts": [/^\.github\/workflows\/ci\.yml$/],
-  "tests/project-sync-main.test.ts": [/^\.github\/workflows\/project-sync\.yml$/],
-  "tests/ci-timings.test.ts": [/^\.github\/workflows\/ci-timings\.yml$/],
+  "scripts/tests/candidate-admission.test.ts": [/^\.github\/workflows\/ci\.yml$/],
+  "scripts/tests/project-sync-main.test.ts": [/^\.github\/workflows\/project-sync\.yml$/],
+  "scripts/tests/ci-timings.test.ts": [/^\.github\/workflows\/ci-timings\.yml$/],
 };
 
 export interface CheckPlan {
   changed: string[];
   affected: string[];
   global: boolean;
+  /** Why a plan expanded globally when a named rule triggered it (e.g. "root change", #4670). */
+  reason?: string;
   cadence?: ProofCadence;
   typecheck: boolean;
   tests: string[];
   pack: boolean;
-  /** Root consumer and independent-test plans execute this exact discovered inventory. */
+  /** Independent-test and unit-import consumer plans execute this exact discovered inventory. */
   unitTests?: string[];
   // Complete proof categories, shared by hosted CI and opt-in full local checks.
   local: { fullTests: boolean; browser: boolean; layout: boolean; captures: boolean; runtime: boolean; endurance: boolean };
@@ -184,109 +205,58 @@ export function affectedWorkspaces(changed: readonly string[], packages: readonl
   return [...selected].sort();
 }
 
-/** Reviewed non-package consumers. Overlapping rules must agree, otherwise global. */
-export const ROOT_CONSUMERS = [
-  { prefix: "scripts/captures/", categories: ["captures"] },
-  { prefix: "scripts/capture", categories: ["captures"] },
-  { prefix: "scripts/native-proof/", categories: ["runtime"] },
-  { prefix: "scripts/prove-native-host.ts", categories: ["runtime"] },
-  { prefix: "scripts/prove-worker-identity.ts", categories: ["runtime"] },
-  { prefix: "scripts/prove-reference-pool.ts", categories: ["runtime"] },
-  { prefix: "scripts/visual.mjs", categories: ["browser", "layout", "endurance"] },
-  { prefix: "scripts/browser-shards.ts", categories: ["browser", "layout", "endurance"] },
-  { prefix: "scripts/browser-shard-costs.json", categories: ["browser", "layout", "endurance"] },
-  { prefix: "scripts/ci-", categories: [] },
-  { prefix: "scripts/proof-", categories: [] },
-  { prefix: "scripts/candidate-proof.ts", categories: [] },
-  { prefix: "website/", categories: [] },
-] as const;
-type RootCategory = "browser" | "layout" | "endurance" | "captures" | "runtime";
-interface ConsumerSelection { tests: string[]; categories: Set<RootCategory>; global: boolean; reason?: string; }
-/** Conservative reverse string/import closure, including helpers and symlink targets.
- * Any unreadable tracked input or escaping link invalidates the entire scan.
+/** How a plan reads file content. Tests inject a counting reader. */
+export interface TreeReader {
+  readFile(path: string): Buffer;
+  readlink(path: string): string;
+  decode(bytes: Buffer): string;
+}
+const fileReader: TreeReader = { readFile: path => readFileSync(path), readlink: path => readlinkSync(path), decode: bytes => bytes.toString("utf8") };
+
+/** One plan's view of the tree: one listing, and each file's content read at most
+ * once and only when asked for. A file that contains a NUL byte keeps its bytes
+ * and is never decoded; a symlink's content is its target text.
  */
-export function rootConsumers(root: string, changed: readonly string[],
-  rules: readonly { prefix: string; categories: readonly RootCategory[] }[] = ROOT_CONSUMERS): ConsumerSelection {
-  const categories = new Set<RootCategory>(), selected = new Set<string>();
-  try {
-    const paths = git(root, ["ls-files", "-z"]).split("\0").filter(Boolean);
+export class TreeView {
+  #tracked?: string[]; #listed?: string[];
+  readonly #contents = new Map<string, string | Buffer>();
+  constructor(readonly root: string, readonly reader: TreeReader = fileReader) {}
+  tracked(): readonly string[] { return this.#tracked ??= git(this.root, ["ls-files", "-z"], PLAN_GIT).split("\0").filter(Boolean); }
+  /** Tracked files, then untracked files that are not ignored, once each. */
+  listed(): readonly string[] {
     // Include local, not-yet-added inputs in local preflight as well.
-    paths.push(...git(root, ["ls-files", "--others", "--exclude-standard", "-z"]).split("\0").filter(Boolean));
-    const texts = new Map<string, string>();
-    for (const path of new Set(paths)) {
-      const full = join(root, path), stat = lstatSync(full);
-      if (!stat.isFile() && !stat.isSymbolicLink()) throw new Error("Unknown consumer input");
-      const target = realpathSync(full);
-      if (relative(root, target).startsWith("..") || !relative(root, target)) throw new Error("Escaping consumer input");
-      // Permission bits are checked too: root can otherwise read chmod(000) files.
-      if (!(lstatSync(target).mode & 0o444)) throw new Error("Unreadable consumer input");
-      const text = stat.isSymbolicLink() ? readlinkSync(full) : readFileSync(full, "utf8");
-      texts.set(path, text.includes("\0") ? "" : text);
+    return this.#listed ??= [...new Set([...this.tracked(), ...git(this.root, ["ls-files", "--others", "--exclude-standard", "-z"]).split("\0").filter(Boolean)])];
+  }
+  content(path: string): string | Buffer {
+    let content = this.#contents.get(path);
+    if (content === undefined) {
+      const full = join(this.root, path);
+      if (lstatSync(full).isSymbolicLink()) content = this.reader.readlink(full);
+      else { const bytes = this.reader.readFile(full); content = bytes.indexOf(0) === -1 ? this.reader.decode(bytes) : bytes; }
+      this.#contents.set(path, content);
     }
-    // Index path/name tokens once; extensionless imports and basename/string
-    // references deliberately overinclude colliding names rather than omit them.
-    const references = new Map<string, Set<string>>();
-    const imports = new Map<string, Set<string>>();
-    for (const [path, text] of texts) {
-      for (const literal of text.matchAll(/["'`]([^"'`\r\n]+)["'`]/g)) {
-        const name = basename(literal[1]!);
-        const owners = imports.get(name) ?? new Set<string>(); owners.add(path); imports.set(name, owners);
-      }
-      for (const token of text.matchAll(/[A-Za-z0-9_@.-]+/g)) {
-        const key = token[0].replace(/^[.]+|[.]+$/g, "");
-        if (!key) continue;
-        const owners = references.get(key) ?? new Set<string>(); owners.add(path); references.set(key, owners);
-      }
-    }
-    for (const input of changed) {
-      if (!texts.has(input)) throw new Error(`Missing changed consumer input: ${input}`);
-      const matches = rules.filter(rule => input.startsWith(rule.prefix));
-      if (new Set(matches.map(rule => JSON.stringify([...rule.categories].sort()))).size > 1) throw new Error("Conflicting consumers");
-      for (const rule of matches) for (const category of rule.categories) categories.add(category);
-      const closure = new Set([input]);
-      const pending = [input];
-      for (let index = 0; index < pending.length; index++) {
-        const dependency = pending[index]!;
-        // Test consumers are execution leaves. Referencing a test inventory
-        // from a runner/config does not make that runner a consumer of its code.
-        if (/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(dependency) && !/(?:\bmodule\.exports\b|\bexports\.|\bexport\s+(?:\{|\*|(?:async\s+)?(?:function|class|const|let|var|type|interface|enum)|default))/m.test(texts.get(dependency) ?? "")) continue;
-        const name = basename(dependency);
-        if (!/^[A-Za-z0-9_@.-]+$/.test(name)) throw new Error(`Unknown reference spelling: ${dependency}`);
-        const owners = new Set([...(references.get(name) ?? []), ...(imports.get(name.replace(/\.[^. /]+$/, "")) ?? [])]);
-        for (const path of owners) {
-          if (closure.has(path)) continue;
-          closure.add(path); pending.push(path);
-        }
-      }
-      // A root input used by shipped package code has no reviewed narrow
-      // category ownership here; keep complete proof instead of guessing it.
-      const shipped = [...closure].find(path => /^packages\/[^/]+\/(?:src|assets|skills|migrations)\//.test(path));
-      if (shipped) throw new Error(`Unmapped shipped consumer: ${input} → ${shipped}`);
-      for (const path of closure) {
-        const owners = rules.filter(rule => path.startsWith(rule.prefix));
-        if (new Set(owners.map(rule => JSON.stringify([...rule.categories].sort()))).size > 1) throw new Error("Conflicting consumers");
-        for (const rule of owners) for (const category of rule.categories) categories.add(category);
-      }
-      const consumers = [...closure].filter(path => /^(?:tests\/|packages\/).*\.(?:test|spec)\.[cm]?[jt]sx?$/.test(path));
-      // A known category or a real test consumer is required, never an empty skip.
-      if (!matches.length && !consumers.length) throw new Error(`Unmapped consumer input: ${input}`);
-      for (const test of consumers) selected.add(test);
-    }
-    return { tests: [...selected].sort(), categories, global: false };
-  } catch (error) { return { tests: [], categories, global: true, reason: String(error) }; }
+    return content;
+  }
+}
+
+/** `/\bword\b/` over the bytes of a file that is never decoded: UTF-8 maps ASCII bytes to themselves and nothing else to a word character. */
+function hasWord(bytes: Buffer, word: string): boolean {
+  const isWord = (byte?: number) => byte !== undefined && byte < 0x80 && /\w/.test(String.fromCharCode(byte));
+  for (let at = bytes.indexOf(word); at !== -1; at = bytes.indexOf(word, at + 1)) if (!isWord(bytes[at - 1]) && !isWord(bytes[at + word.length])) return true;
+  return false;
 }
 
 /** Fail closed to ordinary affected discovery unless every changed input is an
  * independent Bun test. Text references deliberately include prose and strings;
  * basename matching catches relative imports and extensionless command names.
  */
-export function independentTests(root: string, changed: readonly string[]): string[] | undefined {
+export function independentTests(root: string, changed: readonly string[], view = new TreeView(root)): string[] | undefined {
   const prose = (path: string) => /\.(md|mdx|txt)$/.test(path) || path === "LICENSE";
-  const candidates = changed.filter(path => !prose(path) || path.startsWith("tests/") || /^packages\/[^/]+\/(src|fixtures|tests|skills|migrations|assets)\//.test(path));
-  if (!candidates.length || candidates.some(path => !(/^(?:packages\/[^/]+\/|tests\/)/.test(path)) || path.split("/").slice(0, -1).some(part => part.startsWith(".") || part.toLowerCase() === "node_modules") ||
+  const candidates = changed.filter(path => !prose(path) || path.startsWith("tests/") || path.startsWith(`${TOOLING_ROOT}/`) || /^packages\/[^/]+\/(src|fixtures|tests|skills|migrations|assets)\//.test(path));
+  if (!candidates.length || candidates.some(path => !(/^(?:packages\/[^/]+\/|tests\/)/.test(path) || path.startsWith(`${TOOLING_ROOT}/`)) || path.split("/").slice(0, -1).some(part => part.startsWith(".") || part.toLowerCase() === "node_modules") ||
     !/(?:\.test|\.spec|_test|_spec)\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path))) return undefined;
   try {
-    const tracked = git(root, ["ls-files", "-z"]).split("\0").filter(Boolean);
+    const tracked = view.tracked(), trackedSet = new Set(tracked);
     // Expanded build inventories catch glob includes/extends without literal
     // basename references. Tests emitted as package code are not independent.
     for (const configPath of tracked.filter(path => /^packages\/[^/]+\/tsconfig\.build\.json$/.test(path))) {
@@ -296,22 +266,30 @@ export function independentTests(root: string, changed: readonly string[]): stri
       const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, dirname(path));
       if (parsed.errors.length || parsed.fileNames.some(path => candidates.includes(relative(root, path).replaceAll("\\", "/")))) return undefined;
     }
+    const stems: [file: string, stem: string, bytes: Buffer][] = [];
     for (const file of candidates) {
-      if (!tracked.includes(file) || !lstatSync(join(root, file)).isFile() || /\bexport\b/.test(readFileSync(join(root, file), "utf8"))) return undefined;
+      if (!trackedSet.has(file) || !lstatSync(join(root, file)).isFile()) return undefined;
+      const content = view.content(file);
+      if (typeof content === "string" ? /\bexport\b/.test(content) : hasWord(content, "export")) return undefined;
       const stem = basename(file).replace(/\.[^.]+$/, "");
-      // Any other tracked file can consume this input, including another changed
-      // test. Unreadable/deleted paths and unknown modes refuse the optimization.
-      for (const other of tracked) if (other !== file && (lstatSync(join(root, other)).isSymbolicLink() ? readlinkSync(join(root, other)) : readFileSync(join(root, other), "utf8")).includes(stem)) return undefined;
+      stems.push([file, stem, Buffer.from(stem)]);
+    }
+    // Any other tracked file can consume this input, including another changed
+    // test. Unreadable/deleted paths and unknown modes refuse the optimization.
+    // One pass serves every candidate.
+    for (const other of tracked) {
+      const content = view.content(other);
+      for (const [file, stem, bytes] of stems) if (other !== file && (typeof content === "string" ? content.includes(stem) : content.includes(bytes))) return undefined;
     }
     return candidates.sort();
   } catch { return undefined; }
 }
 
 export function planChecks(changed: readonly string[], packages: readonly Workspace[], root = resolve(import.meta.dir, ".."), enableConsumerSelection = true,
-  listSpecs: (root: string) => SpecPair[] = listBrowserSpecs): CheckPlan {
+  listSpecs: (root: string) => SpecPair[] = listBrowserSpecs, view = new TreeView(root)): CheckPlan {
   // Explicit roots identify a real harness; two-argument synthetic workspace diagnostics stay conservative.
   const explicitRoot = arguments.length >= 3;
-  const plan = planBeforeBrowserClosures(changed, packages, root, enableConsumerSelection, explicitRoot);
+  const plan = planBeforeBrowserClosures(changed, packages, root, enableConsumerSelection, explicitRoot, undefined, view);
   // Category selection and spec repetition read one listing: Vitest lists its files once per plan.
   let listing: SpecPair[] | undefined, unavailable: unknown;
   const list = (from: string) => {
@@ -319,7 +297,7 @@ export function planChecks(changed: readonly string[], packages: readonly Worksp
     if (!listing) throw unavailable;
     return listing;
   };
-  const selected = explicitRoot && !plan.global ? selectBrowserClosures(plan, discoverBrowserClosures(root, list)) : plan;
+  const selected = explicitRoot && !plan.global ? selectBrowserClosures(plan, discoverBrowserClosures(root, list, view)) : plan;
   // Main pushes and their red-main replans pass enableConsumerSelection=false: repetition is pre-merge proof.
   const determinism = explicitRoot && enableConsumerSelection ? determinismTests(root, changed) : [];
   const specs = explicitRoot && enableConsumerSelection ? browserDeterminismSpecs(root, changed) : [];
@@ -354,7 +332,7 @@ export function browserDeterminismPairs(specs: readonly string[], list: () => Sp
  * suffixes and directory exclusions as `discoverTests` (scripts/test-shards.ts).
  */
 export function determinismTests(root: string, changed: readonly string[]): string[] {
-  return [...new Set(changed)].filter(path => /^(?:packages|tests)\//.test(path) &&
+  return [...new Set(changed)].filter(path => (/^(?:packages|tests)\//.test(path) || path.startsWith(`${TOOLING_ROOT}/`)) &&
     /(?:\.test|\.spec|_test|_spec)\.(?:[cm]?[jt]s|[jt]sx)$/i.test(basename(path)) &&
     !path.split("/").slice(0, -1).some(part => part.startsWith(".") || part.toLowerCase() === "node_modules") &&
     lstatSync(join(root, path), { throwIfNoEntry: false })?.isFile() === true).sort();
@@ -366,19 +344,19 @@ export function determinismTests(root: string, changed: readonly string[]): stri
  * endurance and captures categories. Skips the synchronous Vitest listing
  * that closure discovery runs (#2465).
  */
-export function planUnitChecks(changed: readonly string[], packages: readonly Workspace[], root: string, graph?: UnitImportGraph): CheckPlan {
-  return planBeforeBrowserClosures(changed, packages, root, true, true, graph);
+export function planUnitChecks(changed: readonly string[], packages: readonly Workspace[], root: string, graph?: UnitImportGraph, view = new TreeView(root)): CheckPlan {
+  return planBeforeBrowserClosures(changed, packages, root, true, true, graph, view);
 }
 
-function planBeforeBrowserClosures(changed: readonly string[], packages: readonly Workspace[], root: string, enableConsumerSelection: boolean, explicitRoot: boolean, graph?: UnitImportGraph): CheckPlan {
+function planBeforeBrowserClosures(changed: readonly string[], packages: readonly Workspace[], root: string, enableConsumerSelection: boolean, explicitRoot: boolean, graph: UnitImportGraph | undefined, view: TreeView): CheckPlan {
   const fileTests = Object.entries(FILE_INPUT_TESTS)
     .filter(([, inputs]) => changed.some(path => inputs.some(input => input.test(path))))
     .map(([test]) => test);
-  const leaves = root && enableConsumerSelection ? independentTests(root, changed) : undefined;
+  const leaves = root && enableConsumerSelection ? independentTests(root, changed, view) : undefined;
   if (leaves) {
     const affected = [...new Set(leaves.filter(file => file.startsWith("packages/")).map(file => file.split("/")[1]!))].sort();
     if (affected.every(dir => packages.some(pkg => pkg.dir === dir))) {
-      const groups = [...affected, ...(leaves.some(file => file.startsWith("tests/")) ? ["tooling"] : [])];
+      const groups = [...affected, ...(leaves.some(file => file.startsWith("tests/") || file.startsWith(`${TOOLING_ROOT}/`)) ? ["tooling"] : [])];
       const tests = [...new Set([...groups.flatMap(dir => FAST_TESTS[dir] ?? []), ...fileTests])].sort();
       return { changed: [...changed].sort(), affected, global: false, typecheck: true,
         tests, unitTests: [...new Set([...leaves, ...tests])].sort(), pack: false,
@@ -393,23 +371,22 @@ function planBeforeBrowserClosures(changed: readonly string[], packages: readonl
   const prose = (path: string) => /\.(md|mdx|txt)$/.test(path) ||
     path.startsWith(".changeset/") || path.startsWith("docs/") ||
     path.startsWith(".github/ISSUE_TEMPLATE/") || path === "LICENSE";
-  const rootPaths = enableConsumerSelection ? changed.filter(path => /^(?:scripts|tests|experiments|website)\//.test(path)) : [];
-  const consumers = rootPaths.length ? rootConsumers(root, rootPaths) : { tests: [], categories: new Set<RootCategory>(), global: false };
-  const global = consumers.global || changed.some(path =>
+  const rootChange = changed.some(path => /^(?:scripts|tests|experiments|website)\//.test(path));
+  const global = rootChange || changed.some(path =>
     path.startsWith(".github/workflows/") || path === "bun.lock" || path === "package.json" || path === ".changeset/config.json" ||
     (!path.startsWith("packages/") && !path.startsWith("template/") &&
-      !path.startsWith("api-report/") && !rootPaths.includes(path) && !prose(path))) || direct.some(dir => !dirs.has(dir));
+      !path.startsWith("api-report/") && !prose(path))) || direct.some(dir => !dirs.has(dir));
   const affected = global ? [...dirs].sort() : affectedWorkspaces(direct, packages);
   // Fixture Markdown and shipped skills are behavioral inputs too; only
   // package prose outside those domains can avoid the affected checks.
   const packageCode = packagePaths.some(path => !/\.(md|mdx|txt)$/.test(path) ||
     /^packages\/[^/]+\/(src|fixtures|tests|skills|migrations|assets)\//.test(path));
   const typedInputs = packagePaths.some(path => /\.(?:[cm]?[jt]sx?|json|toml)$/.test(path));
-  const tooling = global || rootPaths.length > 0 || changed.some(path => path.startsWith("api-report/") || path.startsWith("template/") || path.startsWith("docs/decisions/"));
+  const tooling = global || changed.some(path => path.startsWith("api-report/") || path.startsWith("template/") || path.startsWith("docs/decisions/"));
   const contract = global || packagePaths.some(path => /^packages\/[^/]+\/(src\/|package\.json$)/.test(path)) ||
     changed.some(path => path.startsWith("api-report/"));
   const groups = [...(tooling ? ["tooling"] : []), ...(contract ? ["contract"] : []), ...(packageCode || global ? affected : [])];
-  const tests = [...new Set([...groups.flatMap(group => FAST_TESTS[group] ?? []), ...consumers.tests, ...fileTests])].sort();
+  const tests = [...new Set([...groups.flatMap(group => FAST_TESTS[group] ?? []), ...fileTests])].sort();
   const ships = packagePaths.some(path => {
     const [, dir, ...rest] = path.split("/");
     const relative = rest.join("/");
@@ -420,14 +397,14 @@ function planBeforeBrowserClosures(changed: readonly string[], packages: readonl
   const ui = affected.some(dir => ["ui-sdk", "ui-kit", "ui-react", "ui-server", "render-template", "geo"].includes(dir));
   const captureInputs = changed.some(path => path === "docs/process/feature-captures.md" || path.startsWith("scripts/capture") || path.startsWith("scripts/captures/"));
   let plan: CheckPlan = { changed: [...changed].sort(), affected, global,
-    ...(rootPaths.length && !global && !packageCode ? { unitTests: [...new Set([...tests, ...consumers.tests])].sort() } : {}),
-    typecheck: global || rootPaths.some(path => /\.[cm]?[jt]sx?$/.test(path)) || typedInputs || changed.some(path => path.startsWith("template/") && /\.[cm]?[jt]sx?$/.test(path)),
+    ...(rootChange ? { reason: "root change" } : {}),
+    typecheck: global || typedInputs || changed.some(path => path.startsWith("template/") && /\.[cm]?[jt]sx?$/.test(path)),
     tests, pack: global || ships,
-    local: { fullTests: global || packageCode || consumers.tests.length > 0 || changed.some(path => path.startsWith("template/") && !prose(path)), browser: consumers.categories.has("browser") || ((global || packageCode) && ui),
-      layout: consumers.categories.has("layout") || ((global || packageCode) && ui), captures: consumers.categories.has("captures") || captureInputs || ((global || packageCode) && ui),
-      endurance: consumers.categories.has("endurance") || ((global || packageCode) && ui),
-      runtime: consumers.categories.has("runtime") || global || (packageCode && affected.some(dir => ["ui-backend-claude", "ui-backend-pi", "ui-server", "ui-render-puppeteer", "scrape", "core", "ui-react"].includes(dir))) } };
-  if (explicitRoot && packageCode && !global) plan = addUnitImportConsumers(plan, root, graph);
+    local: { fullTests: global || packageCode || changed.some(path => path.startsWith("template/") && !prose(path)), browser: (global || packageCode) && ui,
+      layout: (global || packageCode) && ui, captures: captureInputs || ((global || packageCode) && ui),
+      endurance: (global || packageCode) && ui,
+      runtime: global || (packageCode && affected.some(dir => ["ui-backend-claude", "ui-backend-pi", "ui-server", "ui-render-puppeteer", "scrape", "core", "ui-react"].includes(dir))) } };
+  if (explicitRoot && packageCode && !global) plan = addUnitImportConsumers(plan, root, graph, packages, view);
   return plan;
 }
 
@@ -505,19 +482,13 @@ export function proofSelections(plan: CheckPlan, draft = false): Record<string, 
   }).map(([name, selected]) => [name, !draft && !(confirmation && isPostMerge(name as Category)) && selected])), determinism, browser_determinism };
 }
 
-function git(root: string, args: string[]): string {
-  const result = Bun.spawnSync(["git", ...args], { cwd: root, stdout: "pipe", stderr: "pipe" });
-  if (result.exitCode !== 0) throw new Error(`Cannot determine changed files: ${new TextDecoder().decode(result.stderr).trim()}`);
-  return new TextDecoder().decode(result.stdout);
-}
-
 /** --no-renames includes BOTH sides of a rename; NUL delimiters retain spaces. */
 export function changedFiles(root: string, base: string, head = "HEAD", mergeBase = true, working = false): string[] {
   if (!base || /^0+$/.test(base)) throw new Error("A reachable, nonzero diff base is required");
-  const from = git(root, ["rev-parse", "--verify", `${base}^{commit}`]).trim();
-  const to = git(root, ["rev-parse", "--verify", `${head}^{commit}`]).trim();
-  const start = mergeBase ? git(root, ["merge-base", from, to]).trim() : from;
-  const paths = git(root, ["diff", "--name-only", "--no-renames", "-z", start, to, "--"]).split("\0").filter(Boolean);
+  const from = git(root, ["rev-parse", "--verify", `${base}^{commit}`], PLAN_GIT).trim();
+  const to = git(root, ["rev-parse", "--verify", `${head}^{commit}`], PLAN_GIT).trim();
+  const start = mergeBase ? git(root, ["merge-base", from, to], PLAN_GIT).trim() : from;
+  const paths = git(root, ["diff", "--name-only", "--no-renames", "-z", start, to, "--"], PLAN_GIT).split("\0").filter(Boolean);
   if (working) {
     paths.push(...git(root, ["diff", "--name-only", "--no-renames", "-z", to, "--"]).split("\0").filter(Boolean));
     paths.push(...git(root, ["ls-files", "--others", "--exclude-standard", "-z"]).split("\0").filter(Boolean));
@@ -543,7 +514,7 @@ export function planFromEnvironment(root: string, env: NodeJS.ProcessEnv, redMai
 export function redMainSnapshot(root: string, requested: string | undefined): { oid: string; record: RedMainRecord | null } {
   const attempt = (args: string[]) => {
     for (let index = 0; ; index++) {
-      try { return git(root, args).trim(); } catch (error) { if (index === 2) throw error; Bun.sleepSync(1000 * 2 ** index); }
+      try { return git(root, args, PLAN_GIT).trim(); } catch (error) { if (index === 2) throw error; Bun.sleepSync(1000 * 2 ** index); }
     }
   };
   let oid = requested;
@@ -551,7 +522,7 @@ export function redMainSnapshot(root: string, requested: string | undefined): { 
   if (oid === "none") return { oid, record: null };
   if (!/^[a-f0-9]{40}$/.test(oid)) throw new Error("Invalid red-main coordination snapshot");
   attempt(["fetch", "--no-tags", "origin", oid]);
-  return { oid, record: coordinationFiles(git(root, ["ls-tree", oid]), name => git(root, ["show", `${oid}:${name}`])).redMain };
+  return { oid, record: coordinationFiles(git(root, ["ls-tree", oid], PLAN_GIT), name => git(root, ["show", `${oid}:${name}`], PLAN_GIT)).redMain };
 }
 
 if (import.meta.main) {

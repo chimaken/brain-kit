@@ -4,16 +4,18 @@
  * boot, and nothing here admits a turn: every turn runs its own probe, which
  * re-records the outcome (worker-host-gate.test.ts proves the turn half).
  */
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { prepareWorkerSandbox } from "../../host-runtime/src/server/worker-launcher.js";
 import { mockQualifiedIdentityHelper } from "./helpers/qualified-identity-helper";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { openSqliteWriter } from "../src/db/write-worker.js";
-import { WorkerStateError, workerHostBoundary, type WorkerHostProbe } from "@schlessera/brain-ui-sdk/internal";
+import { WorkerStateError, workerHostBoundary, type WorkerHostProbe } from "@schlessera/brain-host-runtime/internal";
 import type { SystemStatus, WorkerHostStatus } from "@schlessera/brain-ui-sdk/protocol";
 
 import * as nativeLeases from "../src/brain/native-brain-leases.js";
-import * as startup from "../../ui-sdk/src/server/worker-startup-view.js";
+import * as startup from "../../host-runtime/src/server/worker-startup-view.js";
 import { hostExecution } from "../src/brain/host-boundary";
 import { createRuntimeStatus } from "../src/activity/runtime-status";
 import { INBOX_DISPATCH_FIXTURE } from "../src/inbox/dispatch-fixture";
@@ -32,6 +34,8 @@ function probeAnswers(...answers: WorkerHostProbe[]) {
 }
 // Copied fixture brains are never managed native storage: status reports turn egress off,
 // and every governed and strict turn on such a brain is refused (#1665, #3314).
+// Admission still walks on every host; launch diagnostics are live (#4301).
+const STATE_BOUNDARY = expect.objectContaining({ mode: "walk" });
 const UNMANAGED_EGRESS = { active: false, detail: expect.stringContaining("every governed and strict turn is refused") };
 const workerHostOf = async (response: Response) => ((await response.json()) as SystemStatus).runtime?.workerHost;
 let helper: ReturnType<typeof mockQualifiedIdentityHelper> | undefined;
@@ -74,7 +78,7 @@ describe("boot probe", () => {
       const workerHost = await workerHostOf(await t.fetch("/api/status"));
       expect(workerHost).toEqual({ ordinary: { available: false, requirement: FRESH_PROC, trigger: "boot", checkedAt: expect.any(String) },
         // #1648: governed cannot run either, and with no turn able to change the brain its code stays on the host.
-        governed: { available: false, reason: "worker_host_unavailable", detail: FRESH_PROC, hostExecution: "worker", profile: "strict", protectedPaths: expect.any(Array), identity: "shared_uid", configurationView: "startup", egress: UNMANAGED_EGRESS }, limits: expect.any(Object) });
+        governed: { available: false, reason: "worker_host_unavailable", detail: FRESH_PROC, hostExecution: "worker", profile: "strict", protectedPaths: expect.any(Array), identity: "shared_uid", configurationView: "startup", egress: UNMANAGED_EGRESS, stateBoundary: STATE_BOUNDARY }, limits: expect.any(Object) });
       const warnings = observability.logs.find({ severity: "WARN" }).filter(log => String(log.body).includes(FRESH_PROC));
       expect(warnings).toHaveLength(1);
       expect(String(warnings[0]!.body)).toContain("The server keeps running");
@@ -89,7 +93,7 @@ describe("boot probe", () => {
     try {
       const workerHost = await workerHostOf(await t.fetch("/api/status"));
       expect(workerHost).toEqual({ ordinary: { available: true, trigger: "boot", checkedAt: expect.any(String) },
-        governed: { available: true, hostExecution: "worker", profile: "governed", protectedPaths: expect.any(Array), identity: "shared_uid", configurationView: "live", egress: UNMANAGED_EGRESS }, limits: expect.any(Object) });
+        governed: { available: true, hostExecution: "worker", profile: "governed", protectedPaths: expect.any(Array), identity: "shared_uid", configurationView: "live", egress: UNMANAGED_EGRESS, stateBoundary: STATE_BOUNDARY }, limits: expect.any(Object) });
     } finally { await t.teardown(); }
   });
 
@@ -164,7 +168,7 @@ describe("Check again", () => {
       const fixed = await t.fetch("/api/status/worker-host", { method: "POST" });
       expect(fixed.status).toBe(200);
       expect(await fixed.json() as WorkerHostStatus).toEqual({ ordinary: { available: true, trigger: "check", checkedAt: expect.any(String) },
-        governed: { available: true, hostExecution: "worker", profile: "governed", protectedPaths: expect.any(Array), identity: "shared_uid", configurationView: "live", egress: UNMANAGED_EGRESS }, limits: expect.any(Object) });
+        governed: { available: true, hostExecution: "worker", profile: "governed", protectedPaths: expect.any(Array), identity: "shared_uid", configurationView: "live", egress: UNMANAGED_EGRESS, stateBoundary: STATE_BOUNDARY }, limits: expect.any(Object) });
       expect(spy).toHaveBeenCalledTimes(2);
       // A pass is not cached: the next check probes again.
       const broken = await (await t.fetch("/api/status/worker-host", { method: "POST" })).json() as WorkerHostStatus;
@@ -330,4 +334,56 @@ test("invalid helper configuration stays a recorded refusal rather than crashing
     expect((await workerHostOf(await t.fetch("/api/status")))?.ordinary).toMatchObject({ available: false });
     expect(observed).not.toHaveBeenCalled();
   } finally { await t.teardown(); }
+});
+
+
+test.each(["absent", "existing", "unqualified"] as const)("status and default admission agree for %s workspaces", async state => {
+  probeAnswers({ ok: true });
+  const t = await createTestApp({ prepare(brain) {
+    if (state === "existing") mkdirSync(join(brain, "workspaces"));
+    if (state === "unqualified") symlinkSync(brain, join(brain, "workspaces"));
+  } });
+  try {
+    const profile = state === "unqualified" ? "strict" : "governed";
+    const admitted = prepareWorkerSandbox(t.brainPath, { profile: "governed", codeChanges: false });
+    expect(admitted.profile, "DEFAULT_ADMISSION_PROFILE").toBe(profile);
+    expect((await workerHostOf(await t.fetch("/api/status")))?.governed, "STATUS_DESCRIBES_THE_SAME_DEFAULT").toMatchObject({ profile, configurationView: profile === "governed" ? "live" : "startup" });
+  } finally { await t.teardown(); }
+});
+
+
+test("status includes policy protected paths when workspace parents are absent", async () => {
+  probeAnswers({ok:true});const t=await createTestApp({prepare(brain){mkdirSync(join(brain,"context/policies"),{recursive:true});writeFileSync(join(brain,"context/policies/governance.md"),"---\nschema_version: 1\nprotect: [workspaces/ithaca/protected.md]\n---\nAthena protects source.\n");}});
+  try{
+    const admitted=prepareWorkerSandbox(t.brainPath,{profile:"governed",codeChanges:false,protectedPaths:["workspaces/ithaca/protected.md"]});
+    expect(admitted.profile).toBe("strict");expect((await workerHostOf(await t.fetch("/api/status")))?.governed,"STATUS_USES_POLICY_PROTECTED_PATHS").toMatchObject({profile:"strict",configurationView:"startup"});
+  }finally{await t.teardown();}
+});
+
+
+test("status honours the ordinary interactive policy profile", async () => {
+  probeAnswers({ok:true});const t=await createTestApp({prepare(brain){mkdirSync(join(brain,"context/policies"),{recursive:true});writeFileSync(join(brain,"context/policies/governance.md"),"---\nschema_version: 1\nprofiles: {interactive: strict, voice: governed}\n---\nAthena selects inspection.\n");}});
+  try{expect((await workerHostOf(await t.fetch("/api/status")))?.governed).toMatchObject({profile:"strict",configurationView:"startup"});}finally{await t.teardown();}
+});
+
+
+test.each(["governed","strict"] as const)("status reads never create protected parents (interactive=%s)",async profile=>{
+ probeAnswers({ok:true});const t=await createTestApp({prepare(brain){mkdirSync(join(brain,"context/policies"),{recursive:true});writeFileSync(join(brain,"context/policies/governance.md"),`---\nschema_version: 1\nprofiles: {interactive: ${profile}, voice: governed}\nprotect: [uncreated/ithaca/protected.md]\n---\nAthena protects notes.\n`);}});
+ try{
+  expect(existsSync(join(t.brainPath,"uncreated")),"STATUS_IS_A_PURE_READ_OF_LIVE_CONTENT").toBe(false);
+  for(let i=0;i<3;i++)expect((await t.fetch("/api/status")).status).toBe(200);
+  expect(existsSync(join(t.brainPath,"uncreated")),"STATUS_IS_A_PURE_READ_OF_LIVE_CONTENT").toBe(false);
+ }finally{await t.teardown();}
+});
+
+
+test("status includes required provider folder pins without preparing live paths",async()=>{
+ probeAnswers({ok:true});const t=await createTestApp({prepare(brain){mkdirSync(join(brain,"workspaces"));mkdirSync(join(brain,"context/policies"),{recursive:true});writeFileSync(join(brain,"context/policies/governance.md"),"---\nschema_version: 1\nproviders: [{paths: [workspaces/ithaca/**], allow: [anthropic]}]\n---\nAthena protects source.\n");}});
+ try{const admitted=prepareWorkerSandbox(t.brainPath,{profile:"governed",codeChanges:false,folderPaths:["workspaces/ithaca"]});expect(admitted.profile).toBe("strict");const status=(await workerHostOf(await t.fetch("/api/status")))?.governed;expect(status,"STATUS_CANNOT_OMIT_REQUIRED_PROVIDER_PINS").toMatchObject({profile:"strict",configurationView:"startup"});expect(existsSync(join(t.brainPath,"workspaces/ithaca"))).toBe(false);}finally{await t.teardown();}
+});
+
+
+test("status leaves a type-dependent profile unknown until checkpoint taxonomy qualification",async()=>{
+ probeAnswers({ok:true});const t=await createTestApp({prepare(brain){mkdirSync(join(brain,"context/policies"),{recursive:true});writeFileSync(join(brain,"context/policies/governance.md"),"---\nschema_version: 1\nproviders: [{types: [identity], allow: [anthropic]}]\n---\nAthena protects identity.\n");}});
+ try{const status=(await workerHostOf(await t.fetch("/api/status")))?.governed;expect(status,"STATUS_DOES_NOT_INVENT_TYPE_QUALIFICATION").toBeDefined();expect(status?.profile).toBeUndefined();expect(status?.configurationView).toBeUndefined();expect(status?.profileFallback).toContain("unresolved");}finally{await t.teardown();}
 });

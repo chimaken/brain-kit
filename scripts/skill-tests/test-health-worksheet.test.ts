@@ -31,9 +31,14 @@ describe("the catalogue", () => {
     expect(SMELLS.filter(smell => (smell.weight > 0) !== (smell.detect === "static")).map(smell => smell.id)).toEqual([]);
   });
 
-  test("every action that takes assertions away needs an obligation map and a killed mutation", () => {
-    for (const action of REDUCING_ACTIONS) expect(requiredEvidence("overlap", action).sort()).toEqual(["mutation", "obligations"]);
-    expect(ACTIONS.filter(action => requiredEvidence("hygiene", action).includes("obligations"))).toEqual([...REDUCING_ACTIONS]);
+  test("every action that takes assertions away needs a coverage justification, and strict proof only for a guard or an undeclared one", () => {
+    for (const action of REDUCING_ACTIONS) {
+      expect(requiredEvidence("overlap", action, "none").sort(), "ORDINARY_REMOVAL_IS_CHEAP").toEqual(["coverage"]);
+      for (const guards of ["security", "containment", undefined] as const) {
+        expect(requiredEvidence("overlap", action, guards).sort(), `STRICT_${guards ?? "UNDECLARED"}`).toEqual(["coverage", "mutation", "obligations"]);
+      }
+    }
+    expect(ACTIONS.filter(action => requiredEvidence("hygiene", action, "none").includes("coverage"))).toEqual([...REDUCING_ACTIONS]);
   });
 });
 
@@ -74,17 +79,35 @@ describe("evidence a fixed finding must carry", () => {
     expect(validate(fixed({ lens: "hygiene", smell: "unclear-name", action: "cleanup" }))).toEqual([]);
   });
 
-  test("a removal needs an obligation map as well as a killed mutation on the retained owner", () => {
+  test("an ordinary removal needs only a coverage justification that names a retained test", () => {
     const removal = { lens: "overlap" as const, smell: "duplicate-case", action: "remove" as const };
     const removes = ["counts the oars again"];
-    expect(validate(fixed({ ...removal, evidence: { removes, mutation: killed(SAILS) } }))).toEqual(["finding F1: needs an obligation map"]);
-    expect(validate(fixed({ ...removal, evidence: { removes, mutation: killed(SAILS), obligations: [{ claim: "twelve oars", owner: `${SAILS} > counts the oars` }] } }))).toEqual([]);
-    expect(validate(fixed({ ...removal, evidence: { removes, mutation: killed(SAILS), obligations: [{ claim: "twelve oars", owner: "" }] } })))
-      .toEqual(["finding F1: every obligation names a claim and its retained owner"]);
+    const coverage = `${SAILS} > counts the oars asserts the same twelve oars on the same ship.`;
+    expect(validate(fixed({ ...removal, evidence: { removes, guards: "none", coverage } })), "CHEAP_REMOVAL_ACCEPTED").toEqual([]);
+    expect(validate(fixed({ ...removal, evidence: { removes, guards: "none" } })))
+      .toEqual(["finding F1: needs a coverage justification naming the retained tests (evidence.coverage)"]);
+    expect(validate(fixed({ ...removal, evidence: { removes, guards: "none", coverage: "another test covers it" } })))
+      .toEqual(["finding F1: the coverage justification names no member or context file"]);
+    expect(validate(fixed({ ...removal, evidence: { removes, guards: "sometimes", coverage } as never })))
+      .toEqual(["finding F1: says what the removed test guards (evidence.guards: none, security, containment)", "finding F1: needs an obligation map", "finding F1: needs a mutation receipt"]);
+  });
+
+  test("removing a security guard or a containment boundary, or an undeclared one, still needs an obligation map and a killed mutation on the retained owner", () => {
+    const removal = { lens: "overlap" as const, smell: "duplicate-case", action: "remove" as const };
+    const removes = ["counts the oars again"];
+    const coverage = `${SAILS} > counts the oars asserts the same twelve oars on the same ship.`;
+    for (const guards of ["security", "containment"] as const) {
+      expect(validate(fixed({ ...removal, evidence: { removes, guards, coverage, mutation: killed(SAILS) } }))).toEqual(["finding F1: needs an obligation map"]);
+      expect(validate(fixed({ ...removal, evidence: { removes, guards, coverage, mutation: killed(SAILS), obligations: [{ claim: "twelve oars", owner: `${SAILS} > counts the oars` }] } }))).toEqual([]);
+      expect(validate(fixed({ ...removal, evidence: { removes, guards, coverage, mutation: killed(SAILS), obligations: [{ claim: "twelve oars", owner: "" }] } })))
+        .toEqual(["finding F1: every obligation names a claim and its retained owner"]);
+    }
+    expect(validate(fixed({ ...removal, evidence: { removes, coverage } })), "UNDECLARED_IS_STRICT")
+      .toEqual(["finding F1: says what the removed test guards (evidence.guards: none, security, containment)", "finding F1: needs an obligation map", "finding F1: needs a mutation receipt"]);
   });
 
   test("a removal names the tests it removes, and nothing else may declare a removed test", () => {
-    const proof = { mutation: killed(SAILS), obligations: [{ claim: "twelve oars", owner: `${SAILS} > counts the oars` }] };
+    const proof = { guards: "none" as const, coverage: `${SAILS} > counts the oars asserts the same twelve oars.` };
     const removal = { lens: "overlap" as const, smell: "duplicate-case", action: "remove" as const };
     expect(validate(fixed({ ...removal, evidence: proof })))
       .toEqual(["finding F1: names the tests it removes (evidence.removes), or how many executed cases it removes (evidence.removedCases)"]);

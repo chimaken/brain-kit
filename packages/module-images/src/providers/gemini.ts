@@ -17,6 +17,7 @@
 import { resolveEnv } from "../config/env.js";
 import { providerRelayFetch } from "@schlessera/brain-common/internal/provider-relay";
 import { ImageProviderError, type ModelCapabilities, type Provider } from "../types.js";
+import { jsonBody, providerCall } from "./bounded.js";
 
 const MODELS: ModelCapabilities[] = [
   {
@@ -169,7 +170,7 @@ export const geminiProvider: Provider = {
     if (req.resolution) responseFormat.image_size = req.resolution;
 
     // Without the key, the host's metered relay adds it (#1673).
-    const res = await (providerRelayFetch("gemini", "GEMINI_API_KEY") ?? fetch)(`${resolveEnv().geminiBaseUrl}/interactions`, {
+    const res = await providerCall("Gemini", providerRelayFetch("gemini", "GEMINI_API_KEY") ?? fetch, `${resolveEnv().geminiBaseUrl}/interactions`, {
       method: "POST",
       headers: { "x-goog-api-key": apiKey, "Content-Type": "application/json" },
       body: JSON.stringify({ model, input, response_format: responseFormat }),
@@ -178,7 +179,7 @@ export const geminiProvider: Provider = {
     if (!res.ok) {
       let message = `${res.status} ${res.statusText}`;
       try {
-        const body = (await res.json()) as { error?: { message?: string; status?: string } };
+        const body = jsonBody(res) as { error?: { message?: string; status?: string } };
         if (body.error?.message) message = body.error.message;
       } catch {
         /* non-JSON error body */
@@ -189,7 +190,7 @@ export const geminiProvider: Provider = {
       );
     }
 
-    const body = (await res.json()) as InteractionResponse;
+    const body = jsonBody(res) as InteractionResponse;
     const { image, text } = extract(body);
 
     // A refusal comes back as HTTP 200 with no image part, so a status-code

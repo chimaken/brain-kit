@@ -1,3 +1,5 @@
+import { watchdogMs } from "../../../scripts/test-deadlines.js";
+import { until } from "../../../tests/helpers/until";
 import { installFixtureNativeStartupViews } from "./helpers/fixture-native-startup.js";
 installFixtureNativeStartupViews();
 import { createNativeJournalFixture } from "./helpers/native-journal-fixture.js";
@@ -17,6 +19,7 @@ import { createPrincipal } from "../src/db/principals.js";
 import { parseServerMessage } from "@schlessera/brain-ui-sdk/schemas";
 import type { SessionHistoryMessage } from "@schlessera/brain-ui-sdk/protocol";
 import { WsHost } from "../src/ws/host.js";
+import { claimClientTurnReceipt } from "../src/ws/client-turn-receipts.js";
 import { queryGovernanceEvents } from "../src/governance/events.js";
 import { createTurnJournal } from "../src/brain/turn-journal.js";
 
@@ -54,7 +57,7 @@ test("host admission, tool completion and terminal observation produce scoped re
     await handlers.onOpen(undefined as never, ws);
     handlers.onMessage({ data: JSON.stringify({ type: "chat_message", text: "Record the return to Ithaca", requestId: "journal-request" }) } as MessageEvent, ws);
     const frames = () => sent.flatMap(text => { const parsed = parseServerMessage(text); if (!parsed.ok) throw new Error(parsed.error); return [parsed.message]; });
-    const wait = async (check: () => boolean) => { const until = Date.now() + 5000; while (!check()) { if (Date.now() > until) throw new Error(JSON.stringify(frames())); await Bun.sleep(5); } };
+    const wait = (check: () => boolean) => until(check, () => JSON.stringify(frames()), 5000);
     await wait(() => frames().some(frame => frame?.type === "tool_result"));
     await wait(() => frames().some(frame => frame.type === "turn_journal" && (frame.journal.changedFiles ?? 0) > 0));
     const toolReceipt = frames().findLast(frame => frame.type === "turn_journal");
@@ -105,6 +108,8 @@ test("a real mid-turn journal capacity stop emits the named failure and an error
     await writeFile(resolve(brain, "notes/partial.txt"), Buffer.alloc(2 * 1024 * 1024, 65));
     bridge.emit({ type: "tool_result", toolUseId: "loom", output: "Partial work remains", isError: false });
     if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
+    // The runtime ends an aborted turn with a cancelled result (#4565).
+    bridge.emit({ type: "result", sessionId: "sess-ithaca", outcome: "cancelled", isError: false, durationMs: 1, numTurns: 1 });
   } });
   const registry = createStaticBackendRegistry([backend], backend.id);
   const native = createNativeJournalFixture(brain,root), broker = native.serve();
@@ -119,11 +124,12 @@ test("a real mid-turn journal capacity stop emits the named failure and an error
     const handlers = createWsHandlers(host, principal); await handlers.onOpen(undefined as never, ws);
     handlers.onMessage({ data: JSON.stringify({ type: "chat_message", text: "Record the voyage", requestId: "overflow-request" }) } as MessageEvent, ws);
     const frames = () => sent.map(text => JSON.parse(text));
-    const deadline = Date.now() + 5000;
-    while (!frames().some(frame => frame.type === "turn_journal" && frame.journal.state === "partial") || host.coordinator.isTurnActive()) { if (Date.now() > deadline) throw Error(JSON.stringify(frames())); await Bun.sleep(5); }
+    await until(() => frames().some(frame => frame.type === "turn_journal" && frame.journal.state === "partial") && !host.coordinator.isTurnActive(), () => JSON.stringify(frames()), 5000);
     const failure = frames().find(frame => frame.type === "error");
     expect(failure, "JOURNAL_HOST_OVERFLOW_NAMED_FAILURE").toMatchObject({ code: "JOURNAL_CAPACITY", failure: { errorClass: "journal_capacity" } });
     expect(JSON.stringify(frames()), "JOURNAL_OVERFLOW_NOT_TIMEOUT").not.toContain("Turn timed out");
+    // The host stopped the turn for its journal, and its result says so.
+    expect(frames().find(frame => frame.type === "result")?.outcomeDetail, "JOURNAL_OVERFLOW_NAMES_HOST_STOP").toBe("host_stop:change_journal");
     expect(journal.details("sess-ithaca", failure.turnId)?.summary.state).toBe("partial");
     expect(app.db.query("SELECT outcome FROM activity_run_rollups WHERE run_id=?").get(failure.turnId), "JOURNAL_OVERFLOW_ACTIVITY_ERROR").toEqual({ outcome: "error" });
     expect(Bun.file(resolve(brain, "notes/partial.txt")).size).toBe(2 * 1024 * 1024);
@@ -161,8 +167,7 @@ test("the host observes after a tool result unless the backend proved where that
     const handlers = createWsHandlers(app.wsHost, principal), sent: string[] = [], ws = { send: (text: string) => sent.push(text), close() {}, readyState: 1 } as WSContext;
     await handlers.onOpen(undefined as never, ws);
     handlers.onMessage({ data: JSON.stringify({ type: "chat_message", text: "Read the return to Ithaca", requestId: "schedule-request" }) } as MessageEvent, ws);
-    const until = Date.now() + 10_000;
-    while (!sent.some(text => JSON.parse(text).type === "turn_journal" && JSON.parse(text).journal.state === "complete")) { if (Date.now() > until) throw new Error(sent.join("\n")); await Bun.sleep(5); }
+    await until(() => sent.some(text => JSON.parse(text).type === "turn_journal" && JSON.parse(text).journal.state === "complete"), () => sent.join("\n"), 10_000);
     expect(counts, "HOST_SCHEDULE_BY_PROVEN_EXECUTION_PATH").toEqual({ "read-proven": 0, "base-proven": 0, "read-unproven": 1, "read-after-unproven": 1 });
   } finally { await app.close(); broker.close(); await native.close(); await rm(root, { recursive: true, force: true }); }
 }, 30_000);
@@ -193,7 +198,7 @@ test("an automatically admitted conversation task keeps real effects, receipts a
     const sent: any[] = [], ws = { send: (text: string) => sent.push(JSON.parse(text)), close() {}, readyState: 1 } as WSContext;
     const handlers = createWsHandlers(app.wsHost, principal); await handlers.onOpen(undefined as never, ws);
     const send = (frame: unknown) => handlers.onMessage({ data: JSON.stringify(frame) } as MessageEvent, ws);
-    const wait = async (check: () => boolean) => { const end = Date.now() + 10_000; while (!check()) { if (Date.now() > end) throw new Error(JSON.stringify(sent)); await Bun.sleep(5); } };
+    const wait = (check: () => boolean) => until(check, () => JSON.stringify(sent), 10_000);
     send({ type: "conversation_start", contextualTasks: true, disclosed:app.wsHost.conversations!.profile(true) }); await wait(() => sent.some(f => f.type === "conversation_opened"));
     const opened = sent.find(f => f.type === "conversation_opened");
     send({ type: "conversation_audio", conversationId: opened.conversationId, epoch: opened.epoch, utteranceId: "watch-capture", sequence: 0, rate: 16000, pcm: "AAA=" });
@@ -218,3 +223,72 @@ test("an automatically admitted conversation task keeps real effects, receipts a
     expect(calls).toBe(1);
   } finally { await app.close(); broker.close(); await native.close(); await rm(root, { recursive: true, force: true }); }
 }, 30_000);
+
+test("an admission refusal retains its filesystem cause in the error and Activity", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "odysseus-journal-admission-cause-")), brain = resolve(root, "brain"), dbPath = resolve(root, "ui.db");
+  await createFixtureBrain(resolve(import.meta.dir, "../../.."), brain);
+  let called = false;
+  const backend = makeFakeBackend({ id: "journal-cause", startTurn: async () => { called = true; } });
+  const registry = createStaticBackendRegistry([backend], backend.id);
+  const native = createNativeJournalFixture(brain, root), broker = native.serve();
+  const app = await createApp({ config: resolveServerConfig({ BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath, BRAIN_PATH: brain, DB_PATH: dbPath, HOST: "127.0.0.1", AUTH_MODE: "none", NODE_ENV: "test", BRAIN_UI_MODEL_DISCOVERY: "0", BRAIN_UI_PRICING_DISCOVERY: "0" }), registry, observability: createRecordingObservability() });
+  const journal = createTurnJournal(app.db, { nativeManager: native.manager, brainPath: brain, dbPath, objectsRoot: resolve(root, "cause-objects") });
+  const originalBegin = journal.begin;
+  const host = new WsHost({ brainPath: brain, registry, catalog: app.wsHost.catalog, governedTurns: app.wsHost.governedTurns, activity: app.wsHost.activity ?? undefined,
+    journal: { ...journal, async begin(...args) {
+      // Fail the real policy read after governed preparation, at journal admission.
+      await rm(resolve(brain, ".gitignore"), { force: true }); await mkdir(resolve(brain, ".gitignore"));
+      return originalBegin(...args);
+    } } });
+  try {
+    await journal.ready;
+    const principal = createPrincipal(app.db, { authMethod: "password", label: "Odysseus journal", ttlSeconds: 60 });
+    const sent: string[] = [], ws = { send: (text: string) => sent.push(text), close() {}, readyState: 1 } as WSContext;
+    const handlers = createWsHandlers(host, principal); await handlers.onOpen(undefined as never, ws);
+    handlers.onMessage({ data: JSON.stringify({ type: "chat_message", text: "Record the voyage", requestId: "cause-request" }) } as MessageEvent, ws);
+    const frames = () => sent.map(text => JSON.parse(text));
+    const deadline = Date.now() + watchdogMs(15_000);
+    while (!frames().some(frame => frame.type === "error") || host.coordinator.isTurnActive()) { if (Date.now() > deadline) throw Error(JSON.stringify(frames())); await Bun.sleep(5); }
+    const failure = frames().find(frame => frame.type === "error");
+    expect(called, "REFUSED_ADMISSION_NEVER_STARTS_BACKEND").toBe(false);
+    expect(failure, "ADMISSION_CAUSE_REACHES_ERROR").toMatchObject({ code: "JOURNAL_UNAVAILABLE", message: expect.stringContaining("Native journal ignore rules require a bounded regular file.") });
+    await Promise.all([...host.turnTasks]);
+    await claimClientTurnReceipt(host, failure.turnId, principal.id);
+    const lifecycle = JSON.parse((app.db.query("SELECT record FROM activity_turn_lifecycles WHERE turn_id=?").get(failure.turnId) as { record: string }).record);
+    expect(lifecycle, "ADMISSION_CAUSE_REACHES_DURABLE_ACTIVITY").toMatchObject({ outcome: "error", reason: expect.stringContaining("Native journal ignore rules require a bounded regular file.") });
+  } finally { await host.close(); await journal.close(); await app.close(); broker.close(); await native.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+import { runSession } from "../src/ws/run-session.js";
+import { testAuthorization } from "./helpers/principal.js";
+import { createKeyedLock, type BrainApplicationResult } from "@schlessera/brain-ui-sdk/server";
+
+test("a new writable session contains checkout failure in both worker and hosted application admission", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "odysseus-checkout-admission-")), brain = resolve(root, "brain"), checkout = resolve(brain, "workspaces/zeus");
+  await createFixtureBrain(resolve(import.meta.dir, "../../.."), brain); await mkdir(checkout, { recursive: true });
+  await writeFile(resolve(checkout, "chart.md"), "Ithaca\n");
+  for (const args of [["init", "-q", "-b", "main"], ["add", "."], ["commit", "-qm", "Set sail"]]) {
+    const git = Bun.spawnSync(["git", "-C", checkout, "-c", "user.name=Odysseus", "-c", "user.email=odysseus@ithaca.example", ...args], { env: { PATH: "/usr/bin:/bin", HOME: "/nonexistent", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" } });
+    expect(git.exitCode, git.stderr.toString()).toBe(0);
+  }
+  await writeFile(resolve(checkout, ".gitattributes"), "*.md filter=lfs\n");
+  let applied: BrainApplicationResult | undefined, masked = false;
+  const backend = { ...makeFakeBackend({ id: "checkout-admission", startTurn: async request => {
+    masked = request.workerSandbox!.protection!.paths.some(path => path.rel === "workspaces/zeus" && path.mode === "mask_directory");
+    applied = await request.bridge.applyBrain!({ operation: "write", path: "workspaces/zeus/new.md", expectedBaseHash: null, content: "---\ntype: note\ntitle: Raft\n---\nAthena inspects the raft.\n" });
+    request.bridge.emit({ type: "session_info", sessionId: "sess-ithaca", isNew: true });
+    request.bridge.emit({ type: "result", sessionId: "sess-ithaca", durationMs: 1, numTurns: 1, isError: false });
+  } }), brainApplicationPolicy: () => ({ autoAllowed: ["write" as const], available: ["write" as const], lock: createKeyedLock() }) };
+  const native = createNativeJournalFixture(brain, root), broker = native.serve();
+  const app = await createApp({ config: resolveServerConfig({ BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath, BRAIN_PATH: brain, DB_PATH: resolve(root, "ui.db"), HOST: "127.0.0.1", AUTH_MODE: "none", NODE_ENV: "test", BRAIN_UI_MODEL_DISCOVERY: "0", BRAIN_UI_PRICING_DISCOVERY: "0" }), registry: createStaticBackendRegistry([backend], backend.id), observability: createRecordingObservability() });
+  try {
+    const principal = createPrincipal(app.db, { authMethod: "password", label: "Odysseus journal", ttlSeconds: 60 });
+    const frames: unknown[] = [];
+    app.wsHost.clients.add({ send: text => frames.push(JSON.parse(String(text))) }, principal.id);
+    await app.wsHost.sessionProfiles!.saveCodeChanges(principal.id, "draft", "ithaca-draft", true);
+    await runSession(app.wsHost, { authorization: testAuthorization(principal.id), text: "Inspect the voyage", attachments: [], draftId: "ithaca-correlation", requestId: "ithaca-request", profileDraftId: "ithaca-draft" });
+    expect(masked, "NEW_SESSION_APPLIES_CHECKOUT_MASK_BEFORE_BACKEND_ENTRY " + JSON.stringify(frames)).toBe(true);
+    expect(applied, "HOSTED_APPLICATION_CANNOT_BYPASS_CHECKOUT_RESTRICTION").toMatchObject({ ok: false, code: "policy_denied", changes: [] });
+    expect(await Bun.file(resolve(checkout, "new.md")).exists()).toBe(false);
+  } finally { await app.close(); broker.close(); await native.close(); await rm(root, { recursive: true, force: true }); }
+});

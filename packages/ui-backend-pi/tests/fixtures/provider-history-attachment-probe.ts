@@ -1,3 +1,4 @@
+import { watchdogMs } from "../../../../scripts/test-deadlines.js";
 /**
  * Attachment reads through a native Pi worker (#3154), inside the caller's
  * offline namespace. Turn 0 sends the host's real first message, references
@@ -9,7 +10,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createPiBackend } from "../../src/backend.js";
-import { prepareFixtureWorkerSandbox } from "../../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { prepareFixtureWorkerSandbox } from "../../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { startFixtureTurn } from "../../../../tests/fixtures/worker-input-fixture.js";
 import { fixtureBrain } from "../../../../tests/fixtures/provider-history-brain.js";
 import { fixtureAttachmentHost } from "../../../ui-server/tests/fixtures/attachment-host-fixture.js";
@@ -65,7 +66,7 @@ try {
       const frames: ServerMessage[] = [];
       const turnId = `odysseus-attachment-${turnIndex}`;
       const budget = { used: 0 };
-      const timer = setTimeout(() => controller.abort(), 30_000);
+      const timer = setTimeout(() => controller.abort(), watchdogMs(30_000));
       try {
         await startFixtureTurn(backend, brain, { prompt: turnIndex === 0 ? host.prompt : `Odysseus reads on, step ${turnIndex}.`, profileId: "fixture", sessionId,
           signal: controller.signal, turnId, workerSandbox: sandbox,

@@ -3,7 +3,8 @@ import { HygieneFinding, HygieneReviewStrip, useHygieneReview } from "./hygiene-
 import { useMediaQuery } from "../../hooks/use-media-query.js";
 import { useBrainUiRoot } from "../../root-context.js";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { Activity as ActivityIcon, RefreshCw } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
+import { Activity as ActivityIcon, RefreshCw } from "../icons.js";
 import type { ActivitySpan, InboxActionItem, InboxQueueItem, SystemStatus } from "@schlessera/brain-ui-sdk/protocol";
 import { useInboxStore, pendingDecisionCount } from "../../stores/inbox-store.js";
 import {
@@ -31,6 +32,8 @@ import { useChatStore, pendingApprovals } from "../../stores/chat-store.js";
 import { EmptyState, FilterRow, InlineToast, Label } from "@schlessera/brain-ui-kit";
 import { cn } from "../../lib/utils.js";
 import { ApprovalCard, approvalOutcome } from "./approval-card.js";
+import type { GoogleReadChoice } from "../../lib/tool-approval.js";
+import { useActiveChatTainted } from "../chat/chat-policy.js";
 import { useUIStore } from "../../stores/ui-store.js";
 import { formatRelativeTime } from "../chat/tool-views.js";
 import { RollupCards } from "./activity-rollups.js";
@@ -92,12 +95,16 @@ export function ActivityPage() {
   const [report, setReport] = useState<ActivityReportRequest | null>(null);
 
   const inbox = useActivityStore((s) => s.inbox);
-  // Derived from the buffer references, not selected as a fresh array: a
-  // selector returning a new array every call re-renders without end.
-  const buffers = useChatStore((s) => s.buffers);
-  const draft = useChatStore((s) => s.draft);
-  const approvals = useMemo(() => pendingApprovals({ buffers, draft }), [buffers, draft]);
+  // Its wrappers are new on every call, so a shallow selection of them
+  // re-renders without end. Their keys and tool objects are selected flat,
+  // equal on every frame that changes no approval, and paired again here (#4750).
+  const approvalKeys = useChatStore(useShallow((s) => pendingApprovals(s).map((a) => a.key)));
+  const approvalTools = useChatStore(useShallow((s) => pendingApprovals(s).map((a) => a.tool)));
+  const approvals = useMemo(() => approvalTools.map((tool, i) => ({ key: approvalKeys[i]!, tool })), [approvalKeys, approvalTools]);
   const resolveToolApproval = useChatStore((s) => s.resolveToolApproval);
+  // Safety facts are held for the open chat only: a Google card from another chat claims no taint (#5208).
+  const activeSessionId = useChatStore((s) => s.activeSessionId);
+  const activeTainted = useActiveChatTainted();
   /**
    * The lens the reader picked, or — until they pick one — the one that has
    * something in it: what needs you, else what is running, else what is
@@ -125,6 +132,56 @@ export function ActivityPage() {
    */
   const [receipt, setReceipt] = useState<{ text: string; target: string; effect: string } | null>(null);
   const [drained, setDrained] = useState(false);
+  const pendingNetworkReceipts = useRef(new Map<string, { target: string }>());
+  // A Google answer's toast is withdrawn if the host says the card had already closed (#5208).
+  const googleReceipt = useRef<{ toolUseId: string; target: string } | null>(null);
+  const googleWithdrawn = useChatStore((s) => {
+    const id = googleReceipt.current?.toolUseId;
+    if (!id) return undefined;
+    for (const chat of [...Object.values(s.buffers), ...(s.draft ? [s.draft] : [])]) {
+      for (const message of chat.messages) {
+        const tool = message.toolCalls.find((t) => t.id === id);
+        if (tool) return tool.googleAnswer ? undefined : tool.googleClosed;
+      }
+    }
+    return undefined;
+  });
+  useEffect(() => {
+    const pending = googleReceipt.current;
+    if (!pending || !googleWithdrawn) return;
+    googleReceipt.current = null;
+    setReceipt({ text: googleWithdrawn === "expired" ? "Ended without an answer" : googleWithdrawn === "answered" ? "Answered on another device" : "No longer waiting", target: pending.target, effect: "google_read" });
+  }, [googleWithdrawn]);
+  const networkReceipts = useChatStore(useShallow((s) =>
+    [...Object.values(s.buffers), ...(s.draft ? [s.draft] : [])].flatMap((b) => b.networkReceipts ?? [])
+  ));
+  useEffect(() => {
+    if (pendingNetworkReceipts.current.size === 0) return;
+    for (const item of networkReceipts) {
+      const pending = pendingNetworkReceipts.current.get(item.toolUseId);
+      if (!pending) continue;
+      pendingNetworkReceipts.current.delete(item.toolUseId);
+      const text = item.reason ?? (
+        item.state === "granted"
+          ? item.scope === "once"
+            ? "Allowed once"
+            : item.scope === "session"
+              ? "Allowed all sites for this chat"
+              : `Allowed ${item.originLabel} for this chat`
+          : item.state === "unknown"
+            ? "This request had already closed — nothing ran"
+            : item.state === "withdrawn"
+              ? `Withdrawn · ${item.originLabel}`
+              : `Expired · ${item.originLabel}`
+      );
+      setReceipt({
+        text,
+        target: pending.target,
+        effect: item.state === "granted" ? "Confirmed by host" : "Nothing ran",
+      });
+      setDrained(inbox.length + approvals.length === 0);
+    }
+  }, [networkReceipts, inbox.length, approvals.length]);
   const loadInbox = useActivityStore((s) => s.loadInbox);
   const acknowledgeIntent = useActivityStore((s) => s.acknowledgeIntent);
   const acknowledgeAllIntents = useActivityStore((s) => s.acknowledgeAllIntents);
@@ -388,14 +445,34 @@ export function ActivityPage() {
     setDrained(approvals.length === 0);
     void acknowledgeAllIntents();
   }
-  function decideApproval(key: string | null, toolUseId: string, approved: boolean, asked?: boolean) {
+  function decideApproval(
+    key: string | null,
+    toolUseId: string,
+    approved: boolean,
+    asked?: boolean,
+    networkScope?: import("@schlessera/brain-ui-sdk/protocol").NetworkApprovalScope,
+    google?: GoogleReadChoice | boolean
+  ) {
     const tool = approvals.find((a) => a.tool.id === toolUseId)?.tool;
-    const { receipt, frame } = approvalOutcome(tool, toolUseId, approved, asked);
+    const { receipt, frame } = approvalOutcome(tool, toolUseId, approved, asked, networkScope, google);
+    if (!frame) return;
+    // Network approvals are host-owned (#4967): mark Sending… and wait for tool_resolution.
+    if (tool?.approvalNetwork || tool?.approvalOrigin) {
+      const chatState = root.stores.chat.getState();
+      chatState.markNetworkApprovalSending(key, toolUseId, networkScope);
+      if (!root.connection.send(frame)) {
+        chatState.resetNetworkApprovalSending(key, toolUseId);
+        return;
+      }
+      pendingNetworkReceipts.current.set(toolUseId, { target: receipt.target });
+      return;
+    }
     // A refused send keeps the card open and produces no decision receipt.
     if (!root.connection.send(frame)) return;
+    googleReceipt.current = tool?.approvalKind === "google" && typeof google === "object" ? { toolUseId, target: receipt.target } : null;
     setReceipt(receipt);
     setDrained(inbox.length + approvals.length <= 1);
-    resolveToolApproval(key, toolUseId, approved);
+    resolveToolApproval(key, toolUseId, typeof google === "object" ? google.choice !== "DENY_ONCE" : approved, typeof google === "object" ? google : undefined);
   }
   /**
    * The badge's one number (#684): live approvals plus open, non-FYI durable
@@ -683,8 +760,9 @@ export function ActivityPage() {
                           key={tool.id}
                           tool={tool}
                           origin={key ? `session ${key.slice(0, 8)}` : "this conversation"}
+                          tainted={key !== null && key === activeSessionId && activeTainted}
                           keys={keys}
-                          onDecide={(approved, always) => decideApproval(key, tool.id, approved, always)}
+                          onDecide={(approved, always, networkScope, google) => decideApproval(key, tool.id, approved, always, networkScope, google)}
                         />
                       ))}
                     </div>

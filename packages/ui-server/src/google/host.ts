@@ -4,17 +4,17 @@
  * §6, §9). A hosted turn reads Gmail only through these: the host holds the
  * credential (`./credential.ts`), binds the turn, decides every call with
  * the pure decision function in common under the turn's frozen policy, runs
- * the read through the pinned gog transport, enforces `hidden_labels` on
+ * the read through the Workspace MCP transport, enforces `hidden_labels` on
  * what came back, projects it into one of the two views, and records the
  * session's taint before any content view returns. It mirrors the host
  * GitHub tools (`../github/host.ts`).
  *
  * Per call, in this order (plan §6 steps 1 to 5, 10 and 13):
  *
- * 1. Input: the tool's strict schema (`parseGoogleToolCall`); the call names
- *    its operation.
- * 2. Writes: the four write tools enter the write engine and its concrete
- *    Gmail factories; a host without write plumbing answers `writes_unavailable`.
+ * 1. Write availability: without offline test factories, the four write tools
+ *    refuse `transport_incompatible/writes_unavailable` before input, audit or I/O.
+ * 2. Input: the strict schema (`parseGoogleToolCall`) identifies the operation.
+ *    Injected offline writes enter the retained sequencing engine.
  * 3. The gate: the decision function with every host fact except the
  *    targets' labels, which only the read itself can give: availability
  *    (owner only, an enabled block naming an account, Gmail listed), input,
@@ -47,13 +47,15 @@
  * the model searches again.
  */
 import { createGoogleWriteEngine, type GoogleWriteTurn, type GoogleWriteOptions } from "./write-engine.js";
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { PermissionDecision, PermissionRequest } from "@schlessera/brain-ui-sdk/server";
+import { createGoogleReadApprovals, type GoogleReadApprovalAudit, type GoogleReadApprovalStorage } from "./read-approvals.js";
 import { randomBytes } from "node:crypto";
-import { isTargetIndependentGogFailure, type GogResult, type GogTransport } from "@schlessera/brain-common/internal/google-gog";
+import { createGoogleMcpClient, createGmailReads, gmailFetchFailure, gmailMismatch, type GoogleMcpClient, type McpFetch, type McpMessage } from "@schlessera/brain-common/internal/google-mcp";
 import {
-  contentGmailDraft, contentGmailMessageResult, contentGmailSearch, contentGmailThread, decideGoogleCall, gmailLabelDirectory, isGmailThreadId,
-  parseGoogleToolCall, structuredGmailDraft, structuredGmailLabels, structuredGmailMessageResult, structuredGmailSearch, structuredGmailThread,
+  decideGoogleCall, googleAccountsMatch, parseGoogleToolCall,
   GOOGLE_HOST_CURSOR_PREFIX, GOOGLE_NOT_FOUND_MESSAGE,
-  type GmailLabelDirectory, type GmailLabelRecord, type GmailMessageRecord, type GmailReadInput, type GmailSearchInput, type GoogleDecision,
+  type GmailReadInput, type GmailSearchInput,
   type GoogleDecisionFacts, type GoogleError, type GoogleOperation, type GooglePolicy, type GooglePrincipalKind,
 } from "@schlessera/brain-common/internal/google-operations";
 import {
@@ -87,9 +89,10 @@ const GOOGLE_RECIPIENT = "google";
 export interface GoogleToolsTurn {
   readonly write?: GoogleWriteTurn;
   readonly turnId: string;
+  readonly signal?: AbortSignal;
   readonly principalId: string;
   readonly sessionId: () => string | null;
-  /** How the turn runs. Voice never grants, and reads need no grant (ruling 6). */
+  /** Voice cannot raise a card, but can use a read grant given on screen. */
   readonly posture: "interactive" | "voice";
   /** The turn's frozen admitted policy's `google` block; null when the turn runs under no governance policy. */
   readonly policy: () => GooglePolicy | null | undefined;
@@ -100,13 +103,20 @@ export interface GoogleToolsTurn {
   readonly routing: (recipient: typeof GOOGLE_RECIPIENT) => Promise<RecipientRoutingRefusal | null>;
   /** Whether the session has ingested untrusted input; a failing read counts as tainted. */
   readonly tainted: () => boolean;
+  readonly policyHash?: () => string | null;
+  readonly requestPermission?: (request: PermissionRequest) => Promise<PermissionDecision>;
+  readonly isCurrent?: () => boolean;
+  readonly toolName?: (name: string) => string;
 }
 
 interface GoogleToolsHostOptions {
   /** Concrete host-owned state and live policy. */
   writes?: GoogleWriteOptions;
+  readApprovals?: GoogleReadApprovalStorage;
   /** The host's credential: the account's transport, or why Google is unavailable. */
-  credential: Pick<GoogleCredential, "transport">;
+  credential: Pick<GoogleCredential, "accessToken" | "onInvalidToken" | "status">;
+  /** Test transport; production uses Google’s fixed MCP endpoint. */
+  fetch?: McpFetch;
   /** Who a principal is to Google: the brain's owner, another principal, or nobody the host could establish. */
   principal: (principalId: string) => GooglePrincipalKind;
   /**
@@ -153,6 +163,7 @@ export interface GoogleCallAudit {
   decisionEventId?: number | null;
   /** Fixed diagnostics for authenticated audit readers; host-only detail stays in logs. */
   standingFailures?: Array<{ store: "remembered_approvals" | "session_allowances"; site: "read" | "reconcile" | "grant" | "reserve"; errorClass: string; message: string }>;
+  approvals?: GoogleReadApprovalAudit[];
 }
 
 export interface GoogleToolsHost {
@@ -175,7 +186,7 @@ const GOOGLE_CURSOR_LIMIT = 512;
 /** The account's label list is reused this long for label names. */
 const GOOGLE_LABEL_TTL_MS = 5 * 60_000;
 
-const WRITES_UNAVAILABLE: GoogleError = { code: "unavailable", reason: "writes_unavailable",
+const WRITES_UNAVAILABLE: GoogleError = { code: "transport_incompatible", reason: "writes_unavailable",
   message: "Gmail changes are not available on this host yet: only search and read are. Nothing was changed." };
 const SHAPE: GoogleError = { code: "transport_incompatible", reason: "unexpected_shape",
   message: "The Google transport answered in a shape brain-kit does not read." };
@@ -200,7 +211,7 @@ async function turnFacts(options: GoogleToolsHostOptions, turn: GoogleToolsTurn)
   let tainted = true;
   try { tainted = turn.tainted(); } catch { /* Unknown taint is tainted. */ }
   return { principal, posture: turn.posture, tainted, routing: routed ?? "allowed",
-    // No Google card exists before the write engine (#4211); reads never need one.
+    // This is the policy card, not Google's independent read approval.
     card_available: false, turn_reversible_items: 0 };
 }
 
@@ -215,20 +226,6 @@ function deferringHiddenLabels(policy: GooglePolicy | null | undefined): GoogleP
   return { ...policy, gmail: { ...policy.gmail, hidden_labels: [] } };
 }
 
-const hiddenOf = (policy: GooglePolicy): readonly string[] => Array.isArray(policy.gmail?.hidden_labels) ? policy.gmail.hidden_labels : [];
-
-/**
- * A target's fetch that failed before its labels were seen. While anything is
- * hidden it reads as a miss unless the failure says nothing about the target,
- * so no answer tells a hidden target from a missing one.
- */
-function fetchFailure(policy: GooglePolicy, failure: GoogleError): GoogleError {
-  return failure.code === "not_found" || (hiddenOf(policy).length > 0 && !isTargetIndependentGogFailure(failure)) ? NOT_FOUND : failure;
-}
-
-/** An answer for another id: a miss while anything is hidden, else a shape the host does not read. */
-const mismatch = (policy: GooglePolicy): GoogleError => hiddenOf(policy).length > 0 ? NOT_FOUND : SHAPE;
-
 /** A safe slice: never a lone surrogate at the cut. */
 function cut(text: string, max: number): string {
   if (text.length <= max) return text;
@@ -240,15 +237,19 @@ function cut(text: string, max: number): string {
 
 export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleToolsHost {
   const now = options.now ?? Date.now;
+  const approvalScope = new AsyncLocalStorage<{ turn?: GoogleToolsTurn; audit: GoogleReadApprovalAudit[] }>();
   /** A failing log never changes an answer: the message is built inside the guard, so an error that cannot be shown is dropped too. */
   const report = (message: () => string) => { try { options.report?.(message()); } catch { /* Dropped. */ } };
+  const approvals = createGoogleReadApprovals({ credential: options.credential, principal: options.principal, storage: options.readApprovals, now,
+    report: message => report(() => message) });
   const shown = (error: unknown) => error instanceof Error ? error.message : String(error);
   const write = options.writes ? createGoogleWriteEngine(options.writes, options.principal, message => report(() => message), now) : undefined;
   const cursorTtl = options.cursorTtlMs ?? GOOGLE_CURSOR_TTL_MS;
   const labelTtl = options.labelTtlMs ?? GOOGLE_LABEL_TTL_MS;
   const cursors = new Map<string, { scope: string; query: string; token: string; expires: number }>();
-  // Keyed by the transport, which the credential keeps per account alias and home.
-  const labelCache = new WeakMap<GogTransport, { at: number; labels: GmailLabelRecord[] }>();
+  // One client per policy account; each request rechecks the credential.
+  const clients = new Map<string, GoogleMcpClient>();
+  const { read, labelsOf, targetLabels, finalDecision, searchResult } = createGmailReads(now, labelTtl);
 
   function mintCursor(scope: string, query: string, token: string): string {
     const at = now();
@@ -259,55 +260,38 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
     return cursor;
   }
 
-  /**
-   * The account's label list, reused for a while; null when the policy does
-   * not admit reading it (`names`) or it cannot be read, and then every name
-   * is null.
-   */
-  async function labelsOf(transport: GogTransport, names: boolean): Promise<GmailLabelRecord[] | null> {
-    if (!names) return null;
-    const cached = labelCache.get(transport);
-    if (cached && now() - cached.at < labelTtl) return cached.labels;
-    let read: GogResult<GmailLabelRecord[]>;
-    try { read = await transport.execute("gmail.labels.list", {}); } catch { return null; }
-    if (!read.ok) return null;
-    labelCache.set(transport, { at: now(), labels: read.value });
-    return read.value;
+  /** Probe before using cached labels, and build the client with the policy's account. */
+  async function transportFor(account: string): Promise<{ ok: true; transport: GoogleMcpClient } | { ok: false; error: GoogleError }> {
+    try {
+      const status = await options.credential.status(account);
+      if (status.state !== "available") {
+        clients.clear();
+        return { ok: false, error: { code: "unavailable", reason: status.reason, message: `Google is unavailable on this host: ${status.detail}` } };
+      }
+      if (!googleAccountsMatch(account, status.account?.email)) {
+        clients.clear();
+        return { ok: false, error: { code: "unavailable", reason: "account_mismatch", message: "The connected Google account differs from the policy account. Connect the policy account again." } };
+      }
+      let transport = clients.get(account);
+      if (!transport) {
+        transport = createGoogleMcpClient({ account, server: "gmail", fetch: options.fetch,
+          accessToken: signal => options.credential.accessToken(signal, account),
+          onInvalidToken: signal => options.credential.onInvalidToken(signal, account),
+          // Google's read approval (#4207): the owner's card, a session grant, or the search the read belongs to.
+          approve: (request, signal) => {
+            const scope = approvalScope.getStore();
+            return approvals.approve(request, scope?.turn, scope?.audit ?? [], signal);
+          } });
+        clients.clear();
+        clients.set(account, transport);
+      }
+      return { ok: true, transport };
+    } catch {
+      return { ok: false, error: { code: "unavailable", reason: "probe_failed", message: "The Google availability check failed unexpectedly; the next call checks again." } };
+    }
   }
 
-  /** Names for label ids from the account's list, without the hidden labels; none when the list could not be read. */
-  const named = (labels: readonly GmailLabelRecord[] | null, hidden: readonly string[]): { labels?: GmailLabelDirectory } =>
-    labels ? { labels: gmailLabelDirectory(labels.filter(label => !hidden.includes(label.id))) } : {};
-
-  /** The account's transport, or the credential's reason Google is unavailable. */
-  function transportFor(account: string): { ok: true; transport: GogTransport } | { ok: false; error: GoogleError } {
-    let opened: ReturnType<GoogleCredential["transport"]>;
-    try { opened = options.credential.transport(account); }
-    catch { return { ok: false, error: { code: "unavailable", reason: "probe_failed", message: "The Google availability check failed unexpectedly; the next call checks again." } }; }
-    if (!opened.ok) return { ok: false, error: { code: "unavailable", reason: opened.status.reason, message: `Google is unavailable on this host: ${opened.status.detail}` } };
-    return { ok: true, transport: opened.transport };
-  }
-
-  /**
-   * Every label id in the thread of a read target: its own labels and, when
-   * `hidden_labels` is not empty, those of every message of its thread. A
-   * thread whose labels cannot be established is never clean: it reads as a
-   * miss, as a hidden one does.
-   */
-  async function targetLabels(transport: GogTransport, policy: GooglePolicy, own: readonly string[], threadId: string | null): Promise<string[] | GoogleError> {
-    if (hiddenOf(policy).length === 0) return [...own];
-    if (!isGmailThreadId(threadId)) return NOT_FOUND;
-    const thread = await transport.execute("gmail.thread.get", { thread_id: threadId });
-    if (!thread.ok || thread.value.id !== threadId) return NOT_FOUND;
-    return [...new Set([...own, ...thread.value.messages.flatMap(message => message.label_ids)])];
-  }
-
-  /** The final decision, once the read gave the targets' labels: anything but admitted refuses. */
-  function finalDecision(policy: GooglePolicy, operation: GoogleOperation, input: unknown, facts: GoogleDecisionFacts, labels: string[]): GoogleDecision {
-    return decideGoogleCall(policy, { operation, input }, { ...facts, target_label_ids: labels });
-  }
-
-  async function search(turn: GoogleToolsTurn, transport: GogTransport, policy: GooglePolicy, input: GmailSearchInput, names: boolean): Promise<GmailSearchPayload | GoogleError> {
+  async function search(turn: GoogleToolsTurn, transport: GoogleMcpClient, policy: GooglePolicy, input: GmailSearchInput, names: boolean): Promise<GmailSearchPayload | GoogleError> {
     const scope = turn.sessionId() ?? `turn:${turn.turnId}`;
     let token: string | undefined;
     if (input.cursor !== undefined) {
@@ -316,69 +300,12 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
       token = found.token;
     }
     const [page, labels] = await Promise.all([
-      transport.execute("gmail.search", { query: input.query, ...(input.limit !== undefined ? { limit: input.limit } : {}), ...(token !== undefined ? { page_token: token } : {}) }),
-      labelsOf(transport, names),
+      transport.execute("gmail.search", { query: input.query, ...(input.limit !== undefined ? { pageSize: input.limit } : {}), ...(token !== undefined ? { pageToken: token } : {}) }, turn.signal),
+      labelsOf(transport, names, turn.signal),
     ]);
     if (!page.ok) return page.error;
-    const hidden = hiddenOf(policy);
-    // Enforced on results, never on the query (plan §5): a hit whose thread carries a hidden label is absent.
-    const hits = page.value.hits.filter(hit => !hit.label_ids.some(label => hidden.includes(label)));
-    const cursor = page.value.next_page_token ? mintCursor(scope, input.query, page.value.next_page_token) : null;
-    const context = { ...named(labels, hidden), cursor };
-    const filtered = { ...page.value, hits };
-    return input.view === "structured" ? { kind: "search", ...structuredGmailSearch(filtered, context) } : { kind: "search", ...contentGmailSearch(filtered, context) };
-  }
-
-  async function read(transport: GogTransport, policy: GooglePolicy, input: GmailReadInput, facts: GoogleDecisionFacts, operation: GoogleOperation, names: boolean): Promise<GmailReadPayload | GoogleError> {
-    const hidden = hiddenOf(policy);
-    if (input.target === "labels") {
-      const list = await transport.execute("gmail.labels.list", {});
-      if (!list.ok) return list.error;
-      labelCache.set(transport, { at: now(), labels: list.value });
-      // The label list is the owner's configuration (ruling 5): structured, whatever the view; hidden labels are not in it.
-      return { kind: "labels", ...structuredGmailLabels(list.value.filter(label => !hidden.includes(label.id))) };
-    }
-    const decide = (labels: string[]) => {
-      const decision = finalDecision(policy, operation, input, facts, labels);
-      return decision.outcome === "admitted" ? null : decision.outcome === "refused" ? decision.error : { code: "policy_denied" as const, reason: "needs_card", message: "This read needs an approval the host cannot ask for." };
-    };
-    const id = input.id!;
-    const structured = input.view === "structured";
-    if (input.target === "thread") {
-      const [thread, labels] = await Promise.all([transport.execute("gmail.thread.get", { thread_id: id }), labelsOf(transport, names)]);
-      if (!thread.ok) return fetchFailure(policy, thread.error);
-      if (thread.value.id !== id) return mismatch(policy);
-      const refused = decide([...new Set(thread.value.messages.flatMap(message => message.label_ids))]);
-      if (refused) return refused;
-      const context = named(labels, hidden);
-      const projected = structured ? structuredGmailThread(thread.value, context) : contentGmailThread(thread.value, context);
-      return projected ? { kind: "thread", ...projected } as GmailReadPayload : SHAPE;
-    }
-    if (input.target === "message") {
-      const [message, labels] = await Promise.all([transport.execute("gmail.message.get", { message_id: id }), labelsOf(transport, names)]);
-      if (!message.ok) return fetchFailure(policy, message.error);
-      if (message.value.id !== id) return mismatch(policy);
-      const targets = await targetLabels(transport, policy, message.value.label_ids, message.value.thread_id);
-      if (!Array.isArray(targets)) return targets;
-      const refused = decide(targets);
-      if (refused) return refused;
-      const context = named(labels, hidden);
-      const projected = structured ? structuredGmailMessageResult(message.value, context) : contentGmailMessageResult(message.value, context);
-      return projected ? { kind: "message", ...projected } as GmailReadPayload : SHAPE;
-    }
-    const [draft, labels] = await Promise.all([transport.execute("gmail.draft.get", { draft_id: id }), labelsOf(transport, names)]);
-    if (!draft.ok) return fetchFailure(policy, draft.error);
-    const record = draft.value.draft;
-    if (record.id !== id) return mismatch(policy);
-    // A draft with no message has no labels to establish: with anything hidden, it is not shown.
-    if (!record.message && hidden.length > 0) return NOT_FOUND;
-    const targets = record.message ? await targetLabels(transport, policy, record.message.label_ids, record.message.thread_id) : [];
-    if (!Array.isArray(targets)) return targets;
-    const refused = decide(targets);
-    if (refused) return refused;
-    const context = named(labels, hidden);
-    const projected = structured ? structuredGmailDraft(record, context) : contentGmailDraft(record, context);
-    return projected ? { kind: "draft", ...projected } as GmailReadPayload : SHAPE;
+    const cursor = page.value.nextPageToken ? mintCursor(scope, input.query, page.value.nextPageToken) : null;
+    return searchResult(policy, input, page.value, labels, cursor);
   }
 
   /** One call, decided and run; the caller records its audit line. */
@@ -390,6 +317,8 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         : refusal(tool, WRITES_UNAVAILABLE);
       const { operation, input } = parsed.call;
       try {
+        // Clear invalid grants even when this call is refused before transport.
+        try { await approvals.context(turn); } catch { /* The callback refuses unproven grant storage. */ }
         const facts = await turnFacts(options, turn);
         let policy: GooglePolicy | null | undefined;
         // A policy the turn cannot give is one the decision cannot read.
@@ -399,13 +328,13 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         if (gate.outcome === "refused") return refusal(tool, gate.error);
         if (gate.outcome !== "admitted") return refusal(tool, { code: "policy_denied", reason: "needs_card", message: "This read needs an approval the host cannot ask for." });
         const admitted = policy!;
-        const opened = transportFor(admitted.account!);
+        const opened = await transportFor(admitted.account!);
         if (!opened.ok) return refusal(tool, opened.error);
         // Label names come from reading the label list, so only where the policy admits that read itself.
         const names = decideGoogleCall(admitted, { operation: "gmail.labels.list", input: { target: "labels" } }, facts).outcome === "admitted";
         const result = tool === GMAIL_TOOL_NAMES.search
           ? await search(turn, opened.transport, admitted, input as GmailSearchInput, names)
-          : await read(opened.transport, admitted, input as GmailReadInput, facts, operation, names);
+          : await read(opened.transport, admitted, input as GmailReadInput, facts, operation, names, turn.signal);
         if (!("kind" in result)) return refusal(tool, result);
         // Provenance before return: a content view taints first, and an unrecorded taint withholds it.
         if (result.view === "content") {
@@ -435,6 +364,11 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
   return {
     close: () => write?.close(),
     async call(turn, call) {
+      // Availability is first: the MCP transport has no write implementation yet.
+      // Keep reads and offline engine factories usable without recording a write attempt.
+      if (!write && ["brain_google_gmail_modify", "brain_google_gmail_trash", "brain_google_gmail_draft", "brain_google_gmail_send"].includes(call.tool))
+        return refusal(call.tool, WRITES_UNAVAILABLE);
+      const approvalAudit: GoogleReadApprovalAudit[] = [];
       let tool: string = GMAIL_TOOL_NAMES.search;
       let parsed: ReturnType<typeof parseGoogleToolCall> | null = null;
       let result: GoogleToolResult;
@@ -443,7 +377,7 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
       try {
         tool = call.tool;
         parsed = parseGoogleToolCall(tool, call.input);
-        result = await run(turn, tool, parsed, writeAudit);
+        result = await approvalScope.run({ turn, audit: approvalAudit }, () => run(turn, tool, parsed!, writeAudit));
       } catch (error) {
         report(() => `Gmail tool ${String(tool)} failed: ${shown(error)}`);
         result = refusal(isGmailToolName(tool) ? tool : GMAIL_TOOL_NAMES.search, { code: "upstream_error", reason: null, message: "The Gmail read failed." });
@@ -454,15 +388,16 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         try { sessionId = turn.sessionId(); } catch { /* Unbound. */ }
         return { turnId: turn.turnId, sessionId, actor: turn.posture };
       }, () => ({ tool, operation: parsed?.ok ? parsed.call.operation : null, view: answer.ok && "view" in answer.result ? answer.result.view : null,
-        outcome: answer.ok ? "returned" : "refused", code: answer.ok ? null : answer.error.code, reason: answer.ok ? null : answer.error.reason, ...writeAudit }));
+        outcome: answer.ok ? "returned" : "refused", code: answer.ok ? null : answer.error.code, reason: answer.ok ? null : answer.error.reason, ...writeAudit, ...(approvalAudit.length ? { approvals: approvalAudit } : {}) }));
       return answer;
     },
 
     async messageBody(principalId, policy, messageId, sessionId = null) {
-      const result = await body(principalId, policy, messageId);
+      const approvalAudit: GoogleReadApprovalAudit[] = [];
+      const result = await approvalScope.run({ audit: approvalAudit }, () => body(principalId, policy, messageId));
       await audited(() => ({ turnId: null, sessionId, actor: "user" }), () => ({ tool: GOOGLE_MESSAGE_BODY_ROUTE, operation: "gmail.message.get",
         view: result.ok ? "content" : null, outcome: result.ok ? "returned" : "refused", code: result.ok ? null : result.error.code,
-        reason: result.ok ? null : result.error.reason }));
+        reason: result.ok ? null : result.error.reason, ...(approvalAudit.length ? { approvals: approvalAudit } : {}) }));
       return result;
     },
   };
@@ -477,12 +412,12 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         const gate = decideGoogleCall(deferringHiddenLabels(policy), { operation: "gmail.message.get", input }, facts);
         if (gate.outcome !== "admitted") return { ok: false, error: gate.outcome === "refused" ? (gate.error.code === "not_found" ? NOT_FOUND : gate.error)
           : { code: "policy_denied", reason: "needs_card", message: "This read needs an approval the host cannot ask for." } };
-        const opened = transportFor(policy!.account!);
+        const opened = await transportFor(policy!.account!);
         if (!opened.ok) return { ok: false, error: opened.error };
-        const message = await opened.transport.execute("gmail.message.get", { message_id: messageId });
-        if (!message.ok) return { ok: false, error: fetchFailure(policy!, message.error) };
-        if (message.value.id !== messageId) return { ok: false, error: mismatch(policy!) };
-        const targets = await targetLabels(opened.transport, policy!, message.value.label_ids, message.value.thread_id);
+        const message = await opened.transport.execute("gmail.message.get", { messageId, messageFormat: "FULL_CONTENT" });
+        if (!message.ok) return { ok: false, error: gmailFetchFailure(policy!, message.error) };
+        if (message.value.id !== messageId) return { ok: false, error: gmailMismatch(policy!) };
+        const targets = await targetLabels(opened.transport, policy!, message.value.labelIds ?? [], message.value.threadId ?? null);
         if (!Array.isArray(targets)) return { ok: false, error: targets };
         const decision = finalDecision(policy!, "gmail.message.get", input, facts, targets);
         if (decision.outcome !== "admitted") return { ok: false, error: decision.outcome === "refused" ? (decision.error.code === "not_found" ? NOT_FOUND : decision.error) : SHAPE };
@@ -500,8 +435,8 @@ const GOOGLE_MESSAGE_BODY_ROUTE = "gmail_message_body";
 const isGmailToolName = (name: string): name is GmailToolName => (Object.values(GMAIL_TOOL_NAMES) as string[]).includes(name);
 
 /** The full text body, bounded for display. */
-function messageBodyOf(record: GmailMessageRecord): GmailMessageBody {
-  const body = typeof record.body_text === "string" ? record.body_text : null;
+function messageBodyOf(record: McpMessage): GmailMessageBody {
+  const body = typeof record.plaintextBody === "string" ? record.plaintextBody : null;
   const shown = body === null ? null : cut(body, GMAIL_DETAIL_LIMITS.bodyChars);
   return { message_id: record.id, body_text: shown, body_length: body === null ? null : body.length, body_truncated: body !== null && shown!.length < body.length };
 }

@@ -1,5 +1,5 @@
-import { loadVecSupport, openDatabase, vecTableExists, migrateVecSchema, storedVectorWidth } from "../../lib/db.js";
-import { compactVectors, indexAll, needsCompaction, readVectorSlots } from "../../lib/indexer.js";
+import { loadVecSupport, openDatabase, vecTableExists } from "../../lib/db.js";
+import { compactVectors, needsCompaction, readVectorSlots } from "../../lib/indexer.js";
 import { auditTotals, auditWithModules } from "../../lib/auditor.js";
 import { runRegistry } from "../../lib/index-registry.js";
 import { pruneScratch } from "../../lib/scratch.js";
@@ -7,10 +7,10 @@ import { tagReport } from "../../lib/tags.js";
 import { summarizeTagReport } from "./tags.js";
 import { collectAndRecordStats, describeRecord } from "./stats.js";
 import type { StatsTrends } from "../../lib/stats-trends.js";
-import { GitNoSpaceError, GitUnavailableError, gitPackingHeadroom, isGitWorkTree, packRepository } from "../../lib/git-storage.js";
+import { GitPackingSkipped, gitObjectCounts, GitNoSpaceError, GitUnavailableError, gitPackingHeadroom, isGitWorkTree, packRepository } from "../../lib/git-storage.js";
 import { workerOutputAllowance } from "../../config/env.js";
 import type { CoreCommand } from "../types.js";
-import { emit, embeddingDims, parseArgs, UsageError } from "../io.js";
+import { emit, embeddingDims, parseArgs, reindexWithProviders, UsageError } from "../io.js";
 
 const HELP = `brain maintain — routine maintenance (cron-friendly)
 
@@ -55,6 +55,7 @@ function describeNoSpace(gitMessage: string, available: number | null): string {
 
 export const maintainCommand: CoreCommand = {
   summary: "Run routine maintenance: registry tables, incremental index, vector compaction, audit snapshot, stats history, tag report, git packing, scratch prune",
+  flags: { boolean: ["no-git"], value: [] },
   helpBlock: HELP,
   async run(args, cli): Promise<number> {
     const { args: pos, flags } = parseArgs(args);
@@ -80,23 +81,7 @@ export const maintainCommand: CoreCommand = {
 
     // 1. Incremental index (+embeddings when available — self-heals vectors).
     try {
-      const db = openDatabase(cli.brain.dbPath, { embeddingDimensions: dims });
-      let stats;
-      try {
-        await migrateVecSchema(db, storedVectorWidth(db, dims));
-        const wantEmbeddings = !!cli.embeddings;
-        stats = await indexAll(db, {
-          root: cli.brain.root,
-          taxonomy: cli.brain.taxonomy,
-          force: false,
-          quiet: true,
-          embeddings: wantEmbeddings,
-          provider: wantEmbeddings ? cli.embeddings : undefined,
-          enrichment: wantEmbeddings ? cli.enrichment : undefined,
-        });
-      } finally {
-        db.close();
-      }
+      const stats = await reindexWithProviders(cli);
       report.push({
         step: "index",
         result: `ok — ${stats.added} added, ${stats.updated} updated, ${stats.deleted} deleted, ${stats.embeddings} embeddings`,
@@ -178,17 +163,20 @@ export const maintainCommand: CoreCommand = {
         if (!isGitWorkTree(cli.brain.root)) {
           report.push({ step: "git", result: "skipped — not a git repository" });
         } else {
-          // Measured before packing, the same way `brain storage pack` does,
-          // so an out-of-space failure can say what it started with.
+          const garbage = gitObjectCounts(cli.brain.root).garbage;
           let available: number | null = null;
-          try { available = gitPackingHeadroom(cli.brain.root).availableBytes; } catch { /* Unknown is not zero. */ }
           try {
-            const { packed } = packRepository(cli.brain.root);
+            const headroom = gitPackingHeadroom(cli.brain.root);
+            available = headroom.availableBytes;
+            const { packed } = packRepository(cli.brain.root, headroom);
             report.push({ step: "git", result: `ok — packed ${packed} loose object(s)` });
           } catch (e) {
-            if (!(e instanceof GitNoSpaceError)) throw e;
-            report.push({ step: "git", result: describeNoSpace(e.message, available) });
+            if (e instanceof GitPackingSkipped) report.push({ step: "git", result: `skipped — ${e.message}` });
+            else if (e instanceof GitNoSpaceError) report.push({ step: "git", result: describeNoSpace(e.message, available) });
+            else report.push({ step: "git", result: `FAILED — ${(e as Error).message}` });
           }
+          if (garbage.count) report.at(-1)!.result += `; garbage: ${garbage.count} file(s), ${garbage.bytes} bytes`;
+
         }
       } catch (e) {
         const message = (e as Error).message;

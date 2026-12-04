@@ -4,13 +4,19 @@ import { readFileSync } from "node:fs";
 /** Control only the probe's registered primary deadline; cleanup and child IO stay native. */
 export function registeredVersionDeadline(kind: "host" | "maintenance" = "host") {
   const file = kind === "host" ? "version-probe.ts" : "maintenance-worker.ts";
-  const source = readFileSync(new URL(`../../src/server/${file}`, import.meta.url), "utf8").split("\n");
-  const registration = kind === "host" ? "timer = setTimeout(() => resolve({ timedOut: true }), VERSION_PROBE_TIMEOUT_MS)"
-    : "const timer = input.timeoutMs ? setTimeout(kill, input.timeoutMs)";
-  const primarySite = source.findIndex(line => line.includes(registration));
-  assert(primarySite > 0, "VERSION_PROBE_PRIMARY_SOURCE_EXISTS");
-  assert.equal(source.filter(line => line.includes(registration)).length, 1, "VERSION_PROBE_ONE_PRIMARY_OWNER");
-  const owner = `${file}:${primarySite + 1}:`;
+  // The maintenance worker moved to the host runtime (#5256); the version probe stayed in the SDK.
+  const sourcePath = kind === "host" ? `../../src/server/${file}` : `../../../host-runtime/src/server/${file}`;
+  const source = readFileSync(new URL(sourcePath, import.meta.url), "utf8").split("\n");
+  const isPrimarySite = (line: string, index: number) =>
+    kind === "host"
+      ? line.includes("timer = setTimeout(() => resolve({ timedOut: true }), VERSION_PROBE_TIMEOUT_MS)")
+      : line.includes("? setTimeout(")
+        && (source[index - 1]?.includes("const timer = input.timeoutMs") ?? false)
+        && (source[index + 1]?.trim().startsWith("kill,") ?? false);
+  const primarySites = source.flatMap((line, index) => (isPrimarySite(line, index) ? [index] : []));
+  assert(primarySites.length > 0 && primarySites[0]! > 0, "VERSION_PROBE_PRIMARY_SOURCE_EXISTS");
+  assert.equal(primarySites.length, 1, "VERSION_PROBE_ONE_PRIMARY_OWNER");
+  const owner = `${file}:${primarySites[0]! + 1}:`;
   const spawnSite = source.findIndex(line => line.includes("const proc = Bun.spawn("));
   if (kind === "host") assert(spawnSite > 0, "VERSION_PROBE_SPAWN_SOURCE_EXISTS");
   const spawnOwner = `version-probe.ts:${spawnSite + 1}:`;
@@ -36,9 +42,12 @@ export function registeredVersionDeadline(kind: "host" | "maintenance" = "host")
   }
   try {
     replace(globalThis, "setTimeout", (callback: (...args: unknown[]) => void, delay: number, ...args: unknown[]) => {
-      const caller = new Error().stack?.match(/\/ui-sdk\/src\/server\/((?:version-probe|maintenance-worker)\.ts:\d+:)/)?.[1];
+      const caller = new Error().stack?.match(/\/(?:ui-sdk|host-runtime)\/src\/server\/((?:version-probe|maintenance-worker)\.ts:\d+:)/)?.[1];
       if (caller !== owner) return nativeSet(callback, delay, ...args);
-      assert.equal(delay, 5_000, "VERSION_PROBE_PRODUCTION_DEADLINE_IS_5000_MS");
+      // A gated maintenance launch arms what is left of its deadline after the
+      // gate releases (#4301), so its delay is the 5 s budget less setup time.
+      if (kind === "host") assert.equal(delay, 5_000, "VERSION_PROBE_PRODUCTION_DEADLINE_IS_5000_MS");
+      else assert(delay > 0 && delay <= 5_000, "VERSION_PROBE_PRODUCTION_DEADLINE_IS_5000_MS");
       assert.equal(primary, undefined, "VERSION_PROBE_SINGLE_PRIMARY_REGISTRATION");
       primary = { callback: () => callback(...args), handle: {} as ReturnType<typeof setTimeout>, cancelled: false };
       return primary.handle;

@@ -1,9 +1,14 @@
-import { AGENT_INFERENCE_CREDENTIAL_ENV, INFERENCE_PLACEHOLDER, WORKER_EGRESS_DIR, workerProviderCredentials } from "@schlessera/brain-ui-sdk/internal";
-import { promptPrefixFingerprint } from "@schlessera/brain-ui-sdk/internal";
+import { createBridgedTurnReservation } from "./brain-tool-reservation.js";
+import { createBrainToolForwarder, startBrainToolWorker } from "./brain-tool-forwarder.js";
+import { HOST_UNUSED_BUILTINS, retainSessionRequestShape } from "./session-request-shape.js";
+import { workerProviderCredentials } from "@schlessera/brain-host-runtime";
+import { AGENT_INFERENCE_CREDENTIAL_ENV } from "@schlessera/brain-ui-sdk/server";
+import { INFERENCE_PLACEHOLDER, WORKER_EGRESS_DIR } from "@schlessera/brain-host-runtime/internal";
+import { promptPrefixFingerprint } from "@schlessera/brain-ui-sdk/server";
 import { createClaudeTitleUsageCollector } from "./title-usage.js";
 import { toolAvailabilityRefusal } from "./tool-availability.js";
 import { claudePromptContext, acknowledgeClaudeContext } from "./prompt-context.js";
-import { describeClient } from "@schlessera/brain-ui-sdk/internal";
+import { describeClient } from "@schlessera/brain-ui-sdk/server";
 import { autonomousSystemPrompt } from "./autonomous-prompt.js";
 import { ASK_USER_FORM_TOOL_NAME } from "./ask-user-form-tool.js";
 import type {
@@ -16,9 +21,26 @@ import type {
   StartTurnRequest,
   TurnFailure,
 } from "@schlessera/brain-ui-sdk/server";
-import { buildSystemPromptAppend } from "@schlessera/brain-ui-sdk/server";
-import { RTK_WORKER_ENV, workerOutwardNote, workerCommandPolicyNote, prepareWorkerSandbox, prepareWorkerSandboxAsync, workerSandboxNote, workerSandboxWarnings, WORKER_SCRATCH, WORKER_STATE, WORKER_XDG_DIRS,
-  outputStagingLimit, turnTempLimit, type TurnTempAccess } from "@schlessera/brain-ui-sdk/internal";
+import { buildSystemPromptAppend, FastOutputUnavailableError } from "@schlessera/brain-ui-sdk/server";
+import {
+  RTK_WORKER_ENV,
+  workerCommandPolicyNote,
+} from "@schlessera/brain-host-runtime";
+import {
+  type TurnTempAccess,
+} from "@schlessera/brain-ui-sdk/server";
+import {
+  workerOutwardNote,
+  prepareWorkerSandbox,
+  prepareWorkerSandboxAsync,
+  workerSandboxNote,
+  workerSandboxWarnings,
+  WORKER_SCRATCH,
+  WORKER_STATE,
+  WORKER_XDG_DIRS,
+  outputStagingLimit,
+  turnTempLimit,
+} from "@schlessera/brain-host-runtime/internal";
 import { isThinkingLevel, stateRoomCopy, stateRoomWarning } from "@schlessera/brain-ui-sdk/protocol";
 import { QUERY_ACTIVITY_TOOL_NAME } from "./activity-tool.js";
 import { APIFY_TOOL_NAMES, COMPUTE_TOOL_CONTRACTS, GITHUB_READ_TOOL_NAMES, GITHUB_TOOL_NAMES, GMAIL_TOOL_NAMES, GOOGLE_TOOL_NAMES, READ_ATTACHMENT_TOOL_NAME, visibleToolName } from "@schlessera/brain-ui-sdk/server";
@@ -35,7 +57,7 @@ import type { BackendLogFn, ClaudeBackendOptions } from "./options.js";
 import type { InferenceProfile } from "./profiles.js";
 import { createPermissionWiring } from "./permission-hooks.js";
 import { CLAUDE_INFERENCE_ENV, createWorkerSpawn } from "./worker-spawn.js";
-import { launchLimits, resolveTurnTempLimits, resolveWorkerStateLimits, workerNoteLimits, type WorkerLimitReport } from "@schlessera/brain-ui-sdk/internal";
+import { launchLimits, mergeLimitReports, resolveTurnTempLimits, resolveWorkerStateLimits, workerNoteLimits, type WorkerLimitReport } from "@schlessera/brain-host-runtime/internal";
 import { createTurnTempPressureHook, createTurnTempTool, TURN_TEMP_TOOL_NAME } from "./turn-temp-tool.js";
 import { workerStateLimit } from "./worker-state.js";
 import { claudeAutonomousEnvelope } from "./autonomous-envelope.js";
@@ -75,7 +97,12 @@ export interface ClaudeSdkTurn {
   subscriptionOnly: boolean;
   /** Flag-settings env values the host pinned itself; the settings check accepts exactly these. */
   pinnedSettingsEnv?: Readonly<Record<string, string>>;
+  /** The session's fixed speed, which the prompt gate holds the runtime to (#4310). */
+  outputSpeed?: import("@schlessera/brain-ui-sdk/protocol").OutputSpeed;
+  /** Starts the owned forwarding worker alongside native runtime initialization. */
+  startBrainTools?(): void;
   finishWorker(): Promise<void>;
+  sdkInitialized(): void;
   /** The resource limits this turn's workers hit (#1660): so far, and once they have exited. */
   workerLimits: { current(): WorkerLimitReport; settled(): Promise<WorkerLimitReport> };
   /** A worker-state refusal or stop (#1625), reported as the turn's failure. */
@@ -110,8 +137,88 @@ export function selectedInferenceUpstream(turnEnvironment: Readonly<Record<strin
   return (turnEnvironment?.ANTHROPIC_BASE_URL || "https://api.anthropic.com").replace(/\/+$/, "");
 }
 
+/** Origin qualification happens before replacing the selected route with the relay. */
+export function firstPartyInferenceUpstream(env: Readonly<Record<string, string | undefined>>): boolean {
+  try {
+    const url = new URL(selectedInferenceUpstream(env));
+    return url.origin === "https://api.anthropic.com" && !url.username && !url.password && !url.search && !url.hash;
+  } catch { return false; }
+}
+
+/**
+ * The provider and transport selectors the subscription guard already clears
+ * (`CLEARED_API_CREDENTIALS`): every `CLAUDE_CODE_USE_*` provider switch and
+ * the Unix-socket transport. Used only to name an early refusal; the
+ * runtime's own provider policy is the guard on a direct turn.
+ */
+const ROUTE_SELECTOR_ENV = Object.keys(CLEARED_API_CREDENTIALS).filter(name => name.startsWith("CLAUDE_CODE_USE_") || name === "ANTHROPIC_UNIX_SOCKET");
+
+/** The one provider a fast session may use, enforced by the runtime itself (#4310, ruling 2026-11-27). */
+export const FAST_PROVIDER_PIN = Object.freeze({ allowedProviders: Object.freeze(["anthropic"] as const) });
+
+/**
+ * Why a fast session cannot be served on this turn's route (#4310), before
+ * anything persists or starts; undefined when the route qualifies. The pinned
+ * runtime serves fast output through the relay (keyless qualification:
+ * `speed: "fast"` on the wire, `fast_mode_state: "on"`). Here the inherited
+ * upstream must be the first-party origin, and a selector the host can see
+ * that routes elsewhere is named early. On a direct turn the runtime's own
+ * provider policy (`FAST_PROVIDER_PIN`) is the guard, proven in force at the
+ * prompt gate; a relayed turn's route is qualified by the relay.
+ */
+export function fastOutputRouteRefusal(inheritedEnv: Readonly<Record<string, string | undefined>>, autonomous: boolean): string | undefined {
+  if (autonomous) return "autonomous turns run at standard speed";
+  const selector = ROUTE_SELECTOR_ENV.find(name => { const value = inheritedEnv[name]; return value !== undefined && value !== "" && value !== "0" && value.toLowerCase() !== "false"; });
+  if (selector) return `not_first_party: ${selector} routes this profile away from the provider's first-party API`;
+  if (!firstPartyInferenceUpstream(inheritedEnv)) return "not_first_party: this profile's upstream is not the provider's first-party origin";
+  return undefined;
+}
+
+/**
+ * Whether a direct fast turn runs under the runtime's first-party provider
+ * policy, from the settings report the runtime itself returns (maintainer
+ * ruling 2026-11-27 on #4310). Admission needs POSITIVE proof: a complete
+ * report without errors whose effective policy is exactly the pin. brain-kit
+ * names no route selector here; the runtime refuses every non-first-party
+ * route (base URL, socket, cloud or gateway provider) under that policy.
+ * Undefined means proven.
+ */
+export function directFastRouteRefusal(settings: unknown): string | undefined {
+  if (!settings || typeof settings !== "object" || Array.isArray(settings)) return "not_first_party: the runtime reported no settings";
+  const report = settings as { effective?: unknown; sources?: unknown; errors?: unknown };
+  if (!report.effective || typeof report.effective !== "object" || Array.isArray(report.effective)) return "not_first_party: the runtime reported no effective settings";
+  if (!Array.isArray(report.sources)) return "not_first_party: the runtime reported no settings sources";
+  if (report.errors !== undefined && (!Array.isArray(report.errors) || report.errors.length > 0)) return "not_first_party: the runtime reported settings it could not read";
+  const allowed = (report.effective as { allowedProviders?: unknown }).allowedProviders;
+  if (!isFastProviderPin(allowed))
+    return "not_first_party: the runtime's first-party provider policy is not in force (a managed policy tier may replace it)";
+  // The runtime enforces the policy tier only, and the effective value can
+  // come from project or user settings. The report names a source but not
+  // its origin, so the policy tier must hold exactly the pin this turn set:
+  // an admin tier that replaced or merged into it never reads as the pin
+  // (#4894 round 4 F1).
+  const policy = (report.sources as unknown[]).filter(entry => !!entry && typeof entry === "object" && (entry as { source?: unknown }).source === "policySettings");
+  const pinned = policy.length === 1 ? (policy[0] as { settings?: unknown }).settings : undefined;
+  if (!pinned || typeof pinned !== "object" || Array.isArray(pinned) || Object.keys(pinned).length !== 1 || !isFastProviderPin((pinned as { allowedProviders?: unknown }).allowedProviders))
+    return "not_first_party: the runtime's provider policy tier does not hold the first-party pin this turn set (a managed policy tier replaced it, or another settings source supplied it)";
+  return undefined;
+}
+
+const isFastProviderPin = (value: unknown) => Array.isArray(value) && value.length === 1 && value[0] === "anthropic";
+
+/**
+ * The tool-search setting a new bridged session retains, and so the one its
+ * brain subprocesses evaluate configuration under: on only behind a relay to
+ * the first-party origin (#4306, #4325 F23).
+ */
+export function bridgedToolSearch(hostInference: unknown, inheritedEnv: Readonly<Record<string, string | undefined>>): "true" | "false" {
+  return hostInference && firstPartyInferenceUpstream(inheritedEnv) ? "true" : "false";
+}
+
 interface ClaudeSdkTurnOptions {
-  identity?: import("@schlessera/brain-ui-sdk/internal").WorkerNoteFacts["identity"];
+  /** Host-only resolved inventory; an absent or failed proof keeps project stdio. */
+  brainBridgeInventory?: "core-only" | "module-tools" | "unavailable";
+  identity?: import("@schlessera/brain-host-runtime/internal").WorkerNoteFacts["identity"];
   backend: ClaudeBackendOptions;
   /** One resolved environment selects both host observation storage and native runtime state. */
   turnEnvironment?: Record<string, string | undefined>;
@@ -119,7 +226,7 @@ interface ClaudeSdkTurnOptions {
   hostInference?: { proxyDir: string; baseUrl?: string;
     /** An API-billed profile's placeholders; absent for the host Claude login. */
     placeholders?: Readonly<Record<string, string>> };
-  fileVersions?: import("@schlessera/brain-ui-sdk/internal").NativeFileVersions;
+  fileVersions?: import("@schlessera/brain-host-runtime/internal").NativeFileVersions;
   req: StartTurnRequest;
   profile: InferenceProfile;
   abortController: AbortController;
@@ -136,7 +243,8 @@ export function createClaudeSdkTurn(options: ClaudeSdkTurnOptions): ClaudeSdkTur
   // An autonomous turn gets the restricted envelope (#676): only the relay
   // route out, a placeholder credential and no ambient project configuration.
   const envelope = options.req.autonomous?.containment === "restricted"
-    ? claudeAutonomousEnvelope(options.profile, turnEnv(options.profile)) : undefined;
+    ? claudeAutonomousEnvelope(options.profile, turnEnv(options.profile),
+      path => { if (!path.endsWith("/count_tokens")) options.req.startupTiming?.received(); }) : undefined;
   try {
     const turn = assembleClaudeSdkTurn(options, envelope);
     if (options.req.autonomous) return turn;
@@ -311,19 +419,22 @@ export function turnChildEnvironment(
     ANTHROPIC_UNIX_SOCKET: `${WORKER_EGRESS_DIR}/inference.sock`,
     ANTHROPIC_BASE_URL: options.hostInference.baseUrl ?? "http://localhost",
     ...RELAYED_TURN_TRAFFIC_ENV,
+    // Retained session selection is applied after roster assembly.
+    ENABLE_TOOL_SEARCH: "false",
   } : undefined;
   // The relay holds the profile's credential, so the variables it names stay on the host.
-  const childEnv = inferenceEnv ? { ...Object.fromEntries(Object.entries(inheritedEnv)
+  const filteredEnv = inferenceEnv ? Object.fromEntries(Object.entries(inheritedEnv)
     .filter(([name]) => !profile.requiredEnvKeys.includes(name)
       // An operator who admits an agent-only key explicitly keeps it.
-      && !(AGENT_INFERENCE_CREDENTIAL_ENV.includes(name) && !operatorAdmittedEnvNames().includes(name)))), ...inferenceEnv } : inheritedEnv;
+      && !(AGENT_INFERENCE_CREDENTIAL_ENV.includes(name) && !operatorAdmittedEnvNames().includes(name)))) : { ...inheritedEnv };
+  const childEnv: Record<string, string | undefined> = { ...filteredEnv, ...inferenceEnv };
   // The provider keys a governed or strict worker keeps (#1666): the Claude
   // CLI's own inference variables (placeholders on a relayed turn), the
   // profile's declared credential and what an operator admits. The launcher
   // withholds every other provider key, and the note names what stays.
   const credentialEnv = [...CLAUDE_INFERENCE_ENV, ...profile.requiredEnvKeys, ...operatorAdmittedEnvNames()];
   const providerKeys = workerProviderCredentials(childEnv, credentialEnv).kept.filter(name => !inferenceEnv || !(name in inferenceEnv));
-  return { inferenceEnv, childEnv, credentialEnv, providerKeys };
+  return { inferenceEnv, inheritedEnv, filteredEnv, childEnv, credentialEnv, providerKeys };
 }
 
 /** The worker's writable areas and limits, and the note the agent reads about them. */
@@ -336,9 +447,11 @@ function prepareSandboxNote(
   const { backend, req, confirmPatterns, log } = options;
   // One resolution of the worker's writable areas feeds both its mounts and
   // the note the agent reads, so the two cannot disagree (#1626).
+  const legacySummary = req.autonomous?.persistence === "none" && !req.autonomous.containment
+    && req.autonomous.allowedTools.every(name => ["Read", "Glob", "Grep"].includes(name));
   const sandbox = envelope ? { ...prepareWorkerSandbox(backend.brainPath, { restricted: true, maintenance: backend.maintenance }),
     ...(req.workerProviderMasks ? { providerMasks: req.workerProviderMasks } : {}), ...(req.workerDataTree ? { dataTree: req.workerDataTree } : {}) }
-    : req.workerSandbox ?? prepareWorkerSandbox(backend.brainPath, { maintenance: backend.maintenance });
+    : req.workerSandbox ?? prepareWorkerSandbox(backend.brainPath, { maintenance: backend.maintenance, codeChanges: false, legacyWorkspaceNote: legacySummary });
   for (const warning of workerSandboxWarnings(sandbox)) log("warn", warning);
   // The same for its resource limits (#1660).
   const limits = launchLimits({});
@@ -347,10 +460,12 @@ function prepareSandboxNote(
   const stateLimits = resolveWorkerStateLimits(backend.workerState ?? {});
   // And so is turn temp's, next to the tool that frees it (#1703).
   const turnTempLimits = resolveTurnTempLimits(backend.turnTemp ?? {});
-  const sandboxNote = [workerSandboxNote(sandbox, { ...(options.identity ? { identity: options.identity } : {}), ...(options.hostInference ? { egress: true } : {}), providerKeys, hardTimeoutMs: req.turnBudgetMs, limits: [...workerNoteLimits(limits.status), workerStateLimit(stateLimits),
-    turnTempLimit(turnTempLimits.allowanceBytes, turnTempTool ? TURN_TEMP_TOOL_NAME : undefined),
-    outputStagingLimit()] }), workerCommandPolicyNote(req.autonomous ? undefined : sandbox.commandPolicy, confirmPatterns), req.autonomous ? "" : workerOutwardNote(Boolean(options.hostInference), sandbox.commandPolicy?.taint?.())].filter(Boolean).join("\n\n");
-  return { sandbox, limits, stateLimits, turnTempLimits, sandboxNote };
+  // Only the nonpersistent read-only summary keeps its historical prompt text.
+  // This rendering plan never becomes the launched sandbox or a write grant.
+  const renderSandboxNote = (temp: typeof turnTempLimits) => [workerSandboxNote(sandbox, { ...(options.identity ? { identity: options.identity } : {}), ...(options.hostInference ? { egress: true } : {}), providerKeys, hardTimeoutMs: req.turnBudgetMs, limits: [...workerNoteLimits(limits.status), workerStateLimit(stateLimits),
+    turnTempLimit(temp.allowanceBytes, turnTempTool ? TURN_TEMP_TOOL_NAME : undefined),
+    outputStagingLimit()] }, legacySummary), workerCommandPolicyNote(req.autonomous ? undefined : sandbox.commandPolicy, confirmPatterns), req.autonomous ? "" : workerOutwardNote(Boolean(options.hostInference), sandbox.commandPolicy?.taint?.())].filter(Boolean).join("\n\n");
+  return { sandbox, limits, stateLimits, turnTempLimits, sandboxNote: renderSandboxNote(turnTempLimits), renderSandboxNote };
 }
 
 /**
@@ -363,7 +478,8 @@ export function assemblePromptContext(
   req: StartTurnRequest,
   roster: ClaudeToolRoster,
   sandbox: NonNullable<StartTurnRequest["workerSandbox"]>,
-  sandboxNote: string
+  sandboxNote: string,
+  beforePrepare?: (contextId: string) => string | void
 ) {
   const { askUser, askUserList, askUserRank, askUserForm, getLocation, requestMask, requestImageMarkup, proposePolicyChange, queryActivity, turnTempTool } = roster;
   const brief = req.autonomous?.systemPromptAppend ?? buildAppend(
@@ -391,13 +507,14 @@ export function assemblePromptContext(
   );
   const candidate = brief ? `${brief}\n\n${sandboxNote}` : sandboxNote;
   const contextId = req.sessionId ?? crypto.randomUUID();
-  const context = req.autonomous ? undefined : claudePromptContext(backend.brainPath, contextId);
+  const context = req.autonomous ? undefined : claudePromptContext(backend.brainPath, contextId, undefined, req.sessionId !== undefined);
   const append = context ? context.retainAppend([buildAppend(backend, undefined, {
     policyChange: true, askUser: true, askUserList: true, askUserRank: true, askUserForm: true,
     location: true, mask: true, markup: true, activity: true, inbox: true, block: true, turnTemp: true, reference: true, compute: true, github: true, google: true,
   }, undefined), req.sessionBudgetLimits].filter(Boolean).join("\n\n"), req.sessionBudgetLimits ? { limits: req.sessionBudgetLimits } : {}) : candidate;
+  if (context) sandboxNote = beforePrepare?.(contextId) ?? sandboxNote;
   const available = (name: string) => toolAvailabilityRefusal({ ...req, workerSandbox: sandbox }, name) === undefined;
-  const owned = context?.prepare(req.prompt, {
+  const prepare = context ? () => context.prepare(req.prompt, {
     device: req.client ? describeClient(req.client) : "Device unknown; hardware probe results are withheld until known.",
     sandbox: sandboxNote,
     capabilities: JSON.stringify({ posture: req.posture ?? "default", noGrantSurface: req.noGrantSurface === true,
@@ -406,12 +523,14 @@ export function assemblePromptContext(
       policyChange: available("propose_policy_change"),
       activity: available("query_activity"), inbox: { list: available("inbox_list"), get: available("inbox_get"),
         add: available("inbox_add"), resolveAction: available("resolve_action"), completeShare: available("complete_share") },
-      reference: available("reference_source"), compute: available("brain_compute_run") }),
+      reference: available("reference_source"), compute: available("brain_compute_run"),
+      apify: available("brain_apify_discover"), attachments: available("read_attachment"), github: available("brain_github_issue_read"),
+      turnTemp: Boolean(turnTempTool) }),
     ...(req.turnBudgetMs && req.turnBudgetMs > 0 ? { timeout: `The host hard budget for this turn is ${req.turnBudgetMs} ms (about ${Math.round(req.turnBudgetMs / 60000)} minutes); finish inside this cap.` } : {}),
     ...(req.sessionBudgetLimits ? { limits: req.sessionBudgetLimits } : {}),
     ...(req.budgetContext ? { budget: req.budgetContext } : {}),
-  });
-  return { contextId, context, append, owned };
+  }) : undefined;
+  return { contextId, context, append, prepare };
 }
 
 function assembleClaudeSdkTurn(
@@ -421,9 +540,44 @@ function assembleClaudeSdkTurn(
   const { backend, req, profile, abortController, confirmPatterns, turnLock, log } = options;
   const roster = computeToolRoster(req, options.allowedTools);
   const { turnTempTool, hosted, allowed } = roster;
-  const { inferenceEnv, childEnv, credentialEnv, providerKeys } = turnChildEnvironment(options, envelope);
-  const { sandbox, limits, stateLimits, turnTempLimits, sandboxNote } = prepareSandboxNote(options, envelope, providerKeys, turnTempTool);
-  const { contextId, context, append, owned } = assemblePromptContext(backend, req, roster, sandbox, sandboxNote);
+  const { inferenceEnv, inheritedEnv, filteredEnv, childEnv, credentialEnv, providerKeys } = turnChildEnvironment(options, envelope);
+  // A fast session is refused before anything persists, never run at another speed (#4310).
+  const fastRefusal = req.outputSpeed === "fast" ? fastOutputRouteRefusal(inheritedEnv, Boolean(req.autonomous)) : undefined;
+  if (fastRefusal) throw new FastOutputUnavailableError(fastRefusal);
+  const { sandbox, limits, stateLimits, turnTempLimits, sandboxNote, renderSandboxNote } = prepareSandboxNote(options, envelope, providerKeys, turnTempTool);
+  const mandatory = ["AskUserQuestion", ...IN_WORKER_COMPUTE_TOOLS, ...IN_WORKER_APIFY_TOOLS, ...((hosted || req.autonomous) ? [
+      "mcp__brain__brain_add", "mcp__brain__brain_update", "mcp__brain__brain_archive",
+    ] : []), ...(hosted && req.autonomous && (sandbox.profile !== "governed" || req.posture === "voice") ? ["Write", "Edit", "NotebookEdit"] : [])];
+  const bridgeEligible = hosted && options.brainBridgeInventory === "core-only" && turnTempLimits.allowanceBytes >= 8192;
+  if (hosted && req.sessionId === undefined && !bridgeEligible) {
+    // #4381 supplies the future static module inventory. Until then retain the
+    // original stdio server; this owner diagnostic never enters model inputs.
+    try { log("warn", `brain_bridge_fallback_${options.brainBridgeInventory === "module-tools" ? "module_tools" : options.brainBridgeInventory === "core-only" ? "temp_allowance" : "inventory_unavailable"}: keeping the project brain stdio entry and tool search off.`); }
+    catch { /* Owner diagnostics never change the selected execution path. */ }
+  }
+  let retained: ReturnType<typeof retainSessionRequestShape> | undefined;
+  let bridgeReservation: ReturnType<typeof createBridgedTurnReservation> | undefined;
+  const { contextId, context, append, prepare } = assemblePromptContext(backend, req, roster, sandbox, sandboxNote, id => {
+    // Validate before prepare() persists this turn. Refused retries must leave
+    // the saved prompt and pending-turn journal byte-identical.
+    retained = retainSessionRequestShape(backend.brainPath, id, req.sessionId !== undefined,
+      [...mandatory, ...(hosted ? HOST_UNUSED_BUILTINS : [])], mandatory, undefined, bridgeEligible ? bridgedToolSearch(options.hostInference, inheritedEnv) : "false", bridgeEligible ? 1 : undefined);
+    if (retained.toolSearch === "true") {
+      // Only the relay qualifies the route tool search needs; a direct turn's
+      // inherited URL does not show where its native settings send it. Turning
+      // the setting off would change the session's retained roster, so the
+      // resume is refused by name instead (#4306, #4894 round 4 F2).
+      if (!options.hostInference)
+        throw new Error("This session's tool search requires its relay to the first-party inference upstream, which this turn does not have.");
+      if (!firstPartyInferenceUpstream(inheritedEnv))
+        throw new Error("This session's tool search requires its qualified first-party inference upstream.");
+      if (!retained.brainBridge) throw new Error("This session's tool search is not qualified for production MCP startup (#4306).");
+    }
+    if (retained.brainBridge === 1) {
+      bridgeReservation = createBridgedTurnReservation(stateLimits, turnTempLimits);
+      return renderSandboxNote(bridgeReservation.runtimeTemp);
+    }
+  });
   const subscriptionOnly = profile.billing !== "api";
   const sdkOptions: Options = {
     ...(req.autonomous ? { persistSession: false } : {}),
@@ -458,9 +612,7 @@ function assembleClaudeSdkTurn(
     allowedTools: allowed,
     // The built-in AskUserQuestion picker needs a TTY; keep it disabled even
     // when no ask-user handler is present.
-    disallowedTools: ["AskUserQuestion", ...IN_WORKER_COMPUTE_TOOLS, ...IN_WORKER_APIFY_TOOLS, ...((hosted || req.autonomous) ? [
-      "mcp__brain__brain_add", "mcp__brain__brain_update", "mcp__brain__brain_archive",
-    ] : []), ...(hosted && req.autonomous && (sandbox.profile !== "governed" || req.posture === "voice") ? ["Write", "Edit", "NotebookEdit"] : [])],
+    disallowedTools: mandatory,
     ...createPermissionWiring({
       req: { ...req, workerSandbox: sandbox },
       denyNativeWrites: hosted && !req.autonomous && (sandbox.profile !== "governed" || req.posture === "voice"),
@@ -499,7 +651,7 @@ function assembleClaudeSdkTurn(
         }
       },
       log: (level, message) => log(level, message),
-    }, { limits: stateLimits, turnTempLimits, reportCleanup: notice => req.bridge.activity?.({ kind: "worker_cleanup", ...notice }) }, req.workerLock, req.workerStarted, req.workerStartupView, req.persistClaudeMemory, options.hostInference, credentialEnv);
+    }, { limits: stateLimits, turnTempLimits: bridgeReservation?.runtimeTemp ?? turnTempLimits, reservation: bridgeReservation?.runtime, startupTiming: req.startupTiming, reportCleanup: notice => req.bridge.activity?.({ kind: "worker_cleanup", ...notice }) }, req.workerLock, req.workerStarted, req.workerStartupView, req.persistClaudeMemory, options.hostInference, credentialEnv);
   sdkOptions.spawnClaudeCodeProcess = worker.spawn;
   if (!req.autonomous) addStateRoomWarning(sdkOptions, req, worker);
   /** This turn's answer text so far: what it links in turn temp is promoted, so a purge keeps it. */
@@ -517,31 +669,88 @@ function assembleClaudeSdkTurn(
   // bodies also return model-readable errors instead of acquiring authority.
   let assembledTools: unknown[] | undefined;
   sdkOptions.mcpServers = { "brain-ui": turnMcpServer(backend, req, roster, turnTemp, tools => { assembledTools = tools; }) };
+  const brainTools = retained?.brainBridge === 1 ? createBrainToolForwarder(startBrainToolWorker({
+    brainPath: backend.brainPath, exec: backend.exec ?? ambientExecConfig(), sandbox, startupView: req.workerStartupView, env: childEnv,
+    limits, turnTempLimits, reservation: bridgeReservation?.brain, req, egress: options.hostInference, credentialEnv,
+  }), abortController.signal, error => log("warn", `Sandboxed brain tool forwarding: ${String(error)}`)) : undefined;
+  // An explicit SDK entry overrides the project's brain stdio entry. Other
+  // project MCP servers keep their existing non-blocking startup behavior.
+  if (brainTools) sdkOptions.mcpServers.brain = brainTools.server;
+  let selectionPin: string | undefined;
+  if (retained) {
+    // Retention already refused any incompatible mandatory exclusions. Never
+    // rewrite the provider roster to adapt an existing session's authority.
+    sdkOptions.disallowedTools = retained.disallowedTools;
+    selectionPin = retained.toolSearch ?? undefined;
+    if (selectionPin === undefined) {
+      // The original legacy setting is unknown. Keep its pre-upgrade behavior:
+      // use this turn's already-filtered environment and add no host flag pin.
+      // Never restore a variable that the relay withheld as a credential.
+      if (inferenceEnv) delete (inferenceEnv as Record<string, string>).ENABLE_TOOL_SEARCH;
+      if (filteredEnv.ENABLE_TOOL_SEARCH === undefined) delete childEnv.ENABLE_TOOL_SEARCH;
+      else childEnv.ENABLE_TOOL_SEARCH = filteredEnv.ENABLE_TOOL_SEARCH;
+    } else {
+      childEnv.ENABLE_TOOL_SEARCH = selectionPin;
+      if (inferenceEnv) inferenceEnv.ENABLE_TOOL_SEARCH = selectionPin;
+    }
+  }
   sdkOptions.env = childEnv;
   applyTurnSettings(sdkOptions, envelope, subscriptionOnly, inferenceEnv);
+  // The session's speed, fixed by the host for its whole life (#4310), as a
+  // flag setting that outranks project settings. A session that predates the
+  // choice keeps the runtime's own default.
+  if (req.outputSpeed && !envelope) sdkOptions.settings = { ...sdkOptions.settings as object, fastMode: req.outputSpeed === "fast" };
+  // A direct fast turn runs under the runtime's own first-party provider
+  // policy, which the prompt gate proves in force (ruling 2026-11-27 on
+  // #4310). Never on a relayed turn: the list would refuse the relay's socket.
+  if (req.outputSpeed === "fast" && !envelope && !options.hostInference) {
+    sdkOptions.managedSettings = { allowedProviders: [...FAST_PROVIDER_PIN.allowedProviders] };
+    // A refused provider then ends with a result naming why, not stderr alone.
+    childEnv.CLAUDE_CODE_STARTUP_FAILURE_RESULTS = "1";
+  }
+  if (brainTools) sdkOptions.settings = { ...sdkOptions.settings as object, disabledMcpjsonServers: ["brain"] };
+  if (selectionPin !== undefined) {
+    sdkOptions.settings = { ...sdkOptions.settings as object,
+      env: { ...(sdkOptions.settings as { env?: Record<string, string> }).env, ENABLE_TOOL_SEARCH: selectionPin } };
+  }
   if (!req.autonomous) reportPromptPrefix(req, sdkOptions, assembledTools);
 
   // The selected relay origin makes the CLI coalesce custom system blocks.
   // Keep all per-item context in the user message, after the marked prefix.
   const prompt = envelope ? `${req.autonomous!.systemPromptAppend}\n\n${req.prompt}` : req.prompt;
+  // Persist ownership only when the gated input actually releases this prompt.
+  // A native-settings refusal never pulls this inner iterable.
+  let owned: ReturnType<NonNullable<typeof prepare>> | undefined;
   return {
     options: sdkOptions,
     subscriptionOnly,
-    ...(envelope ? { pinnedSettingsEnv: envelope.pinned } : options.hostInference
-      ? { pinnedSettingsEnv: inferenceEnv } : {}),
+    ...(brainTools ? { startBrainTools: brainTools.start } : {}),
+    ...(req.outputSpeed && !envelope ? { outputSpeed: req.outputSpeed } : {}),
+    ...(envelope ? { pinnedSettingsEnv: envelope.pinned }
+      : inferenceEnv || selectionPin !== undefined ? { pinnedSettingsEnv: { ...inferenceEnv, ...(selectionPin === undefined ? {} : { ENABLE_TOOL_SEARCH: selectionPin }) } } : {}),
     finishWorker: envelope
       ? () => worker.finish().finally(() => envelope.relay.stop())
       : async () => {
-        await worker.finish();
+        // A forwarder cleanup failure never withholds the acknowledgement of a
+        // transcript the runtime saved: the next turn would resend its facts (#4325 F26).
+        let forwarder: { error: unknown } | undefined;
+        try { await brainTools?.close(); } catch (error) { forwarder = { error }; }
+        try { await worker.finish(); } finally { bridgeReservation?.close(); }
         if (owned) acknowledgeClaudeContext(backend.brainPath, contextId, owned, childEnv);
+        if (forwarder) throw forwarder.error;
       },
-    workerLimits: { current: worker.limits, settled: worker.settledLimits },
+    workerLimits: brainTools ? {
+      current: () => mergeLimitReports([worker.limits(), ...brainTools.limitReports()]),
+      settled: async () => mergeLimitReports([await worker.settledLimits(), ...brainTools.limitReports()]),
+    } : { current: worker.limits, settled: worker.settledLimits },
+    sdkInitialized: worker.sdkInitialized,
     workerFailure: worker.failure,
     workerStartFailure: worker.startFailure,
     workerStateRoom: worker.stateRoom,
     /** Each streamed piece of the answer, for the turn-temp purge's linked-file guard (#1703). */
     observeAnswerText: (text: string) => { answerText += text; },
-    prompt: owned ? (async function* () {
+    prompt: prepare ? (async function* () {
+      owned = prepare();
       yield { ...userMessage(owned.text, req.attachments), uuid: owned.id as SDKUserMessage["uuid"] };
     })() :
       req.attachments && req.attachments.length > 0
@@ -636,7 +845,7 @@ function addTurnTempPressure(sdkOptions: Options, turnTemp: TurnTempAccess): voi
   };
 }
 
-/** Flag settings outrank every settings file; a restricted turn reads none from the brain. */
+/** Flag settings outrank project settings; managed policy is checked before prompt release. */
 function applyTurnSettings(
   sdkOptions: Options,
   envelope: ReturnType<typeof claudeAutonomousEnvelope> | undefined,
@@ -647,11 +856,11 @@ function applyTurnSettings(
     // A restricted turn reads no settings, instructions, skills or hooks from
     // the brain: its instructions are the server's immutable snapshot (R29).
     sdkOptions.settingSources = [];
-    // Flag settings outrank every settings file: none can reroute inference.
+    // Flag settings outrank project settings; startup checks managed policy.
     sdkOptions.settings = { apiKeyHelper: "", env: { ...envelope.pinned } };
   } else if (subscriptionOnly || inferenceEnv) {
-    // Flag settings outrank every settings file: none can reroute inference
-    // or put a credential back in front of the relay's placeholder.
+    // Flag settings outrank project settings. The prompt gate verifies that
+    // managed policy did not reroute inference or replace its credentials.
     sdkOptions.settings = { ...NEUTRALISED_SETTINGS, ...(inferenceEnv ? RELAYED_TURN_SETTINGS : {}), env: { ...NEUTRALISED_SETTINGS.env,
       ...(inferenceEnv ?? {}),
     } };
@@ -704,6 +913,7 @@ function buildAppend(
   return (
     options.systemPromptAppend ??
     buildSystemPromptAppend({
+      execution: { parallelToolCalls: true },
       ...(client ? { client } : {}),
       ...(turnBudgetMs ? { turnBudgetMs } : {}),
       // The host GitHub tools (#3797), in every interactive roster.
@@ -762,6 +972,7 @@ async function* buildAttachmentPrompt(
 export async function prepareClaudeTurnSandbox(options: Pick<ClaudeSdkTurnOptions, "backend" | "req" | "profile" | "turnEnvironment" | "hostInference">) {
   const { backend, req } = options;
   if (req.workerSandbox || options.hostInference || req.autonomous?.containment === "restricted") return undefined;
+  const legacySummary = req.autonomous?.persistence === "none" && !req.autonomous.containment && req.autonomous.allowedTools.every(name => ["Read", "Glob", "Grep"].includes(name));
   const turnEnvironment = options.turnEnvironment ?? turnEnv(options.profile);
-  return { turnEnvironment, workerSandbox: await prepareWorkerSandboxAsync(backend.brainPath, { maintenance: backend.maintenance }) };
+  return { turnEnvironment, workerSandbox: await prepareWorkerSandboxAsync(backend.brainPath, { maintenance: backend.maintenance, codeChanges: false, legacyWorkspaceNote: legacySummary }) };
 }

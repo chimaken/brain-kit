@@ -1,16 +1,17 @@
 import { SDK_RELAY_TURN_COUNT, SDK_RELAY_TURN_TIMEOUT_MS, SDK_RELAY_CANCELLATION_TIMEOUT_MS } from "./sdk-host-relay-limits.js";
 /** Actual ordinary Claude spawn/state path; copied storage fixture, not Btrfs qualification. */
 import { query, type AccountInfo } from "@anthropic-ai/claude-agent-sdk";
-import { startInferenceRelay, ANTHROPIC_INFERENCE_ROUTES, INFERENCE_PLACEHOLDER, acquireHostCredentialExclusion, startEgressProxy, type EgressRecord } from "@schlessera/brain-ui-sdk/internal";
+import { acquireHostCredentialExclusion } from "@schlessera/brain-ui-sdk/internal";
+import { startInferenceRelay, ANTHROPIC_INFERENCE_ROUTES, INFERENCE_PLACEHOLDER, startEgressProxy, type EgressRecord } from "@schlessera/brain-host-runtime/internal";
 import { resolveClaudeHostOAuth } from "../../src/host-oauth.js";
 import { nativeModelReply } from "../helpers/native-model-reply.js";
 import { createKeyedLock } from "@schlessera/brain-ui-sdk/server";
 import { createTurnLockBinding } from "../../src/turn-lock.js";
 import { createClaudeSdkTurn } from "../../src/sdk-options.js";
 import { settingsRefusal, subscriptionVerdict, type CliSettingsReport } from "../../src/subscription.js";
-import { processStateLedger } from "../../src/worker-state-budget.js";
-import { createFixtureWorkerStartupView } from "../../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
-import type { LaunchedWorker, WorkerSandbox } from "@schlessera/brain-ui-sdk/internal";
+import { processStateLedger } from "@schlessera/brain-host-runtime/internal";
+import { createFixtureWorkerStartupView } from "../../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
+import type { LaunchedWorker, WorkerSandbox } from "@schlessera/brain-host-runtime/internal";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync, linkSync, chmodSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
@@ -31,6 +32,7 @@ let permissionRequests = 0;
 const root = mkdtempSync(join(tmpdir(), "odysseus-native-host-relay-"));
 const host = join(root, "host"), worker = join(root, "worker"), brain = join(worker, "brain"), directory = join(root, "lock");
 for (const path of [host, worker, brain, directory]) mkdirSync(path, { mode: 0o700 });
+process.env.HOME = host; process.env.CLAUDE_CONFIG_DIR = host;
 if (separateIdentity) {
   // Only the worker's projected brain needs shared-group traversal. The host
   // credential store retains owner-only access and is never projected.

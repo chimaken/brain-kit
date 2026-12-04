@@ -84,9 +84,9 @@ A pack also declares whether its static step needs a browser. Mermaid does,
 because it needs a DOM. The diagrams module does not, because it builds a
 string. The first-party Mermaid support uses the same seam. Its former markdown,
 file-preview and sharing special cases now dispatch through the built-in pack
-(`mermaidContentPack`, `packages/ui-react/src/content-renderers/mermaid.tsx:10-22`).
+(`mermaidContentPack`, `packages/ui-react/src/content-renderers/mermaid.tsx`).
 The browser preflight runs each bundled browser-only static entry before
-sharing (`export async function preRenderBrowserFences`, `packages/ui-react/src/lib/content-renderer-share.ts:10-39`).
+sharing (`export async function preRenderBrowserFences`, `packages/ui-react/src/lib/content-renderer-share.ts`).
 
 A seam needs a second implementation plausible within a year. This one has
 four: Mermaid, diagrams, the geo and travel map views
@@ -102,7 +102,7 @@ Rejected:
   `<img>`.** This was the first proposal. It cannot print white from the
   browser, it cannot theme on WebKit, and it cannot inherit the app's fonts:
   the raw-file CSP is `default-src 'none'` (`img-src 'self' data:`,
-  `packages/ui-server/src/routes/files.ts:206`) and an image may not fetch
+  `packages/ui-server/src/routes/files.ts`) and an image may not fetch
   fonts. It also leaves the figure an opaque, undiffable file beside markdown
   that is supposed to be the source of truth.
 - **Phase the work, files first and renderers later.** Rejected by the
@@ -120,7 +120,7 @@ Rejected:
 
 The client entries are registered by the build that produces the PWA,
 exactly as tool-renderer packs are (`Runtime plugin loading`,
-`packages/ui-react/src/components/chat/renderers/index.ts:3`). A renderer runs
+`packages/ui-react/src/components/chat/renderers/index.ts`). A renderer runs
 in the app's origin with the session's privileges, so it is trusted code, and
 content-repo configuration can never introduce one.
 
@@ -171,14 +171,14 @@ Rejected:
 
 Diagrams paint only with `--bk-*` tokens:
 
-- `--bk-diagram-*` for grounds, nodes, clusters, lines and text (`--bk-diagram-bg: light-dark`, `packages/ui-kit/src/tokens.css:782-788`)
+- `--bk-diagram-*` for grounds, nodes, clusters, lines and text (`--bk-diagram-bg: light-dark`, `packages/ui-kit/src/tokens.css`)
 - the CVD-ordered canvas slots for series
 - the accent `ink` / `fill` / `mark` triples, with `--bk-on-fill` for text on fills
 
 They switch with `color-scheme` and `[data-theme]` like the rest of the app
-(`[data-theme="dark"] {`, `packages/ui-kit/src/tokens.css:849`). They take
+(`[data-theme="dark"] {`, `packages/ui-kit/src/tokens.css`). They take
 white grounds from the generated print theme (`[data-theme="print"] {`,
-`packages/ui-kit/src/tokens.css:870`). The token block a static export embeds
+`packages/ui-kit/src/tokens.css`). The token block a static export embeds
 is generated from `tokens.css` and pinned to it by a test. It is never written
 by hand.
 
@@ -239,7 +239,7 @@ The seam defines three themes, and a pack must implement all three.
 
 The kit already says this of its print theme: "Paper that is printed rather than
 looked at: what a shared PNG or PDF is drawn in"
-(`Paper that is printed rather than looked at`, `packages/ui-kit/src/tokens.css:863`).
+(`Paper that is printed rather than looked at`, `packages/ui-kit/src/tokens.css`).
 `light` and `dark` reach an export only when a CLI caller asks for them by name.
 
 In the print theme a pack draws:
@@ -259,7 +259,7 @@ Measured reason: the former Mermaid share pipeline used the light ground
 `#f8f5ef` against the document shell's `#ffffff` paper. A PDF holding a
 Mermaid chart and a diagram would show two different grounds. Mermaid now
 uses the kit's generated print values and white paper for exports
-(`Every export uses`, `packages/ui-react/src/lib/mermaid-theme.ts:25`).
+(`Every export uses`, `packages/ui-react/src/lib/mermaid-theme.ts`).
 
 Rejected:
 - **Leave each pack to choose its export palette.** That is exactly how the
@@ -287,7 +287,7 @@ module therefore carries the notice in
 `packages/module-diagrams/LICENSE`, under a "Portions adapted from
 diagram-design" section after brain-kit's own MIT text. This adds nothing to the
 leakage gate: it already skips files named `LICENSE`
-(`const EXCLUDED_FILES`, `scripts/check-leakage.ts:53`), and every package's
+(`const EXCLUDED_FILES`, `scripts/check-leakage.ts`), and every package's
 `LICENSE` already holds a real copyright line.
 
 Links to a public open-source project may contain its owner's handle,

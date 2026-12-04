@@ -17,54 +17,162 @@ import type { Database } from "bun:sqlite";
 import { STORAGE_SETTLEMENT_MS, StorageSettlementIndeterminate } from "./settlement.js";
 
 /** Every procedure is synchronous: it runs and commits before the next call starts. */
-export type WriteProcedures = Record<string, (...args: never[]) => unknown> & { close?: () => void };
+export type WriteProcedure = (...args: never[]) => unknown;
+export type WriteProcedures = { [name: string]: WriteProcedure | undefined; close?: () => void };
+
+/** Callable procedure names of a write module (excluding optional `close`). */
+export type ProcedureName<P extends WriteProcedures> = {
+  [K in keyof P & string]: K extends "close" ? never : NonNullable<P[K]> extends WriteProcedure ? K : never;
+}[keyof P & string];
+
+/** Parameter tuple of procedure `K` on `P`. */
+export type ProcedureArgs<P extends WriteProcedures, K extends ProcedureName<P>> =
+  NonNullable<P[K]> extends (...args: infer A) => unknown ? A : never;
+
+/** Return type of procedure `K` on `P` across the async worker boundary. */
+export type ProcedureResult<P extends WriteProcedures, K extends ProcedureName<P>> =
+  NonNullable<P[K]> extends (...args: never[]) => infer R ? Awaited<R> : never;
 
 /**
  * A procedure module: `url` is its own `import.meta.url`, which the worker
  * imports; `setup` runs once per channel on the write connection.
  */
-export interface WriteModule<O> {
+export interface WriteModule<O, P extends WriteProcedures = WriteProcedures> {
   url: string;
-  setup(db: Database, options: O): WriteProcedures;
+  setup(db: Database, options: O): P;
 }
 
 /** An error crossing the thread boundary: its class name and own fields. */
 export interface WireError { name: string; message: string; fields: Record<string, unknown> }
+export type WireErrorReviver = (error: WireError) => Error | undefined;
 
-export interface WriteChannel {
+export interface WriteChannel<P extends WriteProcedures = WriteProcedures> {
   /** Settles once the module's setup has run on the write connection. */
   readonly ready: Promise<void>;
-  call<T>(name: string, ...args: unknown[]): Promise<T>;
+  call: ProcedureCall<P>;
   close(): Promise<void>;
 }
 
 export interface SqliteWriter {
   /** True when commits run in the worker thread, false for an inline in-memory writer. */
   readonly offloop: boolean;
-  channel<O>(module: WriteModule<O>, options: O, revive?: (error: WireError) => Error | undefined): WriteChannel;
+  channel<O, P extends WriteProcedures = WriteProcedures>(
+    module: WriteModule<O, P>,
+    options: O,
+    revive?: WireErrorReviver,
+  ): WriteChannel<P>;
   /** Settles once every call submitted before it has settled. */
   idle(): Promise<void>;
   close(): Promise<void>;
 }
 
 /** Calls one module's procedures by name; each call settles once its write has committed. */
-export type ProcedureCall = <T = unknown>(name: string, ...args: unknown[]) => Promise<T>;
+export type ProcedureCall<P extends WriteProcedures = WriteProcedures> =
+  <K extends ProcedureName<P>>(
+    name: K,
+    ...args: string extends keyof P ? unknown[] : ProcedureArgs<P, K>
+  ) => Promise<string extends keyof P ? unknown : ProcedureResult<P, K>>;
 
 /**
- * A module's procedures on `writer` (#2850). Without one (a process that
+ * A module's procedures on `writer` (#2850, #5133). Without one (a process that
  * commits its own writes, or a test), the same procedures run on `db` at
  * once, behind the same promises.
  */
-export function procedureCaller<O>(db: Database, module: WriteModule<O>, options: O, writer?: SqliteWriter,
-  revive?: (error: WireError) => Error | undefined): ProcedureCall {
+export function procedureCaller<O, P extends WriteProcedures>(
+  db: Database,
+  module: WriteModule<O, P>,
+  options: O,
+  writer?: SqliteWriter,
+  revive?: WireErrorReviver,
+): ProcedureCall<P> {
   if (writer) {
     const channel = writer.channel(module, options, revive);
-    return (name, ...args) => channel.call(name, ...args);
+    return channel.call;
   }
   const procedures = module.setup(db, options);
-  return <T>(name: string, ...args: unknown[]) => {
-    try { return Promise.resolve(Reflect.apply(procedures[name]!, procedures, args) as T); } catch (error) { return Promise.reject(error); }
+  return ((name: string, ...args: unknown[]) => {
+    try {
+      const procedure = procedures[name];
+      if (typeof procedure !== "function" || name === "close") throw new Error(`Unknown write procedure ${name}.`);
+      return Promise.resolve(Reflect.apply(procedure, procedures, args));
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }) as ProcedureCall<P>;
+}
+
+/** Settles once `tail()` stops changing: every write it named, and any that replaced it while waiting, has settled. */
+export async function untilStable(tail: () => Promise<unknown>): Promise<void> {
+  let waiting: Promise<unknown>;
+  do { waiting = tail(); await waiting; } while (waiting !== tail());
+}
+
+/** One caller's writes and their settlement (#4724). */
+export interface TrackedCaller<F extends (...args: never[]) => Promise<unknown> = ProcedureCall> {
+  /** Forwards; a synchronous throw becomes a rejected call. */
+  call: F;
+  /** Settles once every write submitted before it, and any submitted while it waits, has settled. */
+  settled(): Promise<void>;
+  /**
+   * Settles once every write recorded before this call has settled (committed,
+   * failed or not recorded), in whatever order they settle; it never rejects
+   * and never follows a write recorded after it (#5115). The same promise is
+   * returned until the next write is recorded.
+   */
+  tail(): Promise<void>;
+  /** Adds `done`, a write submitted another way (another channel or writer), to the writes `tail()` waits for. */
+  record(done: Promise<unknown>): void;
+  /** How many recorded writes have not yet settled. */
+  outstanding(): number;
+}
+
+/**
+ * Tracks the writes `forward` submits as a set of those still pending: each
+ * joins it when recorded and leaves it when it settles, rejected or not, so
+ * memory is bounded by the writes outstanding, not by the writes ever made.
+ * `tail()` is built from a snapshot of the set when first asked for after a
+ * write is recorded, so a write that stalls holds one reaction per tail, not
+ * one per later write (#5115).
+ */
+export function trackedCaller<F extends (...args: never[]) => Promise<unknown> = ProcedureCall>(forward: F): TrackedCaller<F> {
+  const pending = new Set<Promise<void>>();
+  let current: Promise<void> | undefined;
+  const record = (done: Promise<unknown>) => {
+    const settled: Promise<void> = done.then(() => { pending.delete(settled); }, () => { pending.delete(settled); });
+    pending.add(settled);
+    current = undefined;
   };
+  const tail = () => current ??= Promise.allSettled([...pending]).then(() => {});
+  const rawForward = forward as unknown as (...args: unknown[]) => Promise<unknown>;
+  const call = ((...args: unknown[]) => {
+    let done: Promise<unknown>;
+    try { done = rawForward(...args); } catch (error) { done = Promise.reject(error); }
+    record(done);
+    return done;
+  }) as unknown as F;
+  return {
+    call,
+    settled: () => untilStable(tail),
+    tail,
+    record,
+    outstanding: () => pending.size,
+  };
+}
+
+/**
+ * Keeps `effect` among `sessionId`'s pending effects until `done` settles, so
+ * a read can apply a submitted write before it commits; the list goes once
+ * empty. Returns `done`.
+ */
+export function trackPendingEffect<E, T>(effects: Map<string, E[]>, sessionId: string, effect: E, done: Promise<T>): Promise<T> {
+  const list = effects.get(sessionId) ?? [];
+  list.push(effect);
+  effects.set(sessionId, list);
+  void done.then(() => {}, () => {}).then(() => {
+    list.splice(list.indexOf(effect), 1);
+    if (list.length === 0 && effects.get(sessionId) === list) effects.delete(sessionId);
+  });
+  return done;
 }
 
 export class SqliteWriterClosed extends Error {
@@ -78,12 +186,38 @@ export function encodeError(error: unknown): WireError {
   return { name: error.constructor?.name || error.name, message: error.message, fields };
 }
 
-function decodeError(wire: WireError, revive?: (error: WireError) => Error | undefined): Error {
-  const error = revive?.(wire) ?? Object.assign(new Error(wire.message), { name: wire.name });
+const wireErrorCodecs = new Map<string, WireErrorReviver>([
+  ["TypeError", wire => new TypeError(wire.message)],
+  ["RangeError", wire => new RangeError(wire.message)],
+]);
+
+/** Registers a cross-thread error revival codec by error class name (#5133). */
+export function registerWireError(name: string, revive: WireErrorReviver): void {
+  wireErrorCodecs.set(name, revive);
+}
+
+/** Registers several cross-thread error revival codecs at once (#5133). */
+export function registerWireErrors(codecs: Record<string, WireErrorReviver>): void {
+  for (const [name, revive] of Object.entries(codecs)) wireErrorCodecs.set(name, revive);
+}
+
+function attachWireFields(error: Error, wire: WireError): Error {
+  if (error.message !== wire.message) error.message = wire.message;
   for (const [key, value] of Object.entries(wire.fields)) {
     if (!(key in error)) Object.defineProperty(error, key, { value, enumerable: true, writable: true, configurable: true });
   }
   return error;
+}
+
+/** Reconstructs a registered wire error by name, preserving its message and own fields (#5133). */
+export function reviveWireError(wire: WireError): Error | undefined {
+  const error = wireErrorCodecs.get(wire.name)?.(wire);
+  return error ? attachWireFields(error, wire) : undefined;
+}
+
+function decodeError(wire: WireError, revive?: WireErrorReviver): Error {
+  const error = revive?.(wire) ?? wireErrorCodecs.get(wire.name)?.(wire) ?? Object.assign(new Error(wire.message), { name: wire.name });
+  return attachWireFields(error, wire);
 }
 
 const THREAD = new URL(`./write-worker-thread${import.meta.url.endsWith(".ts") ? ".ts" : ".js"}`, import.meta.url).href;
@@ -108,6 +242,51 @@ export function openSqliteWriter(db: Database, options: { attach?: readonly Atta
 const FREE = 0, APP = 1;
 export const WORKER_TURN = 2;
 
+interface RawSqlite {
+  transaction: Database["transaction"];
+  exec: Database["exec"];
+  query: Database["query"];
+}
+const rawSqlite = new WeakMap<Database, RawSqlite>();
+const readSnapshotDepth = new WeakMap<Database, number>();
+
+/**
+ * Runs a consistent read-only SQLite snapshot without taking `takeTurns`'s
+ * write-worker turn (`Atomics.wait`), and refuses any write attempt (#5130).
+ *
+ * When already inside a transaction (`db.inTransaction`), joins that
+ * transaction under `PRAGMA query_only = ON` without starting a nested one.
+ */
+export function readSnapshot<T>(db: Database, fn: () => T): T {
+  const raw = rawSqlite.get(db);
+  const query = raw ? raw.query : db.query.bind(db);
+  const exec = raw ? raw.exec : db.exec.bind(db);
+  const transaction = raw ? raw.transaction : db.transaction.bind(db);
+  const depth = readSnapshotDepth.get(db) ?? 0;
+  const run = (): T => {
+    const toggle =
+      depth === 0 &&
+      (query("PRAGMA query_only").get() as { query_only?: number } | null)?.query_only !== 1;
+    const before = (query("SELECT total_changes() AS n").get() as { n: number }).n;
+    if (toggle) exec("PRAGMA query_only = ON");
+    readSnapshotDepth.set(db, depth + 1);
+    try {
+      const value = fn();
+      const after = (query("SELECT total_changes() AS n").get() as { n: number }).n;
+      if (after !== before) {
+        throw new Error("readSnapshot refused a callback that mutated the database.");
+      }
+      return value;
+    } finally {
+      if (depth === 0) readSnapshotDepth.delete(db);
+      else readSnapshotDepth.set(db, depth);
+      if (toggle) exec("PRAGMA query_only = OFF");
+    }
+  };
+  if (db.inTransaction) return run();
+  return transaction(run).deferred() as T;
+}
+
 /**
  * The app connection and the worker never write at the same time (#2814).
  * Two connections in one process, both writing one WAL file, were measured failing an app `BEGIN IMMEDIATE` with SQLITE_BUSY after about
@@ -117,9 +296,14 @@ export const WORKER_TURN = 2;
  * then holds the turn until it ends, and so does every autocommit write; the
  * worker waits for its turn the same way, and lets a waiting app write go
  * first. A transaction keeps its own mode: a read-only deferred snapshot never
- * takes the write lock.
+ * takes the write lock; pure-read callers use `readSnapshot(db, fn)` (#5130)
+ * so they never wait on the write turn.
  */
 function takeTurns(db: Database, turn: Int32Array) {
+  const rawTransaction = db.transaction.bind(db);
+  const rawExec = db.exec.bind(db);
+  const rawQuery = db.query.bind(db);
+  rawSqlite.set(db, { transaction: rawTransaction, exec: rawExec, query: rawQuery });
   // The app thread holds its turn once, however deeply its SQLite calls nest.
   let depth = 0;
   const audit = appWriteAudit(db);
@@ -136,20 +320,19 @@ function takeTurns(db: Database, turn: Int32Array) {
       if (observed) { const rows = audit.changes() - before; if (rows > 0) audit.report(rows); }
     }
   };
-  const transaction = db.transaction.bind(db);
   db.transaction = ((run: (...args: never[]) => unknown) => {
-    const modes = transaction(run);
+    const modes = rawTransaction(run);
     const mode = (call: (...args: never[]) => unknown) => taking((...args: unknown[]) => Reflect.apply(call, modes, args));
     return Object.assign(mode(modes), { deferred: mode(modes.deferred), immediate: mode(modes.immediate), exclusive: mode(modes.exclusive) });
   }) as Database["transaction"];
   // An autocommit write is a transaction of its own: it takes its turn too.
   for (const name of ["run", "exec"] as const) {
-    const direct = (db[name] as (...args: unknown[]) => unknown).bind(db);
+    const direct = name === "exec" ? rawExec : (db[name] as (...args: unknown[]) => unknown).bind(db);
     Object.defineProperty(db, name, { configurable: true, writable: true, value: taking(direct) });
   }
   const statements = new WeakSet<object>();
   for (const name of ["query", "prepare"] as const) {
-    const make = (db[name] as unknown as (sql: string, ...rest: unknown[]) => Record<string, unknown>).bind(db);
+    const make = (name === "query" ? rawQuery : db[name].bind(db)) as unknown as (sql: string, ...rest: unknown[]) => Record<string, unknown>;
     Object.defineProperty(db, name, { configurable: true, writable: true, value: (sql: string, ...rest: unknown[]) => {
       const statement = make(sql, ...rest);
       if (statements.has(statement)) return statement;
@@ -169,27 +352,28 @@ function inlineWriter(db: Database): SqliteWriter {
   let closed = false;
   return {
     offloop: false,
-    channel(module, options) {
-      let procedures: WriteProcedures | undefined, failure: unknown;
+    channel<O, P extends WriteProcedures = WriteProcedures>(module: WriteModule<O, P>, options: O): WriteChannel<P> {
+      let procedures: P | undefined, failure: unknown;
       try { procedures = module.setup(db, options); } catch (error) { failure = error; }
       const ready = failure === undefined ? Promise.resolve() : Promise.reject(failure);
       ready.catch(() => {});
+      const call = ((name: string, ...args: unknown[]) => {
+        // Run at submission, exactly as a synchronous write did; errors keep
+        // their class because nothing crosses a thread.
+        let result: Promise<unknown>;
+        try {
+          if (closed) throw new SqliteWriterClosed();
+          if (!procedures) throw failure;
+          const procedure = procedures[name];
+          if (typeof procedure !== "function" || name === "close") throw new Error(`Unknown write procedure ${name}.`);
+          result = Promise.resolve(Reflect.apply(procedure, procedures, args));
+        } catch (error) { result = Promise.reject(error); }
+        tail = result.catch(() => {});
+        return result;
+      }) as ProcedureCall<P>;
       return {
         ready,
-        call<T>(name: string, ...args: unknown[]): Promise<T> {
-          // Run at submission, exactly as a synchronous write did; errors keep
-          // their class because nothing crosses a thread.
-          let result: Promise<T>;
-          try {
-            if (closed) throw new SqliteWriterClosed();
-            if (!procedures) throw failure;
-            const procedure = procedures[name];
-            if (typeof procedure !== "function" || name === "close") throw new Error(`Unknown write procedure ${name}.`);
-            result = Promise.resolve((procedure as (...values: unknown[]) => T)(...args));
-          } catch (error) { result = Promise.reject(error); }
-          tail = result.catch(() => {});
-          return result;
-        },
+        call,
         async close() { procedures?.close?.(); procedures = undefined; failure ??= new SqliteWriterClosed(); },
       };
     },
@@ -272,17 +456,22 @@ function workerWriter(path: string, attach: readonly AttachedDatabase[], turn: I
   opened.catch(() => {});
   const writer: SqliteWriter = {
     offloop: true,
-    channel(module, options, revive) {
+    channel<O, P extends WriteProcedures = WriteProcedures>(
+      module: WriteModule<O, P>,
+      options: O,
+      revive?: WireErrorReviver,
+    ): WriteChannel<P> {
       const channel = ++channels;
       let open = true;
       const ready = send<void>({ kind: "register", channel, module: module.url, options }, revive);
       ready.catch(() => {});
+      const call = ((name: string, ...args: unknown[]) => {
+        if (!open) return Promise.reject(new SqliteWriterClosed());
+        return send({ kind: "call", channel, name, args }, revive);
+      }) as ProcedureCall<P>;
       return {
         ready,
-        call<T>(name: string, ...args: unknown[]) {
-          if (!open) return Promise.reject(new SqliteWriterClosed());
-          return send<T>({ kind: "call", channel, name, args }, revive);
-        },
+        call,
         async close() {
           if (!open) return;
           open = false;
@@ -322,6 +511,8 @@ const appObservers = new WeakMap<Database, AppWriteObserver>();
 let everyAppObserver: AppWriteObserver | undefined;
 /** `createApp` marks its database while it boots, then once it serves. */
 export function markAppPhase(db: Database, phase: "boot" | "serving"): void { appPhases.set(db, phase); }
+/** Current lifecycle phase recorded for `db` (`"boot"`, `"serving"`, or `"standalone"`). */
+export function appWritePhase(db: Database): "boot" | "serving" | "standalone" { return appPhases.get(db) ?? "standalone"; }
 /** Observes `db`'s app-connection writes, or every database's with `"every"`; `undefined` stops. */
 export function observeAppWrites(target: Database | "every", observer: AppWriteObserver | undefined): void {
   if (target === "every") everyAppObserver = observer;

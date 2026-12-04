@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { request } from "node:http";
 import { resolveGovernancePolicy } from "@schlessera/brain-common/internal/governance-policy";
-import { startInferenceRelay, startProviderRelay } from "@schlessera/brain-ui-sdk/internal";
+import { startInferenceRelay, startProviderRelay } from "@schlessera/brain-host-runtime/internal";
 import { historyHost } from "./fixtures/provider-history-host";
 import { fixtureBrain } from "./fixtures/provider-history-brain";
 import { makeFakeBackend } from "../packages/ui-server/tests/helpers/fake-backend";

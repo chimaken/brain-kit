@@ -6,6 +6,8 @@ import type { ClientMessage } from "@schlessera/brain-ui-sdk/protocol";
 import { GOOGLE_MAIL_APPROVAL_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { createBrainUiRoot, type BrainUiRoot } from "../../src/root.js";
 import { BrainUiProvider } from "../../src/root-context.js";
+import { ApprovalCard, approvalOutcome } from "../../src/components/activity/approval-card.js";
+import { SubagentView } from "../../src/components/chat/subagent-view.js";
 import { ToolPermissionCard } from "../../src/components/chat/tool-permission-card.js";
 import { ToolCallTimeline } from "../../src/components/chat/tool-call-timeline.js";
 import { activeChat, useChatStore } from "../../src/stores/chat-store.js";
@@ -17,18 +19,30 @@ import { googleApproval } from "../fixtures/google-approval.js";
 const roots: BrainUiRoot[] = [];
 afterEach(() => { cleanup(); for (const root of roots.splice(0)) root.dispose(); });
 afterAll(unregisterGoogleApprovalDom);
-function scene(input: Record<string, unknown> = googleApproval(), timeline = false, sessionId: string | null = null) {
+function scene(input: Record<string, unknown> = googleApproval(), timeline = false, sessionId: string | null = null, surface?: "actions" | "subagent" | "restored") {
   const root = createBrainUiRoot({ storage: null, request: async () => { throw new Error("No approval lookup"); } });
   roots.push(root);
   root.stores.ui.getState().setSingleKeyShortcuts(true);
   if (sessionId) root.stores.chat.getState().setActiveSession(sessionId);
-  root.stores.chat.getState().requestToolApproval(sessionId, "google-card", "brain_google_gmail_modify", input, undefined, "google", false, "turn-ithaca");
+  if (sessionId && surface === "restored") {
+    root.connection.handleServerMessage({ type: "session_history", sessionId, messages: [{ role: "user", content: "Prepare the voyage home", toolCalls: [] }] });
+    root.connection.handleServerMessage({ type: "tool_approval_request", sessionId, turnId: "turn-ithaca", toolUseId: "google-card", toolName: "brain_google_gmail_modify", input, kind: "google", rememberable: false });
+  } else {
+    root.stores.chat.getState().requestToolApproval(sessionId, "google-card", "brain_google_gmail_modify", input, undefined, "google", false, "turn-ithaca");
+  }
+  const span = { spanId: "ithaca-agent", runId: "ithaca-run", kind: "subagent" as const, origin: "session" as const, name: "Agent", startedAt: 0 };
+  const child = { ...span, spanId: "google-card", parentSpanId: span.spanId, kind: "tool" as const, name: "gmail" };
+  root.stores.activity.setState({ spans: { [span.runId]: { [span.spanId]: span, [child.spanId]: child } }, spanRun: { [span.spanId]: span.runId, [child.spanId]: child.runId } });
   const sent: ClientMessage[] = [];
   root.connection.send = frame => { sent.push(frame); return true; };
-  const decide = (id: string, approved: boolean, always?: boolean, forSession?: boolean) => replyToToolApproval(root, sessionId, root.connection.send, id, approved, always, forSession);
+  const decide = (id: string, approved: boolean, always?: boolean, forSession?: boolean | { choice: string; forSession?: boolean }) => replyToToolApproval(root, sessionId, root.connection.send, id, approved, always, forSession);
   function View() {
     const messages = useChatStore(s => activeChat(s).messages);
     const calls = messages.flatMap(m => m.toolCalls);
+    if (surface === "subagent") return <SubagentView spanId={span.spanId} onApproval={decide} />;
+    if (surface === "actions") return <ApprovalCard tool={calls[0]!} origin="Ithaca" keys onDecide={(approved, always, scope, choice) => {
+      const answer = approvalOutcome(calls[0], "google-card", approved, always, scope, choice); if (answer.frame) root.connection.send(answer.frame);
+    }} />;
     return timeline ? <ToolCallTimeline live toolCalls={calls} onApproval={decide} /> : <ToolPermissionCard toolCall={calls[0]!} onApproval={decide} />;
   }
   const view = render(<BrainUiProvider root={root}><View /><textarea data-composer /></BrainUiProvider>);
@@ -244,7 +258,20 @@ test("host tool_resolution withdraws a Google approval without needing its resul
   expect(s.card()).not.toBeNull();
   act(() => s.root.connection.handleServerMessage({ type: "tool_resolution", sessionId: "ithaca", turnId: "turn-ithaca", toolUseId: "google-card", outcome: "expired", channel: "card", reason: "turn_ended" }));
   expect(s.card()).toBeNull();
-  expect(s.view.container.textContent).toContain("Expired");
+  expect(s.view.container.textContent).toContain("ended with the turn");
   expect(s.decide("google-card", true)).toBe(false);
   expect(s.sent).toEqual([]);
+});
+
+for (const surface of ["card", "timeline", "restored", "actions", "subagent"] as const) for (const shape of ["read", "mail"] as const) test(`google shape renders ${shape} in ${surface}`, () => {
+  const input = shape === "read" ? { request: "read", operation: "gmail.thread.get", tool: "get_thread", arguments: { threadId: "18abc123" }, choices: ["ALLOW_ONCE", "DENY_ONCE"], sessionGrant: true } : googleApproval();
+  const s = scene(input, surface === "timeline" || surface === "restored", surface === "restored" ? "ithaca" : null, surface === "card" || surface === "timeline" ? undefined : surface);
+  expect(s.view.container.querySelector("[data-google-read-approval]") !== null, "GOOGLE_READ_RENDER_ROUTE").toBe(shape === "read");
+  expect(s.view.container.querySelector("[data-kit-approval-card]") !== null, "GOOGLE_MAIL_RENDER_ROUTE").toBe(shape === "mail");
+  act(() => { s.decide("google-card", true, shape === "read", shape === "mail" ? { choice: "ALLOW_ONCE" } : undefined); });
+  expect(s.sent, "GOOGLE_UI_CROSS_ANSWER_NO_FRAME").toEqual([]);
+  if (surface === "actions") {
+    const tool = activeChat(s.root.stores.chat.getState()).messages.flatMap(m => m.toolCalls)[0]!;
+    expect(approvalOutcome(tool, tool.id, true, shape === "read", undefined, shape === "mail" ? { choice: "ALLOW_ONCE" } : undefined).frame, "GOOGLE_ACTIONS_CROSS_ANSWER_NO_FRAME").toBeNull();
+  }
 });

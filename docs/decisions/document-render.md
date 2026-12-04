@@ -16,7 +16,7 @@ blocks it usually uses, an accent, and a skeleton file that is also its visual
 fixture.
 
 The contract is therefore the list of class names
-(`export const DOCUMENT_CLASSES`, `packages/render-template/src/components.ts:297-303`).
+(`export const DOCUMENT_CLASSES`, `packages/render-template/src/components.ts`).
 A test holds it to the stylesheet in both directions and pins it as an explicit
 list, so a rename is a reviewed diff rather than a side effect.
 
@@ -27,7 +27,7 @@ Rejected:
 - **Markup in the skill.** Every use would pay for every kind's HTML in
   tokens, and the markup would drift from the CSS it depends on. The skill
   names the kinds; `brain render --kind <kind> --scaffold` prints the one it
-  needs (`function runReference`, `packages/core/src/cli/commands/render.ts:158-189`).
+  needs (`function runReference`, `packages/core/src/cli/commands/render.ts`).
 - **`generate-pdf/kinds/<kind>.md` reference files**, the drop's fallback if
   the CLI flag was out of scope. They would be a second copy of each skeleton.
 
@@ -36,7 +36,7 @@ Rejected:
 `buildHtmlDocument` used to wrap everything in its own `<html><body>`, so a
 full document arrived nested and relied on the browser's error recovery.
 Content that starts with a doctype or `<html>` now gets the stylesheet as the
-first child of its `<head>` (`function injectShell`, `packages/render-template/src/template.ts:106-133`).
+first child of its `<head>` (`function injectShell`, `packages/render-template/src/template.ts`).
 Every shell rule is in `@layer brain-document`, `@page` rules and the footer
 included, so any unlayered author rule wins whatever its specificity. The drop
 kept `@page` outside the layer. Chrome 140 happens to let an author's
@@ -55,7 +55,7 @@ remove. The price of injecting is that an element default the author never set
 
 The drop specified Puppeteer's `displayHeaderFooter` with a footer template.
 The build draws the footer with `@page` margin boxes instead
-(`export function pageFooter`, `packages/render-template/src/styles.ts:407-420`):
+(`export function pageFooter`, `packages/render-template/src/styles.ts`):
 the running title bottom left and "2 / 5" bottom right, on every page but the
 first.
 
@@ -78,7 +78,7 @@ the opener identifies the document on page 1.
 The drop's cover was `min-height: 279mm` inside the page margins, which leaves
 a white 16 mm strip under the accent ground. The build puts the cover on a
 named page, `doc-cover`, with no margins and no footer, so it bleeds on all
-four sides (`@media print { .doc-hero--cover`, `packages/render-template/src/styles.ts:201`).
+four sides (`@media print { .doc-hero--cover`, `packages/render-template/src/styles.ts`).
 Its height is 296 mm rather than 297 mm, because a box exactly one page tall
 can round over and push an empty page after it. The invitation skeleton
 renders as two pages, cover and programme, under both binaries.
@@ -121,7 +121,7 @@ render is already under half a second), `--single-process` and `--no-zygote`
 
 A misspelt component class renders silently unstyled, which is the failure an
 agent composing from classes will hit most. `lintDocument`
-(`export function lintDocument`, `packages/render-template/src/lint.ts:52-143`)
+(`export function lintDocument`, `packages/render-template/src/lint.ts`)
 checks the built document for unknown classes and accents, a second opener or
 one that is not first (a document with none is fine), skeleton placeholder
 images, links to `#`, remote images,
@@ -155,7 +155,7 @@ Finding a document's `<head>`, its title and its `bare` switch, replacing its
 remote images, and walking its elements for the lint all read the tree
 parse5 builds, with scripting off because the renderer runs none, and with
 source offsets, so the shell edits the author's bytes rather than
-re-serialising them (`export function parseDocument`, `packages/render-template/src/html.ts:32-34`).
+re-serialising them (`export function parseDocument`, `packages/render-template/src/html.ts`).
 The title is the browser's: the first HTML `<title>` in tree order. A leading
 byte-order mark is stripped before parsing, as a browser strips it while
 decoding, and offsets are shifted back. CSS is scanned for `url()` and

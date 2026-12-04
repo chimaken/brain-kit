@@ -2,7 +2,7 @@ import { discoverSkills, lintSkills, syncSkills } from "../../lib/skills/index.j
 import type { LintFinding } from "../../lib/skills/index.js";
 import type { CoreCommand } from "../types.js";
 import { emit, UsageError } from "../io.js";
-import { resolveEmitters } from "../skills-util.js";
+import { resolveEmitters } from "../../lib/skills/resolve-emitters.js";
 
 const HELP = `brain skills <sync|lint>
 
@@ -12,6 +12,7 @@ const HELP = `brain skills <sync|lint>
 
 export const skillsCommand: CoreCommand = {
   summary: "Distribute (sync) or lint the skill suite",
+  flags: { boolean: [], value: [] },
   helpBlock: HELP,
   async run(args, cli): Promise<number | void> {
     const sub = args[0];

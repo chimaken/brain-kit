@@ -25,6 +25,7 @@ const viewport = { width: innerWidth, height: innerHeight };
 afterEach(async () => {
   if (renderer) flushSync(() => renderer!.unmount());
   renderer = undefined; ui?.dispose(); ui = undefined; vi.unstubAllGlobals(); host?.remove(); host = undefined;
+  localStorage.removeItem("brain-ui:notice-client");
   if (originalTheme === undefined) delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = originalTheme;
   await page.viewport(viewport.width, viewport.height);
@@ -177,7 +178,9 @@ async function mountComposer(sessionId: string | null = "ithaca-chat", width = 1
   ui.connection.connect(); const socket = ProfileSocket.last; flushSync(() => socket.open());
   socket.receive({ type: "server_hello", protocolRev: 5, principalKey: "athena-device", capabilities: { chatRequestAck: true, sessionProfiles: true } });
   await document.fonts.ready;
-  const trigger = () => host!.querySelector<HTMLElement>("[data-model-trigger]")!;
+  // The chat's profile and limits live in the chat policy panel (D59 P5),
+  // opened from its disc; the model picker keeps model and effort.
+  const trigger = () => host!.querySelector<HTMLElement>('button[aria-controls="chat-policy-panel"]')!;
   await expect.poll(trigger).not.toBeNull();
   trigger().focus(); await userEvent.keyboard("{Enter}");
   await expect.poll(() => profile("governed")?.disabled).toBe(false);
@@ -192,8 +195,16 @@ async function mountComposer(sessionId: string | null = "ithaca-chat", width = 1
 
 for (const [width, theme] of [[320, "dark"], [1280, "light"], [640, "dark"]] as const) test(`mounted Composer saves confirmed profile with fixed model, ${width} ${theme}`, async () => {
   const f = await mountComposer("ithaca-chat", width, theme);
+  const reads = () => f.calls.filter(call => call.method === "GET" && call.path.endsWith("/sessions/ithaca-chat/profile")).length;
+  // The composer's one read, and the refresh opening the panel asks for: the
+  // panel draws the composer's facts and has no read of its own.
+  await expect.poll(reads).toBe(2);
+  expect(f.trigger().querySelector(".bk-disc-pip"), "SESSION_PROFILE_GOVERNED_HAS_NO_PIP").toBeNull();
   profile("governed")!.focus(); await userEvent.keyboard("{ArrowDown}");
   await expect.poll(() => f.calls.filter(call => call.method === "PUT").length).toBe(1);
+  expect(f.calls.filter(call => call.method === "PUT"), "SESSION_PROFILE_PANEL_SAVES_THROUGH_THE_SAME_REQUEST")
+    .toEqual([{ path: expect.stringMatching(/\/sessions\/ithaca-chat\/profile$/), method: "PUT", preference: "strict" }]);
+  expect(reads(), "SESSION_PROFILE_ONE_HOOK_INSTANCE").toBe(2);
   expect(profile("governed")!.checked, "SESSION_PROFILE_COMPOSER_PENDING_CONFIRMED").toBe(true);
   expect(document.activeElement).toBe(profile("strict"));
   f.failSave();
@@ -209,6 +220,8 @@ for (const [width, theme] of [[320, "dark"], [1280, "light"], [640, "dark"]] as 
   expect(host!.textContent).toContain("Unknown");
   await userEvent.keyboard("{Escape}");
   await expect.poll(() => document.activeElement).toBe(f.trigger());
+  expect(f.trigger().getAttribute("aria-label"), "SESSION_PROFILE_STRICT_NAMED_ON_THE_DISC").toMatch(/, Strict$/);
+  expect(f.trigger().querySelector(".bk-disc-pip"), "SESSION_PROFILE_STRICT_SHOWS_THE_PIP").not.toBeNull();
   expect(f.socket.chats()).toEqual([]);
 });
 
@@ -217,6 +230,17 @@ test("mounted first send carries only its confirmed draft identity and waits for
   const draftId = ui!.stores.drafts.getState().idFor(null);
   profile("governed")!.focus(); await userEvent.keyboard("{ArrowDown}");
   await expect.poll(() => f.calls.some(call => call.method === "PUT")).toBe(true);
+  // A send while the save is unconfirmed is held: no chat message leaves.
+  await userEvent.keyboard("{Escape}");
+  const pendingField = host!.querySelector<HTMLTextAreaElement>("[data-composer] textarea")!;
+  await userEvent.fill(pendingField, "Odysseus reviews the harbor.");
+  await userEvent.keyboard("{Enter}");
+  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  // A send clears the composer once it is taken (a snapshot or a frame); a held one keeps the text.
+  expect(pendingField.value.trim(), "SESSION_PROFILE_SEND_HELD_WHILE_SAVING").toBe("Odysseus reviews the harbor.");
+  expect(f.socket.chats()).toEqual([]);
+  f.trigger().focus(); await userEvent.keyboard("{Enter}");
+  await expect.poll(() => profile("strict")).not.toBeNull();
   f.finishSave(profileFacts("strict", { draftPreferenceStored: true }));
   await expect.poll(() => profile("strict")!.checked).toBe(true);
   await userEvent.keyboard("{Escape}");
@@ -232,6 +256,16 @@ test("mounted first send carries only its confirmed draft identity and waits for
   f.facts.set("ithaca-chat", profileFacts("strict", { actualProfile: "strict" }));
   f.socket.receive({ type: "session_info", sessionId: "ithaca-chat", isNew: true, draftId: sent.draftId, requestId: sent.requestId, backendId: "claude", workerProfile: profileFacts("strict", { actualProfile: "strict" }) });
   expect(ui!.stores.chat.getState().activeSessionId).toBe("ithaca-chat");
+  flushSync(() => ui!.stores.chat.getState().setActiveSession(null));
+  // The model picker keeps model and effort only. A second model makes it
+  // reachable in a new chat, as a live chat's fixed model is not.
+  flushSync(() => ui!.stores.provider.setState({ available: [{ id: "claude", label: "Ithaca model", backendId: "claude" }, { id: "claude-sail", label: "Sail model", backendId: "claude" }] as never }));
+  await expect.poll(() => host!.querySelector<HTMLElement>("[data-model-trigger]"), { message: "SESSION_PROFILE_PICKER_REACHABLE" }).not.toBeNull();
+  host!.querySelector<HTMLElement>("[data-model-trigger]")!.focus(); await userEvent.keyboard("{Enter}");
+  await expect.poll(() => [...host!.querySelectorAll("input[data-model]")].length).toBeGreaterThan(0);
+  expect(profile("governed"), "SESSION_PROFILE_NOT_IN_THE_MODEL_PICKER").toBeNull();
+  expect(host!.textContent).not.toContain("Limits for this chat");
+  await userEvent.keyboard("{Escape}");
 });
 
 test("mounted late save and read receipts cannot change another chat", async () => {

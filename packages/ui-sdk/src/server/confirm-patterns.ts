@@ -96,7 +96,7 @@ export const DEFAULT_CONFIRM_BASH_PATTERNS: readonly ConfirmPattern[] = [
  */
 export function compileConfirmPatterns(
   sources: readonly ConfirmPatternSource[],
-  onInvalid: (source: string, message: string) => void
+  onInvalid: (source: string, message: string) => void,
 ): CompiledConfirmPattern[] {
   const compiled: CompiledConfirmPattern[] = [];
   const invalid: string[] = [];
@@ -126,8 +126,8 @@ export function compileConfirmPatterns(
   if (sources.length > 0 && compiled.length === 0) {
     throw new Error(
       "confirmBashPatterns / BRAIN_UI_CONFIRM_BASH contains no valid confirmation patterns; " +
-      "repair the invalid entries or explicitly set [] to disable confirmation. " +
-      invalid.join("; ")
+        "repair the invalid entries or explicitly set [] to disable confirmation. " +
+        invalid.join("; "),
     );
   }
   return compiled;

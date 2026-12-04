@@ -3,137 +3,15 @@
 # A diff in this file is a public-surface change — review it as one.
 # Names marked `type` are type-only exports; the rest are runtime values.
 
-export "./internal/apify" (./src/internal-apify.ts)
-  APIFY_API_ORIGIN
-  APIFY_AUTHORITY_SETTING
-  APIFY_CATALOG_TOOLS
-  APIFY_COVERAGE
-  APIFY_DISCOVERY_LIMITS
-  APIFY_MCP_ORIGIN
-  APIFY_OPEN_STATES
-  APIFY_QUALIFIED_PROFILES
-  APIFY_RECIPIENT
-  APIFY_RUN_LIMITS
-  APIFY_TERMINAL_STATES
-  type ApifyAbortView
-  type ApifyAccount
-  type ApifyActorApproval
-  type ApifyActorApprovalScope
-  type ApifyActorFacts
-  type ApifyActorGrant
-  type ApifyActorReview
-  type ApifyAdmission
-  type ApifyAdmissionLimits
-  type ApifyApprovalSurface
-  type ApifyApprovedCandidate
-  type ApifyAuthority
-  ApifyAuthorityError
-  type ApifyAuthorityOptions
-  type ApifyAuthorityRecord
-  type ApifyAuthorityStore
-  type ApifyAvailability
-  type ApifyBinding
-  type ApifyCallContext
-  type ApifyCandidateSummary
-  type ApifyCatalogCall
-  type ApifyCatalogResult
-  type ApifyCatalogTool
-  type ApifyConsent
-  type ApifyConsentCode
-  ApifyConsentError
-  type ApifyConsentOptions
-  type ApifyConsentPolicy
-  type ApifyConsentState
-  type ApifyCostBasis
-  type ApifyCoverage
-  type ApifyCoverageScope
-  type ApifyDiscoverResult
-  type ApifyInferenceSpend
-  ApifyInputError
-  type ApifyInspectResult
-  type ApifyLedger
-  ApifyLedgerRefusal
-  ApifyLedgerUnavailable
-  type ApifyMode
-  ApifyOperationRefusal
-  type ApifyPermissionRequest
-  type ApifyPolicyView
-  type ApifyPrepareResult
-  type ApifyPricingSummary
-  ApifyProfileError
-  ApifyProfileInputError
-  type ApifyProfileTarget
-  type ApifyProfiledInput
-  type ApifyProposalState
-  type ApifyProviderExposure
-  type ApifyProviderRouting
-  type ApifyQualifiedProfile
-  type ApifyRefusalCode
-  type ApifyRequest
-  type ApifyRequestEstimate
-  type ApifyRequestMeter
-  type ApifyReservation
-  type ApifyResponse
-  type ApifyResultsPage
-  type ApifyRunAccounting
-  type ApifyRunCode
-  ApifyRunError
-  type ApifyRunPolicy
-  type ApifyRunRow
-  type ApifyRunState
-  type ApifyRunTicket
-  type ApifyRunView
-  type ApifyRuns
-  type ApifyRunsOptions
-  type ApifyScopeTotals
-  type ApifyServices
-  type ApifySitePermission
-  ApifySitePermissionUnavailable
-  type ApifyState
-  type ApifyStateReason
-  type ApifyStatus
-  type ApifyStoredCandidate
-  type ApifyStoredProposal
-  apifyBrainId
-  apifyCredentialRisk
-  apifyRefusal
-  callApifyOperation
-  canonicalJson
-  checkApifyAvailability
-  createApifyAuthority
-  createApifyConsent
-  createApifyRequestMeter
-  createApifyRuns
-  eventMicros
-  governanceApifyConsentPolicy
-  governanceApifyPolicy
-  governanceApifyRunPolicy
-  ledgerConsentState
-  liability
-  lifecycleMicros
-  memoryConsentState
-  micros
-  openApifyLedger
-  profileFor
-  profileInput
-  qualifyProfile
-  sha256
-  utcDay
-
-export "./internal/apify-operations" (./src/apify-operations.ts)
-  APIFY_DESCRIPTIONS
-  APIFY_ERROR_CODES
-  APIFY_GUIDANCE
-  APIFY_INPUT_SCHEMAS
-  APIFY_MAX_RUN_USD
-  APIFY_OPERATIONS
-  APIFY_TOOL_NAMES
-  type ApifyEnvelope
-  type ApifyErrorCode
-  type ApifyOperation
-  type ApifyOperationInput
-  type ApifyToolName
-  apifyOperationOf
+export "./internal/bounded-http" (./src/bounded-http.ts)
+  BodyTooLargeError
+  type BoundedFetchOptions
+  type BoundedResponse
+  DeadlineExceededError
+  checkMaxBytes
+  fetchBounded
+  readBoundedBody
+  readBoundedText
 
 export "./internal/cache-location" (./src/cache-location.ts)
   ASSET_CACHE_PATH
@@ -171,51 +49,6 @@ export "./internal/frontmatter-block" (./src/frontmatter-block.ts)
   frontmatterBlock
   frontmatterLength
 
-export "./internal/google-gog" (./src/google/gog/index.ts)
-  GOG_CONCURRENCY
-  GOG_ENVIRONMENT_NAMES
-  GOG_EXIT_CODES
-  GOG_OPERATION_INPUTS
-  GOG_PINS
-  GOG_PIN_REFUSALS
-  GOG_PIN_TRANSIENT_REFUSALS
-  GOG_PLATFORMS
-  GOG_PRE_REQUEST_FAILURES
-  GOG_READ_OPERATIONS
-  type GmailDraftProvenance
-  type GogAvailability
-  type GogBinary
-  type GogBinaryIdentity
-  type GogDraftRead
-  type GogEnvironment
-  type GogEnvironmentConfig
-  type GogEnvironmentName
-  type GogExitClass
-  type GogLogEvent
-  type GogOperationInput
-  type GogPin
-  type GogPinRefusal
-  type GogPinResult
-  type GogPlatform
-  type GogReadOperation
-  type GogReadResults
-  type GogResult
-  type GogTransport
-  type GogTransportOptions
-  GooglePreparationError
-  createGogTransport
-  gogEnvironment
-  gogPlatform
-  isGogAccountAlias
-  isGogPreRequestFailure
-  isTargetIndependentGogFailure
-  prepareGmailDelete
-  prepareGmailDraft
-  prepareGmailModify
-  prepareGmailSend
-  prepareGmailTrash
-  verifyGogBinary
-
 export "./internal/google-ledger" (./src/google/ledger.ts)
   type GoogleApproval
   type GoogleApprovalScope
@@ -224,6 +57,27 @@ export "./internal/google-ledger" (./src/google/ledger.ts)
   googleBrainId
   googleLedgerPath
   openGoogleLedger
+
+export "./internal/google-mcp" (./src/google/mcp/index.ts)
+  type GmailReadResult
+  type GoogleMcpClient
+  type GoogleMcpOptions
+  type McpApproval
+  type McpDraft
+  type McpFetch
+  type McpInput
+  type McpLabel
+  type McpMessage
+  type McpReadOperation
+  type McpResult
+  type McpSearchPage
+  type McpServer
+  type McpThread
+  type McpValue
+  createGmailReads
+  createGoogleMcpClient
+  gmailFetchFailure
+  gmailMismatch
 
 export "./internal/google-operations" (./src/google/index.ts)
   GMAIL_DRAFT_ACTIONS
@@ -235,8 +89,6 @@ export "./internal/google-operations" (./src/google/index.ts)
   GMAIL_MESSAGE_ID_PATTERN
   GMAIL_MODIFY_INPUT
   GMAIL_OPERATIONS
-  GMAIL_RAW_DRAFT_LIMITS
-  GMAIL_RAW_DRAFT_PROBLEMS
   GMAIL_READ_INPUT
   GMAIL_READ_TARGETS
   GMAIL_REVERSIBLE_SYSTEM_LABELS
@@ -249,7 +101,6 @@ export "./internal/google-operations" (./src/google/index.ts)
   GMAIL_TOOL_NAMES
   GMAIL_TRASH_INPUT
   GMAIL_USER_LABEL_ID_PATTERN
-  GOOGLE_ACCOUNT_ALIAS_PATTERN
   GOOGLE_ADDRESS_LIST_MAX_CHARS
   GOOGLE_ADDRESS_REFUSALS
   GOOGLE_APPROVAL_ENTITIES
@@ -275,7 +126,6 @@ export "./internal/google-operations" (./src/google/index.ts)
   GOOGLE_SESSION_ALLOWANCE_LIMITS
   GOOGLE_TOOL_NAMES
   GOOGLE_VIEWS
-  type GmailAttachmentRecord
   type GmailCallFacts
   type GmailContentDraft
   type GmailContentMessage
@@ -286,22 +136,15 @@ export "./internal/google-operations" (./src/google/index.ts)
   type GmailDraftAction
   type GmailDraftFacts
   type GmailDraftInput
-  type GmailDraftRecord
   type GmailLabelDirectory
   type GmailLabelKind
-  type GmailLabelRecord
   type GmailLabelType
-  type GmailMessageRecord
   type GmailModifyInput
   type GmailOperation
   type GmailProjectionContext
-  type GmailRawDraft
-  type GmailRawDraftProblem
   type GmailReadInput
   type GmailReadTarget
-  type GmailSearchHitRecord
   type GmailSearchInput
-  type GmailSearchPageRecord
   type GmailSearchProjectionContext
   type GmailSendInput
   type GmailSizeBucket
@@ -315,7 +158,6 @@ export "./internal/google-operations" (./src/google/index.ts)
   type GmailStructuredSearchHit
   type GmailStructuredThread
   type GmailSystemLabel
-  type GmailThreadRecord
   type GmailToolName
   type GmailTrashInput
   type GmailUntrustedAttachment
@@ -350,6 +192,7 @@ export "./internal/google-operations" (./src/google/index.ts)
   type GooglePolicyMode
   GooglePolicySchema
   type GooglePosture
+  GooglePreparationError
   type GooglePrincipalKind
   type GoogleReadMode
   type GoogleRefusalCause
@@ -377,11 +220,14 @@ export "./internal/google-operations" (./src/google/index.ts)
   gmailLabelKind
   gmailModifyActions
   gmailSizeBucket
+  gmailThreadLabelIds
+  googleAccountsMatch
   googleOperationOf
   isGmailDraftId
   isGmailLabelId
   isGmailMessageId
   isGmailThreadId
+  isGoogleAccountAddress
   isGoogleDigest
   isGoogleHostCursor
   isGoogleOperation
@@ -392,7 +238,6 @@ export "./internal/google-operations" (./src/google/index.ts)
   matchGoogleAllowList
   matchesAllowList
   normalizeGoogleDomain
-  parseGmailRawDraft
   parseGoogleAllowListEntry
   parseGoogleMailbox
   parseGoogleMailboxList
@@ -404,6 +249,43 @@ export "./internal/google-operations" (./src/google/index.ts)
   structuredGmailMessageResult
   structuredGmailSearch
   structuredGmailThread
+
+export "./internal/google-token" (./src/google/token/index.ts)
+  GOOGLE_OAUTH_ERRORS
+  GOOGLE_REFRESH_FAILURES
+  GOOGLE_REFRESH_MARGIN_MS
+  GOOGLE_REFRESH_TIMEOUT_MS
+  GOOGLE_TOKEN_ENDPOINT
+  GOOGLE_TOKEN_FILE
+  GOOGLE_TOKEN_FILE_MAX_BYTES
+  GOOGLE_TOKEN_KDF
+  GOOGLE_TOKEN_KEY_MIN_LENGTH
+  type GoogleRefreshFailure
+  type GoogleRefreshOptions
+  type GoogleRefreshed
+  GoogleTokenError
+  type GoogleTokenEvent
+  type GoogleTokenFetch
+  type GoogleTokenKeyProblem
+  type GoogleTokenOpenFailure
+  type GoogleTokenOpened
+  type GoogleTokenRead
+  type GoogleTokenReadFailure
+  type GoogleTokenReader
+  type GoogleTokenRecord
+  type GoogleTokenSession
+  type GoogleTokenSessionOptions
+  createGoogleTokenReader
+  createGoogleTokenSession
+  googleTokenKeyProblem
+  googleTokenRecordSchema
+  openGoogleEnvelope
+  openGoogleToken
+  readGoogleTokenFile
+  refreshGoogleAccessToken
+  sealGoogleEnvelope
+  sealGoogleToken
+  writeGoogleTokenFile
 
 export "./internal/governance-policy" (./src/governance-policy.ts)
   APIFY_LIMIT_BOUNDS
@@ -462,6 +344,10 @@ export "./internal/index-location" (./src/index-location.ts)
   LEGACY_INDEX_FAMILY
   indexDbPath
 
+export "./internal/module-settings-fields" (./src/module-settings-fields.ts)
+  type ModuleSettingsField
+  type ModuleSettingsOption
+
 export "./internal/protected-paths" (./src/protected-paths.ts)
   PROTECTED_ENV_PREFIX
   PROTECTED_TIER_A
@@ -470,6 +356,7 @@ export "./internal/protected-paths" (./src/protected-paths.ts)
   protectedPaths
 
 export "./internal/provider-relay" (./src/provider-relay.ts)
+  CREDENTIAL_HEADERS
   PROVIDER_RELAY_FAMILY_HEADER
   PROVIDER_RELAY_KEY_HEADER
   PROVIDER_RELAY_ORIGIN_HEADER
@@ -525,6 +412,8 @@ export "./internal/worker-areas" (./src/worker-areas.ts)
   READ_ONLY_BRAIN_RULE
   TURN_TEMP_PLACES
   TURN_TEMP_RULE
+  WORKSPACES_READ_ONLY_REASON
+  WORKSPACES_WRITE_REFUSAL
   brainWorkerPath
   linkRule
   turnTempRule

@@ -284,6 +284,7 @@ describe("submitting online", () => {
     expect(h.answers()).toEqual([]);
     const id = (h.statuses()[0] as { submissionId: string }).submissionId;
     h.receipt({ requestId: "req-1", submissionId: id, state: "pending", turnId: "turn-1", sessionId: "s1" });
+    await flush();
     expect(h.answers()[0]).toMatchObject({ submissionId: id, turnId: "turn-1" });
   });
 
@@ -347,6 +348,7 @@ describe("submitting offline", () => {
     expect(h.answers()).toEqual([]);
     const id = (h.statuses()[0] as { submissionId: string }).submissionId;
     h.receipt({ requestId: "req-1", submissionId: id, state: "pending", turnId: "turn-1", sessionId: "s1" });
+    await flush();
     expect(h.answers()).toHaveLength(1);
     expect((h.answers()[0] as { submissionId: string }).submissionId).toBe(id);
   });
@@ -516,6 +518,7 @@ describe("Lifetime B: reload", () => {
       expect(second.delivery()).toMatchObject({ state: "queued", payload: PAYLOADS[kind], submittedAt: T0, submissionId: stored.submissionId });
       second.connect();
       second.receipt({ requestId: "req-1", submissionId: stored.submissionId, state: "pending", turnId: "turn-1", sessionId: "s1" });
+      await flush();
       expect(second.answers()).toHaveLength(1);
       expect(second.answers()[0]).toMatchObject({ submissionId: stored.submissionId, turnId: "turn-1" });
       second.receipt({ requestId: "req-1", submissionId: stored.submissionId, state: "accepted" });
@@ -814,6 +817,7 @@ describe("second review pass (#910)", () => {
     fresh.connect();
     const id = (fresh.statuses()[0] as { submissionId: string }).submissionId;
     fresh.receipt({ requestId: "req-1", submissionId: id, state: "pending", turnId: "turn-1", sessionId: "s1" });
+    await flush();
     expect(fresh.answers()).toHaveLength(1);
   });
 
@@ -978,6 +982,500 @@ for(const operation of ["cancel", "failed admission"] as const) test(`${operatio
  }
  h.queue.dispose(); h.root.stores.chat.setState(h.root.stores.chat.getInitialState(),true);
  release(); await pending;
- expect(h.root.stores.chat.getState().deliveries,"disposed continuation cannot repopulate protected answers").toEqual({});
- h.root.dispose();
+  expect(h.root.stores.chat.getState().deliveries,"disposed continuation cannot repopulate protected answers").toEqual({});
+  h.root.dispose();
+});
+
+describe("durable sent-flag and turnId persistence before transport.send (#5144)", () => {
+  test("awaits storage.put(sent: true) before transmitting on online submit", async () => {
+    const storage = createMemoryAnswerStorage();
+    const h = await harness({ storage });
+    let releaseSentPut!: () => void;
+    let putCount = 0;
+    const originalPut = storage.put.bind(storage);
+    storage.put = async (item) => {
+      putCount++;
+      if (item.sent) {
+        await new Promise<void>((resolve) => { releaseSentPut = resolve; });
+      }
+      await originalPut(item);
+    };
+
+    h.connect();
+    const submitting = h.submit();
+    await flush();
+
+    // Initial admission succeeded (put #1), sent:true write (put #2) is in flight:
+    // transport.send must NOT have fired yet.
+    expect(putCount, "ADMISSION_AND_SENT_PUT_STARTED").toBe(2);
+    expect(h.answers(), "TRANSPORT_WAITS_FOR_SENT_PUT").toEqual([]);
+    expect(([...storage.records.values()][0] as QueuedAnswer).sent).toBe(false);
+
+    releaseSentPut();
+    expect(await submitting).toBe("admitted");
+    expect(([...storage.records.values()][0] as QueuedAnswer).sent, "SENT_COMMITTED_IN_STORAGE").toBe(true);
+    expect(h.answers(), "SENT_ONCE_AFTER_STORAGE_COMMITS").toHaveLength(1);
+    expect(h.delivery()?.state).toBe("awaiting");
+    h.queue.dispose();
+    h.root.dispose();
+  });
+
+  test("awaits storage.put(turnId + sent: true) before transmitting after pending receipt", async () => {
+    const storage = createMemoryAnswerStorage();
+    const h = await harness({ storage });
+    let releaseUpdatePut!: () => void;
+    let updatePutStarted = false;
+    const originalPut = storage.put.bind(storage);
+    storage.put = async (item) => {
+      if (item.sent || item.turnId) {
+        updatePutStarted = true;
+        await new Promise<void>((resolve) => { releaseUpdatePut = resolve; });
+      }
+      await originalPut(item);
+    };
+
+    h.connect();
+    await h.submit("ask_user", { turnId: undefined });
+    expect(h.answers()).toEqual([]);
+    const id = (h.statuses()[0] as { submissionId: string }).submissionId;
+
+    h.receipt({ requestId: "req-1", submissionId: id, state: "pending", turnId: "turn-1", sessionId: "s1" });
+    await flush();
+
+    expect(updatePutStarted, "TURN_ID_SENT_PUT_STARTED").toBe(true);
+    expect(h.answers(), "TRANSPORT_WAITS_FOR_TURN_ID_AND_SENT_PUT").toEqual([]);
+
+    releaseUpdatePut();
+    await flush();
+    expect(h.answers(), "SENT_AFTER_TURN_ID_AND_SENT_PUT").toHaveLength(1);
+    expect(h.answers()[0]).toMatchObject({ submissionId: id, turnId: "turn-1" });
+    expect([...storage.records.values()][0]).toMatchObject({ submissionId: id, turnId: "turn-1", sent: true });
+    h.queue.dispose();
+    h.root.dispose();
+  });
+
+  test("falls through to transport.send if the sent: true storage.put rejects after admission", async () => {
+    const storage = createMemoryAnswerStorage();
+    const h = await harness({ storage });
+    const originalPut = storage.put.bind(storage);
+    storage.put = async (item) => {
+      if (item.sent) throw new DOMException("Quota exceeded", "QuotaExceededError");
+      await originalPut(item);
+    };
+
+    h.connect();
+    expect(await h.submit()).toBe("admitted");
+    expect(h.answers(), "ALREADY_ADMITTED_ANSWER_STILL_TRANSMITS").toHaveLength(1);
+    expect(h.delivery()?.state).toBe("awaiting");
+    h.queue.dispose();
+    h.root.dispose();
+  });
+
+  for (const interruption of ["cancel", "logout", "dispose"] as const) {
+    test(`${interruption} while sent: true storage.put is pending prevents transmitting the answer`, async () => {
+      const storage = createMemoryAnswerStorage();
+      const h = await harness({ storage });
+      let releaseSentPut!: () => void;
+      const originalPut = storage.put.bind(storage);
+      storage.put = async (item) => {
+        if (item.sent) {
+          await new Promise<void>((resolve) => { releaseSentPut = resolve; });
+        }
+        await originalPut(item);
+      };
+
+      h.connect();
+      const submitting = h.submit();
+      await flush();
+      const id = h.queue.held()[0]!.submissionId;
+      expect(h.answers(), "NOT_SENT_BEFORE_INTERRUPTION").toEqual([]);
+
+      let finishInterrupt: Promise<unknown> = Promise.resolve();
+      if (interruption === "cancel") finishInterrupt = h.queue.cancel("req-1");
+      else if (interruption === "logout") finishInterrupt = h.queue.logout();
+      else h.queue.dispose();
+
+      releaseSentPut();
+      await Promise.all([submitting, finishInterrupt]);
+      await flush();
+
+      expect(h.answers(), `NO_TRANSMIT_AFTER_${interruption.toUpperCase()}`).toEqual([]);
+      if (interruption === "cancel" || interruption === "logout") {
+        expect(storage.records.size, `STORAGE_CLEAN_AFTER_${interruption.toUpperCase()}`).toBe(0);
+      } else {
+        expect((storage.records.get(id) as QueuedAnswer | undefined)?.sent, "STORAGE_RESTORED_SENT_FALSE_AFTER_DISPOSE").toBe(false);
+      }
+      h.queue.dispose();
+      h.root.dispose();
+    });
+  }
+
+  test("settling an entry while send() waits for the admission lock does not resurrect it in storage (#5144)", async () => {
+    const storage = createMemoryAnswerStorage();
+    const h = await harness({ storage });
+    let releaseLockHolder!: () => void;
+    const originalPut = storage.put.bind(storage);
+    storage.put = async (item) => {
+      if (item.requestId === "req-2" && !item.sent) {
+        await new Promise<void>((resolve) => { releaseLockHolder = resolve; });
+      }
+      await originalPut(item);
+    };
+
+    // Offline-admit req-1 first, then hold exclusive() with req-2's admission write.
+    await h.submit("ask_user", { requestId: "req-1" });
+    const id1 = h.queue.held()[0]!.submissionId;
+    h.connect();
+    const submit2 = h.submit("ask_user", { requestId: "req-2" });
+    await flush();
+
+    // Pending receipt for req-1 queues send(req-1) behind exclusive().
+    h.receipt({ requestId: "req-1", submissionId: id1, state: "pending", turnId: "turn-1", sessionId: "s1" });
+    // Before exclusive() opens, req-1 settles as accepted and deletes itself from storage.
+    h.receipt({ requestId: "req-1", submissionId: id1, state: "accepted" });
+    expect(storage.records.has(id1)).toBe(false);
+
+    releaseLockHolder();
+    await submit2;
+    await flush();
+
+    expect(storage.records.has(id1), "SETTLED_RECORD_NOT_RESURRECTED_FROM_LOCK_QUEUE").toBe(false);
+    expect(h.answers().filter((m) => "requestId" in m && m.requestId === "req-1"), "SETTLED_ANSWER_NOT_SENT").toEqual([]);
+    h.queue.dispose();
+    h.root.dispose();
+  });
+
+  test("settling an entry while its sent: true storage.put is in flight does not leave it resurrected in storage (#5144)", async () => {
+    const storage = createMemoryAnswerStorage();
+    const h = await harness({ storage });
+    let releaseSentPut!: () => void;
+    const originalPut = storage.put.bind(storage);
+    storage.put = async (item) => {
+      if (item.sent) {
+        await new Promise<void>((resolve) => { releaseSentPut = resolve; });
+      }
+      await originalPut(item);
+    };
+
+    h.connect();
+    const submitting = h.submit();
+    await flush();
+    const id = h.queue.held()[0]!.submissionId;
+
+    // Host closes the question while sent: true put is mid-flight: settle() runs storage.remove() first.
+    h.receipt({ requestId: "req-1", submissionId: id, state: "closed", reason: "ended" });
+    expect(storage.records.has(id)).toBe(false);
+
+    releaseSentPut();
+    await submitting;
+    await flush();
+
+    expect(storage.records.has(id), "SETTLED_RECORD_NOT_RESURRECTED_AFTER_INFLIGHT_PUT").toBe(false);
+    expect(h.answers(), "CLOSED_ANSWER_NOT_SENT").toEqual([]);
+    h.queue.dispose();
+    h.root.dispose();
+  });
+
+  test("disconnecting while send() waits for the admission lock does not persist sent: true for an unsent answer (#5144)", async () => {
+    const storage = createMemoryAnswerStorage();
+    const h = await harness({ storage });
+    let releaseLockHolder!: () => void;
+    const originalPut = storage.put.bind(storage);
+    storage.put = async (item) => {
+      if (item.requestId === "req-2" && !item.sent) {
+        await new Promise<void>((resolve) => { releaseLockHolder = resolve; });
+      }
+      await originalPut(item);
+    };
+
+    // Offline-admit req-1, then hold exclusive() with req-2's admission write.
+    await h.submit("ask_user", { requestId: "req-1" });
+    const id1 = h.queue.held()[0]!.submissionId;
+    h.connect();
+    const submit2 = h.submit("ask_user", { requestId: "req-2" });
+    await flush();
+
+    // Pending receipt for req-1 queues send(req-1) behind exclusive().
+    h.receipt({ requestId: "req-1", submissionId: id1, state: "pending", turnId: "turn-1", sessionId: "s1" });
+    // Socket drops before send(req-1) acquires exclusive().
+    h.disconnect();
+
+    releaseLockHolder();
+    await submit2;
+    await flush();
+
+    expect((storage.records.get(id1) as QueuedAnswer | undefined)?.sent, "UNSENT_ANSWER_STAYS_SENT_FALSE_IN_STORAGE").toBe(false);
+    expect(h.answers().filter((m) => "requestId" in m && m.requestId === "req-1"), "DISCONNECTED_ANSWER_NOT_SENT").toEqual([]);
+    expect(h.delivery("req-1")?.state).toBe("queued");
+    h.queue.dispose();
+    h.root.dispose();
+  });
+
+  test("disconnecting and reconnecting during rollback put() aborts send() instead of transmitting with sent: false on disk (#5144)", async () => {
+    const storage = createMemoryAnswerStorage();
+    const h = await harness({ storage });
+    let releaseSentPut!: () => void;
+    let releaseRollbackPut!: () => void;
+    let putCalls = 0;
+    const originalPut = storage.put.bind(storage);
+    storage.put = async (item) => {
+      putCalls++;
+      if (putCalls === 2) {
+        // sent: true write
+        await new Promise<void>((resolve) => { releaseSentPut = resolve; });
+      } else if (putCalls === 3) {
+        // rollback put(item) restoring sent: false after disconnect
+        await new Promise<void>((resolve) => { releaseRollbackPut = resolve; });
+      }
+      await originalPut(item);
+    };
+
+    h.connect();
+    const submitting = h.submit();
+    await flush();
+    const id = h.queue.held()[0]!.submissionId;
+
+    // Socket drops while sent: true put is in flight -> triggers rollback put().
+    h.disconnect();
+    releaseSentPut();
+    await flush();
+    expect(putCalls, "ROLLBACK_PUT_STARTED").toBe(3);
+
+    // Socket reconnects while rollback put() is still pending (connected() asks status first).
+    h.connect();
+    releaseRollbackPut();
+    await submitting;
+    await flush();
+
+    // send() must have aborted rather than transmitting with sent: false on disk!
+    expect(h.answers(), "ABORTED_SEND_DOES_NOT_TRANSMIT_WITH_SENT_FALSE").toEqual([]);
+    expect((storage.records.get(id) as QueuedAnswer | undefined)?.sent, "STORAGE_REMAINS_SENT_FALSE_UNTIL_REPLAY").toBe(false);
+    expect(h.statuses(), "RECONNECT_USES_STATUS_FIRST_REPLAY").toHaveLength(1);
+    h.queue.dispose();
+    h.root.dispose();
+  });
+
+  test("a pending receipt arriving while rollback put() is in flight does not strand the answer in queued state (#5144)", async () => {
+    const storage = createMemoryAnswerStorage();
+    const h = await harness({ storage });
+    let releaseSentPut!: () => void;
+    let releaseRollbackPut!: () => void;
+    let putCalls = 0;
+    const originalPut = storage.put.bind(storage);
+    storage.put = async (item) => {
+      putCalls++;
+      if (putCalls === 2) {
+        // Persist sent: true to storage before resolving put(updated), mirroring
+        // IDB committing the write before the promise resolves or while rollback runs.
+        await originalPut(item);
+        await new Promise<void>((resolve) => { releaseSentPut = resolve; });
+      } else if (putCalls === 3) {
+        await new Promise<void>((resolve) => { releaseRollbackPut = resolve; });
+        await originalPut(item);
+      } else {
+        await originalPut(item);
+      }
+    };
+
+    h.connect();
+    const submitting = h.submit();
+    await flush();
+    const id = h.queue.held()[0]!.submissionId;
+
+    // Socket drops while sent: true put is in flight -> triggers rollback put().
+    h.disconnect();
+    releaseSentPut();
+    await flush();
+    expect(putCalls, "ROLLBACK_PUT_STARTED").toBe(3);
+
+    // Reconnect and receive a pending receipt while rollback put() is STILL in flight:
+    // receipt() clears the watchdog and calls send(), which sees entry.sending === true.
+    h.connect();
+    h.receipt({ requestId: "req-1", submissionId: id, state: "pending", turnId: "turn-1", sessionId: "s1" });
+
+    releaseRollbackPut();
+    await submitting;
+    await flush();
+
+    // Deferred retry must persist sent: true, transmit the answer, and arm the watchdog.
+    expect(h.answers(), "PENDING_RECEIPT_DURING_ROLLBACK_IS_NOT_STRANDED").toHaveLength(1);
+    expect((storage.records.get(id) as QueuedAnswer | undefined)?.sent, "RETRIED_SEND_PERSISTS_SENT_TRUE").toBe(true);
+    expect(h.delivery()?.state).toBe("awaiting");
+    // Watchdog must be armed so another 5 s without receipt probes again.
+    const statusesBefore = h.statuses().length;
+    h.advance(RECEIPT_WAIT);
+    expect(h.statuses().length, "WATCHDOG_ARMED_AFTER_DEFERRED_SEND").toBe(statusesBefore + 1);
+    h.queue.dispose();
+    h.root.dispose();
+  });
+
+  test("cancel() during in-flight sent: true put rolls back sent: false so a failed remove() or reload keeps Cancel sending (#5144)", async () => {
+    const storage = createMemoryAnswerStorage();
+    const h = await harness({ storage });
+    let releaseSentPut!: () => void;
+    const originalPut = storage.put.bind(storage);
+    storage.put = async (item) => {
+      if (item.sent) {
+        await new Promise<void>((resolve) => { releaseSentPut = resolve; });
+      }
+      await originalPut(item);
+    };
+    storage.remove = async () => {
+      throw new DOMException("IndexedDB write failed", "UnknownError");
+    };
+
+    h.connect();
+    const submitting = h.submit();
+    await flush();
+    const id = h.queue.held()[0]!.submissionId;
+
+    const cancelling = h.queue.cancel("req-1");
+    releaseSentPut();
+    await Promise.all([submitting, cancelling]);
+    await flush();
+
+    // Neither transmitted nor deleted: storage must have rolled back sent: false so
+    // reload/takeover restores queued (with Cancel sending), not awaiting.
+    expect(h.answers(), "CANCELLED_ANSWER_NOT_SENT").toEqual([]);
+    expect((storage.records.get(id) as QueuedAnswer | undefined)?.sent, "STORAGE_ROLLED_BACK_TO_SENT_FALSE_ON_CANCEL").toBe(false);
+    expect(h.delivery()?.state).toBe("queued");
+
+    // Simulate reload from storage: must restore queued, not awaiting.
+    h.queue.dispose();
+    const h2 = await harness({ storage });
+    await h2.queue.start();
+    expect(h2.delivery()?.state, "RELOAD_RESTORES_QUEUED_WITH_CANCEL_SENDING").toBe("queued");
+    h2.queue.dispose();
+    h2.root.dispose();
+    h.root.dispose();
+  });
+
+  test("settling an entry and then disposing while sent: true put is in flight does not resurrect it (#5144)", async () => {
+    const storage = createMemoryAnswerStorage();
+    const h = await harness({ storage });
+    let releaseSentPut!: () => void;
+    const originalPut = storage.put.bind(storage);
+    storage.put = async (item) => {
+      if (item.sent) {
+        await new Promise<void>((resolve) => { releaseSentPut = resolve; });
+      }
+      await originalPut(item);
+    };
+
+    h.connect();
+    const submitting = h.submit();
+    await flush();
+    const id = h.queue.held()[0]!.submissionId;
+
+    // Host settles the submission, and the tab disposes before put(updated) finishes.
+    h.receipt({ requestId: "req-1", submissionId: id, state: "accepted" });
+    h.queue.dispose();
+
+    releaseSentPut();
+    await submitting;
+    await flush();
+
+    expect(storage.records.has(id), "SETTLED_AND_DISPOSED_RECORD_NOT_RESURRECTED").toBe(false);
+    expect(h.answers(), "SETTLED_AND_DISPOSED_ANSWER_NOT_SENT").toEqual([]);
+    h.root.dispose();
+  });
+
+  test("settling an entry while rollback put(item) is in flight does not resurrect it in storage (#5144)", async () => {
+    const storage = createMemoryAnswerStorage();
+    const h = await harness({ storage });
+    let releaseSentPut!: () => void;
+    let releaseRollbackPut!: () => void;
+    let putCalls = 0;
+    const originalPut = storage.put.bind(storage);
+    storage.put = async (item) => {
+      putCalls++;
+      if (putCalls === 2) {
+        // Persist sent: true to storage before resolving put(updated), mirroring
+        // IDB committing the write before the promise resolves or while rollback runs.
+        await originalPut(item);
+        await new Promise<void>((resolve) => { releaseSentPut = resolve; });
+      } else if (putCalls === 3) {
+        await new Promise<void>((resolve) => { releaseRollbackPut = resolve; });
+        await originalPut(item);
+      } else {
+        await originalPut(item);
+      }
+    };
+
+    h.connect();
+    const submitting = h.submit();
+    await flush();
+    const id = h.queue.held()[0]!.submissionId;
+
+    // Socket drops while sent: true put is in flight -> enters rollback put(item).
+    h.disconnect();
+    releaseSentPut();
+    await flush();
+    expect(putCalls, "ROLLBACK_PUT_STARTED").toBe(3);
+
+    // Host settles the submission while rollback put(item) is still in flight.
+    h.receipt({ requestId: "req-1", submissionId: id, state: "closed", reason: "ended" });
+
+    releaseRollbackPut();
+    await submitting;
+    await flush();
+
+    expect(storage.records.has(id), "SETTLED_DURING_ROLLBACK_NOT_RESURRECTED").toBe(false);
+    expect(h.answers(), "SETTLED_DURING_ROLLBACK_NOT_SENT").toEqual([]);
+    h.queue.dispose();
+    h.root.dispose();
+  });
+
+  test("tab takeover during dispose() waits for rollback under the admission lock and sees queued, not awaiting (#5144)", async () => {
+    const hub = createTabHub();
+    const storage = createMemoryAnswerStorage();
+    let releaseSentPut!: () => void;
+    let releaseRollbackPut!: () => void;
+    let putCalls = 0;
+    const originalPut = storage.put.bind(storage);
+    storage.put = async (item) => {
+      putCalls++;
+      if (putCalls === 2) {
+        // Persist sent: true to storage before resolving put(updated), mirroring
+        // IDB committing the write before the promise resolves or while rollback runs.
+        await originalPut(item);
+        await new Promise<void>((resolve) => { releaseSentPut = resolve; });
+      } else if (putCalls === 3) {
+        await new Promise<void>((resolve) => { releaseRollbackPut = resolve; });
+        await originalPut(item);
+      } else {
+        await originalPut(item);
+      }
+    };
+
+    const h1 = await harness({ storage, tabs: hub.tab() });
+    const h2 = await harness({ storage, tabs: hub.tab() });
+    h1.connect();
+    h2.connect();
+
+    const submitting = h1.submit();
+    await flush();
+    const id = h1.queue.held()[0]!.submissionId;
+
+    // Tab 1 disposes while its sent: true put is in flight, releasing its claim to Tab 2.
+    h1.queue.dispose();
+    // Release sent: true put -> Tab 1 enters rollback put(item) while still holding exclusive().
+    releaseSentPut();
+    await flush();
+    expect(putCalls, "DISPOSED_TAB_STARTED_ROLLBACK").toBe(3);
+
+    // Tab 2's takeover must wait for rollback instead of reading transient sent: true.
+    releaseRollbackPut();
+    await submitting;
+    await flush();
+
+    expect(h1.answers(), "DISPOSED_TAB_DID_NOT_SEND").toEqual([]);
+    expect((storage.records.get(id) as QueuedAnswer | undefined)?.sent, "STORAGE_ROLLED_BACK_BEFORE_TAKEOVER").toBe(false);
+    expect(h2.queue.held()[0]?.sent, "TAKEOVER_ADOPTS_SENT_FALSE").toBe(false);
+    expect(h2.delivery()?.state, "TAKEOVER_SEES_QUEUED_NOT_AWAITING").toBe("queued");
+    expect(h2.statuses(), "TAKEOVER_ASKS_STATUS_FIRST").toHaveLength(1);
+    h2.queue.dispose();
+    h2.root.dispose();
+    h1.root.dispose();
+  });
 });

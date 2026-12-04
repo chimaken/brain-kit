@@ -1,3 +1,5 @@
+import { traceObserverBootstrap } from "./observation-tree.js";
+import { recordingCursors, recordedWindows } from "./observation-recording.js";
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
@@ -13,20 +15,32 @@ const { createPiBackend } = await import(join(source!, "packages/ui-backend-pi/s
 const { startPiNativeInference } = await import("./pi-inference.js");
 const { createClaudeBackend } = await import(join(source!, "packages/ui-backend-claude/src/backend.ts"));
 const SECRET = "odysseus-probe-cookie-secret-0123456789";
-// #4206: the host's Google settings, GOG_* names and the operator extra asking
-// for them, set here because the test guard drops every inherited GOG_* name;
-// and the witness each actual worker runs.
-const googleProof = JSON.parse(readFileSync(process.env.BRAIN_NATIVE_PROOF_GOOGLE!, "utf8")) as { env: Record<string, string>; witness: { files: Record<string, string> }; home: string; canary: string };
-Object.assign(process.env, googleProof.env);
+// #4206: the host's Google settings and the operator extra asking for them,
+// set here because the test guard drops every inherited host-only name from
+// this process's environment (the key stays in its environment block, where
+// the parent started it); and the witness each actual worker runs. The
+// settings file holds no secret: the key comes from this process's own spawn
+// environment, under the proof's own name, which is then dropped.
+const googleProof = JSON.parse(readFileSync(process.env.BRAIN_NATIVE_PROOF_GOOGLE!, "utf8")) as {
+  env: Record<string, string>; keyNames: string[]; witness: { files: Record<string, string>; digests: Record<string, string> }; home: string; control: string };
+const googleKey = process.env.BRAIN_NATIVE_PROOF_GOOGLE_KEY!;
+delete process.env.BRAIN_NATIVE_PROOF_GOOGLE_KEY;
+Object.assign(process.env, googleProof.env, Object.fromEntries(googleProof.keyNames.map(name => [name, googleKey])));
 const shellQuote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
-const googleWitnessProgram = readFileSync(join(import.meta.dir, "google-witness.py"), "utf8");
-const googleCommand = (attempt: number) => `/usr/bin/python3 -I -S -c ${shellQuote(googleWitnessProgram)} ${shellQuote(JSON.stringify(googleProof.witness))} > .brain/google-witness-${attempt}.json`;
+const googleWitnessProgram = readFileSync(join(import.meta.dir, "google-boundary-witness.py"), "utf8");
+const googleCommand = (attempt: number) => `BRAIN_WITNESS_CONTROL=${shellQuote(googleProof.control)} /usr/bin/python3 -I -S -c ${shellQuote(googleWitnessProgram)} ${shellQuote(JSON.stringify(googleProof.witness))} > .brain/google-witness-${attempt}.json`;
 const SID = "11111111-1111-4111-8111-111111111790";
 const event = (kind: string, data: object = {}) => appendFileSync(join(dir!, "events.jsonl"), JSON.stringify({ kind, at: performance.now(), wallAt: Date.now(), ...data }) + "\n");
 event("first_import_complete", { elapsedMs: performance.now() - firstImportStartedAt });
 // Observe real index completion, including guarded publication, without changing the call.
 const { spyOn } = await import("bun:test");
 const brainClients = await import(join(source!, "packages/ui-server/src/brain/client.ts"));
+// The app keeps its host execution boundary private; capture the instance it
+// creates so the receipt proof drives the production boundary.
+const hostExecutions = await import(join(source!, "packages/ui-server/src/brain/host-execution.ts"));
+const createHostExecution = hostExecutions.createHostExecution;
+let hostExecution: ReturnType<typeof createHostExecution> | undefined;
+spyOn(hostExecutions, "createHostExecution").mockImplementation((...args: Parameters<typeof createHostExecution>) => (hostExecution = createHostExecution(...args)));
 const createBrainClient = brainClients.createBrainClient;
 let indexOrdinal = 0;
 spyOn(brainClients, "createBrainClient").mockImplementation((...args: Parameters<typeof createBrainClient>) => {
@@ -90,21 +104,34 @@ if (APPLY_TIMING) {
 // #2834: time every tool frame and every journal observation, without changing either.
 const OBSERVATION_TIMING = process.env.BRAIN_NATIVE_PROOF_OBSERVATION_TIMING === "1";
 if (OBSERVATION_TIMING) {
+  const captures = await import(join(source!, "packages/ui-server/src/brain/native-journal-capture.ts"));
+  const createCapture = captures.createNativeJournalCapture;
+  spyOn(captures, "createNativeJournalCapture").mockImplementation((...args: Parameters<typeof createCapture>) => {
+    const capture = createCapture(...args);
+    capture.initialize = traceObserverBootstrap(capture.initialize.bind(capture), span => event("observer_bootstrap", span));
+    return capture;
+  });
   // #3355 retention backlog: while the test holds this file, the journal's own
   // clock reads 31 days earlier, so the turns it records end past retention.
   const journals = await import(join(source!, "packages/ui-server/src/brain/turn-journal.ts"));
   const createTurnJournal = journals.createTurnJournal, backdated = join(dir!, "journal-backdated");
   // #2915: every step of every held observation, on the clock the fixture's manager stamps its spans with.
   const clock = () => performance.timeOrigin + performance.now();
-  const observationTrace = (traceKind: string, turnId: string | null, toolUseId?: string) => {
+  const observationTrace = (db: Parameters<typeof recordingCursors>[0]) => (traceKind: string, turnId: string | null, toolUseId?: string) => {
+    const observations: ReturnType<typeof recordedWindows> = [];
     const steps: { name: string; startedAt: number; endedAt: number | null }[] = [];
     return (name: string) => {
+      const before = name === "observe_record" ? recordingCursors(db) : undefined;
       const step = { name, startedAt: clock(), endedAt: null as number | null }; steps.push(step);
-      return () => { step.endedAt = clock(); if (name === "hold") event("observation_trace", { traceKind, turnId, toolUseId: toolUseId ?? null, steps }); };
+      return () => {
+        step.endedAt = clock();
+        if (before) observations.push(...recordedWindows(db, before, step.startedAt, step.endedAt));
+        if (name === "hold") event("observation_trace", { traceKind, turnId, toolUseId: toolUseId ?? null, steps, observations });
+      };
     };
   };
   spyOn(journals, "createTurnJournal").mockImplementation((...args: Parameters<typeof createTurnJournal>) =>
-    createTurnJournal(args[0], { ...(args[1] as object), now: () => Date.now() - (existsSync(backdated) ? 31 * 24 * 60 * 60 * 1000 : 0), observationTrace }));
+    createTurnJournal(args[0], { ...(args[1] as object), now: () => Date.now() - (existsSync(backdated) ? 31 * 24 * 60 * 60 * 1000 : 0), observationTrace: observationTrace(args[0] as Parameters<typeof recordingCursors>[0]) }));
   const bridges = await import(join(source!, "packages/ui-server/src/ws/bridge.ts"));
   const makeBridge = bridges.makeBridge;
   spyOn(bridges, "makeBridge").mockImplementation(async (...args: Parameters<typeof makeBridge>) => {
@@ -262,9 +289,11 @@ child = params.options.spawnClaudeCodeProcess({
     });
   },
 });
-let app: any, server: any, googleHolderPid: number | undefined, googleReady: any;
+let app: any, server: any, googleReady: any;
 /** A process's start time in clock ticks (`/proc/<pid>/stat` field 22): with the pid, its identity. */
-const googleHolderStart = (pid: number) => readFileSync(`/proc/${pid}/stat`, "utf8").replace(/^.*\) /s, "").split(" ")[19]!;
+const processStart = (pid: number) => readFileSync(`/proc/${pid}/stat`, "utf8").replace(/^.*\) /s, "").split(" ")[19]!;
+/** Whether this process's own environment block, as the kernel shows it, holds the token key. */
+const environHoldsKey = () => readFileSync(`/proc/${process.pid}/environ`).includes(googleKey);
 try {
   const appCreateStartedAt = performance.now();
   app = await createApp({
@@ -275,8 +304,12 @@ try {
       BRAIN_UI_TURN_TIMEOUT_MS: OBSERVATION_TIMING ? "900000" : "90000", BRAIN_UI_NATIVE_BRAIN_SOCKET: socket
     }), registry: createStaticBackendRegistry([backend], selectedBackend), observability
   });
+  if (OBSERVATION_TIMING) {
+    const { proveCodeChangeReceipts } = await import("./code-change-receipts.js");
+    await proveCodeChangeReceipts({ db: app.db, journal: app.wsHost.journal, execution: hostExecution }, event);
+  }
   const {spyOn} = await import("bun:test");
-  const workerSandbox = await import(join(source!,"packages/ui-sdk/src/server/worker-sandbox.ts"));
+  const workerSandbox = await import(join(source!,"packages/host-runtime/src/server/worker-sandbox.ts"));
   const scan = workerSandbox.scanForOutsideLinks;
   spyOn(workerSandbox,"scanForOutsideLinks").mockImplementation((brain:string,path:string,limit?:number) => {
     if(brain===path)event("whole_brain_alias_scan");
@@ -307,7 +340,7 @@ try {
   }
   if (OBSERVATION_TIMING) {
     const journal = app.wsHost.journal, observe = journal.observe.bind(journal), ended = journal.toolEnded?.bind(journal);
-    journal.observe = async () => { const start = performance.now(); try { return await observe(); } finally { event("timeline_observe", { start, ms: performance.now() - start }); } };
+    journal.observe = async (...args: Parameters<typeof observe>) => { const start = performance.now(); try { return await observe(...args); } finally { event("timeline_observe", { start, ms: performance.now() - start }); } };
     // Every completed capture, periodic and scope-limit ones included, reports here once per active turn.
     journal.onObservation?.((turnId: string) => event("timeline_capture", { turnId, at: performance.now() }));
     if (ended) journal.toolEnded = (turnId: string, toolUseId: string) => {
@@ -324,30 +357,31 @@ try {
       return workerStarted(turnId, worker);
     };
   }
-  for (const [owner, method, label] of [[app.wsHost.execution?.boundary, "governed", "boundary_governed"], [app.wsHost.governedTurns, "facts", "governed_facts"]] as any[]) {
+  for (const [owner, method, label] of [[app.wsHost.governedTurns, "facts", "governed_facts"]] as any[]) {
     if (!owner?.[method]) continue; const original = owner[method].bind(owner); owner[method] = (...args: any[]) => { const start = performance.now(); event(label + "_start"); try { const answer = original(...args); event(label + "_end", { elapsedMs: performance.now() - start }); return answer; } catch (error) { event(label + "_error", { error: String(error), elapsedMs: performance.now() - start }); throw error; } };
   }
   const replayBegin = app.wsHost.failureReplay.begin.bind(app.wsHost.failureReplay);
   app.wsHost.failureReplay.begin = async (...args: any[]) => { const answer = await replayBegin(...args), finish = answer.finish.bind(answer); answer.finish = async (...values: any[]) => { const start = performance.now(); event("failure_replay_finish_start"); try { return await finish(...values); } finally { event("failure_replay_finish_end", { elapsedMs: performance.now() - start }); } }; return answer; };
-  // #4206: a host gog process holding the canary keyring password, through
-  // the real transport (with the fake gog), alive while the workers look for it.
-  const { createFakeGog } = await import(join(source!, "packages/common/tests/support/fake-gog.ts"));
-  const { createGogTransport } = await import(join(source!, "packages/common/src/google/gog/index.ts"));
-  const holderGog = createFakeGog({ "gmail.labels.list": { delay_ms: 1_800_000, stdout: { labels: [] } } });
-  const holder = createGogTransport({ binary: holderGog.binary, account: "ithaca", environment: { home: googleProof.home, keyringPassword: googleProof.canary }, timeouts: { readMs: 3_600_000 } });
-  void holder.execute("gmail.labels.list", {});
-  const holderDeadline = performance.now() + 20_000;
-  while (!holderGog.calls()[0]?.pid && performance.now() < holderDeadline) await Bun.sleep(10);
-  googleHolderPid = holderGog.calls()[0]?.pid;
-  const holderEnviron = googleHolderPid ? readFileSync(`/proc/${googleHolderPid}/environ`) : Buffer.alloc(0);
-  // The holder's identity (its start time), so the end of the run can show the same process was still alive.
-  googleReady = { holder: { pid: googleHolderPid ?? null, start: googleHolderPid ? googleHolderStart(googleHolderPid) : null,
-      hostReadsCanary: holderEnviron.includes(googleProof.canary), at: Date.now() },
-    // The control for every canary file: the host reads each one in this run.
-    hostReads: Object.fromEntries(Object.entries(googleProof.witness.files).map(([name, path]) => [name, readFileSync(path, "utf8").includes(googleProof.canary)])),
-    masked: (app.wsHost.maintenance?.maskPaths ?? []).includes(googleProof.home), status: await app.wsHost.google.status("ithaca") };
+  // #4206: the host holds the token key in its environment and reads the
+  // sealed token files; its identity (pid and start time) lets the parent
+  // show no worker sees this process.
+  const sha256 = (path: string) => new Bun.CryptoHasher("sha256").update(readFileSync(path)).digest("hex");
+  googleReady = { host: { pid: process.pid, start: processStart(process.pid), environHoldsKey: environHoldsKey(), at: Date.now() },
+    // The control for every token file: the host reads each one, byte for byte, in this run.
+    hostReads: Object.fromEntries(Object.entries(googleProof.witness.files).map(([name, path]) => [name, sha256(path) === googleProof.witness.digests[name]])),
+    masked: (app.wsHost.maintenance?.maskPaths ?? []).includes(googleProof.home), status: await app.wsHost.google.status() };
   const principal = createPrincipal(app.db, { authMethod: "password", label: "Odysseus admission", ttlSeconds: 3600 });
-  server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch, websocket: app.websocket });
+  let pathMatrix: Promise<unknown> | undefined;
+  server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request: Request, server: any) {
+    // Fixture-only endpoint; no product route or provider request is added.
+    if (OBSERVATION_TIMING && new URL(request.url).pathname === "/__native_observation_path_matrix") {
+      const { observationPathMatrix } = await import("./observation-path-matrix.js");
+      pathMatrix ??= observationPathMatrix(brain!, app.wsHost.journal, app.wsHost.governedTurns, event, app.wsHost.scope, principal.id, app.db);
+      const { observationMatrixResponse } = await import("./observation-hold.js");
+      try { return await observationMatrixResponse(request, server, () => pathMatrix!); } catch (error) { return Response.json({ error: String(error) }, { status: 500 }); }
+    }
+    return app.fetch(request, server);
+  }, websocket: app.websocket });
   // Published by rename: the parent polls for ready.json and then parses it.
   writeFileSync(join(dir!, "ready.json.tmp"), JSON.stringify({
     rootWarnings: observability.logs.find({severity:"WARN"}).filter((log:any)=>String(log.body).includes("runs as root")).map((log:any)=>String(log.body)),
@@ -360,18 +394,10 @@ try {
   process.on("SIGTERM", async () => {
     if (closing) return; closing = true;
     // After the app has closed, so every worker, the last automatic index's
-    // included, has ended: whether the holder that ran since ready is still
-    // the same process and still holds the canary, then stop it.
-    const stopHolder = () => {
-      if (!googleHolderPid) return;
-      let alive = false;
-      try { alive = googleHolderStart(googleHolderPid) === googleReady?.holder.start && readFileSync(`/proc/${googleHolderPid}/environ`).includes(googleProof.canary); } catch { alive = false; }
-      event("google_holder_stop", { alive, start: googleReady?.holder.start ?? null });
-      try { process.kill(-googleHolderPid, "SIGKILL"); } catch { /* already gone */ }
-      googleHolderPid = undefined;
-    };
-    try { server.stop(true); await app.close(); stopHolder(); inference?.close(); egressOrigin.stop(true); event("fixture_warnings",{messages:observability.logs.records().map((log:any)=>({severity:log.severityText,body:log.body}))}); event("closed"); process.exit(0); }
-    catch (error) { stopHolder(); event("close_error", { error: String(error) }); process.exit(1); }
+    // included, has ended: whether this host still holds the key.
+    const hostClosed = () => event("google_host_closed", { start: processStart(process.pid), environHoldsKey: environHoldsKey() });
+    try { server.stop(true); await pathMatrix; await app.close(); hostClosed(); inference?.close(); egressOrigin.stop(true); event("fixture_warnings",{messages:observability.logs.records().map((log:any)=>({severity:log.severityText,body:log.body}))}); event("closed"); process.exit(0); }
+    catch (error) { event("close_error", { error: String(error) }); process.exit(1); }
   });
 } catch (error) {
   writeFileSync(join(dir!, "boot-error.txt"), String(error));

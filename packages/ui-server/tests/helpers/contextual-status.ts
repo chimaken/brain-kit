@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as fsPromises from "node:fs/promises";
 import type { LiveConversationProvider, LiveConversationSession, StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
-import { projectConversationGuidance } from "@schlessera/brain-ui-sdk/internal";
+import { projectConversationGuidance } from "@schlessera/brain-ui-sdk/server";
 import { createStaticBackendRegistry } from "../../src/agent/backend";
 import { createUiDb } from "../../src/db/client";
 import { createSessionCatalog } from "../../src/ws/session-catalog";

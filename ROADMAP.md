@@ -19,16 +19,18 @@ Everything below is the part that does *not* change every week.
 
 ## Where this stands
 
-Twenty packages version in lockstep under `@schlessera/brain-*`. Published
+22 packages version in lockstep under `@schlessera/brain-*`. Published
 packages remain independently consumable:
 
 | Package | What it is |
 | --- | --- |
 | `brain-geo` | Shared geo services, track measurements and static maps |
 | `brain-common` | Internal helpers shared by the packages (env descriptor core, cache-free frontmatter parser); no compatibility promise |
+| `brain-apify` | Internal Apify control plane shared by core and the hosted server (operation catalog, authority, consent, ledger, runs); no compatibility promise |
 | `brain` | Core: CLI, MCP server, hybrid search, indexer, config/taxonomy, skills |
 | `brain-module-jobs` / `-speaking` / `-travel` / `-finance` / `-images` / `-video` / `-diagrams` | First-party content modules |
 | `brain-ui-sdk` | Chat-UI wire protocol, runtime schemas, `AgentBackend`/`SpeechProvider` seams |
+| `brain-host-runtime` | Host runtime for the optional self-hosted governed mode: Linux worker sandbox, maintenance worker, egress proxy, provider/inference relays and the root-owned native Btrfs storage service (`brain-native-store`) |
 | `brain-backend-claude` / `brain-backend-pi` | Agent backends (Claude Agent SDK / pi coding-agent SDK) |
 | `brain-render-template` | Shared markdown/HTML → print-ready document shell |
 | `brain-render-puppeteer` | Optional HTML→PNG/PDF renderer, network-denied and scriptless |
@@ -106,7 +108,12 @@ Why each of these looks the way it does, and what was rejected on the way, is in
 - Pluggable storage, index engines, or protocol layers. SQLite + FTS5 +
   sqlite-vec, markdown + git, the chunking/ranking pipeline, the wire protocol,
   the Bun/Hono/React stack, and the `brain` CLI/MCP surface *are* the product.
-- Anything requiring a daemon.
+- A daemon for the local CLI or core. `brain` runs as a command and as an MCP
+  server its caller starts, and no CLI or core feature depends on a background
+  service. The optional self-hosted governed mode is the one exception: its
+  root-owned native storage service ships in `brain-host-runtime`, which the
+  CLI and core never load
+  ([the daemon rule](docs/decisions/daemon-rule-package-split.md)).
 - Framework rewrites and editor plugins.
 - A hosted service. Self-hosting is the model; see
   [docs/hosting/README.md](docs/hosting/README.md).

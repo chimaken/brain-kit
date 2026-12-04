@@ -1,5 +1,5 @@
 /// <reference types="@vitest/browser-playwright" />
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
@@ -24,7 +24,10 @@ afterEach(async () => {
 });
 function Scene({ refusal, bodyHeight = 400, untitled = false, closeSlot = false, ...p }: Partial<Pick<OverlayProps, "variant" | "closedBy" | "placement">> & { refusal?: boolean; bodyHeight?: number; untitled?: boolean; closeSlot?: boolean }) {
   const [open, setOpen] = useState(false), [closedBy, setPolicy] = useState(p.closedBy ?? "any"), [upper, setUpper] = useState(false);
-  policy = value => flushSync(() => setPolicy(value)); stack = () => flushSync(() => setUpper(true));
+  useLayoutEffect(() => {
+    policy = value => flushSync(() => setPolicy(value));
+    stack = () => flushSync(() => setUpper(true));
+  }, []);
   return <><IconButton name="More" data-opener="" glyph="+" onClick={() => setOpen(true)} />
     <Overlay variant="sheet" {...(untitled ? {label:"More", ...(closeSlot ? {closeLabel:"Close More"} : {})} : {title:"More"})} {...p} closedBy={closedBy} open={open} returnFocus={() => host?.querySelector<HTMLElement>('[data-opener]') ?? null}
       onAfterClose={() => reasons.push(document.activeElement === host!.querySelector('[data-opener]') ? "after-focus" : "bad-focus")}

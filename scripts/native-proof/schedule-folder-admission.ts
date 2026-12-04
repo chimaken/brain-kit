@@ -3,13 +3,13 @@ import { strict as assert } from "node:assert";
 import { mkdirSync, writeFileSync, existsSync, chmodSync, statSync, rmSync } from "node:fs";
 import { text as streamText } from "node:stream/consumers";
 import { join } from "node:path";
-import { serveNativeBrainManager } from "../../packages/ui-sdk/src/server/native-brain-manager.js";
-import { createNativeBrainManagerClient } from "../../packages/ui-sdk/src/server/native-brain-manager-client.js";
+import { serveNativeBrainManager } from "../../packages/host-runtime/src/server/native-brain-manager.js";
+import { createNativeBrainManagerClient } from "../../packages/host-runtime/src/server/native-brain-manager-client.js";
 import { createUiDb } from "../../packages/ui-server/src/db/client.js";
 import { createWriterGate } from "../../packages/ui-server/src/brain/writer-gate.js";
 import { createHostBoundary } from "../../packages/ui-server/src/brain/host-boundary.js";
 import { gitCheckIgnored } from "../../packages/ui-server/src/schedules/service.js";
-import { prepareWorkerSandbox, launchAgentWorker } from "../../packages/ui-sdk/src/server/worker-launcher.js";
+import { prepareWorkerSandbox, launchAgentWorker } from "../../packages/host-runtime/src/server/worker-launcher.js";
 
 export async function proveScheduleFolderAdmission(artifacts: string): Promise<void> {
   const command = (argv: string[]) => {
@@ -52,14 +52,19 @@ export async function proveScheduleFolderAdmission(artifacts: string): Promise<v
       admissions.push({ mode: admitted.mode, folders: admitted.folderPaths, holders: gate.holders().length });
       return admitted;
     } };
+    // Released in the finally: a later case's launches must not judge this case's database (#4301).
+    let boundary: ReturnType<typeof createHostBoundary> | undefined;
     try {
       const manager = createNativeBrainManagerClient({ socketPath });
-      const boundary = createHostBoundary({ brainPath: brain, dbPath, nativeManager: manager, profile: "governed",
+      boundary = createHostBoundary({ brainPath: brain, dbPath, nativeManager: manager, profile: "governed",
         requireGate: true, gate: () => observedGate, history: () => true });
-      assert.equal((await boundary.prepare()).available, true, "ACTUAL_NATIVE_MAINTENANCE_QUALIFIES");
+      // The whole availability on failure: its reason, detail and private-state diagnostic (#4301).
+      const availability = await boundary.prepare();
+      assert.equal(availability.available, true, `ACTUAL_NATIVE_MAINTENANCE_QUALIFIES: ${JSON.stringify({ name, dbPath, availability, status: boundary.status(), privateState: boundary.privateStateStatus?.() })}`);
       hold = await gate.acquire("shared", "turn:odysseus");
       hold.assertPeerFolderPlans!(["group/private"]);
-      const sandbox = prepareWorkerSandbox(brain, { profile: "governed", areas: [], folderPaths: hold.folderPaths });
+      // The host's own masks, as a server's turns get them: its UI database is private state (#4301).
+      const sandbox = prepareWorkerSandbox(brain, { profile: "governed", areas: [], folderPaths: hold.folderPaths, maskPaths: boundary.maintenance?.maskPaths ?? [] });
       assert.equal(sandbox.profile, "governed");
       peer = launchAgentWorker({ brainPath: brain, sandbox, env: { PATH: "/usr/bin:/bin" }, command: ["/bin/sh", "-c",
         'printf ready > reader-ready.md; IFS= read -r go || exit 46; if mv group/private group/moved 2>/dev/null; then exit 41; fi; if mv group group-moved 2>/dev/null; then exit 42; fi; printf Penelope > group/private/peer.md; printf Odysseus > notes/peer.md; printf ROOTS_RETAINED'] });
@@ -98,7 +103,7 @@ export async function proveScheduleFolderAdmission(artifacts: string): Promise<v
       writeFileSync(join(outputDirectory, "receipt.json"), JSON.stringify({ target, before, after, refusedPublication: true, permittedIgnoreAnswer: ignored, admissions, peerUsable: true }));
     } finally {
       peer?.kill(); if (peer) await peer.exited; await output;
-      hold?.release(); db.close(); await service.close();
+      hold?.release(); boundary?.disposePrivateState?.(); db.close(); await service.close();
     }
   }
 }

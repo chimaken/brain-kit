@@ -1,14 +1,25 @@
 #!/usr/bin/env bash
 # Ephemeral hosted runner only: preserve the pre-existing real-runtime CI setup.
 set -euo pipefail
+RECLAIM_PID=""
 if [ "${1:-}" != "--native" ]; then
   # Unit turn fixtures keep their brains on the root filesystem and need its
-  # free-space floor through proof (#3256). Reclaim unused toolchains, record
+  # free-space floor through proof (#3256). Reclaim unused toolchains only when
+  # headroom is below floor + reserve (#5163), overlap with apt setup, record
   # the runner's disk, and refuse here, as infrastructure, without headroom.
-  bun scripts/ci-disk.ts reclaim
+  bun scripts/ci-disk.ts reclaim &
+  RECLAIM_PID=$!
 fi
-sudo apt-get update -qq
-sudo apt-get install --yes bubblewrap iproute2 poppler-utils
+APT_STATUS=0
+(sudo apt-get update -qq && sudo apt-get install --yes bubblewrap iproute2 poppler-utils) || APT_STATUS=$?
+if [ -n "$RECLAIM_PID" ]; then
+  RECLAIM_STATUS=0
+  wait "$RECLAIM_PID" || RECLAIM_STATUS=$?
+  if [ "$RECLAIM_STATUS" -ne 0 ]; then exit "$RECLAIM_STATUS"; fi
+fi
+if [ "$APT_STATUS" -ne 0 ]; then exit "$APT_STATUS"; fi
+# Initialize the browser indicator driver before command-scoped namespace setup.
+sudo modprobe dummy
 # Unit partitions retain their existing prerequisites; the runtime job alone
 # prepares the native image before entering its network-disabled proof.
 if [ "${1:-}" = "--native" ]; then

@@ -2,8 +2,8 @@ import { SAFETY_READ_CAPABILITIES, IMAGE_MARKUP_CAPABILITY } from "@schlessera/b
 import { createHash } from "node:crypto";
 import { upgradeWebSocket, websocket } from "hono/bun";
 import type { MiddlewareHandler } from "hono";
-import { ASK_RECEIPTS_CAPABILITY, ATTACHMENT_READS_CAPABILITY, CHAT_DELETION_CAPABILITY, COMPOSER_FILES_CAPABILITY, LIVENESS_CAPABILITY, PROTOCOL_REV, SESSION_RECOVERY_CAPABILITY } from "@schlessera/brain-ui-sdk/protocol";
-import { parseClientMessage } from "@schlessera/brain-ui-sdk/schemas";
+import { APPROVAL_UPDATES_CAPABILITY, ASK_RECEIPTS_CAPABILITY, ATTACHMENT_READS_CAPABILITY, CHAT_DELETION_CAPABILITY, COMPOSER_FILES_CAPABILITY, LIVENESS_CAPABILITY, NETWORK_APPROVAL_SCOPES_CAPABILITY, NETWORK_GRANTS_CAPABILITY, PROTOCOL_REV, SESSION_RECOVERY_CAPABILITY } from "@schlessera/brain-ui-sdk/protocol";
+import { parseClientMessage, MAX_CLIENT_TURN_RECEIPT_BYTES } from "@schlessera/brain-ui-sdk/schemas";
 import { withTurnScope } from "./frames.js";
 import { resendPendingInteractive } from "./resend.js";
 import { supportsSessionRecovery } from "./recovery.js";
@@ -47,6 +47,7 @@ export function createWsHandlers(host: WsHost, principal: Principal) {
   // One bucket per connection, created here so it lives and dies with the
   // socket rather than in a map keyed by something a peer controls.
   const limiter = host.newRateLimiter();
+  const receiptLimiter = host.newRateLimiter();
   // Authentication can await before it reaches this handler. Re-read durable
   // validity as the coordinator constructs and synchronously registers the
   // context, so there is no unregistered authorization state to lose.
@@ -91,7 +92,7 @@ export function createWsHandlers(host: WsHost, principal: Principal) {
         principalKey: answerQueueKey(principal.id),
         ...(host.safetyHistory ? {safetyCapabilities: host.ownerSafetyReviews?.capabilities(principal) ?? SAFETY_READ_CAPABILITIES} : {}),
         capabilities: {
-          ...(host.safetyHistory ? {sessionSafetyHistory:true,sessionSafetyEntryCorrelation:true,sessionSafetyAdmissionEvidence:true,sessionSafetyFutureRules:host.ownerSafetyReviews?.futureRules(principal)??false} : {}),
+          ...(host.safetyHistory ? {sessionSafetyHistory:true,sessionSafetyEntryCorrelation:true,sessionSafetyAdmissionEvidence:true,sessionSafetyNonDelivery:true,sessionSafetyAttribution:true,sessionSafetyFutureRules:host.ownerSafetyReviews?.futureRules(principal)??false} : {}),
           multiSession: true,
           askUser: true,
           askUserList: true,
@@ -106,10 +107,14 @@ export function createWsHandlers(host: WsHost, principal: Principal) {
           location: true,
           // Advertised only when this host records activity — a client on an
           // activity-less host knows subscribing would be pointless.
-          ...(host.activity ? { activity: true } : {}),
+          ...(host.activity ? { activity: true, ...(host.activity.store.writeClientReceipt ? { clientTurnReceipts: true } : {}) } : {}),
           ...(host.inbox ? { inbox: true } : {}),
           // Offered to clients that declare it in client_hello (#957).
           toolResolution: true,
+          // In-place card updates & revision echo (#4966); explicit scopes & grant list (#3595).
+          [APPROVAL_UPDATES_CAPABILITY]: true,
+          [NETWORK_APPROVAL_SCOPES_CAPABILITY]: true,
+          ...(host.activity?.governanceDb ? { [NETWORK_GRANTS_CAPABILITY]: true } : {}),
           ...(host.catalog.dialogueRead ? { sessionDialogue: true } : {}),
           // `session_queue` to connections that declare it (#1002).
           followUpQueue: true,
@@ -228,10 +233,14 @@ export function createWsHandlers(host: WsHost, principal: Principal) {
       // underlying POOLED ArrayBuffer (byteOffset/byteLength discarded), so a
       // binary frame cannot be decoded correctly here. The protocol is JSON
       // text; reject anything else rather than parse a slab.
-      // Metered BEFORE parsing: the point is to bound work an unmetered peer
-      // can make this process do, and parsing is most of that work.
-      if (limiter && !limiter.take().allowed) {
-        host.reportDroppedFrame("rate_limited");
+      // Full payload/schema parsing stays metered. A bounded lexical
+      // discriminator probe puts optional receipts on a separate bucket;
+      // they cannot consume voice/chat credit or trigger voice gap handling.
+      const receipt = isClientReceipt(evt.data);
+      const bucket = receipt ? receiptLimiter : limiter;
+      if (bucket && !bucket.take().allowed) {
+        host.reportDroppedFrame(receipt ? "client_turn_receipt_rate_limited" : "rate_limited");
+        if (receipt) return;
         // A metered-away frame may have been audio: a live conversation
         // must not continue on an incomplete record (#957).
         host.conversations?.frameDropped(connection);
@@ -258,6 +267,7 @@ export function createWsHandlers(host: WsHost, principal: Principal) {
         // The reason is the parser's own bounded message, never the frame:
         // the payload is caller-supplied and capped at 12 MB.
         host.reportDroppedFrame("parse_error", parsed.error);
+        if (receipt || parsed.frameType === "client_turn_receipt") return;
         host.sendMessage(ws, { type: "error", code: "PARSE_ERROR", message: parsed.error });
         return;
       }
@@ -282,6 +292,7 @@ export function createWsHandlers(host: WsHost, principal: Principal) {
               error: err instanceof Error ? err.message : String(err),
             },
           });
+          if (parsed.message.type === "client_turn_receipt") return;
           host.sendMessage(ws, {
             type: "error",
             code: "INTERNAL_ERROR",
@@ -361,4 +372,31 @@ export function createWsUpgrade(host: WsHost): MiddlewareHandler<AppEnv> {
       throw err;
     }
   };
+}
+
+/** Routing only, never schema acceptance: the full parser still validates it.
+ * Unidentifiable/oversized frames retain the conservative general guard. */
+function isClientReceipt(raw: unknown): boolean {
+  // This bounds lexical work in UTF-16 units; parseClientMessage separately
+  // enforces the receipt acceptance limit in encoded bytes, after metering.
+  if (typeof raw !== "string" || raw.length > MAX_CLIENT_TURN_RECEIPT_BYTES) return false;
+  // Scan only top-level string tokens. Never JSON-decode unmetered input;
+  // nested or quoted type text cannot borrow the receipt bucket. The full
+  // parser alone decides whether the frame is valid, after metering.
+  const tokens = raw.matchAll(/"(?:\\.|[^"\\])*"|[{}\[\]:,]|[^\s{}\[\]:,"]+/g);
+  let depth = 0, key = "", expectsKey = false, expectsValue = false, receipt = false;
+  const ascii = (token: string) => token.slice(1, -1).replace(/\\u([0-9a-fA-F]{4})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+  for (const [token] of tokens) {
+    if (token === "{" || token === "[") { depth++; if (depth === 1) expectsKey = token === "{"; continue; }
+    if (token === "}" || token === "]") { depth--; continue; }
+    if (depth !== 1) continue;
+    if (token === ",") { expectsKey = true; expectsValue = false; continue; }
+    if (token === ":") { expectsValue = true; continue; }
+    if (expectsKey) { key = token.startsWith('"') ? ascii(token) : ""; expectsKey = false; continue; }
+    if (expectsValue) {
+      if (key === "type") receipt = token.startsWith('"') && ascii(token) === "client_turn_receipt";
+      expectsValue = false;
+    }
+  }
+  return receipt;
 }

@@ -29,10 +29,7 @@
  * the argv, the spawn options are empty, and a kill is the plain kill it
  * always was. That path is what every existing deployment is on.
  */
-import { statSync } from "node:fs";
 import { isAbsolute } from "node:path";
-
-import { BackendRequestError } from "./backend.js";
 
 /**
  * The environment variable each package's chokepoint reads this from.
@@ -83,7 +80,7 @@ export function validateExecWrapper(raw: string | undefined): string | undefined
     throw new Error(
       `${EXEC_WRAPPER_ENV} must be an absolute path to an executable, got ${JSON.stringify(value)}. ` +
         "It is an argv[0], not a command line: no shell parses it, so arguments and " +
-        "metacharacters cannot be part of it."
+        "metacharacters cannot be part of it.",
     );
   }
   return value;
@@ -126,31 +123,10 @@ function absoluteProgram(program: string, wrapper: string): string {
       `Cannot run ${JSON.stringify(program)} through the exec wrapper at ${wrapper}: ` +
         "it is not an absolute path and was not found on this process's PATH. A wrapper " +
         "execs its target directly, and an absolute path is also what keeps PATH from " +
-        "selecting agent-writable code."
+        "selecting agent-writable code.",
     );
   }
   return resolved;
-}
-
-/**
- * The helpers a worker runs itself, as the read-only paths its view needs
- * (#1429). Each names a regular file, directly or through a symlink: binding a
- * directory would hand the worker its siblings. Checked before any relay,
- * reservation or worker is acquired; the host keeps its targets stable from
- * here through launch.
- */
-export function workerExecHelpers(config: ExecWrapperConfig): string[] {
-  const helpers: string[] = [];
-  for (const [role, path] of [["wrapper", config.wrapper], ["killer", config.killer]] as const) {
-    if (!path) continue;
-    let regular = false;
-    try { regular = isAbsolute(path) && statSync(path).isFile(); } catch { /* Missing or unreadable: refused below. */ }
-    if (!regular) {
-      throw new BackendRequestError(`The exec ${role} ${JSON.stringify(path)} must be an absolute path to a regular file an agent worker can run.`);
-    }
-    helpers.push(path);
-  }
-  return helpers;
 }
 
 /**
@@ -205,7 +181,7 @@ export function killWrapped(
   config: ExecWrapperConfig = {},
   signal: NodeJS.Signals = "SIGTERM",
   onFailure: (message: string) => void = (message) => console.error(message),
-  bounded?: WrappedKillOptions
+  bounded?: WrappedKillOptions,
 ): void {
   const { wrapper, killer } = config;
   if (!wrapper) {
@@ -236,7 +212,7 @@ export function killWrapped(
         `Could not signal process group ${proc.pid} (${code ?? "unknown error"}). ` +
           `The wrapper at ${wrapper} appears to run as a uid this process cannot signal, ` +
           `so the aborted work is STILL RUNNING. Configure ${EXEC_KILLER_ENV} with an ` +
-          "authorised cancellation helper — see docs/decisions/container-privilege.md in brain-hosting-template."
+          "authorised cancellation helper — see docs/decisions/container-privilege.md in brain-hosting-template.",
       );
     }
   };
@@ -259,7 +235,7 @@ export function killWrapped(
     onFailure(
       `${EXEC_KILLER_ENV} at ${killer} could not be run to cancel process group ` +
         `${proc.pid}: ${error instanceof Error ? error.message : String(error)}. ` +
-        "Falling back to an unprivileged signal, which fails if the wrapper changed uid."
+        "Falling back to an unprivileged signal, which fails if the wrapper changed uid.",
     );
     signalGroup();
     bounded?.onComplete();
@@ -278,7 +254,7 @@ export function killWrapped(
       if (finished) return;
       onFailure(
         `${EXEC_KILLER_ENV} at ${killer} did not finish cancelling process group ${proc.pid} ` +
-          `within ${bounded.helperTimeoutMs} ms; helper cleanup is unconfirmed. Trying an unprivileged signal.`
+          `within ${bounded.helperTimeoutMs} ms; helper cleanup is unconfirmed. Trying an unprivileged signal.`,
       );
       try {
         process.kill(-helper.pid, "SIGKILL");
@@ -309,7 +285,7 @@ export function killWrapped(
       onFailure(
         `${EXEC_KILLER_ENV} at ${killer} exited ${code} cancelling process group ` +
           `${proc.pid}. Falling back to an unprivileged signal, which fails if the ` +
-          "wrapper changed uid."
+          "wrapper changed uid.",
       );
       signalGroup();
       complete();
@@ -318,10 +294,10 @@ export function killWrapped(
       if (finished) return;
       onFailure(
         `${EXEC_KILLER_ENV} at ${killer} failed cancelling process group ${proc.pid}: ` +
-          `${error instanceof Error ? error.message : String(error)}.`
+          `${error instanceof Error ? error.message : String(error)}.`,
       );
       signalGroup();
       complete();
-    }
+    },
   );
 }

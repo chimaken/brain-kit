@@ -73,25 +73,29 @@ async function checkGoogle(google: string) {
 
 test("policy check reports a valid google block in effective.google (#4204)", async () => {
   const { code, envelope } = await checkGoogle([
-    "google:", "  enabled: true", "  account: ithaca", "  services: [gmail]", "  modes: { read: allow, reversible: ask, irreversible: ask }",
+    "google:", "  enabled: true", "  account: odysseus@example.com", "  services: [gmail]", "  modes: { read: allow, reversible: ask, irreversible: ask }",
     "  operations: { gmail.modify: allow, gmail.draft.delete: deny }", "  gmail:", "    send_to: [self, \"*@example.com\", telemachus@example.com]",
     "    max_recipients: 4", "    hidden_labels: [Label_12]", "  standalone: { reversible: deny }", "  limits: { items_per_call: 20, reversible_per_turn: 25 }",
   ].join("\n"));
   expect(code, "GOOGLE_POLICY_CHECK_VALID_EXIT").toBe(0);
   expect(envelope).toMatchObject({ ok: true, status: "valid", errors: [] });
   expect(envelope.effective.google).toEqual({
-    enabled: true, account: "ithaca", services: ["gmail"], modes: { read: "allow", reversible: "ask", irreversible: "ask" },
+    enabled: true, account: "odysseus@example.com", services: ["gmail"], modes: { read: "allow", reversible: "ask", irreversible: "ask" },
     operations: { "gmail.modify": "allow", "gmail.draft.delete": "deny" },
     gmail: { send_to: ["self", "*@example.com", "telemachus@example.com"], max_recipients: 4, hidden_labels: ["Label_12"] },
     standalone: { reversible: "deny" }, limits: { items_per_call: 20, reversible_per_turn: 25 },
   });
 });
 
-test("policy check refuses google irreversible: allow, an unknown google key and account: auto, naming each path (#4204)", async () => {
+test("policy check refuses google irreversible: allow, an unknown google key, account: auto, an alias and more than one address, naming each path (#4204)", async () => {
   for (const [google, path] of [
-    ["google: { enabled: true, account: ithaca, services: [gmail], modes: { irreversible: allow } }", "google.modes.irreversible"],
-    ["google: { enabled: true, account: ithaca, gmail: { forward_to: [eumaeus@example.com] } }", "google.gmail"],
+    ["google: { enabled: true, account: odysseus@example.com, services: [gmail], modes: { irreversible: allow } }", "google.modes.irreversible"],
+    ["google: { enabled: true, account: odysseus@example.com, gmail: { forward_to: [eumaeus@example.com] } }", "google.gmail"],
     ["google: { enabled: true, account: auto, services: [gmail] }", "google.account"],
+    ["google: { enabled: true, account: ithaca, services: [gmail] }", "google.account"],
+    ["google: { enabled: true, account: \"odysseus@example.com, penelope@example.com\", services: [gmail] }", "google.account"],
+    ["google: { enabled: true, account: \"odysseus@example.com,penelope@example.com\", services: [gmail] }", "google.account"],
+    ["google: { enabled: true, account: [odysseus@example.com, penelope@example.com], services: [gmail] }", "google.account"],
   ] as const) {
     const { code, envelope } = await checkGoogle(google);
     expect(code, `GOOGLE_POLICY_CHECK_INVALID_EXIT: ${google}`).toBe(1);

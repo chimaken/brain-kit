@@ -8,14 +8,37 @@ import { readSyncResult } from "./sync-stream.js";
 import { classifySessionRecoveryResponse } from "@schlessera/brain-ui-sdk/schemas";
 import { safetyReviewResponseSchema } from "@schlessera/brain-ui-sdk/schemas";
 import type { SafetyReviewBody } from "@schlessera/brain-ui-sdk/protocol";
-import type { HygieneReviewRead, HygieneReviewCommand, HygienePreviewRequest, HygienePreviewResponse, HygieneWorktreeDetailsRead, SessionRecoveryResult, WorkerHostStatus } from "@schlessera/brain-ui-sdk/protocol";
+import type { HygieneReviewRead, HygieneReviewCommand, HygienePreviewRequest, HygienePreviewResponse, HygieneWorktreeDetailsRead, SessionNetworkGrantsResponse, SessionRecoveryResult, WorkerHostStatus } from "@schlessera/brain-ui-sdk/protocol";
 import type { ContentRendererDeclaration, ConfiguredModule, ModuleSettingsSnapshot, ModuleSettingsMigrationPreview } from "@schlessera/brain-ui-sdk";
 
 export class ApiRequestError extends Error {
-  constructor(message: string, readonly status: number, readonly errors: Array<{ path: string; message: string }> = []) {
+  constructor(message: string, readonly status: number, readonly errors: Array<{ path: string; message: string }> = [], readonly body?: unknown) {
     super(message);
     this.name = "ApiRequestError";
   }
+}
+
+type Request = (url: string, init?: RequestInit) => Promise<Response>;
+
+/**
+ * The one failure mapping for a REST response: a non-2xx answer throws
+ * `ApiRequestError` with its status, the parsed failure body and a message
+ * taken from `error`, `reason` or `code`. Network failures pass through
+ * unwrapped, so a caller can still tell "unreachable" apart. The headers sent
+ * are exactly the ones given.
+ */
+async function requestResponse(request: Request, url: string, init?: RequestInit): Promise<Response> {
+  const res = await request(url, init);
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({ error: res.statusText }));
+    throw new ApiRequestError(body?.error || body?.reason || body?.code || `HTTP ${res.status}`, res.status, body?.errors ?? [], body);
+  }
+  return res;
+}
+
+/** `requestResponse`, then the 2xx body as JSON. */
+export async function requestJson<T>(request: Request, url: string, init?: RequestInit): Promise<T> {
+  return (await requestResponse(request, url, init)).json();
 }
 import type {
   VoiceKeytermsResponse,
@@ -339,19 +362,14 @@ export function createBrainApi(
   getBase: () => string,
   request: (url: string, init?: RequestInit) => Promise<Response> = (url, init) => fetch(url, init),
 ) {
-  async function fetchResponse(path: string, init?: RequestInit): Promise<Response> {
-    const res = await request(`${getBase()}${path}`, {
+  function fetchResponse(path: string, init?: RequestInit): Promise<Response> {
+    return requestResponse(request, `${getBase()}${path}`, {
       ...init,
       headers: {
         "Content-Type": "application/json",
         ...init?.headers,
       },
     });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({ error: res.statusText }));
-      throw new ApiRequestError(body.error || body.reason || body.code || `HTTP ${res.status}`, res.status, body.errors ?? []);
-    }
-    return res;
   }
 
   async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
@@ -373,6 +391,9 @@ export function createBrainApi(
     safetyPrepare: (body:SafetyReviewBody,signal:AbortSignal)=>safetyReview(body,null,signal),
     safetyCommit: (requestId:string,body:SafetyReviewBody,signal:AbortSignal)=>safetyReview(body,requestId,signal),
     turnJournal: (sessionId: string, turnId: string, signal?: AbortSignal) => fetchJson<import("@schlessera/brain-ui-sdk/protocol").TurnJournalDetails>(`/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/journal`, { signal }),
+    codeChangePreview: (sessionId: string, turnId: string, checkout: string, signal?: AbortSignal) => fetchJson<{ inline: boolean; diff?: string; reason?: string }>(`/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/journal/code/preview?checkout=${encodeURIComponent(checkout)}`, { signal }),
+    codeChangeRevert: (sessionId: string, turnId: string, checkout: string, id: string) => fetchJson<{ id: string; status: "restored" | "conflict" | "unknown" | "failed"; expected?: string; currentPreview?: { inline: boolean; diff?: string; reason?: string }; current?: { tree_after: string; paths: { path: string; kind: string }[] }; error?: string }>(`/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/journal/code/revert`, { method: "POST", body: JSON.stringify({ checkout, id }) }),
+    codeChangeRevertStatus: (sessionId: string, turnId: string, id: string) => fetchJson<{ id: string; status: "restored" | "conflict" | "unknown" | "failed"; expected?: string; currentPreview?: { inline: boolean; diff?: string; reason?: string }; current?: { tree_after: string; paths: { path: string; kind: string }[] }; error?: string }>(`/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/journal/code/revert/${encodeURIComponent(id)}`),
     turnJournalPreview: (sessionId: string, turnId: string, sequence: number, signal?: AbortSignal) => fetchJson<{ inline: boolean; before?: string; after?: string; reason?: string; beforeBytes?: number; afterBytes?: number }>(`/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/journal/${sequence}/preview`, { signal }),
     trustSettings: (signal?: AbortSignal) => fetchJson<TrustSettingsRead>("/trust-settings", { cache: "no-store", signal }),
     trustPrepare: (change: TrustChange, expectedTrustRevision: string, expectedPolicyHash: string | null, signal?: AbortSignal) => fetchJson<TrustOperation>("/trust-settings/prepare", { method: "POST", body: JSON.stringify({ version: 1, change, expectedTrustRevision, expectedPolicyHash }), signal }),
@@ -947,6 +968,17 @@ export function createBrainApi(
         method: "POST",
         body: JSON.stringify({ endpoint }),
       }),
+
+    /** Active origin/session network grants for one chat session (#3595). */
+    listNetworkGrants: (sessionId: string) =>
+      fetchJson<SessionNetworkGrantsResponse>(`/sessions/${encodeURIComponent(sessionId)}/network-grants`),
+
+    /** Revoke one active network grant; affects later connections only (#3595). */
+    revokeNetworkGrant: (sessionId: string, grantId: string) =>
+      fetchJson<{ revoked: boolean; grantId: string }>(
+        `/sessions/${encodeURIComponent(sessionId)}/network-grants/${encodeURIComponent(grantId)}`,
+        { method: "DELETE" }
+      ),
   };
 }
 

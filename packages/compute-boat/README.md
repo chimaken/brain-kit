@@ -167,6 +167,13 @@ harmless. A detached command is sent again only when Boat says it did not run.
 A refusal after an attempt that may have created a sandbox is `uncertain`, not
 refused.
 
+Every answer is read within the call's deadline and a byte bound: an error
+answer up to 64 KiB (past it, it carries no code), a successful JSON answer up
+to 16 MiB and a collected file up to its own cap. A body that stalls is
+cancelled when the call's signal fires, even through a transport that does
+not tie the body to it, and a successful answer past its bound is a failed
+read whose effect is unknown, never an empty success.
+
 ## Testing
 
 `bun run test packages/compute-boat/tests` runs the shared provider and

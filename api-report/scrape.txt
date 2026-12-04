@@ -101,10 +101,13 @@ signatures (every public export and the types it is made of)
         idleCloseMs?: number;
         concurrency?: number;
         maxQueue?: number;
+        queueTimeoutMs?: number;
         userAgent?: string;
         robots?: RobotsCache;
         rateLimiter?: RateLimiter;
         launch?: () => Promise<any>;
+        addressPolicy?: AddressPolicy;
+        lookup?: AddressLookup;
     }
   CheerioAPI re-exported from cheerio
   ENV_VARS (packages/scrape/src/config/env.ts)
@@ -128,6 +131,7 @@ signatures (every public export and the types it is made of)
         delayMs?: number;
         userAgent?: string;
         allowDisallowed?: boolean;
+        maxBytes?: number;
     }
   FetchedPage (packages/scrape/src/fetch/http.ts)
     export interface FetchedPage {
@@ -196,6 +200,10 @@ signatures (every public export and the types it is made of)
         maxRedirects?: number;
         addressPolicy?: AddressPolicy;
         lookup?: AddressLookup;
+        maxAgeMs?: number;
+        failureMaxAgeMs?: number;
+        maxEntries?: number;
+        now?: () => number;
     }
   RobotsDisallowedError (packages/scrape/src/politeness/robots.ts)
     export class RobotsDisallowedError extends Error {

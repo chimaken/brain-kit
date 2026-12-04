@@ -14,14 +14,8 @@ import { WsHost } from "../src/ws/host";
 import { createSessionCatalog } from "../src/ws/session-catalog";
 import { makeFakeBackend } from "./helpers/fake-backend";
 import { testPrincipal } from "./helpers/principal";
+import { until } from "../../../tests/helpers/until";
 
-async function until(cond: () => boolean, timeoutMs = 2000): Promise<void> {
-  const start = Date.now();
-  while (!cond()) {
-    if (Date.now() - start > timeoutMs) throw new Error("until: timed out");
-    await new Promise((r) => setTimeout(r, 5));
-  }
-}
 const settle = () => new Promise((r) => setTimeout(r, 25));
 
 let cleanup: (() => void) | null = null;
@@ -112,7 +106,7 @@ describe("tool_resolution", () => {
     await until(() => s.host.coordinator.pendingApprovals.size === 0);
     await until(() => client.frames("tool_resolution").length > 0);
     expect(client.frames("tool_resolution")[0]).toEqual({
-      type: "tool_resolution", toolUseId: "tool-loom", outcome: "expired", sessionId: "sess-loom", turnId, reason: "Cancelled by user",
+      type: "tool_resolution", toolUseId: "tool-loom", outcome: "expired", expiryCause: "turn_ended", sessionId: "sess-loom", turnId, reason: "Cancelled by user",
     });
     expect(client.frames("tool_result")).toEqual([]);
     expect(s.host.coordinator.pendingApprovals.size).toBe(0);

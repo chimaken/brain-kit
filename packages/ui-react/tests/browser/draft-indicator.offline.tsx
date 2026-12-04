@@ -15,6 +15,7 @@ import { Composer } from "../../src/components/chat/composer.js";
 import { BrainUiProvider } from "../../src/root-context.js";
 import { createBrainUiRoot, type BrainUiRoot } from "../../src/root.js";
 import { SESSION, snapshotHost, type SnapshotHost } from "../snapshot-host.js";
+import { watchdogMs } from "../../../../scripts/test-deadlines.js";
 
 class FixtureSocket {
   static last: FixtureSocket | undefined;
@@ -31,7 +32,7 @@ class FixtureSocket {
   deliver(frame: unknown) { flushSync(() => this.onmessage?.({ data: JSON.stringify(frame) } as MessageEvent)); }
 }
 
-const scenes: { host: HTMLDivElement; renderer: Root; root: BrainUiRoot; disposed: boolean }[] = [];
+const scenes: { host: HTMLDivElement; renderer: Root; root: BrainUiRoot; prefix?: string; disposed: boolean }[] = [];
 let styles: HTMLStyleElement;
 let viewport: { width: number; height: number };
 let themeBefore: string | undefined;
@@ -59,7 +60,20 @@ function restoreOnline() {
   onLine = null;
 }
 afterEach(async () => {
-  for (const s of scenes.splice(0)) if (!s.disposed) { flushSync(() => s.renderer.unmount()); s.root.dispose(); s.host.remove(); }
+  for (const s of scenes.splice(0)) {
+    if (!s.disposed) {
+      flushSync(() => s.renderer.unmount());
+      await s.root.localWork?.restoring();
+      s.root.dispose();
+      s.host.remove();
+    }
+    if (s.prefix) {
+      for (const key of Object.keys(localStorage)) {
+        if (key.startsWith(`${s.prefix}:`)) localStorage.removeItem(key);
+      }
+      sessionStorage.removeItem(`brain-ui:work-tab:root:${s.prefix}`);
+    }
+  }
   vi.unstubAllGlobals();
   restoreOnline();
   document.documentElement.dataset.theme = themeBefore;
@@ -105,7 +119,7 @@ async function mount(fixture: SnapshotHost, options: { width?: number; height?: 
   host.style.cssText = `width:${Math.min(width, 900)}px;background:var(--bk-color-canvas);color:var(--bk-color-ink)`;
   document.body.append(host);
   const renderer = createRoot(host);
-  const scene = { host, renderer, root, disposed: false };
+  const scene = { host, renderer, root, prefix: options.device?.prefix, disposed: false };
   scenes.push(scene);
   flushSync(() => renderer.render(<BrainUiProvider root={root}>
     <Composer send={(msg) => root.connection.send(msg)} />
@@ -346,3 +360,73 @@ for (const width of [320, 1280]) for (const theme of ["dark", "light"] as const)
     await page.screenshot({ element: s.host, path: `../../.vitest-attachments/draft-indicator/${theme}-${width}.png` });
   });
 }
+
+test("Open other version cancelled by a change of view says so in the indicator, and the view is the reader's (#4567)", async () => {
+  const fixture = snapshotHost();
+  const s = await mount(fixture, { device: device() });
+  const original = s.root.stores.drafts.getState().idFor(SESSION);
+  await typed(s, "Telemachus keeps the voyage");
+  // Another tab kept its own version of this draft: this tab continues on a branch.
+  flushSync(() => s.root.stores.drafts.getState().keepDeviceBranch(original, "voyage-branch",
+    { draftId: original, sessionId: SESSION, text: "Penelope keeps the loom", attachments: [], editedAt: 1, host: null }, SESSION));
+  await expect.poll(() => s.key()).toBe("device_conflict");
+  expect(s.summary()).toBe("Another tab changed this draft. Both versions are kept.");
+  s.trigger()!.click();
+  await expect.poll(() => detailAction("other_version")).not.toBeNull();
+  // The device read is out when the reader opens another view.
+  detailAction("other_version")!.click();
+  flushSync(() => s.root.stores.ui.getState().setActiveView("activity"));
+  await expect.poll(() => s.summary(), { timeout: watchdogMs(5_000) }).toBe("Another tab changed this draft. Both versions are kept. Other version not opened: you moved away first.");
+  expect(s.field().value, "the reader's own version stays in the field").toBe("Telemachus keeps the voyage");
+  s.trigger()!.click();
+  await expect.poll(() => details()?.textContent ?? "").toContain("Other version not opened: you moved away first");
+});
+
+/** This tab's draft continues on a branch; the other tab's version, as kept, is `other`. */
+async function branched(s: Scene, other: { sessionId: string | null }) {
+  const original = s.root.stores.drafts.getState().idFor(SESSION);
+  await typed(s, "Telemachus keeps the voyage");
+  flushSync(() => s.root.stores.drafts.getState().keepDeviceBranch(original, "voyage-branch",
+    { draftId: original, sessionId: other.sessionId, text: "Penelope keeps the loom", attachments: [], editedAt: 1, host: null }, SESSION));
+  await expect.poll(() => s.key()).toBe("device_conflict");
+  s.trigger()!.click();
+  await expect.poll(() => detailAction("other_version")).not.toBeNull();
+  detailAction("other_version")!.click();
+}
+const UNATTACHED = "Other version · not in a chat yet";
+
+test("Open other version of a version with no chat shows its text on its own, labelled, never an empty new chat (#4567)", async () => {
+  const s = await mount(snapshotHost(), { device: device() });
+  await branched(s, { sessionId: null });
+  await expect.poll(() => s.field().value, { timeout: watchdogMs(5_000), message: "OTHER_TEXT_RENDERED" }).toBe("Penelope keeps the loom");
+  expect(s.root.stores.chat.getState().activeSessionId).toBeNull();
+  await expect.poll(() => s.host.textContent ?? "", { message: "UNATTACHED_LABEL_RENDERED" }).toContain(UNATTACHED);
+});
+
+test("Open other version whose chat is gone moves it off that chat and shows it on its own, labelled (#4567)", async () => {
+  const s = await mount(snapshotHost(), { device: device() });
+  await branched(s, { sessionId: "odysseus-raft" });
+  await expect.poll(() => s.root.stores.chat.getState().activeSessionId, { timeout: watchdogMs(5_000) }).toBe("odysseus-raft");
+  await expect.poll(() => s.field().value).toBe("Penelope keeps the loom");
+  // The host answers the resume: no such conversation.
+  s.socket.deliver({ type: "error", code: "SESSION_NOT_FOUND", sessionId: "odysseus-raft", message: "Session not found." });
+  await expect.poll(() => s.root.stores.chat.getState().activeSessionId).toBeNull();
+  expect(s.field().value, "OTHER_TEXT_RENDERED_AFTER_GONE").toBe("Penelope keeps the loom");
+  await expect.poll(() => s.host.textContent ?? "").toContain(UNATTACHED);
+});
+
+test("Open other version of a version a rotation moved within its chat opens that chat with its text (#4567)", async () => {
+  const s = await mount(snapshotHost(), { device: device() });
+  const original = s.root.stores.drafts.getState().idFor(SESSION);
+  await typed(s, "Telemachus keeps the voyage");
+  flushSync(() => s.root.stores.drafts.getState().keepDeviceBranch(original, "voyage-branch",
+    { draftId: original, sessionId: "odysseus-raft", text: "Penelope keeps the loom", attachments: [], editedAt: 1, host: null }, SESSION));
+  // The other version's id is gone on the host: its content moves to a new id of the same chat.
+  flushSync(() => s.root.stores.drafts.getState().removed(original));
+  await expect.poll(() => s.key()).toBe("device_conflict");
+  s.trigger()!.click();
+  await expect.poll(() => detailAction("other_version")).not.toBeNull();
+  detailAction("other_version")!.click();
+  await expect.poll(() => s.root.stores.chat.getState().activeSessionId, { timeout: watchdogMs(5_000) }).toBe("odysseus-raft");
+  await expect.poll(() => s.field().value, { message: "ROTATED_LANDING_RENDERED" }).toBe("Penelope keeps the loom");
+});

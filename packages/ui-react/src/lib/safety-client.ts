@@ -5,31 +5,44 @@ import type { BrainUiServices } from "../root.js";
 export function createSafetyClient(root:BrainUiServices,send:(message:ClientMessage)=>boolean){
   let target:SafetyTarget|null=null,requestId:string|null=null,disposed=false,awaitingPage=false,capacityRecoveryUsed=false;
   const store=root.stores.safety;
-  let admissions=false;
+  let connected=false,admissions=false,nonDelivery=false,attribution=false;
+  function disconnected():void{connected=false;requestId=null;awaitingPage=true;store.getState().disconnected();}
+  function sendRead(message:ClientMessage):void{if(!send(message))disconnected();}
   function read(next:SafetyTarget):void{
-    if(disposed||!store.getState().supported)return;
+    if(disposed||!connected||!store.getState().supported)return;
     target=next;requestId=crypto.randomUUID();awaitingPage=true;store.getState().begin(requestId);
     send({type:"safety_unsubscribe",version:1});
-    send({type:"safety_read",version:1,requestId,target,...(store.getState().entryCorrelation?{includeEntries:true as const}:{}),...(admissions?{includeAdmissions:true as const}:{})});
+    sendRead({type:"safety_read",version:1,requestId,target,...(store.getState().entryCorrelation?{includeEntries:true as const}:{}),...(admissions?{includeAdmissions:true as const}:{}),...(nonDelivery?{includeNonDelivery:true as const}:{}),...(attribution?{includeAttribution:true as const}:{})});
   }
   function selected(): void {
+    if (!connected) return;
     capacityRecoveryUsed=false;
     const id = root.stores.chat.getState().activeSessionId;
     // Host-only voice histories and older persisted keys are chat selections.
     // Validate against the shared wire schema before starting a safety read.
-    if (id && safetySessionKeySchema.shape.sessionId.safeParse(id).success) read({ sessionId: id });
+    if (id && safetySessionKeySchema.safeParse({ sessionId: id, historyOwnerId: "0", historyGeneration: "0" }).success) read({ sessionId: id });
     else {
       target = null; requestId = null; awaitingPage = false;
       store.getState().unavailable("unavailable");
       if (store.getState().supported) send({ type: "safety_unsubscribe", version: 1 });
     }
   }
-  const detach=root.stores.chat.subscribe((state,previous)=>{if(state.activeSessionId!==previous.activeSessionId)selected();});
+  const detach=root.stores.chat.subscribe((state,previous)=>{
+    if(state.activeSessionId===previous.activeSessionId)return;
+    if(!connected&&target&&store.getState().reason==="disconnected") {
+      target=null;
+      store.getState().unavailable("disconnected");
+    } else selected();
+  });
   const detachRefresh=store.subscribe((state,previous)=>{if(state.refreshTick!==previous.refreshTick)selected();});
   return {
     frame(msg:ServerMessage):boolean{
       if(disposed)return false;
       if(msg.type==="server_hello"){
+        connected=true;
+        nonDelivery=msg.capabilities?.sessionSafetyNonDelivery===true;
+        // The host decides attribution (#4513); the client never infers it.
+        attribution=msg.capabilities?.sessionSafetyAttribution===true;
         admissions=msg.capabilities?.sessionSafetyAdmissionEvidence===true;
         const future=msg.capabilities?.sessionSafetyFutureRules===true&&msg.safetyCapabilities?.review===true;
         const capabilities=msg.safetyCapabilities?{...msg.safetyCapabilities,originRules:future,recipientRules:future}:null;
@@ -40,8 +53,8 @@ export function createSafetyClient(root:BrainUiServices,send:(message:ClientMess
         if(msg.requestId!==requestId||!target||!awaitingPage)return true;
         if(msg.page.cursor!==store.getState().nextCursor)return true;
         if(!store.getState().page(msg.requestId,msg.page)){read(target);return true;}
-        if(msg.page.nextCursor)send({type:"safety_read",version:1,requestId:msg.requestId,target,cursor:msg.page.nextCursor,...(store.getState().entryCorrelation?{includeEntries:true as const}:{}),...(admissions?{includeAdmissions:true as const}:{})});
-        else{awaitingPage=false;send({type:"safety_subscribe",version:1,requestId:msg.requestId,identity:msg.page.identity,afterRevision:msg.page.highWater,snapshotId:msg.page.snapshotId});}return true;
+        if(msg.page.nextCursor)sendRead({type:"safety_read",version:1,requestId:msg.requestId,target,cursor:msg.page.nextCursor,...(store.getState().entryCorrelation?{includeEntries:true as const}:{}),...(admissions?{includeAdmissions:true as const}:{}),...(nonDelivery?{includeNonDelivery:true as const}:{}),...(attribution?{includeAttribution:true as const}:{})});
+        else{awaitingPage=false;sendRead({type:"safety_subscribe",version:1,requestId:msg.requestId,identity:msg.page.identity,afterRevision:msg.page.highWater,snapshotId:msg.page.snapshotId});}return true;
       }
       if(msg.type==="safety_update"){
         // A previous subscription may still have frames in flight. The new
@@ -70,7 +83,7 @@ export function createSafetyClient(root:BrainUiServices,send:(message:ClientMess
       return false;
     },
     refresh():void{selected();},
-    disconnected():void{requestId=null;awaitingPage=true;store.getState().disconnected();},
+    disconnected,
     dispose():void{disposed=true;requestId=null;detach();detachRefresh();store.getState().reset();},
   };
 }

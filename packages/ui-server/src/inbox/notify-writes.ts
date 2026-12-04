@@ -35,20 +35,20 @@ export function createOffloopActionNotifier(db: Database, writer: SqliteWriter):
   let ticking: Promise<void> | undefined;
   return {
     notices: {
-      enroll: at => call<number>("enroll", at ?? Date.now()),
+      enroll: at => call("enroll", at ?? Date.now()),
       beginAttempt: (destination, at) => call("beginAttempt", destination, at ?? Date.now()),
-      finishAttempt: (id, outcome, at) => call<void>("finishAttempt", id, outcome, at ?? Date.now()),
+      finishAttempt: (id, outcome, at) => call("finishAttempt", id, outcome, at ?? Date.now()),
       // Normalize unknown input before structured cloning: unusable metadata
       // remains missing, including values a worker message cannot carry.
       reportZone: (client, zone, endpoint, at) => call("reportZone", client, noticeTimeZone(zone), endpoint, at ?? Date.now()),
       reportDeviceZone: (principal, endpoint, zone, at) => call("reportDeviceZone", principal, endpoint, noticeTimeZone(zone), at ?? Date.now()),
       digest: (client, at) => call("digest", client, at ?? Date.now()),
-      dismiss: (client, through, at) => call<void>("dismiss", client, through, at ?? Date.now()),
-      generateDue: at => call<number>("generateDue", at ?? Date.now()),
+      dismiss: (client, through, at) => call("dismiss", client, through, at ?? Date.now()),
+      generateDue: at => call("generateDue", at ?? Date.now()),
     },
     tick() {
       if (ticking) return ticking;
-      ticking = call<void>("tick", Date.now(), Date.now()).finally(() => { ticking = undefined; });
+      ticking = call("tick", Date.now(), Date.now()).finally(() => { ticking = undefined; });
       return ticking;
     },
   };

@@ -17,7 +17,9 @@ import type { SafetyHistoryProjection } from "@schlessera/brain-ui-sdk/protocol"
 import { createBrainUiRoot, type BrainUiRoot } from "../../src/root.js";
 import { BrainUiProvider } from "../../src/root-context.js";
 import { GoogleApprovalsSection } from "../../src/components/settings/google-approvals.js";
-import { SessionSafety } from "../../src/components/chat/safety-indicator.js";
+import { ChatPolicyControl } from "../../src/components/chat/chat-policy.js";
+const policyController = { open: true, target: null, openAt() {}, close() {} };
+function OpenChatPolicy() { return <ChatPolicyControl controller={policyController} phone={false} onNewChat={() => {}} canShow={() => false} onShow={() => {}} />; }
 import type { ChatMessage } from "../../src/stores/chat-state.js";
 import {
   GOOGLE_ALLOWANCE_ITEMS, GOOGLE_ALLOWANCE_WRITE_TOOLS, allowanceGrants, approvalAccounts, completedAllowanceWrites, sinceTime, standingAction, untilTime,
@@ -430,7 +432,7 @@ function chat(restriction: "normal" | "restricted" = "restricted", calls?: Call[
     ...(calls ? { buffers: { [SESSION]: { messages: [turn(calls)], isStreaming: true, askUser: null, lastTouched: NOW } } } : {}),
   }));
   restrict(root, restriction);
-  const view = render(<BrainUiProvider root={root}><SessionSafety /></BrainUiProvider>);
+  const view = render(<BrainUiProvider root={root}><OpenChatPolicy /></BrainUiProvider>);
   return { root, view, list: () => view.container.querySelector<HTMLElement>("[data-google-allowances]") };
 }
 const revokes = (scope: HTMLElement) => within(scope).queryAllByRole("button").map(button => button.getAttribute("aria-label")).filter(name => name?.startsWith("Revoke"));
@@ -538,7 +540,7 @@ describe("a restricted chat: Gmail allowances", () => {
     expect(c.list()).toBeNull();
     await last(ALLOWANCES_PATH).answer({ allowances: [] });
     expect(c.list()).toBeNull();
-    expect(c.view.container.querySelector("[data-session-safety]")).not.toBeNull();
+    expect(c.view.container.querySelector("[data-policy-effects]")).not.toBeNull();
   });
 
   test("GOOGLE_CHAT_GROUPING: one row per granting card, with what is left of the backend's budget and when it ends", async () => {
@@ -635,7 +637,7 @@ describe("a restricted chat: Gmail allowances", () => {
       fireEvent.click(within(c.list()!).getByRole("button", { name: "Revoke Save drafts" }));
       await last(REVOKE_ALLOWANCE_PATH).answer({ error: "no" }, status);
       const drawn = () => c.list()?.getAttribute("data-google-allowances") ?? null;
-      expect(c.view.container.querySelector("[data-session-safety]"), "the safety notice is still drawn").not.toBeNull();
+      expect(c.view.container.querySelector("[data-policy-effects]"), "the safety notice is still drawn").not.toBeNull();
       expect(drawn(), `a revoke answered ${status}`).toBe(state);
       await earlier.answer({ allowances: ALLOWANCES });
       expect(drawn(), "an answer to a read sent before the revoke's answer is discarded").toBe(state);

@@ -5,23 +5,10 @@
 // import site for both halves.
 
 export { handleAskUser } from "./ask-user.js";
-export {
-  askUserListPayload,
-  askUserListSpec,
-  handleAskUserList,
-} from "./ask-user-list.js";
+export { askUserListPayload, askUserListSpec, handleAskUserList } from "./ask-user-list.js";
 
 export { handleGetCurrentLocation } from "./location.js";
 export type { LocationHandlerOptions } from "./location.js";
-
-export {
-  handleRequestImageMask,
-  claudeMaskFilename,
-  piMaskFilename,
-  claudeReportedMaskPath,
-  piReportedMaskPath,
-} from "./mask.js";
-export type { ImageMaskHandlerOptions } from "./mask.js";
 
 export { handleRequestImageMarkup } from "./markup.js";
 

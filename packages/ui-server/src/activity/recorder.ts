@@ -20,6 +20,7 @@ import { changedPrefix, validFirstRequest, validPrefix } from "./cache-diagnosti
  * Activity failures are observational. Safety recording failures stop the
  * producer and retain a restrictive host failure instead of dropping input.
  */
+import { hostStopFromOutcomeDetail, type HostStopCause } from "@schlessera/brain-ui-sdk/protocol";
 import type {
   BackendActivityEvent,
   ServerMessage,
@@ -44,11 +45,12 @@ import { occurrence } from "../governance/occurrence.js";
 import { recordFirstTaint } from "../governance/session-taint.js";
 
 import { redactCredentials, type RuntimeStatus } from "./runtime-status.js";
-import { inputTaintSignals, outputTaintSignals, type IngestionSignal, type MarkedLookup } from "./ingestion-taint.js";
+import { inputTaintSignals, outputTaintSignals, searchOutputContext, type IngestionSignal, type MarkedLookup } from "./ingestion-taint.js";
 import { isMarkedUntrusted } from "../files/untrusted-marks.js";
 import { MAX_PROVIDER_UNAVAILABLE_PER_TURN, providerUnavailablePayloads } from "../governance/provider-unavailable.js";
 import type { AwaitableActivityStore, SpanOutcome, SpanUsage } from "./store.js";
-import { orderedWrites } from "./store-writes.js";
+import { orderedWrites } from "./ordered-writes.js";
+import { HOST_STOP_REASONS } from "../ws/host-stop.js";
 
 export interface TurnRecorderDeps {
   store: AwaitableActivityStore;
@@ -78,6 +80,18 @@ export interface TurnRecorderDeps {
   brainPath?: string;
   /** Stops the turn when its untrusted-input taint cannot be persisted: outward rules must not stay loose. */
   abort?(error: Error): void;
+  /**
+   * The cause the host itself stopped this turn for, if it did (#4565). Only
+   * the host attests one: a frame's own `hostStop` is never read here.
+   */
+  hostStop?(): HostStopCause | undefined;
+}
+
+/** Automatic expiry metadata carried into Activity spans (#1763). */
+export interface ApprovalExpiryDetail {
+  outcome: "timeout" | "cancelled";
+  cause: "safety_changed" | "turn_ended" | "grant_storage_failed" | "operation_cancelled";
+  reason: string;
 }
 
 export interface TurnRecorder {
@@ -111,15 +125,17 @@ export interface TurnRecorder {
   /** A deferred index outcome for an application this turn recorded (#2835). */
   recordApplicationIndex?(outcome: import("../brain/application.js").BrainApplicationIndexOutcome): void;
   /**
-   * The user's approval decision arrived for a gated tool call. `channel` is
-   * how it arrived, when the client said; absent is stored as absent.
+   * An approval decision or automatic expiry arrived for a gated tool call.
+   * `channel` is how a user decision arrived; `expiry` carries the host cause
+   * when `decision === "expire"` (#1763).
    */
   onApprovalDecision(
     toolUseId: string,
-    decision: "allow" | "always_allow" | "deny",
+    decision: "allow" | "always_allow" | "deny" | "expire",
     requestKind: "tool" | "command" | "policy" | "actor" | "google",
     principalId?: string,
-    channel?: ApprovalChannel
+    channel?: ApprovalChannel,
+    expiry?: ApprovalExpiryDetail
   ): void;
   /**
    * Close the turn: merge the buffered result enrichment into the root's
@@ -143,6 +159,8 @@ export function createTurnRecorder(
     billingMode?: BillingMode;
     /** Which pricing catalog that profile bills through, resolved with it. */
     pricingRoute?: PricingRoute;
+    /** A fast session's run (#4310): the host's catalog has no fast rates, so it never prices one. */
+    outputSpeed?: "fast";
     /** Principal that initiated this turn; absent means unattributed. */
     principalId?: string;
     /** Server-selected; autonomous attempts never acquire an interactive session. */
@@ -193,7 +211,7 @@ export function createTurnRecorder(
   // roadblock trace. Record only after a result, when content was ingested.
   let safetyHooked = false;
   const collectionEpoch = crypto.randomUUID();
-  const ingestions = new Map<string, { signals: IngestionSignal[]; tool: string; operationId: string }>();
+  const ingestions = new Map<string, { signals: IngestionSignal[]; tool: string; operationId: string; searchContext: ReturnType<typeof searchOutputContext> }>();
   const usageSamples: UsageSample[] = [];
   let outcomeDetail: string | null = null;
   let cancelledAt: number | null = null;
@@ -212,8 +230,14 @@ export function createTurnRecorder(
   };
   const traceDenial = (toolUseId: string, reason: string | null) => {
     const call = calls.get(toolUseId);
-    if (!call || call.denied || call.output !== null) return;
+    if (!call || call.denied || call.expired || call.output !== null) return;
     call.denied = { reason };
+    call.endedAt = Date.now();
+  };
+  const traceExpiry = (toolUseId: string, cause: string, reason: string) => {
+    const call = calls.get(toolUseId);
+    if (!call || call.denied || call.expired || call.output !== null) return;
+    call.expired = { cause, reason };
     call.endedAt = Date.now();
   };
 
@@ -280,6 +304,7 @@ export function createTurnRecorder(
         ...(turn.profileId ? { "brain.profile_id": turn.profileId } : {}),
         ...(turn.billingMode ? { "brain.billing_mode": turn.billingMode } : {}),
         ...(turn.pricingRoute ? { "brain.pricing_route": turn.pricingRoute } : {}),
+        ...(turn.outputSpeed ? { "brain.output_speed": turn.outputSpeed } : {}),
       },
     });
     turn.lifecycle?.linkBackend(runId);
@@ -355,7 +380,11 @@ export function createTurnRecorder(
               break;
             }
             if (!safetyHooked && turn.origin !== "autonomous") {
-              try { ingestions.set(msg.toolUseId, { signals: inputTaintSignals(msg.toolName, msg.input, deps.brainPath, marked, shellProxied), tool: msg.toolName, operationId: crypto.randomUUID() }); }
+              try {
+                const searchContext=searchOutputContext(msg.toolName,msg.input);
+                if(msg.toolName==="Grep"&&(!msg.input||typeof msg.input!=="object"||!("output_mode" in msg.input)))searchContext.outputMode="legacy";
+                ingestions.set(msg.toolUseId, { signals: inputTaintSignals(msg.toolName, msg.input, deps.brainPath, marked, shellProxied), tool: msg.toolName, operationId: crypto.randomUUID(), searchContext });
+              }
               catch { deps.abort?.(new Error("Safety input detection failed; the turn was stopped."));if(governanceWrites)writes.after(()=>governanceWrites.safetyFail(runId)); }
             }
             const traced = traceCall(msg.toolUseId, msg.toolName);
@@ -382,10 +411,12 @@ export function createTurnRecorder(
             ingestions.delete(msg.toolUseId);
             let signals:IngestionSignal[]=[];
             if(!safetyHooked&&ingestion){
-              try { signals=[...ingestion.signals,...outputTaintSignals(ingestion.tool,msg.output,deps.brainPath,marked)]; }
+              // Display bytes cannot verify a backend's original result parts.
+              // Only structured collection can establish an empty Pi search.
+              try { signals=[...ingestion.signals,...outputTaintSignals(ingestion.tool,msg.output,deps.brainPath,marked,{...ingestion.searchContext,displayOnly:true,outputComplete:msg.output==="No matches."?false:undefined})]; }
               catch { deps.abort?.(new Error("Safety result detection failed; the turn was stopped."));if(governanceWrites)writes.after(()=>governanceWrites.safetyFail(runId)); }
             }
-            if (!safetyHooked && ingestion && signals.length && !traced?.denied && firstTaint && deps.governance) {
+            if (!safetyHooked && ingestion && signals.length && !traced?.denied && !traced?.expired && firstTaint && deps.governance) {
               const untracked = (error: unknown) => {
                 log?.emit({ severityText: "WARN", body: `taint not recorded: ${error instanceof Error ? error.message : String(error)}` });
                 deps.abort?.(new Error("Untrusted input could not be recorded; the turn was stopped."));
@@ -401,7 +432,7 @@ export function createTurnRecorder(
               } catch (error) { untracked(error); }
             }
             // A `brain` command in the worker that needed a withheld provider key (#1666).
-            if (turn.origin !== "autonomous" && deps.governance && !traced?.denied && providerUnavailableRecorded < MAX_PROVIDER_UNAVAILABLE_PER_TURN) {
+            if (turn.origin !== "autonomous" && deps.governance && !traced?.denied && !traced?.expired && providerUnavailableRecorded < MAX_PROVIDER_UNAVAILABLE_PER_TURN) {
               for (const payload of providerUnavailablePayloads(traced?.tool ?? ingestion?.tool ?? "tool", traced?.input, msg.output)) {
                 if (providerUnavailableRecorded >= MAX_PROVIDER_UNAVAILABLE_PER_TURN) break;
                 providerUnavailableRecorded++;
@@ -413,7 +444,7 @@ export function createTurnRecorder(
                 }
               }
             }
-            if (traced && traced.output === null && !traced.denied) {
+            if (traced && traced.output === null && !traced.denied && !traced.expired) {
               traced.output = headAndTail(msg.output);
               traced.isError = msg.isError;
               traced.endedAt = Date.now();
@@ -422,13 +453,17 @@ export function createTurnRecorder(
             // the outcome first) rejects this as a no-op, and an unknown
             // span id is equally a no-op — no bookkeeping set needed.
             const outcome: SpanOutcome = msg.isError ? "error" : "success";
+            const interrupted = msg.isError ? deps.hostStop?.() : undefined;
             store.endSpan(msg.toolUseId, {
               outcome,
-              reason: outcome === "error" ? clip(msg.output, 500) : undefined,
+              // A tool the host cut short records the host's stop, not the
+              // runtime's text, which reads as the user refusing it (#4565).
+              reason: outcome === "error" ? interrupted ? HOST_STOP_REASONS[interrupted] : clip(msg.output, 500) : undefined,
             });
             // Error output rides along too — a failed call's output is what
             // the drill-in needs most. appendEvent no-ops on unknown spans.
-            store.appendEvent(msg.toolUseId, "tool_output", msg.output, undefined, PAYLOAD_EVENT_CAP);
+            // A tool the host cut short shows the host's account here too.
+            store.appendEvent(msg.toolUseId, "tool_output", interrupted ? HOST_STOP_REASONS[interrupted] : msg.output, undefined, PAYLOAD_EVENT_CAP);
             onWrite?.();
             break;
           }
@@ -443,13 +478,16 @@ export function createTurnRecorder(
                     ? "timeout"
                     : "error";
             resultFailureReason = msg.failure?.message;
-            outcomeDetail = msg.outcomeDetail ?? null;
+            // Only the host attests a host stop (#4565): a frame's own
+            // `host_stop:` detail without one is dropped.
+            const detail = hostStopFromOutcomeDetail(msg.outcomeDetail) !== undefined && !deps.hostStop?.() ? undefined : msg.outcomeDetail;
+            outcomeDetail = detail ?? null;
             if (msg.usage) resultUsage = usageFromTurnUsage(msg.usage);
             if (typeof msg.costUsd === "number") {
               resultUsage = { ...(resultUsage ?? {}), costUsd: msg.costUsd };
             }
             resultAttrs = {
-              ...(msg.outcomeDetail ? { "outcome.detail": msg.outcomeDetail } : {}),
+              ...(detail ? { "outcome.detail": detail } : {}),
               ...(msg.usage?.perModel
                 ? { "gen_ai.usage.per_model": msg.usage.perModel }
                 : {}),
@@ -548,6 +586,7 @@ export function createTurnRecorder(
             break;
           }
           case "runtime_observed": {
+            if (event.runtime) turn.lifecycle?.runtimeVersion(event.runtime.version);
             // Observed next to the classification on the root: what ran, the
             // credential it selected, and whether that honours the profile.
             ensureRoot();
@@ -593,9 +632,13 @@ export function createTurnRecorder(
           case "policy_block":
           case "policy_confirm": {
             ensureRoot();
-            store.appendEvent(rootSpanId, event.kind, event.payload);
+            // Only the host attests a host stop (#4565): a backend's own
+            // `host_stopped` without one is a confirmation that never ran.
+            const payload = event.kind === "policy_confirm" && event.payload.decision === "host_stopped" && !deps.hostStop?.()
+              ? { ...event.payload, decision: "declined" as const } : event.payload;
+            store.appendEvent(rootSpanId, event.kind, payload);
             try {
-              govern({ kind: event.kind, payload: event.payload,
+              govern({ kind: event.kind, payload,
                 sessionId: sessionId ?? null, turnId: runId,
                 actor: turn.origin === "autonomous" ? "autonomous" : turn.posture ?? "interactive",
                 model: turn.origin === "autonomous" ? resultUsage?.model ?? null : mainModel, profile: turn.profile ?? (turn.origin === "autonomous" ? "restricted" : null) });
@@ -722,8 +765,25 @@ export function createTurnRecorder(
       });
     },
 
-    onApprovalDecision(toolUseId, decision, requestKind, principalId, channel) {
+    onApprovalDecision(toolUseId, decision, requestKind, principalId, channel, expiry) {
       guard(() => {
+        if (decision === "expire") {
+          const cause = expiry?.cause ?? "turn_ended";
+          const reason = clip(expiry?.reason || "Approval expired", 500);
+          const outcome = expiry?.outcome ?? "cancelled";
+          // Automatic settlement has no responding principal: record an expiry
+          // event and close the span with the truthful cause (#1763). Write-once
+          // endSpan prevents a later backend error frame from overwriting it.
+          store.appendEvent(toolUseId, "approval_expired", {
+            requestKind,
+            cause,
+            reason,
+          });
+          traceExpiry(toolUseId, cause, reason);
+          store.endSpan(toolUseId, { outcome, reason });
+          onWrite?.();
+          return;
+        }
         if (principalId) {
           // One tool can raise several approval requests. The span-level actor
           // remains the latest responder for compact views, while this
@@ -793,7 +853,8 @@ export function createTurnRecorder(
             : {}),
         });
         // Anything still open died with the turn.
-        store.cascadeClose(runId, "cancelled", `turn ${outcome}`);
+        // A host-owned reason names why the turn's open work ended, too.
+        store.cascadeClose(runId, "cancelled", reason !== undefined ? clip(reason, 500) : `turn ${outcome}`);
         store.rollupRun(runId);
         // Kept now, not only when the status is next read (#254).
         if (outcome === "success" && observedBilling === "subscription") {

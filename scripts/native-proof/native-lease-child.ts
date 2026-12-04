@@ -4,9 +4,9 @@ import { renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const [source, mode, directory, brainPath, socketPath, fsid, brainUuid] = process.argv.slice(2);
-const { createNativeBrainManagerClient } = await import(join(source!, "packages/ui-sdk/src/server/native-brain-manager-client.ts"));
+const { createNativeBrainManagerClient } = await import(join(source!, "packages/host-runtime/src/server/native-brain-manager-client.ts"));
 const { createNativeBrainLeaseManager } = await import(join(source!, "packages/ui-server/src/brain/native-brain-leases.ts"));
-const { hostOutputStagingLimits } = await import(join(source!, "packages/ui-sdk/src/server/worker-state-limits.ts"));
+const { hostOutputStagingLimits } = await import(join(source!, "packages/host-runtime/src/server/worker-state-limits.ts"));
 const owner = await createNativeBrainLeaseManager(createNativeBrainManagerClient({ socketPath }), {
   statePath: join(directory!, "leases.sqlite"), brainPath, fsid, brainUuid,
 });

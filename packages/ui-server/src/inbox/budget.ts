@@ -1,5 +1,6 @@
 /** Concrete operational accounting. No model call or content effect joins these transactions. */
 import type { Database } from "bun:sqlite";
+import { readSnapshot } from "../db/write-worker.js";
 import { createHash } from "node:crypto";
 import type { BillingMode, InboxQueueItem, PricingRoute } from "@schlessera/brain-ui-sdk/protocol";
 import type { ModelPricing, PricingRates } from "../pricing/model-pricing.js";
@@ -257,7 +258,7 @@ export function createInboxBudget(db: Database, deps: {
   return {
     claim: (ids: string | string[], op: InboxBudgetOperation, leaseUntil: number) => admit(typeof ids === "string" ? [ids] : ids, op, leaseUntil),
     reserve: (itemId: string, op: InboxBudgetOperation) => admit([itemId], op),
-    totals: (day = inboxBudgetDay(now(), config.timeZone)) => db.transaction(() => totals(day))(),
+    totals: (day = inboxBudgetDay(now(), config.timeZone)) => readSnapshot(db, () => totals(day)),
     settle: (runId: string, status: "settled" | "released" = "settled") => db.transaction(() => settleInboxBudgetRun(db, runId, status, now(), deps.pricing)).immediate(),
     recover: () => reconcileInboxBudgets(db, now()),
   };
@@ -279,7 +280,6 @@ export function acquireInboxBudgetRun(db: Database, runId: string, principalId: 
 
 /** Also called inside Activity's rollup transaction, using its frozen receipt. */
 export function settleInboxBudgetRun(db: Database, runId: string, status: "settled" | "released" = "settled", now = Date.now(), pricing?: Pick<ModelPricing, "resolve">): boolean {
-  if (!db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'inbox_budget_reservations'").get()) return false;
   const row = reservation(db, runId);
   if (!row || row.status !== "active") return false;
   if (inboxRunIsLive(db, runId)) return false;

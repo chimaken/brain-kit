@@ -1,7 +1,7 @@
 import type { SearchOptions } from "../../lib/types.js";
 import { filterSearch } from "../../lib/search-engine.js";
 import { DEFAULT_LIST_LIMIT, listLimitSchema, MAX_LIST_LIMIT, pageDocuments } from "../../lib/ops/read.js";
-import { indexStaleness } from "../../lib/ops/staleness.js";
+import { indexStaleness, staleWarning } from "../../lib/ops/staleness.js";
 import type { CoreCommand } from "../types.js";
 import { stringFlag } from "../flags.js";
 import { emit, type Flags, openReadonlyDb, parseArgs, UsageError } from "../io.js";
@@ -12,6 +12,7 @@ const HELP = `brain list — list/browse documents
   --type <type>           Filter by document type
   --tag <tag>             Filter by tag
   --status <status>       Filter by status (active|archived|draft)
+  --include-archived      Include archived documents (implied by --status archived)
   --relevance <level>     Filter by relevance
   --limit <n>             Max results, 1-100 (default: 20)
   --path-prefix <path>    Only documents at or below this folder or file (whole segments)
@@ -38,6 +39,10 @@ export function parseListLimit(raw: Flags[string] | undefined): number {
 
 export const listCommand: CoreCommand = {
   summary: "List/browse documents",
+  flags: {
+    boolean: ["include-archived", "overview"],
+    value: ["cursor", "limit", "path-prefix", "relevance", "status", "tag", "type"],
+  },
   helpBlock: HELP,
   async run(args, cli) {
     const { flags } = parseArgs(args);
@@ -69,7 +74,7 @@ export const listCommand: CoreCommand = {
         // The shared paged operation (#3643): the same page brain_list and
         // pi's brain_list return for the same index.
         const { stale } = indexStaleness(db, cli.brain.root, cli.brain.taxonomy);
-        const warnings = stale > 0 ? [`index is stale (${stale} file(s) newer than index); run \`brain index\``] : [];
+        const warnings = stale > 0 ? [staleWarning(stale)] : [];
         let page;
         try {
           page = pageDocuments(

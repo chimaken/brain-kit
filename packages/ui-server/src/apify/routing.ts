@@ -1,4 +1,4 @@
-import type { ApifyProviderRouting } from "@schlessera/brain-common/internal/apify";
+import type { ApifyProviderRouting } from "@schlessera/brain-apify/internal";
 import { exposureConflicts, providerDeniedFolders, unsupportedProviderSelectors } from "../brain/governance-policy.js";
 
 /**

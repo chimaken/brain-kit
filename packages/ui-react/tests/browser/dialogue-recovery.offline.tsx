@@ -92,6 +92,7 @@ async function view(
     ui.dispose();
     network.restore();
     element.remove();
+    localStorage.removeItem("brain-ui:notice-client");
   };
   ctx.onTestFinished(close);
   await expect

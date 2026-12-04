@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { PassThrough, Writable } from "node:stream";
 import type { Options, query } from "@anthropic-ai/claude-agent-sdk";
 import type { ServerMessage } from "@schlessera/brain-ui-sdk/protocol";
-import * as worker from "@schlessera/brain-ui-sdk/internal";
+import * as worker from "@schlessera/brain-host-runtime/internal";
 import type { AgentBackend } from "@schlessera/brain-ui-sdk/server";
 import { createClaudeBackend } from "../../ui-backend-claude/src/backend";
 import * as routeInputs from "../../ui-backend-claude/src/native-route-inputs";

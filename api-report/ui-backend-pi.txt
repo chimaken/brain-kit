@@ -51,7 +51,7 @@ signatures (every public export and the types it is made of)
   CreatePiBackendOptions (packages/ui-backend-pi/src/backend-options.ts)
     export interface CreatePiBackendOptions {
         exec?: import("@schlessera/brain-ui-sdk/server").ExecWrapperConfig;
-        maintenance?: import("@schlessera/brain-ui-sdk/internal").MaintenanceHost;
+        maintenance?: import("@schlessera/brain-host-runtime/internal").MaintenanceHost;
         versionRequirements?: BackendVersionRequirements;
         brainPath: string;
         model?: string;
@@ -84,13 +84,13 @@ signatures (every public export and the types it is made of)
         default?: string;
         required: boolean;
     }
-  MaintenanceHost (packages/ui-sdk/src/server/maintenance-worker.ts)
+  MaintenanceHost (packages/ui-sdk/src/server/host-types.ts)
     export interface MaintenanceHost {
         tempLimits?: WorkerStateLimits;
         tempDomain?: MaintenanceTempDomain;
         maskPaths?: readonly string[];
     }
-  MaintenanceTempDomain (packages/ui-sdk/src/server/maintenance-temp-budget.ts)
+  MaintenanceTempDomain (packages/ui-sdk/src/server/host-types.ts)
     export interface MaintenanceTempDomain {
         statePath: string;
     }
@@ -159,7 +159,7 @@ signatures (every public export and the types it is made of)
         model: string;
         thinkingLevel?: ThinkingLevel;
     }
-  WorkerStateLimits (packages/ui-sdk/src/server/worker-state-limits.ts)
+  WorkerStateLimits (packages/ui-sdk/src/server/host-types.ts)
     export interface WorkerStateLimits {
         allowanceBytes: number;
         budgetBytes: number;

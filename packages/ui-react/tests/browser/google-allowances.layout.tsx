@@ -13,7 +13,9 @@ import { flushSync } from "react-dom";
 import type { SafetyHistoryProjection } from "@schlessera/brain-ui-sdk/protocol";
 import { BrainUiProvider } from "../../src/root-context.js";
 import { createBrainUiRoot } from "../../src/root.js";
-import { SessionSafety } from "../../src/components/chat/safety-indicator.js";
+import { ChatPolicyControl } from "../../src/components/chat/chat-policy.js";
+const policyController = { open: true, target: null, openAt() {}, close() {} };
+function OpenChatPolicy() { return <ChatPolicyControl controller={policyController} phone={false} onNewChat={() => {}} canShow={() => false} onShow={() => {}} />; }
 import { MessageBubble } from "../../src/components/chat/message-bubble.js";
 import type { ChatMessage } from "../../src/stores/chat-store.js";
 
@@ -72,7 +74,7 @@ for (const width of [320, 1280]) for (const theme of ["dark", "light"] as const)
     flushSync(() => react.render(<BrainUiProvider root={ui}>
       <div className="px-4 pb-6 pt-10 md:px-6 @min-[888px]:pt-0">
         <div data-reading-column className="mx-auto max-w-3xl divide-y divide-border/20">
-          <SessionSafety />
+          <OpenChatPolicy />
           <MessageBubble message={message} journalVisible={false} onToolApproval={noop} onAskUserSubmit={noop} onAskUserCancel={noop} onAskUserListSubmit={noop} />
         </div>
       </div>
@@ -154,7 +156,7 @@ for (const [kind, answer] of [
     flushSync(() => react.render(<BrainUiProvider root={ui}>
       <div className="px-4 pb-6 pt-10 md:px-6 @min-[888px]:pt-0">
         <div data-reading-column className="mx-auto max-w-3xl divide-y divide-border/20">
-          <SessionSafety />
+          <OpenChatPolicy />
           <MessageBubble message={message} journalVisible={false} onToolApproval={noop} onAskUserSubmit={noop} onAskUserCancel={noop} onAskUserListSubmit={noop} />
         </div>
       </div>

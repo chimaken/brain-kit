@@ -4,7 +4,7 @@ import { createTurnJournal } from "../../../ui-server/src/brain/turn-journal.js"
 import { createHostExecution } from "../../../ui-server/src/brain/host-execution.js";
 import { createGovernedTurns } from "../../../ui-server/src/brain/governed-turn.js";
 import { createAgentPolicyRoutes } from "../../../ui-server/src/routes/agent-policy.js";
-import { workerHostBoundary, launchLimits } from "../../../ui-sdk/src/server/worker-launcher.js";
+import { workerHostBoundary, launchLimits } from "../../../host-runtime/src/server/worker-launcher.js";
 import { cors } from "hono/cors";
 import { createPrincipal, resolvePrincipal, isUsablePrincipal } from "../../../ui-server/src/db/principals.js";
 /** Policy review's real WS/auth/SQLite writer fixture; loopback only and keyless. */

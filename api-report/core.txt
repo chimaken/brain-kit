@@ -103,9 +103,9 @@ export "." (./src/index.ts)
 
 export "./internal" (./src/internal.ts)
   type ArchiveResult
+  BRAIN_READ_DEFINITION_VERSION
   BUILTIN_GOVERNANCE_POLICY
   type BrainContext
-  COMPUTE_JOB_ID
   COMPUTE_PROVIDERS
   COMPUTE_TOOL_NAMES
   type CollectStatsOptions
@@ -138,16 +138,13 @@ export "./internal" (./src/internal.ts)
   type ComputeRunRequest
   type ComputeService
   type ComputeServiceOptions
-  ComputeStateError
   type ContextCoverage
   type ContextScopeInput
   type EffectiveGovernancePolicy
   type FrontmatterValue
-  GEMINI_FLASH_MODEL
   GOVERNANCE_POLICY_PATH
   type GovernancePolicyCheck
   type GovernancePolicyInput
-  GovernancePolicySchema
   type HygieneCandidate
   type HygieneFinding
   type HygieneLogEntry
@@ -171,40 +168,26 @@ export "./internal" (./src/internal.ts)
   type SearchOptions
   type SearchResponse
   type ValidationIssue
-  WriteRefusedError
   archiveDocument
   assembleContext
-  assertScratchWritable
+  brainReadDefinitions
   buildTaxonomy
   canonicalFindings
   checkGovernancePolicy
-  collectModuleRenderers
-  collectStats
-  computeBrainKey
   computeHealthInput
   computeJobInput
-  computeJobView
   computeRequestInput
   coverageNote
-  createComputeDriver
   createComputeOps
   createComputeService
   emptyContextCoverage
   estimateTokens
-  geminiCompletions
-  getContext
   getMarkdownFiles
   hybridSearch
   indexAll
-  inertGeneratedText
   ingest
   initContext
-  isInScratch
   isIsoDate
-  isWriteRefusal
-  jobOutput
-  jobSettled
-  loadComputePackage
   loadVecSupport
   openDatabase
   parseGovernancePolicy
@@ -214,19 +197,12 @@ export "./internal" (./src/internal.ts)
   readMany
   relevanceOnArchive
   rerankSetup
-  resolveCompletionProvider
   resolveComputeInstance
-  resolveComputeStateDir
   resolveEmbeddingProvider
   resolveGovernancePolicy
-  resolveWritable
   reviewUrgency
-  rewriteGeneratedRegion
-  runRegistry
   safeResolve
-  scratchName
   selectHygieneNext
-  splitFrontmatterBlock
   updateDocument
   writeFileSafely
   writeScratchFile
@@ -252,12 +228,18 @@ export "./internal/graph" (./src/internal-graph.ts)
   computeClusterLayout
   computeMetrics
 
+export "./internal/read-definitions" (./src/internal-read-definitions.ts)
+  BRAIN_READ_DEFINITION_VERSION
+  brainReadDefinitions
+
 export "./module" (./src/module.ts)
+  type FrontmatterParseOptions
   GEMINI_FLASH_MODEL
   type GeminiCompletionConfig
   MODULE_STATE_DIR
   type MarkdownFence
   ModuleStateError
+  type ParsedFrontmatter
   type RegistryProblem
   type RegistryRun
   SCRATCH_DIR
@@ -279,6 +261,7 @@ export "./module" (./src/module.ts)
   markdownFences
   moduleStateDir
   moduleStatePath
+  parseFrontmatter
   pruneScratch
   renderHtmlArtifact
   resolveCompletionProvider
@@ -423,6 +406,7 @@ signatures (every public export and the types it is made of)
         count?: number;
         examples?: string[];
         target?: string;
+        evidence?: string;
     }
   BUILTIN_EMITTERS (packages/core/src/lib/skills/index.ts)
     const BUILTIN_EMITTERS: Record<string, SkillEmitter>;
@@ -815,6 +799,12 @@ signatures (every public export and the types it is made of)
     } | {
         kind: "not_found";
     } | ComputeFailed | ComputeUncertain;
+  FrontmatterParseOptions (packages/common/src/frontmatter-parse.ts)
+    export interface FrontmatterParseOptions extends matter.GrayMatterOption<string, FrontmatterParseOptions> {
+        dataOnly?: boolean | "yaml-json";
+        delims?: string | string[];
+        lang?: string;
+    }
   GEMINI_FLASH_MODEL (packages/core/src/lib/llm-defaults.ts)
     const GEMINI_FLASH_MODEL: string;
   GeminiCompletionConfig (packages/core/src/providers/completions/gemini.ts)
@@ -996,7 +986,7 @@ signatures (every public export and the types it is made of)
             plan(root: string, config: C): ModuleSettingsMigrationPlan;
         };
     }
-  ModuleSettingsField (packages/core/src/lib/module-settings-types.ts)
+  ModuleSettingsField (packages/common/src/module-settings-fields.ts)
     export interface ModuleSettingsField {
         key: string;
         kind?: "text" | "number" | "toggle" | "choice" | "multichoice" | "tags" | "weights" | "record" | "list" | "variant";
@@ -1044,7 +1034,7 @@ signatures (every public export and the types it is made of)
         }>;
         details: Record<string, unknown>;
     }
-  ModuleSettingsOption (packages/core/src/lib/module-settings-types.ts)
+  ModuleSettingsOption (packages/common/src/module-settings-fields.ts)
     export interface ModuleSettingsOption {
         value: string;
         label: string;
@@ -1099,6 +1089,8 @@ signatures (every public export and the types it is made of)
         indexed_body_bytes?: number | null;
         clipped?: string[];
     }
+  ParsedFrontmatter (packages/common/src/frontmatter-parse.ts)
+    export type ParsedFrontmatter = matter.GrayMatterFile<string>;
   PropagationRule (packages/core/src/lib/config.ts)
     export type PropagationRule = z.infer<typeof propagationRuleSchema>;
   QueryCode (packages/core/src/queries/types.ts)
@@ -1198,7 +1190,7 @@ signatures (every public export and the types it is made of)
         brainPath: string;
     }
   SCHEMA_VERSION (packages/core/src/lib/db.ts)
-    const SCHEMA_VERSION: 15;
+    const SCHEMA_VERSION: 17;
   SCRATCH_DIR (packages/core/src/lib/scratch.ts)
     const SCRATCH_DIR: ".brain/scratch";
   STORAGE_ATTACHMENT_LIMITS (packages/core/src/lib/storage-attachments.ts)
@@ -1937,6 +1929,8 @@ signatures (every public export and the types it is made of)
         overview?: boolean;
         limit?: number;
     }): QueryResult<DocumentPage>;
+  parseFrontmatter (packages/common/src/frontmatter-parse.ts)
+    export function parseFrontmatter(input: string, options?: FrontmatterParseOptions): ParsedFrontmatter;
   partitionForRerank (packages/core/src/lib/reranker.ts)
     export function partitionForRerank<T>(candidates: readonly T[], isExcluded: ((candidate: T) => boolean) | undefined): RerankPartition<T>;
   propagationRuleSchema (packages/core/src/lib/config.ts)

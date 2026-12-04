@@ -1,3 +1,4 @@
+import { watchdogMs } from "../../../../scripts/test-deadlines.js";
 /**
  * Apify through the installed Claude CLI (#3162). The caller confines the SDK,
  * the bundled CLI and every tool to loopback. Three resumed turns call the
@@ -11,7 +12,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { createClaudeSdkTurn } from "../../src/sdk-options.js";
-import { createFixtureWorkerStartupView, prepareFixtureWorkerSandbox } from "../../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureWorkerStartupView, prepareFixtureWorkerSandbox } from "../../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { replaceNativeStartupAcquisitionForFixture } from "../../../ui-server/tests/helpers/fixture-native-startup.js";
 import { APIFY_INPUT, APIFY_LIMITS, apifyPolicy, fakeApify, fixtureApifyHost } from "../../../ui-server/tests/fixtures/apify-host-fixture.js";
 import { fixtureBrain } from "../../../../tests/fixtures/provider-history-brain.js";
@@ -69,7 +70,7 @@ try {
       apifyPolicy(brain, turnIndex === 0 ? null : { enabled: true, discovery: "ask", actors: "ask", limits: APIFY_LIMITS });
       queue = [...SCRIPT[turnIndex]!];
       const controller = new AbortController();
-      const sandbox = prepareFixtureWorkerSandbox(brain, { home, profile: "strict", areas: [] });
+      const sandbox = prepareFixtureWorkerSandbox(brain, { profile: "strict", areas: [] });
       const view = createFixtureWorkerStartupView(brain);
       const turnId = `odysseus-apify-${turnIndex}`;
       const turn = createClaudeSdkTurn({ backend: { brainPath: brain }, req: {
@@ -92,7 +93,7 @@ try {
         turnLock: { acquire: () => undefined, release: () => undefined } as never, log() {},
       });
       capture.appends.push(turn.options.systemPrompt);
-      const timer = setTimeout(() => controller.abort(), 30_000);
+      const timer = setTimeout(() => controller.abort(), watchdogMs(30_000));
       try {
         let success = false;
         for await (const message of query({ prompt: turn.prompt, options: turn.options })) {

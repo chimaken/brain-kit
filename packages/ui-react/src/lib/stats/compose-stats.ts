@@ -45,16 +45,6 @@ export type StatsSection =
  */
 export const RECEIPT_KEY_WIDTH = 78;
 
-/**
- * Characters a receipt value may take at 320px with `RECEIPT_KEY_WIDTH`:
- * 24 on a plain row and 21 on a toned one, whose cue glyph takes three
- * (measured at the default key width in
- * `packages/ui-kit/tests/visual/receipt-value-budget.visual.tsx`: 28 and 25,
- * less the 22px this column adds). One figure per row keeps every value
- * inside it, so no number ever breaks across lines.
- */
-export const VALUE_BUDGET = { plain: 24, toned: 21 } as const;
-
 /** How many rows a breakdown shows before the rest fold into one. */
 export const BAR_CAP = 6;
 
@@ -106,8 +96,8 @@ export function composeStatsAnswer({ corpus, runtime, software, history }: Stats
       kind: "callout",
       tone: "neutral",
       variant: "plain",
-      title: "No agent runs recorded yet.",
-      body: "Runs and cost appear here after the first chat turn finishes.",
+      title: "No runs recorded yet.",
+      body: "Runs and cost appear here after the first chat turn or scheduled job finishes.",
     });
   } else if (r) {
     out.push({ kind: "tiles", source: "runtime", tiles: runtimeTiles(r) });
@@ -213,8 +203,8 @@ function runtimeRungs(r: ActivityRuntimeStats): Rung[] {
       kind: "callout",
       tone: "gold",
       variant: "boxed",
-      title: `${plural(w.failures, "agent run", "agent runs")} failed in the last ${plural(windowDays(r), "day", "days")}.`,
-      body: `That is ${count(w.failures)} of ${count(w.runs)}. The Activity view shows what each one was doing when it stopped.`,
+      title: `${count(w.failures)} of ${plural(w.runs, "run", "runs")} failed in the last ${plural(windowDays(r), "day", "days")}.`,
+      body: `This total includes chat turns and scheduled jobs. Failures include errors, timeouts and interruptions. Open Activity to inspect individual runs.`,
     },
   ];
 }
@@ -265,7 +255,7 @@ function runtimeTiles(r: ActivityRuntimeStats): StatTile[] {
     {
       label: `runs ${span}`,
       value: count(w.runs),
-      meta: w.failures ? `${count(w.failures)} failed` : "none failed",
+      meta: w.failures ? `${count(w.failures)} failed · all origins` : "none failed · all origins",
     },
     {
       label: `spent ${span}`,
@@ -425,8 +415,8 @@ function windowReceipt(r: ActivityRuntimeStats): StatsSection {
     title: `Runtime · ${day(from)} – ${day(w.until)}`,
     rows,
     footnote: retention.insideWindow
-      ? `per-run detail is kept ${plural(retention.days, "day", "days")} · ${count(w.detailPrunedRuns)} of these ${plural(w.runs, "run is", "runs are")} totals only`
-      : "per-run detail is kept for the whole window",
+      ? `Chat turns and scheduled jobs · per-run detail is kept ${plural(retention.days, "day", "days")} · ${count(w.detailPrunedRuns)} of these ${plural(w.runs, "run is", "runs are")} totals only`
+      : "Chat turns and scheduled jobs · per-run detail is kept for the whole window",
     footTone: retention.insideWindow ? "gold" : "teal",
   };
 }
@@ -538,6 +528,7 @@ function tokens(n: number): string {
 }
 
 /** The CLI's byte scale (`packages/core/src/cli/commands/stats.ts`, `bytes`). */
+// Not the shared `formatBytes` rule (#4735): the stats page mirrors the CLI it reports on.
 function bytes(n: number): string {
   const units = ["B", "KB", "MB", "GB", "TB"];
   let value = n;

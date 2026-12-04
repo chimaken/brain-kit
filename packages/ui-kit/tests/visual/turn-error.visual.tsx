@@ -1,4 +1,3 @@
-import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
@@ -26,7 +25,7 @@ function mount(failure: TurnFailure, options: { width?: number; live?: boolean; 
   root.stores.chat.getState().setMessages("s1", [message]);
   root.stores.chat.getState().setSessionBackend("s1", "pi");
   renderer = createRoot(host);
-  flushSync(() => renderer!.render(createElement(BrainUiProvider, { root, children: createElement(TurnError, { message, latest: options.latest ?? true }) })));
+  flushSync(() => renderer!.render(<BrainUiProvider root={root}><TurnError message={message} latest={options.latest ?? true} /></BrainUiProvider>));
   return host;
 }
 
@@ -72,7 +71,7 @@ test("returning to an already announced live failure does not announce it again"
   expect(el.querySelectorAll('[role="alert"]')).toHaveLength(1);
   flushSync(() => renderer!.render(null));
   const message = root!.stores.chat.getState().buffers.s1.messages[0];
-  flushSync(() => renderer!.render(createElement(BrainUiProvider, { root: root!, children: createElement(TurnError, { message, latest: true }) })));
+  flushSync(() => renderer!.render(<BrainUiProvider root={root!}><TurnError message={message} latest={true} /></BrainUiProvider>));
   expect(el.querySelectorAll('[role="alert"]')).toHaveLength(0);
 });
 

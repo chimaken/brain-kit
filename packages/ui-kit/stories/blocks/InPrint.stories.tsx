@@ -43,17 +43,19 @@ const blocks: [string, React.ReactNode][] = [
   [
     "comparison",
     <ComparisonTable
+      key="comparison"
       {...straitChoice}
       footnote="Six men is the price of the ship. The other column has no price, only a chance."
     />,
   ],
-  ["stats", <StatTiles tiles={digestStats} />],
-  ["trend", <TrendChart {...spendTrend} />],
-  ["table", <DataTable columns={crewTable.columns} rows={crewTable.rows} />],
-  ["bars", <BarList rows={weekSpend} barWidth={74} />],
+  ["stats", <StatTiles key="stats" tiles={digestStats} />],
+  ["trend", <TrendChart key="trend" {...spendTrend} />],
+  ["table", <DataTable key="table" columns={crewTable.columns} rows={crewTable.rows} />],
+  ["bars", <BarList key="bars" rows={weekSpend} barWidth={74} />],
   [
     "receipt",
     <Receipt
+      key="receipt"
       title="Capability you'd grant"
       titleIcon="capability"
       titleTone="amber"
@@ -63,11 +65,11 @@ const blocks: [string, React.ReactNode][] = [
       footTone="teal"
     />,
   ],
-  ["steps", <StepList steps={straitSteps} variant="numbered" />],
-  ["timeline", <TimelineList items={overnight} />],
-  ["schedule", <ScheduleList groups={today} />],
-  ["quote", <QuoteCard {...forecastQuote} />],
-  ["contact", <ContactCard label="Penelope" role="Wife · holding Ithaca" kind="person" facts={penelopeFacts} />],
+  ["steps", <StepList key="steps" steps={straitSteps} variant="numbered" />],
+  ["timeline", <TimelineList key="timeline" items={overnight} />],
+  ["schedule", <ScheduleList key="schedule" groups={today} />],
+  ["quote", <QuoteCard key="quote" {...forecastQuote} />],
+  ["contact", <ContactCard key="contact" label="Penelope" role="Wife · holding Ithaca" kind="person" facts={penelopeFacts} />],
 ];
 
 function Column({ kinds }: { kinds: string[] }) {

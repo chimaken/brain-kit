@@ -3,7 +3,7 @@ import { createUiDb } from "../../src/db/client.js";
 import { createBrainClient } from "../../src/brain/client.js";
 import { createHygieneReview } from "../../src/inbox/hygiene-review.js";
 import { InboxStore } from "../../src/inbox/store.js";
-import { createNativeBrainManagerClient } from "@schlessera/brain-ui-sdk/internal";
+import { createNativeBrainManagerClient } from "@schlessera/brain-host-runtime/internal";
 import { createHostBoundary } from "../../src/brain/host-boundary.js";
 import { replaceNativeStartupAcquisitionForFixture } from "../helpers/fixture-native-startup.js";
 const [root, principalId, itemId, ready, nativeConfig] = process.argv.slice(2);

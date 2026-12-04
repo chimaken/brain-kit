@@ -7,6 +7,7 @@
  * the generated host's glue and the reserved verification (#689 ruling).
  */
 import type { Database } from "bun:sqlite";
+import { readSnapshot } from "../db/write-worker.js";
 import type { AgentBackend, AskUserQuestion, BillingMode, InboxActionItem, InboxOperation, InboxOption,
   InboxQueueItem, PricingRoute } from "@schlessera/brain-ui-sdk/server";
 import type { FetchLike } from "../classification/jev-client.js";
@@ -39,6 +40,8 @@ export interface InboxDispatcherDeps extends Pick<AutonomousTurnDeps, "store" | 
   /** The shared ledger configuration; triage admits through the same caps. */
   budget: Omit<Parameters<typeof createInboxBudget>[1], "now">;
   classification: { apiKey: string | null };
+  /** BRAIN_UI_AUTONOMOUS_YIELD_AFTER_MS: how long an interactive caller waits before an autonomous holder yields. */
+  yieldAfterMs?: number;
   /** Classification transport; production uses the platform fetch. */
   fetch?: FetchLike;
   now?: () => number;
@@ -65,7 +68,6 @@ export function createInboxDispatcher(db: Database, deps: InboxDispatcherDeps) {
     return Boolean(principal && isUsablePrincipal(principal, now()));
   };
   const scheduled = (itemId: string): boolean =>
-    db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schedule_occurrence_items'").get() !== null &&
     db.query("SELECT 1 FROM schedule_occurrence_items WHERE item_id = ?").get(itemId) !== null;
   const route = (itemId: string): string | null => {
     const row = db.query("SELECT facts_json FROM inbox_checkpoints WHERE id = ?").get(`triage-result:${itemId}`) as { facts_json: string } | null;
@@ -162,7 +164,7 @@ export function createInboxDispatcher(db: Database, deps: InboxDispatcherDeps) {
    */
   async function context(item: InboxQueueItem, approved: InboxOperation | undefined, admission: OriginThreadAdmission): Promise<{ prompt: string; systemPromptAppend: string }> {
     const arrival = admission.arrivals.get(item.id);
-    const { lines, state } = db.transaction(() => {
+    const { lines, state } = readSnapshot(db, () => {
       admission.revalidate();
       const lines = ["Server turn context for queued work.", `Item ${item.id}, attempt ${item.attempts} of ${item.maxAttempts}.`,
         `Thread trust: ${store.getThread(item.threadId)?.trustClass ?? "untrusted"}.`];
@@ -172,7 +174,7 @@ export function createInboxDispatcher(db: Database, deps: InboxDispatcherDeps) {
         "the server puts it to the person as a decision and writes nothing until it is approved. Ask when a person must decide.");
       if (item.type === "triage") lines.push(`Triage route: ${route(item.id)}.`);
       return { lines, state: store.checkpoints(item.threadId).filter(entry => !entry.id.startsWith("triage-")).at(-1)?.stateMd };
-    })();
+    });
     if (item.type === "triage") {
       // A masked turn reads only the arrival its admission matched to intake.
       if (admission.masked.length && !arrival) throw new Error("Queued arrival was not admitted");
@@ -213,7 +215,8 @@ export function createInboxDispatcher(db: Database, deps: InboxDispatcherDeps) {
           const { action, allowed } = decision(item, backendId, escalation);
           escalateInbox(db, { itemId: item.id, expectedVersion: current.version, escalation, action, allowedOperations: allowed, now: now() });
         } }, { turnId: runId, principalId, compose: admission => context(item, approved, admission), profileId: chosen.profileId, billingMode: chosen.billingMode,
-        pricingRoute: chosen.pricingRoute, allowedTools, signal, application: { approved } });
+        pricingRoute: chosen.pricingRoute, allowedTools, signal, application: { approved },
+        ...(deps.yieldAfterMs !== undefined ? { yieldAfterMs: deps.yieldAfterMs } : {}) });
     } catch { result = null; }
     // The backend has unwound. Escalation already blocked the item and a
     // yield already returned it; only an unblocked live claim settles here.

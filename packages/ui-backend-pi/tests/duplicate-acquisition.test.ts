@@ -13,12 +13,12 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as worker from "@schlessera/brain-ui-sdk/internal";
+import * as worker from "@schlessera/brain-host-runtime/internal";
 import { BackendBusyError, type ServerMessage } from "@schlessera/brain-ui-sdk/server";
 import { createPiBackend, type PiSessionLike } from "../src/backend.js";
 import * as sessions from "../src/worker-session.js";
 import { savePiSession } from "../src/session-storage.js";
-import { prepareFixtureWorkerSandbox } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { prepareFixtureWorkerSandbox } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { ownedWorkerFifos } from "../../ui-sdk/tests/helpers/work-pool.js";
 import { startFixtureTurn } from "../../../tests/fixtures/worker-input-fixture.js";
 
@@ -71,8 +71,9 @@ for (const refused of [false, true]) test.skipIf(!native)(`a concurrent duplicat
     const record: Launched = { root: child.turnTemp?.root, exited: child.exited, hasExited: false, kills: 0, closes: 0, releases: 0, released: 0, prompts: 0, refuseClose: false };
     void child.exited.then(() => { record.hasExited = true; });
     workers.push(record);
-    const kill = child.kill.bind(child), release = child.released.bind(child), turnTemp = child.turnTemp;
+    const kill = child.kill.bind(child), killAsync = child.killAsync?.bind(child), release = child.released.bind(child), turnTemp = child.turnTemp;
     child.kill = signal => { record.kills++; return kill(signal); };
+    if (killAsync) child.killAsync = signal => { record.kills++; return killAsync(signal); };
     child.released = async () => {
       record.releases++;
       // Every retry already due fires while this release is in flight.

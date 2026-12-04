@@ -8,8 +8,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Model } from "@earendil-works/pi-ai";
-import * as internal from "@schlessera/brain-ui-sdk/internal";
-import { INFERENCE_PLACEHOLDER } from "@schlessera/brain-ui-sdk/internal";
+import * as internal from "@schlessera/brain-host-runtime/internal";
+import { INFERENCE_PLACEHOLDER } from "@schlessera/brain-host-runtime/internal";
 import { piAutonomousEnvelope } from "../src/autonomous-envelope.js";
 
 const anthropic = { provider: "anthropic", id: "claude-sonnet-4-6", api: "anthropic-messages", baseUrl: "https://api.anthropic.com" } as Model<any>;

@@ -14,7 +14,7 @@
 import { useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, inject, test, vi } from "vitest";
+import { afterAll, afterEach, expect, inject, test, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import "../../src/styles.css";
 import { WORKING_NOW, longWorkingSession, ogygiaClock, workingSessions, type WorkingFixture } from "../../fixtures/sessions.js";
@@ -28,6 +28,7 @@ declare module "vitest" {
 
 let root: Root | undefined;
 let host: HTMLDivElement | undefined;
+let outerViewport: { width: number; height: number } | undefined;
 const originalTheme = document.documentElement.dataset.theme;
 afterEach(async () => {
   await commands.rankTouch("touchCancel", []);
@@ -37,6 +38,12 @@ afterEach(async () => {
   host = undefined;
   if (originalTheme === undefined) delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = originalTheme;
+});
+afterAll(async () => {
+  if (outerViewport) {
+    await commands.formViewport(outerViewport.width - 100, outerViewport.height - 120);
+    outerViewport = undefined;
+  }
 });
 
 function pointerScene() {
@@ -64,7 +71,8 @@ interface Mounted {
 async function mount(opts: { width: number; height?: number; theme: string; sessions: WorkingFixture[]; pending?: number; keyboardOpen?: boolean }): Promise<Mounted> {
   const height = opts.height ?? 700;
   await page.viewport(opts.width, height);
-  await commands.formViewport(opts.width, height);
+  const previous = await commands.formViewport(opts.width, height);
+  outerViewport ??= previous;
   document.documentElement.dataset.theme = opts.theme;
   host = document.createElement("div");
   host.style.cssText = `display:flex;width:${opts.width}px;height:${height}px;background:var(--bk-color-canvas)`;
@@ -331,6 +339,9 @@ for (const theme of ["dark", "light"]) {
       await expect.poll(() => sheet()).not.toBeNull();
       expect(document.activeElement, "the composer is blurred").not.toBe(m.composer);
       expect(sheet()!.contains(document.activeElement), "focus is in the sheet").toBe(true);
+      // Chromium keeps a blurred field's selection, so move the caret while
+      // the sheet is open: only the strip's restore can bring it back (#4729).
+      m.composer.setSelectionRange(m.composer.value.length, m.composer.value.length);
       await userEvent.keyboard("{Escape}");
       await expect.poll(() => sheet()).toBeNull();
       await expect.poll(() => document.activeElement, { message: "focus returns to the composer" }).toBe(m.composer);
@@ -385,7 +396,8 @@ function FocusDriven(props: { sessions: WorkingSession[]; theme?: string }) {
 
 async function mountDriven(sessions: WorkingFixture[], theme: string, subtree?: string) {
   await page.viewport(320, 640);
-  await commands.formViewport(320, 640);
+  const previous = await commands.formViewport(320, 640);
+  outerViewport ??= previous;
   document.documentElement.dataset.theme = theme;
   host = document.createElement("div");
   document.body.append(host);
@@ -416,6 +428,9 @@ for (const theme of ["dark", "light"]) {
       await expect.poll(() => sheet(), { message: "the pressed summary opens the sheet" }).not.toBeNull();
       expect(document.activeElement, "the composer is blurred").not.toBe(composer);
       expect(sheet()!.contains(document.activeElement), "focus is in the sheet").toBe(true);
+      // Chromium keeps a blurred field's selection, so move the caret while
+      // the sheet is open: only the strip's restore can bring it back (#4729).
+      composer.setSelectionRange(composer.value.length, composer.value.length);
       await userEvent.keyboard("{Escape}");
       await expect.poll(() => sheet()).toBeNull();
       await expect.poll(() => document.activeElement, { message: "focus returns to the composer" }).toBe(composer);
@@ -485,6 +500,9 @@ for (const theme of ["dark", "light"]) {
       await commands.rankTouch("touchEnd", []);
     }
     await expect.poll(() => sheet()).not.toBeNull();
+    // Chromium keeps a blurred field's selection, so move the caret while the
+    // sheet is open: only the strip's restore can bring it back (#4729).
+    composer.setSelectionRange(composer.value.length, composer.value.length);
     draw([]);
     await expect.poll(() => sheet(), { message: "an empty list closes the sheet" }).toBeNull();
     await expect.poll(() => document.activeElement, { message: "focus returns to the composer" }).toBe(composer);

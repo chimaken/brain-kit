@@ -39,9 +39,11 @@ import {
 } from "@schlessera/brain-ui-sdk/server";
 import {
   handleTurnTemp,
+} from "@schlessera/brain-ui-sdk/server";
+import {
   piMaskFilename,
   piReportedMaskPath,
-} from "@schlessera/brain-ui-sdk/internal";
+} from "@schlessera/brain-host-runtime/internal";
 import {
   handleAskUser,
   handleAskUserList,
@@ -49,11 +51,13 @@ import {
   handleAskUserForm,
   handleGetCurrentLocation,
   handleQueryActivity,
-  handleRequestImageMask,
   handleRequestImageMarkup,
   handleShowBlock,
   type LocationHandlerOptions,
 } from "@schlessera/brain-ui-sdk/server";
+import {
+  handleRequestImageMask,
+} from "@schlessera/brain-host-runtime";
 import { z } from "zod";
 
 import { resolveEnv } from "./config/env.js";

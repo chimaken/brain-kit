@@ -23,6 +23,7 @@
  */
 import { isWithin } from "@schlessera/brain-common/internal/safe-path";
 import type { Database } from "bun:sqlite";
+import { readSnapshot } from "../db/write-worker.js";
 import { createHash } from "node:crypto";
 import { stagedArrival, stagedArrivalDigest, type StagedArrival } from "./arrival.js";
 import { governancePolicyReaderFor } from "../brain/governance-policy.js";
@@ -166,7 +167,7 @@ export async function admitOriginThread(db: Database, brainPath: string, input: 
     if (result.subjects.length) throw new ProviderThreadRefusedError(input.threadId, masked, result.subjects, "provenance");
     return result;
   };
-  const { qualified } = db.transaction(revalidate)();
+  const { qualified } = readSnapshot(db, revalidate);
   // Queued work reads an arrival's staged bytes, outside the database: they
   // must be the bytes intake read when the person's arrival was committed.
   for (const row of qualified) {

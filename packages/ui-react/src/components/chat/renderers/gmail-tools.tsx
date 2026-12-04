@@ -22,7 +22,7 @@ import {
   GMAIL_TOOL_NAMES,
   GOOGLE_RESULT_SCHEMAS,
 } from "@schlessera/brain-ui-sdk/tool-contracts";
-import { Mail, MailSearch } from "lucide-react";
+import { Mail, MailSearch } from "../../icons.js";
 import { ClampedPre } from "../tool-views.js";
 import { GmailReadCard, GmailSearchCard } from "../tool-cards/gmail-cards.js";
 import { boundToolNames } from "./bind.js";

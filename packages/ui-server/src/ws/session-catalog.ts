@@ -5,7 +5,9 @@ import type { ActivityPricingConfig } from "../activity/store-writes.js";
 import { createModelPricing } from "../pricing/model-pricing.js";
 import { resolveStandalonePricingConfig } from "../config/env.js";
 import type { ClaudeUsageEvidence } from "./claude-usage-accounting.js";
-import type { BillingMode, PricingRoute } from "@schlessera/brain-ui-sdk/protocol";
+import type { BillingMode, OutputSpeed, PricingRoute } from "@schlessera/brain-ui-sdk/protocol";
+import { isOutputSpeed } from "@schlessera/brain-ui-sdk/protocol";
+import { pricingForSpeed } from "../pricing/fast-output.js";
 import type { Database } from "bun:sqlite";
 import type { Logger } from "@opentelemetry/api-logs";
 import type {
@@ -34,9 +36,9 @@ import * as retries from "./retry-requests.js";
 import * as work from "./session-work.js";
 import { attachTurnFailures, type RecordedTurnFailure } from "./turn-failures.js";
 import * as writes from "./session-catalog-writes.js";
-import { procedureCaller, type ProcedureCall, type SqliteWriter } from "../db/write-worker.js";
+import { procedureCaller, trackedCaller, trackPendingEffect, type ProcedureCall, type SqliteWriter } from "../db/write-worker.js";
 import type { GovernanceEventInput } from "../governance/events.js";
-import { createGovernanceWrites, type GovernanceWrites } from "../governance/event-writes.js";
+import { createGovernanceWrites, refusalSettlement, type GovernanceWrites } from "../governance/event-writes.js";
 
 /**
  * Persistence seam for session ownership + accounting. The ws coordinator only
@@ -80,20 +82,28 @@ export interface SessionCatalog {
   /** Claude cumulative totals are evidence only; returns this turn's priced
    * completed responses and retains newly measured unstreamed usage once. */
   accountClaudeUsage?(sessionId: string, backendId: string, turnId: string, evidence: ClaudeUsageEvidence,
-    resumed: boolean, context?: { billingMode?: BillingMode; pricingRoute?: PricingRoute; principalId?: string }): number | undefined;
+    resumed: boolean, context?: { billingMode?: BillingMode; pricingRoute?: PricingRoute; principalId?: string; outputSpeed?: "fast" }): number | undefined;
 
   recordStateRoom?(sessionId: string, observation: StateRoomObservation): void;
   readStateRoom?(sessionId: string): StateRoomObservation | undefined;
   /** Scratch links in backend-persisted answers, before next-turn pruning. */
-  recordScratchPins?(sessionId: string, backendId: string, messages: SessionHistoryMessage[]): void;
+  recordScratchPins?(sessionId: string, backendId: string, messages: SessionHistoryMessage[]): boolean | void | Promise<boolean | void>;
   /** Observed terminal metadata at its backend-normalized assistant position. */
-  recordTurnFailure?(sessionId: string, backendId: string, record: RecordedTurnFailure): void;
+  recordTurnFailure?(sessionId: string, backendId: string, record: RecordedTurnFailure): boolean | void | Promise<boolean | void>;
   attachTurnFailures?(sessionId: string, messages: SessionHistoryMessage[]): SessionHistoryMessage[];
   /**
    * Settles once every catalog write submitted before it has settled
    * (#2850): a reader that joins committed rows onto history awaits it.
    */
   settled?(): Promise<void>;
+  /**
+   * Settles once every catalog write submitted before this call has settled
+   * (committed, failed or not recorded: no row is promised), its governance
+   * events, bindings and requested retirements included (#5115), and never
+   * follows a write submitted after it (#3763). An earlier write that stalls
+   * still holds it; only later writes are excluded.
+   */
+  submitted?(): Promise<void>;
   /**
    * Record an accepted request and return its revision (#964), or null when
    * none could be assigned. `settled` hears whether it was stored. Never
@@ -107,11 +117,13 @@ export interface SessionCatalog {
   /** Whether the catalog holds a row for this session. Throws when the read fails. */
   hasSession?(sessionId: string): boolean;
   /** Observed position of a finished turn's last answer (#964). */
-  recordTurnBoundary?(sessionId: string, backendId: string, boundary: work.TurnBoundary): void;
+  recordTurnBoundary?(sessionId: string, backendId: string, boundary: work.TurnBoundary): boolean | void | Promise<boolean | void>;
   /** Replayed history with host-proven turn ids joined onto the answers that ended each turn. */
   attachTurnBoundaries?(sessionId: string, messages: SessionHistoryMessage[]): SessionHistoryMessage[];
   /** The provider/profile a stored session is pinned to, or null. */
   getStoredProviderId(sessionId: string): string | null;
+  /** The speed a session started with; null predates the choice (#4310). */
+  getStoredOutputSpeed?(sessionId: string): OutputSpeed | null;
   saveRetryRequest?(sessionId: string, turnId: string, principalId: string, request: ClientChatMessage, prompt: string, failure: TurnFailure): boolean;
   clearRetryRequest?(sessionId: string): void;
   /** Required to advertise Retry for file-backed requests; reads precede reservation. */
@@ -139,7 +151,9 @@ export interface SessionCatalog {
      * creates the session's row; omitted for resumes and host work.
      */
     ownerPrincipalId?: string,
-    creatorTurnId?: string
+    creatorTurnId?: string,
+    /** A new session's speed (#4310), in the same write as its row; the first stored speed is kept. */
+    outputSpeed?: OutputSpeed
   ): void;
   /** Persist session accounting on the terminal `result` frame. */
   persistSession(
@@ -232,21 +246,32 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
   };
 
   // Every catalog write is one procedure call, committed in submission order
-  // (#2850). `tail` is the latest one's settlement: the worker settles calls
-  // in order, so once it has settled, so has every write submitted before it.
-  let caller: ProcedureCall | undefined;
-  let tail: Promise<void> = Promise.resolve();
-  const settle = (done: Promise<unknown>) => { tail = done.then(() => {}, () => {}); };
-  const submit = <T>(name: string, ...args: unknown[]): Promise<T> => {
-    let done: Promise<T>;
-    try {
-      caller ??= procedureCaller(db(), { url: writes.url, setup: writes.setup }, accounting?.writer
-        ? { activity: { writer: accounting.store.writer, ...(accounting.pricingConfig ? { pricing: accounting.pricingConfig } : {}) } }
-        : { local: () => ({ store: getAccounting().store as ActivityStore, pricing: getAccounting().pricing }) }, accounting?.writer);
-      done = caller<T>(name, ...args);
-    } catch (error) { done = Promise.reject(error); }
-    settle(done);
-    return done;
+  // (#2850), or a governance write recorded onto the same tail. The tail
+  // settles once every write recorded so far has settled (#5115).
+  type CatalogProcedures = ReturnType<typeof writes.setup>;
+  let caller: ProcedureCall<CatalogProcedures> | undefined;
+  // Built on the first write; a throw while building it rejects that write.
+  const written = trackedCaller<ProcedureCall<CatalogProcedures>>((name, ...args) => (caller ??= procedureCaller(db(), { url: writes.url, setup: writes.setup }, accounting?.writer
+    ? { activity: { writer: accounting.store.writer, ...(accounting.pricingConfig ? { pricing: accounting.pricingConfig } : {}) } }
+    : { local: () => ({ store: getAccounting().store as ActivityStore, pricing: getAccounting().pricing }) }, accounting?.writer))(name, ...args));
+  const settle = written.record, submit = written.call;
+
+  // Settle every earlier submission first, so this preflight judges the set
+  // the writer will see; the writer still decides atomically. Its own call is
+  // registered on the tail by `retireChat`, after this captured it.
+  const retireChatAfterEarlierWrites = async (input: RetireChatInput, busy: (identities: RetiredChatIdentities) => boolean): Promise<RetireChatResult> => {
+    await written.tail();
+    // The current clock, after the wait above: never the request's stamp.
+    if (!authorizedOwner(db(), input.principalId, Date.now())) return { status: "refused", reason: "unauthorized" };
+    const preview = resolveChat(db(), input.target);
+    if ("refused" in preview || !chatOwnedBy(db(), preview, input.principalId)) return submit("retireChat", input);
+    if (busy(preview.identities)) return { status: "refused", reason: "busy" };
+    const result = await submit("retireChat", input);
+    if (result.status === "retired") {
+      const owners = new Set(result.identities.dialogueOwners), conversations = new Set(result.identities.conversations);
+      for (const [id, scope] of activeDialogueEpochs) if (conversations.has(id) || owners.has(scope.owner.id)) activeDialogueEpochs.delete(id);
+    }
+    return result;
   };
 
   // The effects of writes submitted and not yet settled, per session, in
@@ -254,21 +279,11 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
   // committed row with these applied, so a write is visible from its
   // submission, as it was when it committed inline. Each effect goes when its
   // own write settles: a failed one stops counting at once.
-  type RowEffect = { upsert: { providerId: string | null; backendId: string | null } } | { label: { label: string; source: string } };
+  type RowEffect = { upsert: { providerId: string | null; backendId: string | null; outputSpeed?: OutputSpeed } } | { label: { label: string; source: string } };
   const rowEffects = new Map<string, RowEffect[]>();
   const pendingExchanges = new Map<string, LocalExchange[]>();
   const takenExchanges = new Map<string, Set<string>>();
   const pendingWork = new Map<string, Array<(row: work.AcceptedWork | null) => work.AcceptedWork | null>>();
-  const track = <E, T>(effects: Map<string, E[]>, sessionId: string, effect: E, done: Promise<T>): Promise<T> => {
-    const list = effects.get(sessionId) ?? [];
-    list.push(effect);
-    effects.set(sessionId, list);
-    void done.then(() => {}, () => {}).then(() => {
-      list.splice(list.indexOf(effect), 1);
-      if (list.length === 0 && effects.get(sessionId) === list) effects.delete(sessionId);
-    });
-    return done;
-  };
   const committedRow = (sessionId: string) => db()
     .query("SELECT provider_id AS providerId, backend_id AS backendId FROM sessions WHERE id = ?")
     .get(sessionId) as { providerId: string | null; backendId: string | null } | null;
@@ -281,13 +296,21 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
     }
     return null;
   };
+  /** The committed speed, else the first pending one: the write's COALESCE keeps the first stored. */
+  const storedOutputSpeed = (sessionId: string): OutputSpeed | null => {
+    const row = db().query("SELECT output_speed AS speed FROM sessions WHERE id = ?").get(sessionId) as { speed: string | null } | null;
+    const speed = row?.speed;
+    if (isOutputSpeed(speed)) return speed;
+    for (const effect of rowEffects.get(sessionId) ?? []) if ("upsert" in effect && effect.upsert.outputSpeed) return effect.upsert.outputSpeed;
+    return null;
+  };
   const pendingRow = (sessionId: string) => (rowEffects.get(sessionId) ?? []).some(effect => "upsert" in effect);
   const storedBackendId = (sessionId: string) => pendingValue(sessionId, "backendId") ?? committedRow(sessionId)?.backendId ?? null;
   const hasRow = (sessionId: string) => pendingRow(sessionId) || db().query("SELECT 1 FROM sessions WHERE id = ?").get(sessionId) !== null;
-  const upsert = (sessionId: string, promptText: string, providerId: string | null, backendId: string, costUsd: number, turns: number, ownerPrincipalId?: string, creatorTurnId?: string) => {
+  const upsert = (sessionId: string, promptText: string, providerId: string | null, backendId: string, costUsd: number, turns: number, ownerPrincipalId?: string, creatorTurnId?: string, outputSpeed?: OutputSpeed) => {
     const row: writes.SessionRow = { id: sessionId, title: promptText.slice(0, 100), at: Date.now(), costUsd, turns, providerId, backendId,
-      ...(ownerPrincipalId ? { ownerPrincipalId, creatorTurnId } : {}) };
-    return track(rowEffects, sessionId, { upsert: { providerId, backendId } }, submit<void>("upsertSession", row));
+      ...(ownerPrincipalId ? { ownerPrincipalId, creatorTurnId } : {}), ...(outputSpeed ? { outputSpeed } : {}) };
+    return trackPendingEffect(rowEffects, sessionId, { upsert: { providerId, backendId, ...(outputSpeed ? { outputSpeed } : {}) } }, submit("upsertSession", row));
   };
   /** Highest revision issued per session; it never goes down, so a failed acceptance's revision is never reused. */
   const issued = new Map<string, number>();
@@ -316,26 +339,17 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
       const row = db().query("SELECT principal_id FROM dialogue_owners WHERE session_id=?").get(sessionId) as {principal_id:string}|null;
       return row ? live(dialogueOwner(db(),{sessionId},row.principal_id)) : null;
     },
-    async retireChat(input, busy) {
-      // Settle every earlier submission first, so this preflight judges the
-      // set the writer will see; the writer still decides atomically.
-      await tail;
-      // The current clock, after the wait above: never the request's stamp.
-      if (!authorizedOwner(db(), input.principalId, Date.now())) return { status: "refused", reason: "unauthorized" };
-      const preview = resolveChat(db(), input.target);
-      if ("refused" in preview || !chatOwnedBy(db(), preview, input.principalId)) return submit<RetireChatResult>("retireChat", input);
-      if (busy(preview.identities)) return { status: "refused", reason: "busy" };
-      const result = await submit<RetireChatResult>("retireChat", input);
-      if (result.status === "retired") {
-        const owners = new Set(result.identities.dialogueOwners), conversations = new Set(result.identities.conversations);
-        for (const [id, scope] of activeDialogueEpochs) if (conversations.has(id) || owners.has(scope.owner.id)) activeDialogueEpochs.delete(id);
-      }
-      return result;
+    retireChat(input, busy) {
+      // Registered as a write at the call, before any await, so a caller that
+      // then awaits `submitted()` or `settled()` waits for it (#5115).
+      const retired = retireChatAfterEarlierWrites(input, busy);
+      settle(retired);
+      return retired;
     },
-    async chatRetirement(operationId, principalId) { await tail; return chatRetirement(db(), operationId, principalId); },
+    async chatRetirement(operationId, principalId) { await written.tail(); return chatRetirement(db(), operationId, principalId); },
     recordChatCleanup: (lifecycleId, store, outcome) => submit("chatCleanup", lifecycleId, store, outcome, Date.now()),
     cleanChatStore: (lifecycleId, store) => submit("chatStoreCleanup", lifecycleId, store, Date.now()),
-    async unfinishedChatRetirements() { await tail; return unfinishedChatRetirements(db()); },
+    async unfinishedChatRetirements() { await written.tail(); return unfinishedChatRetirements(db()); },
     chatRetired: target => "conversationId" in target ? isRetired(db(), "conversation", target.conversationId)
       : "sessionId" in target ? isRetired(db(), "session", target.sessionId) : isRetired(db(), "dialogue_owner", target.ownerId),
     dialogueClose: (conversationId,principalId,epoch,partial) => {
@@ -355,7 +369,7 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
       pendingDialogueEpochs.add(scope);
       const live=new Map([...activeDialogueEpochs].map(([id,scope])=>[id,{epoch:scope.epoch,principalId:scope.principalId,owner:{...scope.owner}}]));
       try {
-        const owner=await submit<DialogueOwner>("dialogueOpen", input, live, pending);
+        const owner=await submit("dialogueOpen", input, live, pending);
         if(!scope.closed && (activeDialogueEpochs.get(input.conversationId)?.epoch ?? 0)<=input.epoch) activeDialogueEpochs.set(input.conversationId,{owner,epoch:input.epoch,principalId:input.principalId});
         return owner;
       } finally { pendingDialogueEpochs.delete(scope); }
@@ -366,7 +380,7 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
       // bind, which retires that owner's id behind an alias.
       const previousId=activeDialogueEpochs.get(conversationId)?.owner.id
         ?? (db().query("SELECT owner_id FROM dialogue_conversations WHERE id=?").get(conversationId) as {owner_id:string}|null)?.owner_id;
-      const owner=await submit<DialogueOwner | null>("dialogueBind", conversationId, principalId, sessionId);
+      const owner=await submit("dialogueBind", conversationId, principalId, sessionId);
       if(!owner || previousId===undefined) return owner;
       // Pending callbacks still hold these objects across adoption. Replacing
       // them would hide their genuine failure behind a fresh healthy owner.
@@ -384,20 +398,22 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
       return activeDialogueEpochs.get(conversationId)?.owner ?? shared ?? owner;
     },
     async dialogueRead(principalId, target) {
-      await tail;
+      await written.tail();
       const page=readDialogue(db(), principalId, target, activeDialogueEpochs);
       if(page || !target.sessionId || isRetired(db(),"session",target.sessionId) || !hasUnretainedVoice(db(),principalId,target.sessionId)) return page;
       return {ownerId:target.sessionId,sessionId:target.sessionId,generation:1,through:0,records:[],coverage:"legacy"};
     },
     saveConversationEpoch: state => submit("conversationEpoch", state),
     saveConversationTask: (principalId, receipt, facts) => submit("conversationTask", principalId, receipt, facts),
-    async loadConversation(id, principalId) { await tail; return loadConversation(db(), id, principalId); },
-    async settled() { let waiting: Promise<void>; do { waiting = tail; await waiting; } while (waiting !== tail); },
+    async loadConversation(id, principalId) { await written.tail(); return loadConversation(db(), id, principalId); },
+    settled: written.settled,
+    submitted: () => written.tail(),
     accountClaudeUsage(sessionId, backendId, turnId, evidence, resumed, context) {
       let mainCost: number | undefined;
       try {
         const { pricing } = getAccounting();
-        mainCost = evidence.completed?.perModel ? priceUsage(evidence.completed.perModel, pricing, context?.pricingRoute)?.costUsd : undefined;
+        // A fast session's turn is priced at its fast rate, never a standard one (#4310).
+        mainCost = evidence.completed?.perModel ? priceUsage(evidence.completed.perModel, pricingForSpeed(pricing, context?.outputSpeed), context?.pricingRoute)?.costUsd : undefined;
         submit("claudeUsage", sessionId, backendId, turnId, evidence, resumed, context).catch(error => reportWriteFailure(sessionId, error));
       } catch (error) { reportWriteFailure(sessionId, error); }
       return mainCost;
@@ -415,11 +431,11 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
       } catch (error) { reportWriteFailure(sessionId, error); return undefined; }
     },
     recordScratchPins(sessionId, backendId, messages) {
-      try { scratchPins?.record(sessionId, backendId, messages); }
-      catch (err) { reportWriteFailure(sessionId, err); }
+      try { scratchPins?.record(sessionId, backendId, messages); return true; }
+      catch (err) { reportWriteFailure(sessionId, err); return false; }
     },
     recordTurnFailure(sessionId, backendId, record) {
-      submit("turnFailure", sessionId, backendId, record).catch(err => reportWriteFailure(sessionId, err));
+      return submit("turnFailure", sessionId, backendId, record).then(stored => stored === true, err => { reportWriteFailure(sessionId, err); return false; });
     },
     attachTurnFailures(sessionId, messages) {
       try {
@@ -432,13 +448,13 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
     },
     saveRetryRequest(sessionId, turnId, principalId, request, prompt, failure) {
       const generation = retryGenerations.get(sessionId) ?? 0;
-      const save = () => submit<void>("saveRetryRequest", sessionId, turnId, principalId, request, prompt, failure).then(() => {
+      const save = () => submit("saveRetryRequest", sessionId, turnId, principalId, request, prompt, failure).then(() => {
         if ((retryGenerations.get(sessionId) ?? 0) === generation) invalidatedRetries.delete(sessionId);
       });
       // Keep the pending session row ahead of its retry, and do not retain a
       // deferred failure if an accepted input invalidated it meanwhile.
       const stored = pendingRow(sessionId)
-        ? tail.then(() => { if ((retryGenerations.get(sessionId) ?? 0) === generation) return save(); })
+        ? written.tail().then(() => { if ((retryGenerations.get(sessionId) ?? 0) === generation) return save(); })
         : save();
       settle(stored);
       stored.catch(err => reportWriteFailure(sessionId, err));
@@ -469,7 +485,7 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
       } catch (err) { reportWriteFailure(sessionId, err); return null; }
       issued.set(sessionId, revision);
       // The statement's own effect: the upsert keeps the stored backend when none is given.
-      track(pendingWork, sessionId, (row: work.AcceptedWork | null) => (
+      trackPendingEffect(pendingWork, sessionId, (row: work.AcceptedWork | null) => (
         { revision, requestId, turnId: null, backendId: backendId ?? row?.backendId ?? null, acceptedAt: at, startedAt: null }),
       submit("acceptWork", sessionId, { revision, requestId, backendId, at }))
         .then(() => settled?.(true), err => { reportWriteFailure(sessionId, err); settled?.(false); });
@@ -477,14 +493,14 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
     },
     dispatchWork(sessionId, revision, turnId, backendId, startedAt) {
       // The statement's own effect: only the latest acceptance, not yet dispatched, takes the turn.
-      track(pendingWork, sessionId, (row: work.AcceptedWork | null) => row && row.revision === revision && row.turnId === null
+      trackPendingEffect(pendingWork, sessionId, (row: work.AcceptedWork | null) => row && row.revision === revision && row.turnId === null
         ? { ...row, turnId, startedAt, backendId: row.backendId ?? backendId } : row,
       submit("dispatchWork", sessionId, { revision, turnId, backendId, startedAt })).catch(err => reportWriteFailure(sessionId, err));
     },
     latestWork,
     hasSession: hasRow,
     recordTurnBoundary(sessionId, backendId, boundary) {
-      submit("turnBoundary", sessionId, backendId, boundary).catch(err => reportWriteFailure(sessionId, err));
+      return submit("turnBoundary", sessionId, backendId, boundary).then(stored => stored === true, err => { reportWriteFailure(sessionId, err); return false; });
     },
     attachTurnBoundaries(sessionId, messages) {
       try {
@@ -501,10 +517,12 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
       return pendingValue(sessionId, "providerId") ?? committedRow(sessionId)?.providerId ?? null;
     },
 
+    getStoredOutputSpeed: storedOutputSpeed,
+
     getStoredBackendId: storedBackendId,
 
-    persistSessionStub(sessionId, promptText, providerId, backendId, ownerPrincipalId, creatorTurnId) {
-      upsert(sessionId, promptText, providerId, backendId, 0, 0, ownerPrincipalId, creatorTurnId).catch(err => reportWriteFailure(sessionId, err));
+    persistSessionStub(sessionId, promptText, providerId, backendId, ownerPrincipalId, creatorTurnId, outputSpeed) {
+      upsert(sessionId, promptText, providerId, backendId, 0, 0, ownerPrincipalId, creatorTurnId, outputSpeed).catch(err => reportWriteFailure(sessionId, err));
     },
 
     persistSession(msg, promptText, providerId, backendId) {
@@ -524,8 +542,8 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
     // Settles once stored (#2850). Until then a pending exchange is still
     // taken by the next prompt handed over, as when it committed inline.
     recordLocalExchange(sessionId, exchange, delivered) {
-      const done = submit<void>("localExchange", sessionId, exchange, delivered, Date.now());
-      if (!delivered) track(pendingExchanges, sessionId, exchange, done);
+      const done = submit("localExchange", sessionId, exchange, delivered, Date.now());
+      if (!delivered) trackPendingEffect(pendingExchanges, sessionId, exchange, done);
       return done.then(() => true, (err: unknown) => { reportWriteFailure(sessionId, err); return false; });
     },
 
@@ -583,7 +601,7 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
     },
 
     recordHandoff(sessionId, handoffId, sourceSessionId, sourceTurns) {
-      return submit<boolean>("handoff", sessionId, handoffId, sourceSessionId, sourceTurns)
+      return submit("handoff", sessionId, handoffId, sourceSessionId, sourceTurns)
         .catch((err: unknown) => { reportWriteFailure(sessionId, err); return false; });
     },
 
@@ -609,7 +627,7 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
     },
 
     saveSessionLabel(sessionId, label, source) {
-      track(rowEffects, sessionId, { label: { label, source } }, submit("label", sessionId, label, source))
+      trackPendingEffect(rowEffects, sessionId, { label: { label, source } }, submit("label", sessionId, label, source))
         .catch(err => reportWriteFailure(sessionId, err));
     },
 
@@ -635,8 +653,13 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
           },
         });
       };
-      try { governance().record(event).catch(notRecorded); }
-      catch (err) { notRecorded(err); }
+      // On the tail, as every catalog write is: `submitted()` and `settled()` join it (#5115).
+      try { const recorded = governance().record(event); settle(recorded); recorded.catch(notRecorded); }
+      catch (err) {
+        // A synchronous refusal can still have started its chat's failure write.
+        const started = refusalSettlement(err); if (started) settle(started);
+        notRecorded(err);
+      }
     },
 
     addSessionCost(sessionId, costUsd) {

@@ -5,7 +5,8 @@ import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import type { ClientInboxResolve, HygieneAction, HygieneEffect, HygieneInput, HygieneMediaReceipt, HygieneReviewRead, HygieneReviewState, InboxActionItem, InboxOption } from "@schlessera/brain-ui-sdk/protocol";
 import { hygieneDiffSchema, hygieneEffectSchema, hygieneMediaReceiptSchema, hygieneOutcomeSchema, hygieneReviewStateSchema, inboxOptionSchema } from "@schlessera/brain-ui-sdk/schemas";
-import { isUsablePrincipal, resolvePrincipal } from "../db/principals.js";
+import { hygieneReviewCountsSchema } from "@schlessera/brain-ui-sdk/internal";
+import { isHumanOwner, isUsablePrincipal, resolvePrincipal } from "../db/principals.js";
 import { createInboxAction, insertInboxAction, inboxIdentity } from "./actions.js";
 import { createInboxResolver, inboxSnoozeUntil } from "./resolve.js";
 import { createInboxStore } from "./store.js";
@@ -13,9 +14,8 @@ import { createInboxStore } from "./store.js";
 const id = z.string().min(1).max(256), text = z.string();
 const handlerSchema = z.object({ name: id, kind: z.enum(["choice", "field", "manual", "blocker"]), input: z.object({ type: z.enum(["none", "string", "enum", "date", "strings", "path"]), values: z.array(text).optional(), example: text.optional() }), effect: text, explanation: text });
 export const findingSchema = z.looseObject({ id, fingerprint: id, path: text, title: text, handlers: z.array(handlerSchema).min(1) });
-const countsSchema = hygieneReviewStateSchema.shape.counts.unwrap();
 const mediaSchema = z.object({ awaitingReview: z.number().int().min(0), setAside: z.number().int().min(0), kept: z.number().int().min(0) });
-export const nextSchema = z.union([z.object({ blocker: z.record(z.string(), z.unknown()) }), z.object({ finding: findingSchema.nullable(), counts: countsSchema, media: mediaSchema.optional() })]);
+export const nextSchema = z.union([z.object({ blocker: z.record(z.string(), z.unknown()) }), z.object({ finding: findingSchema.nullable(), counts: hygieneReviewCountsSchema, media: mediaSchema.optional() })]);
 /** The media counts a `next` carried, as review state stores them (#2780). */
 export const mediaOf = (next: z.infer<typeof nextSchema>) => "media" in next && next.media ? { awaitingReview: next.media.awaitingReview, setAside: next.media.setAside, kept: next.media.kept } : undefined;
 /** A fresh review's state. */
@@ -25,11 +25,13 @@ export type Result = z.infer<typeof resultSchema>;
 export interface Attempt { id: string; item_id: string; principal_id: string; request_json: string; effect_json: string; wait_until: number | null }
 export class HygieneAuthorityError extends Error {}
 
-import { procedureCaller, type WriteProcedures, type WireError } from "../db/write-worker.js";
+import { procedureCaller, registerWireError } from "../db/write-worker.js";
 import { inboxWriter } from "./write-runtime.js";
 
 export const url = import.meta.url;
-export function setup(db: Database, { timeZone }: { timeZone?: string }): WriteProcedures {
+registerWireError("HygieneAuthorityError", error => new HygieneAuthorityError(error.message));
+
+export function setup(db: Database, { timeZone }: { timeZone?: string }) {
   let at = 0;
   const now = () => at, store = createInboxStore(db, { now });
   const resolver = createInboxResolver(db, { now, timeZone, allowedOperations: () => [], applyHygiene: async () => { throw new Error("Effects run on the host"); } });
@@ -37,7 +39,7 @@ export function setup(db: Database, { timeZone }: { timeZone?: string }): WriteP
   // stamped before the review waited for the writer, and records times only.
   function authority(principalId: string) {
     const p = resolvePrincipal(db, principalId);
-    if (!p || !isUsablePrincipal(p, Date.now()) || !["owner", "ambient"].includes(p.kind)) throw new HygieneAuthorityError("Human review authority is required");
+    if (!p || !isUsablePrincipal(p, Date.now()) || !isHumanOwner(p)) throw new HygieneAuthorityError("Human review authority is required");
   }
   function state(): HygieneReviewState {
     const row = db.query("SELECT data_json FROM hygiene_review WHERE singleton = 1").get() as { data_json: string } | null;
@@ -284,5 +286,5 @@ export function setup(db: Database, { timeZone }: { timeZone?: string }): WriteP
   };
 }
 export function hygieneWrites(db: Database, timeZone?: string) {
-  return procedureCaller(db, { url, setup }, { timeZone }, inboxWriter(db), (error: WireError) => error.name === "HygieneAuthorityError" ? new HygieneAuthorityError(error.message) : undefined);
+  return procedureCaller(db, { url, setup }, { timeZone }, inboxWriter(db));
 }
