@@ -28,7 +28,7 @@ function scriptKind(file: string): ts.ScriptKind {
  * `bun run lint` runs the gates whose files most other gates read first, so
  * those are the parses kept.
  */
-export const PARSE_CACHE_TEXT_LENGTH = 8_000_000;
+export const PARSE_CACHE_TEXT_LENGTH = 9_000_000;
 
 interface SourceCache {
   trees: Map<string, readonly string[]>;
