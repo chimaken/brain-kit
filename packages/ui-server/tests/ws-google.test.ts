@@ -404,3 +404,61 @@ for (const path of ["grant", "search hit"] as const) for (const fault of ["crede
     expect(seen.replayed, "GOOGLE_WS_5388_NOTHING_REPLAYED").toEqual([]);
     expect(seen.routed, "GOOGLE_WS_5388_NOTHING_ROUTED").toEqual([]);
   }, 60_000);
+
+// ── #5433: a session grant the host withdrew is never listed as live by the grants route, even when its end fails ──
+
+/** The chat's read grants as the grants route lists them to the signed-in owner. */
+async function routeGrants(app: Awaited<ReturnType<typeof createApp>>, principal: ReturnType<typeof createPrincipal>) {
+  const cookie = (await generateSignedCookie("brain_ui_session", principal.id, COOKIE_SECRET)).split(";")[0]!;
+  const response = await app.fetch(new Request(`http://127.0.0.1/api/sessions/${SESSION}/google/read-grants`, { headers: { cookie } }));
+  expect(response.status, "GOOGLE_GRANTS_ROUTE_OK").toBe(200);
+  return ((await response.json()) as { grants: { id: string }[] }).grants;
+}
+
+for (const fault of ["the write's reply is lost", "the credential is lost after the write"] as const)
+  test(`google session grant withdrawn because ${fault}, with its end refused, is not listed by the grants route (#5433)`, async () => {
+    const mail = ithacaMail()[`get_thread ${HALL}`]!;
+    const results: Result[] = [];
+    let rows: unknown, listed: unknown;
+    const outcome = await hostedTurn("pi", async call => {
+      results.push(await call("brain_google_gmail_read", { target: "thread", id: HALL, view: "structured" }));
+    }, {
+      scenario: { [`get_thread ${HALL}`]: [{ result: prompt() }, mail] },
+      answer: frame => frame.type === "tool_approval_request" ? { type: "tool_approval", toolUseId: frame.toolUseId, turnId: frame.turnId,
+        updatedInput: { choice: "ALLOW_ONCE" }, forSession: true, channel: "card" } : undefined,
+      prepare: app => {
+        const store = app.wsHost.googleReadGrants!, google = app.wsHost.google!;
+        const grant = store.grant.bind(store), status = google.status.bind(google);
+        let lose = false;
+        const spies = [
+          spyOn(store, "grant").mockImplementation(async (...args) => {
+            await grant(...args);
+            if (fault === "the write's reply is lost") throw new Error("The loom ledger reply was lost");
+            lose = true;
+          }),
+          // The check after the write finds the credential lost. It is back by the time the owner lists the grants.
+          spyOn(google, "status").mockImplementation(async (...args) => {
+            const current = await status(...args);
+            if (!lose) return current;
+            lose = false;
+            return { ...current, state: "unavailable" as const, reason: "home_unset" as const };
+          }),
+        ];
+        cleanups.push(() => { for (const spy of spies) spy.mockRestore(); });
+        // The database refuses every delete of a grant row before it removes anything, the void after a lost
+        // credential and the grant's end alike: the row stays. The refusal reaches them through the store.
+        app.db.run("CREATE TRIGGER refuse_grant_delete BEFORE DELETE ON google_read_grants BEGIN SELECT RAISE(ABORT, 'The loom ledger refused the delete'); END");
+      },
+      inspect: async (app, _reload, _frames, principal) => {
+        rows = app.db.query("SELECT COUNT(*) AS n FROM google_read_grants").get();
+        listed = await routeGrants(app, principal);
+      },
+    });
+    const approvals = outcome.audit.flatMap(event => (event.payload as { approvals?: unknown[] }).approvals ?? []);
+    // Each fault's reason before #5433: the failed write's own, and the fail-closed catch for a check that throws.
+    expect(approvals.at(-1), "GOOGLE_WS_5433_DECLINE_REASON").toEqual({ tool: "get_thread", answeredBy: "none", choice: null,
+      reason: fault === "the write's reply is lost" ? "grant_storage_failed" : "approval_storage_unavailable" });
+    expect(results, "GOOGLE_WS_5433_READ_DECLINED").toEqual([expect.objectContaining({ ok: false, error: expect.objectContaining({ code: "approval_denied" }) })]);
+    expect(rows, "GOOGLE_WS_5433_ROW_LEFT").toEqual({ n: 1 });
+    expect(listed, "GOOGLE_WS_5433_NOT_LISTED").toEqual([]);
+  }, 60_000);

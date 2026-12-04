@@ -2892,6 +2892,7 @@ signatures (every public export and the types it is made of)
         reserve: (c: GoogleReadGrantContext, operation: Operation) => Promise<GrantRow | null>;
         selectAnswer: (sessionId: string, answerId: string) => Promise<void>;
         serveAnswer(answerId: string): void;
+        withdraw(grantId: string): void;
     };
   createGptLiveConversationProvider (packages/ui-server/src/voice/gpt-live-conversation.ts)
     export function createGptLiveConversationProvider(apiKey: string): LiveConversationProvider;

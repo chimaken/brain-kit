@@ -170,13 +170,32 @@ export function createGoogleReadGrants(db: Database, writer?: SqliteWriter, repo
   /** The latest select started for each id while one is on its way, so a refusal undoes only its own hold. */
   const selecting = new Map<string, number>();
   let selects = 0;
+  /**
+   * Grants this host has withdrawn (#5433): written, but the approval that wrote them declined its read. Their
+   * row can stay when its end fails, so `list` and `reserve` skip these ids for every caller of this store. An
+   * id leaves once an end deletes its row. Otherwise it stays until the process ends: ids are never reused, so
+   * one whose row is gone skips nothing. After a restart the grant's old epoch keeps it unusable and unlisted,
+   * and host start deletes it.
+   */
+  const withdrawn = new Set<string>();
   return {
     clearOldEpochs: (epoch: string) => call("clearOldEpochs", epoch),
     invalidate: (brainId: string) => call("invalidate", brainId),
     reconcile: (c: GoogleReadGrantContext) => call("reconcile", c),
     grant: (c: GoogleReadGrantContext, operation: Operation, grantId: string) => call("grant", c, operation, grantId),
-    reserve: (c: GoogleReadGrantContext, operation: Operation) => call("reserve", c, operation),
-    end: (sessionId: string, principalId: string, brainId: string, grantId: string) => call("end", sessionId, principalId, brainId, grantId),
+    /** A withdrawn grant answers nothing, even though its reservation was counted. */
+    reserve: async (c: GoogleReadGrantContext, operation: Operation) => {
+      const grant = await call("reserve", c, operation);
+      return grant && !withdrawn.has(grant.id) ? grant : null;
+    },
+    /** Called before the end of a grant the approval declined, so the grant is skipped even if the end fails. */
+    withdraw(grantId: string): void { withdrawn.add(grantId); },
+    end: async (sessionId: string, principalId: string, brainId: string, grantId: string) => {
+      const ended = await call("end", sessionId, principalId, brainId, grantId);
+      // Only a delete proves the row is gone. An end that matched no row says nothing about a row elsewhere.
+      if (ended) withdrawn.delete(grantId);
+      return ended;
+    },
     discardAnswer: async (sessionId: string, answerId: string) => {
       await call("discardAnswer", sessionId, answerId);
       withheld.delete(answerId);
@@ -225,6 +244,7 @@ export function createGoogleReadGrants(db: Database, writer?: SqliteWriter, repo
       return db.query<GrantRow, (string | number)[]>(`SELECT * FROM google_read_grants WHERE ${where}
         AND host_epoch=? AND policy_hash=? AND expires_at>? AND answered_count<? ORDER BY granted_at,id`)
         .all(...scope(c), c.hostEpoch, c.policyHash, c.now, GOOGLE_READ_GRANT_LIMITS.requests)
+        .filter(row => !withdrawn.has(row.id))
         .map(row => ({ id: row.id, operation: row.operation, grantedAt: row.granted_at, expiresAt: row.expires_at,
           answeredCount: row.answered_count, limit: GOOGLE_READ_GRANT_LIMITS.requests }));
     },

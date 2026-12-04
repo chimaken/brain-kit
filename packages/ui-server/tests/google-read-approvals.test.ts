@@ -17,6 +17,10 @@ import type { GoogleAvailabilityStatus } from "../src/google/credential.js";
 import type { McpMessage } from "@schlessera/brain-common/internal/google-mcp";
 import type { Step } from "../../common/tests/support/google-mcp.js";
 import { identical } from "../../../tests/helpers/provider-history.js";
+import { Hono } from "hono";
+import type { AppEnv } from "../src/app-env.js";
+import { createGoogleReadApprovals } from "../src/google/read-approvals.js";
+import { createGoogleReadGrantRoutes } from "../src/routes/google-read-grants.js";
 import { HALL, HALL_REPLY, SWINE, ithacaMail } from "./fixtures/google-host-fixture.js";
 
 const dispose: Array<() => void | Promise<void>> = [];
@@ -861,6 +865,129 @@ test("google uncertain grant commit is withdrawn before another read", async () 
     expect(h.answers()).toEqual([]); expect(h.events).toEqual([]);
   } finally { fault.mockRestore(); cleanup.mockRestore(); }
 });
+
+// ── #5433: a session grant the host withdrew is never listed as live, even when its end fails ──
+
+/**
+ * The chat's read grants as the real grants route lists them to the owner, wired as `createApp` wires it: the
+ * route forms its context with its own approval instance, so only the store is shared with the tools host.
+ * `store` and `epoch` are a restarted host's.
+ */
+async function listedGrants(h: ReturnType<typeof harness>, store = h.store, epoch = h.state.epoch) {
+  const approvals = createGoogleReadApprovals({ credential: { status: async () => structuredClone(h.state.status) },
+    principal: () => h.state.owner ? "owner" : "none", now: () => h.state.now,
+    storage: { store, brainId: "ithaca", hostEpoch: epoch, policyHash: () => h.state.hash, answered: () => {} } });
+  const routes = createGoogleReadGrantRoutes({ brainId: "ithaca", store, authorized: () => h.state.owner,
+    owns: (_principalId, sessionId) => sessionId === "session-ithaca",
+    context: (principalId, sessionId) => approvals.context({ principalId, sessionId: () => sessionId, policy: () => POLICY, policyHash: () => h.state.hash }) });
+  const app = new Hono<AppEnv>().use("*", async (c, next) => { c.set("principal", h.owner); await next(); }).route("/api", routes);
+  const response = await app.request("/api/sessions/session-ithaca/google/read-grants");
+  expect(response.status, "GOOGLE_5433_ROUTE_OK").toBe(200);
+  return ((await response.json()) as { grants: { id: string; operation: string }[] }).grants;
+}
+/**
+ * The database refuses every delete of a grant row before it removes anything, as a full or locked store does.
+ * The refusal reaches each caller through the store's own methods. Returns the end of the fault.
+ */
+function refuseGrantDeletes(db: ReturnType<typeof harness>["db"]) {
+  db.run("CREATE TRIGGER refuse_grant_delete BEFORE DELETE ON google_read_grants BEGIN SELECT RAISE(ABORT, 'The loom ledger refused the delete'); END");
+  return () => { db.run("DROP TRIGGER refuse_grant_delete"); };
+}
+/** A grant for `operation` commits and its reply is lost. When `endFails`, the database refuses its end. */
+function failGrantWrite(h: ReturnType<typeof harness>, endFails: boolean, operation = "gmail.thread.get") {
+  const grant = h.store.grant.bind(h.store);
+  const spy = spyOn(h.store, "grant").mockImplementation(async (...args) => {
+    await grant(...args);
+    if (args[1] === operation) throw new Error("The loom ledger reply was lost");
+  });
+  const allow = endFails ? refuseGrantDeletes(h.db) : () => {};
+  return () => { spy.mockRestore(); allow(); };
+}
+const grantRows = (db: ReturnType<typeof harness>["db"]) => db.query("SELECT COUNT(*) AS n FROM google_read_grants").get();
+
+test("a session grant whose check fails after its write, and whose end fails, is not listed (#5433)", async () => {
+  const h = harness(); h.decide(SESSION_CHOICE);
+  const grant = h.store.grant.bind(h.store);
+  let written: string[] = [];
+  // The grant commits and the turn ends, so the check after the write fails; the database refuses its end.
+  const granting = spyOn(h.store, "grant").mockImplementation(async (...args) => {
+    await grant(...args);
+    written = grantIds(h);
+    h.state.current = false;
+  });
+  const ending = spyOn(h.store, "end");
+  const allow = refuseGrantDeletes(h.db);
+  try {
+    const result = await h.read();
+    // The reason this path has had since #5380: the failed end reaches the approval's fail-closed catch.
+    expect(h.audits.at(-1)?.approvals, "GOOGLE_5433_DECLINE_REASON").toEqual([{ tool: "get_thread", answeredBy: "none", choice: null, reason: "approval_storage_unavailable" }]);
+    expect(result, "GOOGLE_5433_READ_DECLINED").toMatchObject({ ok: false, error: { code: "approval_denied" } });
+    expect(ending, "GOOGLE_5433_END_TRIED").toHaveBeenCalledTimes(1);
+    expect(grantIds(h), "GOOGLE_5433_ROW_LEFT").toEqual([expect.any(String)]);
+    expect(grantIds(h), "GOOGLE_5433_ROW_IS_THE_WRITE").toEqual(written);
+  } finally { granting.mockRestore(); ending.mockRestore(); allow(); }
+  h.state.current = true;
+  expect(await listedGrants(h), "GOOGLE_5433_NOT_LISTED").toEqual([]);
+});
+
+test("an ended grant leaves the list, and a withdrawn grant hides no other grant of its chat (#5433)", async () => {
+  const h = harness(); h.decide(SESSION_CHOICE);
+  expect(await h.search(), "GOOGLE_5433_SEARCH_GRANTED").toMatchObject({ ok: true });
+  const [live] = grantIds(h);
+  expect(await listedGrants(h), "GOOGLE_5433_SEARCH_GRANT_LISTED").toEqual([expect.objectContaining({ id: live, operation: "gmail.search" })]);
+  // A thread grant whose write fails and whose end works: the end deletes it.
+  let restore = failGrantWrite(h, false); h.resetPrompts();
+  try { expect(await h.read(), "GOOGLE_5433_ENDED_READ_DECLINED").toMatchObject({ ok: false, error: { code: "approval_denied" } }); } finally { restore(); }
+  expect(grantIds(h), "GOOGLE_5433_ENDED_ROW_GONE").toEqual([live]);
+  expect(await listedGrants(h), "GOOGLE_5433_ENDED_NOT_LISTED").toEqual([expect.objectContaining({ id: live })]);
+  // Another whose end is refused too: it stays, withdrawn.
+  restore = failGrantWrite(h, true); h.resetPrompts();
+  try { expect(await h.read(), "GOOGLE_5433_WITHDRAWN_READ_DECLINED").toMatchObject({ ok: false, error: { code: "approval_denied" } }); } finally { restore(); }
+  expect(grantIds(h), "GOOGLE_5433_WITHDRAWN_ROW_LEFT").toEqual([live, expect.any(String)]);
+  expect(await listedGrants(h), "GOOGLE_5433_ONLY_THE_LIVE_GRANT_LISTED").toEqual([expect.objectContaining({ id: live, operation: "gmail.search" })]);
+  // The live grant still answers its own operation, with no card.
+  h.resetPrompts();
+  expect(await h.search({ posture: "voice" }), "GOOGLE_5433_LIVE_GRANT_STILL_ANSWERS").toMatchObject({ ok: true });
+  expect(h.events.at(-1)?.answeredBy, "GOOGLE_5433_ANSWERED_BY_THE_LIVE_GRANT").toEqual({ kind: "grant", id: live });
+});
+
+test("a withdrawn grant answers no later read: the store's reserve skips it (#5433)", async () => {
+  const h = harness(); h.decide(SESSION_CHOICE);
+  const restore = failGrantWrite(h, true);
+  let result: unknown;
+  try { result = await h.read(); } finally { restore(); }
+  expect(h.audits.at(-1)?.approvals, "GOOGLE_5433_DECLINE_REASON").toEqual([{ tool: "get_thread", answeredBy: "none", choice: null, reason: "grant_storage_failed" }]);
+  expect(result, "GOOGLE_5433_READ_DECLINED").toMatchObject({ ok: false, error: { code: "approval_denied" } });
+  const written = grantIds(h);
+  expect(written, "GOOGLE_5433_ROW_LEFT").toEqual([expect.any(String)]);
+  const { account_identity } = h.db.query("SELECT account_identity FROM google_read_grants").get() as { account_identity: string };
+  const c = { sessionId: "session-ithaca", principalId: h.owner.id, brainId: "ithaca", accountIdentity: account_identity,
+    hostEpoch: h.state.epoch, policyHash: h.state.hash, now: h.state.now, authorized: true };
+  // Any caller of the store, not only the approval that withdrew it.
+  expect(await h.store.reserve(c, "gmail.thread.get"), "GOOGLE_5433_RESERVE_SKIPS_IT").toBeNull();
+  h.resetPrompts();
+  expectReadDeclined(h, await h.read({ posture: "voice" }), "no_card", { answers: 0, grants: written }, "#5433");
+});
+
+// The host epoch changes on restart, and the restarted host's memory of the withdrawal is gone. Host start removes
+// every other epoch's grants, so the row the failed end left is gone. `createApp` goes on when that cleanup fails:
+// the old epoch then keeps the grant out of the list, and the first context formed under the new epoch removes it.
+for (const hostStart of ["removes it", "fails"] as const)
+  test(`after a restart whose host start ${hostStart}, a withdrawn grant whose end failed is not listed (#5433)`, async () => {
+    const file = databaseFile();
+    const h = harness({ path: file }); h.decide(SESSION_CHOICE);
+    const restore = failGrantWrite(h, true);
+    try { expect(await h.read(), "GOOGLE_5433_READ_DECLINED").toMatchObject({ ok: false, error: { code: "approval_denied" } }); } finally { restore(); }
+    expect(grantRows(h.db), "GOOGLE_5433_ROW_LEFT").toEqual({ n: 1 });
+    const after = restart(h, file);
+    expect(grantRows(after.db), "GOOGLE_5433_ROW_SURVIVES_UNTIL_HOST_START").toEqual({ n: 1 });
+    // As `createApp` starts: a new epoch, and a cleanup whose failure is only logged.
+    const cleanup = hostStart === "fails" ? spyOn(after.store, "clearOldEpochs").mockRejectedValue(new Error("The loom ledger is busy")) : null;
+    try { await after.store.clearOldEpochs("ithaca-host-next").catch(() => undefined); } finally { cleanup?.mockRestore(); }
+    expect(grantRows(after.db), "GOOGLE_5433_AFTER_HOST_START").toEqual({ n: hostStart === "fails" ? 1 : 0 });
+    expect(await listedGrants(h, after.store, "ithaca-host-next"), "GOOGLE_5433_RESTART_LISTS_NOTHING").toEqual([]);
+    expect(grantRows(after.db), "GOOGLE_5433_GONE_ONCE_LISTED").toEqual({ n: 0 });
+  });
 
 
 for (const change of ["expiry", "turn end"] as const) test(`google ${change} during answer recording sends nothing without invalidating unrelated grants`, async () => {
