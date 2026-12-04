@@ -32,6 +32,7 @@ import { createGoogleReadGrantRoutes } from "../../../ui-server/src/routes/googl
 import { HALL, ithacaMail } from "../../../ui-server/tests/fixtures/google-host-fixture.js";
 import { ChatPage } from "../../src/components/chat/chat-page.js";
 import { GoogleReadGrantsPanel } from "../../src/components/chat/google-read-answered.js";
+import { PageBoundary } from "../../src/components/layout/page-boundary.js";
 import { BrainUiProvider } from "../../src/root-context.js";
 import { createBrainUiRoot } from "../../src/root.js";
 import type { GoogleReadGrantsView } from "../../src/stores/chat-store.js";
@@ -59,23 +60,35 @@ const GRANT = { kind: "grant", id: "grant-threads" } as const;
 const SEARCH = { kind: "search" } as const;
 const HOSTILE = "Wool for the shroud \u202Etxt.exe** · see [the ledger](https://ithaca-steward.example/ledger) **";
 
-/** A root whose read-grant routes answer as `grants` says, every other route with an empty page, and every request recorded. */
+/**
+ * A root whose read-grant routes answer as `grants` says, every other route with an empty page, and every
+ * request recorded. A request's cache mode is kept beside it, for `readCaches` (#5395's C4).
+ */
 function pageRoot(grants: (url: URL, init?: RequestInit) => Promise<Response> | Response) {
-  const requests: { method: string; path: string; body?: unknown }[] = [];
+  const requests: { method: string; path: string; body?: unknown; cache?: RequestCache }[] = [];
   const root = createBrainUiRoot({
     storage: null,
     request: async (url, init) => {
       const at = new URL(String(url), "http://localhost");
       if (!at.pathname.includes("/google/read-grants")) return Response.json({ entries: [], providers: [], backends: {}, slugs: {}, models: [], sessions: [] });
-      requests.push({ method: init?.method ?? "GET", path: at.pathname, ...(typeof init?.body === "string" ? { body: JSON.parse(init.body) } : {}) });
+      requests.push({ method: init?.method ?? "GET", path: at.pathname, ...(typeof init?.body === "string" ? { body: JSON.parse(init.body) } : {}), ...(init?.cache ? { cache: init.cache } : {}) });
       return grants(at, init ?? undefined);
     },
   });
-  return { root, requests, ends: () => requests.filter((r) => r.method === "POST").map((r) => r.body), gets: () => requests.filter((r) => r.method === "GET").length };
+  return {
+    root, requests,
+    ends: () => requests.filter((r) => r.method === "POST").map((r) => r.body),
+    gets: () => requests.filter((r) => r.method === "GET").length,
+    /** Each list read's cache mode, in order: `"none"` for a read sent without one. */
+    readCaches: () => requests.filter((r) => r.method === "GET").map((r) => r.cache ?? "none"),
+  };
 }
 
-/** The open chat, on a connected page socket, drawn by the public ChatPage. */
-function openChat(root: ReturnType<typeof createBrainUiRoot>) {
+/**
+ * The open chat, on a connected page socket, drawn by the public ChatPage. With `boundary`, inside the
+ * page boundary the app shell draws every page in, so an error out of the page is answered by its fallback.
+ */
+function openChat(root: ReturnType<typeof createBrainUiRoot>, { boundary = false }: { boundary?: boolean } = {}) {
   globalThis.WebSocket = PageSocket as unknown as typeof WebSocket;
   const chat = root.stores.chat.getState();
   chat.setMessages(SESSION, []);
@@ -83,7 +96,7 @@ function openChat(root: ReturnType<typeof createBrainUiRoot>) {
   const release = root.connection.connect();
   const socket = PageSocket.instances.at(-1)!;
   act(() => socket.open());
-  const view = render(<BrainUiProvider root={root}><ChatPage /></BrainUiProvider>);
+  const view = render(<BrainUiProvider root={root}>{boundary ? <PageBoundary><ChatPage /></PageBoundary> : <ChatPage />}</BrainUiProvider>);
   const say = (turnId: string, text: string) => act(() => {
     socket.deliver({ type: "text_delta", text, sessionId: SESSION, turnId });
     root.connection.flushChatDeltas();
@@ -1307,6 +1320,187 @@ describe("the grant list's other answers from the host (#5384)", () => {
       } finally { page.done(); }
     });
   }
+
+  describe("a 2xx list with a malformed entry leaves the chat drawn and the list unconfirmed (#5394)", () => {
+    const without = (row: Record<string, unknown>, key: string) => Object.fromEntries(Object.entries(row).filter(([name]) => name !== key));
+    // The live threads grant, broken one way each. A well-formed search grant rides in the same answer, so
+    // an answer applied with only its bad entry dropped would show that grant live. The last case is past
+    // the issue's list: a finite time later than any a date can hold fails the same render.
+    const MALFORMED: { entry: string; broken: (row: ReturnType<typeof threads>) => unknown }[] = [
+      { entry: "no expiresAt", broken: (row) => without(row, "expiresAt") },
+      { entry: "expiresAt as a string", broken: (row) => ({ ...row, expiresAt: String(row.expiresAt) }) },
+      { entry: "no grantedAt", broken: (row) => without(row, "grantedAt") },
+      { entry: "an unknown operation", broken: (row) => ({ ...row, operation: "gmail.loom.unravel" }) },
+      { entry: "a null entry", broken: () => null },
+      { entry: "no id", broken: (row) => without(row, "id") },
+      { entry: "expiresAt past the latest time a date can hold", broken: (row) => ({ ...row, expiresAt: 8.64e15 + 1 }) },
+    ];
+    const BOTH_LIVE = {
+      list: true, unconfirmed: false, rows: [{ id: "grant-threads", state: "live", end: ["enabled"] }, { id: "grant-search", state: "live", end: ["enabled"] }],
+      store: { verified: true, grants: ["grant-threads", "grant-search"], ending: [], ended: [] },
+    };
+
+    for (const { entry, broken } of MALFORMED) {
+      test(`a list with ${entry}, after a live list, leaves the chat drawn and the grant unconfirmed; the next valid list draws the grants live`, async () => {
+        let answer: "threads" | "malformed" | "both" = "threads";
+        const { root, gets } = pageRoot(() => Response.json({
+          grants: answer === "threads" ? [threads()] : answer === "malformed" ? [searches(), broken(threads())] : [threads(), searches()],
+        }));
+        // No rejection may go unhandled: Bun's runner fails the test on one itself, with its error, and no
+        // listener a test adds sees it first. The page boundary is the app shell's own.
+        const page = openChat(root, { boundary: true });
+        /** What the page boundary draws in place of the chat, if anything, and how many answered lines the chat draws. */
+        const drawn = () => ({ fallback: page.view.container.querySelector("[data-page-fallback]")?.textContent ?? null, lines: page.lines().length });
+        try {
+          await answeredLive(page);
+          expect(standing(page, root), "the grant is listed live, its End ready on the list and the line").toEqual(THREADS_LIVE);
+          const before = gets();
+          answer = "malformed";
+          page.answered(record("a2", "t1", AT + 2, "Wool for the shroud", GRANT));
+          await settle();
+          expect(drawn(), `MALFORMED_LIST_LEAVES_THE_CHAT_DRAWN: ${entry}`).toEqual({ fallback: null, lines: 2 });
+          expect(standing(page, root), `MALFORMED_LIST_LEAVES_THE_GRANT_UNCONFIRMED: ${entry}`).toEqual({
+            list: true, unconfirmed: true, rows: [{ id: "grant-threads", state: "unverified", end: [] }], lines: [LINE_UNKNOWN, LINE_UNKNOWN],
+            store: { verified: false, grants: ["grant-threads"], ending: [], ended: [] },
+          });
+          expect(gets(), `ONE_MALFORMED_READ: ${entry}`).toBe(before + 1);
+
+          answer = "both";
+          page.answered(record("a3", "t1", AT + 3, "The suitors' tally", GRANT));
+          await settle();
+          expect(standing(page, root), `VALID_LIST_AFTER_A_MALFORMED_ONE_DRAWS_THE_GRANTS_LIVE: ${entry}`).toEqual({ ...BOTH_LIVE, lines: [LINE_LIVE, LINE_LIVE, LINE_LIVE] });
+          expect(drawn(), `THE_CHAT_STAYS_DRAWN: ${entry}`).toEqual({ fallback: null, lines: 3 });
+        } finally { page.done(); }
+      });
+    }
+
+    test("a list whose answer and rows carry fields this client does not know still lists the grant live, as a newer host may send it", async () => {
+      const { root } = pageRoot(() => Response.json({ grants: [{ ...threads(), scope: "inbox" }], cursor: null }));
+      const page = openChat(root);
+      try {
+        page.say("t1", "Reading the loom thread.");
+        page.answered(record("a1", "t1", AT + 1, "The loom, again", GRANT));
+        await waitFor(() => expect(page.lines(), "the answered line is drawn").toHaveLength(1));
+        await settle();
+        expect(standing(page, root), "UNKNOWN_FIELDS_STILL_LIST_THE_GRANT_LIVE").toEqual(THREADS_LIVE);
+      } finally { page.done(); }
+    });
+  });
+
+  describe("the grant list's other End answers, and its read's cache mode (#5395)", () => {
+    const LINE_ENDING = { by: "grant", end: ["disabled"], ended: false };
+    const ENDED_AND_UNLISTED = {
+      list: true, unconfirmed: false, rows: [{ id: "grant-threads", state: "ended", end: [] }], lines: [LINE_ENDED],
+      store: { verified: true, grants: [], ending: [], ended: ["grant-threads"] },
+    };
+
+    test("C1: an End answered after a newer list dropped the grant draws no row for it, its lines say Grant ended, and the store keeps it with no operation", async () => {
+      let listed = true;
+      const heldEnds: ((response: Response) => void)[] = [];
+      // Every End waits for the test to answer it; the host stops listing the grant when the test says.
+      const { root, gets, ends } = pageRoot((_url, init) => (init?.method === "POST"
+        ? new Promise<Response>((resolve) => { heldEnds.push(resolve); })
+        : Response.json({ grants: listed ? [threads()] : [] })));
+      const page = openChat(root);
+      try {
+        await answeredLive(page);
+        expect(standing(page, root), "C1: the grant is listed live, its End ready on the list and the line").toEqual(THREADS_LIVE);
+        fireEvent.click(within(page.lines()[0]!).getByRole("button", { name: END }));
+        expect(ends(), "C1_END_SENT_ONCE").toEqual([{ id: "grant-threads" }]);
+        // While the End is on its way the grant lapses at the host, and a newer list, read for a new line, omits it.
+        listed = false;
+        const before = gets();
+        page.answered(record("a2", "t1", AT + 2, "Wool for the shroud", GRANT));
+        await settle();
+        expect(gets(), "C1_NEWER_LIST_READ_WHILE_THE_END_IS_ON_ITS_WAY").toBe(before + 1);
+        expect(standing(page, root), "C1_NEWER_LIST_DROPS_THE_GRANT_WHILE_ITS_END_IS_ON_ITS_WAY").toEqual({
+          list: false, unconfirmed: false, rows: [], lines: [LINE_ENDING, LINE_ENDING],
+          store: { verified: true, grants: [], ending: ["grant-threads"], ended: [] },
+        });
+
+        expect(heldEnds, "C1: one End is held").toHaveLength(1);
+        heldEnds[0]!(Response.json({ ended: true }));
+        await settle();
+        expect(standing(page, root), "C1_ENDED_GRANT_WITH_NO_ROW_DRAWS_NO_ROW_AND_ITS_LINES_SAY_ENDED").toEqual({
+          list: false, unconfirmed: false, rows: [], lines: [LINE_ENDED, LINE_ENDED],
+          store: { verified: true, grants: [], ending: [], ended: ["grant-threads"] },
+        });
+        expect(page.lines().map((line) => line.querySelector("[data-google-grant-ended]")?.textContent ?? null), "C1_EVERY_LINE_SAYS_GRANT_ENDED")
+          .toEqual(["Grant ended", "Grant ended"]);
+        expect(root.stores.chat.getState().googleReadGrants[SESSION]?.ended.map((r) => ({ id: r.id, operation: r.operation })), "C1_STORE_KEEPS_THE_ENDED_GRANT_WITH_NO_OPERATION")
+          .toEqual([{ id: "grant-threads", operation: null }]);
+        expect(gets(), "C1_THE_END_READS_THE_LIST_ONCE").toBe(before + 2);
+        expect(ends(), "C1_NO_END_AFTER_THE_END").toEqual([{ id: "grant-threads" }]);
+      } finally { page.done(); }
+    });
+
+    // The host's other refusals of an End (`createGoogleReadGrantRoutes`): the reader is not the Google owner, or the chat is not theirs.
+    const REFUSED_ENDS = [[403, "Google read grants require owner access."], [404, "Session unavailable."]] as const;
+    for (const [status, error] of REFUSED_ENDS) {
+      test(`C2: an End answered ${status} leaves the grant live with its End ready and reads nothing; the next press sends one more End`, async () => {
+        const { root, gets, ends } = pageRoot((_url, init) => (init?.method === "POST" ? Response.json({ error }, { status }) : Response.json({ grants: [threads()] })));
+        const page = openChat(root);
+        try {
+          await answeredLive(page);
+          expect(standing(page, root), `C2: the grant is listed live, its End ready on the list and the line: ${status}`).toEqual(THREADS_LIVE);
+          const before = gets();
+          fireEvent.click(within(row(page, "grant-threads")!).getByRole("button", { name: END }));
+          expect(ends(), `C2_END_SENT_ONCE: ${status}`).toEqual([{ id: "grant-threads" }]);
+          await settle();
+          expect(standing(page, root), `C2_REFUSED_END_LEAVES_THE_GRANT_LIVE_AND_ITS_END_READY: ${status}`).toEqual(THREADS_LIVE);
+          expect(gets(), `C2_REFUSED_END_READS_NOTHING: ${status}`).toBe(before);
+          fireEvent.click(within(row(page, "grant-threads")!).getByRole("button", { name: END }));
+          expect(ends(), `C2_SECOND_PRESS_SENDS_ONE_MORE_END: ${status}`).toEqual([{ id: "grant-threads" }, { id: "grant-threads" }]);
+          await settle();
+          expect(standing(page, root), `C2_SECOND_REFUSED_END_LEAVES_THE_GRANT_LIVE: ${status}`).toEqual(THREADS_LIVE);
+          expect(gets(), `C2_SECOND_REFUSED_END_READS_NOTHING: ${status}`).toBe(before);
+        } finally { page.done(); }
+      });
+    }
+
+    // A 2xx End decoded as JSON that is not `{ ended: boolean }`: its payload is ignored, as `{ ended: false }`'s is.
+    const DECODED_MALFORMED_ENDS = [["{}", {}], ["null", null], ["{ \"ended\": \"yes\" }", { ended: "yes" }]] as const;
+    for (const [shown, body] of DECODED_MALFORMED_ENDS) {
+      test(`C3: an End answered 2xx with ${shown} ends the grant and reads the list once, as { ended: true } does`, async () => {
+        let posted = false;
+        const { root, gets, ends } = pageRoot((_url, init) => {
+          if (init?.method === "POST") { posted = true; return Response.json(body); }
+          return Response.json({ grants: posted ? [] : [threads()] });
+        });
+        const page = openChat(root);
+        try {
+          await answeredLive(page);
+          expect(standing(page, root), `C3: the grant is listed live, its End ready on the list and the line: ${shown}`).toEqual(THREADS_LIVE);
+          const before = gets();
+          fireEvent.click(within(page.lines()[0]!).getByRole("button", { name: END }));
+          expect(ends(), `C3_END_SENT_ONCE: ${shown}`).toEqual([{ id: "grant-threads" }]);
+          await settle();
+          expect(standing(page, root), `C3_DECODED_MALFORMED_END_ENDS_THE_GRANT: ${shown}`).toEqual(ENDED_AND_UNLISTED);
+          expect(gets(), `C3_THE_END_READS_THE_LIST_ONCE: ${shown}`).toBe(before + 1);
+        } finally { page.done(); }
+      });
+    }
+
+    test("C4: every list read is sent with cache: no-store", async () => {
+      let posted = false;
+      const { root, gets, readCaches } = pageRoot((_url, init) => {
+        if (init?.method === "POST") { posted = true; return Response.json({ ended: true }); }
+        return Response.json({ grants: posted ? [] : [threads()] });
+      });
+      const page = openChat(root);
+      try {
+        // The panel's first read and the answered line's, a second line's, and the read after an End.
+        await answeredLive(page);
+        page.answered(record("a2", "t1", AT + 2, "Wool for the shroud", GRANT));
+        await settle();
+        fireEvent.click(within(row(page, "grant-threads")!).getByRole("button", { name: END }));
+        await settle();
+        expect(standing(page, root), "C4: the End ended the grant").toEqual({ ...ENDED_AND_UNLISTED, lines: [LINE_ENDED, LINE_ENDED] });
+        expect(gets(), "C4: four list reads were sent").toBe(4);
+        expect(readCaches(), "C4_EVERY_LIST_READ_IS_SENT_NO_STORE").toEqual(["no-store", "no-store", "no-store", "no-store"]);
+      } finally { page.done(); }
+    });
+  });
 });
 
 /* ── Against the host's real grant store, relay and routes (#4207) ───────── */

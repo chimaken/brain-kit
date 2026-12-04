@@ -57,7 +57,8 @@ const latestReads = new WeakMap<BrainUiRoot, Map<string, number>>();
  * revision for its root and session: an answer is applied only while its
  * read is still the latest one issued, so an older answer arriving late
  * never undoes a newer one. A success is the host's current word; a
- * failure (not the Google owner, an older host, storage down, the network)
+ * failure (not the Google owner, an older host, storage down, the network,
+ * or an answer the client rejects because a row of it is malformed, #5394)
  * leaves what the list last said as unverified evidence: nothing in it shows
  * as live or offers an end until a read succeeds again.
  */
@@ -68,11 +69,7 @@ function refreshGoogleReadGrants(root: BrainUiRoot, sessionId: string): void {
   reads.set(sessionId, revision);
   const latest = () => reads.get(sessionId) === revision;
   void root.api.listGoogleReadGrants(sessionId).then(
-    (res) => {
-      if (!latest()) return;
-      if (Array.isArray(res?.grants)) root.stores.chat.getState().setGoogleReadGrants(sessionId, res.grants);
-      else root.stores.chat.getState().markGoogleReadGrantsUnverified(sessionId);
-    },
+    (res) => { if (latest()) root.stores.chat.getState().setGoogleReadGrants(sessionId, res.grants); },
     () => { if (latest()) root.stores.chat.getState().markGoogleReadGrantsUnverified(sessionId); },
   );
 }
