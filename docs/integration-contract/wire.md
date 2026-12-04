@@ -4085,6 +4085,18 @@ enters provider history.
 
 ## Google read approvals (additive, #4207)
 
+A host-raised `tool_approval_request` may include `sourceToolUseId` (#5288),
+the runtime-issued id of the tool call that caused the request. It is optional,
+non-empty and bounded by `MAX_ID_CHARS`; invalid correlation is ignored without
+dropping the card. The client matches it to an activity span and can show the
+same answerable card in that step's subagent drill-in. It never infers an
+association from tool names. When absent, existing card-id matching remains.
+The synthetic `toolUseId` remains the request's identity for every answer,
+resolution and redelivery. This field is display correlation only: it grants
+no authority and never enters model history or Google's request. Both Gmail
+backend adapters pass the causing id separately from the tool's parsed input;
+the host retains it per call and redelivers it with the pending request.
+
 `tool_approval_request.kind` additionally accepts `google`. Its `input` is
 `GoogleReadApproval` (`@schlessera/brain-ui-sdk/tool-contracts`), validated on
 receipt: `request: "read"`, `operation` (one of the five Gmail reads), `tool`

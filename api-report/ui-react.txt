@@ -945,6 +945,7 @@ signatures (every public export and the types it is made of)
         approvalDescription?: string;
         approvalDisplay?: ApprovalDisplay;
         approvalRevision?: string;
+        approvalSourceToolUseId?: string;
         approvalOrigin?: string;
         approvalNetwork?: NetworkApprovalOffer;
         approvalSending?: boolean;

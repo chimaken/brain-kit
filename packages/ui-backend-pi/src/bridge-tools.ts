@@ -429,8 +429,8 @@ export function createPiBridgeTools(options: PiBridgeToolOptions): ToolDefinitio
   // included, is a tool error. All six, in the contract's fixed order.
   if (capabilities?.google) for (const contract of GOOGLE_TOOL_CONTRACTS) tools.push({
     name: contract.name, label: contract.name, description: contract.description, parameters: toPiParameters(contract),
-    async execute(_id: string, input: unknown) {
-      const result = await handleGoogleTool(contract.name, input, turn.bridge ?? {});
+    async execute(id: string, input: unknown) {
+      const result = await handleGoogleTool(contract.name, input, turn.bridge ?? {}, id);
       if (result.isError) throw new Error(result.text);
       return textResult(result.text);
     },

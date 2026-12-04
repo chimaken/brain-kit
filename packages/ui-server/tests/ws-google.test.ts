@@ -46,7 +46,7 @@ const SESSION = "sess-ithaca-gmail";
 type Result = { ok: boolean; tool: string; result?: Record<string, unknown>; error?: { code: string; reason: string | null; message: string } };
 type Call = (tool: string, input: unknown) => Promise<Result>;
 // The toolkit handler both backends call, read from the namespace so its absence fails an assertion, not the module load.
-const handleGoogleTool = (sdk as Record<string, unknown>).handleGoogleTool as ((name: string, input: unknown, bridge: Pick<BackendBridge, "google">) => Promise<{ text: string; isError: boolean }>) | undefined;
+const handleGoogleTool = (sdk as Record<string, unknown>).handleGoogleTool as ((name: string, input: unknown, bridge: Pick<BackendBridge, "google">, sourceToolUseId?: string) => Promise<{ text: string; isError: boolean }>) | undefined;
 
 const cleanups: Array<() => void | Promise<void>> = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
@@ -88,7 +88,7 @@ async function hostedTurn(backendId: "pi" | "claude", script: (call: Call, bridg
         safety.admitting?.(id, visible);
         await safety.begin(id, visible, input as Readonly<Record<string, unknown>>);
         await safety.allowed?.(id);
-        const answer = handleGoogleTool ? await handleGoogleTool(tool, input, bridge)
+        const answer = handleGoogleTool ? await handleGoogleTool(tool, input, bridge, id)
           : { isError: true, text: JSON.stringify({ ok: false, tool, error: { code: "unavailable", reason: "no_toolkit_handler", message: "" } }) };
         await safety.result(id, visible, answer.text, true);
         return JSON.parse(answer.text) as Result;
@@ -272,7 +272,7 @@ for (const backendId of ["pi", "claude"] as const) test(`google ${backendId} rea
   expect(JSON.stringify(results), "GOOGLE_WS_DIALOG_NOT_MODEL").not.toContain("Penelope waits at the loom");
   const cards = outcome.sent.map(text => JSON.parse(text) as ServerMessage).filter(frame => frame.type === "tool_approval_request");
   expect(cards, "GOOGLE_WS_ONE_CARD").toHaveLength(1);
-  expect(cards[0], "GOOGLE_WS_CARD_NAMES").toMatchObject({ kind: "google", rememberable: false,
+  expect(cards[0], "GOOGLE_WS_CARD_NAMES").toMatchObject({ kind: "google", rememberable: false, sourceToolUseId: "toolu_ithaca_0",
     toolName: backendId === "claude" ? "mcp__brain-ui__brain_google_gmail_read" : "brain_google_gmail_read",
     input: { request: "read", message: "Penelope waits at the loom", sessionGrant: true } });
   expect(replayed.filter(frame => frame.type === "google_read_answered"), "GOOGLE_WS_REPLAY").toHaveLength(1);

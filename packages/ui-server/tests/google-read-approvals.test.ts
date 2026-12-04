@@ -5,6 +5,8 @@ import { GOOGLE_READ_APPROVAL_LIMITS, GOOGLE_READ_APPROVAL_SCHEMA, type GoogleRe
 import type { PermissionDecision, PermissionRequest } from "@schlessera/brain-ui-sdk/server";
 import { fakeMcp, prompt } from "../../common/tests/support/google-mcp.js";
 import { createGoogleToolsHost, type GoogleCallAudit, type GoogleToolsTurn } from "../src/google/host.js";
+import { approvalRequestFrame } from "../src/ws/frames.js";
+import { serverMessageSchema } from "@schlessera/brain-ui-sdk/schemas";
 import { createGoogleReadGrants, GOOGLE_READ_ANSWER_REPLAY_LIMIT } from "../src/google/read-grants.js";
 import { createUiDb } from "../src/db/client.js";
 import { createPrincipal } from "../src/db/principals.js";
@@ -70,6 +72,41 @@ for (const choice of CHOICES) test(`google read card relays ${choice} unchanged 
   expect(JSON.stringify(result), "GOOGLE_LABEL_NOT_MODEL").not.toContain("Penelope's custom choice");
   expect(h.audits[0]?.approvals, "GOOGLE_METADATA_AUDIT").toEqual([{ tool: "get_thread", answeredBy: "card", choice, reason: null }]);
   expect(JSON.stringify(h.audits), "GOOGLE_AUDIT_NO_DIALOG").not.toContain("Penelope waits at the loom");
+});
+
+test("google concurrent reads retain their causing tool calls through card delivery and redelivery (#5288)", async () => {
+  const h = harness();
+  const results = await Promise.all([
+    h.read({ sourceToolUseId: "step-loom" }),
+    h.tools.call(h.turn({ sourceToolUseId: "step-hall" }), { tool: "brain_google_gmail_read", input: { target: "message", id: HALL_REPLY, view: "structured" } }),
+  ]);
+  expect(results.map(result => result.ok)).toEqual([true, true]);
+  expect(h.cards).toHaveLength(2);
+  const pairs = h.cards.map(card => [card.input.operation, card.sourceToolUseId]);
+  expect(pairs, "GOOGLE_CALL_CORRELATION").toEqual(expect.arrayContaining([["gmail.thread.get", "step-loom"], ["gmail.message.get", "step-hall"]]));
+  for (const card of h.cards) {
+    expect(card.toolUseId).toStartWith("google-read-");
+    expect(card.toolUseId).not.toBe(card.sourceToolUseId);
+    const frame = serverMessageSchema.parse(approvalRequestFrame(card, true));
+    expect(frame, "GOOGLE_FRAME_CORRELATION").toMatchObject({ toolUseId: card.toolUseId, sourceToolUseId: card.sourceToolUseId });
+    expect(serverMessageSchema.parse(approvalRequestFrame(structuredClone(card), true))).toEqual(frame);
+  }
+  expect(JSON.stringify(results), "GOOGLE_CORRELATION_NOT_PROVIDER_INPUT").not.toContain("step-loom");
+  expect(JSON.stringify(h.fake.requests)).not.toContain("step-loom");
+});
+
+test("google cards with no causing call remain answerable without inventing an association (#5288)", async () => {
+  const h = harness();
+  expect(await h.read()).toMatchObject({ ok: true });
+  expect(h.cards).toHaveLength(1);
+  expect(h.cards[0]!.sourceToolUseId).toBeUndefined();
+  const frame = approvalRequestFrame(h.cards[0]!, true);
+  expect(frame).not.toHaveProperty("sourceToolUseId");
+  for (const sourceToolUseId of [undefined, "", 42, "x".repeat(257)]) {
+    const parsed = serverMessageSchema.parse({ ...frame, sourceToolUseId });
+    expect(parsed, "GOOGLE_BAD_CORRELATION_KEEPS_CARD").toMatchObject({ type: "tool_approval_request", kind: "google", toolUseId: frame.toolUseId });
+    expect((parsed as { sourceToolUseId?: string }).sourceToolUseId).toBeUndefined();
+  }
 });
 
 test("google dialog is bounded on code points, flags cuts and never shows a page token", async () => {
