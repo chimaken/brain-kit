@@ -4,7 +4,7 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import ts from "typescript";
 import { closureSelects, discoverBrowserClosures, listBrowserSpecs, type BrowserClosures } from "./browser-input-closure";
 import { addUnitImportConsumers, type UnitImportGraph } from "./unit-test-consumers";
-import { coordinationFiles, RESERVATION_REF } from "./integration-reservation";
+import { newestRedMain, RED_MAIN_REF, redMainAt, RESERVATION_REF } from "./integration-reservation";
 import { includeRedSet, isPostMerge, type Category, type IncludedRedSet, type RedMainRecord } from "./red-main";
 import { unitPartitions } from "./proof-shards";
 import { planPartitions } from "./determinism-plan";
@@ -516,12 +516,21 @@ export function redMainSnapshot(root: string, requested: string | undefined): { 
       try { return git(root, args, PLAN_GIT).trim(); } catch (error) { if (index === 2) throw error; Bun.sleepSync(1000 * 2 ** index); }
     }
   };
-  let oid = requested;
-  if (!oid) oid = attempt(["ls-remote", "--refs", "origin", RESERVATION_REF]).split(/\s+/)[0] || "none";
-  if (oid === "none") return { oid, record: null };
-  if (!/^[a-f0-9]{40}$/.test(oid)) throw new Error("Invalid red-main coordination snapshot");
-  attempt(["fetch", "--no-tags", "origin", oid]);
-  return { oid, record: coordinationFiles(git(root, ["ls-tree", oid], PLAN_GIT), name => git(root, ["show", `${oid}:${name}`], PLAN_GIT)).redMain };
+  const at = (oid: string) => {
+    attempt(["fetch", "--no-tags", "origin", oid]);
+    return redMainAt(git(root, ["ls-tree", oid], PLAN_GIT), name => git(root, ["show", `${oid}:${name}`], PLAN_GIT));
+  };
+  if (requested === "none") return { oid: "none", record: null };
+  if (requested) {
+    if (!/^[a-f0-9]{40}$/.test(requested)) throw new Error("Invalid red-main coordination snapshot");
+    return { oid: requested, record: at(requested) };
+  }
+  // The record's own ref, or the reservation ref's copy while that is newer (#5259): `newestRedMain`.
+  const listed = new Map(attempt(["ls-remote", "--refs", "origin", RED_MAIN_REF, RESERVATION_REF]).split("\n").filter(Boolean)
+    .map(line => line.split(/\s+/) as [string, string]).map(([oid, ref]) => [ref, oid]));
+  const read = (ref: string) => { const oid = listed.get(ref); return oid ? { oid, record: at(oid) } : null; };
+  const legacy = read(RESERVATION_REF), newest = newestRedMain(read(RED_MAIN_REF), legacy && legacy.record.last !== null ? legacy : null);
+  return newest.oid ? { oid: newest.oid, record: newest.record } : { oid: "none", record: null };
 }
 
 if (import.meta.main) {

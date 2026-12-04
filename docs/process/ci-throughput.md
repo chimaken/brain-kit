@@ -164,8 +164,11 @@ files with normalized snapshots under ignored `tmp/`, not in the public tree.
 ## Red-main incidents, flakes and proof stopped while red
 
 `--red-main --since ...` reads the [red-main record](../decisions/ci-utility.md#red-main-record-and-coordinator)
-from the same public coordination ref, walking only the commits that changed
-`red-main.json`, back to the last green state before the window. It writes
+from its public ref, `refs/heads/brain-red-main`, walking only the commits that
+changed `red-main.json`, back to the last green state before the window. Before
+2026-12-04 the record lived on `refs/heads/brain-integration-reservation`, so
+the walk reads that ref's record history too, newest record first, and counts a
+state found on both refs once (`collectRedMainHistory`, `scripts/ci-red-main.ts`). It writes
 `red-main.json` with one observation per record, keyed by its opening run, and
 one per suspected flake. During `collect`, it also reads the coordinator's
 `BRAIN_RED_MAIN` lines from the `red-main` workflow runs created while main was
