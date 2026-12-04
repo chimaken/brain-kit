@@ -32,6 +32,7 @@ import { ChatPage } from "../../src/components/chat/chat-page.js";
 import { GoogleReadGrantsPanel } from "../../src/components/chat/google-read-answered.js";
 import { BrainUiProvider } from "../../src/root-context.js";
 import { createBrainUiRoot } from "../../src/root.js";
+import type { GoogleReadGrantsView } from "../../src/stores/chat-store.js";
 
 installSmokeHarness(unregisterGoogleReadAnsweredDom);
 
@@ -776,6 +777,320 @@ describe("the grant list reads the host again without a new line (#5215)", () =>
       expect(gets(), "READ_AT_LAPSE_MARGIN").toBe(2);
     } finally { p.done(); }
   });
+
+  // The rest of the lapse timer, on the owned clock (#5372): a lapse already past, or exactly at now, is
+  // read again only after 60 s; a lapse further ahead than the largest delay waits that delay; nothing
+  // reads without a verified, non-empty list for an open chat; a timer never outlives its panel, its
+  // chat or its list; and after each read it moves to the next deadline. Every deadline is reached by
+  // moving the clock, and the reads are counted at the millisecond each promise names.
+  /** The recheck after a lapse already past, and the largest delay a timer takes, written out here. */
+  const RECHECK_MS = 60_000;
+  const LARGEST_DELAY_MS = 2_147_483_647;
+  /** Moves the owned clock to `instant`, then settles whatever its timers started. */
+  const step = async (clock: ReturnType<typeof ownClock>, instant: number) => { clock.advanceTo(instant); await act(flushPromises); };
+
+  test("a lapse already past is read again after exactly 60 s, never sooner, and 60 s after each read that still lists it", async () => {
+    const clock = ownClock();
+    // The host still lists the grant a second after its lapse: a late list, or this clock ahead of the host's.
+    const { root, gets } = pageRoot(() => Response.json({ grants: [grant({ expiresAt: AT - 1_000 })] }));
+    const p = panel(root);
+    try {
+      await act(flushPromises);
+      expect(p.row()?.dataset.state, "the lapsed grant is listed live").toBe("live");
+      expect(gets(), "the panel's own read").toBe(1);
+      await step(clock, AT + RECHECK_MS - 1);
+      expect(gets(), "NO_RECHECK_BEFORE_60_S").toBe(1);
+      await step(clock, AT + RECHECK_MS);
+      expect(gets(), "RECHECK_AT_60_S").toBe(2);
+      // That read lists the grant again: the next recheck is 60 s after it, not sooner.
+      await step(clock, AT + 2 * RECHECK_MS - 1);
+      expect(gets(), "NO_NEXT_RECHECK_BEFORE_60_S").toBe(2);
+      await step(clock, AT + 2 * RECHECK_MS);
+      expect(gets(), "NEXT_RECHECK_AT_60_S").toBe(3);
+    } finally { p.done(); }
+  });
+
+  test("a lapse exactly at now takes the 60 s recheck, not the 250 ms margin", async () => {
+    const clock = ownClock();
+    // The list is answered at the instant the grant lapses: the timer is armed with no time to wait.
+    const { root, gets } = pageRoot(() => Response.json({ grants: [grant({ expiresAt: AT })] }));
+    const p = panel(root);
+    try {
+      await act(flushPromises);
+      expect(p.row()?.dataset.state, "the grant lapsing now is listed live").toBe("live");
+      expect(gets(), "the panel's own read").toBe(1);
+      await step(clock, AT + 250);
+      expect(gets(), "LAPSE_AT_NOW_NO_MARGIN_READ").toBe(1);
+      await step(clock, AT + RECHECK_MS - 1);
+      expect(gets(), "LAPSE_AT_NOW_NO_RECHECK_BEFORE_60_S").toBe(1);
+      await step(clock, AT + RECHECK_MS);
+      expect(gets(), "LAPSE_AT_NOW_RECHECK_AT_60_S").toBe(2);
+    } finally { p.done(); }
+  });
+
+  test("a lapse further ahead than the largest delay waits that delay, not firing at once, and then the rest", async () => {
+    const clock = ownClock();
+    const lapse = AT + 3_000_000_000;
+    const { root, gets } = pageRoot(() => Response.json({ grants: Date.now() < lapse ? [grant({ expiresAt: lapse })] : [] }));
+    const p = panel(root);
+    try {
+      await act(flushPromises);
+      expect(p.row()?.dataset.state, "the far grant is listed live").toBe("live");
+      expect(gets(), "the panel's own read").toBe(1);
+      // A delay past the largest overflows, and an overflowed timer fires at once.
+      await step(clock, AT + 1_000);
+      expect(gets(), "FAR_LAPSE_NO_READ_AT_ONCE").toBe(1);
+      await step(clock, AT + LARGEST_DELAY_MS - 1);
+      expect(gets(), "FAR_LAPSE_NO_READ_BEFORE_LARGEST_DELAY").toBe(1);
+      await step(clock, AT + LARGEST_DELAY_MS);
+      expect(gets(), "FAR_LAPSE_READS_AT_LARGEST_DELAY").toBe(2);
+      expect(p.row()?.dataset.state, "that read came before the lapse: still listed").toBe("live");
+      // The lapse is now within one delay: the timer waits the rest, and the margin.
+      await step(clock, lapse + 249);
+      expect(gets(), "FAR_LAPSE_NO_READ_BEFORE_MARGIN").toBe(2);
+      await step(clock, lapse + 250);
+      expect(gets(), "FAR_LAPSE_READS_AT_MARGIN").toBe(3);
+    } finally { p.done(); }
+  });
+
+  test("no lapse timer reads while the list is unconfirmed after a failed read", async () => {
+    const clock = ownClock();
+    const lapse = AT + 1_000;
+    let failing = false;
+    const { root, gets } = pageRoot(() => (failing ? unavailable() : Response.json({ grants: [grant({ expiresAt: lapse })] })));
+    const p = panel(root);
+    try {
+      await act(flushPromises);
+      expect(p.row()?.dataset.state, "the grant is listed live").toBe("live");
+      // A new answer's read fails: what the list said stays, unconfirmed.
+      failing = true;
+      answerArrives(root, "a1");
+      await act(flushPromises);
+      expect(p.row()?.dataset.state, "the failed read leaves the grant unconfirmed").toBe("unverified");
+      expect(gets(), "the panel's read and the answer's").toBe(2);
+      await step(clock, lapse + 250);
+      expect(gets(), "NO_LAPSE_READ_WHILE_UNVERIFIED").toBe(2);
+      await step(clock, AT + 2 * RECHECK_MS);
+      expect(gets(), "NO_RECHECK_WHILE_UNVERIFIED").toBe(2);
+    } finally { p.done(); }
+  });
+
+  const UNLISTED: { list: string; answer: () => Response; view: GoogleReadGrantsView | undefined }[] = [
+    { list: "empty", answer: () => Response.json({ grants: [] }), view: { grants: [], verified: true, ending: [], ended: [] } },
+    { list: "absent, its first read failed", answer: unavailable, view: undefined },
+  ];
+  for (const { list, answer, view } of UNLISTED) {
+    test(`no lapse timer reads while the list is ${list}`, async () => {
+      const clock = ownClock();
+      const { root, gets } = pageRoot(answer);
+      const p = panel(root);
+      try {
+        await act(flushPromises);
+        expect(gets(), "the panel's own read").toBe(1);
+        expect<GoogleReadGrantsView | undefined>(root.stores.chat.getState().googleReadGrants[SESSION], `the list is ${list}`).toEqual(view);
+        await step(clock, AT + 2 * RECHECK_MS);
+        expect(gets(), `NO_RECHECK_WITHOUT_A_LISTED_GRANT: ${list}`).toBe(1);
+        await step(clock, AT + LARGEST_DELAY_MS + 1_000);
+        expect(gets(), `NO_LARGEST_DELAY_READ_WITHOUT_A_LISTED_GRANT: ${list}`).toBe(1);
+      } finally { p.done(); }
+    });
+  }
+
+  test("no lapse timer reads while no chat is open", async () => {
+    const clock = ownClock();
+    const lapse = AT + 1_000;
+    const { root, gets } = pageRoot(() => Response.json({ grants: Date.now() < lapse ? [grant({ expiresAt: lapse })] : [] }));
+    const p = panel(root);
+    try {
+      await act(flushPromises);
+      expect(p.row()?.dataset.state, "the grant is listed live, its lapse timer armed").toBe("live");
+      act(() => root.stores.chat.getState().setActiveSession(null));
+      await act(flushPromises);
+      expect(p.view.container.querySelector("[data-google-read-grants]"), "no chat open: no list").toBeNull();
+      await step(clock, lapse + 250);
+      expect(gets(), "NO_LAPSE_READ_WITHOUT_AN_OPEN_CHAT").toBe(1);
+      await step(clock, AT + 2 * RECHECK_MS);
+      expect(gets(), "NO_RECHECK_WITHOUT_AN_OPEN_CHAT").toBe(1);
+    } finally { p.done(); }
+  });
+
+  test("a lapse timer armed before the panel unmounts never reads afterwards", async () => {
+    const clock = ownClock();
+    const lapse = AT + 1_000;
+    const { root, gets } = pageRoot(() => Response.json({ grants: Date.now() < lapse ? [grant({ expiresAt: lapse })] : [] }));
+    const p = panel(root);
+    try {
+      await act(flushPromises);
+      expect(p.row()?.dataset.state, "the grant is listed live, its lapse timer armed").toBe("live");
+      p.view.unmount();
+      expect(p.view.container.querySelector("[data-google-read-grants]"), "the panel is gone").toBeNull();
+      await step(clock, lapse + 250);
+      expect(gets(), "NO_READ_AFTER_UNMOUNT").toBe(1);
+    } finally { p.done(); }
+  });
+
+  test("a lapse timer armed before the open chat changes never reads for the chat left", async () => {
+    const clock = ownClock();
+    const OTHER = "ithaca-swine";
+    const lapse = AT + 1_000;
+    // This chat lists one grant until it lapses; the other chat lists none.
+    const { root, requests } = pageRoot((url) => Response.json({ grants: url.pathname.includes(`/sessions/${SESSION}/`) && Date.now() < lapse ? [grant({ expiresAt: lapse })] : [] }));
+    const readsOf = (session: string) => requests.filter((r) => r.method === "GET" && r.path.includes(`/sessions/${session}/`)).length;
+    const p = panel(root);
+    try {
+      await act(flushPromises);
+      expect(p.row()?.dataset.state, "the grant is listed live, its lapse timer armed").toBe("live");
+      expect(readsOf(SESSION), "this chat's own read").toBe(1);
+      act(() => { root.stores.chat.getState().setMessages(OTHER, []); root.stores.chat.getState().setActiveSession(OTHER); });
+      await act(flushPromises);
+      expect(readsOf(OTHER), "the other chat's own read").toBe(1);
+      expect(p.row(), "the other chat lists no grant").toBeNull();
+      await step(clock, lapse + 250);
+      expect(readsOf(SESSION), "NO_READ_FOR_THE_CHAT_LEFT").toBe(1);
+    } finally { p.done(); }
+  });
+
+  test("a lapse timer replaced by a new list's timer never reads as well: one read at the margin", async () => {
+    const clock = ownClock();
+    const lapse = AT + 1_000;
+    const { root, gets } = pageRoot(() => Response.json({ grants: Date.now() < lapse ? [grant({ expiresAt: lapse })] : [] }));
+    const p = panel(root);
+    try {
+      await act(flushPromises);
+      expect(p.row()?.dataset.state, "the grant is listed live, its lapse timer armed").toBe("live");
+      const first = root.stores.chat.getState().googleReadGrants[SESSION];
+      // Halfway to the lapse, a new answer's read lists the same grant: a new list, the same deadline.
+      await step(clock, AT + 500);
+      answerArrives(root, "a1");
+      await act(flushPromises);
+      expect(gets(), "the panel's read and the answer's").toBe(2);
+      expect(root.stores.chat.getState().googleReadGrants[SESSION], "the answer's read replaced the list").not.toBe(first);
+      expect(p.row()?.dataset.state, "the new list names the grant live").toBe("live");
+      await step(clock, lapse + 249);
+      expect(gets(), "NO_READ_BEFORE_MARGIN_AFTER_NEW_LIST").toBe(2);
+      await step(clock, lapse + 250);
+      expect(gets(), "NEW_LIST_ONE_LAPSE_READ").toBe(3);
+    } finally { p.done(); }
+  });
+
+  test("after the earliest grant lapses and leaves the list, the timer moves to the next grant's lapse", async () => {
+    const clock = ownClock();
+    const earliest = AT + 1_000;
+    const next = AT + 5_000;
+    const listed = [grant({ expiresAt: earliest }), { id: "grant-search", operation: "gmail.search", grantedAt: AT - 120_000, expiresAt: next, answeredCount: 7, limit: 100 }];
+    // The host lists only grants that have not lapsed, by the test's clock.
+    const { root, gets } = pageRoot(() => Response.json({ grants: listed.filter((g) => Date.now() < g.expiresAt) }));
+    const p = panel(root);
+    const rows = () => [...p.view.container.querySelectorAll<HTMLElement>("[data-google-read-grant]")].map((el) => [el.dataset.googleReadGrant, el.dataset.state]);
+    try {
+      await act(flushPromises);
+      expect(rows(), "both are listed live").toEqual([["grant-threads", "live"], ["grant-search", "live"]]);
+      await step(clock, earliest + 250);
+      expect(gets(), "the earliest lapse's read").toBe(2);
+      expect(rows(), "the host no longer lists the earliest").toEqual([["grant-search", "live"]]);
+      await step(clock, next + 249);
+      expect(gets(), "NO_READ_BEFORE_NEXT_LAPSE_MARGIN").toBe(2);
+      await step(clock, next + 250);
+      expect(gets(), "NEXT_LAPSE_READS_ONCE").toBe(3);
+      expect(rows(), "the next grant has lapsed too").toEqual([]);
+    } finally { p.done(); }
+  });
+
+  test("after a renewal moves the lapse, the timer reads at the new lapse's margin and not at the old one's", async () => {
+    const clock = ownClock();
+    const renewed = AT + 3_000;
+    let lapse = AT + 1_000;
+    const { root, gets } = pageRoot(() => Response.json({ grants: Date.now() < lapse ? [grant({ expiresAt: lapse })] : [] }));
+    const p = panel(root);
+    try {
+      await act(flushPromises);
+      expect(p.row()?.dataset.state, "the grant is listed live, its lapse timer armed").toBe("live");
+      // Before it lapses, the grant is renewed, and a new answer's read lists the later lapse.
+      await step(clock, AT + 500);
+      lapse = renewed;
+      answerArrives(root, "a1");
+      await act(flushPromises);
+      expect(gets(), "the panel's read and the answer's").toBe(2);
+      expect(root.stores.chat.getState().googleReadGrants[SESSION]?.grants?.map((g) => g.expiresAt), "the list names the renewed lapse").toEqual([renewed]);
+      await step(clock, AT + 1_000 + 250);
+      expect(gets(), "NO_READ_AT_THE_OLD_LAPSE_MARGIN").toBe(2);
+      await step(clock, renewed + 249);
+      expect(gets(), "NO_READ_BEFORE_THE_RENEWED_LAPSE_MARGIN").toBe(2);
+      await step(clock, renewed + 250);
+      expect(gets(), "RENEWED_LAPSE_READS_ONCE").toBe(3);
+    } finally { p.done(); }
+  });
+});
+
+describe("a failed End leaves the grant live and its End ready to press again (#5377)", () => {
+  // An hour from the real clock these tests run on: the grant's lapse timer stays far off, so no read of
+  // its own comes between a press and what the test checks after it.
+  const liveThreads = () => ({ id: "grant-threads", operation: "gmail.thread.get", grantedAt: AT - 60_000, expiresAt: Date.now() + 3_600_000, answeredCount: 3, limit: 100 });
+  /**
+   * Runs every queued microtask, an End's answer and all that follows it included: none of it waits
+   * on a timer or the network, so one macrotask turn sees it through, and a step the code never takes
+   * is absent at once rather than late. The turn is Bun's own `setImmediate`, not happy-dom's zero-delay
+   * `setTimeout`, which batches its callers behind one shared timer.
+   */
+  const settle = () => act(() => new Promise<void>((resolve) => { setImmediate(resolve); }));
+  const FAILURES = [
+    ["a non-2xx answer", () => Response.json({ error: "Google read grant storage is temporarily unavailable." }, { status: 503 })],
+    ["a rejected fetch", () => Promise.reject(new TypeError("Failed to fetch"))],
+  ] as const;
+
+  for (const control of ["line", "list"] as const) {
+    for (const [failure, fail] of FAILURES) {
+      test(`the ${control}'s End, failed by ${failure}, leaves the grant live and the End ready; the next press ends it`, async () => {
+        let posts = 0;
+        const threads = liveThreads();
+        // The first End fails; the second is answered, and the host lists the grant no more.
+        const { root, ends } = pageRoot((_url, init) => {
+          if (init?.method !== "POST") return Response.json({ grants: posts > 1 ? [] : [threads] });
+          posts += 1;
+          return posts === 1 ? fail() : Response.json({ ended: true });
+        });
+        const page = openChat(root);
+        const row = () => page.view.container.querySelector<HTMLElement>("[data-google-read-grant='grant-threads']");
+        // Where the pressed End is drawn: on the answered line, or on the grant's row in the list.
+        const place = () => (control === "line" ? page.lines()[0] : row()) ?? null;
+        /** The grant as the list, the pressed control's place and the store each say it stands. */
+        const standing = () => {
+          const at = place();
+          const view = root.stores.chat.getState().googleReadGrants[SESSION];
+          return {
+            row: row()?.dataset.state,
+            end: at ? within(at).queryAllByRole("button", { name: END }).map((el) => (el.getAttribute("aria-disabled") === "true" ? "disabled" : "enabled")) : [],
+            shown: at?.querySelector("[data-google-grant-ended]")?.textContent ?? null,
+            ending: view?.ending,
+            ended: view?.ended.map((r) => r.id),
+          };
+        };
+        const press = () => fireEvent.click(within(place()!).getByRole("button", { name: END }));
+        try {
+          page.say("t1", "Reading the loom thread.");
+          page.answered(record("a1", "t1", AT + 1, "The loom, again", GRANT));
+          await waitFor(() => expect(row()?.dataset.state).toBe("live"));
+          await settle();
+          expect(standing(), "the grant is listed live, its End ready").toEqual({ row: "live", end: ["enabled"], shown: null, ending: [], ended: [] });
+
+          press();
+          expect(ends(), "ONE_POST_PER_PRESS").toEqual([{ id: "grant-threads" }]);
+          expect(standing(), "the End is on its way").toEqual({ row: "ending", end: ["disabled"], shown: null, ending: ["grant-threads"], ended: [] });
+          await settle();
+          expect(standing(), "FAILED_END_LEAVES_GRANT_LIVE_AND_END_READY").toEqual({ row: "live", end: ["enabled"], shown: null, ending: [], ended: [] });
+          expect(ends(), "FAILED_END_SENDS_NOTHING_MORE").toEqual([{ id: "grant-threads" }]);
+
+          press();
+          expect(ends(), "SECOND_PRESS_SENDS_ONE_MORE_POST").toEqual([{ id: "grant-threads" }, { id: "grant-threads" }]);
+          await settle();
+          expect(standing(), "SECOND_END_ENDS_THE_GRANT").toEqual({
+            row: "ended", end: [], shown: control === "line" ? "Grant ended" : "Ended", ending: [], ended: ["grant-threads"],
+          });
+          expect(ends(), "NO_POST_AFTER_THE_END").toEqual([{ id: "grant-threads" }, { id: "grant-threads" }]);
+        } finally { page.done(); }
+      });
+    }
+  }
 });
 
 /* ── Against the host's real grant store, relay and routes (#4207) ───────── */
