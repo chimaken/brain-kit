@@ -1,6 +1,8 @@
 /**
- * The root typecheck (`tsc --noEmit` over tsconfig.json's `include`) sees a
- * file only if a pattern matches it or a checked file imports it. A new source
+ * `bun run typecheck` (scripts/typecheck.ts) checks each package's source
+ * through its packages/<dir>/tsconfig.check.json and everything else through
+ * the partition configs it lists (#5257). It sees a file only if one of those
+ * projects' patterns matches it or a checked file imports it. A new source
  * directory outside the patterns is unchecked until someone notices (#4671).
  * This test expands the patterns with TypeScript's own config parser and fails
  * when a tracked `.ts` or `.tsx` file matches none of them and is not under a
@@ -10,6 +12,7 @@
 import { describe, expect, test } from "bun:test";
 import { join, relative } from "node:path";
 import ts from "typescript";
+import { PARTITIONS } from "../scripts/typecheck";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -19,9 +22,25 @@ const EXCLUSIONS: Array<{ path: string; reason: string }> = [
 ];
 
 /** Repository-relative files the config's `include`/`exclude` patterns select. */
-function includedFiles(root: string, config: unknown): Set<string> {
-  const parsed = ts.parseJsonConfigFileContent(config, ts.sys, root);
+function includedFiles(root: string, config: unknown, base = root): Set<string> {
+  const parsed = ts.parseJsonConfigFileContent(config, ts.sys, base);
   return new Set(parsed.fileNames.map(file => relative(root, file)));
+}
+
+/** The typecheck's projects: every package check config, then every partition. */
+function typecheckProjects(): string[] {
+  const packages = ts.sys.readDirectory(join(ROOT, "packages"), [".json"], undefined, ["*/tsconfig.check.json"], 2)
+    .map(file => relative(ROOT, file)).filter(file => /^packages\/[^/]+\/tsconfig\.check\.json$/.test(file)).sort();
+  return [...packages, ...PARTITIONS];
+}
+const readProject = (path: string) => ts.readConfigFile(join(ROOT, path), ts.sys.readFile).config as { include?: string[] };
+function typecheckedFiles(override?: { path: string; config: unknown }): Set<string> {
+  const files = new Set<string>();
+  for (const path of typecheckProjects()) {
+    const config = override?.path === path ? override.config : readProject(path);
+    for (const file of includedFiles(ROOT, config, join(ROOT, path, ".."))) files.add(file);
+  }
+  return files;
 }
 
 /** Tracked files no pattern includes and no exclusion covers, and exclusions that cover nothing. */
@@ -68,21 +87,20 @@ function trackedJs(): string[] {
   return run.stdout.toString().split("\0").filter(Boolean);
 }
 
-const rootConfig = () => ts.readConfigFile(join(ROOT, "tsconfig.json"), ts.sys.readFile).config as { include: string[] };
-
 describe("typecheck coverage", () => {
-  test("every tracked .ts and .tsx file is in the root typecheck's include patterns or a named exclusion", () => {
+  test("every tracked .ts and .tsx file is in a typecheck project's include patterns or a named exclusion", () => {
     const tracked = trackedSources();
     expect(tracked.length).toBeGreaterThan(1000);
-    const { uncovered, stale } = coverage(tracked, includedFiles(ROOT, rootConfig()), EXCLUSIONS);
+    expect(typecheckProjects().filter(path => path.startsWith("packages/")).length, "ONE_CHECK_PROJECT_PER_PACKAGE").toBeGreaterThan(20);
+    const { uncovered, stale } = coverage(tracked, typecheckedFiles(), EXCLUSIONS);
     expect(uncovered).toEqual([]);
     expect(stale).toEqual([]);
   });
 
   test("the expansion is TypeScript's: dropping a pattern uncovers exactly its files", () => {
-    const config = rootConfig();
-    const without = { ...config, include: config.include.filter(pattern => pattern !== "evals/**/*.ts") };
-    const { uncovered } = coverage(trackedSources(), includedFiles(ROOT, without), EXCLUSIONS);
+    const path = "tsconfig.check.experiments.json", config = readProject(path);
+    const without = { ...config, include: config.include!.filter(pattern => pattern !== "evals/**/*.ts") };
+    const { uncovered } = coverage(trackedSources(), typecheckedFiles({ path, config: without }), EXCLUSIONS);
     expect(uncovered.length).toBeGreaterThan(0);
     expect(uncovered.every(file => file.startsWith("evals/"))).toBe(true);
   });

@@ -116,7 +116,7 @@ network is needed. The local pre-PR command checks these prerequisites and runs 
 bun install
 bun run test        # all packages — NOT bare `bun test`
 bun run test packages/scrape   # only the paths you name, same timeout
-bun run typecheck   # strict tsc, no emit
+bun run typecheck   # strict tsc -b per partition; declarations only, under node_modules/.cache
 bun run lint        # refuses raw control/invisible characters in source
 ```
 

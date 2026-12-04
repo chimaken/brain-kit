@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.build.json",
+  "compilerOptions": {
+    "emitDeclarationOnly": true,
+    "declarationMap": false,
+    "sourceMap": false,
+    "outDir": "../../node_modules/.cache/brain-typecheck/ui-react",
+    "tsBuildInfoFile": "../../node_modules/.cache/brain-typecheck/ui-react.tsbuildinfo",
+    "customConditions": ["bun"]
+  },
+  "references": [
+    { "path": "../ui-kit/tsconfig.check.json" },
+    { "path": "../ui-sdk/tsconfig.check.json" }
+  ]
+}
