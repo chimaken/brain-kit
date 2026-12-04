@@ -92,7 +92,7 @@ export interface GoogleReadApprovalCardProps {
   onAnswer?: (answer: GoogleReadAnswer) => void;
 }
 
-const OPERATION: Record<GoogleReadOperation, { question: string; short: string; any: string; one: string }> = {
+export const OPERATION: Record<GoogleReadOperation, { question: string; short: string; any: string; one: string }> = {
   "gmail.search": { question: "Search your mail?", short: "Mail search", any: "Always allow searching your mail", one: "Always allow this search" },
   "gmail.thread.get": { question: "Read this email thread?", short: "Read thread", any: "Always allow reading any thread", one: "Always allow this thread" },
   "gmail.message.get": { question: "Read this email?", short: "Read email", any: "Always allow reading any email", one: "Always allow this email" },
@@ -118,7 +118,7 @@ function knownChoiceLabel(operation: GoogleReadOperation, choice: string): strin
 }
 
 /** A choice as drawn: Brain's label, Google's label, or the raw value. */
-function choiceLabel(request: GoogleReadRequest, index: number): { text: string; known: boolean } {
+export function choiceLabel(request: GoogleReadRequest, index: number): { text: string; known: boolean } {
   const value = request.choices[index]!;
   const known = knownChoiceLabel(request.operation, value);
   if (known) return { text: known, known: true };
@@ -149,7 +149,7 @@ function answeredWords(request: GoogleReadRequest, answer: GoogleReadAnswer | Go
 }
 
 /** The first line of Google's message, with its bold markers dropped: the answered line's summary. */
-function firstLine(message: string | undefined): string | null {
+export function firstLine(message: string | undefined): string | null {
   const line = message?.split(/\r?\n/).find((l) => l.trim() !== "")?.replace(/\*\*/g, "").trim();
   return line ? line : null;
 }
@@ -158,7 +158,7 @@ const TAINT_LINE = "This chat may have read text you didn't write, and that text
 const SESSION_NOTE = "Kept by Brain for this chat, up to 24 hours. Google gets Allow once each time.";
 const ALWAYS_NOTE = "Always choices are saved on your Google account, and Google stops asking for that tool, item or owner.";
 
-const box: CSSProperties = {
+export const box: CSSProperties = {
   border: `2px solid ${token("surface-border-amber")}`,
   background: token("surface-tint-amber"),
   borderRadius: 14,
@@ -170,9 +170,9 @@ const box: CSSProperties = {
   gap: 10,
   minWidth: 0,
 };
-const head: CSSProperties = { display: "flex", alignItems: "center", gap: 7, font: `600 11.5px/1.3 ${font.mono}`, color: color.ink };
+export const head: CSSProperties = { display: "flex", alignItems: "center", gap: 7, font: `600 11.5px/1.3 ${font.mono}`, color: color.ink };
 const title: CSSProperties = { margin: 0, font: `600 15px/1.35 ${font.body}`, color: color.ink, overflowWrap: "anywhere" };
-const note: CSSProperties = { margin: 0, font: `400 11px/1.5 ${font.body}`, color: color.inkMute };
+export const note: CSSProperties = { margin: 0, font: `400 11px/1.5 ${font.body}`, color: color.inkMute };
 
 /**
  * Google's message, inert (D2): `**bold**` and line breaks are the only
@@ -199,7 +199,7 @@ function InertMessage({ text }: { text: string }) {
 }
 
 /** Google's description under the title: a quoted block, three lines then "Show all" (D1–D3). */
-function GoogleMessage({ text, truncated }: { text: string; truncated?: boolean }) {
+export function GoogleMessage({ text, truncated }: { text: string; truncated?: boolean }) {
   const [open, setOpen] = useState(false);
   const [cut, setCut] = useState(false);
   const body = useRef<HTMLDivElement>(null);

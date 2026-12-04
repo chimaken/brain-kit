@@ -118,6 +118,8 @@ import * as gmResults from "../../stories/google/GmailResultList.stories.js";
 import * as gmThread from "../../stories/google/GmailThread.stories.js";
 import * as gmMessage from "../../stories/google/GmailMessage.stories.js";
 import * as gReadApproval from "../../stories/google/GoogleReadApprovalCard.stories.js";
+import * as gReadAnswered from "../../stories/google/GoogleReadAnsweredLine.stories.js";
+import * as gReadGrants from "../../stories/google/GoogleReadGrantList.stories.js";
 import * as commandPalette from "../../stories/desktop/CommandPalette.stories.js";
 import * as sideRail from "../../stories/desktop/SideRail.stories.js";
 import * as iconButton from "../../stories/primitives/IconButton.stories.js";
@@ -692,6 +694,29 @@ const GOOGLE_READ: [story: unknown, name: string, width: 320 | 760 | 1280, heigh
   [gReadApproval.AnsweredOnce, "google-read-answered", 760, 120],
   [gReadApproval.AnsweredOpenNarrow, "google-read-answered-open-phone", 320, 1200],
 ];
+
+// Google's reads answered without a card and the chat's read grants (#5215),
+// the card's quieter siblings, on the same matrix: one answered line at rest
+// and opened to Google's dialog, a search's reads grouped and opened, a long
+// dialog unfolded, hostile text in the dialog, a line whose grant ended, and
+// the grant list live, near its limit, with an ended row and empty. These
+// catch a line that grew a second row, a list row that lost its meter or a
+// quote rule that went missing; inertness and the one-press end are the
+// stories' own play functions.
+const GOOGLE_READ_ANSWERED: [story: unknown, name: string, width: 320 | 760 | 1280, height: number][] = [
+  [gReadAnswered.SingleAnswered, "google-read-answered-line", 760, 120],
+  [gReadAnswered.SingleAnsweredOpenNarrow, "google-read-answered-line-open-phone", 320, 440],
+  [gReadAnswered.SearchGrouped, "google-read-answered-search-grouped", 760, 840],
+  [gReadAnswered.SearchGroupedNarrow, "google-read-answered-search-grouped-phone", 320, 980],
+  [gReadAnswered.LongDialogNarrow, "google-read-answered-long-phone", 320, 660],
+  [gReadAnswered.HostileDialogNarrow, "google-read-answered-hostile-phone", 320, 500],
+  [gReadAnswered.EndedGrantNarrow, "google-read-answered-ended-phone", 320, 120],
+  [gReadGrants.Live, "google-read-grants", 760, 320],
+  [gReadGrants.LiveNarrow, "google-read-grants-phone", 320, 360],
+  [gReadGrants.NearLimitNarrow, "google-read-grants-near-limit-phone", 320, 240],
+  [gReadGrants.EndedNarrow, "google-read-grants-ended-phone", 320, 340],
+  [gReadGrants.EmptyNarrow, "google-read-grants-empty-phone", 320, 200],
+];
 /** Like `inViewport`, with the outer window grown to fit, so a tall card is captured at 1:1 rather than scaled down. */
 async function inTallViewport(width: number, height: number, body: () => Promise<void>) {
   const frameBefore = { width: window.innerWidth, height: window.innerHeight };
@@ -706,7 +731,7 @@ async function inTallViewport(width: number, height: number, body: () => Promise
   expectFullScale();
 }
 for (const light of [false, true]) {
-  for (const [story, name, width, height] of [...GITHUB, ...GMAIL, ...GOOGLE_READ]) {
+  for (const [story, name, width, height] of [...GITHUB, ...GMAIL, ...GOOGLE_READ, ...GOOGLE_READ_ANSWERED]) {
     test(`${name}${light ? ", on paper" : ""}`, async () => {
       await inTallViewport(width, height, async () => {
         await (light ? looksRightOnPaper(story, name) : looksRight(story, name));

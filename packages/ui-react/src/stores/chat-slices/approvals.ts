@@ -19,6 +19,10 @@ import type { ChatSliceContext } from "./buffers.js";
 type ApprovalsSliceSlice = Pick<ChatState,
   | "networkGrants"
   | "setNetworkGrants"
+  | "addGoogleReadAnswer"
+  | "googleReadGrants"
+  | "setGoogleReadGrants"
+  | "markGoogleReadGrant"
   | "markNetworkApprovalSending"
   | "resetNetworkApprovalSending"
   | "applyToolResolution"
@@ -112,6 +116,10 @@ function appendReceipt(
   return [...list.slice(-99), receipt];
 }
 
+/** The answered Google read records a chat keeps: the host's own replay bound (`GOOGLE_READ_ANSWER_REPLAY_LIMIT`). */
+const GOOGLE_READ_ANSWERS_KEPT = 500;
+const NO_GOOGLE_READ_GRANTS = { grants: null, ending: [], ended: [] } as const satisfies ChatState["googleReadGrants"][string];
+
 export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice {
   const { set, get, nextId, mutateBuffer, mutateToolHolder } = ctx;
   return {
@@ -120,6 +128,38 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
       set((state) => ({
         networkGrants: { ...state.networkGrants, [sessionId]: grants },
       })),
+
+    // Once per record id: live delivery and every resume replay carry the same
+    // id (#4207). The host replays at most its newest 500 per chat; so does this.
+    addGoogleReadAnswer: (key, answer) =>
+      mutateBuffer(key, (chat) => {
+        const list = chat.googleReadAnswers ?? [];
+        if (list.some((item) => item.id === answer.id)) return {};
+        const next = [...list, answer].sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+        return { googleReadAnswers: next.slice(-GOOGLE_READ_ANSWERS_KEPT) };
+      }),
+    googleReadGrants: {},
+    setGoogleReadGrants: (sessionId, grants) =>
+      set((state) => {
+        const current = state.googleReadGrants[sessionId] ?? NO_GOOGLE_READ_GRANTS;
+        // An ended grant is never listed live again, even by a list that was on its way before the end.
+        const ended = new Set(current.ended.map((row) => row.id));
+        return { googleReadGrants: { ...state.googleReadGrants, [sessionId]: { ...current, grants: grants.filter((g) => !ended.has(g.id)) } } };
+      }),
+    markGoogleReadGrant: (sessionId, grantId, mark) =>
+      set((state) => {
+        const current = state.googleReadGrants[sessionId] ?? NO_GOOGLE_READ_GRANTS;
+        const ending = current.ending.filter((id) => id !== grantId);
+        if (mark === "ending") ending.push(grantId);
+        let { grants, ended } = current;
+        if (mark === "ended") {
+          // A grant ended from a line before any list answered has no row: only its lines say so.
+          const row = grants?.find((g) => g.id === grantId);
+          if (!ended.some((r) => r.id === grantId)) ended = [...ended, row ?? { id: grantId, operation: null, grantedAt: 0, expiresAt: 0, answeredCount: 0, limit: 0 }];
+          grants = grants ? grants.filter((g) => g.id !== grantId) : grants;
+        }
+        return { googleReadGrants: { ...state.googleReadGrants, [sessionId]: { grants, ending, ended } } };
+      }),
 
     markNetworkApprovalSending: (key, toolUseId, scope) =>
       mutateBuffer(key, (chat) => {
