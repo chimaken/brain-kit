@@ -970,8 +970,9 @@ without it the output is unchanged. Shapes are documented in
 ## Google read approvals
 
 Google's hosted Gmail MCP server asks before every mail read. The host relays
-each request as a `google` approval card and records each read it answers
-without a card. These exports carry that payload and draw it; what the host
+each request that needs the owner's answer as a `google` approval card, and
+records each read it answers itself, under a live grant or for a search's own
+thread reads. These exports carry that payload and draw it; what the host
 sends and accepts is in [the wire component](wire.md#google-read-approvals-additive-4207),
 and the grant list's routes are in [the HTTP component](http.md#google-read-grants-additive-4207).
 
@@ -1048,10 +1049,11 @@ formatted as a `GmailDate`, and Google's text is drawn inert, with every hidden
 character shown as its marker.
 
 - `GoogleReadApprovalCard` (`GoogleReadApprovalCardProps`,
-  `packages/ui-kit/src/google/GoogleReadApprovalCard.tsx`): `request`
-  (`GoogleReadRequest`), optional `item` (`GoogleReadItem`), `tainted`,
-  `answer` (`GoogleReadAnswer`), `closed` (`GoogleReadClosure`) and
-  `onAnswer(answer)`. `GoogleReadRequest` is the payload's `operation`
+  `packages/ui-kit/src/google/GoogleReadApprovalCard.tsx`): a required
+  `request` (`GoogleReadRequest`), and optional `item` (`GoogleReadItem`),
+  `tainted`, `answer` (`GoogleReadAnswer`), `closed` (`GoogleReadClosure`) and
+  `onAnswer(answer)`. Without `onAnswer` its choices are drawn but cannot be
+  tapped. `GoogleReadRequest` is the payload's `operation`
   (`GoogleReadOperation`, the five read operations), `tool`, `arguments`,
   `choices`, `labels`, `message`, `question`, their `…Truncated` flags and
   `sessionGrant`. `GoogleReadItem` is `{ known: true, subject,
