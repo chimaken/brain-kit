@@ -13,7 +13,10 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { resolveObjectURL } from "node:buffer";
+import { PROTOCOL_REV_CLIENT_ECHO } from "@schlessera/brain-ui-sdk/protocol";
 import { shrinkForReplication, HISTORY_CHUNK_BYTES } from "../../ui-server/src/ws/shrink.js";
+import { approvalOutcome } from "../src/components/activity/approval-card.js";
+import { replyToToolApproval } from "../src/lib/tool-approval.js";
 import { createBrainUiRoot, type BrainUiRoot } from "../src/root.js";
 
 class Socket {
@@ -191,6 +194,45 @@ describe("a reconnect while the turn in view runs", () => {
     next.deliver({ type: "tool_approval_request", sessionId: "s1", turnId: "turn-1", toolUseId: "wax-1", toolName: "Bash", input: { command: "check wax" }, description: "Check the wax" });
     expect(buffer(root).messages.at(-1)!.toolCalls[0]!.status).toBe("pending_approval");
     expect(buffer(root).messages.at(-1)!.toolCalls).toHaveLength(1);
+  });
+
+  for (const longer of [false, true]) test(`after reconnect replay omits an approval, answering before host re-announcement is refused and leaves the card pending (${longer ? "history copy kept" : "drawn copy kept"})`, () => {
+    const { root, socket } = running();
+    socket.deliver({ type: "tool_approval_request", sessionId: "s1", turnId: "turn-1", toolUseId: "wax-1", toolName: "Bash", input: { command: "check wax" }, description: "Check the wax" });
+    // Reconnect once and let the host re-announce so the streaming card carries a card-local approvalTurnId before the tested reconnect.
+    const mid = reconnect(root, socket);
+    mid.deliver({ type: "session_history", sessionId: "s1", messages: [history(SIRENS)[0], { role: "assistant", content: SIRENS, toolCalls: [] }] });
+    mid.deliver({ type: "tool_approval_request", sessionId: "s1", turnId: "turn-1", toolUseId: "wax-1", toolName: "Bash", input: { command: "check wax" }, description: "Check the wax" });
+    expect(buffer(root).messages.at(-1)!.toolCalls[0]!.approvalTurnId, "card carries approvalTurnId before the tested reconnect").toBe("turn-1");
+
+    const next = reconnect(root, mid);
+    next.deliver({ type: "server_hello", protocolRev: PROTOCOL_REV_CLIENT_ECHO, capabilities: {} });
+    next.deliver({ type: "session_history", sessionId: "s1", messages: [history(SIRENS)[0], { role: "assistant", content: SIRENS + (longer ? " Past Scylla." : ""), toolCalls: [] }] });
+    const retained = buffer(root).messages.at(-1)!.toolCalls[0]!;
+    expect(retained.restored).toBe(true);
+    expect(retained.approvalTurnId, "mergeLive clears pre-reconnect approvalTurnId until host re-announces").toBeUndefined();
+
+    const replies = () => next.frames().filter((f) => f.type === "tool_approval" || f.type === "tool_denial");
+    for (const approved of [true, false]) {
+      expect(
+        replyToToolApproval(root, "s1", (message) => root.connection.send(message), "wax-1", approved),
+        `transcript ${approved ? "approval" : "denial"} without a known turn is refused`
+      ).toBe(false);
+      expect(replies(), "refused transcript reply sends no frame").toEqual([]);
+      expect(buffer(root).messages.at(-1)!.toolCalls[0]!.status, "card stays pending after refused transcript reply").toBe("pending_approval");
+
+      const { frame } = approvalOutcome(buffer(root).messages.at(-1)!.toolCalls[0], "wax-1", approved);
+      expect(frame).not.toBeNull();
+      expect(root.connection.send(frame!), `actions ${approved ? "approval" : "denial"} without a known turn is refused`).toBe(false);
+      expect(replies(), "refused actions reply sends no frame").toEqual([]);
+      expect(buffer(root).messages.at(-1)!.toolCalls[0]!.status, "card stays pending after refused actions reply").toBe("pending_approval");
+    }
+
+    // Once the host announces the pending request again, the card's turn and echo are restored and answering succeeds.
+    next.deliver({ type: "tool_approval_request", sessionId: "s1", turnId: "turn-1", toolUseId: "wax-1", toolName: "Bash", input: { command: "check wax" }, description: "Check the wax" });
+    expect(replyToToolApproval(root, "s1", (message) => root.connection.send(message), "wax-1", true), "reply succeeds after host re-announces").toBe(true);
+    expect(replies()).toEqual([{ type: "tool_approval", toolUseId: "wax-1", turnId: "turn-1", channel: "card" }]);
+    expect(buffer(root).messages.at(-1)!.toolCalls[0]!.status).toBe("approved");
   });
 
   test("longer but lagging history cannot erase newer drawn text", () => {

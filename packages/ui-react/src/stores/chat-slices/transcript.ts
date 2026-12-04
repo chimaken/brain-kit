@@ -230,7 +230,14 @@ function mergeLive(old: ChatMessage, m: ChatMessage): ChatMessage {
   const other = base === old ? m : old;
   const theirs = new Map(other.toolCalls.map((t) => [t.id, t]));
   // A tool the other copy saw finish is that copy's, state and all: an
-  // approval the host settled meanwhile is not offered again.
+  // approval the host settled meanwhile is not offered again. A pending
+  // approval omitted by the history replay is deliberately kept as `restored`
+  // with `approvalTurnId: undefined` (#1013, #5404): its pre-reconnect turn
+  // has not been re-confirmed by the host, so clearing it keeps
+  // `closureFromEnvelope` returning `"unlisted"` instead of guessing
+  // answered/ended from stale turn attribution, and ensures a reply without a
+  // known turn is refused under `PROTOCOL_REV_CLIENT_ECHO` (#5391) rather
+  // than sent and locally resolved until the host re-announces the request.
   const toolCalls = base.toolCalls.map((t) => {
     const o = theirs.get(t.id);
     if (!o && t.status === "pending_approval") return { ...t, restored: true as const, approvalTurnId: undefined };
@@ -271,6 +278,9 @@ function mergeLive(old: ChatMessage, m: ChatMessage): ChatMessage {
       if (at < 0 && sourceAt >= 0 && other === m && start > 0) at = start;
       parts.splice(at < 0 ? parts.length : at, 0, { kind: "tool", toolIndex: toolCalls.length });
     }
+    // Same deliberate clearing as the drawn-base branch above (#5404): an
+    // omitted pending approval kept from `old` has no host-confirmed turn
+    // until recovery or a fresh `tool_approval_request` supplies one.
     toolCalls.push(other === old && t.status === "pending_approval"
       ? { ...t, restored: true as const, approvalTurnId: undefined } : t);
   }
