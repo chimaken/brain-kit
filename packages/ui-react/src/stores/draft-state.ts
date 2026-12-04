@@ -536,6 +536,12 @@ function hostCopy(draft: Draft, edit: number): DraftHostCopy {
  * changes nothing.
  */
 interface DraftLinks {
+  /**
+   * What a chat's first draft id is made from (#5264). A new one with every
+   * release or reset of the store, so no id handed before (and perhaps
+   * tombstoned on the host since) is ever handed again.
+   */
+  seed: string;
   /** Ids handed to sessions that have no stored draft yet; never stored until content. Absent: the session's first id. */
   minted: Readonly<Record<string, string>>;
   /** Preview URLs a send or a transcript message took; never revoked here. */
@@ -556,7 +562,8 @@ interface DraftLinks {
   sendTargets: Readonly<Record<string, string>>;
 }
 
-const NO_LINKS: DraftLinks = { minted: {}, transferred: {}, consumed: {}, successors: {}, retired: {}, origins: {}, deviceViews: {}, deviceRedirects: {}, sendTargets: {} };
+/** No links yet, under a seed of their own. */
+const noLinks = (): DraftLinks => ({ seed: mintDraftId(), minted: {}, transferred: {}, consumed: {}, successors: {}, retired: {}, origins: {}, deviceViews: {}, deviceRedirects: {}, sendTargets: {} });
 /** A record's own entry: a key such as `constructor` is never read from the prototype. */
 const own = <T>(record: Readonly<Record<string, T>>, key: string): T | undefined => (Object.hasOwn(record, key) ? record[key] : undefined);
 const plus = <T>(record: Readonly<Record<string, T>>, key: string, value: T): Readonly<Record<string, T>> => (own(record, key) === value ? record : { ...record, [key]: value });
@@ -577,21 +584,24 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
   const revoke = options.revoke ?? ((url: string) => { if (url.startsWith("blob:")) URL.revokeObjectURL(url); });
   /**
    * A session's first draft id, before any is minted for it (#5264): the
-   * same for every read, so `idFor` hands it out without storing it. The
-   * host's draft ids are `[A-Za-z0-9][A-Za-z0-9._:-]{0,127}`, and these stay
-   * plain in a URL. A session id that cannot follow the seed as it is is
-   * hashed, after a second dot that a plain one never starts with.
+   * same for every read of the same links, so `idFor` hands it out without
+   * storing it. The host's draft ids are `[A-Za-z0-9][A-Za-z0-9._:-]{0,127}`,
+   * and these stay plain in a URL. A session id that cannot follow the seed
+   * as it is is hashed, after a second dot that a plain one never starts with.
    */
-  const seed = mintDraftId();
-  const firstId = (sessionId: string): string => /^[A-Za-z0-9][A-Za-z0-9.-]{0,89}$/.test(sessionId)
-    ? `${seed}.${sessionId}` : `${seed}..${fnv(sessionId, 0x811c9dc5)}${fnv(sessionId, 0x050c5d1f)}`;
+  const firstId = (l: DraftLinks, sessionId: string): string => /^[A-Za-z0-9][A-Za-z0-9.-]{0,89}$/.test(sessionId)
+    ? `${l.seed}.${sessionId}` : `${l.seed}..${fnv(sessionId, 0x811c9dc5)}${fnv(sessionId, 0x050c5d1f)}`;
 
-  return createStore<DraftStoreState>((set, get) => {
+  return createStore<DraftStoreState>((set, get, api) => {
+    // A reset to the initial state (the auth lock's, at sign-out) brings back
+    // the first seed: the ids it handed may be tombstones on the host now, so
+    // the store takes a new one at once (#5264).
+    api.subscribe((state) => { if (state === api.getInitialState()) set({ links: { ...state.links, seed: mintDraftId() } }); });
     const links = () => get().links;
     /** Change the links, alone. */
     const link = (change: (l: DraftLinks) => Partial<DraftLinks>) => set((s) => ({ links: { ...s.links, ...change(s.links) } }));
     /** The id handed to a session that has no stored draft. */
-    const handed = (l: DraftLinks, sessionId: string): string => own(l.minted, sessionId) ?? firstId(sessionId);
+    const handed = (l: DraftLinks, sessionId: string): string => own(l.minted, sessionId) ?? firstId(l, sessionId);
     /** `l`: the links as an action is about to leave them. */
     function follow(draftId: string, l = links()): { id: string; owner: string | null } {
       let id = draftId;
@@ -788,7 +798,7 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
       outgoingFull: null,
       deletingDrafts: {},
       versionSwitch: null,
-      links: NO_LINKS,
+      links: noLinks(),
 
       idFor(sessionId) {
         // A read: it changes nothing, so a selector may call it (#5264).
@@ -819,7 +829,7 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         for (const d of Object.values(get().drafts)) release(d.attachments, []);
         // A held send's rows left the transcript: its snapshot alone owns its previews.
         for (const s of Object.values(get().sends)) if (s.state === "unconfirmed") for (const a of s.attachments) revoke(a.previewUrl);
-        set({ links: NO_LINKS });
+        set({ links: noLinks() });
       },
 
       edit(requested, requestedSession, patch) {

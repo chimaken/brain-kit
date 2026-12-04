@@ -49,6 +49,8 @@ describe("draft identity", () => {
 
   test("naming a session's draft is a read of the store's state: the same state names the same draft (#5264)", () => {
     const { s, state } = store();
+    // A state past the initial one: a reset to that is a sign-out, which hands new ids (next test).
+    state().newChat();
     let notified = 0;
     s.subscribe(() => { notified++; });
     const before = s.getState();
@@ -74,6 +76,24 @@ describe("draft identity", () => {
     expect(state().resolveId(id), "the content moved to a new id").not.toBe(id);
     s.setState(s.getInitialState(), true);
     expect(state().resolveId(id), "the old account's link is gone with its drafts").toBe(id);
+  });
+
+  test("after a sign-out's reset or a release, a chat is never handed an id a send consumed on the host (#5264)", () => {
+    for (const end of ["reset", "release", "both"] as const) {
+      const { s, state } = store();
+      state().setSupport(true);
+      const id = state().idFor(ITHACA);
+      state().edit(id, ITHACA, { text: "Plug the crew's ears with wax" });
+      state().saved(id, { revision: 1, edit: state().drafts[id]!.edit, sessionId: ITHACA, attachmentIds: [], updatedAt: 1 }, new Map());
+      state().beginSend({ requestId: `req-${end}`, draftId: id, sessionId: ITHACA, text: "Plug the crew's ears with wax", attachments: [], message: message("Plug the crew's ears with wax") }, "Plug the crew's ears with wax");
+      state().accepted(`req-${end}`, ITHACA);
+      expect(state().drafts[id], "the send consumed the saved revision: the host's row is a tombstone now").toBeUndefined();
+      if (end !== "reset") state().release();
+      if (end !== "release") s.setState(s.getInitialState(), true);
+      expect(state().idFor(ITHACA), `after a ${end}, the consumed id is not handed again`).not.toBe(id);
+      // And the new one stays put for reads.
+      expect(state().idFor(ITHACA)).toBe(state().idFor(ITHACA));
+    }
   });
 
   test("Send again and an abandoned send leave no editable target behind (#5264)", () => {
