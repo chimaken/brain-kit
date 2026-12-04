@@ -1068,6 +1068,8 @@ describe("the server-side merge workflow (#5259)", () => {
     ["SECRET_ELSEWHERE", "          GH_TOKEN: ${{ github.token }}\n", "          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n", "secrets may only mint the merge app's scoped token"],
     ["TOKEN_LEAKS_TO_A_STEP", "      - uses: ./.github/actions/setup\n", "      - uses: ./.github/actions/setup\n      - name: Ithaca\n        env:\n          T: ${{ steps.token.outputs.token }}\n        run: echo sailing\n", "the merge token may reach scripts/land.ts only"],
     ["INTERPOLATED_INPUT", "          exit 1\n", "          echo ${{ inputs.pr }}\n          exit 1\n", "untrusted expression in run script: inputs.pr"],
+    ["MERGE_COMMIT_BY_DEFAULT", "        options: [squash, merge]\n        default: squash\n", "        options: [squash, merge]\n        default: merge\n", "merge_method offers squash, the default, and merge"],
+    ["REBASE_OFFERED", "        options: [squash, merge]\n", "        options: [squash, merge, rebase]\n", "merge_method offers squash, the default, and merge"],
   ] as const) test(`refuses ${label}`, () => {
     expect(text.split(from), `ONE_SITE:${label}`).toHaveLength(2);
     expect(mergeWorkflowProblems(text.replace(from, to)).join("\n"), label).toContain(problem);

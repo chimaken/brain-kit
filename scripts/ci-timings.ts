@@ -6,11 +6,11 @@ import { percentage, seconds, stats } from "./ci-timing-stats";
 export { seconds, stats } from "./ci-timing-stats";
 import { collectPullObservation, summarizeThroughput, throughputMarkdown, validateWorkEvent,
   type PullObservation, type WorkEvent, type Scenario } from "./ci-throughput";
-import { collectReservationHistory, mergeLeaseObservations, type ReservationArchive } from "./ci-coordination";
+import { mergeLeaseObservations, type ReservationArchive } from "./ci-coordination";
 import { TimingClient, TimingBudgetStop } from "./ci-timing-api";
 import { seedTimings } from "./ci-timing-seed";
 import { gitEpochSource } from "./ci-epochs";
-import { collectCoordinatorRuns, collectRedMainHistory, RED_MAIN_ARCHIVE, redIntervals, redMainMarkdown, summarizeRedMain,
+import { collectCoordinatorRuns, collectRedMainHistory, expeditedPRs, RED_MAIN_ARCHIVE, redIntervals, redMainMarkdown, summarizeRedMain,
   type CoordinatorObservation, type RedMainArchive } from "./ci-red-main";
 import { resolveRepository } from "./lib/gh";
 
@@ -508,7 +508,7 @@ async function writeReport(dir: string, history: string, scenario?: Scenario, in
   const reservationAcquisition = reservationCoverage(operational.reservations);
   const redMain = summarizeRedMain({ archives: operational.redMain, coordinator: operational.coordinator, snapshots: deduplicate(snapshots), pulls: operational.pulls });
   const report = { ...basic, lifecycleAcquisition, reservationAcquisition, redMain, throughput: window && operational.pulls.length ? summarizeThroughput(deduplicate(snapshots), operational.pulls, operational.events, window,
-    { runnerSeconds: basic.baseline.runnerSeconds.median, elapsedSeconds: basic.baseline.elapsedSeconds.median, samples: basic.baseline.samples.length }, scenario!, reservationAcquisition?.complete ? reservationAcquisition.leases : undefined, gitEpochSource(process.cwd(), history)) : null,
+    { runnerSeconds: basic.baseline.runnerSeconds.median, elapsedSeconds: basic.baseline.elapsedSeconds.median, samples: basic.baseline.samples.length }, scenario!, reservationAcquisition?.complete ? reservationAcquisition.leases : undefined, gitEpochSource(process.cwd(), history), expeditedPRs(operational.redMain)) : null,
     collectionCoverage: { missingAttempts: [...missing],
     scopes: collections.map(c => ({ repository: c.repository, since: c.since, until: c.until, requestedRun: c.requestedRun,
       collectedAt: c.collectedAt, status: c.status, errors: c.errors, requestBudget: c.requestBudget, seed: c.seed })) } };
@@ -570,17 +570,17 @@ if (import.meta.main) {
   try {
     const args = process.argv.slice(2), mode = args.shift();
     const options = new Map<string, string>();
-    let resources = false, reservations = false, redMain = false;
+    let resources = false, redMain = false;
     while (args.length) {
       const flag = args.shift()!;
       if (flag === "--resources") { resources = true; continue; }
-      if (flag === "--reservations") { reservations = true; continue; }
+      if (flag === "--reservations") throw new Error("--reservations retired with the client-side lease (#5259); archived reservation history stays readable");
       if (flag === "--red-main") { redMain = true; continue; }
       if (!["--repo", "--since", "--until", "--run", "--out", "--event", "--scenario", "--seed", "--request-budget", "--reserve", "--history", "--from-archive", "--dir", "--branch"].includes(flag) || !args.length || options.has(flag)) throw new Error("Invalid timing option");
       options.set(flag, args.shift()!);
     }
-    if (mode === "publish" && (resources || reservations || redMain || [...options.keys()].some(flag => !["--repo", "--out"].includes(flag)))) throw new Error("Publish accepts only --repo and --out");
-    if (mode === "archive" && (resources || reservations || redMain || [...options.keys()].some(flag => !["--repo", "--dir", "--branch", "--request-budget", "--reserve"].includes(flag)))) throw new Error("Archive accepts only --repo, --dir, --branch, --request-budget and --reserve");
+    if (mode === "publish" && (resources || redMain || [...options.keys()].some(flag => !["--repo", "--out"].includes(flag)))) throw new Error("Publish accepts only --repo and --out");
+    if (mode === "archive" && (resources || redMain || [...options.keys()].some(flag => !["--repo", "--dir", "--branch", "--request-budget", "--reserve"].includes(flag)))) throw new Error("Archive accepts only --repo, --dir, --branch, --request-budget and --reserve");
     if (options.has("--from-archive") && mode !== "report") throw new Error("--from-archive applies to report only");
     if (["--dir", "--branch"].some(flag => options.has(flag)) && mode !== "archive") throw new Error("--dir and --branch apply to archive only");
     const dir = resolve(options.get("--out") ?? "tmp/ci-timings");
@@ -590,14 +590,6 @@ if (import.meta.main) {
     const repository = resolveRepository({ flag: options.get("--repo") });
     if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) throw new Error("Invalid repository");
     const api = new TimingClient(repository, Number(options.get("--request-budget") ?? 200), Number(options.get("--reserve") ?? 500));
-    if (reservations) {
-      if (!options.has("--since")) throw new Error("Reservation history requires --since");
-      let archive: ReservationArchive;
-      try { archive = collectReservationHistory(repository, options.get("--since")!); }
-      catch (error) { archive = { version: 1, repository, collectedAt: new Date().toISOString(),
-        sourceRef: "refs/heads/brain-integration-reservation", sourceHead: null, leases: [], error: String(error) }; }
-      await Bun.write(join(dir, "reservations.json"), JSON.stringify(archive, null, 2) + "\n");
-    }
     let redHistory: RedMainArchive | null = null;
     if (redMain) {
       if (!options.has("--since")) throw new Error("Red-main history requires --since");
@@ -742,6 +734,6 @@ if (import.meta.main) {
       if (errors.some(e => !budgetProblem(e.error)) || enrichmentErrors.some(e => !budgetProblem(e.problem)) ||
         (await readSnapshots(dir)).some(s => s.problems.some(p => !budgetProblem(p))) ||
         !api.budget.stopped && report.collectionCoverage.missingAttempts.length) process.exitCode = 1;
-    } else throw new Error("usage: bun scripts/ci-timings.ts collect|enrich|report|record|publish|archive [--since ISO --until ISO] [--run ID] [--resources] [--seed DEFAULT_BRANCH] [--request-budget N --reserve N] [--reservations] [--red-main] [--event JSON] [--scenario JSON] [--history REF] [--from-archive REMOTE] [--dir DIR] [--branch DEFAULT_BRANCH] [--repo owner/repo] [--out DIR]");
+    } else throw new Error("usage: bun scripts/ci-timings.ts collect|enrich|report|record|publish|archive [--since ISO --until ISO] [--run ID] [--resources] [--seed DEFAULT_BRANCH] [--request-budget N --reserve N] [--red-main] [--event JSON] [--scenario JSON] [--history REF] [--from-archive REMOTE] [--dir DIR] [--branch DEFAULT_BRANCH] [--repo owner/repo] [--out DIR]");
   } catch (error) { console.error(error); process.exitCode = 1; }
 }

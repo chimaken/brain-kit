@@ -806,7 +806,7 @@ in the [CI and merge reference](../../.agents/skills/work-issue/references/ci-an
   it skips ready-candidate confirmation and is proved by its `check:pr`
   receipt and its squash's main run.
 - A PR that does touch one of those four packages needs a recorded
-  independent review before `integrate.ts confirm` or `merge` will proceed
+  independent review before the merge workflow will merge it
   ([ruling](../decisions/ci-utility.md#recorded-independent-review-of-core-package-prs)).
   The reviewer is a fresh agent context or a human, given only the PR and its
   issue and never the author's summary. `bun scripts/review-receipt.ts post`

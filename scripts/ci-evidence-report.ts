@@ -8,7 +8,7 @@ import { resolve, join } from "node:path";
 import { mkdir } from "node:fs/promises";
 import { percentage, stats } from "./ci-timing-stats";
 import { mergeIntervals, summarizeThroughput, type PullObservation, type WorkEvent } from "./ci-throughput";
-import { mergeRedMainArchives, summarizeRedMain, type CoordinatorObservation, type RedMainArchive } from "./ci-red-main";
+import { expeditedPRs, mergeRedMainArchives, summarizeRedMain, type CoordinatorObservation, type RedMainArchive } from "./ci-red-main";
 import { gitEpochSource, type EpochSource } from "./ci-epochs";
 import { failureKey } from "./red-main";
 import { archiveInputs, deduplicate, lifecycleCoverage, reservationCoverage, summarize, type ReportInputs, type TimingSnapshot } from "./ci-timings";
@@ -96,7 +96,7 @@ interface Loaded {
 
 function throughputFor(data: Loaded, window: { since: string; until: string }, epochSource: EpochSource | undefined) {
   return summarizeThroughput(data.snapshots, data.pulls, data.events, { ...window, source: "scheduled evidence report window" },
-    data.fullRun, SCENARIO, data.leases?.complete ? data.leases.leases : undefined, epochSource);
+    data.fullRun, SCENARIO, data.leases?.complete ? data.leases.leases : undefined, epochSource, expeditedPRs(data.redMain));
 }
 
 /** Red-main incidents that were open at any time in the window. */
@@ -238,7 +238,7 @@ export function evidenceReport(inputs: ReportInputs, options: EvidenceOptions) {
   if (!contention.length) unknowns.push({ field: "localContention", reason: "no work or wait events were published in the window" });
   if (!wait) unknowns.push({ field: "runnerSlotWait", reason: "no run attempt was archived for the window" });
   else if (wait.overall.unknown) unknowns.push({ field: "runnerSlotWait", reason: `${wait.overall.unknown} jobs have no creation-to-start interval` });
-  if (!leases?.complete) unknowns.push({ field: "reservation", reason: leases ? "reservation history acquisition was incomplete" : "no reservation history in the archive" });
+  if (!leases?.complete) unknowns.push({ field: "reservation", reason: leases ? "reservation history acquisition was incomplete" : "no reservation history in the archive; the client-side lease retired with #5259, so a later window has none" });
 
   // Activity per UTC day; a day with a missing hour reports what was observed as a lower bound, not a count.
   const activity = [];

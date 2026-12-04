@@ -63,7 +63,7 @@ compacts them into the permanent data ref daily. Scheduled report delivery is
 not part of either.
 
 `.github/workflows/ci-timings.yml` collects an overlapping two-day creation
-window hourly, with job/step timings, PR lifecycle, reservation history and
+window hourly, with job/step timings, PR lifecycle and
 [red-main evidence](ci-throughput.md#red-main-incidents-flakes-and-proof-stopped-while-red),
 and supports manual dispatch. Each invocation seeds from the preceding
 default-branch `ci-timings` artifact, then fetches only new or incomplete
@@ -133,7 +133,9 @@ separate directories to review historical gaps. A cold/busy run can fill the
 budget before it observes the whole window; later seeded hourly runs resume
 the remaining attempts. The window and explicit-backfill limits still apply.
 
-Reservation-history failures are isolated: `reservations.json` records an
+Reservation history is archived data only: the client-side lease retired with
+#5259 and `--reservations` is refused. In an archived history, a failure is
+isolated: `reservations.json` records an
 `error`, a null source head and no observations, while timing acquisition
 continues. The report keeps that error in its reservation scopes and sets
 `reservationAcquisition.complete` to false. Any failed reservation scope leaves

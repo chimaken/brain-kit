@@ -5,6 +5,8 @@
 #
 #   gh workflow run merge.yml -f pr=<n> -f head_sha=<sha> -f issues=owner/repo#N,... [-f confirm=true | -f fixes_main_run=<run>] -f dry_run=false
 #
+# Squash is the rule; merge_method=merge is for the test-health-push epic landing only.
+#
 # `dry_run` (the default) evaluates every gate and merges nothing; it needs no
 # app secret, so it also runs from a branch. A real merge runs only from main.
 name: Merge
@@ -35,6 +37,12 @@ on:
         required: false
         type: string
         default: ""
+      merge_method:
+        description: squash, the rule; merge only for the test-health-push epic landing
+        required: false
+        type: choice
+        options: [squash, merge]
+        default: squash
       dry_run:
         description: Evaluate every gate and merge nothing
         required: false
@@ -91,6 +99,7 @@ jobs:
           ISSUES: ${{ inputs.issues }}
           CONFIRM: ${{ inputs.confirm }}
           FIXES_MAIN_RUN: ${{ inputs.fixes_main_run }}
+          MERGE_METHOD: ${{ inputs.merge_method }}
           DISPATCHER_ID: ${{ github.event.sender.id }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: bun scripts/land.ts

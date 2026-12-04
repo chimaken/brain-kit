@@ -39,10 +39,8 @@ when changing what packages ship, dependencies, versions or publishing.
    `bun scripts/pr-status.ts <pr>` ([PR, CI and merge](#pr-ci-and-merge)).
 7. If the PR touches a core package, get an independent review and record it
    ([Independent review](#independent-review)).
-8. Merge through the server-side merge workflow, `.github/workflows/merge.yml`
-   ([reference](references/ci-and-merge.md#server-side-merge-workflow)).
-   `bun scripts/integrate.ts` is the fallback until the client-side lease
-   retires.
+8. Merge through the merge workflow, `.github/workflows/merge.yml`
+   ([reference](references/ci-and-merge.md#merging-through-the-merge-workflow)).
 9. Report the outcome on the issue and `bun scripts/issue-queue.ts release <n>`
    ([Finish or hand off](#finish-or-hand-off)).
 
@@ -165,9 +163,8 @@ Before claiming, record and verify:
 | Any genuine `needs:` label or another owner's assignment is present | Reject |
 | All declared blockers are delivered/closed | Reconcile normally; use `main` if the parent already merged |
 
-Proof coordination or a #2111 reservation does not waive these checks. One
-reservation covers its exact candidate, not every layer in a stack. Do not
-claim a reservation exists or its unresolved lifecycle is implemented. Honor
+Proof coordination or a merge workflow run does not waive these checks. One
+merge covers its exact candidate, not every layer in a stack. Honor
 explicit session instructions while recording exactly which evidence they
 permit retaining; never relabel an older tested tree as the current candidate.
 
@@ -306,20 +303,18 @@ harnesses or rerun a real failure to obtain green. Keep drafts cheap and batch
 pushes. For heavy iteration on a draft (native, runtime, browser, layout,
 endurance or complete unit categories), request hosted feedback with
 `bun scripts/request-heavy-feedback.ts <pr>` instead of running long suites
-locally. It needs no reservation, a newer push or request cancels it, and its
+locally. A newer push or request cancels it, and its
 `draft heavy feedback` result is never `proof`. A ready PR synchronize event runs fast feedback with a deliberately
-nonpassing final gate. Before `confirm`, run `bun scripts/collisions.ts --json --pr <pr>`
-and record its collisions (or none) with the PR head in the PR. For ordinary candidates, acquire the exact-candidate integration reservation
-with `bun scripts/integrate.ts confirm <pr> --issues owner/repo#N,...` before
-requesting expensive confirmation; it handles the draft-to-ready transition,
-minute renewal and shared proof-checked merge. The PR body must carry the
+nonpassing final gate. Before merging, run `bun scripts/collisions.ts --json --pr <pr>`
+and record its collisions (or none) with the PR head in the PR. Merge through
+the merge workflow ([reference](references/ci-and-merge.md#merging-through-the-merge-workflow)):
+a PR outside the core packages on its fast-lane evidence, a core-package PR
+with `-f confirm=true`, which requests candidate confirmation of the fast
+categories and waits for it in the merge queue. The PR body must carry the
 `check:pr` receipt; skipped or timed-out local checks need exact-head hosted
 coverage. A PR that touches a core package also needs its
-[independent review](#independent-review) recorded first. A declared red-main fix may use `--fixes-main-run <run-id>`. Hold competing confirmation and
-main merges while another lease is live. See the CI reference for explicit
-acquire/renew/release/revoke, expiry, hard cap and unsupported native candidates.
-After the last push, convert to draft and mark ready under that reservation to
-request candidate confirmation of the fast categories; opening/reopening ready also requests it. Heavy
+[independent review](#independent-review) recorded first. A declared red-main fix may use `-f fixes_main_run=<run-id>`. Native stack candidates
+are not supported by the workflow. Heavy
 runtime/browser/layout/capture/endurance proof runs on your squash's main run, and a red result there is
 yours to fix through the incident workflow ([hybrid ruling](../../../docs/decisions/ci-utility.md#hybrid-post-merge-heavy-proof)). After cheap gates independent categories run concurrently; per-PR
 cancellation cannot cancel another PR. Measure queue/elapsed time and wasted
@@ -358,10 +353,8 @@ type/area/`contract` labels; do not copy readiness labels onto the PR.
   work and `Refs` slices; choose the confirmed upcoming release for unreleased
   work and preserve the initial release of unchanged shipped behavior. Then
   dispatch `.github/workflows/merge.yml` with `dry_run=false`
-  ([reference](references/ci-and-merge.md#server-side-merge-workflow)). The
-  fallback, until the client-side lease retires, is
-  `bun scripts/integrate.ts merge <pr> --lease <id> --token <token> --issues owner/repo#N,...`
-  for the shared reservation-checked ordinary squash. Or follow the stack
+  ([reference](references/ci-and-merge.md#merging-through-the-merge-workflow)),
+  or follow the stack
   merge/evidence procedure for native stacked PRs. Respect a merge queue and
   monitor actual completion. Do not ask again for permission included in
   the end-to-end request.
@@ -370,15 +363,15 @@ type/area/`contract` labels; do not copy readiness labels onto the PR.
 
 A PR whose diff touches `packages/ui-react/`, `packages/ui-kit/`,
 `packages/ui-server/` or `packages/core/` needs a recorded independent review
-before `integrate.ts confirm` takes the reservation
+before the merge workflow will merge it
 ([ruling](../../../docs/decisions/ci-utility.md#recorded-independent-review-of-core-package-prs)).
 `bun scripts/review-receipt.ts check <pr>` prints whether this PR needs one
 (`required`) and, if so, why the merge path would refuse its current head
 (`refusal`, or null). A PR outside those packages needs none: skip this
-section. An expedited red-main fix (`--fixes-main-run`) is exempt.
+section. An expedited red-main fix (`fixes_main_run`) is exempt.
 
 **When to request it.** After the implementation is complete, `check:pr`
-passes and the branch is pushed, and before `confirm`. Requesting it earlier
+passes and the branch is pushed, and before the merge. Requesting it earlier
 wastes it, because every later commit needs another review. Draft CI and
 hosted heavy feedback can run meanwhile.
 
@@ -442,21 +435,21 @@ plus any later merges of the base.
   The earlier record stays on the PR, so the new reviewer can see what was
   found and how it was answered.
 - Merging `origin/main` into the branch needs no new review, as long as the
-  merge is clean. While you wait for the lease, refresh by merge and push,
-  never by rebase.
+  merge is clean. While you wait to merge, refresh by merge and push, never
+  by rebase.
 - A merge that conflicts needs a review of the resolved head: the resolution
   is code nobody read. So does any edit added to a merge commit. Commit a
   follow-up change on its own, never inside the merge.
 - Findings that are only filed or rejected add no commit, so they need no new
   review.
 
-Run `bun scripts/review-receipt.ts check <pr>` again before `confirm`. Never
+Run `bun scripts/review-receipt.ts check <pr>` again before the merge. Never
 write or edit the block by hand, and never record a review that did not happen.
 
 ## Main is red
 
 When any command prints `main red at <sha>` (the hosted gate, a cancelled
-proof run or an `integrate.ts` refusal), or `bun scripts/integrate.ts
+proof run or a merge workflow refusal), or `bun scripts/integrate.ts
 main-status --json` reports `"red": true`, follow
 [the red-main incident steps](references/red-main.md). A record whose
 failures are all post-merge categories blocks nothing: the gate admits proof

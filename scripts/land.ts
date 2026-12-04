@@ -2,10 +2,10 @@
  * The server-side merge (#5259, Re-ruling 10). `.github/workflows/merge.yml`
  * runs this from main's own code, one run at a time in its `merge-main`
  * concurrency group. It evaluates the gates `integrate.ts` evaluates
- * (`scripts/merge-gates.ts`), refuses while a client-side lease is live, and
+ * (`scripts/merge-gates.ts`) and
  * squash-merges the exact head with the merge app's token.
  *
- *   PR=<n> HEAD_SHA=<sha> ISSUES=owner/repo#N,... [CONFIRM=true | FIXES_MAIN_RUN=<run>] [DRY_RUN=true] bun scripts/land.ts
+ *   PR=<n> HEAD_SHA=<sha> ISSUES=owner/repo#N,... [CONFIRM=true | FIXES_MAIN_RUN=<run>] [MERGE_METHOD=squash|merge] [DRY_RUN=true] bun scripts/land.ts
  *
  * `FIXES_MAIN_RUN` is the expedited red-main fix (#2940, ported from
  * `integrate.ts confirm --fixes-main-run`): it declares the PR a fix of the
@@ -20,7 +20,7 @@
  * prints what it would do, and writes nothing; it needs no app token.
  */
 import { verifyIntegrationProof as provedIntegration, contractReadiness, latestIntegrationRun } from "./integration-proof";
-import { GitReservationStore, liveLease, reservationServerTime, RENEW_MS, sameCandidate, type Candidate } from "./integration-reservation";
+import { githubServerTime, RedMainStore, sameCandidate, type Candidate } from "./red-main-store";
 import { checkMilestones, exactMainCandidate, expeditedEvidence, probeRuns, proofSystemRefusal, redMainRefusal, reviewRefusal, updateRedMain, type GateContext } from "./merge-gates";
 import { expeditedTests } from "./red-main-expedite";
 import { declareFix, recordExpedited } from "./red-main";
@@ -44,7 +44,9 @@ export const CONFIRM_WAIT_MS = 75 * 60_000;
  */
 export const CLOSE_WAIT = { attempts: 6, ms: 10_000 };
 /** How long it waits for a pending exact-head contract run before requesting confirmation (#3573). */
-const CONTRACT_WAIT_MS = 10 * RENEW_MS;
+const CONTRACT_WAIT_MS = 10 * 60_000;
+/** How often a waiting merge reads its evidence again. */
+const POLL_MS = 60_000;
 
 export interface LandIO {
   env: Record<string, string | undefined>;
@@ -52,9 +54,9 @@ export interface LandIO {
   gh(...args: string[]): Promise<string>;
   /** `gh` with the merge app's token; called only for the ready transition and the merge. */
   ghWrite(...args: string[]): Promise<string>;
-  store(): Pick<GitReservationStore, "root" | "git" | "read">;
+  store(): Pick<RedMainStore, "root" | "git" | "read">;
   /** The coordination store pushing with the merge app's token; used only for red-main record writes in a real expedited fix. */
-  writeStore(repository: string): Pick<GitReservationStore, "read" | "publishRedMain">;
+  writeStore(repository: string): Pick<RedMainStore, "read" | "publishRedMain">;
   now(): number;
   sleep(ms: number): Promise<unknown>;
   out(line: string): void;
@@ -88,8 +90,11 @@ export function landRequest(env: Record<string, string | undefined>) {
   if (fixes && (!/^[1-9]\d{0,15}$/.test(fixes) || !Number.isSafeInteger(Number(fixes)))) throw new Error("FIXES_MAIN_RUN must be the open red-main record's main CI run ID");
   const confirm = flag("CONFIRM");
   if (fixes && confirm) throw new Error("FIXES_MAIN_RUN and CONFIRM exclude each other: an expedited fix requests its own evidence");
+  const method = env.MERGE_METHOD || "squash";
+  if (method !== "squash" && method !== "merge") throw new Error("MERGE_METHOD must be squash or merge");
+  if (method === "merge" && fixes) throw new Error("An expedited fix is recorded as a squash; MERGE_METHOD=merge does not apply");
   const dispatcher = Number(env.DISPATCHER_ID);
-  return { pr, head, issues, dryRun: flag("DRY_RUN"), confirm, fixesRun: fixes ? Number(fixes) : undefined,
+  return { pr, head, issues, dryRun: flag("DRY_RUN"), confirm, method: method as "squash" | "merge", fixesRun: fixes ? Number(fixes) : undefined,
     dispatcher: Number.isSafeInteger(dispatcher) && dispatcher > 0 ? dispatcher : undefined };
 }
 
@@ -139,23 +144,17 @@ export async function runLand(io: LandIO): Promise<number> {
       async log(id) { return io.gh("api", "--allow-escape-sequences", `repos/${repository}/actions/jobs/${id}/logs`); } };
     const ctx: GateContext = { api, gh: io.gh, store, repository, hasCommit: io.hasCommit, isAncestor: io.isAncestor, reviewGate: io.reviewGate,
       classify: io.classify, checkQualification: io.checkQualification, readLane: io.readLane };
-    const clock = async () => reservationServerTime(await io.gh("api", "--include", "-H", "Cache-Control: no-cache", `repos/${repository}/git/ref/heads/main?merge_clock=${io.now()}`));
+    const clock = async () => githubServerTime(await io.gh("api", "--include", "-H", "Cache-Control: no-cache", `repos/${repository}/git/ref/heads/main?merge_clock=${io.now()}`));
     /** The candidate must still be the requested head on main's current tip. */
     const live = async (): Promise<Candidate> => {
       const desired = await exactMainCandidate(ctx, request.pr);
       if (desired.head !== request.head) throw new Error(`PR #${request.pr} moved: its head is ${desired.head}, not the requested ${request.head}; dispatch again for the new head`);
       return desired;
     };
-    /** Until the client-side lease retires, the workflow never merges past a live one (maintainer decision on #5259). */
-    const leaseRefusal = async () => {
-      const active = store.read().state.active, now = await clock();
-      return liveLease(active, now) ? `A client-side integration lease is live (PR #${active.candidate.pr}, expires ${new Date(Math.min(active.expires, active.cap)).toISOString()}); dispatch again once it ends` : null;
-    };
     const refuse = (refusal: string | null) => { if (refusal) throw new Error(refusal); };
 
     const desired = await live(); pass("exact-head candidate on main's tip");
-    refuse(await leaseRefusal()); pass("no live client-side lease");
-    if (request.fixesRun !== undefined) return await landExpedited(io, { ...request, fixesRun: request.fixesRun }, { ctx, api, store, repository, desired, clock, live, leaseRefusal, pass, gates });
+    if (request.fixesRun !== undefined) return await landExpedited(io, { ...request, fixesRun: request.fixesRun }, { ctx, api, store, repository, desired, clock, live, pass, gates });
     refuse(redMainRefusal(ctx, desired)); pass("main is not red for this candidate");
     await checkMilestones(ctx, desired.pr, request.issues); pass("release milestones");
     const body = (await api.json(`pulls/${desired.pr}`)).body;
@@ -187,13 +186,13 @@ export async function runLand(io: LandIO): Promise<number> {
     }
 
     if (request.dryRun) {
-      io.out(JSON.stringify({ dryRun: true, wouldMerge: true, pr: desired.pr, head: desired.head, base: desired.base, lane, proofRun: proofRun ?? null, tree: tree ?? null, gates }));
+      io.out(JSON.stringify({ dryRun: true, wouldMerge: true, method: request.method, pr: desired.pr, head: desired.head, base: desired.base, lane, proofRun: proofRun ?? null, tree: tree ?? null, gates }));
       return 0;
     }
     // Read everything that can change once more, immediately before the merge.
-    const squash = await squashMerge(io, { ctx, api, store, repository, desired, clock, live, leaseRefusal, pass, gates }, tree!, request.issues);
+    const squash = await mergeExactHead(io, { ctx, api, store, repository, desired, clock, live, pass, gates }, tree!, request.issues, request.method);
     const issues = await closingIssueStates(io, ctx, desired.pr);
-    io.out(JSON.stringify({ merged: true, sha: squash, pr: desired.pr, issues, head: desired.head, base: desired.base, lane, proofRun: proofRun ?? null, gates,
+    io.out(JSON.stringify({ merged: true, sha: squash, method: request.method, pr: desired.pr, issues, head: desired.head, base: desired.base, lane, proofRun: proofRun ?? null, gates,
       mainProof: "pending; the squash's own main-push run is the post-merge proof" }));
     return 0;
   } catch (error) {
@@ -203,8 +202,8 @@ export async function runLand(io: LandIO): Promise<number> {
 }
 
 type Landing = {
-  ctx: GateContext; api: API; store: Pick<GitReservationStore, "root" | "git" | "read">; repository: string; desired: Candidate;
-  clock(): Promise<number>; live(): Promise<Candidate>; leaseRefusal(): Promise<string | null>; pass(gate: string): void; gates: string[];
+  ctx: GateContext; api: API; store: Pick<RedMainStore, "root" | "git" | "read">; repository: string; desired: Candidate;
+  clock(): Promise<number>; live(): Promise<Candidate>; pass(gate: string): void; gates: string[];
 };
 
 /**
@@ -242,7 +241,7 @@ async function landExpedited(io: LandIO, request: ReturnType<typeof landRequest>
   if (!(await api.json(`pulls/${desired.pr}`)).draft) await io.ghWrite("pr", "ready", String(desired.pr), "--repo", repository, "--undo");
   await io.ghWrite("pr", "ready", String(desired.pr), "--repo", repository);
   let evidence: Awaited<ReturnType<typeof expeditedEvidence>> | undefined;
-  for (const started = io.now(); ; await io.sleep(RENEW_MS)) {
+  for (const started = io.now(); ; await io.sleep(POLL_MS)) {
     if (io.now() - started >= CONFIRM_WAIT_MS) throw new Error(`Expedited fix evidence did not complete within ${CONFIRM_WAIT_MS / 60_000} minutes`);
     if (!sameCandidate(await live(), desired)) throw new Error("Candidate changed while its expedited evidence ran");
     evidence = await expeditedEvidence(ctx, desired, request.fixesRun, after);
@@ -255,7 +254,7 @@ async function landExpedited(io: LandIO, request: ReturnType<typeof landRequest>
   // The squash must equal the exact base merged with the exact probed head.
   const merged = io.mergeTree(desired.base, desired.head, store.root);
   if (merged.exitCode !== 0) throw new Error("The fix head does not merge cleanly onto the exact base");
-  const squash = await squashMerge(io, landing, merged.stdout.split("\n")[0]!.trim(), request.issues);
+  const squash = await mergeExactHead(io, landing, merged.stdout.split("\n")[0]!.trim(), request.issues, "squash");
   await updateRedMain(io.writeStore(repository), clock, ms => io.sleep(ms), (record, now) => recordExpedited(record, { pr: desired.pr, head: desired.head, base: desired.base, squash,
     baseProbe: evidence!.baseProbe!.run, headProbe: evidence!.headProbe!.run, feedbackRun: evidence!.feedback!.run, actor: request.dispatcher!, at: now }, now));
   const issues = await closingIssueStates(io, ctx, desired.pr);
@@ -289,19 +288,26 @@ export async function closingIssueStates(io: LandIO, ctx: GateContext, pr: numbe
   }
 }
 
-/** Rereads what can change, squash-merges the exact head with the app token, and verifies parent, tree, ancestry and milestones; returns the squash. */
-async function squashMerge(io: LandIO, landing: Landing, tree: string, issues: string[]): Promise<string> {
-  const { ctx, api, store, repository, desired, live, leaseRefusal } = landing;
+/**
+ * Rereads what can change, merges the exact head with the app token, and verifies the result's
+ * parents, tree, ancestry and milestones; returns its commit. A squash, the rule, has the exact base
+ * as its one parent. A merge commit, only for the test-health-push epic landing that keeps each
+ * batch one revertable commit, has the exact base first and the exact head second. Both have the proved tree.
+ */
+async function mergeExactHead(io: LandIO, landing: Landing, tree: string, issues: string[], method: "squash" | "merge"): Promise<string> {
+  const { ctx, api, store, repository, desired, live } = landing;
   const refuse = (refusal: string | null) => { if (refusal) throw new Error(refusal); };
   if (!sameCandidate(await live(), desired)) throw new Error("Candidate changed before merge");
-  refuse(await leaseRefusal());
   refuse(redMainRefusal(ctx, desired));
   if ((await api.json(`pulls/${desired.pr}`)).draft) await io.ghWrite("pr", "ready", String(desired.pr), "--repo", repository);
-  await io.ghWrite("pr", "merge", String(desired.pr), "--repo", repository, "--squash", "--match-head-commit", desired.head);
+  await io.ghWrite("pr", "merge", String(desired.pr), "--repo", repository, `--${method}`, "--match-head-commit", desired.head);
   const merged = await api.json(`pulls/${desired.pr}`);
   if (!merged.merged || !merged.merge_commit_sha) throw new Error("Merge not complete; no delivery claim");
   const commit = await api.json(`git/commits/${merged.merge_commit_sha}`);
-  if (commit.parents?.length !== 1 || commit.parents[0]?.sha !== desired.base || commit.tree?.sha !== tree) throw new Error("Actual squash parent/tree differ; reconcile actual main before claiming completion");
+  const parents = method === "squash" ? [desired.base] : [desired.base, desired.head];
+  if (JSON.stringify(commit.parents?.map((parent: { sha: string }) => parent.sha)) !== JSON.stringify(parents) || commit.tree?.sha !== tree) {
+    throw new Error(`Actual ${method === "squash" ? "squash" : "merge commit"} parent/tree differ; reconcile actual main before claiming completion`);
+  }
   store.git(["fetch", "origin", "main"]); store.git(["merge-base", "--is-ancestor", merged.merge_commit_sha, "origin/main"]);
   await checkMilestones(ctx, desired.pr, issues);
   return merged.merge_commit_sha;
@@ -312,17 +318,17 @@ async function squashMerge(io: LandIO, landing: Landing, tree: string, issues: s
  * group, so no other workflow merge can move main meanwhile. A failed run refuses without retry.
  */
 async function requestConfirmation(io: LandIO, api: API, desired: Candidate, live: () => Promise<Candidate>) {
-  for (let waited = 0; ; waited += RENEW_MS) {
+  for (let waited = 0; ; waited += POLL_MS) {
     const readiness = contractReadiness(await latestIntegrationRun(api, "contract.yml", desired), desired.head);
     if (readiness.state === "passed") break;
     if (readiness.state === "refused" || waited >= CONTRACT_WAIT_MS) throw new Error(readiness.message);
-    await io.sleep(RENEW_MS);
+    await io.sleep(POLL_MS);
   }
   const previous = await latestIntegrationRun(api, "ci.yml", desired);
   const repository = desired.repository.replace("https://github.com/", "");
   if (!(await api.json(`pulls/${desired.pr}`)).draft) await io.ghWrite("pr", "ready", String(desired.pr), "--repo", repository, "--undo");
   await io.ghWrite("pr", "ready", String(desired.pr), "--repo", repository);
-  for (const started = io.now(); io.now() - started < CONFIRM_WAIT_MS; await io.sleep(RENEW_MS)) {
+  for (const started = io.now(); io.now() - started < CONFIRM_WAIT_MS; await io.sleep(POLL_MS)) {
     if (!sameCandidate(await live(), desired)) throw new Error("Candidate changed while its confirmation ran");
     const run = await latestIntegrationRun(api, "ci.yml", desired);
     if (!(run?.id > (previous?.id ?? 0) && run.status === "completed")) continue;
@@ -341,9 +347,9 @@ function processLandIo(): LandIO {
     env: process.env,
     gh: read,
     ghWrite: (...args) => runGh(args, { trim: true, env: { GH_TOKEN: process.env.BRAIN_MERGE_TOKEN ?? "" }, error: (_args, _code, stderr) => stderr.trim() }),
-    store: () => new GitReservationStore(process.cwd()),
+    store: () => new RedMainStore(process.cwd()),
     // The checkout keeps no credentials; only a red-main record write pushes, with the app token.
-    writeStore: repository => new GitReservationStore(process.cwd(), `https://x-access-token:${process.env.BRAIN_MERGE_TOKEN ?? ""}@github.com/${repository}.git`),
+    writeStore: repository => new RedMainStore(process.cwd(), `https://x-access-token:${process.env.BRAIN_MERGE_TOKEN ?? ""}@github.com/${repository}.git`),
     now: () => Date.now(), sleep: ms => Bun.sleep(ms),
     out: line => console.log(line), err: line => console.error(line),
     hasCommit: (sha, cwd) => gitResult(cwd, ["cat-file", "-e", `${sha}^{commit}`]).code === 0,

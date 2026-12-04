@@ -5,8 +5,7 @@ import { join } from "node:path";
 import { collectCoordinatorRuns, collectRedMainHistory, coordinatorCancellations, GATE_STEP, mergeRedMainArchives, observeRedMain, redIntervals,
   redMainMarkdown, summarizeRedMain, type CoordinatorObservation, type RedMainArchive } from "../ci-red-main";
 import { normalizeJob, type TimingSnapshot } from "../ci-timings";
-import { git } from "../../packages/core/tests/git-fixture";
-import { emptyReservation, GitReservationStore, reservationTransition } from "../integration-reservation";
+import { RedMainStore } from "../red-main-store";
 import { addSuspect, attachIncident, classifyFailure, clearRed, declareFix, emptyRedMain, openRed, refineFirstBad, reportLanded, settleSuspect,
   type RedFailure, type RedMainRecord } from "../red-main";
 
@@ -197,25 +196,19 @@ test("native history collection walks the shared coordination ref from an offlin
     git(["init", "--bare", "remote.git"]); git(["init", "work"]);
     const work = join(dir, "work");
     git(["remote", "add", "origin", join(dir, "remote.git")], work);
-    const store = new GitReservationStore(work);
-    const lease = reservationTransition(emptyReservation(), { kind: "acquire", id: "2".repeat(32),
-      candidate: { repository: `https://github.com/${repo}`, pr: 42, head: A, base: B } }, 1, T0 - 300 * minute);
-    expect(store.publish({ oid: null, state: emptyReservation() }, lease)).toBe(true);
+    const store = new RedMainStore(work);
     // An earlier incident, cleared before the window, bounds the walk.
     const earlier = openRed(emptyRedMain(), { firstBad: A, run: 50, failures: [real(raft, ["in-affected-closure"], 50, A)] }, T0 - 200 * minute);
     expect(store.publishRedMain(store.read(), earlier)).toBe(true);
     expect(store.publishRedMain(store.read(), clearRed(earlier, { ...covering(earlier), id: 60 }, T0 - 150 * minute))).toBe(true);
-    for (const [step, next] of incidentLifecycle(store.read().redMain).entries()) {
-      expect(store.publishRedMain(store.read(), next)).toBe(true);
-      // A reservation write between record writes copies the record unchanged.
-      if (step === 2) expect(store.publish(store.read(), reservationTransition(store.read().state, { kind: "release", id: "2".repeat(32) }, 1, T0 + 2 * minute + 1))).toBe(true);
-    }
+    for (const next of incidentLifecycle(store.read().redMain)) expect(store.publishRedMain(store.read(), next)).toBe(true);
     const history = collectRedMainHistory(repo, iso(-60), work);
     expect(history.error).toBeUndefined();
     expect(history.incidents.map(i => i.run), "EARLIER_INCIDENT_OUTSIDE_WINDOW").toEqual([100]);
     expect(history.incidents[0]).toMatchObject({ opened: T0, firstBad: B, incident: 500, fixes: [8], reported: [C], cleared: { at: T0 + 90 * minute, run: 400 } });
-    // One source per record write, not per reservation write.
+    // One source per record write.
     expect(history.incidents[0]!.sources).toHaveLength(7);
+    expect(history.sourceRef).toBe("refs/heads/brain-red-main");
     const wide = collectRedMainHistory(repo, iso(-400), work);
     expect(wide.incidents.map(i => i.run)).toEqual([50, 100]);
     expect(wide.incidents[0]!.cleared).toEqual({ at: T0 - 150 * minute, run: 60 });
@@ -247,25 +240,9 @@ test("native report writes the red-main section from downloaded archives", () =>
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("history collection reads the record's history across the move from the reservation ref to its own ref (#5259)", () => {
-  const dir = mkdtempSync(join(tmpdir(), "ci-red-main-move-"));
-  try {
-    git(dir, "init", "-q", "--bare", "remote.git"); git(dir, "init", "-q", "work");
-    const work = join(dir, "work");
-    git(work, "remote", "add", "origin", join(dir, "remote.git"));
-    const store = new GitReservationStore(work);
-    // Before the move, every record write was a reservation-ref commit holding both files.
-    const legacy = (record: RedMainRecord) => { const s = store.read(); expect(store.publish({ oid: s.oid, state: s.state, redMain: record }, s.state)).toBe(true); };
-    const earlier = openRed(emptyRedMain(), { firstBad: A, run: 50, failures: [real(raft, ["in-affected-closure"], 50, A)] }, T0 - 200 * minute);
-    legacy(earlier);
-    legacy(clearRed(earlier, { ...covering(earlier), id: 60 }, T0 - 150 * minute));
-    // After it, the record's own ref, starting from the carried-over state.
-    for (const next of incidentLifecycle(store.read().redMain)) expect(store.publishRedMain(store.read(), next)).toBe(true);
-    const wide = collectRedMainHistory(repo, iso(-400), work);
-    expect(wide.error).toBeUndefined();
-    expect(wide.sourceRef, "NEW_REF_IS_THE_SOURCE").toBe("refs/heads/brain-red-main");
-    expect(wide.incidents.map(i => i.run), "BOTH_SIDES_OF_THE_MOVE").toEqual([50, 100]);
-    expect(wide.incidents[0]!.cleared).toEqual({ at: T0 - 150 * minute, run: 60 });
-    expect(mergeRedMainArchives([wide]).incidents.map(i => i.run), "NEW_SOURCE_REF_ACCEPTED").toEqual([50, 100]);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+test("an archive collected from the reservation ref, before the record moved to its own ref, stays valid (#5259)", () => {
+  const former = { ...archive(incidentLifecycle()), sourceRef: "refs/heads/brain-integration-reservation" };
+  const moved = { ...archive(incidentLifecycle(), iso(300)), sourceRef: "refs/heads/brain-red-main" };
+  expect(mergeRedMainArchives([former, moved]).incidents.map(i => i.run), "BOTH_SOURCES_ACCEPTED").toEqual([100]);
+  expect(() => mergeRedMainArchives([{ ...moved, sourceRef: "refs/heads/odyssey" }]), "OTHER_REF_REFUSED").toThrow("Invalid red-main archive");
 });

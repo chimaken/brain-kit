@@ -111,7 +111,7 @@ test("scheduled seeded collection fetches only new, incomplete and rerun attempt
       "pull-42.json": { version: 1, repository, number: 42, collectedAt: "2026-07-12T11:00:00Z",
         head: "a".repeat(40), merge: "b".repeat(40), createdAt: "2026-07-12T10:00:00Z", mergedAt: "2026-07-12T10:01:00Z",
         closedAt: "2026-07-12T10:01:00Z", baseBranch: "main", changedFiles: 1, additions: 1, deletions: 0, problems: [], timeline: [] } });
-    const child = f.invoke(["--seed", "main", "--request-budget", "200", "--reserve", "500", "--reservations", "--red-main"]);
+    const child = f.invoke(["--seed", "main", "--request-budget", "200", "--reserve", "500", "--red-main"]);
     expect(new TextDecoder().decode(child.stderr)).toBe("");
     expect(child.exitCode).toBe(0);
     expect(f.calls().filter(p => p.includes("/jobs?")).sort()).toEqual([
@@ -123,14 +123,14 @@ test("scheduled seeded collection fetches only new, incomplete and rerun attempt
     expect(f.calls()).toHaveLength(10);
     expect(f.json("collection.json").seed, "COORDINATOR_OBSERVATION_SEEDED").toEqual({ run: 99, artifact: 77, snapshots: 2, pulls: 1, coordinator: 1, error: null });
     expect(f.json("coordinator-900-attempt-1.json").cancelled).toEqual([12]);
-    // The coordination ref is unreachable here: red-main evidence is an explicit gap, not a quiet main.
-    expect(f.json("red-main.json").error).toContain("Reservation ref unavailable");
+    // The red-main ref is unreachable here: red-main evidence is an explicit gap, not a quiet main.
+    expect(f.json("red-main.json").error).toContain("Red-main history unavailable");
     expect(f.json("summary.json").redMain.acquisition.complete, "RED_MAIN_GAP_REPORTED").toBe(false);
     expect(f.json("summary.json").coverage.runAttempts).toBe(4);
     expect(f.json("summary.json").coverage.incompleteAttempts).toBe(0);
     expect(f.json("summary.json").throughput.reservation).toBeNull();
     expect(existsSync(join(f.out, "run-15-attempt-1.json"))).toBe(false);
-    const warm = f.invoke(["--seed", "main", "--request-budget", "200", "--reserve", "500", "--reservations"]);
+    const warm = f.invoke(["--seed", "main", "--request-budget", "200", "--reserve", "500"]);
     expect(warm.exitCode).toBe(0);
     expect(f.calls().slice(10)).toHaveLength(7);
     expect(f.calls().slice(10).some(p => p.includes("/jobs?") || p.includes("/logs"))).toBe(false);
@@ -141,7 +141,7 @@ test("scheduled artifact seed requests count toward the hard limit", () => {
   const f = fixture({ count: 2, headerlessDownloads: true });
   try {
     f.seed({ "run-12-attempt-1.json": seededSnapshot(12) });
-    const child = f.invoke(["--seed", "main", "--request-budget", "6", "--reserve", "500", "--reservations"]);
+    const child = f.invoke(["--seed", "main", "--request-budget", "6", "--reserve", "500"]);
     expect(f.calls()).toHaveLength(6);
     expect(f.calls()[0]).toBe("rate_limit");
     expect(f.calls()[3]).toContain("actions/artifacts/77/zip");
@@ -167,16 +167,12 @@ test("native discovery failure retains its fixed window and writes coverage inst
   } finally { f.cleanup(); }
 });
 
-test("native reservation acquisition failure is a coverage gap and timing collection continues", () => {
+test("the retired --reservations collection is refused by name: the client-side lease retired (#5259)", () => {
   const f = fixture({ count: 1 });
   try {
     const child = f.invoke(["--reservations"]);
-    expect(existsSync(join(f.out, "run-12-attempt-1.json"))).toBe(true);
-    expect(child.exitCode).toBe(0);
-    expect(f.json("reservations.json").error).toContain("Reservation ref unavailable");
-    const report = f.json("summary.json");
-    expect(report.reservationAcquisition.scopes[0].error).toContain("Reservation ref unavailable");
-    expect(report.reservationAcquisition.complete).toBe(false);
-    expect(report.coverage.runAttempts).toBe(1);
+    expect(child.exitCode).toBe(1);
+    expect(new TextDecoder().decode(child.stderr)).toContain("--reservations retired with the client-side lease (#5259)");
+    expect(existsSync(join(f.out, "reservations.json")), "NO_RESERVATION_ARCHIVE").toBe(false);
   } finally { f.cleanup(); }
 });

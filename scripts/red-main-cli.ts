@@ -8,7 +8,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { changedFiles, planChecks, proofSelections, redMainSnapshot, workspaces } from "./ci-plan";
-import { GitReservationStore, reservationServerTime, type Snapshot as StoreSnapshot } from "./integration-reservation";
+import { githubServerTime, RedMainStore } from "./red-main-store";
 import { coordinate, type CoordinatorIO, type WorkflowRun } from "./red-main-coordinator";
 import { gateDecision, type Category } from "./red-main";
 import { PROBE_RECEIPT } from "./red-main-expedite";
@@ -54,7 +54,7 @@ export function inClosure(sha: string, failure: { test: string | null; category:
 }
 
 function liveIO(repository: string): CoordinatorIO {
-  const store = new GitReservationStore(root);
+  const store = new RedMainStore(root);
   return {
     repository,
     async json(path) { return JSON.parse(await ghCommand(["api", path], CLI_GH)); },
@@ -62,9 +62,9 @@ function liveIO(repository: string): CoordinatorIO {
       const out = await ghCommand(["api", "-X", method, path, ...(body === undefined ? [] : ["--input", "-"])], { ...CLI_GH, input: body === undefined ? undefined : JSON.stringify(body) });
       return out.trim() ? JSON.parse(out) : {};
     },
-    async now() { return reservationServerTime(await ghCommand(["api", "--include", "-H", "Cache-Control: no-cache", `repos/${repository}/git/ref/heads/main?red_main_clock=${crypto.randomUUID()}`], CLI_GH)); },
+    async now() { return githubServerTime(await ghCommand(["api", "--include", "-H", "Cache-Control: no-cache", `repos/${repository}/git/ref/heads/main?red_main_clock=${crypto.randomUUID()}`], CLI_GH)); },
     read() { return store.read(); },
-    publish(snapshot, record) { return store.publishRedMain(snapshot as StoreSnapshot, record); },
+    publish(snapshot, record) { return store.publishRedMain(snapshot, record); },
     async artifactFiles(runId, name, file) {
       const listing = JSON.parse(await ghCommand(["api", `repos/${repository}/actions/runs/${runId}/artifacts?per_page=100`], CLI_GH));
       if (!(listing.artifacts ?? []).some((artifact: { name: string; expired: boolean }) => artifact.name === name && !artifact.expired)) return [];

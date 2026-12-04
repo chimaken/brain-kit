@@ -1,6 +1,5 @@
-/** The server-side merge (#5259): every gate integrate.ts reads, a live lease honoured, writes only with the app token. */
+/** The server-side merge (#5259): every merge gate, writes only with the app token. */
 import { expect, test } from "bun:test";
-import { emptyReservation } from "../integration-reservation";
 import { emptyRedMain, openRed, type RedMainRecord } from "../red-main";
 import { fixProbeTitle, PROBE_RECEIPT } from "../red-main-expedite";
 import { receiptBlock, type CheckReceipt } from "../check-receipt";
@@ -16,18 +15,24 @@ const run = (id: number, extra: Record<string, unknown> = {}) => ({ id, run_atte
 const job = (name: string, conclusion: string) => ({ name, status: "completed", conclusion });
 
 type Options = {
-  env?: Record<string, string>; lease?: boolean; red?: boolean; core?: boolean; liveHead?: string; issueMilestone?: string;
+  env?: Record<string, string>; red?: boolean; core?: boolean; liveHead?: string; issueMilestone?: string;
   jobs?: ReturnType<typeof job>[]; proof?: () => Promise<any>; review?: string | null; squashTree?: string;
   /** An open record of test-level failures from main run 11, for the expedited path; `category` makes it category-level. */
   fix?: "test" | "category"; headProbe?: "success" | "failure";
   /** GitHub never closes the closing issue after the merge, as when the merging app lacks Issues write. */
   staysOpen?: boolean;
+  /** The candidate changes the proof system; `qualification` and `lane` are what the lane gates answer. */
+  proofSystem?: boolean; qualification?: string; laneClosed?: boolean;
+  /** The merged commit's parents, when not the squash's one parent, the base. */
+  parents?: readonly string[];
+  /** The PR body's check:pr receipt, when not the default passing one. */
+  receipt?: CheckReceipt;
 };
 function fixture(options: Options = {}) {
   const writes: string[][] = [], outs: string[] = [], errs: string[] = [], published: RedMainRecord[] = [];
   let merged = false, dispatched = 0, readied = false;
   let elapsed = NOW;
-  const pull = () => ({ state: "open", draft: true, merged, merge_commit_sha: merged ? SQUASH : null, body: receiptBlock(RECEIPT), milestone: { title: "0.45.0" },
+  const pull = () => ({ state: "open", draft: true, merged, merge_commit_sha: merged ? SQUASH : null, body: receiptBlock(options.receipt ?? RECEIPT) + (options.qualification === undefined ? "" : "\n## Off-main qualification\n"), milestone: { title: "0.45.0" },
     head: { sha: options.liveHead ?? HEAD, repo: { full_name: REPO } }, base: { ref: "main", sha: BASE, repo: { full_name: REPO } } });
   const replies: Record<string, () => unknown> = {
     "pulls/7": pull,
@@ -45,9 +50,8 @@ function fixture(options: Options = {}) {
     "actions/runs/61/attempts/1/jobs?per_page=100": () => ({ jobs: [{ id: 610, name: "probe" }] }),
     "actions/runs/62/attempts/1/jobs?per_page=100": () => ({ jobs: [{ id: 620, name: "probe" }] }),
     "actions/runs/23/attempts/1/jobs?per_page=100": () => ({ total_count: 2, jobs: [{ id: 230, name: "changeset", status: "completed", conclusion: "success" }, { id: 231, name: "verify", status: "completed", conclusion: "success" }] }),
-    [`git/commits/${SQUASH}`]: () => ({ parents: [{ sha: BASE }], tree: { sha: options.squashTree ?? (options.core ? PROOF_TREE : TREE) } }),
+    [`git/commits/${SQUASH}`]: () => ({ parents: (options.parents ?? [BASE]).map(sha => ({ sha })), tree: { sha: options.squashTree ?? (options.core ? PROOF_TREE : TREE) } }),
   };
-  const lease = { id: "1".repeat(32), actor: 101, candidate: { repository: URL, pr: 9, head: HEAD, base: BASE }, acquired: NOW - 60_000, expires: NOW + 240_000, cap: NOW + 3_000_000 };
   let redMain: RedMainRecord = options.fix ? openRed(emptyRedMain(), { firstBad: BASE, run: 11, failures: [{ test: options.fix === "test" ? "tests/raft.test.ts" : null, category: "unit", verdict: "real",
     reasons: ["in-affected-closure"], run: 11, sha: BASE }] }, NOW) : options.red ? openRed(emptyRedMain(), { firstBad: BASE, run: 11, failures: [{ test: "tests/raft.test.ts", category: "unit", verdict: "real", reasons: ["in-affected-closure"], run: 11, sha: BASE }] }, NOW) : emptyRedMain();
   const logs: Record<string, string> = {
@@ -55,7 +59,7 @@ function fixture(options: Options = {}) {
     "actions/jobs/620/logs": `${PROBE_RECEIPT} ${JSON.stringify({ purpose: "fix", sha: HEAD, tests: ["tests/raft.test.ts"], absent: [], exitCode: options.headProbe === "failure" ? 1 : 0 })}`,
     "actions/jobs/230/logs": `{ "cadence": "feedback" }`,
   };
-  const snapshot = () => ({ oid: null, state: { ...emptyReservation(), active: options.lease ? lease : null }, redMain }) as any;
+  const snapshot = () => ({ oid: null, redMain });
   const io: LandIO = {
     env: { PR: "7", HEAD_SHA: HEAD, ISSUES: `${REPO}#9`, DRY_RUN: "true", GITHUB_REF: "refs/heads/main", ...options.env },
     async gh(...args) {
@@ -86,9 +90,9 @@ function fixture(options: Options = {}) {
     hasCommit: () => true, mergeTree: () => ({ exitCode: 0, stdout: `${TREE}\n` }),
     isAncestor: () => options.red ?? false,
     reviewGate: async () => options.review ?? null,
-    classify: () => ({ base: BASE, head: HEAD, proofSystem: false, reasons: [] }) as any,
-    checkQualification: async () => { throw new Error("UNEXPECTED_QUALIFICATION"); },
-    readLane: async () => { throw new Error("UNEXPECTED_LANE_READ"); },
+    classify: () => ({ base: BASE, head: HEAD, proofSystem: options.proofSystem ?? false, reasons: options.proofSystem ? [{ kind: "path", path: ".github/workflows/ci.yml" }] : [] }) as any,
+    checkQualification: async () => options.qualification ? { refusal: options.qualification } as any : { runs: [] } as any,
+    readLane: async () => (options.laneClosed ? { open: false, state: "closed", window: [], proofSystemSquash: "9".repeat(40), decisive: null } : { open: true, state: "open", window: [] }) as any,
     verifyIntegrationProof: options.proof ?? (async () => ({ run: 21, checkout: { tree: PROOF_TREE } as any, covered: new Set(["changeset", "verify", "unit"] as const) })),
   };
   return { io, writes, outs, errs, published, elapsed: () => elapsed - NOW };
@@ -100,7 +104,7 @@ test("a dry run evaluates every gate, says what it would merge and writes nothin
   expect(writes, "NO_WRITE_IN_A_DRY_RUN").toEqual([]);
   const result = JSON.parse(outs[0]!);
   expect(result).toMatchObject({ dryRun: true, wouldMerge: true, pr: 7, head: HEAD, base: BASE, lane: "fast", proofRun: 17, tree: TREE });
-  expect(result.gates).toEqual(["exact-head candidate on main's tip", "no live client-side lease", "main is not red for this candidate", "release milestones",
+  expect(result.gates).toEqual(["exact-head candidate on main's tip", "main is not red for this candidate", "release milestones",
     "recorded independent review where required", "proof-system lane", "fast lane", "exact-head CI, contract run and check:pr receipt"]);
 });
 
@@ -128,7 +132,6 @@ test("a squash whose tree differs from the proved one is never claimed", async (
 for (const [label, options, refusal] of [
   ["REAL_MERGE_FROM_A_BRANCH", { env: { DRY_RUN: "false", BRAIN_MERGE_TOKEN: "ghs_odysseus", GITHUB_REF: "refs/heads/odyssey" } }, "A real merge runs only from main's workflow"],
   ["REAL_MERGE_WITHOUT_THE_APP_TOKEN", { env: { DRY_RUN: "false" } }, "needs the merge app's token"],
-  ["LIVE_CLIENT_LEASE", { lease: true }, "A client-side integration lease is live (PR #9"],
   ["HEAD_MOVED", { liveHead: "9".repeat(40) }, `its head is ${"9".repeat(40)}, not the requested ${HEAD}`],
   ["RED_MAIN", { red: true }, "only a declared fix may confirm or merge"],
   ["MILESTONE_MISMATCH", { issueMilestone: "0.46.0" }, `Release milestone mismatch: ${REPO}#9`],
@@ -157,7 +160,10 @@ test("a core-package candidate merges on its exact-head confirmation proof, neve
 
 test("the request names a PR, its exact head and every issue, and flags only true or false", () => {
   const env = { PR: "7", HEAD_SHA: HEAD, ISSUES: `${REPO}#9, ${REPO}#10` };
-  expect(landRequest(env)).toEqual({ pr: 7, head: HEAD, issues: [`${REPO}#9`, `${REPO}#10`], dryRun: false, confirm: false, fixesRun: undefined, dispatcher: undefined });
+  expect(landRequest(env)).toEqual({ pr: 7, head: HEAD, issues: [`${REPO}#9`, `${REPO}#10`], dryRun: false, confirm: false, method: "squash", fixesRun: undefined, dispatcher: undefined });
+  expect(landRequest({ ...env, MERGE_METHOD: "merge" }).method).toBe("merge");
+  expect(() => landRequest({ ...env, MERGE_METHOD: "rebase" })).toThrow("MERGE_METHOD must be squash or merge");
+  expect(() => landRequest({ ...env, MERGE_METHOD: "merge", FIXES_MAIN_RUN: "11" })).toThrow("An expedited fix is recorded as a squash");
   expect(landRequest({ ...env, FIXES_MAIN_RUN: "11", DISPATCHER_ID: "101" })).toMatchObject({ fixesRun: 11, dispatcher: 101 });
   expect(() => landRequest({ ...env, FIXES_MAIN_RUN: "main" })).toThrow("FIXES_MAIN_RUN must be");
   expect(() => landRequest({ ...env, FIXES_MAIN_RUN: "11", CONFIRM: "true" })).toThrow("exclude each other");
@@ -198,7 +204,6 @@ for (const [label, options, refusal] of [
   ["ANOTHER_RUN", { fix: "test", red: true, env: { FIXES_MAIN_RUN: "12" } }, "--fixes-main-run 12 does not match the open red-main record's run 11"],
   ["CATEGORY_LEVEL_FAILURES", { fix: "category", red: true, env: { FIXES_MAIN_RUN: "11" } }, "Category-level red failures (unit)"],
   ["NO_DISPATCHER", { fix: "test", red: true, env: { ...EXPEDITED, DISPATCHER_ID: "" } }, "DISPATCHER_ID"],
-  ["LIVE_CLIENT_LEASE", { fix: "test", red: true, lease: true, env: { FIXES_MAIN_RUN: "11" } }, "A client-side integration lease is live"],
 ] as const) test(`an expedited fix refuses before any write: ${label}`, async () => {
   const { io, writes, errs, published } = fixture(options as Options);
   expect(await runLand(io), label).toBe(1);
@@ -221,4 +226,55 @@ test("expedited evidence that never completes is refused at its bound, never mer
   expect(await runLand(io)).toBe(1);
   expect(errs.join("\n")).toContain("Expedited fix evidence did not complete within 75 minutes");
   expect(writes.some(args => args[1] === "merge")).toBe(false);
+});
+
+// The shared gates (`scripts/merge-gates.ts`) through the merge workflow: the cases integrate.ts's own suites proved
+// until the lease retired (#3269, #3271, #2940).
+for (const [label, options, refusal] of [
+  ["PROOF_SYSTEM_WITHOUT_QUALIFICATION", { proofSystem: true, qualification: "No Off-main qualification run" }, "Proof-system candidate refused (.github/workflows/ci.yml): No Off-main qualification run"],
+  ["PROOF_SYSTEM_LANE_CLOSED", { proofSystem: true, laneClosed: true }, "Proof-system lane closed:"],
+  ["UNCOVERED_LOCAL_SKIP", { receipt: { ...RECEIPT, checks: [...RECEIPT.checks, { name: "packed consumer checks", categories: ["pack"], outcome: "skipped" }] } },
+    "Local checks recorded as not run are not covered by exact-head hosted proof: packed consumer checks (skipped; needs pack)"],
+] as const) test(`refuses before any write: ${label}`, async () => {
+  const { io, writes, errs } = fixture(options as unknown as Options);
+  expect(await runLand(io), label).toBe(1);
+  expect(errs.join("\n"), label).toContain(refusal);
+  expect(writes, `${label}_NO_WRITE`).toEqual([]);
+});
+
+test("a proof-system candidate with qualification and an open lane passes the lane gate; a local skip its hosted proof covered is accepted", async () => {
+  const qualified = fixture({ proofSystem: true });
+  expect(await runLand(qualified.io)).toBe(0);
+  expect(JSON.parse(qualified.outs[0]!).gates).toContain("proof-system lane");
+  const covered = fixture({ receipt: { ...RECEIPT, checks: [...RECEIPT.checks, { name: "strict typecheck", categories: ["verify"], outcome: "skipped" }] } });
+  expect(await runLand(covered.io), "COVERED_SKIP_ACCEPTED").toBe(0);
+});
+
+test("a declared red-main fix skips the proof-system lane through the ordinary path, as the ruling exempts it", async () => {
+  const red = openRed(emptyRedMain(), { firstBad: BASE, run: 11, failures: [{ test: "tests/raft.test.ts", category: "unit", verdict: "real", reasons: ["in-affected-closure"], run: 11, sha: BASE }] }, NOW);
+  const { io, outs } = fixture({ red: true, proofSystem: true, laneClosed: true, qualification: "No Off-main qualification run" });
+  io.store = () => ({ root: "/odysseus", read: () => ({ oid: null, redMain: { ...red, open: { ...red.open!, fixes: [7] } } }), git: (args: string[]) => args[0] === "remote" ? URL : "raft.md" }) as any;
+  expect(await runLand(io)).toBe(0);
+  expect(JSON.parse(outs[0]!).gates).toContain("proof-system lane");
+});
+
+test("merge_method=merge lands a merge commit with the exact base first and the exact head second, and the proved tree", async () => {
+  const MERGE = { DRY_RUN: "false", BRAIN_MERGE_TOKEN: "ghs_odysseus", MERGE_METHOD: "merge" };
+  const ok = fixture({ env: MERGE, parents: [BASE, HEAD] });
+  expect(await runLand(ok.io)).toBe(0);
+  expect(ok.writes.at(-1), "MERGE_COMMIT_OF_THE_EXACT_HEAD").toEqual(["pr", "merge", "7", "--repo", REPO, "--merge", "--match-head-commit", HEAD]);
+  expect(JSON.parse(ok.outs[0]!)).toMatchObject({ merged: true, method: "merge", sha: SQUASH });
+  for (const [label, options] of [
+    ["PARENTS_SWAPPED", { parents: [HEAD, BASE] }],
+    ["ONE_PARENT", { parents: [BASE] }],
+    ["OTHER_TREE", { parents: [BASE, HEAD], squashTree: "f".repeat(40) }],
+  ] as const) {
+    const refused = fixture({ env: MERGE, ...options });
+    expect(await runLand(refused.io), label).toBe(1);
+    expect(refused.errs.join("\n"), label).toContain("Actual merge commit parent/tree differ");
+  }
+  // A squash still has the base as its only parent.
+  const squash = fixture({ env: { DRY_RUN: "false", BRAIN_MERGE_TOKEN: "ghs_odysseus" }, parents: [BASE, HEAD] });
+  expect(await runLand(squash.io), "SQUASH_WITH_TWO_PARENTS_REFUSED").toBe(1);
+  expect(squash.errs.join("\n")).toContain("Actual squash parent/tree differ");
 });

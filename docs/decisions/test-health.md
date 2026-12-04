@@ -70,7 +70,7 @@ follows is in [ci-utility.md](ci-utility.md) and
   belong in a document in the tree, and a run must be able to record itself
   without landing a pull request. The write is the compare-and-swap push that
   the integration reservation already uses
-  (`export class GitReservationStore`, `scripts/integration-reservation.ts`).
+  ([`export class GitReservationStore`](https://github.com/schlessera/brain-kit/blob/28005c2a81da3c582f3f364bc57d414d9c154c25/scripts/integration-reservation.ts)).
 - **Test-health landings may take lane capacity from product work for now.**
   Brittle and slow tests were the larger bottleneck at the time of the ruling.
   The cadence and the landing caps are configuration

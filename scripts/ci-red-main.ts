@@ -7,7 +7,9 @@
  */
 import { stats } from "./ci-timing-stats";
 import type { PullObservation } from "./ci-throughput";
-import { RED_MAIN_REF, RESERVATION_REF } from "./integration-reservation";
+import { RED_MAIN_REF } from "./red-main-store";
+/** Where the record lived before it moved to its own ref (#5259); archives naming it stay valid. */
+const FORMER_REF = "refs/heads/brain-integration-reservation";
 import { CATEGORIES, failureKey, parseRedMain, RED_MAIN_FILE, type Category, type RedFailure, type RedMainRecord } from "./red-main";
 
 export const RED_MAIN_ARCHIVE = "red-main.json";
@@ -107,10 +109,7 @@ export function observeRedMain(rows: { source: string; record: RedMainRecord }[]
   return { incidents: [...incidents.values()], flakes: [...flakes.values()] };
 }
 
-/**
- * Reads the red-main history through the local Git remote: the record's own ref, and
- * the reservation ref it lived on before the move (#5259), newest record first.
- */
+/** Reads the red-main record's history from its own ref through the local Git remote. */
 export function collectRedMainHistory(repository: string, since: string, cwd = process.cwd()): RedMainArchive {
   if (!stamp(since)) throw new Error("Invalid red-main history window");
   const run = (args: string[]) => {
@@ -118,33 +117,20 @@ export function collectRedMainHistory(repository: string, since: string, cwd = p
     if (p.exitCode !== 0) throw new Error(`Red-main history unavailable: ${new TextDecoder().decode(p.stderr).trim()}`);
     return new TextDecoder().decode(p.stdout).trim();
   };
-  const listed = new Map(run(["ls-remote", "--refs", "origin", RED_MAIN_REF, RESERVATION_REF]).split("\n").filter(Boolean)
-    .map(line => line.split(/\s+/) as [string, string]).map(([oid, ref]) => [ref, oid]));
-  const sourceRef = listed.has(RED_MAIN_REF) ? RED_MAIN_REF : RESERVATION_REF, remote = listed.get(sourceRef);
-  if (!remote || !SHA.test(remote)) throw new Error("Coordination ref unavailable");
-  // Only commits that changed the record; reservation writes copy it unchanged.
-  const commits = [RED_MAIN_REF, RESERVATION_REF].flatMap(ref => {
-    const head = listed.get(ref);
-    if (!head || !SHA.test(head)) return [];
-    run(["fetch", "--no-tags", "origin", head]);
-    return run(["rev-list", "--first-parent", head, "--", RED_MAIN_FILE]).split("\n").filter(Boolean);
-  });
-  const loaded: { source: string; record: RedMainRecord }[] = [];
-  for (const source of commits) {
-    if (loaded.length >= 2 * MAX_HISTORY) throw new Error("Red-main history exceeds the collection bound; collect a narrower window");
-    loaded.push({ source, record: parseRedMain(run(["show", `${source}:${RED_MAIN_FILE}`])) });
-  }
-  // One record history across both refs: the move copied the record, so a state on both counts once.
-  const seen = new Set<string>(), ordered = loaded.sort((a, b) => b.record.updated - a.record.updated)
-    .filter(row => { const key = JSON.stringify(row.record); return !seen.has(key) && !!seen.add(key); });
+  const remote = run(["ls-remote", "--refs", "origin", RED_MAIN_REF]).split(/\s+/)[0];
+  if (!remote || !SHA.test(remote)) throw new Error("Red-main ref unavailable");
+  run(["fetch", "--no-tags", "origin", remote]);
+  // Every commit of the record's own ref changes the record.
+  const commits = run(["rev-list", "--first-parent", remote]).split("\n").filter(Boolean);
   const rows: { source: string; record: RedMainRecord }[] = [];
-  for (const { source, record } of ordered) {
+  for (const source of commits) {
     if (rows.length >= MAX_HISTORY) throw new Error("Red-main history exceeds the collection bound; collect a narrower window");
+    const record = parseRedMain(run(["show", `${source}:${RED_MAIN_FILE}`]));
     rows.push({ source, record });
     // A green state before the window bounds the walk: every incident open in the window opened after it.
     if (record.updated < Date.parse(since) && record.open === null) break;
   }
-  return { version: 1, repository, collectedAt: new Date().toISOString(), sourceRef, sourceHead: remote, since,
+  return { version: 1, repository, collectedAt: new Date().toISOString(), sourceRef: RED_MAIN_REF, sourceHead: remote, since,
     ...observeRedMain(rows.reverse()) };
 }
 
@@ -238,12 +224,17 @@ function validFlake(f: FlakeObservation): boolean {
     (f.issue === null || positive(f.issue)) && Array.isArray(f.sources) && f.sources.every(s => SHA.test(s));
 }
 
+/** PRs merged as expedited red-main fixes, from the record's history: the client path and the merge workflow's port alike (#2940, #5259). */
+export function expeditedPRs(archives: RedMainArchive[]): Set<number> {
+  return new Set(archives.flatMap(archive => archive.incidents.flatMap(incident => incident.expedited.map(fix => fix.pr))));
+}
+
 /** Joins overlapping archives: later states enrich one incident; contradictions are refused. */
 export function mergeRedMainArchives(input: RedMainArchive[]) {
   const archives = [...new Map(input.map(a => [JSON.stringify(a), a])).values()].sort((a, b) => Date.parse(a.collectedAt) - Date.parse(b.collectedAt));
   const incidents = new Map<number, IncidentObservation>(), flakes = new Map<string, FlakeObservation>();
   for (const archive of archives) {
-    if (archive?.version !== 1 || !stamp(archive.collectedAt) || !stamp(archive.since) || ![RED_MAIN_REF, RESERVATION_REF].includes(archive.sourceRef) ||
+    if (archive?.version !== 1 || !stamp(archive.collectedAt) || !stamp(archive.since) || ![RED_MAIN_REF, FORMER_REF].includes(archive.sourceRef) ||
       !Array.isArray(archive.incidents) || !Array.isArray(archive.flakes) ||
       (archive.error === undefined ? !SHA.test(archive.sourceHead ?? "") :
         typeof archive.error !== "string" || archive.sourceHead !== null || archive.incidents.length || archive.flakes.length) ||

@@ -1,7 +1,7 @@
 /** The shared merge command consumes actual proof, never a green summary alone. */
 import { validateCandidate } from "./candidate-proof";
 import { checkout, type Checkout } from "./proof-inputs";
-import type { Candidate } from "./integration-reservation";
+import type { Candidate } from "./red-main-store";
 import type { API } from "./proof-api";
 import { PROOF_JOBS, proofProblems } from "./ci-proof";
 import { BROWSER_DETERMINISM_PARTITIONS, DETERMINISM_PARTITIONS, MAX_UNIT_PARTITIONS, PROOF_SHARDS, shardNumbers, unitPartitionLimit } from "./proof-shards";

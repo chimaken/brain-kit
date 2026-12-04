@@ -9,7 +9,7 @@ reservation ref.
 
 - **The record lives on `refs/heads/brain-red-main`.** A record write is a
   compare-and-swap commit of `red-main.json` alone, parented by the inspected
-  commit (`publishRedMain`, `scripts/integration-reservation.ts`). Every reader
+  commit ([`publishRedMain`](https://github.com/schlessera/brain-kit/blob/946190f50910da3b2c4340e12a0666f148f67b0b/scripts/integration-reservation.ts)). Every reader
   and writer goes through the shared store or `redMainSnapshot` in
   `scripts/ci-plan.ts`: the coordinator, the red-main gate, ci-plan, candidate
   admission, the incident commands, `integrate.ts` and the merge workflow.
