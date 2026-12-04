@@ -980,7 +980,10 @@ export function createBrainApi(
         { method: "DELETE" }
       ),
 
-    /** The live Google read grants of one owned chat (#4207, #5215). */
+    /**
+     * The live Google read grants of one owned chat (#4207, #5215). The answer is
+     * not checked here: its one consumer checks whatever a root's api answers (#5394).
+     */
     listGoogleReadGrants: (sessionId: string) =>
       fetchJson<{ grants: import("../stores/chat-state.js").GoogleReadGrantRow[] }>(`/sessions/${encodeURIComponent(sessionId)}/google/read-grants`, { cache: "no-store" }),
 

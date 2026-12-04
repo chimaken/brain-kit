@@ -19,8 +19,9 @@
  * shown as live; after a failed read the rows say they are unconfirmed.
  */
 import { useEffect, useMemo, useRef } from "react";
+import { z } from "zod";
 import { GoogleReadAnsweredLine, GoogleReadGrantList, type GoogleReadGrant, type GoogleReadGrantState } from "@schlessera/brain-ui-kit";
-import type { GoogleReadAnswered } from "@schlessera/brain-ui-sdk/tool-contracts";
+import { GOOGLE_READ_OPERATIONS, type GoogleReadAnswered } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { useBrainUiRoot, useRootStore } from "../../root-context.js";
 import type { BrainUiRoot } from "../../root.js";
 import type { ActivityState } from "../../stores/activity-store-types.js";
@@ -51,15 +52,38 @@ async function endGoogleReadGrant(root: BrainUiRoot, sessionId: string, grantId:
 /** The latest read issued per root and session: only its answer may change the list. */
 const latestReads = new WeakMap<BrainUiRoot, Map<string, number>>();
 
+/** An epoch-millisecond time a `Date` can hold: the list formats each one it draws. */
+const grantTime = z.number().min(-8.64e15).max(8.64e15);
+
+/**
+ * A list answer this client applies (#5394). It is checked here, where it is
+ * used, so it holds for whatever a root's api answers: the default client, or
+ * one an embedder passed in. Every row is checked, and one that fails fails
+ * the whole answer: dropping only the bad row would confirm the rest while a
+ * grant the host holds went unshown. Fields this client does not know are
+ * ignored, so a newer host may add one.
+ */
+const GRANT_LIST = z.object({
+  grants: z.array(z.object({
+    id: z.string(),
+    operation: z.enum(GOOGLE_READ_OPERATIONS),
+    grantedAt: grantTime,
+    expiresAt: grantTime,
+    answeredCount: z.number().int().nonnegative(),
+    limit: z.number().int().nonnegative(),
+  }) satisfies z.ZodType<GoogleReadGrantRow>),
+});
+
 /**
  * Reads the host's list. Every trigger (the panel's, the lapse timer's, the
  * one after an End) comes through here, and each read takes the next
  * revision for its root and session: an answer is applied only while its
  * read is still the latest one issued, so an older answer arriving late
  * never undoes a newer one. A success is the host's current word; a
- * failure (not the Google owner, an older host, storage down, the network)
- * leaves what the list last said as unverified evidence: nothing in it shows
- * as live or offers an end until a read succeeds again.
+ * failure (not the Google owner, an older host, storage down, the network,
+ * or an answer that is not a list of well-formed rows or throws as it is
+ * read, #5394) leaves what the list last said as unverified evidence:
+ * nothing in it shows as live or offers an end until a read succeeds again.
  */
 function refreshGoogleReadGrants(root: BrainUiRoot, sessionId: string): void {
   const reads = latestReads.get(root) ?? new Map<string, number>();
@@ -67,13 +91,18 @@ function refreshGoogleReadGrants(root: BrainUiRoot, sessionId: string): void {
   const revision = (reads.get(sessionId) ?? 0) + 1;
   reads.set(sessionId, revision);
   const latest = () => reads.get(sessionId) === revision;
+  const unverified = () => { if (latest()) root.stores.chat.getState().markGoogleReadGrantsUnverified(sessionId); };
   void root.api.listGoogleReadGrants(sessionId).then(
-    (res) => {
+    (answer: unknown) => {
+      // An older answer is dropped unread. Reading this one can run an embedder's own getters, so an answer
+      // that throws as it is read is a failed read too; only the read is guarded, never the store's update.
       if (!latest()) return;
-      if (Array.isArray(res?.grants)) root.stores.chat.getState().setGoogleReadGrants(sessionId, res.grants);
+      let list: ReturnType<typeof GRANT_LIST.safeParse> | undefined;
+      try { list = GRANT_LIST.safeParse(answer); } catch { list = undefined; }
+      if (list?.success) root.stores.chat.getState().setGoogleReadGrants(sessionId, list.data.grants);
       else root.stores.chat.getState().markGoogleReadGrantsUnverified(sessionId);
     },
-    () => { if (latest()) root.stores.chat.getState().markGoogleReadGrantsUnverified(sessionId); },
+    unverified,
   );
 }
 
