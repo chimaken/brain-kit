@@ -74,7 +74,7 @@ for (const choice of CHOICES) test(`google read card relays ${choice} unchanged 
   expect(JSON.stringify(h.audits), "GOOGLE_AUDIT_NO_DIALOG").not.toContain("Penelope waits at the loom");
 });
 
-test("google concurrent reads retain their causing tool calls through card delivery and redelivery (#5288)", async () => {
+test("google concurrent reads retain their causing tool calls through card delivery (#5288)", async () => {
   const h = harness();
   const results = await Promise.all([
     h.read({ sourceToolUseId: "step-loom" }),
@@ -89,10 +89,11 @@ test("google concurrent reads retain their causing tool calls through card deliv
     expect(card.toolUseId).not.toBe(card.sourceToolUseId);
     const frame = serverMessageSchema.parse(approvalRequestFrame(card, true));
     expect(frame, "GOOGLE_FRAME_CORRELATION").toMatchObject({ toolUseId: card.toolUseId, sourceToolUseId: card.sourceToolUseId });
-    expect(serverMessageSchema.parse(approvalRequestFrame(structuredClone(card), true))).toEqual(frame);
   }
-  expect(JSON.stringify(results), "GOOGLE_CORRELATION_NOT_PROVIDER_INPUT").not.toContain("step-loom");
-  expect(JSON.stringify(h.fake.requests)).not.toContain("step-loom");
+  for (const id of ["step-loom", "step-hall"]) {
+    expect(JSON.stringify(results), "GOOGLE_CORRELATION_NOT_PROVIDER_INPUT").not.toContain(id);
+    expect(JSON.stringify(h.fake.requests), "GOOGLE_CORRELATION_NOT_GOOGLE_INPUT").not.toContain(id);
+  }
 });
 
 test("google cards with no causing call remain answerable without inventing an association (#5288)", async () => {

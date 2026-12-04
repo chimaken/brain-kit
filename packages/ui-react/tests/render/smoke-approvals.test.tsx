@@ -480,6 +480,21 @@ for(const [choice,approved,always] of [["Allow",true,undefined],["Deny",false,un
   });
 }
 
+test("an ordinary subagent card still matches its own id when source metadata is wrong (#5288)", () => {
+  const root = createBrainUiRoot({ storage: null });
+  const replies: PermissionReply[] = [];
+  root.stores.chat.getState().requestToolApproval(null, permissionTool.id, permissionTool.name, permissionTool.input,
+    undefined, "tool", undefined, undefined, undefined, { sourceToolUseId: "step-hall" });
+  const span = permissionMirror(root);
+  try {
+    const view = render(<BrainUiProvider root={root}><PermissionSubagentView spanId={span.spanId}
+      onApproval={(id, ok, keep) => replyToToolApproval(root, null, message => { replies.push(message); return true; }, id, ok, keep)} /></BrainUiProvider>);
+    expect(view.container.querySelectorAll("[data-kit-approval-card]"), "OWN_ID_SURVIVES_WRONG_SOURCE").toHaveLength(1);
+    fireEvent.click(view.getByRole("button", { name: /^Allow(?:$| )/ }));
+    expect(replies).toEqual([{ type: "tool_approval", toolUseId: permissionTool.id, channel: "card" }]);
+  } finally { root.dispose(); }
+});
+
 for(const kind of ["command","tool"] as const){test(`${kind} unrememberable subagent has no Always allow action`,()=>{
   const root=createBrainUiRoot({storage:null});root.stores.chat.getState().requestToolApproval(null,permissionTool.id,permissionTool.name,permissionTool.input,undefined,kind,false);const span=permissionMirror(root);
   try{const view=render(<BrainUiProvider root={root}><PermissionSubagentView spanId={span.spanId} onApproval={()=>{}}/></BrainUiProvider>);expect(view.container.querySelectorAll('[data-kit-approval-card]')).toHaveLength(1);expect(view.queryByRole("button",{name:/^Always allow/}) !== null).toBe(false);}finally{root.dispose();}

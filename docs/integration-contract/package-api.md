@@ -950,7 +950,14 @@ strict input and forwards `{ tool, input }` to the optional
 `unavailable` (`no_host`). The optional runtime-issued id associates host-raised
 read cards with the causing activity step (#5288); it is display metadata,
 separate from the parsed input and never approval authority. `PermissionRequest`
-can retain it as `sourceToolUseId` for delivery and redelivery. `buildSystemPromptAppend`
+can retain it as `sourceToolUseId` for delivery and redelivery.
+`@schlessera/brain-ui-react` exposes the optional
+`ToolCall.approvalSourceToolUseId` (`ToolCall`,
+`packages/ui-react/src/stores/chat-state.ts`) for the same display correlation.
+`SubagentView` (`packages/ui-react/src/components/chat/subagent-view.tsx`)
+matches either the card's own id or this source id to a child activity span;
+answers continue to use the card's own id.
+`buildSystemPromptAppend`
 accepts optional `googleTools`, of the type `GoogleToolsBrief`
 (`{ search, read, modify, trash, draft, send }`, the visible tool names); with
 it the brief gains one fixed bullet that sends Gmail through those tools, and

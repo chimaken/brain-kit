@@ -77,7 +77,7 @@ export function SubagentView({
   const hasTranscript = events.some((e) => e.eventType.startsWith("transcript_"));
   // Host-raised cards retain their own answer id and name the causing step separately.
   const approvalsHere = pendingApprovals.filter((t) =>
-    children.some((c) => c.spanId === (t.approvalSourceToolUseId ?? t.id))
+    children.some((c) => c.spanId === t.id || c.spanId === t.approvalSourceToolUseId)
   );
 
   return (
