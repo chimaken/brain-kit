@@ -353,6 +353,125 @@ describe("turnId echo", () => {
 
     expect(replies()[0].turnId).toBe("explicit");
   });
+
+  test("answering 256 other requests with explicit turnIds releases their entries so an earlier pending request keeps its turn (#5391)", () => {
+    const { client, socket, replies } = setup({ tool_approval_request: () => {} });
+    socket.deliver({
+      type: "tool_approval_request",
+      toolUseId: "req-A",
+      toolName: "Write",
+      input: {},
+      sessionId: "s1",
+      turnId: "turn-A",
+    });
+    for (let i = 0; i < 256; i++) {
+      const id = `other-${i}`;
+      socket.deliver({
+        type: "tool_approval_request",
+        toolUseId: id,
+        toolName: "Write",
+        input: {},
+        sessionId: "s1",
+        turnId: `turn-${i}`,
+      });
+      expect(client.send({ type: "tool_approval", toolUseId: id, turnId: `turn-${i}` } as never)).toBe(true);
+    }
+    expect(client.send({ type: "tool_approval", toolUseId: "req-A" } as never)).toBe(true);
+    expect(replies().at(-1), "REQUEST_A_KEEPS_TURN_AFTER_EXPLICIT_REPLIES").toEqual({
+      type: "tool_approval",
+      toolUseId: "req-A",
+      turnId: "turn-A",
+    });
+  });
+
+  test("256 other requests closed by tool_resolution release their entries so an earlier pending request keeps its turn (#5391)", () => {
+    const { client, socket, replies } = setup({ tool_approval_request: () => {}, tool_resolution: () => {} });
+    socket.deliver({
+      type: "tool_approval_request",
+      toolUseId: "req-A",
+      toolName: "Write",
+      input: {},
+      sessionId: "s1",
+      turnId: "turn-A",
+    });
+    for (let i = 0; i < 256; i++) {
+      const id = `closed-${i}`;
+      socket.deliver({
+        type: "tool_approval_request",
+        toolUseId: id,
+        toolName: "Write",
+        input: {},
+        sessionId: "s1",
+        turnId: `turn-${i}`,
+      });
+      socket.deliver({
+        type: "tool_resolution",
+        toolUseId: id,
+        outcome: "granted",
+        sessionId: "s1",
+      });
+    }
+    expect(client.send({ type: "tool_approval", toolUseId: "req-A" } as never)).toBe(true);
+    expect(replies().at(-1), "REQUEST_A_KEEPS_TURN_AFTER_TOOL_RESOLUTION").toEqual({
+      type: "tool_approval",
+      toolUseId: "req-A",
+      turnId: "turn-A",
+    });
+  });
+
+  test("under PROTOCOL_REV_CLIENT_ECHO an evicted pending request's turnless reply is refused instead of sent to be discarded (#5391)", () => {
+    const { client, socket, replies } = setup({ tool_approval_request: () => {} });
+    socket.deliver({ type: "server_hello", protocolRev: PROTOCOL_REV, capabilities: {} });
+    socket.deliver({
+      type: "tool_approval_request",
+      toolUseId: "req-A",
+      toolName: "Write",
+      input: {},
+      sessionId: "s1",
+      turnId: "turn-A",
+    });
+    for (let i = 0; i < 256; i++) {
+      socket.deliver({
+        type: "tool_approval_request",
+        toolUseId: `pending-${i}`,
+        toolName: "Write",
+        input: {},
+        sessionId: "s1",
+        turnId: `turn-${i}`,
+      });
+    }
+    // Evicted from the bounded map: fail closed rather than sending a turnless frame the host will drop.
+    expect(client.send({ type: "tool_approval", toolUseId: "req-A" } as never), "EVICTED_TURNLESS_REPLY_REFUSED").toBe(false);
+    expect(replies(), "EVICTED_TURNLESS_REPLY_NOT_SENT").toEqual([]);
+    // An explicit turnId (e.g. from a restored card) still succeeds.
+    expect(client.send({ type: "tool_approval", toolUseId: "req-A", turnId: "turn-A" } as never), "EXPLICIT_TURN_STILL_SENT").toBe(true);
+    expect(replies()).toEqual([{ type: "tool_approval", toolUseId: "req-A", turnId: "turn-A" }]);
+  });
+
+  test("on a legacy rev-2 host an evicted reply still sends without a turnId (#5391)", () => {
+    const { client, socket, replies } = setup({ tool_approval_request: () => {} });
+    socket.deliver({ type: "server_hello", protocolRev: 2, capabilities: {} });
+    socket.deliver({
+      type: "tool_approval_request",
+      toolUseId: "req-A",
+      toolName: "Write",
+      input: {},
+      sessionId: "s1",
+      turnId: "turn-A",
+    });
+    for (let i = 0; i < 256; i++) {
+      socket.deliver({
+        type: "tool_approval_request",
+        toolUseId: `pending-${i}`,
+        toolName: "Write",
+        input: {},
+        sessionId: "s1",
+        turnId: `turn-${i}`,
+      });
+    }
+    expect(client.send({ type: "tool_approval", toolUseId: "req-A" } as never)).toBe(true);
+    expect(replies()).toEqual([{ type: "tool_approval", toolUseId: "req-A" }]);
+  });
 });
 
 describe("the client hello", () => {
