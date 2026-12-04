@@ -1,9 +1,12 @@
 import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Hono } from "hono";
 import type { AppEnv } from "../src/app-env.js";
 import { createUiDb } from "../src/db/client.js";
 import { createPrincipal, resolvePrincipal } from "../src/db/principals.js";
-import { createGoogleReadGrants, type GoogleReadGrantContext } from "../src/google/read-grants.js";
+import { createGoogleReadGrants, GOOGLE_READ_ITEM_LIMITS, type GoogleReadGrantContext } from "../src/google/read-grants.js";
 import { createGoogleReadGrantRoutes } from "../src/routes/google-read-grants.js";
 import { createSessionCatalog } from "../src/ws/session-catalog.js";
 import { createChatDeletion } from "../src/ws/chat-deletion.js";
@@ -25,6 +28,9 @@ function fixture() {
     approval: { request: "read", operation: "gmail.search", tool: "search_threads", arguments: { query: "from:penelope" }, choices: ["ALLOW_ONCE"], message: "Penelope waits at the loom", sessionGrant: false } };
   return { db, owner, store, catalog, context, answer };
 }
+/** What one chat's Gmail result named (#5268). */
+const LOOM_ITEM = { kind: "thread" as const, id: "19a0c3d2e4f50601", item: { known: true as const, subject: "The loom, again", sender: "Penelope", date: "2026-07-12T08:00:00.000Z" } };
+const items = (db: ReturnType<typeof createUiDb>) => db.query("SELECT session_id FROM google_read_items ORDER BY session_id").all();
 
 test("google read grant HTTP list and end are owner-only, session-owned and never grant authority", async () => {
   const h = fixture();
@@ -55,13 +61,19 @@ test("google read grants and answered dialog are scrubbed by chat deletion, pres
   await h.store.grant(h.context, "gmail.search", "grant-loom"); await h.store.recordAnswer(h.answer);
   await h.store.grant({ ...h.context, sessionId: "aeaea" }, "gmail.search", "grant-island");
   await h.store.recordAnswer({ ...h.answer, id: "answered-island", sessionId: "aeaea" });
+  await h.store.recordItems("voyage", [LOOM_ITEM], AT); await h.store.recordItems("aeaea", [LOOM_ITEM], AT);
+  await h.store.markItemGap("voyage", AT, "record_failed", "SQLiteError"); await h.store.markItemGap("aeaea", AT, "record_failed", null);
   const backend = { ...makeFakeBackend({ id: "fake", capabilities: { historyRemoval: true } }), removeSessionHistory: async () => ({ outcome: "removed" as const }) };
   const deletion = createChatDeletion({ catalog: h.catalog, backends: async () => [backend], busy: () => false, retired: () => {} });
   const result = await deletion.delete({ operationId: "delete-voyage", principalId: h.owner.id, target: { sessionId: "voyage" }, expected: { backendId: "fake", generation: 1 } });
   expect(result, "GOOGLE_DELETE_COMPLETE").toMatchObject({ status: "retired", receipt: { status: "removed" } });
   expect(h.db.query("SELECT session_id FROM google_read_grants").all(), "GOOGLE_GRANT_SCRUBBED").toEqual([{ session_id: "aeaea" }]);
   expect(h.db.query("SELECT session_id FROM google_read_answers").all(), "GOOGLE_DIALOG_SCRUBBED").toEqual([{ session_id: "aeaea" }]);
+  expect(items(h.db), "GOOGLE_ITEMS_SCRUBBED").toEqual([{ session_id: "aeaea" }]);
+  expect(h.db.query("SELECT session_id FROM google_read_item_gaps").all(), "GOOGLE_ITEM_GAPS_SCRUBBED").toEqual([{ session_id: "aeaea" }]);
   await expect(h.store.recordAnswer({ ...h.answer, id: "late-loom" }), "GOOGLE_DELETE_FENCES_LATE_DIALOG").rejects.toThrow();
+  await expect(h.store.recordItems("voyage", [LOOM_ITEM], AT + 1), "GOOGLE_DELETE_FENCES_LATE_ITEMS").rejects.toThrow();
+  expect(() => h.store.item("voyage", "thread", LOOM_ITEM.id), "a deleted chat names nothing").toThrow();
   await expect(h.store.grant(h.context, "gmail.search", "late-grant"), "GOOGLE_DELETE_FENCES_LATE_GRANT").rejects.toThrow();
 });
 
@@ -69,8 +81,10 @@ test("google handoff carries neither a read grant nor an answered dialog", async
   const h = fixture();
   for (const session of ["voyage", "handoff-voyage"]) h.catalog.persistSessionStub(session, "Penelope waits", null, "fake", h.owner.id);
   await h.catalog.settled!();
-  await h.store.grant(h.context, "gmail.search", "grant-loom"); await h.store.recordAnswer(h.answer);
+  await h.store.grant(h.context, "gmail.search", "grant-loom"); await h.store.recordAnswer(h.answer); await h.store.recordItems("voyage", [LOOM_ITEM], AT);
   expect(await h.catalog.recordHandoff!("handoff-voyage", "handoff-loom", "voyage", 1), "GOOGLE_HANDOFF_RECORDED").toBe(true);
+  expect(items(h.db), "GOOGLE_HANDOFF_NO_ITEMS").toEqual([{ session_id: "voyage" }]);
+  expect(h.store.item("handoff-voyage", "thread", LOOM_ITEM.id), "the new chat's results named nothing").toEqual({ known: false, reason: "not_returned" });
   // Nothing is copied under any key: the tables still hold only the source chat's rows.
   expect(h.db.query("SELECT session_id FROM google_read_grants").all(), "GOOGLE_HANDOFF_NO_GRANT").toEqual([{ session_id: "voyage" }]);
   expect(h.db.query("SELECT session_id FROM google_read_answers").all(), "GOOGLE_HANDOFF_NO_DIALOG").toEqual([{ session_id: "voyage" }]);
@@ -97,4 +111,57 @@ test("google grant store checks current durable principal authority at reservati
   expect(await h.store.reserve(h.context, "gmail.search"), "GOOGLE_DURABLE_REVOCATION").toBeNull();
   h.db.query("UPDATE principals SET revoked_at=NULL WHERE id=?").run(h.owner.id);
   expect(h.store.list(h.context), "GOOGLE_REVOCATION_NO_RESURRECTION").toEqual([]);
+});
+
+test("google read items are one chat's own, bounded per chat with the oldest going first, and unreadable rows name nothing (#5268)", async () => {
+  const h = fixture();
+  await h.store.recordItems("voyage", [LOOM_ITEM, { ...LOOM_ITEM, kind: "message", id: "19a0c3d2e4f50602" }], AT);
+  expect(h.store.item("voyage", "thread", LOOM_ITEM.id), "GOOGLE_ITEM_RECORDED").toEqual(LOOM_ITEM.item);
+  expect(h.store.item("voyage", "message", LOOM_ITEM.id), "a thread id is no message id").toEqual({ known: false, reason: "not_returned" });
+  expect(h.store.item("aeaea", "thread", LOOM_ITEM.id), "GOOGLE_ITEM_OTHER_CHAT").toEqual({ known: false, reason: "not_returned" });
+  // A newer result names the same thread again: its newer names win.
+  await h.store.recordItems("voyage", [{ ...LOOM_ITEM, item: { ...LOOM_ITEM.item, subject: "Re: The loom, again" } }], AT + 1);
+  expect(h.store.item("voyage", "thread", LOOM_ITEM.id)).toEqual({ ...LOOM_ITEM.item, subject: "Re: The loom, again" });
+  const many = Array.from({ length: GOOGLE_READ_ITEM_LIMITS.perSession }, (_, i) => ({ ...LOOM_ITEM, id: `19a0c3d2e4f5${(0x1000 + i).toString(16)}` }));
+  await h.store.recordItems("voyage", many, AT + 2);
+  const count = (h.db.query("SELECT COUNT(*) AS n FROM google_read_items WHERE session_id='voyage'").get() as { n: number }).n;
+  expect(count, "GOOGLE_ITEMS_BOUNDED").toBe(GOOGLE_READ_ITEM_LIMITS.perSession);
+  expect(h.store.item("voyage", "thread", LOOM_ITEM.id), "GOOGLE_ITEMS_OLDEST_FIRST: dropped, and no longer claimed absent").toEqual({ known: false, reason: "unavailable" });
+  expect(h.db.query("SELECT cause FROM google_read_item_gaps WHERE session_id='voyage'").all(), "GOOGLE_EVICTION_RECORDS_A_GAP").toEqual([{ cause: "evicted" }]);
+  expect(h.store.item("voyage", "message", "19a0c3d2e4f5ffff"), "an id never recorded in a chat with a gap is unavailable too").toEqual({ known: false, reason: "unavailable" });
+  expect(h.store.item("aeaea", "thread", LOOM_ITEM.id), "another chat is untouched").toEqual({ known: false, reason: "not_returned" });
+  expect(h.store.item("voyage", "thread", many.at(-1)!.id)).toEqual(LOOM_ITEM.item);
+  await expect(h.store.recordItems("voyage", [{ ...LOOM_ITEM, item: { ...LOOM_ITEM.item, subject: "x".repeat(513) } }], AT + 3), "an unbounded name is refused").rejects.toThrow();
+  h.db.query("UPDATE google_read_items SET item_json='{\"known\":true}' WHERE session_id='voyage' AND item_id=?").run(many.at(-1)!.id);
+  expect(() => h.store.item("voyage", "thread", many.at(-1)!.id), "GOOGLE_ITEM_UNREADABLE: neither named nor unknown").toThrow();
+});
+
+test("a gap keeps the time it began and its first cause, and stays with its chat (#5268 review F1)", async () => {
+  const h = fixture();
+  await h.store.markItemGap("voyage", AT, "record_failed", "SQLiteError:SQLITE_FULL");
+  await h.store.markItemGap("voyage", AT + 5, "evicted", null);
+  expect(h.db.query("SELECT session_id, since, cause, detail FROM google_read_item_gaps").all(), "GOOGLE_GAP_FIRST_WINS")
+    .toEqual([{ session_id: "voyage", since: AT, cause: "record_failed", detail: "SQLiteError:SQLITE_FULL" }]);
+  await expect(h.store.markItemGap("voyage", AT, "forgotten" as never, null), "a cause the record does not know is refused").rejects.toThrow();
+});
+
+test("a chat that already existed when the record began is marked incomplete, a later chat is not (#5268 review F1)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "brain-ui-item-gaps-")); dispose.push(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "ui.db");
+  const before = createUiDb(path);
+  const owner = createPrincipal(before, { authMethod: "password", label: "Odysseus", ttlSeconds: 86400 });
+  const catalog = createSessionCatalog(() => before);
+  catalog.persistSessionStub("voyage", "Penelope waits", null, "fake", owner.id);
+  await catalog.settled!();
+  // The database as it stood before migration 107.
+  before.exec("DROP TABLE google_read_items; DROP TABLE google_read_item_gaps; DELETE FROM _migrations WHERE filename='107_google_read_items.sql'");
+  before.close();
+  const after = createUiDb(path); dispose.push(() => after.close());
+  const store = createGoogleReadGrants(after);
+  expect(after.query("SELECT session_id, cause FROM google_read_item_gaps").all(), "GOOGLE_PREDATES_RECORD_MARKED").toEqual([{ session_id: "voyage", cause: "predates_record" }]);
+  expect(store.item("voyage", "thread", LOOM_ITEM.id), "GOOGLE_PREDATES_RECORD_UNAVAILABLE").toEqual({ known: false, reason: "unavailable" });
+  const later = createSessionCatalog(() => after);
+  later.persistSessionStub("ogygia", "Calypso waits", null, "fake", owner.id);
+  await later.settled!();
+  expect(store.item("ogygia", "thread", LOOM_ITEM.id), "a chat begun under the record can say not returned").toEqual({ known: false, reason: "not_returned" });
 });

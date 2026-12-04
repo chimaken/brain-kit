@@ -4,7 +4,7 @@
  * is invented for the stories: the shapes follow the elicitation guide, and
  * no live Google text is copied (#5122, rule 6).
  */
-import type { GoogleReadRequest } from "../src/google/GoogleReadApprovalCard.js";
+import type { GoogleReadItem, GoogleReadRequest } from "../src/google/GoogleReadApprovalCard.js";
 
 const BASE = ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"] as const;
 const WITH_RESOURCE = ["ALLOW_ONCE", "ALLOW_RESOURCE_ALWAYS", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"] as const;
@@ -139,3 +139,55 @@ export const messageHostile: GoogleReadRequest = {
 
 /** No message from Google at all. */
 export const noMessage: GoogleReadRequest = { ...threadRead, message: undefined };
+
+/** A message read whose Google message only repeats the question, as the #5122 spike saw on every read. */
+export const messageReadRepeatsQuestion: GoogleReadRequest = { ...messageRead, message: "Allow Brain to run get_message?" };
+
+// The mail a read is for, as Brain recorded it from this chat's own earlier results (#5268).
+// Dates arrive formatted, as ui-react formats them: the kit never computes a time.
+
+/** A record that names its mail. */
+type Named = Extract<GoogleReadItem, { known: true }>;
+
+/** The loom thread, named from an earlier search in this chat. */
+export const itemThread: Named = {
+  known: true,
+  subject: "The loom, again",
+  sender: "Penelope",
+  date: { short: "Sun 12 Jul 18:02", full: "Sunday 12 July 2026, 18:02", iso: "2026-07-12T18:02:00Z" },
+};
+
+/** Eumaeus's message, named from an earlier thread read in this chat. */
+export const itemMessage: Named = {
+  known: true,
+  subject: "Pigs, and a stranger at the hut",
+  sender: "Eumaeus",
+  date: { short: "Fri 10 Jul 07:40", full: "Friday 10 July 2026, 07:40", iso: "2026-07-10T07:40:00Z" },
+};
+
+/** An id none of this chat's results returned: Brain cannot name it. */
+export const itemUnknown: GoogleReadItem = { known: false, reason: "not_returned" };
+
+/** Brain cannot be sure: this chat's record of its results is incomplete, so it neither names the mail nor says it is not from here. */
+export const itemUnavailable: GoogleReadItem = { known: false, reason: "unavailable" };
+
+/** A subject far longer than a line, with an unbroken file name in it, that has to wrap at 320px. */
+export const itemLongSubject: Named = {
+  ...itemThread,
+  subject:
+    "Re: Re: Fwd: The shroud for Laertes is unpicked again tonight, the suitors suspect nothing yet, and Eurycleia asks whether the loom should move to the upper chamber before Antinous comes back from the harbour; attached: shroud-pattern-final-v12-laertes-burial-cloth-ithaca-household-2026-07-12.pdf",
+};
+
+/** A subject and a sender carrying a link, an image, a tag and direction-changing characters: all of it stays text. */
+export const itemHostile: Named = {
+  known: true,
+  subject: "Invoice for the shroud wool \u202Etxt.exe [the ledger](https://ithaca-steward.example/ledger) ![seal](https://ithaca-steward.example/seal.png)",
+  sender: "Antinous \u2067[the steward](https://ithaca-steward.example/)\u2069 <img src=\"https://ithaca-steward.example/pixel.png\"> \u200F",
+  date: { short: "Sat 11 Jul 23:50", full: "Saturday 11 July 2026, 23:50", iso: "2026-07-11T23:50:00Z" },
+};
+
+/** A record with no subject and no sender display name: only the date is known. */
+export const itemMissing: Named = { known: true, subject: null, sender: null, date: itemThread.date };
+
+/** A subject and a sender the host cut to fit. */
+export const itemCut: Named = { ...itemThread, subjectTruncated: true, senderTruncated: true };

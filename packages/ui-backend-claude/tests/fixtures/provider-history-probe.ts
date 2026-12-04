@@ -6,12 +6,12 @@ import { query } from "@anthropic-ai/claude-agent-sdk";
 import { createClaudeSdkTurn } from "../../src/sdk-options.js";
 import { createClaudeBackend } from "../../src/backend.js";
 import { DEFAULT_PROFILES } from "../../src/profiles.js";
-import { historyHost } from "../../../../tests/fixtures/provider-history-host.js";
+import { GMAIL_POLICY, historyHost } from "../../../../tests/fixtures/provider-history-host.js";
 import { createFixtureWorkerStartupView, prepareFixtureWorkerSandbox } from "../../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { replaceNativeStartupAcquisitionForFixture } from "../../../ui-server/tests/helpers/fixture-native-startup.js";
-import { changeRepository, fixtureBrain, turnDataTree } from "../../../../tests/fixtures/provider-history-brain.js";
+import { changeRepository, fixtureBrain, git, turnDataTree } from "../../../../tests/fixtures/provider-history-brain.js";
 import type { Captures, HistoryCapture } from "../../../../tests/helpers/provider-history.js";
-import { REFERENCE_ACTIONS, REFERENCE_SCENARIOS, TOOL_SCENARIOS, hostToolHandlers } from "../../../../tests/fixtures/provider-history-scenarios.js";
+import { GMAIL_CALLS, GMAIL_SCENARIOS, REFERENCE_ACTIONS, REFERENCE_SCENARIOS, TOOL_SCENARIOS, hostToolHandlers } from "../../../../tests/fixtures/provider-history-scenarios.js";
 
 const scratch = process.argv[2]!;
 /**
@@ -34,9 +34,11 @@ const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) 
   if (path !== "/v1/messages") return Response.json({});
   const raw = await request.text(), body = JSON.parse(raw);
   const main = body.tools?.some((tool: any) => tool.name === "Read") === true;
-  const tool = main && (TOOL_SCENARIOS.includes(scenario) ? turnOpen : sequence++ === 0);
+  const tool = main && (TOOL_SCENARIOS.includes(scenario) || GMAIL_SCENARIOS.includes(scenario) ? turnOpen : sequence++ === 0);
   if (main) turnOpen = false;
-  const content = tool ? [scenario === "compute"
+  const gmail = GMAIL_SCENARIOS.includes(scenario) ? GMAIL_CALLS[turnIndex]! : null;
+  const content = tool && gmail ? [{ type: "tool_use", id: `toolu_odysseus_${turnIndex}`, name: `mcp__brain-ui__${gmail.tool}`, input: gmail.input }]
+    : tool ? [scenario === "compute"
     ? { type: "tool_use", id: `toolu_odysseus_${turnIndex}`, name: "mcp__brain-ui__brain_compute_status", input: { job: "cj_ithaca" } }
     : scenario === "google"
     ? { type: "tool_use", id: `toolu_odysseus_${turnIndex}`, name: "mcp__brain-ui__brain_google_gmail_search", input: { query: "loom", view: "structured" } }
@@ -146,5 +148,36 @@ try {
     }
     capture.budgets = hosted.receipts();
   } finally { await hosted.close(); }
+  // #5268: the same hosted search-then-read turns on one Gmail-enabled brain, with and without the naming record.
+  brain = fixtureBrain(scratch, "gmail");
+  mkdirSync(join(brain, "context/policies"), { recursive: true });
+  writeFileSync(join(brain, "context/policies/governance.md"), GMAIL_POLICY);
+  git(brain, "add", "."); git(brain, "commit", "-m", "Odysseus lets Brain read the mail");
+  const gmailHome = join(scratch, "home-gmail");
+  mkdirSync(join(gmailHome, ".claude"), { recursive: true });
+  for (scenario of GMAIL_SCENARIOS) {
+    capture = captures[scenario] = { sessions: [], exchanges: [], appends: [] };
+    sequence = 0;
+    const gmailBackend = createClaudeBackend({ brainPath: brain, allowedTools: ["Read", "Bash"], confirmBashPatterns: [],
+      profiles: [{ id: "fixture", label: "Fixture", model: PRODUCTION_MODEL, billing: "api", requiredEnvKeys: [], buildEnv: () => ({
+        HOME: gmailHome, CLAUDE_CONFIG_DIR: join(gmailHome, ".claude"), ANTHROPIC_BASE_URL: server.url.origin, ANTHROPIC_API_KEY: "offline-odysseus",
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+      }) }], log() {},
+    });
+    const gmailHost = historyHost(brain, { ...gmailBackend, async startTurn(req) {
+      return gmailBackend.startTurn({ ...req, bridge: { ...req.bridge, activity(event) {
+        if (event.kind === "prompt_prefix") capture.appends.push(event.prefix.system);
+        req.bridge.activity?.(event);
+      } } });
+    } }, { gmail: { record: scenario === "gmail_named" } });
+    try {
+      for (turnIndex = 0; turnIndex < 3; turnIndex++) {
+        turnOpen = true;
+        capture.sessions.push(await gmailHost.turn(`Odysseus checks the mail, step ${turnIndex}.`,
+          { formFactor: "tablet", viewportWidth: 800, camera: true }, capture.sessions.at(-1)));
+      }
+      capture.gmail = gmailHost.gmail();
+    } finally { await gmailHost.close(); }
+  }
   writeFileSync(join(scratch, "requests.json"), JSON.stringify(captures));
 } finally { restore(); server.stop(true); }

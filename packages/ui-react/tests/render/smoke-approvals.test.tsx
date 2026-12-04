@@ -675,8 +675,8 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
       socket.deliver({ type: "text_delta", text: "Reading the loom correspondence", turnId: "turn-ithaca" });
       root.connection.flushChatDeltas();
     });
-    const raise = (id: string, sourceToolUseId?: string) => act(() => socket.deliver({
-      type: "tool_approval_request", toolUseId: id, toolName: "brain_google_gmail_read", kind: "google", input: READ,
+    const raise = (id: string, sourceToolUseId?: string, input: Record<string, unknown> = READ) => act(() => socket.deliver({
+      type: "tool_approval_request", toolUseId: id, toolName: "brain_google_gmail_read", kind: "google", input,
       turnId: "turn-ithaca", ...(sourceToolUseId ? { sourceToolUseId } : {}),
     }));
     const decide = (id: string, approved: boolean, always?: boolean, google?: { choice: string; forSession?: boolean }) =>
@@ -699,6 +699,21 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
       expect(card.sent(), "GOOGLE_SUBAGENT_ANSWER").toEqual([{ type: "tool_approval", toolUseId: ID, turnId: "turn-ithaca", updatedInput: { choice: "ALLOW_ONCE" }, channel: "card" }]);
       expect(card.view.container.querySelectorAll("[data-google-read-approval]")).toHaveLength(0);
     } finally { card.done(); }
+  });
+
+  test("a read raised during a subagent step shows the mail it names in that drill-in (#5268 with #5288)", () => {
+    for (const [item, state] of [
+      [{ known: true, subject: "The loom, again", sender: "Penelope", date: "2026-07-12T18:02:00.000Z" }, "named"],
+      [{ known: false, reason: "unavailable" }, "unavailable"],
+    ] as const) {
+      const card = subagentCard("subagent");
+      try {
+        card.raise(ID, "step-loom", { ...READ, message: "Allow Brain to run get_thread?", item });
+        expect(card.view.container.querySelectorAll("[data-google-read-approval]"), "the card is in the step's drill-in").toHaveLength(1);
+        expect(card.view.container.querySelector("[data-google-item]")?.getAttribute("data-google-item"), `SUBAGENT_CARD_ITEM: ${state}`).toBe(state);
+        if (state === "named") expect(card.view.container.querySelector("[data-google-item-subject]")?.textContent).toBe("The loom, again");
+      } finally { card.done(); }
+    }
   });
 
   test("the Google subagent and transcript cards send identical frames for every offered choice (#5288)", () => {
@@ -971,6 +986,51 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
     for (const tainted of [true, false]) {
       const view = render(<ApprovalCard tool={tool} origin="this conversation" keys tainted={tainted} onDecide={() => {}} />);
       try { expect(view.container.querySelector("[data-google-taint]") !== null, `ACTIONS_TAINT: ${tainted}`).toBe(tainted); } finally { view.unmount(); }
+    }
+  });
+
+  test("the item the host named reaches the card wherever it is drawn: the transcript, a subagent's view and the Actions pane (#5268)", () => {
+    const NAMED = { ...READ, message: "Allow Brain to run get_thread?", item: { known: true, subject: "The loom, again", sender: "Penelope", date: "2026-07-12T18:02:00.000Z" } };
+    const UNKNOWN = { ...READ, message: "Allow Brain to run get_thread?", item: { known: false, reason: "not_returned" } };
+    const UNAVAILABLE = { ...READ, message: "Allow Brain to run get_thread?", item: { known: false, reason: "unavailable" } };
+    /** One pending card holding `input`, drawn in `place`. */
+    function draw(place: "transcript" | "subagent" | "actions", input: Record<string, unknown>) {
+      if (place === "actions") {
+        const tool = { id: ID, name: "brain_google_gmail_read", input, inputJson: "{}", status: "pending_approval", approvalKind: "google" } as ToolCall;
+        const view = render(<ApprovalCard tool={tool} origin="this conversation" keys onDecide={() => {}} />);
+        return { view, done: () => view.unmount() };
+      }
+      if (place === "transcript") { const card = mount(input); return { view: card.view, done: () => { card.view.unmount(); card.root.dispose(); } }; }
+      const root = createBrainUiRoot({ storage: null });
+      root.stores.chat.getState().requestToolApproval(null, ID, "brain_google_gmail_read", input, "Allow Google to complete this mail read?", "google");
+      const span = { spanId: "loom-agent", runId: "loom-run", sessionId: "loom-session", origin: "session" as const, kind: "subagent" as const, name: "Agent", startedAt: 0 };
+      const child = { ...span, spanId: ID, parentSpanId: span.spanId, kind: "tool" as const, name: "brain_google_gmail_read" };
+      root.stores.activity.setState({ spans: { [span.runId]: { [span.spanId]: span, [child.spanId]: child } }, spanRun: { [span.spanId]: span.runId, [child.spanId]: child.runId } });
+      const view = render(<BrainUiProvider root={root}><PermissionSubagentView spanId={span.spanId} onApproval={() => {}} /></BrainUiProvider>);
+      return { view, done: () => { view.unmount(); root.dispose(); } };
+    }
+    for (const place of ["transcript", "subagent", "actions"] as const) {
+      const named = draw(place, NAMED);
+      try {
+        expect(named.view.container.querySelectorAll("[data-google-read-approval]"), `${place}: the kit card`).toHaveLength(1);
+        const item = named.view.container.querySelector("[data-google-item]");
+        expect(item?.getAttribute("data-google-item"), `ITEM_REACHES_CARD: ${place}`).toBe("named");
+        expect(item!.querySelector("[data-google-item-subject]")?.textContent).toBe("The loom, again");
+        expect(item!.querySelector("[data-google-item-sender]")?.textContent).toBe("Penelope");
+        const time = item!.querySelector("time")!;
+        expect(time.getAttribute("datetime"), "the host's instant, formatted for the reader").toBe("2026-07-12T18:02:00.000Z");
+        expect(time.textContent, "ITEM_DATE_FORMATTED: a reader's date with its time, as a message header shows").toMatch(/^[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}( \d{4})? \d{2}:\d{2}$/);
+      } finally { named.done(); }
+      const unknown = draw(place, UNKNOWN);
+      try {
+        expect(unknown.view.container.querySelector("[data-google-item]")?.textContent, `ITEM_UNKNOWN_REACHES_CARD: ${place}`)
+          .toBe("Not from this chat's results. Brain can't say which thread this is.");
+      } finally { unknown.done(); }
+      const unavailable = draw(place, UNAVAILABLE);
+      try {
+        expect(unavailable.view.container.querySelector("[data-google-item]")?.textContent, `ITEM_UNAVAILABLE_REACHES_CARD: ${place}`)
+          .toBe("Brain can't name this thread: its record of this chat's results is incomplete.");
+      } finally { unavailable.done(); }
     }
   });
 

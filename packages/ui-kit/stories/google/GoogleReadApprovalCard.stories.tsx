@@ -2,8 +2,9 @@ import preview from "#.storybook/preview";
 import { expect, fn, waitFor } from "storybook/test";
 
 import {
-  draftRead, labelsList, longQuery, messageHostile, messageLong, messageRead, messageRepeatsQuestion, noMessage, noSessionGrant, searchRead,
-  threadRead, threadReadNoResource, unknownChoiceBare, unknownChoiceHostileValue, unknownChoiceLabelled, unknownChoiceLongLabel,
+  draftRead, itemHostile, itemLongSubject, itemMessage, itemMissing, itemThread, itemUnavailable, itemUnknown, labelsList, longQuery, messageHostile, messageLong, messageRead,
+  messageReadRepeatsQuestion, messageRepeatsQuestion, noMessage, noSessionGrant, searchRead, threadRead, threadReadNoResource, unknownChoiceBare,
+  unknownChoiceHostileValue, unknownChoiceLabelled, unknownChoiceLongLabel,
 } from "../../fixtures/google-read-approvals.js";
 import { GoogleReadApprovalCard } from "../../src/google/GoogleReadApprovalCard.js";
 import { stage } from "../_stage.js";
@@ -386,3 +387,160 @@ export const ClosedUnanswered = meta.story({
   },
 });
 export const ClosedUnansweredNarrow = ClosedUnanswered.extend({ ...narrow });
+
+// ── #5268: the mail a read is for, named from this chat's own results ──────
+
+/** The item block, or null. */
+const itemOf = (root: HTMLElement) => root.querySelector<HTMLElement>("[data-google-item]");
+
+/** The item sits under Brain's question and above Google's message, on screen as in the markup. */
+async function itemBetween(canvasElement: HTMLElement, question: string) {
+  const heading = [...canvasElement.querySelectorAll<HTMLElement>("h3")].find((h) => h.textContent === question)!;
+  const item = itemOf(canvasElement)!;
+  const message = canvasElement.querySelector<HTMLElement>("[data-google-message]")!;
+  await expect(heading, "Brain's question is there").toBeTruthy();
+  await expect(item.getBoundingClientRect().top, "ITEM_UNDER_QUESTION").toBeGreaterThanOrEqual(heading.getBoundingClientRect().bottom);
+  await expect(message.getBoundingClientRect().top, "ITEM_BEFORE_GOOGLE").toBeGreaterThanOrEqual(item.getBoundingClientRect().bottom);
+}
+
+/** Google's message only repeats the question; Brain names the thread from an earlier search in this chat. */
+export const ItemThread = meta.story({
+  args: { request: messageRepeatsQuestion, item: itemThread },
+  ...desktop,
+  play: async ({ canvasElement, parameters }) => {
+    await holdsTogether(canvasElement, widthOf(parameters), { controls: 6 });
+    const item = itemOf(canvasElement);
+    await expect(item?.getAttribute("data-google-item"), "ITEM_NAMED").toBe("named");
+    await itemBetween(canvasElement, "Read this email thread?");
+    const strings = ["The loom, again", "Penelope"];
+    const where = containment(item!, strings);
+    await expect(where.unguarded, "nothing the sender wrote sits outside an untrusted field").toEqual([]);
+    await expect(where.guarded, "each one is on screen, inside one").toEqual(strings);
+    await expect(item!.querySelector("time")?.textContent).toBe("Sun 12 Jul 18:02");
+    await expect(item!.querySelector("figcaption")?.textContent).toBe("From this chat's results");
+  },
+});
+export const ItemThreadNarrow = ItemThread.extend({ ...narrow });
+
+/** A message read, named from an earlier thread read in this chat. */
+export const ItemMessage = meta.story({
+  args: { request: messageReadRepeatsQuestion, item: itemMessage },
+  ...desktop,
+  play: async ({ canvasElement, parameters }) => {
+    await holdsTogether(canvasElement, widthOf(parameters), { controls: 6 });
+    await expect(itemOf(canvasElement)?.getAttribute("data-google-item"), "ITEM_NAMED").toBe("named");
+    await itemBetween(canvasElement, "Read this email?");
+    await expect(itemOf(canvasElement)!.querySelector("[data-google-item-subject]")?.textContent).toBe("Pigs, and a stranger at the hut");
+    await expect(itemOf(canvasElement)!.querySelector("[data-google-item-sender]")?.textContent).toBe("Eumaeus");
+  },
+});
+export const ItemMessageNarrow = ItemMessage.extend({ ...narrow });
+
+/** An id none of this chat's results returned: one plain line, naming nothing. */
+export const ItemUnknown = meta.story({
+  args: { request: messageRepeatsQuestion, item: itemUnknown },
+  ...desktop,
+  play: async ({ canvasElement, parameters }) => {
+    await holdsTogether(canvasElement, widthOf(parameters), { controls: 6 });
+    const item = itemOf(canvasElement);
+    await expect(item?.getAttribute("data-google-item"), "ITEM_UNKNOWN").toBe("unknown");
+    await expect(item!.textContent).toBe("Not from this chat's results. Brain can't say which thread this is.");
+    await expect(item!.querySelector("[data-untrusted-field], time"), "nothing is named").toBeNull();
+    await itemBetween(canvasElement, "Read this email thread?");
+  },
+});
+export const ItemUnknownNarrow = ItemUnknown.extend({ ...narrow });
+
+/** Brain's record of this chat's results is incomplete: it can't name the mail, and it does not claim the mail is not from here. */
+export const ItemUnavailable = meta.story({
+  args: { request: messageReadRepeatsQuestion, item: itemUnavailable },
+  ...desktop,
+  play: async ({ canvasElement, parameters }) => {
+    await holdsTogether(canvasElement, widthOf(parameters), { controls: 6 });
+    const item = itemOf(canvasElement);
+    await expect(item?.getAttribute("data-google-item"), "ITEM_UNAVAILABLE").toBe("unavailable");
+    await expect(item!.textContent).toBe("Brain can't name this email: its record of this chat's results is incomplete.");
+    await expect(item!.querySelector("[data-untrusted-field], time"), "nothing is named").toBeNull();
+    await itemBetween(canvasElement, "Read this email?");
+  },
+});
+export const ItemUnavailableNarrow = ItemUnavailable.extend({ ...narrow });
+
+/** A subject far past one line, with an unbroken file name: it wraps whole inside the card at 320px, nothing hidden. */
+export const ItemLongSubject = meta.story({
+  args: { request: messageRepeatsQuestion, item: itemLongSubject },
+  ...desktop,
+  play: async ({ canvasElement, parameters }) => {
+    await holdsTogether(canvasElement, widthOf(parameters), { controls: 6 });
+    const subject = itemOf(canvasElement)!.querySelector<HTMLElement>("[data-google-item-subject]")!;
+    await expect(subject.textContent, "the whole subject is there").toContain("shroud-pattern-final-v12-laertes-burial-cloth-ithaca-household-2026-07-12.pdf");
+    await expect(subject.scrollHeight, "ITEM_SUBJECT_NOT_CLAMPED").toBeLessThanOrEqual(subject.clientHeight + 1);
+    const lineHeight = parseFloat(getComputedStyle(subject).lineHeight);
+    await expect(subject.getBoundingClientRect().height, "it wraps onto several lines").toBeGreaterThan(1.5 * lineHeight);
+  },
+});
+export const ItemLongSubjectNarrow = ItemLongSubject.extend({ ...narrow });
+
+/** A link, an image, a tag and direction-changing characters in the subject and the sender: all of it stays text. */
+export const ItemHostile = meta.story({
+  args: { request: messageRepeatsQuestion, item: itemHostile },
+  ...desktop,
+  play: async ({ canvasElement, parameters }) => {
+    await holdsTogether(canvasElement, widthOf(parameters), { controls: 6 });
+    const item = itemOf(canvasElement)!;
+    await expect(item.querySelectorAll("a, img, button, [role='link']").length, "ITEM_NO_LINK_OR_IMAGE").toBe(0);
+    await expect(item.textContent).toContain("[the ledger](https://ithaca-steward.example/ledger)");
+    await expect(item.textContent).toContain("![seal](https://ithaca-steward.example/seal.png)");
+    await expect(item.textContent).toContain("<img src=");
+    await expect([...item.querySelectorAll("[data-hidden-char]")].map((el) => el.getAttribute("data-hidden-char")), "ITEM_BIDI_VISIBLE")
+      .toEqual(["‹U+202E›", "‹U+2067›", "‹U+2069›", "‹U+200F›"]);
+    for (const marker of item.querySelectorAll<HTMLElement>("[data-hidden-char]")) {
+      await expect(marker.getBoundingClientRect().width, "each marker is drawn").toBeGreaterThan(0);
+    }
+    await expect(item.textContent).not.toContain("\u202E");
+    await expect(item.textContent).not.toContain("\u2067");
+  },
+});
+export const ItemHostileNarrow = ItemHostile.extend({ ...narrow });
+
+/** No subject and no sender display name in the record: each says so, as a Gmail row does. */
+export const ItemMissing = meta.story({
+  args: { request: messageRepeatsQuestion, item: itemMissing },
+  ...desktop,
+  play: async ({ canvasElement, parameters }) => {
+    await holdsTogether(canvasElement, widthOf(parameters), { controls: 6 });
+    const item = itemOf(canvasElement)!;
+    await expect(item.querySelector("[data-google-item-subject]")?.textContent, "ITEM_NO_SUBJECT").toBe("— no subject");
+    await expect(item.querySelector("[data-google-item-sender]")?.textContent, "ITEM_NO_SENDER").toBe("— sender not given");
+  },
+});
+export const ItemMissingNarrow = ItemMissing.extend({ ...narrow });
+
+/** A search card is unchanged: it names no item, even if one is passed. */
+export const SearchIgnoresItem = meta.story({
+  args: { request: searchRead, item: itemThread },
+  ...desktop,
+  play: async ({ canvas, canvasElement, parameters }) => {
+    await holdsTogether(canvasElement, widthOf(parameters), { controls: 5 });
+    await expect(itemOf(canvasElement), "SEARCH_NO_ITEM").toBeNull();
+    await expect(canvasElement.textContent).not.toContain("The loom, again");
+    await expect(canvas.getByRole("heading", { name: "Search your mail?" })).toBeVisible();
+  },
+});
+export const SearchIgnoresItemNarrow = SearchIgnoresItem.extend({ ...narrow });
+
+/** Answered, the one line keeps its words (D7); opened, the whole card shows the item under the question. */
+export const ItemAnsweredOpen = meta.story({
+  args: { request: messageRepeatsQuestion, item: itemThread, answer: { choice: "ALLOW_ONCE" } },
+  ...desktop,
+  play: async ({ canvas, canvasElement, parameters, userEvent }) => {
+    const line = canvas.getByRole("button", { name: /^Allowed once · Read thread/ });
+    await expect(line.textContent, "ANSWERED_LINE_UNCHANGED").toBe("Allowed once · Read thread · Allow Brain to run get_thread?");
+    await expect(itemOf(canvasElement), "the item is behind the line").toBeNull();
+    await userEvent.click(line);
+    await expect(itemOf(canvasElement)?.getAttribute("data-google-item")).toBe("named");
+    await itemBetween(canvasElement, "Read this email thread?");
+    await holdsTogether(canvasElement, widthOf(parameters), { controls: 2 });
+  },
+});
+export const ItemAnsweredOpenNarrow = ItemAnsweredOpen.extend({ ...narrow });

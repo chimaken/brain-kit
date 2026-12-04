@@ -38,6 +38,12 @@
  *    call's collector obligation is discharged by its result with nothing to
  *    record, as for any result without an input or output signal. The label
  *    list is always structured.
+ * 7. Names (#5268): a successful search or read records, with the chat's
+ *    state, the subject, sender display name and date of each thread and
+ *    message it returned, from what Google answered whatever the view
+ *    (`./read-items.ts`), so a later read's card can name its mail. Display
+ *    data: it never enters the result, and a failure to record it changes no
+ *    answer.
  *
  * Search cursors are host-minted (`gc_` and 18 random bytes) and kept here,
  * in memory, bound to the conversation and the query that produced them:
@@ -49,9 +55,13 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { PermissionDecision, PermissionRequest } from "@schlessera/brain-ui-sdk/server";
 import { createGoogleReadApprovals, type GoogleReadApprovalAudit, type GoogleReadApprovalStorage } from "./read-approvals.js";
+import { createItemGaps, itemsOf, mailSeen, seeMail, type GoogleMailSeen } from "./read-items.js";
 import { randomBytes } from "node:crypto";
 import { readGoogleGeneration } from "@schlessera/brain-common/internal/google-token";
-import { createGoogleMcpClient, createGmailReads, gmailFetchFailure, gmailHiddenLabels, gmailMismatch, type GoogleMcpClient, type McpFetch, type McpMessage } from "@schlessera/brain-common/internal/google-mcp";
+import {
+  createGoogleMcpClient, createGmailReads, gmailFetchFailure, gmailHiddenLabels, gmailMismatch,
+  type GoogleMcpClient, type McpFetch, type McpInput, type McpMessage, type McpReadOperation,
+} from "@schlessera/brain-common/internal/google-mcp";
 import {
   decideGoogleCall, googleAccountsMatch, parseGoogleToolCall,
   GOOGLE_HOST_CURSOR_PREFIX, GOOGLE_NOT_FOUND_MESSAGE,
@@ -231,15 +241,18 @@ function cut(text: string, max: number): string {
 interface GoogleConnection { identity: string; generation: string | symbol }
 const sameConnection = (a: GoogleConnection | null, b: GoogleConnection): boolean =>
   a?.identity === b.identity && a.generation === b.generation;
-type GoogleCallContext = { turn?: GoogleToolsTurn; audit: GoogleReadApprovalAudit[]; omitted?: GoogleCallAudit["omitted"] };
+type GoogleCallContext = { turn?: GoogleToolsTurn; audit: GoogleReadApprovalAudit[]; omitted?: GoogleCallAudit["omitted"]; seen?: GoogleMailSeen };
 
 export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleToolsHost {
   const now = options.now ?? Date.now;
+  // One call's context: its turn, its approval audit, its omitted search hits (#4553) and, for a turn's call, the mail it received (#5268).
   const approvalScope = new AsyncLocalStorage<GoogleCallContext>();
   /** A failing log never changes an answer: the message is built inside the guard, so an error that cannot be shown is dropped too. */
   const report = (message: () => string) => { try { options.report?.(message()); } catch { /* Dropped. */ } };
+  // Chats whose record of their results has a gap (#5268 review F1): their cards never say "not from this chat".
+  const itemGaps = options.readApprovals ? createItemGaps(options.readApprovals.store, message => report(() => message), now) : undefined;
   const approvals = createGoogleReadApprovals({ credential: options.credential, principal: options.principal, storage: options.readApprovals, now,
-    report: message => report(() => message) });
+    report: message => report(() => message), itemGaps });
   const shown = (error: unknown) => error instanceof Error ? error.message : String(error);
   const cursorTtl = options.cursorTtlMs ?? GOOGLE_CURSOR_TTL_MS;
   const labelTtl = options.labelTtlMs ?? GOOGLE_LABEL_TTL_MS;
@@ -280,6 +293,44 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
     return cursor;
   }
 
+  /**
+   * The account's client, handing every successful answer's mail to the call
+   * it belongs to (#5268). Observing sends nothing, and there is one wrapper
+   * per client, so the label cache that is keyed by it still holds.
+   */
+  function observed(client: GoogleMcpClient): GoogleMcpClient {
+    return {
+      start: signal => client.start(signal),
+      async execute<O extends McpReadOperation>(operation: O, input: McpInput<O>, signal?: AbortSignal, hiddenLabels?: readonly string[]) {
+        // Pass the search's hidden labels through, so per-hit omissions (#4553) still apply.
+        const answer = await client.execute(operation, input, signal, hiddenLabels);
+        const seen = approvalScope.getStore()?.seen;
+        if (answer.ok && seen) {
+          try { seeMail(seen, operation, answer.value); } catch { /* Names are display data; they never change an answer. */ }
+        }
+        return answer;
+      },
+    };
+  }
+
+  /** Records what a successful result named, with the chat's state. Never part of the answer. */
+  async function remember(turn: GoogleToolsTurn, result: GmailSearchPayload | GmailReadPayload): Promise<void> {
+    const store = options.readApprovals?.store, seen = approvalScope.getStore()?.seen;
+    if (!store || !seen || !itemGaps) return;
+    let sessionId: string | null = null;
+    try { sessionId = turn.sessionId(); } catch { /* Unbound: no chat to keep names for. */ }
+    if (!sessionId) return;
+    // A gap still held in memory is saved first: the chat's next call is the reconciler.
+    await itemGaps.retry(sessionId);
+    try {
+      const { records, cut } = itemsOf(result, seen);
+      if (records.length > 0) await store.recordItems(sessionId, records, now(), cut);
+    } catch (error) {
+      // The read still answers; the chat's record is marked incomplete, durably where it can be (review F1).
+      await itemGaps.mark(sessionId, "record_failed", error);
+    }
+  }
+
   /** Probe before using cached labels, and build the client with the policy's account. */
   async function transportFor(account: string): Promise<{ ok: true; transport: GoogleMcpClient; connection: GoogleConnection } | { ok: false; error: GoogleError }> {
     try {
@@ -309,14 +360,15 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
       observeConnection(connection);
       let cached = clients.get(identity);
       if (!cached || cached.generation !== generation) {
-        const transport = createGoogleMcpClient({ account, server: "gmail", fetch: options.fetch,
+        // One observing wrapper per client (#5268), so the label cache keyed by it still holds.
+        const transport = observed(createGoogleMcpClient({ account, server: "gmail", fetch: options.fetch,
           accessToken: signal => options.credential.accessToken(signal, account),
           onInvalidToken: signal => options.credential.onInvalidToken(signal, account),
           // Google's read approval (#4207): the owner's card, a session grant, or the search the read belongs to.
           approve: (request, signal) => {
             const scope = approvalScope.getStore();
             return approvals.approve(request, scope?.turn, scope?.audit ?? [], signal);
-          } });
+          } }));
         cached = { generation, transport };
         clients.clear();
         clients.set(identity, cached);
@@ -386,6 +438,8 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
             return refusal(tool, NOT_RECORDED);
           }
         }
+        // Only now is it this session's successful result: what it named is kept for a later read's card.
+        await remember(turn, result);
         return tool === GMAIL_TOOL_NAMES.search
           ? { ok: true, tool, result: result as GmailSearchPayload }
           : { ok: true, tool, result: result as GmailReadPayload };
@@ -405,7 +459,7 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
   return {
     async call(turn, call) {
       const approvalAudit: GoogleReadApprovalAudit[] = [];
-      const callScope: GoogleCallContext = { turn, audit: approvalAudit };
+      const callScope: GoogleCallContext = { turn, audit: approvalAudit, seen: mailSeen() };
       let tool: string = GMAIL_TOOL_NAMES.search;
       let parsed: ReturnType<typeof parseGoogleToolCall> | null = null;
       let result: GoogleToolResult;
