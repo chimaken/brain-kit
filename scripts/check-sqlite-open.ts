@@ -1,4 +1,4 @@
-// Refuses opening a `bun:sqlite` connection in ui-server source outside src/db/ (#5262).
+// Refuses `bun:sqlite`'s `Database` class as a value in ui-server source outside src/db/ (#5262).
 //
 // Why: every SQLite connection ui-server opens has rules that hold only if the
 // connection is made in one place: the UI database's migrations and write
@@ -6,16 +6,24 @@
 // (`openBrainDb`), and whatever the serving connection must refuse. A
 // connection opened anywhere else skips them without anyone noticing. So
 // packages/ui-server/src/db/ is the only directory that constructs a
-// `Database`; everything else opens one through a helper there (`openSqlite`,
-// packages/ui-server/src/db/open.ts, for a file with no other rules).
+// `Database`; everything else opens one through a helper there (`openSqlite`
+// and `deserializeSqlite`, packages/ui-server/src/db/open.ts, for a file or an
+// image with no other rules).
 //
-// The rule: under packages/ui-server/src, outside packages/ui-server/src/db/,
-// every way to open a connection from `bun:sqlite`'s `Database` is refused:
-// `new Database(…)` and its static factories `Database.open(…)` and
-// `Database.deserialize(…)`, with the class imported by name, renamed, as the
-// module's default export or through a namespace import. Detection is
-// AST-based, so a comment or a string that mentions `new Database(` does not
-// trip it. There is no allow list: a new site is a new helper in src/db/.
+// The rule gates the binding, not the call: a file that cannot name the class
+// as a value cannot construct it, alias it, subclass it or call its static
+// factories (`Database.open`, `Database.deserialize`). Under
+// packages/ui-server/src, outside packages/ui-server/src/db/, it refuses:
+//   - a static import from `bun:sqlite` that binds `Database` or the default
+//     export as a value (named, renamed or default), or a namespace import;
+//   - an import-equals (`import sqlite = require("bun:sqlite")`), a
+//     `require("bun:sqlite")` call and a dynamic `import("bun:sqlite")` call;
+//   - an export from `bun:sqlite`.
+// Type-only imports and exports, the type position `import("bun:sqlite").Database`
+// and value imports of anything else (such as `constants`) stay allowed.
+// Detection is AST-based, so a comment or a string that mentions the module
+// does not trip it. There is no allow list: a new site is a new helper in
+// src/db/.
 
 import { readFileSync } from "fs";
 import { relative, resolve } from "path";
@@ -24,38 +32,17 @@ import { parse, treeFiles } from "./lib/source";
 
 const SCOPE = "packages/ui-server/src/**/*.{ts,tsx}";
 const OWNER = "packages/ui-server/src/db/";
+const MODULE = "bun:sqlite";
+const CLASS_NAMES = new Set(["Database", "default"]);
 
 export interface Finding { file: string; line: number; column: number; message: string }
 
-/** The names one file binds to `bun:sqlite`'s `Database`: direct or renamed imports, and namespace imports. */
-function sqliteNames(source: ts.SourceFile): { classes: Set<string>; namespaces: Set<string> } {
-  const classes = new Set<string>(), namespaces = new Set<string>();
-  for (const statement of source.statements) {
-    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
-    if (statement.moduleSpecifier.text !== "bun:sqlite") continue;
-    // bun:sqlite's default export is the Database class too.
-    if (statement.importClause?.name) classes.add(statement.importClause.name.text);
-    const bindings = statement.importClause?.namedBindings;
-    if (!bindings) continue;
-    if (ts.isNamespaceImport(bindings)) namespaces.add(bindings.name.text);
-    else for (const element of bindings.elements) {
-      if (["Database", "default"].includes((element.propertyName ?? element.name).text)) classes.add(element.name.text);
-    }
-  }
-  return { classes, namespaces };
-}
+const isModule = (node: ts.Node | undefined): boolean => !!node && ts.isStringLiteralLike(node) && node.text === MODULE;
 
-/** The static factories that open a connection as the constructor does. */
-const FACTORIES = new Set(["open", "deserialize"]);
-
-/** Every connection `bun:sqlite`'s Database opens in one source file: constructed, or from a static factory. */
+/** What in one file makes `bun:sqlite`'s Database available as a value. */
 function sites(file: string, text: string): Finding[] {
+  if (!text.includes(MODULE)) return [];
   const source = parse(file, text);
-  const { classes, namespaces } = sqliteNames(source);
-  if (classes.size === 0 && namespaces.size === 0) return [];
-  // `Database`, `Renamed`, `sqlite.Database` or `sqlite.default`.
-  const isClass = (node: ts.Expression) => (ts.isIdentifier(node) && classes.has(node.text)) ||
-    (ts.isPropertyAccessExpression(node) && ["Database", "default"].includes(node.name.text) && ts.isIdentifier(node.expression) && namespaces.has(node.expression.text));
   const found: Finding[] = [];
   const report = (node: ts.Node, what: string) => {
     const { line, character } = source.getLineAndCharacterOfPosition(node.getStart(source));
@@ -63,16 +50,33 @@ function sites(file: string, text: string): Finding[] {
       message: `${what} outside packages/ui-server/src/db/ — open the file through a helper there (openSqlite, deserializeSqlite, createUiDb, openBrainDb)` });
   };
   const visit = (node: ts.Node) => {
-    if (ts.isNewExpression(node) && isClass(node.expression)) report(node, "new Database()");
-    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) &&
-      FACTORIES.has(node.expression.name.text) && isClass(node.expression.expression)) report(node, `Database.${node.expression.name.text}()`);
+    if (ts.isImportDeclaration(node) && isModule(node.moduleSpecifier)) {
+      const clause = node.importClause;
+      if (clause && !clause.isTypeOnly) {
+        if (clause.name) report(node, "a value import of bun:sqlite's default export");
+        const bindings = clause.namedBindings;
+        if (bindings && ts.isNamespaceImport(bindings)) report(node, "a namespace import of bun:sqlite");
+        if (bindings && ts.isNamedImports(bindings)) {
+          for (const element of bindings.elements) {
+            if (!element.isTypeOnly && CLASS_NAMES.has((element.propertyName ?? element.name).text)) report(element, "a value import of bun:sqlite's Database");
+          }
+        }
+      }
+    }
+    if (ts.isImportEqualsDeclaration(node) && !node.isTypeOnly && ts.isExternalModuleReference(node.moduleReference) &&
+      isModule(node.moduleReference.expression)) report(node, "an import-equals of bun:sqlite");
+    if (ts.isExportDeclaration(node) && !node.isTypeOnly && isModule(node.moduleSpecifier)) report(node, "an export from bun:sqlite");
+    if (ts.isCallExpression(node) && isModule(node.arguments[0]) &&
+      (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === "require"))) {
+      report(node, node.expression.kind === ts.SyntaxKind.ImportKeyword ? "a dynamic import of bun:sqlite" : "a require of bun:sqlite");
+    }
     ts.forEachChild(node, visit);
   };
   visit(source);
   return found;
 }
 
-/** Checks `files` (path → text): every construction outside src/db/ is a finding. */
+/** Checks `files` (path → text): every value binding of the class outside src/db/ is a finding. */
 export function check(files: ReadonlyMap<string, string>): Finding[] {
   return [...files].sort(([a], [b]) => a.localeCompare(b))
     .filter(([file]) => !file.startsWith(OWNER))
@@ -92,7 +96,7 @@ export function lintGate(root: string): number {
     console.log("ui-server opens SQLite connections only in packages/ui-server/src/db/.");
     return 0;
   }
-  console.error("bun:sqlite connections opened outside packages/ui-server/src/db/:");
+  console.error("bun:sqlite's Database available outside packages/ui-server/src/db/:");
   for (const f of findings) console.error(`  ${relative(root, resolve(root, f.file))}:${f.line}:${f.column}: ${f.message}`);
   console.error(`\n${findings.length} finding(s); see scripts/check-sqlite-open.ts.`);
   return 1;

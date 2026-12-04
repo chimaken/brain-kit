@@ -1,6 +1,7 @@
 /**
- * The SQLite open gate (scripts/check-sqlite-open.ts, #5262): ui-server
- * constructs `bun:sqlite` connections only under packages/ui-server/src/db/.
+ * The SQLite open gate (scripts/check-sqlite-open.ts, #5262): ui-server names
+ * `bun:sqlite`'s `Database` as a value only under packages/ui-server/src/db/,
+ * so nothing else can construct, alias, subclass or call a factory of it.
  */
 
 import { describe, expect, test } from "bun:test";
@@ -12,33 +13,38 @@ const FILE = "packages/ui-server/src/inbox/harbour.ts";
 const run = (text: string, file = FILE) => check(new Map([[file, text]]));
 
 describe("the refused shapes", () => {
-  test("a Database constructed or opened by a static factory outside src/db/, however it is imported, is refused with its line", () => {
-    for (const text of [
-      'import { Database } from "bun:sqlite";\nexport const open = (path: string) => new Database(path, { readonly: true });\n',
-      'import { Database as Sqlite } from "bun:sqlite";\nexport const open = (path: string) => new Sqlite(path);\n',
-      'import * as sqlite from "bun:sqlite";\nexport const open = (path: string) => new sqlite.Database(path);\n',
-      // bun:sqlite's default export is the class as well.
-      'import Database from "bun:sqlite";\nexport const open = (path: string) => new Database(path);\n',
-      'import Sqlite, { constants } from "bun:sqlite";\nexport const open = (path: string) => new Sqlite(path, constants.SQLITE_OPEN_READONLY);\n',
-      'import { default as Sqlite } from "bun:sqlite";\nexport const open = (path: string) => new Sqlite(path);\n',
-      'import * as sqlite from "bun:sqlite";\nexport const open = (path: string) => new sqlite.default(path);\n',
-      // Its static factories open a connection as the constructor does.
-      'import { Database } from "bun:sqlite";\nexport const open = (path: string) => Database.open(path);\n',
-      'import Sqlite from "bun:sqlite";\nexport const copy = (image: Uint8Array) => Sqlite.deserialize(image);\n',
-      'import * as sqlite from "bun:sqlite";\nexport const copy = (image: Uint8Array) => sqlite.Database.deserialize(image);\n',
+  test("every way to bind the class as a value outside src/db/ is refused with its line", () => {
+    for (const binding of [
+      'import { Database } from "bun:sqlite";',
+      'import { Database as Sqlite } from "bun:sqlite";',
+      'import { default as Sqlite } from "bun:sqlite";',
+      'import Database from "bun:sqlite";',
+      'import Sqlite, { constants } from "bun:sqlite";',
+      'import * as sqlite from "bun:sqlite";',
+      'import sqlite = require("bun:sqlite");',
+      'const { Database } = require("bun:sqlite");',
+      'const { Database } = await import("bun:sqlite");',
+      'export { Database } from "bun:sqlite";',
     ]) {
-      expect({ text, findings: run(text).map(f => ({ file: f.file, line: f.line })) }).toEqual({ text, findings: [{ file: FILE, line: 2 }] });
+      const text = `// The harbour's ledger.\n${binding}\nexport const open = (path: string) => path;\n`;
+      expect({ binding, findings: run(text).map(f => ({ file: f.file, line: f.line })) }).toEqual({ binding, findings: [{ file: FILE, line: 2 }] });
     }
-    expect(run('import { Database } from "bun:sqlite";\nexport const a = new Database(":memory:");\n')[0]!.message).toContain("packages/ui-server/src/db/");
+    expect(run('import { Database } from "bun:sqlite";\n')[0]!.message).toContain("packages/ui-server/src/db/");
   });
 });
 
 describe("what the gate leaves alone", () => {
-  test("src/db/ itself, other packages' classes, types, and text that only mentions it", () => {
-    const open = 'import { Database } from "bun:sqlite";\nexport const open = (path: string) => new Database(path);\n';
-    expect(run(open, "packages/ui-server/src/db/open.ts")).toEqual([]);
-    expect(run('import { Database } from "./ledger";\nexport const ledger = new Database();\n')).toEqual([]);
-    expect(run('import type { Database } from "bun:sqlite";\n// new Database(path)\nexport const note = "new Database(path)";\nexport type Handle = Database;\n')).toEqual([]);
+  test("src/db/ itself, type-only bindings, other values of the module and other classes", () => {
+    expect(run('import { Database } from "bun:sqlite";\nexport const open = (path: string) => new Database(path);\n', "packages/ui-server/src/db/open.ts")).toEqual([]);
+    for (const text of [
+      'import type { Database } from "bun:sqlite";\nexport type Handle = Database;\n',
+      'import { type Database, constants } from "bun:sqlite";\nexport const flag = constants.SQLITE_OPEN_READONLY;\nexport type Handle = Database;\n',
+      'import { constants as sqlite } from "bun:sqlite";\nexport const flag = sqlite.SQLITE_FCNTL_PERSIST_WAL;\n',
+      'export type Handle = import("bun:sqlite").Database;\n',
+      'export type { Database } from "bun:sqlite";\n',
+      'import { Database } from "./ledger";\nexport const ledger = new Database();\n',
+      '// new Database("bun:sqlite")\nexport const note = "import(\\"bun:sqlite\\")";\n',
+    ]) expect({ text, findings: run(text) }).toEqual({ text, findings: [] });
   });
 });
 
