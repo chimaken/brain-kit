@@ -124,6 +124,8 @@ const RAIL_THREE_LANE_SPECS = [
   "../ui-react/tests/browser/navigation-reach.targets.pointer.tsx",
   "../ui-react/tests/browser/hit-reach.app.pointer.tsx",
   "../ui-react/tests/browser/hit-reach.settings.pointer.tsx",
+  "../ui-react/tests/browser/hit-reach.google.pointer.tsx",
+  "../ui-react/tests/browser/hit-reach.google-mail-approval.pointer.tsx",
   "../ui-react/tests/browser/attach-tooltip.pointer.tsx",
   "../ui-react/tests/browser/composer-mic.pointer.tsx",
 ];
