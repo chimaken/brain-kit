@@ -81,9 +81,9 @@ const GRANT_LIST = z.object({
  * read is still the latest one issued, so an older answer arriving late
  * never undoes a newer one. A success is the host's current word; a
  * failure (not the Google owner, an older host, storage down, the network,
- * or an answer that is not a list of well-formed rows, #5394) leaves what
- * the list last said as unverified evidence: nothing in it shows as live or
- * offers an end until a read succeeds again.
+ * or an answer that is not a list of well-formed rows or throws as it is
+ * read, #5394) leaves what the list last said as unverified evidence:
+ * nothing in it shows as live or offers an end until a read succeeds again.
  */
 function refreshGoogleReadGrants(root: BrainUiRoot, sessionId: string): void {
   const reads = latestReads.get(root) ?? new Map<string, number>();
@@ -94,9 +94,13 @@ function refreshGoogleReadGrants(root: BrainUiRoot, sessionId: string): void {
   const unverified = () => { if (latest()) root.stores.chat.getState().markGoogleReadGrantsUnverified(sessionId); };
   void root.api.listGoogleReadGrants(sessionId).then(
     (answer: unknown) => {
-      const list = GRANT_LIST.safeParse(answer);
-      if (!list.success) unverified();
-      else if (latest()) root.stores.chat.getState().setGoogleReadGrants(sessionId, list.data.grants);
+      // An older answer is dropped unread. Reading this one can run an embedder's own getters, so an answer
+      // that throws as it is read is a failed read too; only the read is guarded, never the store's update.
+      if (!latest()) return;
+      let list: ReturnType<typeof GRANT_LIST.safeParse> | undefined;
+      try { list = GRANT_LIST.safeParse(answer); } catch { list = undefined; }
+      if (list?.success) root.stores.chat.getState().setGoogleReadGrants(sessionId, list.data.grants);
+      else root.stores.chat.getState().markGoogleReadGrantsUnverified(sessionId);
     },
     unverified,
   );

@@ -96,8 +96,12 @@ function openChat(root: ReturnType<typeof createBrainUiRoot>, { boundary = false
   chat.setActiveSession(SESSION);
   const release = root.connection.connect();
   const socket = PageSocket.instances.at(-1)!;
-  act(() => socket.open());
-  const view = render(<BrainUiProvider root={root}>{boundary ? <PageBoundary><ChatPage /></PageBoundary> : <ChatPage />}</BrainUiProvider>);
+  let view: ReturnType<typeof render>;
+  // Nothing is returned to tear down until the page is drawn, so a throw before then releases the connection here.
+  try {
+    act(() => socket.open());
+    view = render(<BrainUiProvider root={root}>{boundary ? <PageBoundary><ChatPage /></PageBoundary> : <ChatPage />}</BrainUiProvider>);
+  } catch (error) { release(); throw error; }
   const say = (turnId: string, text: string) => act(() => {
     socket.deliver({ type: "text_delta", text, sessionId: SESSION, turnId });
     root.connection.flushChatDeltas();
@@ -1377,8 +1381,9 @@ describe("the grant list's other answers from the host (#5384)", () => {
     async function malformedThenValid(name: string, { malformed, throwsInHandler }: { malformed: () => unknown; throwsInHandler?: true }, open: (answer: () => unknown) => Opened) {
       let answer: "threads" | "malformed" | "both" = "threads";
       const { root, reads } = open(() => (answer === "threads" ? { grants: [threads()] } : answer === "malformed" ? malformed() : { grants: [threads(), searches()] }));
-      const page = openChat(root, { boundary: true });
+      let page: ReturnType<typeof openChat> | undefined;
       try {
+        page = openChat(root, { boundary: true });
         await answeredLive(page);
         expect(standing(page, root), `the grant is listed live, its End ready on the list and the line: ${name}`).toEqual(THREADS_LIVE);
         const before = reads();
@@ -1400,7 +1405,7 @@ describe("the grant list's other answers from the host (#5384)", () => {
         await settle();
         expect(standing(page, root), `VALID_LIST_AFTER_A_MALFORMED_ONE_DRAWS_THE_GRANTS_LIVE: ${name}`).toEqual({ ...BOTH_LIVE, lines: [LINE_LIVE, LINE_LIVE, LINE_LIVE] });
         expect(drawn(page), `THE_CHAT_STAYS_DRAWN: ${name}`).toEqual({ fallback: null, lines: 3 });
-      } finally { page.done(); }
+      } finally { if (page) page.done(); else root.dispose(); }
     }
 
     for (const { entry, broken, ...rest } of MALFORMED) {
@@ -1413,11 +1418,43 @@ describe("the grant list's other answers from the host (#5384)", () => {
       { answer: "{}", malformed: () => ({}), throwsInHandler: true },
       { answer: "null", malformed: () => null, throwsInHandler: true },
       { answer: "a row with no expiresAt", malformed: () => ({ grants: [searches(), without(threads(), "expiresAt")] }) },
+      // An embedder's answer may be any object, and reading it may run its own code.
+      { answer: "grants behind a getter that throws", malformed: () => ({ get grants(): unknown { throw new Error("The loom ledger cannot be read"); } }), throwsInHandler: true },
+      {
+        answer: "a row whose expiresAt getter throws",
+        malformed: () => ({ grants: [searches(), Object.defineProperty(without(threads(), "expiresAt"), "expiresAt", { enumerable: true, get() { throw new Error("The loom ledger cannot be read"); } })] }),
+        throwsInHandler: true,
+      },
     ];
     for (const { answer, ...malformed } of INJECTED) {
       test(`an api passed to the root whose list answers ${answer}, after a live list, leaves the chat drawn and the grant unconfirmed; the next valid answer draws the grants live`, () =>
         malformedThenValid(`an injected api answering ${answer}`, malformed, throughAnInjectedApi));
     }
+
+    test("an api passed to the root whose older list answer throws as it is read, arriving after a newer answer, changes nothing", async () => {
+      let answer: "threads" | "held" | "both" = "threads";
+      let release: (value: unknown) => void = () => {};
+      const { root } = throughAnInjectedApi(() => (answer === "threads" ? { grants: [threads()] }
+        : answer === "held" ? new Promise((resolve) => { release = resolve; }) : { grants: [threads(), searches()] }));
+      let page: ReturnType<typeof openChat> | undefined;
+      try {
+        page = openChat(root, { boundary: true });
+        await answeredLive(page);
+        answer = "held";
+        page.answered(record("a2", "t1", AT + 2, "Wool for the shroud", GRANT));
+        await settle();
+        answer = "both";
+        page.answered(record("a3", "t1", AT + 3, "The suitors' tally", GRANT));
+        await settle();
+        const live = { ...BOTH_LIVE, lines: [LINE_LIVE, LINE_LIVE, LINE_LIVE] };
+        expect(standing(page, root), "NEWER_ANSWER_DRAWS_THE_GRANTS_LIVE").toEqual(live);
+        // Unchecked, reading the older answer throws in its handler, and Bun's runner fails the test on that alone.
+        release({ get grants(): unknown { throw new Error("The loom ledger cannot be read"); } });
+        await settle();
+        expect(standing(page, root), "OLDER_UNREADABLE_ANSWER_CHANGES_NOTHING").toEqual(live);
+        expect(drawn(page), "OLDER_UNREADABLE_ANSWER_LEAVES_THE_CHAT_DRAWN").toEqual({ fallback: null, lines: 3 });
+      } finally { if (page) page.done(); else root.dispose(); }
+    });
 
     test("a list whose answer and rows carry fields this client does not know still lists the grant live, as a newer host may send it", async () => {
       const { root } = pageRoot(() => Response.json({ grants: [{ ...threads(), scope: "inbox" }], cursor: null }));
