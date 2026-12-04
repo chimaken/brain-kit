@@ -1,4 +1,4 @@
-import { useId, useState, type KeyboardEvent } from "react";
+import { useId, useState, type KeyboardEvent, type Ref } from "react";
 
 import { Icon } from "../primitives/Icon.js";
 import { VoiceField } from "./VoiceField.js";
@@ -46,6 +46,8 @@ export interface StartCardProps {
   onSelectPersona?: (id: string) => void;
   notice?: StartCardNotice;
   onStart?: () => void;
+  /** Receives the Start button, for a caller that moves focus to it. */
+  startRef?: Ref<HTMLButtonElement>;
   /** × and a swipe down. */
   onCancel?: () => void;
   startLabel?: string;
@@ -149,6 +151,7 @@ export function StartCard(p: StartCardProps) {
         </div>
       ) : null}
       <button
+        ref={p.startRef}
         type="button"
         className="bk-voice-start"
         aria-disabled={blocked || undefined}

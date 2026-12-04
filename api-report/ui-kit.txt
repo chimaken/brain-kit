@@ -940,6 +940,7 @@ signatures (every public export and the types it is made of)
         block?: boolean;
         center?: boolean;
         onClick?: () => void;
+        buttonRef?: Ref<HTMLDivElement>;
         reach?: boolean;
         radius?: number;
         style?: CSSProperties;
@@ -3128,6 +3129,7 @@ signatures (every public export and the types it is made of)
         onSelectPersona?: (id: string) => void;
         notice?: StartCardNotice;
         onStart?: () => void;
+        startRef?: Ref<HTMLButtonElement>;
         onCancel?: () => void;
         startLabel?: string;
         motion?: VoiceMotion;
@@ -3178,6 +3180,7 @@ signatures (every public export and the types it is made of)
         title: string;
         operations: StatusIndicatorOperation[];
         returnFocus?: () => HTMLElement | null;
+        triggerRef?: Ref<HTMLButtonElement>;
         announce?: boolean;
     }
   StatusIndicatorState (packages/ui-kit/src/chrome/StatusIndicator.tsx)
@@ -3733,6 +3736,7 @@ signatures (every public export and the types it is made of)
         children?: ReactNode;
         trailing?: ReactNode;
         controls?: ReactNode;
+        controlsRef?: Ref<HTMLDivElement>;
         motion?: VoiceMotion;
     }
   VoiceFieldShape (packages/ui-kit/src/voice/VoiceField.tsx)

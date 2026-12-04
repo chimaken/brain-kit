@@ -1,4 +1,4 @@
-import type { CSSProperties, KeyboardEvent } from "react";
+import type { CSSProperties, KeyboardEvent, Ref } from "react";
 
 import { Icon, type IconName } from "./Icon.js";
 import { accent, color, font, token } from "../tokens.js";
@@ -65,6 +65,8 @@ export interface ButtonProps {
   /** Centres the content even when `block`. */
   center?: boolean;
   onClick?: () => void;
+  /** Receives the button's element, for a caller that must move focus to it. */
+  buttonRef?: Ref<HTMLDivElement>;
   /**
    * Under a coarse pointer, extend the tap target to 44px past the paint
    * without changing the visible size (`.bk-hit`, #3252). Use it instead of a
@@ -239,6 +241,7 @@ export function Button(p: ButtonProps) {
 
   return (
     <div
+      ref={p.buttonRef}
       data-bk-button=""
       style={box}
       className={interactive ? (p.reach ? "bk-control bk-hit" : "bk-control") : undefined}
