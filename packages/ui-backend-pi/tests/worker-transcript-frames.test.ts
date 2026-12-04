@@ -4,14 +4,14 @@
  * byte what a whole rewrite of the worker's list would write.
  */
 import { afterEach, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
-import * as sdkInternal from "@schlessera/brain-ui-sdk/internal";
+import * as sdkServer from "@schlessera/brain-ui-sdk/server";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { PassThrough } from "node:stream";
-import type { LaunchedWorker, NativeFileVersions } from "@schlessera/brain-ui-sdk/internal";
+import type { LaunchedWorker, NativeFileVersions } from "@schlessera/brain-host-runtime/internal";
 
 import { readPiSession } from "../src/session-storage";
 import { createTurnContext } from "../src/turn-context";
@@ -227,8 +227,8 @@ test("a ten-round streamed turn holds all four per-turn counters at once (#5067)
   }
 
   // The host records one application receipt per round, as the apply RPC does.
-  const original = sdkInternal.sessionReplay, written: Entry[] = [];
-  const replay = spyOn(sdkInternal, "sessionReplay").mockImplementation((...args: Parameters<typeof original>) => {
+  const original = sdkServer.sessionReplay, written: Entry[] = [];
+  const replay = spyOn(sdkServer, "sessionReplay").mockImplementation((...args: Parameters<typeof original>) => {
     const store = original(...args);
     return { ...store, retainReceipt(receipt: Parameters<typeof store.retainReceipt>[0]) { written.push(receipt); store.retainReceipt(receipt); } };
   });

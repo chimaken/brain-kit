@@ -8,7 +8,7 @@ import { openSqliteWriter } from "../src/db/write-worker.js";
 import { createTurnJournal } from "../src/brain/turn-journal.js";
 import { SELF } from "../src/brain/writer-gate.js";
 import { createNativeJournalFixture } from "./helpers/native-journal-fixture.js";
-import { createFixtureMaintenanceHost } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureMaintenanceHost } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 
 const tables = ["turn_journal_code_receipts", "turn_journal_code_reverts", "turn_journal_code_failures"];
 test("upgrading a near-cap journal preserves writes and admits receipt tables only for a checkout with room", async () => {

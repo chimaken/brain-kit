@@ -13,7 +13,7 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, realpathSync, typ
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { isWithin } from "@schlessera/brain-common/internal/safe-path";
-import { workerMaskCover, workerSystemPaths } from "@schlessera/brain-ui-sdk/internal";
+import { workerMaskCover, workerSystemPaths } from "@schlessera/brain-host-runtime/internal";
 import { serverInstallation } from "../brain/host-boundary.js";
 import { canonical } from "../brain/operational-state.js";
 import { sshTransportReads } from "../brain/sync-mirror.js";

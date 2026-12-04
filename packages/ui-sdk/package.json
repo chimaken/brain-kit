@@ -81,6 +81,21 @@
       "types": "./dist/internal.d.ts",
       "default": "./dist/internal.js"
     },
+    "./internal/env": {
+      "bun": "./src/config/env.ts",
+      "types": "./dist/config/env.d.ts",
+      "default": "./dist/config/env.js"
+    },
+    "./internal/failure-classes": {
+      "bun": "./src/failure-classes.ts",
+      "types": "./dist/failure-classes.d.ts",
+      "default": "./dist/failure-classes.js"
+    },
+    "./internal/backend": {
+      "bun": "./src/server/backend.ts",
+      "types": "./dist/server/backend.d.ts",
+      "default": "./dist/server/backend.js"
+    },
     "./internal/client": {
       "bun": "./src/internal-client.ts",
       "types": "./dist/internal-client.d.ts",
@@ -126,8 +141,5 @@
     "@types/react": "^19.0.0",
     "@types/semver": "^7.8.0",
     "typescript": "^6.0.3"
-  },
-  "bin": {
-    "brain-native-store": "./dist/bin/brain-native-store.js"
   }
 }

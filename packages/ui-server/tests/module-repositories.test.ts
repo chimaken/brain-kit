@@ -12,7 +12,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { maintenanceLaunch, type MaintenanceCommand } from "@schlessera/brain-ui-sdk/internal";
+import { maintenanceLaunch, type MaintenanceCommand } from "@schlessera/brain-host-runtime/internal";
 import { canonicalRepository, defaultBranch, grantModuleRepositories, moduleRepositoryMirrorPath, moduleRepositoryWorkerAccess,
   parseRepositoryAllowList, type ModuleRepositoryAccess } from "../src/brain/module-repositories";
 import { modulesForJob, prepareJobRepositories } from "../src/cron/job-repositories";

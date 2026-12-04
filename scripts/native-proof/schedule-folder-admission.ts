@@ -3,13 +3,13 @@ import { strict as assert } from "node:assert";
 import { mkdirSync, writeFileSync, existsSync, chmodSync, statSync, rmSync } from "node:fs";
 import { text as streamText } from "node:stream/consumers";
 import { join } from "node:path";
-import { serveNativeBrainManager } from "../../packages/ui-sdk/src/server/native-brain-manager.js";
-import { createNativeBrainManagerClient } from "../../packages/ui-sdk/src/server/native-brain-manager-client.js";
+import { serveNativeBrainManager } from "../../packages/host-runtime/src/server/native-brain-manager.js";
+import { createNativeBrainManagerClient } from "../../packages/host-runtime/src/server/native-brain-manager-client.js";
 import { createUiDb } from "../../packages/ui-server/src/db/client.js";
 import { createWriterGate } from "../../packages/ui-server/src/brain/writer-gate.js";
 import { createHostBoundary } from "../../packages/ui-server/src/brain/host-boundary.js";
 import { gitCheckIgnored } from "../../packages/ui-server/src/schedules/service.js";
-import { prepareWorkerSandbox, launchAgentWorker } from "../../packages/ui-sdk/src/server/worker-launcher.js";
+import { prepareWorkerSandbox, launchAgentWorker } from "../../packages/host-runtime/src/server/worker-launcher.js";
 
 export async function proveScheduleFolderAdmission(artifacts: string): Promise<void> {
   const command = (argv: string[]) => {

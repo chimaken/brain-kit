@@ -18,10 +18,10 @@ import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, openSync, 
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
-import { serveNativeBrainManager } from "../../packages/ui-sdk/src/server/native-brain-manager.js";
-import { createNativeBrainManagerClient } from "../../packages/ui-sdk/src/server/native-brain-manager-client.js";
-import { hostOutputStagingLimits } from "../../packages/ui-sdk/src/server/worker-state-limits.js";
-import type { NativePoolRecord } from "../../packages/ui-sdk/src/server/native-brain-manager-protocol.js";
+import { serveNativeBrainManager } from "../../packages/host-runtime/src/server/native-brain-manager.js";
+import { createNativeBrainManagerClient } from "../../packages/host-runtime/src/server/native-brain-manager-client.js";
+import { hostOutputStagingLimits } from "../../packages/host-runtime/src/server/worker-state-limits.js";
+import type { NativePoolRecord } from "../../packages/host-runtime/src/server/native-brain-manager-protocol.js";
 import { journalDatabasePath } from "../../packages/ui-server/src/db/journal-database.js";
 import { referenceWorktreeJournalPath } from "../../packages/ui-server/src/brain/reference-worktree-journal.js";
 import { bytes } from "../../tests/helpers/provider-history.js";

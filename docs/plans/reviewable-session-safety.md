@@ -52,9 +52,9 @@ public design or its fixtures. Fictional examples use the Odysseus world.
   `packages/ui-server/src/ws/bridge-session-binding.ts`), without excluding
   independent pending input. A raw CONNECT reveals
   only an authority and opaque bytes, not a repository path or inner protocol
-  (`startEgressProxy`, `packages/ui-sdk/src/server/egress-proxy.ts`).
+  (`startEgressProxy`, `packages/host-runtime/src/server/egress-proxy.ts`).
 - Outward decisions read session taint at admission (`prepareOutwardPlan`,
-  `packages/ui-sdk/src/server/outward-policy.ts`). Existing historical
+  `packages/host-runtime/src/server/outward-policy.ts`). Existing historical
   steering attribution must remain attribution at the time of a write.
 - Governance policy is protected Markdown, validated by a strict schema
   (`GovernancePolicySchema`, `packages/common/src/governance-policy.ts`).

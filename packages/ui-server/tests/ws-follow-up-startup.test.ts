@@ -9,7 +9,7 @@
 import { describe, test, expect, beforeEach, afterEach, spyOn } from "bun:test";
 import type { LocalExchange, ServerMessage } from "@schlessera/brain-ui-sdk/protocol";
 import { BackendRequestError } from "@schlessera/brain-ui-sdk/server";
-import { workerHostBoundary } from "@schlessera/brain-ui-sdk/internal";
+import { workerHostBoundary } from "@schlessera/brain-host-runtime/internal";
 import type { AgentBackend, FollowUpRequest } from "@schlessera/brain-ui-sdk/server";
 import type { WSContext } from "../src/ws/clients";
 import { queuedFollowUpBytes } from "../src/ws/turns";

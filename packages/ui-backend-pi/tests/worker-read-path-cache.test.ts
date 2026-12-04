@@ -8,9 +8,9 @@ import { tmpdir } from "node:os";
 import { expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import { dirname, join } from "node:path";
-import * as worker from "@schlessera/brain-ui-sdk/internal";
+import * as worker from "@schlessera/brain-host-runtime/internal";
 import { openPiWorkerSession } from "../src/worker-session.js";
-import { createFixtureWorkerStartupView } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureWorkerStartupView } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 
 /** Every existing node_modules directory on the pi worker entry's ancestor chain. */
 function entryChainModules(): string[] {

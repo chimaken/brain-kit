@@ -9,7 +9,7 @@ import { createRecordingObservability } from "../src/observability";
 import { makeFakeBackend } from "./helpers/fake-backend";
 import { privateMaintenanceTest } from "./helpers/private-maintenance-test";
 import { installFakeBrain } from "./helpers/fake-brain-cli";
-import { reserveMaintenanceTemp } from "@schlessera/brain-ui-sdk/internal";
+import { reserveMaintenanceTemp } from "@schlessera/brain-host-runtime/internal";
 // Real createApp wiring, databases and password verification; the explicit
 // offline storage fixture does not claim native filesystem qualification.
 test("createApp isolates login and passkey option buckets (#1364)", async () => {

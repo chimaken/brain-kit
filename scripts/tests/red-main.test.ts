@@ -247,6 +247,13 @@ describe("coordinator", () => {
     expect(both.record().open?.failures.map(f => f.test), "MERGED_REPORT_PREFERRED_ONCE").toEqual(["packages/core/tests/raft.test.ts"]);
   });
 
+  test("a broken shared workspace build records main red under pack, although every consumer was skipped (#5257)", async () => {
+    const gh = fakeGitHub({ jobs: [{ id: 1, name: "changeset", conclusion: "success" }, { id: 3, name: "build", conclusion: "failure", steps: [] },
+      { id: 4, name: "pack", conclusion: "skipped", steps: [] }, { id: 5, name: "browser (1)", conclusion: "skipped", steps: [] }] });
+    await coordinate(gh.io, mainRun(B, "failure"));
+    expect(gh.record().open?.failures.map(f => f.category), "BUILD_FAILURE_IS_PACK").toEqual(["pack"]);
+  });
+
   test("two coordinator runs for the same bad SHA and test leave exactly one incident issue and cancel doomed PR proof", async () => {
     const gh = fakeGitHub({ jobs: [{ id: 1, name: "changeset", conclusion: "success" }, { id: 2, name: "unit (2)", conclusion: "failure", steps: [] }], junit,
       prRuns: [prRun(300, 7, C), prRun(301, 8, C)] });

@@ -1,7 +1,7 @@
 {
   "name": "@schlessera/brain-module-jobs",
   "version": "0.44.0",
-  "description": "brain-kit module: job-search pipeline — board scraping, scoring, dedup, triage",
+  "description": "brain-kit module: job-search pipeline \u2014 board scraping, scoring, dedup, triage",
   "license": "MIT",
   "keywords": [
     "brain-kit",
@@ -51,7 +51,6 @@
     "prepublishOnly": "bun ../../scripts/check-dist.ts"
   },
   "dependencies": {
-    "@schlessera/brain-common": "workspace:*",
     "@schlessera/brain": "workspace:*",
     "@schlessera/brain-scrape": "workspace:*",
     "yaml": "^2.9.0",

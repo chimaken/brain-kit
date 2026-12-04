@@ -1,6 +1,7 @@
 import { claudePromptContext } from "./prompt-context.js";
 import { textOfParts } from "@schlessera/brain-ui-sdk/server";
-import { sessionReplay, stripHostContextFromTitle } from "@schlessera/brain-ui-sdk/internal";
+import { stripHostContextFromTitle } from "./host-context-title.js";
+import { sessionReplay } from "@schlessera/brain-ui-sdk/server";
 import { dirname } from "node:path";
 import { FIRST_PARTY_FAILURE_CLASSES } from "@schlessera/brain-ui-sdk/protocol";
 import {
@@ -15,7 +16,7 @@ import type {
   TurnFailure,
 } from "@schlessera/brain-ui-sdk";
 import { subscriptionAuthAction } from "@schlessera/brain-ui-sdk";
-import type { SessionRetirement } from "@schlessera/brain-ui-sdk/internal";
+import type { SessionRetirement } from "@schlessera/brain-host-runtime/internal";
 import { listArchivedSessions, restoreArchivedSession, transcriptPaths } from "./transcript-archive.js";
 import { isSessionId } from "./worker-state.js";
 import { hostRefusal } from "./host-refusal.js";

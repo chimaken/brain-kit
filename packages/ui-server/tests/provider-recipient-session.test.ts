@@ -8,7 +8,7 @@ import { createNativeJournalFixture } from "./helpers/native-journal-fixture.js"
 import { installFixtureNativeStartupViews } from "./helpers/fixture-native-startup.js";
 installFixtureNativeStartupViews();
 import { expect, spyOn, test } from "bun:test";
-import * as startup from "../../ui-sdk/src/server/worker-startup-view.js";
+import * as startup from "../../host-runtime/src/server/worker-startup-view.js";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

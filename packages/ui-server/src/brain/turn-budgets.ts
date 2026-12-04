@@ -5,7 +5,7 @@ import type { OutputSpeed, TurnUsage, PricingRoute } from "@schlessera/brain-ui-
 import type { EffectiveGovernancePolicy } from "@schlessera/brain-common/internal/governance-policy";
 import { priceUsage, type RollupPricing } from "../activity/store.js";
 import { priceProviderAttempt } from "../pricing/provider-pricing.js";
-import type { ProviderRelayReceipt } from "@schlessera/brain-ui-sdk/internal";
+import type { ProviderRelayReceipt } from "@schlessera/brain-host-runtime/internal";
 import type { BudgetObservation, TurnBudgetReceipt } from "@schlessera/brain-ui-sdk/protocol";
 import { procedureCaller, trackedCaller, type SqliteWriter } from "../db/write-worker.js";
 import type { ApifyInferenceSpend } from "@schlessera/brain-apify/internal";

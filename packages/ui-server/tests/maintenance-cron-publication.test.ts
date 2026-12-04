@@ -1,12 +1,13 @@
 /** Production cron -> boundary.launch -> native publisher; copied inputs and mocked worker execution. */
 import {expect,spyOn,test} from "bun:test";
-import * as sdk from "@schlessera/brain-ui-sdk/internal";
+import * as sdk from "@schlessera/brain-host-runtime/internal";
+import * as sdkInternal from "@schlessera/brain-ui-sdk/internal";
 import {mkdirSync,mkdtempSync,readdirSync,readFileSync,rmSync,writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {createHostBoundary} from "../src/brain/host-boundary.js";
 import * as preparation from "../src/brain/maintenance-git.js";
-import {nativeOutputFixture} from "../../ui-sdk/tests/helpers/native-output-fixture.js";
+import {nativeOutputFixture} from "../../host-runtime/tests/helpers/native-output-fixture.js";
 import {emitCrontab} from "../src/cron/emit.js";
 import {runJob} from "../src/cron/run-job.js";
 import {createUiDb} from "../src/db/client.js";
@@ -25,7 +26,7 @@ for(const mode of ["success","failed","truncated","missing-eof","human"] as cons
  const mocks=[
   spyOn(sdk,"prepareNativeWorkerStartupView").mockResolvedValue(fixture.view),spyOn(sdk,"prepareNativeWorkerOutput").mockResolvedValue(fixture.output),
   spyOn(preparation,"prepareMaintenanceGit").mockResolvedValue(undefined),spyOn(sdk,"prepareMaintenanceWorker").mockResolvedValue(undefined),
-  spyOn(sdk,"acquireHostCredentialExclusion").mockResolvedValue({release(){}}),
+  spyOn(sdkInternal,"acquireHostCredentialExclusion").mockResolvedValue({release(){}}),
   spyOn(sdk,"launchMaintenanceWorkerAsync").mockImplementation(async input=>{
    calls.push([...input.command]);git(fixture.output.output.source,"maintenance","run","--task=loose-objects");git(fixture.output.output.source,"maintenance","run","--task=loose-objects");
    writeFileSync(join(fixture.output.output.source,"registry.md"),"Athena after");

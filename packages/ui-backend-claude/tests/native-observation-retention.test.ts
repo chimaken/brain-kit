@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createKeyedLock } from "@schlessera/brain-ui-sdk/server";
-import { NativeFileVersions } from "@schlessera/brain-ui-sdk/internal";
+import { NativeFileVersions } from "@schlessera/brain-host-runtime/internal";
 import { createPermissionWiring } from "../src/permission-hooks";
 import { createTurnLockBinding } from "../src/turn-lock";
 

@@ -1,7 +1,11 @@
 import { createHash } from "node:crypto";
 import type { PromptPrefixFingerprint } from "../protocol.js";
 
-/** Hash immediately at assembly: raw prompt/schema values never cross activity. */
+/**
+ * Hash immediately at assembly: raw prompt/schema values never cross activity.
+ *
+ * @experimental Backend toolkit (#5256); may change before 1.0.
+ */
 export function promptPrefixFingerprint(input: {
   tools?: unknown;
   system?: unknown;

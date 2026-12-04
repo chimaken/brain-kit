@@ -9,8 +9,8 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { closeSync, constants, createWriteStream, mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as worker from "@schlessera/brain-ui-sdk/internal";
-import { createFixtureWorkerStartupView } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import * as worker from "@schlessera/brain-host-runtime/internal";
+import { createFixtureWorkerStartupView } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { runMaskedBrainCli } from "../src/brain/private-index.js";
 import { createTurnDataTree } from "../src/brain/turn-data-tree.js";
 

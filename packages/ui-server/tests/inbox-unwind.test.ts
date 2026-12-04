@@ -1,4 +1,4 @@
-import { createNativeBrainManagerClient } from "@schlessera/brain-ui-sdk/internal";
+import { createNativeBrainManagerClient } from "@schlessera/brain-host-runtime/internal";
 import { createNativeAppFixture } from "./helpers/native-app-fixture.js";
 import { afterEach, expect, test } from "bun:test";
 import type { AgentBackend, BackendBridge, BillingMode, InboxActionItem, InboxOperation } from "@schlessera/brain-ui-sdk/server";

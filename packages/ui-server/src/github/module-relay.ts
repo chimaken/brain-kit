@@ -24,7 +24,7 @@
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createPrivateSocketDirectory, securePrivateSocket, workerIdentityHelper } from "@schlessera/brain-ui-sdk/internal";
+import { createPrivateSocketDirectory, securePrivateSocket, workerIdentityHelper } from "@schlessera/brain-host-runtime/internal";
 import { GITHUB_API_ORIGIN } from "@schlessera/brain-ui-sdk/tool-contracts";
 
 /** The relay's socket name in its private directory. */

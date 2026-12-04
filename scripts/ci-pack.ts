@@ -105,9 +105,16 @@ export const PACK_TABLE: Record<string, PackRow> = {
     bins: ["brain-version"],
     react18: true,
   },
-  "ui-sdk": {
-    files: ["dist/index.js", "dist/bin/brain-native-store.js"],
+  "host-runtime": {
+    // The Linux worker runtime and the root-owned native storage service
+    // (#5256): Bun-hosted, so Node consumers do not import it.
+    files: ["dist/index.js", "dist/internal.js", "dist/bin/brain-native-store.js"],
     bins: ["brain-native-store-usage"],
+    bun: ["@schlessera/brain-host-runtime", "@schlessera/brain-host-runtime/internal"],
+    node: "bun-only",
+  },
+  "ui-sdk": {
+    files: ["dist/index.js"],
     bun: ["@schlessera/brain-ui-sdk", "@schlessera/brain-ui-sdk/render"],
     node: [
       "@schlessera/brain-ui-sdk",

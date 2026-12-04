@@ -240,11 +240,9 @@ function writeProbeProject(
   return dir;
 }
 
-const bunx = Bun.which("bunx");
-if (!bunx) {
-  console.error("check-dist-types failed: could not find `bunx` on PATH.");
-  process.exit(1);
-}
+// The workspace compiler through `bun run`, which resolves node_modules/.bin
+// itself: a standalone `bunx` on PATH is not required (#5157, #5257).
+const bun = Bun.which("bun") ?? process.execPath;
 
 /**
  * Diagnostics that are OUR problem: in a probe file, or inside one of our
@@ -289,7 +287,7 @@ for (const flavor of ["node-consumers", "bun-consumers"] as const) {
     `Typechecking dist for ${flavor} against ${RESOLVE_ROOT} ` +
       `(${members.map((m) => m.dir).join(", ")})...`
   );
-  const tsc = Bun.spawn([bunx, "tsc", "-p", dir, "--pretty", "false"], {
+  const tsc = Bun.spawn([bun, "run", "tsc", "-p", dir, "--pretty", "false"], {
     cwd: ROOT,
     stdout: "pipe",
     stderr: "pipe",

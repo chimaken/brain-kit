@@ -38,7 +38,7 @@ import { makeFakeBackend } from "./helpers/fake-backend.js";
 import { testAuthorization } from "./helpers/principal.js";
 import { createPiBackend } from "../../ui-backend-pi/src/backend.js";
 import { createMaskApplication, readMaskBase } from "../src/brain/mask-application.js";
-import { createFixtureWorkerStartupView } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureWorkerStartupView } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 
 const { createFixtureHostBoundary } = installNativeHostFixtures();
 

@@ -91,7 +91,7 @@
     ]
   },
   {
-    "owner": "packages/ui-sdk/src/server/maintenance-temp-budget.ts",
+    "owner": "packages/host-runtime/src/server/maintenance-temp-budget.ts",
     "inputs": [
       {
         "expression": "readFileSync(\"/proc/sys/kernel/random/boot_id\", \"utf8\")",

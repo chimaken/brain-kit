@@ -109,8 +109,8 @@ export function createSafetyCollector(
     string,
     {
       tool: string;
-      root: import("@schlessera/brain-ui-sdk/internal").AdmissionSafety;
-      view: import("@schlessera/brain-ui-sdk/internal").AdmissionSafety;
+      root: import("@schlessera/brain-ui-sdk/server").AdmissionSafety;
+      view: import("@schlessera/brain-ui-sdk/server").AdmissionSafety;
     }
   >();
   const calls = new Map<

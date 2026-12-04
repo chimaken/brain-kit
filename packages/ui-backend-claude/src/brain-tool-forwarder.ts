@@ -8,10 +8,21 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { CallToolResultSchema, type JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import { createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
 import { brainReadDefinitions, BRAIN_READ_DEFINITION_VERSION } from "@schlessera/brain/internal/read-definitions";
-import { launchAgentWorkerAsync, privateStateRefusalOf, retainWorkerStartupView, processStateLedger,
-  workerCleanupUnconfirmed, processCleanupReconciler, reportStrandedWorkerCleanup,
-  type LaunchedWorker, type WorkerLimitReport, type WorkerSandbox, type WorkerStartupView, type WorkerLimitsPlan, type WorkerStateLimits,
-} from "@schlessera/brain-ui-sdk/internal";
+import {
+  launchAgentWorkerAsync,
+  privateStateRefusalOf,
+  retainWorkerStartupView,
+  processStateLedger,
+  workerCleanupUnconfirmed,
+  processCleanupReconciler,
+  reportStrandedWorkerCleanup,
+  type LaunchedWorker,
+  type WorkerLimitReport,
+  type WorkerSandbox,
+  type WorkerStartupView,
+  type WorkerLimitsPlan,
+  type WorkerStateLimits,
+} from "@schlessera/brain-host-runtime/internal";
 import { safeStartupTiming, type ExecWrapperConfig, type StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
 import { FIRST_PARTY_FAILURE_CLASSES } from "@schlessera/brain-ui-sdk/protocol";
 
@@ -167,7 +178,7 @@ export function createBrainToolForwarder(start: (signal: AbortSignal) => Promise
 /** Use the exact turn sandbox and its immutable startup view, including data tree and provider masks. */
 export interface BrainToolWorkerInput { brainPath: string; sandbox: WorkerSandbox; startupView?: WorkerStartupView;
   exec: ExecWrapperConfig; env: Record<string, string | undefined>; limits: WorkerLimitsPlan; turnTempLimits: WorkerStateLimits;
-  reservation?: () => import("@schlessera/brain-ui-sdk/internal").Reservation; req: StartTurnRequest; egress?: { proxyDir: string }; credentialEnv: readonly string[] }
+  reservation?: () => import("@schlessera/brain-host-runtime/internal").Reservation; req: StartTurnRequest; egress?: { proxyDir: string }; credentialEnv: readonly string[] }
 
 /**
  * The brain entry as the project's own stdio entry starts it: relative to the

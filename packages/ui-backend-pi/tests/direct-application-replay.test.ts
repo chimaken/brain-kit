@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as worker from "@schlessera/brain-ui-sdk/internal";
+import * as worker from "@schlessera/brain-host-runtime/internal";
 import { savePiSession } from "../src/session-storage.js";
 import { createPiBackend } from "../src/backend.js";
 import type { ServerMessage } from "@schlessera/brain-ui-sdk/server";

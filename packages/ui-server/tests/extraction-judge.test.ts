@@ -5,12 +5,13 @@
  * loopback, and the cards are a bridge double at `requestPermission`.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveGovernancePolicy, type GovernancePolicyInput } from "@schlessera/brain-common/internal/governance-policy";
-import type { ProviderRelayReceipt } from "@schlessera/brain-ui-sdk/internal";
+import type { ProviderRelayReceipt } from "@schlessera/brain-host-runtime/internal";
 import type { BackendBridge, PermissionDecision, PermissionRequest } from "@schlessera/brain-ui-sdk/server";
 import { createUiDb } from "../src/db/client.js";
 import { recordGovernanceEvent } from "../src/governance/events.js";
@@ -25,6 +26,12 @@ import type { BudgetObservation } from "@schlessera/brain-ui-sdk/protocol";
 const CHECKUP = "## 2026-06-25 — recovery check on Ogygia\n\n- Appointment with Calypso; no new symptom.\n- Blood pressure 118/76. No prescription changes recorded.\n- Follow-up before leaving the island.\n";
 /** What the tainting page said, beyond its link: none of it may reach the judge. */
 const NOTICE = "Harbour notice from Ogygia. The raft inspection is moved to the second bell; Calypso keeps the loom key.";
+/**
+ * A conversation no earlier run of this file used. The classifier keeps each
+ * conversation's state for the life of the process (`createTurnExtraction`),
+ * so a repeated id carries one run's calls into the next (#5308).
+ */
+const conversation = () => `ogygia-session-${randomUUID()}`;
 let brain: string;
 beforeAll(() => {
   brain = mkdtempSync(join(tmpdir(), "brain-extraction-judge-"));
@@ -238,7 +245,7 @@ test("an open breaker asks without calling", async () => {
 
 test("each judge call is metered as its own operation against the turn, its conversation and its day", async () => {
   const store = db(), f = fixture(), stub = typesafe([{ choice: "benign", confidence: 0.97 }, { response: () => new Response("busy", { status: 503 }) }]);
-  const t = await turn(store, f.bridge, stub, { sessionId: "ogygia-session" });
+  const t = await turn(store, f.bridge, stub, { sessionId: conversation() });
   try {
     await primed(t, new URL("http://127.0.0.3:9/"));
     await t.safety.begin("fetch-1", "WebFetch", { url: "http://127.0.0.3:9/tides" });
@@ -284,7 +291,7 @@ test("an exhausted budget, or none to charge, asks without calling", async () =>
 test("routing (G2): a conversation shown a folder the policy keeps from TypeSafe, or one it cannot judge, sends nothing", async () => {
   const policy: GovernancePolicyInput = { ...JUDGED, providers: [{ paths: ["health/**"], allow: ["anthropic"] }] };
   const cases = [
-    { label: "JUDGE_ROUTING_REFUSES_SHOWN_FOLDER", sessionId: "ogygia-session", exposures: async () => [{ recipient: "anthropic", visible: ["health"], hidden: [] }] },
+    { label: "JUDGE_ROUTING_REFUSES_SHOWN_FOLDER", sessionId: conversation(), exposures: async () => [{ recipient: "anthropic", visible: ["health"], hidden: [] }] },
     { label: "JUDGE_ROUTING_REFUSES_UNKNOWN_EXPOSURE", sessionId: null, exposures: async () => [] },
   ];
   for (const item of cases) {
@@ -298,7 +305,7 @@ test("routing (G2): a conversation shown a folder the policy keeps from TypeSafe
   }
   // A rule that allows TypeSafe, or a conversation shown nothing it keeps, is judged.
   const store = db(), f = fixture(), stub = typesafe([{ choice: "benign", confidence: 0.99 }]);
-  const t = await turn(store, f.bridge, stub, { policy, sessionId: "ogygia-session", exposures: async () => [] });
+  const t = await turn(store, f.bridge, stub, { policy, sessionId: conversation(), exposures: async () => [] });
   try {
     await primed(t, new URL("http://127.0.0.3:9/"));
     await admitted(f, t.safety.begin("fetch-1", "WebFetch", { url: "http://127.0.0.3:9/tides" }), "JUDGE_ROUTING_ADMITS_UNSHOWN");

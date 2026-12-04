@@ -6,7 +6,7 @@ import {
   prepareNativeWorkerStartupView,
   runMaintenanceWorker,
   type MaintenanceHost,
-} from "@schlessera/brain-ui-sdk/internal";
+} from "@schlessera/brain-host-runtime/internal";
 import type { KeyedLock } from "@schlessera/brain-ui-sdk/server";
 
 export function createScratchIgnoreQuery(input: {

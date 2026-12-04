@@ -7,7 +7,9 @@ import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readd
 import { mkdir, open, rename, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { WorkerHostError, combineRemovalOutcomes, nativeObservationIdentity, ownedNames, removeMetadataFile, removeOwnedArtifact, sessionPromptContextLocation, sessionReplayLocation, stripHostContextFromTitle } from "@schlessera/brain-ui-sdk/internal";
+import { stripHostContextFromTitle } from "./host-context-title.js";
+import { sessionPromptContextLocation, sessionReplayLocation } from "@schlessera/brain-ui-sdk/server";
+import { WorkerHostError, combineRemovalOutcomes, nativeObservationIdentity, ownedNames, removeMetadataFile, removeOwnedArtifact } from "@schlessera/brain-host-runtime/internal";
 import type { SessionHistoryRemovalOutcome } from "@schlessera/brain-ui-sdk/server";
 import { envSnapshot } from "./config/env.js";
 import { directory, files, isSessionId, regular, validateSessionId } from "./worker-state.js";

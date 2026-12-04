@@ -487,9 +487,12 @@ promises.
 
 - **Bridge tools.** `handleAskUser`, `handleAskUserList`, `handleAskUserRank`,
   `handleAskUserForm`, `handleGetCurrentLocation` (with
-  `LocationHandlerOptions`), `handleRequestImageMask` (with
-  `ImageMaskHandlerOptions`), `handleQueryActivity` and `handleShowBlock` run
-  one bridge tool each against the turn's `BackendBridge`. Pair them with the
+  `LocationHandlerOptions`), `handleQueryActivity` and `handleShowBlock` run
+  one bridge tool each against the turn's `BackendBridge`.
+  `handleRequestImageMask` (with `ImageMaskHandlerOptions`) is the one
+  exception to `/server`: it comes from `@schlessera/brain-host-runtime`,
+  because a mask beside a scratch draft may be checked in a sandboxed
+  maintenance worker (#5256). Pair them with the
   public contracts (`BRIDGE_TOOL_CONTRACTS`, the input schemas and briefs)
   for the tool definitions, and auto-allow them from
   `BRIDGE_TOOL_POSTURE.allowedTools(adapter)`, never from a local list. A
@@ -521,6 +524,23 @@ promises.
   `ServerStatus.detail`, `resolveThinkingLevel` maps requested effort onto
   what a model supports, and `assertLoadedSdk` checks the runtime SDK your
   package actually loaded against its declared range.
+- **Prompts and session state** (#5256). `describeClient` words the client's
+  capabilities for the system prompt, `projectConversationGuidance` selects a
+  project's conversation guidance, and `promptPrefixFingerprint` hashes the
+  assembled prompt prefix for activity. `sessionPromptContext` and
+  `sessionReplay` (with their `…Location` helpers, which history removal uses)
+  keep a session's advisory prompt context and display replay where the host
+  expects them. `toolAdmissionSafety` and `safetyAdmissionRefusal` read the
+  host's admission safety (`AdmissionSafety`) before dispatch, and
+  `AGENT_INFERENCE_CREDENTIAL_ENV` names the inference credentials an agent
+  process may hold.
+- **Worker execution, on `@schlessera/brain-host-runtime`** (#5256). A backend
+  that runs its agent in the host's Linux worker compiles and applies the
+  host's command rules with `compileWorkerCommandPolicy`, `denyWorkerCommand`,
+  `requestPolicyPermission` and `workerCommandPolicyNote`, checks its exec
+  helpers with `workerExecHelpers`, plans kept and withheld provider keys with
+  `workerProviderCredentials`, explains a refused workspace write with
+  `workspaceWriteRefusal` and sets `RTK_WORKER_ENV` in the worker.
 
 `packages/ui-sdk/tests/backend-conformance.test.ts` builds a backend from
 these public names alone and runs every bridge tool through it; use it as a

@@ -3,7 +3,7 @@ import { PassThrough } from "node:stream";
 import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as internal from "@schlessera/brain-ui-sdk/internal";
+import * as internal from "@schlessera/brain-host-runtime/internal";
 import type { StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
 import { createWorkerSpawn } from "../src/worker-spawn.js";
 

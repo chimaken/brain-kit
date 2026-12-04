@@ -24,7 +24,7 @@ import {
   runMaintenanceWorker,
   type MaintenanceCommand,
   type MaintenanceResult,
-} from "@schlessera/brain-ui-sdk/internal";
+} from "@schlessera/brain-host-runtime/internal";
 import { createKeyedLock } from "@schlessera/brain-ui-sdk/server";
 import { assertMirrorStorage, prepareMirror, syncTransportCommand } from "./sync-mirror.js";
 

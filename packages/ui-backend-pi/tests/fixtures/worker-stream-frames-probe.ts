@@ -3,10 +3,10 @@
 import { mock } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import * as internal from "@schlessera/brain-ui-sdk/internal";
+import * as internal from "@schlessera/brain-host-runtime/internal";
 const scratch = process.argv[2]!;
 const DELTAS = 2000;
-mock.module("@schlessera/brain-ui-sdk/internal", () => ({ ...internal, WORKER_SCRATCH: scratch }));
+mock.module("@schlessera/brain-host-runtime/internal", () => ({ ...internal, WORKER_SCRATCH: scratch }));
 mock.module("../../src/session-resources.js", () => ({ createSessionResources: () => ({ buildToolkit() {} }) }));
 mock.module("../../src/native-session-runtime.js", () => ({
   createSessionRuntime(options: any) {
@@ -44,4 +44,7 @@ mock.module("../../src/native-session-runtime.js", () => ({
     return { newSession: async () => ({ session, loadedExtensions: 0 }) };
   },
 }));
+// The redirect must reach the entry's state path, or the probe would share the host's /tmp state.
+const { PI_WORKER_STATE } = await import("../../src/worker-protocol.js");
+if (!PI_WORKER_STATE.startsWith(`${scratch}/`)) throw new Error(`PI_WORKER_STATE_NOT_REDIRECTED: ${PI_WORKER_STATE}`);
 await import("../../src/worker-entry.js");

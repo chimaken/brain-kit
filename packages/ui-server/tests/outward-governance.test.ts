@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseGovernancePolicy } from "@schlessera/brain-common/internal/governance-policy";
-import { observeOutwardPlan, prepareOutwardPlan } from "@schlessera/brain-ui-sdk/internal";
+import { observeOutwardPlan, prepareOutwardPlan } from "@schlessera/brain-host-runtime/internal";
 import { createUiDb } from "../src/db/client";
 import { createActivityStore } from "../src/activity/store";
 import { createTurnRecorder } from "../src/activity/recorder";

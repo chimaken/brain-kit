@@ -1,6 +1,6 @@
 import { symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { createNativeBrainManagerClient } from "@schlessera/brain-ui-sdk/internal";
+import { createNativeBrainManagerClient } from "@schlessera/brain-host-runtime/internal";
 import { createHostBoundary } from "../../src/brain/host-boundary.js";
 import { operationalStateMasks } from "../../src/brain/operational-state.js";
 import { createNativeAppFixture } from "../helpers/native-app-fixture.js";

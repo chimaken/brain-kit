@@ -405,6 +405,8 @@ promise a capability you can't confirm.`;
  * same deployment is a phone PWA, a desktop browser and an iPad, and each one
  * answers "can you take a photo", "can I share this to WhatsApp" and "where
  * am I" differently. Everything here is feature detection, not a UA guess.
+ *
+ * @experimental Backend toolkit (#5256); may change before 1.0.
  */
 export function describeClient(env: ClientEnvironment): string {
   const lines: string[] = [];

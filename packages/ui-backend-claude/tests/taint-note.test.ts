@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BackendBridge } from "@schlessera/brain-ui-sdk/server";
-import { prepareWorkerSandbox } from "@schlessera/brain-ui-sdk/internal";
+import { prepareWorkerSandbox } from "@schlessera/brain-host-runtime/internal";
 import { createClaudeSdkTurn } from "../src/sdk-options";
 import { identicalSystemPromptOptions } from "../../../tests/helpers/provider-history";
 import { DEFAULT_ALLOWED_TOOLS } from "../src/tool-policy";

@@ -146,6 +146,22 @@
         "@types/bun",
       ],
     },
+    "packages/host-runtime": {
+      "name": "@schlessera/brain-host-runtime",
+      "version": "0.44.0",
+      "bin": {
+        "brain-native-store": "./dist/bin/brain-native-store.js",
+      },
+      "dependencies": {
+        "@schlessera/brain-common": "workspace:*",
+        "@schlessera/brain-ui-sdk": "workspace:*",
+        "zod": "^4.4.3",
+      },
+      "devDependencies": {
+        "@types/bun": "^1.3.14",
+        "typescript": "^6.0.3",
+      },
+    },
     "packages/module-diagrams": {
       "name": "@schlessera/brain-module-diagrams",
       "version": "0.44.0",
@@ -180,7 +196,6 @@
       "version": "0.44.0",
       "dependencies": {
         "@schlessera/brain": "workspace:*",
-        "@schlessera/brain-common": "workspace:*",
         "zod": "^4.4.3",
       },
       "devDependencies": {
@@ -218,7 +233,6 @@
       "version": "0.44.0",
       "dependencies": {
         "@schlessera/brain": "workspace:*",
-        "@schlessera/brain-common": "workspace:*",
         "@schlessera/brain-scrape": "workspace:*",
         "yaml": "^2.9.0",
         "zod": "^4.4.3",
@@ -338,6 +352,7 @@
         "@modelcontextprotocol/sdk": "1.30.1",
         "@schlessera/brain": "workspace:*",
         "@schlessera/brain-common": "workspace:*",
+        "@schlessera/brain-host-runtime": "workspace:*",
         "@schlessera/brain-ui-sdk": "workspace:*",
         "zod": "^4.4.3",
       },
@@ -355,6 +370,7 @@
         "@earendil-works/pi-coding-agent": "0.99.2",
         "@schlessera/brain": "workspace:*",
         "@schlessera/brain-common": "workspace:*",
+        "@schlessera/brain-host-runtime": "workspace:*",
         "@schlessera/brain-ui-sdk": "workspace:*",
         "pi-web-access": "0.41.0",
         "typebox": "1.1.38",
@@ -474,9 +490,6 @@
     "packages/ui-sdk": {
       "name": "@schlessera/brain-ui-sdk",
       "version": "0.44.0",
-      "bin": {
-        "brain-native-store": "./dist/bin/brain-native-store.js",
-      },
       "dependencies": {
         "@schlessera/brain-apify": "workspace:*",
         "@schlessera/brain-common": "workspace:*",
@@ -516,6 +529,7 @@
         "@schlessera/brain-apify": "workspace:*",
         "@schlessera/brain-common": "workspace:*",
         "@schlessera/brain-geo": "workspace:*",
+        "@schlessera/brain-host-runtime": "workspace:*",
         "@schlessera/brain-render-template": "workspace:*",
         "@schlessera/brain-ui-sdk": "workspace:*",
         "@simplewebauthn/server": "^13.3.2",
@@ -1195,6 +1209,8 @@
     "@schlessera/brain-compute-boat": ["@schlessera/brain-compute-boat@workspace:packages/compute-boat"],
 
     "@schlessera/brain-geo": ["@schlessera/brain-geo@workspace:packages/geo"],
+
+    "@schlessera/brain-host-runtime": ["@schlessera/brain-host-runtime@workspace:packages/host-runtime"],
 
     "@schlessera/brain-module-diagrams": ["@schlessera/brain-module-diagrams@workspace:packages/module-diagrams"],
 

@@ -1,5 +1,5 @@
 import { usageEvents } from "./helpers/usage-events.js";
-import { createFixtureWorkerStartupView } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureWorkerStartupView } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 /**
  * A real bubblewrap worker whose runtime state fills only after the runtime
  * reported its result (#1625): the terminal result waits for the worker's exit

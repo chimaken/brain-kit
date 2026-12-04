@@ -12,9 +12,9 @@ import { chmodSync, cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFi
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createKeyedLock, type AgentBackend, type StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
-import { launchAgentWorker, prepareWorkerSandbox, restrictedReadPaths } from "../../ui-sdk/src/server/worker-launcher";
-import * as startup from "../../ui-sdk/src/server/worker-startup-view.js";
-import { retainWorkerStartupView } from "../../ui-sdk/src/server/worker-startup-view.js";
+import { launchAgentWorker, prepareWorkerSandbox, restrictedReadPaths } from "../../host-runtime/src/server/worker-launcher";
+import * as startup from "../../host-runtime/src/server/worker-startup-view.js";
+import { retainWorkerStartupView } from "../../host-runtime/src/server/worker-startup-view.js";
 import { createUiDb } from "../src/db/client.js";
 import { createPrincipal } from "../src/db/principals.js";
 import { createActivityStore } from "../src/activity/store.js";

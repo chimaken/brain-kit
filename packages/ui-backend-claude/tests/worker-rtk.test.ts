@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-import { isStaticNativeElf } from "../../ui-sdk/src/server/worker-rtk.js";
+import { isStaticNativeElf } from "../../host-runtime/src/server/worker-rtk.js";
 
 const root = resolve(import.meta.dir, "../../..");
 test("actual worker RTK visibility preserves host-only commands and keeps visible rewrites", async () => {
@@ -47,8 +47,8 @@ if(argc==3&&!strcmp(argv[1],"cat")){FILE*f=fopen(argv[2],"r");if(!f)return 2;int
     const probe = join(fixture, "probe.ts");
     writeFileSync(probe, `import {mkdirSync,writeFileSync} from "node:fs";
 import {join} from "node:path";
-import {launchFixtureAgentWorker} from ${JSON.stringify(join(root, "packages/ui-sdk/tests/helpers/worker-startup-view-fixture.ts"))};
-import {rewriteWorkerRtk} from ${JSON.stringify(join(root, "packages/ui-sdk/src/server/worker-rtk.ts"))};
+import {launchFixtureAgentWorker} from ${JSON.stringify(join(root, "packages/host-runtime/tests/helpers/worker-startup-view-fixture.ts"))};
+import {rewriteWorkerRtk} from ${JSON.stringify(join(root, "packages/host-runtime/src/server/worker-rtk.ts"))};
 import {createRtkHook} from ${JSON.stringify(join(root, "packages/ui-backend-claude/src/input-rewrite-hooks.ts"))};
 const brain=join(${JSON.stringify(fixture)},"brain");mkdirSync(brain);writeFileSync(join(brain,"witness"),"Odysseus sails\\n");
 const env={PATH:"/usr/local/bin:/usr/bin:/bin",HOME:"/nonexistent"};

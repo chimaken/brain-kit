@@ -2,7 +2,7 @@ import { SessionRosterIncompatibleError } from "./session-request-shape.js";
 import { FIRST_PARTY_FAILURE_CLASSES, type StateRoomObservation } from "@schlessera/brain-ui-sdk/protocol";
 import type { ServerMessage, StartTurnRequest, TurnFailure } from "@schlessera/brain-ui-sdk/server";
 import { FastOutputUnavailableError } from "@schlessera/brain-ui-sdk/server";
-import { privateStateRefusalOf, WorkerHostError } from "@schlessera/brain-ui-sdk/internal";
+import { privateStateRefusalOf, WorkerHostError } from "@schlessera/brain-host-runtime/internal";
 
 import { SessionTooLargeError } from "./worker-state.js";
 import { workerStateClass } from "./worker-spawn.js";

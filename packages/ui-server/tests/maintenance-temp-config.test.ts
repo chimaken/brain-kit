@@ -6,12 +6,12 @@ import { tmpdir } from "node:os";
 installFixtureNativeStartupViews();
 /** Ordinary edge/configuration proof only; no namespace worker or external transport runs. */
 import { expect, spyOn, test } from "bun:test";
-import * as worker from "@schlessera/brain-ui-sdk/internal";
+import * as worker from "@schlessera/brain-host-runtime/internal";
 import { createGovernedTurns } from "../src/brain/governed-turn";
 import type { HostExecution } from "../src/brain/host-execution";
 import { resolveCronConfig, resolveServerConfig } from "../src/config/env";
 import { emitEnvironment } from "../src/cron/emit";
-import { maintenanceLaunch } from "@schlessera/brain-ui-sdk/internal";
+import { maintenanceLaunch } from "@schlessera/brain-host-runtime/internal";
 import { syncTransportCommand } from "../src/brain/sync-mirror";
 import { createHostBoundary } from "../src/brain/host-boundary";
 

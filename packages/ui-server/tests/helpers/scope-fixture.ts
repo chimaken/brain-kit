@@ -6,7 +6,7 @@ import { createUiDb } from "../../src/db/client.js";
 import { createTurnJournal } from "../../src/brain/turn-journal.js";
 import { createTurnScope } from "../../src/brain/turn-scope.js";
 import { resolveGovernancePolicy } from "@schlessera/brain-common/internal/governance-policy";
-import { launchAgentWorker, prepareWorkerSandbox } from "@schlessera/brain-ui-sdk/internal";
+import { launchAgentWorker, prepareWorkerSandbox } from "@schlessera/brain-host-runtime/internal";
 import type { ScopeCapReceipt, ClientScopeDecision } from "@schlessera/brain-ui-sdk/protocol";
 export function scopeFixture(overrides: { max_tool_calls?: number; max_files_changed?: number; max_minutes?: number; max_bytes_written?: number } = {}, clock?: () => number, brainRoot?: string, observationTrace?: Parameters<typeof createTurnJournal>[1]["observationTrace"]) {
   const root = mkdtempSync(join(tmpdir(), "odysseus-scope-")), brain = brainRoot ?? join(root, "brain"), path = join(root, "ui.db");

@@ -306,7 +306,7 @@ costs or a provider-enforced spend ceiling.
 Narrower per-request relay accounting is not selected for v1. The current
 observer reports method, path, outcome and status, with no trusted token or
 cost bound (`InferenceRelayEvent`,
-`packages/ui-sdk/src/server/inference-relay.ts`). Completed-response
+`packages/host-runtime/src/server/inference-relay.ts`). Completed-response
 snapshots cannot bound a pre-header continuation's input, output, cache usage
 or hidden requests. A smaller fraction, historical average, guessed zero or
 clipping below known spend would invent evidence. Revisit narrower accounting

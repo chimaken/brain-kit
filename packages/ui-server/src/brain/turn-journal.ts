@@ -32,11 +32,11 @@ import {
   CODE_CHECKOUT_BYTES,
   CODE_EVIDENCE_BYTES,
 } from "./code-change-worker.js";
+import { observeDiagnostic } from "@schlessera/brain-ui-sdk/internal";
 import {
-  observeDiagnostic,
   type MaintenanceHost,
   type WorkerStartupView,
-} from "@schlessera/brain-ui-sdk/internal";
+} from "@schlessera/brain-host-runtime/internal";
 import { randomUUID } from "node:crypto";
 import { recordedConfigurationSet } from "./journal-configuration-sets.js";
 import { openSqliteWriter, untilStable, type SqliteWriter } from "../db/write-worker.js";

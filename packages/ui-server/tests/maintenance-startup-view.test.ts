@@ -4,17 +4,17 @@ import { afterEach, expect, test, spyOn } from "bun:test";
 import { chmodSync, statSync, existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as workerSdk from "@schlessera/brain-ui-sdk/internal";
+import * as workerSdk from "@schlessera/brain-host-runtime/internal";
 import { createKeyedLock } from "@schlessera/brain-ui-sdk/server";
 import { hostProcessAlive, waitForHostProcesses } from "./helpers/host-processes";
 import { createTestApp } from "./helpers/test-app";
-import { prepareFixtureWorkerOutput as prepareMaintenanceOutput } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { prepareFixtureWorkerOutput as prepareMaintenanceOutput } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { listDirectory } from "../src/files/walker.js";
 import { installNativeHostFixtures } from "./helpers/native-host-fixture.js";
 import { MIN_BRAIN_CLI_VERSION } from "../src/brain/client";
 import { createUiDb } from "../src/db/client.js";
-import { processStateLedger } from "../../ui-sdk/src/server/worker-state-budget.js";
-import { prepareWorkerSandbox, workerCommand } from "../../ui-sdk/src/server/worker-launcher.js";
+import { processStateLedger } from "../../host-runtime/src/server/worker-state-budget.js";
+import { prepareWorkerSandbox, workerCommand } from "../../host-runtime/src/server/worker-launcher.js";
 
 const { createFixtureHostBoundary: createHostBoundary, createFixtureHostExecution: createHostExecution } = installNativeHostFixtures();
 

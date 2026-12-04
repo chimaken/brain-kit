@@ -107,7 +107,15 @@ export function unitFiles(plan: CheckPlan, root: string, shard = "1/1"): string[
   return balanceTests(files, total)[index - 1]!;
 }
 
-export function categoryCommands(category: ProofCategory, plan: CheckPlan, root: string, shard?: string, unitWorkers = 2, dockerDrivers = false): Command[] {
+/** The browser categories' first command: unpack the run's shared workspace build when the workflow downloaded one (#5257), else build. */
+function workspaceBuild(root: string, artifact: string | undefined): Command {
+  return artifact
+    ? { name: "shared workspace build for real browser checks", argv: [process.execPath, join(root, "scripts/workspace-build-artifact.ts"), "unpack", artifact] }
+    : { name: "workspace build for real browser checks", argv: [process.execPath, "run", "build", "--jobs=2"] };
+}
+
+export function categoryCommands(category: ProofCategory, plan: CheckPlan, root: string, shard?: string, unitWorkers = 2, dockerDrivers = false,
+  artifact?: string): Command[] {
   if (![1, 2].includes(unitWorkers)) throw new Error("Unit worker measurement supports 1 or 2 workers");
   const inventory = localChecks(plan, true);
   const selected = (files: readonly string[]) => files.filter(file => isDockerTest(file, root) === dockerDrivers);
@@ -133,7 +141,7 @@ export function categoryCommands(category: ProofCategory, plan: CheckPlan, root:
   if (category === "browser_determinism") {
     const { selection, partition } = browserDeterminismPartition(plan, shard);
     const repetitions = selection.partitions.length > 1 ? selection.repetitions : browserRepetitionsFor(plan.cadence);
-    return [{ name: "workspace build for real browser checks", argv: [process.execPath, "run", "build", "--jobs=2"] },
+    return [workspaceBuild(root, artifact),
       { name: "changed Vitest specs repeated under CPU load in the pinned container",
         argv: [process.execPath, join(root, "scripts/browser-determinism.ts"), `--report=${BROWSER_DETERMINISM_REPORT}`,
           ...(repetitions === undefined ? [] : [`--repetitions=${repetitions}`]), ...partition.pairs.map(pairKey)] }];
@@ -150,7 +158,8 @@ export function categoryCommands(category: ProofCategory, plan: CheckPlan, root:
   if (checks.length !== names[category].length) throw new Error(`${category}: incomplete command inventory`);
   if (category === "captures") checks.unshift({ name: "pinned capture fonts and original notices", argv: [process.execPath, "run", "capture:fonts"] });
   if (category === "browser" || category === "layout" || category === "endurance") {
-    checks.find(command => command.name === "workspace build for real browser checks")!.argv.push("--jobs=2");
+    const build = checks.findIndex(command => command.name === "workspace build for real browser checks");
+    checks[build] = workspaceBuild(root, artifact);
     checks.at(-1)!.argv.push("--proof-report");
   }
   if (shard && (category === "browser" || category === "layout")) checks.at(-1)!.argv.push(`--shard=${shard}`);
@@ -218,7 +227,7 @@ if (import.meta.main) {
       const chrome = requireRuntimeTools({ ...plan, local: { ...plan.local, fullTests: native,
         browser: !native, layout: !native, captures: !native } });
       const selectedFiles = category === "unit" ? unitFiles(plan, root, shard) : category === "determinism" ? determinismFiles(plan, shard) : [];
-      const commands = categoryCommands(category, plan, root, shard, unitWorkers, dockerDrivers).map(command => ({ ...command,
+      const commands = categoryCommands(category, plan, root, shard, unitWorkers, dockerDrivers, process.env.BRAIN_WORKSPACE_BUILD || undefined).map(command => ({ ...command,
         env: { ...(chrome ? { PUPPETEER_EXECUTABLE_PATH: chrome } : {}), ...command.env } }));
       if (chrome && commands.length && needsChromeWarmup(category, selectedFiles, dockerDrivers, root)) await runCommands([{ name: "first real Chrome launch and render",
         argv: offlineCommand([process.execPath, "--no-env-file", "packages/ui-render-puppeteer/tests/cold-start.ts", chrome], true) }], root);

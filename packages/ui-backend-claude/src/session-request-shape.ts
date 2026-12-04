@@ -1,5 +1,5 @@
 /** Host-owned native selection, fixed before a session's first provider request. */
-import { sessionPromptContext } from "@schlessera/brain-ui-sdk/internal";
+import { sessionPromptContext } from "@schlessera/brain-ui-sdk/server";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { homedir } from "node:os";
