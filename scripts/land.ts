@@ -1,0 +1,234 @@
+/**
+ * The server-side merge (#5259, Re-ruling 10). `.github/workflows/merge.yml`
+ * runs this from main's own code, one run at a time in its `merge-main`
+ * concurrency group. It evaluates the gates `integrate.ts` evaluates
+ * (`scripts/merge-gates.ts`), refuses while a client-side lease is live, and
+ * squash-merges the exact head with the merge app's token.
+ *
+ *   PR=<n> HEAD_SHA=<sha> ISSUES=owner/repo#N,... [CONFIRM=true] [DRY_RUN=true] bun scripts/land.ts
+ *
+ * Reads use `GH_TOKEN` (the workflow's read-only token). Only the ready
+ * transition and the merge use `BRAIN_MERGE_TOKEN`, the app installation token:
+ * a push made with the workflow's own token starts no `push` run, and every
+ * main gate reads the main-push `ci.yml` run. A dry run evaluates every gate,
+ * prints what it would do, and writes nothing; it needs no app token.
+ */
+import { verifyIntegrationProof as provedIntegration, contractReadiness, latestIntegrationRun } from "./integration-proof";
+import { GitReservationStore, liveLease, reservationServerTime, RENEW_MS, sameCandidate, type Candidate } from "./integration-reservation";
+import { checkMilestones, exactMainCandidate, proofSystemRefusal, redMainRefusal, reviewRefusal, type GateContext } from "./merge-gates";
+import { receiptFromBody, receiptRefusal } from "./check-receipt";
+import { touchesCorePackages } from "./fast-lane";
+import { CATEGORIES, type Category } from "./red-main";
+import { isAncestor as gitAncestor } from "./red-main-cli";
+import { reviewGate as recordedReview } from "./review-receipt";
+import { classify as classifyProofSystem } from "./proof-system";
+import { checkQualification as qualify, readLane as laneAt } from "./proof-system-lane";
+import { gitResult } from "./lib/git";
+import { gh as runGh } from "./lib/gh";
+import type { API } from "./proof-api";
+
+/** How long a `CONFIRM` run waits for the candidate confirmation it requested, inside the workflow's 90-minute limit. */
+export const CONFIRM_WAIT_MS = 75 * 60_000;
+/** How long it waits for a pending exact-head contract run before requesting confirmation (#3573). */
+const CONTRACT_WAIT_MS = 10 * RENEW_MS;
+
+export interface LandIO {
+  env: Record<string, string | undefined>;
+  /** `gh` with the workflow's read token. */
+  gh(...args: string[]): Promise<string>;
+  /** `gh` with the merge app's token; called only for the ready transition and the merge. */
+  ghWrite(...args: string[]): Promise<string>;
+  store(): Pick<GitReservationStore, "root" | "git" | "read">;
+  now(): number;
+  sleep(ms: number): Promise<unknown>;
+  out(line: string): void;
+  err(line: string): void;
+  hasCommit(sha: string, cwd: string): boolean;
+  /** `git merge-tree --write-tree <base> <head>` on `cwd`. */
+  mergeTree(base: string, head: string, cwd: string): { exitCode: number; stdout: string };
+  isAncestor: GateContext["isAncestor"];
+  reviewGate: GateContext["reviewGate"];
+  classify: GateContext["classify"];
+  checkQualification: GateContext["checkQualification"];
+  readLane: GateContext["readLane"];
+  verifyIntegrationProof: typeof provedIntegration;
+}
+
+/** The request the workflow dispatch carries; throws on anything malformed. */
+export function landRequest(env: Record<string, string | undefined>) {
+  const pr = Number(env.PR), head = env.HEAD_SHA ?? "";
+  if (!/^[1-9]\d{0,9}$/.test(env.PR ?? "") || !Number.isSafeInteger(pr)) throw new Error("PR must be a positive pull request number");
+  if (!/^[a-f0-9]{40}$/.test(head)) throw new Error("HEAD_SHA must be the exact 40-character head SHA");
+  const issues = (env.ISSUES ?? "").split(",").map(value => value.trim()).filter(Boolean);
+  if (!issues.length || issues.length > 100 || issues.some(value => !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#[1-9]\d*$/.test(value))) {
+    throw new Error("ISSUES must list 1-100 delivered or advanced issues as owner/repo#N, including every closing issue");
+  }
+  const flag = (name: string) => {
+    const value = env[name] ?? "false";
+    if (value !== "true" && value !== "false") throw new Error(`${name} must be true or false`);
+    return value === "true";
+  };
+  return { pr, head, issues, dryRun: flag("DRY_RUN"), confirm: flag("CONFIRM") };
+}
+
+/** Hosted categories a fast-lane run's successful jobs proved, by job name (`unit (3)` is `unit`). */
+export function fastLaneCoverage(jobs: readonly { name: string; conclusion: string | null }[]): Set<Category> {
+  const covered = new Set<Category>(["changeset"]);
+  for (const job of jobs) {
+    const category = job.name.split(" ")[0] as Category;
+    if (job.conclusion === "success" && (CATEGORIES as readonly string[]).includes(category)) covered.add(category);
+  }
+  return covered;
+}
+
+/**
+ * The fast lane's hosted evidence (docs/decisions/ci-utility.md, "Fast lane outside the core packages"):
+ * the newest CI run on the exact head finished with no failed or cancelled job except the `proof` aggregate,
+ * which a ready head without confirmation fails by design. Returns the refusal, or the covered categories.
+ */
+export async function fastLaneEvidence(api: API, desired: Candidate): Promise<{ refusal: string } | { run: number; covered: Set<Category> }> {
+  const run = await latestIntegrationRun(api, "ci.yml", desired);
+  if (!run) return { refusal: `No CI run exists for head ${desired.head}` };
+  if (run.status !== "completed") return { refusal: `Newest CI run ${run.id} for head ${desired.head} is ${run.status}; dispatch again once it completes` };
+  const inventory = await api.json(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`);
+  const jobs: Array<{ name: string; status: string; conclusion: string | null }> = Array.isArray(inventory?.jobs) ? inventory.jobs : [];
+  if (!jobs.length || inventory.total_count !== jobs.length) return { refusal: `Newest CI run ${run.id} has no complete job inventory` };
+  const failed = jobs.filter(job => job.name !== "proof" && (job.status !== "completed" || !["success", "skipped"].includes(job.conclusion ?? "")));
+  if (failed.length) return { refusal: `Newest CI run ${run.id} for head ${desired.head} has failed, cancelled or unfinished jobs: ${failed.map(job => `${job.name} (${job.conclusion ?? job.status})`).join(", ")}` };
+  if (!jobs.some(job => job.name === "changeset" && job.conclusion === "success")) return { refusal: `Newest CI run ${run.id} has no passing metadata job` };
+  return { run: run.id, covered: fastLaneCoverage(jobs) };
+}
+
+/** Runs one server-side merge; resolves to the exit code: 0 merged or a passing dry run, 1 refused. */
+export async function runLand(io: LandIO): Promise<number> {
+  const gates: string[] = [], pass = (gate: string) => { gates.push(gate); };
+  try {
+    const request = landRequest(io.env);
+    if (!request.dryRun) {
+      // A real merge runs only main's own gate code with the app's token.
+      if (io.env.GITHUB_REF !== "refs/heads/main") throw new Error(`A real merge runs only from main's workflow, not ${io.env.GITHUB_REF ?? "an unknown ref"}; dispatch a dry run to test a branch`);
+      if (!io.env.BRAIN_MERGE_TOKEN) throw new Error("A real merge needs the merge app's token (BRAIN_MERGE_TOKEN); a dry run needs none");
+    }
+    const repository = await io.gh("repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner");
+    const store = io.store();
+    const remote = store.git(["remote", "get-url", "origin"]).replace(/^git@github.com:/, "https://github.com/").replace(/\.git$/, "");
+    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository) || remote !== `https://github.com/${repository}`) throw new Error("Authenticated repository and origin differ");
+    const api: API = { async json(path) { return JSON.parse(await io.gh("api", `repos/${repository}/${path}`)); },
+      async log(id) { return io.gh("api", "--allow-escape-sequences", `repos/${repository}/actions/jobs/${id}/logs`); } };
+    const ctx: GateContext = { api, gh: io.gh, store, repository, hasCommit: io.hasCommit, isAncestor: io.isAncestor, reviewGate: io.reviewGate,
+      classify: io.classify, checkQualification: io.checkQualification, readLane: io.readLane };
+    const clock = async () => reservationServerTime(await io.gh("api", "--include", "-H", "Cache-Control: no-cache", `repos/${repository}/git/ref/heads/main?merge_clock=${io.now()}`));
+    /** The candidate must still be the requested head on main's current tip. */
+    const live = async (): Promise<Candidate> => {
+      const desired = await exactMainCandidate(ctx, request.pr);
+      if (desired.head !== request.head) throw new Error(`PR #${request.pr} moved: its head is ${desired.head}, not the requested ${request.head}; dispatch again for the new head`);
+      return desired;
+    };
+    /** Until the client-side lease retires, the workflow never merges past a live one (maintainer decision on #5259). */
+    const leaseRefusal = async () => {
+      const active = store.read().state.active, now = await clock();
+      return liveLease(active, now) ? `A client-side integration lease is live (PR #${active.candidate.pr}, expires ${new Date(Math.min(active.expires, active.cap)).toISOString()}); dispatch again once it ends` : null;
+    };
+    const refuse = (refusal: string | null) => { if (refusal) throw new Error(refusal); };
+
+    const desired = await live(); pass("exact-head candidate on main's tip");
+    refuse(await leaseRefusal()); pass("no live client-side lease");
+    refuse(redMainRefusal(ctx, desired)); pass("main is not red for this candidate");
+    await checkMilestones(ctx, desired.pr, request.issues); pass("release milestones");
+    const body = (await api.json(`pulls/${desired.pr}`)).body;
+    if (!receiptFromBody(body)) throw new Error(receiptRefusal("", new Set())!);
+    refuse(await reviewRefusal(ctx, desired)); pass("recorded independent review where required");
+    refuse(await proofSystemRefusal(ctx, desired, undefined)); pass("proof-system lane");
+    for (const sha of [desired.base, desired.head]) if (!io.hasCommit(sha, store.root)) store.git(["fetch", "origin", sha]);
+    const paths = store.git(["diff", "--name-only", "--no-renames", `${desired.base}...${desired.head}`]).split("\n").filter(Boolean);
+    const lane = touchesCorePackages(paths) ? "full" : "fast";
+    pass(`${lane} lane`);
+
+    let tree: string | undefined, proofRun: number | undefined;
+    if (lane === "fast") {
+      const contract = contractReadiness(await latestIntegrationRun(api, "contract.yml", desired), desired.head);
+      if (contract.state !== "passed") throw new Error(contract.message);
+      const evidence = await fastLaneEvidence(api, desired);
+      if ("refusal" in evidence) throw new Error(evidence.refusal);
+      refuse(receiptRefusal(body, evidence.covered)); pass("exact-head CI, contract run and check:pr receipt");
+      const merged = io.mergeTree(desired.base, desired.head, store.root);
+      if (merged.exitCode !== 0) throw new Error("The head does not merge cleanly onto main's tip");
+      tree = merged.stdout.split("\n")[0]!.trim(); proofRun = evidence.run;
+    } else if (request.confirm && request.dryRun) {
+      pass("would request ready confirmation and wait for it");
+    } else {
+      if (request.confirm) await requestConfirmation(io, api, desired, live);
+      const proof = await io.verifyIntegrationProof(store.root, repository, desired, api, sha => { store.git(["fetch", "origin", sha]); });
+      refuse(receiptRefusal(body, proof.covered)); pass("exact-head confirmation proof and check:pr receipt");
+      tree = proof.checkout.tree; proofRun = proof.run;
+    }
+
+    if (request.dryRun) {
+      io.out(JSON.stringify({ dryRun: true, wouldMerge: true, pr: desired.pr, head: desired.head, base: desired.base, lane, proofRun: proofRun ?? null, tree: tree ?? null, gates }));
+      return 0;
+    }
+    // Read everything that can change once more, immediately before the merge.
+    if (!sameCandidate(await live(), desired)) throw new Error("Candidate changed before merge");
+    refuse(await leaseRefusal());
+    refuse(redMainRefusal(ctx, desired));
+    if ((await api.json(`pulls/${desired.pr}`)).draft) await io.ghWrite("pr", "ready", String(desired.pr), "--repo", repository);
+    await io.ghWrite("pr", "merge", String(desired.pr), "--repo", repository, "--squash", "--match-head-commit", desired.head);
+    const merged = await api.json(`pulls/${desired.pr}`);
+    if (!merged.merged || !merged.merge_commit_sha) throw new Error("Merge not complete; no delivery claim");
+    const commit = await api.json(`git/commits/${merged.merge_commit_sha}`);
+    if (commit.parents?.length !== 1 || commit.parents[0]?.sha !== desired.base || commit.tree?.sha !== tree) throw new Error("Actual squash parent/tree differ; reconcile actual main before claiming completion");
+    store.git(["fetch", "origin", "main"]); store.git(["merge-base", "--is-ancestor", merged.merge_commit_sha, "origin/main"]);
+    await checkMilestones(ctx, desired.pr, request.issues);
+    io.out(JSON.stringify({ merged: true, sha: merged.merge_commit_sha, pr: desired.pr, head: desired.head, base: desired.base, lane, proofRun: proofRun ?? null, gates,
+      mainProof: "pending; the squash's own main-push run is the post-merge proof" }));
+    return 0;
+  } catch (error) {
+    io.err(`Merge refused after ${gates.length ? gates.join(", ") : "no gate"}: ${error instanceof Error ? error.message : String(error)}`);
+    return 1;
+  }
+}
+
+/**
+ * Requests ready confirmation for a full-lane candidate and waits for that run, inside the merge
+ * group, so no other workflow merge can move main meanwhile. A failed run refuses without retry.
+ */
+async function requestConfirmation(io: LandIO, api: API, desired: Candidate, live: () => Promise<Candidate>) {
+  for (let waited = 0; ; waited += RENEW_MS) {
+    const readiness = contractReadiness(await latestIntegrationRun(api, "contract.yml", desired), desired.head);
+    if (readiness.state === "passed") break;
+    if (readiness.state === "refused" || waited >= CONTRACT_WAIT_MS) throw new Error(readiness.message);
+    await io.sleep(RENEW_MS);
+  }
+  const previous = await latestIntegrationRun(api, "ci.yml", desired);
+  const repository = desired.repository.replace("https://github.com/", "");
+  if (!(await api.json(`pulls/${desired.pr}`)).draft) await io.ghWrite("pr", "ready", String(desired.pr), "--repo", repository, "--undo");
+  await io.ghWrite("pr", "ready", String(desired.pr), "--repo", repository);
+  for (const started = io.now(); io.now() - started < CONFIRM_WAIT_MS; await io.sleep(RENEW_MS)) {
+    if (!sameCandidate(await live(), desired)) throw new Error("Candidate changed while its confirmation ran");
+    const run = await latestIntegrationRun(api, "ci.yml", desired);
+    if (!(run?.id > (previous?.id ?? 0) && run.status === "completed")) continue;
+    const jobs = await api.json(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`);
+    const metadata = jobs.jobs?.find((job: { name: string }) => job.name === "changeset");
+    if (/"cadence":\s*"(?:draft|feedback)"/.test(metadata ? await api.log(metadata.id) : "")) continue;
+    if (run.conclusion !== "success") throw new Error(`Candidate proof ${run.conclusion} in run ${run.id}; no retry`);
+    return;
+  }
+  throw new Error(`Candidate confirmation did not complete within ${CONFIRM_WAIT_MS / 60_000} minutes`);
+}
+
+function processLandIo(): LandIO {
+  const read = (...args: string[]) => runGh(args, { trim: true, error: (_args, _code, stderr) => stderr.trim() });
+  return {
+    env: process.env,
+    gh: read,
+    ghWrite: (...args) => runGh(args, { trim: true, env: { GH_TOKEN: process.env.BRAIN_MERGE_TOKEN ?? "" }, error: (_args, _code, stderr) => stderr.trim() }),
+    store: () => new GitReservationStore(process.cwd()),
+    now: () => Date.now(), sleep: ms => Bun.sleep(ms),
+    out: line => console.log(line), err: line => console.error(line),
+    hasCommit: (sha, cwd) => gitResult(cwd, ["cat-file", "-e", `${sha}^{commit}`]).code === 0,
+    mergeTree(base, head, cwd) { const merged = gitResult(cwd, ["merge-tree", "--write-tree", base, head]); return { exitCode: merged.code, stdout: merged.stdout }; },
+    isAncestor: gitAncestor, reviewGate: recordedReview, classify: classifyProofSystem, checkQualification: qualify, readLane: laneAt, verifyIntegrationProof: provedIntegration,
+  };
+}
+
+if (import.meta.main) process.exitCode = await runLand(processLandIo());

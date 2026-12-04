@@ -52,10 +52,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: "1.4.2"
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup
       # Fail fast while main is red (#2942): hosted proof whose merge ref contains
       # the recorded bad commit is refused, except declared fixes. Drafts run cheap gates only.
       - name: Refuse doomed proof while main is red
@@ -126,12 +123,9 @@ jobs:
       - name: Recompute the same affected selection
         id: verify_plan
         timeout-minutes: 1
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          BEFORE_SHA: ${{ github.event.before }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          RED_MAIN_OID: ${{ needs.changeset.outputs.red_main_oid }}
-        run: bun scripts/ci-plan.ts
+        uses: ./.github/actions/plan
+        with:
+          red-main-oid: ${{ needs.changeset.outputs.red_main_oid }}
       - name: Strict types and curated fast tests concurrently on this runner
         id: verify_proof
         timeout-minutes: 4
@@ -160,10 +154,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: "1.4.2"
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup
       - name: Build every package once, with its peak memory
         run: |
           if [ -x /usr/bin/time ]; then /usr/bin/time -v bun run build --jobs=2; else bun run build --jobs=2; fi
@@ -189,18 +180,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: "1.4.2"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: "24"
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup
       - name: Download the shared workspace build
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: workspace-build.tar
-          path: tmp
+        uses: ./.github/actions/workspace-build
       - name: Unpack the shared workspace build
         run: bun scripts/workspace-build-artifact.ts unpack tmp/workspace-build.tar
       - name: Pack, install and probe every publishable package
@@ -227,18 +212,14 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: "1.4.2"
       # Native source freezes require dependency inodes owned by this checkout.
-      - run: bun install --frozen-lockfile --backend=copyfile
+      - uses: ./.github/actions/setup
+        with:
+          backend: copyfile
       - name: Recompute affected proof on the actual checkout
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          BEFORE_SHA: ${{ github.event.before }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          RED_MAIN_OID: ${{ needs.changeset.outputs.red_main_oid }}
-        run: bun scripts/ci-plan.ts
+        uses: ./.github/actions/plan
+        with:
+          red-main-oid: ${{ needs.changeset.outputs.red_main_oid }}
       - name: Real Chrome and offline Linux namespace prerequisites
         id: runtime_setup
         timeout-minutes: 12
@@ -268,40 +249,16 @@ jobs:
             "$SETUP_OUTCOME" "$PROOF_OUTCOME" >> "$GITHUB_STEP_SUMMARY"
       - name: Proof receipts and failure diagnostics
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: ./.github/actions/proof-diagnostics
         with:
           name: unit-proof-${{ matrix.shard }}
-          path: |
-            tmp/proof-checkout.json
-            tmp/proof-resources.json
+          paths: |
             tmp/runner-disk.json
             tmp/unit-memory.jsonl
-            tmp/unit-report.xml
-            tmp/docker-driver-*
             tmp/unit-report-summary.json
             tmp/unit-worker-*.xml
             tmp/unit-worker-*.json
             tmp/unit-worker-diagnostics/
-            tmp/unit-timings.json
-            tmp/measure-claude-*.json
-            tmp/*-probe.json
-            tmp/feature-capture-verification/
-            packages/ui-kit/.vitest-attachments/
-            packages/ui-react/.vitest-attachments/
-            .vitest-attachments/
-            tmp/diagram-renderer-proof/
-            tmp/mermaid-renderer-proof/
-            tmp/diagram-export-proof/
-            tmp/cold-capture/
-            tmp/share-review/
-            tmp/svg-proof/
-            packages/ui-kit/**/__screenshots__/**/*-[0-9]*.png
-            packages/ui-react/**/__screenshots__/**/*-[0-9]*.png
-            !packages/ui-kit/**/__screenshots__/**/*-linux.png
-            !packages/ui-react/**/__screenshots__/**/*-linux.png
-          include-hidden-files: true
-          if-no-files-found: warn
-          retention-days: 7
 
   runtime:
     needs: changeset
@@ -314,17 +271,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: "1.4.2"
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup
       - name: Recompute affected proof on the actual checkout
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          BEFORE_SHA: ${{ github.event.before }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          RED_MAIN_OID: ${{ needs.changeset.outputs.red_main_oid }}
-        run: bun scripts/ci-plan.ts
+        uses: ./.github/actions/plan
+        with:
+          red-main-oid: ${{ needs.changeset.outputs.red_main_oid }}
       - name: Real Chrome and offline Linux namespace prerequisites
         id: runtime_setup
         timeout-minutes: 12
@@ -343,35 +294,11 @@ jobs:
             "$SETUP_OUTCOME" "$PROOF_OUTCOME" >> "$GITHUB_STEP_SUMMARY"
       - name: Proof receipts and failure diagnostics
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: ./.github/actions/proof-diagnostics
         with:
           name: runtime-proof
-          path: |
+          paths: |
             tmp/native-host-proof/
-            tmp/proof-checkout.json
-            tmp/proof-resources.json
-            tmp/unit-report.xml
-            tmp/docker-driver-*
-            tmp/unit-timings.json
-            tmp/measure-claude-*.json
-            tmp/*-probe.json
-            tmp/feature-capture-verification/
-            packages/ui-kit/.vitest-attachments/
-            packages/ui-react/.vitest-attachments/
-            .vitest-attachments/
-            tmp/diagram-renderer-proof/
-            tmp/mermaid-renderer-proof/
-            tmp/diagram-export-proof/
-            tmp/cold-capture/
-            tmp/share-review/
-            tmp/svg-proof/
-            packages/ui-kit/**/__screenshots__/**/*-[0-9]*.png
-            packages/ui-react/**/__screenshots__/**/*-[0-9]*.png
-            !packages/ui-kit/**/__screenshots__/**/*-linux.png
-            !packages/ui-react/**/__screenshots__/**/*-linux.png
-          include-hidden-files: true
-          if-no-files-found: warn
-          retention-days: 7
 
   runtime_host:
     needs: changeset
@@ -384,17 +311,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: "1.4.2"
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup
       - name: Recompute affected proof on the actual checkout
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          BEFORE_SHA: ${{ github.event.before }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          RED_MAIN_OID: ${{ needs.changeset.outputs.red_main_oid }}
-        run: bun scripts/ci-plan.ts
+        uses: ./.github/actions/plan
+        with:
+          red-main-oid: ${{ needs.changeset.outputs.red_main_oid }}
       - name: Real Chrome and offline Linux namespace prerequisites
         id: runtime_setup
         timeout-minutes: 12
@@ -434,37 +355,13 @@ jobs:
             "$SETUP_OUTCOME" "$PROOF_OUTCOME" >> "$GITHUB_STEP_SUMMARY"
       - name: Proof receipts and failure diagnostics
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: ./.github/actions/proof-diagnostics
         with:
           name: runtime-host-proof
-          path: |
+          paths: |
             tmp/native-host-proof/
             tmp/reference-pool-proof/
             tmp/worker-identity-proof/
-            tmp/proof-checkout.json
-            tmp/proof-resources.json
-            tmp/unit-report.xml
-            tmp/docker-driver-*
-            tmp/unit-timings.json
-            tmp/measure-claude-*.json
-            tmp/*-probe.json
-            tmp/feature-capture-verification/
-            packages/ui-kit/.vitest-attachments/
-            packages/ui-react/.vitest-attachments/
-            .vitest-attachments/
-            tmp/diagram-renderer-proof/
-            tmp/mermaid-renderer-proof/
-            tmp/diagram-export-proof/
-            tmp/cold-capture/
-            tmp/share-review/
-            tmp/svg-proof/
-            packages/ui-kit/**/__screenshots__/**/*-[0-9]*.png
-            packages/ui-react/**/__screenshots__/**/*-[0-9]*.png
-            !packages/ui-kit/**/__screenshots__/**/*-linux.png
-            !packages/ui-react/**/__screenshots__/**/*-linux.png
-          include-hidden-files: true
-          if-no-files-found: warn
-          retention-days: 7
 
   browser:
     needs: [changeset, build]
@@ -480,47 +377,24 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: "1.4.2"
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup
       - name: Download the shared workspace build
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: workspace-build.tar
-          path: tmp
+        uses: ./.github/actions/workspace-build
       - name: Recompute affected proof on the actual checkout
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          BEFORE_SHA: ${{ github.event.before }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          RED_MAIN_OID: ${{ needs.changeset.outputs.red_main_oid }}
-        run: bun scripts/ci-plan.ts
+        uses: ./.github/actions/plan
+        with:
+          red-main-oid: ${{ needs.changeset.outputs.red_main_oid }}
       - name: Complete browser proof
         env:
           BRAIN_WORKSPACE_BUILD: tmp/workspace-build.tar
         run: bun scripts/ci-proof.ts browser --shard=${{ matrix.shard }}/3
       - name: Proof receipts and failure diagnostics
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: ./.github/actions/proof-diagnostics
         with:
           name: browser-proof-${{ matrix.shard }}
-          path: |
-            tmp/proof-checkout.json
-            tmp/proof-resources.json
+          paths: |
             tmp/proof-cases.json
-            tmp/unit-report.xml
-            tmp/docker-driver-*
-            tmp/unit-timings.json
-            tmp/measure-claude-*.json
-            tmp/*-probe.json
-            tmp/feature-capture-verification/
-            packages/ui-kit/.vitest-attachments/
-            packages/ui-react/.vitest-attachments/
-            .vitest-attachments/
-            tmp/diagram-renderer-proof/
-            tmp/mermaid-renderer-proof/
-            tmp/diagram-export-proof/
             tmp/diagram-export-native-prepared/*/*/release.svg
             tmp/diagram-export-native-prepared/*/*/release.png
             tmp/diagram-export-native-prepared/*/*/release.pdf
@@ -528,16 +402,6 @@ jobs:
             tmp/diagram-export-native-prepared/*/*/origin.png
             tmp/diagram-export-native-prepared/*/*/origin.pdf
             tmp/diagram-export-native-prepared/*/*/producer.json
-            tmp/cold-capture/
-            tmp/share-review/
-            tmp/svg-proof/
-            packages/ui-kit/**/__screenshots__/**/*-[0-9]*.png
-            packages/ui-react/**/__screenshots__/**/*-[0-9]*.png
-            !packages/ui-kit/**/__screenshots__/**/*-linux.png
-            !packages/ui-react/**/__screenshots__/**/*-linux.png
-          include-hidden-files: true
-          if-no-files-found: warn
-          retention-days: 7
 
   layout:
     needs: [changeset, build]
@@ -553,58 +417,25 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: "1.4.2"
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup
       - name: Download the shared workspace build
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: workspace-build.tar
-          path: tmp
+        uses: ./.github/actions/workspace-build
       - name: Recompute affected proof on the actual checkout
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          BEFORE_SHA: ${{ github.event.before }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          RED_MAIN_OID: ${{ needs.changeset.outputs.red_main_oid }}
-        run: bun scripts/ci-plan.ts
+        uses: ./.github/actions/plan
+        with:
+          red-main-oid: ${{ needs.changeset.outputs.red_main_oid }}
       - name: Complete layout proof
         env:
           BRAIN_WORKSPACE_BUILD: tmp/workspace-build.tar
         run: bun scripts/ci-proof.ts layout --shard=${{ matrix.shard }}/3
       - name: Proof receipts and failure diagnostics
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: ./.github/actions/proof-diagnostics
         with:
           name: layout-proof-${{ matrix.shard }}
-          path: |
-            tmp/proof-checkout.json
-            tmp/proof-resources.json
+          paths: |
             tmp/proof-cases.json
-            tmp/unit-report.xml
-            tmp/docker-driver-*
-            tmp/unit-timings.json
-            tmp/measure-claude-*.json
-            tmp/*-probe.json
-            tmp/feature-capture-verification/
-            packages/ui-kit/.vitest-attachments/
-            packages/ui-react/.vitest-attachments/
-            .vitest-attachments/
-            tmp/diagram-renderer-proof/
-            tmp/mermaid-renderer-proof/
-            tmp/diagram-export-proof/
             tmp/hygiene-proof/
-            tmp/cold-capture/
-            tmp/share-review/
-            tmp/svg-proof/
-            packages/ui-kit/**/__screenshots__/**/*-[0-9]*.png
-            packages/ui-react/**/__screenshots__/**/*-[0-9]*.png
-            !packages/ui-kit/**/__screenshots__/**/*-linux.png
-            !packages/ui-react/**/__screenshots__/**/*-linux.png
-          include-hidden-files: true
-          if-no-files-found: warn
-          retention-days: 7
 
   captures:
     needs: changeset
@@ -616,49 +447,18 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: "1.4.2"
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup
       - name: Recompute affected proof on the actual checkout
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          BEFORE_SHA: ${{ github.event.before }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          RED_MAIN_OID: ${{ needs.changeset.outputs.red_main_oid }}
-        run: bun scripts/ci-plan.ts
+        uses: ./.github/actions/plan
+        with:
+          red-main-oid: ${{ needs.changeset.outputs.red_main_oid }}
       - name: Complete captures proof
         run: bun scripts/ci-proof.ts captures
       - name: Proof receipts and failure diagnostics
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: ./.github/actions/proof-diagnostics
         with:
           name: captures-proof
-          path: |
-            tmp/proof-checkout.json
-            tmp/proof-resources.json
-            tmp/unit-report.xml
-            tmp/docker-driver-*
-            tmp/unit-timings.json
-            tmp/measure-claude-*.json
-            tmp/*-probe.json
-            tmp/feature-capture-verification/
-            packages/ui-kit/.vitest-attachments/
-            packages/ui-react/.vitest-attachments/
-            .vitest-attachments/
-            tmp/diagram-renderer-proof/
-            tmp/mermaid-renderer-proof/
-            tmp/diagram-export-proof/
-            tmp/cold-capture/
-            tmp/share-review/
-            tmp/svg-proof/
-            packages/ui-kit/**/__screenshots__/**/*-[0-9]*.png
-            packages/ui-react/**/__screenshots__/**/*-[0-9]*.png
-            !packages/ui-kit/**/__screenshots__/**/*-linux.png
-            !packages/ui-react/**/__screenshots__/**/*-linux.png
-          include-hidden-files: true
-          if-no-files-found: warn
-          retention-days: 7
 
   endurance:
     needs: [changeset, build]
@@ -670,57 +470,24 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: "1.4.2"
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup
       - name: Download the shared workspace build
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: workspace-build.tar
-          path: tmp
+        uses: ./.github/actions/workspace-build
       - name: Recompute affected proof on the actual checkout
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          BEFORE_SHA: ${{ github.event.before }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          RED_MAIN_OID: ${{ needs.changeset.outputs.red_main_oid }}
-        run: bun scripts/ci-plan.ts
+        uses: ./.github/actions/plan
+        with:
+          red-main-oid: ${{ needs.changeset.outputs.red_main_oid }}
       - name: Complete endurance proof
         env:
           BRAIN_WORKSPACE_BUILD: tmp/workspace-build.tar
         run: bun scripts/ci-proof.ts endurance
       - name: Proof receipts and failure diagnostics
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: ./.github/actions/proof-diagnostics
         with:
           name: endurance-proof
-          path: |
-            tmp/proof-checkout.json
-            tmp/proof-resources.json
+          paths: |
             tmp/proof-cases.json
-            tmp/unit-report.xml
-            tmp/docker-driver-*
-            tmp/unit-timings.json
-            tmp/measure-claude-*.json
-            tmp/*-probe.json
-            tmp/feature-capture-verification/
-            packages/ui-kit/.vitest-attachments/
-            packages/ui-react/.vitest-attachments/
-            .vitest-attachments/
-            tmp/diagram-renderer-proof/
-            tmp/mermaid-renderer-proof/
-            tmp/diagram-export-proof/
-            tmp/cold-capture/
-            tmp/share-review/
-            tmp/svg-proof/
-            packages/ui-kit/**/__screenshots__/**/*-[0-9]*.png
-            packages/ui-react/**/__screenshots__/**/*-[0-9]*.png
-            !packages/ui-kit/**/__screenshots__/**/*-linux.png
-            !packages/ui-react/**/__screenshots__/**/*-linux.png
-          include-hidden-files: true
-          if-no-files-found: warn
-          retention-days: 7
 
   determinism:
     # A changed test that passes once can still fail on someone else's merge (#4109).
@@ -740,18 +507,14 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: "1.4.2"
       # Native source freezes require dependency inodes owned by this checkout.
-      - run: bun install --frozen-lockfile --backend=copyfile
+      - uses: ./.github/actions/setup
+        with:
+          backend: copyfile
       - name: Recompute affected proof on the actual checkout
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          BEFORE_SHA: ${{ github.event.before }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          RED_MAIN_OID: ${{ needs.changeset.outputs.red_main_oid }}
-        run: bun scripts/ci-plan.ts
+        uses: ./.github/actions/plan
+        with:
+          red-main-oid: ${{ needs.changeset.outputs.red_main_oid }}
       # The unit job's prerequisites: a changed file may drive real Chrome or the offline namespaces.
       - name: Real Chrome and offline Linux namespace prerequisites
         id: runtime_setup
@@ -810,22 +573,13 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: "1.4.2"
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup
       - name: Download the shared workspace build
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: workspace-build.tar
-          path: tmp
+        uses: ./.github/actions/workspace-build
       - name: Recompute affected proof on the actual checkout
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          BEFORE_SHA: ${{ github.event.before }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          RED_MAIN_OID: ${{ needs.changeset.outputs.red_main_oid }}
-        run: bun scripts/ci-plan.ts
+        uses: ./.github/actions/plan
+        with:
+          red-main-oid: ${{ needs.changeset.outputs.red_main_oid }}
       - name: Repeat changed browser, layout and story specs under CPU load
         timeout-minutes: 20
         env:
@@ -868,10 +622,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: "1.4.2"
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup
       - name: Require every selected proof category to pass
         env:
           PROOF_NEEDS: ${{ toJSON(needs) }}
