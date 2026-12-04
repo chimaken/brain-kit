@@ -24,7 +24,7 @@ and [session-principals.md](../session-principals.md#2026-10-08--device-local-ac
 
 A warm transport outage keeps the established UI mounted
 (`if (vpnStatus === "connected" || everConnected)`,
-`packages/ui-react/src/components/connectivity/connection-gate.tsx:193-207`).
+`packages/ui-react/src/components/connectivity/connection-gate.tsx`).
 Connectivity feedback uses stable slots and an overlay; Send availability is
 separate from editing. Replayed history reconciles with drawn chronological
 parts, preserving answer/card/image identity rather than redrawing the reading
@@ -73,7 +73,7 @@ existing reload guard for drafts, staged tracks, live/draining dictation, review
 text, capture/finalization, unaccepted transcripts, transcription and account
 interaction. Busy local work defers update reload; holding a reload is not a
 new error state (`registerBuiltInUpdateHolds`,
-`packages/ui-react/src/lib/update-holds.ts:78-104`). The
+`packages/ui-react/src/lib/update-holds.ts`). The
 [update proof](https://github.com/schlessera/brain-kit/pull/1194) observes actual
 controller changes and reload counts. Live dictation hands words to review in
 one update, including the [provider-ended path](https://github.com/schlessera/brain-kit/pull/1220),
@@ -91,7 +91,7 @@ transcript-ready audio. Playback and review remain local. Transcribe requires
 its explicit upload confirmation and the server capability. Add to draft
 persists the chosen draft and its receipt before accepted metadata/deletion;
 failure keeps the recording. It never sends a message or answers an approval
-(`async accept`, `packages/ui-react/src/lib/recordings.ts:699-727`).
+(`async accept`, `packages/ui-react/src/lib/recordings.ts`).
 The [tray runtime proof](https://github.com/schlessera/brain-kit/pull/1241)
 measures focus, reading-anchor preservation, playback, failed writes and native
 transaction ordering. Surviving transcript text remains reviewable even if its
@@ -101,9 +101,9 @@ The [retention ruling](https://github.com/schlessera/brain-kit/issues/578#issuec
 sets **10 minutes of recorded audio per recording** and **100 MiB aggregate retained audio per
 origin/device, across account and unassigned partitions**, with no age expiry
 and no eviction to admit a new recording (`RECORDING_MAX_MS`,
-`packages/ui-react/src/lib/recordings.ts:9-16`). The lower browser capacity
+`packages/ui-react/src/lib/recordings.ts`). The lower browser capacity
 wins. Estimates are advisory; write success determines what exists
-(`async function budget`, `packages/ui-react/src/lib/recordings.ts:196-206`).
+(`async function budget`, `packages/ui-react/src/lib/recordings.ts`).
 Limits stop capture and keep a contiguous playable prefix, rather than cutting
 an encoded chunk or deleting older work. Both quota and blob I/O errors stop
 writes. The [store runtime proof](https://github.com/schlessera/brain-kit/pull/1230)
@@ -112,7 +112,7 @@ chunks and crash recovery.
 
 **Saved up to** is the last chunk end whose chunk/index transaction completed,
 not elapsed UI time or the requested MediaRecorder interval
-(`const next =`, `packages/ui-react/src/lib/recordings.ts:337-354`). Requested
+(`const next =`, `packages/ui-react/src/lib/recordings.ts`). Requested
 intervals and warning/minimum-budget defaults are tuning, never promises.
 [#1250's measured fixture correction](https://github.com/schlessera/brain-kit/pull/1253)
 further demonstrates why a visible recording sheet or a timeslice deadline is
@@ -131,7 +131,7 @@ A fresh page's new recordings are unassigned, with only aggregate locked audio
 size visible. Server reachability alone neither adopts an account nor changes
 the screen. **Continue** waits for startup recovery and drains initializing/live
 capture before entering the normal gate/login
-(`const leave`, `packages/ui-react/src/components/connectivity/local-capture-screen.tsx:94-99`).
+(`const leave`, `packages/ui-react/src/components/connectivity/local-capture-screen.tsx`).
 Same-account authentication unlocks account work; unassigned audio still needs
 explicit selected-only association before upload.
 
@@ -265,7 +265,7 @@ can do with surviving data; they do not measure when a real browser evicts it:
 | Neither index nor chunks (and no other surviving record) | Nothing can be listed or reported; no loss notice can be promised |
 
 Recovery uses the surviving index and ordered chunks
-(`async recover(partition)`, `packages/ui-react/src/lib/recordings.ts:564-628`).
+(`async recover(partition)`, `packages/ui-react/src/lib/recordings.ts`).
 The store tests force missing-chunk states, including a full origin that cannot
 repair metadata. Requesting `navigator.storage.persist()` is best effort; no
 copy calls it a guarantee. No unload callback can save data after a crash, and

@@ -205,8 +205,8 @@ ordinary and endurance commands; standalone commands remain convenient.
 
 ## Independent tiers
 
-Experiment-only harness tests stay under `experiments/` and the release-time
-`test:experiments` policy. Paid live-provider tests remain explicit opt-ins and
+Experiment-only harness tests stay under `experiments/` and run on demand with
+`test:experiments`; they gate no release. Paid live-provider tests remain explicit opt-ins and
 unmeasured here; they are not product endurance. Neither tier is admitted into
 ordinary product discovery by renaming a file.
 

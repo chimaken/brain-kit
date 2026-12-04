@@ -35,7 +35,7 @@ import { cleanTestEnvironment } from "./offline-command";
 import { listPublishablePackages, type PublishablePackage } from "./publishable-packages";
 
 /** The named probes in scripts/ci-pack-probe.mjs, run inside the consumer. */
-export const PROBES = ["diagrams-static", "geo-static-map", "claude-backend-export", "core-testing-suites", "ui-kit-brand", "travel-cli"] as const;
+export const PROBES = ["diagrams-static", "geo-static-map", "geo-admission", "claude-backend-export", "core-testing-suites", "ui-kit-brand", "travel-cli"] as const;
 export type Probe = (typeof PROBES)[number];
 /**
  * Probes that run in a Bun process of their own, as they always did, rather
@@ -78,12 +78,21 @@ export const PACK_TABLE: Record<string, PackRow> = {
     node: ["@schlessera/brain-common/internal/env", "@schlessera/brain-common/internal/frontmatter", "@schlessera/brain-common/internal/governance-policy"],
     react18: true,
   },
+  apify: {
+    // Internal-only Apify control plane; no root entry. The catalog is the
+    // browser-safe half the SDK's tool contracts re-export, so Node and the
+    // React 18 consumer load it; the control plane is Bun-hosted.
+    files: ["dist/internal.js", "dist/catalog.js"],
+    bun: ["@schlessera/brain-apify/internal", "@schlessera/brain-apify/internal/catalog"],
+    node: ["@schlessera/brain-apify/internal/catalog"],
+    react18: true,
+  },
   geo: {
     files: ["dist/index.js", "assets/IBMPlexSans-Regular.ttf", "assets/IBMPlexSans-Medium.ttf", "assets/OFL.txt"],
     bun: ["@schlessera/brain-geo"],
-    bunProbes: ["geo-static-map"],
+    bunProbes: ["geo-static-map", "geo-admission"],
     node: ["@schlessera/brain-geo", "@schlessera/brain-geo/server"],
-    nodeProbes: ["geo-static-map"],
+    nodeProbes: ["geo-static-map", "geo-admission"],
     react18: true,
   },
   core: {

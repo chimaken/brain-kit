@@ -30,6 +30,13 @@ export const ALLOWED_EDGES: Record<string, Edges> = {
   // Claude subscription billing guard and #2506 symlink-safe path
   // containment, each with its own issue. Further helpers still need theirs.
   "@schlessera/brain-common": { dependencies: [], optionalPeers: [] },
+  // #5256 (maintainer Re-ruling 7, 2026-12-03): the Apify control plane left
+  // brain-common for its own internal-only package. It reads the governance
+  // policy through brain-common and depends on nothing else internal. Core
+  // (the `brain apify` CLI and MCP tools), the hosted server (the bridge
+  // tools, which must work without core) and the SDK's tool contracts (the
+  // browser-safe operation catalog) each import it directly.
+  "@schlessera/brain-apify": { dependencies: ["@schlessera/brain-common"], optionalPeers: [] },
   // core owns the render template (the CLI's `brain render` uses it); the
   // Puppeteer renderer is heavyweight and optional, so it may never be hard.
   // #3330 (maintainer ruling 2026-11-02): core depends on scrape, hard, so the
@@ -43,7 +50,7 @@ export const ALLOWED_EDGES: Record<string, Edges> = {
   // through a non-literal specifier only when an instance names it, so Boat
   // transport never ships to an install that does not ask for it.
   "@schlessera/brain": {
-    dependencies: ["@schlessera/brain-common", "@schlessera/brain-render-template", "@schlessera/brain-geo", "@schlessera/brain-scrape"],
+    dependencies: ["@schlessera/brain-common", "@schlessera/brain-apify", "@schlessera/brain-render-template", "@schlessera/brain-geo", "@schlessera/brain-scrape"],
     optionalPeers: ["@schlessera/brain-render-puppeteer", "@schlessera/brain-compute-boat"],
   },
   // #3106 (ruling 3 of docs/decisions/external-compute.md): Boat transport
@@ -83,14 +90,16 @@ export const ALLOWED_EDGES: Record<string, Edges> = {
   // Chrome also verifies its destination text in the final media/layout.
   "@schlessera/brain-render-puppeteer": { dependencies: ["@schlessera/brain-render-template"], optionalPeers: [] },
   // The SDK's `show_block` handler rejects a link block whose address the
-  // kit's link policy refuses, and it calls the kit's own `classifyLink` to do
-  // it, so the handler and the card that draws the link can never disagree
-  // (maintainer ruling on schlessera/brain-kit#43, D48). The edge reaches only
-  // `@schlessera/brain-ui-kit/links`, which is pure and imports no React.
+  // link policy refuses, and it calls the same `classifyLink` the kit's card
+  // re-exports, so the handler and the card that draws the link can never
+  // disagree (maintainer ruling on schlessera/brain-kit#43, D48). #5254: it
+  // imports the classifier from its leaf, `@schlessera/brain-render-template/links`,
+  // not through the kit, so ui-sdk never depends on ui-kit (which dev-depends
+  // on ui-sdk) and the workspace graph stays a DAG for `tsc -b`.
   // #1396: the worker-bootstrap env chokepoint reads through brain-common's
   // shared env core; only `./internal/env`, which loads no parser.
   "@schlessera/brain-ui-sdk": {
-    dependencies: ["@schlessera/brain-common", "@schlessera/brain-ui-kit", "@schlessera/brain-geo"],
+    dependencies: ["@schlessera/brain-common", "@schlessera/brain-apify", "@schlessera/brain-render-template", "@schlessera/brain-geo"],
     optionalPeers: [],
   },
   // The scraping base is infrastructure, not a content domain: it knows
@@ -131,7 +140,7 @@ export const ALLOWED_EDGES: Record<string, Edges> = {
   // The edge is one way — core never imports the UI protocol — and a host
   // that uses neither feature does not install core.
   "@schlessera/brain-ui-server": {
-    dependencies: ["@schlessera/brain-common", "@schlessera/brain-render-template", "@schlessera/brain-ui-sdk", "@schlessera/brain-geo"],
+    dependencies: ["@schlessera/brain-common", "@schlessera/brain-apify", "@schlessera/brain-render-template", "@schlessera/brain-ui-sdk", "@schlessera/brain-geo"],
     optionalPeers: ["@schlessera/brain", "@schlessera/brain-backend-claude", "@schlessera/brain-backend-pi"],
   },
 };

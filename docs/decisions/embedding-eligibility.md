@@ -12,7 +12,7 @@ under the [contract versioning policy](contract-versioning.md).
 `true` and an absent effective value opt in. Leaving the field optional lets
 an omitted value in a later configuration layer preserve an earlier type
 policy. The default applies when no layer sets it
-(`embedsType`, `packages/core/src/lib/embedding-policy.ts:8-10`).
+(`embedsType`, `packages/core/src/lib/embedding-policy.ts`).
 
 This is a vector policy, not a content exclusion. Documents, chunks, FTS,
 links, audit findings and ordinary inventory counts remain. Markdown and
@@ -34,7 +34,7 @@ Switching a type to `embed: false` removes its stored vectors on the next
 ordinary index, including unchanged files and a run without embeddings.
 The indexer loads an existing vector store without migrating its width to
 perform this reconciliation
-(`dropIneligibleVectors`, `packages/core/src/lib/indexer/vectors.ts:120-133`).
+(`dropIneligibleVectors`, `packages/core/src/lib/indexer/vectors.ts`).
 The Markdown files remain the source of truth; the current configuration
 determines how their disposable index is rebuilt.
 
@@ -50,13 +50,13 @@ Coverage is eligible chunks with a vector divided by eligible chunks. Both
 counts use the current taxonomy. Stale vectors for an opted-out type count
 toward the total vector inventory but cannot inflate coverage. The total
 `chunks` and `embeddings` fields retain their inventory meanings
-(`embeddingEligibilitySql`, `packages/core/src/lib/embedding-policy.ts:13-22`).
+(`embeddingEligibilitySql`, `packages/core/src/lib/embedding-policy.ts`).
 
 Zero eligible chunks means `null`, not zero, one, or a division result. An
 unreadable vector store remains unknown. A keyless brain without embeddings
 keeps its existing unmeasured semantics. A null value does not trigger the
 coverage-floor warning
-(`const embeddingCoverage =`, `packages/core/src/lib/stats.ts:302-305`).
+(`const embeddingCoverage =`, `packages/core/src/lib/stats.ts`).
 
 This changes the meaning of the existing ratio without adding a second
 ratio or changing its JSON shape. Consumers use that supplied nullable value

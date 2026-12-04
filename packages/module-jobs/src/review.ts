@@ -201,6 +201,26 @@ export function parseTags(job: Pick<JobRow, "tags">): string[] {
 }
 
 /**
+ * A job's stored score breakdown: its numeric entries except `total`. Absent
+ * or invalid JSON, or JSON that is not an object, is no breakdown; any other
+ * error is a bug and propagates.
+ */
+export function parseScoreBreakdown(job: Pick<JobRow, "score_breakdown">): Array<[string, number]> {
+  if (job.score_breakdown === null) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(job.score_breakdown);
+  } catch (error) {
+    if (error instanceof SyntaxError) return [];
+    throw error;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return [];
+  return Object.entries(parsed).filter(
+    (entry): entry is [string, number] => entry[0] !== "total" && typeof entry[1] === "number"
+  );
+}
+
+/**
  * `€<min> - €<max>` from annual EUR cents, `?` for a missing bound, grouped
  * as `en-US` whatever the host locale; `suffix` appends ` (EUR, annual)`.
  */
@@ -279,16 +299,13 @@ export function formatJobDetail(job: JobRow): string {
   if (job.url) lines.push(`Apply URL:  ${job.url}`);
   if (job.source_url && job.source_url !== job.url) lines.push(`Source URL: ${job.source_url}`);
 
-  if (job.score_breakdown) {
-    try {
-      const bd = JSON.parse(job.score_breakdown);
-      lines.push(`\nScore Breakdown:`);
-      for (const [key, val] of Object.entries(bd)) {
-        if (key === "total") continue;
-        const label = key.replace(/[-_]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-        lines.push(`  ${label}: ${val}`);
-      }
-    } catch {}
+  const breakdown = parseScoreBreakdown(job);
+  if (breakdown.length > 0) {
+    lines.push(`\nScore Breakdown:`);
+    for (const [key, val] of breakdown) {
+      const label = key.replace(/[-_]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+      lines.push(`  ${label}: ${val}`);
+    }
   }
 
   if (job.review_notes) lines.push(`\nNotes: ${job.review_notes}`);

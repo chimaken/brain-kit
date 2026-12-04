@@ -17,7 +17,7 @@ import type { BackendBridge } from "../backend.js";
  */
 export async function handleRequestImageMarkup(
   input: RequestImageMarkupInput,
-  bridge: Pick<BackendBridge, "requestImageMarkup">
+  bridge: Pick<BackendBridge, "requestImageMarkup">,
 ): Promise<ImageMarkupPayload> {
   if (!bridge.requestImageMarkup) {
     throw new Error(`The host does not support ${REQUEST_IMAGE_MARKUP_TOOL_NAME} in this session.`);

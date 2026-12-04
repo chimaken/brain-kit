@@ -106,9 +106,10 @@ describe("contract gate diff", () => {
   test("the command enforces a component-only git diff in both directions", () => {
     const repo = mkdtempSync(join(tmpdir(), "contract-component-"));
     try {
-      mkdirSync(join(repo, "scripts"));
+      mkdirSync(join(repo, "scripts/lib"), { recursive: true });
       mkdirSync(join(repo, "docs/integration-contract/wire"), { recursive: true });
       writeFileSync(join(repo, "scripts/check-contract-pr.ts"), readFileSync(join(import.meta.dir, "../scripts/check-contract-pr.ts")));
+      writeFileSync(join(repo, "scripts/lib/git.ts"), readFileSync(join(import.meta.dir, "../scripts/lib/git.ts")));
       writeFileSync(join(repo, CONTRACT_DOC), "Canonical index\n");
       const component = "docs/integration-contract/wire/session.md";
       writeFileSync(join(repo, component), "Original wire contract\n");

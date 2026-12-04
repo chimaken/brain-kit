@@ -1,5 +1,9 @@
 import type { AskUserRankSpec } from "../../protocol.js";
-import { ASK_USER_RANK_INPUT_SCHEMA, type AskUserRankInput, type AskUserRankPayload } from "../../tool-contracts/index.js";
+import {
+  ASK_USER_RANK_INPUT_SCHEMA,
+  type AskUserRankInput,
+  type AskUserRankPayload,
+} from "../../tool-contracts/index.js";
 import type { AskUserRankResult, BackendBridge } from "../backend.js";
 
 /** Checks that JSON Schema cannot express without expanding the prompt. */
@@ -15,13 +19,25 @@ export function askUserRankSpec(input: AskUserRankInput): AskUserRankSpec {
 }
 
 /** Never forward a client-invented id or trust its claim of agreement. */
-export function askUserRankPayload(spec: AskUserRankSpec, result: AskUserRankResult): AskUserRankPayload {
+export function askUserRankPayload(
+  spec: AskUserRankSpec,
+  result: AskUserRankResult,
+): AskUserRankPayload {
   const ids = spec.items.map((item) => item.id);
   const allowed = new Set(ids);
-  if (result.order.length !== ids.length || new Set(result.order).size !== ids.length || result.order.some((id) => !allowed.has(id))) {
-    throw new Error("ask_user_rank: order must be a complete permutation of the requested item ids.");
+  if (
+    result.order.length !== ids.length ||
+    new Set(result.order).size !== ids.length ||
+    result.order.some((id) => !allowed.has(id))
+  ) {
+    throw new Error(
+      "ask_user_rank: order must be a complete permutation of the requested item ids.",
+    );
   }
-  return { order: [...result.order], unchanged: ids.every((id, index) => id === result.order[index]) };
+  return {
+    order: [...result.order],
+    unchanged: ids.every((id, index) => id === result.order[index]),
+  };
 }
 
 /**
@@ -32,9 +48,10 @@ export function askUserRankPayload(spec: AskUserRankSpec, result: AskUserRankRes
 export async function handleAskUserRank(
   input: AskUserRankInput,
   bridge: BackendBridge,
-  requestId: string = crypto.randomUUID()
+  requestId: string = crypto.randomUUID(),
 ): Promise<AskUserRankPayload> {
-  if (!bridge.askUserRank) throw new Error("The host does not support ask_user_rank in this session.");
+  if (!bridge.askUserRank)
+    throw new Error("The host does not support ask_user_rank in this session.");
   const spec = askUserRankSpec(input);
   return askUserRankPayload(spec, await bridge.askUserRank(requestId, spec));
 }

@@ -15,7 +15,11 @@ export interface NativeCheckpointReadTicket {
   maximum: number;
 }
 export interface NativeStageAuthorityMetadata {
-  version: 1; kind: "brain-worker-stage"; id: string; appUid: number; appGid: number;
+  version: 1;
+  kind: "brain-worker-stage";
+  id: string;
+  appUid: number;
+  appGid: number;
   keeper: { pid: number; start: string; mountNamespaceInode: string };
   root: { path: string; dev: string; ino: string };
   checkpoint: { path: string; dev: string; ino: string; uuid: string };
@@ -227,18 +231,47 @@ export function nativeCheckpointReaderPath(socketPath: string, id: string): stri
 }
 
 /** The manager opens only a verified checkpoint root, never a requested file. */
-export async function startNativeCheckpointRead(options: NativeCheckpointReadTicket & {
-  token: string; rootFd: number; appUid: number; appGid: number; timeoutMs: number;
-  request: NativeCheckpointReadRequest | { action: "authority"; authority: NativeStageAuthorityMetadata };
-}) {
-  const child = Bun.spawn(["/usr/bin/python3", "-I", "-S", "-c", NATIVE_CHECKPOINT_READER_PROGRAM,
-    options.socketPath, options.token, String(options.appUid), String(options.workerUid), String(options.appGid), String(options.timeoutMs / 1000), "-"], {
-    cwd: "/", env: {}, stdio: ["pipe", "pipe", "pipe", options.rootFd],
-  });
+export async function startNativeCheckpointRead(
+  options: NativeCheckpointReadTicket & {
+    token: string;
+    rootFd: number;
+    appUid: number;
+    appGid: number;
+    timeoutMs: number;
+    request:
+      | NativeCheckpointReadRequest
+      | { action: "authority"; authority: NativeStageAuthorityMetadata };
+  },
+) {
+  const child = Bun.spawn(
+    [
+      "/usr/bin/python3",
+      "-I",
+      "-S",
+      "-c",
+      NATIVE_CHECKPOINT_READER_PROGRAM,
+      options.socketPath,
+      options.token,
+      String(options.appUid),
+      String(options.workerUid),
+      String(options.appGid),
+      String(options.timeoutMs / 1000),
+      "-",
+    ],
+    {
+      cwd: "/",
+      env: {},
+      stdio: ["pipe", "pipe", "pipe", options.rootFd],
+    },
+  );
   const errors = new Response(child.stderr as ReadableStream<Uint8Array>).text();
-  const finished = child.exited.then(async code => {
+  const finished = child.exited.then(async (code) => {
     const detail = await errors;
-    if (code !== 0) throw new NativeBrainManagerError("unavailable", `Checkpoint reader control failed: ${detail.slice(0, 500)}`);
+    if (code !== 0)
+      throw new NativeBrainManagerError(
+        "unavailable",
+        `Checkpoint reader control failed: ${detail.slice(0, 500)}`,
+      );
   });
   void finished.catch(() => {});
   try {
@@ -250,14 +283,31 @@ export async function startNativeCheckpointRead(options: NativeCheckpointReadTic
       const first = await reader.read();
       if (first.done) await finished; // Preserve the fixed helper's refusal cause.
       if (first.done || ready.length + first.value.byteLength > 1024)
-        throw new NativeBrainManagerError("unavailable", "Checkpoint reader did not establish its control channel.");
+        throw new NativeBrainManagerError(
+          "unavailable",
+          "Checkpoint reader did not establish its control channel.",
+        );
       ready += new TextDecoder().decode(first.value);
     }
-    if (ready.trim() !== '{"ready": true}') throw new NativeBrainManagerError("unavailable", "Malformed checkpoint reader readiness.");
+    if (ready.trim() !== '{"ready": true}')
+      throw new NativeBrainManagerError("unavailable", "Malformed checkpoint reader readiness.");
     // No privileged byte channel remains: stdout carries readiness only.
-    void (async () => { while (!(await reader.read()).done) throw new Error("Unexpected checkpoint reader control output"); })().catch(() => child.kill("SIGTERM"));
-    return { finished, async close() { child.kill("SIGTERM"); await finished.catch(() => {}); } };
-  } catch (error) { child.kill("SIGTERM"); await finished.catch(() => {}); throw error; }
+    void (async () => {
+      while (!(await reader.read()).done)
+        throw new Error("Unexpected checkpoint reader control output");
+    })().catch(() => child.kill("SIGTERM"));
+    return {
+      finished,
+      async close() {
+        child.kill("SIGTERM");
+        await finished.catch(() => {});
+      },
+    };
+  } catch (error) {
+    child.kill("SIGTERM");
+    await finished.catch(() => {});
+    throw error;
+  }
 }
 
 const STAGE_AUTHORITY_CLIENT = String.raw`import array,fcntl,json,os,socket,stat,struct,sys
@@ -282,60 +332,173 @@ finally:
 `;
 
 /** Unprivileged bridge duplicates one root-owned sealed metadata capability. */
-export async function consumeNativeStageAuthority(ticket: { socketPath: string; token: string }, expectedStageId: string, signal?: AbortSignal): Promise<{ fd: number; close(): void }> {
-  const child = Bun.spawn(["/usr/bin/python3", "-I", "-S", "-c", STAGE_AUTHORITY_CLIENT, ticket.socketPath, ticket.token],
-    { cwd: "/", env: {}, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
-  const stop = () => child.kill("SIGTERM"); signal?.addEventListener("abort", stop, { once: true }); if (signal?.aborted) stop();
+export async function consumeNativeStageAuthority(
+  ticket: { socketPath: string; token: string },
+  expectedStageId: string,
+  signal?: AbortSignal,
+): Promise<{ fd: number; close(): void }> {
+  const child = Bun.spawn(
+    ["/usr/bin/python3", "-I", "-S", "-c", STAGE_AUTHORITY_CLIENT, ticket.socketPath, ticket.token],
+    { cwd: "/", env: {}, stdin: "pipe", stdout: "pipe", stderr: "pipe" },
+  );
+  const stop = () => child.kill("SIGTERM");
+  signal?.addEventListener("abort", stop, { once: true });
+  if (signal?.aborted) stop();
   const errors = new Response(child.stderr).text();
   let result: number | undefined;
   try {
-    const reader = child.stdout.getReader(); let text = "";
+    const reader = child.stdout.getReader();
+    let text = "";
     while (!text.endsWith("\n")) {
-      const next = await reader.read(); if (next.done || text.length + next.value.length > 1024) throw Error("Stage authority bridge did not prove bounded readiness");
+      const next = await reader.read();
+      if (next.done || text.length + next.value.length > 1024)
+        throw Error("Stage authority bridge did not prove bounded readiness");
       text += new TextDecoder().decode(next.value);
     }
     const receipt = JSON.parse(text);
-    if (!Number.isSafeInteger(receipt.fd) || receipt.fd < 3 || Object.keys(receipt).join(",") !== "fd") throw Error("Malformed stage authority bridge receipt");
+    if (
+      !Number.isSafeInteger(receipt.fd) ||
+      receipt.fd < 3 ||
+      Object.keys(receipt).join(",") !== "fd"
+    )
+      throw Error("Malformed stage authority bridge receipt");
     signal?.throwIfAborted();
     result = openSync(`/proc/${child.pid}/fd/${receipt.fd}`, constants.O_RDONLY);
     const info = fstatSync(result);
-    if (!info.isFile() || info.uid !== 0 || info.nlink !== 0 || info.size > 65536 || (info.mode & 0o777) !== 0o444) throw Error("Transferred stage authority metadata changed");
+    if (
+      !info.isFile() ||
+      info.uid !== 0 ||
+      info.nlink !== 0 ||
+      info.size > 65536 ||
+      (info.mode & 0o777) !== 0o444
+    )
+      throw Error("Transferred stage authority metadata changed");
     const bytes = Buffer.alloc(info.size);
-    if (readSync(result, bytes, 0, bytes.length, 0) !== bytes.length) throw Error("Stage authority metadata ended early");
+    if (readSync(result, bytes, 0, bytes.length, 0) !== bytes.length)
+      throw Error("Stage authority metadata ended early");
     const value = JSON.parse(bytes.toString("utf8"));
     const decimal = (item: unknown) => typeof item === "string" && /^[1-9][0-9]*$/.test(item);
-    const root = (item: any) => item && Object.keys(item).sort().join(",") === "dev,ino,path" &&
-      typeof item.path === "string" && item.path.startsWith("/") && !item.path.includes("\0") && decimal(item.dev) && decimal(item.ino);
-    if (value.version !== 1 || value.kind !== "brain-worker-stage" || value.id !== expectedStageId ||
-      value.appUid !== process.getuid?.() || !Number.isSafeInteger(value.appGid) || value.appGid < 0 ||
-      !Number.isSafeInteger(value.allowanceBytes) || value.allowanceBytes <= 0 ||
-      !value.keeper || Object.keys(value.keeper).sort().join(",") !== "mountNamespaceInode,pid,start" ||
-      !Number.isSafeInteger(value.keeper.pid) || value.keeper.pid <= 0 || !decimal(value.keeper.start) || !decimal(value.keeper.mountNamespaceInode) ||
-      !root(value.root) || !value.checkpoint || !/^[0-9a-f]{32}$/.test(value.checkpoint.uuid) ||
+    const root = (item: any) =>
+      item &&
+      Object.keys(item).sort().join(",") === "dev,ino,path" &&
+      typeof item.path === "string" &&
+      item.path.startsWith("/") &&
+      !item.path.includes("\0") &&
+      decimal(item.dev) &&
+      decimal(item.ino);
+    if (
+      value.version !== 1 ||
+      value.kind !== "brain-worker-stage" ||
+      value.id !== expectedStageId ||
+      value.appUid !== process.getuid?.() ||
+      !Number.isSafeInteger(value.appGid) ||
+      value.appGid < 0 ||
+      !Number.isSafeInteger(value.allowanceBytes) ||
+      value.allowanceBytes <= 0 ||
+      !value.keeper ||
+      Object.keys(value.keeper).sort().join(",") !== "mountNamespaceInode,pid,start" ||
+      !Number.isSafeInteger(value.keeper.pid) ||
+      value.keeper.pid <= 0 ||
+      !decimal(value.keeper.start) ||
+      !decimal(value.keeper.mountNamespaceInode) ||
+      !root(value.root) ||
+      !value.checkpoint ||
+      !/^[0-9a-f]{32}$/.test(value.checkpoint.uuid) ||
       Object.keys(value.checkpoint).sort().join(",") !== "dev,ino,path,uuid" ||
-      !root({ path: value.checkpoint.path, dev: value.checkpoint.dev, ino: value.checkpoint.ino }) ||
-      Object.keys(value).sort().join(",") !== "allowanceBytes,appGid,appUid,checkpoint,id,keeper,kind,root,version")
-      throw Error("Stage authority metadata does not match its manager-owned stage or app identity");
+      !root({
+        path: value.checkpoint.path,
+        dev: value.checkpoint.dev,
+        ino: value.checkpoint.ino,
+      }) ||
+      Object.keys(value).sort().join(",") !==
+        "allowanceBytes,appGid,appUid,checkpoint,id,keeper,kind,root,version"
+    )
+      throw Error(
+        "Stage authority metadata does not match its manager-owned stage or app identity",
+      );
     let closed = false;
-    return { fd: result, close() { if (closed) return; closed = true; closeSync(result!); } };
-  } catch (error) { if (result !== undefined) closeSync(result); throw error; }
-  finally { stop(); await child.exited; await errors; signal?.removeEventListener("abort", stop); }
+    return {
+      fd: result,
+      close() {
+        if (closed) return;
+        closed = true;
+        closeSync(result!);
+      },
+    };
+  } catch (error) {
+    if (result !== undefined) closeSync(result);
+    throw error;
+  } finally {
+    stop();
+    await child.exited;
+    await errors;
+    signal?.removeEventListener("abort", stop);
+  }
 }
 
-export function consumeNativeCheckpointRead(ticket: NativeCheckpointReadTicket & { token: string }, signal?: AbortSignal) {
-  const child = Bun.spawn(["/usr/bin/python3", "-I", "-S", "-c", NATIVE_CHECKPOINT_CLIENT_PROGRAM,
-    ticket.socketPath, ticket.token, String(ticket.workerUid), String(ticket.maximum)], { cwd: "/", env: {}, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
-  const stop = () => child.kill("SIGTERM"); signal?.addEventListener("abort", stop, { once: true }); if (signal?.aborted) stop();
-  const completed = child.exited.then(async code => {
-    const text = await new Response(child.stderr).text();
-    let receipt: { ok?: boolean; bytes?: number; workerUid?: number; unreadable?: boolean; message?: string } = {};
-    try { receipt = JSON.parse(text); } catch { /* Malformed control never qualifies bytes. */ }
-    if (code !== 0 || receipt.ok !== true || receipt.workerUid !== ticket.workerUid || !Number.isSafeInteger(receipt.bytes) || receipt.bytes! < 0 || receipt.bytes! > ticket.maximum) {
-      if (receipt.unreadable) throw Object.assign(new Error(receipt.message ?? "Worker checkpoint input remains unreadable"), { code: "EACCES" });
-      throw new NativeBrainManagerError("unavailable", `Checkpoint reader completion failed: ${text.slice(0, 500)}`);
-    }
-    return { bytes: receipt.bytes!, workerUid: ticket.workerUid };
-  }).finally(() => signal?.removeEventListener("abort", stop));
+export function consumeNativeCheckpointRead(
+  ticket: NativeCheckpointReadTicket & { token: string },
+  signal?: AbortSignal,
+) {
+  const child = Bun.spawn(
+    [
+      "/usr/bin/python3",
+      "-I",
+      "-S",
+      "-c",
+      NATIVE_CHECKPOINT_CLIENT_PROGRAM,
+      ticket.socketPath,
+      ticket.token,
+      String(ticket.workerUid),
+      String(ticket.maximum),
+    ],
+    { cwd: "/", env: {}, stdin: "ignore", stdout: "pipe", stderr: "pipe" },
+  );
+  const stop = () => child.kill("SIGTERM");
+  signal?.addEventListener("abort", stop, { once: true });
+  if (signal?.aborted) stop();
+  const completed = child.exited
+    .then(async (code) => {
+      const text = await new Response(child.stderr).text();
+      let receipt: {
+        ok?: boolean;
+        bytes?: number;
+        workerUid?: number;
+        unreadable?: boolean;
+        message?: string;
+      } = {};
+      try {
+        receipt = JSON.parse(text);
+      } catch {
+        /* Malformed control never qualifies bytes. */
+      }
+      if (
+        code !== 0 ||
+        receipt.ok !== true ||
+        receipt.workerUid !== ticket.workerUid ||
+        !Number.isSafeInteger(receipt.bytes) ||
+        receipt.bytes! < 0 ||
+        receipt.bytes! > ticket.maximum
+      ) {
+        if (receipt.unreadable)
+          throw Object.assign(
+            new Error(receipt.message ?? "Worker checkpoint input remains unreadable"),
+            { code: "EACCES" },
+          );
+        throw new NativeBrainManagerError(
+          "unavailable",
+          `Checkpoint reader completion failed: ${text.slice(0, 500)}`,
+        );
+      }
+      return { bytes: receipt.bytes!, workerUid: ticket.workerUid };
+    })
+    .finally(() => signal?.removeEventListener("abort", stop));
   void completed.catch(() => {});
-  return { stream: child.stdout as ReadableStream<Uint8Array>, completed, cancel() { stop(); } };
+  return {
+    stream: child.stdout as ReadableStream<Uint8Array>,
+    completed,
+    cancel() {
+      stop();
+    },
+  };
 }

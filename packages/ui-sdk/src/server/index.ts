@@ -37,7 +37,11 @@ export {
   assertTurnPosture,
   isCompletedAutonomousToolCall,
 } from "./backend.js";
-export { SUBSCRIPTION_AUTH_INSTRUCTIONS, SUBSCRIPTION_RELOGIN_PROCEDURE, subscriptionAuthAction } from "../protocol.js";
+export {
+  SUBSCRIPTION_AUTH_INSTRUCTIONS,
+  SUBSCRIPTION_RELOGIN_PROCEDURE,
+  subscriptionAuthAction,
+} from "../protocol.js";
 
 export type {
   BackendLogFn,
@@ -177,10 +181,21 @@ export {
   handleTurnTemp,
   handleWebTool,
 } from "./bridge-tools/index.js";
-export type { ImageMaskHandlerOptions, LocationHandlerOptions, InboxToolName, ReferenceToolName, TurnTempPurgeRecord } from "./bridge-tools/index.js";
+export type {
+  ImageMaskHandlerOptions,
+  LocationHandlerOptions,
+  InboxToolName,
+  ReferenceToolName,
+  TurnTempPurgeRecord,
+} from "./bridge-tools/index.js";
 export type { TurnTempAccess } from "./worker-turn-temp.js";
 export { BRIDGE_TOOL_POSTURE } from "../tool-contracts/bridge.js";
-export { EXEC_KILLER_ENV, EXEC_WRAPPER_ENV, validateExecWrapper, wrapCommand } from "./exec-wrapper.js";
+export {
+  EXEC_KILLER_ENV,
+  EXEC_WRAPPER_ENV,
+  validateExecWrapper,
+  wrapCommand,
+} from "./exec-wrapper.js";
 export type { SubprocessEnvAudience } from "./subprocess-env.js";
 export { filterSubprocessEnv, parseSubprocessEnvExtra } from "./subprocess-env.js";
 export { BRAIN_LOCK_KEY, bashLockKey } from "./lock-keys.js";
@@ -194,32 +209,56 @@ export { reverseGeocode } from "./reverse-geocode.js";
 export { geoConfigSchema } from "@schlessera/brain-geo";
 export type { GeoConfig, GeoConfigInput } from "@schlessera/brain-geo";
 
-
 // The declarative half of the same tools — names, descriptions, input and
 // payload schemas, prompt briefs. Server-side importers get both halves from
 // this one module; the browser imports the contracts alone.
 export * from "../tool-contracts/index.js";
 
-
-
-
 export type {
-  TranscriptStore, RecoverableTranscriptStore, TranscriptDiagnostic,
-  TranscriptFailure, TranscriptRecoveryProvenance, TranscriptRecord,
-  TranscriptMetaRecord, TranscriptMessageRecord,
+  TranscriptStore,
+  RecoverableTranscriptStore,
+  TranscriptDiagnostic,
+  TranscriptFailure,
+  TranscriptRecoveryProvenance,
+  TranscriptRecord,
+  TranscriptMetaRecord,
+  TranscriptMessageRecord,
 } from "./transcript-store.js";
-export { createTranscriptStore, TranscriptCorruptionError, TranscriptRecoveryError } from "./transcript-store.js";
+export {
+  createTranscriptStore,
+  TranscriptCorruptionError,
+  TranscriptRecoveryError,
+} from "./transcript-store.js";
 
 export * from "../protocol.js";
 
 export { assertVersionRequirements, validateVersionMinimum } from "./version-requirements.js";
-export type { BackendVersionRequirements, VersionRequirement, VersionRequirementCheck } from "./version-requirements.js";
+export type {
+  BackendVersionRequirements,
+  VersionRequirement,
+  VersionRequirementCheck,
+} from "./version-requirements.js";
 
 export { brainApplicationInput, BRAIN_APPLICATION_MAX_BYTES } from "./brain-application.js";
-export type { BrainApplicationInput, BrainApplicationOperation, BrainApplicationResult, BrainApplicationPolicy } from "./brain-application.js";
+export type {
+  BrainApplicationInput,
+  BrainApplicationOperation,
+  BrainApplicationResult,
+  BrainApplicationPolicy,
+} from "./brain-application.js";
 export { BRAIN_APPLICATION_TOOLS, BRAIN_APPLICATION_DESCRIPTIONS } from "./brain-application.js";
-export { brainReadBaseInput, brainReadBaseResult, BRAIN_READ_BASE_DESCRIPTION, BRAIN_READ_BASE_PAGE_CHARS } from "./brain-read-base.js";
-export type { BrainReadBaseInput, BrainReadBaseResult, BrainReadBaseWhole, BrainReadBasePage } from "./brain-read-base.js";
+export {
+  brainReadBaseInput,
+  brainReadBaseResult,
+  BRAIN_READ_BASE_DESCRIPTION,
+  BRAIN_READ_BASE_PAGE_CHARS,
+} from "./brain-read-base.js";
+export type {
+  BrainReadBaseInput,
+  BrainReadBaseResult,
+  BrainReadBaseWhole,
+  BrainReadBasePage,
+} from "./brain-read-base.js";
 
 export { BRAIN_MASK_MAX_BYTES, type BrainMaskInput } from "./brain-mask.js";
 export {

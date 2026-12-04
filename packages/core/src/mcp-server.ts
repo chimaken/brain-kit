@@ -28,7 +28,7 @@ import type { EmbeddingProvider } from "./lib/seams.js";
 import { EMBEDDING_DIMENSIONS } from "./lib/llm-defaults.js";
 import { packageVersion } from "./package-version.js";
 import { registerModuleTools } from "./lib/module-mcp-tools.js";
-import { APIFY_DESCRIPTIONS, APIFY_INPUT_SCHEMAS, APIFY_OPERATIONS, APIFY_TOOL_NAMES } from "@schlessera/brain-common/internal/apify-operations";
+import { APIFY_DESCRIPTIONS, APIFY_INPUT_SCHEMAS, APIFY_OPERATIONS, APIFY_TOOL_NAMES } from "@schlessera/brain-apify/internal/catalog";
 import { createStandaloneApify, type StandaloneApify } from "./lib/apify/standalone.js";
 import { cachedStaleness, indexStaleness, staleWarning, type StalenessCache } from "./lib/ops/staleness.js";
 import { coverageNote } from "./lib/context-assembler.js";
@@ -563,10 +563,32 @@ export function registerApifyTools(server: McpServer, apify: () => StandaloneApi
   }
 }
 
+/**
+ * What the server releases when its transport closes (#5249). Jobs this
+ * server started are advanced while it lives; leases bound them after. The
+ * driver stops first, so no visit starts once the handle is gone, and the
+ * writable `brain.db` handle closes once however often the close fires.
+ */
+export function releaseOnClose(server: McpServer, driver: ComputeDriver, db: Database): void {
+  let closed = false;
+  server.server.onclose = () => {
+    driver.stop();
+    if (closed) return;
+    closed = true;
+    db.close();
+  };
+}
+
+/**
+ * Start the server on stdio and resolve once it is connected, with the server
+ * so its caller can close it: the stdio transport never closes by itself when
+ * stdin ends, so whoever waits for the client to hang up calls `close()`,
+ * which releases `brain.db` through {@link releaseOnClose}.
+ */
 export async function startMcpServer(
   brainContext?: BrainContext,
   configError?: string
-): Promise<void> {
+): Promise<McpServer> {
   const brain = brainContext ?? await initContext();
   const configWarning = configError
     ? `brain.config is invalid; using degraded core defaults: ${configError.split("\n")[0]}`
@@ -627,8 +649,7 @@ export async function startMcpServer(
   const computeOps = createComputeOps({ root: brain.root, config: brain.config, caller: { kind: "mcp", principal: localPrincipal() } });
   const computeDriver = createComputeDriver(computeOps);
   registerComputeTools(server, computeOps, computeDriver);
-  // Jobs this server started are advanced while it lives; leases bound them after.
-  server.server.onclose = () => computeDriver.stop();
+  releaseOnClose(server, computeDriver, db);
   let apify: StandaloneApify | undefined;
   registerApifyTools(server, () => apify ??= createStandaloneApify({ root: brain.root }));
 
@@ -650,10 +671,13 @@ export async function startMcpServer(
   const transport = new StdioServerTransport();
   await server.connect(transport);
   connected();
+  return server;
 }
 
 if (import.meta.main) {
-  startMcpServer().catch((e) => {
+  startMcpServer().then((server) => {
+    process.stdin.once("end", () => void server.close());
+  }).catch((e) => {
     console.error("Fatal error starting brain MCP server:", e);
     process.exit(1);
   });

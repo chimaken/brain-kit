@@ -106,6 +106,8 @@ signatures (every public export and the types it is made of)
         robots?: RobotsCache;
         rateLimiter?: RateLimiter;
         launch?: () => Promise<any>;
+        addressPolicy?: AddressPolicy;
+        lookup?: AddressLookup;
     }
   CheerioAPI re-exported from cheerio
   ENV_VARS (packages/scrape/src/config/env.ts)

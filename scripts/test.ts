@@ -29,10 +29,10 @@ import { runtimeBrowserSelection, runtimeBuildSelection } from "./runtime-test-b
 import { acceptsSpeechDelegation, adoptSplitBatchBuild, clearInvocation, prepareCopiedInvocation, prepareCopiedSplitBatchHost, prepareInvocation, prepareSplitBatchBuild, takePreparedTree, takeSplitBatchBuild, type SplitBatchHost } from "./test-invocation";
 import { ensureWorkspaceLease, workspaceTestAccess } from "./workspace-lease.mjs";
 import { ensureHostAdmission } from "./host-admission.mjs";
-import { FILE_COST_SECONDS } from "./test-shards";
+import { FILE_COST_SECONDS, TEST_ROOTS } from "./test-shards";
 
 /** What runs when the caller names no path. */
-export const DEFAULT_ROOTS: readonly string[] = ["packages", "tests"];
+export const DEFAULT_ROOTS: readonly string[] = TEST_ROOTS;
 
 /**
  * The default roots as `bun test` receives them. A bare positional is a path

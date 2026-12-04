@@ -22,8 +22,8 @@ colours may differ, but accessibility is checked independently in each.
 | Colour and accessibility | The unchanged preview `a11y.test: "error"` gate applies to both projects, including consumer shadow trees. Existing sanctioned per-story exceptions and their independent contrast tests remain. | Passing geometry does not replace contrast, accessible names or image baselines. |
 
 The added consumer assertions start at (`Phone`,
-`packages/ui-kit/stories/conversation/ComposerTheme.stories.tsx:45-99`) and
-(`Phone`, `packages/ui-kit/stories/conversation/SessionTheme.stories.tsx:54-87`).
+`packages/ui-kit/stories/conversation/ComposerTheme.stories.tsx`) and
+(`Phone`, `packages/ui-kit/stories/conversation/SessionTheme.stories.tsx`).
 The existing story files are under `packages/ui-kit/stories/chrome/`.
  No runtime assertion is removed by
 establishing this map.
@@ -100,13 +100,13 @@ states the runtime routes produce. Unexpected requests throw. pdf.js fetches
 the PDF bytes natively. The `artifactParityRoute` browser command serves the
 runtime fixture's one-page PDF for that exact same-origin raw path and aborts
 everything else
-(`artifactParityRoute`, `packages/ui-kit/tests/visual/artifact-parity-route.ts:10-19`).
+(`artifactParityRoute`, `packages/ui-kit/tests/visual/artifact-parity-route.ts`).
 The route is removed by the story cleanup and by a Vitest finalizer.
 
 The stories mirror the two runtime families that multiply theme by width:
-(`LayoutPhone`, `packages/ui-kit/stories/conversation/ArtifactTheme.stories.tsx:137-176`)
+(`LayoutPhone`, `packages/ui-kit/stories/conversation/ArtifactTheme.stories.tsx`)
 and `LayoutDesktop` match `artifact layout <theme> <width>`;
-(`StatesPhone`, `packages/ui-kit/stories/conversation/ArtifactTheme.stories.tsx:181-227`)
+(`StatesPhone`, `packages/ui-kit/stories/conversation/ArtifactTheme.stories.tsx`)
 and `StatesDesktop` match `artifact full state matrix <theme> <width>`. Both
 Storybook projects run all four stories at 320/1280px, which gives the same
 eight width/theme cells as the original runtime matrices. Every transient
@@ -209,12 +209,12 @@ by the retained cell at the same width. Each theme still paints once in the
 runtime, and two central consumer stories own the paint in both Storybook
 projects.
 
-(`Phone`, `packages/ui-kit/stories/conversation/AnswerTheme.stories.tsx:33-57`)
+(`Phone`, `packages/ui-kit/stories/conversation/AnswerTheme.stories.tsx`)
 mounts the actual consumer `AskUserCard` with the built consumer stylesheet.
 The kit's `Decisions/AskUserCard` stories cannot stand in for it, because their
 meta disables the axe contrast rule for a known selected-option gap. The
 journal stories now render configuration coverage as well
-(`Phone`, `packages/ui-kit/stories/conversation/JournalTheme.stories.tsx:50-129`).
+(`Phone`, `packages/ui-kit/stories/conversation/JournalTheme.stories.tsx`).
 
 | Assertions in the removed copies | Coverage that remains |
 | --- | --- |
@@ -254,8 +254,8 @@ The suffix geometry checks compare the recovered drawing to that case's own
 baseline; they do not assert an absolute theme-specific message size. Both
 responsive branches still execute with the actual consumer stylesheet. The
 user path in (`MessageBubble`,
-`packages/ui-react/src/components/chat/message-bubble.tsx:87-194`) uses
-(`UserTurn`, `packages/ui-react/src/components/chat/transcript-turn.tsx:61-69`)
+`packages/ui-react/src/components/chat/message-bubble.tsx`) uses
+(`UserTurn`, `packages/ui-react/src/components/chat/transcript-turn.tsx`)
 and the kit's user bubble. Its consumer padding, text wrapping and header
 layout do not branch on theme; the consumer `.chat-message-body` rule likewise
 uses unconditional content visibility and intrinsic sizing. The dark/light

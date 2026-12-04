@@ -1,6 +1,13 @@
-import { resolveContainedSync, type ContainmentPolicy } from "@schlessera/brain-common/internal/safe-path";
+import {
+  resolveContainedSync,
+  type ContainmentPolicy,
+} from "@schlessera/brain-common/internal/safe-path";
 
-const SDK_CONTAINMENT: ContainmentPolicy = { missingRoot: "refuse", danglingLinks: "refuse", components: "every" };
+const SDK_CONTAINMENT: ContainmentPolicy = {
+  missingRoot: "refuse",
+  danglingLinks: "refuse",
+  components: "every",
+};
 
 /**
  * Resolve a repo-relative path without allowing a symlink to escape the repo.
@@ -13,8 +20,14 @@ const SDK_CONTAINMENT: ContainmentPolicy = { missingRoot: "refuse", danglingLink
  * root. Synchronous, `null` for every refusal, the canonical path on success.
  */
 export function resolveInRepo(root: string, relPath: string): string | null {
-  if (typeof relPath !== "string" || relPath.startsWith("/") || relPath.startsWith("\\")) return null;
-  if (relPath.split("/").some((segment) => segment === ".." || segment.includes(":") || segment.includes("\\"))) return null;
+  if (typeof relPath !== "string" || relPath.startsWith("/") || relPath.startsWith("\\"))
+    return null;
+  if (
+    relPath
+      .split("/")
+      .some((segment) => segment === ".." || segment.includes(":") || segment.includes("\\"))
+  )
+    return null;
   const contained = resolveContainedSync(root, relPath, SDK_CONTAINMENT);
   return contained.ok ? contained.canonical : null;
 }

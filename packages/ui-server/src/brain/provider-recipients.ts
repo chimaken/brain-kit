@@ -48,7 +48,9 @@ function exactOrigin(value: string): string | undefined {
     const url = new URL(value);
     if (url.protocol !== "https:" && url.protocol !== "http:") return undefined;
     return value.replace(/\/$/u, "") === url.origin ? url.origin : undefined;
-  } catch { return undefined; }
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -56,21 +58,36 @@ function exactOrigin(value: string): string | undefined {
  * A malformed entry, or one that names a built-in origin anything but its
  * vendor, refuses the boot with the variable's name.
  */
-export function parseProviderRecipientOrigins(value: string | undefined): ReadonlyMap<string, string> {
+export function parseProviderRecipientOrigins(
+  value: string | undefined,
+): ReadonlyMap<string, string> {
   const origins = new Map<string, string>();
-  const refuse = (detail: string): never => { throw new Error(`BRAIN_UI_PROVIDER_RECIPIENT_ORIGINS ${detail}`); };
-  for (const entry of (value ?? "").split(";").map(part => part.trim()).filter(Boolean)) {
+  const refuse = (detail: string): never => {
+    throw new Error(`BRAIN_UI_PROVIDER_RECIPIENT_ORIGINS ${detail}`);
+  };
+  for (const entry of (value ?? "")
+    .split(";")
+    .map((part) => part.trim())
+    .filter(Boolean)) {
     const at = entry.indexOf("=");
     const name = entry.slice(0, at).trim();
     if (at < 1 || !NAME.test(name)) refuse("has an entry without a lowercase policy name");
-    const list = entry.slice(at + 1).split(",").map(origin => origin.trim()).filter(Boolean);
+    const list = entry
+      .slice(at + 1)
+      .split(",")
+      .map((origin) => origin.trim())
+      .filter(Boolean);
     if (!list.length) refuse(`lists no origin for ${name}`);
     for (const raw of list) {
-      const origin = exactOrigin(raw) ?? refuse(`lists something other than an exact http(s) origin for ${name}`);
+      const origin =
+        exactOrigin(raw) ??
+        refuse(`lists something other than an exact http(s) origin for ${name}`);
       const builtIn = FIRST_PARTY_RECIPIENT_ORIGINS[origin];
-      if (builtIn !== undefined && builtIn !== name) refuse(`names ${origin} ${name}, but it is ${builtIn}'s own origin`);
+      if (builtIn !== undefined && builtIn !== name)
+        refuse(`names ${origin} ${name}, but it is ${builtIn}'s own origin`);
       const mapped = origins.get(origin);
-      if (mapped !== undefined && mapped !== name) refuse(`names ${origin} both ${mapped} and ${name}`);
+      if (mapped !== undefined && mapped !== name)
+        refuse(`names ${origin} both ${mapped} and ${name}`);
       origins.set(origin, name);
     }
   }
@@ -78,8 +95,13 @@ export function parseProviderRecipientOrigins(value: string | undefined): Readon
 }
 
 /** The policy name an exact relay origin proves, or undefined for an unknown recipient. */
-export function providerRecipient(origin: string | undefined, operator: ReadonlyMap<string, string> = new Map()): string | undefined {
+export function providerRecipient(
+  origin: string | undefined,
+  operator: ReadonlyMap<string, string> = new Map(),
+): string | undefined {
   const exact = origin === undefined ? undefined : exactOrigin(origin);
   if (exact === undefined) return undefined;
-  return Object.hasOwn(FIRST_PARTY_RECIPIENT_ORIGINS, exact) ? FIRST_PARTY_RECIPIENT_ORIGINS[exact] : operator.get(exact);
+  return Object.hasOwn(FIRST_PARTY_RECIPIENT_ORIGINS, exact)
+    ? FIRST_PARTY_RECIPIENT_ORIGINS[exact]
+    : operator.get(exact);
 }

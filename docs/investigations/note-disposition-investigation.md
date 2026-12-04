@@ -17,16 +17,16 @@ quality benchmark, production write mechanism or adoption decision was measured.
 `brain process` reads the complete source note through containment, retrieves
 up to five related search results, then makes one completion request for both
 disposition and operations (`processNote`,
-`packages/core/src/cli/commands/process.ts:80-134`). Related documents are
+`packages/core/src/cli/commands/process.ts`). Related documents are
 represented by snippets or summaries, not complete target reads
-(`searchRelated`, `packages/core/src/cli/commands/process.ts:69-78`).
+(`searchRelated`, `packages/core/src/cli/commands/process.ts`).
 The prompt asks for combined replacement content despite that incomplete input.
 
 The completion parser extracts JSON and normalizes missing action/reasoning
 and a non-array operations field. It does not validate the action enum,
 operation fields, output paths, selected target, taxonomy or content retention.
 The command emits proposals and closes its database; it has no apply step
-(`processCommand`, `packages/core/src/cli/commands/process.ts:136-218`).
+(`processCommand`, `packages/core/src/cli/commands/process.ts`).
 `--keep-note` changes the prompt's archive instruction. It does not retain or
 delete a file through a different executor.
 
@@ -38,11 +38,11 @@ proposals, show review requirements and delegate deterministic mutation to CLI
 code rather than describing a proposal as a completed move.
 
 `brain add` performs ingestion, with the smart branch handing off to an agent
-(`addCommand`, `packages/core/src/cli/commands/add.ts:15-68`).
+(`addCommand`, `packages/core/src/cli/commands/add.ts`).
 `brain archive` is a separate operation: it sets archived status, demotes
 primary/unset relevance, preserves other bytes, and moves only active projects
 to the archive directory (`archiveDocument`,
-`packages/core/src/lib/archiver.ts:58-136`). It is not deletion and is not an
+`packages/core/src/lib/archiver.ts`). It is not deletion and is not an
 apply engine for arbitrary process operations. Existing ingestion, archiver,
 taxonomy, indexing and safe-path primitives can be reused; no new generic seam
 is needed. Search found no existing behavioral test of `processCommand` before
@@ -218,7 +218,7 @@ cache reads cost $0.10 per million (0.05x input). On 2026-10-07 the model table
 showed $0.20 while the caching section said $0.10 (#1239). The stored amounts
 here used $0.20, overstating the cache-read component by half its value; they
 are kept unchanged as historical diagnostics. The live helpers now read the
-shared, dated rates (`SONNET55_USD_PER_MTOK`, `scripts/measure-sonnet55-cost.ts:14`).
+shared, dated rates (`SONNET55_USD_PER_MTOK`, `scripts/measure-sonnet55-cost.ts`).
 Missing usage stays unknown. The instrument sets no cache-control hints and
 retains every reported cache counter; repeated requests do not imply a warm
 cache. Revalidate availability and prices when resuming the comparison.

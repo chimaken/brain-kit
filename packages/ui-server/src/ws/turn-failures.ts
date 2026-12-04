@@ -3,7 +3,7 @@ import type { Database } from "bun:sqlite";
 import type { Logger } from "@opentelemetry/api-logs";
 import type { SessionHistoryMessage, TurnFailure } from "@schlessera/brain-ui-sdk/protocol";
 import type { AgentBackend } from "@schlessera/brain-ui-sdk/server";
-import { serverResultSchema } from "@schlessera/brain-ui-sdk/schemas";
+import { turnFailureSchema } from "@schlessera/brain-ui-sdk/internal";
 import type { SessionCatalog } from "./session-catalog.js";
 
 export interface RecordedTurnFailure {
@@ -57,8 +57,8 @@ export function attachTurnFailures(db: Database, sessionId: string, backendId: s
     const row = stored.get(`${ordinal++}:${hash.copy().digest("hex")}`);
     if (!row || !message.failure) return message;
     try {
-      const parsed = serverResultSchema.shape.failure.safeParse(JSON.parse(row.failure_json));
-      return parsed.success && parsed.data && parsed.data.message === message.failure.message
+      const parsed = turnFailureSchema.safeParse(JSON.parse(row.failure_json));
+      return parsed.success && parsed.data.message === message.failure.message
         ? { ...message, failure: parsed.data } : message;
     } catch { return message; }
   });

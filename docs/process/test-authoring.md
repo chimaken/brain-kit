@@ -177,6 +177,17 @@ reads a status once instead of waiting for it, or that leaves something in
 repeats nothing, so a wait added to a shared helper is proved by the specs
 that are changed with it.
 
+Every Chromium project draws text with grayscale antialiasing
+(`chromiumProvider`, `packages/ui-kit/vitest.config.ts`). Left to
+choose, Chromium picks LCD or grayscale text per composited layer, so the same
+screen came out in either mode from one pass to the next and failed its
+baseline (#5291). A new Chromium project goes through `chromiumProvider`;
+`tests/visual-text-raster.test.ts` refuses one that does not.
+A capture is taken at full painted scale: Vitest scales its iframe to fit the
+outer page, which leaves a partly covered pixel at the capture's edge. Grow the
+outer page with `formViewport` before a capture, as the subject baselines do
+([why](../decisions/deterministic-baseline-raster.md)).
+
 ## Cost
 
 - **C1. Know the budget of the tier.** Most unit files finish in under a
@@ -187,7 +198,7 @@ that are changed with it.
   (`DETERMINISM_PARTITIONS.capacitySeconds` divided by the repetition floor,
   150 s today) must be split by scenario group: a changed file repeats at least
   twice under load and cannot be split across partitions, so the load gate
-  cannot repeat it within its step. `tests/test-shards.test.ts` enforces the
+  cannot repeat it within its step. `scripts/tests/test-shards.test.ts` enforces the
   bound and names the files still exempt. Prevents `slow-file`.
 - **C2. Pay for setup once.** Build immutable fixtures in `beforeAll` and share
   them read-only. Do not spawn a process per assertion: cover the logic

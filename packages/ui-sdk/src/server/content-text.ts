@@ -13,7 +13,12 @@ export function textParts(content: unknown): string[] {
   if (!Array.isArray(content)) return [];
   const parts: string[] = [];
   for (const part of content as unknown[]) {
-    if (part !== null && typeof part === "object" && (part as { type?: unknown }).type === "text" && typeof (part as { text?: unknown }).text === "string") {
+    if (
+      part !== null &&
+      typeof part === "object" &&
+      (part as { type?: unknown }).type === "text" &&
+      typeof (part as { text?: unknown }).text === "string"
+    ) {
       parts.push((part as { text: string }).text);
     }
   }

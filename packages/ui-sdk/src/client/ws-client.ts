@@ -211,6 +211,27 @@ export class BrainUiClient {
 
   connect(): void {
     this.closed = false;
+    // One live socket at a time: a pending retry or an earlier socket must
+    // not open a second connection beside this one.
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    const prior = this.ws;
+    if (prior && !this.retired.has(prior)) {
+      this.retired.add(prior);
+      this.ws = null;
+      this.stopLiveness();
+      this.protocolRev = null;
+      this.capabilities = {};
+      this.principalKey = null;
+      this.turnByRequest.clear();
+      try {
+        prior.close();
+      } catch {
+        // Already closing; its callbacks are ignored either way.
+      }
+    }
     this.options.onStatusChange?.("connecting");
 
     try {
@@ -377,22 +398,28 @@ export class BrainUiClient {
    */
   send(msg: ClientMessage): boolean {
     if (this.ws?.readyState !== 1) return false;
-    this.ws.send(JSON.stringify(this.withTurnId(msg)));
+    const { frame, settles } = this.withTurnId(msg);
+    try {
+      this.ws.send(JSON.stringify(frame));
+    } catch {
+      // Not sent: the request stays answerable with its turn id.
+      return false;
+    }
+    // The exchange is over; nothing else will reply to this request.
+    if (settles) this.turnByRequest.delete(settles);
     return true;
   }
 
-  /** Stamp the turn id of the request this frame replies to, if known. */
-  private withTurnId(msg: ClientMessage): ClientMessage {
-    if ("turnId" in msg && msg.turnId) return msg; // an explicit id wins
+  /** Stamp the turn id of the request this frame replies to, if known, and name that request. */
+  private withTurnId(msg: ClientMessage): { frame: ClientMessage; settles?: string } {
+    if ("turnId" in msg && msg.turnId) return { frame: msg }; // an explicit id wins
     const replyKey = REPLY_KEYS[msg.type];
-    if (!replyKey) return msg;
+    if (!replyKey) return { frame: msg };
     const id = (msg as unknown as Record<string, unknown>)[replyKey];
-    if (typeof id !== "string" || !id) return msg;
+    if (typeof id !== "string" || !id) return { frame: msg };
     const turnId = this.turnByRequest.get(id);
-    if (!turnId) return msg;
-    // The exchange is over; nothing else will reply to this request.
-    this.turnByRequest.delete(id);
-    return { ...msg, turnId } as ClientMessage;
+    if (!turnId) return { frame: msg };
+    return { frame: { ...msg, turnId } as ClientMessage, settles: id };
   }
 
   close(): void {
@@ -466,7 +493,10 @@ export class BrainUiClient {
     try {
       ws.send(JSON.stringify({ type: "ping", probeId: id }));
     } catch {
-      // A socket that cannot take the probe is as good as gone.
+      // A socket that cannot take the probe is as good as gone: replace it
+      // now rather than wait out a reply that cannot come.
+      this.replace(ws);
+      return;
     }
     const responseMs = this.options.liveness?.responseMs ?? LIVENESS_RESPONSE_MS;
     this.probe = {

@@ -35,8 +35,18 @@ const previousLifecycleSchema = z.looseObject({
     endedAt: z.number().nullable(), elapsedMs: z.number().nullable() })).optional(),
   outcome: z.enum(["success", "error", "timeout", "cancelled", "denied", "interrupted"]).nullable(), reason: z.string().nullable(),
 });
-const previousDeltaSchema = serverActivityDeltaSchema.extend({ lifecycle: previousLifecycleSchema.optional() });
-const previousSnapshotSchema = serverActivitySnapshotSchema.extend({ lifecycles: z.array(previousLifecycleSchema).optional() });
+function parsePreviousDelta(value: { lifecycle?: unknown; [k: string]: unknown }) {
+  const { lifecycle, ...envelope } = value;
+  const envResult = serverActivityDeltaSchema.safeParse(envelope);
+  if (!envResult.success) return envResult;
+  return lifecycle === undefined ? envResult : previousLifecycleSchema.safeParse(lifecycle);
+}
+function parsePreviousSnapshot(value: { lifecycles?: unknown; [k: string]: unknown }) {
+  const { lifecycles, ...envelope } = value;
+  const envResult = serverActivitySnapshotSchema.safeParse(envelope);
+  if (!envResult.success) return envResult;
+  return lifecycles === undefined ? envResult : z.array(previousLifecycleSchema).safeParse(lifecycles);
+}
 
 test("published activity schemas accept closing steps and other additive host evidence", () => {
   const db = createUiDb(":memory:");
@@ -51,8 +61,8 @@ test("published activity schemas accept closing steps and other additive host ev
     const record = store.lifecycle("turn-ithaca")!;
     const delta = { type: "activity_delta", runId: "turn-ithaca", seq: 1, lifecycle: record };
     const snapshot = { type: "activity_snapshot", view: "session", sessionId: "ithaca", spans: [], events: [], highWaterSeq: {}, lifecycles: [record] };
-    expect(previousDeltaSchema.safeParse(delta).success, "PUBLISHED_DELTA_ACCEPTS_NEW_HOST_EVIDENCE").toBe(true);
-    expect(previousSnapshotSchema.safeParse(snapshot).success, "PUBLISHED_SNAPSHOT_ACCEPTS_NEW_HOST_EVIDENCE").toBe(true);
+    expect(parsePreviousDelta(delta).success, "PUBLISHED_DELTA_ACCEPTS_NEW_HOST_EVIDENCE").toBe(true);
+    expect(parsePreviousSnapshot(snapshot).success, "PUBLISHED_SNAPSHOT_ACCEPTS_NEW_HOST_EVIDENCE").toBe(true);
     expect(record.subPhases?.map(step => step.phase)).toEqual(["governed"]);
     expect(record.openSubPhases).toEqual([{ phase: "closing", name: "journal_finish", startedAt: 1100, endedAt: 1200, elapsedMs: 100 }]);
     const future = { ...record, openSubPhases: [...(record.openSubPhases ?? []), { phase: "future_phase", name: "future_step", startedAt: 1200, endedAt: null, elapsedMs: null }] };

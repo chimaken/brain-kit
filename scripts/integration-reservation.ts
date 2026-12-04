@@ -1,5 +1,6 @@
 /** Cooperative integration ownership: remote Git CAS, never a branch lock. */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { git as runGit } from "./lib/git";
 import { emptyRedMain, parseRedMain, RED_MAIN_FILE, type RedMainRecord } from "./red-main";
 
 export const RESERVATION_REF = "refs/heads/brain-integration-reservation";
@@ -103,12 +104,17 @@ export function reservationTransition(state: ReservationState, operation: Operat
 export class GitReservationStore {
   constructor(readonly root: string, readonly remote = "origin", readonly ref = RESERVATION_REF) {}
   git(args: string[], input?: string): string {
-    const result = Bun.spawnSync(["git", ...args], { cwd: this.root, stdout: "pipe", stderr: "pipe",
-      stdin: input === undefined ? "ignore" : new TextEncoder().encode(input), env: { ...process.env,
-        GIT_AUTHOR_NAME: "brain-kit coordination", GIT_AUTHOR_EMAIL: "coordination@example.invalid",
-        GIT_COMMITTER_NAME: "brain-kit coordination", GIT_COMMITTER_EMAIL: "coordination@example.invalid" } });
-    if (result.exitCode !== 0) throw new Error(new TextDecoder().decode(result.stderr));
-    return new TextDecoder().decode(result.stdout).trim();
+    return runGit(this.root, args, {
+      input,
+      trim: true,
+      env: {
+        GIT_AUTHOR_NAME: "brain-kit coordination",
+        GIT_AUTHOR_EMAIL: "coordination@example.invalid",
+        GIT_COMMITTER_NAME: "brain-kit coordination",
+        GIT_COMMITTER_EMAIL: "coordination@example.invalid",
+      },
+      error: (_args, _code, stderr) => stderr,
+    });
   }
   remoteOid(): string | null {
     const output = this.git(["ls-remote", "--refs", this.remote, this.ref]);

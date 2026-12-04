@@ -76,9 +76,12 @@ export function createCleanupReconciler(options: CleanupReconcilerOptions = {}):
   const attempts = options.attempts ?? CLEANUP_RETRY_ATTEMPTS;
   const baseDelayMs = options.baseDelayMs ?? CLEANUP_RETRY_BASE_MS;
   const maxDelayMs = options.maxDelayMs ?? CLEANUP_RETRY_MAX_MS;
-  const log = options.log ?? ((message: string, error?: unknown) => {
-    if (error === undefined) console.error(message); else console.error(message, error);
-  });
+  const log =
+    options.log ??
+    ((message: string, error?: unknown) => {
+      if (error === undefined) console.error(message);
+      else console.error(message, error);
+    });
   const schedule = options.schedule ?? unreferencedTimer;
   /** Every cleanup still charged, with its pending retry's cancel, if any. */
   const held = new Map<RetainedCleanup, (() => void) | undefined>();
@@ -88,12 +91,20 @@ export function createCleanupReconciler(options: CleanupReconcilerOptions = {}):
   const attempt = (cleanup: RetainedCleanup, made: number) => {
     held.set(cleanup, undefined);
     void (async () => {
-      try { await cleanup.close(); }
-      catch (error) {
+      try {
+        await cleanup.close();
+      } catch (error) {
         if (closed || !held.has(cleanup)) return;
         if (made + 1 === Math.max(1, attempts)) {
-          try { log(`Worker cleanup is still unconfirmed after ${made + 1} retries; `
-            + `${allowance(cleanup.bytes, cleanup.turnTempBytes)} stay charged; reconciliation continues.`, error); } catch { /* Diagnostics cannot strand cleanup. */ }
+          try {
+            log(
+              `Worker cleanup is still unconfirmed after ${made + 1} retries; ` +
+                `${allowance(cleanup.bytes, cleanup.turnTempBytes)} stay charged; reconciliation continues.`,
+              error,
+            );
+          } catch {
+            /* Diagnostics cannot strand cleanup. */
+          }
         }
         plan(cleanup, Math.min(made + 1, 1024));
         return;
@@ -102,35 +113,69 @@ export function createCleanupReconciler(options: CleanupReconcilerOptions = {}):
       if (closed || !held.delete(cleanup)) return;
       completed.add(cleanup);
       cleanup.release();
-      try { cleanup.report?.({ state: "resolved", bytes: cleanup.bytes, turnTempBytes: cleanup.turnTempBytes }); } catch { /* Observation only. */ }
+      try {
+        cleanup.report?.({
+          state: "resolved",
+          bytes: cleanup.bytes,
+          turnTempBytes: cleanup.turnTempBytes,
+        });
+      } catch {
+        /* Observation only. */
+      }
     })();
   };
 
   const plan = (cleanup: RetainedCleanup, made: number) => {
     const delay = Math.min(baseDelayMs * 2 ** made, maxDelayMs);
-    held.set(cleanup, schedule(() => { if (!closed && held.has(cleanup)) attempt(cleanup, made); }, delay));
+    held.set(
+      cleanup,
+      schedule(() => {
+        if (!closed && held.has(cleanup)) attempt(cleanup, made);
+      }, delay),
+    );
   };
 
   return {
-    get held() { return held.size; },
+    get held() {
+      return held.size;
+    },
     retain(cleanup, error) {
       if (held.has(cleanup) || completed.has(cleanup)) return;
-      try { cleanup.report?.({ state: "retrying", bytes: cleanup.bytes, turnTempBytes: cleanup.turnTempBytes,
-        errorClass: error instanceof Error ? error.name : "UnknownError", message: String(error).slice(0, 2000) }); } catch { /* Observation only. */ }
+      try {
+        cleanup.report?.({
+          state: "retrying",
+          bytes: cleanup.bytes,
+          turnTempBytes: cleanup.turnTempBytes,
+          errorClass: error instanceof Error ? error.name : "UnknownError",
+          message: String(error).slice(0, 2000),
+        });
+      } catch {
+        /* Observation only. */
+      }
       if (closed) {
         held.set(cleanup, undefined);
-        log(`Worker cleanup is unconfirmed during shutdown; ${allowance(cleanup.bytes, cleanup.turnTempBytes)} stay charged.`);
+        log(
+          `Worker cleanup is unconfirmed during shutdown; ${allowance(cleanup.bytes, cleanup.turnTempBytes)} stay charged.`,
+        );
         return;
       }
       plan(cleanup, 0);
     },
     close() {
-      let bytes = 0, turnTempBytes = 0;
-      for (const [cleanup, cancel] of held) { cancel?.(); held.set(cleanup, undefined); bytes += cleanup.bytes; turnTempBytes += cleanup.turnTempBytes; }
+      let bytes = 0,
+        turnTempBytes = 0;
+      for (const [cleanup, cancel] of held) {
+        cancel?.();
+        held.set(cleanup, undefined);
+        bytes += cleanup.bytes;
+        turnTempBytes += cleanup.turnTempBytes;
+      }
       const summary = { held: held.size, bytes, turnTempBytes };
       if (!closed && summary.held) {
-        log(`Worker cleanup reconciliation stopped with ${summary.held} unconfirmed cleanup${summary.held === 1 ? "" : "s"} `
-          + `still holding ${allowance(bytes, turnTempBytes)}.`);
+        log(
+          `Worker cleanup reconciliation stopped with ${summary.held} unconfirmed cleanup${summary.held === 1 ? "" : "s"} ` +
+            `still holding ${allowance(bytes, turnTempBytes)}.`,
+        );
       }
       closed = true;
       return summary;
@@ -139,13 +184,17 @@ export function createCleanupReconciler(options: CleanupReconcilerOptions = {}):
 }
 
 // Both backends share this owner, just as they share the reservation ledger.
-const PROCESS_RECONCILER = Symbol.for(["@schlessera", "brain-backend-claude", "cleanup-reconciler"].join("/"));
+const PROCESS_RECONCILER = Symbol.for(
+  ["@schlessera", "brain-backend-claude", "cleanup-reconciler"].join("/"),
+);
 /** The server process's one reconciler; it stops and reports when the process exits. */
 export function processCleanupReconciler(): CleanupReconciler {
   const slot = globalThis as { [PROCESS_RECONCILER]?: CleanupReconciler };
   if (!slot[PROCESS_RECONCILER]) {
-    const reconciler = slot[PROCESS_RECONCILER] = createCleanupReconciler();
-    process.once("exit", () => { reconciler.close(); });
+    const reconciler = (slot[PROCESS_RECONCILER] = createCleanupReconciler());
+    process.once("exit", () => {
+      reconciler.close();
+    });
   }
   return slot[PROCESS_RECONCILER];
 }

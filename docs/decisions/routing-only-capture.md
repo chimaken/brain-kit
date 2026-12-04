@@ -32,11 +32,11 @@ records, three repetitions each:
   Bash limited to `brain add`, `brain search`, `brain tags` and help, and a
   sandbox denying reads of the checkout, raw transcripts and other brains.
   Smart capture delegates to this skill today (`if (flags.smart === true)`,
-  `packages/core/src/cli/commands/add.ts:25-33`).
+  `packages/core/src/cli/commands/add.ts`).
 - **Candidate:** [route.ts](../../evals/1593-routing-only-capture/route.ts).
   - **Code** handles three cases. An exact append-match title uses the
     shipped rule (`export function classifyContent`,
-    `packages/core/src/lib/ingestion.ts:81-117`). A `Capture as <type>.`
+    `packages/core/src/lib/ingestion.ts`). A `Capture as <type>.`
     request sets the type, and a `Tags:` line sets the tags.
   - **Jev** `jev-1.13.0` answers two Choices: type, and target among all eight
     append-match records plus `none`. Each Choice has its own floor.
@@ -53,7 +53,7 @@ Inputs the experiment had to supply:
 
 - **Type meanings.** They come from the fixture's capture policy, as in #839.
   The runtime taxonomy carries none (`export const typeSpecSchema`,
-  `packages/core/src/lib/config.ts:50-84`).
+  `packages/core/src/lib/config.ts`).
 - **Candidate boundary.** The target shortlist is every append-match record.
   With eight records there is no retrieval step, so this run does not measure
   retrieval.

@@ -26,73 +26,73 @@ the anchor.
 Follow one file from the picker to the provider.
 
 **Picker.** The attach menu offers Photo library, Camera and `Track files`
-(`const attachMenu`, `packages/ui-react/src/components/chat/composer-view.tsx:133-141`).
+(`const attachMenu`, `packages/ui-react/src/components/chat/composer-view.tsx`).
 There are three hidden inputs. Two accept `image/*`, and the track input
 accepts only GPX, KML, GeoJSON and JSON
-(`libraryInputRef`, `packages/ui-react/src/components/chat/composer.tsx:769-771`).
+(`libraryInputRef`, `packages/ui-react/src/components/chat/composer.tsx`).
 A PDF cannot be chosen.
 
 **Queue.** `addFiles` sends images to the image path and every other file to
 the track queue
-(`async function addFiles`, `packages/ui-react/src/components/chat/composer.tsx:378-386`).
+(`async function addFiles`, `packages/ui-react/src/components/chat/composer.tsx`).
 Images are decoded, downscaled and re-encoded in the browser
-(`fileToAttachment`, `packages/ui-react/src/lib/image-attachments.ts:97`). The
+(`fileToAttachment`, `packages/ui-react/src/lib/image-attachments.ts`). The
 track queue posts each file to `/track-upload`. It treats a 422 as `Not a
 supported track` and requires track metadata on success
-(`createTrackUploads`, `packages/ui-react/src/lib/track-uploads.ts:44-137`).
+(`createTrackUploads`, `packages/ui-react/src/lib/track-uploads.ts`).
 
 **Admission.** `/share` and `/track-upload` share one handler
-(`createShareRoutes`, `packages/ui-server/src/routes/share.ts:108-213`). That
+(`createShareRoutes`, `packages/ui-server/src/routes/share.ts`). That
 handler buffers a body of up to 51 MB, parses it as multipart and calls the
 operational inbox intake for `/share`. `/track-upload` calls `stageShare` with
 `tracksOnly`.
 
 **Staging.** `stageShareAt` writes generic bytes under a server-minted ID in
 `.brain-ui/inbox/<id>/`, sanitizes names and publishes them with an atomic
-rename (`stageShareAt`, `packages/ui-server/src/share/staging.ts:312-516`). It
+rename (`stageShareAt`, `packages/ui-server/src/share/staging.ts`). It
 tries the shared track parser on every file
-(`let imported`, `packages/ui-server/src/share/staging.ts:416-418`). The
+(`let imported`, `packages/ui-server/src/share/staging.ts`). The
 MIME-to-extension table lists PDF
-(`EXTENSION_BY_TYPE`, `packages/ui-server/src/share/staging.ts:96-119`), which
+(`EXTENSION_BY_TYPE`, `packages/ui-server/src/share/staging.ts`), which
 only names the stored file and reads nothing. Staged shares are pruned after
-seven days (`SHARE_STAGING_TTL_MS`, `packages/ui-sdk/src/protocol.ts:2614`).
+seven days (`SHARE_STAGING_TTL_MS`, `packages/ui-sdk/src/protocol.ts`).
 
 **Chat admission.** `chat_message` validates inline images, then resolves every
 `files` reference as a staged track
-(`case "chat_message"`, `packages/ui-server/src/ws/dispatch.ts:131-197`, and
-`resolveChatFiles`, `packages/ui-server/src/tracks/read.ts:58-64`).
+(`handleChatMessageFrame`, `packages/ui-server/src/ws/handlers/chat-message.ts`, and
+`resolveChatFiles`, `packages/ui-server/src/tracks/read.ts`).
 `readStagedTrack` accepts only `.brain-ui/inbox/<uuid>/<name>`, refuses
 symlinks and reparses the file
-(`readStagedTrack`, `packages/ui-server/src/tracks/read.ts:10-55`). A PDF
+(`readStagedTrack`, `packages/ui-server/src/tracks/read.ts`). A PDF
 reference is refused here even if it could be staged.
 
 **Provider context.** Track metadata is appended to the prompt as a quoted
-`<brain-track-files>` block (`withTrackFiles`, `packages/ui-server/src/tracks/read.ts:69-73`).
+`<brain-track-files>` block (`withTrackFiles`, `packages/ui-server/src/tracks/read.ts`).
 Images travel as inline base64 frames: Claude gets content blocks
-(`userMessage`, `packages/ui-backend-claude/src/turn-input.ts:124`) and pi gets
-`ImageContent` (`toImages`, `packages/ui-backend-pi/src/turn-runner.ts:347`).
+(`userMessage`, `packages/ui-backend-claude/src/turn-input.ts`) and pi gets
+`ImageContent` (`toImages`, `packages/ui-backend-pi/src/turn-runner.ts`).
 No image original is kept as a file. Frames are limited to four images and
 8,000,000 decoded bytes per message
-(`MAX_IMAGES_PER_MESSAGE`, `packages/ui-sdk/src/protocol.ts:756`;
-`MAX_TOTAL_IMAGE_BYTES`, `packages/ui-sdk/src/protocol.ts:772`).
+(`MAX_IMAGES_PER_MESSAGE`, `packages/ui-sdk/src/protocol.ts`;
+`MAX_TOTAL_IMAGE_BYTES`, `packages/ui-sdk/src/protocol.ts`).
 
 **Drafts.** Draft text and images are stored in the operational SQLite store,
 with image bytes as BLOBs. An upload that no save names is swept after one hour
-(`PENDING_ATTACHMENT_TTL_MS`, `packages/ui-server/src/drafts/store.ts:74`). A
+(`PENDING_ATTACHMENT_TTL_MS`, `packages/ui-server/src/drafts/store.ts`). A
 save checks the per-draft limit (`maxDraftBytes`, 8,388,608) and the host limit
 (`maxTotalBytes`, 268,435,456)
-(`SESSION_DRAFT_LIMITS`, `packages/ui-sdk/src/protocol.ts:515-520`). On
+(`SESSION_DRAFT_LIMITS`, `packages/ui-sdk/src/protocol.ts`). On
 acceptance the host consumes only the named revision
-(`accept(input)`, `packages/ui-server/src/drafts/store.ts:666-699`). Track
+(`accept(input)`, `packages/ui-server/src/drafts/store.ts`). Track
 files are not draft content: D52 keeps them in the tab only.
 
 **Opening a file.** The raw file route refuses anything over 10,485,760 bytes
-(`FILE_SIZE_CAP_BYTES`, `packages/ui-sdk/src/protocol.ts:2549`). Originals may
+(`FILE_SIZE_CAP_BYTES`, `packages/ui-sdk/src/protocol.ts`). Originals may
 be up to 25,000,000 bytes, so opening a large original needs its own route
 ([§6.5](#65-reading-an-original-back)).
 
 **Taint.** Reading `.brain-ui/inbox/` or `workspaces/` taints the session
-(`leadingArea`, `packages/ui-server/src/activity/ingestion-taint.ts:29-32`). A
+(`leadingArea`, `packages/ui-server/src/activity/ingestion-taint.ts`). A
 new attachment area is not covered until it is added there.
 
 ## 2. Capability matrix
@@ -103,14 +103,14 @@ already a workspace dependency.
 
 | Capability | Where | Evidence | Use in this design |
 | --- | --- | --- | --- |
-| PDF text extraction | `pdfjs-dist` 6.3.289, Apache-2.0, already a dependency of `@schlessera/brain-ui-react` and `@schlessera/brain-render-puppeteer` | The renderer already runs its legacy build server-side (`assertPdfLinkDestinations`, `packages/ui-render-puppeteer/src/pdf-links.ts:12`). Probe under Bun 1.4.4: `packages/core/fixtures/corpus/studies/star-chart.pdf` returns `Odysseus star chart` from page 1 in about 100 ms. | **The shared baseline** ([§7](#7-reading-contents-3154)) |
+| PDF text extraction | `pdfjs-dist` 6.3.289, Apache-2.0, already a dependency of `@schlessera/brain-ui-react` and `@schlessera/brain-render-puppeteer` | The renderer already runs its legacy build server-side (`assertPdfLinkDestinations`, `packages/ui-render-puppeteer/src/pdf-links.ts`). Probe under Bun 1.4.4: `packages/core/fixtures/corpus/studies/star-chart.pdf` returns `Odysseus star chart` from page 1 in about 100 ms. | **The shared baseline** ([§7](#7-reading-contents-3154)) |
 | Malformed or non-PDF bytes | the same library | Probe: truncated PDF, text renamed `.pdf` and 4 KiB of random bytes each throw `InvalidPDFException`. | Outcome `malformed` |
 | Password-protected PDF | the same library | The installed build exports `PasswordException` and `PasswordResponses`. No password is ever supplied. | Outcome `encrypted` |
 | Scanned or image-only page | the same library | Probe: a valid page with only drawing operators returns zero text items. | Outcome `no_text`, per page and per document |
 | Claude native read | `@anthropic-ai/claude-agent-sdk` 0.3.293 `Read` | `sdk-tools.d.ts` documents a `pages` input for PDFs, at most 20 pages per request. | Optional supplement only. The baseline does not depend on it. |
-| pi native read | `read_file` in `@schlessera/brain-ui-backend-pi` | It decodes bytes as UTF-8 and clips them (`read_file`, `packages/ui-backend-pi/src/tools.ts:179-194`). | Reads text originals. It cannot read a PDF. |
+| pi native read | `read_file` in `@schlessera/brain-ui-backend-pi` | It decodes bytes as UTF-8 and clips them (`read_file`, `packages/ui-backend-pi/src/tools.ts`). | Reads text originals. It cannot read a PDF. |
 | Validated tracks | `parseImportedTrack` in `@schlessera/brain-geo` | The parser already runs in staging and in chat admission (see §1). | Unchanged specialized route |
-| Images | browser-side `fileToAttachment` and the server's `validateAttachments` | `fileToAttachment`, `packages/ui-react/src/lib/image-attachments.ts:97`; `validateAttachments`, `packages/ui-server/src/ws/attachments.ts:19` | Unchanged inline frames, plus a retained original |
+| Images | browser-side `fileToAttachment` and the server's `validateAttachments` | `fileToAttachment`, `packages/ui-react/src/lib/image-attachments.ts`; `validateAttachments`, `packages/ui-server/src/ws/attachments.ts` | Unchanged inline frames, plus a retained original |
 | OCR, archives, office documents, media | none installed | None of these is approved. | Outcome `unavailable`. These are future readers ([§7.6](#76-adding-a-reader)). |
 
 So text-bearing PDFs can be read on both backends with code that already ships.
@@ -473,7 +473,7 @@ Contents have not been read. Call read_attachment with an id to read PDF or text
 registered on every interactive session in the stable roster, whether or not
 the session has attachments, so tools stay byte-identical across turns. Its
 handler runs on the host through the backend bridge, the same pattern as the
-inbox tools (`registerInboxTools`, `packages/ui-backend-claude/src/inbox-tools.ts:12`).
+inbox tools (`registerInboxTools`, `packages/ui-backend-claude/src/inbox-tools.ts`).
 
 ```ts
 input:  { id: string;                // fileId from <brain-attachments>

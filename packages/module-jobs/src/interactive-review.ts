@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { existsSync } from "fs";
 import type { JobRow, ReviewStatus } from "./types.js";
-import { getReviewQueue, setReviewStatus, deleteJob, formatSalaryRange, parseTags, type ReviewOptions } from "./review.js";
+import { getReviewQueue, setReviewStatus, deleteJob, formatSalaryRange, parseScoreBreakdown, parseTags, type ReviewOptions } from "./review.js";
 
 /**
  * Validate and open an HTTP(S) URL in the default browser, detecting WSL2 and
@@ -203,29 +203,24 @@ function renderJobCard(
   lines.push("");
 
   // Score breakdown — keyed by the user's own criteria groups.
-  if (job.score_breakdown) {
-    try {
-      const bd = JSON.parse(job.score_breakdown) as Record<string, number>;
-      const entries = Object.entries(bd).filter(([key]) => key !== "total");
-      if (entries.length > 0) {
-        lines.push(`${BOLD}Score Breakdown${RESET}`);
-        const labelWidth = Math.min(
-          20,
-          Math.max(...entries.map(([key]) => humanizeKey(key).length))
-        );
-        for (const [key, val] of entries) {
-          const max = scoreMaxes[key] ?? Math.max(val, 1);
-          const label = humanizeKey(key).padEnd(labelWidth);
-          const valStr = `${val}`.padStart(2);
-          const filled = Math.max(0, Math.min(val, max));
-          const bar = filled > 0
-            ? (filled >= max ? GREEN : YELLOW) + "█".repeat(filled) + DIM + "░".repeat(Math.max(0, max - filled)) + RESET
-            : DIM + "░".repeat(max) + RESET;
-          lines.push(`  ${label} ${valStr}/${max}  ${bar}`);
-        }
-        lines.push("");
-      }
-    } catch {}
+  const entries = parseScoreBreakdown(job);
+  if (entries.length > 0) {
+    lines.push(`${BOLD}Score Breakdown${RESET}`);
+    const labelWidth = Math.min(
+      20,
+      Math.max(...entries.map(([key]) => humanizeKey(key).length))
+    );
+    for (const [key, val] of entries) {
+      const max = scoreMaxes[key] ?? Math.max(val, 1);
+      const label = humanizeKey(key).padEnd(labelWidth);
+      const valStr = `${val}`.padStart(2);
+      const filled = Math.max(0, Math.min(val, max));
+      const bar = filled > 0
+        ? (filled >= max ? GREEN : YELLOW) + "█".repeat(filled) + DIM + "░".repeat(Math.max(0, max - filled)) + RESET
+        : DIM + "░".repeat(max) + RESET;
+      lines.push(`  ${label} ${valStr}/${max}  ${bar}`);
+    }
+    lines.push("");
   }
 
   // Description
