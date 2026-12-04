@@ -319,8 +319,10 @@ skill's "Keeping an issue true" has the procedure.
 
 ## Coordinating confirmation and ordinary merges
 
-Before expensive candidate confirmation and every ordinary main merge, use the
-shared exact-candidate reservation command, `bun scripts/integrate.ts`.
+Merge through [the server-side merge workflow](#the-server-side-merge-workflow).
+Until the client-side lease retires, the fallback for expensive candidate
+confirmation and an ordinary main merge is the shared exact-candidate
+reservation command, `bun scripts/integrate.ts`.
 `confirm <pr> --issues owner/repo#N,...` acquires, renews and verifies the
 ordinary candidate before a matching-head squash. `inspect` shows the current
 owner, PR/head/base, expiry and hard cap. Separate acquisition requires explicit
@@ -349,9 +351,9 @@ has the steps.
 
 ### The server-side merge workflow
 
-`.github/workflows/merge.yml` is the server-side merge path
-([decision](../decisions/server-side-merge.md)). It is available alongside
-`integrate.ts`. Dispatch it with the PR, its exact head and every delivered or
+`.github/workflows/merge.yml` is the primary merge path
+([decision](../decisions/server-side-merge.md)). `integrate.ts` is the fallback
+until the client-side lease retires. Dispatch it with the PR, its exact head and every delivered or
 advanced issue:
 
 ```sh
