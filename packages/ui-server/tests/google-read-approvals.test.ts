@@ -23,11 +23,15 @@ const AT = Date.parse("2026-07-12T09:00:00Z");
 const CHOICES = ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "ALLOW_RESOURCE_ALWAYS", "ALLOW_OWNER_ALWAYS", "LOOM_CUSTOM", "DENY_ONCE"];
 const LABELS = ["One voyage", "Every voyage", "This loom", "This household", "Penelope's custom choice", "Keep weaving"];
 
-function harness(options: { dialog?: ReturnType<typeof prompt>; incompleteSearch?: boolean; record?: boolean; edit?: (mail: Record<string, Step>) => void } = {}) {
+type Dialog = ReturnType<typeof prompt>;
+/** `dialog` is Google's dialog for every call, or one per tool, where `undefined` gives the default dialog. */
+function harness(options: { dialog?: Dialog | ((tool: string) => Dialog | undefined); incompleteSearch?: boolean; record?: boolean; edit?: (mail: Record<string, Step>) => void } = {}) {
   const db = createUiDb(":memory:"); dispose.push(() => db.close());
   const owner = createPrincipal(db, { authMethod: "password", label: "Odysseus", ttlSeconds: 86400 * 365 });
   const store = createGoogleReadGrants(db);
   const state = { now: AT, hash: "ithaca-policy", epoch: "ithaca-host", owner: true, current: true, tainted: false, taintFails: false, recordFails: false, gapFails: false,
+    // Runs as each credential check starts (#5380, #5381): it may change the credential, or throw as a failed check does.
+    onStatus: undefined as (() => void) | undefined,
     status: { state: "available", reason: null, detail: null, home: { path: "/ithaca/google", check: "ok" }, token: { present: true, opens: true },
       account: { email: "odysseus@example.com", subject: "ithaca-account" }, scopes: [], connectedAt: "2026-07-12T08:00:00Z", revoked: false } as GoogleAvailabilityStatus };
   const cards: PermissionRequest[] = [], events: GoogleReadAnswered[] = [], audits: GoogleCallAudit[] = [], reports: string[] = [];
@@ -47,9 +51,11 @@ function harness(options: { dialog?: ReturnType<typeof prompt>; incompleteSearch
     if (name === "list_labels") return response;
     const key = `${name}:${args.threadId ?? args.messageId ?? args.query}`;
     const n = counts.get(key) ?? 0; counts.set(key, n + 1);
-    return n % 2 === 0 ? { result: options.dialog ?? prompt(CHOICES, LABELS) } : response;
+    const dialog = typeof options.dialog === "function" ? options.dialog(name) : options.dialog;
+    return n % 2 === 0 ? { result: dialog ?? prompt(CHOICES, LABELS) } : response;
   } }); dispose.push(() => fake.stop());
-  const host = () => createGoogleToolsHost({ credential: { status: async () => structuredClone(state.status), accessToken: async () => "loom", onInvalidToken: async () => false },
+  const status = async () => { state.onStatus?.(); return structuredClone(state.status); };
+  const host = () => createGoogleToolsHost({ credential: { status, accessToken: async () => "loom", onInvalidToken: async () => false },
     fetch: fake.fetch, principal: () => state.owner ? "owner" : "none", now: () => state.now, audit: (_scope, event) => { audits.push(event); }, report: message => { reports.push(message); },
     untrusted: async () => { if (state.taintFails) throw new Error("The taint ledger is full."); },
     // Without the record (#5268): a host with no chat state to keep names in, so nothing can name a later read's mail.
@@ -159,6 +165,8 @@ for (const mode of ["voice", "no surface", "stale", "expired"] as const) test(`g
   expect(await h.read(overrides), "GOOGLE_NO_CARD_DENIED").toMatchObject({ ok: false, error: { code: "approval_denied" } });
   expect(h.cards, "GOOGLE_NO_CARD").toHaveLength(mode === "expired" ? 1 : 0);
   expect(h.answers(), "GOOGLE_NO_RETRY").toEqual([]);
+  // #5381: each mode's own decline, so a later check cannot stand in for it. A stale turn is refused as the approval begins.
+  expect(h.audits[0]?.approvals, "GOOGLE_NO_CARD_REASON").toEqual([{ tool: "get_thread", answeredBy: "none", choice: null, reason: mode === "expired" ? "unanswered" : "no_card" }]);
 });
 
 test("google session grant answers only its operation, survives taint and answers voice", async () => {
@@ -282,6 +290,189 @@ for (const fault of ["credential loss", "uncertain commit"] as const)
     } finally { record.mockRestore(); }
   });
 
+test("a search hit whose dialog no card could show is declined (#5381)", async () => {
+  const h = harness({ incompleteSearch: true, dialog: tool => tool === "get_thread" ? prompt(Array.from({ length: 17 }, (_, i) => `LOOM_${i}`)) : undefined });
+  expectSearchHitDeclined(h, await h.search(), "invalid_payload");
+});
+
+// A read the model asked for: a thread read, answered by the owner's card or by a session grant.
+const SESSION_CHOICE = async (): Promise<PermissionDecision> => ({ behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" }, forSession: true });
+const grantIds = (h: ReturnType<typeof harness>) => h.rows().map(row => row.id);
+/** A thread read the owner allows for the session: one card, one answer to Google, one grant. */
+async function grantSession(h: ReturnType<typeof harness>) {
+  h.decide(SESSION_CHOICE);
+  expect(await h.read(), "GOOGLE_SESSION_GRANT_GIVEN").toMatchObject({ ok: true });
+  const before = { answers: h.answers().length, grants: grantIds(h) };
+  expect(before, "GOOGLE_SESSION_GRANT_KEPT").toEqual({ answers: 1, grants: [expect.any(String)] });
+  return before;
+}
+
+// #5380, #5381: a declined thread read ends locally. The reason lives only in the owner's audit; Google gets no
+// answer for the read, and the host records and delivers nothing for it. `before` is what an earlier read left:
+// its answer to Google, and the grants left live, so none this read made outlives it.
+function expectReadDeclined(h: ReturnType<typeof harness>, result: unknown, reason: string, before: { answers: number; grants: string[] } = { answers: 0, grants: [] }) {
+  expect(h.audits.at(-1)?.approvals, "GOOGLE_READ_DECLINE_REASON").toEqual([{ tool: "get_thread", answeredBy: "none", choice: null, reason }]);
+  expect(h.answers().slice(before.answers), "GOOGLE_READ_DECLINE_NO_ANSWER").toEqual([]);
+  // Counted across every chat: a row left under another session is still a recorded answer.
+  expect(h.db.query("SELECT COUNT(*) AS n FROM google_read_answers").get(), "GOOGLE_READ_DECLINE_NOTHING_RECORDED").toEqual({ n: 0 });
+  expect(h.events, "GOOGLE_READ_DECLINE_NOTHING_DELIVERED").toEqual([]);
+  expect(grantIds(h), "GOOGLE_READ_DECLINE_NO_LIVE_GRANT").toEqual(before.grants);
+  expect(result, "GOOGLE_READ_DECLINE_DENIED").toMatchObject({ ok: false, error: { code: "approval_denied" } });
+}
+
+// ── #5380: a throw no inner handler owns reaches the approval's fail-closed catch, which ends the read ──
+
+test("a credential check that throws once Google asks for a read's answer ends the read locally (#5380)", async () => {
+  const h = harness();
+  // The host's own checks before the call pass; the approval's check of the credential then throws.
+  h.state.onStatus = () => { if (h.fake.calls.includes("get_thread")) throw new Error("The loom's key ledger cannot be read"); };
+  const result = await h.read();
+  expect(h.cards, "GOOGLE_FAIL_CLOSED_NO_CARD").toEqual([]);
+  expectReadDeclined(h, result, "approval_storage_unavailable");
+});
+
+test("a turn whose policy cannot be read once Google asks for a read's answer ends the read locally (#5380)", async () => {
+  const h = harness();
+  const result = await h.read({ policy: () => {
+    if (h.fake.calls.includes("get_thread")) throw new Error("The turn's policy scroll is torn");
+    return POLICY;
+  } });
+  expect(h.cards, "GOOGLE_FAIL_CLOSED_NO_CARD").toEqual([]);
+  expectReadDeclined(h, result, "approval_storage_unavailable");
+});
+
+test("a card the turn fails to raise ends the read locally (#5380)", async () => {
+  const h = harness();
+  h.decide(async () => { throw new Error("The loom's card cannot be woven"); });
+  const result = await h.read();
+  expect(h.cards, "GOOGLE_FAIL_CLOSED_CARD_ASKED").toHaveLength(1);
+  expectReadDeclined(h, result, "approval_storage_unavailable");
+});
+
+test("a grant reservation that throws ends the read locally and leaves the owner's grant as it was (#5380)", async () => {
+  const h = harness();
+  const before = await grantSession(h);
+  const fault = spyOn(h.store, "reserve").mockRejectedValue(new Error("The loom ledger is busy"));
+  try {
+    const result = await h.read();
+    expect(fault, "GOOGLE_FAIL_CLOSED_RESERVE_TRIED").toHaveBeenCalledTimes(1);
+    expect(h.cards, "GOOGLE_FAIL_CLOSED_NO_NEW_CARD").toHaveLength(1);
+    expectReadDeclined(h, result, "approval_storage_unavailable", before);
+  } finally { fault.mockRestore(); }
+});
+
+// The discard commits and then its reply is lost too, so nothing stays recorded and the throw reaches the outer catch.
+// After credential loss the discard runs inside the recording's own try, so its catch discards once more first.
+for (const fault of ["credential loss", "uncertain commit"] as const)
+  test(`a discard that throws after ${fault} while a grant's answer is recorded ends the read locally (#5380)`, async () => {
+    const h = harness();
+    const before = await grantSession(h);
+    const record = h.store.recordAnswer.bind(h.store), discard = h.store.discardAnswer.bind(h.store);
+    const recording = spyOn(h.store, "recordAnswer").mockImplementation(async answer => {
+      await record(answer);
+      if (fault === "credential loss") h.state.status.state = "unavailable";
+      else throw new Error("The loom ledger reply was lost");
+    });
+    const discarding = spyOn(h.store, "discardAnswer").mockImplementation(async (...args) => {
+      await discard(...args);
+      throw new Error("The loom ledger reply was lost again");
+    });
+    try {
+      const result = await h.read();
+      expect(discarding, "GOOGLE_FAIL_CLOSED_DISCARD_TRIED").toHaveBeenCalledTimes(fault === "credential loss" ? 2 : 1);
+      // A lost credential voids every read grant; an uncertain commit leaves the owner's grant as it was.
+      expectReadDeclined(h, result, "approval_storage_unavailable", fault === "credential loss" ? { ...before, grants: [] } : before);
+    } finally { recording.mockRestore(); discarding.mockRestore(); }
+  });
+
+test("a grant withdrawal that throws after the credential changes ends the read locally (#5380)", async () => {
+  const h = harness(); h.decide(SESSION_CHOICE);
+  const grant = h.store.grant.bind(h.store);
+  const granting = spyOn(h.store, "grant").mockImplementation(async (...args) => {
+    await grant(...args);
+    h.state.status.state = "unavailable";
+  });
+  const ending = spyOn(h.store, "end").mockRejectedValue(new Error("The loom ledger is busy"));
+  try {
+    const result = await h.read();
+    expect(granting, "GOOGLE_FAIL_CLOSED_GRANT_WRITTEN").toHaveBeenCalledTimes(1);
+    expect(ending, "GOOGLE_FAIL_CLOSED_WITHDRAWAL_TRIED").toHaveBeenCalledTimes(1);
+    expectReadDeclined(h, result, "approval_storage_unavailable");
+  } finally { granting.mockRestore(); ending.mockRestore(); }
+});
+
+// ── #5381: each decline is driven on its own path, and its reason pins it ──
+
+for (const lapse of ["disconnect", "account mismatch"] as const)
+  test(`a credential ${lapse} once Google asks for a read's answer declines it before any card (#5381)`, async () => {
+    const h = harness();
+    // The host opened the call on an available credential; it lapses before the approval checks it.
+    h.state.onStatus = () => {
+      if (!h.fake.calls.includes("get_thread")) return;
+      if (lapse === "disconnect") h.state.status.state = "unavailable";
+      else h.state.status.account!.email = "penelope@example.com";
+    };
+    const result = await h.read();
+    expect(h.cards, "GOOGLE_LAPSED_CREDENTIAL_NO_CARD").toEqual([]);
+    expectReadDeclined(h, result, "credential_unavailable");
+  });
+
+test("a turn that ends while the approval reconciles its grants declines the read before any card (#5381)", async () => {
+  const h = harness();
+  const reconcile = h.store.reconcile.bind(h.store);
+  const lapse = spyOn(h.store, "reconcile").mockImplementation(async c => {
+    await reconcile(c);
+    if (h.fake.calls.includes("get_thread")) h.state.current = false;
+  });
+  try {
+    const result = await h.read();
+    expect(h.cards, "GOOGLE_ENDED_TURN_NO_CARD").toEqual([]);
+    expectReadDeclined(h, result, "stale_authority");
+  } finally { lapse.mockRestore(); }
+});
+
+// The owner edits the policy while the approval looks for a session grant. With a grant, its answer is declined
+// before anything is recorded; without one, no card is raised for the stale turn.
+for (const granted of [true, false])
+  test(`a policy edit while the approval looks for a grant ${granted ? "declines the grant's answer before recording it" : "raises no card"} (#5381)`, async () => {
+    const h = harness();
+    const before = granted ? await grantSession(h) : { answers: 0, grants: [] };
+    const reserve = h.store.reserve.bind(h.store);
+    const reserved: unknown[] = [];
+    const edit = spyOn(h.store, "reserve").mockImplementation(async (...args) => {
+      const grant = await reserve(...args);
+      reserved.push(grant);
+      h.state.hash = "ithaca-policy-next";
+      return grant;
+    });
+    const recorded = spyOn(h.store, "recordAnswer");
+    try {
+      const result = await h.read();
+      expect(reserved, "GOOGLE_EDIT_AFTER_RESERVATION").toEqual([granted ? expect.objectContaining({ id: before.grants[0] }) : null]);
+      expect(recorded, "GOOGLE_EDIT_DECLINED_BEFORE_RECORDING").not.toHaveBeenCalled();
+      expect(h.cards, "GOOGLE_EDIT_NO_NEW_CARD").toHaveLength(granted ? 1 : 0);
+      expectReadDeclined(h, result, granted ? "stale_authority" : "no_card", before);
+    } finally { edit.mockRestore(); recorded.mockRestore(); }
+  });
+
+test("an uncertain commit while a grant's answer is recorded discards it and sends nothing (#5381)", async () => {
+  const h = harness();
+  const before = await grantSession(h);
+  const record = h.store.recordAnswer.bind(h.store);
+  let written: GoogleReadAnswered[] = [];
+  const fault = spyOn(h.store, "recordAnswer").mockImplementation(async answer => {
+    await record(answer);
+    written = h.store.answers(answer.sessionId);
+    throw new Error("The loom ledger reply was lost");
+  });
+  try {
+    const result = await h.read();
+    expect(written, "GOOGLE_GRANT_ANSWER_WRITTEN").toEqual([expect.objectContaining({ sessionId: "session-ithaca", tool: "get_thread",
+      answeredBy: { kind: "grant", id: before.grants[0] } })]);
+    expectReadDeclined(h, result, "approval_storage_unavailable", before);
+  } finally { fault.mockRestore(); }
+});
+
 test("google grant storage failure refuses only that read before any answer", async () => {
   const h = harness(); h.decide(async () => ({ behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" }, forSession: true }));
   const fault = spyOn(h.store, "grant").mockRejectedValue(new Error("The loom ledger is full"));
@@ -322,6 +513,8 @@ test("google display-only message body never raises or answers a read card", asy
   const h = harness();
   expect(await h.tools.messageBody(h.owner.id, POLICY, HALL_REPLY), "GOOGLE_DISPLAY_APPROVAL_DENIED").toMatchObject({ ok: false, error: { code: "approval_denied" } });
   expect(h.cards).toEqual([]); expect(h.answers()).toEqual([]);
+  // #5381: with no turn there is no card to raise.
+  expect(h.audits[0]?.approvals, "GOOGLE_DISPLAY_NO_TURN_REASON").toEqual([{ tool: "get_message", answeredBy: "none", choice: null, reason: "no_card" }]);
 });
 
 for (const answer of [{ choice: "UNKNOWN", forSession: false }, { choice: "ALLOW_TOOL_ALWAYS", forSession: true }])
@@ -404,6 +597,9 @@ for (const forSession of [false, true]) for (const change of ["turn end", "autho
     expect(h.cards).toHaveLength(1);
     expect(h.answers(), "GOOGLE_POST_CARD_NO_ANSWER").toEqual([]);
     expect(h.rows(), "GOOGLE_POST_CARD_NO_GRANT").toEqual([]);
+    // #5381: the turn's own check refuses first; only a changed credential is left for the credential's check.
+    expect(h.audits[0]?.approvals, "GOOGLE_POST_CARD_REASON").toEqual([{ tool: "get_thread", answeredBy: "none", choice: null,
+      reason: change === "credential identity" ? "credential_changed" : "stale_authority" }]);
   });
 
 for (const missing of ["chat id", "policy edited mid-turn"] as const)
