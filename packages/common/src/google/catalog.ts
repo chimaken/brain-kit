@@ -102,7 +102,15 @@ export const GOOGLE_OPERATION_SPECS: Readonly<Record<GoogleOperation, GoogleOper
   "gmail.draft.send": { service: "gmail", tool: GMAIL_TOOL_NAMES.send, base: "irreversible", entity: "never_remembered" },
 });
 
-/** The bounds every Gmail input and result is held to. */
+/**
+ * The bounds every Gmail input and result is held to. The text limits on what
+ * a tool call writes (a query, a mailbox, a subject, a draft body) count
+ * Unicode code points, the unit zod's string `.max` counts: an emoji such as
+ * U+1F600 is one code point but two UTF-16 code units. The read budgets cut a
+ * read result in UTF-16 code units instead, never inside a surrogate pair. A
+ * text within N code units is also within N code points, so a result schema
+ * that counts code points accepts every cut.
+ */
 export const GMAIL_LIMITS = Object.freeze({
   /** Message or thread ids per modify or trash call (plan §4); policy `items_per_call` may be lower. */
   idsPerCall: 25,
@@ -111,24 +119,28 @@ export const GMAIL_LIMITS = Object.freeze({
   /** Search hits per page: default and maximum (plan §9). */
   searchDefault: 10,
   searchMax: 25,
-  /** Search query, characters, one line. */
+  /** Search query, Unicode code points, one line. */
   queryChars: 500,
   /** Recipients per address field of a draft. */
   recipientsPerField: 50,
-  /** One mailbox as written, display name included. */
+  /**
+   * One mailbox as written, display name included, Unicode code points. The
+   * address parser also refuses a mailbox over `GOOGLE_MAILBOX_MAX_CHARS`
+   * UTF-16 code units.
+   */
   mailboxChars: 320,
-  /** A draft subject, characters, one line. */
+  /** A draft subject, Unicode code points, one line: in the tool input and on the approval card. */
   subjectChars: 500,
-  /** A draft's plain-text body, characters. */
+  /** A draft's plain-text body, Unicode code points: in the tool input and on the approval card. */
   draftBodyChars: 32_768,
-  /** A read's text body: per message and per thread, characters (plan §9). */
+  /** A read's text body: per message and per thread, cut in UTF-16 code units (plan §9). */
   messageBodyChars: 32_768,
   threadBodyChars: 131_072,
-  /** Content-view header values, snippets and attachment names, characters. */
+  /** Content-view header values, snippets and attachment names, which a read cuts in UTF-16 code units. */
   headerChars: 2_000,
   snippetChars: 500,
   attachmentNameChars: 255,
-  /** Gmail's own cap on a label name, characters (code points). */
+  /** Gmail's own cap on a label name, Unicode code points. */
   labelNameChars: 225,
 });
 

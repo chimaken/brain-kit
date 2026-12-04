@@ -1843,7 +1843,7 @@ does not change when write implementations become available.
 
 | Tool | Input | Registered |
 |---|---|---|
-| `brain_google_gmail_search` | `query` (one line, 1–500 characters, Gmail search syntax), `view?` (`structured` or `content`, default `content`), `limit?` (1–25, default 10), `cursor?` (a `next_cursor` this conversation was given) | 0.46.0 (#4207) |
+| `brain_google_gmail_search` | `query` (one line, 1–500 Unicode code points, Gmail search syntax), `view?` (`structured` or `content`, default `content`), `limit?` (1–25, default 10), `cursor?` (a `next_cursor` this conversation was given) | 0.46.0 (#4207) |
 | `brain_google_gmail_read` | `target` (`thread`, `message`, `draft` or `labels`), `id` (the thread, message or draft id; absent for `labels`), `view?` | 0.46.0 (#4207) |
 | `brain_google_gmail_modify` | exactly one of `message_ids` and `thread_ids` (1–25 each), `add_label_ids?`, `remove_label_ids?` (label ids, never names) | 0.46.0 (#4207); refuses `transport_incompatible/writes_unavailable` until the MCP port |
 | `brain_google_gmail_trash` | exactly one of `message_ids` and `thread_ids` | 0.46.0 (#4207); refuses `transport_incompatible/writes_unavailable` until the MCP port |

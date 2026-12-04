@@ -42,6 +42,24 @@ test("google approval refuses truncated and over-bound outbound text", () => {
   }
   expect(GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse({ ...cards[2], payload: { ...cards[2]!.payload, message: { ...message, body_text: "a".repeat(GMAIL_LIMITS.draftBodyChars) } } }).success).toBe(true);
 });
+// U+1F600 is one code point and two UTF-16 code units, so an astral text at a
+// limit in code points is twice that limit in code units.
+for (const [field, max] of [["body_text", GMAIL_LIMITS.draftBodyChars], ["subject", GMAIL_LIMITS.subjectChars]] as const) {
+  for (const [kind, character] of [["ascii", "a"], ["astral", "\u{1F600}"]] as const) {
+    const label = `${field.toUpperCase()}_${kind.toUpperCase()}`;
+    test(`google approval ${field} accepts ${max} ${kind} code points and refuses ${max + 1}`, () => {
+      const card = (value: string) => ({ ...cards[2], payload: { ...cards[2]!.payload, message: { ...message, [field]: value } } });
+      const frame = (input: unknown) => ({ type: "tool_approval_request", toolUseId: "card", toolName: "gmail", kind: "google", input });
+      const atLimit = character.repeat(max);
+      expect([[...atLimit].length, atLimit.length], `${label}_LENGTHS`).toEqual([max, kind === "astral" ? 2 * max : max]);
+      expect(GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse(card(atLimit)).success, `${label}_AT_LIMIT_ACCEPTED`).toBe(true);
+      expect(serverToolApprovalRequestSchema.safeParse(frame(card(atLimit))).success, `${label}_AT_LIMIT_FRAME_ACCEPTED`).toBe(true);
+      const over = GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse(card(character.repeat(max + 1)));
+      expect(over.success ? [] : over.error.issues.map(issue => issue.path.join(".")), `${label}_OVER_LIMIT_REFUSED`).toEqual([`payload.message.${field}`]);
+      expect(serverToolApprovalRequestSchema.safeParse(frame(card(character.repeat(max + 1)))).success, `${label}_OVER_LIMIT_FRAME_REFUSED`).toBe(false);
+    });
+  }
+}
 test("google session answer has its own wire field", () => {
   expect(clientToolApprovalSchema.parse({ type: "tool_approval", toolUseId: "card", forSession: true }).forSession).toBe(true);
   expect(clientToolApprovalSchema.safeParse({ type: "tool_approval", toolUseId: "card", forSession: "yes" }).success).toBe(false);
