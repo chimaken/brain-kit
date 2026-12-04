@@ -1,4 +1,4 @@
-import { workerHostBoundary } from "../../../ui-sdk/src/server/worker-launcher.js";
+import { workerHostBoundary } from "../../../host-runtime/src/server/worker-launcher.js";
 /** Real GPT-Live adapter/host with a loopback upstream and in-process fake agent. */
 import { createGptLiveConversationProvider } from "../../../ui-server/src/voice/gpt-live-conversation.js";
 import { createStaticBackendRegistry } from "../../../ui-server/src/agent/backend.js";

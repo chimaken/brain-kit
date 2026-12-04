@@ -1,6 +1,6 @@
 /** Host-observation unit tests already replace actual probe execution. */
 import { spyOn } from "bun:test";
-import * as identity from "../../../ui-sdk/src/server/worker-identity.js";
+import * as identity from "../../../host-runtime/src/server/worker-identity.js";
 
 /** Real helper/root/mode qualification belongs to the native runtime proof. */
 export function mockQualifiedIdentityHelper() {

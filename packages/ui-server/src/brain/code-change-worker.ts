@@ -1,5 +1,8 @@
 /** Concrete Git capture in the existing credential-free maintenance boundary. */
-import { runMaintenanceWorker, type MaintenanceHost } from "@schlessera/brain-ui-sdk/internal";
+import {
+  runMaintenanceWorker,
+  type MaintenanceHost,
+} from "@schlessera/brain-host-runtime/internal";
 import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import type { CodeChangeReceipt } from "@schlessera/brain-ui-sdk/protocol";

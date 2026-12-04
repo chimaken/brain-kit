@@ -6,7 +6,7 @@
  * key's route is the profile's own declaration (its `baseUrl`, else the
  * host's `ANTHROPIC_BASE_URL`), so no further origin authorization applies.
  */
-import { INFERENCE_PLACEHOLDER } from "@schlessera/brain-ui-sdk/internal";
+import { INFERENCE_PLACEHOLDER } from "@schlessera/brain-host-runtime/internal";
 import { BackendRequestError } from "@schlessera/brain-ui-sdk/server";
 
 export interface ApiKeyRelayCredential {

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { query, type HookCallback, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { createKeyedLock, type ServerMessage } from "@schlessera/brain-ui-sdk/server";
 import { createClaudeSdkTurn } from "../src/sdk-options";
-import { createFixtureWorkerStartupView } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture";
+import { createFixtureWorkerStartupView } from "../../host-runtime/tests/helpers/worker-startup-view-fixture";
 import { createTurnLockBinding } from "../src/turn-lock";
 import { StreamAdapter } from "../src/stream-adapter";
 import { MEASURED_RUNTIME } from "../src/measured-runtime";

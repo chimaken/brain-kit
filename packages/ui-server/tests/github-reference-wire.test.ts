@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { connect, createServer } from "node:net";
-import { startEgressProxy, type EgressRecord, type EgressProxyOptions } from "../../ui-sdk/src/server/egress-proxy";
+import { startEgressProxy, type EgressRecord, type EgressProxyOptions } from "../../host-runtime/src/server/egress-proxy";
 import { createGitHubReferenceWire } from "../src/brain/github-reference-wire";
 import { fixtureTls } from "./fixtures/fixture-tls";
 

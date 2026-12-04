@@ -1,8 +1,8 @@
 import { expect,spyOn,test } from "bun:test";
 import { existsSync,mkdtempSync,rmSync,writeFileSync } from "node:fs";
 import { join } from "node:path";
-import * as startup from "../../ui-sdk/src/server/worker-startup-view.js";
-import { createFixtureWorkerStartupView } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import * as startup from "../../host-runtime/src/server/worker-startup-view.js";
+import { createFixtureWorkerStartupView } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { createGovernedTurns } from "../src/brain/governed-turn.js";
 
 test("a first strict admission refreshes sealed inputs only after trusted scratch creation", async () => {

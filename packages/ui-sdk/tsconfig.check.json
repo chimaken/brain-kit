@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.build.json",
+  "compilerOptions": {
+    "emitDeclarationOnly": true,
+    "declarationMap": false,
+    "sourceMap": false,
+    "outDir": "../../node_modules/.cache/brain-typecheck/ui-sdk",
+    "tsBuildInfoFile": "../../node_modules/.cache/brain-typecheck/ui-sdk.tsbuildinfo",
+    "customConditions": ["bun"]
+  },
+  "references": [
+    { "path": "../apify/tsconfig.check.json" },
+    { "path": "../common/tsconfig.check.json" },
+    { "path": "../geo/tsconfig.check.json" },
+    { "path": "../render-template/tsconfig.check.json" }
+  ]
+}

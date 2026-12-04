@@ -16,7 +16,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as worker from "@schlessera/brain-ui-sdk/internal";
+import * as worker from "@schlessera/brain-host-runtime/internal";
 import type { ServerMessage } from "@schlessera/brain-ui-sdk/server";
 import { createPiBackend } from "../../ui-backend-pi/src/backend.js";
 import * as piInternal from "../../ui-backend-pi/src/internal.js";
@@ -29,7 +29,7 @@ const SENTINEL = "odysseus-host-only-exa-key";
 let root: string, brain: string, hostConfig: string, stateRoot: string, broker: WebBroker | undefined;
 let receipts: WebReceipt[], providerRequests: Array<{ key: string | null; query: string }>, slowAborted: number;
 let provider: ReturnType<typeof Bun.serve>, pages: ReturnType<typeof Bun.serve>;
-let egress: import("@schlessera/brain-ui-sdk/internal").EgressRecord[], tls: ReturnType<typeof fixtureTls>;
+let egress: import("@schlessera/brain-host-runtime/internal").EgressRecord[], tls: ReturnType<typeof fixtureTls>;
 let collector: ReturnType<typeof Bun.serve>, collected: string[];
 
 beforeEach(() => {

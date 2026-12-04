@@ -50,6 +50,7 @@
   },
   "dependencies": {
     "@schlessera/brain-common": "workspace:*",
+    "@schlessera/brain-host-runtime": "workspace:*",
     "@schlessera/brain": "workspace:*",
     "@schlessera/brain-ui-sdk": "workspace:*",
     "@earendil-works/pi-coding-agent": "0.99.2",

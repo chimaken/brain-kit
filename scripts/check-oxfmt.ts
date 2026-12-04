@@ -22,6 +22,7 @@ export const OXFMT_SCOPE: ReadonlyArray<{ prefix: string; stage: string }> = [
   { prefix: "packages/ui-server/src/governance/", stage: "stage-1 (#5137): security-critical governance modules" },
   { prefix: "packages/ui-server/src/brain/", stage: "stage-1 (#5137): security-critical brain runtime modules" },
   { prefix: "packages/ui-sdk/src/server/", stage: "stage-1 (#5137): security-critical server SDK modules" },
+  { prefix: "packages/host-runtime/src/server/", stage: "stage-1 (#5137): the server SDK modules #5256 moved to the host runtime" },
 ];
 
 /**

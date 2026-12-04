@@ -77,13 +77,13 @@ test("checkout hooks, filter programs and fsmonitor never run during capture", (
   } finally { f.close(); }
 });
 
-import { workerCommand } from "../../ui-sdk/src/server/worker-launcher.js";
-import { WORKER_AREA_ROOT } from "../../ui-sdk/src/server/worker-sandbox.js";
+import { workerCommand } from "../../host-runtime/src/server/worker-launcher.js";
+import { WORKER_AREA_ROOT } from "../../host-runtime/src/server/worker-sandbox.js";
 import { restrictFailedCheckouts } from "../src/brain/checkout-restrictions.js";
 import { createUiDb } from "../src/db/client.js";
 import { createTurnJournal } from "../src/brain/turn-journal.js";
 import { createNativeJournalFixture, fixtureDelta, inventory } from "./helpers/native-journal-fixture.js";
-import { createFixtureMaintenanceHost } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureMaintenanceHost } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { renameSync } from "node:fs";
 
 test("durable checkout receipt replaces checkout rows while notes keep byte before-images", async () => {
@@ -144,7 +144,7 @@ test("index-added files are tracked while new files remain untracked", () => {
   } finally { f.close(); }
 });
 
-import { launchFixtureAgentWorker, prepareFixtureWorkerSandbox, createFixtureWorkerStartupView } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { launchFixtureAgentWorker, prepareFixtureWorkerSandbox, createFixtureWorkerStartupView } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 test("a sandboxed worker cannot read or write receipt storage or its endpoint packs", async () => {
   const f = fixture(), brain = join(f.root, "brain"), evidence = join(f.root, "private-evidence");
   mkdirSync(brain); mkdirSync(evidence); writeFileSync(join(evidence, "endpoint.pack"), "owned endpoints");
@@ -449,7 +449,7 @@ test("final capture refuses a checkout replaced with a parent symlink and retain
   } finally { await f.close(); }
 });
 
-import * as workerSdk from "@schlessera/brain-ui-sdk/internal";
+import * as workerSdk from "@schlessera/brain-host-runtime/internal";
 import { spyOn } from "bun:test";
 import { listCodeCheckouts } from "../src/brain/code-change-worker.js";
 test("checkout discovery mounts only workspaces and cannot read checkpoint root env files", async () => {

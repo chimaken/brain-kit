@@ -2,15 +2,15 @@ import { expect, test, spyOn } from "bun:test";
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { prepareWorkerSandbox, WORKER_STATE, workerHostBoundary } from "@schlessera/brain-ui-sdk/internal";
+import { prepareWorkerSandbox, WORKER_STATE, workerHostBoundary } from "@schlessera/brain-host-runtime/internal";
 import { createClaudeBackend } from "../src/backend.js";
 import { createHistory } from "../src/history.js";
 import { createWorkerSpawn } from "../src/worker-spawn.js";
 import { createClaudeWorkerState } from "../src/worker-state.js";
-import { createStateLedger } from "@schlessera/brain-ui-sdk/internal";
-import { createFixtureWorkerStartupView, prepareFixtureNativeWorkerOutput } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
-import * as nativeOutput from "../../ui-sdk/src/server/worker-native-output.js";
-import { workerCommand } from "../../ui-sdk/src/server/worker-launcher.js";
+import { createStateLedger } from "@schlessera/brain-host-runtime/internal";
+import { createFixtureWorkerStartupView, prepareFixtureNativeWorkerOutput } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
+import * as nativeOutput from "../../host-runtime/src/server/worker-native-output.js";
+import { workerCommand } from "../../host-runtime/src/server/worker-launcher.js";
 
 test("a failed host probe refuses before the SDK query/spawn is called", async () => {
   let called = 0;
@@ -131,11 +131,11 @@ test("a throwing worker-start callback kills and drains its real child before re
   const brain = join(root, "brain"), saved = join(root, "config"), home = join(root, "home");
   mkdirSync(brain); mkdirSync(saved); mkdirSync(home); writeFileSync(join(saved, "settings.json"), "{}");
   const ledger = createStateLedger(), exits: unknown[] = [], errors: string[] = [];
-  let worker: import("@schlessera/brain-ui-sdk/internal").LaunchedWorker | undefined;
+  let worker: import("@schlessera/brain-host-runtime/internal").LaunchedWorker | undefined;
   const sandbox = prepareWorkerSandbox(brain, { profile: "governed", areas: [] });
   const spawner = createWorkerSpawn(brain, {}, new AbortController().signal, undefined, sandbox, undefined, undefined,
     { ledger, limits, turnTempLimits: { allowanceBytes: 1024 * 1024, budgetBytes: 1024 * 1024 } }, undefined,
-    started => { worker = started as import("@schlessera/brain-ui-sdk/internal").LaunchedWorker; throw Error("Odysseus scope freezer refused"); });
+    started => { worker = started as import("@schlessera/brain-host-runtime/internal").LaunchedWorker; throw Error("Odysseus scope freezer refused"); });
   try {
     const child = spawner.spawn({ command: "/bin/sh", args: ["-c", "while :; do sleep 1; done"],
       env: { CLAUDE_CONFIG_DIR: saved, HOME: home }, signal: new AbortController().signal } as never);

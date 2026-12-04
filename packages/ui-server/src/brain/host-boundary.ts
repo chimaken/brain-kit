@@ -37,12 +37,17 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import {
   diagnosticInterval,
   observeDiagnostic,
-  WorkerStateError,
-  workerIdentityHelper,
-  CREDENTIAL_FREE_ENV,
   HOST_GIT_CREDENTIAL_ENV,
   isHostOnlyEnv,
   execWrapperSpawnOptions,
+  acquireHostCredentialExclusion,
+  type HostCredentialDomain,
+  hostProviderCredential,
+} from "@schlessera/brain-ui-sdk/internal";
+import {
+  WorkerStateError,
+  workerIdentityHelper,
+  CREDENTIAL_FREE_ENV,
   prepareMaintenanceWorker,
   launchMaintenanceWorkerAsync,
   probeNativeMaintenanceWorker,
@@ -60,11 +65,8 @@ import {
   prepareNativeWorkerStartupView,
   hasManagedNativeStorage,
   type WorkerStartupView,
-  acquireHostCredentialExclusion,
-  type HostCredentialDomain,
   startProviderRelay,
   relayedProviderKeys,
-  hostProviderCredential,
   FIRST_PARTY_PROVIDER_RECIPIENTS,
   type ProviderRelay,
   type ProviderRelayReceipt,
@@ -74,7 +76,7 @@ import {
   walkForAdmission,
   type WorkerPrivateStateEvent,
   type WorkerPrivateStateProvider,
-} from "@schlessera/brain-ui-sdk/internal";
+} from "@schlessera/brain-host-runtime/internal";
 import {
   createKeyedLock,
   type KeyedLock,
@@ -100,7 +102,10 @@ import {
   moduleRepositoryWorkerAccess,
   type ModuleRepositoryAccess,
 } from "./module-repositories.js";
-import { resolveWorkspacesMount, resolveWorkerProtection } from "@schlessera/brain-ui-sdk/internal";
+import {
+  resolveWorkspacesMount,
+  resolveWorkerProtection,
+} from "@schlessera/brain-host-runtime/internal";
 import { prepareMaintenanceOutput } from "./maintenance-output.js";
 import type { PhaseTimer } from "../activity/turn-lifecycle.js";
 import {
@@ -380,7 +385,7 @@ function governedAvailability(
 
 export interface HostBoundary {
   /** Internal trusted admission settings, shared with hosted startup and short Git helpers. */
-  readonly maintenance?: import("@schlessera/brain-ui-sdk/internal").MaintenanceHost;
+  readonly maintenance?: import("@schlessera/brain-host-runtime/internal").MaintenanceHost;
   readonly brainPath: string;
   /** Whether brain execution runs in maintenance workers. */
   isolated(): boolean;

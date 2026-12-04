@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import * as internal from "@schlessera/brain-ui-sdk/internal";
+import * as internal from "@schlessera/brain-host-runtime/internal";
 import { brainWorkerPath } from "@schlessera/brain-common/internal/worker-areas";
 import { startBrainToolWorker, probeBrainBridgeInventory, brainWorkerTransport, createBrainToolForwarder, bridgeBrainVersion, BRAIN_INVENTORY_TIMEOUT_MS, BRAIN_TOOL_EXIT_WAIT_MS } from "../src/brain-tool-forwarder.js";
 import * as promptContext from "../src/prompt-context.js";

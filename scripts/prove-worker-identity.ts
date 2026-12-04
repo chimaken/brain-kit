@@ -2,13 +2,13 @@
 import { chmodSync, closeSync, mkdtempSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync, writeSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { basename, dirname, join, resolve } from "node:path";
-import { applicationQualificationSelected, applicationQualificationScenario, APPLICATION_SKIPPED_CONTROLS } from "../packages/ui-sdk/tests/fixtures/application-qualification.js";
-import { ordinaryIdentityPhases, IDENTITY_PHASE_TIMEOUT_MS, IDENTITY_CLEANUP_TIMEOUT_MS } from "../packages/ui-sdk/tests/fixtures/ordinary-identity-phases.js";
+import { applicationQualificationSelected, applicationQualificationScenario, APPLICATION_SKIPPED_CONTROLS } from "../packages/host-runtime/tests/fixtures/application-qualification.js";
+import { ordinaryIdentityPhases, IDENTITY_PHASE_TIMEOUT_MS, IDENTITY_CLEANUP_TIMEOUT_MS } from "../packages/host-runtime/tests/fixtures/ordinary-identity-phases.js";
 import { SDK_RELAY_PROFILE_TIMEOUT_MS, SDK_RELAY_SINGLE_TURN_TIMEOUT_MS } from "../packages/ui-backend-claude/tests/fixtures/sdk-host-relay-limits.js";
 import { ownedPruneVariant, ownedPruneDiagnosticSelected, bootPruneCaptureVariant, bootPruneCaptureSelected } from "./native-proof/owned-prune-variant.js";
 import { dbRepeatStageVariant } from "./native-proof/db-repeat-variant.js";
 import { NATIVE_PROOF_IMAGE } from "./prove-native-host.js";
-import { WORKER_FILESYSTEM_FILTER_PROGRAM } from "../packages/ui-sdk/src/server/worker-filesystem-filter.js";
+import { WORKER_FILESYSTEM_FILTER_PROGRAM } from "../packages/host-runtime/src/server/worker-filesystem-filter.js";
 import { repoArtifactMask } from "./native-proof/repo-artifact-mask.js";
 
 /** Stream a child output channel to a sink and log file in O(N) incremental writes. */
@@ -118,7 +118,7 @@ export function identityNativeFixture(fixture: string, options: { applicationTim
   const { applicationTimeoutMs, sharedGit, privateGitInputs, applicationQualification, probeStatePlacement, applicationScenario, bootPruneCapture, omitProbeStatePlacement } = options;
   let text = changed(fixture,
     'run(["/usr/local/bin/bun", "--no-env-file", "test", "--timeout", "30000", str(pathlib.Path(__file__).with_name("hosted-app.test.ts"))], timeout=HOSTED_TIMEOUT)',
-    `run(["/usr/local/bin/bun", "--preload", "/repo/scripts/test-network-child-preload.ts", "/repo/scripts/native-proof/identity-manager.native.ts"], timeout=180)\n    run(["/usr/local/bin/bun", "--preload", "/repo/scripts/test-network-child-preload.ts", "/repo/packages/ui-sdk/tests/fixtures/ordinary-identity-root.ts"], timeout=${applicationTimeoutMs / 1000})\n    run(["/usr/local/bin/bun", "--preload", "/repo/scripts/test-network-child-preload.ts", "/repo/packages/ui-backend-claude/tests/fixtures/prepared-consumer-native-root.ts"], timeout=180)\n    run(["/usr/local/bin/bun", "--preload", "/repo/scripts/test-network-child-preload.ts", "/repo/packages/ui-backend-claude/tests/fixtures/prepared-consumer-native-root.ts", "--cleanup-failure"], timeout=180)`);
+    `run(["/usr/local/bin/bun", "--preload", "/repo/scripts/test-network-child-preload.ts", "/repo/scripts/native-proof/identity-manager.native.ts"], timeout=180)\n    run(["/usr/local/bin/bun", "--preload", "/repo/scripts/test-network-child-preload.ts", "/repo/packages/host-runtime/tests/fixtures/ordinary-identity-root.ts"], timeout=${applicationTimeoutMs / 1000})\n    run(["/usr/local/bin/bun", "--preload", "/repo/scripts/test-network-child-preload.ts", "/repo/packages/ui-backend-claude/tests/fixtures/prepared-consumer-native-root.ts"], timeout=180)\n    run(["/usr/local/bin/bun", "--preload", "/repo/scripts/test-network-child-preload.ts", "/repo/packages/ui-backend-claude/tests/fixtures/prepared-consumer-native-root.ts", "--cleanup-failure"], timeout=180)`);
   // Variants run without the native fixture's neighboring files. Embed the
   // pure timeout module under its own name so its CLI entrypoint stays inert.
   text = changed(text,
@@ -130,14 +130,14 @@ export function identityNativeFixture(fixture: string, options: { applicationTim
     const fresh = changed(text,
       '    run(["/usr/local/bin/bun", "--preload", "/repo/scripts/test-network-child-preload.ts", "/repo/scripts/native-proof/identity-manager.native.ts"], timeout=180)\n', "");
     text = changed(fresh,
-      "/repo/packages/ui-sdk/tests/fixtures/ordinary-identity-root.ts", applicationQualification ? "/repo/packages/ui-sdk/tests/fixtures/application-identity-root.ts" : probeStatePlacement ? "/repo/packages/ui-sdk/tests/fixtures/probe-state-identity-root.ts" : privateGitInputs ? "/repo/packages/ui-sdk/tests/fixtures/private-git-identity-root.ts" : "/repo/packages/ui-sdk/tests/fixtures/shared-git-identity-root.ts");
+      "/repo/packages/host-runtime/tests/fixtures/ordinary-identity-root.ts", applicationQualification ? "/repo/packages/host-runtime/tests/fixtures/application-identity-root.ts" : probeStatePlacement ? "/repo/packages/host-runtime/tests/fixtures/probe-state-identity-root.ts" : privateGitInputs ? "/repo/packages/host-runtime/tests/fixtures/private-git-identity-root.ts" : "/repo/packages/host-runtime/tests/fixtures/shared-git-identity-root.ts");
   }
   if (applicationScenario) text = changed(text,
-    '"/repo/packages/ui-sdk/tests/fixtures/application-identity-root.ts"', `"/repo/packages/ui-sdk/tests/fixtures/application-identity-root.ts", "--application-scenario=${applicationScenario}"`);
+    '"/repo/packages/host-runtime/tests/fixtures/application-identity-root.ts"', `"/repo/packages/host-runtime/tests/fixtures/application-identity-root.ts", "--application-scenario=${applicationScenario}"`);
   if (bootPruneCapture) text = changed(text,
-    '"/repo/packages/ui-sdk/tests/fixtures/application-identity-root.ts"', '"/repo/packages/ui-sdk/tests/fixtures/application-identity-root.ts", "--boot-prune-capture"');
+    '"/repo/packages/host-runtime/tests/fixtures/application-identity-root.ts"', '"/repo/packages/host-runtime/tests/fixtures/application-identity-root.ts", "--boot-prune-capture"');
   if (omitProbeStatePlacement) text = changed(text,
-    '"/repo/packages/ui-sdk/tests/fixtures/probe-state-identity-root.ts"', '"/repo/packages/ui-sdk/tests/fixtures/probe-state-identity-root.ts", "--omit-probe-state-placement"');
+    '"/repo/packages/host-runtime/tests/fixtures/probe-state-identity-root.ts"', '"/repo/packages/host-runtime/tests/fixtures/probe-state-identity-root.ts", "--omit-probe-state-placement"');
   return text;
 }
 
@@ -190,20 +190,20 @@ if (import.meta.main) {
       writeFileSync(join(artifact, "boot-scratch-prune.fixture.ts"), bootVariant.cron);
       writeFileSync(join(artifact, "boot-prune-substitution.json"), JSON.stringify(bootVariant.substitution, null, 2));
     }
-    if (scratchMask) writeFileSync(join(artifact, "scratch-mask-identity-ws.fixture.ts"), readFileSync(join(source, "packages/ui-sdk/tests/fixtures/scratch-mask-identity-ws.ts")));
-    const dbVariant = applicationScenario === "db-repeat" ? dbRepeatStageVariant(readFileSync(join(source, "packages/ui-sdk/src/server/worker-native-output.ts"), "utf8")) : undefined;
+    if (scratchMask) writeFileSync(join(artifact, "scratch-mask-identity-ws.fixture.ts"), readFileSync(join(source, "packages/host-runtime/tests/fixtures/scratch-mask-identity-ws.ts")));
+    const dbVariant = applicationScenario === "db-repeat" ? dbRepeatStageVariant(readFileSync(join(source, "packages/host-runtime/src/server/worker-native-output.ts"), "utf8")) : undefined;
     if (dbVariant) {
       writeFileSync(join(artifact, "db-repeat-output.fixture.ts"), dbVariant.source);
       writeFileSync(join(artifact, "db-repeat-stage-substitution.json"), JSON.stringify(dbVariant.substitution, null, 2));
     }
-    const helperSource = join(source, "packages/ui-sdk/tests/fixtures/identity-helper.c");
+    const helperSource = join(source, "packages/host-runtime/tests/fixtures/identity-helper.c");
     const helper = join(artifact, "identity-helper");
     const compile = Bun.spawnSync(["cc", "-O2", "-Wall", "-Wextra", helperSource, "-o", helper], { stdout: "pipe", stderr: "pipe" });
     writeFileSync(join(artifact, "compile.log"), compile.stdout.toString() + compile.stderr.toString());
     if (compile.exitCode !== 0) throw Error(`Identity fixture compilation failed; inspect ${artifact}`);
     chmodSync(helper, 0o755); // Host binary is never setuid; installation is container-only.
     const filter = join(artifact, "filesystem-filter.py"); writeFileSync(filter, WORKER_FILESYSTEM_FILTER_PROGRAM);
-    let helperScript=readFileSync(join(source,"packages/ui-sdk/tests/fixtures/identity-helper.py"),"utf8");
+    let helperScript=readFileSync(join(source,"packages/host-runtime/tests/fixtures/identity-helper.py"),"utf8");
     if(mutation==="ignored-signals")helperScript=changed(helperScript,'os.execve("/usr/bin/env", ["env", "--default-signal", *(prefix + argv)], {})','os.execve((prefix + argv)[0], prefix + argv, {})');
     if(mutation==="supervisor-zombie")helperScript=changed(helperScript,'if supervisor["state"] not in ("Z", "X"):', 'if True:');
     const helperScriptPath=join(artifact,"helper.py");writeFileSync(helperScriptPath,helperScript);
@@ -315,7 +315,7 @@ printf 'Odysseus private server sentinel' > /identity-server-private/sentinel
 chown 21001:21001 /identity-server-private/sentinel
 chmod ${mutation==="sentinel-modes"?"640":"600"} /identity-server-private/sentinel
 set +e
-setpriv --reuid 21001 --regid 21001 --clear-groups env BRAIN_UI_WORKER_IDENTITY_HELPER=/usr/local/bin/identity-helper /usr/local/bin/bun --preload /repo/scripts/test-network-child-preload.ts /repo/packages/ui-sdk/tests/identity-broker-qualification.native.ts
+setpriv --reuid 21001 --regid 21001 --clear-groups env BRAIN_UI_WORKER_IDENTITY_HELPER=/usr/local/bin/identity-helper /usr/local/bin/bun --preload /repo/scripts/test-network-child-preload.ts /repo/packages/host-runtime/tests/identity-broker-qualification.native.ts
 case_code=$?
 set -e
 if [ "$case_code" = 0 ]; then

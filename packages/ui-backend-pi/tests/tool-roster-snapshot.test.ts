@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createKeyedLock } from "@schlessera/brain-ui-sdk/server";
-import { WORKER_DATA_ROOT } from "@schlessera/brain-ui-sdk/internal";
+import { WORKER_DATA_ROOT } from "@schlessera/brain-host-runtime/internal";
 
 import { createBrainAccess } from "../src/brain-access";
 import { createBrainTools, toolLockFromKeyed, type BrainToolDeps } from "../src/tools";

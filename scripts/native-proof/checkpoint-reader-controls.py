@@ -7,7 +7,7 @@ root; the real Btrfs manager proof is a separate cell.
 """
 import os,json,subprocess,uuid,tempfile,shutil,fcntl,stat,time
 import pathlib,re
-source_path=pathlib.Path(__file__).resolve().parents[2]/'packages/ui-sdk/src/server/native-checkpoint-reader.ts'
+source_path=pathlib.Path(__file__).resolve().parents[2]/'packages/host-runtime/src/server/native-checkpoint-reader.ts'
 source=source_path.read_text()
 # The reader interpolates its transport bound. Import its evaluated exports,
 # exactly as the manager does; regex extraction would pass TypeScript into Python.
@@ -92,7 +92,7 @@ finally:bridge.stdin.close();assert bridge.wait()==0
  helper.terminate();assert helper.wait(timeout=8)!=0;assert not os.path.exists('/proc/'+children[0]);assert not os.path.exists(channel)
  hold.stdin.close();assert hold.wait(timeout=8)==0;results.append('cancel-reaps-blocked-reader')
  # Exercise the same fixed reader launched inside the real trusted stage helper's private mount namespace.
- stage_source=(pathlib.Path(__file__).resolve().parents[2]/'packages/ui-sdk/src/server/native-brain-stage.ts').read_text()
+ stage_source=(pathlib.Path(__file__).resolve().parents[2]/'packages/host-runtime/src/server/native-brain-stage.ts').read_text()
  stage_program=re.search(r'const STAGE_PROGRAM = String.raw`(.*?)`;',stage_source,re.S).group(1)
  mount=base+'/stage';os.mkdir(mount,0o700)
  stage=subprocess.Popen(['/usr/bin/unshare','--mount','/usr/bin/python3','-I','-S','-c',stage_program,mount,root,'21001','21001','16777216','21002',program,'5'],env={},stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE)

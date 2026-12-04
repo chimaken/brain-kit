@@ -12,7 +12,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import { prepareWorkerSandbox, workerHostBoundary, type WorkerHostProbe } from "@schlessera/brain-ui-sdk/internal";
+import { prepareWorkerSandbox, workerHostBoundary, type WorkerHostProbe } from "@schlessera/brain-host-runtime/internal";
 import type { BackendBridge, ServerMessage } from "@schlessera/brain-ui-sdk/server";
 import { createClaudeBackend } from "../src/backend";
 import { defineProfiles } from "../src/profiles";

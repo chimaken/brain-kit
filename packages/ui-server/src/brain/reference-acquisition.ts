@@ -1,6 +1,6 @@
 /** Retained host acquisition facts. Neither a directory exemption nor a model read receipt. */
 import type { Database } from "bun:sqlite";
-import type { NativePoolRecord } from "@schlessera/brain-ui-sdk/internal";
+import type { NativePoolRecord } from "@schlessera/brain-host-runtime/internal";
 import type { GitHubReferenceIdentity } from "./github-reference-identity.js";
 import type { createGitHubReferenceAccess } from "./github-reference-access.js";
 import { ReferenceTransportError } from "./reference-transport.js";

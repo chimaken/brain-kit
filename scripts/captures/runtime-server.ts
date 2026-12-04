@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { createRecordingObservability, createStaticBackendRegistry, resolveServerConfig } from "@schlessera/brain-ui-server";
 import { createFixtureApp } from "../../packages/ui-server/tests/helpers/native-app-fixture.ts";
 import type { AgentBackend } from "@schlessera/brain-ui-sdk/server";
-import { workerHostBoundary } from "@schlessera/brain-ui-sdk/internal";
+import { workerHostBoundary } from "@schlessera/brain-host-runtime/internal";
 import type { ChatSession, SessionHistoryMessage } from "@schlessera/brain-ui-sdk/protocol";
 import { captureSearchFixture, createFixtureBrain } from "./core-fixture.ts";
 import { hashTree } from "./provenance.ts";

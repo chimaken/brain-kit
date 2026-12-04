@@ -10,7 +10,7 @@ import {
   egressAddressRefusal,
   egressChargeRefusal,
   type EgressChargeFailure,
-} from "@schlessera/brain-ui-sdk/internal";
+} from "@schlessera/brain-host-runtime/internal";
 import {
   githubReferenceOwner,
   githubReferenceRepository,

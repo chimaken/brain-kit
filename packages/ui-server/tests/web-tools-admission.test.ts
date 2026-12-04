@@ -5,7 +5,7 @@
  * end to end (`web-pi-executor.test.ts`); these are the cases it cannot reach.
  */
 import { expect, test } from "bun:test";
-import { EgressAdmissionRefused } from "@schlessera/brain-ui-sdk/internal";
+import { EgressAdmissionRefused } from "@schlessera/brain-host-runtime/internal";
 import type { WebBroker, WebCallAuthority, WebCallRefusal, WebCallScope, WebInFlightCall } from "../src/web-tools/broker.js";
 import { admitConnection } from "../src/web-tools/host.js";
 import { configuredWebHosts, webHostRecipient, webProviderRecipient } from "../src/web-tools/recipients.js";

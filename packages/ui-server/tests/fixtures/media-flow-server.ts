@@ -40,7 +40,7 @@ import { createInboxStream } from "../../src/inbox/stream.js";
 import type { AppEnv } from "../../src/app-env.js";
 import { createNativeJournalFixture } from "../helpers/native-journal-fixture.js";
 import { replaceNativeStartupAcquisitionForFixture } from "../helpers/fixture-native-startup.js";
-import { createNativeBrainManagerClient, NATIVE_MANAGER_MAX_DELTA_BYTES, NATIVE_MANAGER_OPERATION_TIMEOUT_MS } from "@schlessera/brain-ui-sdk/internal";
+import { createNativeBrainManagerClient, NATIVE_MANAGER_MAX_DELTA_BYTES, NATIVE_MANAGER_OPERATION_TIMEOUT_MS } from "@schlessera/brain-host-runtime/internal";
 
 const [brainPath, state, port, cap, execution] = process.argv.slice(2) as [string, string, string, string, "host" | "worker"];
 const dbPath = join(state, "ui.sqlite");

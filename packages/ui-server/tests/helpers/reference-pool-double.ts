@@ -11,7 +11,7 @@
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readlinkSync, renameSync, rmdirSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import { NativeBrainManagerError, type NativePoolCheckpoint, type NativePoolRecord, type NativePoolStatus } from "@schlessera/brain-ui-sdk/internal";
+import { NativeBrainManagerError, type NativePoolCheckpoint, type NativePoolRecord, type NativePoolStatus } from "@schlessera/brain-host-runtime/internal";
 import type { ReferencePool } from "../../src/brain/reference-source";
 import type { ReferenceWorktreePool } from "../../src/brain/reference-worktrees";
 import { fixtureDelta, inventory, type Entry } from "./native-journal-fixture";

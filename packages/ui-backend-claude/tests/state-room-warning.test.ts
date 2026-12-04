@@ -1,4 +1,4 @@
-import { createFixtureWorkerStartupView } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureWorkerStartupView } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 /** Actual keyless namespace, admission copy and result; only the provider stream is a fixture. */
 import { expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import type { Options, query } from "@anthropic-ai/claude-agent-sdk";
 import type { ServerMessage } from "@schlessera/brain-ui-sdk/protocol";
 import { createClaudeBackend } from "../src/backend.js";
-import { processStateLedger } from "@schlessera/brain-ui-sdk/internal";
+import { processStateLedger } from "@schlessera/brain-host-runtime/internal";
 
 const SESSION = "11111111-1111-4111-8111-111111111111";
 const PAGE = 4096;

@@ -27,7 +27,7 @@
  * elsewhere and never consult it. Its session state is in-memory host state,
  * never written to the record or the provider-facing conversation.
  */
-import { canonicalEgressHost, prepareOutwardPlan } from "@schlessera/brain-ui-sdk/internal";
+import { canonicalEgressHost, prepareOutwardPlan } from "@schlessera/brain-host-runtime/internal";
 import {
   requestToolPermission,
   type BackendBridge,

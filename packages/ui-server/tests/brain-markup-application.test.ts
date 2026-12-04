@@ -10,7 +10,7 @@ import { BRAIN_MARKUP_MAX_BYTES, createKeyedLock, type BrainApplicationResult } 
 
 import { markupProblem } from "../../module-images/src/markup.js";
 import { createMarkupApplication, markupFilename, readMarkupBase } from "../src/brain/markup-application.js";
-import { createFixtureMaintenanceHost } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureMaintenanceHost } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { jpegWithOrientation, png } from "./helpers/markup-images.js";
 
 const maintenanceOwners: ReturnType<typeof createFixtureMaintenanceHost>[] = [];

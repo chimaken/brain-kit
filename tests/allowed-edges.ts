@@ -62,7 +62,7 @@ export const ALLOWED_EDGES: Record<string, Edges> = {
   // #2094 approved client/static pack uses the public renderer seam and concrete UI helpers as optional peers.
   "@schlessera/brain-module-diagrams": { dependencies: ["@schlessera/brain"], optionalPeers: ["@schlessera/brain-ui-sdk", "@schlessera/brain-ui-react", "@schlessera/brain-ui-kit"] },
   // Content modules extend core; concrete web imports also share scrape below.
-  "@schlessera/brain-module-finance": { dependencies: ["@schlessera/brain-common", "@schlessera/brain"], optionalPeers: [] },
+  "@schlessera/brain-module-finance": { dependencies: ["@schlessera/brain"], optionalPeers: [] },
   "@schlessera/brain-module-images": { dependencies: ["@schlessera/brain-common", "@schlessera/brain"], optionalPeers: [] },
   // #1205's approved module-images pattern uses core's manifest, command
   // context and concrete Gemini completion implementation at runtime.
@@ -72,7 +72,7 @@ export const ALLOWED_EDGES: Record<string, Edges> = {
   // jobs fetches public boards through the polite scraping base.
   // `puppeteer-core` stays optional underneath it.
   "@schlessera/brain-module-jobs": {
-    dependencies: ["@schlessera/brain-common", "@schlessera/brain", "@schlessera/brain-scrape"],
+    dependencies: ["@schlessera/brain", "@schlessera/brain-scrape"],
     optionalPeers: [],
   },
   "@schlessera/brain-module-speaking": { dependencies: ["@schlessera/brain"], optionalPeers: [] },
@@ -102,6 +102,15 @@ export const ALLOWED_EDGES: Record<string, Edges> = {
     dependencies: ["@schlessera/brain-common", "@schlessera/brain-apify", "@schlessera/brain-render-template", "@schlessera/brain-geo"],
     optionalPeers: [],
   },
+  // #5256 (maintainer Re-ruling 7 and the option A ruling on #5256): the
+  // Linux worker runtime and the root-owned native storage service left the
+  // SDK for their own package. It builds on the SDK (the wire protocol, the
+  // backend seam types and the shared rules), so the SDK never depends back;
+  // only the hosted server and the two backends depend on it.
+  "@schlessera/brain-host-runtime": {
+    dependencies: ["@schlessera/brain-common", "@schlessera/brain-ui-sdk"],
+    optionalPeers: [],
+  },
   // The scraping base is infrastructure, not a content domain: it knows
   // nothing about documents, taxonomy or the index, so it must NEVER depend on
   // core. An edge here would mean scraping logic had started reasoning about
@@ -109,11 +118,11 @@ export const ALLOWED_EDGES: Record<string, Edges> = {
   "@schlessera/brain-scrape": { dependencies: ["@schlessera/brain-common"], optionalPeers: [] },
   // #4325: both backends consume core; Claude imports its static MCP definitions.
   "@schlessera/brain-backend-claude": {
-    dependencies: ["@schlessera/brain-common", "@schlessera/brain", "@schlessera/brain-ui-sdk"],
+    dependencies: ["@schlessera/brain-common", "@schlessera/brain", "@schlessera/brain-ui-sdk", "@schlessera/brain-host-runtime"],
     optionalPeers: [],
   },
   "@schlessera/brain-backend-pi": {
-    dependencies: ["@schlessera/brain-common", "@schlessera/brain", "@schlessera/brain-ui-sdk"],
+    dependencies: ["@schlessera/brain-common", "@schlessera/brain", "@schlessera/brain-ui-sdk", "@schlessera/brain-host-runtime"],
     optionalPeers: [],
   },
   // #558 Option B shares the existing pure classifier through template/links,
@@ -140,7 +149,7 @@ export const ALLOWED_EDGES: Record<string, Edges> = {
   // The edge is one way — core never imports the UI protocol — and a host
   // that uses neither feature does not install core.
   "@schlessera/brain-ui-server": {
-    dependencies: ["@schlessera/brain-common", "@schlessera/brain-apify", "@schlessera/brain-render-template", "@schlessera/brain-ui-sdk", "@schlessera/brain-geo"],
+    dependencies: ["@schlessera/brain-common", "@schlessera/brain-apify", "@schlessera/brain-render-template", "@schlessera/brain-ui-sdk", "@schlessera/brain-geo", "@schlessera/brain-host-runtime"],
     optionalPeers: ["@schlessera/brain", "@schlessera/brain-backend-claude", "@schlessera/brain-backend-pi"],
   },
 };

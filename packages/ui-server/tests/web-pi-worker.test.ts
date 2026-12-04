@@ -11,7 +11,7 @@ import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as worker from "@schlessera/brain-ui-sdk/internal";
+import * as worker from "@schlessera/brain-host-runtime/internal";
 import type { PermissionRequest, ServerMessage } from "@schlessera/brain-ui-sdk/server";
 import { createPiBackend } from "../../ui-backend-pi/src/backend.js";
 import { createWebBroker, type WebBroker, type WebReceipt } from "../src/web-tools/broker.js";

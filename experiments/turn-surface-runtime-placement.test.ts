@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 test("a refused nested worker host reports its first cause before runtime capture", async () => {
   const script = [
-    "const { workerHostBoundary } = await import(" + JSON.stringify(join(import.meta.dir, "../packages/ui-sdk/src/server/worker-launcher.ts")) + ");",
+    "const { workerHostBoundary } = await import(" + JSON.stringify(join(import.meta.dir, "../packages/host-runtime/src/server/worker-launcher.ts")) + ");",
     'workerHostBoundary.probe = () => ({ ok: false, requirement: "Odysseus controlled nested namespace refusal" });',
     "await import(" + JSON.stringify(join(import.meta.dir, "fixtures/runtime-placement-probe.ts")) + ");",
   ].join("\n");

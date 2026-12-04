@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { probeWorkerHost } from "@schlessera/brain-ui-sdk/internal";
+import { probeWorkerHost } from "@schlessera/brain-host-runtime/internal";
 import { createUiDb } from "../src/db/client";
 import { createPrincipal } from "../src/db/principals";
 import { createReferenceGrant, referenceRepository } from "../src/db/reference-grants";

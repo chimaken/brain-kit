@@ -10,7 +10,7 @@ Several security-critical and high-churn files accumulated dense 200–700
 character single-line multi-statement expressions without operator spacing (for
 example `packages/ui-server/src/governance/safety-store.ts`,
 `packages/ui-server/src/brain/turn-journal.ts`, and
-`packages/ui-sdk/src/server/egress-proxy.ts`), making audits and reviews harder
+`packages/host-runtime/src/server/egress-proxy.ts`), making audits and reviews harder
 to read accurately.
 
 A mechanical reformat carries three concrete repository costs:

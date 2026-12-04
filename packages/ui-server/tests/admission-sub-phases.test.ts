@@ -5,7 +5,7 @@ import { linkSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ActivityTurnLifecycle } from "@schlessera/brain-ui-sdk/protocol";
-import { prepareWorkerSandboxAsync } from "@schlessera/brain-ui-sdk/internal";
+import { prepareWorkerSandboxAsync } from "@schlessera/brain-host-runtime/internal";
 import { createUiDb } from "../src/db/client.js";
 import { createActivityStore } from "../src/activity/store.js";
 import { createTurnLifecycle } from "../src/activity/turn-lifecycle.js";

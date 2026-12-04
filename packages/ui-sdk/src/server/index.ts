@@ -175,20 +175,18 @@ export {
   handleInboxTool,
   handleReferenceTool,
   handleComputeTool,
-  handleRequestImageMask,
   handleRequestImageMarkup,
   handleShowBlock,
   handleTurnTemp,
   handleWebTool,
 } from "./bridge-tools/index.js";
 export type {
-  ImageMaskHandlerOptions,
   LocationHandlerOptions,
   InboxToolName,
   ReferenceToolName,
   TurnTempPurgeRecord,
 } from "./bridge-tools/index.js";
-export type { TurnTempAccess } from "./worker-turn-temp.js";
+export type { TurnTempAccess } from "./turn-temp-access.js";
 export { BRIDGE_TOOL_POSTURE } from "../tool-contracts/bridge.js";
 export {
   EXEC_KILLER_ENV,
@@ -270,3 +268,22 @@ export {
   BRAIN_MARKUP_NOTE_MAX_CHARS,
   BRAIN_MARKUP_SOURCE_MAX_BYTES,
 } from "./brain-markup.js";
+
+// Shared backend primitives both shipped backends use (#5256, under
+// docs/decisions/backend-authoring-toolkit.md): public toolkit, @experimental.
+export { describeClient } from "./system-prompt.js";
+export { promptPrefixFingerprint } from "./prompt-fingerprint.js";
+export {
+  sessionPromptContext,
+  sessionPromptContextLocation,
+  type SessionPromptFacts,
+} from "./session-prompt-context.js";
+export { sessionReplay, sessionReplayLocation } from "./session-replay.js";
+export { projectConversationGuidance } from "./interaction-guidance.js";
+export {
+  safetyAdmissionRefusal,
+  toolAdmissionSafety,
+  type AdmissionSafety,
+  type AdmissionSafetySnapshot,
+} from "./admission-safety.js";
+export { AGENT_INFERENCE_CREDENTIAL_ENV } from "./subprocess-env.js";

@@ -44,11 +44,9 @@ import { z } from "zod";
 
 import { isEnvName, PROTECTED_TIER_A } from "@schlessera/brain-common/internal/protected-paths";
 import type { EffectiveGovernancePolicy } from "@schlessera/brain-common/internal/governance-policy";
-import {
-  AGENT_INFERENCE_CREDENTIAL_ENV,
-  hostComputeCredential,
-  privateStateRefusalOf,
-} from "@schlessera/brain-ui-sdk/internal";
+import { hostComputeCredential } from "@schlessera/brain-ui-sdk/internal";
+import { AGENT_INFERENCE_CREDENTIAL_ENV } from "@schlessera/brain-ui-sdk/server";
+import { privateStateRefusalOf } from "@schlessera/brain-host-runtime/internal";
 import {
   filterSubprocessEnv,
   type PermissionDecision,
@@ -1463,14 +1461,15 @@ export function createComputeHost(options: ComputeHostOptions): ComputeHost {
 export async function readHostedComputeConfig(options: {
   brainPath: string;
   nativeManager: Parameters<
-    typeof import("@schlessera/brain-ui-sdk/internal").prepareNativeWorkerStartupView
+    typeof import("@schlessera/brain-host-runtime/internal").prepareNativeWorkerStartupView
   >[1];
   maskPaths: readonly string[];
   policy: Pick<EffectiveGovernancePolicy, "providers" | "protect" | "release">;
   signal: AbortSignal;
   command?: readonly string[];
 }): Promise<ComputeConfigRead> {
-  const { prepareNativeWorkerStartupView } = await import("@schlessera/brain-ui-sdk/internal");
+  const { prepareNativeWorkerStartupView } =
+    await import("@schlessera/brain-host-runtime/internal");
   const { taxonomyProtection } = await import("./provider-types.js");
   const { providerFolderRoots } = await import("./governance-policy.js");
   const { createPrivateIndexDirectory, removePrivateIndexDirectory, runMaskedBrainCli } =

@@ -1,4 +1,4 @@
-import { createFixtureWorkerStartupView } from "../packages/ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureWorkerStartupView } from "../packages/host-runtime/tests/helpers/worker-startup-view-fixture.js";
 /** Disposable fictional project. No SDK query or provider transport. */
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

@@ -49,7 +49,7 @@ import { createRecordingObservability } from "../src/observability/index.js";
 import type { WSContext } from "../src/ws/clients.js";
 import { createWsHandlers } from "../src/ws/connection.js";
 import { makeFakeBackend } from "./helpers/fake-backend.js";
-import { workerCommand } from "../../ui-sdk/src/server/worker-launcher.js";
+import { workerCommand } from "../../host-runtime/src/server/worker-launcher.js";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const KEY = "penelope-weaves-by-day-unweaves-by-night-0123";

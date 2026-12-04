@@ -123,7 +123,7 @@ export interface WsHostOptions {
   githubTools?: import("../github/host.js").GithubToolsHost;
   /** @internal The host's Google credential and availability probe (#4206), for the Google tools. */
   google?: import("../google/credential.js").GoogleCredential;
-  maintenance?: import("@schlessera/brain-ui-sdk/internal").MaintenanceHost;
+  maintenance?: import("@schlessera/brain-host-runtime/internal").MaintenanceHost;
   /** @internal Concrete authenticated session preference store, supplied by createApp. */
   sessionProfiles?: import("./session-profiles.js").SessionProfiles;
   /** @internal Concrete list-price inference control. */
@@ -323,7 +323,7 @@ export class WsHost {
   readonly google?: import("../google/credential.js").GoogleCredential;
   /** @internal The open worker generation of each running turn. */
   readonly referenceWorktreeGenerations: Map<string, import("../brain/reference-worktrees.js").ReferenceWorktreeGeneration> = new Map();
-  readonly maintenance?: import("@schlessera/brain-ui-sdk/internal").MaintenanceHost;
+  readonly maintenance?: import("@schlessera/brain-host-runtime/internal").MaintenanceHost;
   /** @internal Host-owned confirmed preferences; no replaceable policy authority. */
   readonly sessionProfiles?: import("./session-profiles.js").SessionProfiles;
   /** @internal Host-owned inference accounting, not a replaceable budget provider. */

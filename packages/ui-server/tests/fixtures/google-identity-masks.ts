@@ -8,7 +8,7 @@
  */
 import { chmodSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { workerCommand } from "../../../ui-sdk/src/server/worker-launcher.js";
+import { workerCommand } from "../../../host-runtime/src/server/worker-launcher.js";
 import { operationalStateMasks } from "../../src/brain/operational-state.js";
 import { checkGoogleHome, googleHomeAreas, googleHostLayout, googleWorkerMasks } from "../../src/google/home.js";
 

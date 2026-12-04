@@ -8,8 +8,8 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { PassThrough } from "node:stream";
-import * as sdkInternal from "@schlessera/brain-ui-sdk/internal";
-import type { LaunchedWorker, NativeFileVersions, Reservation, WorkerStateHandle } from "@schlessera/brain-ui-sdk/internal";
+import * as sdkServer from "@schlessera/brain-ui-sdk/server";
+import type { LaunchedWorker, NativeFileVersions, Reservation, WorkerStateHandle } from "@schlessera/brain-host-runtime/internal";
 
 import type { SessionEnv } from "../src/backend-options";
 import { readPiSession } from "../src/session-storage";
@@ -72,11 +72,11 @@ test("an autonomous session persists nothing", () => {
   expect(existsSync(join(sessionDir, `${SESSION}.jsonl`))).toBe(false);
 });
 
-type ReplayReceipt = Parameters<ReturnType<typeof sdkInternal.sessionReplay>["retainReceipt"]>[0];
+type ReplayReceipt = Parameters<ReturnType<typeof sdkServer.sessionReplay>["retainReceipt"]>[0];
 /** Counts the receipts persist() writes to the replay file; `failNext` makes the next write throw. */
 function spyRetains() {
-  const original = sdkInternal.sessionReplay, written: ReplayReceipt[] = [], control = { failNext: false };
-  const spy = spyOn(sdkInternal, "sessionReplay").mockImplementation((...args: Parameters<typeof original>) => {
+  const original = sdkServer.sessionReplay, written: ReplayReceipt[] = [], control = { failNext: false };
+  const spy = spyOn(sdkServer, "sessionReplay").mockImplementation((...args: Parameters<typeof original>) => {
     const store = original(...args);
     return { ...store, retainReceipt(receipt: ReplayReceipt) {
       if (control.failNext) { control.failNext = false; throw new Error("The replay disk is full"); }
@@ -150,7 +150,7 @@ test("a scripted turn stores the same replay receipts", () => {
   store.applications.get("c1")!.output = { content: [{ type: "text", text: "Added to the log." }, { type: "image" }, { type: "text", text: " Again." }], details: undefined } as never;
   store.persist();
   store.persist(true);
-  const stored = sdkInternal.sessionReplay(sessionDir, brain, SESSION).receipts();
+  const stored = sdkServer.sessionReplay(sessionDir, brain, SESSION).receipts();
   expect(new Set(stored.map(r => r.turnId)).size).toBe(1);
   // Captured from the tree before #4855, without the per-turn random id.
   expect(stored.map(({ turnId: _turnId, ...rest }) => rest)).toEqual([

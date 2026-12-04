@@ -9,7 +9,7 @@ export function unitWorkerFixture(options: { failBuild?: boolean; diagnostics?: 
   mkdirSync(join(root, "tmp"));
   const lease = join(source, "scripts/workspace-lease.mjs");
   const receipt = join(source, "scripts/build-receipt.ts");
-  const budget = join(source, "packages/ui-sdk/src/server/maintenance-temp-budget.ts");
+  const budget = join(source, "packages/host-runtime/src/server/maintenance-temp-budget.ts");
   const write = (file: string, content: string) => {
     mkdirSync(dirname(join(root, file)), { recursive: true });
     writeFileSync(join(root, file), content);

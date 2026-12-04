@@ -35,9 +35,11 @@ export async function executeBuild(root: string, packages: PublishablePackage[],
     console.log(`Building packages/${packageName}...`);
     let subprocess: ReturnType<typeof Bun.spawn>;
     try {
-      // A composite config (the tsc -b pilot, #5255) builds in build mode, so
-      // its referenced projects build first even when publish order puts them
-      // later, as it does for core's optional render-puppeteer peer.
+      // A composite config (every package since #5257) builds in build mode,
+      // so its referenced projects build first even when publish order puts
+      // them later, as it does for core's optional render-puppeteer peer.
+      // tests/build-references.test.ts keeps every package composite; `tsc -p`
+      // remains only for a plain config, which exits 2 on type errors.
       const mode = buildConfig(packageName).compilerOptions?.composite === true ? "-b" : "-p";
       subprocess = Bun.spawn([bun, "run", "tsc", mode, resolve(packageDir, "tsconfig.build.json")], {
         cwd: root,

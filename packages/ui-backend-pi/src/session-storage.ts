@@ -4,7 +4,8 @@ import { join, resolve, relative, sep } from "node:path";
 import { createHash } from "node:crypto";
 import { BackendRequestError, isSessionUuid } from "@schlessera/brain-ui-sdk/server";
 import type { SessionHistoryRemovalOutcome } from "@schlessera/brain-ui-sdk/server";
-import { combineRemovalOutcomes, nativeObservationIdentity, ownedNames, removeMetadataFile, removeOwnedArtifact, sessionPromptContextLocation, sessionReplayLocation } from "@schlessera/brain-ui-sdk/internal";
+import { sessionPromptContextLocation, sessionReplayLocation } from "@schlessera/brain-ui-sdk/server";
+import { combineRemovalOutcomes, nativeObservationIdentity, ownedNames, removeMetadataFile, removeOwnedArtifact } from "@schlessera/brain-host-runtime/internal";
 
 /** Server-owned state is never mounted writable into a worker. */
 export function piSessionDirectory(brainPath: string, configured?: string): string {

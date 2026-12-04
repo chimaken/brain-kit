@@ -13,7 +13,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentBackend } from "@schlessera/brain-ui-sdk/server";
-import { workerHostBoundary } from "../../../ui-sdk/src/server/worker-launcher.js";
+import { workerHostBoundary } from "../../../host-runtime/src/server/worker-launcher.js";
 import { createFixtureApp as createApp } from "../../../ui-server/tests/helpers/native-app-fixture.js";
 import { resolveServerConfig } from "../../../ui-server/src/config/env.js";
 import { createStaticBackendRegistry } from "../../../ui-server/src/agent/backend.js";

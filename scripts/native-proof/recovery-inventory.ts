@@ -2,9 +2,9 @@
 import { expect, spyOn } from "bun:test";
 import * as fs from "node:fs";
 import { join } from "node:path";
-import { createNativeBrainManager } from "../../packages/ui-sdk/src/server/native-brain-manager";
-import { createNativeBrainManagerClient } from "../../packages/ui-sdk/src/server/native-brain-manager-client";
-import { NativeRecoveryIndex } from "../../packages/ui-sdk/src/server/native-recovery-index";
+import { createNativeBrainManager } from "../../packages/host-runtime/src/server/native-brain-manager";
+import { createNativeBrainManagerClient } from "../../packages/host-runtime/src/server/native-brain-manager-client";
+import { NativeRecoveryIndex } from "../../packages/host-runtime/src/server/native-recovery-index";
 import type { Database } from "bun:sqlite";
 
 export async function proveRecoveryInventory(artifacts: string): Promise<void> {

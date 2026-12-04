@@ -7,8 +7,8 @@ import { tmpdir } from "node:os";
 import { createKeyedLock, type ServerMessage } from "@schlessera/brain-ui-sdk/server";
 import { createClaudeTurnRunner } from "../../src/turn-runner.js";
 import { nativeModelReply } from "../helpers/native-model-reply.js";
-import { startEgressProxy, prepareNativeWorkerStartupView } from "@schlessera/brain-ui-sdk/internal";
-import { createNativeBrainManagerClient } from "../../../ui-sdk/src/server/native-brain-manager-client.js";
+import { startEgressProxy, prepareNativeWorkerStartupView } from "@schlessera/brain-host-runtime/internal";
+import { createNativeBrainManagerClient } from "../../../host-runtime/src/server/native-brain-manager-client.js";
 import { Database } from "bun:sqlite";
 
 

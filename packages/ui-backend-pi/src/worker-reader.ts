@@ -8,7 +8,8 @@ import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { Model } from "@earendil-works/pi-ai";
 import { safeStartupTiming, BackendRequestError, textOfParts } from "@schlessera/brain-ui-sdk/server";
-import type { LaunchedWorker, NativeFileVersions, sessionPromptContext, WorkerResourceLimitError } from "@schlessera/brain-ui-sdk/internal";
+import type { sessionPromptContext } from "@schlessera/brain-ui-sdk/server";
+import type { LaunchedWorker, NativeFileVersions, WorkerResourceLimitError } from "@schlessera/brain-host-runtime/internal";
 
 import type { CreatePiBackendOptions, SessionEnv } from "./backend-options.js";
 import type { TurnContext } from "./turn-context.js";

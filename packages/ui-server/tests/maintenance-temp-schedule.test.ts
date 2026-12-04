@@ -1,7 +1,7 @@
 import { expect,test } from "bun:test";
 import { mkdirSync,writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { reserveMaintenanceTemp } from "../../ui-sdk/src/server/maintenance-temp-budget";
+import { reserveMaintenanceTemp } from "../../host-runtime/src/server/maintenance-temp-budget";
 import { createHostBoundary } from "../src/brain/host-boundary";
 import { gitCheckIgnored } from "../src/schedules/service";
 import { createNativeHostInputFixture } from "./helpers/native-host-input-fixture";

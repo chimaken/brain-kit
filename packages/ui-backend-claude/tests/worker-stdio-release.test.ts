@@ -9,9 +9,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SpawnedProcess } from "@anthropic-ai/claude-agent-sdk";
-import { prepareWorkerSandbox, type LaunchedWorker } from "@schlessera/brain-ui-sdk/internal";
+import { prepareWorkerSandbox, type LaunchedWorker } from "@schlessera/brain-host-runtime/internal";
 import { createWorkerSpawn } from "../src/worker-spawn.js";
-import { createStateLedger } from "@schlessera/brain-ui-sdk/internal";
+import { createStateLedger } from "@schlessera/brain-host-runtime/internal";
 import { holdWorkPool, ownedWorkerFifos } from "../../ui-sdk/tests/helpers/work-pool.js";
 
 const MiB = 1024 * 1024;

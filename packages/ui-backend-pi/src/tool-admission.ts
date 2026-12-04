@@ -1,5 +1,7 @@
 /** Host-only per-use provenance retained across rewrite and lock waits. */
-import { commitOutwardPlan, prepareOutwardPlan, type AdmissionSafety, STALE_SAFETY_ADMISSION, type AdmissionSafetySnapshot } from "@schlessera/brain-ui-sdk/internal";
+import { STALE_SAFETY_ADMISSION } from "@schlessera/brain-ui-sdk/internal";
+import { type AdmissionSafety, type AdmissionSafetySnapshot } from "@schlessera/brain-ui-sdk/server";
+import { commitOutwardPlan, prepareOutwardPlan } from "@schlessera/brain-host-runtime/internal";
 import type { BackendBridge } from "@schlessera/brain-ui-sdk/server";
 import type { TurnContext } from "./turn-context.js";
 

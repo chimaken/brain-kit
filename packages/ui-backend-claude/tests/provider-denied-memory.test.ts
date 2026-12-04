@@ -1,5 +1,5 @@
 import { usageEvents } from "./helpers/usage-events.js";
-import { createFixtureWorkerStartupView } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureWorkerStartupView } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 /**
  * Real keyless workers (#2726): a provider-denied turn neither receives the
  * project's saved auto-memory nor saves a note to it, new or replacing, and
@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Options, query } from "@anthropic-ai/claude-agent-sdk";
 import type { ServerMessage } from "@schlessera/brain-ui-sdk";
-import { prepareWorkerSandbox } from "@schlessera/brain-ui-sdk/internal";
+import { prepareWorkerSandbox } from "@schlessera/brain-host-runtime/internal";
 import { createClaudeBackend } from "../src/backend.js";
 
 const SESSION = "22222222-2222-4222-8222-222222222222";

@@ -32,7 +32,7 @@ let upstream: ReturnType<typeof Bun.serve>, nativeFetch: typeof fetch;
 let refreshes: number, refreshFails: boolean, slow: boolean, aborted: number;
 let largeResponse=false;
 let requests: Array<{ path: string; authorization: string | null; account: string | null; model: unknown }>;
-let receipts: WebReceipt[], egress: import("@schlessera/brain-ui-sdk/internal").EgressRecord[];
+let receipts: WebReceipt[], egress: import("@schlessera/brain-host-runtime/internal").EgressRecord[];
 /** Everything the executor process could hold while it served a request: its files, environment and argv. */
 let executorView: string[];
 

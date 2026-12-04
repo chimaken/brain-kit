@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { parseGovernancePolicy } from "@schlessera/brain-common/internal/governance-policy";
-import { compileWorkerCommandPolicy, denyWorkerCommand, requestPolicyPermission, workerCommandPolicyNote } from "@schlessera/brain-ui-sdk/internal";
+import { compileWorkerCommandPolicy, denyWorkerCommand, requestPolicyPermission, workerCommandPolicyNote } from "@schlessera/brain-host-runtime";
 import { createTurnRecorder } from "../src/activity/recorder";
 import { createActivityStore } from "../src/activity/store";
 import { createUiDb } from "../src/db/client";

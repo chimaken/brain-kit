@@ -22,7 +22,7 @@ import {
   MaintenanceTempBusyError,
   runMaintenanceWorker,
   type MaintenanceCommand,
-} from "@schlessera/brain-ui-sdk/internal";
+} from "@schlessera/brain-host-runtime/internal";
 import type { ReferenceRepository } from "../db/reference-grants.js";
 import { githubReferenceRepository } from "./github-reference-identity.js";
 import type { GitHubReferenceWire } from "./github-reference-wire.js";
