@@ -54,18 +54,18 @@ const latestReads = new WeakMap<BrainUiRoot, Map<string, number>>();
 
 /**
  * Why a list read failed (#5401): the host answered with an error status
- * (refused); it answered, but not with a list this client can trust
+ * (refused); an answer came, but not a list this client can trust
  * (unreadable); or no answer came, or a failure this client cannot place
- * (unreachable). An unknown failure is never named more closely than
- * unreachable.
+ * (unreachable). Unreachable is the fallback, so its words claim no cause:
+ * a cancelled read, a sign-out and a lost network all land there.
  */
 type ReadFailure = "refused" | "unreadable" | "unreachable";
 
 /** What each kind of failure reports through the connection store, worded as the composer's `CHAT_NOT_SENT` is (`composer.tsx`). */
 const READ_FAILURE_REPORTS: Record<ReadFailure, { code: string; message: string }> = {
   refused: { code: "GOOGLE_READ_GRANTS_REFUSED", message: "The host returned an error instead of this chat's Google read grants." },
-  unreadable: { code: "GOOGLE_READ_GRANTS_UNREADABLE", message: "The host's list of this chat's Google read grants could not be read." },
-  unreachable: { code: "GOOGLE_READ_GRANTS_UNREACHABLE", message: "The host could not be reached to list this chat's Google read grants." },
+  unreadable: { code: "GOOGLE_READ_GRANTS_UNREADABLE", message: "The list of this chat's Google read grants could not be read." },
+  unreachable: { code: "GOOGLE_READ_GRANTS_UNREACHABLE", message: "This chat's Google read grants could not be checked." },
 };
 
 /**
@@ -78,20 +78,14 @@ const reportedReadFailures = new WeakMap<BrainUiRoot, Map<string, Set<ReadFailur
  * Sorts a rejected read. `requestResponse` (`lib/api-client.ts`) throws
  * `ApiRequestError` for an error status and lets a network failure through
  * as it is. A 2xx body that is not JSON fails in `Response.json()` with a
- * `SyntaxError`: the host answered, and what it said could not be read. A
- * reason that throws as it is examined is one this client cannot place.
- *
- * `null` is a read the sign-in ended: the root cancels a read with an
- * `AbortError` once the sign-in lapses or the account changes (`createRoot`,
- * `root.ts`), and a 401 ends the sign-in itself. The sign-in prompt is that
- * failure's record, so it reports nothing. An error status is recognised by
- * its name and status, as `createRoot` recognises a 401, so one from another
- * copy of this client is still refused.
+ * `SyntaxError`: what came back could not be read. A reason that throws as
+ * it is examined is one this client cannot place. An error status is
+ * recognised by its name and status, as `createRoot` (`root.ts`) recognises
+ * a 401, so one from another copy of this client is still refused.
  */
-function readFailure(reason: unknown): ReadFailure | null {
+function readFailure(reason: unknown): ReadFailure {
   try {
-    if (reason instanceof Error && reason.name === "AbortError") return null;
-    if (reason instanceof Error && reason.name === "ApiRequestError" && "status" in reason) return reason.status === 401 ? null : "refused";
+    if (reason instanceof Error && reason.name === "ApiRequestError" && "status" in reason) return "refused";
     if (reason instanceof SyntaxError) return "unreadable";
   } catch { /* fall through */ }
   return "unreachable";
@@ -148,8 +142,7 @@ const GRANT_LIST = z.object({
  * read, #5394) leaves what the list last said as unverified evidence:
  * nothing in it shows as live or offers an end until a read succeeds again.
  * A failed latest read also reports its kind once (#5401); a success lets
- * each kind report again. An older answer reports nothing and resets nothing,
- * and neither does a read the sign-in ended (`readFailure`).
+ * each kind report again. An older answer reports nothing and resets nothing.
  */
 function refreshGoogleReadGrants(root: BrainUiRoot, sessionId: string): void {
   const reads = latestReads.get(root) ?? new Map<string, number>();
@@ -157,9 +150,9 @@ function refreshGoogleReadGrants(root: BrainUiRoot, sessionId: string): void {
   const revision = (reads.get(sessionId) ?? 0) + 1;
   reads.set(sessionId, revision);
   const latest = () => reads.get(sessionId) === revision;
-  const failed = (failure: ReadFailure | null) => {
+  const failed = (failure: ReadFailure) => {
     root.stores.chat.getState().markGoogleReadGrantsUnverified(sessionId);
-    if (failure) reportReadFailure(root, sessionId, failure);
+    reportReadFailure(root, sessionId, failure);
   };
   void root.api.listGoogleReadGrants(sessionId).then(
     (answer: unknown) => {
