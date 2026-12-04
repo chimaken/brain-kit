@@ -1939,7 +1939,12 @@ returns `kind: "thread"` (`thread_id`, `message_count`, `messages`),
 unread counts). Each message has `message_id`, `thread_id`, `labels`
 (`{ id, name }`), `internal_date`, `size_bucket`, `unread`, `starred`,
 `has_attachment` and `attachment_count`, and in `content` its `untrusted`
-fields. The write tools have no success payload yet.
+fields. The write tools define success payloads
+(`GOOGLE_WRITE_SUCCESS_SCHEMA`, `packages/ui-sdk/src/tool-contracts/google.ts`)
+as `{ ok: true, tool, operation, effect, admission, result }`, with an
+operation-specific `result`; see [Google write results and admission](wire.md#google-write-results-and-admission-additive-4211).
+Real hosts return the availability refusal instead until #4213/#4214 port
+writes to MCP.
 
 **Hidden labels.** `google.gmail.hidden_labels` is enforced on results, never
 on the query. A search drops every hit whose thread has a message carrying a

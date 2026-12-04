@@ -1,10 +1,14 @@
 # Google standing approval storage and continuity
 
-**2026-11-26, G2 ruling recorded in [#4632](https://github.com/schlessera/brain-kit/pull/4632) for [#4212](https://github.com/schlessera/brain-kit/issues/4212).**
-The date is when the sections were written on G2. Carries the
-[original storage and continuity ruling](https://github.com/schlessera/brain-kit/blob/874eab413c3ce6c684b0ec737a7ff014d589e5e1/docs/decisions/google-workspace.md#standing-approval-storage-and-continuity-4212)
-as a short record under [Re-ruling 2](short-immutable-records.md), alongside
-the [account-resolution dispatch window](google-account-dispatch-window.md).
+**2026-11-26, G2 implementation record from [#4632](https://github.com/schlessera/brain-kit/pull/4632) for [#4212](https://github.com/schlessera/brain-kit/issues/4212).**
+The `json_valid` continuity rule comes from
+[#4642](https://github.com/schlessera/brain-kit/pull/4642) for
+[#4631](https://github.com/schlessera/brain-kit/issues/4631), also dated 2026-11-26.
+This carries the
+[storage and continuity record](https://github.com/schlessera/brain-kit/blob/874eab413c3ce6c684b0ec737a7ff014d589e5e1/docs/decisions/google-workspace.md#standing-approval-storage-and-continuity-4212)
+under [Re-ruling 2](short-immutable-records.md).
+The [historical dispatch-window ruling](https://github.com/schlessera/brain-kit/blob/874eab413c3ce6c684b0ec737a7ff014d589e5e1/docs/decisions/google-workspace.md#account-resolution-dispatch-window-4212)
+concerned the retired gog alias transport.
 Current storage details belong in the
 [standing admission contract](../integration-contract/wire.md#google-standing-admission-additive-4212).
 

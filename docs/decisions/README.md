@@ -66,7 +66,6 @@ somebody already learn the hard way?*
 | [cost-tracking.md](cost-tracking.md) | List price versus effective cost, and why unknown cost is never rendered as zero. |
 | [apify-capability.md](apify-capability.md) | Explicit Apify activation and discovery consent, pinned upstream evidence, and the selected bounded execution contract. |
 | [google-workspace.md](google-workspace.md) | Why Gmail and Google Calendar reach hosted turns only through governed host tools over Google's Workspace MCP servers: per-call effect classes, structured reads that do not taint, session allowances, the G5/G6 amendment, standalone limits, integration-branch delivery, Google's data rules and its read approvals. |
-| [google-account-dispatch-window.md](google-account-dispatch-window.md) | The historical account-resolution dispatch window, its pinned gog evidence, and the open MCP request-binding question. |
 | [google-standing-approvals.md](google-standing-approvals.md) | Private shared Google approval storage and session-allowance continuity through safety changes. |
 | [external-compute.md](external-compute.md) | Why external compute is a public `ComputeProvider` seam with explicit provider instances, host-owned job lifecycle, finite leases, unknown-cost admission and Boat as a separate first package. |
 | [design-feedback.md](design-feedback.md) | The design defects building the kit found, the measurement behind each, and the ruling that settled it. Cited by section number from `packages/ui-kit` source. |

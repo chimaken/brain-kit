@@ -599,6 +599,16 @@ test("read calls record their operation, view and outcome; disabled writes recor
   for (const word of HALL_TEXT) expect(JSON.stringify(lines), `GOOGLE_AUDIT_HOLDS_NO_CONTENT ${word}`).not.toContain(word);
 });
 
+test("a transport-incompatible read refusal still records its audit", async () => {
+  const h = harness({ scenario: { [`get_thread ${HALL}`]: { data: { id: HALL, messages: "Ithaca" } } } });
+  expect(await h.call("brain_google_gmail_read", { target: "thread", id: HALL, view: "structured" }), "GOOGLE_TRANSPORT_REFUSAL_RESULT")
+    .toMatchObject({ ok: false, error: { code: "transport_incompatible", reason: "unexpected_shape" } });
+  expect(h.audits, "GOOGLE_TRANSPORT_REFUSAL_AUDITED").toEqual([
+    { tool: "brain_google_gmail_read", operation: "gmail.thread.get", view: null, outcome: "refused", code: "transport_incompatible", reason: "unexpected_shape",
+      scope: { turnId: "turn-ithaca", sessionId: "sess-ithaca", actor: "interactive" } },
+  ]);
+});
+
 test("an audit that fails and a log that throws change no answer", async () => {
   const fake = createIthacaMcp();
   cleanups.push(() => { void fake.stop(); });

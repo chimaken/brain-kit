@@ -14,13 +14,9 @@ The plan exists because the work spans `brain-common`, `brain-ui-sdk`,
 CLI. The units have a required order, and an approval layer built on the wrong
 effect model would have to be rebuilt for every later service.
 
-The real host and standalone CLI currently refuse all five Gmail write operations at availability
-with `transport_incompatible/writes_unavailable`, before a card, decision,
-inverse, digest, journal effect or request. A `writes_unavailable` refusal
-records no `google_call` audit, including when the engine lacks a factory.
-The transport-neutral engine and
-its stub-backed tests retain the following contracts for the MCP port in
-#4213 and #4214. Production writes remain unavailable until those MCP ports.
+The [Google write contract](../integration-contract/wire.md#google-write-results-and-admission-additive-4211)
+describes current availability and result schemas. This plan specifies the
+MCP write-port design for #4213 and #4214.
 
 ## 1. Outcome
 
@@ -380,8 +376,8 @@ google:
   no taint and no card: an owner who allows card-less archives in hosted turns
   has not thereby allowed a local agent to do them. Default `deny`. The MCP
   port target admits only where the operation's effective mode is also `allow`,
-  because `ask` refuses in a terminal. The key is currently validated and
-  reported by `brain google status`, but enables no write before #4213/#4214.
+  because `ask` refuses in a terminal. `brain google status` must report the
+  resolved setting; a policy admission never substitutes for transport availability.
 - **Search results are filtered on per-thread labels.** A search hit lists at
   most five of its thread's messages, each with its label ids, and the thread's
   `messageCount`, but no thread-level labels (Google's `search_threads`
@@ -741,10 +737,9 @@ above that line and did not change with the transport.
 
 **Tools.** Nine tools, in every interactive roster on both backends, as the GitHub
 tools are: always present, always loaded, deciding availability at call time.
-G1b registers the six Gmail tools. The G2 integration retains their schemas
-but refuses every real-host write with `transport_incompatible/writes_unavailable`
-until #4213 and #4214 port writes to MCP; the write engine and cards are present.
-C1 registers the three Calendar tools. So the roster changes twice, not at every
+G1b registers the six Gmail tools, reserving their write slots for the MCP
+implementations in #4213 and #4214. Implementing writes must preserve those
+schemas and roster entries. C1 registers the three Calendar tools. So the roster changes twice, not at every
 landing. Sessions retained from before a change see the new tools on their next
 turn, as happened when the GitHub tools shipped; their retained append keeps its
 earlier bytes. Every interactive session pays the schemas and the brief line from
@@ -808,9 +803,8 @@ policy proposals.
 
 ## 10. Postures, front doors and the credential boundary
 
-The write columns below are MCP port targets. Every current real-host and
-standalone Gmail write refuses with `transport_incompatible/writes_unavailable`;
-policy `allow` and standing grants cannot enable one before #4213/#4214.
+The write columns below specify the MCP port's admission targets. Policy
+`allow` and standing grants apply only after transport availability is established.
 
 | Surface | Read | Reversible | Irreversible |
 | --- | --- | --- | --- |
@@ -905,11 +899,10 @@ When a local coding agent runs as the same OS user as the brain CLI, it can
 reach the encrypted standalone token file and its key. A same-user process with
 both can act within the granted scopes, and nothing brain-kit does can stop it. The standalone CLI therefore uses its own home (`BRAIN_GOOGLE_HOME`,
 default under `$XDG_DATA_HOME/brain/google/`, never inside a brain repository;
-`brain doctor` fails if it is), and connects read-only. `connect --write`
-refuses until write scopes are decided. Even with `standalone.reversible: allow`, every Gmail write
-currently refuses with `transport_incompatible/writes_unavailable` until
-#4213/#4214. The port target admits only modify and draft create under that
-key and an effective mode of `allow`; draft update needs a snapshot store the
+`brain doctor` fails if it is), and connects read-only by default. Write
+connection scopes must be selected as part of #4213/#4214. The port target
+admits only modify and draft create under `standalone.reversible: allow`
+and an effective mode of `allow`; draft update needs a snapshot store the
 standalone CLI does not have, so it escalates. Irreversible operations still
 need a hosted owner card. The docs and `brain google status` say that a local
 agent with shell access is inside the boundary.
@@ -1047,15 +1040,14 @@ G1b every interactive session carries the tools and the brief line.
 
 ### Gmail
 
-These are delivery targets. G2 retains the engine, cards and allowance
-management; concrete hosted and standalone writes require the MCP ports in
-#4213/#4214 and refuse at availability until those ports.
+These are delivery targets. G2 combines the engine, cards and allowance
+management with the hosted and standalone MCP write implementations in #4213/#4214.
 
 | Landing | Contents |
 | --- | --- |
 | G0 (docs, straight to `main`) | This plan; the decision record of the 2026-11-17 rulings and of the remaining questions once ruled; the integration-branch rule in `docs/process/github.md`; the epics' track mapping in `scripts/sync-project.ts`. |
 | G1a: foundation, no roster change | A read-only spike against Google's MCP servers (#5122); this plan and the decision record amended for the transport and the data rules (#5123); catalog, classifier, address parsing, structured projections; policy block, decision function and `brain policy check`; the MCP transport with its request layer, allow-list, approval retry, Gmail read codecs, fake MCP server and the test-guard refusal; the token file, credential isolation and the native proof. |
-| G1b: Gmail reads | The six Gmail tools on both backends (writes answering `transport_incompatible/writes_unavailable` until #4213/#4214 provide MCP writes); provenance (`google_result` taint, structured discharge), routing and the brief line; the `google` permission kind for Google's read approvals, its host relay and its card (#5208), the read session grant and the answered line (#5215); `brain google status`, `connect` through OAuth PKCE (with the scope proof on a disposable account) and `gmail` read commands; the Gmail result components; the chat marker and `brain google disconnect` (#5124); Activity without Google values (#5125); the note rule (#5126); the training warning (#5127). |
+| G1b: Gmail reads | The six Gmail tools on both backends (write slots reserved for #4213/#4214); provenance (`google_result` taint, structured discharge), routing and the brief line; the `google` permission kind for Google's read approvals, its host relay and its card (#5208), the read session grant and the answered line (#5215); `brain google status`, `connect` through OAuth PKCE (with the scope proof on a disposable account) and `gmail` read commands; the Gmail result components; the chat marker and `brain google disconnect` (#5124); Activity without Google values (#5125); the note rule (#5126); the training warning (#5127). |
 | G2: writes | The write engine (the `google` card kind's mail payload, ledgers, recording, locks, session allowances, remembered approvals, journal effect class); Google's approval requests on writes (#4211); listing and revoking remembered approvals (`brain google approvals` and `revoke`, a minimal Settings list) and session allowances (on the session); reversible Gmail writes with inverses; the send path and draft delete; the card's design and components; the trash-inverse proof; standalone reversible writes; the hourly inverse prune and the disconnect purge across G2's stores (#5128). |
 | G3: undo and settings | Undo from the journal; the full Settings panel, with disconnect and the training confirmations; hosting and security docs, with the data disclosure. A privacy and Limited Use statement template ships in brain-hosting-template. |
 
