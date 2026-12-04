@@ -20,6 +20,12 @@ export type LocalCaptureMimeType = (typeof LOCAL_CAPTURE_MIME_TYPES)[number];
 
 /** The chunk interval MediaRecorder is asked for. Tuning only; never shown. */
 const LOCAL_CAPTURE_TIMESLICE_MS = 1000;
+/**
+ * How long a stop waits for the recorder's `stop` event before it releases
+ * the microphone anyway (#5264): a recorder that never says it stopped must
+ * not keep the tracks live. Its last chunk, if it ever comes, is not kept.
+ */
+const LOCAL_CAPTURE_STOP_TIMEOUT_MS = 3000;
 
 /**
  * Why a recording ended. `interrupted` is the browser ending it on its own:
@@ -183,8 +189,12 @@ export async function startLocalCapture(options: StartLocalCaptureOptions): Prom
     stopping = (async () => {
       // The final dataavailable fires before stop. A recorder the browser
       // already stopped still has its stop event to come.
-      if (recorder.state !== "inactive") recorder.stop();
-      await stopped;
+      if (recorder.state !== "inactive") {
+        try { recorder.stop(); } catch { /* the browser already stopped it: its stop event, or the deadline, ends the wait */ }
+      }
+      let deadline: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([stopped, new Promise<void>((resolve) => { deadline = setTimeout(resolve, LOCAL_CAPTURE_STOP_TIMEOUT_MS); })]);
+      clearTimeout(deadline);
       release();
       await delivery;
       try {

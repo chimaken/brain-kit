@@ -270,6 +270,8 @@ export function createConversationClient(root: BrainUiServices, send: (message: 
   let silence: ReturnType<typeof setTimeout> | undefined;
   let hold: ReturnType<typeof setTimeout> | undefined;
   let finalization: ReturnType<typeof setTimeout> | undefined;
+  /** What the pending finalization timer does: an endpoint that replaces it does it at once (#5264). */
+  let finalize: (() => void) | undefined;
   let lastInput: Extract<ConversationWireEvent, { kind: "input_fragment" }> | undefined;
   // The host forwards unassigned sequence in strict arrival order. One scalar
   // fences evicted replay without an ever-growing contextual-epoch identity set.
@@ -400,7 +402,7 @@ export function createConversationClient(root: BrainUiServices, send: (message: 
     playback.enqueue(outputId, bytes, { encoding: "pcm16", channels: 1, sampleRate: 24000 });
     playback.quiet(true);
   }, () => { pause(); state.setState({ notice: "Too many pending approvals. Use Deny on screen." }); });
-  function makePlayback() { return createConversationPlayback((outputId, playbackState) => {
+  function makePlayback() { const made = createConversationPlayback((outputId, playbackState) => {
     if (localTones.has(outputId)) return;
     const profile = scope();
     if (profile) {
@@ -408,7 +410,12 @@ export function createConversationClient(root: BrainUiServices, send: (message: 
       send({ type: "conversation_playback", conversationId: profile.conversationId, epoch: profile.epoch, outputId, playback: playbackState });
     }
     if (playbackState !== "played") state.setState({ notice: "spoken portion unknown" });
-  }, () => refresh()); }
+  }, () => refresh(), () => {
+    // More reply audio than may be scheduled (#5264): speech is lost, as for
+    // a chunk that cannot be played. After the call that found it, which may
+    // be opening the floor, so its own announcements come first.
+    queueMicrotask(() => { if (!disposed && playback === made) pause(true); });
+  }); return made; }
   function updateOutput(epoch: number, outputId: string, patch: Partial<ConversationClientOutput>, restored = false) {
     const s = state.getState();
     const p = scope();
@@ -451,7 +458,7 @@ export function createConversationClient(root: BrainUiServices, send: (message: 
     const playing = playback.playingIds().some(id => !localTones.has(id));
     state.setState({ playing, interaction: playing ? "Speaking" : answering ? "Answering question" : s.text ? (hold ? "Sending soon" : "Review before sending") : working || playback.pending() ? "Working" : "Listening" });
   }
-  function clearTimers() { clearTimeout(silence); clearTimeout(hold); clearTimeout(finalization); silence = hold = finalization = undefined; }
+  function clearTimers() { clearTimeout(silence); clearTimeout(hold); clearTimeout(finalization); silence = hold = finalization = undefined; finalize = undefined; }
   function stopMic() { mic?.stop(); mic = undefined; inputLevel = 0; state.setState({ micOn: false }); }
   function saveDraft() {
     if (!draftId || reviewIsIncomplete()) return;
@@ -638,7 +645,12 @@ export function createConversationClient(root: BrainUiServices, send: (message: 
     if (profile.capabilities.contextualTasks !== "supported") maybeHold(own);
     permissions.quiet();
     const endedUtterance = utterance;
-    finalization = setTimeout(() => {
+    // One timer at a time: an earlier utterance still inside its window is
+    // settled now, as its timer would have settled it, and the timer goes,
+    // so `clearTimers()` always reaches the one left (#5264).
+    if (finalization !== undefined) { clearTimeout(finalization); finalization = undefined; finalize?.(); }
+    const settle = () => {
+      finalize = undefined;
       if (!current(own)) return;
       manualReview.add(endedUtterance);
       if (utterance === endedUtterance) {
@@ -646,7 +658,9 @@ export function createConversationClient(root: BrainUiServices, send: (message: 
         refresh();
         if (state.getState().text) announce("Needs review");
       }
-    }, 2000);
+    };
+    finalize = settle;
+    finalization = setTimeout(() => { finalization = undefined; settle(); }, 2000);
   }
   let finalAfterSpeech = false;
   function trustworthy() {

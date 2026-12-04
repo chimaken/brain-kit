@@ -14,8 +14,14 @@ export function openConversationMicrophone(rate: number, receive: (pcm: Uint8Arr
   return openPcmMicrophone(rate, (pcm, rms) => receive(pcm16Bytes(pcm), rms > 0.015, meterLevel(rms)), opened, interrupted);
 }
 
-/** One queue owns all local output, including chunks waiting for a quiet boundary. */
-export function createConversationPlayback(report: (outputId: string, state: ConversationPlayback) => void, changed: () => void) {
+/**
+ * One queue owns all local output, including chunks waiting for a quiet boundary.
+ * `full`: more audio is waiting than may be scheduled (#5264). It is called
+ * instead of throwing, from whichever call reached the limit (a chunk
+ * arriving, or the floor opening with `quiet(true)`), and the chunk stays
+ * queued until the owner flushes or cuts.
+ */
+export function createConversationPlayback(report: (outputId: string, state: ConversationPlayback) => void, changed: () => void, full: () => void) {
   let context: AudioContext | undefined;
   let generation = 0;
   let availableAt = 0;
@@ -48,8 +54,15 @@ export function createConversationPlayback(report: (outputId: string, state: Con
         context = new AudioContext();
         context.onstatechange = () => { changed(); scheduleBoundary(); };
       }
-      if (Math.max(0, availableAt - context.currentTime) + chunk.bytes.byteLength / (2 * chunk.format.sampleRate) > 80) throw new Error("Speech playback queue is full.");
-      void context.resume();
+      if (Math.max(0, availableAt - context.currentTime) + chunk.bytes.byteLength / (2 * chunk.format.sampleRate) > 80) {
+        waiting.unshift(chunk);
+        changed(); scheduleBoundary();
+        full();
+        return;
+      }
+      // A context the browser will not resume stays suspended: `playing()`
+      // and `onstatechange` read its state, so the refusal changes nothing here.
+      context.resume().catch(() => undefined);
       const buffer = context.createBuffer(1, chunk.bytes.byteLength / 2, chunk.format.sampleRate);
       const samples = buffer.getChannelData(0);
       const view = new DataView(chunk.bytes.buffer, chunk.bytes.byteOffset, chunk.bytes.byteLength);
@@ -95,7 +108,12 @@ export function createConversationPlayback(report: (outputId: string, state: Con
     clearTimeout(boundary);
     const ids = new Set([...live.values()].map(item => item.outputId).concat(waiting.map((chunk) => chunk.outputId)));
     waiting.length = 0;
-    for (const source of live.keys()) { source.onended = null; source.stop(); source.disconnect(); }
+    for (const source of live.keys()) {
+      source.onended = null;
+      // One already stopped (or ended) throws: every other still has to stop (#5264).
+      try { source.stop(); } catch { /* already stopped: nothing left to stop */ }
+      source.disconnect();
+    }
     live.clear();
     availableAt = 0;
     for (const id of ids) { if (retire) discarded.add(id); report(id, touched.has(id) ? "unknown" : "discarded"); }
@@ -129,7 +147,8 @@ export function createConversationPlayback(report: (outputId: string, state: Con
     dispose() {
       this.cut();
       blocked = true;
-      if (context) { context.onstatechange = null; if (context.state !== "closed") void context.close(); }
+      // A close the browser refuses leaves a context nothing uses: there is nothing more to release.
+      if (context) { context.onstatechange = null; if (context.state !== "closed") context.close().catch(() => undefined); }
     },
   };
 }
