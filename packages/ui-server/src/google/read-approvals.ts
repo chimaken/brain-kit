@@ -223,7 +223,7 @@ export function createGoogleReadApprovals(options: {
         if (decision.forSession) {
           const grantId = randomUUID();
           // A grant this read cannot stand behind is withdrawn in the store before its end, so no reader of the
-          // store lists or uses it when the end fails too (#5433). Host start deletes a row left that way.
+          // store lists or uses it when the end fails too (#5433). After a restart its old epoch keeps it out.
           try { await storage!.store.grant({ ...c!, now: options.now() }, request.operation, grantId); }
           catch {
             storage!.store.withdraw(grantId);

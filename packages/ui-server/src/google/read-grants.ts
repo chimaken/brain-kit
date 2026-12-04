@@ -174,8 +174,10 @@ export function createGoogleReadGrants(db: Database, writer?: SqliteWriter, repo
    * Grants this host has withdrawn (#5433): written, but the approval that wrote them declined its read. Their
    * row can stay when its end fails, so `list` and `reserve` skip these ids for every caller of this store. An
    * id leaves once an end deletes its row. Otherwise it stays until the process ends: ids are never reused, so
-   * one whose row is gone skips nothing. After a restart the grant's old epoch keeps it unusable and unlisted,
-   * and host start deletes it.
+   * one whose row is gone skips nothing. Even with every write working, a credential change during a grant's
+   * write leaves one id here: the void deletes the row first, so the end finds none. Nothing removes those ids
+   * before the process ends. After a restart the grant's old epoch keeps it unusable and unlisted. Host start
+   * deletes the row, or the first reconcile after it does when that cleanup fails.
    */
   const withdrawn = new Set<string>();
   return {
