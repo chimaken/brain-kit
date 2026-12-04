@@ -577,3 +577,55 @@ test("startup recovery finds a checkpoint after admission hands it to a delayed 
     deleted.resolve(); await queue.drain();
   } finally { deleted.resolve(); await queue.close(); await recovered?.close(); await f.close(); }
 });
+
+// Lease files written before the schema version was recorded (#5262): the
+// oldest shape (pool purposes without worktree checkpoints, root leases
+// without kinds, stages or trees) and today's shape at version 0.
+const OLDEST_LEASE_SCHEMA = `CREATE TABLE native_lease_store (id INTEGER PRIMARY KEY CHECK(id=1),version INTEGER NOT NULL,brain TEXT NOT NULL,fsid TEXT NOT NULL,brain_uuid TEXT NOT NULL);
+  CREATE TABLE native_pool_leases (id TEXT PRIMARY KEY,purpose TEXT NOT NULL CHECK(purpose IN ('source','worktree','staging')),from_id TEXT,allowance INTEGER NOT NULL,state TEXT NOT NULL CHECK(state IN ('creating','held','releasing')));
+  CREATE TABLE native_root_leases (id TEXT PRIMARY KEY,owner_pid INTEGER NOT NULL,owner_start TEXT NOT NULL,owner_generation TEXT NOT NULL,owner_boot TEXT NOT NULL,owner_pid_namespace TEXT NOT NULL,state TEXT NOT NULL CHECK(state IN ('creating','sealed','deleting')));`;
+const UNVERSIONED_LEASE_SCHEMA = `CREATE TABLE native_lease_store (id INTEGER PRIMARY KEY CHECK(id=1),version INTEGER NOT NULL,brain TEXT NOT NULL,fsid TEXT NOT NULL,brain_uuid TEXT NOT NULL);
+  CREATE TABLE native_pool_leases (id TEXT PRIMARY KEY,purpose TEXT NOT NULL CHECK(purpose IN ('source','worktree','staging','checkpoint')),from_id TEXT,allowance INTEGER NOT NULL,state TEXT NOT NULL CHECK(state IN ('creating','held','releasing')));
+  CREATE TABLE native_root_leases (id TEXT PRIMARY KEY,owner_pid INTEGER NOT NULL,owner_start TEXT NOT NULL,owner_generation TEXT NOT NULL,owner_boot TEXT NOT NULL,owner_pid_namespace TEXT NOT NULL,state TEXT NOT NULL CHECK(state IN ('creating','sealed','deleting')),kind TEXT NOT NULL DEFAULT 'checkpoint' CHECK(kind IN ('checkpoint','stage','tree')),checkpoint_uuid TEXT,stage_lower_id TEXT,stage_allowance INTEGER);`;
+
+for (const [name, schema] of [["the oldest", OLDEST_LEASE_SCHEMA], ["today's unversioned", UNVERSIONED_LEASE_SCHEMA]] as const) {
+  test(`a lease file in ${name} schema migrates by its recorded version and keeps every row`, async () => {
+    const root = mkdtempSync(join(tmpdir(), "odysseus-native-lease-schema-")), brain = join(root, "brain"), statePath = join(root, "native-leases.sqlite"); mkdirSync(brain);
+    const native = createNativeJournalFixture(brain, root), ready = await native.client.ready();
+    const old = new Database(statePath);
+    old.exec("PRAGMA journal_mode=WAL;" + schema);
+    old.query("INSERT INTO native_lease_store VALUES (1,1,?,?,?)").run(brain, ready.fsid, ready.brainUuid);
+    old.query("INSERT INTO native_pool_leases VALUES ('ithaca-source','source',NULL,4096,'held')").run();
+    old.query("INSERT INTO native_root_leases (id,owner_pid,owner_start,owner_generation,owner_boot,owner_pid_namespace,state) VALUES (?,2147483647,'0','penelope','boot','ns','sealed')").run(ID);
+    old.close();
+    chmodSync(statePath, 0o600);
+    const state = new Database(statePath);
+    try {
+      expect(state.query("PRAGMA user_version").get(), "UNVERSIONED_BEFORE").toEqual({ user_version: 0 });
+      const owner = await createNativeBrainLeaseManager(native.client, { statePath, brainPath: brain, fsid: ready.fsid, brainUuid: ready.brainUuid });
+      try {
+        expect(state.query("PRAGMA user_version").get(), "NATIVE_LEASE_SCHEMA_VERSION_RECORDED").toEqual({ user_version: 1 });
+        expect(state.query("SELECT id,purpose,allowance,state FROM native_pool_leases").all()).toEqual([{ id: "ithaca-source", purpose: "source", allowance: 4096, state: "held" }]);
+        expect(state.query("SELECT id,state,kind,checkpoint_uuid FROM native_root_leases").all()).toEqual([{ id: ID, state: "sealed", kind: "checkpoint", checkpoint_uuid: null }]);
+        // The current checks hold: worktree checkpoints and turn trees are accepted, unknown kinds are not.
+        state.query("INSERT INTO native_pool_leases VALUES ('ithaca-checkpoint','checkpoint','ithaca-source',0,'creating')").run();
+        state.query("INSERT INTO native_root_leases (id,owner_pid,owner_start,owner_generation,owner_boot,owner_pid_namespace,state,kind) VALUES (?,1,'0','penelope','boot','ns','creating','tree')").run(OTHER);
+        expect(() => state.query("INSERT INTO native_root_leases (id,owner_pid,owner_start,owner_generation,owner_boot,owner_pid_namespace,state,kind) VALUES ('raft',1,'0','penelope','boot','ns','creating','raft')").run()).toThrow("CHECK constraint failed");
+        state.query("DELETE FROM native_pool_leases WHERE id='ithaca-checkpoint'").run();
+        state.query("DELETE FROM native_root_leases WHERE id=?").run(OTHER);
+      } finally { await owner.close().catch(() => {}); }
+      // A recorded version is not migrated again: a reopen changes no schema,
+      // and SQLite counts every schema change in PRAGMA schema_version.
+      const before = state.query("PRAGMA schema_version").get();
+      const reopened = await createNativeBrainLeaseManager(native.client, { statePath, brainPath: brain, fsid: ready.fsid, brainUuid: ready.brainUuid });
+      await reopened.close().catch(() => {});
+      expect(state.query("PRAGMA schema_version").get(), "NATIVE_LEASE_VERSIONED_FILE_NOT_REBUILT").toEqual(before);
+      // A file a newer release wrote is left as it is, its own columns included.
+      state.exec("ALTER TABLE native_root_leases ADD COLUMN voyage TEXT; PRAGMA user_version = 2");
+      const older = await createNativeBrainLeaseManager(native.client, { statePath, brainPath: brain, fsid: ready.fsid, brainUuid: ready.brainUuid });
+      await older.close().catch(() => {});
+      expect(state.query("PRAGMA user_version").get(), "NATIVE_LEASE_NEWER_VERSION_KEPT").toEqual({ user_version: 2 });
+      expect((state.query("PRAGMA table_info(native_root_leases)").all() as { name: string }[]).some(column => column.name === "voyage"), "NATIVE_LEASE_NEWER_COLUMNS_KEPT").toBe(true);
+    } finally { state.close(); await native.close(); rmSync(root, { recursive: true, force: true }); }
+  });
+}

@@ -145,8 +145,82 @@ export interface RunRollupRow {
   detailPruned: boolean;
 }
 
+/**
+ * The raw SQLite rows the mappers below read, column for column. Text
+ * columns a CHECK or the writer constrains keep their union here, as they
+ * did behind the old `any`; a mapper still validates what it cannot trust.
+ */
+export interface SpanDbRow {
+  span_id: string;
+  run_id: string;
+  parent_span_id: string | null;
+  name: string;
+  kind: SpanKind;
+  origin: SpanOrigin;
+  session_id: string | null;
+  job_name: string | null;
+  attrs: string | null;
+  started_at: number;
+  wait_until: number | null;
+  ended_at: number | null;
+  outcome: SpanOutcome | null;
+  outcome_reason: string | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cache_read_tokens: number | null;
+  cache_creation_tokens: number | null;
+  cost_usd: number | null;
+  model: string | null;
+  writer: string;
+  last_heartbeat_at: number | null;
+  principal_id: string | null;
+}
+
+/** One `activity_events` row. */
+export interface SpanEventDbRow {
+  span_id: string;
+  event_index: number;
+  ts: number;
+  event_type: string;
+  payload: string | null;
+}
+
+/** One `activity_run_rollups` row. */
+export interface RunRollupDbRow {
+  run_id: string;
+  origin: SpanOrigin;
+  name: string;
+  session_id: string | null;
+  job_name: string | null;
+  started_at: number;
+  ended_at: number | null;
+  outcome: SpanOutcome | null;
+  duration_ms: number | null;
+  span_count: number;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cache_read_tokens: number | null;
+  cache_creation_tokens: number | null;
+  cost_usd: number | null;
+  failure_reason: string | null;
+  detail_pruned: number;
+  effective_cost_usd: number | null;
+  billing_mode: string | null;
+  pricing_estimate: number | null;
+  principal_id: string | null;
+  principal_label: string | null;
+  principal_kind: string | null;
+}
+
+/** The `activity_changes` columns a change query selects beside its span or event. */
+export interface ChangeDbRow {
+  change_id: number;
+  run_id: string;
+  seq: number;
+}
+
 /** The one snake→camel mapper for rollup rows — every reader shares it. */
-export function rowToRunRollup(r: any): RunRollupRow {
+export function rowToRunRollup(r: RunRollupDbRow): RunRollupRow {
   return {
     runId: r.run_id,
     origin: r.origin,
@@ -482,7 +556,7 @@ export function createActivityStore(
     db.query(ACTIVITY_SQL.insertChange).run(runId, seq, spanId, eventIndex ?? null);
   }
 
-  function rowToSpan(r: any): SpanRow {
+  function rowToSpan(r: SpanDbRow): SpanRow {
     return {
       spanId: r.span_id,
       runId: r.run_id,
@@ -512,7 +586,7 @@ export function createActivityStore(
     };
   }
 
-  function rowToEvent(r: any): SpanEventRow {
+  function rowToEvent(r: SpanEventDbRow): SpanEventRow {
     const parsed = safeParse(r.payload) as { v?: unknown; truncated?: boolean } | undefined;
     return {
       spanId: r.span_id,
@@ -525,7 +599,7 @@ export function createActivityStore(
   }
 
   function getSpanRaw(spanId: string): SpanRow | null {
-    const r = db.query(ACTIVITY_SQL.spanById).get(spanId);
+    const r = db.query(ACTIVITY_SQL.spanById).get(spanId) as SpanDbRow | null;
     return r ? rowToSpan(r) : null;
   }
 
@@ -578,10 +652,10 @@ export function createActivityStore(
   }
 
   function rollupRunInTx(runId: string) {
-    const spans = db
+    const rows = db
       .query(ACTIVITY_SQL.spansByRun)
-      .all(runId)
-      .map(rowToSpan);
+      .all(runId) as SpanDbRow[];
+    const spans = rows.map(rowToSpan);
     if (spans.length === 0) return;
     const root = spans.find((s) => s.parentSpanId === null) ?? spans[0]!;
     // Aggregation scope: ROOT spans only. Result-level accounting (the
@@ -729,7 +803,7 @@ export function createActivityStore(
           SELECT rowid FROM (SELECT rowid FROM activity_spans WHERE parent_span_id IS NULL AND session_id IS NULL AND json_valid(attrs) AND json_extract(attrs, '$."session.id"') = ?
             AND origin = 'session' AND name = 'invoke_agent' AND rowid < (SELECT rowid FROM activity_spans WHERE span_id = ?)
             ORDER BY rowid DESC LIMIT 1))
-        ORDER BY rowid DESC LIMIT 1`).get(sessionId, spanId, sessionId, spanId);
+        ORDER BY rowid DESC LIMIT 1`).get(sessionId, spanId, sessionId, spanId) as SpanDbRow | null;
       if (!row) return null;
       const prior = rowToSpan(row);
       // A pruned newer turn is a gap, never permission to compare an older
@@ -762,7 +836,7 @@ export function createActivityStore(
         const rows = db.query(`SELECT c.change_id,c.run_id,c.seq,l.record,${CLIENT_RECEIPT} FROM activity_changes c
           JOIN activity_turn_lifecycles l ON l.turn_id = substr(c.run_id, 11) AND c.span_id = c.run_id
           LEFT JOIN activity_turn_clients k ON k.turn_id = l.turn_id
-          WHERE c.change_id > ? ORDER BY c.change_id LIMIT ?`).all(RECEIPT_CAP, cursor, limit) as any[];
+          WHERE c.change_id > ? ORDER BY c.change_id LIMIT ?`).all(RECEIPT_CAP, cursor, limit) as Array<ChangeDbRow & JoinedRow>;
         return rows.map(r => ({changeId:r.change_id,runId:r.run_id,seq:r.seq,kind:"lifecycle" as const,lifecycle:withClient(JSON.parse(r.record), r)}));
       });
     },
@@ -1060,7 +1134,7 @@ export function createActivityStore(
       return (
         db
           .query(ACTIVITY_SQL.stuckRoots)
-          .all(cutoff) as any[]
+          .all(cutoff) as SpanDbRow[]
       ).map(rowToSpan);
     },
 
@@ -1070,10 +1144,10 @@ export function createActivityStore(
       // as the old per-row miss.
       const spanRows = db
         .query(ACTIVITY_SQL.spanChanges)
-        .all(changeCursor, limit) as any[];
+        .all(changeCursor, limit) as Array<ChangeDbRow & SpanDbRow>;
       const eventRows = db
         .query(ACTIVITY_SQL.eventChanges)
-        .all(changeCursor, limit) as any[];
+        .all(changeCursor, limit) as Array<ChangeDbRow & SpanEventDbRow>;
       const changes: ActivityChange[] = [
         ...spanRows.map(
           (r): ActivityChange => ({
@@ -1101,7 +1175,7 @@ export function createActivityStore(
     terminalRootChangesSince(changeCursor, limit = 500) {
       const rows = db
         .query(ACTIVITY_SQL.terminalRootChanges)
-        .all(changeCursor, limit) as any[];
+        .all(changeCursor, limit) as Array<ChangeDbRow & SpanDbRow>;
       return rows.map((r) => ({ changeId: r.change_id, span: rowToSpan(r) }));
     },
 
@@ -1120,13 +1194,13 @@ export function createActivityStore(
         const spans = (
           db
             .query(rootOnly ? "SELECT * FROM activity_spans WHERE run_id = ? AND parent_span_id IS NULL AND outcome IS NULL" : ACTIVITY_SQL.spansByRun)
-            .all(runId) as any[]
+            .all(runId) as SpanDbRow[]
         ).map(rowToSpan);
         if (spans.length === 0) return null;
         const events = rootOnly ? [] : (
           db
             .query(ACTIVITY_SQL.eventsByRun)
-            .all(runId) as any[]
+            .all(runId) as SpanEventDbRow[]
         ).map(rowToEvent);
         const cursor = db
           .query(ACTIVITY_SQL.latestChangeCursor)
@@ -1149,12 +1223,12 @@ export function createActivityStore(
       return (
         db
           .query(ACTIVITY_SQL.openRootSpans)
-          .all() as any[]
+          .all() as SpanDbRow[]
       ).map(rowToSpan);
     },
 
     runRollup(runId) {
-      const row = db.query("SELECT * FROM activity_run_rollups WHERE run_id = ?").get(runId);
+      const row = db.query("SELECT * FROM activity_run_rollups WHERE run_id = ?").get(runId) as RunRollupDbRow | null;
       return row ? rowToRunRollup(row) : null;
     },
 

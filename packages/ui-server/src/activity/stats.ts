@@ -25,7 +25,7 @@ import { cacheDiagnostics } from "./cache-diagnostics.js";
 import type { Database } from "bun:sqlite";
 import type { ActivityRuntimeStats } from "@schlessera/brain-ui-sdk/protocol";
 
-import { ACTIVITY_DETAIL_RETENTION_DAYS, rowToRunRollup, summarizeRollups } from "./store.js";
+import { ACTIVITY_DETAIL_RETENTION_DAYS, rowToRunRollup, summarizeRollups, type RunRollupDbRow } from "./store.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Mean Gregorian month: per-month is per-day projected, not calendar-bound. */
@@ -113,7 +113,7 @@ function windowFromRollups(
   const rows = (
     db
       .query("SELECT * FROM activity_run_rollups WHERE started_at >= ? AND started_at <= ?")
-      .all(since, now) as any[]
+      .all(since, now) as RunRollupDbRow[]
   ).map(rowToRunRollup);
   const summary = summarizeRollups(rows);
   const diagnostics = (db.query(`SELECT s.attrs FROM activity_spans s
