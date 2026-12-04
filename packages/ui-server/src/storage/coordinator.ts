@@ -78,6 +78,7 @@ function storageCoordinator(options: Omit<StorageCollectOptions, "salt"> & {
           if (!options.authorized(principal)) controller.abort();
           if (lease?.owner) { try { options.shared!.check(lease); } catch { controller.abort(); } }
         }, 250);
+        revocation.unref?.();
         job.promise = (async () => {
           try {
             controller.signal.throwIfAborted();
@@ -183,6 +184,7 @@ function storageCoordinator(options: Omit<StorageCollectOptions, "salt"> & {
       if (!root || !["content", "scratch", "workspace"].includes(root.category)) return evidence;
       const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 5_000);
       const revoked = setInterval(() => { if (!options.authorized(principal)) controller.abort(); }, 250);
+      revoked.unref?.();
       const job = { controller, promise: Promise.resolve(evidence) };
       referenceJob = job;
       job.promise = (async () => {
