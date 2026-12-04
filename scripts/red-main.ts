@@ -8,6 +8,14 @@ export const RED_MAIN_FILE = "red-main.json";
 /** Two suspected flakes on one test within this window make the second real. */
 export const FLAKE_WINDOW_MS = 7 * 24 * 60 * 60_000;
 const MAX_SUSPECTS = 200, MAX_REPORTED = 200, MAX_FAILURES = 100, MAX_FIXES = 20;
+// Budget the entire serialized record, not each array independently. Real
+// failures, fix declarations and the live claim take precedence over history.
+// Retire suspects oldest-first (expired before in-window), then oldest reported
+// squashes and expedited receipts. Retired in-window suspects leave a timestamp
+// per category. Test-less failures consult their category; named tests consult
+// every category, matching the estimator's existing path-only repeat key. These
+// failures stay conservatively real until the lost history's window expires.
+const MAX_RECORD_CHARS = 64_000;
 const SHA = /^[a-f0-9]{40}$/;
 /** `changeset` is the metadata/lint gate; it always runs and widens no selection. */
 export const CATEGORIES = ["changeset", "verify", "pack", "unit", "runtime", "runtime_host", "browser", "layout", "captures", "endurance"] as const;
@@ -48,6 +56,8 @@ export interface Claimant { worker: string; orchestrator: string; }
 export interface Suspect { test: string; category: Category; run: number; sha: string; at: number; probe: "pending" | "passed" | "failed" | "unavailable"; issue: number | null; }
 export interface RedMainRecord {
   version: 1; updated: number; open: RedIncident | null; suspects: Suspect[];
+  /** Latest in-window suspicion retired for space, by category (#5323). */
+  suspectOverflow?: Partial<Record<Category, number>>;
   last: { action: Action; at: number; run: number | null } | null;
 }
 const ACTIONS = ["open", "update", "refine", "incident", "declare-fix", "report", "clear", "suspect", "probe", "claim", "takeover", "renew-claim", "release-claim", "expedite"] as const;
@@ -65,12 +75,14 @@ const category = (value: unknown): value is Category => CATEGORIES.includes(valu
 const suspectKey = (s: Suspect) => testPath(s.test) || (category(s.category) && s.test === key({ test: null, category: s.category }));
 
 export function parseRedMain(text: string): RedMainRecord {
-  if (text.length > 64_000) throw new Error("Unbounded red-main record");
+  if (text.length > MAX_RECORD_CHARS) throw new Error("Unbounded red-main record");
   const r = JSON.parse(text) as RedMainRecord;
   if (r?.version !== 1 || !Number.isSafeInteger(r.updated) || r.updated < 0 || !Array.isArray(r.suspects) || r.suspects.length > MAX_SUSPECTS ||
       !Object.hasOwn(r, "open") || !Object.hasOwn(r, "last")) throw new Error("Invalid red-main record");
   for (const s of r.suspects) if (!s || !suspectKey(s) || !category(s.category) || !positive(s.run) || !SHA.test(s.sha) || !Number.isSafeInteger(s.at) ||
       !["pending", "passed", "failed", "unavailable"].includes(s.probe) || !(s.issue === null || positive(s.issue))) throw new Error("Invalid red-main suspect");
+  if (Object.hasOwn(r, "suspectOverflow") && (!r.suspectOverflow || typeof r.suspectOverflow !== "object" || Array.isArray(r.suspectOverflow) ||
+      Object.entries(r.suspectOverflow).some(([name, at]) => !category(name) || !Number.isSafeInteger(at) || at > r.updated))) throw new Error("Invalid red-main suspect overflow");
   const o = r.open;
   if (o !== null && (!o || !SHA.test(o.firstBad) || !positive(o.run) || !Number.isSafeInteger(o.opened) || !Array.isArray(o.failures) ||
       !o.failures.length || o.failures.length > MAX_FAILURES || !(o.incident === null || positive(o.incident)) ||
@@ -100,7 +112,33 @@ function validClaim(c: FixClaim | null | undefined, o: RedIncident, updated: num
 const key = (f: { test: string | null; category: Category }) => f.test ?? `category:${f.category}`;
 function next(record: RedMainRecord, now: number, action: Action, run: number | null, change: Partial<RedMainRecord>): RedMainRecord {
   if (!Number.isSafeInteger(now) || now < record.updated) throw new Error("Backwards or unavailable clock");
-  return parseRedMain(JSON.stringify({ ...record, ...change, version: 1, updated: now, last: { action, at: now, run } }));
+  const candidate: RedMainRecord = { ...record, ...change, version: 1, updated: now, last: { action, at: now, run } };
+  // The coordination store appends a newline to each JSON blob.
+  const serialize = () => JSON.stringify(candidate) + "\n";
+  let text = serialize();
+  if (text.length > MAX_RECORD_CHARS) {
+    // Sort only the retirement order; retained suspects keep their original order.
+    const oldest = [...candidate.suspects].sort((a, b) => a.at - b.at);
+    for (const suspect of oldest) {
+      if (text.length <= MAX_RECORD_CHARS) break;
+      candidate.suspects = candidate.suspects.filter(s => s !== suspect);
+      if (now - suspect.at <= FLAKE_WINDOW_MS) candidate.suspectOverflow = { ...candidate.suspectOverflow,
+        [suspect.category]: Math.max(candidate.suspectOverflow?.[suspect.category] ?? suspect.at, suspect.at) };
+      text = serialize();
+    }
+    if (candidate.open) {
+      candidate.open = { ...candidate.open, reported: [...candidate.open.reported],
+        ...(candidate.open.expedited ? { expedited: [...candidate.open.expedited] } : {}) };
+      for (const history of [candidate.open.reported, candidate.open.expedited ?? []]) {
+        while (text.length > MAX_RECORD_CHARS && history.length) {
+          history.shift();
+          text = serialize();
+        }
+      }
+    }
+  }
+  // Oversized failure input itself still fails the parser's integrity guard.
+  return parseRedMain(text);
 }
 
 /** Opens the record, or adds new failures to the open one; never changes its first bad SHA. */
@@ -222,6 +260,9 @@ export function classifyFailure(failure: FailureEvidence, record: RedMainRecord,
   const id = key(failure);
   const prior = record.suspects.filter(s => s.test === id && now - s.at <= windowMs);
   if (prior.length) return { verdict: "real", reasons: ["repeated-suspected-flake", `prior-suspect-run-${prior.at(-1)!.run}`] };
+  const overflow = failure.test === null ? record.suspectOverflow?.[failure.category]
+    : Math.max(...Object.values(record.suspectOverflow ?? {}));
+  if (overflow !== undefined && now - overflow <= windowMs) return { verdict: "real", reasons: ["suspect-history-overflow"] };
   if (failure.signature === "setup") return { verdict: "suspected-flake", reasons: ["setup-failure"] };
   if (failure.inClosure === null) return { verdict: "real", reasons: ["closure-unknown"] };
   if (failure.inClosure) return { verdict: "real", reasons: ["in-affected-closure", `${failure.signature}-signature`] };
