@@ -63,11 +63,13 @@ async function qualified(booted: ReturnType<typeof boot>) {
   const { brain, serverHome, masks } = booted;
   writeFileSync(dbPath, "Penelope's private state");
   const home = booted.result.home, token = join(home, GOOGLE_TOKEN_FILE);
+  const standalone = booted.result.standalone, standaloneToken = join(standalone, GOOGLE_TOKEN_FILE);
   writeFileSync(token, "Odysseus's fixture credential", { mode: 0o600 });
-  const hostHome = statSync(home);
+  writeFileSync(standaloneToken, "Penelope's fixture credential", { mode: 0o600 });
+  const hostHome = statSync(home), hostStandalone = statSync(standalone);
   const events: WorkerPrivateStateEvent[] = [];
   const boundary = createHostBoundary({ brainPath: brain, dbPath, home: serverHome,
-    nativeMaskPaths: masks.paths, privateStateEvents: event => events.push(event) });
+    nativeMaskPaths: masks.paths, serverMaskPaths: masks.serverPaths, privateStateEvents: event => events.push(event) });
   let startupView: ReturnType<typeof createFixtureWorkerStartupView> | undefined;
   const before = unqualifiedLaunches().count;
   try {
@@ -77,22 +79,29 @@ async function qualified(booted: ReturnType<typeof boot>) {
       command: [process.execPath, "--no-install", "-e", `
         const fs = require("node:fs");
         const home = ${JSON.stringify(home)}, token = ${JSON.stringify(token)};
+        const standalone = ${JSON.stringify(standalone)}, standaloneToken = ${JSON.stringify(standaloneToken)};
         const outcome = (operation, path) => { try { operation(path); return "ok"; } catch (error) { return error.code; } };
-        let info = null, entries = null;
-        const homeStat = outcome(path => { info = fs.statSync(path); }, home);
-        outcome(path => { entries = fs.readdirSync(path); }, home);
+        const view = (path, device, inode) => {
+          let info = null, entries = null;
+          const stat = outcome(path => { info = fs.statSync(path); }, path);
+          outcome(path => { entries = fs.readdirSync(path); }, path);
+          return { stat, lstat: outcome(fs.lstatSync, path), entries,
+            hostInode: info === null ? null : info.dev === device && info.ino === inode };
+        };
         const capabilities = Object.fromEntries([...fs.readFileSync("/proc/self/status", "utf8").matchAll(/^(Cap(?:Inh|Prm|Eff|Bnd|Amb)):\\s*(\\w+)$/gm)].map(match => [match[1], match[2]]));
         console.log(JSON.stringify({ complete: "Odysseus reaches Ithaca", capabilities,
           table: fs.readFileSync("/proc/self/mountinfo", "utf8"),
-          home: { stat: homeStat, lstat: outcome(fs.lstatSync, home), entries,
-            hostInode: info === null ? null : info.dev === ${hostHome.dev} && info.ino === ${hostHome.ino} },
-          token: { stat: outcome(fs.statSync, token), lstat: outcome(fs.lstatSync, token) } }));
+          home: view(home, ${hostHome.dev}, ${hostHome.ino}),
+          standalone: view(standalone, ${hostStandalone.dev}, ${hostStandalone.ino}),
+          token: { stat: outcome(fs.statSync, token), lstat: outcome(fs.lstatSync, token) },
+          standaloneToken: { stat: outcome(fs.statSync, standaloneToken), lstat: outcome(fs.lstatSync, standaloneToken) } }));
       `] });
     if (result.exitCode === 0) {
       const payload = JSON.parse(result.stdout);
       const rows = parseMountinfo(payload.table);
       payload.sealed = rows?.some(row => row.point === WORKER_NAMESPACE_SEAL) === true;
       payload.home.fstype = rows?.find(row => row.point === home)?.fstype ?? null;
+      payload.standalone.fstype = rows?.find(row => row.point === standalone)?.fstype ?? null;
       delete payload.table;
       result.stdout = JSON.stringify(payload);
     }

@@ -1082,7 +1082,7 @@ describe("google homes in a qualified credentialed maintenance launch", () => {
     return JSON.parse(result.stdout.toString().trim().split("\n").at(-1)!) as { uid: number; closed: Boot; open: Boot; reopened: GoogleHomeCheck; launch?: Launch };
   }
 
-  test.each(["closed", "open"] as const)("google: a qualified maintenance launch completes with the %s Google home layout", layout => {
+  function qualifiedPayload(layout: "closed" | "open") {
     const seen = identityFixture(layout), launch = seen.launch!;
     expect(launch.exitCode, `QUALIFIED_${layout.toUpperCase()}_PAYLOAD_COMPLETES: ${JSON.stringify(launch)}`).toBe(0);
     const payload = JSON.parse(launch.stdout!);
@@ -1093,15 +1093,31 @@ describe("google homes in a qualified credentialed maintenance launch", () => {
       CapInh: "0000000000000000", CapPrm: "0000000000000000", CapEff: "0000000000000000",
       CapBnd: "0000000000000000", CapAmb: "0000000000000000",
     });
-    // The closed layout's credentialed-worker exposure is tracked in #5336.
+    return payload;
+  }
+
+  test.each(["closed", "open"] as const)("google: a qualified maintenance launch completes with the %s Google home layout", layout => {
+    const payload = qualifiedPayload(layout);
+    // Like the native Google witness: stat sees an empty tmpfs, never the
+    // host directory's inode; the token file itself cannot be statted.
+    expect(payload.home, `QUALIFIED_${layout === "open" ? "REACHABLE" : "CLOSED"}_GOOGLE_HOME_STAT_SEES_ONLY_MASK`).toEqual({
+      stat: "ok", lstat: "ok", hostInode: false, entries: [], fstype: "tmpfs",
+    });
+    expect(payload.token, `QUALIFIED_${layout === "open" ? "REACHABLE" : "CLOSED"}_GOOGLE_TOKEN_CANNOT_STAT`).toEqual({ stat: "ENOENT", lstat: "ENOENT" });
     if (layout === "open") {
-      // Like the native Google witness: stat sees an empty tmpfs, never the
-      // host directory's inode; the token file itself cannot be statted.
-      expect(payload.home, "QUALIFIED_REACHABLE_GOOGLE_HOME_STAT_SEES_ONLY_MASK").toEqual({
+      expect(payload.standalone, "QUALIFIED_REACHABLE_STANDALONE_HOME_STAT_SEES_ONLY_MASK").toEqual({
         stat: "ok", lstat: "ok", hostInode: false, entries: [], fstype: "tmpfs",
       });
-      expect(payload.token, "QUALIFIED_REACHABLE_GOOGLE_TOKEN_CANNOT_STAT").toEqual({ stat: "ENOENT", lstat: "ENOENT" });
+      expect(payload.standaloneToken, "QUALIFIED_REACHABLE_STANDALONE_TOKEN_CANNOT_STAT").toEqual({ stat: "ENOENT", lstat: "ENOENT" });
     }
+  }, 90_000);
+
+  test("google: a qualified maintenance launch masks the closed standalone home after binding HOME back", () => {
+    const payload = qualifiedPayload("closed");
+    expect(payload.standalone, "QUALIFIED_CLOSED_STANDALONE_HOME_STAT_SEES_ONLY_MASK").toEqual({
+      stat: "ok", lstat: "ok", hostInode: false, entries: [], fstype: "tmpfs",
+    });
+    expect(payload.standaloneToken, "QUALIFIED_CLOSED_STANDALONE_TOKEN_CANNOT_STAT").toEqual({ stat: "ENOENT", lstat: "ENOENT" });
   }, 90_000);
 });
 
@@ -1155,6 +1171,7 @@ describe("google and the cron runner", () => {
     expect(paths, "CRON_RUNNER_MASKS_THE_GOOGLE_HOME_AND_DEFAULT").toEqual(["/odysseus/native-private", f.home, standalone]);
     expect(paths, "CRON_RUNNER_MASKS_MATCH_THE_SERVER").toEqual(["/odysseus/native-private",
       ...googleWorkerMasks(f.home, googleHostLayout({ brainPath: f.brain, dbPath: join(f.state, "ui.db"), serverHome: f.serverHome })).paths]);
+    expect(cronWorkerMaskPaths(config, [], true), "CRON_RUNNER_EXACT_SERVER_MASKS").toEqual([f.home, standalone]);
   });
 
   test("google: the runner reads the Google home, emits it as control configuration, and no job receives a google name or the token key", () => {

@@ -227,11 +227,27 @@ describe("maintenance worker (#1648)", () => {
 });
 
 describe("maintenance launch refusals", () => {
+  test("server identity masks are exact only for credentialed maintenance and leave other launch envelopes unchanged", () => {
+    const f = fixture();
+    const base = { brainPath: f.brain, command: ["/bin/true"], env: {},
+      maskPaths: ["/opt/ithaca/private-state"], serverMaskPaths: ["/opt/odysseus/google-home"] };
+    const credentialed = maintenanceLaunch({ ...base, credentials: true });
+    expect(credentialed.maintenance?.maskPaths, "SERVER_IDENTITY_ADDS_PRIVATE_MASKS").toEqual(["/opt/ithaca/private-state", "/opt/odysseus/google-home"]);
+    expect(credentialed.maintenance?.exactMaskPaths, "SERVER_IDENTITY_MASKS_DO_NOT_WIDEN").toEqual(["/opt/odysseus/google-home"]);
+    const separate = maintenanceLaunch({ ...base, credentials: false });
+    expect(separate.maintenance?.maskPaths, "CREDENTIAL_FREE_MASKS_UNCHANGED").toEqual(["/opt/ithaca/private-state"]);
+    expect(separate.maintenance?.exactMaskPaths, "CREDENTIAL_FREE_MASKS_KEEP_WIDENING").toBeUndefined();
+    const transport = maintenanceLaunch({ ...base, credentials: true, transport: { mirror: f.host, readPaths: [] } });
+    expect(transport.maintenance, "TRANSPORT_HAS_NO_HOST_ROOT_ENVELOPE").toBeUndefined();
+    expect(transport.transport).toMatchObject({ mirror: f.host, readPaths: [] });
+  });
+
   test("a mask inside the brain, a home inside the brain and a writable file inside the brain are refused", () => {
     if (!supported) return;
     const f = fixture();
     const base = { brainPath: f.brain, command: ["/bin/true"], env: {} };
     expect(() => workerCommand(maintenanceLaunch({ ...base, credentials: false, maskPaths: [join(f.brain, "notes")] }))).toThrow("cannot mask");
+    expect(() => workerCommand(maintenanceLaunch({ ...base, credentials: true, serverMaskPaths: [join(f.brain, "notes")] })), "EXACT_SERVER_MASK_STILL_REFUSES_BRAIN_OVERLAP").toThrow("cannot mask");
     expect(() => workerCommand(maintenanceLaunch({ ...base, credentials: true, home: join(f.brain, "notes") }))).toThrow("outside the brain");
     const inside = join(f.brain, "notes/harbor.md");
     chmodSync(inside, 0o644);

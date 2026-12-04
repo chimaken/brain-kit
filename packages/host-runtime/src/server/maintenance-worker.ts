@@ -130,6 +130,8 @@ export interface MaintenanceCommand {
   readPaths?: readonly string[];
   /** More private host directories or regular files to mask, such as the server's database directory. */
   maskPaths?: readonly string[];
+  /** Exact private paths needed by credentialed maintenance, even when the separate identity cannot reach them. */
+  serverMaskPaths?: readonly string[];
   /** Existing host files the command may append to, such as a span sink. */
   writeFiles?: readonly string[];
   /** Host-selected storage only: writable object/ref directories of a private sync mirror. */
@@ -300,6 +302,9 @@ export function maintenanceLaunch(input: MaintenanceCommand): WorkerLaunch {
     env.BRAIN_AGENT_RUNNER_UNAVAILABLE = "1";
   }
   const home = input.credentials && input.home ? realpathSync(input.home) : undefined;
+  // Only this envelope runs as the server. Credential-free maintenance uses
+  // the separate identity when configured; transports have no host-root view.
+  const serverMaskPaths = input.credentials ? (input.serverMaskPaths ?? []) : [];
   return {
     brainPath: input.brainPath,
     ...(input.startupView ? { startupView: input.startupView } : {}),
@@ -330,7 +335,10 @@ export function maintenanceLaunch(input: MaintenanceCommand): WorkerLaunch {
             ...(input.githubRelay ? { githubRelay: input.githubRelay } : {}),
             ...(home ? { home: { path: home } } : {}),
             readPaths: [process.execPath, ...(input.readPaths ?? [])],
-            ...(input.maskPaths ? { maskPaths: input.maskPaths } : {}),
+            ...(input.maskPaths || serverMaskPaths.length
+              ? { maskPaths: [...new Set([...(input.maskPaths ?? []), ...serverMaskPaths])] }
+              : {}),
+            ...(serverMaskPaths.length ? { exactMaskPaths: serverMaskPaths } : {}),
             ...(input.writeFiles ? { writeFiles: input.writeFiles } : {}),
             ...(input.writeDirectories ? { writeDirectories: input.writeDirectories } : {}),
             ...(input.output ? { output: input.output } : {}),

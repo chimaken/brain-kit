@@ -611,6 +611,20 @@ directories, rather than the whole masked ancestor. A runtime installed
 under `/var` or a home keeps working while neighboring host sockets stay
 hidden; nothing the brain names is a runtime exception.
 
+Google credential homes are also hidden: the configured `BRAIN_UI_GOOGLE_HOME`
+and the standalone default `.local/share/brain/google` under the server's
+`HOME`, wherever an existing directory is safe to mask. A separate worker
+identity needs no mask behind an ancestor it cannot search. Credentialed
+maintenance runs as the server, so it always receives an exact mask for those
+homes, including behind server-owned `0700` ancestors. These masks do not widen
+over a neighboring brain, and masks inside `HOME` are laid again after its
+read-only bind. Workers see an empty tmpfs or an absent home, never the host
+directory or `token.enc` (`googleWorkerMasks`,
+`packages/ui-server/src/google/home.ts`; `maintenanceMounts`,
+`packages/host-runtime/src/server/worker-launcher.ts`). The Git transport uses
+an explicit mount list without the host root or complete `HOME`; its read
+paths remain excluded from valid Google-home locations.
+
 An owned installed runtime may also live beneath `/tmp` (#1844/#1901).
 Private temp is mounted first; only its resolved executable/package/dependency
 closure is then retained read-only, including required installation aliases.

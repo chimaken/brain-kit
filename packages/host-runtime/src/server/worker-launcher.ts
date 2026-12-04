@@ -392,6 +392,8 @@ export interface MaintenanceEnvelope {
   readPaths: readonly string[];
   /** Private host directories or regular files masked in addition to {@link HOST_MASKS}. */
   maskPaths?: readonly string[];
+  /** Subset of maskPaths that credentialed maintenance covers exactly: it runs as the server, not the separate identity. */
+  exactMaskPaths?: readonly string[];
   /** Existing host files bound read-write at their own path, such as a cron job's span sink. */
   writeFiles?: readonly string[];
   /** Host-selected writable storage within an otherwise read-only mirror. */
@@ -644,7 +646,8 @@ function serverSocketDirectory(
  * is covered with an empty tmpfs instead, never its real contents: a worker
  * of another user could not pass it anyway. The launcher refuses the launch
  * when that wider cover overlaps the brain or the runtime (#4206 lets the
- * host's Google masks skip a path no worker can reach on this rule).
+ * host's Google masks skip such a path only for the separate identity;
+ * server-identity maintenance uses an exact mask instead).
  *
  * Throws {@link WorkerHostError} when an ancestor changed or is linked, or an
  * unsearchable ancestor is not server-owned.
@@ -687,7 +690,10 @@ function maintenanceMounts(
   // Every mask as asked, before nested ones fold into an ancestor.
   const resolved: string[] = [];
   const coverageRoot = (path: string): string => {
-    const covered = workerMaskCover(path);
+    const covered =
+      envelope.credentials && envelope.exactMaskPaths?.includes(path)
+        ? path
+        : workerMaskCover(path);
     if (
       covered !== path &&
       (holds(covered, brain) ||
