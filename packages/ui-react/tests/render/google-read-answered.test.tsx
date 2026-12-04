@@ -1334,7 +1334,7 @@ describe("the grant list's other answers from the host (#5384)", () => {
   type Failure = "refused" | "unreadable" | "unreachable";
   // Each kind's code and words, spelled out: a kind reported under another's code or words fails here.
   const REPORT: Record<Failure, { code: string; message: string }> = {
-    refused: { code: "GOOGLE_READ_GRANTS_REFUSED", message: "The host returned an error instead of this chat's Google read grants." },
+    refused: { code: "GOOGLE_READ_GRANTS_REFUSED", message: "The request for this chat's Google read grants was answered with an error." },
     unreadable: { code: "GOOGLE_READ_GRANTS_UNREADABLE", message: "The list of this chat's Google read grants could not be read." },
     unreachable: { code: "GOOGLE_READ_GRANTS_UNREACHABLE", message: "This chat's Google read grants could not be checked." },
   };
@@ -1350,29 +1350,39 @@ describe("the grant list's other answers from the host (#5384)", () => {
     return { seen, codes: () => seen.map((report) => report.code), stop };
   }
 
-  type Opened = { root: ReturnType<typeof createBrainUiRoot>; reads: () => number };
+  type Opened = { root: ReturnType<typeof createBrainUiRoot>; reads: () => number; ends: () => number };
   /**
    * A root whose list is read over HTTP, through the default client, answered with `answer()`: a `Response` is
    * sent as it is and any other value as its JSON. A promise is waited for first, and one that throws or rejects
-   * is a request that got no answer, as the network fails one.
+   * is a request that got no answer, as the network fails one. An End is answered by `end()` the same way, and
+   * by `answer()` when no `end` is given.
    */
-  const overHttp = (answer: () => unknown): Opened => {
-    const { root, gets } = pageRoot(async () => { const sent = await answer(); return sent instanceof Response ? sent : Response.json(sent); });
-    return { root, reads: gets };
+  const overHttp = (answer: () => unknown, end: () => unknown = answer): Opened => {
+    const { root, gets, ends } = pageRoot(async (_url, init) => {
+      const sent = await (init?.method === "POST" ? end : answer)();
+      return sent instanceof Response ? sent : Response.json(sent);
+    });
+    return { root, reads: gets, ends: () => ends().length };
   };
   /**
    * A root given an api of an embedder's own, through the root's `api` option: its list answers `answer()`
-   * as it is, unchecked, as a hand-built client may, and rejects with what `answer()` throws. Every other
-   * call goes to a client that answers an empty page.
+   * as it is, unchecked, as a hand-built client may, and rejects with what `answer()` throws. An End answers
+   * `end()` the same way when `end` is given. Every other call goes to a client that answers an empty page.
    */
-  const throughAnInjectedApi = (answer: () => unknown): Opened => {
+  const throughAnInjectedApi = (answer: () => unknown, end?: () => unknown): Opened => {
     let reads = 0;
+    let ends = 0;
     const request = async () => Response.json({ entries: [], providers: [], backends: {}, slugs: {}, models: [], sessions: [] });
+    const client = createBrainApi(() => "/api", request);
     const api: BrainApi = {
-      ...createBrainApi(() => "/api", request),
+      ...client,
       listGoogleReadGrants: async () => { reads += 1; return answer() as Awaited<ReturnType<BrainApi["listGoogleReadGrants"]>>; },
+      endGoogleReadGrant: async (sessionId, id) => {
+        ends += 1;
+        return (end ? end() : client.endGoogleReadGrant(sessionId, id)) as Awaited<ReturnType<BrainApi["endGoogleReadGrant"]>>;
+      },
     };
-    return { root: createBrainUiRoot({ storage: null, request, api }), reads: () => reads };
+    return { root: createBrainUiRoot({ storage: null, request, api }), reads: () => reads, ends: () => ends };
   };
 
   describe("a 2xx list with a malformed entry leaves the chat drawn and the list unconfirmed (#5394)", () => {
@@ -1910,6 +1920,286 @@ describe("the grant list's other answers from the host (#5384)", () => {
           }
         });
       }
+    }
+  });
+
+  describe("a failed End reports its kind on every press (#5424)", () => {
+    const KINDS: Failure[] = ["refused", "unreadable", "unreachable"];
+    // Each kind's code and words, spelled out: a kind reported under another's code or words fails here.
+    const END_REPORT: Record<Failure, { code: string; message: string }> = {
+      refused: { code: "GOOGLE_READ_GRANT_END_REFUSED", message: "The request to end this chat's Google read grant was answered with an error." },
+      unreadable: { code: "GOOGLE_READ_GRANT_END_UNREADABLE", message: "The answer to ending this chat's Google read grant could not be read." },
+      unreachable: { code: "GOOGLE_READ_GRANT_END_UNREACHABLE", message: "Ending this chat's Google read grant could not be confirmed." },
+    };
+    const live = () => ({ grants: [threads()] });
+    const fallback = (page: ReturnType<typeof openChat>) => page.view.container.querySelector("[data-page-fallback]")?.textContent ?? null;
+    /** The threads grant listed but unconfirmed, with no End on its way, and `lines` answered lines. */
+    const unconfirmed = (lines: number): Standing => ({
+      list: true, unconfirmed: true, rows: [{ id: "grant-threads", state: "unverified", end: [] }], lines: Array.from({ length: lines }, () => LINE_UNKNOWN),
+      store: { verified: false, grants: ["grant-threads"], ending: [], ended: [] },
+    });
+    const ENDED = {
+      list: true, unconfirmed: false, rows: [{ id: "grant-threads", state: "ended", end: [] }], lines: [LINE_ENDED],
+      store: { verified: true, grants: [], ending: [], ended: ["grant-threads"] },
+    };
+
+    type Control = "line" | "list";
+    const CONTROLS: Control[] = ["line", "list"];
+    /** The threads grant's End, on its first answered line or on its row in the list. */
+    const endOn = (page: ReturnType<typeof openChat>, control: Control) =>
+      within(control === "line" ? page.lines()[0]! : row(page, "grant-threads")!).getByRole("button", { name: END });
+
+    /**
+     * Every report the root's connection store takes, as `reportsOf` records them, and the grants the store
+     * still held as ending at the moment of each: a report made before the grant is back to live shows it there.
+     */
+    function endReportsOf(root: ReturnType<typeof createBrainUiRoot>) {
+      const reports = reportsOf(root);
+      const endingAtEach: string[][] = [];
+      const stop = root.stores.connection.subscribe((state, prev) => {
+        if (state.lastError && state.lastError !== prev.lastError) endingAtEach.push([...(grantsStore(root)?.ending ?? [])]);
+      });
+      return { ...reports, endingAtEach, stop: () => { stop(); reports.stop(); } };
+    }
+
+    /** An End held until the test answers it with `answer()`, or rejects it with what `answer()` throws. */
+    function heldEnds() {
+      const held: ((answer: () => unknown) => void)[] = [];
+      const end = () => new Promise((resolve, reject) => { held.push((answer) => { try { resolve(answer()); } catch (error) { reject(error); } }); });
+      return { held, end };
+    }
+
+    /** A rejection reason this client cannot examine: asking what it is throws. */
+    const unexaminable = () => new Proxy({}, { getPrototypeOf() { throw new Error("The loom ledger cannot be read"); } });
+    /** An error whose name throws as it is read. */
+    const namelessError = () => Object.defineProperty(new Error("The loom ledger is locked."), "name", { get() { throw new Error("The loom ledger cannot be read"); } });
+
+    /** How an End fails each kind of way, for one way of sending it. Each also fails a list read as that kind. */
+    type Transport = { name: string; open: (answer: () => unknown, end?: () => unknown) => Opened; fail: Record<Failure, () => unknown> };
+    const TRANSPORTS: Transport[] = [
+      {
+        name: "over HTTP", open: overHttp, fail: {
+          refused: () => Response.json({ error: "Google read grant storage is temporarily unavailable." }, { status: 503 }),
+          unreadable: () => cutOff("{\"ended\":"),
+          unreachable: () => { throw new TypeError("Failed to fetch"); },
+        },
+      },
+      {
+        name: "through an api passed to the root", open: throughAnInjectedApi, fail: {
+          refused: () => { throw new ApiRequestError("Not the Google owner.", 403); },
+          unreadable: () => { throw new SyntaxError("The loom ledger's answer ends mid-word."); },
+          unreachable: () => { throw new TypeError("Failed to fetch"); },
+        },
+      },
+    ];
+
+    // Every shape of failed End this client can meet, and the kind it is reported as. What a 2xx End decodes to
+    // is not checked (#5395's C3), so only a body that cannot be decoded is unreadable. A sign-out or an account
+    // change is a failure like any other: a 401 is an error status, and a cancelled End one this client cannot place.
+    const END_SHAPES: { shape: string; failure: Failure; open: Transport["open"]; fail: () => unknown }[] = [
+      { shape: "over HTTP, a 503 with the host's own error", failure: "refused", open: overHttp, fail: TRANSPORTS[0]!.fail.refused },
+      { shape: "over HTTP, a 403 for someone who is not the Google owner", failure: "refused", open: overHttp, fail: () => Response.json({ error: "Google read grants require owner access." }, { status: 403 }) },
+      { shape: "over HTTP, a 404 for a chat that is not theirs", failure: "refused", open: overHttp, fail: () => Response.json({ error: "Session unavailable." }, { status: 404 }) },
+      { shape: "over HTTP, a 401", failure: "refused", open: overHttp, fail: () => Response.json({ error: "Sign in again." }, { status: 401 }) },
+      { shape: "over HTTP, a proxy's 502 page that cannot be decoded", failure: "refused", open: overHttp, fail: proxyPage },
+      { shape: "over HTTP, a 2xx body cut off", failure: "unreadable", open: overHttp, fail: TRANSPORTS[0]!.fail.unreadable },
+      { shape: "over HTTP, a request the network rejects", failure: "unreachable", open: overHttp, fail: TRANSPORTS[0]!.fail.unreachable },
+      { shape: "over HTTP, a request cancelled", failure: "unreachable", open: overHttp, fail: () => { throw new DOMException("Sign in again", "AbortError"); } },
+      // A root passes a transport's rejection on as it is: an embedder's `request` can reject with anything.
+      { shape: "over HTTP, a transport rejection that is not an error", failure: "unreachable", open: overHttp, fail: () => Promise.reject("The loom ledger is locked.") },
+      { shape: "over HTTP, a transport rejection that throws as it is examined", failure: "unreachable", open: overHttp, fail: () => Promise.reject(unexaminable()) },
+      { shape: "over HTTP, a transport rejection whose name throws as it is read", failure: "unreachable", open: overHttp, fail: () => Promise.reject(namelessError()) },
+      { shape: "through an api passed to the root, a rejection with an error status", failure: "refused", open: throughAnInjectedApi, fail: TRANSPORTS[1]!.fail.refused },
+      { shape: "through an api passed to the root, a 401", failure: "refused", open: throughAnInjectedApi, fail: () => { throw new ApiRequestError("Sign in again.", 401); } },
+      {
+        shape: "through an api passed to the root, an Error named ApiRequestError with a status", failure: "refused", open: throughAnInjectedApi,
+        fail: () => { throw Object.assign(new Error("Not the Google owner."), { name: "ApiRequestError", status: 403 }); },
+      },
+      { shape: "through an api passed to the root, a SyntaxError", failure: "unreadable", open: throughAnInjectedApi, fail: TRANSPORTS[1]!.fail.unreadable },
+      { shape: "through an api passed to the root, an End cancelled", failure: "unreachable", open: throughAnInjectedApi, fail: () => { throw new DOMException("Account context changed", "AbortError"); } },
+      { shape: "through an api passed to the root, a rejection the network gives", failure: "unreachable", open: throughAnInjectedApi, fail: TRANSPORTS[1]!.fail.unreachable },
+      { shape: "through an api passed to the root, a rejection this client cannot place", failure: "unreachable", open: throughAnInjectedApi, fail: () => { throw new Error("The loom ledger is locked."); } },
+      { shape: "through an api passed to the root, a rejection that is not an error", failure: "unreachable", open: throughAnInjectedApi, fail: () => Promise.reject("The loom ledger is locked.") },
+    ];
+    for (const { shape, failure, open, fail } of END_SHAPES) {
+      for (const control of CONTROLS) {
+        test(`the ${control}'s End, failed ${shape}, reports ${failure} once, after the grant is back to live with its End ready`, async () => {
+          const { root, reads, ends } = open(live, fail);
+          const reports = endReportsOf(root);
+          let page: ReturnType<typeof openChat> | undefined;
+          try {
+            page = openChat(root, { boundary: true });
+            await answeredLive(page);
+            expect(standing(page, root), `the grant is listed live, its End ready on the list and the line: ${shape}, ${control}`).toEqual(THREADS_LIVE);
+            const before = reads();
+            fireEvent.click(endOn(page, control));
+            expect(ends(), `ONE_END_PER_PRESS: ${shape}, ${control}`).toBe(1);
+            await settle();
+            expect(reports.seen, `A_FAILED_END_REPORTS_ITS_KIND_ONCE: ${shape}, ${control}`).toEqual([END_REPORT[failure]]);
+            expect(root.stores.connection.getState().lastError, `THE_REPORT_IS_THE_STORES_LAST_ERROR: ${shape}, ${control}`).toMatchObject(END_REPORT[failure]);
+            expect(reports.endingAtEach, `THE_REPORT_COMES_AFTER_THE_GRANT_IS_BACK_TO_LIVE: ${shape}, ${control}`).toEqual([[]]);
+            expect(standing(page, root), `A_FAILED_END_STILL_LEAVES_THE_GRANT_LIVE_AND_ITS_END_READY: ${shape}, ${control}`).toEqual(THREADS_LIVE);
+            expect(reads(), `A_FAILED_END_READS_NOTHING: ${shape}, ${control}`).toBe(before);
+            expect(ends(), `A_FAILED_END_SENDS_NOTHING_MORE: ${shape}, ${control}`).toBe(1);
+            expect(fallback(page), `A_FAILED_END_LEAVES_THE_CHAT_DRAWN: ${shape}, ${control}`).toBeNull();
+          } finally { reports.stop(); if (page) page.done(); else root.dispose(); }
+        });
+      }
+    }
+
+    for (const { name, open, fail } of TRANSPORTS) {
+      for (const failure of KINDS) {
+        test(`${name}: two failed Ends of kind ${failure} report twice, and a press while the first is on its way sends and reports nothing`, async () => {
+          const { held, end } = heldEnds();
+          let holding = true;
+          const { root, ends } = open(live, () => (holding ? end() : fail[failure]()));
+          const reports = endReportsOf(root);
+          let page: ReturnType<typeof openChat> | undefined;
+          try {
+            page = openChat(root, { boundary: true });
+            await answeredLive(page);
+            // Two presses in one batch: the second comes before the page draws the End as on its way.
+            act(() => { const at = endOn(page!, "list"); at.click(); at.click(); });
+            expect(ends(), `TWO_PRESSES_IN_ONE_BATCH_SEND_ONE_END: ${name}, ${failure}`).toBe(1);
+            // The End is drawn on its way on the list and the line: a press on either sends nothing.
+            fireEvent.click(endOn(page, "line"));
+            fireEvent.click(endOn(page, "list"));
+            await settle();
+            expect(ends(), `A_PRESS_WHILE_THE_END_IS_ON_ITS_WAY_SENDS_NOTHING: ${name}, ${failure}`).toBe(1);
+            expect(reports.seen, `A_PRESS_WHILE_THE_END_IS_ON_ITS_WAY_REPORTS_NOTHING: ${name}, ${failure}`).toEqual([]);
+            expect(held, `one End is held: ${name}, ${failure}`).toHaveLength(1);
+            held[0]!(fail[failure]);
+            await settle();
+            expect(reports.seen, `THE_FIRST_FAILED_END_REPORTS_ONCE: ${name}, ${failure}`).toEqual([END_REPORT[failure]]);
+            expect(standing(page, root), `THE_FIRST_FAILED_END_LEAVES_THE_GRANT_LIVE: ${name}, ${failure}`).toEqual(THREADS_LIVE);
+            holding = false;
+            fireEvent.click(endOn(page, "line"));
+            expect(ends(), `THE_NEXT_PRESS_SENDS_ONE_MORE_END: ${name}, ${failure}`).toBe(2);
+            await settle();
+            expect(reports.seen, `THE_SAME_KIND_REPORTS_AGAIN_ON_THE_NEXT_PRESS: ${name}, ${failure}`).toEqual([END_REPORT[failure], END_REPORT[failure]]);
+            expect(reports.endingAtEach, `EACH_REPORT_COMES_AFTER_THE_GRANT_IS_BACK_TO_LIVE: ${name}, ${failure}`).toEqual([[], []]);
+            expect(standing(page, root), `THE_SECOND_FAILED_END_LEAVES_THE_GRANT_LIVE: ${name}, ${failure}`).toEqual(THREADS_LIVE);
+            expect(fallback(page), `THE_CHAT_STAYS_DRAWN: ${name}, ${failure}`).toBeNull();
+          } finally { reports.stop(); if (page) page.done(); else root.dispose(); }
+        });
+      }
+    }
+
+    // `ended: false` is a grant that had already lapsed: an End that succeeds all the same.
+    for (const { name, open } of TRANSPORTS) {
+      for (const control of CONTROLS) {
+        for (const answered of [true, false]) {
+          test(`${name}: the ${control}'s End answered ended: ${answered} reports nothing, and the grant ends`, async () => {
+            let posted = false;
+            const { root, reads, ends } = open(() => ({ grants: posted ? [] : [threads()] }), () => { posted = true; return { ended: answered }; });
+            const reports = endReportsOf(root);
+            let page: ReturnType<typeof openChat> | undefined;
+            try {
+              page = openChat(root, { boundary: true });
+              await answeredLive(page);
+              const before = reads();
+              fireEvent.click(endOn(page, control));
+              await settle();
+              expect(ends(), `ONE_END_IS_SENT: ${name}, ${control}, ${answered}`).toBe(1);
+              expect(reads(), `THE_END_READS_THE_LIST_ONCE: ${name}, ${control}, ${answered}`).toBe(before + 1);
+              expect(standing(page, root), `THE_GRANT_ENDS: ${name}, ${control}, ${answered}`).toEqual(ENDED);
+              expect(reports.seen, `A_SUCCESSFUL_END_REPORTS_NOTHING: ${name}, ${control}, ${answered}`).toEqual([]);
+            } finally { reports.stop(); if (page) page.done(); else root.dispose(); }
+          });
+        }
+      }
+    }
+
+    for (const { name, open, fail } of TRANSPORTS) {
+      test(`${name}: an End that succeeds while a refused list read is reported lets it report nothing more`, async () => {
+        const { held, end } = heldEnds();
+        let list: Failure | "live" = "live";
+        const { root } = open(() => (list === "live" ? live() : fail[list]()), end);
+        const reports = endReportsOf(root);
+        let page: ReturnType<typeof openChat> | undefined;
+        try {
+          page = openChat(root, { boundary: true });
+          await answeredLive(page);
+          fireEvent.click(endOn(page, "list"));
+          // While the End is on its way, a read for a new line is refused, and reported.
+          list = "refused";
+          page.answered(record("a2", "t1", AT + 2, "Wool for the shroud", GRANT));
+          await settle();
+          expect(reports.seen, `THE_LIST_REPORTS_ITS_REFUSAL: ${name}`).toEqual([REPORT.refused]);
+          // The End succeeds, and the read after it is refused again.
+          held[0]!(() => ({ ended: true }));
+          await settle();
+          expect(grantsStore(root), `THE_GRANT_ENDS: ${name}`).toEqual({ verified: false, grants: [], ending: [], ended: ["grant-threads"] });
+          expect(reports.seen, `A_SUCCESSFUL_END_LETS_NO_REPORTED_LIST_FAILURE_REPORT_AGAIN: ${name}`).toEqual([REPORT.refused]);
+        } finally { reports.stop(); if (page) page.done(); else root.dispose(); }
+      });
+    }
+
+    for (const { name, open, fail } of TRANSPORTS) {
+      for (const failure of KINDS) {
+        test(`${name}: when an End fails as ${failure}, a report that throws still puts the grant back to live, and the next failed press tries again`, async () => {
+          const { root, ends } = open(live, fail[failure]);
+          const report = root.stores.connection.getState().reportError;
+          const tried: string[] = [];
+          root.stores.connection.setState({ reportError: (code) => { tried.push(code); throw new Error("The herald has lost his voice."); } });
+          let page: ReturnType<typeof openChat> | undefined;
+          try {
+            page = openChat(root, { boundary: true });
+            await answeredLive(page);
+            fireEvent.click(endOn(page, "list"));
+            await settle();
+            expect(tried, `THE_REPORT_IS_TRIED_ONCE: ${name}, ${failure}`).toEqual([END_REPORT[failure].code]);
+            expect(standing(page, root), `A_THROWING_REPORT_STILL_LEAVES_THE_GRANT_LIVE_AND_ITS_END_READY: ${name}, ${failure}`).toEqual(THREADS_LIVE);
+            expect(fallback(page), `A_THROWING_REPORT_LEAVES_THE_CHAT_DRAWN: ${name}, ${failure}`).toBeNull();
+            fireEvent.click(endOn(page, "line"));
+            await settle();
+            expect(ends(), `THE_NEXT_PRESS_SENDS_ONE_MORE_END: ${name}, ${failure}`).toBe(2);
+            expect(tried, `THE_NEXT_FAILED_PRESS_TRIES_THE_REPORT_AGAIN: ${name}, ${failure}`).toEqual([END_REPORT[failure].code, END_REPORT[failure].code]);
+            expect(standing(page, root), `THE_NEXT_FAILED_END_LEAVES_THE_GRANT_LIVE: ${name}, ${failure}`).toEqual(THREADS_LIVE);
+          } finally {
+            root.stores.connection.setState({ reportError: report });
+            if (page) page.done(); else root.dispose();
+          }
+        });
+      }
+    }
+
+    for (const { name, open, fail } of TRANSPORTS) {
+      test(`${name}: a failed End neither adds to nor clears the list's reports: a reported list failure stays quiet, and an unreported one still reports`, async () => {
+        const { held, end } = heldEnds();
+        let list: Failure | "live" = "live";
+        const { root, reads } = open(() => (list === "live" ? live() : fail[list]()), end);
+        const reports = endReportsOf(root);
+        let page: ReturnType<typeof openChat> | undefined;
+        let line = 1;
+        /** One more answered line, whose read answers as `outcome` says: the codes reported so far. */
+        const readAs = async (outcome: Failure | "live") => {
+          list = outcome;
+          const before = reads();
+          line += 1;
+          page!.answered(record(`a${line}`, "t1", AT + line, "Wool for the shroud", GRANT));
+          await settle();
+          expect(reads(), `one read for line a${line}: ${name}`).toBe(before + 1);
+          return reports.codes();
+        };
+        try {
+          page = openChat(root, { boundary: true });
+          await answeredLive(page);
+          // The End is pressed while the list reads live; while it is on its way a read is refused, and reported.
+          fireEvent.click(endOn(page, "list"));
+          const [LR, LU, EU] = [REPORT.refused.code, REPORT.unreachable.code, END_REPORT.unreachable.code];
+          expect(await readAs("refused"), `THE_LIST_REPORTS_ITS_REFUSAL: ${name}`).toEqual([LR]);
+          // The End then fails as unreachable: it reports its own code, and the list's reports are as they were.
+          held[0]!(fail.unreachable);
+          await settle();
+          expect(reports.codes(), `THE_FAILED_END_REPORTS_ITS_OWN_KIND: ${name}`).toEqual([LR, EU]);
+          expect(standing(page, root), `THE_FAILED_END_LEAVES_THE_LIST_UNCONFIRMED: ${name}`).toEqual(unconfirmed(2));
+          expect(await readAs("refused"), `A_REPORTED_LIST_FAILURE_STAYS_QUIET_AFTER_A_FAILED_END: ${name}`).toEqual([LR, EU]);
+          expect(await readAs("unreachable"), `AN_UNREPORTED_LIST_FAILURE_OF_THE_ENDS_KIND_STILL_REPORTS: ${name}`).toEqual([LR, EU, LU]);
+          expect(await readAs("live"), `A_SUCCESS_REPORTS_NOTHING: ${name}`).toEqual([LR, EU, LU]);
+          expect(standing(page, root), `THE_GRANT_IS_LIVE_AGAIN: ${name}`).toEqual({ ...THREADS_LIVE, lines: Array.from({ length: 5 }, () => LINE_LIVE) });
+        } finally { reports.stop(); if (page) page.done(); else root.dispose(); }
+      });
     }
   });
 });
