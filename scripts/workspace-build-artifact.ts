@@ -6,7 +6,7 @@
  * `endurance` and `browser_determinism` unpack it instead of compiling again.
  * The archive is a tar file, so file modes (the executable bins) and
  * timestamps survive, and it carries each package's `dist/` together with its
- * `tsconfig.build.tsbuildinfo`: build info travels wherever `dist/` goes
+ * `tsconfig.build.tsbuildinfo` and build fingerprint: both travel wherever `dist/` goes
  * (docs/decisions/tsc-build-references.md, rollout item 3).
  *
  * `unpack` refuses an archive built from another commit, a package set that
@@ -21,6 +21,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { binModeProblems } from "./bin-modes";
+import { FINGERPRINT_FILE } from "./build-fingerprint";
 import { git } from "./lib/git";
 import { listPublishablePackages } from "./publishable-packages";
 
@@ -29,7 +30,8 @@ const SCHEMA_VERSION = 1;
 
 interface WorkspaceBuildManifest { schemaVersion: number; commit: string; tree: string; packages: string[] }
 
-const outputs = (dir: string) => [`packages/${dir}/dist`, `packages/${dir}/tsconfig.build.tsbuildinfo`];
+// The build fingerprint (#5257) travels with the outputs it describes.
+const outputs = (dir: string) => [`packages/${dir}/dist`, `packages/${dir}/tsconfig.build.tsbuildinfo`, `packages/${dir}/${FINGERPRINT_FILE}`];
 
 function checkout(root: string): { commit: string; tree: string } {
   const [commit, tree] = git(root, ["show", "-s", "--format=%H %T", "HEAD"], { trim: true, error: () => "Cannot read the checkout" }).split(" ");
