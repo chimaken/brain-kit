@@ -1448,6 +1448,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
       return p?.kind === "owner" && ["password", "passkey"].includes(p.authMethod) && isUsablePrincipal(p, Date.now())
         ? JSON.stringify([p.id, p.authMethod, p.credentialId, p.createdAt, p.expiresAt]) : null;
     }, observe: (id, publish) => journal.observeSettingsPolicy(id, publish) });
+  disposal.own("trust-settings", () => trustSettings.close());
   ownerSafetyReviews.enableFutureRules(trustSettings);
   app.route("/api", createOwnerSafetyReviewRoutes(ownerSafetyReviews,auth.trustProxy,new CombinedSafetyReviews(db,ownerSafetyReviews,trustSettings)));
   await trustSettings.snapshot();

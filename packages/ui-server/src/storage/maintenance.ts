@@ -114,6 +114,7 @@ function storageMaintenance(db: Database, options: {
     const assertAuthorized = () => { controller.signal.throwIfAborted(); authorize(principal); };
     const timer = setTimeout(() => controller.abort(), STORAGE_MAINTENANCE_LIMITS.milliseconds);
     const revocation = setInterval(() => { try { if (!options.authorized(principal) || (db.query("SELECT cancel_requested FROM storage_maintenance_operations WHERE id=?").get(result.id) as {cancel_requested: number} | null)?.cancel_requested) controller.abort(); } catch { controller.abort(); } }, 100);
+    revocation.unref?.();
     try {
       assertAuthorized();
       if (!available(result.operation)) { result.state = "refused"; result.reason = "owner_unavailable"; return; }

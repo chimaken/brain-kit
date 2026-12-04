@@ -400,12 +400,14 @@ export function createTrustSettings(options: {
   // edit is fenced and reconciled without waiting for another admission.
   let recovering = false,
     recoveryAfter = 0,
-    pending = false;
+    pending = false,
+    closed = false;
   let retry: ReturnType<typeof setTimeout> | undefined,
     watch: ReturnType<typeof setInterval> | undefined;
   const recover = () => {
     pending = true;
-    if (recovering || now() < recoveryAfter) return;
+    // A closed reader starts no projection write; its reads stay restricted.
+    if (closed || recovering || now() < recoveryAfter) return;
     recovering = true;
     void options.lock
       .withLock(TRUST_PROJECTION_LOCK_KEY, project, {
@@ -418,6 +420,7 @@ export function createTrustSettings(options: {
         () => {
           recoveryAfter = now() + TRUST_RECOVERY_RETRY_MS;
           clearTimeout(retry);
+          if (closed) return;
           retry = setTimeout(() => {
             retry = undefined;
             recoveryAfter = 0;
@@ -448,7 +451,7 @@ export function createTrustSettings(options: {
     return value;
   };
   const watchPolicy = () => {
-    if (watch || !listeners.size) return;
+    if (closed || watch || !listeners.size) return;
     watch = setInterval(() => {
       if (!listeners.size) {
         clearInterval(watch);
@@ -629,6 +632,14 @@ export function createTrustSettings(options: {
     );
   };
   return {
+    /** Stop the policy watch and the recovery retry timer; no later read starts either again. */
+    close() {
+      closed = true;
+      clearInterval(watch);
+      watch = undefined;
+      clearTimeout(retry);
+      retry = undefined;
+    },
     /** Snapshot the existing live interpretation; writers fence its generation after waits. */
     ownerPolicy(): ReferenceOwnerPolicy | undefined {
       try {

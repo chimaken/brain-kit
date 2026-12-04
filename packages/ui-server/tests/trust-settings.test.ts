@@ -976,3 +976,108 @@ test("round2 F4 list exposes stable observation instances and retires reused IDs
   await f.commit(await f.prepare());
   expect((await f.settings.list("odysseus")).instances[rule.id]).not.toBe(birth);
 });
+
+/** Longer than the policy watch's and the recovery retry's one-second cadence, twice over. */
+const PAST_WATCH_AND_RETRY_MS = 2_500;
+const durableRevision = (db: { query(sql: string): { get(): unknown } }) =>
+  (db.query("SELECT revision FROM trust_settings_projection").get() as { revision: string }).revision;
+
+test("close() stops the policy watch: an out-of-band edit after close starts no reconciliation", async () => {
+  const f = await fixture({ originEnforcement: true });
+  await f.commit(await f.prepare());
+  const before = durableRevision(f.db);
+  let notified = 0;
+  const unsubscribe = f.settings.live.subscribe(() => { notified++; });
+  try {
+    f.settings.close();
+    writeFileSync(f.path, initial);
+    await Bun.sleep(PAST_WATCH_AND_RETRY_MS);
+    expect(durableRevision(f.db), "CLOSED_TRUST_SETTINGS_WATCH_STARTS_NO_RECONCILIATION").toBe(before);
+    expect(notified, "CLOSED_TRUST_SETTINGS_WATCH_NOTIFIES_NO_FENCE").toBe(0);
+    expect(f.settings.live.read().rules, "CLOSED_READER_STAYS_RESTRICTED").toEqual([]);
+  } finally { unsubscribe(); }
+});
+
+/** The recovery retry timers a reader arms (TRUST_RECOVERY_RETRY_MS) and the handles cleared, observed on the globals. */
+function observeRetryTimers() {
+  const armed: unknown[] = [], cleared: unknown[] = [];
+  const realTimeout = globalThis.setTimeout, realClear = globalThis.clearTimeout;
+  const arm = spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => {
+    const handle = realTimeout(fn, ms);
+    if (ms === 1_000) armed.push(handle);
+    return handle;
+  }) as typeof setTimeout);
+  const clear = spyOn(globalThis, "clearTimeout").mockImplementation(((handle?: Parameters<typeof clearTimeout>[0]) => {
+    cleared.push(handle);
+    realClear(handle);
+  }) as typeof clearTimeout);
+  return { armed, cleared, restore() { arm.mockRestore(); clear.mockRestore(); } };
+}
+
+/** Hold the projection lock across an out-of-band edit, so one live read's recovery waits and fails. */
+async function failingRecovery() {
+  const f = await fixture({ originEnforcement: true, recoveryWaitMs: 50 });
+  await f.commit(await f.prepare());
+  const waits: Promise<unknown>[] = [], original = f.lock.withLock.bind(f.lock);
+  f.lock.withLock = (key, fn, options) => { const pending = original(key, fn, options); if (key === TRUST_PROJECTION_LOCK_KEY) waits.push(pending); return pending; };
+  const release = await f.lock.acquire(TRUST_PROJECTION_LOCK_KEY);
+  writeFileSync(f.path, initial);
+  expect(f.settings.live.read().rules).toEqual([]);
+  expect(waits.length).toBe(1);
+  return { f, waits, release };
+}
+
+test("close() clears a failed recovery's armed retry timer", async () => {
+  const timers = observeRetryTimers();
+  try {
+    const { f, waits, release } = await failingRecovery();
+    const before = durableRevision(f.db);
+    try {
+      expect((await Promise.allSettled(waits)).map(result => result.status), "RECOVERY_FAILED").toEqual(["rejected"]);
+    } finally { release(); }
+    expect(timers.armed.length, "FAILED_RECOVERY_ARMS_ONE_RETRY").toBe(1);
+    f.settings.close();
+    expect(timers.cleared, "CLOSE_CLEARS_THE_ARMED_RETRY_TIMER").toContain(timers.armed[0]);
+    await Bun.sleep(PAST_WATCH_AND_RETRY_MS);
+    expect(waits.length, "CLOSED_TRUST_SETTINGS_RETRY_NEVER_FIRES").toBe(1);
+    expect(durableRevision(f.db), "CLOSED_TRUST_SETTINGS_RETRY_WRITES_NO_REVISION").toBe(before);
+  } finally { timers.restore(); }
+});
+
+test("a recovery that fails after close() arms no retry timer", async () => {
+  const timers = observeRetryTimers();
+  try {
+    const { f, waits, release } = await failingRecovery();
+    try {
+      f.settings.close();
+      expect((await Promise.allSettled(waits)).map(result => result.status), "RECOVERY_FAILED_AFTER_CLOSE").toEqual(["rejected"]);
+    } finally { release(); }
+    expect(timers.armed, "CLOSED_READER_ARMS_NO_RETRY").toEqual([]);
+  } finally { timers.restore(); }
+});
+
+test("a closed reader's reads and subscriptions start no reconciliation and no policy watch", async () => {
+  const f = await fixture({ originEnforcement: true });
+  await f.commit(await f.prepare());
+  const waits: Promise<unknown>[] = [], original = f.lock.withLock.bind(f.lock);
+  f.lock.withLock = (key, fn, options) => { const pending = original(key, fn, options); if (key === TRUST_PROJECTION_LOCK_KEY) waits.push(pending); return pending; };
+  const watches: unknown[] = [], realInterval = globalThis.setInterval;
+  const intervals = spyOn(globalThis, "setInterval").mockImplementation(((fn: () => void, ms?: number) => {
+    const handle = realInterval(fn, ms);
+    if (ms === 1_000) watches.push(handle);
+    return handle;
+  }) as typeof setInterval);
+  let unsubscribe: (() => void) | undefined;
+  try {
+    f.settings.close();
+    writeFileSync(f.path, initial);
+    expect(f.settings.live.read().rules, "CLOSED_READER_STAYS_RESTRICTED").toEqual([]);
+    expect(waits.length, "CLOSED_READER_READ_STARTS_NO_RECONCILIATION").toBe(0);
+    unsubscribe = f.settings.live.subscribe(() => {});
+    expect(watches.length, "CLOSED_READER_SUBSCRIPTION_STARTS_NO_WATCH").toBe(0);
+  } finally {
+    unsubscribe?.();
+    intervals.mockRestore();
+    for (const handle of watches) clearInterval(handle as ReturnType<typeof setInterval>);
+  }
+});
