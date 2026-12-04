@@ -1,4 +1,4 @@
-import * as worker from "@schlessera/brain-ui-sdk/internal";
+import * as worker from "@schlessera/brain-host-runtime/internal";
 import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

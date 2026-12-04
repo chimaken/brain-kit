@@ -12,7 +12,7 @@ import { resolveModelSpec, toModel } from "../src/profiles";
 import { createSessionResources } from "../src/session-resources";
 import { createSessionRuntime } from "../src/native-session-runtime";
 import { randomUUID } from "node:crypto";
-import { WORKER_SCRATCH } from "@schlessera/brain-ui-sdk/internal";
+import { WORKER_SCRATCH } from "@schlessera/brain-host-runtime/internal";
 import { toolLockFromKeyed } from "../src/tools";
 import { makeEmptyBrain } from "./helpers";
 

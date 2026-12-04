@@ -1,12 +1,13 @@
 /** Actual ordinary Claude spawn/state path; copied storage fixture, not Btrfs qualification. */
 import { query, type AccountInfo } from "@anthropic-ai/claude-agent-sdk";
-import { startInferenceRelay, ANTHROPIC_INFERENCE_ROUTES, INFERENCE_PLACEHOLDER, acquireHostCredentialExclusion, startEgressProxy, type EgressRecord } from "@schlessera/brain-ui-sdk/internal";
+import { acquireHostCredentialExclusion } from "@schlessera/brain-ui-sdk/internal";
+import { startInferenceRelay, ANTHROPIC_INFERENCE_ROUTES, INFERENCE_PLACEHOLDER, startEgressProxy, type EgressRecord } from "@schlessera/brain-host-runtime/internal";
 import { resolveClaudeHostOAuth } from "../../src/host-oauth.js";
 import { nativeModelReply } from "../helpers/native-model-reply.js";
 import { createWorkerSpawn } from "../../src/worker-spawn.js";
-import { createStateLedger } from "@schlessera/brain-ui-sdk/internal";
-import { createFixtureWorkerStartupView } from "../../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
-import type { LaunchedWorker, WorkerSandbox } from "@schlessera/brain-ui-sdk/internal";
+import { createStateLedger } from "@schlessera/brain-host-runtime/internal";
+import { createFixtureWorkerStartupView } from "../../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
+import type { LaunchedWorker, WorkerSandbox } from "@schlessera/brain-host-runtime/internal";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync, linkSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";

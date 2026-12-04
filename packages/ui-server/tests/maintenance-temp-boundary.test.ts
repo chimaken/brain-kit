@@ -3,7 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createUiDb } from "../src/db/client";
-import { ledgerChildLine } from "../../ui-sdk/tests/maintenance-temp-ledger-protocol";
+import { ledgerChildLine } from "../../host-runtime/tests/maintenance-temp-ledger-protocol";
 type Receipt = { held?: boolean; admitted?: boolean; errorClass?: string; result?: { exitCode: number; stderr: string } };
 const roots: string[] = [];
 const children: ReturnType<typeof Bun.spawn>[] = [];

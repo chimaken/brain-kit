@@ -1,4 +1,8 @@
-/** Host-only state. Never serialized into worker initialization or provider history. */
+/**
+ * Host-only state. Never serialized into worker initialization or provider history.
+ *
+ * @experimental Backend toolkit (#5256); may change before 1.0.
+ */
 export interface AdmissionSafetySnapshot {
   readonly evidenceRevision: string;
   readonly trustRevision: string;
@@ -14,6 +18,7 @@ export interface AdmissionSafetySnapshot {
   readonly authorityCurrent: boolean;
 }
 
+/** @experimental Backend toolkit (#5256); may change before 1.0. */
 export interface AdmissionSafety {
   /** Host-owned reservations only; exclusions never alter retained evidence or recorder failures. */
   read(excludedPending?: readonly string[]): AdmissionSafetySnapshot;
@@ -64,7 +69,11 @@ export function sameAuthority(
   );
 }
 
-/** Call in the dispatching continuation, after its last await. */
+/**
+ * Call in the dispatching continuation, after its last await.
+ *
+ * @experimental Backend toolkit (#5256); may change before 1.0.
+ */
 export function safetyAdmissionRefusal(
   safety: AdmissionSafety | undefined,
   before?: AdmissionSafetySnapshot,
@@ -86,7 +95,11 @@ export function safetySnapshotRefusal(
   return null;
 }
 
-/** The concrete host owns exclusions. A backend cannot invent one. */
+/**
+ * The concrete host owns exclusions. A backend cannot invent one.
+ *
+ * @experimental Backend toolkit (#5256); may change before 1.0.
+ */
 export function toolAdmissionSafety(
   bridge: import("./backend.js").BackendBridge | null | undefined,
   toolUseId: string,

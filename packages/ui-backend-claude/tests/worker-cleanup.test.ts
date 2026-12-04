@@ -9,11 +9,11 @@ import { expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as internal from "@schlessera/brain-ui-sdk/internal";
-import { prepareWorkerSandbox } from "@schlessera/brain-ui-sdk/internal";
-import { createCleanupReconciler } from "@schlessera/brain-ui-sdk/internal";
+import * as internal from "@schlessera/brain-host-runtime/internal";
+import { prepareWorkerSandbox } from "@schlessera/brain-host-runtime/internal";
+import { createCleanupReconciler } from "@schlessera/brain-host-runtime/internal";
 import { createWorkerSpawn } from "../src/worker-spawn.js";
-import { createStateLedger } from "@schlessera/brain-ui-sdk/internal";
+import { createStateLedger } from "@schlessera/brain-host-runtime/internal";
 
 const MiB = 1024 * 1024;
 const native = process.platform === "linux" && Boolean(Bun.which("bwrap"));

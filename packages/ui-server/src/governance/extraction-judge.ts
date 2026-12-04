@@ -18,7 +18,7 @@
  * conversation ever sees of a call it judged.
  */
 import type { ClassificationRequest } from "@schlessera/brain-ui-sdk/internal";
-import type { ProviderRelayReceipt } from "@schlessera/brain-ui-sdk/internal";
+import type { ProviderRelayReceipt } from "@schlessera/brain-host-runtime/internal";
 import type { JevClient, JevOutcome } from "../classification/jev-client.js";
 import type { Band, OutgoingRequest, Signals } from "./extraction-classifier.js";
 

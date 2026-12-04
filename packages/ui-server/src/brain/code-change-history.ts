@@ -7,7 +7,7 @@ import {
   prepareNativeWorkerStartupView,
   type MaintenanceHost,
   type createNativeBrainManagerClient,
-} from "@schlessera/brain-ui-sdk/internal";
+} from "@schlessera/brain-host-runtime/internal";
 import { BRAIN_LOCK_KEY, type KeyedLock } from "@schlessera/brain-ui-sdk/server";
 import { GIT_LOCK_KEY } from "@schlessera/brain-ui-sdk/internal";
 import type { HostBoundary } from "./host-boundary.js";

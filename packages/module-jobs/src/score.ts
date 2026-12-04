@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { existsSync, readFileSync } from "fs";
 import { isAbsolute, resolve } from "path";
-import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter";
+import { parseFrontmatter } from "@schlessera/brain/module";
 import type { ScoreBreakdown } from "./types.js";
 import { configurationRoot, safeResolve } from "@schlessera/brain/module";
 

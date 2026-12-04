@@ -255,6 +255,8 @@ export function filterSubprocessEnv(
 /**
  * Inference credentials only agent runtimes read. A worker whose inference
  * the host relays drops them (#1665).
+ *
+ * @experimental Backend toolkit (#5256); may change before 1.0.
  */
 export const AGENT_INFERENCE_CREDENTIAL_ENV: readonly string[] = Object.freeze(
   Object.entries(SUBPROCESS_ENV)
@@ -281,22 +283,6 @@ export const WORKER_PROVIDER_CREDENTIAL_ENV: readonly string[] = Object.freeze(
     )
     .map(([name]) => name),
 );
-/**
- * The provider credentials a governed or strict turn worker launched with
- * `env` keeps (`keep`, as the backend declares them) and withholds (every
- * other set one). Empty values count as unset. The launcher applies this
- * plan, and the agent's note states it, from the same call.
- */
-export function workerProviderCredentials(
-  env: Readonly<Record<string, string | undefined>>,
-  keep: readonly string[],
-): { kept: string[]; withheld: string[] } {
-  const set = WORKER_PROVIDER_CREDENTIAL_ENV.filter((name) => Boolean(env[name])).sort();
-  return {
-    kept: set.filter((name) => keep.includes(name)),
-    withheld: set.filter((name) => !keep.includes(name)),
-  };
-}
 /** Host Git credentials belong to fixed transports/installers, never repository-evaluating workers. */
 export const HOST_GIT_CREDENTIAL_ENV: readonly string[] = Object.freeze([
   "GITHUB_TOKEN",

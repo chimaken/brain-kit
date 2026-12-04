@@ -71,8 +71,8 @@ test("the 15 second observation records a periodic hold and a failed resume stay
 });
 
 test("a hold samples a real inference stream in flight and a later hold sees it settled", async () => {
-  const { startEgressProxy } = await import("@schlessera/brain-ui-sdk/internal");
-  const { startInferenceRelay } = await import("@schlessera/brain-ui-sdk/internal");
+  const { startEgressProxy } = await import("@schlessera/brain-host-runtime/internal");
+  const { startInferenceRelay } = await import("@schlessera/brain-host-runtime/internal");
   const { request } = await import("node:http");
   const f = scopeFixture();
   const holds: ActivityTurnHold[] = [];
@@ -231,7 +231,7 @@ test("a completed hold cannot acquire a stop from a later overlapping interval",
 });
 
 test("a gone process awaiting output cleanup produces no physical hold receipts", async () => {
-  const { createWorkerFreezer } = await import("../../ui-sdk/src/server/worker-freezer");
+  const { createWorkerFreezer } = await import("../../host-runtime/src/server/worker-freezer");
   const f = scopeFixture(), first: ActivityTurnHold[] = [], second: ActivityTurnHold[] = [], exited = Promise.withResolvers<number>();
   const gone = createWorkerFreezer(2_147_483_647);
   try {

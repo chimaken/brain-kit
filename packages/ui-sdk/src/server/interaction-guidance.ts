@@ -16,7 +16,11 @@ const TOPICS: Readonly<Record<string, ConversationGuidance["topic"]>> = {
   "brain conventions": "conventions",
 };
 
-/** Whole selected sections only, never imports, code blocks, skills or generated contract. */
+/**
+ * Whole selected sections only, never imports, code blocks, skills or generated contract.
+ *
+ * @experimental Backend toolkit (#5256); may change before 1.0.
+ */
 export function projectConversationGuidance(text: string, source: string): ConversationGuidance[] {
   const result: ConversationGuidance[] = [];
   let topic: ConversationGuidance["topic"] | undefined;

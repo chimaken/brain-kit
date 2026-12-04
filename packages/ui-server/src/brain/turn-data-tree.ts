@@ -72,7 +72,7 @@ import {
   WORKER_DATA_ROOT,
   type WorkerDataTree,
   type WorkerStartupView,
-} from "@schlessera/brain-ui-sdk/internal";
+} from "@schlessera/brain-host-runtime/internal";
 import { createIndexBatch, type IndexBatch } from "./index-batch.js";
 import { isProviderMasked } from "./provider-mask-refusal.js";
 import {

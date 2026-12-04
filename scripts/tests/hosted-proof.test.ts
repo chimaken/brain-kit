@@ -475,3 +475,20 @@ test("Chrome cold-start warm-up runs only on non-docker unit/determinism runs co
   const proofSource = readFileSync(join(ROOT, "scripts/ci-proof.ts"), "utf8");
   expect(proofSource, "CLI_GATES_COLD_START_ON_NEEDS_CHROME_WARMUP").toContain("needsChromeWarmup(category, selectedFiles, dockerDrivers, root)");
 });
+
+test("with the run's shared workspace build, the built-package categories unpack it instead of building (#5257)", () => {
+  const plan = { ...planChecks(["package.json"], workspaces(ROOT)), browserDeterminism: [{ project: "storybook", file: "packages/ui-kit/stories/Argo.stories.tsx" }] };
+  for (const category of ["browser", "layout", "endurance", "browser_determinism"] as const) {
+    const built = categoryCommands(category, plan, ROOT, category === "browser" || category === "layout" ? "1/3" : undefined);
+    const shared = categoryCommands(category, plan, ROOT, category === "browser" || category === "layout" ? "1/3" : undefined, 2, false, "tmp/workspace-build.tar");
+    expect(built[0]!.name, `BUILDS_WITHOUT_AN_ARCHIVE:${category}`).toBe("workspace build for real browser checks");
+    expect([shared[0]!.name, shared[0]!.argv.slice(1)], `UNPACKS:${category}`).toEqual(["shared workspace build for real browser checks",
+      [join(ROOT, "scripts/workspace-build-artifact.ts"), "unpack", "tmp/workspace-build.tar"]]);
+    expect(shared.some(command => command.argv.includes("build")), `NO_BUILD:${category}`).toBe(false);
+    expect(shared.slice(1), `SAME_PROOF:${category}`).toEqual(built.slice(1));
+  }
+  for (const category of ["unit", "runtime", "runtime_host", "captures"] as const) {
+    expect(categoryCommands(category, plan, ROOT, category === "unit" ? "1/4" : undefined, 2, false, "tmp/workspace-build.tar").map(command => command.name), `UNTOUCHED:${category}`)
+      .toEqual(categoryCommands(category, plan, ROOT, category === "unit" ? "1/4" : undefined).map(command => command.name));
+  }
+});

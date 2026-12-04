@@ -27,13 +27,13 @@ if [ "$kind" = identity ]; then
   done
   while [ "$1" != -- ]; do
     case "$1" in
-      db) readonly_file db-repeat-output.fixture.ts /repo/packages/ui-sdk/src/server/worker-native-output.ts ;;
+      db) readonly_file db-repeat-output.fixture.ts /repo/packages/host-runtime/src/server/worker-native-output.ts ;;
       boot) readonly_file boot-scratch-prune.fixture.ts /repo/packages/ui-server/src/cron/scratch-prune.ts ;;
       prune)
         if [ "$boot" = false ]; then readonly_file scratch-prune.fixture.ts /repo/packages/ui-server/src/cron/scratch-prune.ts; fi
         readonly_file host-boundary.fixture.ts /repo/packages/ui-server/src/brain/host-boundary.ts ;;
       inventory) readonly_file maintenance-git.fixture.ts /repo/packages/ui-server/src/brain/maintenance-git.ts ;;
-      scratch) readonly_file scratch-mask-identity-ws.fixture.ts /repo/packages/ui-sdk/tests/fixtures/ordinary-identity-ws.ts ;;
+      scratch) readonly_file scratch-mask-identity-ws.fixture.ts /repo/packages/host-runtime/tests/fixtures/ordinary-identity-ws.ts ;;
       *) echo 'Invalid identity proof variant' >&2; exit 2 ;;
     esac
     shift

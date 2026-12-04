@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { query, getSessionMessages } from "@anthropic-ai/claude-agent-sdk";
 import { createClaudeSdkTurn } from "../../src/sdk-options.js";
 import { createHistory } from "../../src/history.js";
-import { createFixtureWorkerStartupView, prepareFixtureWorkerSandbox } from "../../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureWorkerStartupView, prepareFixtureWorkerSandbox } from "../../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { replaceNativeStartupAcquisitionForFixture } from "../../../ui-server/tests/helpers/fixture-native-startup.js";
 const restore = replaceNativeStartupAcquisitionForFixture();
 const scratch = process.argv[2]!;

@@ -28,7 +28,7 @@ import {
   retainWorkerStartupView,
   workerIdentityHelper,
   type WorkerStartupView,
-} from "@schlessera/brain-ui-sdk/internal";
+} from "@schlessera/brain-host-runtime/internal";
 import { privateIndexArgv, workerBrainCliCommand } from "./client.js";
 
 /** How long admission waits for the private index; a slower build leaves a partial index. */

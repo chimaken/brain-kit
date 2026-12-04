@@ -4,7 +4,7 @@
  * settling it revokes the turn's authority. The ticket's `commit` does not
  * validate, so only the backend's own check after that wait can refuse the call.
  */
-import type { AdmissionSafety, AdmissionSafetySnapshot } from "@schlessera/brain-ui-sdk/internal";
+import type { AdmissionSafety, AdmissionSafetySnapshot } from "@schlessera/brain-ui-sdk/server";
 
 export function staleAfterTicket() {
   const log: string[] = [];

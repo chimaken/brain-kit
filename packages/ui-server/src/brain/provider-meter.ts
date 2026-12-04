@@ -4,7 +4,7 @@
  * turn; any other run (a user search, a cron job, a module action) to its
  * UTC day alone, under the brain's current governance policy.
  */
-import type { ProviderRelayReceipt } from "@schlessera/brain-ui-sdk/internal";
+import type { ProviderRelayReceipt } from "@schlessera/brain-host-runtime/internal";
 import type { HostBoundaryOptions } from "./host-boundary.js";
 import { createGovernancePolicyReader } from "./governance-policy.js";
 import { BudgetExceeded, BudgetUnavailable, type TurnBudgets } from "./turn-budgets.js";

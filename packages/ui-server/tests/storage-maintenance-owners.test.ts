@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, utimesSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
-import { createNativeBrainManagerClient } from "@schlessera/brain-ui-sdk/internal";
+import { createNativeBrainManagerClient } from "@schlessera/brain-host-runtime/internal";
 import { createNativeAppFixture } from "./helpers/native-app-fixture";
 import { createHostBoundary } from "../src/brain/host-boundary";
 import { createBrainClient } from "../src/brain/client";
@@ -57,7 +57,7 @@ test("maintenance revalidates authorization after the real cross-process writer 
 });
 
 test("maintenance revalidates authority after asynchronous worker preparation before entering the command", async () => {
-  const nativeOutput = await import("../../ui-sdk/src/server/worker-native-output");
+  const nativeOutput = await import("../../host-runtime/src/server/worker-native-output");
   const f = fixture(); let allowed = true, prepared = false, entered = 0, revoke = true;
   const effectRoot = mkdtempSync(join(tmpdir(), "odysseus-maintenance-effect-")), effect = join(effectRoot, "entered");
   writeFileSync(effect, "untouched");

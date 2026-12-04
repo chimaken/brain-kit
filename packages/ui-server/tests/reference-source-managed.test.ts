@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startEgressProxy } from "../../ui-sdk/src/server/egress-proxy";
+import { startEgressProxy } from "../../host-runtime/src/server/egress-proxy";
 import { resolveGovernancePolicy } from "@schlessera/brain-common/internal/governance-policy";
 import { createEffectiveSafety } from "../src/governance/effective-safety";
 import { createGovernanceWrites } from "../src/governance/event-writes";

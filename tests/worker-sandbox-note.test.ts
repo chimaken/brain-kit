@@ -1,4 +1,4 @@
-import { createFixtureMaintenanceHost } from "../packages/ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureMaintenanceHost } from "../packages/host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { installFixtureNativeStartupViews } from "../packages/ui-server/tests/helpers/fixture-native-startup.js";
 installFixtureNativeStartupViews();
 /**
@@ -13,7 +13,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { PassThrough, Writable } from "node:stream";
 import { linkRule, READ_ONLY_BRAIN_RULE, TURN_TEMP_RULE } from "@schlessera/brain-common/internal/worker-areas";
-import * as worker from "@schlessera/brain-ui-sdk/internal";
+import * as worker from "@schlessera/brain-host-runtime/internal";
+import * as sdkInternal from "@schlessera/brain-ui-sdk/internal";
+import { workerCommandPolicyNote } from "@schlessera/brain-host-runtime";
 import { createKeyedLock } from "@schlessera/brain-ui-sdk/server";
 import { readOnlyBrainError } from "../packages/core/src/cli/read-only.js";
 import { createClaudeSdkTurn } from "../packages/ui-backend-claude/src/sdk-options.js";
@@ -42,7 +44,7 @@ beforeEach(() => {
   // The expected notes name no provider key, so the fixture owns the provider
   // environment too: an ambient key would otherwise appear in pi's note (#2769).
   const owned: Array<readonly [string, string | undefined]> = [["HOME", home], ["PI_CODING_AGENT_DIR", join(root, "agent")],
-    ...worker.WORKER_PROVIDER_CREDENTIAL_ENV.map(key => [key, undefined] as const)];
+    ...sdkInternal.WORKER_PROVIDER_CREDENTIAL_ENV.map(key => [key, undefined] as const)];
   for (const [key, value] of owned) {
     const previous = process.env[key];
     if (value === undefined) delete process.env[key]; else process.env[key] = value;
@@ -61,7 +63,7 @@ function expectedNote(extra: worker.WorkerNoteLimit[] = [], sandbox?: worker.Wor
   const resolved = sandbox ?? worker.prepareWorkerSandbox(brain, { maintenance });
   return [worker.workerSandboxNote(resolved,
     { limits: [...worker.workerNoteLimits(worker.launchLimits({}).status), ...extra, worker.outputStagingLimit()] }),
-    worker.workerCommandPolicyNote(resolved.commandPolicy, []), worker.workerOutwardNote()].filter(Boolean).join("\n\n");
+    workerCommandPolicyNote(resolved.commandPolicy, []), worker.workerOutwardNote()].filter(Boolean).join("\n\n");
 }
 
 async function claudeContext(sandbox?: worker.WorkerSandbox): Promise<{ append: string; text: string }> {

@@ -127,7 +127,7 @@ export interface WsHostOptions {
   googleTools?: import("../google/host.js").GoogleToolsHost;
   googleOwner?: (principal: Principal) => boolean;
   googleReadGrants?: import("../google/read-grants.js").GoogleReadGrants;
-  maintenance?: import("@schlessera/brain-ui-sdk/internal").MaintenanceHost;
+  maintenance?: import("@schlessera/brain-host-runtime/internal").MaintenanceHost;
   /** @internal Concrete authenticated session preference store, supplied by createApp. */
   sessionProfiles?: import("./session-profiles.js").SessionProfiles;
   /** @internal Concrete list-price inference control. */
@@ -331,7 +331,7 @@ export class WsHost {
   readonly googleReadGrants?: import("../google/read-grants.js").GoogleReadGrants;
   /** @internal The open worker generation of each running turn. */
   readonly referenceWorktreeGenerations: Map<string, import("../brain/reference-worktrees.js").ReferenceWorktreeGeneration> = new Map();
-  readonly maintenance?: import("@schlessera/brain-ui-sdk/internal").MaintenanceHost;
+  readonly maintenance?: import("@schlessera/brain-host-runtime/internal").MaintenanceHost;
   /** @internal Host-owned confirmed preferences; no replaceable policy authority. */
   readonly sessionProfiles?: import("./session-profiles.js").SessionProfiles;
   /** @internal Host-owned inference accounting, not a replaceable budget provider. */

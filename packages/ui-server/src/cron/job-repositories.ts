@@ -5,7 +5,7 @@
  * operator's allow-list, and has the host fetch what both name. The crontab
  * carries no module or repository information.
  */
-import type { MaintenanceCommand } from "@schlessera/brain-ui-sdk/internal";
+import type { MaintenanceCommand } from "@schlessera/brain-host-runtime/internal";
 import type { HostBoundary } from "../brain/host-boundary.js";
 import { canonicalRepository, fetchModuleRepository, grantModuleRepositories, moduleRepositoryMirrorPath, MODULE_REPOSITORIES_ENV,
   type ModuleRepositoryAccess, type RepositoryTransportRun } from "../brain/module-repositories.js";

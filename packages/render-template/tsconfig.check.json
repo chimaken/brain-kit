@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.build.json",
+  "compilerOptions": {
+    "emitDeclarationOnly": true,
+    "declarationMap": false,
+    "sourceMap": false,
+    "outDir": "../../node_modules/.cache/brain-typecheck/render-template",
+    "tsBuildInfoFile": "../../node_modules/.cache/brain-typecheck/render-template.tsbuildinfo",
+    "customConditions": ["bun"]
+  },
+  "references": []
+}

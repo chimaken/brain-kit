@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createUiDb } from "../packages/ui-server/src/db/client";
 import { createPrincipal } from "../packages/ui-server/src/db/principals";
-import { NativeBrainManagerError } from "../packages/ui-sdk/src/server/native-brain-manager-protocol";
+import { NativeBrainManagerError } from "../packages/host-runtime/src/server/native-brain-manager-protocol";
 import { createReferenceTools } from "../packages/ui-server/src/brain/reference-tools";
 import { createReferenceSources } from "../packages/ui-server/src/brain/reference-source";
 import { referencePoolDouble } from "../packages/ui-server/tests/helpers/reference-pool-double";

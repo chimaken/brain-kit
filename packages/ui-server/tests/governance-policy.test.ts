@@ -1,7 +1,7 @@
 import * as operationalState from "../src/brain/operational-state";
 import { createHostBoundary, hostExecution } from "../src/brain/host-boundary";
-import * as startupViews from "../../ui-sdk/src/server/worker-startup-view.js";
-import { createFixtureWorkerStartupView } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import * as startupViews from "../../host-runtime/src/server/worker-startup-view.js";
+import { createFixtureWorkerStartupView } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { frontmatterEngineSentinel } from "../../../tests/helpers/frontmatter-engine-sentinel.js";
 import { createNativeJournalFixture } from "./helpers/native-journal-fixture.js";
 import { installFixtureNativeStartupViews } from "./helpers/fixture-native-startup.js";
@@ -16,8 +16,8 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { launchAgentWorker, prepareWorkerSandbox, workerCommand } from "../../ui-sdk/src/server/worker-launcher";
-import { runMaintenanceWorkerSync } from "../../ui-sdk/src/server/maintenance-worker";
+import { launchAgentWorker, prepareWorkerSandbox, workerCommand } from "../../host-runtime/src/server/worker-launcher";
+import { runMaintenanceWorkerSync } from "../../host-runtime/src/server/maintenance-worker";
 import { createUiDb } from "../src/db/client";
 import { createHostExecution } from "../src/brain/host-execution";
 import { createGovernedTurns } from "../src/brain/governed-turn";
@@ -811,7 +811,7 @@ test("preparation keeps the private-state refusal ahead of the in-brain cwd shor
 
 
 test("a recoverable maintenance probe ends its timing before the fallback recheck", async () => {
-  const { WorkerStateError } = await import("@schlessera/brain-ui-sdk/internal");
+  const { WorkerStateError } = await import("@schlessera/brain-host-runtime/internal");
   const f = fixture();
   const probe = spyOn(hostExecution, "probe").mockReturnValue({ ok: true });
   const maintenance = spyOn(hostExecution, "maintenanceProbe").mockImplementation(() => { throw new WorkerStateError("worker_state_busy", "Ithaca storage is busy"); });

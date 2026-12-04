@@ -1,5 +1,5 @@
 import { BackendBusyError, BackendRequestError, FastOutputUnavailableError } from "@schlessera/brain-ui-sdk/server";
-import { privateStateRefusalOf, WorkerHostError } from "@schlessera/brain-ui-sdk/internal";
+import { privateStateRefusalOf, WorkerHostError } from "@schlessera/brain-host-runtime/internal";
 import { BudgetExceeded, BudgetUnavailable } from "../../brain/turn-budgets.js";
 import { JournalCapacityError } from "../../brain/journal-objects.js";
 import { JournalStorageUnavailable } from "../../brain/journal-accounting.js";

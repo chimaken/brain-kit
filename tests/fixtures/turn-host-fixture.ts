@@ -1,6 +1,6 @@
 /** Real hosted admission with explicit copied storage for non-storage subprocess probes. */
 import type { Database } from "bun:sqlite";
-import { createNativeBrainManagerClient } from "@schlessera/brain-ui-sdk/internal";
+import { createNativeBrainManagerClient } from "@schlessera/brain-host-runtime/internal";
 import { createNativeAppFixture } from "../../packages/ui-server/tests/helpers/native-app-fixture.js";
 import { createHostExecution } from "../../packages/ui-server/src/brain/host-execution.js";
 import { createGovernedTurns } from "../../packages/ui-server/src/brain/governed-turn.js";

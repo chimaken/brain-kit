@@ -1,4 +1,4 @@
-import { resolveWorkspacesMount } from "@schlessera/brain-ui-sdk/internal";
+import { resolveWorkspacesMount } from "@schlessera/brain-host-runtime/internal";
 /** Legacy raw-history semantics exercised through native capture, not a second walker. */
 import { expect, spyOn, test } from "bun:test";
 import * as asyncFs from "node:fs/promises";

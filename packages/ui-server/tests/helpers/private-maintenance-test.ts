@@ -4,8 +4,8 @@ import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { invocationChild } from "../../../../scripts/test-invocation-child.js";
-import { reserveMaintenanceTemp } from "../../../ui-sdk/src/server/maintenance-temp-budget.js";
-import { ledgerLine } from "../../../ui-sdk/tests/maintenance-temp-ledger-protocol.js";
+import { reserveMaintenanceTemp } from "../../../host-runtime/src/server/maintenance-temp-budget.js";
+import { ledgerLine } from "../../../host-runtime/tests/maintenance-temp-ledger-protocol.js";
 
 const ROOT = resolve(import.meta.dir, "../../../..");
 const ENV = "BRAIN_TEST_PRIVATE_MAINTENANCE";

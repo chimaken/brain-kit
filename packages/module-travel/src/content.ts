@@ -6,7 +6,7 @@ import { repoRelativePathSchema } from "@schlessera/brain";
 import { buildTaxonomy, getMarkdownFiles, safeResolve } from "@schlessera/brain/module";
 import type { Taxonomy } from "@schlessera/brain";
 import type { ValidationIssue } from "@schlessera/brain/module";
-import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter";
+import { parseFrontmatter } from "@schlessera/brain/module";
 import { frontmatterBlock } from "@schlessera/brain-common/internal/frontmatter-block";
 
 function parseYaml(text: string): object {

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { BRAIN_MASK_MAX_BYTES, createKeyedLock, type BrainApplicationResult } from "@schlessera/brain-ui-sdk/server";
 import { createMaskApplication, readMaskBase } from "../src/brain/mask-application.js";
 
-import { createFixtureMaintenanceHost } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureMaintenanceHost } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 const maintenanceOwners: ReturnType<typeof createFixtureMaintenanceHost>[] = [];
 const png = Buffer.from([137,80,78,71,13,10,26,10,0,0,0,0]);
 let root: string, controller: AbortController, authorized: boolean, available: boolean;

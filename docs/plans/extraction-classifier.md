@@ -31,7 +31,7 @@ It judges each outgoing call at admission, where the full input is already
 held: the Claude PreToolUse chain
 (`enforcementHookFor`, `packages/ui-backend-claude/src/permission-hooks.ts`),
 the outward plan
-(`prepareOutwardPlan`, `packages/ui-sdk/src/server/outward-policy.ts`),
+(`prepareOutwardPlan`, `packages/host-runtime/src/server/outward-policy.ts`),
 and the provider relay. It never sees wire traffic: for HTTPS the turn proxy
 sees only `CONNECT host:port` and byte counts.
 
@@ -39,7 +39,7 @@ It is advisory and narrow:
 
 - An `allow` may relax exactly one thing, the #3430 card for a host the
   tainted session has not contacted
-  (`const narrowing`, `packages/ui-sdk/src/server/egress-proxy.ts`;
+  (`const narrowing`, `packages/host-runtime/src/server/egress-proxy.ts`;
   `const approveTainted`, `packages/ui-server/src/brain/turn-egress.ts`).
   Because the proxy cannot tell which process opened a connection, that
   relaxation can only cover the hosts a readable call names while it is in

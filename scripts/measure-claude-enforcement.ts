@@ -8,13 +8,13 @@ import { dirname, join } from "node:path";
 import type { HookJSONOutput, Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { type PermissionRequest } from "@schlessera/brain-ui-sdk/server";
 import { createWorkerEffectWitness, fixtureShellQuote } from "./worker-effect-witness.js";
-import { WORKER_SCRATCH } from "@schlessera/brain-ui-sdk/internal";
+import { WORKER_SCRATCH } from "@schlessera/brain-host-runtime/internal";
 import { createClaudeBackend, type InferenceProfile } from "../packages/ui-backend-claude/src/index";
 import { CLEARED_API_CREDENTIALS } from "../packages/ui-backend-claude/src/subscription";
 import { resultText, scriptedModel } from "./measure-claude-runtime";
 import { createMeasurementWorkerFixture } from "./measurement-worker-fixture.js";
 import { enterMeasurementRtkView } from "./measurement-rtk-fixture.js";
-import { isStaticNativeElf } from "../packages/ui-sdk/src/server/worker-rtk.js";
+import { isStaticNativeElf } from "../packages/host-runtime/src/server/worker-rtk.js";
 
 await enterMeasurementRtkView();
 if (!isStaticNativeElf("/usr/local/bin/rtk")) throw new Error("Enforcement fixture requires the installed static native RTK oracle");

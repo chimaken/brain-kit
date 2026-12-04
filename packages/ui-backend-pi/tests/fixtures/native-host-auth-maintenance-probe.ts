@@ -1,10 +1,12 @@
-import { createFixtureWorkerStartupView } from "../../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureWorkerStartupView } from "../../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { syncPiAuth } from "../../src/session-storage.js";
+import {
+  acquireHostCredentialExclusion,
+} from "@schlessera/brain-ui-sdk/internal";
 import {
   runMaintenanceWorker,
   restrictedReadPaths,
-  acquireHostCredentialExclusion,
-} from "@schlessera/brain-ui-sdk/internal";
+} from "@schlessera/brain-host-runtime/internal";
 import {
   mkdtempSync,
   mkdirSync,

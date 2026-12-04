@@ -8,8 +8,8 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import * as internal from "@schlessera/brain-ui-sdk/internal";
-import { createCleanupReconciler, createStateLedger, type CleanupReconcilerOptions } from "@schlessera/brain-ui-sdk/internal";
+import * as internal from "@schlessera/brain-host-runtime/internal";
+import { createCleanupReconciler, createStateLedger, type CleanupReconcilerOptions } from "@schlessera/brain-host-runtime/internal";
 import { createWorkerSpawn } from "../src/worker-spawn.js";
 
 const MiB = 1024 * 1024;

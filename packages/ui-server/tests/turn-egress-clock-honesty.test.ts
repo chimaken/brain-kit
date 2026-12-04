@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { resolveGovernancePolicy } from "@schlessera/brain-common/internal/governance-policy";
 import type { BackendBridge } from "@schlessera/brain-ui-sdk/server";
-import * as transport from "../../ui-sdk/src/server/egress-proxy";
+import * as transport from "../../host-runtime/src/server/egress-proxy";
 import * as binding from "../src/ws/bridge-session-binding";
 import { prepareTurnEgress } from "../src/brain/turn-egress";
 import type { GovernanceEventInput } from "../src/governance/events";

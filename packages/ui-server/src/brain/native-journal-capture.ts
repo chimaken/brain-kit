@@ -14,7 +14,10 @@ import {
   withNativeJournalFile,
   type NativeJournalReadContext,
 } from "./native-journal-read.js";
-import { verifiedWorkerIdentity, workerIdentityHelper } from "@schlessera/brain-ui-sdk/internal";
+import {
+  verifiedWorkerIdentity,
+  workerIdentityHelper,
+} from "@schlessera/brain-host-runtime/internal";
 import {
   isJournalSteeringPath,
   nativeJournalSteeringInputs,

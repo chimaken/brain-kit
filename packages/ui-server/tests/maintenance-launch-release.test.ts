@@ -8,7 +8,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as maintenanceWorker from "../../ui-sdk/src/server/maintenance-worker.js";
+import * as maintenanceWorker from "../../host-runtime/src/server/maintenance-worker.js";
 import { createUiDb } from "../src/db/client.js";
 import { installNativeHostFixtures } from "./helpers/native-host-fixture.js";
 import { holdWorkPool, ownedWorkerFifos } from "../../ui-sdk/tests/helpers/work-pool.js";

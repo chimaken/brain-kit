@@ -1,5 +1,5 @@
 /** Keyless turn path: real socket parser, host/coordinator, lifecycle and receipt storage. */
-import { workerHostBoundary } from "../../../ui-sdk/src/server/worker-launcher.js";
+import { workerHostBoundary } from "../../../host-runtime/src/server/worker-launcher.js";
 // The fixture backend has no worker process; native containment has its own proof.
 workerHostBoundary.probe = () => ({ ok: true });
 import { mkdtempSync, rmSync } from "node:fs";

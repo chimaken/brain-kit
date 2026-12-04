@@ -5,7 +5,7 @@ import { query } from "@anthropic-ai/claude-agent-sdk";
 import { BRIDGE_TOOL_POSTURE, createKeyedLock } from "@schlessera/brain-ui-sdk/server";
 import { createClaudeSdkTurn } from "../../src/sdk-options.js";
 import { createTurnLockBinding } from "../../src/turn-lock.js";
-import { createFixtureWorkerStartupView, prepareFixtureWorkerSandbox } from "../../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureWorkerStartupView, prepareFixtureWorkerSandbox } from "../../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 
 const scratch = process.argv[2]!, brain = join(scratch, "brain"), home = join(scratch, "home");
 mkdirSync(join(brain, "notes"), { recursive: true }); mkdirSync(join(brain, ".claude")); mkdirSync(home);

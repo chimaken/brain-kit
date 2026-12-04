@@ -10,10 +10,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { request } from "node:http";
-import { EgressAdmissionRefused, startEgressProxy } from "../../ui-sdk/src/server/egress-proxy";
+import { EgressAdmissionRefused, startEgressProxy } from "../../host-runtime/src/server/egress-proxy";
 import type { Query, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { BackendActivityEvent, ServerMessage, StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
-import { WorkerHostError, WorkerPrivateStateError, type WorkerLimitReport } from "@schlessera/brain-ui-sdk/internal";
+import { WorkerHostError, WorkerPrivateStateError, type WorkerLimitReport } from "@schlessera/brain-host-runtime/internal";
 
 import { DEFAULT_PROFILES, type InferenceProfile } from "../src/profiles";
 import { StreamAdapter } from "../src/stream-adapter";

@@ -1518,299 +1518,172 @@ export "./client" (./src/client/index.ts)
   webToolProviders
 
 export "./internal" (./src/internal.ts)
-  AGENT_INFERENCE_CREDENTIAL_ENV
-  ANTHROPIC_INFERENCE_ROUTES
-  type AdmissionSafety
-  type AdmissionSafetySnapshot
   BRAIN_INTERACTION_GUIDANCE
-  BRAIN_SCRATCH_DIR
-  BRAIN_WORKSPACES_DIR
-  CLEANUP_RETRY_ATTEMPTS
-  CLEANUP_RETRY_BASE_MS
-  CLEANUP_RETRY_MAX_MS
-  CREDENTIAL_FREE_ENV
   type ClassificationAnswers
   type ClassificationPlan
   type ClassificationRequest
-  type CleanupNotice
-  type CleanupReconciler
-  type CleanupReconcilerOptions
-  type CompiledWorkerCommandPolicy
-  DEFAULT_TURN_TEMP_BYTES
-  EgressAdmissionRefused
+  DIRECTORY
   type EgressChargeFailure
   type EgressChargeResult
-  type EgressDestinationPolicy
   type EgressFailureReason
-  type EgressRecord
+  type EgressOperationHandle
+  type EgressOperationTerminal
   type EgressRefusal
-  FIRST_PARTY_PROVIDER_RECIPIENTS
   GIT_LOCK_KEY
   HOST_GIT_CREDENTIAL_ENV
-  HOST_MASKS
   HOST_ONLY_ENV_PREFIXES
   HOST_ONLY_SECRET_ENV
   type HostCredentialDomain
   HostCredentialExclusionError
-  INFERENCE_PLACEHOLDER
-  type InferenceRelay
-  type InferenceRelayEvent
   type InferenceTimingMark
   type InferenceUsage
-  type LaunchedWorker
-  MAINTENANCE_HOME
-  type MaintenanceCommand
+  LINK_MAX_CHARS
   type MaintenanceHost
   type MaintenanceResult
-  MaintenanceTempBusyError
-  type MaintenanceTempKind
-  NATIVE_MANAGER_MAX_DELTA_BYTES
-  NATIVE_MANAGER_OPERATION_TIMEOUT_MS
-  type NativeBrainDeltaCandidate
-  NativeBrainManagerError
-  NativeFileVersions
-  type NativePoolCheckpoint
-  type NativePoolRecord
-  type NativePoolStatus
-  type NativeTurnTree
+  type MaintenanceTempDomain
   ORIENTATION_MAX_BYTES
-  OUTWARD_VOICE_REFUSAL
-  type ObservedWorkerFile
-  type OutwardPlan
+  type OutwardClassification
   PROTECTED_ENV_PREFIX
   PROTECTED_TIER_A
   PROTECTED_TIER_B
-  PROVIDER_CACHE_DIR
-  PROVIDER_CACHE_FILES
-  PROVIDER_RELAY_KEYS_NAME
-  PROVIDER_RELAY_SOCKET_NAME
-  type PreparedWorkerOutput
   ProtectedMaintenanceOutputError
-  type ProviderRelay
-  type ProviderRelayOptions
-  type ProviderRelayReceipt
-  type ProviderRelayRefusal
+  type ProtectedWorkerPath
   type QuestionObservation
-  REFERENCE_POOL_CHECKPOINT_BYTES
   RTK_WORKER_ENV
-  type RemovalRun
-  type Reservation
-  type RetainedCleanup
   SESSION_PROMPT_CONTEXT_MAX_BYTES
   STALE_SAFETY_ADMISSION
   SUBPROCESS_ENV
-  type SessionPromptFacts
-  type SessionRetirement
-  type SessionRetirementOptions
-  type StateLedger
   TURN_TEMP_ROOT
-  type TurnTempAccess
-  type TurnTempPromotionRecord
-  type TurnTempPurgeRecord
-  UNMANAGED_TURN_STORAGE
-  type UnqualifiedLaunch
-  type UnqualifiedLaunchSite
+  TURN_TEMP_WALK_LIMIT
+  type TurnTempEntry
+  type TurnTempPurgeResult
+  type TurnTempPurgeSkip
+  type TurnTempSpace
   VERSION_PROBE_TIMEOUT_MS
+  type VisibleOutwardAction
   WEB_SEARCH_FALLBACK_ON
   WEB_SEARCH_PROVIDERS
   WEB_SEARCH_PROVIDER_KEYS
   WEB_TOOL_UNAVAILABLE_FEATURES
-  WORKER_AREA_ROOT
-  WORKER_DATA_ROOT
-  WORKER_EGRESS_DIR
-  WORKER_EGRESS_TRANSPORT_ENV
-  WORKER_EMPTY_HOME
-  WORKER_INFERENCE_SOCKET
+  WORKER_AREAS
   WORKER_PROVIDER_CREDENTIAL_ENV
-  WORKER_REFERENCE_ROOT
-  WORKER_SCRATCH
-  WORKER_STATE
-  WORKER_STATE_BYTES_ENV
-  WORKER_WORKTREE_ROOT
-  WORKER_XDG_DIRS
   type WebToolUnavailableFeature
+  type WorkerArea
+  type WorkerAreaName
   type WorkerCommandPolicy
+  type WorkerCommandRule
   type WorkerDataTree
-  WorkerHostError
-  type WorkerHostProbe
-  type WorkerLaunch
-  type WorkerLimitReport
-  type WorkerLimitsPlan
-  type WorkerLimitsStatus
+  type WorkerEgress
+  type WorkerHome
+  type WorkerInferenceRecipient
+  type WorkerLifecycleControl
+  type WorkerMount
   type WorkerNoteFacts
   type WorkerNoteLimit
-  type WorkerOutputStorage
-  WorkerPrivateStateError
-  type WorkerPrivateStateEvent
-  type WorkerPrivateStateProvider
-  type WorkerPrivateStateReason
+  type WorkerOutwardRule
+  type WorkerProfile
+  type WorkerProtection
   type WorkerProviderMasks
-  WorkerResourceLimitError
   type WorkerSandbox
+  type WorkerSessionTaint
+  type WorkerStartupStorage
   type WorkerStartupView
-  WorkerStateError
-  type WorkerStateErrorClass
-  type WorkerStateHandle
   type WorkerStateLimits
   acquireHostCredentialExclusion
   activityBackendMcpInitSchema
   applyClassification
   archivesDocument
-  assertManagedTurnStartupView
-  assertScratchMaskAsync
+  at
   bashCommand
-  canonicalEgressHost
   canonicalModelId
-  claudeMaskFilename
-  claudeReportedMaskPath
-  combineRemovalOutcomes
-  commitOutwardPlan
-  compileWorkerCommandPolicy
+  classifyOutwardCall
   conversationOrientation
-  createCleanupReconciler
-  createLimitTracker
-  createNativeBrainManagerClient
-  createPrivateSocketDirectory
-  createSessionRetirement
-  createStateLedger
-  createTurnTempPressure
-  createTurnTempPromoter
-  createWorkerFileObserver
-  denyWorkerCommand
-  describeClient
   diagnosticInterval
-  egressAddressRefusal
-  egressBootstrapEntry
-  egressChargeRefusal
-  envMaskedPaths
+  directoryPath
+  errno
   execWrapperSpawnOptions
-  handleTurnTemp
-  hasManagedNativeStorage
   hasWebSearchCredential
-  heldCustomProviderKeys
   hostComputeCredential
-  hostMaintenanceTempLimits
-  hostOutputStagingLimits
   hostProviderCredential
   hygieneReviewCountsSchema
+  inferenceUsageObserver
   isEnvName
   isHostOnlyEnv
-  isManagedWorkerStartupView
   isMcpTimingServerName
-  kernelRealpath
-  launchAgentWorker
-  launchAgentWorkerAsync
-  launchLimits
-  launchMaintenanceWorkerAsync
-  limitFailureMessage
+  linkTarget
+  linkedTurnTempPaths
   loadedSdkIdentity
-  maintenanceGitEntry
-  maintenanceLaunch
-  mergeLimitReports
-  mib
-  mountPointsUnder
-  nativeFileVersion
-  nativeObservationIdentity
-  nativeTurnTreeManager
-  nativeWorkerStartupInput
+  noFollowAt
+  noFollowParent
   observeClassification
   observeDiagnostic
-  observeOutwardPlan
-  onUnqualifiedLaunch
-  outputStagingLimit
+  openDirectory
   outwardAdmissionRefusal
-  ownedNames
-  parseCliProviderOrigins
-  parseNativeBrainDelta
-  parseWorkerStateBytes
-  piMaskFilename
-  piReportedMaskPath
+  outwardTarget
   planClassification
-  prepareMaintenanceGitInput
-  prepareMaintenanceWorker
-  prepareNativeWorkerOutput
-  prepareNativeWorkerStartupView
-  prepareOutwardPlan
-  prepareRecoveredWorkerFiles
-  prepareWorkerSandbox
-  prepareWorkerSandboxAsync
-  privateStateRefusalOf
-  probeNativeMaintenanceWorker
-  probeWorkerHost
-  processCleanupReconciler
-  processStateLedger
-  projectConversationGuidance
-  promptPrefixFingerprint
   protectedPaths
+  purgeTurnTemp
   readWebSearchOverride
   readWebSearchRouting
-  recoveredWorkerFile
-  recoveredWorkerFiles
-  registerWorkerPrivateState
-  relayedProviderKeys
-  removeMetadataFile
-  removeOwnedArtifact
-  reportStrandedWorkerCleanup
-  requestPolicyPermission
-  requireWorkerHost
-  requireWorkerHostAsync
-  reserveMaintenanceTemp
-  resolveMaintenanceTempLimits
-  resolveTurnTempLimits
+  resolveInRepo
   resolveWebSearchConfigPath
-  resolveWorkerProtection
-  resolveWorkerStateLimits
-  resolveWorkspacesMount
-  restrictedReadPaths
   retainSettledAdmission
-  retainWorkerStartupView
-  rewriteWorkerRtk
-  runMaintenanceWorker
-  runMaintenanceWorkerSync
-  safetyAdmissionRefusal
+  rewriteInstalledRtk
+  rewriteLinkDestinations
   safetyAdmissionSchema
   safetyOccurrenceAdmissionSchema
+  safetyPageSchema
   safetyRecordSchema
+  safetySnapshotRefusal
   sameAuthority
   sameSafetyAdmission
-  securePrivateSocket
-  sessionPromptContext
-  sessionPromptContextLocation
-  sessionReplay
-  sessionReplayLocation
-  startEgressProxy
-  startInferenceRelay
-  startProviderRelay
-  stripHostContextFromTitle
-  takeAdmissionWalk
-  toolAdmissionSafety
   turnFailureSchema
-  turnTempLimit
+  turnTempPath
   turnTempSpace
-  unqualifiedLaunches
-  validatedEgressProvenance
-  verifiedWorkerIdentity
-  walkForAdmission
+  turnTempUsage
   webSearchBrief
   webSearchKeySource
   webSearchProvider
-  workerCleanupUnconfirmed
-  workerCommandPolicyNote
-  workerExecHelpers
-  workerHostBoundary
-  workerHostProven
-  workerIdentityHelper
-  workerLimitsPlan
-  workerLimitsStatus
-  workerMaskCover
-  workerNoteLimits
-  workerOutwardNote
-  workerProfile
-  workerProviderCredentials
-  workerSandboxNote
-  workerSandboxWarnings
-  workerSystemPaths
-  workspaceWriteRefusal
+  within
+  wrapUntrustedData
+
+export "./internal/backend" (./src/server/backend.ts)
+  type ActivityQuery
+  type ActivityQueryResult
+  type AgentBackend
+  type AskUserFormResult
+  type AskUserListResult
+  type AskUserRankResult
+  type AskUserResult
+  type AutonomousTurnOptions
+  type BackendActivityEvent
+  type BackendBridge
+  BackendBusyError
+  type BackendCapabilities
+  BackendRequestError
+  type CompletedAutonomousToolCall
+  FastOutputUnavailableError
+  type FollowUpRequest
+  type GooglePermissionRequest
+  type InputSafetyAdmissionCheck
+  type InputSafetyAdmissionView
+  type InputSafetyDispatchTicket
+  type InputSafetyOutputStatus
+  type LocationFix
+  type NetworkCardController
+  type PermissionDecision
+  type PermissionRequest
+  type SessionHistoryRemovalOutcome
+  type SessionHistoryRemovalRequest
+  type SessionHistoryRemovalResult
+  type StartTurnRequest
+  type SubscriptionAuthAction
+  type ToolDispatchAdmission
+  type TurnTempPromotionRefusal
+  type UnavailableProfile
+  admitToolDispatch
+  assertTurnPosture
+  isCompletedAutonomousToolCall
 
 export "./internal/client" (./src/internal-client.ts)
   type FrontmatterBlock
@@ -1834,6 +1707,24 @@ export "./internal/client" (./src/internal-client.ts)
   rewriteLinkDestinations
   rewriteLinkDestinationsWithEdits
   speechUiHints
+
+export "./internal/env" (./src/config/env.ts)
+  DYNAMIC_ENV_READS
+  ENV_VARS
+  hostComputeCredential
+  hostProviderCredential
+  hostProviderCredentialNames
+  maintenanceGitEnvironment
+  maintenanceOutputRoot
+  maintenanceTempEnvironment
+  outputStagingEnvironment
+  workerEgressEnvironment
+  workerIdentityHelperInput
+  workerLaunchPayload
+  workerLimitsSpec
+
+export "./internal/failure-classes" (./src/failure-classes.ts)
+  FIRST_PARTY_FAILURE_CLASSES
 
 export "./package.json" (./package.json) [asset]
 
@@ -2610,6 +2501,7 @@ export "./schemas" (./src/schemas.ts)
 
 export "./server" (./src/server/index.ts)
   ACTIVITY_COMPUTE_CAPABILITY
+  AGENT_INFERENCE_CREDENTIAL_ENV
   ALLOWED_IMAGE_MEDIA_TYPES
   APIFY_ERROR_CODES
   APIFY_GUIDANCE
@@ -2677,6 +2569,8 @@ export "./server" (./src/server/index.ts)
   type ActivityTurnOpenSubPhase
   type ActivityTurnSubPhase
   type ActivityView
+  type AdmissionSafety
+  type AdmissionSafetySnapshot
   type AgentBackend
   type AgentPolicyRead
   type ApifyAccountRead
@@ -3183,7 +3077,6 @@ export "./server" (./src/server/index.ts)
   INBOX_TOOL_CONTRACTS
   type ImageMarkupCounts
   type ImageMarkupPayload
-  type ImageMaskHandlerOptions
   type ImageMaskPayload
   type InboxActionItem
   type InboxActionStatus
@@ -3463,6 +3356,7 @@ export "./server" (./src/server/index.ts)
   type SessionHistoryRemovalRequest
   type SessionHistoryRemovalResult
   type SessionNetworkGrantsResponse
+  type SessionPromptFacts
   type SessionRecovery
   type SessionRecoveryLatest
   type SessionRecoveryPending
@@ -3666,6 +3560,7 @@ export "./server" (./src/server/index.ts)
   defineSpeechProvider
   defineToolComponentContract
   defineToolContract
+  describeClient
   describeRetry
   detailFor
   fetchCoastline
@@ -3689,7 +3584,6 @@ export "./server" (./src/server/index.ts)
   handleReadAttachment
   handleReferenceTool
   handleRequestImageMarkup
-  handleRequestImageMask
   handleShowBlock
   handleTurnTemp
   handleWebTool
@@ -3720,11 +3614,18 @@ export "./server" (./src/server/index.ts)
   prepare
   prepareLand
   probeVersionCommand
+  projectConversationGuidance
+  promptPrefixFingerprint
   requestToolPermission
   resolveThinkingLevel
   reverseGeocode
   rtkRewriteCommand
   safeStartupTiming
+  safetyAdmissionRefusal
+  sessionPromptContext
+  sessionPromptContextLocation
+  sessionReplay
+  sessionReplayLocation
   signedArea
   simplify
   stateRoomCopy
@@ -3735,6 +3636,7 @@ export "./server" (./src/server/index.ts)
   textOfParts
   textParts
   toleranceMetres
+  toolAdmissionSafety
   toolBriefLines
   toolInputJsonSchema
   usageTokenCount
@@ -4173,6 +4075,8 @@ export "./tool-contracts" (./src/tool-contracts/index.ts)
 signatures (every public export and the types it is made of)
   ACTIVITY_COMPUTE_CAPABILITY (packages/ui-sdk/src/protocol.ts)
     const ACTIVITY_COMPUTE_CAPABILITY: "activityCompute";
+  AGENT_INFERENCE_CREDENTIAL_ENV (packages/ui-sdk/src/server/subprocess-env.ts)
+    const AGENT_INFERENCE_CREDENTIAL_ENV: readonly string[];
   ALLOWED_IMAGE_MEDIA_TYPES (packages/ui-sdk/src/protocol.ts)
     const ALLOWED_IMAGE_MEDIA_TYPES: readonly ["image/jpeg", "image/png", "image/webp", "image/gif"];
   APIFY_ERROR_CODES (packages/apify/src/catalog.ts)
@@ -7222,7 +7126,7 @@ signatures (every public export and the types it is made of)
   BackendModuleContext (packages/ui-sdk/src/server/backend-module.ts)
     export interface BackendModuleContext {
         exec?: import("./exec-wrapper.js").ExecWrapperConfig;
-        maintenance?: import("./maintenance-worker.js").MaintenanceHost;
+        maintenance?: import("./host-types.js").MaintenanceHost;
         brainPath: string;
         config: Readonly<Record<string, unknown>>;
         profiles: readonly BackendProfileDeclaration[];
@@ -13181,13 +13085,6 @@ signatures (every public export and the types it is made of)
         notes: string[];
         note: string;
     }
-  ImageMaskHandlerOptions (packages/ui-sdk/src/server/bridge-tools/mask.ts)
-    export interface ImageMaskHandlerOptions {
-        brainPath: string;
-        maintenance?: import("../maintenance-worker.js").MaintenanceHost;
-        maskFilename(submittedImagePath: string, canonicalImagePath: string): string;
-        reportMaskPath(brainPath: string, maskPath: string, absoluteMaskPath: string, canonicalMaskPath: string): string;
-    }
   ImageMaskPayload (packages/ui-sdk/src/tool-contracts/bridge.ts)
     export interface ImageMaskPayload {
         maskPath: string;
@@ -13703,13 +13600,13 @@ signatures (every public export and the types it is made of)
     const MAX_SERVER_FRAME_BYTES: 2000000;
   MAX_TOTAL_IMAGE_BYTES (packages/ui-sdk/src/protocol.ts)
     const MAX_TOTAL_IMAGE_BYTES: 8000000;
-  MaintenanceHost (packages/ui-sdk/src/server/maintenance-worker.ts)
+  MaintenanceHost (packages/ui-sdk/src/server/host-types.ts)
     export interface MaintenanceHost {
         tempLimits?: WorkerStateLimits;
         tempDomain?: MaintenanceTempDomain;
         maskPaths?: readonly string[];
     }
-  MaintenanceTempDomain (packages/ui-sdk/src/server/maintenance-temp-budget.ts)
+  MaintenanceTempDomain (packages/ui-sdk/src/server/host-types.ts)
     export interface MaintenanceTempDomain {
         statePath: string;
     }
@@ -14579,6 +14476,16 @@ signatures (every public export and the types it is made of)
     export interface RendererPack {
         backend?: string;
         renderers: ToolRenderer[];
+    }
+  ReplayReceipt (packages/ui-sdk/src/server/session-replay.ts)
+    export interface ReplayReceipt {
+        id: string;
+        name: string;
+        input: Record<string, unknown>;
+        output: string;
+        isError: boolean;
+        anchor?: string | null;
+        turnId?: string;
     }
   RequestImageMarkupInput (packages/ui-sdk/src/tool-contracts/bridge.ts)
     export type RequestImageMarkupInput = z.infer<typeof REQUEST_IMAGE_MARKUP_INPUT_SCHEMA>;
@@ -16712,6 +16619,8 @@ signatures (every public export and the types it is made of)
         sessionId: string;
         grants: NetworkGrantView[];
     }
+  SessionPromptFacts (packages/ui-sdk/src/server/session-prompt-context.ts)
+    export type SessionPromptFacts = Record<string, string>;
   SessionRecovery (packages/ui-sdk/src/protocol.ts)
     export interface SessionRecovery {
         sessionId: string;
@@ -17944,7 +17853,7 @@ signatures (every public export and the types it is made of)
         sessionId: string;
         textDeltas: string[];
     }
-  TurnTempAccess (packages/ui-sdk/src/server/worker-turn-temp.ts)
+  TurnTempAccess (packages/ui-sdk/src/server/turn-temp-access.ts)
     export interface TurnTempAccess {
         root(): string | undefined;
         allowanceBytes: number;
@@ -18294,7 +18203,7 @@ signatures (every public export and the types it is made of)
             reason: string;
         }>;
     }
-  WorkerStateLimits (packages/ui-sdk/src/server/worker-state-limits.ts)
+  WorkerStateLimits (packages/ui-sdk/src/server/host-types.ts)
     export interface WorkerStateLimits {
         allowanceBytes: number;
         budgetBytes: number;
@@ -18622,6 +18531,8 @@ signatures (every public export and the types it is made of)
     export function defineToolComponentContract<Name extends string, Input extends z.ZodObject, Payload extends z.ZodType>(contract: ToolComponentContract<Name, Input, Payload>): ToolComponentContract<Name, Input, Payload>;
   defineToolContract (packages/ui-sdk/src/tool-contracts/contract.ts)
     export function defineToolContract<Name extends string, Input extends z.ZodObject>(contract: ToolContract<Name, Input>): ToolContract<Name, Input>;
+  describeClient (packages/ui-sdk/src/server/system-prompt.ts)
+    export function describeClient(env: ClientEnvironment): string;
   describeRetry (packages/ui-sdk/src/protocol-helpers.ts)
     export function describeRetry(retry: TurnRetry): string;
   detailFor (packages/geo/src/coastline.ts) recorded in api-report/geo.txt
@@ -18710,8 +18621,6 @@ signatures (every public export and the types it is made of)
     }>;
   handleRequestImageMarkup (packages/ui-sdk/src/server/bridge-tools/markup.ts)
     export function handleRequestImageMarkup(input: RequestImageMarkupInput, bridge: Pick<BackendBridge, "requestImageMarkup">): Promise<ImageMarkupPayload>;
-  handleRequestImageMask (packages/ui-sdk/src/server/bridge-tools/mask.ts)
-    export function handleRequestImageMask(input: RequestImageMaskInput, bridge: BackendBridge, options: ImageMaskHandlerOptions): Promise<ImageMaskPayload>;
   handleShowBlock (packages/ui-sdk/src/server/bridge-tools/show-block.ts)
     export function handleShowBlock(input: ShowBlockInput): ShowBlockPayload;
   handleTurnTemp (packages/ui-sdk/src/server/bridge-tools/turn-temp.ts)
@@ -18894,6 +18803,16 @@ signatures (every public export and the types it is made of)
   prepareLand (packages/geo/src/coastline.ts) recorded in api-report/geo.txt
   probeVersionCommand (packages/ui-sdk/src/server/version-probe.ts)
     export function probeVersionCommand(argv: readonly string[], options: VersionProbeOptions): Promise<VersionProbeResult>;
+  projectConversationGuidance (packages/ui-sdk/src/server/interaction-guidance.ts)
+    export function projectConversationGuidance(text: string, source: string): ConversationGuidance[];
+  promptPrefixFingerprint (packages/ui-sdk/src/server/prompt-fingerprint.ts)
+    export function promptPrefixFingerprint(input: {
+        tools?: unknown;
+        system?: unknown;
+        model?: unknown;
+        thinking?: unknown;
+        gitStatusIncluded: boolean | null;
+    }): PromptPrefixFingerprint;
   purgeLegacyApiCaches (packages/ui-sdk/src/client/sw-policy.ts)
     export function purgeLegacyApiCaches({ caches, CacheExpiration, }: PurgeLegacyApiCachesDeps): Promise<void>;
   queueAddRequestSchema (packages/ui-sdk/src/schemas.ts)
@@ -18941,6 +18860,8 @@ signatures (every public export and the types it is made of)
     export function runSpeechProviderContract(harness: SpeechProviderContractHarness, { describe, test, expect }: ContractTestPrimitives): void;
   safeStartupTiming (packages/ui-sdk/src/server/startup-timing.ts)
     export function safeStartupTiming(timing: StartTurnRequest["startupTiming"]): StartTurnRequest["startupTiming"];
+  safetyAdmissionRefusal (packages/ui-sdk/src/server/admission-safety.ts)
+    export function safetyAdmissionRefusal(safety: AdmissionSafety | undefined, before?: AdmissionSafetySnapshot): string | null;
   safetyCapabilitiesSchema (packages/ui-sdk/src/safety.ts)
     const safetyCapabilitiesSchema: z.ZodObject<{
         detectorVersion: z.ZodLiteral<1>;
@@ -20641,8 +20562,38 @@ signatures (every public export and the types it is made of)
     const sessionDraftLimitsSchema: z.ZodType<SessionDraftLimits>;
   sessionNetworkGrantsResponseSchema (packages/ui-sdk/src/schemas.ts)
     const sessionNetworkGrantsResponseSchema: z.ZodType<SessionNetworkGrantsResponse>;
+  sessionPromptContext (packages/ui-sdk/src/server/session-prompt-context.ts)
+    export function sessionPromptContext(root: string, brainPath: string, sessionId: string): {
+        acknowledge(id: string, providerId?: string, observedWire?: string): void;
+        append(): string | undefined;
+        prepare(original: string, facts: SessionPromptFacts): {
+            id: string;
+            text: string;
+        };
+        retainAppend(candidate: string, initialFacts?: SessionPromptFacts): string;
+        retained(keys: readonly string[], update: (values: Record<string, unknown>) => Record<string, unknown> | undefined): void;
+        userText(providerId: string, wire: string): string;
+        userTexts(): (providerId: string, wire: string) => string;
+    };
+  sessionPromptContextLocation (packages/ui-sdk/src/server/session-prompt-context.ts)
+    export function sessionPromptContextLocation(root: string, brainPath: string, sessionId: string): {
+        dir: string;
+        name: string;
+    };
   sessionRecoverySchema (packages/ui-sdk/src/schemas.ts)
     const sessionRecoverySchema: z.ZodType<SessionRecovery>;
+  sessionReplay (packages/ui-sdk/src/server/session-replay.ts)
+    export function sessionReplay(root: string, brainPath: string, sessionId: string): {
+        receipts(): ReplayReceipt[];
+        retainReceipt(receipt: ReplayReceipt): void;
+        retainText(messageId: string, part: number, original: string, text: string): void;
+        texts(): (messageId: string, part: number, original: string) => string;
+    };
+  sessionReplayLocation (packages/ui-sdk/src/server/session-replay.ts)
+    export function sessionReplayLocation(root: string, brainPath: string, sessionId: string): {
+        dir: string;
+        name: string;
+    };
   sessionWorkerProfileSchema (packages/ui-sdk/src/schemas.ts)
     const sessionWorkerProfileSchema: z.ZodType<SessionWorkerProfile>;
   sharedFileMetaSchema (packages/ui-sdk/src/track-schemas.ts)
@@ -20667,6 +20618,8 @@ signatures (every public export and the types it is made of)
   textParts (packages/ui-sdk/src/server/content-text.ts)
     export function textParts(content: unknown): string[];
   toleranceMetres (packages/geo/src/coastline.ts) recorded in api-report/geo.txt
+  toolAdmissionSafety (packages/ui-sdk/src/server/admission-safety.ts)
+    export function toolAdmissionSafety(bridge: import("./backend.js").BackendBridge | null | undefined, toolUseId: string, toolName: string): AdmissionSafety | undefined;
   toolBriefLines (packages/ui-sdk/src/tool-contracts/contract.ts)
     export function toolBriefLines(contracts: readonly ToolContract[], available: (contract: ToolContract) => string | false | undefined): string[];
   toolInputJsonSchema (packages/ui-sdk/src/tool-contracts/contract.ts)

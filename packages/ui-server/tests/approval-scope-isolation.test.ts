@@ -30,7 +30,8 @@ import { makeFakeBackend } from "./helpers/fake-backend";
 import * as heldWriter from "./fixtures/held-publication-writer";
 import { openDialogue, bindDialogue } from "../src/ws/dialogue-storage";
 import { createEffectiveSafety } from "../src/governance/effective-safety";
-import { safetyAdmissionRefusal, STALE_SAFETY_ADMISSION } from "@schlessera/brain-ui-sdk/internal";
+import { STALE_SAFETY_ADMISSION } from "@schlessera/brain-ui-sdk/internal";
+import { safetyAdmissionRefusal } from "@schlessera/brain-ui-sdk/server";
 
 for (const mode of ["backward cursor", "exhausted admission"] as const) test(`admission revisions fail closed: ${mode}`, async () => {
   const root = mkdtempSync(join(tmpdir(), "odysseus-scope-revision-")), db = createUiDb(join(root, "ui.db"));

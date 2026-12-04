@@ -8,7 +8,7 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import type { ComputeToolResult } from "@schlessera/brain-ui-sdk/tool-contracts";
-import { privateStateRefusalOf, WorkerPrivateStateError } from "@schlessera/brain-ui-sdk/internal";
+import { privateStateRefusalOf, WorkerPrivateStateError } from "@schlessera/brain-host-runtime/internal";
 
 import { resolveComputeConfig } from "../src/config/env.js";
 import { computeFixture, SENTINEL, summary } from "./helpers/compute-host-fixture.js";

@@ -1,0 +1,27 @@
+{
+  "files": [],
+  "references": [
+    { "path": "packages/apify/tsconfig.build.json" },
+    { "path": "packages/common/tsconfig.build.json" },
+    { "path": "packages/compute-boat/tsconfig.build.json" },
+    { "path": "packages/core/tsconfig.build.json" },
+    { "path": "packages/geo/tsconfig.build.json" },
+    { "path": "packages/host-runtime/tsconfig.build.json" },
+    { "path": "packages/module-diagrams/tsconfig.build.json" },
+    { "path": "packages/module-finance/tsconfig.build.json" },
+    { "path": "packages/module-images/tsconfig.build.json" },
+    { "path": "packages/module-jobs/tsconfig.build.json" },
+    { "path": "packages/module-speaking/tsconfig.build.json" },
+    { "path": "packages/module-travel/tsconfig.build.json" },
+    { "path": "packages/module-video/tsconfig.build.json" },
+    { "path": "packages/render-template/tsconfig.build.json" },
+    { "path": "packages/scrape/tsconfig.build.json" },
+    { "path": "packages/ui-backend-claude/tsconfig.build.json" },
+    { "path": "packages/ui-backend-pi/tsconfig.build.json" },
+    { "path": "packages/ui-kit/tsconfig.build.json" },
+    { "path": "packages/ui-react/tsconfig.build.json" },
+    { "path": "packages/ui-render-puppeteer/tsconfig.build.json" },
+    { "path": "packages/ui-sdk/tsconfig.build.json" },
+    { "path": "packages/ui-server/tsconfig.build.json" }
+  ]
+}

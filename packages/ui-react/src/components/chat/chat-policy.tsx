@@ -41,7 +41,7 @@ function unknownAttribution(flags:readonly {bindingId:string;toolUseIds:readonly
 /**
  * What a restricted chat does (D59 P2), as the host enforces it: recognised
  * outward actions ask first (`prepareOutwardPlan`,
- * `packages/ui-sdk/src/server/outward-policy.ts`; a voice turn refuses them,
+ * `packages/host-runtime/src/server/outward-policy.ts`; a voice turn refuses them,
  * and an opaque script is not one), protected changes
  * are journaled, and the egress proxy admits the untrusted allow-list, hosts
  * this chat already contacted, a source the owner allows sending to while

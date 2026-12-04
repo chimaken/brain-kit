@@ -8,17 +8,49 @@
  */
 import { isWithin } from "@schlessera/brain-common/internal/safe-path";
 import { brainWorkerPath } from "@schlessera/brain-common/internal/worker-areas";
-import { processCleanupReconciler, type CleanupReconciler, workerCleanupUnconfirmed, reportStrandedWorkerCleanup, WORKER_PROVIDER_CREDENTIAL_ENV, workerProviderCredentials } from "@schlessera/brain-ui-sdk/internal";
+import { WORKER_PROVIDER_CREDENTIAL_ENV } from "@schlessera/brain-ui-sdk/internal";
+import { workerProviderCredentials } from "@schlessera/brain-host-runtime";
+import { processCleanupReconciler, type CleanupReconciler, workerCleanupUnconfirmed, reportStrandedWorkerCleanup } from "@schlessera/brain-host-runtime/internal";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join, relative, isAbsolute } from "node:path";
 import { stateRoomCopy, stateRoomWarning, type StateRoomObservation } from "@schlessera/brain-ui-sdk/protocol";
 import { getAgentDir, type FileEntry } from "@earendil-works/pi-coding-agent";
 import type { Model } from "@earendil-works/pi-ai";
 import { safeStartupTiming, BackendRequestError, type compileConfirmPatterns, type ExecWrapperConfig } from "@schlessera/brain-ui-sdk/server";
-import { workerOutwardNote, workerCommandPolicyNote, createLimitTracker, launchAgentWorkerAsync, launchLimits, prepareWorkerSandbox, prepareWorkerSandboxAsync, processStateLedger, retainWorkerStartupView, prepareNativeWorkerOutput, type PreparedWorkerOutput,
-  outputStagingLimit, requireWorkerHostAsync, resolveTurnTempLimits, restrictedReadPaths, turnTempLimit, workerNoteLimits, WorkerResourceLimitError,
-  workerSandboxNote, workerSandboxWarnings, WORKER_SCRATCH, WORKER_XDG_DIRS, type Reservation, type WorkerSandbox,
-  type LaunchedWorker, type WorkerStateHandle, type WorkerNoteFacts, type sessionPromptContext } from "@schlessera/brain-ui-sdk/internal";
+import {
+  workerCommandPolicyNote,
+} from "@schlessera/brain-host-runtime";
+import {
+  type sessionPromptContext,
+} from "@schlessera/brain-ui-sdk/server";
+import {
+  workerOutwardNote,
+  createLimitTracker,
+  launchAgentWorkerAsync,
+  launchLimits,
+  prepareWorkerSandbox,
+  prepareWorkerSandboxAsync,
+  processStateLedger,
+  retainWorkerStartupView,
+  prepareNativeWorkerOutput,
+  type PreparedWorkerOutput,
+  outputStagingLimit,
+  requireWorkerHostAsync,
+  resolveTurnTempLimits,
+  restrictedReadPaths,
+  turnTempLimit,
+  workerNoteLimits,
+  WorkerResourceLimitError,
+  workerSandboxNote,
+  workerSandboxWarnings,
+  WORKER_SCRATCH,
+  WORKER_XDG_DIRS,
+  type Reservation,
+  type WorkerSandbox,
+  type LaunchedWorker,
+  type WorkerStateHandle,
+  type WorkerNoteFacts,
+} from "@schlessera/brain-host-runtime/internal";
 
 import { piAutonomousEnvelope } from "./autonomous-envelope.js";
 import { piWebModelAccess, preparePiHostInference, type PiHostInference } from "./host-inference.js";
@@ -125,7 +157,7 @@ export async function admitPiWorker(request: PiWorkerAdmissionRequest): Promise<
     names: { allowance: "turnTemp.allowanceBytes", budget: "turnTemp.budgetBytes" } });
   let reservation: Reservation | undefined;
   let admissionObservation: StateRoomObservation;
-  let identity: import("@schlessera/brain-ui-sdk/internal").WorkerNoteFacts["identity"];
+  let identity: import("@schlessera/brain-host-runtime/internal").WorkerNoteFacts["identity"];
   try {
     if (egress && relayedModel) {
       hostInference = await preparePiHostInference({ provider: relayedModel.provider, modelId: relayedModel.id, agentDir,
@@ -351,7 +383,7 @@ export function superviseWorker(worker: { child: LaunchedWorker; reservation: Re
   const releaseReservation = () => { if (!released) { released = true; held.release(); } };
   const activity = env.cleanupActivity ?? turnContext.bridge?.activity;
   const cleanup = { bytes: held.bytes, turnTempBytes: held.turnTempBytes, close: () => closeStorage(), release: releaseReservation,
-    report: (notice: import("@schlessera/brain-ui-sdk/internal").CleanupNotice) => activity?.({ kind: "worker_cleanup", ...notice }) };
+    report: (notice: import("@schlessera/brain-host-runtime/internal").CleanupNotice) => activity?.({ kind: "worker_cleanup", ...notice }) };
   const handOff = (error: unknown) => (worker.cleanup ?? processCleanupReconciler()).retain(cleanup, error);
   let tearingDown = 0;
   let deferred: { error: unknown } | undefined;

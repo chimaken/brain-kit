@@ -1,4 +1,4 @@
-import { promptPrefixFingerprint } from "@schlessera/brain-ui-sdk/internal";
+import { promptPrefixFingerprint } from "@schlessera/brain-ui-sdk/server";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type {
@@ -8,8 +8,8 @@ import type {
   TurnFailure,
 } from "@schlessera/brain-ui-sdk/server";
 import { assertTurnPosture, autonomousYieldLatch, BackendRequestError, FastOutputUnavailableError, usageTokenCount } from "@schlessera/brain-ui-sdk/server";
-import { WorkerResourceLimitError } from "@schlessera/brain-ui-sdk/internal";
-import type { SessionRetirement } from "@schlessera/brain-ui-sdk/internal";
+import { WorkerResourceLimitError } from "@schlessera/brain-host-runtime/internal";
+import type { SessionRetirement } from "@schlessera/brain-host-runtime/internal";
 import { FIRST_PARTY_FAILURE_CLASSES } from "@schlessera/brain-ui-sdk/protocol";
 import { resolveThinkingLevel } from "@schlessera/brain-ui-sdk/server";
 import type { CreatePiBackendOptions } from "./backend-options.js";
