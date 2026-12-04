@@ -20,7 +20,7 @@ export interface TurnContext {
   /** Host-selected maintenance admission, kept out of worker initialization. */
   maintenance?: import("@schlessera/brain-host-runtime/internal").MaintenanceHost;
   posture?: "voice";
-  commandPolicy?: import("@schlessera/brain-ui-sdk/internal").WorkerCommandPolicy;
+  commandPolicy?: import("@schlessera/brain-host-runtime").WorkerCommandPolicy;
   bridge: BackendBridge | null;
   signal: AbortSignal | null;
   autonomous?: AutonomousTurnOptions;
