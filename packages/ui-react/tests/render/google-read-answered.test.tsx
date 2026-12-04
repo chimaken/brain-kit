@@ -33,7 +33,7 @@ import { HALL, ithacaMail } from "../../../ui-server/tests/fixtures/google-host-
 import { ChatPage } from "../../src/components/chat/chat-page.js";
 import { GoogleReadGrantsPanel } from "../../src/components/chat/google-read-answered.js";
 import { PageBoundary } from "../../src/components/layout/page-boundary.js";
-import { createBrainApi, type BrainApi } from "../../src/lib/api-client.js";
+import { ApiRequestError, createBrainApi, type BrainApi } from "../../src/lib/api-client.js";
 import { BrainUiProvider } from "../../src/root-context.js";
 import { createBrainUiRoot } from "../../src/root.js";
 import type { GoogleReadGrantsView } from "../../src/stores/chat-store.js";
@@ -1330,6 +1330,51 @@ describe("the grant list's other answers from the host (#5384)", () => {
     });
   }
 
+  /** How a failed list read is reported (#5401). */
+  type Failure = "refused" | "unreadable" | "unreachable";
+  // Each kind's code and words, spelled out: a kind reported under another's code or words fails here.
+  const REPORT: Record<Failure, { code: string; message: string }> = {
+    refused: { code: "GOOGLE_READ_GRANTS_REFUSED", message: "The host returned an error instead of this chat's Google read grants." },
+    unreadable: { code: "GOOGLE_READ_GRANTS_UNREADABLE", message: "The host's list of this chat's Google read grants could not be read." },
+    unreachable: { code: "GOOGLE_READ_GRANTS_UNREACHABLE", message: "The host could not be reached to list this chat's Google read grants." },
+  };
+  /**
+   * Every report the root's connection store takes, in order. Each `reportError` call sets a new `lastError`
+   * object, so a repeat of the same report is a change of its own and none is missed.
+   */
+  function reportsOf(root: ReturnType<typeof createBrainUiRoot>) {
+    const seen: { code: string; message: string }[] = [];
+    const stop = root.stores.connection.subscribe((state, prev) => {
+      if (state.lastError && state.lastError !== prev.lastError) seen.push({ code: state.lastError.code, message: state.lastError.message });
+    });
+    return { seen, codes: () => seen.map((report) => report.code), stop };
+  }
+
+  type Opened = { root: ReturnType<typeof createBrainUiRoot>; reads: () => number };
+  /**
+   * A root whose list is read over HTTP, through the default client, answered with `answer()`: a `Response` is
+   * sent as it is and any other value as its JSON. A promise is waited for first, and one that throws or rejects
+   * is a request that got no answer, as the network fails one.
+   */
+  const overHttp = (answer: () => unknown): Opened => {
+    const { root, gets } = pageRoot(async () => { const sent = await answer(); return sent instanceof Response ? sent : Response.json(sent); });
+    return { root, reads: gets };
+  };
+  /**
+   * A root given an api of an embedder's own, through the root's `api` option: its list answers `answer()`
+   * as it is, unchecked, as a hand-built client may, and rejects with what `answer()` throws. Every other
+   * call goes to a client that answers an empty page.
+   */
+  const throughAnInjectedApi = (answer: () => unknown): Opened => {
+    let reads = 0;
+    const request = async () => Response.json({ entries: [], providers: [], backends: {}, slugs: {}, models: [], sessions: [] });
+    const api: BrainApi = {
+      ...createBrainApi(() => "/api", request),
+      listGoogleReadGrants: async () => { reads += 1; return answer() as Awaited<ReturnType<BrainApi["listGoogleReadGrants"]>>; },
+    };
+    return { root: createBrainUiRoot({ storage: null, request, api }), reads: () => reads };
+  };
+
   describe("a 2xx list with a malformed entry leaves the chat drawn and the list unconfirmed (#5394)", () => {
     const without = (row: Record<string, unknown>, key: string) => Object.fromEntries(Object.entries(row).filter(([name]) => name !== key));
     // The live threads grant, broken one way each. A well-formed search grant rides in the same answer, so
@@ -1353,26 +1398,6 @@ describe("the grant list's other answers from the host (#5384)", () => {
     /** What the page boundary draws in place of the chat, if anything, and how many answered lines the chat draws. */
     const drawn = (page: ReturnType<typeof openChat>) => ({ fallback: page.view.container.querySelector("[data-page-fallback]")?.textContent ?? null, lines: page.lines().length });
 
-    type Opened = { root: ReturnType<typeof createBrainUiRoot>; reads: () => number };
-    /** A root whose list is read over HTTP, through the default client, answered with `answer()`. */
-    const overHttp = (answer: () => unknown): Opened => {
-      const { root, gets } = pageRoot(() => Response.json(answer()));
-      return { root, reads: gets };
-    };
-    /**
-     * A root given an api of an embedder's own, through the root's `api` option: its list answers `answer()`
-     * as it is, unchecked, as a hand-built client may. Every other call goes to a client that answers an empty page.
-     */
-    const throughAnInjectedApi = (answer: () => unknown): Opened => {
-      let reads = 0;
-      const request = async () => Response.json({ entries: [], providers: [], backends: {}, slugs: {}, models: [], sessions: [] });
-      const api: BrainApi = {
-        ...createBrainApi(() => "/api", request),
-        listGoogleReadGrants: async () => { reads += 1; return answer() as Awaited<ReturnType<BrainApi["listGoogleReadGrants"]>>; },
-      };
-      return { root: createBrainUiRoot({ storage: null, request, api }), reads: () => reads };
-    };
-
     /**
      * One case, inside the app shell's own page boundary: a live list, then `malformed`, then a valid list of both
      * grants. No rejection may go unhandled: Bun's runner fails the test on one itself, with its error, and no
@@ -1381,6 +1406,7 @@ describe("the grant list's other answers from the host (#5384)", () => {
     async function malformedThenValid(name: string, { malformed, throwsInHandler }: { malformed: () => unknown; throwsInHandler?: true }, open: (answer: () => unknown) => Opened) {
       let answer: "threads" | "malformed" | "both" = "threads";
       const { root, reads } = open(() => (answer === "threads" ? { grants: [threads()] } : answer === "malformed" ? malformed() : { grants: [threads(), searches()] }));
+      const reports = reportsOf(root);
       let page: ReturnType<typeof openChat> | undefined;
       try {
         page = openChat(root, { boundary: true });
@@ -1399,13 +1425,15 @@ describe("the grant list's other answers from the host (#5384)", () => {
           list: true, unconfirmed: true, rows: [{ id: "grant-threads", state: "unverified", end: [] }], lines: [LINE_UNKNOWN, LINE_UNKNOWN], store: STORE_UNCONFIRMED,
         });
         expect(reads(), `ONE_MALFORMED_READ: ${name}`).toBe(before + 1);
+        expect(reports.seen, `MALFORMED_LIST_REPORTS_UNREADABLE_ONCE: ${name}`).toEqual([REPORT.unreadable]);
 
         answer = "both";
         page.answered(record("a3", "t1", AT + 3, "The suitors' tally", GRANT));
         await settle();
         expect(standing(page, root), `VALID_LIST_AFTER_A_MALFORMED_ONE_DRAWS_THE_GRANTS_LIVE: ${name}`).toEqual({ ...BOTH_LIVE, lines: [LINE_LIVE, LINE_LIVE, LINE_LIVE] });
         expect(drawn(page), `THE_CHAT_STAYS_DRAWN: ${name}`).toEqual({ fallback: null, lines: 3 });
-      } finally { if (page) page.done(); else root.dispose(); }
+        expect(reports.seen, `A_VALID_LIST_REPORTS_NOTHING_MORE: ${name}`).toEqual([REPORT.unreadable]);
+      } finally { reports.stop(); if (page) page.done(); else root.dispose(); }
     }
 
     for (const { entry, broken, ...rest } of MALFORMED) {
@@ -1582,6 +1610,295 @@ describe("the grant list's other answers from the host (#5384)", () => {
         expect(readCaches(), "C4_EVERY_LIST_READ_IS_SENT_NO_STORE").toEqual(["no-store", "no-store", "no-store", "no-store"]);
       } finally { page.done(); }
     });
+  });
+
+  describe("a failed list read reports its cause once per chat and kind (#5401)", () => {
+    const KINDS: Failure[] = ["refused", "unreadable", "unreachable"];
+    const OTHER = "ithaca-swine";
+    const live = () => ({ grants: [threads()] });
+    /** The threads grant listed but unconfirmed, as a failed read leaves it today, with `lines` answered lines. */
+    const unconfirmed = (lines: number): Standing => ({
+      list: true, unconfirmed: true, rows: [{ id: "grant-threads", state: "unverified", end: [] }], lines: Array.from({ length: lines }, () => LINE_UNKNOWN),
+      store: { verified: false, grants: ["grant-threads"], ending: [], ended: [] },
+    });
+    const fallback = (page: ReturnType<typeof openChat>) => page.view.container.querySelector("[data-page-fallback]")?.textContent ?? null;
+
+    /** How a read fails each way, as `answer()` for one way of reading the list. */
+    type Transport = { name: string; open: (answer: () => unknown) => Opened; fail: Record<Failure, () => unknown> };
+    const TRANSPORTS: Transport[] = [
+      {
+        name: "over HTTP", open: overHttp, fail: {
+          refused: () => Response.json({ error: "Google read grant storage is temporarily unavailable." }, { status: 503 }),
+          unreadable: () => ({}),
+          unreachable: () => { throw new TypeError("Failed to fetch"); },
+        },
+      },
+      {
+        name: "through an api passed to the root", open: throughAnInjectedApi, fail: {
+          refused: () => { throw new ApiRequestError("Not the Google owner.", 403); },
+          unreadable: () => ({ get grants(): unknown { throw new Error("The loom ledger cannot be read"); } }),
+          unreachable: () => { throw new TypeError("Failed to fetch"); },
+        },
+      },
+    ];
+    const [HTTP, INJECTED_API] = TRANSPORTS as [Transport, Transport];
+
+    // Every shape of failure this client can meet, and the kind it is reported as. A rejection this client cannot
+    // place is never named more closely than unreachable.
+    const SHAPES: { shape: string; failure: Failure; open: (answer: () => unknown) => Opened; fail: () => unknown }[] = [
+      { shape: "over HTTP, a 503 with the host's own error", failure: "refused", open: overHttp, fail: HTTP.fail.refused },
+      { shape: "over HTTP, a 403 for someone who is not the Google owner", failure: "refused", open: overHttp, fail: () => Response.json({ error: "Not the Google owner." }, { status: 403 }) },
+      { shape: "over HTTP, a proxy's 502 page that cannot be decoded", failure: "refused", open: overHttp, fail: proxyPage },
+      { shape: "over HTTP, a 2xx with no grants array", failure: "unreadable", open: overHttp, fail: HTTP.fail.unreadable },
+      { shape: "over HTTP, a 2xx with a row of an unknown operation", failure: "unreadable", open: overHttp, fail: () => ({ grants: [searches(), { ...threads(), operation: "gmail.loom.unravel" }] }) },
+      { shape: "over HTTP, a 2xx body cut off mid-list", failure: "unreadable", open: overHttp, fail: () => cutOff("{\"grants\":[{\"id\":\"grant-thr") },
+      { shape: "over HTTP, a request the network rejects", failure: "unreachable", open: overHttp, fail: HTTP.fail.unreachable },
+      // A root passes a transport's rejection on as it is: an embedder's `request` can reject with anything.
+      {
+        shape: "over HTTP, a transport rejection that throws as it is examined", failure: "unreachable", open: overHttp,
+        fail: () => Promise.reject(new Proxy({}, { getPrototypeOf() { throw new Error("The loom ledger cannot be read"); } })),
+      },
+      { shape: "through an api passed to the root, a rejection with an error status", failure: "refused", open: throughAnInjectedApi, fail: INJECTED_API.fail.refused },
+      { shape: "through an api passed to the root, an answer of null", failure: "unreadable", open: throughAnInjectedApi, fail: () => null },
+      { shape: "through an api passed to the root, grants behind a getter that throws", failure: "unreadable", open: throughAnInjectedApi, fail: INJECTED_API.fail.unreadable },
+      { shape: "through an api passed to the root, a rejection the network gives", failure: "unreachable", open: throughAnInjectedApi, fail: INJECTED_API.fail.unreachable },
+      { shape: "through an api passed to the root, a rejection this client cannot place", failure: "unreachable", open: throughAnInjectedApi, fail: () => { throw new Error("The loom ledger is locked."); } },
+      { shape: "through an api passed to the root, a rejection that is not an error", failure: "unreachable", open: throughAnInjectedApi, fail: () => Promise.reject("The loom ledger is locked.") },
+    ];
+    for (const { shape, failure, open, fail } of SHAPES) {
+      test(`a read that fails ${shape}, after a live list, reports ${failure} once and leaves the list unconfirmed as before`, async () => {
+        let failing = false;
+        const { root, reads } = open(() => (failing ? fail() : live()));
+        const reports = reportsOf(root);
+        let page: ReturnType<typeof openChat> | undefined;
+        try {
+          page = openChat(root, { boundary: true });
+          await answeredLive(page);
+          expect(standing(page, root), `the grant is listed live, its End ready on the list and the line: ${shape}`).toEqual(THREADS_LIVE);
+          expect(reports.seen, `A_LIVE_LIST_REPORTS_NOTHING: ${shape}`).toEqual([]);
+          const before = reads();
+          failing = true;
+          page.answered(record("a2", "t1", AT + 2, "Wool for the shroud", GRANT));
+          await settle();
+          expect(reads(), `ONE_FAILED_READ: ${shape}`).toBe(before + 1);
+          expect(reports.seen, `FAILED_READ_REPORTS_ITS_KIND_ONCE: ${shape}`).toEqual([REPORT[failure]]);
+          expect(root.stores.connection.getState().lastError, `THE_REPORT_IS_THE_STORES_LAST_ERROR: ${shape}`).toMatchObject(REPORT[failure]);
+          expect(standing(page, root), `FAILED_READ_STILL_LEAVES_THE_LIST_UNCONFIRMED: ${shape}`).toEqual(unconfirmed(2));
+          expect(fallback(page), `FAILED_READ_LEAVES_THE_CHAT_DRAWN: ${shape}`).toBeNull();
+        } finally { reports.stop(); if (page) page.done(); else root.dispose(); }
+      });
+    }
+
+    test("a first read that fails before any list reports once, though no list is drawn", async () => {
+      // An older host, with no grant routes: the panel's first read and the answer's are both refused.
+      let failing = true;
+      const { root, reads } = overHttp(() => (failing ? Response.json({ error: "Not found" }, { status: 404 }) : live()));
+      const reports = reportsOf(root);
+      const page = openChat(root);
+      try {
+        page.say("t1", "Reading the loom thread.");
+        page.answered(record("a1", "t1", AT + 1, "The loom, again", GRANT));
+        await waitFor(() => expect(page.lines(), "the answered line is drawn").toHaveLength(1));
+        await settle();
+        expect(reads(), "the panel's first read and the answer's, both refused").toBe(2);
+        expect(standing(page, root), "FIRST_FAILED_READ_STILL_DRAWS_NO_LIST").toEqual({ list: false, unconfirmed: false, rows: [], lines: [LINE_UNKNOWN], store: undefined });
+        expect(reports.seen, "FIRST_FAILED_READS_REPORT_ONCE").toEqual([REPORT.refused]);
+        failing = false;
+        page.answered(record("a2", "t1", AT + 2, "Wool for the shroud", GRANT));
+        await settle();
+        expect(standing(page, root), "FIRST_SUCCESS_DRAWS_THE_GRANT_LIVE").toEqual({ ...THREADS_LIVE, lines: [LINE_LIVE, LINE_LIVE] });
+        expect(reports.seen, "A_SUCCESS_REPORTS_NOTHING").toEqual([REPORT.refused]);
+      } finally { reports.stop(); page.done(); }
+    });
+
+    test("each root counts its own reports: a chat's report in one root suppresses nothing in another", async () => {
+      // Neither root ever reads the list successfully, so nothing it reports is let go before the next root opens.
+      for (const which of ["the first root", "a second root"]) {
+        const { root, reads } = overHttp(HTTP.fail.refused);
+        const reports = reportsOf(root);
+        const page = openChat(root);
+        try {
+          page.say("t1", "Reading the loom thread.");
+          page.answered(record("a1", "t1", AT + 1, "The loom, again", GRANT));
+          await waitFor(() => expect(page.lines(), `the answered line is drawn: ${which}`).toHaveLength(1));
+          await settle();
+          expect(reads(), `the panel's first read and the answer's, both refused: ${which}`).toBe(2);
+          expect(reports.seen, `EACH_ROOT_REPORTS_ITS_OWN_FAILURE: ${which}`).toEqual([REPORT.refused]);
+        } finally { reports.stop(); page.done(); }
+      }
+    });
+
+    for (const { name, open, fail } of TRANSPORTS) {
+      test(`${name}: a kind already reported for the chat reports nothing more, another kind reports once, and after a success each reports again`, async () => {
+        let next: Failure | "live" = "live";
+        const { root, reads } = open(() => (next === "live" ? live() : fail[next]()));
+        const reports = reportsOf(root);
+        let page: ReturnType<typeof openChat> | undefined;
+        try {
+          page = openChat(root, { boundary: true });
+          await answeredLive(page);
+          let line = 1;
+          /** One more answered line, whose read answers as `outcome` says: the codes reported so far. */
+          const readAs = async (outcome: Failure | "live") => {
+            next = outcome;
+            const before = reads();
+            line += 1;
+            page!.answered(record(`a${line}`, "t1", AT + line, "Wool for the shroud", GRANT));
+            await settle();
+            expect(reads(), `one read for line a${line}: ${name}`).toBe(before + 1);
+            return reports.codes();
+          };
+          const [R, X, U] = [REPORT.refused.code, REPORT.unreadable.code, REPORT.unreachable.code];
+          expect(await readAs("refused"), `A_FIRST_FAILURE_REPORTS: ${name}`).toEqual([R]);
+          expect(await readAs("refused"), `THE_SAME_KIND_AGAIN_REPORTS_NOTHING: ${name}`).toEqual([R]);
+          expect(await readAs("unreachable"), `ANOTHER_KIND_REPORTS_ONCE: ${name}`).toEqual([R, U]);
+          expect(await readAs("unreachable"), `THAT_KIND_AGAIN_REPORTS_NOTHING: ${name}`).toEqual([R, U]);
+          expect(await readAs("unreadable"), `A_THIRD_KIND_REPORTS_ONCE: ${name}`).toEqual([R, U, X]);
+          expect(await readAs("refused"), `THE_FIRST_KIND_STILL_REPORTS_NOTHING: ${name}`).toEqual([R, U, X]);
+          expect(standing(page, root), `THE_LIST_STAYS_UNCONFIRMED: ${name}`).toEqual(unconfirmed(7));
+          expect(await readAs("live"), `A_SUCCESS_REPORTS_NOTHING: ${name}`).toEqual([R, U, X]);
+          expect(standing(page, root).store, `THE_SUCCESS_LISTS_THE_GRANT_LIVE: ${name}`).toEqual(THREADS_LIVE.store);
+          expect(await readAs("refused"), `AFTER_A_SUCCESS_REFUSED_REPORTS_AGAIN: ${name}`).toEqual([R, U, X, R]);
+          expect(await readAs("unreadable"), `AFTER_A_SUCCESS_UNREADABLE_REPORTS_AGAIN: ${name}`).toEqual([R, U, X, R, X]);
+          expect(await readAs("unreachable"), `AFTER_A_SUCCESS_UNREACHABLE_REPORTS_AGAIN: ${name}`).toEqual([R, U, X, R, X, U]);
+          expect(await readAs("refused"), `AND_ONCE_ONLY: ${name}`).toEqual([R, U, X, R, X, U]);
+          expect(fallback(page), `THE_CHAT_STAYS_DRAWN: ${name}`).toBeNull();
+        } finally { reports.stop(); if (page) page.done(); else root.dispose(); }
+      });
+    }
+
+    for (const { name, open, fail } of TRANSPORTS) {
+      test(`${name}: an older read answered after a newer one reports nothing, failed or successful, and a late success lets no kind report again`, async () => {
+        const held: ((outcome: () => unknown) => void)[] = [];
+        let holding = false;
+        let outcome: () => unknown = live;
+        const { root } = open(() => (holding
+          ? new Promise((resolve, reject) => { held.push((answer) => { try { resolve(answer()); } catch (error) { reject(error); } }); })
+          : outcome()));
+        const reports = reportsOf(root);
+        let page: ReturnType<typeof openChat> | undefined;
+        /** Answers held read `index` with `answer()`, or its throw, and lets it settle. */
+        const answerHeld = async (index: number, answer: () => unknown) => { held[index]!(answer); await settle(); };
+        try {
+          page = openChat(root, { boundary: true });
+          await answeredLive(page);
+          // Two reads, the older then the newer, both held.
+          holding = true;
+          page.answered(record("a2", "t1", AT + 2, "Wool for the shroud", GRANT));
+          page.answered(record("a3", "t1", AT + 3, "The suitors' tally", GRANT));
+          await settle();
+          expect(held, `two reads are held: ${name}`).toHaveLength(2);
+          await answerHeld(1, live);
+          expect(standing(page, root), `the newer read lists the grant live: ${name}`).toEqual({ ...THREADS_LIVE, lines: [LINE_LIVE, LINE_LIVE, LINE_LIVE] });
+          // The older read then fails, as a kind never reported.
+          await answerHeld(0, fail.unreachable);
+          expect(reports.seen, `A_STALE_FAILURE_REPORTS_NOTHING: ${name}`).toEqual([]);
+          expect(standing(page, root), `A_STALE_FAILURE_CHANGES_NOTHING: ${name}`).toEqual({ ...THREADS_LIVE, lines: [LINE_LIVE, LINE_LIVE, LINE_LIVE] });
+
+          // Two more: the newer is refused, and the older then succeeds.
+          page.answered(record("a4", "t1", AT + 4, "Wool for the shroud", GRANT));
+          page.answered(record("a5", "t1", AT + 5, "The suitors' tally", GRANT));
+          await settle();
+          expect(held, `four reads are held: ${name}`).toHaveLength(4);
+          await answerHeld(3, fail.refused);
+          expect(reports.seen, `THE_NEWER_FAILURE_REPORTS_ONCE: ${name}`).toEqual([REPORT.refused]);
+          await answerHeld(2, live);
+          expect(reports.seen, `A_STALE_SUCCESS_REPORTS_NOTHING: ${name}`).toEqual([REPORT.refused]);
+          expect(standing(page, root), `A_STALE_SUCCESS_LEAVES_THE_LIST_UNCONFIRMED: ${name}`).toEqual(unconfirmed(5));
+
+          // The late success let nothing report again: a refused read reports nothing more, until a read succeeds.
+          holding = false;
+          outcome = fail.refused;
+          page.answered(record("a6", "t1", AT + 6, "Wool for the shroud", GRANT));
+          await settle();
+          expect(reports.seen, `A_STALE_SUCCESS_LETS_NO_KIND_REPORT_AGAIN: ${name}`).toEqual([REPORT.refused]);
+          outcome = live;
+          page.answered(record("a7", "t1", AT + 7, "The suitors' tally", GRANT));
+          await settle();
+          outcome = fail.refused;
+          page.answered(record("a8", "t1", AT + 8, "Wool for the shroud", GRANT));
+          await settle();
+          expect(reports.seen, `A_LATEST_SUCCESS_DOES: ${name}`).toEqual([REPORT.refused, REPORT.refused]);
+        } finally { reports.stop(); if (page) page.done(); else root.dispose(); }
+      });
+    }
+
+    for (const { name, open, fail } of TRANSPORTS) {
+      test(`${name}: two chats are counted apart, and one chat's success lets only its own kinds report again`, async () => {
+        let outcome: Failure | "live" = "live";
+        const { root, reads } = open(() => (outcome === "live" ? live() : fail[outcome]()));
+        const reports = reportsOf(root);
+        let page: ReturnType<typeof openChat> | undefined;
+        /**
+         * Opens `sessionId` with its list read answered as `as` says, and waits for that read to settle. The list is
+         * drawn only in a chat with a message, so a chat opened for the first time is given one finished turn.
+         */
+        const openAs = async (sessionId: string, as: Failure | "live") => {
+          outcome = as;
+          const before = reads();
+          act(() => {
+            const chat = root.stores.chat.getState();
+            if (!chat.buffers[sessionId]) chat.setMessages(sessionId, []);
+            chat.setActiveSession(sessionId);
+          });
+          if (root.stores.chat.getState().buffers[sessionId]!.messages.length === 0) {
+            act(() => {
+              page!.socket.deliver({ type: "text_delta", text: "Counting the swine.", sessionId, turnId: "s1" });
+              root.connection.flushChatDeltas();
+            });
+            act(() => page!.socket.deliver({ type: "result", sessionId, turnId: "s1", costUsd: 0, durationMs: 1, numTurns: 1, isError: false }));
+          }
+          await waitFor(() => expect(reads(), `${sessionId} is read`).toBeGreaterThan(before));
+          await settle();
+          return reports.codes().length;
+        };
+        try {
+          page = openChat(root, { boundary: true });
+          await answeredLive(page);
+          outcome = "refused";
+          page.answered(record("a2", "t1", AT + 2, "Wool for the shroud", GRANT));
+          await settle();
+          expect(reports.codes(), `THE_FIRST_CHAT_REPORTS: ${name}`).toEqual([REPORT.refused.code]);
+          expect(await openAs(OTHER, "refused"), `THE_OTHER_CHAT_IS_COUNTED_APART: ${name}`).toBe(2);
+          expect(await openAs(SESSION, "refused"), `THE_FIRST_CHAT_STILL_REPORTS_NOTHING_MORE: ${name}`).toBe(2);
+          expect(await openAs(OTHER, "live"), `THE_OTHER_CHAT_SUCCEEDS: ${name}`).toBe(2);
+          expect(await openAs(SESSION, "refused"), `ANOTHER_CHATS_SUCCESS_LETS_NOTHING_REPORT_HERE: ${name}`).toBe(2);
+          expect(await openAs(OTHER, "refused"), `THE_OTHER_CHAT_REPORTS_AGAIN_AFTER_ITS_OWN_SUCCESS: ${name}`).toBe(3);
+          expect(reports.codes(), `every report is refused: ${name}`).toEqual([REPORT.refused.code, REPORT.refused.code, REPORT.refused.code]);
+        } finally { reports.stop(); if (page) page.done(); else root.dispose(); }
+      });
+    }
+
+    for (const { name, open, fail } of TRANSPORTS) {
+      for (const failure of KINDS) {
+        test(`${name}: when a read fails as ${failure}, a report that throws still leaves the list unconfirmed, and is not tried again`, async () => {
+          let failing = false;
+          const { root } = open(() => (failing ? fail[failure]() : live()));
+          const report = root.stores.connection.getState().reportError;
+          const tried: string[] = [];
+          root.stores.connection.setState({ reportError: (code) => { tried.push(code); throw new Error("The herald has lost his voice."); } });
+          let page: ReturnType<typeof openChat> | undefined;
+          try {
+            page = openChat(root, { boundary: true });
+            await answeredLive(page);
+            expect(tried, `nothing is reported while the list reads: ${name}, ${failure}`).toEqual([]);
+            failing = true;
+            page.answered(record("a2", "t1", AT + 2, "Wool for the shroud", GRANT));
+            await settle();
+            expect(tried, `THE_REPORT_IS_TRIED_ONCE: ${name}, ${failure}`).toEqual([REPORT[failure].code]);
+            expect(standing(page, root), `A_THROWING_REPORT_STILL_LEAVES_THE_LIST_UNCONFIRMED: ${name}, ${failure}`).toEqual(unconfirmed(2));
+            expect(fallback(page), `A_THROWING_REPORT_LEAVES_THE_CHAT_DRAWN: ${name}, ${failure}`).toBeNull();
+            page.answered(record("a3", "t1", AT + 3, "The suitors' tally", GRANT));
+            await settle();
+            expect(tried, `A_REPORT_THAT_THREW_IS_NOT_TRIED_AGAIN: ${name}, ${failure}`).toEqual([REPORT[failure].code]);
+            expect(standing(page, root), `THE_NEXT_FAILED_READ_LEAVES_IT_UNCONFIRMED: ${name}, ${failure}`).toEqual(unconfirmed(3));
+          } finally {
+            root.stores.connection.setState({ reportError: report });
+            if (page) page.done(); else root.dispose();
+          }
+        });
+      }
+    }
   });
 });
 
