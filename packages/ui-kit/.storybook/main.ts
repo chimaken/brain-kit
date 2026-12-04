@@ -44,5 +44,5 @@ export default defineMain({
   // localhost, and the UI reports that as "Unable to reach server" — which
   // is what you get opening it through the machine's hostname, its LAN
   // address or a forwarded URL. Dev only; the static build has no server.
-  core: { allowedHosts: true },
+  core: { allowedHosts: true, disableTelemetry: true },
 });
