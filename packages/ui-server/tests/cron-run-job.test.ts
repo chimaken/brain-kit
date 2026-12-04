@@ -676,3 +676,40 @@ describe("a read-only write in a worker job (#3380)", () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });
+
+/** Tracking failures the job runs past are reported on stderr, never silently swallowed (#5263). */
+describe("cron tracking diagnostics", () => {
+  const job = (dbPath: string, sinkPath: string, stderr: { write(chunk: string): void }, removeSink?: (path: string) => void) => runJob(
+    { jobName: "fixture", command: ["job"], dbPath, childEnv: {}, exec: {}, stdout: textSink().sink, stderr },
+    { sinkPath, ...(removeSink ? { removeSink } : {}),
+      spawn: () => ({ stdout: stream("voyage log\n"), stderr: stream(), exited: Promise.resolve(5), signalCode: null }) });
+
+  test("a failed job_output SQLite write emits a diagnostic and the run still records its outcome", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "brain-ui-cron-diagnostics-"));
+    const dbPath = join(dir, "brain-ui.db");
+    try {
+      const seed = createUiDb(dbPath);
+      seed.exec("CREATE TRIGGER refuse_job_output BEFORE INSERT ON activity_events WHEN NEW.event_type = 'job_output' BEGIN SELECT RAISE(ABORT, 'the scroll is full'); END");
+      seed.close();
+      const stderr = textSink();
+      expect(await job(dbPath, join(dir, "sink.jsonl"), stderr.sink), "DIAGNOSTIC_KEEPS_THE_CHILD_EXIT_CODE").toBe(5);
+      expect(stderr.read(), "CRON_JOB_OUTPUT_FAILURE_IS_REPORTED")
+        .toContain("[cron-run] tracking job_output event failed (job continues): the scroll is full\n");
+      const db = createUiDb(dbPath);
+      const root = db.query("SELECT outcome FROM activity_spans WHERE parent_span_id IS NULL").get() as { outcome: string } | null;
+      const run = db.query("SELECT error_message FROM cron_runs WHERE job_name = 'fixture'").get() as { error_message: string } | null;
+      db.close();
+      expect(root?.outcome, "ROOT_SPAN_STILL_CLOSES_AFTER_THE_DIAGNOSTIC").toBe("error");
+      expect(run?.error_message).toBe("exit code 5");
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test("a span sink that cannot be removed is reported; one that was never written is not", async () => {
+    const refused = textSink(), absent = textSink();
+    expect(await job(":memory:", "/tmp/odysseus-sink.jsonl", refused.sink, () => { throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" }); })).toBe(5);
+    expect(refused.read(), "CRON_SINK_REMOVAL_FAILURE_IS_REPORTED")
+      .toContain("[cron-run] failed to remove the span sink /tmp/odysseus-sink.jsonl: EACCES: permission denied\n");
+    expect(await job(":memory:", "/tmp/odysseus-sink.jsonl", absent.sink, () => { throw Object.assign(new Error("ENOENT: no such file"), { code: "ENOENT" }); })).toBe(5);
+    expect(absent.read(), "A_NEVER_WRITTEN_SINK_IS_NOT_A_FAILURE").not.toContain("span sink");
+  });
+});
