@@ -368,7 +368,10 @@ describe("the grant list reads the host again without a new line (#5215)", () =>
    * empties and every later zero-delay timer in the file joins it, `waitFor`'s last step included. So
    * the test's components are unmounted first (its own `finally` has usually done that already), then
    * the timers pending at that moment run once, inside `act`: the batch's included, and none that a
-   * mounted component could arm again. Real time comes back whatever that throws.
+   * mounted component could arm again. Real time comes back whatever that throws. Two limits, neither
+   * reached by a test here: a zero-delay timer armed during the run starts a batch the run does not
+   * reach, and if unmounting or a timer throws, the batch can stay armed. The teardown then fails, and
+   * so do the canaries at the end of this block.
    */
   afterEach(() => {
     if (!vi.isFakeTimers()) return;
