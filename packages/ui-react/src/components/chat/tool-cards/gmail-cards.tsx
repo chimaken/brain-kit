@@ -112,17 +112,26 @@ type BodyLoader = ReturnType<typeof createBodyLoader>;
  * Nothing is fetched until the reader presses Load; a retry repeats the
  * request. With no chat to scope the request to, a cut body offers no rest
  * at all. Unmounting the card cancels what is in flight.
+ *
+ * The details belong to the root whose loader loaded them. A new root closes
+ * the old loader, which drops its answers, so the card starts again from
+ * none under the new root: a request the old loader dropped is never left
+ * drawn as loading.
  */
 function useBodyDetails(): (message: GmailContentMessagePayload) => GmailBodyDetail | undefined {
   const root = useBrainUiRoot();
   const sessionId = useRootStore("chat", (s) => s.activeSessionId);
-  const [details, setDetails] = useState<Readonly<Record<string, BodyDetail>>>({});
+  const [held, setHeld] = useState<{ root: BrainUiRoot; details: Readonly<Record<string, BodyDetail>> }>(() => ({ root, details: {} }));
   const loader = useRef<BodyLoader | null>(null);
   useEffect(() => {
-    const own = createBodyLoader((id, detail) => setDetails((d) => ({ ...d, [id]: detail })), (id, answer) => reportBodyAnswer(root, id, answer));
+    const own = createBodyLoader(
+      (id, detail) => setHeld((h) => ({ root, details: { ...(h.root === root ? h.details : {}), [id]: detail } })),
+      (id, answer) => reportBodyAnswer(root, id, answer),
+    );
     loader.current = own;
     return own.close;
   }, [root]);
+  const details = held.root === root ? held.details : {};
 
   return (message) => {
     if (!message.untrusted.body_truncated || !sessionId) return undefined;

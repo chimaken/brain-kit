@@ -799,6 +799,31 @@ describe("a failed load of the rest reports its cause (#5444)", () => {
       });
     });
   }
+
+  test("a card given a new root while the rest is loading cancels that request, offers the rest again, and loads it through the new root", async () => {
+    const late = deferred<Response>();
+    answer = () => late.promise;
+    const { name, renderer: r } = renderer("read");
+    const Output = r.Output!;
+    const card = <Output tool={call(name, envelope("read", { kind: "message", view: "content", message: raft }))} />;
+    const first = makeRoot();
+    const second = makeRoot();
+    for (const root of [first, second]) root.stores.chat.setState({ activeSessionId: SESSION });
+    const heard = [reportsOf(first), reportsOf(second)];
+    const view = mount(<Provided root={first}>{card}</Provided>);
+    await act(async () => fireEvent.click(showTheRest(view)));
+    expect(detailState(view), "the first root's request is in flight").toEqual(["loading"]);
+    await act(async () => view.rerender(<Provided root={second}>{card}</Provided>));
+    expect(signals[0]?.aborted, "GMAIL_DETAIL_NEW_ROOT_CANCELS_THE_OLD_REQUEST").toBe(true);
+    expect(detailState(view), "GMAIL_DETAIL_NEW_ROOT_OFFERS_THE_REST_AGAIN").toEqual(["idle"]);
+    await act(async () => late.resolve(SHAPES.proxy.reply()));
+    expect(detailState(view), "GMAIL_DETAIL_OLD_ROOT_ANSWER_NOT_DRAWN").toEqual(["idle"]);
+    expect(heard, "GMAIL_DETAIL_OLD_ROOT_ANSWER_NOT_REPORTED").toEqual([[], []]);
+    answer = () => Response.json(raftBody());
+    await press(view, showTheRest(view));
+    expect(detailCalls().length, "the new root asked once more").toBe(2);
+    expect(detailState(view), "GMAIL_DETAIL_NEW_ROOT_LOADS_THE_REST").toEqual(["loaded"]);
+  });
 });
 
 describe("the rest's requests (createBodyLoader)", () => {
