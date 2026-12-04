@@ -47,6 +47,12 @@ const SNAPSHOT_EVENT_CHUNK = 100;
 const SNAPSHOT_SPAN_CHUNK = 100;
 /** Fast-poll cadence while subscriptions exist (foreign-writer liveness). */
 const POLL_INTERVAL_MS = 1500;
+/**
+ * Ended runs whose session stays memoized: a run's last deltas (a cascade
+ * closing its children, a late event) follow its root's end. Older ended
+ * runs are forgotten; a live run is never forgotten while anyone listens.
+ */
+export const ENDED_RUN_SESSIONS = 256;
 
 const TOOL_NAME_PREFIX = SPAN_TOOL_NAME_PREFIX;
 
@@ -165,6 +171,8 @@ export interface ActivityStream {
   watched(): import("./notify-writes.js").WatchedScopes;
   /** Number of live subscriptions (all connections). */
   subscriptionCount(): number;
+  /** @internal How many runs' sessions are memoized for matching event deltas (#5263). */
+  memoizedRuns(): number;
   close(): void;
 }
 
@@ -180,10 +188,20 @@ export function createActivityStream(store: AwaitableActivityStore, log?: Logger
    *  changes, so entries are immutable. Replaces per-event store lookups
    *  when matching event deltas against session-view subscriptions. */
   const runSessions = new Map<string, string>();
+  /** Runs whose root span was seen ending, oldest first (#5263). */
+  const endedRuns = new Set<string>();
 
   function noteSpan(span: SpanRow): void {
     if (span.sessionId && !runSessions.has(span.runId)) {
       runSessions.set(span.runId, span.sessionId);
+    }
+    if (span.parentSpanId === null && span.endedAt !== null && !endedRuns.has(span.runId)) {
+      endedRuns.add(span.runId);
+      for (const runId of endedRuns) {
+        if (endedRuns.size <= ENDED_RUN_SESSIONS) break;
+        endedRuns.delete(runId);
+        runSessions.delete(runId);
+      }
     }
   }
 
@@ -237,6 +255,10 @@ export function createActivityStream(store: AwaitableActivityStore, log?: Logger
       // change (the notifier) keep their OWN cursor.
       if (subscriptions.size === 0) {
         cursor = store.latestChangeCursor();
+        // Unseen changes may end memoized runs; a new session subscriber's
+        // snapshot learns every open run of its session again.
+        runSessions.clear();
+        endedRuns.clear();
         return;
       }
       for (;;) {
@@ -479,10 +501,16 @@ export function createActivityStream(store: AwaitableActivityStore, log?: Logger
       return n;
     },
 
+    memoizedRuns() {
+      return runSessions.size;
+    },
+
     close() {
       if (pollHandle) clearInterval(pollHandle);
       pollHandle = null;
       subscriptions.clear();
+      runSessions.clear();
+      endedRuns.clear();
     },
   };
 }

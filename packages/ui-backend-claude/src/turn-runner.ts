@@ -194,7 +194,8 @@ async function startTurn(runner: TurnRunnerState, req: StartTurnRequest): Promis
       : undefined;
     fileVersions = req.autonomous ? undefined : fileVersionsBySession.get(turnKey)
       ?? (req.sessionId && observationStorage ? await NativeFileVersions.restore({ ...observationStorage, sessionId: req.sessionId }) : new NativeFileVersions());
-    if (fileVersions) fileVersionsBySession.set(turnKey, fileVersions);
+    // Newest last: the idle bound forgets the least recently used first.
+    if (fileVersions) { fileVersionsBySession.delete(turnKey); fileVersionsBySession.set(turnKey, fileVersions); }
   } catch (error) {
     req.signal.removeEventListener("abort", onHostAbort);
     input.close();
@@ -412,6 +413,26 @@ function adoptSessionId(runner: TurnRunnerState, claim: ClaimedTurn, sessionId: 
   if (runner.options.retirement) claim.holds.push(runner.options.retirement.hold(sessionId));
 }
 
+/** Idle sessions whose native file observations stay in memory between turns (#5263). */
+export const IDLE_FILE_VERSIONS = 64;
+
+/**
+ * Past the bound, forget the least recently used idle sessions whose
+ * observations their next turn restores exactly. A running session, and one
+ * whose observations exist only in memory, are never forgotten.
+ */
+function forgetIdleFileVersions(runner: TurnRunnerState): void {
+  const { activeTurns, fileVersionsBySession } = runner;
+  let idle = 0;
+  for (const key of fileVersionsBySession.keys()) if (!activeTurns.has(key)) idle++;
+  for (const [key, versions] of fileVersionsBySession) {
+    if (idle <= IDLE_FILE_VERSIONS) return;
+    if (activeTurns.has(key) || !versions.restorable()) continue;
+    fileVersionsBySession.delete(key);
+    idle--;
+  }
+}
+
 /** Everything a turn owns, released in order whatever its outcome. */
 function turnCleanup(runner: TurnRunnerState, claim: ClaimedTurn, owned: {
   terminal: TurnTerminal; frames: TurnFrames; relay: TurnInferenceRelay | undefined;
@@ -432,7 +453,7 @@ function turnCleanup(runner: TurnRunnerState, claim: ClaimedTurn, owned: {
     // turn still settles only after every observation save has.
     () => fileVersions?.settled(),
     () => fileVersions?.cancelPending(),
-    () => { if (!owned.frames.sessionId) fileVersionsBySession.delete(claim.key); },
+    () => { if (!owned.frames.sessionId) fileVersionsBySession.delete(claim.key); else forgetIdleFileVersions(runner); },
     () => claim.turnLock.close(),
     () => activeTurns.delete(claim.key),
     () => req.autonomous ? undefined : archiveIdleSessions({
