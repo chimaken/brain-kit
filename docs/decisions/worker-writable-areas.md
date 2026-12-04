@@ -109,7 +109,7 @@ the operator's `safe.directory` applies
 it from the index in every brain: `exclude.dirs` adds to the defaults and
 cannot remove `workspaces`, so it never holds an indexed document. Its
 existence permits a mount; since the 2026-11-20 ruling, only a session
-whose code-changes switch is on binds it writable at its next admission (`export function resolveWorkspacesMount`, `packages/host-runtime/src/server/worker-sandbox.ts`).
+whose code-changes switch is on binds it writable at its next admission (`export function resolveWorkspacesMount`, `packages/host-runtime/src/server/worker-mount-scan.ts`).
 It needs no gitignore line, unlike scratch: the ruling's condition is the
 index exclusion, and committing a clone or a work file from `workspaces/` is
 the user's choice, as it was before 0.41, not something a turn's output
@@ -127,7 +127,7 @@ the launch, counting the names each regular file's inode has inside the area.
 A file is offending only when its link count is higher than the names found
 inside: links wholly within the area (local clones between workspace
 repositories, package-manager stores) are harmless
-(`export function scanForOutsideLinks`, `packages/host-runtime/src/server/worker-sandbox.ts`).
+(`export function scanForOutsideLinks`, `packages/host-runtime/src/server/worker-mount-scan.ts`).
 An offending scratch name is unlinked, because scratch is disposable and the
 other name keeps the data. An offending workspace file, or a walk over 200 000
 entries, leaves `workspaces/` read-only for that turn, named in the note and

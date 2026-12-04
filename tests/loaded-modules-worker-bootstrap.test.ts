@@ -8,6 +8,9 @@
  * must have loaded is listed, so an absence is evidence.
  */
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, relative } from "node:path";
 import { runLoadedModules } from "./helpers/loaded-modules";
 
 const cwd = `${import.meta.dir}/..`;
@@ -61,5 +64,31 @@ describe("worker bootstraps load no protocol, safety schema or zod", () => {
     expect(result.modules).toContain(`${SDK}protocol.ts`);
     expect(result.modules).not.toContain(`${SDK}safety.ts`);
     expect(zod(result.modules)).toEqual([]);
+  });
+});
+
+describe("the legacy-workspaces helper child loads no SDK barrel (#5307)", () => {
+  // The module `prepareWorkerSandboxSteps` hands its helper child, read from
+  // the launcher itself so a change of target is what this test measures.
+  const launcher = readFileSync(`${cwd}/${HOST}server/worker-launcher.ts`, "utf8");
+  const targets = [...launcher.matchAll(/Bun\.resolveSync\("(\.\/[^"]+)", import\.meta\.dir\);\s*const program = `[^`]*resolveWorkspacesMount/g)].map((match) => match[1]);
+
+  test("the child's import chain stays narrow and still answers", async () => {
+    expect(targets).toHaveLength(1);
+    const module = Bun.resolveSync(targets[0]!, `${cwd}/${HOST}server`);
+    const brain = realpathSync(mkdtempSync(join(tmpdir(), "brain-legacy-workspaces-")));
+    try {
+      // The child's own program, argv, working directory and empty environment.
+      const program = `import {resolveWorkspacesMount} from ${JSON.stringify(module)}; console.log(JSON.stringify(resolveWorkspacesMount(process.argv[1],undefined,true)));`;
+      const result = await runLoadedModules(["--no-env-file", "--eval", program, brain], { cwd: "/", env: {} });
+      expect(result.code).toBe(0);
+      expect(JSON.parse(result.stdout)).toEqual({ writable: false, reason: "workspaces/ does not exist", missing: true });
+      expect(result.modules).toContain(relative(realpathSync(cwd), module));
+      for (const file of ["internal.ts", "server/index.ts"]) expect(result.modules).not.toContain(`${SDK}${file}`);
+      // 165 modules before the runtime left the SDK (#5299); the leaf loads 4.
+      expect(result.modules.length).toBeLessThanOrEqual(165);
+    } finally {
+      rmSync(brain, { recursive: true, force: true });
+    }
   });
 });
