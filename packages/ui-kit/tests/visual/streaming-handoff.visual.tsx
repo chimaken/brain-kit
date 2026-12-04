@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { StreamingHandoff, playStreamingHandoff } from "../../stories/_streaming-handoff.js";
 import "../../src/tokens.css";
+import "../../src/components.css";
 import "../../src/theme.css";
 
 async function withStream(theme: string, run: (host: HTMLElement) => Promise<void>) {

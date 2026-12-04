@@ -15,7 +15,7 @@
  * failed file rather than a skipped one.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { TOKENS } from "@schlessera/brain-ui-kit/internal";
@@ -23,6 +23,7 @@ import { TOKENS } from "@schlessera/brain-ui-kit/internal";
 import { composeStatsAnswer, type StatsInput } from "../packages/ui-react/src/lib/stats/compose-stats.ts";
 import { StatsAnswer } from "../packages/ui-react/src/components/chat/stats/stats-answer.tsx";
 import { actionableTrends, corpusStats, runtimeStats } from "../packages/ui-react/tests/stats-fixtures.ts";
+import { publishedTokensCss } from "../packages/ui-kit/tools/published-css.ts";
 
 const chromePath = [
   process.env.PUPPETEER_EXECUTABLE_PATH,
@@ -37,7 +38,7 @@ if (!chromePath && process.env.BRAIN_REQUIRE_CHROME === "1") {
 }
 
 // Match ui-react’s required kit stylesheet, including component layout rules.
-const KIT_CSS = readFileSync(new URL("../packages/ui-kit/src/tokens.css", import.meta.url), "utf8");
+const KIT_CSS = publishedTokensCss();
 
 const TOKEN_CSS = `:root{color-scheme:dark;${Object.entries(TOKENS)
   .map(([name, value]) => `--bk-${name}:${value};`)

@@ -359,6 +359,7 @@ async function executeAutonomousTurn(
     bridge.applyBrain = (proposal) => apply({ principalId, turnId: input.turnId, input: proposal });
   };
   const principalCheck = setInterval(checkPrincipal, 100);
+  principalCheck.unref?.();
   let startupView: WorkerStartupView | undefined, privateIndex: string | undefined, dataTree: TurnDataTree | undefined;
   // Marked before the checkpoint: its index may lack what is queued (#2848).
   const watermark = deps.indexBatch?.watermark();
