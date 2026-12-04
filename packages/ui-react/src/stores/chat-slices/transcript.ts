@@ -96,12 +96,6 @@ export function textsOf(m: ChatMessage): string[] {
 }
 
 /**
- * `kept` are the leading messages an earlier chunk of the same replay
- * already reconciled (#4747): they are taken as they are, and only the
- * messages after them are reconciled. The rules below that look at the whole
- * replay still see every message.
- */
-/**
  * A pending approval omitted by a history replay is deliberately kept as
  * `restored` with `approvalTurnId: undefined` (#1013, #5404): its pre-reconnect
  * turn has not been re-confirmed by the host, so clearing it keeps
@@ -124,6 +118,12 @@ function retainOmittedMessage(m: ChatMessage): ChatMessage {
   };
 }
 
+/**
+ * `kept` are the leading messages an earlier chunk of the same replay
+ * already reconciled (#4747): they are taken as they are, and only the
+ * messages after them are reconciled. The rules below that look at the whole
+ * replay still see every message.
+ */
 function keepDrawnMessages(next: ChatMessage[], previous: Pick<SessionChat, "messages" | "isStreaming">, partial = true, kept: ChatMessage[] = []): Pick<SessionChat, "messages" | "isStreaming"> {
   // Only the transcript's tail can still be streaming: a message after it
   // (a follow-up that started) means its turn is over.

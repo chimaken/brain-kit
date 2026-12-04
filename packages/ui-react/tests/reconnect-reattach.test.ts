@@ -212,7 +212,7 @@ describe("a reconnect while the turn in view runs", () => {
     expect(retained.restored).toBe(true);
     expect(retained.approvalTurnId, "mergeLive clears pre-reconnect approvalTurnId until host re-announces").toBeUndefined();
 
-    const replies = () => next.frames().filter((f) => f.type === "tool_approval" || f.type === "tool_denial");
+    const replies = () => next.frames().filter((f) => f.type === "tool_approval" || f.type === "tool_denial") as Record<string, unknown>[];
     for (const approved of [true, false]) {
       expect(
         replyToToolApproval(root, "s1", (message) => root.connection.send(message), "wax-1", approved),
