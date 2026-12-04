@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { CheckPlan } from "../ci-plan";
-import { GitReservationStore } from "../integration-reservation";
+import { GitReservationStore, RED_MAIN_REF } from "../integration-reservation";
 import { addSuspect, classifyFailure, clearRed, declareFix, emptyRedMain, failureKey, FLAKE_WINDOW_MS, gateDecision, includeRedSet, junitFailures, recordExpedited,
   openRed, parseRedMain, reportLanded, POST_MERGE_CATEGORIES, postMergeOnly, settleSuspect, type RedFailure, type RedMainRecord } from "../red-main";
 import { coordinatorCancellations } from "../ci-red-main";
@@ -278,7 +278,7 @@ describe("main selection includes the open red set", () => {
     writeFileSync(join(dir, "docs/notes.md"), "Ithaca, again.\n"); git(dir, "commit", "-qam", "docs only");
     const store = new GitReservationStore(dir);
     expect(store.publishRedMain(store.read(), openRed(emptyRedMain(), { firstBad: before, run: 11, failures: [failure("packages/core/src/index.test.ts")] }, NOW))).toBe(true);
-    const oid = git(dir, "rev-parse", "refs/heads/brain-integration-reservation");
+    const oid = git(dir, "rev-parse", RED_MAIN_REF);
     const plan = (requested?: string) => {
       const output = join(dir, `out-${requested ?? "resolve"}`), event = join(dir, "event.json");
       writeFileSync(event, JSON.stringify({ before }));

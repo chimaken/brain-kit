@@ -1,9 +1,10 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { assertLease, emptyReservation, GitReservationStore, holderDigest, holderToken, LEASE_MS, MAX_MS, RENEW_MS,
-  parseReservation, reservationServerTime, reservationTransition } from "../integration-reservation";
+  newestRedMain, parseReservation, RED_MAIN_REF, redMainAt, RESERVATION_REF, reservationServerTime, reservationTransition } from "../integration-reservation";
+import { declareFix, emptyRedMain, openRed } from "../red-main";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -124,4 +125,75 @@ test("shared state refuses malformed ownership and missing or corrupt revocation
     expect(() => parseReservation(JSON.stringify(state))).toThrow();
   }
   expect(parseReservation(JSON.stringify(revoked))).toEqual(revoked);
+});
+
+describe("the red-main record's own ref (#5259)", () => {
+  const NOW = Date.parse("2026-07-12T00:00:00Z");
+  const failure = { test: "tests/raft.test.ts", category: "unit" as const, verdict: "real" as const, reasons: ["in-affected-closure"], run: 11, sha: "c".repeat(40) };
+  function remoteFixture() {
+    const dir = mkdtempSync(join(tmpdir(), "odysseus-red-main-ref-")); dirs.push(dir);
+    const remote = join(dir, "remote.git"), root = join(dir, "client");
+    const run = (cwd: string, ...args: string[]) => {
+      const result = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
+      expect(result.exitCode, new TextDecoder().decode(result.stderr)).toBe(0); return new TextDecoder().decode(result.stdout).trim();
+    };
+    mkdirSync(root); run(dir, "init", "-q", "--bare", remote); run(root, "init", "-q"); run(root, "remote", "add", "origin", remote);
+    return { remote, root, ref: (name: string) => Bun.spawnSync(["git", "rev-parse", "-q", "--verify", name], { cwd: remote, stdout: "pipe" }).stdout.toString().trim() || null,
+      tree: (name: string) => run(remote, "ls-tree", "--name-only", name).split("\n") };
+  }
+  /** What a checkout from before the move writes: both files in one reservation commit. */
+  function legacyWrite(root: string, record: ReturnType<typeof openRed>) {
+    const store = new GitReservationStore(root), snapshot = store.read();
+    expect(store.publish({ oid: snapshot.oid, state: snapshot.state, redMain: record }, snapshot.state)).toBe(true);
+  }
+
+  test("a record write goes to its own ref alone, and a reservation write copies the record its commit held", () => {
+    const { root, ref, tree } = remoteFixture();
+    const store = new GitReservationStore(root);
+    const red = openRed(emptyRedMain(), { firstBad: "c".repeat(40), run: 11, failures: [failure] }, NOW);
+    expect(store.publishRedMain(store.read(), red)).toBe(true);
+    expect(tree(RED_MAIN_REF), "ONLY_THE_RECORD").toEqual(["red-main.json"]);
+    expect(ref(RESERVATION_REF), "RESERVATION_REF_UNTOUCHED").toBeNull();
+    const snapshot = store.read();
+    expect(snapshot.redMain.open?.run).toBe(11);
+    expect(store.publish(snapshot, reservationTransition(snapshot.state, acquire(), 101, NOW))).toBe(true);
+    expect(tree(RESERVATION_REF), "NO_RECORD_COPIED_INTO_THE_LEASE").toEqual(["reservation.json"]);
+    expect(store.read().redMain.open?.run, "RECORD_STAYS_ON_ITS_REF").toBe(11);
+  });
+
+  test("the record on the reservation ref carries over until the first write on its own ref", () => {
+    const { root, ref } = remoteFixture();
+    legacyWrite(root, openRed(emptyRedMain(), { firstBad: "c".repeat(40), run: 11, failures: [failure] }, NOW));
+    const store = new GitReservationStore(root), before = store.read();
+    expect(ref(RED_MAIN_REF)).toBeNull();
+    expect(before.redMain.open?.run, "CARRIED_OVER_ON_READ").toBe(11);
+    expect(store.publishRedMain(before, declareFix(before.redMain, 7, NOW + 1))).toBe(true);
+    expect(store.read().redMain.open?.fixes, "CARRIED_OVER_ON_WRITE").toEqual([7]);
+  });
+
+  test("a newer record an older checkout writes to the reservation ref wins over the moved one, and an older one does not", () => {
+    const { root } = remoteFixture();
+    const store = new GitReservationStore(root);
+    const red = openRed(emptyRedMain(), { firstBad: "c".repeat(40), run: 11, failures: [failure] }, NOW);
+    expect(store.publishRedMain(store.read(), red)).toBe(true);
+    legacyWrite(root, declareFix(red, 9, NOW + 5));
+    expect(store.read().redMain.open?.fixes, "NEWER_LEGACY_WRITE_WINS").toEqual([9]);
+    expect(store.publishRedMain(store.read(), declareFix(store.read().redMain, 7, NOW + 10))).toBe(true);
+    expect(store.read().redMain.open?.fixes, "OWN_REF_NEWER_AGAIN").toEqual([9, 7]);
+  });
+
+  test("the record's commit of either ref is read by its snapshot oid", () => {
+    const { root, ref } = remoteFixture();
+    const read = (oid: string) => {
+      Bun.spawnSync(["git", "fetch", "-q", "origin", oid], { cwd: root });
+      const show = (name: string) => Bun.spawnSync(["git", "show", `${oid}:${name}`], { cwd: root, stdout: "pipe" }).stdout.toString();
+      return redMainAt(Bun.spawnSync(["git", "ls-tree", oid], { cwd: root, stdout: "pipe" }).stdout.toString(), show);
+    };
+    legacyWrite(root, openRed(emptyRedMain(), { firstBad: "c".repeat(40), run: 11, failures: [failure] }, NOW));
+    const store = new GitReservationStore(root);
+    expect(store.publishRedMain(store.read(), declareFix(store.read().redMain, 7, NOW + 1))).toBe(true);
+    expect(read(ref(RESERVATION_REF)!).open?.fixes).toEqual([]);
+    expect(read(ref(RED_MAIN_REF)!).open?.fixes).toEqual([7]);
+    expect(newestRedMain(null, null)).toEqual({ oid: null, record: emptyRedMain() });
+  });
 });

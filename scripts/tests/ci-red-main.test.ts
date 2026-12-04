@@ -245,3 +245,27 @@ test("native report writes the red-main section from downloaded archives", () =>
     expect(JSON.parse(readFileSync(join(dir, "summary.json"), "utf8")).redMain, "NO_ARCHIVE_IS_UNKNOWN").toBeNull();
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("history collection reads the record's history across the move from the reservation ref to its own ref (#5259)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ci-red-main-move-"));
+  const git = (args: string[], cwd = dir) => { const p = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" }); expect(p.exitCode).toBe(0); };
+  try {
+    git(["init", "--bare", "remote.git"]); git(["init", "work"]);
+    const work = join(dir, "work");
+    git(["remote", "add", "origin", join(dir, "remote.git")], work);
+    const store = new GitReservationStore(work);
+    // Before the move, every record write was a reservation-ref commit holding both files.
+    const legacy = (record: RedMainRecord) => { const s = store.read(); expect(store.publish({ oid: s.oid, state: s.state, redMain: record }, s.state)).toBe(true); };
+    const earlier = openRed(emptyRedMain(), { firstBad: A, run: 50, failures: [real(raft, ["in-affected-closure"], 50, A)] }, T0 - 200 * minute);
+    legacy(earlier);
+    legacy(clearRed(earlier, { ...covering(earlier), id: 60 }, T0 - 150 * minute));
+    // After it, the record's own ref, starting from the carried-over state.
+    for (const next of incidentLifecycle(store.read().redMain)) expect(store.publishRedMain(store.read(), next)).toBe(true);
+    const wide = collectRedMainHistory(repo, iso(-400), work);
+    expect(wide.error).toBeUndefined();
+    expect(wide.sourceRef, "NEW_REF_IS_THE_SOURCE").toBe("refs/heads/brain-red-main");
+    expect(wide.incidents.map(i => i.run), "BOTH_SIDES_OF_THE_MOVE").toEqual([50, 100]);
+    expect(wide.incidents[0]!.cleared).toEqual({ at: T0 - 150 * minute, run: 60 });
+    expect(mergeRedMainArchives([wide]).incidents.map(i => i.run), "NEW_SOURCE_REF_ACCEPTED").toEqual([50, 100]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

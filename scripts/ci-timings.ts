@@ -602,7 +602,7 @@ if (import.meta.main) {
     if (redMain) {
       if (!options.has("--since")) throw new Error("Red-main history requires --since");
       try { redHistory = collectRedMainHistory(repository, options.get("--since")!); }
-      catch (error) { redHistory = { version: 1, repository, collectedAt: new Date().toISOString(), sourceRef: "refs/heads/brain-integration-reservation",
+      catch (error) { redHistory = { version: 1, repository, collectedAt: new Date().toISOString(), sourceRef: "refs/heads/brain-red-main",
         sourceHead: null, since: options.get("--since")!, incidents: [], flakes: [], error: String(error) }; }
       await Bun.write(join(dir, RED_MAIN_ARCHIVE), JSON.stringify(redHistory, null, 2) + "\n");
     }

@@ -4,6 +4,12 @@ import { git as runGit } from "./lib/git";
 import { emptyRedMain, parseRedMain, RED_MAIN_FILE, type RedMainRecord } from "./red-main";
 
 export const RESERVATION_REF = "refs/heads/brain-integration-reservation";
+/**
+ * The red-main record's own ref (#5259). It moved off the reservation ref, which
+ * retires with the client-side lease. Until then a reservation commit still
+ * carries the record it held at the move, unchanged, for readers on older SHAs.
+ */
+export const RED_MAIN_REF = "refs/heads/brain-red-main";
 export const LEASE_MS = 5 * 60_000, RENEW_MS = 60_000, MAX_MS = 60 * 60_000;
 export interface Candidate { repository: string; pr: number; head: string; base: string; }
 /**
@@ -18,8 +24,13 @@ export interface ReservationState {
   version: 1; updated: number; active: Lease | null;
   last: { action: "acquire" | "renew" | "release" | "revoke"; actor: number; at: number; previous: Lease | null; reason?: string } | null;
 }
-/** One ref commit holds both coordination files; every write preserves the other one. */
-export interface Snapshot { oid: string | null; state: ReservationState; redMain?: RedMainRecord; }
+/**
+ * The reservation at `oid` and the red-main record at `redMainOid`, the commit that
+ * holds it: a `RED_MAIN_REF` commit, or a reservation commit an older checkout
+ * wrote the record into after the move (#5259). `legacyRedMain` is the record
+ * the reservation commit carries, which a reservation write copies unchanged.
+ */
+export interface Snapshot { oid: string | null; state: ReservationState; redMain?: RedMainRecord; redMainOid?: string | null; legacyRedMain?: RedMainRecord; }
 export type Operation = { kind: "acquire"; candidate: Candidate; id?: string; token?: string } |
   { kind: "renew"; id: string; token?: string } | { kind: "release"; id: string; token?: string } | { kind: "revoke"; reason: string; maintainer: boolean };
 const hash = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{40}$/.test(value);
@@ -100,9 +111,20 @@ export function reservationTransition(state: ReservationState, operation: Operat
     last: { action: operation.kind, actor, at: now, previous, ...(operation.kind === "revoke" ? { reason: operation.reason } : {}) } }));
 }
 
+/**
+ * The newer of the record on `RED_MAIN_REF` and the record a reservation commit holds.
+ * Before the record's first write on its own ref, the reservation commit's record is
+ * the carried-over state. After it, a newer one there was written by a checkout from
+ * before the move, and it wins rather than being lost (#5259).
+ */
+export function newestRedMain(own: { oid: string; record: RedMainRecord } | null, legacy: { oid: string; record: RedMainRecord } | null): { oid: string | null; record: RedMainRecord } {
+  if (own && (!legacy || own.record.updated >= legacy.record.updated)) return own;
+  return legacy ?? { oid: null, record: emptyRedMain() };
+}
+
 /** Every published commit has the inspected remote commit as its parent. */
 export class GitReservationStore {
-  constructor(readonly root: string, readonly remote = "origin", readonly ref = RESERVATION_REF) {}
+  constructor(readonly root: string, readonly remote = "origin", readonly ref = RESERVATION_REF, readonly redMainRef = RED_MAIN_REF) {}
   git(args: string[], input?: string): string {
     return runGit(this.root, args, {
       input,
@@ -116,24 +138,43 @@ export class GitReservationStore {
       error: (_args, _code, stderr) => stderr,
     });
   }
-  remoteOid(): string | null {
-    const output = this.git(["ls-remote", "--refs", this.remote, this.ref]);
+  remoteOid(ref = this.ref): string | null {
+    const output = this.git(["ls-remote", "--refs", this.remote, ref]);
     if (!output) return null;
-    const [oid, ref, ...extra] = output.split(/\s+/);
-    if (!hash(oid) || ref !== this.ref || extra.length) throw new Error("Invalid remote reservation ref");
+    const [oid, listed, ...extra] = output.split(/\s+/);
+    if (!hash(oid) || listed !== ref || extra.length) throw new Error("Invalid remote coordination ref");
     return oid;
   }
   read(): Snapshot & { redMain: RedMainRecord } {
     const oid = this.remoteOid();
-    if (!oid) return { oid, state: emptyReservation(), redMain: emptyRedMain() };
-    this.git(["fetch", "--no-tags", this.remote, oid]);
-    return { oid, ...coordinationFiles(this.git(["ls-tree", oid]), name => this.git(["show", `${oid}:${name}`])) };
+    let state = emptyReservation(), legacyRedMain = emptyRedMain();
+    if (oid) {
+      this.git(["fetch", "--no-tags", this.remote, oid]);
+      ({ state, redMain: legacyRedMain } = coordinationFiles(this.git(["ls-tree", oid]), name => this.git(["show", `${oid}:${name}`])));
+    }
+    const own = this.remoteOid(this.redMainRef);
+    if (own) this.git(["fetch", "--no-tags", this.remote, own]);
+    const newest = newestRedMain(own ? { oid: own, record: redMainFile(this.git(["ls-tree", own]), name => this.git(["show", `${own}:${name}`])) } : null,
+      oid && legacyRedMain.last !== null ? { oid, record: legacyRedMain } : null);
+    return { oid, state, redMain: newest.record, redMainOid: own, legacyRedMain };
   }
+  /** A reservation write copies the record its commit held, unchanged; the current record lives on `RED_MAIN_REF`. */
   publish(snapshot: Snapshot, state: ReservationState): boolean {
-    return this.write(snapshot, parseReservation(JSON.stringify(state)), snapshot.redMain ?? emptyRedMain(), `integration: ${state.last?.action ?? "state"}`);
+    return this.write(snapshot, parseReservation(JSON.stringify(state)), snapshot.legacyRedMain ?? snapshot.redMain ?? emptyRedMain(), `integration: ${state.last?.action ?? "state"}`);
   }
+  /** A compare-and-swap commit of the record alone on `RED_MAIN_REF`, parented by the inspected one. */
   publishRedMain(snapshot: Snapshot, record: RedMainRecord): boolean {
-    return this.write(snapshot, snapshot.state, parseRedMain(JSON.stringify(record)), `red-main: ${record.last?.action ?? "state"}`);
+    const blob = this.git(["hash-object", "-w", "--stdin"], JSON.stringify(parseRedMain(JSON.stringify(record))) + "\n");
+    const tree = this.git(["mktree"], `100644 blob ${blob}\t${RED_MAIN_FILE}\n`);
+    const expected = snapshot.redMainOid ?? null;
+    const oid = this.git(["commit-tree", tree, ...(expected ? ["-p", expected] : []), "-m", `red-main: ${record.last?.action ?? "state"}`]);
+    try {
+      this.git(["push", "--porcelain", `--force-with-lease=${this.redMainRef}:${expected ?? ""}`, this.remote, `${oid}:${this.redMainRef}`]);
+      return true;
+    } catch (error) {
+      if (this.remoteOid(this.redMainRef) !== expected) return false;
+      throw error;
+    }
   }
   private write(snapshot: Snapshot, state: ReservationState, redMain: RedMainRecord, message: string): boolean {
     const blob = (value: unknown) => this.git(["hash-object", "-w", "--stdin"], JSON.stringify(value) + "\n");
@@ -150,6 +191,18 @@ export class GitReservationStore {
       throw error;
     }
   }
+}
+
+/** A `RED_MAIN_REF` commit holds exactly the record; anything else fails closed. */
+export function redMainFile(tree: string, show: (name: string) => string): RedMainRecord {
+  const lines = tree.split("\n").filter(Boolean);
+  if (lines.length !== 1 || !new RegExp(`^100644 blob [a-f0-9]{40}\t${RED_MAIN_FILE.replace(".", "\\.")}$`).test(lines[0]!)) throw new Error("Unknown red-main record tree");
+  return parseRedMain(show(RED_MAIN_FILE));
+}
+
+/** The record a coordination commit of either ref holds: the red-main ref's, or a reservation commit's. */
+export function redMainAt(tree: string, show: (name: string) => string): RedMainRecord {
+  return tree.includes("\treservation.json") ? coordinationFiles(tree, show).redMain : redMainFile(tree, show);
 }
 
 /** Accepts exactly the known coordination files; anything else fails closed. */

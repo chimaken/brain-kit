@@ -18,7 +18,7 @@ message other agents and never open a second incident.
   such as `orch-<random>`, reused by every worker it runs.
 
 Both are opaque tokens (`[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}`), written to the
-public coordination ref and incident: never a hostname, path, account or
+public red-main ref (`refs/heads/brain-red-main`) and incident: never a hostname, path, account or
 person's name.
 
 ## Detect
