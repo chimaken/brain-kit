@@ -1,5 +1,6 @@
 import { existsSync, lstatSync } from "fs";
-import { Database } from "bun:sqlite";
+import type { Database } from "bun:sqlite";
+import { openSqlite } from "../db/open.js";
 import { MIN_BRAIN_SCHEMA_VERSION } from "../db/brain-db.js";
 import {
   allowedCode,
@@ -201,7 +202,7 @@ export async function publishedIndexMiss(brainPath: string): Promise<IndexReadCh
     try {
       // openBrainDb's own check, inline so a lock is told from a bad schema:
       // its reader returns 0 for any failure, a busy one included.
-      db = new Database(join(brainPath, ".brain-index", "brain.db"), { readonly: true });
+      db = openSqlite(join(brainPath, ".brain-index", "brain.db"), { readonly: true });
       const row = db
         .query<{ value: string }, []>(
           "SELECT value FROM index_metadata WHERE key = 'schema_version'",

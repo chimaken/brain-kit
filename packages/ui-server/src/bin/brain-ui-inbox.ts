@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /** Supported local recovery command; it launches no app, backend or inference. */
-import { Database } from "bun:sqlite";
+import { openSqlite } from "../db/open.js";
 import { readFile } from "node:fs/promises";
 import { restoreInboxSnapshot, writeInboxSnapshot } from "../inbox/snapshot.js";
 
@@ -22,7 +22,7 @@ try {
   const dbPath = values.get("--db")!, brainRoot = values.get("--brain-root")!, file = values.get("--file")!;
   let result: Record<string, unknown>;
   if (command === "export") {
-    const db = new Database(dbPath, { readonly: true });
+    const db = openSqlite(dbPath, { readonly: true });
     try {
       // Opening a fresh reader can overlap a writer or WAL cleanup. Use the
       // same bounded lock wait as the app before the first recovery query.

@@ -1,5 +1,6 @@
 /** Disposable kernel locks describe live attempts; the UI DB owns accounting. */
-import { Database } from "bun:sqlite";
+import type { Database } from "bun:sqlite";
+import { openSqlite } from "../db/open.js";
 import { createHash } from "node:crypto";
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -27,7 +28,7 @@ export function inboxRunIsLive(db: Database, runId: string): boolean {
   if (!lstatSync(path).isFile()) throw new Error("Inbox lifetime guard is not a regular file");
   let probe: Database | undefined;
   try {
-    probe = new Database(path, { readwrite: true, create: false });
+    probe = openSqlite(path, { readwrite: true, create: false });
     probe.exec("PRAGMA busy_timeout = 0");
     probe.exec("BEGIN EXCLUSIVE");
     probe.exec("ROLLBACK");
@@ -60,7 +61,7 @@ export function acquireInboxRunLifetime(db: Database, runId: string) {
     try { closeSync(openSync(path, "wx", 0o600)); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
     if (!lstatSync(path).isFile()) throw new Error("Inbox lifetime guard is not a regular file");
-    owner = new Database(path, { readwrite: true });
+    owner = openSqlite(path, { readwrite: true });
     owner.exec("PRAGMA busy_timeout = 0");
     owner.exec("PRAGMA journal_mode = DELETE");
     owner.exec("CREATE TABLE IF NOT EXISTS lifetime (id INTEGER PRIMARY KEY)");
