@@ -348,11 +348,15 @@ describe("the grant list reads the host again without a new line (#5215)", () =>
    * A clock the test owns (#5359): it stands at `AT` and no timer fires until the test moves it, so a
    * lapse is exactly as far ahead as the test set it, however long rendering and the first answer take,
    * and the lapse timer's read comes when the test says. `waitFor` polls on timers, so a step under
-   * this clock settles inside `act` instead.
+   * this clock settles inside `act` instead. `advanceTo` moves it to an exact instant, for a timing the
+   * panel keeps to the millisecond (#5364).
    */
   function ownClock() {
     vi.useFakeTimers({ now: AT });
-    return { pastLapse: (lapse: number) => act(() => { vi.advanceTimersByTime(lapse - Date.now() + 1_000); }) };
+    return {
+      pastLapse: (lapse: number) => act(() => { vi.advanceTimersByTime(lapse - Date.now() + 1_000); }),
+      advanceTo: (instant: number) => act(() => { vi.advanceTimersByTime(instant - Date.now()); }),
+    };
   }
   afterEach(() => { vi.useRealTimers(); });
 
@@ -721,6 +725,55 @@ describe("the grant list reads the host again without a new line (#5215)", () =>
       await act(flushPromises);
       expect(p.view.container.querySelector("[data-google-read-grants]"), "LAPSE_READS_LIST").toBeNull();
       expect(gets()).toBeGreaterThan(before);
+    } finally { p.done(); }
+  });
+
+  // The lapse timer's two promises, on the owned clock (#5364): it follows the earliest listed lapse,
+  // and it waits 250 ms past it. Time moves to the millisecond and the reads are counted, so a timer
+  // armed for another grant, or early, is a different count at the instant it is checked.
+  test("the lapse timer follows the earliest listed grant, wherever the list puts it", async () => {
+    const clock = ownClock();
+    const earliest = AT + 1_000;
+    // Out of lapse order: the earliest is neither first nor last, and the others lapse long after its margin.
+    const listed = [
+      { id: "grant-search", operation: "gmail.search", grantedAt: AT - 120_000, expiresAt: AT + 2_000, answeredCount: 7, limit: 100 },
+      grant({ expiresAt: earliest }),
+      { id: "grant-emails", operation: "gmail.message.get", grantedAt: AT - 30_000, expiresAt: AT + 3_000, answeredCount: 1, limit: 100 },
+    ];
+    // The host lists only grants that have not lapsed, by the test's clock.
+    const { root, gets } = pageRoot(() => Response.json({ grants: listed.filter((g) => Date.now() < g.expiresAt) }));
+    const p = panel(root);
+    const rows = () => [...p.view.container.querySelectorAll<HTMLElement>("[data-google-read-grant]")].map((el) => [el.dataset.googleReadGrant, el.dataset.state]);
+    try {
+      await act(flushPromises);
+      expect(rows(), "all three are listed live").toEqual([["grant-search", "live"], ["grant-threads", "live"], ["grant-emails", "live"]]);
+      expect(gets(), "the panel's own read").toBe(1);
+      clock.advanceTo(earliest + 249);
+      await act(flushPromises);
+      expect(gets(), "NO_READ_BEFORE_EARLIEST_LAPSE_MARGIN").toBe(1);
+      clock.advanceTo(earliest + 250);
+      await act(flushPromises);
+      expect(gets(), "EARLIEST_LAPSE_READS_ONCE").toBe(2);
+      // That read came before either later grant lapsed: the host still lists both, live.
+      expect(rows(), "LATER_GRANTS_STILL_LISTED").toEqual([["grant-search", "live"], ["grant-emails", "live"]]);
+    } finally { p.done(); }
+  });
+
+  test("the lapse timer waits 250 ms past the lapse: no read at 249 ms, one read at 250 ms", async () => {
+    const clock = ownClock();
+    const lapse = AT + 1_000;
+    const { root, gets } = pageRoot(() => Response.json({ grants: Date.now() < lapse ? [grant({ expiresAt: lapse })] : [] }));
+    const p = panel(root);
+    try {
+      await act(flushPromises);
+      expect(p.row()?.dataset.state, "the grant is listed live").toBe("live");
+      expect(gets(), "the panel's own read").toBe(1);
+      clock.advanceTo(lapse + 249);
+      await act(flushPromises);
+      expect(gets(), "NO_READ_WITHIN_LAPSE_MARGIN").toBe(1);
+      clock.advanceTo(lapse + 250);
+      await act(flushPromises);
+      expect(gets(), "READ_AT_LAPSE_MARGIN").toBe(2);
     } finally { p.done(); }
   });
 });
