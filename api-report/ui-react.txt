@@ -1347,7 +1347,7 @@ signatures (every public export and the types it is made of)
         hygienePreview: (request: HygienePreviewRequest, signal?: AbortSignal) => Promise<HygienePreviewResponse>;
         hygieneReview: () => Promise<HygieneReviewRead>;
         listGoogleReadGrants: (sessionId: string) => Promise<{
-            grants: import("../stores/chat-state.js").GoogleReadGrantRow[];
+            grants: GoogleReadGrantRow[];
         }>;
         listNetworkGrants: (sessionId: string) => Promise<SessionNetworkGrantsResponse>;
         livePersona: (id: string) => Promise<LivePersona>;

@@ -1004,7 +1004,7 @@ export function createBrainApi(
       ),
 
     /** The live Google read grants of one owned chat (#4207, #5215); a malformed answer throws (#5394). */
-    listGoogleReadGrants: async (sessionId: string) =>
+    listGoogleReadGrants: async (sessionId: string): Promise<{ grants: GoogleReadGrantRow[] }> =>
       GOOGLE_READ_GRANT_LIST_SCHEMA.parse(await fetchJson(`/sessions/${encodeURIComponent(sessionId)}/google/read-grants`, { cache: "no-store" })),
 
     /** End one Google read grant of one owned chat; `ended: false` means it had already lapsed (#4207, #5215). */
