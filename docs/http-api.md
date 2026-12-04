@@ -1579,8 +1579,10 @@ up to `GMAIL_DETAIL_LIMITS.bodyChars` (1,048,576 characters), marked
 untrusted, or `null` when the message has none. Failures are `{ error: { code,
 reason, message } }` (`GOOGLE_DETAIL_ERROR_RESPONSE_SCHEMA`) with the tools'
 codes: 503 `unavailable` or `transport_incompatible`, 429 `rate_limited`, 403
-`policy_denied`, `forbidden` or `approval_denied` (Google asked for an approval
-this host cannot give yet), 404 `not_found` and 502 `upstream_error`. A
+`policy_denied`, `forbidden` or `approval_denied` (Google asked for an
+approval; the route runs outside a turn, so it raises no card and sends Google
+no answer: `createGoogleToolsHost`, `packages/ui-server/src/google/host.ts`),
+404 `not_found` and 502 `upstream_error`. A
 revoked or expired login gets the guard's 401.
 
 **Display data only.** A response is never added to the session's provider
