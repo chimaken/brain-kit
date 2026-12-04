@@ -111,6 +111,10 @@ export const FILE_INPUT_TESTS: Readonly<Record<string, readonly RegExp[]>> = {
   "tests/manual-only-skills.test.ts": [/^packages\/[^/]+\/skills\//],
   "tests/module-public-imports.test.ts": [/^packages\/module-[^/]+\//],
   "tests/bin-modes.test.ts": [/^packages\/[^/]+\/package\.json$/],
+  // Build-config references mirror the manifests; core's source holds the one exempt edge.
+  "tests/build-references.test.ts": [
+    /^packages\/[^/]+\/(?:package|tsconfig\.build)\.json$/, /^tsconfig\.build\.json$/, /^packages\/core\/src\//,
+  ],
   "tests/first-party-failure-classes.test.ts": [/^packages\/[^/]+\/src\//],
   "tests/check-sqlite-prepare.test.ts": [/^packages\/ui-server\/src\//],
   "tests/runtime-build-selection.test.ts": [/^packages\/ui-react\/tests\//],
