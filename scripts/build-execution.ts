@@ -2,10 +2,17 @@
 import { cpSync, existsSync, readFileSync, rmSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { buildReceipt } from "./build-receipt";
+import { forgetFingerprint, inputFingerprint, isFresh, recordFingerprint, referenceClosure } from "./build-fingerprint";
 import { markBinsExecutable } from "./bin-modes";
 import type { PublishablePackage } from "./publishable-packages";
 
-export async function executeBuild(root: string, packages: PublishablePackage[], jobs: 1 | 2, subset = true, generation?: string): Promise<number> {
+/**
+ * Builds the selected packages in dependency order. A package is skipped when its recorded fingerprint still
+ * matches its inputs and outputs and nothing it references was rebuilt in this run (scripts/build-fingerprint.ts,
+ * docs/decisions/incremental-build.md). `force` rebuilds every selected package from a clean output.
+ */
+export async function executeBuild(root: string, packages: PublishablePackage[], jobs: 1 | 2, subset = true, generation?: string,
+  force = false): Promise<number> {
   const receipt = buildReceipt(root, { jobs, subset, generation, packages: packages.map(pkg => pkg.dir) });
   // Invoke local workspace binaries via `bun run` rather than requiring a
   // separate `bunx` symlink on PATH (#84, #5157): `bun run` resolves
@@ -23,14 +30,38 @@ export async function executeBuild(root: string, packages: PublishablePackage[],
     try { return JSON.parse(readFileSync(resolve(root, "packages", dir, "tsconfig.build.json"), "utf8")); } catch { return {}; }
   }
 
-  async function buildPackageBody({ dir: packageName, manifest }: PublishablePackage): Promise<void> {
+  const selectedDirs = new Set(packages.map(pkg => pkg.dir));
+  /** Packages compiled in this run: everything that references one of them compiles too. */
+  const rebuilt = new Set<string>();
+  const closureOf = (dir: string): string[] => { try { return referenceClosure(root, dir); } catch { return []; } };
+
+  /** Builds one package, or returns false when its fingerprint lets it be reused. */
+  async function buildPackageBody({ dir: packageName, manifest }: PublishablePackage): Promise<boolean> {
     const packageDir = resolve(root, "packages", packageName);
     const distDir = resolve(packageDir, "dist");
-    rmSync(distDir, { recursive: true, force: true });
-    // A composite project's build info sits beside its config, outside dist.
-    // Left behind, it tells tsc the deleted outputs are current and nothing is
-    // emitted (#5255), so it goes with dist.
-    rmSync(resolve(packageDir, "tsconfig.build.tsbuildinfo"), { force: true });
+    const references = closureOf(packageName);
+    const inputs = inputFingerprint(root, packageName);
+    const fresh = !force && isFresh(root, packageName, inputs);
+    if (fresh && !references.some(dir => rebuilt.has(dir))) {
+      console.log(`Reusing packages/${packageName}: its build fingerprint matches.`);
+      return false;
+    }
+    rebuilt.add(packageName);
+    // No fingerprint survives a build that has started, so a failed or cancelled one rebuilds next time.
+    forgetFingerprint(root, packageName);
+    if (!fresh) {
+      // Its own inputs or outputs changed, or its record is missing: compile from a clean output. A
+      // composite project's build info sits beside its config, outside dist. Left behind, it tells tsc
+      // the deleted outputs are current and nothing is emitted (#5255), so it goes with dist.
+      rmSync(distDir, { recursive: true, force: true });
+      rmSync(resolve(packageDir, "tsconfig.build.tsbuildinfo"), { force: true });
+    }
+    // Otherwise only a reference was rebuilt: its verified outputs stay, and tsc -b updates them.
+    // tsc -b trusts a reference's build info; an unselected reference whose fingerprint does not
+    // match loses it, so tsc -b compiles that reference again first.
+    for (const dir of references) {
+      if (!selectedDirs.has(dir) && !isFresh(root, dir)) rmSync(resolve(root, "packages", dir, "tsconfig.build.tsbuildinfo"), { force: true });
+    }
 
     console.log(`Building packages/${packageName}...`);
     let subprocess: ReturnType<typeof Bun.spawn>;
@@ -106,14 +137,17 @@ export async function executeBuild(root: string, packages: PublishablePackage[],
       console.error(`Build failed: packages/${packageName} declares a bin the build did not produce: ${(error as Error).message}`);
       throw new PackageBuildFailure(packageName, 1, "declared bin output is missing");
     }
+    // The inputs read before compiling: anything that changed meanwhile mismatches next time.
+    recordFingerprint(root, packageName, inputs);
+    return true;
   }
 
 
   async function buildPackage(pkg: PublishablePackage): Promise<void> {
     receipt.packageStart(pkg.dir);
     try {
-      await buildPackageBody(pkg);
-      receipt.packageEnd(pkg.dir, true);
+      if (await buildPackageBody(pkg)) receipt.packageEnd(pkg.dir, true);
+      else receipt.packageReused(pkg.dir);
     } catch (error) {
       receipt.packageEnd(pkg.dir, false);
       throw error;
@@ -124,19 +158,20 @@ export async function executeBuild(root: string, packages: PublishablePackage[],
   const referencedDirs = (pkg: PublishablePackage): string[] =>
     (buildConfig(pkg.dir).references ?? []).map(ref => basename(dirname(resolve(root, "packages", pkg.dir, ref.path))));
 
-  // Every selected package is rebuilt, so its build info, and that of every
-  // project it references, is stale. Clear it before the first compile: a
-  // dependent's tsc -b builds a reference that publish order puts later, and
+  // --force rebuilds every selected package, so its build info, and that of
+  // every project it references, is stale. Clear it before the first compile:
+  // a dependent's tsc -b builds a reference that publish order puts later, and
   // must not trust that reference's previous run (#5255).
-  for (const dir of new Set(packages.flatMap(pkg => [pkg.dir, ...referencedDirs(pkg)]))) {
+  if (force) for (const dir of new Set(packages.flatMap(pkg => [pkg.dir, ...referencedDirs(pkg)]))) {
     rmSync(resolve(root, "packages", dir, "tsconfig.build.tsbuildinfo"), { force: true });
+    forgetFingerprint(root, dir);
   }
 
   let code = 0;
   try {
-    if (jobs === 1) {
-      for (const pkg of packages) await buildPackage(pkg);
-    } else {
+    {
+      // Dependency levels for both job counts: a package's skip decision reads the references
+      // built before it, so a reference always finishes first, whatever the publish order.
       const pending = new Set(packages.map(pkg => pkg.name));
       const selected = new Set(pending);
       while (pending.size) {
