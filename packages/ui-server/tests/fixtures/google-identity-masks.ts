@@ -3,12 +3,20 @@
  * `google-credential.test.ts` in a namespace of its own: `/opt` is a fresh
  * tmpfs and this process is its root (uid 0 maps to the test's own user), so
  * the layouts below lie outside every host mask (`HOST_MASKS`) and the
- * launcher's widening runs for real, with no second user. The identity helper
- * is only qualified, never run. Prints one JSON line.
+ * launcher's widening runs for real, with no second user. Credentialed
+ * maintenance runs as the server, so the identity helper is only qualified,
+ * never run. Prints one JSON line.
  */
-import { chmodSync, mkdirSync } from "node:fs";
+import { chmodSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { GOOGLE_TOKEN_FILE } from "@schlessera/brain-common/internal/google-token";
+import { watchdogMs } from "../../../../scripts/test-deadlines.js";
+import { runMaintenanceWorker } from "../../../host-runtime/src/server/maintenance-worker.js";
+import { parseMountinfo, WORKER_NAMESPACE_SEAL } from "../../../host-runtime/src/server/namespace-qualification.js";
 import { workerCommand } from "../../../host-runtime/src/server/worker-launcher.js";
+import { unqualifiedLaunches, workerPrivateStateProviders, type WorkerPrivateStateEvent } from "../../../host-runtime/src/server/worker-private-state.js";
+import { createFixtureWorkerStartupView } from "../../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
+import { createHostBoundary } from "../../src/brain/host-boundary.js";
 import { operationalStateMasks } from "../../src/brain/operational-state.js";
 import { checkGoogleHome, googleHomeAreas, googleHostLayout, googleWorkerMasks } from "../../src/google/home.js";
 
@@ -41,7 +49,7 @@ function boot(root: string, serverHome: string) {
   const masks = googleWorkerMasks(home, layout, { hold: true });
   // What the app hands every maintenance worker: its operational state's masks, then the Google masks.
   const list = [...operationalStateMasks({ brainPath: brain, dbPath, privateStatePaths: [] }), ...masks.paths];
-  return { layout, masks, result: {
+  return { brain, serverHome, layout, masks, result: {
     home, standalone: join(serverHome, ".local/share/brain/google"), masks: masks.paths, unreachable: masks.home.unreachable === true, held: typeof masks.home.descriptor === "number",
     check: checkGoogleHome(home, googleHomeAreas(layout), { mask: masks.home }),
     plan: plan(brain, serverHome, list),
@@ -50,9 +58,55 @@ function boot(root: string, serverHome: string) {
   } };
 }
 
+/** The same qualified maintenance harness as host-runtime's launch-qualification tests. */
+async function qualified(booted: ReturnType<typeof boot>) {
+  const { brain, serverHome, masks } = booted;
+  writeFileSync(dbPath, "Penelope's private state");
+  const home = booted.result.home, token = join(home, GOOGLE_TOKEN_FILE);
+  writeFileSync(token, "Odysseus's fixture credential", { mode: 0o600 });
+  const hostHome = statSync(home);
+  const events: WorkerPrivateStateEvent[] = [];
+  const boundary = createHostBoundary({ brainPath: brain, dbPath, home: serverHome,
+    nativeMaskPaths: masks.paths, privateStateEvents: event => events.push(event) });
+  let startupView: ReturnType<typeof createFixtureWorkerStartupView> | undefined;
+  const before = unqualifiedLaunches().count;
+  try {
+    startupView = createFixtureWorkerStartupView(brain);
+    const result = await runMaintenanceWorker({ ...boundary.maintenance, brainPath: brain, startupView,
+      credentials: true, network: false, home: serverHome, env: { PATH: "/usr/bin:/bin" }, timeoutMs: watchdogMs(20_000),
+      command: [process.execPath, "--no-install", "-e", `
+        const fs = require("node:fs");
+        const home = ${JSON.stringify(home)}, token = ${JSON.stringify(token)};
+        const outcome = (operation, path) => { try { operation(path); return "ok"; } catch (error) { return error.code; } };
+        let info = null, entries = null;
+        const homeStat = outcome(path => { info = fs.statSync(path); }, home);
+        outcome(path => { entries = fs.readdirSync(path); }, home);
+        const capabilities = Object.fromEntries([...fs.readFileSync("/proc/self/status", "utf8").matchAll(/^(Cap(?:Inh|Prm|Eff|Bnd|Amb)):\\s*(\\w+)$/gm)].map(match => [match[1], match[2]]));
+        console.log(JSON.stringify({ complete: "Odysseus reaches Ithaca", capabilities,
+          table: fs.readFileSync("/proc/self/mountinfo", "utf8"),
+          home: { stat: homeStat, lstat: outcome(fs.lstatSync, home), entries,
+            hostInode: info === null ? null : info.dev === ${hostHome.dev} && info.ino === ${hostHome.ino} },
+          token: { stat: outcome(fs.statSync, token), lstat: outcome(fs.lstatSync, token) } }));
+      `] });
+    if (result.exitCode === 0) {
+      const payload = JSON.parse(result.stdout);
+      const rows = parseMountinfo(payload.table);
+      payload.sealed = rows?.some(row => row.point === WORKER_NAMESPACE_SEAL) === true;
+      payload.home.fstype = rows?.find(row => row.point === home)?.fstype ?? null;
+      delete payload.table;
+      result.stdout = JSON.stringify(payload);
+    }
+    return { ...result, registered: workerPrivateStateProviders(brain).length,
+      unqualified: unqualifiedLaunches().count - before, events };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error), events };
+  } finally { startupView?.cleanup(); boundary.disposePrivateState?.(); }
+}
+
 const closed = boot("/opt/odysseus", "/opt/odysseus-server-home"), open = boot("/opt/ithaca", "/opt/ithaca-server-home");
+const launch = process.argv[2] ? await qualified(process.argv[2] === "closed" ? closed : open) : undefined;
 // Opened to the worker identity after boot: the home boot left unmasked is reachable now.
 chmodSync("/opt/odysseus", 0o755);
 const reopened = checkGoogleHome(closed.result.home, googleHomeAreas(closed.layout), { mask: closed.masks.home });
 closed.masks.close(); open.masks.close();
-console.log(JSON.stringify({ uid: process.getuid?.(), closed: closed.result, open: open.result, reopened }));
+console.log(JSON.stringify({ uid: process.getuid?.(), closed: closed.result, open: open.result, reopened, launch }));
