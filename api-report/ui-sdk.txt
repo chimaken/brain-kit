@@ -946,6 +946,7 @@ export "./client" (./src/client/index.ts)
   GOOGLE_READ_APPROVAL_LIMITS
   GOOGLE_READ_APPROVAL_SCHEMA
   GOOGLE_READ_ITEM_OPERATIONS
+  GOOGLE_READ_ITEM_UNKNOWN_REASONS
   GOOGLE_READ_OPERATIONS
   GOOGLE_RESULT_SCHEMAS
   GOOGLE_TOOL_CONTRACTS
@@ -2958,6 +2959,7 @@ export "./server" (./src/server/index.ts)
   GOOGLE_READ_APPROVAL_LIMITS
   GOOGLE_READ_APPROVAL_SCHEMA
   GOOGLE_READ_ITEM_OPERATIONS
+  GOOGLE_READ_ITEM_UNKNOWN_REASONS
   GOOGLE_READ_OPERATIONS
   GOOGLE_RESULT_SCHEMAS
   GOOGLE_TOOL_CONTRACTS
@@ -3886,6 +3888,7 @@ export "./tool-contracts" (./src/tool-contracts/index.ts)
   GOOGLE_READ_APPROVAL_LIMITS
   GOOGLE_READ_APPROVAL_SCHEMA
   GOOGLE_READ_ITEM_OPERATIONS
+  GOOGLE_READ_ITEM_UNKNOWN_REASONS
   GOOGLE_READ_OPERATIONS
   GOOGLE_RESULT_SCHEMAS
   GOOGLE_TOOL_CONTRACTS
@@ -11459,6 +11462,10 @@ signatures (every public export and the types it is made of)
                 subjectTruncated: z.ZodOptional<z.ZodBoolean>;
             }, z.core.$strict>, z.ZodObject<{
                 known: z.ZodLiteral<false>;
+                reason: z.ZodEnum<{
+                    not_returned: "not_returned";
+                    unavailable: "unavailable";
+                }>;
             }, z.core.$strict>], "known">>;
             labels: z.ZodOptional<z.ZodArray<z.ZodString>>;
             labelsTruncated: z.ZodOptional<z.ZodArray<z.ZodBoolean>>;
@@ -11517,6 +11524,10 @@ signatures (every public export and the types it is made of)
         subjectTruncated: z.ZodOptional<z.ZodBoolean>;
     }, z.core.$strict>, z.ZodObject<{
         known: z.ZodLiteral<false>;
+        reason: z.ZodEnum<{
+            not_returned: "not_returned";
+            unavailable: "unavailable";
+        }>;
     }, z.core.$strict>], "known">;
   GOOGLE_READ_APPROVAL_LIMITS (packages/ui-sdk/src/tool-contracts/google.ts)
     const GOOGLE_READ_APPROVAL_LIMITS: Readonly<{
@@ -11552,6 +11563,10 @@ signatures (every public export and the types it is made of)
             subjectTruncated: z.ZodOptional<z.ZodBoolean>;
         }, z.core.$strict>, z.ZodObject<{
             known: z.ZodLiteral<false>;
+            reason: z.ZodEnum<{
+                not_returned: "not_returned";
+                unavailable: "unavailable";
+            }>;
         }, z.core.$strict>], "known">>;
         labels: z.ZodOptional<z.ZodArray<z.ZodString>>;
         labelsTruncated: z.ZodOptional<z.ZodArray<z.ZodBoolean>>;
@@ -11578,6 +11593,8 @@ signatures (every public export and the types it is made of)
     }, z.core.$strict>;
   GOOGLE_READ_ITEM_OPERATIONS (packages/ui-sdk/src/tool-contracts/google.ts)
     const GOOGLE_READ_ITEM_OPERATIONS: readonly ["gmail.thread.get", "gmail.message.get"];
+  GOOGLE_READ_ITEM_UNKNOWN_REASONS (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_READ_ITEM_UNKNOWN_REASONS: readonly ["not_returned", "unavailable"];
   GOOGLE_READ_OPERATIONS (packages/ui-sdk/src/tool-contracts/google.ts)
     const GOOGLE_READ_OPERATIONS: readonly ["gmail.search", "gmail.thread.get", "gmail.message.get", "gmail.draft.get", "gmail.labels.list"];
   GOOGLE_RESULT_SCHEMAS (packages/ui-sdk/src/tool-contracts/google.ts)

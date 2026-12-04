@@ -701,6 +701,14 @@ const GOOGLE_READ: [story: unknown, name: string, width: 320 | 760 | 1280, heigh
   [gReadApproval.ItemHostileNarrow, "google-read-item-hostile-phone", 320, 960],
   [gReadApproval.ItemMissingNarrow, "google-read-item-missing-phone", 320, 880],
   [gReadApproval.SearchIgnoresItemNarrow, "google-read-item-search-phone", 320, 760],
+  // #5268 review F2: every item case at both widths, and the unavailable state.
+  [gReadApproval.ItemMessageNarrow, "google-read-item-message-phone", 320, 880],
+  [gReadApproval.ItemUnknown, "google-read-item-unknown", 760, 680],
+  [gReadApproval.ItemLongSubject, "google-read-item-long-subject", 760, 760],
+  [gReadApproval.ItemMissing, "google-read-item-missing", 760, 700],
+  [gReadApproval.SearchIgnoresItem, "google-read-item-search", 760, 600],
+  [gReadApproval.ItemUnavailable, "google-read-item-unavailable", 760, 680],
+  [gReadApproval.ItemUnavailableNarrow, "google-read-item-unavailable-phone", 320, 820],
 ];
 /** Like `inViewport`, with the outer window grown to fit, so a tall card is captured at 1:1 rather than scaled down. */
 async function inTallViewport(width: number, height: number, body: () => Promise<void>) {

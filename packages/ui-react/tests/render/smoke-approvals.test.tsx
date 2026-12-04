@@ -758,7 +758,8 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
 
   test("the item the host named reaches the card wherever it is drawn: the transcript, a subagent's view and the Actions pane (#5268)", () => {
     const NAMED = { ...READ, message: "Allow Brain to run get_thread?", item: { known: true, subject: "The loom, again", sender: "Penelope", date: "2026-07-12T18:02:00.000Z" } };
-    const UNKNOWN = { ...READ, message: "Allow Brain to run get_thread?", item: { known: false } };
+    const UNKNOWN = { ...READ, message: "Allow Brain to run get_thread?", item: { known: false, reason: "not_returned" } };
+    const UNAVAILABLE = { ...READ, message: "Allow Brain to run get_thread?", item: { known: false, reason: "unavailable" } };
     /** One pending card holding `input`, drawn in `place`. */
     function draw(place: "transcript" | "subagent" | "actions", input: Record<string, unknown>) {
       if (place === "actions") {
@@ -792,6 +793,11 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
         expect(unknown.view.container.querySelector("[data-google-item]")?.textContent, `ITEM_UNKNOWN_REACHES_CARD: ${place}`)
           .toBe("Not from this chat's results. Brain can't say which thread this is.");
       } finally { unknown.done(); }
+      const unavailable = draw(place, UNAVAILABLE);
+      try {
+        expect(unavailable.view.container.querySelector("[data-google-item]")?.textContent, `ITEM_UNAVAILABLE_REACHES_CARD: ${place}`)
+          .toBe("Brain can't name this thread: its record of this chat's results is incomplete.");
+      } finally { unavailable.done(); }
     }
   });
 

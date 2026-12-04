@@ -22,7 +22,8 @@ import { accessibleName, CAPS, Field, META, When, type GmailDate } from "./share
  * - **A thread or message read names its mail** (#5268), between the title
  *   and Google's message: the subject, the sender and the date that this
  *   chat's own earlier results gave, inert, whatever Google's message says.
- *   For an id those results never returned, it says so and names nothing.
+ *   For an id those results never returned, it says so and names nothing;
+ *   when Brain's record of them is incomplete, it says it can't name the mail.
  * - **Every choice Google offers, in Google's order, one tap each** (D6).
  *   A known value takes Brain's label, which says in words what an Always
  *   choice covers for this operation (D5); any other shows Google's label,
@@ -78,13 +79,16 @@ export interface GoogleReadAnswer {
 
 /**
  * The mail a thread or message read is for, as Brain recorded it from this
- * chat's own earlier results (#5268), or `known: false` when none of them
- * returned the id. `subject` and `sender` (the display name) are untrusted;
- * `null` is not given. The date arrives formatted: the kit never computes a time.
+ * chat's own earlier results (#5268), or `known: false` with why it is not
+ * named: `not_returned`, none of those results returned the id, or
+ * `unavailable`, Brain cannot be sure of that because its record of the
+ * chat's results is incomplete. `subject` and `sender` (the display name) are
+ * untrusted; `null` is not given. The date arrives formatted: the kit never
+ * computes a time.
  */
 export type GoogleReadItem =
   | { known: true; subject: string | null; subjectTruncated?: boolean; sender: string | null; senderTruncated?: boolean; date: GmailDate | null }
-  | { known: false };
+  | { known: false; reason: "not_returned" | "unavailable" };
 
 export interface GoogleReadApprovalCardProps {
   request: GoogleReadRequest;
@@ -279,15 +283,17 @@ function GoogleMessage({ text, truncated }: { text: string; truncated?: boolean 
  * The mail a read is for, under Brain's question (#5268). Named, it is a
  * quoted block like Google's description, because the subject and the sender
  * are text someone else wrote: inert through `Field`, captioned with where
- * Brain got them. Unknown, it is one plain line in Brain's own words.
+ * Brain got them. Not named, it is one plain line in Brain's own words, and
+ * it says the mail is not from this chat's results only when Brain is sure.
  */
 function Item({ operation, item }: { operation: GoogleReadOperation; item?: GoogleReadItem }) {
   const noun = ITEM_NOUN[operation];
   if (!item || !noun) return null;
   if (!item.known) {
+    const sure = item.reason === "not_returned";
     return (
-      <p style={{ margin: 0, font: `400 12.5px/1.5 ${font.body}`, color: color.inkDim }} data-google-item="unknown">
-        Not from this chat's results. Brain can't say which {noun} this is.
+      <p style={{ margin: 0, font: `400 12.5px/1.5 ${font.body}`, color: color.inkDim }} data-google-item={sure ? "unknown" : "unavailable"}>
+        {sure ? `Not from this chat's results. Brain can't say which ${noun} this is.` : `Brain can't name this ${noun}: its record of this chat's results is incomplete.`}
       </p>
     );
   }

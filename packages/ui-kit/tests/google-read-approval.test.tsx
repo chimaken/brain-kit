@@ -11,7 +11,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { GoogleReadApproval } from "@schlessera/brain-ui-sdk/tool-contracts";
 
 import {
-  draftRead, itemCut, itemHostile, itemMessage, itemMissing, itemThread, itemUnknown, labelsList, messageHostile, messageLong, messageReadRepeatsQuestion,
+  draftRead, itemCut, itemHostile, itemMessage, itemMissing, itemThread, itemUnavailable, itemUnknown, labelsList, messageHostile, messageLong, messageReadRepeatsQuestion,
   messageRepeatsQuestion, noSessionGrant, searchRead, threadRead, threadReadNoResource, unknownChoiceBare, unknownChoiceLabelled,
 } from "../fixtures/google-read-approvals.js";
 import { GoogleReadApprovalCard, type GoogleReadItem, type GoogleReadRequest } from "../src/google/GoogleReadApprovalCard.js";
@@ -216,6 +216,18 @@ describe("the item line names the mail from this chat's own results (#5268)", ()
     }
   });
 
+  test("when the chat's record is incomplete the card says Brain can't name the mail, never that it is not from this chat (review F1)", () => {
+    for (const [request, noun] of [[messageRepeatsQuestion, "thread"], [messageReadRepeatsQuestion, "email"]] as const) {
+      const doc = draw(<GoogleReadApprovalCard request={request} item={itemUnavailable} />);
+      const item = doc.querySelector("[data-google-item]");
+      expect(item?.getAttribute("data-google-item"), `ITEM_UNAVAILABLE: ${noun}`).toBe("unavailable");
+      expect(item!.textContent, "ITEM_UNAVAILABLE_WORDS").toBe(`Brain can't name this ${noun}: its record of this chat's results is incomplete.`);
+      expect(item!.textContent, "ITEM_UNAVAILABLE_NOT_A_PROVENANCE_CLAIM").not.toContain("Not from this chat's results");
+      expect(item!.querySelector("[data-untrusted-field], time"), "nothing named, nothing untrusted").toBeNull();
+      expect(order(doc)).toEqual(["question", "item", "google"]);
+    }
+  });
+
   test("the item is inert: a link, an image and a tag stay the text, and each direction-changing character is drawn as its marker", () => {
     const item = draw(<GoogleReadApprovalCard request={messageRepeatsQuestion} item={itemHostile} />).querySelector("[data-google-item]")!;
     expect(item, "ITEM_DRAWN").not.toBeNull();
@@ -264,5 +276,6 @@ describe("the item line names the mail from this chat's own results (#5268)", ()
       draw(<GoogleReadApprovalCard request={threadRead} item={item} answer={{ choice: "ALLOW_ONCE" }} />).querySelector("[data-google-answered-line]")?.textContent;
     expect(line(itemThread), "ANSWERED_LINE_UNCHANGED").toBe(line());
     expect(line(itemUnknown)).toBe(line());
+    expect(line(itemUnavailable)).toBe(line());
   });
 });

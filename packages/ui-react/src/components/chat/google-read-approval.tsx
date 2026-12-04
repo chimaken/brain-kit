@@ -14,7 +14,7 @@ import { gmailDate } from "./renderers/gmail-mapping.js";
  */
 export function googleReadItem(item: GoogleReadApprovalPayload["item"]): GoogleReadItem | undefined {
   if (!item) return undefined;
-  if (!item.known) return { known: false };
+  if (!item.known) return { known: false, reason: item.reason };
   return { ...item, date: gmailDate(item.date, { time: true }) };
 }
 

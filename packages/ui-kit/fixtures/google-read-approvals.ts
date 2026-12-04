@@ -166,7 +166,10 @@ export const itemMessage: Named = {
 };
 
 /** An id none of this chat's results returned: Brain cannot name it. */
-export const itemUnknown: GoogleReadItem = { known: false };
+export const itemUnknown: GoogleReadItem = { known: false, reason: "not_returned" };
+
+/** Brain cannot be sure: this chat's record of its results is incomplete, so it neither names the mail nor says it is not from here. */
+export const itemUnavailable: GoogleReadItem = { known: false, reason: "unavailable" };
 
 /** A subject far longer than a line, with an unbroken file name in it, that has to wrap at 320px. */
 export const itemLongSubject: Named = {

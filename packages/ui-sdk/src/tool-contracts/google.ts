@@ -305,12 +305,22 @@ export const GOOGLE_READ_OPERATIONS = ["gmail.search", "gmail.thread.get", "gmai
 export const GOOGLE_READ_ITEM_OPERATIONS = ["gmail.thread.get", "gmail.message.get"] as const;
 
 /**
+ * Why a read's mail is not named (#5268): `not_returned`, none of this chat's
+ * own successful Gmail results returned the id; `unavailable`, the host cannot
+ * be sure of that, because the chat's record of its results is incomplete (a
+ * name that could not be recorded, one dropped by the per-chat bound, a chat
+ * older than the record) or could not be read. An unknown is never shown as
+ * `not_returned`.
+ */
+export const GOOGLE_READ_ITEM_UNKNOWN_REASONS = ["not_returned", "unavailable"] as const;
+
+/**
  * The mail a thread or message read is for (#5268): the subject, the sender's
  * display name and the date (an RFC 3339 instant) that this chat's own
  * earlier successful Gmail results returned for the id the read names, or
- * `known: false` when none of them returned it. A field those results did not
- * give is null. Brain's display record: nothing is fetched to name an item,
- * and it is never tool input or provider history.
+ * `known: false` with the reason it is not named. A field those results did
+ * not give is null. Brain's display record: nothing is fetched to name an
+ * item, and it is never tool input or provider history.
  */
 export const GOOGLE_READ_APPROVAL_ITEM_SCHEMA = z.discriminatedUnion("known", [
   z.strictObject({
@@ -321,7 +331,7 @@ export const GOOGLE_READ_APPROVAL_ITEM_SCHEMA = z.discriminatedUnion("known", [
     senderTruncated: z.boolean().optional(),
     date: timestamp.nullable(),
   }),
-  z.strictObject({ known: z.literal(false) }),
+  z.strictObject({ known: z.literal(false), reason: z.enum(GOOGLE_READ_ITEM_UNKNOWN_REASONS) }),
 ]);
 export type GoogleReadApprovalItem = z.infer<typeof GOOGLE_READ_APPROVAL_ITEM_SCHEMA>;
 export const GOOGLE_READ_APPROVAL_SCHEMA = z.strictObject({

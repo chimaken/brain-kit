@@ -5,7 +5,8 @@
  */
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
-import { GOOGLE_READ_APPROVAL_ITEM_SCHEMA, GOOGLE_READ_OPERATIONS, GOOGLE_READ_ANSWERED_SCHEMA, type GoogleReadAnswered } from "@schlessera/brain-ui-sdk/tool-contracts";
+import { GOOGLE_READ_APPROVAL_ITEM_SCHEMA, GOOGLE_READ_OPERATIONS, GOOGLE_READ_ANSWERED_SCHEMA, type GoogleReadAnswered,
+  type GoogleReadApprovalItem } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { procedureCaller, type SqliteWriter } from "../db/write-worker.js";
 import { assertLive } from "../ws/chat-lifecycle.js";
 
@@ -29,6 +30,12 @@ const itemKind = z.enum(["thread", "message"]);
 const itemRecord = z.strictObject({ kind: itemKind, id: z.string().min(1).max(256), item: namedItem });
 /** One thread or message a chat's own successful Gmail result returned, with the names it gave. */
 export type GoogleReadItemRecord = z.infer<typeof itemRecord>;
+/**
+ * Why a chat's record may lack a name one of its results gave (review F1): a write that failed, the per-chat
+ * bound dropping the oldest, or a chat that began before the record. A gap is kept for the chat's life.
+ */
+export const GOOGLE_READ_ITEM_GAP_CAUSES = ["record_failed", "evicted", "predates_record"] as const;
+export type GoogleReadItemGapCause = typeof GOOGLE_READ_ITEM_GAP_CAUSES[number];
 const where = "session_id=? AND principal_id=? AND brain_id=? AND account_identity=?";
 
 function currentPrincipal(db: Database, c: GoogleReadGrantContext): boolean {
@@ -38,6 +45,8 @@ function currentPrincipal(db: Database, c: GoogleReadGrantContext): boolean {
 
 export const url = import.meta.url;
 export function setup(db: Database) {
+  const insertGap = (sessionId: string, since: number, cause: GoogleReadItemGapCause, detail: string | null) =>
+    db.query("INSERT INTO google_read_item_gaps (session_id,since,cause,detail) VALUES(?,?,?,?) ON CONFLICT(session_id) DO NOTHING").run(sessionId, since, cause, detail);
   function reconcile(c: GoogleReadGrantContext): void {
     db.query(`DELETE FROM google_read_grants WHERE brain_id=? AND
       (host_epoch<>? OR policy_hash<>? OR account_identity<>? OR expires_at<=?
@@ -106,10 +115,19 @@ export function setup(db: Database) {
         const upsert = db.query(`INSERT INTO google_read_items (session_id,kind,item_id,seen_at,item_json) VALUES(?,?,?,?,?)
           ON CONFLICT(session_id,kind,item_id) DO UPDATE SET seen_at=excluded.seen_at,item_json=excluded.item_json`);
         for (const record of records) upsert.run(sessionId, record.kind, record.id, at, JSON.stringify(record.item));
-        db.query(`DELETE FROM google_read_items WHERE session_id=? AND rowid NOT IN
+        const dropped = db.query(`DELETE FROM google_read_items WHERE session_id=? AND rowid NOT IN
           (SELECT rowid FROM google_read_items WHERE session_id=? ORDER BY seen_at DESC, rowid DESC LIMIT ?)`)
-          .run(sessionId, sessionId, GOOGLE_READ_ITEM_LIMITS.perSession);
+          .run(sessionId, sessionId, GOOGLE_READ_ITEM_LIMITS.perSession).changes;
+        // In the same transaction: a dropped name can never read as "not returned".
+        if (dropped > 0) insertGap(sessionId, at, "evicted", null);
       }).immediate();
+    },
+    /** Marks the chat's record incomplete; the first gap's time and cause are kept. */
+    markItemGap(sessionId: string, since: number, cause: GoogleReadItemGapCause, detail: string | null): void {
+      id.parse(sessionId); z.number().int().nonnegative().parse(since); z.enum(GOOGLE_READ_ITEM_GAP_CAUSES).parse(cause);
+      z.string().max(64).nullable().parse(detail);
+      assertLive(db, [["session", sessionId]]);
+      insertGap(sessionId, since, cause, detail);
     },
   };
 }
@@ -130,15 +148,20 @@ export function createGoogleReadGrants(db: Database, writer?: SqliteWriter, repo
     recordAnswer: (answer: GoogleReadAnswered) => call("recordAnswer", answer),
     recordItems: (sessionId: string, items: GoogleReadItemRecord[], at: number) => call("recordItems", sessionId, items, at),
     /**
-     * The names this chat's own results gave `itemId` (#5268), or null when none of them returned it.
-     * Throws when that cannot be said (a retired chat, an unreadable record): the caller then names nothing.
+     * The names this chat's own results gave `itemId` (#5268); `not_returned` when none of them returned it and
+     * the chat's record is whole; `unavailable` when the record has a gap (review F1). Throws when it cannot be
+     * read (a retired chat, an unreadable row): the caller then says it cannot name the mail.
      */
-    item(sessionId: string, kind: "thread" | "message", itemId: string): GoogleReadNamedItem | null {
+    item(sessionId: string, kind: "thread" | "message", itemId: string): GoogleReadApprovalItem {
       id.parse(sessionId); itemKind.parse(kind); assertLive(db, [["session", sessionId]]);
       const row = db.query<{ item_json: string }, [string, string, string]>(
         "SELECT item_json FROM google_read_items WHERE session_id=? AND kind=? AND item_id=?").get(sessionId, kind, itemId);
-      return row ? namedItem.parse(JSON.parse(row.item_json)) : null;
+      if (row) return namedItem.parse(JSON.parse(row.item_json));
+      // A missing row proves the mail was not returned only while the chat's record is whole.
+      const gap = db.query<{ cause: string }, [string]>("SELECT cause FROM google_read_item_gaps WHERE session_id=?").get(sessionId);
+      return { known: false, reason: gap ? "unavailable" : "not_returned" };
     },
+    markItemGap: (sessionId: string, since: number, cause: GoogleReadItemGapCause, detail: string | null) => call("markItemGap", sessionId, since, cause, detail),
     list(raw: GoogleReadGrantContext) {
       const c = contextSchema.parse(raw);
       if (!currentPrincipal(db, c)) return [];

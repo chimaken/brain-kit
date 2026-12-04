@@ -1,8 +1,8 @@
 import { beforeAll, expect, test } from "bun:test";
 import { join } from "node:path";
 import { DEFAULT_PROFILES } from "../src/profiles.js";
-import { providerTools, body, bytes, captureOffline, canonicalMessageContent, newest, sentMessages, withoutMessageCacheControls, type Exchange, history, identical, identicalSystemPromptOptions, main, noInternalNotes, pairs, system, type Captures } from "../../../tests/helpers/provider-history.js";
-import { TOOL_SCENARIOS } from "../../../tests/fixtures/provider-history-scenarios.js";
+import { providerTools, body, bytes, captureOffline, canonicalMessageContent, newest, sentMessages, withoutMessageCacheControls, type Exchange, history, identical, identicalSystemPromptOptions, main, noInternalNotes, pairs, sameProviderRequests, system, type Captures } from "../../../tests/helpers/provider-history.js";
+import { GMAIL_NAMED_CARDS, GMAIL_SCENARIOS, TOOL_SCENARIOS } from "../../../tests/fixtures/provider-history-scenarios.js";
 
 /** This backend's own plain-history scenarios; the host-tool ones are shared with the other backend. */
 const PLAIN_SCENARIOS = ["control", "repository", "facts", "posture", "promotion", "title", "datatree", "safety", "budget", "retained", "retained_read"];
@@ -11,9 +11,9 @@ let captures: Captures;
 beforeAll(async () => { captures = await captureOffline(join(import.meta.dir, "fixtures/provider-history-probe.ts"), { isolateManagedSettings: true }); }, 180_000);
 
 test("Claude captures three real resumed interactive turns and a tool result", () => {
-  expect(Object.keys(captures).sort(), "EVERY_SHARED_SCENARIO_CAPTURED").toEqual([...TOOL_SCENARIOS, ...PLAIN_SCENARIOS].sort());
+  expect(Object.keys(captures).sort(), "EVERY_SHARED_SCENARIO_CAPTURED").toEqual([...TOOL_SCENARIOS, ...PLAIN_SCENARIOS, ...GMAIL_SCENARIOS].sort());
   for (const [name, capture] of Object.entries(captures)) {
-    if (TOOL_SCENARIOS.includes(name)) continue;
+    if (TOOL_SCENARIOS.includes(name) || GMAIL_SCENARIOS.includes(name)) continue;
     expect(capture.sessions).toHaveLength(3);
     expect(new Set(capture.sessions).size).toBe(1);
     expect(main(capture).map(e => e.turn)).toEqual([0, 0, 1, 2]);
@@ -322,4 +322,29 @@ test("google session retained before read approvals keeps its earlier append byt
     expect(JSON.stringify(system(exchange)), "GOOGLE_RETAINED_READ_OLD_TEXT").toContain("`gog`, `curl` and WebFetch cannot act as the user on Google.");
     expect(JSON.stringify(system(exchange)), "GOOGLE_RETAINED_READ_NO_NEW_TEXT").not.toContain("A read may wait for the owner's approval.");
   }
+});
+
+// #5268: the record that names a read's mail on its card is display data. The
+// same hosted turns, searching Gmail and then reading what that search
+// returned through the production bridge, Google host and approval handler,
+// send the provider the same bytes with and without it, and hand the SDK the
+// same system prompt.
+test("Claude Gmail reads send the provider the same bytes with and without the record that names their mail (#5268)", () => {
+  const named = captures.gmail_named!, unnamed = captures.gmail_unnamed!;
+  expect(named.gmail!.cards, "GMAIL_CARDS_NAMED: the record is there to leak").toEqual(GMAIL_NAMED_CARDS);
+  expect(unnamed.gmail!.cards, "without the record no card names anything").toEqual([null, null, null]);
+  expect(unnamed.gmail!.calls, "both runs asked Google exactly the same").toEqual(named.gmail!.calls);
+  expect(main(named).map(e => e.turn), "every turn calls Gmail and reads its result").toEqual([0, 0, 1, 1, 2, 2]);
+  for (const exchange of main(named).filter((_, index) => index % 2 === 1)) {
+    expect(exchange.raw, "GMAIL_RESULT_RETURNED").toContain('\\"ok\\":true');
+    expect(exchange.raw).not.toContain('"is_error":true');
+  }
+  sameProviderRequests(unnamed, named, "GMAIL_PROVIDER_BYTES_IDENTICAL");
+  identical(unnamed.appends, named.appends, "GMAIL_SDK_SYSTEM_PROMPT_IDENTICAL");
+  for (const capture of [named, unnamed]) for (const [a, b] of pairs(capture)) {
+    providerTools(a, b, "GMAIL_TOOLS_STABLE");
+    identical(system(a), system(b), "GMAIL_SYSTEM_STABLE");
+    history(a, b);
+  }
+  expect(named.exchanges.map(e => e.raw).join("\n"), "GMAIL_DISPLAY_NAME_NOT_PROVIDER: only the record holds it").not.toContain("Telemachus");
 });

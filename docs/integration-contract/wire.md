@@ -4099,26 +4099,32 @@ code units, message to 4096, question to 512, each label to 256, query to 2048,
 ids to 256, format to 64, the item's subject to 512 and its sender to 256.
 Display strings are cut at code-point boundaries, with `messageTruncated`,
 `questionTruncated`, parallel `labelsTruncated`, `argumentsTruncated`,
-`subjectTruncated` or `senderTruncated` when cut.
+`subjectTruncated` or `senderTruncated` when cut. Choice values are never cut;
+an oversized choice or count refuses the read without a card or answer. Google
+text is untrusted owner display data, never provider history or an audit
+payload.
 
 `item` (`GOOGLE_READ_APPROVAL_ITEM_SCHEMA`, additive, #5268) names the mail
 the read is for from the chat's own earlier results, whatever Google's message
-says. `{ known: true, subject, sender,
-date }` carries what a successful Gmail search or read the host returned to
-that session gave for the id the read names: `subject` and `sender` (the
-sender's display name, never the address) are untrusted strings or `null`,
-and `date` is an RFC 3339 instant or `null`. `{ known: false }` says no such
-result returned the id: a failed call, another session's result and an id
-another tool named all name nothing. Only `gmail.thread.get` and
+says. `{ known: true, subject, sender, date }` carries what a successful Gmail
+search or read the host returned to that session gave for the id the read
+names: `subject` and `sender` (the sender's display name, never the address)
+are untrusted strings or `null`, and `date` is an RFC 3339 instant or `null`.
+`{ known: false, reason }` names nothing (`GOOGLE_READ_ITEM_UNKNOWN_REASONS`):
+`not_returned` says no such result returned the id (a failed call, another
+session's result and an id another tool named all name nothing), and is sent
+only while the chat's record of its results is whole; `unavailable` says the
+host cannot be sure, because that record has a gap (a name it could not
+record, one the bound dropped, or a chat older than the record) or cannot be
+read. An unknown is never sent as `not_returned`. Only `gmail.thread.get` and
 `gmail.message.get` payloads carry it (`GOOGLE_READ_ITEM_OPERATIONS`); an
-absent `item` means the host could not say, never that the id is unknown.
-The host never asks Google, or any other source, to name an item. The record
-behind it is display data kept with the chat's state, at most 1000 items per
-chat, the oldest dropped first; it never enters a tool result, provider
-history or an audit payload. A client that ignores `item` draws the card as
-before. Choice values are never cut; an oversized choice
-or count refuses the read without a card or answer. Google text is untrusted
-owner display data, never provider history or an audit payload.
+absent `item` means the host keeps no record for the turn. The host never asks
+Google, or any other source, to name an item. The record behind it is display
+data kept with the chat's state: at most 1000 items per chat, the oldest
+dropped first, and a per-chat gap marker with the time and cause of the first
+gap, which the host also reports in its log. It never enters a tool result,
+provider history or an audit payload. A client that ignores `item` draws the
+card as before.
 
 Only a current owner can answer. A `google` card is `rememberable: false`,
 never auto-allowed by generic tool grants and never saved to `toolAutoAllow`.

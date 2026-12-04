@@ -1941,6 +1941,7 @@ signatures (every public export and the types it is made of)
         date: GmailDate | null;
     } | {
         known: false;
+        reason: "not_returned" | "unavailable";
     };
   GoogleReadOperation (packages/ui-kit/src/google/GoogleReadApprovalCard.tsx)
     export type GoogleReadOperation = "gmail.search" | "gmail.thread.get" | "gmail.message.get" | "gmail.draft.get" | "gmail.labels.list";

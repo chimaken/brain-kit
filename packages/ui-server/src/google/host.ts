@@ -55,7 +55,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { PermissionDecision, PermissionRequest } from "@schlessera/brain-ui-sdk/server";
 import { createGoogleReadApprovals, type GoogleReadApprovalAudit, type GoogleReadApprovalStorage } from "./read-approvals.js";
-import { itemsOf, mailSeen, seeMail, type GoogleMailSeen } from "./read-items.js";
+import { createItemGaps, itemsOf, mailSeen, seeMail, type GoogleMailSeen } from "./read-items.js";
 import { randomBytes } from "node:crypto";
 import {
   createGoogleMcpClient, createGmailReads, gmailFetchFailure, gmailHiddenLabels, gmailMismatch,
@@ -241,8 +241,10 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
   const approvalScope = new AsyncLocalStorage<GoogleCallContext>();
   /** A failing log never changes an answer: the message is built inside the guard, so an error that cannot be shown is dropped too. */
   const report = (message: () => string) => { try { options.report?.(message()); } catch { /* Dropped. */ } };
+  // Chats whose record of their results has a gap (#5268 review F1): their cards never say "not from this chat".
+  const itemGaps = options.readApprovals ? createItemGaps(options.readApprovals.store, message => report(() => message), now) : undefined;
   const approvals = createGoogleReadApprovals({ credential: options.credential, principal: options.principal, storage: options.readApprovals, now,
-    report: message => report(() => message) });
+    report: message => report(() => message), itemGaps });
   const shown = (error: unknown) => error instanceof Error ? error.message : String(error);
   const cursorTtl = options.cursorTtlMs ?? GOOGLE_CURSOR_TTL_MS;
   const labelTtl = options.labelTtlMs ?? GOOGLE_LABEL_TTL_MS;
@@ -283,14 +285,18 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
   /** Records what a successful result named, with the chat's state. Never part of the answer. */
   async function remember(turn: GoogleToolsTurn, result: GmailSearchPayload | GmailReadPayload): Promise<void> {
     const store = options.readApprovals?.store, seen = approvalScope.getStore()?.seen;
-    if (!store || !seen) return;
+    if (!store || !seen || !itemGaps) return;
+    let sessionId: string | null = null;
+    try { sessionId = turn.sessionId(); } catch { /* Unbound: no chat to keep names for. */ }
+    if (!sessionId) return;
+    // A gap still held in memory is saved first: the chat's next call is the reconciler.
+    await itemGaps.retry(sessionId);
     try {
-      const sessionId = turn.sessionId();
-      const records = sessionId ? itemsOf(result, seen) : [];
-      if (records.length > 0) await store.recordItems(sessionId!, records, now());
-    } catch {
-      // Not the error: its text could quote what the mail said.
-      report(() => "Gmail result names were not recorded; a later read's card in that chat names no mail for them.");
+      const records = itemsOf(result, seen);
+      if (records.length > 0) await store.recordItems(sessionId, records, now());
+    } catch (error) {
+      // The read still answers; the chat's record is marked incomplete, durably where it can be (review F1).
+      await itemGaps.mark(sessionId, "record_failed", error);
     }
   }
 

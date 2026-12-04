@@ -14,7 +14,7 @@
 import type { McpDraft, McpMessage, McpSearchPage, McpThread } from "@schlessera/brain-common/internal/google-mcp";
 import { isRfc3339Timestamp, parseGoogleMailbox } from "@schlessera/brain-common/internal/google-operations";
 import { GOOGLE_READ_APPROVAL_LIMITS as LIMITS, type GmailReadPayload, type GmailSearchPayload } from "@schlessera/brain-ui-sdk/tool-contracts";
-import { GOOGLE_READ_ITEM_LIMITS, type GoogleReadItemRecord, type GoogleReadNamedItem } from "./read-grants.js";
+import { GOOGLE_READ_ITEM_LIMITS, type GoogleReadGrants, type GoogleReadItemGapCause, type GoogleReadItemRecord, type GoogleReadNamedItem } from "./read-grants.js";
 
 /** The mail one call's successful Google answers carried, by id. */
 export interface GoogleMailSeen {
@@ -138,3 +138,45 @@ export function itemsOf(result: GmailSearchPayload | GmailReadPayload, seen: Goo
   }
   return records.slice(0, GOOGLE_READ_ITEM_LIMITS.perSession);
 }
+
+/** An error's class and code, never its message, which could quote mail. */
+export function errorClass(error: unknown): string {
+  const name = error instanceof Error ? error.name : typeof error;
+  const code = (error as { code?: unknown } | null)?.code;
+  return `${name}${typeof code === "string" ? `:${code}` : ""}`.slice(0, 64);
+}
+
+/**
+ * The chats whose record of their results may lack a name (#5268 review F1),
+ * so a later card there says Brain can't name the mail instead of claiming it
+ * never came from the chat. The gap is written with the chat's state
+ * (`markItemGap`); while that write fails, the host holds it in memory and
+ * writes it again on the chat's next call or card. Only those chats are held,
+ * one entry each, until their write lands.
+ */
+export function createItemGaps(store: Pick<GoogleReadGrants, "markItemGap">, report: (message: string) => void, now: () => number) {
+  const held = new Map<string, { since: number; cause: GoogleReadItemGapCause; detail: string | null }>();
+  async function write(sessionId: string): Promise<void> {
+    const gap = held.get(sessionId);
+    if (!gap) return;
+    try {
+      await store.markItemGap(sessionId, gap.since, gap.cause, gap.detail);
+      if (held.get(sessionId) === gap) held.delete(sessionId);
+    } catch (error) {
+      report(`Gmail read cards in chat ${sessionId}: the record's gap (${gap.cause}) could not be saved (${errorClass(error)}); it is held in memory and saved again on the chat's next Gmail call.`);
+    }
+  }
+  return {
+    /** Marks the chat incomplete, reports why, and saves the mark. */
+    async mark(sessionId: string, cause: GoogleReadItemGapCause, error: unknown): Promise<void> {
+      if (!held.has(sessionId)) held.set(sessionId, { since: now(), cause, detail: errorClass(error) });
+      report(`Gmail read cards in chat ${sessionId} can no longer say a mail is not from its results: a result's names were not recorded (${cause}, ${errorClass(error)}).`);
+      await write(sessionId);
+    },
+    /** Whether a gap is held in memory, unsaved, for this chat. */
+    held: (sessionId: string) => held.has(sessionId),
+    /** Saves a held gap again; a no-op when none is held. */
+    retry: (sessionId: string) => write(sessionId),
+  };
+}
+export type GoogleItemGaps = ReturnType<typeof createItemGaps>;

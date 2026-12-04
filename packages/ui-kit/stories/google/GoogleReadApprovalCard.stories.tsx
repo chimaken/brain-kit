@@ -2,7 +2,7 @@ import preview from "#.storybook/preview";
 import { expect, fn, waitFor } from "storybook/test";
 
 import {
-  draftRead, itemHostile, itemLongSubject, itemMessage, itemMissing, itemThread, itemUnknown, labelsList, longQuery, messageHostile, messageLong, messageRead,
+  draftRead, itemHostile, itemLongSubject, itemMessage, itemMissing, itemThread, itemUnavailable, itemUnknown, labelsList, longQuery, messageHostile, messageLong, messageRead,
   messageReadRepeatsQuestion, messageRepeatsQuestion, noMessage, noSessionGrant, searchRead, threadRead, threadReadNoResource, unknownChoiceBare,
   unknownChoiceHostileValue, unknownChoiceLabelled, unknownChoiceLongLabel,
 } from "../../fixtures/google-read-approvals.js";
@@ -450,6 +450,21 @@ export const ItemUnknown = meta.story({
   },
 });
 export const ItemUnknownNarrow = ItemUnknown.extend({ ...narrow });
+
+/** Brain's record of this chat's results is incomplete: it can't name the mail, and it does not claim the mail is not from here. */
+export const ItemUnavailable = meta.story({
+  args: { request: messageReadRepeatsQuestion, item: itemUnavailable },
+  ...desktop,
+  play: async ({ canvasElement, parameters }) => {
+    await holdsTogether(canvasElement, widthOf(parameters), { controls: 6 });
+    const item = itemOf(canvasElement);
+    await expect(item?.getAttribute("data-google-item"), "ITEM_UNAVAILABLE").toBe("unavailable");
+    await expect(item!.textContent).toBe("Brain can't name this email: its record of this chat's results is incomplete.");
+    await expect(item!.querySelector("[data-untrusted-field], time"), "nothing is named").toBeNull();
+    await itemBetween(canvasElement, "Read this email?");
+  },
+});
+export const ItemUnavailableNarrow = ItemUnavailable.extend({ ...narrow });
 
 /** A subject far past one line, with an unbroken file name: it wraps whole inside the card at 320px, nothing hidden. */
 export const ItemLongSubject = meta.story({

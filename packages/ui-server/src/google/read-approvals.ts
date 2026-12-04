@@ -7,6 +7,7 @@ import { GOOGLE_READ_APPROVAL_LIMITS as LIMITS, GOOGLE_READ_APPROVAL_SCHEMA, GOO
 import type { GoogleCredential } from "./credential.js";
 import type { GoogleToolsTurn } from "./host.js";
 import type { GoogleReadGrantContext, GoogleReadGrants } from "./read-grants.js";
+import { errorClass, type GoogleItemGaps } from "./read-items.js";
 
 export interface GoogleReadApprovalAudit {
   tool: string; answeredBy: "card" | "grant" | "search" | "none"; choice: string | null; reason: string | null;
@@ -58,6 +59,8 @@ export function createGoogleReadApprovals(options: {
   now(): number;
   /** Where a voided grant's cause is recorded. A failing report changes nothing. */
   report?: (message: string) => void;
+  /** Chats whose record of their results has a gap still held in memory (#5268 review F1). */
+  itemGaps?: Pick<GoogleItemGaps, "held" | "retry">;
 }) {
   const storage = options.storage;
   const report = (message: string) => { try { options.report?.(message); } catch { /* Dropped. */ } };
@@ -94,20 +97,27 @@ export function createGoogleReadApprovals(options: {
 
   /**
    * The mail a thread or message read is for (#5268): the names this chat's
-   * own successful results gave the id the read names, or `known: false` when
-   * none returned it. Undefined when the host cannot say, and the card then
-   * names nothing. Nothing is fetched to name it.
+   * own successful results gave the id the read names; `not_returned` only
+   * when none returned it and the chat's record is whole; `unavailable` when
+   * the record has a gap, saved or still held in memory, or cannot be read
+   * (review F1). Undefined when the host keeps no record or the turn has no
+   * chat. Nothing is fetched to name it.
    */
   function itemFor(request: McpApproval, turn: GoogleToolsTurn): GoogleReadApproval["item"] {
     const kind = request.operation === "gmail.thread.get" ? "thread" : request.operation === "gmail.message.get" ? "message" : null;
     const id = kind && request.arguments[kind === "thread" ? "threadId" : "messageId"];
     if (!storage || !kind || typeof id !== "string") return undefined;
+    let sessionId: string | null = null;
+    try { sessionId = turn.sessionId(); } catch { /* Unbound. */ }
+    if (!sessionId) return undefined;
+    const held = options.itemGaps?.held(sessionId) === true;
+    if (held) void options.itemGaps!.retry(sessionId);
     try {
-      const sessionId = turn.sessionId();
-      return sessionId ? storage.store.item(sessionId, kind, id) ?? { known: false } : undefined;
-    } catch {
-      report("Google read card names no mail: this chat's record of its results could not be read.");
-      return undefined;
+      const item = storage.store.item(sessionId, kind, id);
+      return !item.known && held ? { known: false, reason: "unavailable" } : item;
+    } catch (error) {
+      report(`Google read card in chat ${sessionId} cannot name its mail: the chat's record of its results could not be read (${errorClass(error)}).`);
+      return { known: false, reason: "unavailable" };
     }
   }
 
