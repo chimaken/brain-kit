@@ -187,6 +187,83 @@ describe("approval cards follow rememberability (#147)", () => {
     });
   }
 
+  test("Actions network approval retains focus on refusal and waits for host resolution after retry (#5289)", async () => {
+    const network = { transport: "http", scheme: "https", host: "ithaca.example", port: 443, scopes: ["once"] };
+    const { page, approvals, done, socket } = await actionsFrom({
+      toolName: "Network", origin: "https://ithaca.example:443", revision: "rev-1", network,
+    });
+    try {
+      act(() => socket.deliver({
+        type: "tool_approval_request", toolUseId: "t2", toolName: "Network", input: {}, kind: "tool",
+        origin: "https://pylos.example:443", network: { ...network, host: "pylos.example" },
+      }));
+      const cards = page.container.querySelectorAll<HTMLElement>("[data-approval-card]");
+      expect(cards).toHaveLength(2);
+      const pressed = page.getAllByRole("button", { name: "Allow once" })[0]!;
+      pressed.id = "network-choice";
+      cards[1]!.id = "network-next";
+      pressed.focus();
+      socket.readyState = 3;
+      fireEvent.keyDown(pressed, { key: "Enter" });
+      expect(document.activeElement?.id, "a refused network decision retains focus").toBe("network-choice");
+      expect(cards[0]!.textContent, "a refused network decision resets Sending").not.toContain("Sending…");
+      expect(cards[0]!.textContent).toContain("Live approval");
+      expect(pressed.getAttribute("aria-disabled")).not.toBe("true");
+      expect(approvals()).toEqual([]);
+
+      socket.readyState = 1;
+      fireEvent.keyDown(pressed, { key: "Enter" });
+      await act(flushPromises);
+      const expected = [{ type: "tool_approval", toolUseId: "t1", revision: "rev-1", networkScope: "once", channel: "card" }];
+      expect(approvals()).toEqual(expected);
+      expect(document.activeElement?.id, "an accepted network decision advances focus").toBe("network-next");
+      expect(page.container.querySelectorAll("[data-approval-card]")).toHaveLength(2);
+      expect(cards[0]!.textContent).toContain("Sending…");
+      expect(cards[0]!.textContent).toContain("waiting on host");
+      expect(pressed.getAttribute("aria-disabled")).toBe("true");
+      expect(page.queryByText("Allowed once")).toBeNull();
+      // Neither the disabled control nor its card shortcut resends while the
+      // host owns the pending decision. Focus remains on the next card.
+      fireEvent.keyDown(pressed, { key: "Enter" });
+      fireEvent.keyDown(cards[0]!, { key: "a" });
+      expect(approvals()).toEqual(expected);
+      expect(cards[0]!.textContent).toContain("Sending…");
+
+      act(() => socket.deliver({ type: "tool_resolution", toolUseId: "t1", outcome: "granted", networkScope: "once" }));
+      await act(flushPromises);
+      expect(cards[0]!.isConnected).toBe(false);
+      expect(page.container.querySelectorAll("[data-approval-card]")).toHaveLength(1);
+      expect(page.queryByText("Sending…")).toBeNull();
+      expect(document.activeElement?.id).toBe("network-next");
+      expect(approvals()).toEqual(expected);
+    } finally {
+      done();
+    }
+  });
+
+  test("Actions no-frame approval keeps focus when a managed offer omits once (#5289)", async () => {
+    // The wire schema permits this offer. The managed-reference card renders
+    // only Allow once, but approvalOutcome refuses a scope not advertised.
+    const { page, approvals, done } = await actionsFrom({
+      toolName: "Network", origin: "https://ithaca.example:443",
+      network: { transport: "http", scheme: "https", host: "ithaca.example", port: 443, managedReference: true, scopes: [] },
+    });
+    try {
+      const pressed = page.getByRole("button", { name: "Allow once" });
+      pressed.id = "no-frame-choice";
+      pressed.focus();
+      fireEvent.keyDown(pressed, { key: "Enter" });
+      expect(document.activeElement?.id, "a no-frame decision retains focus").toBe("no-frame-choice");
+      expect(approvals()).toEqual([]);
+      expect(page.container.querySelectorAll("[data-approval-card]")).toHaveLength(1);
+      expect(page.getByText("Live approval")).toBeTruthy();
+      expect(page.queryByText("Sending…")).toBeNull();
+      expect(pressed.getAttribute("aria-disabled")).not.toBe("true");
+    } finally {
+      done();
+    }
+  });
+
   test("an unkept card's receipt never says Always allowed, and no always goes on the wire", async () => {
     const { page, approvals, done } = await actionsFrom({ rememberable: false });
     try {
