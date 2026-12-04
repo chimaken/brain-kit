@@ -961,8 +961,9 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
    * the time the host delivers the card again (#1259), so `requestToolApproval`
    * marks it restored and keeps the turn its request named as `approvalTurnId`.
    * The request enters where the SDK hands frames on
-   * (`connection.handleServerMessage`): the SDK, which also remembers a
-   * request's turn and echoes it, never saw this one, so a turn in the frame
+   * (`connection.handleServerMessage`), so the SDK, which also remembers a
+   * request's turn and echoes it, holds none for this one, as when its
+   * bounded request map has dropped the request (#5391). A turn in the frame
    * can only be the card's own.
    */
   function restoreGoogleCard(root: ReturnType<typeof createBrainUiRoot>, input: Record<string, unknown>, turnId: string | undefined) {
