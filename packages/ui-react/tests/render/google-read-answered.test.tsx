@@ -1334,7 +1334,7 @@ describe("the grant list's other answers from the host (#5384)", () => {
   type Failure = "refused" | "unreadable" | "unreachable";
   // Each kind's code and words, spelled out: a kind reported under another's code or words fails here.
   const REPORT: Record<Failure, { code: string; message: string }> = {
-    refused: { code: "GOOGLE_READ_GRANTS_REFUSED", message: "The host returned an error instead of this chat's Google read grants." },
+    refused: { code: "GOOGLE_READ_GRANTS_REFUSED", message: "The request for this chat's Google read grants was answered with an error." },
     unreadable: { code: "GOOGLE_READ_GRANTS_UNREADABLE", message: "The list of this chat's Google read grants could not be read." },
     unreachable: { code: "GOOGLE_READ_GRANTS_UNREACHABLE", message: "This chat's Google read grants could not be checked." },
   };
@@ -1927,7 +1927,7 @@ describe("the grant list's other answers from the host (#5384)", () => {
     const KINDS: Failure[] = ["refused", "unreadable", "unreachable"];
     // Each kind's code and words, spelled out: a kind reported under another's code or words fails here.
     const END_REPORT: Record<Failure, { code: string; message: string }> = {
-      refused: { code: "GOOGLE_READ_GRANT_END_REFUSED", message: "The host returned an error instead of ending this chat's Google read grant." },
+      refused: { code: "GOOGLE_READ_GRANT_END_REFUSED", message: "The request to end this chat's Google read grant was answered with an error." },
       unreadable: { code: "GOOGLE_READ_GRANT_END_UNREADABLE", message: "The answer to ending this chat's Google read grant could not be read." },
       unreachable: { code: "GOOGLE_READ_GRANT_END_UNREACHABLE", message: "Ending this chat's Google read grant could not be confirmed." },
     };

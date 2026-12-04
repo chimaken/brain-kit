@@ -66,7 +66,7 @@ type ReadFailure = "refused" | "unreadable" | "unreachable";
 
 /** What each kind of failure reports through the connection store, worded as the composer's `CHAT_NOT_SENT` is (`composer.tsx`). */
 const READ_FAILURE_REPORTS: Record<ReadFailure, { code: string; message: string }> = {
-  refused: { code: "GOOGLE_READ_GRANTS_REFUSED", message: "The host returned an error instead of this chat's Google read grants." },
+  refused: { code: "GOOGLE_READ_GRANTS_REFUSED", message: "The request for this chat's Google read grants was answered with an error." },
   unreadable: { code: "GOOGLE_READ_GRANTS_UNREADABLE", message: "The list of this chat's Google read grants could not be read." },
   unreachable: { code: "GOOGLE_READ_GRANTS_UNREACHABLE", message: "This chat's Google read grants could not be checked." },
 };
@@ -119,7 +119,7 @@ function reportReadFailure(root: BrainUiRoot, sessionId: string, failure: ReadFa
  * only when its body is not JSON: what it decodes to is not checked.
  */
 const END_FAILURE_REPORTS: Record<ReadFailure, { code: string; message: string }> = {
-  refused: { code: "GOOGLE_READ_GRANT_END_REFUSED", message: "The host returned an error instead of ending this chat's Google read grant." },
+  refused: { code: "GOOGLE_READ_GRANT_END_REFUSED", message: "The request to end this chat's Google read grant was answered with an error." },
   unreadable: { code: "GOOGLE_READ_GRANT_END_UNREADABLE", message: "The answer to ending this chat's Google read grant could not be read." },
   unreachable: { code: "GOOGLE_READ_GRANT_END_UNREACHABLE", message: "Ending this chat's Google read grant could not be confirmed." },
 };
