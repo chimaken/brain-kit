@@ -30,8 +30,9 @@ import { gmailDate } from "./renderers/gmail-mapping.js";
 
 /**
  * Ends one grant, once: a press while that end is on its way, or after it
- * was answered, sends nothing. A failed send leaves the grant live and the
- * control there to press again.
+ * was answered, sends nothing and reports nothing. A failed send leaves the
+ * grant live and the control there to press again, then reports its kind
+ * (#5424).
  */
 async function endGoogleReadGrant(root: BrainUiRoot, sessionId: string, grantId: string): Promise<void> {
   const chat = root.stores.chat;
@@ -41,8 +42,9 @@ async function endGoogleReadGrant(root: BrainUiRoot, sessionId: string, grantId:
   try {
     // `ended: false` is a grant that had already lapsed: ended all the same.
     await root.api.endGoogleReadGrant(sessionId, grantId);
-  } catch {
+  } catch (reason) {
     chat.getState().markGoogleReadGrant(sessionId, grantId, "live");
+    reportEndFailure(root, reason);
     return;
   }
   chat.getState().markGoogleReadGrant(sessionId, grantId, "ended");
@@ -53,12 +55,12 @@ async function endGoogleReadGrant(root: BrainUiRoot, sessionId: string, grantId:
 const latestReads = new WeakMap<BrainUiRoot, Map<string, number>>();
 
 /**
- * How a list read failed (#5401), by the shape of the failure, not its
- * cause: an error with a status (refused); an answer that is not a list this
- * client can trust, or a `SyntaxError` (unreadable); any other rejection
- * (unreachable). Unreachable is the fallback, so its words claim no cause.
- * An `AbortError` lands there without this client knowing why the read was
- * cancelled.
+ * How a list read (#5401) or an End (#5424) failed, by the shape of the
+ * failure, not its cause: an error with a status (refused); an answer that is
+ * not a list this client can trust, or a `SyntaxError` (unreadable); any
+ * other rejection (unreachable). Unreachable is the fallback, so its words
+ * claim no cause. An `AbortError` lands there without this client knowing
+ * why the request was cancelled.
  */
 type ReadFailure = "refused" | "unreadable" | "unreachable";
 
@@ -76,7 +78,7 @@ const READ_FAILURE_REPORTS: Record<ReadFailure, { code: string; message: string 
 const reportedReadFailures = new WeakMap<BrainUiRoot, Map<string, Set<ReadFailure>>>();
 
 /**
- * Sorts a rejected read. `requestResponse` (`lib/api-client.ts`) throws
+ * Sorts a rejected read or End. `requestResponse` (`lib/api-client.ts`) throws
  * `ApiRequestError` for an error status and lets a network failure through
  * as it is. A 2xx body that is not JSON fails in `Response.json()` with a
  * `SyntaxError`: what came back could not be read. An api passed to the root
@@ -110,6 +112,28 @@ function reportReadFailure(root: BrainUiRoot, sessionId: string, failure: ReadFa
   reported.add(failure);
   const { code, message } = READ_FAILURE_REPORTS[failure];
   try { root.stores.connection.getState().reportError(code, message); } catch { /* the list already says it could not check */ }
+}
+
+/**
+ * What each kind of failed End reports. An End's 2xx answer is unreadable
+ * only when its body is not JSON: what it decodes to is not checked.
+ */
+const END_FAILURE_REPORTS: Record<ReadFailure, { code: string; message: string }> = {
+  refused: { code: "GOOGLE_READ_GRANT_END_REFUSED", message: "The host returned an error instead of ending this chat's Google read grant." },
+  unreadable: { code: "GOOGLE_READ_GRANT_END_UNREADABLE", message: "The answer to ending this chat's Google read grant could not be read." },
+  unreachable: { code: "GOOGLE_READ_GRANT_END_UNREACHABLE", message: "Ending this chat's Google read grant could not be confirmed." },
+};
+
+/**
+ * Reports a failed End on every press, as the composer reports each failed
+ * send (`CHAT_NOT_SENT`, `composer.tsx`). It runs after the grant is back to
+ * live and is guarded: a report that throws can never undo that or escape the
+ * press. It sorts with `readFailure`, which is guarded too, and leaves the
+ * list's own reports (`reportedReadFailures`) alone.
+ */
+function reportEndFailure(root: BrainUiRoot, reason: unknown): void {
+  const { code, message } = END_FAILURE_REPORTS[readFailure(reason)];
+  try { root.stores.connection.getState().reportError(code, message); } catch { /* the End is ready to press again */ }
 }
 
 /** An epoch-millisecond time a `Date` can hold: the list formats each one it draws. */
