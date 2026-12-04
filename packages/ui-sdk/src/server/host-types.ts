@@ -326,6 +326,8 @@ export interface MaintenanceHost {
   tempLimits?: WorkerStateLimits;
   tempDomain?: MaintenanceTempDomain;
   maskPaths?: readonly string[];
+  /** @internal Additional exact masks for maintenance running as the server identity. */
+  serverMaskPaths?: readonly string[];
   /** @internal How long an awaited scratch check waits for a busy budget; default `SCRATCH_ADMISSION_WAIT_MS` (#4079). */
   admissionWaitMs?: number;
 }

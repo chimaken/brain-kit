@@ -36,7 +36,8 @@ interface ApprovalCardProps {
   keys: boolean;
   /** The card's chat is known to be restricted: a Google read card carries the banner (#5208). */
   tainted?: boolean;
-  onDecide: (approved: boolean, always?: boolean, networkScope?: NetworkApprovalScope, google?: GoogleReadChoice) => void;
+  /** False means the answer was not sent; keep the original control focused. */
+  onDecide: (approved: boolean, always?: boolean, networkScope?: NetworkApprovalScope, google?: GoogleReadChoice) => boolean | void;
 }
 
 /** What a Google read card's receipt says (#5208): the answer, not a bare "Allowed". */
@@ -155,8 +156,11 @@ export function ApprovalCard(p: ApprovalCardProps) {
   const sending = p.tool.approvalSending === true;
   function decide(card: HTMLElement | null, approved: boolean, always?: boolean, networkScope?: NetworkApprovalScope, google?: GoogleReadChoice) {
     if (sending) return;
+    const focused = document.activeElement;
     if (card) focusAfterDecision(card, APPROVAL_CARD, "[data-needs-you-heading]");
-    p.onDecide(approved, always, networkScope, google);
+    if (p.onDecide(approved, always, networkScope, google) === false) {
+      if (focused instanceof HTMLElement && focused.isConnected) focused.focus();
+    }
   }
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (!p.keys || sending) return;

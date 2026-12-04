@@ -434,7 +434,7 @@ describe("network approval stack (#4967, #3595)", () => {
             }}
             origin="session pylos"
             keys={true}
-            onDecide={(approved, _always, scope) => decided.push([approved, scope])}
+            onDecide={(approved, _always, scope) => { decided.push([approved, scope]); }}
           />
         </BrainUiProvider>
       );

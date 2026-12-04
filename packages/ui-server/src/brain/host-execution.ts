@@ -100,6 +100,7 @@ export function createHostExecution(options: {
   log?: Logger;
   nativeManager?: import("./host-boundary.js").HostBoundaryOptions["nativeManager"];
   nativeMaskPaths?: readonly string[];
+  serverMaskPaths?: readonly string[];
   /** The CLI provider relay for credentialed maintenance (#1673); only with `nativeManager`. */
   providerRelay?: import("./host-boundary.js").HostBoundaryOptions["providerRelay"];
   maintenanceTemp?: WorkerStateLimits;
@@ -142,6 +143,7 @@ export function createHostExecution(options: {
       ? { providerRelay: options.providerRelay }
       : {}),
     ...(options.nativeMaskPaths ? { nativeMaskPaths: options.nativeMaskPaths } : {}),
+    ...(options.serverMaskPaths ? { serverMaskPaths: options.serverMaskPaths } : {}),
     ...(options.maintenanceTemp ? { maintenanceTemp: options.maintenanceTemp } : {}),
     ...(options.exec ? { exec: options.exec } : {}),
     ...(options.home ? { home: options.home } : {}),
