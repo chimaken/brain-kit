@@ -1,4 +1,4 @@
-// Refuses `new Database(…)` from `bun:sqlite` in ui-server source outside src/db/ (#5262).
+// Refuses opening a `bun:sqlite` connection in ui-server source outside src/db/ (#5262).
 //
 // Why: every SQLite connection ui-server opens has rules that hold only if the
 // connection is made in one place: the UI database's migrations and write
@@ -10,10 +10,12 @@
 // packages/ui-server/src/db/open.ts, for a file with no other rules).
 //
 // The rule: under packages/ui-server/src, outside packages/ui-server/src/db/,
-// a `new` expression whose callee is `bun:sqlite`'s `Database` (imported by
-// name, renamed, or reached through a namespace import) is refused. Detection
-// is AST-based, so a comment or a string that mentions `new Database(` does
-// not trip it. There is no allow list: a new site is a new helper in src/db/.
+// every way to open a connection from `bun:sqlite`'s `Database` is refused:
+// `new Database(…)` and its static factories `Database.open(…)` and
+// `Database.deserialize(…)`, with the class imported by name, renamed, as the
+// module's default export or through a namespace import. Detection is
+// AST-based, so a comment or a string that mentions `new Database(` does not
+// trip it. There is no allow list: a new site is a new helper in src/db/.
 
 import { readFileSync } from "fs";
 import { relative, resolve } from "path";
@@ -31,34 +33,39 @@ function sqliteNames(source: ts.SourceFile): { classes: Set<string>; namespaces:
   for (const statement of source.statements) {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
     if (statement.moduleSpecifier.text !== "bun:sqlite") continue;
+    // bun:sqlite's default export is the Database class too.
+    if (statement.importClause?.name) classes.add(statement.importClause.name.text);
     const bindings = statement.importClause?.namedBindings;
     if (!bindings) continue;
     if (ts.isNamespaceImport(bindings)) namespaces.add(bindings.name.text);
     else for (const element of bindings.elements) {
-      if ((element.propertyName ?? element.name).text === "Database") classes.add(element.name.text);
+      if (["Database", "default"].includes((element.propertyName ?? element.name).text)) classes.add(element.name.text);
     }
   }
   return { classes, namespaces };
 }
 
-/** Every `new Database(…)` of `bun:sqlite` in one source file. */
+/** The static factories that open a connection as the constructor does. */
+const FACTORIES = new Set(["open", "deserialize"]);
+
+/** Every connection `bun:sqlite`'s Database opens in one source file: constructed, or from a static factory. */
 function sites(file: string, text: string): Finding[] {
   const source = parse(file, text);
   const { classes, namespaces } = sqliteNames(source);
   if (classes.size === 0 && namespaces.size === 0) return [];
+  // `Database`, `Renamed`, `sqlite.Database` or `sqlite.default`.
+  const isClass = (node: ts.Expression) => (ts.isIdentifier(node) && classes.has(node.text)) ||
+    (ts.isPropertyAccessExpression(node) && ["Database", "default"].includes(node.name.text) && ts.isIdentifier(node.expression) && namespaces.has(node.expression.text));
   const found: Finding[] = [];
+  const report = (node: ts.Node, what: string) => {
+    const { line, character } = source.getLineAndCharacterOfPosition(node.getStart(source));
+    found.push({ file, line: line + 1, column: character + 1,
+      message: `${what} outside packages/ui-server/src/db/ — open the file through a helper there (openSqlite, deserializeSqlite, createUiDb, openBrainDb)` });
+  };
   const visit = (node: ts.Node) => {
-    if (ts.isNewExpression(node)) {
-      const callee = node.expression;
-      const direct = ts.isIdentifier(callee) && classes.has(callee.text);
-      const qualified = ts.isPropertyAccessExpression(callee) && callee.name.text === "Database" &&
-        ts.isIdentifier(callee.expression) && namespaces.has(callee.expression.text);
-      if (direct || qualified) {
-        const { line, character } = source.getLineAndCharacterOfPosition(node.getStart(source));
-        found.push({ file, line: line + 1, column: character + 1,
-          message: "new Database() outside packages/ui-server/src/db/ — open the file through a helper there (openSqlite, createUiDb, openBrainDb)" });
-      }
-    }
+    if (ts.isNewExpression(node) && isClass(node.expression)) report(node, "new Database()");
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) &&
+      FACTORIES.has(node.expression.name.text) && isClass(node.expression.expression)) report(node, `Database.${node.expression.name.text}()`);
     ts.forEachChild(node, visit);
   };
   visit(source);
@@ -85,7 +92,7 @@ export function lintGate(root: string): number {
     console.log("ui-server opens SQLite connections only in packages/ui-server/src/db/.");
     return 0;
   }
-  console.error("bun:sqlite Database constructed outside packages/ui-server/src/db/:");
+  console.error("bun:sqlite connections opened outside packages/ui-server/src/db/:");
   for (const f of findings) console.error(`  ${relative(root, resolve(root, f.file))}:${f.line}:${f.column}: ${f.message}`);
   console.error(`\n${findings.length} finding(s); see scripts/check-sqlite-open.ts.`);
   return 1;

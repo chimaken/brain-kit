@@ -614,12 +614,18 @@ for (const [name, schema] of [["the oldest", OLDEST_LEASE_SCHEMA], ["today's unv
         state.query("DELETE FROM native_pool_leases WHERE id='ithaca-checkpoint'").run();
         state.query("DELETE FROM native_root_leases WHERE id=?").run(OTHER);
       } finally { await owner.close().catch(() => {}); }
-      // A recorded version is not migrated again: a reopen keeps the tables it finds.
-      const before = state.query("SELECT name, sql FROM sqlite_master WHERE type='table' ORDER BY name").all();
-      state.exec("CREATE TABLE native_lease_marker (id INTEGER)");
+      // A recorded version is not migrated again: a reopen changes no schema,
+      // and SQLite counts every schema change in PRAGMA schema_version.
+      const before = state.query("PRAGMA schema_version").get();
       const reopened = await createNativeBrainLeaseManager(native.client, { statePath, brainPath: brain, fsid: ready.fsid, brainUuid: ready.brainUuid });
       await reopened.close().catch(() => {});
-      expect(state.query("SELECT name, sql FROM sqlite_master WHERE type='table' AND name != 'native_lease_marker' ORDER BY name").all()).toEqual(before);
+      expect(state.query("PRAGMA schema_version").get(), "NATIVE_LEASE_VERSIONED_FILE_NOT_REBUILT").toEqual(before);
+      // A file a newer release wrote is left as it is, its own columns included.
+      state.exec("ALTER TABLE native_root_leases ADD COLUMN voyage TEXT; PRAGMA user_version = 2");
+      const older = await createNativeBrainLeaseManager(native.client, { statePath, brainPath: brain, fsid: ready.fsid, brainUuid: ready.brainUuid });
+      await older.close().catch(() => {});
+      expect(state.query("PRAGMA user_version").get(), "NATIVE_LEASE_NEWER_VERSION_KEPT").toEqual({ user_version: 2 });
+      expect((state.query("PRAGMA table_info(native_root_leases)").all() as { name: string }[]).some(column => column.name === "voyage"), "NATIVE_LEASE_NEWER_COLUMNS_KEPT").toBe(true);
     } finally { state.close(); await native.close(); rmSync(root, { recursive: true, force: true }); }
   });
 }
