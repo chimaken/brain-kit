@@ -4,17 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { collectPullObservation, concurrency, summarizeThroughput, throughputMarkdown, validateWorkEvent, type PullObservation, type WorkEvent } from "../ci-throughput";
 import { attachTimingEvidence, type TimingSnapshot } from "../ci-timings";
-import { declareFix, emptyRedMain, openRed } from "../red-main";
-import { collectReservationHistory, mergeLeaseObservations, reservationObservations, type LeaseObservation } from "../ci-coordination";
-import { emptyReservation, reservationTransition, GitReservationStore } from "../integration-reservation";
+import { mergeLeaseObservations, type LeaseObservation } from "../ci-coordination";
 
 const repo = "odysseus/chronicle", head = "a".repeat(40), base = "b".repeat(40), tree = "c".repeat(40), merge = "d".repeat(40);
 const at = (minute: number) => new Date(Date.parse("2026-07-12T10:00:00Z") + minute * 60000).toISOString();
 const window = { since: at(0), until: at(60), source: "explicit test interval" };
 const scenario = { failedPRFraction: .3, additionalPushes: 2, failedRunCostFraction: 1 };
 const reference = { runnerSeconds: 100, elapsedSeconds: 50, samples: 1 };
-function pull(): PullObservation {
-  return { version: 1, repository: repo, number: 42, collectedAt: at(60), createdAt: at(-60), mergedAt: at(10), closedAt: at(10), head, merge,
+function pull(extra: Partial<PullObservation> = {}): PullObservation {
+  return { ...extra, version: 1, repository: repo, number: 42, collectedAt: at(60), createdAt: at(-60), mergedAt: at(10), closedAt: at(10), head, merge,
     baseBranch: "main", changedFiles: 2, additions: 5, deletions: 5, timeline: [{ event: "ready_for_review", at: at(3) }], problems: [],
     mergeObject: { sha: merge, tree, parents: [base] } };
 }
@@ -87,13 +85,17 @@ test("worker records stay separate from CI overlap and repeated tasks do not dup
 test("lifecycle enrichment paginates, strips personal content and attributes immutable squash data", async () => {
   let pages = 0;
   const api = { json: async (path: string) => {
-    if (path === "pulls/42") return { number: 42, base: { repo: { full_name: repo }, ref: "main" }, head: { sha: head }, created_at: at(0), merged_at: at(10), merge_commit_sha: merge, changed_files: 2, additions: 5, deletions: 1, title: "not retained" };
+    if (path === "pulls/42") return { number: 42, base: { repo: { full_name: repo }, ref: "main" }, head: { sha: head }, created_at: at(0), merged_at: at(10), merge_commit_sha: merge, changed_files: 2, additions: 5, deletions: 1, title: "not retained",
+      merged_by: { login: "penelope-not-retained", type: "Bot" } };
     if (path.startsWith("git/commits")) return { sha: merge, tree: { sha: tree }, parents: [{ sha: base }] };
     pages++; return pages === 1 ? Array.from({ length: 100 }, () => ({ event: "commented", body: "not retained" })) : [{ event: "ready_for_review", created_at: at(5) }];
   }, log: async () => "" };
   const p = await collectPullObservation(api, repo, 42, at(60));
   expect(p.timeline).toEqual([{ event: "ready_for_review", at: at(5) }]); expect(pages).toBe(2);
   expect(JSON.stringify(p)).not.toContain("not retained"); expect(p.mergeObject?.tree).toBe(tree);
+  // Only whether an app merged it, never who (#5259).
+  expect(p.mergedByApp, "APP_MERGE_RECORDED").toBe(true);
+  expect(JSON.stringify(p), "NO_MERGER_LOGIN").not.toContain("penelope");
 });
 
 test("scope, failed-run cost sensitivity and draft transitions preserve unknowns", () => {
@@ -116,13 +118,10 @@ test("candidate log evidence is head-bound and never becomes a full guarantee", 
   expect(() => attachTimingEvidence(s, marker.replaceAll(head, "f".repeat(40)))).toThrow("head mismatch");
 });
 
-test("reservation history preserves expiry/release without identities or revocation text", () => {
-  const candidate = { repository: `https://github.com/${repo}`, pr: 42, head, base };
-  const acquired = reservationTransition(emptyReservation(), { kind: "acquire", candidate, id: "1".repeat(32) }, 1, Date.parse(at(0)));
-  const renewed = reservationTransition(acquired, { kind: "renew", id: acquired.active!.id }, 1, Date.parse(at(4)));
-  const released = reservationTransition(renewed, { kind: "release", id: acquired.active!.id }, 1, Date.parse(at(6)));
-  const leases = reservationObservations(repo, [released, renewed, acquired].map((state, i) => ({ source: String(i + 1).repeat(40), state })));
-  expect(leases.length).toBe(1); expect(leases[0]!.endedAt).toBe(Date.parse(at(6)));
+test("archived reservation history still measures lease occupancy, without identities", () => {
+  // Leases recorded before the client-side lease retired (#5259) stay readable as historical data.
+  const leases: LeaseObservation[] = [{ id: "1".repeat(32), pr: 42, head, base, acquired: Date.parse(at(0)), expires: Date.parse(at(9)),
+    cap: Date.parse(at(60)), endedAt: Date.parse(at(6)), ending: "release", sources: ["1".repeat(40)] }];
   expect(JSON.stringify(leases)).not.toContain("actor");
   const r = summarizeThroughput([], [pull()], [], window, reference, scenario, leases);
   expect(r.reservation?.activeWallSeconds).toBe(360);
@@ -130,26 +129,17 @@ test("reservation history preserves expiry/release without identities or revocat
   expect(r.reservation?.withoutObservedCandidateJobSeconds).toBe(360);
 });
 
-test("native reservation collection reads an explicitly local offline Git remote", () => {
-  const dir = mkdtempSync(join(tmpdir(), "ci-reservations-")), cwd = process.cwd();
-  const git = (args: string[]) => { const p = Bun.spawnSync(["git", ...args], { cwd: dir, stdout: "pipe", stderr: "pipe" }); expect(p.exitCode).toBe(0); };
-  try {
-    git(["init", "--bare", "remote.git"]); git(["init", "work"]);
-    const work = join(dir, "work");
-    const setup = Bun.spawnSync(["git", "remote", "add", "origin", join(dir, "remote.git")], { cwd: work }); expect(setup.exitCode).toBe(0);
-    const store = new GitReservationStore(work);
-    const state = reservationTransition(emptyReservation(), { kind: "acquire", candidate: { repository: `https://github.com/${repo}`, pr: 42, head, base }, id: "2".repeat(32) }, 1, Date.parse(at(0)));
-    expect(store.publish({ oid: null, state: emptyReservation() }, state)).toBe(true);
-    // Red-main record writes share the ref and leave reservation.json unchanged (#2942).
-    const failure = { test: "tests/raft.test.ts", category: "unit" as const, verdict: "real" as const, reasons: ["in-affected-closure"], run: 7, sha: head };
-    expect(store.publishRedMain(store.read(), openRed(emptyRedMain(), { firstBad: head, run: 7, failures: [failure] }, Date.parse(at(0)) + 1))).toBe(true);
-    expect(store.publishRedMain(store.read(), declareFix(store.read().redMain, 43, Date.parse(at(0)) + 2))).toBe(true);
-    // The production collector uses Git argv against this local remote only.
-    process.chdir(work);
-    const history = collectReservationHistory(repo, at(0));
-    expect(history.leases.length).toBe(1); expect(history.leases[0]!.pr).toBe(42);
-    expect(history.leases[0]!.sources, "RED_MAIN_WRITES_ARE_NOT_LEASE_SOURCES").toHaveLength(1);
-  } finally { process.chdir(cwd); rmSync(dir, { recursive: true, force: true }); }
+test("a merge by the merge workflow's app is recorded, an expedited fix from the red-main record is expedited, and with no source a merge is unknown (#5259)", () => {
+  const paths = (pulls: PullObservation[], leases?: LeaseObservation[], expedited?: Set<number>) =>
+    summarizeThroughput([], pulls, [], window, reference, scenario, leases, undefined, expedited).reliability.mergePaths;
+  expect(paths([pull({ mergedByApp: true })]), "APP_MERGE_RECORDED").toMatchObject({ recorded: 1, unrecorded: 0, unknown: 0 });
+  expect(paths([pull({ mergedByApp: false })]), "HAND_MERGE_UNRECORDED").toMatchObject({ recorded: 0, unrecorded: 1, unknown: 0 });
+  expect(paths([pull()]), "NO_SOURCE_UNKNOWN").toMatchObject({ unknown: 1 });
+  expect(paths([pull({ mergedByApp: true })], undefined, new Set([42])), "EXPEDITED_FROM_THE_RECORD").toMatchObject({ expedited: 1, recorded: 0 });
+  // A merge from before the move keeps its lease evidence.
+  const lease: LeaseObservation = { id: "2".repeat(32), pr: 42, head, base, acquired: Date.parse(at(0)), expires: Date.parse(at(5)),
+    cap: Date.parse(at(60)), endedAt: Date.parse(at(4)), ending: "release", sources: ["2".repeat(40)] };
+  expect(paths([pull()], [lease]), "LEASE_STILL_RECORDED").toMatchObject({ recorded: 1 });
 });
 
 test("archived leases preserve terminal observations and refuse conflicting endings", () => {

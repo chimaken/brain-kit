@@ -10,6 +10,8 @@ export interface PullObservation {
   merge: string | null; baseBranch: string; changedFiles: number; additions: number; deletions: number;
   timeline: { event: string; at: string }[]; problems: string[];
   mergeObject?: { sha: string; tree: string; parents: string[] };
+  /** Whether a GitHub App merged it: the server-side merge workflow (#5259). Absent before it was collected; no author is recorded. */
+  mergedByApp?: boolean;
 }
 export interface WorkEvent {
   version: 1; id: string; repository: string; kind: "work-started" | "work-finished" | "wait-started" | "wait-finished" | "preempted" | "failure-classified" | "incident" | "revert" | "expedited-fix";
@@ -66,7 +68,8 @@ export async function collectPullObservation(api: TimingAPI, repository: string,
     ![p.changed_files, p.additions, p.deletions].every(x => Number.isSafeInteger(x) && x >= 0)) throw new Error("Invalid PR lifecycle identity");
   const row: PullObservation = { version: 1, repository, number: pr, collectedAt: now, createdAt: p.created_at,
     mergedAt: p.merged_at ?? null, closedAt: p.closed_at ?? null, head: p.head.sha, merge: p.merged_at ? p.merge_commit_sha : null,
-    baseBranch: p.base.ref, changedFiles: p.changed_files, additions: p.additions, deletions: p.deletions, timeline: [], problems: [] };
+    baseBranch: p.base.ref, changedFiles: p.changed_files, additions: p.additions, deletions: p.deletions, timeline: [], problems: [],
+    ...(p.merged_at ? { mergedByApp: p.merged_by?.type === "Bot" } : {}) };
   try {
     for (let page = 1; ; page++) {
       const events = await api.json(`issues/${pr}/timeline?per_page=100&page=${page}`);
@@ -114,7 +117,8 @@ export function concurrency(input: Interval[], window: AnalysisWindow) {
 }
 
 export function summarizeThroughput(snapshots: TimingSnapshot[], pulls: PullObservation[], events: WorkEvent[], window: AnalysisWindow,
-  fullRun: { runnerSeconds: number | null; elapsedSeconds: number | null; samples: number }, scenario: Scenario, leases?: LeaseObservation[], epochSource?: EpochSource) {
+  fullRun: { runnerSeconds: number | null; elapsedSeconds: number | null; samples: number }, scenario: Scenario, leases?: LeaseObservation[], epochSource?: EpochSource,
+  expedited: ReadonlySet<number> = new Set()) {
   const since = Date.parse(window.since), until = Date.parse(window.until);
   if (!Number.isFinite(since) || !Number.isFinite(until) || until <= since) throw new Error("Throughput needs a positive analysis window");
   if (![scenario.failedPRFraction, scenario.failedRunCostFraction].every(x => Number.isFinite(x) && x >= 0 && x <= 1) ||
@@ -131,10 +135,12 @@ export function summarizeThroughput(snapshots: TimingSnapshot[], pulls: PullObse
   events = [...seenEvents.values()].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   const delivered = pulls.filter(p => p.mergedAt && inWindow(Date.parse(p.mergedAt)) && p.baseBranch === "main");
   const ordered = (values: TimingSnapshot[]) => [...values].sort((a, b) => Date.parse(a.run.createdAt) - Date.parse(b.run.createdAt) || a.run.id - b.run.id || a.run.attempt - b.run.attempt);
-  // The recorded merge path (#2940): an integrate.ts lease for the merged head, an expedited fix, or neither.
+  // The recorded merge path (#2940, #5259): an expedited fix, a merge by the merge workflow's app or under an
+  // integrate.ts lease for the merged head, or neither. Unknown when neither source was collected.
   const mergePath = (p: PullObservation, mergeAt: number): "expedited" | "recorded" | "unrecorded" | "unknown" =>
-    events.some(e => e.kind === "expedited-fix" && e.pr === p.number) ? "expedited" : !leases ? "unknown" :
-      leases.some(l => l.pr === p.number && l.head === p.head && l.acquired <= mergeAt) ? "recorded" : "unrecorded";
+    events.some(e => e.kind === "expedited-fix" && e.pr === p.number) || expedited.has(p.number) ? "expedited" :
+      p.mergedByApp === true || leases?.some(l => l.pr === p.number && l.head === p.head && l.acquired <= mergeAt) ? "recorded" :
+        !leases && p.mergedByApp === undefined ? "unknown" : "unrecorded";
   const prRows = delivered.map(p => {
     const mergeAt = Date.parse(p.mergedAt!), pre = rows.filter(s => s.run.event === "pull_request" && s.run.prs.length === 1 && s.run.prs[0] === p.number && Date.parse(s.run.createdAt) <= mergeAt);
     const main = ordered(rows.filter(s => s.run.event === "push" && s.run.head === p.merge));
@@ -279,7 +285,7 @@ export function throughputMarkdown(r: ReturnType<typeof summarizeThroughput>): s
       return `| ${k} | ${d.n} | ${format(d.mean === null ? null : d.mean / 60)} | ${format(d.median === null ? null : d.median / 60)} | ${format(d.p90 === null ? null : d.p90 / 60)} |`;
     }), "", `Peak observed CI jobs: ${r.parallelism.ciJobs.peak}; peak distinct PR verification intervals: ${r.parallelism.distinctPRVerification.peak}. Worker concurrency: ${r.parallelism.recordedWorkers ? r.parallelism.recordedWorkers.peak : "unknown (no complete worker records)"}.`,
     `Reservation occupied wall-seconds: ${r.reservation ? format(r.reservation.activeWallSeconds) : "unknown"}; caller reservation wait remains unknown without wait records.`,
-    `Merge paths: ${JSON.stringify(r.reliability.mergePaths)}; expedited red-main fixes: ${r.reliability.expeditedFixRecords.length}. Unrecorded merges bypassed integrate.ts; unknown means no reservation history was collected.`,
+    `Merge paths: ${JSON.stringify(r.reliability.mergePaths)}; expedited red-main fixes: ${r.reliability.expeditedFixRecords.length}. Unrecorded merges bypassed the merge workflow and integrate.ts; unknown means neither the merging app nor reservation history was collected.`,
     `Final candidate receipt / immutable squash comparisons: ${JSON.stringify(r.evidence.squashComparedToRecordedReceipt)}. Differences require contextual review; unknown is not equivalent.`,
     `Scenario: ${JSON.stringify(r.scenario.assumptions)}; equivalent full runs/PR ${format(r.scenario.equivalentFullRunsPerPR)}; estimated compute saving ${format(r.scenario.estimatedSavingPercent)}%; full reference samples: ${r.scenario.baselineSamples}.`,
     "Causal wall-time and reliability improvements remain unknown. Guarantee satisfaction requires the existing independent proof/merge validation; these rates do not replace it.", "",

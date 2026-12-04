@@ -84,17 +84,17 @@ Record it: `TH record batch --batch <id> --event pr --pr <number>`.
 Record every confirmation request first: `TH record batch --batch <id> --event attempt`.
 
 **The base is `main`.** Follow the repository's ordinary path in
-[CI and merge](../../work-issue/references/ci-and-merge.md), from "Reservation
-before expensive confirmation" through "Merge and verify": record collisions
+[CI and merge](../../work-issue/references/ci-and-merge.md), from "Merging
+through the merge workflow" through "Merge and verify": record collisions
 with `bun scripts/collisions.ts --json --pr <number>`, set the release milestone
-on the pull request and on each issue it closes or advances, then
-`bun scripts/integrate.ts confirm <number> --issues <owner/repo#N,...>`, listing
-the batch's own issue and every issue the body closes or advances. `confirm`
-checks that list and its milestones before it takes the reservation. While
-main is red, `confirm` refuses; stop and leave the batch for a later run.
+on the pull request and on each issue it closes or advances, then dispatch
+`gh workflow run merge.yml -f pr=<number> -f head_sha=<head> -f issues=<owner/repo#N,...> -f dry_run=false`,
+listing the batch's own issue and every issue the body closes or advances. The
+workflow checks that list and its milestones before it merges. While main is
+red, it refuses; stop and leave the batch for a later run.
 
 **The base is another branch** (an integration branch a wrapper gave you).
-`integrate.ts` serves `main` only. Mark the pull request ready
+The merge workflow serves `main` only. Mark the pull request ready
 (`gh pr ready <number>`), wait for that run's `proof` to pass on the current
 head, then `gh pr merge <number> --squash --match-head-commit <head sha>`.
 Merges into one integration branch happen one at a time.

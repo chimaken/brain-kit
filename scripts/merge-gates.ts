@@ -4,7 +4,7 @@
  * `.github/workflows/merge.yml`) without one. One definition each, so the two
  * paths refuse the same candidates with the same messages.
  */
-import type { GitReservationStore, Candidate } from "./integration-reservation";
+import type { Candidate, RedMainStore } from "./red-main-store";
 import type { API } from "./proof-api";
 import { scanText } from "./check-leakage";
 import { latestIntegrationRun } from "./integration-proof";
@@ -19,7 +19,7 @@ import { laneRefusal, type checkQualification as qualify, type readLane as laneA
 export interface GateContext {
   api: API;
   gh(...args: string[]): Promise<string>;
-  store: Pick<GitReservationStore, "root" | "git" | "read">;
+  store: Pick<RedMainStore, "root" | "git" | "read">;
   /** `owner/name` of the authenticated repository. */
   repository: string;
   /** `git cat-file -e <sha>^{commit}` on `cwd`. */
@@ -56,7 +56,7 @@ export function ensureCommit(ctx: GateContext, sha: string) {
 }
 
 /** The main-push CI run at one squash: the newest of at most ten, one API read. */
-export async function mainRunAt(ctx: GateContext, sha: string): Promise<MainRun | null> {
+export async function mainRunAt(ctx: Pick<GateContext, "api">, sha: string): Promise<MainRun | null> {
   const runs = (await ctx.api.json(`actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=${sha}&per_page=10`)).workflow_runs ?? [];
   const run = runs.filter((r: any) => r.head_sha === sha).sort((a: any, b: any) => b.id - a.id)[0];
   return run ? { id: run.id, status: run.status, conclusion: run.conclusion ?? null } : null;
@@ -120,7 +120,7 @@ export async function checkMilestones(ctx: GateContext, pr: number, issueRefs: s
 }
 
 /** Writes the red-main record on the coordination ref, rereading and retrying a concurrent update; a record that fails the leakage gate is never published. */
-export async function updateRedMain(store: Pick<GitReservationStore, "read" | "publishRedMain">, clock: () => Promise<number>, sleep: (ms: number) => Promise<unknown>,
+export async function updateRedMain(store: Pick<RedMainStore, "read" | "publishRedMain">, clock: () => Promise<number>, sleep: (ms: number) => Promise<unknown>,
   update: (record: RedMainRecord, now: number) => RedMainRecord): Promise<RedMainRecord> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const snapshot = store.read(), record = update(snapshot.redMain, await clock());

@@ -1532,7 +1532,7 @@ GitHub did not record, or whose ancestry cannot be determined, is left alone.
 So proof for a PR against an integration or release branch forked before the
 bad commit keeps running. `integrate.ts` applies the same rule to the
 candidate's base and head before confirming or merging, and refuses when
-ancestry is unknown (`refuseWhileRed`, `scripts/integrate.ts`). A non-fix squash
+ancestry is unknown ([`refuseWhileRed`](https://github.com/schlessera/brain-kit/blob/28005c2a81da3c582f3f364bc57d414d9c154c25/scripts/integrate.ts)). A non-fix squash
 that lands while red is reported once on its PR and on the incident, and
 recorded as an `incident` event through `scripts/ci-timings.ts record` in the
 coordinator's `red-main-events` artifact.
@@ -2521,7 +2521,7 @@ jobs retain their written durations.
   (`watchdogMs`, `scripts/test-deadlines.ts`), which multiplies by the
   factor the command sets in `BRAIN_TEST_DEADLINE_FACTOR` and by one
   everywhere else. The 27-second watchdog is the first to read it
-  (`watchdogMs(27_000)`, `tests/integration-command.test.ts`).
+  ([`watchdogMs(27_000)`](https://github.com/schlessera/brain-kit/blob/28005c2a81da3c582f3f364bc57d414d9c154c25/scripts/tests/integration-command.test.ts)).
 
 Verified against Bun 1.4.2, the version CI pins. The last `--timeout` on the
 command line wins, so the scaled cap follows the script's own. Neither

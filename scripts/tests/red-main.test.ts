@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { CheckPlan } from "../ci-plan";
-import { GitReservationStore, RED_MAIN_REF } from "../integration-reservation";
+import { RED_MAIN_REF, RedMainStore } from "../red-main-store";
 import { addSuspect, classifyFailure, clearRed, declareFix, emptyRedMain, failureKey, FLAKE_WINDOW_MS, gateDecision, includeRedSet, junitFailures, recordExpedited,
   openRed, parseRedMain, reportLanded, POST_MERGE_CATEGORIES, postMergeOnly, settleSuspect, type RedFailure, type RedMainRecord } from "../red-main";
 import { coordinatorCancellations } from "../ci-red-main";
@@ -214,9 +214,9 @@ describe("red-main record", () => {
     for (const name of ["one", "two"]) { mkdirSync(join(dir, name)); git(join(dir, name), "init"); git(join(dir, name), "remote", "add", "origin", remote); }
     const script = join(dir, "contender.ts");
     writeFileSync(script, `import { existsSync, writeFileSync } from "node:fs";
-      import { GitReservationStore } from ${JSON.stringify(join(ROOT, "scripts/integration-reservation.ts"))};
+      import { RedMainStore } from ${JSON.stringify(join(ROOT, "scripts/red-main-store.ts"))};
       import { openRed, emptyRedMain } from ${JSON.stringify(join(ROOT, "scripts/red-main.ts"))};
-      const [root, number, barrier] = process.argv.slice(2), store = new GitReservationStore(root), snapshot = store.read();
+      const [root, number, barrier] = process.argv.slice(2), store = new RedMainStore(root), snapshot = store.read();
       writeFileSync(barrier + number, "ready"); while (!existsSync(barrier + "1") || !existsSync(barrier + "2")) await Bun.sleep(5);
       if (number === "2") while (!existsSync(barrier + "published")) await Bun.sleep(5);
       const record = openRed(emptyRedMain(), { firstBad: "${B}", run: Number(number), failures: [{ test: "tests/raft.test.ts", category: "unit", verdict: "real", reasons: ["in-affected-closure"], run: Number(number), sha: "${B}" }] }, ${NOW});
@@ -228,10 +228,9 @@ describe("red-main record", () => {
       expect(code, err).toBe(0); return JSON.parse(out).published as boolean;
     }));
     expect(results, "ONLY_ONE_RED_MAIN_WRITER_SUCCEEDS").toEqual([true, false]);
-    const store = new GitReservationStore(join(dir, "two")), snapshot = store.read();
+    const store = new RedMainStore(join(dir, "two")), snapshot = store.read();
     expect(snapshot.redMain.open?.run).toBe(1);
-    // The reservation file is preserved beside the record, and clearing writes through the same ref.
-    expect(snapshot.state.active).toBeNull();
+    // Clearing writes through the same ref.
     const cleared = clearRed(snapshot.redMain, { id: 3, conclusion: "success", included: { run: 1, firstBad: B, failures: snapshot.redMain.open!.failures } }, NOW + 1);
     expect(store.publishRedMain(snapshot, cleared)).toBe(true);
     expect(store.read().redMain.open).toBeNull();
@@ -276,7 +275,7 @@ describe("main selection includes the open red set", () => {
     writeFileSync(join(dir, "docs/notes.md"), "Ithaca.\n"); git(dir, "add", "."); git(dir, "commit", "-qm", "base");
     const before = git(dir, "rev-parse", "HEAD");
     writeFileSync(join(dir, "docs/notes.md"), "Ithaca, again.\n"); git(dir, "commit", "-qam", "docs only");
-    const store = new GitReservationStore(dir);
+    const store = new RedMainStore(dir);
     expect(store.publishRedMain(store.read(), openRed(emptyRedMain(), { firstBad: before, run: 11, failures: [failure("packages/core/src/index.test.ts")] }, NOW))).toBe(true);
     const oid = git(dir, "rev-parse", RED_MAIN_REF);
     const plan = (requested?: string) => {
@@ -307,7 +306,7 @@ describe("hosted gate", () => {
     const good = git(dir, "rev-parse", "HEAD");
     writeFileSync(join(dir, "raft.md"), "2\n"); git(dir, "commit", "-qam", "bad");
     const bad = git(dir, "rev-parse", "HEAD");
-    const store = new GitReservationStore(dir);
+    const store = new RedMainStore(dir);
     expect(store.publishRedMain(store.read(), declareFix(openRed(emptyRedMain(), { firstBad: bad, run: 11, failures: [failure("tests/raft.test.ts")] }, NOW), 8, NOW + 1))).toBe(true);
     const gate = (pr: number) => {
       const p = Bun.spawnSync([process.execPath, join(ROOT, "scripts/red-main-cli.ts"), "gate"], { cwd: dir, stdout: "pipe", stderr: "pipe", env: { ...process.env, PR_NUMBER: String(pr) } });

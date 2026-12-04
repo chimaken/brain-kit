@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { GitReservationStore } from "../integration-reservation";
+import { RedMainStore } from "../red-main-store";
 import { attachIncident, CLAIM_TERM_MS, claimFix, emptyRedMain, openRed, parseRedMain, releaseFixClaim, renewFixClaim, type RedMainRecord } from "../red-main";
 import { claimIncident, evidenceMarker, formatEvidence, postEvidence, type IncidentIO } from "../red-main-incident";
 import type { Snapshot } from "../red-main-coordinator";
@@ -85,15 +85,15 @@ describe("claiming the incident", () => {
     };
     const remote = join(dir, "remote.git"); git(dir, "init", "--bare", remote);
     for (const name of ["seed", "one", "two"]) { mkdirSync(join(dir, name)); git(join(dir, name), "init"); git(join(dir, name), "remote", "add", "origin", remote); }
-    const seed = new GitReservationStore(join(dir, "seed"));
+    const seed = new RedMainStore(join(dir, "seed"));
     expect(seed.publishRedMain(seed.read(), redWithIncident())).toBe(true);
     const script = join(dir, "orchestrator.ts");
     // Both orchestrators read the same coordination commit before either writes;
     // the second pushes only after the first has, so its push races a moved ref.
     writeFileSync(script, `import { appendFileSync, existsSync, writeFileSync } from "node:fs";
-      import { GitReservationStore } from ${JSON.stringify(join(ROOT, "scripts/integration-reservation.ts"))};
+      import { RedMainStore } from ${JSON.stringify(join(ROOT, "scripts/red-main-store.ts"))};
       import { claimIncident } from ${JSON.stringify(join(ROOT, "scripts/red-main-incident.ts"))};
-      const [root, number, barrier, log] = process.argv.slice(2), store = new GitReservationStore(root);
+      const [root, number, barrier, log] = process.argv.slice(2), store = new RedMainStore(root);
       let reads = 0;
       const io = { repository: "odysseus/brain-kit", login: "odysseus",
         read() { const snapshot = store.read(); if (reads++ === 0) { writeFileSync(barrier + number, "ready"); while (!existsSync(barrier + "1") || !existsSync(barrier + "2")) Bun.sleepSync(5); } return snapshot; },
@@ -120,7 +120,7 @@ describe("claiming the incident", () => {
     expect(events.filter(e => "pushed" in e)).toEqual([{ number: "1", pushed: true }, { number: "2", pushed: false }]);
     expect(events.filter(e => e.method).map(e => `${e.number} ${e.method} ${e.path}`), "ONLY_THE_WINNER_MIRRORS").toEqual([
       "1 POST repos/odysseus/brain-kit/issues/500/assignees", "1 POST repos/odysseus/brain-kit/issues/500/comments"]);
-    expect(new GitReservationStore(join(dir, "two")).read().redMain.open!.claim).toMatchObject({ worker: "wi-1", orchestrator: "orch-1" });
+    expect(new RedMainStore(join(dir, "two")).read().redMain.open!.claim).toMatchObject({ worker: "wi-1", orchestrator: "orch-1" });
   });
 
   test("an expired claim is taken over and the takeover is recorded on the issue", async () => {

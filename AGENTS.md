@@ -189,7 +189,7 @@ write one, and which kind of test proves which claim:
   the [fast lane](docs/decisions/ci-utility.md#fast-lane-outside-the-core-packages)
   instead of ready confirmation. A PR touching any of them needs a
   [recorded independent review](docs/decisions/ci-utility.md#recorded-independent-review-of-core-package-prs)
-  before `integrate.ts confirm` will proceed.
+  before the merge workflow (`.github/workflows/merge.yml`) will merge it.
   Subsequent pushes need a new confirmation request; every selected job must pass, and
   missing, cancelled or unexpectedly skipped jobs are not green. Policy:
   [the CI decision](docs/decisions/ci-utility.md) and

@@ -296,7 +296,7 @@ sit in the Ready view as traps.
    merging; follow [Milestones](#milestones) for release attribution. A PR
    that touches `packages/ui-react/`, `packages/ui-kit/`, `packages/ui-server/`
    or `packages/core/` also needs a
-   [recorded independent review](#coordinating-confirmation-and-ordinary-merges)
+   [recorded independent review](#merging-to-main)
    before it is confirmed.
 6. **Human handoff, when needed.** Once independent agent work is complete,
    update the body with the remaining action and its completion evidence,
@@ -317,68 +317,52 @@ its last blocker closes (the `project-sync` workflow does it for a readable
 `Blocked by` line), and a duplicate is closed into one survivor. The `github`
 skill's "Keeping an issue true" has the procedure.
 
-## Coordinating confirmation and ordinary merges
+## Merging to main
 
-Merge through [the server-side merge workflow](#the-server-side-merge-workflow).
-Until the client-side lease retires, the fallback for expensive candidate
-confirmation and an ordinary main merge is the shared exact-candidate
-reservation command, `bun scripts/integrate.ts`.
-`confirm <pr> --issues owner/repo#N,...` acquires, renews and verifies the
-ordinary candidate before a matching-head squash. `inspect` shows the current
-owner, PR/head/base, expiry and hard cap. Separate acquisition requires explicit
-minute renewal and an explicit lease ID and holder token for `merge`; release
-on abandonment. Only the process holding the token printed by `acquire` can
-renew, release or merge under a live lease.
-A busy result is bounded, not a queue. Maintainer revocation requires a reason
-and records actor, time and former candidate. No override waives proof or
-milestones. Read [the decision and command lifecycle](../decisions/ci-utility.md#exact-candidate-integration-reservation)
-for the five-minute lease, sixty-minute cap, supported candidates, actual
-squash/main verification and direct-merge race limits. This cooperative policy
-changes no GitHub protection or merge permissions.
-
-`confirm` and `merge` also refuse a PR that touches the core packages
-(`packages/ui-react/`, `packages/ui-kit/`, `packages/ui-server/`,
-`packages/core/`) until it carries a recorded independent review that covers
-its head: one PR comment written by `bun scripts/review-receipt.ts post`,
-after a fresh agent context or a human has reviewed the PR given only the PR
-and its issue. Every finding in it has one disposition: fixed, filed or
-rejected with a reason. Refresh a reviewed branch by merging the base, not by
-rebasing, so that the record stays valid; a merge that needed a conflict
-resolution needs a new review. The
-[decision](../decisions/ci-utility.md#recorded-independent-review-of-core-package-prs)
-has the rule; the [work-issue skill](../../.agents/skills/work-issue/SKILL.md#independent-review)
-has the steps.
-
-### The server-side merge workflow
-
-`.github/workflows/merge.yml` is the primary merge path
-([decision](../decisions/server-side-merge.md)). `integrate.ts` is the fallback
-until the client-side lease retires. Dispatch it with the PR, its exact head and every delivered or
-advanced issue:
+Every main merge goes through `.github/workflows/merge.yml`
+([decision](../decisions/server-side-merge.md)). Runs queue one at a time in
+its `merge-main` concurrency group, run main's own gate code and merge with a
+GitHub App token, so each squash gets its main-push run. The client-side lease
+(`integrate.ts confirm`, `acquire`, `merge`) retired with #5259
+([record](../decisions/lease-retirement.md)). Dispatch the workflow with the PR,
+its exact head and every delivered or advanced issue:
 
 ```sh
 gh workflow run merge.yml -f pr=<n> -f head_sha=<sha> -f issues=owner/repo#N,...              # dry run
 gh workflow run merge.yml -f pr=<n> -f head_sha=<sha> -f issues=owner/repo#N,... -f dry_run=false
 ```
 
-Runs queue one at a time in the `merge-main` concurrency group. Each run checks
-the same gates as `integrate.ts`, and refuses while a client-side lease is
-live. A PR outside the core packages takes the fast lane. A core-package PR
-needs exact-head ready confirmation; add `-f confirm=true` and the workflow
-requests that confirmation and waits for it in the queue. The workflow then
-squash-merges with a GitHub App token, so the squash gets its main-push run.
+Each run checks the exact candidate on main's tip, red main, milestones, the
+`check:pr` receipt, the recorded independent review, the proof-system lane and
+the hosted evidence. A PR outside the core packages takes the fast lane. A
+core-package PR needs exact-head ready confirmation: add `-f confirm=true` and
+the workflow requests that confirmation and waits for it in the queue. While
+main is red, `-f fixes_main_run=<run-id>` takes a declared fix through the
+[expedited fix proof](../decisions/merge-workflow-expedited-fixes.md). Squash is
+the rule; `-f merge_method=merge` lands a merge commit and is for the
+test-health-push epic landing only, so each batch stays one revertable commit.
 
-While main is red, `-f fixes_main_run=<run-id>` takes a declared fix through the
-[expedited fix proof](../decisions/merge-workflow-expedited-fixes.md).
+A PR that touches the core packages (`packages/ui-react/`,
+`packages/ui-kit/`, `packages/ui-server/`, `packages/core/`) is refused until it
+carries a recorded independent review that covers its head: one PR comment
+written by `bun scripts/review-receipt.ts post`, after a fresh agent context or
+a human has reviewed the PR given only the PR and its issue. Every finding in
+it has one disposition: fixed, filed or rejected with a reason. Refresh a
+reviewed branch by merging the base, not by rebasing, so that the record stays
+valid; a merge that needed a conflict resolution needs a new review. The
+[decision](../decisions/ci-utility.md#recorded-independent-review-of-core-package-prs)
+has the rule; the [work-issue skill](../../.agents/skills/work-issue/SKILL.md#independent-review)
+has the steps.
 
 A dry run, the default, evaluates every gate and merges nothing. A real merge
 runs only from main and needs the merge app's secrets, `MERGE_APP_CLIENT_ID`
-and `MERGE_APP_PRIVATE_KEY`. The app has contents, pull requests, workflows, Actions
-and Issues write. Actions write, added on 2026-12-04, dispatches the fix probes.
-Issues write, added the same day, lets GitHub close a merged PR's closing
-issues; without it GitHub skips them silently. The run reports any closing
-issue still open after the merge. A refusal fails the run and the log names the
-gate.
+and `MERGE_APP_PRIVATE_KEY`. The app has contents, pull requests, workflows,
+Actions and Issues write. Actions write, added on 2026-12-04, dispatches the
+fix probes. Issues write, added the same day, lets GitHub close a merged PR's
+closing issues; without it GitHub skips them silently. The run reports any
+closing issue still open after the merge. A refusal fails the run and the log
+names the gate. Direct `gh pr merge` bypasses this; it changes no GitHub
+protection or merge permission.
 
 ## Stacked pull requests
 

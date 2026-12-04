@@ -257,18 +257,13 @@ affected workspaces or unit-test owners from the CI selection graph) or
 `--paths <glob...>` asks the same about an area before a branch exists. It is
 read-only detection: it takes no lock and messages no one.
 
-For ordinary PRs, acquire the exact-candidate integration reservation before
-expensive confirmation and keep it through merge. Use
-`bun scripts/integrate.ts confirm <pr> --issues owner/repo#N,...` for automatic
-renewal and proof-checked squash, or the explicit acquire/renew/merge commands
-in [the reservation decision](docs/decisions/ci-utility.md#exact-candidate-integration-reservation).
-Busy owners may continue coding and fast feedback; hold competing confirmation
-and main merges. The five-minute lease renews every minute with a sixty-minute
-absolute cap, including queues. Direct `gh pr merge` bypasses this cooperative
-procedure. A successful squash returns exit 2 until actual automatic main jobs
-are reconciled separately; do not treat a run summary as complete proof.
-Native stacks require separately qualified integration support; this ordinary
-command rejects them rather than inventing an ordinary merge receipt.
+Merge through the server-side merge workflow, `.github/workflows/merge.yml`
+([how](docs/process/github.md#merging-to-main)). Runs queue one at a time,
+run main's own gate code and squash the exact head with an app token. Dispatch
+a dry run first; it evaluates every gate and merges nothing. Direct
+`gh pr merge` bypasses the queue and its gates. A green merge run is not main
+proof: reconcile the squash's own main jobs separately. Native stacks are not
+supported by the workflow.
 
 Independent fast test batches and typechecking share a queue with at most two
 active processes on one runner. Each selected test runs exactly once; another batch

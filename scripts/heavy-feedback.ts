@@ -2,9 +2,10 @@
  *
  * `admit` runs first in `.github/workflows/heavy-feedback.yml`. It reads the
  * live PR and refuses unless it is open, a draft, from this repository and at
- * exactly the requested head. It then yields to ready confirmation: it waits
- * while the exact-candidate integration reservation holds a live lease, and
- * while another feedback run already occupies the repository-wide slot.
+ * exactly the requested head. It then yields to merges: it waits while a
+ * merge workflow run is queued or in progress, since a confirming merge waits
+ * there for its candidate proof (#5259), and while another feedback run
+ * already occupies the repository-wide slot.
  * `aggregate` reports the selected categories under the `draft heavy
  * feedback` check. It prints no candidate receipt, and the merge gate never
  * reads this workflow. Policy: docs/decisions/ci-utility.md, "Hosted heavy
@@ -12,11 +13,13 @@
  */
 import { appendFileSync } from "node:fs";
 import { proofProblems } from "./ci-proof";
-import { liveLease, parseReservation, RESERVATION_REF } from "./integration-reservation";
 import { GitHubProofAPI, type API } from "./proof-api";
 
 export const FEEDBACK_WORKFLOW = "heavy-feedback.yml";
 export const FEEDBACK_AGGREGATE = "draft heavy feedback";
+/** The server-side merge workflow; feedback yields to its queue (#5259). */
+export const MERGE_WORKFLOW = "merge.yml";
+const UNFINISHED = ["queued", "in_progress", "waiting", "requested", "pending"];
 /** Feedback runs allowed in flight repository-wide, counting the admitted run. */
 const FEEDBACK_SLOTS = 2;
 const ADMISSION_WAIT_MS = 30 * 60_000, ADMISSION_POLL_MS = 30_000;
@@ -44,16 +47,13 @@ export async function requireLiveDraftHead(api: API, request: FeedbackRequest): 
   return { base: live.base.sha, head: live.head.sha };
 }
 
-/** Why this run must wait for ready confirmation or another feedback run, or undefined when admitted. */
-export async function yieldReason(api: API, ownRun: number, now: number): Promise<string | undefined> {
-  let reservation: any;
-  try { reservation = await api.json(`contents/reservation.json?ref=${encodeURIComponent(RESERVATION_REF.replace("refs/heads/", ""))}`); }
-  catch (error) { if (!/\b404\b/.test(String(error))) throw error; }
-  if (reservation) {
-    if (reservation.encoding !== "base64" || typeof reservation.content !== "string") throw new Error("Unreadable integration reservation state");
-    const state = parseReservation(Buffer.from(reservation.content, "base64").toString("utf8"));
-    if (liveLease(state.active, now)) return `ready confirmation holds the integration reservation for PR #${state.active.candidate.pr}`;
-  }
+/** Why this run must wait for a merge or another feedback run, or undefined when admitted. */
+export async function yieldReason(api: API, ownRun: number): Promise<string | undefined> {
+  // One list call: the merge queue is short, and its unfinished runs are its newest.
+  const merges = await api.json(`actions/workflows/${MERGE_WORKFLOW}/runs?per_page=20`);
+  if (!Array.isArray(merges?.workflow_runs)) throw new Error("Missing merge workflow run inventory");
+  const merging = merges.workflow_runs.filter((run: any) => UNFINISHED.includes(run?.status) && Number.isSafeInteger(run?.id)).map((run: any) => run.id as number);
+  if (merging.length) return `the merge workflow is merging (run${merging.length > 1 ? "s" : ""} ${merging.join(", ")})`;
   const others: number[] = [];
   for (const status of ["in_progress", "queued"]) {
     const result = await api.json(`actions/workflows/${FEEDBACK_WORKFLOW}/runs?event=workflow_dispatch&status=${status}&per_page=100`);
@@ -74,7 +74,7 @@ export async function admit(client: () => API, request: FeedbackRequest, options
   for (;;) {
     const api = client();
     const live = await requireLiveDraftHead(api, request);
-    const reason = await yieldReason(api, options.ownRun, clock());
+    const reason = await yieldReason(api, options.ownRun);
     if (!reason) return live;
     if (clock() >= deadline) throw new Error(`Draft heavy feedback yielded for the whole admission window: ${reason}. Request it again later.`);
     log(`Waiting: ${reason}.`);

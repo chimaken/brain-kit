@@ -523,6 +523,9 @@ export function mergeWorkflowProblems(text: string, actions: Actions = ownAction
   if (!["pr", "head_sha", "issues"].every(name => inputs[name]?.required === true) || inputs.dry_run?.type !== "boolean" || inputs.dry_run?.default !== true || inputs.confirm?.type !== "boolean") {
     fail("dispatch must name the PR, its exact head and its issues, and default to a dry run");
   }
+  if (inputs.merge_method && (inputs.merge_method.default !== "squash" || JSON.stringify(inputs.merge_method.options) !== JSON.stringify(["squash", "merge"]))) {
+    fail("a merge squashes unless asked for a merge commit: merge_method offers squash, the default, and merge");
+  }
   if (JSON.stringify(workflow.permissions) !== JSON.stringify({ contents: "read", actions: "read", "pull-requests": "read", issues: "read" })) fail("the workflow token must stay read-only; only the app token writes");
   if (workflow.concurrency?.group !== "merge-main" || workflow.concurrency?.["cancel-in-progress"] !== false) fail("merges must queue in the one merge-main group and never cancel each other");
   if (JSON.stringify(Object.keys(workflow.jobs ?? {})) !== JSON.stringify(["merge"])) fail("the workflow must contain only the merge job");
@@ -568,7 +571,7 @@ export function timingWorkflowProblems(text: string): string[] {
     checkouts[0]?.with?.["persist-credentials"] !== false || checkouts[0]?.with?.repository !== undefined) fail("collector must check out trusted default-branch code without credentials");
   if (JSON.stringify(workflow.on?.schedule) !== JSON.stringify([{ cron: "43 * * * *" }])) fail("timing collection must remain hourly and incremental");
   const collection = steps.find(s => s.run?.includes("bun scripts/ci-timings.ts collect"));
-  if (!collection?.run?.includes('bun scripts/ci-timings.ts collect --repo "$TIMING_REPO" --since "$since" --seed "$TIMING_DEFAULT_BRANCH" --request-budget 200 --reserve 500 --reservations --red-main') ||
+  if (!collection?.run?.includes('bun scripts/ci-timings.ts collect --repo "$TIMING_REPO" --since "$since" --seed "$TIMING_DEFAULT_BRANCH" --request-budget 200 --reserve 500 --red-main') ||
     /--resources\b/.test(collection.run) || collection.env?.TIMING_DEFAULT_BRANCH !== "${{ github.event.repository.default_branch }}") fail("timing collection requires seeded acquisition, a hard budget/reserve and no scheduled resource logs");
   for (const step of steps) if ((step.run ?? "").includes("${{") || /bun install/.test(step.run ?? "")) fail("collector scripts must not interpolate events or install candidate dependencies");
   if (!steps.some(s => s.uses === pinned("actions/upload-artifact@v7") && s.if === "always()" && s.with?.["retention-days"] === 90 && s.with?.path === "tmp/ci-timings/")) fail("bounded always-upload timing archive missing");

@@ -697,12 +697,6 @@
   },
   {
     "rule": "git-runner",
-    "file": "scripts/tests/ci-throughput.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4837: local Git runners in the root tests"
-  },
-  {
-    "rule": "git-runner",
     "file": "scripts/tests/ci-workflows.test.ts",
     "count": 1,
     "reason": "follow-up slice of #4837: local Git runners in the root tests"
@@ -716,12 +710,6 @@
   {
     "rule": "git-runner",
     "file": "scripts/tests/first-party-source-pins.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4837: local Git runners in the root tests"
-  },
-  {
-    "rule": "git-runner",
-    "file": "scripts/tests/integration-reservation.test.ts",
     "count": 1,
     "reason": "follow-up slice of #4837: local Git runners in the root tests"
   },
@@ -1966,12 +1954,6 @@
     "file": "scripts/tests/host-admission.test.ts",
     "count": 1,
     "reason": "follow-up slice of #4835: root tests/"
-  },
-  {
-    "rule": "polling-helper",
-    "file": "scripts/tests/integration-command.test.ts",
-    "count": 1,
-    "reason": "follow-up slice of #4835: the root tests, deadline loops the structural match found (#5045)"
   },
   {
     "rule": "polling-helper",

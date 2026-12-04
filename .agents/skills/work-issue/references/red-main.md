@@ -1,8 +1,8 @@
 # Main is red: work the incident
 
 Read this when any command prints `main red at <sha>` — the hosted gate on
-your PR's proof, a cancelled proof run, or `bun scripts/integrate.ts`
-refusing `confirm`/`merge` — or when `main-status` reports `"red": true`.
+your PR's proof, a cancelled proof run, or a merge workflow run refusing a
+merge — or when `bun scripts/integrate.ts main-status` reports `"red": true`.
 The binding rules are in
 [the CI decision](../../../../docs/decisions/ci-utility.md#red-main-record-and-coordinator).
 
@@ -102,8 +102,9 @@ person's name.
     whether it is a fix or a revert:
     `bun scripts/integrate.ts declare-fix <pr>`. It then follows the normal
     route — required review, `check:pr`, hosted candidate proof, the
-    collisions check and `bun scripts/integrate.ts confirm <pr> --issues …` —
-    through the declared-red-main-fix path. Nothing merges it automatically,
+    collisions check and the merge workflow (`gh workflow run merge.yml`, with
+    `-f fixes_main_run=<run>` for the expedited proof) — through the
+    declared-red-main-fix path. Nothing merges it automatically,
     and a failed fix gets a new assessment and decision comment, not a retry
     loop. After the squash lands, read the main run that includes the failing
     set: only its green result clears the record. Record the merged SHA and

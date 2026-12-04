@@ -7,7 +7,6 @@ import { FEEDBACK_GROUP, heavyFeedbackWorkflowProblems } from "../check-ci-workf
 import { expandWorkflow, loadActions } from "../workflow-actions";
 import { requestHeavyFeedback, type GH } from "../request-heavy-feedback";
 import { verifyIntegrationProof } from "../integration-proof";
-import { MAX_MS } from "../integration-reservation";
 import type { API } from "../proof-api";
 
 const ROOT = resolve(import.meta.dir, "../..");
@@ -28,10 +27,10 @@ function fake(replies: Record<string, unknown>, paths: string[] = []): API {
     async log() { throw new Error("UNEXPECTED_LOG_READ"); },
   };
 }
-const RESERVATION = "contents/reservation.json?ref=brain-integration-reservation";
+const MERGES = "actions/workflows/merge.yml/runs?per_page=20";
 const runs = (ids: number[]) => ({ workflow_runs: ids.map(id => ({ id })) });
 const idle = (pull: unknown = draft, others: number[] = []) => ({
-  "pulls/7": pull, [RESERVATION]: new Error("Proof API refused 404"),
+  "pulls/7": pull, [MERGES]: { workflow_runs: [{ id: 30, status: "completed" }] },
   "actions/workflows/heavy-feedback.yml/runs?event=workflow_dispatch&status=in_progress&per_page=100": runs([41, ...others]),
   "actions/workflows/heavy-feedback.yml/runs?event=workflow_dispatch&status=queued&per_page=100": runs([]),
 });
@@ -55,16 +54,18 @@ test("workflow inputs must be a positive PR number and an exact SHA", () => {
   expect(() => feedbackRequest({ ...env, FEEDBACK_HEAD_SHA: "main" })).toThrow("exact 40-character head SHA");
 });
 
-test("admission yields to a live ready-confirmation lease and to the repository-wide feedback slot", async () => {
-  const now = 1_000_000;
-  const lease = { id: "f".repeat(32), actor: 3, candidate: { repository: "https://github.com/odysseus/brain-kit", pr: 9, head: HEAD, base: BASE },
-    acquired: now - 1000, expires: now + 60_000, cap: now - 1000 + MAX_MS };
-  const state = { version: 1, updated: now - 1000, active: lease, last: { action: "acquire", actor: 3, at: now - 1000, previous: null } };
-  const content = { encoding: "base64", content: Buffer.from(JSON.stringify(state)).toString("base64") };
-  expect(await yieldReason(fake({ ...idle(), [RESERVATION]: content }), 41, now), "YIELDS_TO_CONFIRMATION").toContain("PR #9");
-  expect(await yieldReason(fake({ ...idle(), [RESERVATION]: content }), 41, lease.expires), "EXPIRED_LEASE_ADMITS").toBeUndefined();
-  expect(await yieldReason(fake(idle(draft, [52])), 41, now), "ONE_OTHER_RUN_FILLS_THE_SLOTS").toContain("52");
-  expect(await yieldReason(fake(idle()), 41, now), "OWN_RUN_DOES_NOT_COUNT").toBeUndefined();
+test("admission yields to a queued or running merge workflow run and to the repository-wide feedback slot (#5259)", async () => {
+  for (const status of ["queued", "in_progress", "waiting"]) {
+    const merging = { ...idle(), [MERGES]: { workflow_runs: [{ id: 33, status }, { id: 30, status: "completed" }] } };
+    expect(await yieldReason(fake(merging), 41), `YIELDS_TO_A_${status.toUpperCase()}_MERGE`).toBe("the merge workflow is merging (run 33)");
+  }
+  expect(await yieldReason(fake(idle()), 41), "FINISHED_MERGES_ADMIT").toBeUndefined();
+  expect(await yieldReason(fake(idle(draft, [52])), 41), "ONE_OTHER_RUN_FILLS_THE_SLOTS").toContain("52");
+  expect(await yieldReason(fake({ ...idle(), [MERGES]: {} }), 41).catch(String), "UNREADABLE_QUEUE_FAILS_CLOSED").toContain("Missing merge workflow run inventory");
+  // One list call per check: the shared API budget pays for every poll.
+  const paths: string[] = [];
+  await yieldReason(fake(idle(), paths), 41);
+  expect(paths.filter(path => path.includes("merge.yml")), "ONE_MERGE_LIST_CALL").toEqual([MERGES]);
 });
 
 test("a waiting admission rechecks the live head and stays bounded", async () => {

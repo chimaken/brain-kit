@@ -19,7 +19,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { scanText } from "./check-leakage";
-import { GitReservationStore, reservationServerTime } from "./integration-reservation";
+import { githubServerTime, RedMainStore } from "./red-main-store";
 import { claimFix, liveClaim, parseRedMain, releaseFixClaim, renewFixClaim, type Claimant, type FixClaim, type RedIncident, type RedMainRecord } from "./red-main";
 import { updateRecord, type Snapshot } from "./red-main-coordinator";
 import { gh as ghCommand } from "./lib/gh";
@@ -162,14 +162,14 @@ export function parseArgs(argv: string[]): { command: string; flags: Map<string,
 
 async function liveIO(): Promise<IncidentIO> {
   const repository = await ghCommand(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"], INCIDENT_GH);
-  const store = new GitReservationStore(process.cwd());
+  const store = new RedMainStore(process.cwd());
   const remote = store.git(["remote", "get-url", "origin"]).replace(/^git@github.com:/, "https://github.com/").replace(/\.git$/, "");
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository) || remote !== `https://github.com/${repository}`) throw new Error("Authenticated repository and origin differ");
   return {
     repository, login: await ghCommand(["api", "user", "--jq", ".login"], INCIDENT_GH),
     read: () => store.read(),
-    publish: (snapshot, record) => store.publishRedMain(snapshot as Parameters<GitReservationStore["publishRedMain"]>[0], record),
-    async now() { return reservationServerTime(await ghCommand(["api", "--include", "-H", "Cache-Control: no-cache", `repos/${repository}/git/ref/heads/main?red_main_clock=${randomUUID()}`], INCIDENT_GH)); },
+    publish: (snapshot, record) => store.publishRedMain(snapshot, record),
+    async now() { return githubServerTime(await ghCommand(["api", "--include", "-H", "Cache-Control: no-cache", `repos/${repository}/git/ref/heads/main?red_main_clock=${randomUUID()}`], INCIDENT_GH)); },
     async json(path) { return JSON.parse(await ghCommand(["api", path], INCIDENT_GH)); },
     async write(method, path, body) {
       const out = await ghCommand(["api", "-X", method, path, ...(body === undefined ? [] : ["--input", "-"])], { ...INCIDENT_GH, input: body === undefined ? undefined : JSON.stringify(body) });
