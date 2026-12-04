@@ -78,12 +78,14 @@ async function qualified(booted: ReturnType<typeof boot>) {
         const fs = require("node:fs");
         const home = ${JSON.stringify(home)}, token = ${JSON.stringify(token)};
         const outcome = (operation, path) => { try { operation(path); return "ok"; } catch (error) { return error.code; } };
-        const info = fs.statSync(home);
+        let info = null, entries = null;
+        const homeStat = outcome(path => { info = fs.statSync(path); }, home);
+        outcome(path => { entries = fs.readdirSync(path); }, home);
         const capabilities = Object.fromEntries([...fs.readFileSync("/proc/self/status", "utf8").matchAll(/^(Cap(?:Inh|Prm|Eff|Bnd|Amb)):\\s*(\\w+)$/gm)].map(match => [match[1], match[2]]));
         console.log(JSON.stringify({ complete: "Odysseus reaches Ithaca", capabilities,
           table: fs.readFileSync("/proc/self/mountinfo", "utf8"),
-          home: { stat: outcome(fs.statSync, home), lstat: outcome(fs.lstatSync, home), entries: fs.readdirSync(home),
-            hostInode: info.dev === ${hostHome.dev} && info.ino === ${hostHome.ino} },
+          home: { stat: homeStat, lstat: outcome(fs.lstatSync, home), entries,
+            hostInode: info === null ? null : info.dev === ${hostHome.dev} && info.ino === ${hostHome.ino} },
           token: { stat: outcome(fs.statSync, token), lstat: outcome(fs.lstatSync, token) } }));
       `] });
     if (result.exitCode === 0) {

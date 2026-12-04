@@ -1059,7 +1059,7 @@ describe("google and the host", () => {
   });
 });
 
-describe("google qualified launches under a separate worker identity", () => {
+describe("google homes in a qualified credentialed maintenance launch", () => {
   function identityFixture(layout: "closed" | "open") {
     mkdirSync(join(ROOT, "tmp"), { recursive: true });
     const root = realpathSync(mkdtempSync(join(ROOT, "tmp/odysseus-google-identity-")));
@@ -1093,6 +1093,7 @@ describe("google qualified launches under a separate worker identity", () => {
       CapInh: "0000000000000000", CapPrm: "0000000000000000", CapEff: "0000000000000000",
       CapBnd: "0000000000000000", CapAmb: "0000000000000000",
     });
+    // The closed layout's credentialed-worker exposure is tracked in #5336.
     if (layout === "open") {
       // Like the native Google witness: stat sees an empty tmpfs, never the
       // host directory's inode; the token file itself cannot be statted.
@@ -1102,7 +1103,6 @@ describe("google qualified launches under a separate worker identity", () => {
       expect(payload.token, "QUALIFIED_REACHABLE_GOOGLE_TOKEN_CANNOT_STAT").toEqual({ stat: "ENOENT", lstat: "ENOENT" });
     }
   }, 90_000);
-
 });
 
 describe("google masks under a separate worker identity", () => {
