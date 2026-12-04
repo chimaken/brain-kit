@@ -17,16 +17,17 @@ const A = "a".repeat(40), B = "b".repeat(40), C = "c".repeat(40);
 const failure = (test: string | null, category: RedFailure["category"] = "unit"): RedFailure =>
   ({ test, category, verdict: "real", reasons: ["in-affected-closure"], run: 11, sha: B });
 
+const longTestPath = (i: number, length = 300) => `tests/ithaca-${i}-`.padEnd(length - ".test.ts".length, "a") + ".test.ts";
+
 function crowdedSuspects(active: boolean) {
-  const paths = [...new Bun.Glob("packages/**/tests/*.test.ts").scanSync({ cwd: ROOT })]
-    .sort((a, b) => b.length - a.length || a.localeCompare(b)).slice(0, 200);
-  expect(paths).toHaveLength(200);
+  // 200 full-length paths would overflow before a run could even be opened.
+  const paths = Array.from({ length: 200 }, (_, i) => longTestPath(i, 140));
   const record = parseRedMain(JSON.stringify({ ...emptyRedMain(), updated: NOW - 1,
     suspects: paths.map((test, i) => ({ test, category: "unit", run: 45_000_000_000 + i, sha: A,
       // Put the youngest first to distinguish timestamp order from array order.
       at: active || i === 0 ? NOW - 1000 - i : NOW - FLAKE_WINDOW_MS - 1000 - i,
       probe: "passed", issue: null })) }));
-  const failures = paths.slice(0, 100).map(path => ({ ...failure(path), run: 46_000_000_000,
+  const failures = Array.from({ length: 100 }, (_, i) => ({ ...failure(longTestPath(i)), run: 46_000_000_000,
     reasons: ["in-affected-closure", "assertion-signature"] }));
   return { record, failures };
 }
@@ -68,18 +69,19 @@ describe("flake estimator", () => {
 
 describe("red-main record", () => {
   test("the maximum suspect history cannot prevent opening all 100 real failures (#5323)", () => {
-    const paths = [...new Bun.Glob("packages/**/tests/*.test.ts").scanSync({ cwd: ROOT })]
-      .sort((a, b) => b.length - a.length || a.localeCompare(b)).slice(0, 100);
-    expect(paths).toHaveLength(100);
+    const paths = Array.from({ length: 100 }, (_, i) => longTestPath(i));
+    expect(paths.map(path => path.length)).toEqual(Array(100).fill(300));
     let record = emptyRedMain();
     for (let i = 0; i < 200; i++) record = addSuspect(record, {
-      test: paths[i % paths.length]!, category: "unit", run: 45_000_000_000 + i, sha: A,
+      test: longTestPath(i, 140), category: "unit", run: 45_000_000_000 + i, sha: A,
       at: NOW - FLAKE_WINDOW_MS - 1000 + i,
     }, NOW - 1000 + i);
     expect(record.suspects).toHaveLength(200);
     expect(JSON.stringify(record).length).toBeLessThanOrEqual(64_000);
     const failures = paths.map(path => ({ ...failure(path), run: 46_000_000_000,
       reasons: ["in-affected-closure", "assertion-signature"] }));
+    const unretired = { ...record, open: { firstBad: B, run: 46_000_000_000, opened: NOW, failures, incident: null, fixes: [], reported: [] } };
+    expect((JSON.stringify(unretired) + "\n").length, "SCENARIO_REQUIRES_SIZE_RETIREMENT").toBeGreaterThan(64_000);
     const opened = openRed(record, { firstBad: B, run: 46_000_000_000, failures }, NOW);
     expect(opened.open?.failures, "ALL_REAL_FAILURES_RECORDED").toEqual(failures);
     expect((JSON.stringify(opened) + "\n").length, "WHOLE_RECORD_WITHIN_BUDGET").toBeLessThanOrEqual(64_000);
@@ -120,7 +122,34 @@ describe("red-main record", () => {
     expect(record.suspects).toHaveLength(200);
   });
 
-  test("reported and expedited history also yield to real failures within the whole-record budget (#5323)", () => {
+  test("a retired test-less suspect escalates through its own category overflow marker (#5323)", () => {
+    const { record, failures } = crowdedSuspects(true);
+    record.suspects[199] = { ...record.suspects[199]!, test: "category:unit" };
+    const opened = openRed(record, { firstBad: B, run: 46_000_000_000, failures }, NOW);
+    expect(opened.suspects.map(s => s.test), "TEST_LESS_SUSPECT_RETIRED").not.toContain("category:unit");
+    expect(classifyFailure({ test: null, category: "unit", signature: "setup", inClosure: true }, opened, NOW),
+      "TEST_LESS_OVERFLOW_ESCALATES").toEqual({ verdict: "real", reasons: ["suspect-history-overflow"] });
+    expect(classifyFailure({ test: null, category: "browser", signature: "setup", inClosure: true }, opened, NOW).verdict).toBe("suspected-flake");
+  });
+
+  test.each(["active", "expired"] as const)("the count cap records overflow only for an %s retired suspect (#5323)", age => {
+    let record = emptyRedMain();
+    for (let i = 0; i < 200; i++) record = addSuspect(record, {
+      test: `tests/ithaca-${i}.test.ts`, category: "unit", run: i + 1, sha: A,
+      at: i === 0 && age === "expired" ? NOW - FLAKE_WINDOW_MS - 1 : NOW - 1000 + i,
+    }, NOW);
+    const added = addSuspect(record, { test: "tests/pylos.test.ts", category: "browser", run: 201, sha: B, at: NOW }, NOW);
+    expect(added.suspects).toHaveLength(200);
+    expect(added.suspects.map(s => s.test)).not.toContain("tests/ithaca-0.test.ts");
+    expect(added.suspects.at(-1)?.test).toBe("tests/pylos.test.ts");
+    expect(added.suspectOverflow, "COUNT_CAP_PRESERVES_ACTIVE_HISTORY").toEqual(age === "active" ? { unit: NOW - 1000 } : undefined);
+    expect(classifyFailure({ test: "tests/ithaca-0.test.ts", category: "unit", signature: "timeout", inClosure: false }, added, NOW).verdict)
+      .toBe(age === "active" ? "real" : "suspected-flake");
+    expect(record.suspects).toHaveLength(200);
+    expect(record.suspectOverflow).toBeUndefined();
+  });
+
+  test("size retirement spends expired suspects, reported ids and expedited receipts before active suspects (#5323)", () => {
     const failures = Array.from({ length: 100 }, (_, i) => ({ ...failure(`tests/${"a".repeat(270)}-${i}.test.ts`),
       reasons: ["in-affected-closure", "assertion-signature", "prior-suspect-run-45000000000", "a".repeat(60), "b".repeat(60)] }));
     let record = openRed(emptyRedMain(), { firstBad: B, run: 11, failures: [failures[0]!] }, NOW);
@@ -128,12 +157,20 @@ describe("red-main record", () => {
     for (let i = 0; i < 200; i++) record = reportLanded(record, i.toString(16).padStart(40, "0"), NOW);
     for (let i = 0; i < 20; i++) record = recordExpedited(record, { pr: 8, head: A, base: B,
       squash: i.toString(16).padStart(40, "0"), baseProbe: 301, headProbe: 302, feedbackRun: 91, actor: 101, at: NOW }, NOW);
+    for (let i = 0; i < 7; i++) record = addSuspect(record, { test: longTestPath(i, 140), category: "unit", run: i + 1, sha: A,
+      at: i < 5 ? NOW - FLAKE_WINDOW_MS - 1000 + i : NOW - 1000 + i }, NOW);
+    const active = record.suspects.slice(5);
     const opened = openRed(record, { firstBad: B, run: 12, failures: failures.slice(1) }, NOW + 1);
     expect(opened.open?.failures, "HISTORY_NEVER_COSTS_REAL_FAILURES").toEqual(failures);
     expect((JSON.stringify(opened) + "\n").length).toBeLessThanOrEqual(64_000);
     expect(opened.open?.fixes).toEqual([8]);
-    expect(opened.open!.reported).toHaveLength(0);
+    expect(opened.open!.reported, "REPORTED_IDS_RETIRED_BEFORE_EXPEDITED").toHaveLength(0);
     expect(opened.open!.expedited!.length).toBeLessThan(20);
+    expect(opened.open!.expedited!.length).toBeGreaterThan(0);
+    expect(opened.open!.expedited, "OLDEST_EXPEDITED_RECEIPTS_RETIRED").toEqual(record.open!.expedited!.slice(-opened.open!.expedited!.length));
+    expect(opened.suspects.filter(s => NOW + 1 - s.at > FLAKE_WINDOW_MS), "EXPIRED_SUSPECTS_RETIRED_FIRST").toEqual([]);
+    expect(opened.suspects, "ACTIVE_SUSPECTS_RETIRED_LAST").toEqual(active);
+    expect(opened.suspectOverflow).toBeUndefined();
     expect(record.open!.reported).toHaveLength(200);
     expect(record.open!.expedited).toHaveLength(20);
   });

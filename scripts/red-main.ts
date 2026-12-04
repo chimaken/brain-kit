@@ -10,9 +10,13 @@ export const FLAKE_WINDOW_MS = 7 * 24 * 60 * 60_000;
 const MAX_SUSPECTS = 200, MAX_REPORTED = 200, MAX_FAILURES = 100, MAX_FIXES = 20;
 // Budget the entire serialized record, not each array independently. Real
 // failures, fix declarations and the live claim take precedence over history.
-// Retire suspects oldest-first (expired before in-window), then oldest reported
-// squashes and expedited receipts. Retired in-window suspects leave a timestamp
-// per category. Test-less failures consult their category; named tests consult
+// For size, retire expired suspects, oldest reported squashes, oldest expedited
+// receipts, then active suspects, each oldest-first. Retired squash IDs can be
+// reported again; retired expedited receipts can be recorded again. The count
+// cap keeps the newest 200 entries. Both caps leave a timestamp per category
+// for retired in-window suspects, including those still awaiting a probe: their
+// later probe result is no longer matched, but subsequent failures stay
+// conservatively real. Test-less failures consult their category; named tests consult
 // every category, matching the estimator's existing path-only repeat key. These
 // failures stay conservatively real until the lost history's window expires.
 const MAX_RECORD_CHARS = 64_000;
@@ -56,7 +60,7 @@ export interface Claimant { worker: string; orchestrator: string; }
 export interface Suspect { test: string; category: Category; run: number; sha: string; at: number; probe: "pending" | "passed" | "failed" | "unavailable"; issue: number | null; }
 export interface RedMainRecord {
   version: 1; updated: number; open: RedIncident | null; suspects: Suspect[];
-  /** Latest in-window suspicion retired for space, by category (#5323). */
+  /** Latest in-window suspicion retired by either cap, by category (#5323). */
   suspectOverflow?: Partial<Record<Category, number>>;
   last: { action: Action; at: number; run: number | null } | null;
 }
@@ -113,19 +117,28 @@ const key = (f: { test: string | null; category: Category }) => f.test ?? `categ
 function next(record: RedMainRecord, now: number, action: Action, run: number | null, change: Partial<RedMainRecord>): RedMainRecord {
   if (!Number.isSafeInteger(now) || now < record.updated) throw new Error("Backwards or unavailable clock");
   const candidate: RedMainRecord = { ...record, ...change, version: 1, updated: now, last: { action, at: now, run } };
+  const retire = (suspect: Suspect) => {
+    candidate.suspects = candidate.suspects.filter(s => s !== suspect);
+    if (now - suspect.at <= FLAKE_WINDOW_MS) candidate.suspectOverflow = { ...candidate.suspectOverflow,
+      [suspect.category]: Math.max(candidate.suspectOverflow?.[suspect.category] ?? suspect.at, suspect.at) };
+  };
+  // Count eviction keeps its existing insertion order, with the same marker as
+  // size eviction. Never discard an active suspect before recording the gap.
+  for (const suspect of candidate.suspects.slice(0, -MAX_SUSPECTS)) retire(suspect);
   // The coordination store appends a newline to each JSON blob.
   const serialize = () => JSON.stringify(candidate) + "\n";
   let text = serialize();
   if (text.length > MAX_RECORD_CHARS) {
     // Sort only the retirement order; retained suspects keep their original order.
     const oldest = [...candidate.suspects].sort((a, b) => a.at - b.at);
-    for (const suspect of oldest) {
-      if (text.length <= MAX_RECORD_CHARS) break;
-      candidate.suspects = candidate.suspects.filter(s => s !== suspect);
-      if (now - suspect.at <= FLAKE_WINDOW_MS) candidate.suspectOverflow = { ...candidate.suspectOverflow,
-        [suspect.category]: Math.max(candidate.suspectOverflow?.[suspect.category] ?? suspect.at, suspect.at) };
-      text = serialize();
-    }
+    const retireForSize = (suspects: Suspect[]) => {
+      for (const suspect of suspects) {
+        if (text.length <= MAX_RECORD_CHARS) break;
+        retire(suspect);
+        text = serialize();
+      }
+    };
+    retireForSize(oldest.filter(s => now - s.at > FLAKE_WINDOW_MS));
     if (candidate.open) {
       candidate.open = { ...candidate.open, reported: [...candidate.open.reported],
         ...(candidate.open.expedited ? { expedited: [...candidate.open.expedited] } : {}) };
@@ -136,6 +149,7 @@ function next(record: RedMainRecord, now: number, action: Action, run: number | 
         }
       }
     }
+    retireForSize(oldest.filter(s => now - s.at <= FLAKE_WINDOW_MS));
   }
   // Oversized failure input itself still fails the parser's integrity guard.
   return parseRedMain(text);
@@ -240,7 +254,7 @@ export function clearRed(record: RedMainRecord, run: { id: number; conclusion: s
 }
 
 export function addSuspect(record: RedMainRecord, suspect: Omit<Suspect, "probe" | "issue"> & Partial<Pick<Suspect, "probe" | "issue">>, now: number): RedMainRecord {
-  return next(record, now, "suspect", suspect.run, { suspects: [...record.suspects, { probe: "pending" as const, issue: null, ...suspect }].slice(-MAX_SUSPECTS) });
+  return next(record, now, "suspect", suspect.run, { suspects: [...record.suspects, { probe: "pending" as const, issue: null, ...suspect }] });
 }
 
 export function settleSuspect(record: RedMainRecord, match: { test: string; run: number }, update: Partial<Pick<Suspect, "probe" | "issue">>, now: number): RedMainRecord {
