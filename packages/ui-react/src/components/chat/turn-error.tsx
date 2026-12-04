@@ -47,12 +47,7 @@ export function TurnError({ message, latest }: { message: ChatMessage; latest: b
   const [notice, setNotice] = useState("");
   useEffect(() => {
     if (!message.failureLive) return;
-    const chat = root.stores.chat.getState();
-    const buffer = sessionId ? chat.buffers[sessionId] : chat.draft;
-    if (!buffer) return;
-    const messages = buffer.messages.map(m => m.id === message.id ? { ...m, failureLive: false } : m);
-    if (sessionId) root.stores.chat.setState({ buffers: { ...chat.buffers, [sessionId]: { ...buffer, messages } } });
-    else root.stores.chat.setState({ draft: { ...buffer, messages } });
+    root.stores.chat.getState().settleAnnouncement(sessionId, message.id, "failureLive");
   }, [root, sessionId, message.id, message.failureLive]);
   const rows = [
     ...(backend ? [{ k: "backend", v: backend }] : []),

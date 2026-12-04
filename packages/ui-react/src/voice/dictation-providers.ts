@@ -159,7 +159,7 @@ export function invalidateDiscovery(root: BrainUiRoot): void {
   cache.inflight = null;
   cache.published = cache.issued;
   const known = root.stores.voice.getState().discovery;
-  if (known && !known.stale) root.stores.voice.setState({ discovery: { ...known, stale: true } });
+  if (known && !known.stale) root.stores.voice.getState().setDiscovery({ ...known, stale: true });
 }
 
 /**
@@ -185,7 +185,7 @@ function reconcileDiscovery(snapshot: VoiceProvidersResponse, settings: Dictatio
 export function confirmDictationSettings(root: BrainUiRoot, settings: DictationSettings): void {
   invalidateDiscovery(root);
   const known = root.stores.voice.getState().discovery;
-  if (known) root.stores.voice.setState({ discovery: { snapshot: reconcileDiscovery(known.snapshot, settings), at: known.at, stale: true } });
+  if (known) root.stores.voice.getState().setDiscovery({ snapshot: reconcileDiscovery(known.snapshot, settings), at: known.at, stale: true });
 }
 
 /**
@@ -205,7 +205,7 @@ export function loadDiscovery(root: BrainUiRoot, options: { maxAgeMs?: number; f
       if (!isDiscovery(snapshot)) throw new Error("Malformed dictation discovery");
       if (issued > cache.published) {
         cache.published = issued;
-        root.stores.voice.setState({ discovery: { snapshot, at: Date.now() } });
+        root.stores.voice.getState().setDiscovery({ snapshot, at: Date.now() });
       }
       return root.stores.voice.getState().discovery?.snapshot ?? snapshot;
     }).finally(() => { if (cache.inflight === read) cache.inflight = null; });

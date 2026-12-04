@@ -27,6 +27,9 @@ type SessionSliceSlice = Pick<ChatState,
   | "clearMessages"
   | "bindDetachedDraft"
   | "withdrawSend"
+  | "withdrawQueued"
+  | "noteAttachmentCount"
+  | "settleAnnouncement"
 >;
 
 export function createSessionSlice(ctx: ChatSliceContext,
@@ -159,6 +162,34 @@ export function createSessionSlice(ctx: ChatSliceContext,
         }
         const detachedDrafts = Object.fromEntries(Object.entries(state.detachedDrafts).map(([id, chat]) => [id, strip(chat)]));
         return { ...(state.draft ? { draft: strip(state.draft) } : {}), detachedDrafts };
+      }),
+
+    withdrawQueued: (sessionId, requestIds) =>
+      set((state) => {
+        const buffer = state.buffers[sessionId];
+        if (!buffer || requestIds.size === 0) return state;
+        const drawn = (m: SessionChat["messages"][number]) => m.role === "user" && Boolean(m.requestId && requestIds.has(m.requestId));
+        const opened = (m: SessionChat["messages"][number]) =>
+          m.role === "assistant" && !m.turnId && !m.content && !m.thinking && m.toolCalls.length === 0 && Boolean(m.requestId && requestIds.has(m.requestId));
+        const messages = buffer.messages.filter((m) => !drawn(m) && !opened(m));
+        return { buffers: { ...state.buffers, [sessionId]: { ...buffer, messages, isStreaming: buffer.isStreaming && messages.some((m) => m.role === "assistant" && m.isStreaming) } } };
+      }),
+
+    noteAttachmentCount: (sessionId, attachmentCount) =>
+      set((state) => {
+        const buffer = state.buffers[sessionId];
+        if (!buffer || buffer.messages.length === 0) return state;
+        const messages = [...buffer.messages];
+        messages[messages.length - 1] = { ...messages.at(-1)!, attachmentCount };
+        return { buffers: { ...state.buffers, [sessionId]: { ...buffer, messages } } };
+      }),
+
+    settleAnnouncement: (key, messageId, flag) =>
+      set((state) => {
+        const buffer = key === null ? state.draft : state.buffers[key];
+        if (!buffer) return state;
+        const messages = buffer.messages.map((m) => (m.id === messageId ? { ...m, [flag]: false } : m));
+        return key === null ? { draft: { ...buffer, messages } } : { buffers: { ...state.buffers, [key]: { ...buffer, messages } } };
       }),
   };
 }

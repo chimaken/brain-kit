@@ -69,7 +69,7 @@ export function DictationSettings({ active }: { active: boolean }) {
     if (!active) return;
     // Opening Settings reads the current choice; it mints nothing. An earlier
     // outcome is not news any more, unless a write is still on its way.
-    if (!dictationSaveRunning(root)) root.stores.voice.setState((s) => ({ dictationSave: { ...s.dictationSave, status: null } }));
+    if (!dictationSaveRunning(root)) root.stores.voice.getState().patchDictationSave({ status: null });
     void refreshDictationDiscovery(root);
   }, [active, root]);
 
