@@ -1055,3 +1055,29 @@ test("a recovery that fails after close() arms no retry timer", async () => {
     expect(timers.armed, "CLOSED_READER_ARMS_NO_RETRY").toEqual([]);
   } finally { timers.restore(); }
 });
+
+test("a closed reader's reads and subscriptions start no reconciliation and no policy watch", async () => {
+  const f = await fixture({ originEnforcement: true });
+  await f.commit(await f.prepare());
+  const waits: Promise<unknown>[] = [], original = f.lock.withLock.bind(f.lock);
+  f.lock.withLock = (key, fn, options) => { const pending = original(key, fn, options); if (key === TRUST_PROJECTION_LOCK_KEY) waits.push(pending); return pending; };
+  const watches: unknown[] = [], realInterval = globalThis.setInterval;
+  const intervals = spyOn(globalThis, "setInterval").mockImplementation(((fn: () => void, ms?: number) => {
+    const handle = realInterval(fn, ms);
+    if (ms === 1_000) watches.push(handle);
+    return handle;
+  }) as typeof setInterval);
+  let unsubscribe: (() => void) | undefined;
+  try {
+    f.settings.close();
+    writeFileSync(f.path, initial);
+    expect(f.settings.live.read().rules, "CLOSED_READER_STAYS_RESTRICTED").toEqual([]);
+    expect(waits.length, "CLOSED_READER_READ_STARTS_NO_RECONCILIATION").toBe(0);
+    unsubscribe = f.settings.live.subscribe(() => {});
+    expect(watches.length, "CLOSED_READER_SUBSCRIPTION_STARTS_NO_WATCH").toBe(0);
+  } finally {
+    unsubscribe?.();
+    intervals.mockRestore();
+    for (const handle of watches) clearInterval(handle as ReturnType<typeof setInterval>);
+  }
+});
