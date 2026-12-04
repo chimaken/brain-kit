@@ -46,11 +46,11 @@ explicit supported rows, not silently excluded by this distinction.
 
 The source audit on 2026-09-30 used
 `e0875269b21b707482545be9e94901acb897893b`. The public health mount precedes auth
-(`createHealthRoutes`, `packages/ui-server/src/app.ts:1122`), the API guard follows
-public ceremonies (`authGuard`, `packages/ui-server/src/app.ts:1143`), and the
-WebSocket admission is separate (`"/ws"`, `packages/ui-server/src/app.ts:1399`).
+(`createHealthRoutes`, `packages/ui-server/src/app.ts`), the API guard follows
+public ceremonies (`authGuard`, `packages/ui-server/src/app.ts`), and the
+WebSocket admission is separate (`"/ws"`, `packages/ui-server/src/app.ts`).
 Static serving is conditional (`if (options.staticRoot)`,
-`packages/ui-server/src/app.ts:1571-1592`). That order establishes access;
+`packages/ui-server/src/app.ts`). That order establishes access;
 it does not select compatibility status.
 
 A hermetic real-app launch, with temporary brain root, in-memory database,
@@ -64,10 +64,10 @@ accounts for Hono's implicit HEAD and configured CORS preflight behavior.
 These counts describe this audit, not a rule preventing additive endpoints.
 
 The SDK worker itself fetches its configured subscription endpoint
-(`subscribeUrl`, `packages/ui-sdk/src/client/push-handlers.ts:72`), and the
+(`subscribeUrl`, `packages/ui-sdk/src/client/push-handlers.ts`), and the
 share handler's default is explicit (`DEFAULT_SHARE_TARGET_PATH`,
-`packages/ui-sdk/src/client/share-target-handler.ts:45`). The published React entry
-exports its REST adapter (`createBrainApi`, `packages/ui-react/src/index.ts:82`).
+`packages/ui-sdk/src/client/share-target-handler.ts`). The published React entry
+exports its REST adapter (`createBrainApi`, `packages/ui-react/src/index.ts`).
 Tracing those consumers prevented a supported feature's dependency being
 mistaken for an unpromised private route.
 

@@ -181,8 +181,8 @@ under the same contract-versioning policy as other named machine surfaces.
 `brain_list` with `path_prefix`, `overview` or `cursor`
 ([MCP](integration-contract/mcp.md#brain_list-paged-inventory-additive-0450-3643), and pi's tool of the same
 name) run one shared core operation, (`selectDocumentPage`,
-`packages/core/src/lib/document-page.ts:167-238`) then (`finishDocumentPage`,
-`packages/core/src/lib/document-page.ts:334-400`), so the same
+`packages/core/src/lib/document-page.ts`) then (`finishDocumentPage`,
+`packages/core/src/lib/document-page.ts`), so the same
 request on the same index returns the same page and cursor on every surface.
 A request with none of those inputs keeps its legacy listing and envelope.
 Additive in 0.45.0 (#3643).

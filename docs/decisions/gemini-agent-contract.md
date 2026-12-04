@@ -33,9 +33,9 @@ package. No second contract is authored in the emitter or the repository.
 
 The shared `renderContractBlock` normalizes only whitespace surrounding the
 installed body (`renderContractBlock`,
-`packages/core/src/lib/skills/emitters/contract-block.ts:12-21`). The installed
+`packages/core/src/lib/skills/emitters/contract-block.ts`). The installed
 file has the same relative location from source and built emitters
-(`CONTRACT_FILE`, `packages/core/src/lib/skills/emitters/contract-block.ts:9`).
+(`CONTRACT_FILE`, `packages/core/src/lib/skills/emitters/contract-block.ts`).
 Changing the installed body changes the next generated block; an identical
 result causes no write.
 
@@ -46,7 +46,7 @@ block. Missing, repeated, reversed or overlapping markers are ambiguous:
 guessing a span can delete the user's prose. It leaves the whole file
 unchanged and warns to repair markers by hand. A failed installed-contract
 read also preserves the file and reports how to retry (`geminiEmitter`,
-`packages/core/src/lib/skills/emitters/gemini.ts:17-65`).
+`packages/core/src/lib/skills/emitters/gemini.ts`).
 
 A clean old Skills index is replaced in place. If a contract block already
 exists, it is refreshed and a separate old index span is removed. Prefix,
@@ -75,9 +75,9 @@ policy and changes to other agents remain outside this decision.
 The maintainer's [2026-10-03 ruling on #822](https://github.com/schlessera/brain-kit/issues/822#issuecomment-5973600819)
 selects the existing Claude/Agents treatment for root and nested Gemini files.
 Exact root `GEMINI.md` groups as configuration (`domainFor`,
-`packages/core/src/lib/sync/assess.ts:102-108`). At every depth its exact basename
+`packages/core/src/lib/sync/assess.ts`). At every depth its exact basename
 selects `code-merge` before taxonomy strategies (`strategyFor`,
-`packages/core/src/lib/sync/resolve/strategy.ts:56-68`). An actual conflict stays
+`packages/core/src/lib/sync/resolve/strategy.ts`). An actual conflict stays
 unresolved with its text and index stages intact for agent/person judgment;
 the resolver writes no synthesized instruction or remote-copy resolution.
 

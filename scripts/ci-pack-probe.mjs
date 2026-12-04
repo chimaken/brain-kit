@@ -25,6 +25,51 @@ async function staticMap() {
   }
 }
 
+// The geo admission lock under this runtime's SQLite driver (#5252): a
+// GeoClient holding admission in a child of this runtime keeps it closed, and
+// once that child is killed with SIGKILL the next request is admitted.
+async function geoAdmission() {
+  const geo = await import("@schlessera/brain-geo/server");
+  const { mkdtempSync, readdirSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { spawn } = await import("node:child_process");
+  const root = mkdtempSync(join(tmpdir(), "brainkit-geo-admission-"));
+  const admissionDir = join(root, "admission");
+  const config = (admissionWaitMs) => ({
+    userAgent: "brain-kit-pack-probe/1.0", cacheDir: join(root, "cache"), admissionWaitMs, minimumIntervalMs: 0,
+    geocoding: { enabled: true, url: "https://geo.example.invalid" },
+  });
+  const answer = async () => Response.json([{ display_name: "Ithaca", lat: "38.4", lon: "20.7" }]);
+  const held = `(async()=>{const geo=await import("@schlessera/brain-geo/server");` +
+    `await new geo.GeoClient(${JSON.stringify({ ...config(5_000), timeoutMs: 60_000, cacheDir: join(root, "holder") })},` +
+    `{admissionDir:${JSON.stringify(admissionDir)},fetchImpl:()=>{process.stdout.write("holding\\n");return new Promise(()=>{});}}).geocode("Ithaca");})()`;
+  const holder = spawn(process.execPath, ["-e", held], { stdio: ["ignore", "pipe", "pipe"] });
+  const exited = new Promise((resolve) => holder.once("exit", (code, signal) => resolve(signal ?? code)));
+  try {
+    let stderr = "";
+    holder.stderr.on("data", (chunk) => { stderr += chunk; });
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`Packed ${runtime} geo admission holder never held admission: ${stderr}`)), 30_000);
+      let seen = "";
+      holder.stdout.on("data", (chunk) => { seen += chunk; if (seen.includes("holding")) { clearTimeout(timer); resolve(); } });
+      holder.once("exit", () => { clearTimeout(timer); reject(new Error(`Packed ${runtime} geo admission holder exited early: ${stderr}`)); });
+    });
+    const blocked = await new geo.GeoClient(config(100), { admissionDir, fetchImpl: answer }).geocode("Ithaca");
+    if (blocked.error?.code !== "admission_timeout") throw new Error(`Packed ${runtime} geo admission did not hold: ${JSON.stringify(blocked.error)}`);
+    holder.kill("SIGKILL");
+    if (await exited !== "SIGKILL") throw new Error(`Packed ${runtime} geo admission holder was not killed`);
+    const next = await new geo.GeoClient(config(2_000), { admissionDir, fetchImpl: answer }).geocode("Ithaca");
+    if (next.error || next.status !== "ok" || !next.source?.requestSent) {
+      throw new Error(`Packed ${runtime} geo admission was not reclaimed after SIGKILL: ${JSON.stringify(next.error)}`);
+    }
+    if (!readdirSync(admissionDir).some((name) => name.endsWith(".lock.db"))) throw new Error(`Packed ${runtime} geo admission has no lock database`);
+  } finally {
+    holder.kill("SIGKILL");
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
 async function claudeBackendExport() {
   const claude = await import("@schlessera/brain-backend-claude");
   if (typeof claude.createClaudeBackend !== "function") {
@@ -183,6 +228,7 @@ async function diagramsStatic() {
 const PROBES = {
   "diagrams-static": diagramsStatic,
   "geo-static-map": staticMap,
+  "geo-admission": geoAdmission,
   "claude-backend-export": claudeBackendExport,
   "core-testing-suites": coreTestingSuites,
   "ui-kit-brand": uiKitBrand,

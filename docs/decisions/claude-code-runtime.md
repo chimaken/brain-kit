@@ -14,7 +14,7 @@ Claude Code 2.1.280 / `@anthropic-ai/claude-agent-sdk` 0.3.278, and the
 permission design in #124, #141, #154, #162 and
 [voice-permission.md](voice-permission.md) rests on those measurements. They
 describe a live `query()` against an installed binary. The suites are keyless
-and offline by rule (`keyless, deterministic`, `AGENTS.md:139-140`), so no test
+and offline by rule (`keyless, deterministic`, `AGENTS.md`), so no test
 re-measures them, and nothing in the tree knew which binary a deployment
 actually runs. If the binary moved and a measured behaviour stopped holding,
 nothing would notice.
@@ -41,17 +41,17 @@ next to it.
   `/usr/local/bin/claude` and resolved with
   `env.CLAUDE_CODE_PATH || "/usr/local/bin/claude"`. Since #213 it has no
   default (`name: "CLAUDE_CODE_PATH"`,
-  `packages/ui-server/src/config/env.ts:632-632`) and is null when unset
-  (`claudeCodePath`, `packages/ui-server/src/config/env.ts:1343`). The whole `agent` block is copied into the backend's module
+  `packages/ui-server/src/config/env.ts`) and is null when unset
+  (`claudeCodePath`, `packages/ui-server/src/config/env.ts`). The whole `agent` block is copied into the backend's module
   config (`config: { ...agent }`,
-  `packages/ui-server/src/agent/backend.ts:532`), read back as a string
-  (`const claudeCodePath`, `packages/ui-backend-claude/src/module.ts:266-270`)
+  `packages/ui-server/src/agent/backend.ts`), read back as a string
+  (`const claudeCodePath`, `packages/ui-backend-claude/src/module.ts`)
   and handed to the SDK (`backend.claudeCodePath`,
-  `packages/ui-backend-claude/src/sdk-options.ts:385`). Because of the `||`
+  `packages/ui-backend-claude/src/sdk-options.ts`). Because of the `||`
   default the value was never empty, so **the server always overrode the SDK's
   own binary**. The variable is withheld from every subprocess
   (`CLAUDE_CODE_PATH: NONE`,
-  `packages/ui-sdk/src/server/subprocess-env.ts:186`), as
+  `packages/ui-sdk/src/server/subprocess-env.ts`), as
   [the container privilege record](https://github.com/schlessera/brain-hosting-template/blob/main/docs/decisions/container-privilege.md) (brain-hosting-template) assigns it.
 - **Invoked.** The SDK spawns it. With an exec wrapper configured,
   `spawnClaudeCodeProcess` puts the wrapper in front
@@ -59,21 +59,21 @@ next to it.
   spawned it directly at this baseline. #1037 subsequently made worker execution
   unconditional; #1808 retired this unused adapter. The optional exec wrapper
   now runs inside the worker (`createWorkerSpawn`,
-  `packages/ui-backend-claude/src/worker-spawn.ts:96-366`).
+  `packages/ui-backend-claude/src/worker-spawn.ts`).
 - **Updated.** Nothing in the tree installs, updates, pins or reads the version
   of this binary. The only version probe in the server is for the `brain` CLI
   (`Probe the selected content CLI`,
-  `packages/ui-server/src/brain/client.ts:180-248`, called at
-  `probeBrainCliVersion(config.brainPath`, `packages/ui-server/src/app.ts:575`).
+  `packages/ui-server/src/brain/client.ts`, called at
+  `probeBrainCliVersion(config.brainPath`, `packages/ui-server/src/app.ts`).
   `brain doctor` runs `claude mcp list` from `PATH` (`which("claude")`,
-  `packages/core/src/cli/commands/doctor.ts:514-526`) — the user's own Claude
+  `packages/core/src/cli/commands/doctor.ts`) — the user's own Claude
   Code on their own machine, to check the MCP registration, not the server's
   binary.
 - **Two moving parts.** The SDK is a runtime dependency of
   `@schlessera/brain-backend-claude` at `^0.3.241`
   (`"@anthropic-ai/claude-agent-sdk"`,
-  `packages/ui-backend-claude/package.json:49`), resolved by this repo's
-  lockfile (`"@anthropic-ai/claude-agent-sdk": [`, `bun.lock:504`): 0.3.278 when
+  `packages/ui-backend-claude/package.json`), resolved by this repo's
+  lockfile (`"@anthropic-ai/claude-agent-sdk": [`, `bun.lock`): 0.3.278 when
   this record was written, 0.3.280 from 0.37.0, 0.3.283 from 0.38.0.
   The binary at `CLAUDE_CODE_PATH` is whatever the host put there.
 
@@ -87,11 +87,11 @@ than recalled:
   (`node_modules/@anthropic-ai/claude-agent-sdk/sdk.d.ts:1887-1889`).
 - The built-in executable is a real Claude Code release, shipped as per-platform
   optional dependencies pinned to the SDK's exact version
-  (`optionalDependencies`, `bun.lock:504`, eight
+  (`optionalDependencies`, `bun.lock`, eight
   `claude-agent-sdk-<os>-<arch>[-musl]@0.3.278` entries), each with an integrity
   hash in the lockfile
   (`"@anthropic-ai/claude-agent-sdk-linux-x64": [`,
-  `bun.lock:514`). The platform packages are hoisted again now that the
+  `bun.lock`). The platform packages are hoisted again now that the
   development-only hygiene research alias and its 0.3.292 pair are gone
   (#2509). The SDK carries a manifest naming the release and a checksum
   per platform (`node_modules/@anthropic-ai/claude-agent-sdk/manifest.json`:
@@ -111,7 +111,7 @@ than recalled:
   carries `claude_code_version` (`sdk.d.ts:5590`). The Claude backend already
   receives that message and keeps only a status line from it
   (`msg.subtype === "init"`,
-  `packages/ui-backend-claude/src/stream-adapter.ts:290-295`).
+  `packages/ui-backend-claude/src/stream-adapter.ts`).
 
 So the pair the measurements name — 2.1.280 with SDK 0.3.278 — is one the SDK
 never ships together. It can only arise when the binary is chosen separately
@@ -243,7 +243,7 @@ than refuses on a mismatch.**
   pair is one nobody measured.
 - **At boot, from the binary a turn would spawn.** The same shape as the
   `brain` CLI probe (`Probe the selected content CLI`,
-  `packages/ui-server/src/brain/client.ts:180`). The SDK's
+  `packages/ui-server/src/brain/client.ts`). The SDK's
   resolver is not exported, so the probe must not re-implement it. The SDK
   resolves the binary when a query is built, and fails there if none is found
   (`node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs:228`); it then hands
@@ -268,9 +268,9 @@ than refuses on a mismatch.**
   first proof of that.
 - **Where it shows.** `/api/status`, which is behind the auth guard and already
   reports the source commit (`Operational status`,
-  `packages/ui-server/src/routes/health.ts:73-91`), and the run record. Not
+  `packages/ui-server/src/routes/health.ts`), and the run record. Not
   `/api/health`: it is public and deliberately carries no version
-  (`Public liveness probe`, `health.ts:19-21`). Not `brain doctor`: it runs on
+  (`Public liveness probe`, `health.ts`). Not `brain doctor`: it runs on
   the user's machine against a different binary.
 
 Why warn rather than refuse an unmeasured pair, given that what was measured is
@@ -279,7 +279,7 @@ a permission boundary:
 - **A refusal would not buy what it appears to.** The measured version is not
   known-safe either: the list of mechanisms that skip `canUseTool` is what has
   been measured, not a closed set (`AT LEAST three`,
-  `permission-hooks.ts:257-260`). A version gate would separate "probed" from "not
+  `permission-hooks.ts`). A version gate would separate "probed" from "not
   probed", not "safe" from "unsafe", and it would say the second thing to
   whoever reads it.
 - **It would block the path a CLI fix takes.** The built-in binary moves only
@@ -321,12 +321,12 @@ name instead of repeating the numbers. Two mechanisms hang off it:
   fails in both. A path hard-coded to the root `node_modules` could read a
   different copy from the one the backend loads. CI installs with
   `--frozen-lockfile` (`bun install --frozen-lockfile`,
-  `.github/workflows/ci.yml:53`), so the guard compares the lockfile-installed pair.
+  `.github/workflows/ci.yml`), so the guard compares the lockfile-installed pair.
   This fast version guard remains an affected automatic check under
   [the current CI policy](ci-utility.md); changing the SDK requires fresh local
   runtime measurements before updating the constant. It needs no key and no
   network, so it is allowed
-  (`keyless, deterministic`, `AGENTS.md:139-140`). It is the only automatic check
+  (`keyless, deterministic`, `AGENTS.md`). It is the only automatic check
   this has.
 - **A committed probe**, run by hand with credentials, replays the measurements
   with real `query()` calls and writes the SDK version, the `init`-reported CLI
@@ -359,8 +359,8 @@ so it holds itself to these rules:
   about another.
 - **Composition, not only parts.** The enforcement hook's `ask` must leave
   another hook's `updatedInput` intact (`An explicit "ask" beats all three`,
-  `permission-hooks.ts:284-286`; `(e) a hook's`,
-  `allowlist-enforcement.test.ts:18-21`). That is its own case: a rewrite, an
+  `permission-hooks.ts`; `(e) a hook's`,
+  `allowlist-enforcement.test.ts`). That is its own case: a rewrite, an
   `ask` and a `canUseTool` decision in one call, asserting the input the
   callback saw and the input that executed.
 
@@ -386,14 +386,14 @@ until re-measured.
 
 | Site | What it asserts | Re-checked by |
 | --- | --- | --- |
-| `DO NOT WEAKEN THIS INTO A FALLTHROUGH`, `packages/ui-backend-claude/src/permission-hooks.ts:256-288` | Three things admit a tool before `canUseTool` — the safe-command classifier (`echo hi` with an empty allowlist), a built-in tool's own check (`ToolSearch`), a project-settings `PreToolUse` hook returning `allow` — and an explicit `ask` beats all three. `permissions.allow` rules and `defaultMode: "bypassPermissions"` do not bypass. | Probe cases for each of the three, each with and without the `ask`, plus the two negative controls. |
-| `Both hooks exist to rewrite`, `packages/ui-backend-claude/src/input-rewrite-hooks.ts:7-14` | A hook's `updatedInput` applies with no decision, and the permission path sees the rewritten input. | Probe case: rewrite with no decision; assert the executed input and the `canUseTool` input. |
-| `The runtime precedence modelled by`, `packages/ui-backend-claude/tests/allowlist-enforcement.test.ts:11-20` | The precedence `runToolCall` models, (a)–(e). The test cannot re-measure it. | The cases above plus the composition case. A changed result changes the model in the test in the same PR. |
-| `the one answer that beats`, `packages/ui-backend-claude/tests/no-grant-surface.test.ts:13-18` | The same three opinions, and that `ask` is what forces the decision. | Same probe cases. |
-| `That third vector is stated here`, `docs/decisions/voice-permission.md:676-702` | An in-process `deny` beats a project-settings `allow`. | Probe case: settings `allow` against in-process `deny`, with the positive control of the settings hook alone running the tool. |
-| `Three measured examples from the Claude SDK`, `docs/extending/agent-backends.md:302-315` | The same three mechanisms and the `ask`, restated for backend authors with no version attached. | Updated in the same PR as the constant whenever a probe result changes. |
+| `DO NOT WEAKEN THIS INTO A FALLTHROUGH`, `packages/ui-backend-claude/src/permission-hooks.ts` | Three things admit a tool before `canUseTool` — the safe-command classifier (`echo hi` with an empty allowlist), a built-in tool's own check (`ToolSearch`), a project-settings `PreToolUse` hook returning `allow` — and an explicit `ask` beats all three. `permissions.allow` rules and `defaultMode: "bypassPermissions"` do not bypass. | Probe cases for each of the three, each with and without the `ask`, plus the two negative controls. |
+| `Both hooks exist to rewrite`, `packages/ui-backend-claude/src/input-rewrite-hooks.ts` | A hook's `updatedInput` applies with no decision, and the permission path sees the rewritten input. | Probe case: rewrite with no decision; assert the executed input and the `canUseTool` input. |
+| `The runtime precedence modelled by`, `packages/ui-backend-claude/tests/allowlist-enforcement.test.ts` | The precedence `runToolCall` models, (a)–(e). The test cannot re-measure it. | The cases above plus the composition case. A changed result changes the model in the test in the same PR. |
+| `the one answer that beats`, `packages/ui-backend-claude/tests/no-grant-surface.test.ts` | The same three opinions, and that `ask` is what forces the decision. | Same probe cases. |
+| `That third vector is stated here`, `docs/decisions/voice-permission.md` | An in-process `deny` beats a project-settings `allow`. | Probe case: settings `allow` against in-process `deny`, with the positive control of the settings hook alone running the tool. |
+| `Three measured examples from the Claude SDK`, `docs/extending/agent-backends.md` | The same three mechanisms and the `ask`, restated for backend authors with no version attached. | Updated in the same PR as the constant whenever a probe result changes. |
 
-| `createSdkMcpServer({ alwaysLoad: true })`, `docs/decisions/design-kit/tool-loading.md:21-44` (D44) | Two different kinds of claim. That `createSdkMcpServer({ alwaysLoad })` stamps `_meta["anthropic/alwaysLoad"]` is SDK behaviour, asserted keylessly by `"anthropic/alwaysLoad"`, `packages/ui-backend-claude/tests/sdk-options-mcp.test.ts:82` and `every bridge tool ships ALWAYS LOADED`, `tests/bridge-tools.test.ts:782-797` and `the same tool registered without the flag`, `tests/bridge-tools.test.ts:799-814`. That the CLI honours the stamp, and that first-frame latency did not move, is CLI behaviour. | The SDK half by the existing tests. The CLI half needs a live run of both arms — stamp set and unset — on the new pair, recording the pair from `init` and observing whether the bridge tools reached the model undeferred. `scripts/measure-show-block.ts` can run either arm (with and without `--always-load`; `ALWAYS_LOAD`, `scripts/measure-show-block.ts:304,369`), but it records no version and nothing in it compares the two arms or checks deferral, so it does not re-check this as it stands. Extending it is part of #209. `--tokens` prices schemas through the API and never runs the CLI, so it re-checks nothing here. |
+| `createSdkMcpServer({ alwaysLoad: true })`, `docs/decisions/design-kit/tool-loading.md` (D44) | Two different kinds of claim. That `createSdkMcpServer({ alwaysLoad })` stamps `_meta["anthropic/alwaysLoad"]` is SDK behaviour, asserted keylessly by `"anthropic/alwaysLoad"`, `packages/ui-backend-claude/tests/sdk-options-mcp.test.ts` and `every bridge tool ships ALWAYS LOADED`, `tests/bridge-tools.test.ts` and `the same tool registered without the flag`, `tests/bridge-tools.test.ts`. That the CLI honours the stamp, and that first-frame latency did not move, is CLI behaviour. | The SDK half by the existing tests. The CLI half needs a live run of both arms — stamp set and unset — on the new pair, recording the pair from `init` and observing whether the bridge tools reached the model undeferred. `scripts/measure-show-block.ts` can run either arm (with and without `--always-load`; `ALWAYS_LOAD`, `scripts/measure-show-block.ts:304,369`), but it records no version and nothing in it compares the two arms or checks deferral, so it does not re-check this as it stands. Extending it is part of #209. `--tokens` prices schemas through the API and never runs the CLI, so it re-checks nothing here. |
 
 > **2026-09-30 — Implementation context (D44's harness gap in the sites table).**
 > The [old harness](https://github.com/schlessera/brain-kit/blob/af2affb2e939cc39446abeaccc704b617d9e6fd7/scripts/measure-show-block.ts#L304-L369)
@@ -406,13 +406,13 @@ until re-measured.
 
 Historical anchors, **not** re-checked because they describe what was true when
 a record was written, not what the code relies on now: `Claude Agent SDK 0.3.241 typings`,
-`docs/decisions/agent-observability.md:128` (SDK 0.3.241 typings). The
+`docs/decisions/agent-observability.md` (SDK 0.3.241 typings). The
 container privilege record's own version anchors moved with it to
 brain-hosting-template.
 
 None of the live sites is accepted as unverifiable. What stays unverifiable is
 the absence of a *fourth* mechanism — `AT LEAST three`,
-`permission-hooks.ts:257-260` already says three is what has been measured, not a
+`permission-hooks.ts` already says three is what has been measured, not a
 closed set — and no probe can close that.
 
 ## Where the work goes
@@ -449,19 +449,19 @@ into them.
 > correction is [brain-hosting-template#8](https://github.com/schlessera/brain-hosting-template/issues/8).
 
 - **The credential is one environment variable.** `CLAUDE_CODE_OAUTH_TOKEN` is
-  declared at `name: "CLAUDE_CODE_OAUTH_TOKEN"`, `packages/ui-backend-claude/src/config/env.ts:91-95` and admitted
-  to every subprocess audience (`CLAUDE_CODE_OAUTH_TOKEN: ALL`, `packages/ui-sdk/src/server/subprocess-env.ts:108`).
+  declared at `name: "CLAUDE_CODE_OAUTH_TOKEN"`, `packages/ui-backend-claude/src/config/env.ts` and admitted
+  to every subprocess audience (`CLAUDE_CODE_OAUTH_TOKEN: ALL`, `packages/ui-sdk/src/server/subprocess-env.ts`).
   `ANTHROPIC_API_KEY` is admitted to the agent and brain-CLI audiences
-  (`ANTHROPIC_API_KEY: AGENT_AND_BRAIN_CLI`, `subprocess-env.ts:109`). The container privilege record's
+  (`ANTHROPIC_API_KEY: AGENT_AND_BRAIN_CLI`, `subprocess-env.ts`). The container privilege record's
   environment table (brain-hosting-template) keeps both.
 - **The default profile passes both through.** The built-in `claude` profile
-  declares no credential (`DEFAULT_PROFILES`, `packages/ui-backend-claude/src/profiles.ts:139-141`).
+  declares no credential (`DEFAULT_PROFILES`, `packages/ui-backend-claude/src/profiles.ts`).
   A turn's environment is the filtered agent environment plus the profile's
-  additions (`export function turnEnv`, `packages/ui-backend-claude/src/sdk-options.ts:86-92`,
-  `envSnapshot`, `packages/ui-backend-claude/src/config/env.ts:201-209`), handed to the SDK
-  whole (`sdkOptions.env = childEnv`, `sdk-options.ts:514`). A declared bearer-token profile clears both
-  ambient credentials (`input.authTokenEnv !== undefined`, `profiles.ts:116-122`); a declared API-key profile sets
-  the key on purpose (`input.apiKeyEnv !== undefined`, `profiles.ts:123-125`).
+  additions (`export function turnEnv`, `packages/ui-backend-claude/src/sdk-options.ts`,
+  `envSnapshot`, `packages/ui-backend-claude/src/config/env.ts`), handed to the SDK
+  whole (`sdkOptions.env = childEnv`, `sdk-options.ts`). A declared bearer-token profile clears both
+  ambient credentials (`input.authTokenEnv !== undefined`, `profiles.ts`); a declared API-key profile sets
+  the key on purpose (`input.apiKeyEnv !== undefined`, `profiles.ts`).
 - **Billing originally relied on ambient credential classification.** The
   server assumed API credentials won over OAuth. #253 made credential-free
   turns clear the API key and enforce subscription auth, so the backend
@@ -471,13 +471,13 @@ into them.
   billing now stays unknown for every origin; server credentials and an
   observed runtime version cannot establish a child's billing. The recorded
   root-span attribute is the source of truth
-  (`const attrBilling`, `packages/ui-server/src/activity/store.ts:566-567`);
+  (`const attrBilling`, `packages/ui-server/src/activity/store.ts`);
   [cost-tracking.md](cost-tracking.md#recorded-billing-is-the-rollup-source-of-truth-293)
   records the 2026-09-30 ruling and frozen-history semantics.
 - **Model discovery prefers the API key** and describes that as "mirroring the
-  Agent SDK" (`name: "ANTHROPIC_API_KEY"`, `packages/ui-backend-claude/src/config/env.ts:83-87`,
+  Agent SDK" (`name: "ANTHROPIC_API_KEY"`, `packages/ui-backend-claude/src/config/env.ts`,
   `function authHeaders`, `packages/ui-backend-claude/src/model-discovery.ts:86-104`). A 401 there
-  becomes an empty roster, silently (`4xx is terminal`, `model-discovery.ts:148-149`).
+  becomes an empty roster, silently (`4xx is terminal`, `model-discovery.ts`).
 
 ### The precedence, measured
 
@@ -506,13 +506,13 @@ all, and nothing warns: `accountInfo()` still reports the OAuth token as the
 token source. Only `apiKeySource` shows it. So an `ANTHROPIC_API_KEY` that
 reaches the CLI for any reason moves every default-profile chat turn to API
 billing. The tree gives it reasons to be set: the core CLI's `anthropic-haiku`
-completion provider reads it (`"anthropic-haiku": { keyEnv: ANTHROPIC_KEY_ENV`, `packages/core/src/lib/registry.ts:56`), and so does
+completion provider reads it (`"anthropic-haiku": { keyEnv: ANTHROPIC_KEY_ENV`, `packages/core/src/lib/registry.ts`), and so does
 model discovery. The cost record then says `api`, which is accurate
 bookkeeping of the thing the requirement forbids. Chat is not the only path.
 The core CLI's Claude runners, which `brain sync` uses under cron, spawn
 `claude` with the inherited environment
 (`Bun.spawn(args`, `packages/core/src/providers/agents/cli-runners.ts:37-43`; `Bun.spawn([...CLAUDE_BASE_ARGS`, `cli-runners.ts:66-72`), and that
-environment admits the API key (`ANTHROPIC_API_KEY: AGENT_AND_BRAIN_CLI`, `subprocess-env.ts:109`).
+environment admits the API key (`ANTHROPIC_API_KEY: AGENT_AND_BRAIN_CLI`, `subprocess-env.ts`).
 
 > **2026-09-30 — Implementation context (the core runner paragraph above).**
 > The [old Claude runners](https://github.com/schlessera/brain-kit/blob/bcb16c73e68ed95f5453e88c6f38ffcb9bb97dca/packages/core/src/providers/agents/cli-runners.ts#L37-L72)
@@ -544,7 +544,7 @@ subscription authenticates.
   successful turn with no text. That was #191's failure, and an auth failure is
   one of its cases. Since #575 the adapter reads `is_error` on either subtype
   (`msg.subtype === "success" && !msg.is_error`,
-  `packages/ui-backend-claude/src/stream-adapter.ts:248`) and ends the turn on a
+  `packages/ui-backend-claude/src/stream-adapter.ts`) and ends the turn on a
   `failure` carrying the class, the status and this text.
 - **`claude auth status` cannot detect it.** It reported `loggedIn: true`,
   `authMethod: "oauth_token"` for a bogus token, so it checks for presence, not
@@ -607,7 +607,7 @@ subscription authenticates.
    environment is necessary, whether or not a subscription credential is
    present. It is not sufficient: the CLI also takes an API key from an
    `apiKeyHelper` in settings — the backend loads the brain repo's project
-   settings (`settingSources: ["project"]`, `sdk-options.ts:438`) — and from a stored Console login, reported
+   settings (`settingSources: ["project"]`, `sdk-options.ts`) — and from a stored Console login, reported
    as `/login managed key` (`sdk.d.ts:5585`). So the turn has to check which
    credential the CLI selected **before the prompt is sent**, and end the turn
    if it is not a subscription. The check reads the account from the SDK's
@@ -631,7 +631,7 @@ subscription authenticates.
    users of an Anthropic key, such as the core CLI's `anthropic-haiku`
    completions, have to keep working under a separately named key. The
    provider can already read one
-   (`const apiKeyEnv`, `packages/core/src/providers/completions/anthropic.ts:65`),
+   (`const apiKeyEnv`, `packages/core/src/providers/completions/anthropic.ts`),
    but nothing public reaches that option: the `completions` config schema
    admits only `provider` and `fallback`
    (`completions: z`, `packages/core/src/lib/config.ts:166-171`), and the registry
@@ -836,7 +836,7 @@ installations.
 - **Observed from the session that ran.** The core Claude runner reads the
   Claude Code session's `system`/`init` event and passes `claude_code_version`
   to the runner's `onRuntime` callback the moment it arrives
-  (`if (!sawInit`, `packages/core/src/providers/agents/cli-runners.ts:191-198`).
+  (`if (!sawInit`, `packages/core/src/providers/agents/cli-runners.ts`).
   A run that fails after `init` has already reported it. A refused run never
   reaches `init` and reports nothing. The other built-in runners do not
   report, and neither does anything else: no boot probe, no lockfile, no
@@ -849,13 +849,13 @@ installations.
   scheduling paths write `brain.runtime.name`/`version` on the sync run's own
   root span, plus `brain.sync.agent` (`not-invoked`, `invoked`, or `unknown`
   for a result that could not be read), from that run's result only
-  (`syncActivityAttrs`, `packages/ui-server/src/brain/sync-result.ts:99-116`).
+  (`syncActivityAttrs`, `packages/ui-server/src/brain/sync-result.ts`).
   A run that invoked no agent, or whose agent reported no version, writes no
   version, so it cannot appear to carry an older run's.
 - **Status shows the latest run apart from the last observation.**
   `/api/status` reads the activity store, because the cron wrapper is another
   process (`readSyncRuntime`,
-  `packages/ui-server/src/activity/sync-runtime.ts:83-123`).
+  `packages/ui-server/src/activity/sync-runtime.ts`).
   `runtime.sync.latest` is the latest sync run and only what it recorded.
   `runtime.sync.lastObserved` is the last run that recorded a version, with its
   run id and times and whether it is the latest run. Chat's
@@ -1072,7 +1072,7 @@ The [separate core permission ruling](https://github.com/schlessera/brain-kit/is
 selects explicit `default` mode, with actual-native compatibility required before
 merge. Core now passes `--permission-mode default` in the shared arguments for
 `run()` and `runStreaming()` (`CLAUDE_BASE_ARGS`,
-`packages/core/src/providers/agents/cli-runners.ts:38-44`). Its existing
+`packages/core/src/providers/agents/cli-runners.ts`). Its existing
 `Bash,Edit,Write,Read,Glob,Grep` allowlist and pre-prompt subscription/settings
 checks keep their authority. The backend/probe ruling remains separate.
 
@@ -1176,7 +1176,7 @@ never through host shell evaluation.
 
 The bounded server-only implementation reads the trusted host config directory,
 not a public request path (`resolveClaudeHostOAuth`,
-`packages/ui-backend-claude/src/host-oauth.ts:101-222`). It rereads the record for
+`packages/ui-backend-claude/src/host-oauth.ts`). It rereads the record for
 every resolution, respects an explicitly supplied setup token, and refreshes
 stored OAuth within five minutes of expiry. The measured production protocol is
 JSON POST to `https://platform.claude.com/v1/oauth/token`, with `refresh_token`,
@@ -1255,7 +1255,7 @@ relay with a placeholder in its environment while the host resolves stored OAuth
 for each dispatch. The offline control composes the existing resolver and relay
 directly; it adds no production factory or ordinary-worker activation
 (`const relay = startInferenceRelay`,
-`packages/ui-backend-claude/tests/fixtures/host-relay-probe.ts:79-80`).
+`packages/ui-backend-claude/tests/fixtures/host-relay-probe.ts`).
 The test verifies the selected binary's checksum and every actual native
 process's executable, and runs the entire fixture with an empty ambient
 environment in fresh network and PID namespaces. Native inference and refresh
@@ -1267,7 +1267,7 @@ Three new/resumed native turns preserve prior message counts of one, three
 and five and select Haiku, Sonnet and Haiku respectively. Their upstream
 requests receive the initial, changed and refreshed host login, with no API-key
 header (`expect(result.requests,`,
-`packages/ui-backend-claude/tests/host-relay-native.test.ts:29-33`). A fourth
+`packages/ui-backend-claude/tests/host-relay-native.test.ts`). A fourth
 native query is cancelled while its host refresh is pending: the real upstream
 request closes, exact host bytes remain and credential exclusion becomes
 available again. Native process environments, worker-owned files and stderr
@@ -1318,13 +1318,13 @@ profile's `baseUrl` from `BRAIN_UI_CLAUDE_PROFILES`, else the server's
 `ANTHROPIC_BASE_URL`, else first-party inference. The relay forwards to that
 route, keeping its base path. Before the prompt is sent, the runner refuses a
 route whose origin is neither first-party nor listed
-(`qualify(settings`, `packages/ui-backend-claude/src/turn-inference-relay.ts:115-140`).
+(`qualify(settings`, `packages/ui-backend-claude/src/turn-inference-relay.ts`).
 Each dispatch checks the same list again before the credential is read. Native
 settings may repeat the server's route, compared as a canonical origin and base
 path, but never replace it. A discovered profile never carries a route or a
 credential variable name: its cache lives in the brain, so only the fields
 discovery writes are read back (`function cachedModel`,
-`packages/ui-backend-claude/src/model-discovery.ts:265-273`). An operator whose
+`packages/ui-backend-claude/src/model-discovery.ts`). An operator whose
 existing custom `ANTHROPIC_BASE_URL` receives the subscription login must list
 that origin when the host gains managed native storage.
 
@@ -1334,7 +1334,7 @@ API-billed profile uses the same relay. The relay injects the profile's
 token, whichever the profile sets, and the worker holds the placeholder under
 the same variable, so the CLI chooses the same header and reports the same key
 source (`export function apiKeyRelayCredential`,
-`packages/ui-backend-claude/src/api-key-relay.ts:19-31`). The relay takes the
+`packages/ui-backend-claude/src/api-key-relay.ts`). The relay takes the
 credential from the profile's own declaration, so an ambient
 `ANTHROPIC_AUTH_TOKEN` never rides along to the profile's route. The variable
 the profile names, any host `CLAUDE_CODE_OAUTH_TOKEN` and the inference keys
@@ -1378,7 +1378,7 @@ inventory and retained governance events remain required by #1665/#1666.
 The existing ordinary spawn adapter can explicitly consume the turn proxy's
 private directory. It passes that transport to the actual worker launcher and
 selects state projection without `.credentials.json` (`const settings =`,
-`packages/ui-backend-claude/src/worker-state.ts:186`). It retains exact native
+`packages/ui-backend-claude/src/worker-state.ts`). It retains exact native
 settings, account metadata, shared auto-memory and the resumed transcript;
 copy-out still publishes only the existing transcript/memory domains. The host
 resolver reads and refreshes the original credential store instead of placing
@@ -1387,13 +1387,13 @@ it in the worker. Default ordinary callers do not select this input yet.
 The offline qualification calls the production spawn adapter directly in both
 strict and governed profiles, with the installed SDK/CLI and the real proxy,
 relay and host resolver (`const spawner = createWorkerSpawn`,
-`packages/ui-backend-claude/tests/fixtures/ordinary-host-relay-probe.ts:132-138`).
+`packages/ui-backend-claude/tests/fixtures/ordinary-host-relay-probe.ts`).
 It checks actual native executable/environment,
 three-turn history/model/current-login continuity, a fourth-query refresh
 cancellation, shared charged destination records, native-store absence and
 reservation cleanup. Removing the adapter's projection selection fails the
 named native credential-file assertion (`expect(result.workerCredentialFile`,
-`packages/ui-backend-claude/tests/ordinary-host-relay.test.ts:51`). Its strict startup input is the
+`packages/ui-backend-claude/tests/ordinary-host-relay.test.ts`). Its strict startup input is the
 explicit copied-storage test fixture; this is not native managed/Btrfs storage
 qualification.
 
@@ -1410,20 +1410,20 @@ this concrete delivered prerequisite.
 
 The existing SDK turn builder accepts the same concrete host-prepared proxy
 directory as the ordinary spawn adapter (`hostInference?:`,
-`packages/ui-backend-claude/src/sdk-options.ts:109`). The explicit selection pins
+`packages/ui-backend-claude/src/sdk-options.ts`). The explicit selection pins
 the inference OAuth placeholder and Unix socket in both the child environment
 and native flag settings, using the existing subscription credential-clearing
 policy. It does not remove other providers' CLI command environment. Only an
 ordinary subscription turn can select this input; API and autonomous turns
 retain their existing paths (`const inferenceEnv`,
-`packages/ui-backend-claude/src/sdk-options.ts:238-256`). The worker note derives
+`packages/ui-backend-claude/src/sdk-options.ts`). The worker note derives
 its active-proxy description from that same selection and retains per-use
 outward approvals.
 
 The native qualification now constructs the full SDK turn, including its MCP
 server, system prompt, per-turn context and permission hooks, rather than
 constructing query options independently (`const sdkTurn = createClaudeSdkTurn`,
-`packages/ui-backend-claude/tests/fixtures/sdk-host-relay-probe.ts:210-232`).
+`packages/ui-backend-claude/tests/fixtures/sdk-host-relay-probe.ts`).
 Strict and governed controls retain history, model changes, host login
 rotation/refresh and refresh cancellation. An actual auto-allowed native Bash
 call still reaches the existing per-use refusal: removing the assembled
@@ -1431,7 +1431,7 @@ PreToolUse hook creates the refused file. Native managed Unix-socket overrides
 and project API credentials withhold the prompt through the existing
 subscription settings check, before provider contact or host credential
 resolution (`settingsRefusal(settings`,
-`packages/ui-backend-claude/tests/fixtures/sdk-host-relay-probe.ts:247-252`).
+`packages/ui-backend-claude/tests/fixtures/sdk-host-relay-probe.ts`).
 The actual process state ledger is observed admitted while the worker is live
 and empty after teardown.
 

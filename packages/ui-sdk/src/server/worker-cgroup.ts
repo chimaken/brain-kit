@@ -27,13 +27,23 @@
  * namespace root's limits unwritable from inside it. Without `nsdelegate` a
  * worker could raise its own limits, so the cgroup is not used.
  */
-import { accessSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, statfsSync, writeFileSync } from "node:fs";
+import {
+  accessSync,
+  constants,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmdirSync,
+  statfsSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import type { WorkerLimitHit, WorkerResourceLimits } from "./worker-limits.js";
 
 const CGROUP2_MAGIC = 0x63677270;
 const CONTROLLERS = ["memory", "pids", "cpu"] as const;
-type Controller = typeof CONTROLLERS[number];
+type Controller = (typeof CONTROLLERS)[number];
 const CPU_PERIOD = 100_000;
 
 export type WorkerCgroupHost =
@@ -50,14 +60,26 @@ export interface WorkerCgroupEnvironment {
   pid: number;
 }
 
-const readOrEmpty = (path: string) => { try { return readFileSync(path, "utf8"); } catch { return ""; } };
+const readOrEmpty = (path: string) => {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return "";
+  }
+};
 
 export function hostCgroupEnvironment(): WorkerCgroupEnvironment {
-  return { mount: "/sys/fs/cgroup", selfCgroup: readOrEmpty("/proc/self/cgroup"), mountInfo: readOrEmpty("/proc/self/mountinfo"), pid: process.pid };
+  return {
+    mount: "/sys/fs/cgroup",
+    selfCgroup: readOrEmpty("/proc/self/cgroup"),
+    mountInfo: readOrEmpty("/proc/self/mountinfo"),
+    pid: process.pid,
+  };
 }
 
 const readList = (path: string) => readFileSync(path, "utf8").split(/\s+/).filter(Boolean);
-const code = (error: unknown) => (error as NodeJS.ErrnoException).code ?? (error instanceof Error ? error.message : String(error));
+const code = (error: unknown) =>
+  (error as NodeJS.ErrnoException).code ?? (error instanceof Error ? error.message : String(error));
 
 /** The super options of the cgroup2 filesystem mounted at `mount`, from mountinfo. */
 function cgroup2Options(mountInfo: string, mount: string): string[] | undefined {
@@ -75,16 +97,25 @@ function cgroup2Options(mountInfo: string, mount: string): string[] | undefined 
  * Establishes the layout above once, or says why it cannot. Never throws.
  * `cgroup=off` in the host configuration skips it.
  */
-export function establishWorkerCgroups(env: WorkerCgroupEnvironment = hostCgroupEnvironment()): WorkerCgroupHost {
-  const line = env.selfCgroup.split("\n").find(entry => entry.startsWith("0::"));
+export function establishWorkerCgroups(
+  env: WorkerCgroupEnvironment = hostCgroupEnvironment(),
+): WorkerCgroupHost {
+  const line = env.selfCgroup.split("\n").find((entry) => entry.startsWith("0::"));
   if (!line) return { available: false, reason: "the server is not in a cgroup v2 hierarchy" };
   const relative = line.slice(3).trim();
   let own = join(env.mount, relative);
   try {
-    if (statfsSync(env.mount).type !== CGROUP2_MAGIC) return { available: false, reason: `${env.mount} is not a cgroup v2 filesystem` };
-  } catch (error) { return { available: false, reason: `${env.mount} cannot be read (${code(error)})` }; }
+    if (statfsSync(env.mount).type !== CGROUP2_MAGIC)
+      return { available: false, reason: `${env.mount} is not a cgroup v2 filesystem` };
+  } catch (error) {
+    return { available: false, reason: `${env.mount} cannot be read (${code(error)})` };
+  }
   if (!cgroup2Options(env.mountInfo, env.mount)?.includes("nsdelegate")) {
-    return { available: false, reason: "the cgroup2 filesystem is mounted without nsdelegate, so a worker could raise its own limits" };
+    return {
+      available: false,
+      reason:
+        "the cgroup2 filesystem is mounted without nsdelegate, so a worker could raise its own limits",
+    };
   }
   // Already set up by this process: a second call.
   if (relative.endsWith("/brain-server")) own = own.slice(0, -"/brain-server".length);
@@ -92,24 +123,37 @@ export function establishWorkerCgroups(env: WorkerCgroupEnvironment = hostCgroup
   const workers = join(own, "brain-workers");
   try {
     const available = readList(join(own, "cgroup.controllers"));
-    const controllers = CONTROLLERS.filter(name => available.includes(name));
+    const controllers = CONTROLLERS.filter((name) => available.includes(name));
     if (!controllers.includes("memory") && !controllers.includes("pids")) {
-      return { available: false, reason: "the server's cgroup is not delegated the memory or pids controller" };
+      return {
+        available: false,
+        reason: "the server's cgroup is not delegated the memory or pids controller",
+      };
     }
-    try { accessSync(join(own, "cgroup.procs"), constants.W_OK); } catch (error) {
-      return { available: false, reason: `the server's cgroup is not writable (${code(error)}). Docker mounts the cgroup filesystem`
-        + " read-only; elsewhere, run the server in a delegated cgroup (systemd Delegate=yes)" };
+    try {
+      accessSync(join(own, "cgroup.procs"), constants.W_OK);
+    } catch (error) {
+      return {
+        available: false,
+        reason:
+          `the server's cgroup is not writable (${code(error)}). Docker mounts the cgroup filesystem` +
+          " read-only; elsewhere, run the server in a delegated cgroup (systemd Delegate=yes)",
+      };
     }
     // Alone: no other process, not even one the server started, whose pid
     // could be reused between this check and a move.
     const members = readList(join(own, "cgroup.procs")).map(Number);
-    if (members.some(pid => pid !== env.pid)) {
-      return { available: false, reason: "the server's cgroup holds other processes; run the server alone in a delegated cgroup (systemd Delegate=yes)" };
+    if (members.some((pid) => pid !== env.pid)) {
+      return {
+        available: false,
+        reason:
+          "the server's cgroup holds other processes; run the server alone in a delegated cgroup (systemd Delegate=yes)",
+      };
     }
     if (!existsSync(server)) mkdirSync(server);
     // "0" moves the writing process itself, never a pid that could be reused.
     if (members.length) writeFileSync(join(server, "cgroup.procs"), "0");
-    const enable = controllers.map(name => `+${name}`).join(" ");
+    const enable = controllers.map((name) => `+${name}`).join(" ");
     writeFileSync(join(own, "cgroup.subtree_control"), enable);
     if (!existsSync(workers)) mkdirSync(workers);
     writeFileSync(join(workers, "cgroup.subtree_control"), enable);
@@ -118,11 +162,18 @@ export function establishWorkerCgroups(env: WorkerCgroupEnvironment = hostCgroup
     for (const name of readdirSync(workers)) {
       const owner = /^w-(\d+)-/.exec(name)?.[1];
       if (!owner || existsSync(`/proc/${owner}`)) continue;
-      try { rmdirSync(join(workers, name)); } catch { /* still draining */ }
+      try {
+        rmdirSync(join(workers, name));
+      } catch {
+        /* still draining */
+      }
     }
     return { available: true, workers, controllers };
   } catch (error) {
-    return { available: false, reason: `the server's cgroup is not writable as a delegated subtree (${code(error)})` };
+    return {
+      available: false,
+      reason: `the server's cgroup is not writable as a delegated subtree (${code(error)})`,
+    };
   }
 }
 
@@ -162,15 +213,22 @@ export interface WorkerCgroup {
 
 function counter(file: string, key: string): number {
   try {
-    const line = readFileSync(file, "utf8").split("\n").find(entry => entry.startsWith(`${key} `));
+    const line = readFileSync(file, "utf8")
+      .split("\n")
+      .find((entry) => entry.startsWith(`${key} `));
     return line ? Number(line.slice(key.length + 1)) : 0;
-  } catch { return 0; }
+  } catch {
+    return 0;
+  }
 }
 
 let sequence = 0;
 
 /** Creates and configures one worker's cgroup. Throws when the host cannot. */
-export function createWorkerCgroup(host: Extract<WorkerCgroupHost, { available: true }>, limits: WorkerResourceLimits): WorkerCgroup {
+export function createWorkerCgroup(
+  host: Extract<WorkerCgroupHost, { available: true }>,
+  limits: WorkerResourceLimits,
+): WorkerCgroup {
   const path = join(host.workers, `w-${process.pid}-${Date.now().toString(36)}-${++sequence}`);
   mkdirSync(path);
   const applied: WorkerCgroup["applied"] = [];
@@ -183,7 +241,8 @@ export function createWorkerCgroup(host: Extract<WorkerCgroupHost, { available: 
       // runaway command, and the agent keeps running to try something else.
       writeFileSync(join(path, "memory.max"), String(limits.memory));
       // Without this a runaway worker swaps past its limit and fills the host's swap instead.
-      if (existsSync(join(path, "memory.swap.max"))) writeFileSync(join(path, "memory.swap.max"), "0");
+      if (existsSync(join(path, "memory.swap.max")))
+        writeFileSync(join(path, "memory.swap.max"), "0");
       applied.push({ limit: "memory", value: limits.memory });
     }
     if (host.controllers.includes("pids") && limits.pids !== null) {
@@ -191,11 +250,18 @@ export function createWorkerCgroup(host: Extract<WorkerCgroupHost, { available: 
       applied.push({ limit: "pids", value: limits.pids });
     }
     if (host.controllers.includes("cpu") && limits.cpu !== null) {
-      writeFileSync(join(path, "cpu.max"), `${Math.max(1000, Math.round(limits.cpu * CPU_PERIOD))} ${CPU_PERIOD}`);
+      writeFileSync(
+        join(path, "cpu.max"),
+        `${Math.max(1000, Math.round(limits.cpu * CPU_PERIOD))} ${CPU_PERIOD}`,
+      );
       applied.push({ limit: "cpu", value: limits.cpu });
     }
   } catch (error) {
-    try { rmdirSync(path); } catch { /* best effort */ }
+    try {
+      rmdirSync(path);
+    } catch {
+      /* best effort */
+    }
     throw error;
   }
   return {
@@ -204,12 +270,16 @@ export function createWorkerCgroup(host: Extract<WorkerCgroupHost, { available: 
       writeFileSync(join(path, "cgroup.freeze"), "1");
       const deadline = Date.now() + 5_000;
       while (counter(join(path, "cgroup.events"), "frozen") !== 1) {
-        if (Date.now() >= deadline) throw new Error("Worker cgroup did not confirm its frozen state");
+        if (Date.now() >= deadline)
+          throw new Error("Worker cgroup did not confirm its frozen state");
         Bun.sleepSync(1);
       }
       return true;
     },
-    resume() { writeFileSync(join(path, "cgroup.freeze"), "0"); return true; },
+    resume() {
+      writeFileSync(join(path, "cgroup.freeze"), "0");
+      return true;
+    },
     applied,
     hits() {
       const out: WorkerLimitHit[] = [];
@@ -217,37 +287,67 @@ export function createWorkerCgroup(host: Extract<WorkerCgroupHost, { available: 
         // memory: "oom" counts the times this worker's own limit was reached
         // with an allocation about to fail. "oom_kill" also counts kills by a
         // host or ancestor OOM, which are not this limit's doing.
-        const events = limit === "memory" ? counter(join(path, "memory.events"), "oom")
-          : limit === "pids" ? counter(join(path, "pids.events"), "max")
-          : counter(join(path, "cpu.stat"), "nr_throttled");
+        const events =
+          limit === "memory"
+            ? counter(join(path, "memory.events"), "oom")
+            : limit === "pids"
+              ? counter(join(path, "pids.events"), "max")
+              : counter(join(path, "cpu.stat"), "nr_throttled");
         if (events > 0) out.push({ limit, source: "cgroup", value, events });
       }
       return out;
     },
     peak() {
       const read = (file: string) => {
-        try { const value = Number(readFileSync(join(path, file), "utf8").trim()); return Number.isFinite(value) ? value : undefined; } catch { return undefined; }
+        try {
+          const value = Number(readFileSync(join(path, file), "utf8").trim());
+          return Number.isFinite(value) ? value : undefined;
+        } catch {
+          return undefined;
+        }
       };
-      const memoryBytes = read("memory.peak"), tasks = read("pids.peak");
-      return { ...(memoryBytes !== undefined ? { memoryBytes } : {}), ...(tasks !== undefined ? { tasks } : {}) };
+      const memoryBytes = read("memory.peak"),
+        tasks = read("pids.peak");
+      return {
+        ...(memoryBytes !== undefined ? { memoryBytes } : {}),
+        ...(tasks !== undefined ? { tasks } : {}),
+      };
     },
     memoryCounters() {
-      return { oom: counter(join(path, "memory.events"), "oom"), oomKill: counter(join(path, "memory.events"), "oom_kill") };
+      return {
+        oom: counter(join(path, "memory.events"), "oom"),
+        oomKill: counter(join(path, "memory.events"), "oom_kill"),
+      };
     },
-    remove() { removeTree(path); },
+    remove() {
+      removeTree(path);
+    },
   };
 }
 
 /** Removes a cgroup and anything below it, deepest first. Never throws. */
 function removeTree(path: string): void {
   let children: string[] = [];
-  try { children = readdirSync(path, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name); } catch { return; }
+  try {
+    children = readdirSync(path, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name);
+  } catch {
+    return;
+  }
   for (const child of children) removeTree(join(path, child));
   for (let attempt = 0; attempt < 50; attempt++) {
-    try { rmdirSync(path); return; } catch (error) {
+    try {
+      rmdirSync(path);
+      return;
+    } catch (error) {
       if (code(error) !== "EBUSY") return;
       // A worker's last processes may still be exiting; end them.
-      try { writeFileSync(join(path, "cgroup.kill"), "1"); } catch { /* older kernel */ }
+      try {
+        writeFileSync(join(path, "cgroup.kill"), "1");
+      } catch {
+        /* older kernel */
+      }
       Bun.sleepSync(10);
     }
   }

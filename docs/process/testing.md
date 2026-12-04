@@ -511,7 +511,7 @@ const watchdog = setTimeout(stopChildren, watchdogMs(27_000));
 `watchdogMs` works in Bun and Vitest browser specs. It multiplies by
 `BRAIN_TEST_DEADLINE_FACTOR`, which
 `scripts/test-determinism.ts` sets to the gate's factor of eight
-(`DETERMINISM_PARTITIONS.deadlineFactor`, `scripts/proof-shards.ts`) for the
+(`deadlineFactor` of `DETERMINISM_PARTITIONS`, `scripts/proof-shards.ts`) for the
 tests it repeats. The browser repetition runner sets its own factor of three
 (`BROWSER_DETERMINISM_PARTITIONS.deadlineFactor`) in each project's `test.env`,
 which Vitest exposes as `import.meta.env` in a spec. In ordinary runs the
@@ -613,8 +613,8 @@ boundary, the reasons and the file- and assertion-level inventory are in
   contract, the native runtime, an offline boundary or release/CI tooling
   stays in product proof, whatever experiment it came from. Split a mixed file:
   move each product block verbatim into a product test and keep its assertions.
-- **Discovery.** `bun run test` passes `./packages ./tests` to Bun as directory
-  roots, so `experiments/` is excluded by construction from the default run,
+- **Discovery.** `bun run test` passes `./packages ./tests ./scripts/tests` to
+  Bun as directory roots, so `experiments/` is excluded by construction from the default run,
   every `check:pr` mode and hosted unit shards. New files in either domain are
   discovered without a list.
 - **Running it.** `bun run test:experiments` runs the complete tier offline
@@ -629,14 +629,53 @@ boundary, the reasons and the file- and assertion-level inventory are in
   with `OWNED_CLAUDE_NESTED_WORKER_HOST_REQUIRED`, the probe's cause and the
   current AppArmor label when available. Use a qualified isolated proof host;
   neither a skipped placement nor disabling either boundary supplies proof.
-- **The release gate.** Release preparation runs the tier after
-  `bun run version` and before `bun run release` (the
-  [release skill](../../.agents/skills/release/SKILL.md) has the sequence).
+- **No release gate.** The tier runs on demand and does not gate
+  `bun run release` ([Re-ruling 9](../decisions/experiment-release-decoupling.md)).
   Only a run with no failure, skip or todo that executed every inventoried file
-  writes `tmp/experiment-tier-receipt.json`; `scripts/publish.ts` refuses to
-  publish unless it names the current working-tree content, `bun.lock`,
-  experiment inventory and Bun version. A failing experiment test is a failing
-  release check, not a skip.
+  writes `tmp/experiment-tier-receipt.json`, naming the working-tree content,
+  `bun.lock`, experiment inventory and Bun version it covered. A failing
+  experiment test is a finding to fix or file, not a skip.
+
+## The tooling test root
+
+Tests whose subject is a script under `scripts/` or a workflow under
+`.github/` live in `scripts/tests/`. Root `tests/` keeps the tests that run
+product package code and the repository-wide invariants a package or
+documentation change can break: leakage, the contract and API surface, the
+seam list, the release manifest, labels, citations, environment parity,
+dependency edges, documentation paths and the like. When the subject is
+unclear, a test stays in `tests/`
+([the decision](../decisions/tooling-test-root.md)).
+
+- **When it runs.** A global plan, which any change under `scripts/`, `tests/`
+  or `.github/workflows/`, a root manifest, lockfile or configuration file
+  selects, runs the whole root, and so does a bare `bun run test`. A plan for
+  package changes leaves it out of the package floor, the reverse reference
+  closure over `tests/` and the import-graph consumers, so a tooling test
+  never rides along on product proof. The fast tooling tests a plan names
+  itself (the `tooling` group of `FAST_TESTS`, `scripts/ci-plan.ts`) still run in its unit
+  inventory. A changed tooling test is a leaf and repeats under load like any
+  other changed test. `TOOLING_ROOT` (`scripts/test-shards.ts`) names the root
+  once.
+- **What it costs you.** A product change that breaks a tooling test is found
+  by the next global run, not by the product PR. If a product change can break
+  your test, it belongs in `tests/`.
+- **Running it.** `bun run test ./scripts/tests` or a single file, with the
+  same offline preload and timeout as every other root; the root carries its
+  own `bunfig.toml` for a run from inside it.
+
+## Consolidating and pruning tests
+
+A redundant or implementation-coupled test may be consolidated or removed with
+a concise coverage justification: name the retained tests that still make its
+claims. The per-assertion obligation map and a killed mutation on the retained
+owner are required only when the test that goes guards security or a
+containment boundary. A new or strengthened invariant still needs its mutation
+([Re-ruling 3](../decisions/tooling-test-root.md)). Every test that disappears
+is still declared, by title and executed case count, so nothing goes by
+accident. The `test-health` audit enforces this in its worksheet
+(`validateWorksheet`, `scripts/test-health/worksheet.ts`); a removal outside the
+audit states the same justification in its PR.
 
 ## The skill tooling tier
 
@@ -645,8 +684,9 @@ Tests of the scripts behind the repo-local agent skills live under
 `scripts/test-health.ts` and its modules, `scripts/issue-queue.ts` and
 `scripts/pr-status.ts`.
 
-They are deliberately not product proof. Default discovery walks `./packages`
-and `./tests`, so every `check:pr` mode, the hosted unit shards that accompany
+They are deliberately not product proof. Default discovery walks `./packages`,
+`./tests` and `./scripts/tests`, never `./scripts/skill-tests`, so every
+`check:pr` mode, the hosted unit shards that accompany
 each package change, and the release's experiment tier exclude them by
 construction. A failure there never blocks a product change or a release. The
 `test-health` skill runs the tier as its first step and stops its own run when
@@ -830,7 +870,7 @@ in the [CI and merge reference](../../.agents/skills/work-issue/references/ci-an
   explains when feedback is skipped and how to enable it. Bun includes
   committed, staged, unstaged and untracked changes; no affected test files
   prints its reason and succeeds with `--pass-with-no-tests`. Directory roots
-  remain `./packages ./tests`, and the optional changed value uses `=`. This
+  remain `./packages ./tests ./scripts/tests`, and the optional changed value uses `=`. This
   feedback misses spawned commands and inputs read from disk or named as
   strings; complete hosted discovery remains the required proof. Full/all
   modes retain their existing suites without this extra step. Every worker
@@ -889,7 +929,7 @@ in the [CI and merge reference](../../.agents/skills/work-issue/references/ci-an
   artifact. Optional `check:pr --full` runs complete affected local proof;
   `--all` retains every local release/diagnostic category. The one exception
   to default discovery is [the experiment tier](#the-experiment-tier), which
-  release preparation runs instead of PR proof. Scheduled
+  runs on demand instead of in PR proof. Scheduled
   exhaustive CI is additional coverage, not a replacement for selected
   pre-merge proof.
 - Drafts run cheap gates, plus the `determinism` job when the change adds or
@@ -1081,29 +1121,29 @@ The other consumer screenshot destinations have these explicit boundaries:
   `packages/ui-react/.vitest-attachments/artifact-recovery/capture-*`, preserving
   the original scratch captures and fixture teardown. Unique directories keep
   repeated names from replacing earlier evidence (`artifactRecoveryCapture`,
-  `packages/ui-react/tests/fixtures/artifact-recovery-capture.ts:5-12`). The
+  `packages/ui-react/tests/fixtures/artifact-recovery-capture.ts`). The
   existing unit-worker attachment handoff and unit artifact upload collect
   these copies even after a later assertion fails and the fixture is removed.
 - Opt-in external captures stay **local-only**: `BRAIN_ARTIFACT_SCREENSHOTS`
   directs additional artifact captures to a caller-chosen directory
   (`if (process.env.BRAIN_ARTIFACT_SCREENSHOTS)`,
-  `packages/ui-react/tests/artifact-recovery-runtime.test.ts:333-333`), while
+  `packages/ui-react/tests/artifact-recovery-runtime.test.ts`), while
   `BRAIN_REVIEW_CAPTURES` does the same for association/signout review
   (`if (process.env.BRAIN_REVIEW_CAPTURES)`,
-  `packages/ui-react/tests/association-signout-runtime.test.ts:231-231`;
+  `packages/ui-react/tests/association-signout-runtime.test.ts`;
   `if (process.env.BRAIN_REVIEW_CAPTURES)`,
-  `packages/ui-react/tests/association-signout-runtime.test.ts:265-265`). Hosted
+  `packages/ui-react/tests/association-signout-runtime.test.ts`). Hosted
   proof sets neither variable. These are optional manual review exports;
   collectors do not search arbitrary external directories.
 - Standalone navigation/software diagnostics stay **local-only**. The manual
   navigation probe writes `navigation-*.png` to its caller-supplied output or
   `/tmp/brain-navigation-recovery` (`const output`,
-  `scripts/probes/navigation-recovery/harness.ts:22-22`;
-  `await p.screenshot`, `scripts/probes/navigation-recovery/navigation.ts:124-130`).
+  `scripts/probes/navigation-recovery/harness.ts`;
+  `await p.screenshot`, `scripts/probes/navigation-recovery/navigation.ts`).
   It is outside default test discovery and is not invoked by hosted proof.
   The selected software-identity tests still run normally; their
   `/tmp/brain-kit-software-*.png` exports occur only after every case assertion
-  has passed (`expect(result.values)`, `tests/stats-answer-render.test.tsx:192-197`).
+  has passed (`expect(result.values)`, `tests/stats-answer-render.test.tsx`).
   Those successful-state review conveniences cannot diagnose an earlier failed
   assertion and are not automatic failure screenshots. Keep their local paths;
   do not collect broad `/tmp` contents as hosted failure evidence.

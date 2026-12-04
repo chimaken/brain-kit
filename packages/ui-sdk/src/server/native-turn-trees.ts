@@ -22,7 +22,10 @@ if not stat.S_ISDIR(info.st_mode): raise SystemExit("turn tree is not a plain di
 shutil.rmtree(path)
 `;
 
-const unescape = (text: string) => text.replace(/\\(040|011|012|134)/g, (_all, digits: string) => String.fromCharCode(parseInt(digits, 8)));
+const unescape = (text: string) =>
+  text.replace(/\\(040|011|012|134)/g, (_all, digits: string) =>
+    String.fromCharCode(parseInt(digits, 8)),
+  );
 const code = (error: unknown) => (error as NodeJS.ErrnoException)?.code;
 
 /**
@@ -38,10 +41,18 @@ export function nativeTurnTreeReaders(device: string, root: string, proc = "/pro
     if (!/^[1-9][0-9]*$/.test(name)) continue;
     let text: string;
     // ESRCH and ENOENT: it exited. EINVAL: a zombie, which has no mount namespace.
-    try { text = readFileSync(`${proc}/${name}/mountinfo`, "utf8"); } catch (error) { if (["ENOENT", "ESRCH", "EINVAL"].includes(code(error) ?? "")) continue; throw error; }
+    try {
+      text = readFileSync(`${proc}/${name}/mountinfo`, "utf8");
+    } catch (error) {
+      if (["ENOENT", "ESRCH", "EINVAL"].includes(code(error) ?? "")) continue;
+      throw error;
+    }
     for (const line of text.split("\n")) {
       const fields = line.split(" ");
-      if (fields[2] === device && fields[3] !== undefined && isWithin(root, unescape(fields[3]))) { readers.push(Number(name)); break; }
+      if (fields[2] === device && fields[3] !== undefined && isWithin(root, unescape(fields[3]))) {
+        readers.push(Number(name));
+        break;
+      }
     }
   }
   return readers;

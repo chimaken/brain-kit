@@ -757,7 +757,7 @@ to press. #86 and #100 answered that by printing those keys — the rail's
 `⌘1`–`⌘5`, the approval cards' `a` / `d`, the search and add panels' hint
 lines, and the Actions pane's `j` / `k` / `d` — only while
 `(any-pointer: fine)` matches (`useFinePointer()`,
-`packages/ui-react/src/hooks/use-fine-pointer.ts:13-15`). The palette's `⌘K`
+`packages/ui-react/src/hooks/use-fine-pointer.ts`). The palette's `⌘K`
 on the rail was initially left out. #1774 extends the same print policy to
 that cap, the command picker’s Escape/Enter and footer, the Files pane’s
 footer, the composer’s key instructions and the answer field’s Enter glyph.
@@ -1375,6 +1375,36 @@ gap arithmetic. Its geometry applies unchanged to the default-reach branch.
 Only its `reach` prop and its opt-in recommendation (P1) are replaced by this
 ruling.
 
+### 2026-12-03 — A small `IconButton` can reach instead of growing (#5243)
+
+**Decision (maintainer, 2026-12-03).** `IconButton` gains an opt-in `reach`,
+mirroring `Button`'s. A reaching `sm` IconButton keeps its 28px paint under a
+coarse pointer and carries `.bk-hit`, so its target reaches 44px, 8px a side.
+Without the prop, D55 stands: a `sm` IconButton grows its paint to 44px under
+a coarse pointer. A `md` IconButton is already 44px and gains nothing.
+
+The first caller is a tool step's safety mark in the chat timeline. A 44px
+mark in a 28px header row made every marked step 16px taller than its
+neighbours. As a reaching `sm` button it paints at the row's own height.
+Under a coarse pointer only, the timeline spaces the reach from its
+neighbours, in px where the reach is px:
+- an 8px inline-start margin from the header button beside it;
+- 8px of padding below a marked header row, because what follows may be the
+  next message cell's rail, which owns the gap between steps;
+- above it, 8px less the 0.375rem step gap (at least 2px), so the reach stops
+  at the step above and two marked steps meet at no less than 16px at any
+  root font size;
+- 8px above and below the mark of a policy-change step, which sits outside
+  any header, and of the collapsed summary row, which can sit flush against
+  answer text.
+
+Fine-pointer layout is unchanged.
+`hit-reach.app.pointer.tsx` probes the scene in all three pointer lanes.
+
+**Rejected.** Keeping D55's 44px paint for the mark: the touch row would
+still grow, which is the defect. A row-level `min-height: 44px`: the same
+reservation, moved.
+
 ## 2026-11-02 — D57: collapsibles follow the job, not one Disclosure (#3253)
 
 App screens drew raw `<details>` and ad-hoc `aria-expanded` toggles for four
@@ -1502,7 +1532,7 @@ details. On 2026-11-02 they approved the specification on the issue
 
 Every state has its own existing `Icon` key and an existing semantic ink, so
 neither colour nor motion carries meaning alone
-(`STATES`, `packages/ui-kit/src/chrome/StatusIndicator.tsx:52-61`).
+(`STATES`, `packages/ui-kit/src/chrome/StatusIndicator.tsx`).
 
 | State | Glyph key | Tone | Motion |
 | --- | --- | --- | --- |
@@ -1527,7 +1557,7 @@ neither colour nor motion carries meaning alone
 ### Interaction
 
 The control
-(`StatusIndicator`, `packages/ui-kit/src/chrome/StatusIndicator.tsx:127-229`)
+(`StatusIndicator`, `packages/ui-kit/src/chrome/StatusIndicator.tsx`)
 draws a 20px glyph inside a native 44px `<button>`. A square `::before` keeps
 the target's corners inside the rounded paint. The control has no native
 `title`, so it composes the `TranscriptQualifiers` pattern and does not use
@@ -1548,7 +1578,7 @@ the target's corners inside the rounded paint. The control has no native
   user is on keeps focus.
 - **One polite live region** sits beside the trigger, or inside the modal while
   it is open, because the rest of the page is inert then
-  (`useAnnouncement`, `packages/ui-kit/src/chrome/StatusIndicator.tsx:87-124`).
+  (`useAnnouncement`, `packages/ui-kit/src/chrome/StatusIndicator.tsx`).
   It announces after a 1s coalescing window, and only when the derived state
   changes or an operation newly enters attention, unknown, failed or refused.
   Progress, summary and fact changes stay silent.
@@ -1557,7 +1587,7 @@ the target's corners inside the rounded paint. The control has no native
 
 The display state is derived, worst first: refused, failed, unknown,
 attention, active, queued, success, idle
-(`statusIndicatorLead`, `packages/ui-kit/src/chrome/StatusIndicator.tsx:69-75`).
+(`statusIndicatorLead`, `packages/ui-kit/src/chrome/StatusIndicator.tsx`).
 Two or more operations show a count. Details list every operation separately,
 keyed by the consumer's id, never by array index. An empty list renders a
 reserved 44px slot with no control. It is idle, never success, and it is how
@@ -1611,7 +1641,7 @@ the design kit's own D1–D6.
 
 **D22 holds.** The label is the act's name, "Chat policy", never the state
 (the rule as restated in `export interface DiscButtonProps`,
-`packages/ui-kit/src/chrome/DiscButton.tsx:50-70`). The state is printed at
+`packages/ui-kit/src/chrome/DiscButton.tsx`). The state is printed at
 rest by the glyph and the count badge. The accessible name and the panel
 header carry it in words, for example "Chat policy: restricted, 2 inputs to
 review".
@@ -1631,7 +1661,7 @@ alone. Amber is a second cue, never the only one.
 | S6 | Strict | the S1–S5 glyph plus a lock pip | … · Strict | profile `strict` |
 
 The projection is the host's safety sidecar
-(`export const safetyProjectionSchema`, `packages/ui-sdk/src/safety.ts:11-21`). The count badge caps at `99+`.
+(`export const safetyProjectionSchema`, `packages/ui-sdk/src/safety.ts`). The count badge caps at `99+`.
 
 ### The panel
 

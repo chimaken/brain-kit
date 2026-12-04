@@ -164,10 +164,15 @@ to 5 s and are bounded to 100 ms–60 s. Denial/cooldown replies persist across
 clients; fallback must not bypass them. Overpass 504 is resource admission, while
 an OSRM 504 can represent a genuine upstream failure.
 
-Locks fail closed after a crash or failed state persistence; there is no unsafe
-lease expiry while a request might remain active. Recover an orphan only after
-its owner has exited, with the request interval/cooldown respected. Retain the
-admission state; never remove a live owner's lock or reset a denial to evade it.
+The lock is an empty SQLite file per operator group (`<group>.lock.db`), held
+through `bun:sqlite` under Bun and `node:sqlite` under Node. The operating system
+releases it when its owner exits, however it exits, so a crashed or killed
+process never wedges admission and needs no manual recovery; a live owner is
+never mistaken for a dead one. When a request's rate floor or cooldown could not
+be persisted, that process keeps admission closed until the time passes, and
+then releases it. Retain the admission state; never reset a denial to evade it.
+Lock files from before this protocol (`<group>.lock`) are ignored and may be
+deleted. See [the decision](../../docs/decisions/geo-admission-lock.md).
 
 ## Routing
 

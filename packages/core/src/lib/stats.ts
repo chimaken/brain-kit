@@ -105,6 +105,16 @@ export function resolveStatsThresholds(config: BrainConfig | null): StatsThresho
   };
 }
 
+/** A table or virtual-table module this connection cannot see: left out, not counted. */
+function isMissingTable(error: unknown): boolean {
+  return error instanceof Error && /\bno such (?:table|module)\b/.test(error.message);
+}
+
+/** A file that vanished between listing and stat; any other stat failure leaves the size unknown. */
+function isVanished(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException)?.code === "ENOENT";
+}
+
 function count(db: Database, sql: string): number {
   return (db.prepare(sql).get() as { count: number }).count;
 }
@@ -126,8 +136,10 @@ function tableCounts(db: Database): Record<string, number> {
     if (virtual.some((v) => name.startsWith(`${v}_`))) continue;
     try {
       tables[name] = count(db, `SELECT COUNT(*) as count FROM "${name}"`);
-    } catch {
-      // virtual table whose module is not loaded on this connection
+    } catch (error) {
+      // A virtual table whose module (or shadow table) this connection lacks
+      // is left out; corruption, a busy database or an I/O error is not (#5249).
+      if (!isMissingTable(error)) throw error;
     }
   }
   return tables;
@@ -158,7 +170,7 @@ function tableCounts(db: Database): Record<string, number> {
  * same `gitIgnoredMatcher`; an ignored markdown file, like any other ignored
  * non-asset file, is still counted.
  *
- * Null, not a smaller number, when a directory that *was* wanted could not be
+ * Null, not a smaller number, when a directory or file that *was* wanted could not be
  * read: a corpus size short by an unknown amount is worse than no figure.
  */
 function corpusSize(
@@ -205,8 +217,10 @@ function corpusSize(
       try {
         bytes += statSync(join(root, path)).size;
         files += 1;
-      } catch {
-        // vanished between listing and stat
+      } catch (error) {
+        // Vanished between listing and stat: not corpus any more. A file that
+        // is there but cannot be weighed (EACCES, EIO) leaves the total unknown.
+        if (!isVanished(error)) complete = false;
       }
     }
     return complete;
@@ -321,8 +335,10 @@ export async function collectStats(db: Database, opts: CollectStatsOptions): Pro
     dbBytes = statSync(dbPath).size;
     try {
       dbBytes += statSync(`${dbPath}-wal`).size;
-    } catch {
-      // no journal at the moment
+    } catch (error) {
+      // No journal at the moment adds nothing; one that cannot be weighed
+      // leaves the size unknown rather than short.
+      if (!isVanished(error)) dbBytes = null;
     }
   } catch {
     // not a file-backed database

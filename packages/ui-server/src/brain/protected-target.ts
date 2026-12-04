@@ -4,12 +4,16 @@ import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { isEnvName } from "@schlessera/brain-common/internal/protected-paths";
 
 /** The refusal every host writer gives for a target in the turn's admitted protection set. */
-export const PROTECTED_TARGET_REFUSAL = "This target is protected by the policy admitted for this turn; no change was applied.";
+export const PROTECTED_TARGET_REFUSAL =
+  "This target is protected by the policy admitted for this turn; no change was applied.";
 
 /** A host writer's refusal of a protected target (#2876), with the code an application result carries. */
 export class ProtectedTargetRefusedError extends Error {
   readonly code = "policy_denied";
-  constructor() { super(PROTECTED_TARGET_REFUSAL); this.name = "ProtectedTargetRefusedError"; }
+  constructor() {
+    super(PROTECTED_TARGET_REFUSAL);
+    this.name = "ProtectedTargetRefusedError";
+  }
 }
 
 /** Links followed before a path counts as looping, as the kernel's own bound. */
@@ -24,21 +28,28 @@ const MAX_LINKS = 40;
  */
 function landing(root: string, path: string): string | undefined {
   const pending = path.split("/");
-  let current = root, links = 0;
+  let current = root,
+    links = 0;
   while (pending.length) {
     const part = pending.shift()!;
     if (!part || part === ".") continue;
-    if (part === "..") { current = dirname(current); continue; }
+    if (part === "..") {
+      current = dirname(current);
+      continue;
+    }
     const next = join(current, part);
     let link: string;
     try {
       const info = lstatSync(next);
       if (!info.isSymbolicLink()) {
-        if (!info.isDirectory() && pending.some(rest => rest && rest !== ".")) return undefined;
-        current = next; continue;
+        if (!info.isDirectory() && pending.some((rest) => rest && rest !== ".")) return undefined;
+        current = next;
+        continue;
       }
       link = readlinkSync(next);
-    } catch { return pending.includes("..") ? undefined : join(next, ...pending); }
+    } catch {
+      return pending.includes("..") ? undefined : join(next, ...pending);
+    }
     if (++links > MAX_LINKS) return undefined;
     if (isAbsolute(link)) current = sep;
     pending.unshift(...link.split("/"));
@@ -48,11 +59,15 @@ function landing(root: string, path: string): string | undefined {
 
 /** `/` holds every absolute path; any other folder appends the separator, even one already ending in it. */
 const within = (path: string, folder: string) =>
-  isWithin(folder, path, { separator: sep, trailingSeparator: folder === sep ? "boundary" : "append" });
+  isWithin(folder, path, {
+    separator: sep,
+    trailingSeparator: folder === sep ? "boundary" : "append",
+  });
 
 /** A brain-relative path as named, and where its links lead when that differs. */
 function places(brain: string, path: string): string[] {
-  const named = join(brain, path), landed = landing(brain, path);
+  const named = join(brain, path),
+    landed = landing(brain, path);
   return landed === undefined || landed === named ? [named] : [named, landed];
 }
 
@@ -61,11 +76,21 @@ function places(brain: string, path: string): string[] {
  * path as named and where its links lead, and the same for each `.env*` name
  * at the brain root, which is protected by prefix rather than listed.
  */
-export function protectedPlaces(root: string, protectedPaths: readonly string[], workspaceReadOnly = false): string[] {
+export function protectedPlaces(
+  root: string,
+  protectedPaths: readonly string[],
+  workspaceReadOnly = false,
+): string[] {
   const brain = realpathSync(root);
   let env: string[] = [];
-  try { env = readdirSync(brain).filter(isEnvName); } catch { /* An unreadable root lists no names. */ }
-  return [...protectedPaths, ...env].flatMap(path => places(brain, path)).concat(workspaceReadOnly ? [join(brain, "workspaces")] : []);
+  try {
+    env = readdirSync(brain).filter(isEnvName);
+  } catch {
+    /* An unreadable root lists no names. */
+  }
+  return [...protectedPaths, ...env]
+    .flatMap((path) => places(brain, path))
+    .concat(workspaceReadOnly ? [join(brain, "workspaces")] : []);
 }
 
 /**
@@ -81,13 +106,27 @@ export function protectedPlaces(root: string, protectedPaths: readonly string[],
  * `alias_denied`, judges the target as named (`links: "refused"`) and keeps
  * that refusal for it.
  */
-export function createProtectedTargetCheck(root: string, protectedPaths: readonly string[],
-  { links = "followed", workspaceReadOnly = false }: { links?: "followed" | "refused"; workspaceReadOnly?: boolean } = {}): (path: string) => boolean {
-  const brain = realpathSync(root), admitted = [...protectedPaths];
-  return path => {
+export function createProtectedTargetCheck(
+  root: string,
+  protectedPaths: readonly string[],
+  {
+    links = "followed",
+    workspaceReadOnly = false,
+  }: { links?: "followed" | "refused"; workspaceReadOnly?: boolean } = {},
+): (path: string) => boolean {
+  const brain = realpathSync(root),
+    admitted = [...protectedPaths];
+  return (path) => {
     const targets = links === "followed" ? places(brain, path) : [join(brain, path)];
-    if (targets.some(target => within(target, brain) && isEnvName(relative(brain, target).split(sep)[0]!))) return true;
+    if (
+      targets.some(
+        (target) => within(target, brain) && isEnvName(relative(brain, target).split(sep)[0]!),
+      )
+    )
+      return true;
     const covered = protectedPlaces(brain, admitted, workspaceReadOnly);
-    return targets.some(target => covered.some(place => within(target, place) || within(place, target)));
+    return targets.some((target) =>
+      covered.some((place) => within(target, place) || within(place, target)),
+    );
   };
 }

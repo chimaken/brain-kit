@@ -9,7 +9,10 @@
  */
 
 /** A wait with both forms; each driver runs exactly one of them. */
-export interface WorkerStep<T = unknown> { readonly sync: () => T; readonly async: () => Promise<T> }
+export interface WorkerStep<T = unknown> {
+  readonly sync: () => T;
+  readonly async: () => Promise<T>;
+}
 export type WorkerSteps<T> = Generator<WorkerStep, T, unknown>;
 
 /** Yield one wait and receive its result, typed. */
@@ -31,12 +34,18 @@ export interface WorkerStepSpawnOptions {
  * Run a command to its end. `exitCode` is null when a signal ended it,
  * including the deadline's SIGTERM, as `Bun.spawnSync` reports it.
  */
-export function workerStepSpawn(command: string[], options: WorkerStepSpawnOptions): WorkerSteps<{ exitCode: number | null }> {
-  return workerStep(() => ({ exitCode: Bun.spawnSync(command, options).exitCode }), async () => {
-    const child = Bun.spawn(command, options);
-    await child.exited;
-    return { exitCode: child.exitCode };
-  });
+export function workerStepSpawn(
+  command: string[],
+  options: WorkerStepSpawnOptions,
+): WorkerSteps<{ exitCode: number | null }> {
+  return workerStep(
+    () => ({ exitCode: Bun.spawnSync(command, options).exitCode }),
+    async () => {
+      const child = Bun.spawn(command, options);
+      await child.exited;
+      return { exitCode: child.exitCode };
+    },
+  );
 }
 
 /** What a short command may be given besides its argv; both spawn forms accept it. */
@@ -51,19 +60,30 @@ export interface WorkerStepRunOptions {
  * is discarded. `exitCode` is null when a signal ended it, including the
  * deadline's SIGTERM.
  */
-export function workerStepRun(command: string[], options: WorkerStepRunOptions = {}): WorkerSteps<{ exitCode: number | null; stderr: string }> {
-  return workerStep(() => {
-    const ran = Bun.spawnSync(command, { ...options, stdout: "ignore", stderr: "pipe" });
-    return { exitCode: ran.exitCode, stderr: ran.stderr.toString() };
-  }, async () => {
-    const ran = Bun.spawn(command, { ...options, stdout: "ignore", stderr: "pipe" });
-    const [stderr] = await Promise.all([new Response(ran.stderr).text(), ran.exited]);
-    return { exitCode: ran.exitCode, stderr };
-  });
+export function workerStepRun(
+  command: string[],
+  options: WorkerStepRunOptions = {},
+): WorkerSteps<{ exitCode: number | null; stderr: string }> {
+  return workerStep(
+    () => {
+      const ran = Bun.spawnSync(command, { ...options, stdout: "ignore", stderr: "pipe" });
+      return { exitCode: ran.exitCode, stderr: ran.stderr.toString() };
+    },
+    async () => {
+      const ran = Bun.spawn(command, { ...options, stdout: "ignore", stderr: "pipe" });
+      const [stderr] = await Promise.all([new Response(ran.stderr).text(), ran.exited]);
+      return { exitCode: ran.exitCode, stderr };
+    },
+  );
 }
 
 export function workerStepSleep(ms: number): WorkerSteps<void> {
-  return workerStep(() => { Bun.sleepSync(ms); }, () => Bun.sleep(ms));
+  return workerStep(
+    () => {
+      Bun.sleepSync(ms);
+    },
+    () => Bun.sleep(ms),
+  );
 }
 
 /** Drive the steps, blocking the calling thread at each wait. */
@@ -71,7 +91,12 @@ export function runWorkerStepsSync<T>(steps: WorkerSteps<T>): T {
   let next = steps.next();
   while (!next.done) {
     let value: unknown;
-    try { value = next.value.sync(); } catch (error) { next = steps.throw(error); continue; }
+    try {
+      value = next.value.sync();
+    } catch (error) {
+      next = steps.throw(error);
+      continue;
+    }
     next = steps.next(value);
   }
   return next.value;
@@ -82,7 +107,12 @@ export async function runWorkerStepsAsync<T>(steps: WorkerSteps<T>): Promise<T> 
   let next = steps.next();
   while (!next.done) {
     let value: unknown;
-    try { value = await next.value.async(); } catch (error) { next = steps.throw(error); continue; }
+    try {
+      value = await next.value.async();
+    } catch (error) {
+      next = steps.throw(error);
+      continue;
+    }
     next = steps.next(value);
   }
   return next.value;

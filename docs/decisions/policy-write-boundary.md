@@ -53,9 +53,9 @@ application, refusal and recovery.
 
 This is a change to the execution architecture. Current Claude assembly creates
 SDK options and in-process bridge tools (`createClaudeSdkTurn`,
-`packages/ui-backend-claude/src/sdk-options.ts:122-511`); pi builds its worker-local resource
+`packages/ui-backend-claude/src/sdk-options.ts`); pi builds its worker-local resource
 loader and calls `reload()` (`createSessionResources`,
-`packages/ui-backend-pi/src/session-resources.ts:29-118`). A child-only wrapper
+`packages/ui-backend-pi/src/session-resources.ts`). A child-only wrapper
 cannot be treated as proof for those parent-side paths. The investigation records
 the concrete unsandboxed extension-initialization escape.
 
@@ -456,7 +456,7 @@ its policy:
   that may admit fewer workers than the session cap. Both are validated
   (positive whole multiples of 4096 bytes, a budget of at least one allowance,
   a product that is a safe integer; `export function resolveWorkerStateLimits`,
-  `packages/ui-sdk/src/server/worker-state-limits.ts:109-139`); an invalid value
+  `packages/ui-sdk/src/server/worker-state-limits.ts`); an invalid value
   refuses the boot by name. The reservation is logical admission, not
   allocated RAM.
 - When the budget cannot take another allowance, the turn is **refused
@@ -468,7 +468,7 @@ its policy:
 **Admission.** One ledger per server process, shared by every Claude backend
 instance through a process-global slot, so recreating a backend never forgets
 a running worker (`export function createStateLedger`,
-`packages/ui-sdk/src/server/worker-state-budget.ts:63-110`). Reserve and
+`packages/ui-sdk/src/server/worker-state-budget.ts`). Reserve and
 release are synchronous; every exit path releases. The supported envelope is
 one server process per budget: a second server process on the same host has
 its own ledger, so the operator splits the host's headroom between them with
@@ -507,13 +507,13 @@ sessions.
 before the runtime starts and read it after the worker is gone, while the
 tmpfs is reachable only inside the worker. The launcher does both from the
 host (`function* launchAgentWorkerSteps`,
-`packages/ui-sdk/src/server/worker-launcher.ts:1364-1622`):
+`packages/ui-sdk/src/server/worker-launcher.ts`):
 
 1. It finds the sandbox's first process from the kernel's record of
    bubblewrap's only child, then opens the tmpfs root through
    `/proc/<pid>/root` and keeps that directory descriptor
    (`function openPrivateState`,
-   `packages/ui-sdk/src/server/worker-launcher.ts:1138-1162`). bubblewrap's
+   `packages/ui-sdk/src/server/worker-launcher.ts`). bubblewrap's
    process exists before its mounts do, so the open is accepted only once the
    path is its own mount (a device other than its parent's), a tmpfs of
    exactly the allowance, and empty; until then it would name the host's
@@ -523,17 +523,17 @@ host (`function* launchAgentWorkerSteps`,
    code: the absolute `/bin/sh` reads one line from the worker's stdin with
    its `read` builtin, which only the server writes, and then becomes the
    command; closed stdin or any other line ends the worker unstarted
-   (`const STATE_GATE`, `packages/ui-sdk/src/server/worker-launcher.ts:59`).
+   (`const STATE_GATE`, `packages/ui-sdk/src/server/worker-launcher.ts`).
    The gate runs no `PATH` lookup, so nothing in the worker's environment or
    the brain can stand in for it, and the shell reads a pipe a byte at a time,
    so the runtime's own input is untouched. The server copies the snapshot in
    through the held descriptor (`populate(root) {`,
-   `packages/ui-backend-claude/src/worker-state.ts:231-253`), then opens the
+   `packages/ui-backend-claude/src/worker-state.ts`), then opens the
    gate. A failed copy kills the worker unstarted and releases everything.
 3. After the worker exits, its PID namespace is gone, and with it every process
    that could write the tmpfs. The held descriptor still reaches the detached
    mount, so the server walks it then (`persist(root, rewrite, memory) {`,
-   `packages/ui-backend-claude/src/worker-state.ts:271-325`) with the existing
+   `packages/ui-backend-claude/src/worker-state.ts`) with the existing
    rules: only this brain's native transcripts and `memory/*.md` notes, every
    directory checked with `lstat` before it is entered, every file opened with
    `O_NOFOLLOW` and refused on the descriptor when it is not a regular file,
@@ -650,7 +650,7 @@ result is held until the worker has exited and its state has been copied out,
 and the state is checked again then. A `statfs` of the tmpfs with no whole page
 free at either point, or a write error the worker reported, names the turn
 `worker_state_exceeded` (`unsaved(result`,
-`packages/ui-backend-claude/src/turn-terminal.ts:117-124`). A result, success or
+`packages/ui-backend-claude/src/turn-terminal.ts`). A result, success or
 error, becomes an error result with that class and keeps its usage, so the
 client never presents unsaved output as saved; what was written before the
 limit is persisted with the usual checks, and if that copy-out is refused the
@@ -661,9 +661,9 @@ the worker prints after it, and a refusal is recognized by its class from any
 copy of the module. A host cancellation outranks it. Cancellation is checked
 again after worker settlement, so a buffered SDK success or error cannot
 replace an accepted cancellation while exit or copy-out is pending
-(`async release`, `packages/ui-backend-claude/src/turn-terminal.ts:127-141`).
+(`async release`, `packages/ui-backend-claude/src/turn-terminal.ts`).
 Generated terminals also await worker settlement before emission
-(`async emitGenerated`, `packages/ui-backend-claude/src/turn-terminal.ts:159-198`).
+(`async emitGenerated`, `packages/ui-backend-claude/src/turn-terminal.ts`).
 **Residual:** a turn that fills the tmpfs and frees space again between those
 two checks is named only if the runtime printed the write error.
 
@@ -702,7 +702,7 @@ as fd 4 after the bootstrap's descriptor filter. bubblewrap passes it into the
 sandbox, where the trusted absolute `/bin/sh` reads one line from it, requires
 exactly `go`, closes fd 4 and only then execs the payload. EOF, a partial line
 or any other line ends the sandbox with exit 125. `release()` writes `go\n`
-(`const START_GATE`, `packages/ui-sdk/src/server/worker-launcher.ts:70`).
+(`const START_GATE`, `packages/ui-sdk/src/server/worker-launcher.ts`).
 
 **Why.** bubblewrap proceeds past `--block-fd` on EOF: its sandbox child reads
 one byte and ignores the result. That child arms `PR_SET_PDEATHSIG` only after
@@ -786,7 +786,7 @@ bubblewrap but not its sandbox child, as above.
 trusted absolute `/bin/sh` that reads one complete `go` line from stdin and
 refuses end-of-file or anything else with exit 125
 (`function identityStartGate`,
-`packages/ui-sdk/src/server/worker-launcher.ts:81`). That covers launches with
+`packages/ui-sdk/src/server/worker-launcher.ts`). That covers launches with
 and without runtime state. The server writes that line only after the
 coordinator has confirmed its release, and it holds stdin's only writer. So the
 payload starts only when both holders have authorised it. If either dies before

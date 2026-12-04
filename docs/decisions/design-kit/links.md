@@ -15,7 +15,7 @@ disagrees.
 
 **Question.** `LinkPreviewCard` is in the kit and D41 §2 left it out of
 `show_block`, because its props carried no URL (`LinkPreviewCardProps`,
-`packages/ui-kit/src/blocks/LinkPreviewCard.tsx:67-97`, where they now do). Giving it one is not
+`packages/ui-kit/src/blocks/LinkPreviewCard.tsx`, where they now do). Giving it one is not
 just a missing prop. The model chooses the URL, the title and the
 description, and it may have read untrusted content before choosing them. A
 card like that, drawn inside an answer the user trusts, is a phishing shape:
@@ -62,7 +62,7 @@ goes and fetches nothing.
    default-ignorable or bidi-control code point, is refused. Other IDNs are
    not refused wholesale.
 6. **A new package edge: ui-sdk → ui-kit.** The `show_block` handler
-   (`handleShowBlock`, `packages/ui-sdk/src/server/bridge-tools/show-block.ts:29-52`)
+   (`handleShowBlock`, `packages/ui-sdk/src/server/bridge-tools/show-block.ts`)
    has to call `classifyLink`, and the two packages did not depend on each other. ui-sdk
    takes a workspace dependency on ui-kit, and only on its React-free `links`
    export. That gives one implementation and one test suite. The edge goes
@@ -100,15 +100,15 @@ or PDF are #558.
 found, and what the ruling did not say:
 
 - **Where each part landed.** The handler throws with the reason
-  (`handleShowBlock`, `packages/ui-sdk/src/server/bridge-tools/show-block.ts:29-52`).
+  (`handleShowBlock`, `packages/ui-sdk/src/server/bridge-tools/show-block.ts`).
   The payload parse on the client stays structural, and the card classifies
   again. The card's link mode calls `classifyLink` itself
-  (`LinkCard`, `packages/ui-kit/src/blocks/LinkPreviewCard.tsx:294-512`), and
+  (`LinkCard`, `packages/ui-kit/src/blocks/LinkPreviewCard.tsx`), and
   there is no `host` prop and no `host` field. The payload
-  (`LINK_BLOCK_SCHEMA`, `packages/ui-sdk/src/tool-contracts/blocks.ts:429-449`)
-  mirrors the props. `classifyLink` (`classifyLink`, `packages/render-template/src/links.ts:252-311`)
+  (`LINK_BLOCK_SCHEMA`, `packages/ui-sdk/src/tool-contracts/blocks.ts`)
+  mirrors the props. `classifyLink` (`classifyLink`, `packages/render-template/src/links.ts`)
   is pure. The edge table records the new dependency
-  (`"@schlessera/brain-ui-sdk"`, `tests/allowed-edges.ts:82`), and ui-kit now
+  (`"@schlessera/brain-ui-sdk"`, `tests/allowed-edges.ts`), and ui-kit now
   builds and publishes ahead of ui-sdk. At that point the kit's own row was unchanged.
   #558 later moved the pure classifier to the template's `./links` leaf and
   added the kit-to-template edge; D13's purity gate still holds.
@@ -117,11 +117,11 @@ found, and what the ruling did not say:
   with Bopomofo, and with Hangul. UTS #39 includes Latin in each of those
   three sets, so a Japanese brand name with Latin letters in it is not
   refused. The implementation follows the standard
-  (`ALLOWED_MIXES`, `packages/render-template/src/links.ts:215-219`). Latin with any
+  (`ALLOWED_MIXES`, `packages/render-template/src/links.ts`). Latin with any
   other script (Cyrillic, Greek, …) is still refused.
 - **How "nothing is fetched" is proved, and its measured blind spot.** The
   browser test reads every request from Playwright on the Node side
-  (`startRequestLog`, `packages/ui-kit/tests/visual/request-log.ts:20-32`),
+  (`startRequestLog`, `packages/ui-kit/tests/visual/request-log.ts`),
   across the whole browser context so a new tab is seen. An in-page spy
   misses an `<img>` and a navigation, and Resource Timing misses a failed
   request, which is every request to `.example`. Mutating a `/preview.png`
@@ -145,7 +145,7 @@ issue, so this entry fixes the behaviour and not the look.
 
 **Question.** D48 puts every model-authored link card behind `classifyLink`.
 A markdown link in the answer's prose gets none of it. The `a` override
-(`a: ({ href`, `packages/ui-react/src/components/chat/brain-markdown.tsx:163-174`)
+(`a: ({ href`, `packages/ui-react/src/components/chat/brain-markdown.tsx`)
 draws every link that is not a repo path as a bare
 `<a target="_blank" rel="noopener noreferrer">`. The only filter is
 react-markdown's default `urlTransform`, which strips `javascript:` and
@@ -206,7 +206,7 @@ rendered DOM, so it inherits this treatment.
 Arrival-interleaved answers retain this policy for rich-text copy by rendering
 the complete original answer on demand, independently of the visible arrival
 range (`renderMessageRichText`,
-`packages/ui-react/src/components/chat/message-rich-text.tsx:15-36`). The copy
+`packages/ui-react/src/components/chat/message-rich-text.tsx`). The copy
 includes earlier answer parts and data-only cards, without adding a second
 visible answer or trusting model-authored HTML.
 
@@ -215,24 +215,24 @@ visible answer or trusting model-authored HTML.
 it found, and what neither said:
 
 - **Where each part landed.** Every non-repo anchor the override draws is a
-  `ProseLink` (`ProseLink`, `packages/ui-react/src/components/chat/prose-link.tsx:27-57`),
+  `ProseLink` (`ProseLink`, `packages/ui-react/src/components/chat/prose-link.tsx`),
   which makes the one `classifyLink` or `classifyMailto` call its `href` and
   its host both come from. The mail check sits beside `classifyLink`
-  (`classifyMailto`, `packages/render-template/src/links.ts:371-405`), and the
+  (`classifyMailto`, `packages/render-template/src/links.ts`), and the
   streaming hold is a pure function applied to the answer's last text part
-  while it streams (`holdOpenLink`, `packages/ui-react/src/lib/stream-link-hold.ts:104-112`).
+  while it streams (`holdOpenLink`, `packages/ui-react/src/lib/stream-link-hold.ts`).
 - **The override never saw what the author sent.** mdast-util-to-hast
   percent-encodes a link's URL before react-markdown's `urlTransform` blanks
   any scheme it dislikes. A U+202E in a path arrived as `%E2%80%AE`, which
   `classifyLink` accepts, and `javascript:` arrived as `""`, which reads as
   relative. A remark plugin now carries the address as written beside the
-  `href` (`remarkRawHref`, `packages/ui-react/src/components/chat/prose-link.tsx:156-178`),
+  `href` (`remarkRawHref`, `packages/ui-react/src/components/chat/prose-link.tsx`),
   and a reference link takes its definition's. Deleting the plugin from the
   list turns the refused-link tests red.
 - **Chrome breaks a host at a `-`.** A `<wbr>` after each "." adds break
   opportunities but removes none, and real Chrome at 288px broke
   `harbour-master` at its hyphen. Each label is an inline block, as the
-  card's host is (`.bk-plink-label`, `packages/ui-react/src/theme.css:334-338`),
+  card's host is (`.bk-plink-label`, `packages/ui-react/src/theme.css`),
   with "(" in the first label and ")" in the last. Only a label wider than
   the line wraps within itself.
 - **A mail address's local part is ASCII `dot-atom`.** The design gave the
@@ -246,7 +246,7 @@ it found, and what neither said:
   Chrome test asserts.
 - **Link text is never linkified, accepted or withheld.** The text passes
   that turn repo paths and wikilinks into links stand down inside any prose
-  link (`withTextProcessing`, `packages/ui-react/src/components/chat/brain-markdown.tsx:47-57`),
+  link (`withTextProcessing`, `packages/ui-react/src/components/chat/brain-markdown.tsx`),
   because an anchor inside an anchor is not HTML either. The same wrapper
   had been writing react-markdown's `node` object into the DOM as
   `node="[object Object]"`, and no longer does.
@@ -293,13 +293,13 @@ while and then pruned, so a link in an older answer can outlive its file.
 - **Only scratch.** A reference under `.brain/scratch/` is checked; anything
   else keeps its not-found behaviour, because a missing canonical note is a
   real problem the user should see as one (`scratchPath`,
-  `packages/ui-react/src/stores/file-state.ts:539-545`).
+  `packages/ui-react/src/stores/file-state.ts`).
 - **The client asks, once.** No new route: the store sends one `HEAD` on the
   existing raw files route per scratch file, deduplicated per store. Only a
   404 counts. A 2xx or a 413 (over the size cap, but there) is present;
   anything else, including offline or signed out, is not evidence and leaves
   the ordinary link for a later render to ask again (`checkScratchFile`,
-  `packages/ui-react/src/stores/file-state.ts:422-449`). Images are checked
+  `packages/ui-react/src/stores/file-state.ts`). Images are checked
   only after they fail to load, since loading is already the check, and a
   failed load asks again even about a file seen earlier. Expired is final,
   and an older answer never overwrites a newer one, such as the 404 from
@@ -340,7 +340,7 @@ Secondary PDF, image and HTML failures are checked through the existing
 authorized files route before declaring expiry or offering the ordinary
 unsupported-preview download. An uncertain check stays uncertain. The
 current request owns every completion, including secondary checks
-(`checkPreview`, `packages/ui-react/src/stores/file-state.ts:337-363`).
+(`checkPreview`, `packages/ui-react/src/stores/file-state.ts`).
 
 Keyboard entry focuses the file heading. Closing Files returns to its
 surviving opener or its containing paragraph after the surface closes;

@@ -31,6 +31,7 @@
  */
 
 import { resolve } from "path";
+import { gitResult } from "./lib/git";
 
 const ROOT = resolve(import.meta.dir, "..");
 
@@ -73,14 +74,13 @@ export function judge(title: string, labels: string[], changed: string[]): Contr
 /** Files the PR changes: `base...head`, i.e. since the merge base. `null`
  * when git cannot answer, which the caller must not read as "no change". */
 export function changedFiles(cwd: string, base: string, head: string): string[] | null {
-  const result = Bun.spawnSync(["git", "diff", "--name-only", `${base}...${head}`], { cwd });
-  if (result.exitCode !== 0) {
+  const result = gitResult(cwd, ["diff", "--name-only", `${base}...${head}`]);
+  if (result.code !== 0) {
     console.error(`git diff ${base}...${head} failed:`);
-    console.error(new TextDecoder().decode(result.stderr));
+    console.error(result.stderr);
     return null;
   }
-  return new TextDecoder()
-    .decode(result.stdout)
+  return result.stdout
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
@@ -130,10 +130,10 @@ export async function declaredBase(cwd: string, env: NodeJS.ProcessEnv,
   }
   const ref = pr.base?.ref;
   const valid = typeof ref === "string" && !ref.startsWith("-") &&
-    Bun.spawnSync(["git", "check-ref-format", "--branch", ref], { cwd, stdout: "ignore", stderr: "ignore" }).exitCode === 0;
+    gitResult(cwd, ["check-ref-format", "--branch", ref]).code === 0;
   if (!valid) throw new Error(`PR #${number} declares no valid base branch: ${JSON.stringify(ref ?? null)}`);
   const tracking = `refs/remotes/origin/${ref}`;
-  if (Bun.spawnSync(["git", "rev-parse", "--verify", "--quiet", `${tracking}^{commit}`], { cwd, stdout: "ignore", stderr: "ignore" }).exitCode !== 0) {
+  if (gitResult(cwd, ["rev-parse", "--verify", "--quiet", `${tracking}^{commit}`]).code !== 0) {
     throw new Error(`PR #${number} declares base ${ref}, but the checkout has not fetched origin/${ref}`);
   }
   const reported = env.EVENT_BASE_REF;

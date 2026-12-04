@@ -17,12 +17,24 @@ export const at = (fd: number, name: string) => `/proc/self/fd/${fd}/${name}`;
  * refused with `invalid` before anything is opened. When a component fails,
  * the walk closes the handle it holds and rethrows.
  */
-export function noFollowParent(root: string, rel: string, invalid: string): { fd: number; name: string } {
+export function noFollowParent(
+  root: string,
+  rel: string,
+  invalid: string,
+): { fd: number; name: string } {
   const parts = rel.split("/");
-  if (parts.some(part => !part || part === "." || part === ".." || part.includes("\u0000"))) throw new Error(invalid);
+  if (parts.some((part) => !part || part === "." || part === ".." || part.includes("\u0000")))
+    throw new Error(invalid);
   let fd = openSync(root, DIRECTORY);
   try {
-    for (const part of parts.slice(0, -1)) { const next = openSync(at(fd, part), DIRECTORY); closeSync(fd); fd = next; }
+    for (const part of parts.slice(0, -1)) {
+      const next = openSync(at(fd, part), DIRECTORY);
+      closeSync(fd);
+      fd = next;
+    }
     return { fd, name: parts.at(-1)! };
-  } catch (error) { closeSync(fd); throw error; }
+  } catch (error) {
+    closeSync(fd);
+    throw error;
+  }
 }

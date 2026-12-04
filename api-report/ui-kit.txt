@@ -2203,6 +2203,7 @@ signatures (every public export and the types it is made of)
         haspopup?: "menu" | "dialog";
         controls?: string;
         tabIndex?: number;
+        reach?: boolean;
         onClick: (event: MouseEvent<HTMLButtonElement>) => void;
         style?: CSSProperties;
         [data: `data-${string}`]: string | undefined;

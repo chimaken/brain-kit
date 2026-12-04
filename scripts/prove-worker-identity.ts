@@ -65,8 +65,11 @@ process.exitCode = code;
     if (!text.includes(before) || text.indexOf(before) !== text.lastIndexOf(before)) throw Error("Collector inventory fixture anchor changed");
     return text.replace(before, after);
   };
-  let host = replace(hostSource, 'const entry = Bun.resolveSync("./maintenance-git-source", import.meta.dir), maximum = storage.allowanceBytes;',
-    'const entry = "/fixture-variants/maintenance-git-source-inventory.ts", maximum = storage.allowanceBytes;');
+  let host = replace(
+    hostSource,
+    '  const entry = Bun.resolveSync("./maintenance-git-source", import.meta.dir),\n    maximum = storage.allowanceBytes;',
+    '  const entry = "/fixture-variants/maintenance-git-source-inventory.ts",\n    maximum = storage.allowanceBytes;',
+  );
   host = replace(host, '  if (result.exitCode !== 0 || result.killed) {', `  // Diagnostic variant only: local artifact, never product logs or a receipt contract.
   for (const line of result.stderr.split("\\n")) {
     if (!line.startsWith("LOCAL_FIXTURE_GIT_ROOT ") || Buffer.byteLength(line) > 65536 + 32) continue;
@@ -108,7 +111,7 @@ const changed = (text: string, before: string, after: string) => { if(!text.incl
  * The identity cell's fixture: the native fixture with its hosted-app run
  * replaced by the identity phases. It rewrites `scripts/native-proof/fixture.py`
  * by exact text, so a change there that moves an anchor fails
- * `tests/identity-native-fixture.test.ts` locally rather than this cell in CI.
+ * `scripts/tests/identity-native-fixture.test.ts` locally rather than this cell in CI.
  */
 export function identityNativeFixture(fixture: string, options: { applicationTimeoutMs: number; sharedGit: boolean; privateGitInputs: boolean;
   applicationQualification: boolean; probeStatePlacement: boolean; applicationScenario?: string; bootPruneCapture: boolean; omitProbeStatePlacement: boolean }): string {

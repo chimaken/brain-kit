@@ -74,10 +74,10 @@ folder, an include folder with an excluded file, and an excluded folder.
 through:
 
 - the real core MCP server (`brain mcp` over stdio, keyless), whose
-  registration is (`"brain_search"`, `packages/core/src/mcp-server.ts:161-191`).
+  registration is (`"brain_search"`, `packages/core/src/mcp-server.ts`).
   A recording wrapper on the client transport logs every JSON-RPC message;
 - Pi's real agent loop (`runAgentLoop` with pi-ai's faux provider), executing
-  the curated tool (`brainSearchTool`, `packages/ui-backend-pi/src/brain-tools.ts:103-164`)
+  the curated tool (`brainSearchTool`, `packages/ui-backend-pi/src/brain-tools.ts`)
   from `createBrainTools`. Arms: all calls in one assistant message (Pi's
   default parallel execution) and one call per message. The faux provider is
   **scripted**. Its tool choices and request counts show runtime mechanics,
@@ -87,10 +87,10 @@ through:
 **Prototype.** `searchManyPrototype` is private. No package exports it and it
 is not a registered tool. Each query runs the ranking `brain_search` runs: the
 reranker selection and option mapping of
-(`searchDocuments`, `packages/core/src/lib/ops/read.ts:59-106`) over
-(`hybridSearch`, `packages/core/src/lib/search-engine.ts:821-977`). A path
+(`searchDocuments`, `packages/core/src/lib/ops/read.ts`) over
+(`hybridSearch`, `packages/core/src/lib/search-engine.ts`). A path
 scope goes into the candidate pool through `SearchOptions.paths`, the way
-context assembly pushes it (`scopedPaths`, `packages/core/src/lib/context-assembler.ts:575-578`).
+context assembly pushes it (`scopedPaths`, `packages/core/src/lib/context-assembler.ts`).
 All queries run in one read transaction. For MCP the response is modelled
 with the framing the server's structured tools use, and its latency is
 in-process.
@@ -133,7 +133,7 @@ What the numbers say:
 - **Parallel calls already overlap.** They still send one JSON-RPC request
   per query and save wall time, nothing else. The server sends each result
   twice, as text and as `structuredContent`
-  (`structuredResult`, `packages/core/src/mcp-server.ts:144-147`), so the wire
+  (`structuredResult`, `packages/core/src/mcp-server.ts`), so the wire
   is about twice the payload either way.
 - **The envelope is 95 characters a call**, and the keyless degraded-lane
   warning (81 characters) rides on every result. A batch carries both once:
@@ -177,7 +177,7 @@ context" adds up the context the scripted provider received on each request.
   prototype's JSON is 69% larger for the overview. A Pi multi-query tool would
   need its own text view, and it could then fold only a title and a type.
 - **Each Pi call has its own 30,000-character clip**
-  (`clip`, `packages/ui-backend-pi/src/tool-kit.ts:29-32`). None of these tasks
+  (`clip`, `packages/ui-backend-pi/src/tool-kit.ts`). None of these tasks
   reached it, so the parallel arm lost nothing. The prototype's shared default
   budget did.
 
@@ -216,7 +216,7 @@ alternatives:
   against 7. An excluded folder lost nothing, because the top 10 had room.
   Scope has to change the pool, not the answer: the full-text lane draws
   `limit × 2` candidates before reranking and cutting
-  (`ftsSearch`, `packages/core/src/lib/search-engine.ts:410-415`), so widening
+  (`ftsSearch`, `packages/core/src/lib/search-engine.ts`), so widening
   the limit and filtering afterwards ranks a different pool.
 - **Roster cost.** The listed `brain_search` definition is 3,179 characters.
   A like-for-like `brain_search_many`, with `brain_search`'s own field
@@ -274,7 +274,7 @@ builds now.
   `hybridSearch`'s vector and rerank lanes.
 - **Path scope.** Per-query `include`/`exclude` with exactly the semantics of
   [#3644](https://github.com/schlessera/brain-kit/issues/3644) (`parseContextScope`,
-  `packages/core/src/lib/context-scope.ts:105-137`): an exact path or a folder
+  `packages/core/src/lib/context-scope.ts`): an exact path or a folder
   ending in `/`, an exclusion wins, exclusions case-folded. It is pushed into
   every lane's pool through `SearchOptions.paths`, never applied to a cut
   list.

@@ -3,14 +3,17 @@ import { executeBuild } from "./build-execution";
 import { selectBuildPackages } from "./publishable-packages.ts";
 import { advanceOutputGeneration, ensureWorkspaceLease } from "./workspace-lease.mjs";
 
-// Build order is not load-bearing: each package's tsconfig.build.json extends
-// the root tsconfig, whose customConditions ["bun"] resolve cross-package
-// imports to the sibling's src/, never to emitted .d.ts. What consumers get
-// from dist is checked separately, after this script, by
+// Most packages' tsconfig.build.json extends the root tsconfig, whose
+// customConditions ["bun"] resolve cross-package imports to the sibling's
+// src/, so their build order is not load-bearing. The tsc -b pilot packages
+// (#5255: common, apify, geo, render-template, scrape, ui-render-puppeteer, core,
+// ui-sdk) clear that condition and read their siblings' emitted .d.ts through
+// project references instead; each package builds with `tsc -b`, which builds
+// a referenced project first when it is out of date. What consumers get from
+// dist is checked separately, after this script, by
 // scripts/check-dist-types.ts. The packages come from their manifests, in the
 // same dependency-first order the release publishes them
-// (scripts/publishable-packages.ts), so a future resolution change fails
-// loudly instead of subtly.
+// (scripts/publishable-packages.ts).
 //
 //   bun scripts/build.ts [--for <dir>[,<dir>…]] [--jobs=1|2] [--force] [--dry-run [root]]
 //
@@ -19,8 +22,8 @@ import { advanceOutputGeneration, ensureWorkspaceLease } from "./workspace-lease
 // --jobs=2 opts a single CI workspace into bounded dependency-level builds.
 // The default stays serial, including two concurrent private unit workspaces.
 //
-// Rebuild every selected package. Persistent reuse is unavailable until effective
-// configuration, installed producers and runtime inputs are qualified (#2319).
+// Rebuild every selected package. There is no persistent output reuse: the
+// dormant isolated build cache was removed (docs/decisions/ci-build-cache-removal.md).
 // --force remains accepted; ordinary builds already follow the same safe path.
 const args = process.argv.slice(2);
 let dryRun = false, force = false, dryRoot: string | undefined, directories: string[] | undefined;
@@ -57,11 +60,4 @@ if (coordinated !== undefined) process.exit(coordinated);
 // Revoke any live invocation's build before the first output mutation, so a
 // failed or cancelled build here cannot leave an outer receipt describing dist.
 const generation = advanceOutputGeneration(root);
-// Intent requests this one operation; its independent qualification and actual
-// captured input/output checks supply authority. Unqualified contexts rebuild.
-if (process.env.BRAIN_CI_BUILD_OPERATION === "isolated-v1") {
-  const { attemptCiBuild } = await import("./ci-build-operation");
-  const code = await attemptCiBuild(root, { directories, jobs: jobs as 1 | 2, force });
-  if (code !== undefined) process.exit(code);
-}
 process.exitCode = await executeBuild(root, packages, jobs as 1 | 2, directories !== undefined, generation);

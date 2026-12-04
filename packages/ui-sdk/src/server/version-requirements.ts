@@ -25,8 +25,14 @@ export interface VersionRequirementCheck {
 
 /** @experimental Validate a full SemVer minimum without coercion. */
 export function validateVersionMinimum(value: unknown, owner: string, identity: string): string {
-  if (typeof value !== "string" || !/^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(value) || !valid(value)) {
-    throw new Error(`Invalid ${owner} minimum for ${identity}: ${JSON.stringify(value)}. Supply a full ASCII SemVer version, such as 1.2.3.`);
+  if (
+    typeof value !== "string" ||
+    !/^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(value) ||
+    !valid(value)
+  ) {
+    throw new Error(
+      `Invalid ${owner} minimum for ${identity}: ${JSON.stringify(value)}. Supply a full ASCII SemVer version, such as 1.2.3.`,
+    );
   }
   return value;
 }
@@ -37,7 +43,12 @@ function parseRequirement(requirement: VersionRequirement, identity: string): Ra
     validateVersionMinimum(declaration, owner, identity);
     return new Range(`>=${declaration}`);
   }
-  if (kind !== "range" || typeof declaration !== "string" || !declaration.trim() || /[^\x20-\x7e]/.test(declaration)) {
+  if (
+    kind !== "range" ||
+    typeof declaration !== "string" ||
+    !declaration.trim() ||
+    /[^\x20-\x7e]/.test(declaration)
+  ) {
     throw new Error(`Invalid ${owner} range for ${identity}: ${JSON.stringify(declaration)}.`);
   }
   try {
@@ -75,25 +86,36 @@ function hasCommonVersion(ranges: readonly Range[]): boolean {
       }
     }
   }
-  return [...candidates].some(version => valid(version) && ranges.every(range => satisfies(version, range)));
+  return [...candidates].some(
+    (version) => valid(version) && ranges.every((range) => satisfies(version, range)),
+  );
 }
 
 /** @experimental Verify every original range and minimum, preserving OR and prerelease semantics. */
 export function assertVersionRequirements(check: VersionRequirementCheck): void {
   if (check.requirements.length === 0) return;
-  const declarations = check.requirements.map(requirement => `${requirement.owner} ${requirement.kind} ${JSON.stringify(requirement.declaration)}`).join("; ");
+  const declarations = check.requirements
+    .map(
+      (requirement) =>
+        `${requirement.owner} ${requirement.kind} ${JSON.stringify(requirement.declaration)}`,
+    )
+    .join("; ");
   const context = `${check.identity} during ${check.phase}; detected ${check.version === null ? "unknown" : JSON.stringify(check.version)}; requirements: ${declarations}. ${check.action}`;
   let ranges: Range[];
   try {
-    ranges = check.requirements.map(requirement => parseRequirement(requirement, check.identity));
+    ranges = check.requirements.map((requirement) => parseRequirement(requirement, check.identity));
   } catch (error) {
     throw new Error(`${error instanceof Error ? error.message : String(error)} ${context}`);
   }
-  if (!hasCommonVersion(ranges)) throw new Error(`No version satisfies all requirements for ${context}`);
+  if (!hasCommonVersion(ranges))
+    throw new Error(`No version satisfies all requirements for ${context}`);
   try {
     validateVersionMinimum(check.version, "detected version", check.identity);
   } catch {
-    throw new Error(`Version is unknown for ${context}${check.unknownReason ? ` Reason: ${check.unknownReason}.` : ""}`);
+    throw new Error(
+      `Version is unknown for ${context}${check.unknownReason ? ` Reason: ${check.unknownReason}.` : ""}`,
+    );
   }
-  if (!ranges.every(range => satisfies(check.version!, range))) throw new Error(`Version is incompatible for ${context}`);
+  if (!ranges.every((range) => satisfies(check.version!, range)))
+    throw new Error(`Version is incompatible for ${context}`);
 }

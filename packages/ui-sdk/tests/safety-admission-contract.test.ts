@@ -1,5 +1,5 @@
 import { expect,test } from 'bun:test';
-import { safetyRecordSchema } from '../src/safety';
+import { safetyPageSchema as rawSafetyPageSchema, safetyRecordSchema } from '../src/safety';
 import { safetyPageSchema } from '../src/schemas';
 const record={kind:'occurrence',id:'ithaca',sequence:'1',observedAt:1,turnId:'voyage',bindingId:'bound',occurrenceId:'ithaca',detailPruned:false,epochId:'epoch',detector:'proxy_input',source:'egress_connection',operationId:null,signalId:'signal',exposureId:'exposure',exposure:'finalized',summary:'Ithaca',provenance:{kind:'web_origin',origin:{scheme:'https',host:'ithaca.example.org',port:443},verifiedBy:'host_transport'}} as const;
 test('review7: trusted wire admission requires complete immutable evidence',()=>{
@@ -33,8 +33,34 @@ test('review28: durable and wire admissions share verified provenance and bounde
  }
 });
 
-test("the terminal delivery field keeps its public enum operations", () => {
-  const state=safetyPageSchema.shape.records.element.options[1].shape.state;
+test("the terminal delivery field keeps its internal enum operations and public runtime validation", () => {
+  const state = rawSafetyPageSchema.shape.records.element.options[1].shape.state;
   expect(state.extract(["finalized"]).parse("finalized")).toBe("finalized");
   expect(state.options).toContain("not_delivered");
+  const basePage = {
+    version: 1,
+    identity: { sessionId: "ithaca", historyOwnerId: "odysseus", historyGeneration: "1" },
+    snapshotId: "snap-1",
+    cursor: null,
+    highWater: "1",
+    projection: {
+      session: { sessionId: "ithaca", historyOwnerId: "odysseus", historyGeneration: "1" },
+      evidenceRevision: "1",
+      unresolvedCount: 0,
+      earliestUnresolvedId: null,
+      pendingCount: 0,
+      restriction: "normal",
+      reasons: [],
+      coverage: { detectorVersion: 1, state: "complete", epochs: [], exclusions: [] },
+    },
+    nextCursor: null,
+    snapshotComplete: true,
+    detailPruned: false,
+  };
+  const exposure = (deliveryState: string) => ({
+    id: "exp-1", sequence: "1", observedAt: 1, turnId: "voyage", bindingId: "bound", occurrenceId: "ithaca", detailPruned: false,
+    kind: "exposure", state: deliveryState,
+  });
+  expect(safetyPageSchema.safeParse({ ...basePage, records: [exposure("finalized"), exposure("not_delivered")] }).success).toBe(true);
+  expect(safetyPageSchema.safeParse({ ...basePage, records: [exposure("unknown_state")] }).success).toBe(false);
 });

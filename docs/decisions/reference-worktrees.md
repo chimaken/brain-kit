@@ -220,7 +220,7 @@ alone proves neither efficient sharing nor actual-allocation enforcement.
 The existing `StorageInventory` reports logical-byte totals and allocation
 observations based on `512 * st_blocks`, with an explicit warning that shared
 extents may be charged more than once (`StorageInventory`,
-`packages/core/src/lib/storage-inventory.ts:25-35`). Those observations are not
+`packages/core/src/lib/storage-inventory.ts`). Those observations are not
 the unique aggregate allocation metric selected for this pool; reusing storage
 management owners does not qualify their existing inventory as that metric.
 

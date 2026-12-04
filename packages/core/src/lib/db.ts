@@ -594,12 +594,23 @@ export function createChunksFts(db: Database): void {
   END`);
 }
 
+/**
+ * A read that failed because the table is not there (yet): the one failure a
+ * metadata read answers with its default. Corruption, a busy database and I/O
+ * errors propagate, so they never replay migrations or drop `vec_chunks` as if
+ * the metadata were absent (#5249).
+ */
+function isNoSuchTable(error: unknown): boolean {
+  return error instanceof Error && /\bno such table\b/.test(error.message);
+}
+
 function getSchemaVersion(db: Database): number {
   try {
     const row = db.prepare("SELECT value FROM index_metadata WHERE key = 'schema_version'").get() as { value: string } | null;
     return row ? parseInt(row.value, 10) : 0;
-  } catch {
-    return 0;
+  } catch (error) {
+    if (isNoSuchTable(error)) return 0;
+    throw error;
   }
 }
 
@@ -744,8 +755,10 @@ export async function migrateVecSchema(
                JOIN documents d ON d.id = c.document_id`
             )
             .all() as typeof existing;
-        } catch {
-          // old vec_chunks missing or empty — nothing to copy
+        } catch (error) {
+          // Old vec_chunks missing: nothing to copy. Any other failure would
+          // drop the vectors below, so it aborts the transaction instead.
+          if (!isNoSuchTable(error)) throw error;
         }
 
         db.run("DROP TABLE IF EXISTS vec_chunks");
@@ -864,8 +877,9 @@ export function getMeta(db: Database, key: string): string | null {
   try {
     const row = db.prepare("SELECT value FROM index_metadata WHERE key = ?").get(key) as { value: string } | null;
     return row?.value ?? null;
-  } catch {
-    return null;
+  } catch (error) {
+    if (isNoSuchTable(error)) return null;
+    throw error;
   }
 }
 
