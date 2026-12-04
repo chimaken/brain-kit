@@ -498,6 +498,8 @@ export const MERGE_TOKEN_STEP = {
     "permission-pull-requests": "write",
     // A squash that changes .github/workflows/ needs it.
     "permission-workflows": "write",
+    // An expedited fix dispatches its red-main fix probes (#2940).
+    "permission-actions": "write",
   },
 };
 

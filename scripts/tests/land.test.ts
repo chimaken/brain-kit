@@ -1,7 +1,8 @@
 /** The server-side merge (#5259): every gate integrate.ts reads, a live lease honoured, writes only with the app token. */
 import { expect, test } from "bun:test";
 import { emptyReservation } from "../integration-reservation";
-import { emptyRedMain, openRed } from "../red-main";
+import { emptyRedMain, openRed, type RedMainRecord } from "../red-main";
+import { fixProbeTitle, PROBE_RECEIPT } from "../red-main-expedite";
 import { receiptBlock, type CheckReceipt } from "../check-receipt";
 import { fastLaneCoverage, landRequest, runLand, type LandIO } from "../land";
 
@@ -17,10 +18,12 @@ const job = (name: string, conclusion: string) => ({ name, status: "completed", 
 type Options = {
   env?: Record<string, string>; lease?: boolean; red?: boolean; core?: boolean; liveHead?: string; issueMilestone?: string;
   jobs?: ReturnType<typeof job>[]; proof?: () => Promise<any>; review?: string | null; squashTree?: string;
+  /** An open record of test-level failures from main run 11, for the expedited path; `category` makes it category-level. */
+  fix?: "test" | "category"; headProbe?: "success" | "failure";
 };
 function fixture(options: Options = {}) {
-  const writes: string[][] = [], outs: string[] = [], errs: string[] = [];
-  let merged = false;
+  const writes: string[][] = [], outs: string[] = [], errs: string[] = [], published: RedMainRecord[] = [];
+  let merged = false, dispatched = 0, readied = false;
   const pull = () => ({ state: "open", draft: true, merged, merge_commit_sha: merged ? SQUASH : null, body: receiptBlock(RECEIPT), milestone: { title: "0.45.0" },
     head: { sha: options.liveHead ?? HEAD, repo: { full_name: REPO } }, base: { ref: "main", sha: BASE, repo: { full_name: REPO } } });
   const replies: Record<string, () => unknown> = {
@@ -28,15 +31,28 @@ function fixture(options: Options = {}) {
     "git/ref/heads/main": () => ({ object: { sha: BASE } }),
     "issues/9": () => ({ milestone: { title: options.issueMilestone ?? "0.45.0" } }),
     [`actions/workflows/contract.yml/runs?event=pull_request&head_sha=${HEAD}&per_page=10`]: () => ({ workflow_runs: [run(18)] }),
-    [`actions/workflows/ci.yml/runs?event=pull_request&head_sha=${HEAD}&per_page=10`]: () => ({ workflow_runs: [run(17)] }),
+    [`actions/workflows/ci.yml/runs?event=pull_request&head_sha=${HEAD}&per_page=10`]: () => ({ workflow_runs: [run(17), ...(readied ? [run(23)] : [])] }),
     "actions/runs/17/attempts/1/jobs?per_page=100": () => {
       const jobs = options.jobs ?? [job("changeset", "success"), job("verify", "success"), job("unit (1)", "success"), job("pack", "skipped"), job("proof", "failure")];
       return { total_count: jobs.length, jobs };
     },
+    "actions/workflows/red-main-probe.yml/runs?event=workflow_dispatch&per_page=50": () => ({ workflow_runs: [{ id: 5 },
+      ...(dispatched >= 2 ? [{ id: 61, run_attempt: 1, display_title: fixProbeTitle(11, BASE), status: "completed", conclusion: "failure" },
+        { id: 62, run_attempt: 1, display_title: fixProbeTitle(11, HEAD), status: "completed", conclusion: options.headProbe ?? "success" }] : [])] }),
+    "actions/runs/61/attempts/1/jobs?per_page=100": () => ({ jobs: [{ id: 610, name: "probe" }] }),
+    "actions/runs/62/attempts/1/jobs?per_page=100": () => ({ jobs: [{ id: 620, name: "probe" }] }),
+    "actions/runs/23/attempts/1/jobs?per_page=100": () => ({ total_count: 2, jobs: [{ id: 230, name: "changeset", status: "completed", conclusion: "success" }, { id: 231, name: "verify", status: "completed", conclusion: "success" }] }),
     [`git/commits/${SQUASH}`]: () => ({ parents: [{ sha: BASE }], tree: { sha: options.squashTree ?? (options.core ? PROOF_TREE : TREE) } }),
   };
   const lease = { id: "1".repeat(32), actor: 101, candidate: { repository: URL, pr: 9, head: HEAD, base: BASE }, acquired: NOW - 60_000, expires: NOW + 240_000, cap: NOW + 3_000_000 };
-  const redMain = options.red ? openRed(emptyRedMain(), { firstBad: BASE, run: 11, failures: [{ test: "tests/raft.test.ts", category: "unit", verdict: "real", reasons: ["in-affected-closure"], run: 11, sha: BASE }] }, NOW) : emptyRedMain();
+  let redMain: RedMainRecord = options.fix ? openRed(emptyRedMain(), { firstBad: BASE, run: 11, failures: [{ test: options.fix === "test" ? "tests/raft.test.ts" : null, category: "unit", verdict: "real",
+    reasons: ["in-affected-closure"], run: 11, sha: BASE }] }, NOW) : options.red ? openRed(emptyRedMain(), { firstBad: BASE, run: 11, failures: [{ test: "tests/raft.test.ts", category: "unit", verdict: "real", reasons: ["in-affected-closure"], run: 11, sha: BASE }] }, NOW) : emptyRedMain();
+  const logs: Record<string, string> = {
+    "actions/jobs/610/logs": `${PROBE_RECEIPT} ${JSON.stringify({ purpose: "fix", sha: BASE, tests: ["tests/raft.test.ts"], absent: [], exitCode: 1 })}`,
+    "actions/jobs/620/logs": `${PROBE_RECEIPT} ${JSON.stringify({ purpose: "fix", sha: HEAD, tests: ["tests/raft.test.ts"], absent: [], exitCode: options.headProbe === "failure" ? 1 : 0 })}`,
+    "actions/jobs/230/logs": `{ "cadence": "feedback" }`,
+  };
+  const snapshot = () => ({ oid: null, state: { ...emptyReservation(), active: options.lease ? lease : null }, redMain }) as any;
   const io: LandIO = {
     env: { PR: "7", HEAD_SHA: HEAD, ISSUES: `${REPO}#9`, DRY_RUN: "true", GITHUB_REF: "refs/heads/main", ...options.env },
     async gh(...args) {
@@ -44,11 +60,19 @@ function fixture(options: Options = {}) {
       if (args[0] === "pr" && args[1] === "view") return JSON.stringify({ closingIssuesReferences: [{ url: `${URL}/issues/9` }] });
       if (args.includes("--include")) return `HTTP/2 200\r\ndate: ${new Date(NOW).toUTCString()}\r\n\r\n{}`;
       const path = args.at(-1)!.replace(`repos/${REPO}/`, "");
+      if (path in logs) return logs[path]!;
       if (!(path in replies)) throw new Error(`Unexpected read ${path}`);
       return JSON.stringify(replies[path]!());
     },
-    async ghWrite(...args) { writes.push(args); if (args[1] === "merge") merged = true; return ""; },
-    store: () => ({ root: "/odysseus", read: () => ({ oid: null, state: { ...emptyReservation(), active: options.lease ? lease : null }, redMain }) as any,
+    async ghWrite(...args) {
+      writes.push(args);
+      if (args[1] === "merge") merged = true;
+      if (args[0] === "api" && args.at(-1)!.startsWith("inputs[tests]=")) dispatched++;
+      if (args[0] === "pr" && args[1] === "ready" && !args.includes("--undo")) readied = true;
+      return "";
+    },
+    writeStore: () => ({ read: snapshot, publishRedMain: (_snapshot: unknown, record: RedMainRecord) => { published.push(record); redMain = record; return true; } }),
+    store: () => ({ root: "/odysseus", read: snapshot,
       git(args: string[]) {
         if (args[0] === "remote") return URL;
         if (args[0] === "diff") return options.core ? "packages/core/src/raft.ts\nraft.md" : "raft.md";
@@ -63,7 +87,7 @@ function fixture(options: Options = {}) {
     readLane: async () => { throw new Error("UNEXPECTED_LANE_READ"); },
     verifyIntegrationProof: options.proof ?? (async () => ({ run: 21, checkout: { tree: PROOF_TREE } as any, covered: new Set(["changeset", "verify", "unit"] as const) })),
   };
-  return { io, writes, outs, errs };
+  return { io, writes, outs, errs, published };
 }
 
 test("a dry run evaluates every gate, says what it would merge and writes nothing", async () => {
@@ -121,7 +145,10 @@ test("a core-package candidate merges on its exact-head confirmation proof, neve
 
 test("the request names a PR, its exact head and every issue, and flags only true or false", () => {
   const env = { PR: "7", HEAD_SHA: HEAD, ISSUES: `${REPO}#9, ${REPO}#10` };
-  expect(landRequest(env)).toEqual({ pr: 7, head: HEAD, issues: [`${REPO}#9`, `${REPO}#10`], dryRun: false, confirm: false });
+  expect(landRequest(env)).toEqual({ pr: 7, head: HEAD, issues: [`${REPO}#9`, `${REPO}#10`], dryRun: false, confirm: false, fixesRun: undefined, dispatcher: undefined });
+  expect(landRequest({ ...env, FIXES_MAIN_RUN: "11", DISPATCHER_ID: "101" })).toMatchObject({ fixesRun: 11, dispatcher: 101 });
+  expect(() => landRequest({ ...env, FIXES_MAIN_RUN: "main" })).toThrow("FIXES_MAIN_RUN must be");
+  expect(() => landRequest({ ...env, FIXES_MAIN_RUN: "11", CONFIRM: "true" })).toThrow("exclude each other");
   expect(() => landRequest({ ...env, PR: "7; true" })).toThrow("positive pull request number");
   expect(() => landRequest({ ...env, HEAD_SHA: "main" })).toThrow("exact 40-character head SHA");
   expect(() => landRequest({ ...env, ISSUES: "" })).toThrow("ISSUES must list");
@@ -132,4 +159,44 @@ test("the request names a PR, its exact head and every issue, and flags only tru
 test("fast-lane coverage counts only the categories whose jobs passed", () => {
   expect([...fastLaneCoverage([job("unit (1)", "success"), job("browser (2)", "failure"), job("pack", "skipped"), job("determinism (1)", "success")])].sort())
     .toEqual(["changeset", "unit"]);
+});
+
+const EXPEDITED = { DRY_RUN: "false", BRAIN_MERGE_TOKEN: "ghs_odysseus", FIXES_MAIN_RUN: "11", DISPATCHER_ID: "101" };
+
+test("an expedited fix declares itself, dispatches both fix probes with the app token, waits for them and its fast invariants, then squashes and records it", async () => {
+  const { io, writes, outs, published } = fixture({ fix: "test", red: true, env: EXPEDITED });
+  expect(await runLand(io)).toBe(0);
+  expect(writes.filter(args => args[0] === "api").map(args => args.find(arg => arg.startsWith("inputs[sha]="))), "PROBES_AT_BASE_AND_HEAD").toEqual([`inputs[sha]=${BASE}`, `inputs[sha]=${HEAD}`]);
+  expect(writes.filter(args => args[0] === "api").every(args => args.includes("inputs[purpose]=fix") && args.includes("inputs[source_run]=11") && args.includes(`inputs[tests]=${JSON.stringify(["tests/raft.test.ts"])}`))).toBe(true);
+  expect(writes.at(-1), "EXACT_HEAD_SQUASH").toEqual(["pr", "merge", "7", "--repo", REPO, "--squash", "--match-head-commit", HEAD]);
+  expect(published.map(record => record.last?.action), "DECLARED_THEN_RECORDED").toEqual(["declare-fix", "expedite"]);
+  expect(published.at(-1)!.open!.expedited).toEqual([{ pr: 7, head: HEAD, base: BASE, squash: SQUASH, baseProbe: 61, headProbe: 62, feedbackRun: 23, actor: 101, at: NOW }]);
+  expect(JSON.parse(outs[0]!)).toMatchObject({ merged: true, sha: SQUASH, lane: "expedited", expedited: { fixesMainRun: 11, baseProbe: 61, headProbe: 62, feedbackRun: 23 } });
+});
+
+test("an expedited dry run evaluates the gates as a declared fix would pass them, and writes nothing", async () => {
+  const { io, writes, outs, published } = fixture({ fix: "test", red: true, env: { FIXES_MAIN_RUN: "11" } });
+  expect(await runLand(io)).toBe(0);
+  expect(writes).toEqual([]); expect(published).toEqual([]);
+  expect(JSON.parse(outs[0]!)).toMatchObject({ dryRun: true, wouldMerge: true, expedited: { fixesMainRun: 11, tests: ["tests/raft.test.ts"] } });
+});
+
+for (const [label, options, refusal] of [
+  ["MAIN_NOT_RED", { env: { FIXES_MAIN_RUN: "11" } }, "Main is not red: --fixes-main-run needs an open red-main record"],
+  ["ANOTHER_RUN", { fix: "test", red: true, env: { FIXES_MAIN_RUN: "12" } }, "--fixes-main-run 12 does not match the open red-main record's run 11"],
+  ["CATEGORY_LEVEL_FAILURES", { fix: "category", red: true, env: { FIXES_MAIN_RUN: "11" } }, "Category-level red failures (unit)"],
+  ["NO_DISPATCHER", { fix: "test", red: true, env: { ...EXPEDITED, DISPATCHER_ID: "" } }, "DISPATCHER_ID"],
+  ["LIVE_CLIENT_LEASE", { fix: "test", red: true, lease: true, env: { FIXES_MAIN_RUN: "11" } }, "A client-side integration lease is live"],
+] as const) test(`an expedited fix refuses before any write: ${label}`, async () => {
+  const { io, writes, errs, published } = fixture(options as Options);
+  expect(await runLand(io), label).toBe(1);
+  expect(errs.join("\n"), label).toContain(refusal);
+  expect(writes, `${label}_NO_WRITE`).toEqual([]); expect(published).toEqual([]);
+});
+
+test("a fix head whose probe is still red is refused after its evidence and never merged", async () => {
+  const { io, writes, errs } = fixture({ fix: "test", red: true, headProbe: "failure", env: EXPEDITED });
+  expect(await runLand(io)).toBe(1);
+  expect(errs.join("\n")).toContain("Expedited fix proof refused: the failing tests were not shown green on the fix head");
+  expect(writes.some(args => args[1] === "merge"), "NO_MERGE").toBe(false);
 });

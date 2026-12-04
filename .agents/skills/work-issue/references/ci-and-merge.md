@@ -341,8 +341,10 @@ runs; product candidates and declared red-main fixes are never held
 ([proof-system lane](../../../../docs/decisions/ci-utility.md#lane-and-qualification-gates)).
 
 While main is red, a declared fix for the open record, forward fix or
-targeted revert alike, may use `bun scripts/integrate.ts confirm <pr>
---fixes-main-run <run-id> --issues owner/repo#N,...`. It dispatches fix probes
+targeted revert alike, may dispatch the merge workflow with
+`-f fixes_main_run=<run-id>` ([decision](../../../../docs/decisions/merge-workflow-expedited-fixes.md)).
+The fallback until the lease retires is `bun scripts/integrate.ts confirm <pr>
+--fixes-main-run <run-id> --issues owner/repo#N,...`. Either one dispatches fix probes
 that must show the record's failing test files red on the exact base and green
 on the exact head, waits for the exact-head fast invariants and squashes under
 the reservation. It refuses category-level failures; use ordinary confirmation
@@ -424,6 +426,9 @@ squashes:
 - the fast-lane evidence, or exact-head confirmation for a core-package PR.
   Add `-f confirm=true` to have the workflow request confirmation and wait for
   it inside the queue.
+- For a declared red-main fix, `-f fixes_main_run=<run-id>` replaces the last
+  four gates with the expedited fix proof: fix probes red on the base and green
+  on the head, plus the head's fast invariants.
 
 Leave `dry_run` at its default to see the decision without merging.
 
