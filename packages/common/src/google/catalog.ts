@@ -9,7 +9,7 @@
  * per tool; nothing here assumes Gmail is the only service.
  */
 import { z } from "zod";
-import { parseGoogleMailbox } from "./address.js";
+import { GOOGLE_MAILBOX_MAX_CHARS, parseGoogleMailbox } from "./address.js";
 import { BIDI_CONTROL, BODY_CONTROL } from "./encoding.js";
 import {
   GMAIL_DRAFT_ID_PATTERN, GMAIL_MESSAGE_ID_PATTERN, GMAIL_THREAD_ID_PATTERN,
@@ -126,7 +126,8 @@ export const GMAIL_LIMITS = Object.freeze({
   /**
    * One mailbox as written, display name included, Unicode code points. The
    * address parser also refuses a mailbox over `GOOGLE_MAILBOX_MAX_CHARS`
-   * UTF-16 code units.
+   * UTF-16 code units, which a display name of astral characters reaches
+   * first; the tool input refuses that mailbox for its length too.
    */
   mailboxChars: 320,
   /** A draft subject, Unicode code points, in the tool input and on the approval card. The tool input must also be one line. */
@@ -190,8 +191,20 @@ const view = z.enum(GOOGLE_VIEWS).default("content")
 
 const ids = <T extends z.ZodString>(id: T) => z.array(id).min(1).max(GMAIL_LIMITS.idsPerCall);
 const labelIds = z.array(labelId).min(1).max(GMAIL_LIMITS.labelChangesPerCall);
-const mailbox = z.string().min(3).max(GMAIL_LIMITS.mailboxChars)
-  .refine(value => parseGoogleMailbox(value).ok, "must be one plain email address (no groups, comments or quoted local parts)");
+/**
+ * A mailbox has two length checks in two units: `GMAIL_LIMITS.mailboxChars`
+ * code points here, and `GOOGLE_MAILBOX_MAX_CHARS` UTF-16 code units in the
+ * address parser, which bounds the parser's work. A display name of astral
+ * characters reaches the parser's cap first, so its refusal names the length
+ * and the unit rather than the address's shape.
+ */
+const mailbox = z.string().min(3).max(GMAIL_LIMITS.mailboxChars).superRefine((value, context) => {
+  const parsed = parseGoogleMailbox(value);
+  if (parsed.ok) return;
+  context.addIssue({ code: "custom", message: parsed.reason === "too_long"
+    ? `must be at most ${GOOGLE_MAILBOX_MAX_CHARS} UTF-16 code units, display name included (a character above U+FFFF, such as most emoji, counts as two)`
+    : "must be one plain email address (no groups, comments or quoted local parts)" });
+});
 const recipients = z.array(mailbox).min(1).max(GMAIL_LIMITS.recipientsPerField);
 const subject = oneLine(GMAIL_LIMITS.subjectChars)
   .refine(value => !BIDI_CONTROL.test(value), "must not hold bidirectional embedding, override or isolate characters");

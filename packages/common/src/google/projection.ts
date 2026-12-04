@@ -146,7 +146,7 @@ export interface GmailUntrustedMessage {
   snippet: string | null;
   body_text: string | null;
   body_truncated: boolean;
-  /** The body's full length in characters, or null without a body. */
+  /** The body's full length in UTF-16 code units, or null without a body. */
   body_length: number | null;
   attachments: GmailUntrustedAttachment[];
 }

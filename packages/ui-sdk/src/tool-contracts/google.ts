@@ -394,7 +394,16 @@ export const GOOGLE_MAIL_APPROVAL_SCHEMA = z.discriminatedUnion("operation", [
 });
 export type GoogleMailApproval = z.infer<typeof GOOGLE_MAIL_APPROVAL_SCHEMA>;
 
-/** Display-only Google dialog limits, in UTF-16 code units; cuts preserve code points. */
+/**
+ * Display-only Google dialog limits. `choices` is a number of choices; the
+ * rest are text lengths. The host measures them in UTF-16 code units: it cuts
+ * each display text to its limit without splitting a surrogate pair, and
+ * refuses a choice over `choiceChars` (`payload`,
+ * `packages/ui-server/src/google/read-approvals.ts`). The schemas below check
+ * the same numbers in Unicode code points, the unit zod's string `.max`
+ * counts. A text within N code units is also within N code points, so every
+ * cut passes.
+ */
 export const GOOGLE_READ_APPROVAL_LIMITS = Object.freeze({
   choices: 16, choiceChars: 128, messageChars: 4096, questionChars: 512,
   labelChars: 256, queryChars: 2048, idChars: 256, formatChars: 64,
