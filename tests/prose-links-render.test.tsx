@@ -27,6 +27,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { BrainMarkdown } from "../packages/ui-react/src/components/chat/brain-markdown.tsx";
 import { BrainUiProvider } from "../packages/ui-react/src/root-context.tsx";
 import { createBrainUiRoot } from "../packages/ui-react/src/root.ts";
+import { publishedTokensCss } from "../packages/ui-kit/tools/published-css.ts";
 
 const chromePath = [
   process.env.PUPPETEER_EXECUTABLE_PATH,
@@ -48,7 +49,7 @@ if (!chromePath && process.env.BRAIN_REQUIRE_CHROME === "1") {
 const THEME = readFileSync(join(import.meta.dir, "../packages/ui-react/src/theme.css"), "utf8")
   .replace(/@import\s+[^;]+;/g, "")
   .replace(/@theme(\s+\w+)*\s*\{/g, ":root {");
-const TOKENS = readFileSync(join(import.meta.dir, "../packages/ui-kit/src/tokens.css"), "utf8");
+const TOKENS = publishedTokensCss();
 const AXE = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
 
 /** A single DNS label at its 63-character limit. */

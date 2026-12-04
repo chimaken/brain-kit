@@ -32,6 +32,7 @@ const FORMAT = "brain-build-fingerprint/1";
 
 /** The builder's own scripts (the closure of scripts/build.ts), as loaded: a change to how packages are built rebuilds them. */
 export const PRODUCER_FILES = [
+  "packages/ui-kit/tools/published-css.ts",
   "scripts/bin-modes.ts", "scripts/build-execution.ts", "scripts/build-fingerprint.ts", "scripts/build-receipt.ts",
   "scripts/build-repeat-observation.ts", "scripts/build.ts", "scripts/publishable-packages.ts", "scripts/workspace-lease.mjs",
 ] as const;
