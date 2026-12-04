@@ -21,7 +21,7 @@ export function invocationFixture(parent = tmpdir(), _options: { mutableCompiler
   function write(path: string, bytes: string) { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), bytes); }
   write("package.json", JSON.stringify({ name: "odysseus-invocation", private: true, type: "module", scripts: { test: "bun scripts/test.ts --timeout 30000" } }));
   write("bun.lock", "{}\n");
-  write(".gitignore", "node_modules/\npackages/*/dist/\ntmp/\n");
+  write(".gitignore", "node_modules/\npackages/*/dist/\npackages/*/tsconfig.build.fingerprint.json\ntmp/\n");
   write("tsconfig.json", JSON.stringify({ compilerOptions: { target: "ES2019", module: "ESNext", moduleResolution: "Bundler", types: [], skipLibCheck: true } }));
   copyScriptClosure(root, ["scripts/build.ts", "scripts/clean.ts", "scripts/test.ts"],
     [

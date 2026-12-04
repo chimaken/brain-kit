@@ -58,7 +58,7 @@ import { createGoogleReadApprovals, type GoogleReadApprovalAudit, type GoogleRea
 import { itemsOf, mailSeen, seeMail, type GoogleMailSeen } from "./read-items.js";
 import { randomBytes } from "node:crypto";
 import {
-  createGoogleMcpClient, createGmailReads, gmailFetchFailure, gmailMismatch,
+  createGoogleMcpClient, createGmailReads, gmailFetchFailure, gmailHiddenLabels, gmailMismatch,
   type GoogleMcpClient, type McpFetch, type McpInput, type McpMessage, type McpReadOperation,
 } from "@schlessera/brain-common/internal/google-mcp";
 import {
@@ -162,6 +162,8 @@ export interface GoogleCallAudit {
   code: GoogleError["code"] | null;
   reason: string | null;
   approvals?: GoogleReadApprovalAudit[];
+  /** Owner-only causes for unreadable search hits; at most 25, with no ids or mail text. */
+  omitted?: { count: number; causes: Pick<GoogleError, "code" | "reason">[] };
 }
 
 export interface GoogleToolsHost {
@@ -231,10 +233,12 @@ function cut(text: string, max: number): string {
   return text.slice(0, end);
 }
 
+type GoogleCallContext = { turn?: GoogleToolsTurn; audit: GoogleReadApprovalAudit[]; omitted?: GoogleCallAudit["omitted"]; seen?: GoogleMailSeen };
+
 export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleToolsHost {
   const now = options.now ?? Date.now;
-  // One call's context: its turn, its approval audit and, for a turn's call, the mail it received (#5268).
-  const approvalScope = new AsyncLocalStorage<{ turn?: GoogleToolsTurn; audit: GoogleReadApprovalAudit[]; seen?: GoogleMailSeen }>();
+  // One call's context: its turn, its approval audit, its omitted search hits (#4553) and, for a turn's call, the mail it received (#5268).
+  const approvalScope = new AsyncLocalStorage<GoogleCallContext>();
   /** A failing log never changes an answer: the message is built inside the guard, so an error that cannot be shown is dropped too. */
   const report = (message: () => string) => { try { options.report?.(message()); } catch { /* Dropped. */ } };
   const approvals = createGoogleReadApprovals({ credential: options.credential, principal: options.principal, storage: options.readApprovals, now,
@@ -264,8 +268,9 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
   function observed(client: GoogleMcpClient): GoogleMcpClient {
     return {
       start: signal => client.start(signal),
-      async execute<O extends McpReadOperation>(operation: O, input: McpInput<O>, signal?: AbortSignal) {
-        const answer = await client.execute(operation, input, signal);
+      async execute<O extends McpReadOperation>(operation: O, input: McpInput<O>, signal?: AbortSignal, hiddenLabels?: readonly string[]) {
+        // Pass the search's hidden labels through, so per-hit omissions (#4553) still apply.
+        const answer = await client.execute(operation, input, signal, hiddenLabels);
         const seen = approvalScope.getStore()?.seen;
         if (answer.ok && seen) {
           try { seeMail(seen, operation, answer.value); } catch { /* Names are display data; they never change an answer. */ }
@@ -329,10 +334,12 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
       token = found.token;
     }
     const [page, labels] = await Promise.all([
-      transport.execute("gmail.search", { query: input.query, ...(input.limit !== undefined ? { pageSize: input.limit } : {}), ...(token !== undefined ? { pageToken: token } : {}) }, turn.signal),
+      transport.execute("gmail.search", { query: input.query, ...(input.limit !== undefined ? { pageSize: input.limit } : {}), ...(token !== undefined ? { pageToken: token } : {}) }, turn.signal, gmailHiddenLabels(policy)),
       labelsOf(transport, names, turn.signal),
     ]);
     if (!page.ok) return page.error;
+    const audit = approvalScope.getStore();
+    if (audit && page.omitted?.length) audit.omitted = { count: page.omitted.length, causes: page.omitted };
     const cursor = page.value.nextPageToken ? mintCursor(scope, input.query, page.value.nextPageToken) : null;
     return searchResult(policy, input, page.value, labels, cursor);
   }
@@ -393,6 +400,7 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
   return {
     async call(turn, call) {
       const approvalAudit: GoogleReadApprovalAudit[] = [];
+      const callScope: GoogleCallContext = { turn, audit: approvalAudit, seen: mailSeen() };
       let tool: string = GMAIL_TOOL_NAMES.search;
       let parsed: ReturnType<typeof parseGoogleToolCall> | null = null;
       let result: GoogleToolResult;
@@ -400,7 +408,7 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
       try {
         tool = call.tool;
         parsed = parseGoogleToolCall(tool, call.input);
-        result = await approvalScope.run({ turn, audit: approvalAudit, seen: mailSeen() }, () => run(turn, tool, parsed!));
+        result = await approvalScope.run(callScope, () => run(turn, tool, parsed!));
       } catch (error) {
         report(() => `Gmail tool ${String(tool)} failed: ${shown(error)}`);
         result = refusal(isGmailToolName(tool) ? tool : GMAIL_TOOL_NAMES.search, { code: "upstream_error", reason: null, message: "The Gmail read failed." });
@@ -412,7 +420,8 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         return { turnId: turn.turnId, sessionId, actor: turn.posture };
       }, () => ({ tool, operation: parsed?.ok ? parsed.call.operation : null, view: answer.ok ? answer.result.view : null,
         outcome: answer.ok ? "returned" : "refused", code: answer.ok ? null : answer.error.code, reason: answer.ok ? null : answer.error.reason,
-        ...(approvalAudit.length ? { approvals: approvalAudit } : {}) }));
+        ...(approvalAudit.length ? { approvals: approvalAudit } : {}),
+        ...(callScope.omitted ? { omitted: callScope.omitted } : {}) }));
       return answer;
     },
 

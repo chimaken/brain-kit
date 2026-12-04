@@ -1948,8 +1948,15 @@ failed fetch keeps its code only when the failure says
 nothing about the target: the credential is unavailable, the endpoint is rate limited, or the
 input or catalog is refused. The same rule applies to the auxiliary thread read. A
 search hit whose thread is incomplete or has a message without label ids is
-dropped; the transport omits a hit whose thread read is declined or answered
-with a tool error, and any other failure of that read fails the page. While any
+dropped. While any label is hidden, a target-dependent failure of a hit's
+thread read also drops only that hit: an oversized response, timeout, tool
+error, access refusal, incompatible result, invalid hit id or denied approval. The page returns
+the remaining visible hits, or the same empty result as a page with no match.
+Account unavailability, rate limiting, local input or catalog refusal and a
+missing MCP endpoint still fail the page with their own code; cancellation
+still ends the search. With no hidden labels, the transport keeps its existing
+behaviour: only denied approvals and tool errors omit hits, and other read
+failures fail the page. While any
 label is hidden, a search page carries no result estimate: Google's count
 includes hidden threads. Pagination is Google's:
 a page is filtered after it is read, so a page can come back shorter than `limit`, or empty, with
@@ -2012,8 +2019,14 @@ fetched to name it, and nothing of it enters a result
 operation, the view of a returned result, the outcome and a refusal's code and
 reason. Optional `approvals` entries carry only `tool`, `answeredBy`
 (`card`, `grant`, `search` or `none`), `choice` (the value sent or null) and a
-host-owned `reason` (or null). No Google message, question or label enters
-this event. It holds no mail content, is never safety evidence, and a
+host-owned `reason` (or null). A successful search that omits unreadable hits
+while labels are hidden also records optional `omitted: { count, causes }`:
+one `{ code, reason }` per omitted hit, at most 25, with `count` equal to the
+number of causes. Codes and nullable reasons use the event's existing
+64-character bounds. This owner-only diagnostic stays outside the tool result
+and provider history; it is absent when no labels are hidden or no read failed.
+No Google message, question, label or target id enters this event. It holds no
+mail content, is never safety evidence, and a
 failure to record it changes no answer. A call the backend runtime or the
 toolkit handler refuses for its input never reaches the host and records
 none.

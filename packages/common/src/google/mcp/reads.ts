@@ -1,6 +1,7 @@
 /** Shared Gmail visibility and projections for host tools and the standalone CLI. */
 import type { GoogleMcpClient } from "./client.js";
 import type { McpLabel, McpSearchPage } from "./codecs.js";
+import { isTargetIndependentFailure } from "./request.js";
 import {
   contentGmailSearch, structuredGmailSearch,
   contentGmailDraft, contentGmailMessageResult, contentGmailThread, decideGoogleCall, gmailLabelDirectory, gmailThreadLabelIds, isGmailThreadId,
@@ -15,7 +16,8 @@ export type GmailReadResult = Projected<typeof structuredGmailLabels, "labels">
   | Projected<typeof structuredGmailDraft | typeof contentGmailDraft, "draft">;
 const SHAPE: GoogleError = { code: "transport_incompatible", reason: "unexpected_shape", message: "The Google transport answered in a shape brain-kit does not read." };
 const NOT_FOUND: GoogleError = { code: "not_found", reason: null, message: GOOGLE_NOT_FOUND_MESSAGE };
-const hiddenOf = (policy: GooglePolicy): readonly string[] => Array.isArray(policy.gmail?.hidden_labels) ? policy.gmail.hidden_labels : [];
+/** Use the same normalized label list for transport failures and successful result filtering. */
+export const gmailHiddenLabels = (policy: GooglePolicy): readonly string[] => Array.isArray(policy.gmail?.hidden_labels) ? policy.gmail.hidden_labels : [];
 
 /**
  * A target's fetch that failed before its labels were seen. While anything is
@@ -23,21 +25,11 @@ const hiddenOf = (policy: GooglePolicy): readonly string[] => Array.isArray(poli
  * so no answer tells a hidden target from a missing one.
  */
 export function gmailFetchFailure(policy: GooglePolicy, failure: GoogleError): GoogleError {
-  return failure.code === "not_found" || (hiddenOf(policy).length > 0 && !isTargetIndependentFailure(failure)) ? NOT_FOUND : failure;
-}
-
-/**
- * These failures describe the credential, endpoint or call, never the target.
- * A denied approval is not one of them: Google may ask only about a target
- * that exists (plan §5).
- */
-function isTargetIndependentFailure(failure: GoogleError): boolean {
-  return failure.code === "unavailable" || failure.code === "rate_limited" || failure.code === "invalid_input"
-    || (failure.code === "transport_incompatible" && ["catalog_shape", "catalog_pagination", "catalog_mismatch", "http_404"].includes(failure.reason ?? ""));
+  return failure.code === "not_found" || (gmailHiddenLabels(policy).length > 0 && !isTargetIndependentFailure(failure)) ? NOT_FOUND : failure;
 }
 
 /** An answer for another id: a miss while anything is hidden, else a shape the host does not read. */
-export const gmailMismatch = (policy: GooglePolicy): GoogleError => hiddenOf(policy).length > 0 ? NOT_FOUND : SHAPE;
+export const gmailMismatch = (policy: GooglePolicy): GoogleError => gmailHiddenLabels(policy).length > 0 ? NOT_FOUND : SHAPE;
 
 export function createGmailReads(now: () => number = Date.now, labelTtl = 5 * 60_000) {
   const labelCache = new WeakMap<GoogleMcpClient, { at: number; labels: McpLabel[] }>();
@@ -67,7 +59,7 @@ export function createGmailReads(now: () => number = Date.now, labelTtl = 5 * 60
    * miss, as a hidden one does.
    */
   async function targetLabels(transport: GoogleMcpClient, policy: GooglePolicy, own: readonly string[], threadId: string | null, signal?: AbortSignal): Promise<string[] | GoogleError> {
-    if (hiddenOf(policy).length === 0) return [...own];
+    if (gmailHiddenLabels(policy).length === 0) return [...own];
     if (!isGmailThreadId(threadId)) return NOT_FOUND;
     const thread = await transport.execute("gmail.thread.get", { threadId, messageFormat: "MINIMAL" }, signal);
     if (!thread.ok) return gmailFetchFailure(policy, thread.error);
@@ -82,7 +74,7 @@ export function createGmailReads(now: () => number = Date.now, labelTtl = 5 * 60
   }
 
   async function read(transport: GoogleMcpClient, policy: GooglePolicy, input: GmailReadInput, facts: GoogleDecisionFacts, operation: GoogleOperation, names: boolean, signal?: AbortSignal): Promise<GmailReadResult | GoogleError> {
-    const hidden = hiddenOf(policy);
+    const hidden = gmailHiddenLabels(policy);
     if (input.target === "labels") {
       const list = await transport.execute("gmail.labels.list", {}, signal);
       if (!list.ok) return list.error;
@@ -137,7 +129,7 @@ export function createGmailReads(now: () => number = Date.now, labelTtl = 5 * 60
 
   /** Search visibility and projection; cursor ownership stays with the calling surface. */
   function searchResult(policy: GooglePolicy, input: GmailSearchInput, page: McpSearchPage, labels: McpLabel[] | null, cursor: string | null) {
-    const hidden = hiddenOf(policy);
+    const hidden = gmailHiddenLabels(policy);
     // Enforced on results, never on the query (plan §5): a hit whose thread carries a hidden label is absent.
     // A hit whose thread is incomplete or carries a message without label ids has unknown labels: absent too.
     const filtered = hidden.length === 0 ? page : { threads: page.threads.filter(hit => {
