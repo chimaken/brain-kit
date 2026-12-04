@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { httpContractApp } from "./helpers/http-contract-app";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 test("attachment removal exposes an owner capability without deleting on read", async () => {
   const fixture = await httpContractApp();
@@ -14,7 +15,7 @@ test("mounted removal enforces human authority, origin, exact review and durable
   const {generateSignedCookie}=await import("hono/cookie"),{createPrincipal}=await import("../src/db/principals"),{mkdirSync,writeFileSync,readFileSync,existsSync}=await import("node:fs"),{join}=await import("node:path");
   const secret="odysseus-removal-route-secret-0123456789",f=await httpContractApp({env:{AUTH_MODE:"password",BRAIN_UI_PASSWORD_HASH:"unused-fixture-hash",COOKIE_SECRET:secret,BRAIN_UI_ALLOW_LOOPBACK_ORIGIN:"1"}});
   try{
-    const owner=createPrincipal(f.app.db,{authMethod:"password",label:"Odysseus",ttlSeconds:3600}),agent=createPrincipal(f.app.db,{authMethod:"delegated",createdBy:owner.id,label:"Athena",ttlSeconds:3600}),other=createPrincipal(f.app.db,{authMethod:"password",label:"Penelope",ttlSeconds:3600});
+    const owner=seedServingDb(f.app.db, seeding => createPrincipal(seeding,{authMethod:"password",label:"Odysseus",ttlSeconds:3600})),agent=seedServingDb(f.app.db, seeding => createPrincipal(seeding,{authMethod:"delegated",createdBy:owner.id,label:"Athena",ttlSeconds:3600})),other=seedServingDb(f.app.db, seeding => createPrincipal(seeding,{authMethod:"password",label:"Penelope",ttlSeconds:3600}));
     const cookie=async(id:string)=>(await generateSignedCookie("brain_ui_session",id,secret)).split(";")[0]!,ownerCookie=await cookie(owner.id),agentCookie=await cookie(agent.id),otherCookie=await cookie(other.id);
     const request={id:"odysseus-route-removal",paths:["attachments/chart.pdf"]};
     for(const [method,path] of [["GET","/api/storage/removals"],["GET","/api/storage/removals/missing"],["POST","/api/storage/removals/inspection"],["POST","/api/storage/removals/reviews"],["POST","/api/storage/removals/undo-reviews"],["POST","/api/storage/removals"],["DELETE","/api/storage/removals/missing"]]){
@@ -51,7 +52,7 @@ test("mounted removal enforces human authority, origin, exact review and durable
     expect(readFileSync(join(f.brainPath,"notes/arrival.md"),"utf8")).toContain("attachments/chart.pdf");
     expect(await(await post("/api/storage/removals",confirmed)).json(),"STORAGE_HTTP_LOST_RESPONSE_READBACK").toEqual(result);
     expect((await f.fetch(`/api/storage/removals/${request.id}`,{headers:{cookie:otherCookie}})).status).toBe(404);
-    f.app.db.query("UPDATE principals SET revoked_at=? WHERE id=?").run(Date.now(),owner.id);
+    seedServingDb(f.app.db, seeding => seeding.query("UPDATE principals SET revoked_at=? WHERE id=?").run(Date.now(),owner.id));
     expect((await post("/api/storage/removals",confirmed)).status).toBe(401);
   }finally{await f.close();}
 });

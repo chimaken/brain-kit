@@ -30,6 +30,7 @@ import { createSessionCatalog } from "../src/ws/session-catalog";
 import { makeFakeBackend } from "./helpers/fake-backend";
 import { testPrincipal } from "./helpers/principal";
 import { until } from "../../../tests/helpers/until";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 const createWsHandlers = (host: WsHost) =>
   createAuthorizedWsHandlers(host, testPrincipal());
@@ -192,7 +193,7 @@ describe("the snapshot /api/status serves", () => {
       registry: createStaticBackendRegistry([backend], backend.id), observability,
     } });
     try {
-      const principal = resolveAmbientPrincipal(rig.app.db, "none", "No authentication", "No authentication");
+      const principal = seedServingDb(rig.app.db, seeding => resolveAmbientPrincipal(seeding, "none", "No authentication", "No authentication"));
       const handlers = createAuthorizedWsHandlers(rig.app.wsHost, principal);
       handlers.onMessage({ data: "{bad" } as MessageEvent, fakeSocket());
       const response = await rig.fetch("/api/status");

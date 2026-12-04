@@ -37,6 +37,7 @@ import { createTurnContext } from "../packages/ui-backend-pi/src/turn-context";
 import { setCoreModuleLoaderForTesting } from "../packages/ui-server/src/core-queries";
 import { createPrincipal } from "../packages/ui-server/src/db/principals";
 import { httpContractApp, type HttpContractApp } from "../packages/ui-server/tests/helpers/http-contract-app";
+import { seedServingDb } from "../packages/ui-server/tests/helpers/serving-seed.js";
 
 const REPO = resolve(import.meta.dir, "..");
 const NOW = "2026-07-12";
@@ -165,7 +166,7 @@ async function ui(dir: string): Promise<Ui> {
   const t = await httpContractApp({ env: AUTH_ENV });
   rmSync(t.brainPath, { recursive: true, force: true });
   symlinkSync(dir, t.brainPath);
-  const owner = createPrincipal(t.app.db, { authMethod: "password", label: "Odysseus device", ttlSeconds: 3600 });
+  const owner = seedServingDb(t.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus device", ttlSeconds: 3600 }));
   const cookie = (await generateSignedCookie("brain_ui_session", owner.id, SECRET)).split(";")[0]!;
   return Object.assign(t, {
     async get(path: string) {

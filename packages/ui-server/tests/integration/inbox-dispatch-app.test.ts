@@ -22,6 +22,7 @@ import { createPrincipal } from "../../src/db/principals.js";
 import { createInboxStore } from "../../src/inbox/store.js";
 import { INBOX_DISPATCH_FIXTURE, type InboxDispatchFixture } from "../../src/inbox/dispatch-fixture.js";
 import type { FetchLike } from "../../src/classification/jev-client.js";
+import { seedServingDb } from "../helpers/serving-seed.js";
 
 const NativeWebSocket = WebSocket as unknown as { new (url: string, options: Bun.WebSocketOptions): WebSocket };
 const SECRET = "fixture-cookie-secret-0123456789abcdef";
@@ -107,7 +108,7 @@ async function device(running: Awaited<ReturnType<typeof boot>>, principalId: st
 
 test("no configuration activates production dispatch: a fully configured app leaves arrivals untouched", async () => {
   const w = world(), running = await boot(w, false);
-  const principal = createPrincipal(running.app.db, { authMethod: "password", label: "Odysseus", ttlSeconds: 3600 });
+  const principal = seedServingDb(running.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus", ttlSeconds: 3600 }));
   const { cookie } = await device(running, principal.id);
   const queued = await fetch(`${running.origin}/api/queue`, { method: "POST", headers: { cookie, "content-type": "application/json", origin: running.origin },
     body: JSON.stringify({ key: "odysseus-loom", text: "Penelope asks that the loom be recorded." }) });
@@ -127,7 +128,7 @@ test("no configuration activates production dispatch: a fully configured app lea
 test("the fixture host's cron poke, two devices and a supervisor restart produce one exact effect", async () => {
   const w = world();
   let running = await boot(w, true);
-  const principal = createPrincipal(running.app.db, { authMethod: "password", label: "Odysseus", ttlSeconds: 3600 });
+  const principal = seedServingDb(running.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus", ttlSeconds: 3600 }));
   const phone = await device(running, principal.id), laptop = await device(running, principal.id);
   const queued = await fetch(`${running.origin}/api/queue`, { method: "POST", headers: { cookie: phone.cookie, "content-type": "application/json", origin: running.origin },
     body: JSON.stringify({ key: "odysseus-loom", text: "Penelope asks that the loom be recorded in Ithaca's notes." }) });
@@ -170,7 +171,7 @@ test("the fixture host's cron poke, two devices and a supervisor restart produce
 test("BRAIN_UI_AUTONOMOUS_YIELD_AFTER_MS reaches the autonomous turn the app dispatches (#4680)", async () => {
   const w = world(), running = await boot(w, true, { BRAIN_UI_AUTONOMOUS_YIELD_AFTER_MS: "15000" });
   expect(running.app.config.inbox?.yieldAfterMs).toBe(15_000);
-  const principal = createPrincipal(running.app.db, { authMethod: "password", label: "Odysseus", ttlSeconds: 3600 });
+  const principal = seedServingDb(running.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus", ttlSeconds: 3600 }));
   const cookie = await serializeSigned("brain_ui_session", principal.id, SECRET);
   const queued = await fetch(`${running.origin}/api/queue`, { method: "POST", headers: { cookie, "content-type": "application/json", origin: running.origin },
     body: JSON.stringify({ key: "odysseus-loom", text: "Penelope asks that the loom be recorded in Ithaca's notes." }) });

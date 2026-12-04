@@ -16,6 +16,7 @@ import { makeFakeBackend } from "./helpers/fake-backend.js";
 import { createProviderMaskGuard } from "../src/brain/provider-mask-refusal.js";
 import { queryGovernanceEvents, recordGovernanceEvent } from "../src/governance/events.js";
 import { createTestApp } from "./helpers/test-app.js";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 const closes: (() => unknown | Promise<unknown>)[] = [];
 afterEach(async () => { for (const close of closes.splice(0).reverse()) await close(); });
@@ -38,7 +39,7 @@ async function fixture() {
     appOptions: { registry: createStaticBackendRegistry([backend], "pi") } });
   closes.push(() => f.teardown());
   f.app.wsHost.applicationPlanner!.index = async () => {};
-  const principal = createPrincipal(f.app.db, { authMethod: "password", label: "Odysseus", ttlSeconds: 3600 });
+  const principal = seedServingDb(f.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus", ttlSeconds: 3600 }));
   const cookie = (await generateSignedCookie("brain_ui_session", principal.id, SECRET)).split(";")[0]!;
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: f.app.fetch, websocket: f.app.websocket });
   closes.push(() => server.stop(true));
@@ -167,7 +168,7 @@ test("unrelated writes, another item's receipt, changed binaries and stale autho
     linkSync(join(f.brainPath, share.files[0]!.path), join(f.brainPath, "assets/ithaca.pdf"));
     await expectRejection(req.bridge.completeShare!(complete), "Unsupported binary evidence", "HARDLINKED_RETENTION_IS_NOT_EVIDENCE");
     unlinkSync(join(f.brainPath, "assets/ithaca.pdf")); writeFileSync(join(f.brainPath, "assets/ithaca.pdf"), pdf);
-    revokePrincipal(f.app.db, f.principal.id, Date.now());
+    seedServingDb(f.app.db, seeding => revokePrincipal(seeding, f.principal.id, Date.now()));
     await expectRejection(req.bridge.completeShare!(complete), "principal authority");
   });
   expect(f.item(share).status).toBe("ready"); expect(existsSync(join(f.brainPath, share.dir))).toBe(true);
@@ -184,8 +185,8 @@ test("share completion refuses a filed document or retained original under a pro
   shares.complete = (...args: Parameters<typeof complete>) => {
     const guard = createProviderMaskGuard({ folders: masked, policy: { providers: masked.map(root => ({ paths: [`${root}/**`], allow: ["anthropic"] })) },
       // The production writer, into the same database completion's transaction uses.
-      record: refusal => { refusals.push(refusal); recordGovernanceEvent(f.app.db, { kind: "provider_mask_refusal", turnId: null, sessionId: null,
-        actor: "interactive", model: null, profile: null, payload: { ...refusal, policyHash: null } }); } });
+      record: refusal => { refusals.push(refusal); seedServingDb(f.app.db, seeding => recordGovernanceEvent(seeding, { kind: "provider_mask_refusal", turnId: null, sessionId: null,
+        actor: "interactive", model: null, profile: null, payload: { ...refusal, policyHash: null } })); } });
     return complete(...(args.slice(0, 7) as [Parameters<typeof complete>[0], Parameters<typeof complete>[1], Parameters<typeof complete>[2], Parameters<typeof complete>[3], Parameters<typeof complete>[4], Parameters<typeof complete>[5], Parameters<typeof complete>[6]]),
       paths => guard.assert("complete_share", paths));
   };
@@ -228,7 +229,7 @@ test("a controlled dispatcher cannot acquire interactive ownership or replay par
 
 test("another authenticated principal cannot claim an intake by quoting its staging identity", async () => {
   const f = await fixture(), share = await f.upload(false);
-  const other = createPrincipal(f.app.db, { authMethod: "password", label: "Athena", ttlSeconds: 3600 });
+  const other = seedServingDb(f.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Athena", ttlSeconds: 3600 }));
   await expectRejection(f.app.wsHost.inboxTools!.shares!.start(other.id, "foreign-turn", undefined, share.id, () => true), "authenticated share intake", "INTAKE_PRINCIPAL_OWNS_BINDING");
   expect(f.item(share)).toMatchObject({ status: "ready", attempts: 0 });
   expect(f.app.db.query("SELECT COUNT(*) AS n FROM inbox_interactive_shares").get()).toEqual({ n: 0 });
@@ -236,7 +237,7 @@ test("another authenticated principal cannot claim an intake by quoting its stag
 
 test("a dispatcher that wins the Queue claim cannot be displaced by interactive intake binding", async () => {
   const f = await fixture(), share = await f.upload(false), original = f.item(share);
-  f.store.commit([{ kind: "transition", itemId: original.id, expectedVersion: original.version, to: "claimed", runId: "dispatcher-first", leaseUntil: Date.now() + 60_000 }]);
+  seedServingDb(f.app.db, () => f.store.commit([{ kind: "transition", itemId: original.id, expectedVersion: original.version, to: "claimed", runId: "dispatcher-first", leaseUntil: Date.now() + 60_000 }]));
   await expectRejection(f.app.wsHost.inboxTools!.shares!.start(f.principal.id, "interactive-contender", undefined, share.id, () => true), "live owner", "EXISTING_QUEUE_OWNER_IS_NOT_DISPLACED");
   expect(f.item(share)).toMatchObject({ status: "claimed", runId: "dispatcher-first", attempts: 1 });
   expect(f.app.db.query("SELECT COUNT(*) AS n FROM inbox_interactive_shares").get()).toEqual({ n: 0 });
@@ -265,7 +266,7 @@ test("uncertain application receipt refuses replay instead of duplicating a comm
   const sid = await f.send(share, async req => { result = await req.bridge.applyBrain!(application(share)); });
   // Simulate a stop after filesystem application but before the reply is
   // journaled. The pending operation remains authoritative replay restriction.
-  f.app.db.query("UPDATE inbox_share_applications SET result_json = NULL WHERE id = ?").run(result.shareReceiptId);
+  seedServingDb(f.app.db, seeding => seeding.query("UPDATE inbox_share_applications SET result_json = NULL WHERE id = ?").run(result.shareReceiptId));
   await f.send(share, async req => {
     await expectRejection(req.bridge.applyBrain!(application(share)), "outcome is uncertain");
     await expectRejection(req.bridge.completeShare!({ receiptIds: [result.shareReceiptId], files: [] }), "Unsupported");
@@ -315,7 +316,7 @@ test("completed filing preserves success and uncertainty replay guards while all
     expect(await req.bridge.applyBrain!(application(share, "notes/filed-ithaca.md"))).toEqual(filed);
   }, sid);
   // Even after completion an interrupted reply remains a replay restriction.
-  f.app.db.query("UPDATE inbox_share_applications SET result_json = NULL WHERE id = ?").run(filed.shareReceiptId);
+  seedServingDb(f.app.db, seeding => seeding.query("UPDATE inbox_share_applications SET result_json = NULL WHERE id = ?").run(filed.shareReceiptId));
   await f.send(share, async req => {
     await expectRejection(req.bridge.applyBrain!(application(share, "notes/filed-ithaca.md")), "outcome is uncertain", "COMPLETION_NEVER_REOPENS_UNCERTAIN_WRITES");
   }, sid);
@@ -377,7 +378,7 @@ test("a lost admission reply recovers the persisted session without dispatching 
 test("an identical authenticated upload cannot expose another principal's filing session", async () => {
   const f = await fixture(), share = await f.upload(false);
   await f.send(share, async () => {});
-  const other = createPrincipal(f.app.db, { authMethod: "password", label: "Athena", ttlSeconds: 3600 });
+  const other = seedServingDb(f.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Athena", ttlSeconds: 3600 }));
   const cookie = (await generateSignedCookie("brain_ui_session", other.id, SECRET)).split(";")[0]!;
   const body = new FormData(); body.set("text", "Odysseus returns");
   const response = await f.app.fetch(new Request("http://localhost/api/share", { method: "POST", body, headers: { cookie } }));
@@ -487,12 +488,12 @@ test("a share that earlier turns exhausted to failed is recovered by its filing 
   const sid = await f.send(share, async () => {});
   // The state an attempt-counting server left behind: three spent claims,
   // a failed item and a pending dead-letter Action.
-  f.app.db.query("UPDATE inbox_items SET attempts = max_attempts, data_json = json_set(data_json, '$.attempts', max_attempts) WHERE id = ?").run(f.item(share).id);
+  seedServingDb(f.app.db, seeding => seeding.query("UPDATE inbox_items SET attempts = max_attempts, data_json = json_set(data_json, '$.attempts', max_attempts) WHERE id = ?").run(f.item(share).id));
   let item = f.item(share);
-  f.store.commit([{ kind: "transition", itemId: item.id, expectedVersion: item.version, to: "claimed", runId: "exhausted-run", leaseUntil: Date.now() + 60_000, countAttempt: false }]);
+  seedServingDb(f.app.db, () => f.store.commit([{ kind: "transition", itemId: item.id, expectedVersion: item.version, to: "claimed", runId: "exhausted-run", leaseUntil: Date.now() + 60_000, countAttempt: false }]));
   item = f.item(share);
-  f.app.db.query("UPDATE inbox_interactive_shares SET run_id = ? WHERE item_id = ?").run("exhausted-run", item.id);
-  failInboxWork(f.app.db, item.id, item.version);
+  seedServingDb(f.app.db, seeding => seeding.query("UPDATE inbox_interactive_shares SET run_id = ? WHERE item_id = ?").run("exhausted-run", item.id));
+  seedServingDb(f.app.db, seeding => failInboxWork(seeding, item.id, item.version));
   expect(f.item(share).status).toBe("failed");
   const deadLetter = () => f.store.snapshot().items.find(i => i.queue === "actions" && i.payload.title === "Queued work exhausted its retries");
   expect(deadLetter()?.status).toBe("pending");

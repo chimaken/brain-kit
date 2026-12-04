@@ -11,6 +11,7 @@ import { createStaticBackendRegistry } from "../src/agent/backend";
 import { createPrincipal } from "../src/db/principals";
 import { httpContractApp, type HttpContractApp } from "./helpers/http-contract-app";
 import { makeFakeBackend } from "./helpers/fake-backend";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 const SECRET = "chat-deletion-http-fixture-secret-0123456789";
 const cleanups: Array<() => Promise<void>> = [];
@@ -41,9 +42,9 @@ const answer = async (response: Response) => `${response.status} ${response.head
 test("through the real host, the owner reads its receipt and every other caller gets one not_admitted", async () => {
   const { t, removals } = await boot();
   const catalog = t.app.wsHost.catalog;
-  const owner = createPrincipal(t.app.db, { authMethod: "password", label: "Odysseus phone", ttlSeconds: 3600 }).id;
-  const other = createPrincipal(t.app.db, { authMethod: "passkey", label: "Penelope tablet", ttlSeconds: 3600 }).id;
-  const agent = createPrincipal(t.app.db, { authMethod: "delegated", label: "Mentor agent", createdBy: owner, ttlSeconds: 3600 }).id;
+  const owner = seedServingDb(t.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus phone", ttlSeconds: 3600 })).id;
+  const other = seedServingDb(t.app.db, seeding => createPrincipal(seeding, { authMethod: "passkey", label: "Penelope tablet", ttlSeconds: 3600 })).id;
+  const agent = seedServingDb(t.app.db, seeding => createPrincipal(seeding, { authMethod: "delegated", label: "Mentor agent", createdBy: owner, ttlSeconds: 3600 })).id;
   catalog.persistSessionStub("voyage", "Odysseus hid the oar under the olive root", null, "fixture");
   await catalog.dialogueOpen!({ conversationId: "ithaca", principalId: owner, epoch: 1, providerId: "gemini-live", sessionId: "voyage" });
   await catalog.settled!();

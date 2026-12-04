@@ -34,6 +34,7 @@ import { createPrincipal } from "../src/db/principals.js";
 import { GOVERNANCE_EVENT_SCHEMAS, queryGovernanceEvents } from "../src/governance/events.js";
 import { GENERIC_GITHUB_SENTINEL, GITHUB_TOOLS_POSTER, GITHUB_TOOLS_SENTINEL, fakeGithub, routeGithubApi } from "./fixtures/github-host-fixture.js";
 import { watchdogMs } from "../../../scripts/test-deadlines.js";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 const SESSION = "sess-ithaca-github";
 
@@ -75,9 +76,10 @@ async function hostedTurn(backendId: "pi" | "claude", env: Record<string, string
   const sent: string[] = [];
   try {
     // What an earlier turn of this conversation showed its recipient, as the governed turn records it.
-    if (options.exposure) app.db.query("INSERT INTO session_provider_exposure (turn_id, session_id, recipient, visible, hidden, recorded_at) VALUES (?, ?, ?, ?, ?, ?)")
-      .run("turn-earlier", SESSION, "anthropic", options.exposure.visible, options.exposure.hidden, Date.now());
-    const principal = createPrincipal(app.db, { authMethod: "password", label: "Odysseus GitHub", ttlSeconds: 60 });
+    const exposure = options.exposure;
+    if (exposure) seedServingDb(app.db, db => db.query("INSERT INTO session_provider_exposure (turn_id, session_id, recipient, visible, hidden, recorded_at) VALUES (?, ?, ?, ?, ?, ?)")
+      .run("turn-earlier", SESSION, "anthropic", exposure.visible, exposure.hidden, Date.now()));
+    const principal = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus GitHub", ttlSeconds: 60 }));
     const handlers = createWsHandlers(app.wsHost, principal), ws = { send: (text: string) => { sent.push(text); }, close() {}, readyState: 1 } as WSContext;
     await handlers.onOpen(undefined as never, ws);
     handlers.onMessage({ data: JSON.stringify({ type: "chat_message", text: "Look up the suitors issue", requestId: "github-request" }) } as MessageEvent, ws);

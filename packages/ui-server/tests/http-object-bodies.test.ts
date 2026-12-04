@@ -9,6 +9,7 @@ import { createRecordingObservability } from "../src/observability";
 import { makeFakeBackend } from "./helpers/fake-backend";
 import { createTestApp, type TestApp } from "./helpers/test-app";
 import { completeJsonLines } from "./helpers/json-lines.js";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 const PASSWORD = "odyssey-fixture-password";
 const SECRET = "fixture-cookie-secret-0123456789abcdef";
@@ -78,13 +79,13 @@ beforeAll(async () => {
   const owner = fixture.app.db.query("SELECT id FROM principals WHERE kind = 'owner'")
     .get() as { id: string };
   expect(owner.id.length).toBeGreaterThan(0);
-  const agent = createPrincipal(fixture.app.db, {
+  const agent = seedServingDb(fixture.app.db, seeding => createPrincipal(seeding, {
     authMethod: "delegated", label: "Fixture agent", createdBy: owner.id, ttlSeconds: 3_600,
-  });
+  }));
   agentCookie = await serializeSigned("brain_ui_session", agent.id, SECRET);
-  fixture.app.db.prepare(`INSERT INTO passkey_credentials
+  seedServingDb(fixture.app.db, seeding => seeding.prepare(`INSERT INTO passkey_credentials
     (id, public_key, counter, rp_id, label, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
-    .run("fixture-key", new Uint8Array([1, 2, 3]), 0, "foreign.example", LABEL, Date.now());
+    .run("fixture-key", new Uint8Array([1, 2, 3]), 0, "foreign.example", LABEL, Date.now()));
   // A real dispatch/write is the positive control for every no-dispatch assertion.
   const capture = await request("/api/brain/add", JSON.stringify({ content: "Raft supplies" }));
   expect(capture.status).toBe(200);
@@ -99,8 +100,8 @@ afterAll(async () => { if (fixture) await fixture.teardown(); });
 beforeEach(() => {
   resetVerificationReservations();
   writeFileSync(contentPath, "Raft supplies");
-  fixture.app.db.prepare("UPDATE passkey_credentials SET label = ? WHERE id = ?")
-    .run(LABEL, "fixture-key");
+  seedServingDb(fixture.app.db, seeding => seeding.prepare("UPDATE passkey_credentials SET label = ? WHERE id = ?")
+    .run(LABEL, "fixture-key"));
   expect(label()).toBe(LABEL);
 });
 

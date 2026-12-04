@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { httpContractApp } from "./helpers/http-contract-app";
+import { seedServingDb } from "./helpers/serving-seed.js";
 test("Storage maintenance mounts only the three approved owner operations", async () => {
   const f = await httpContractApp();
   try {
@@ -15,8 +16,8 @@ test("mounted maintenance routes enforce owner, origin, body bounds and durable 
   const secret = "odysseus-storage-maintenance-secret-0123456789";
   const f = await httpContractApp({ env: { AUTH_MODE: "password", BRAIN_UI_PASSWORD_HASH: "unused-fixture-hash", COOKIE_SECRET: secret, BRAIN_UI_ALLOW_LOOPBACK_ORIGIN: "1" } });
   try {
-    const owner = createPrincipal(f.app.db, { authMethod: "password", label: "Odysseus", ttlSeconds: 3600 });
-    const agent = createPrincipal(f.app.db, { authMethod: "delegated", createdBy: owner.id, label: "Athena", ttlSeconds: 3600 });
+    const owner = seedServingDb(f.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus", ttlSeconds: 3600 }));
+    const agent = seedServingDb(f.app.db, seeding => createPrincipal(seeding, { authMethod: "delegated", createdBy: owner.id, label: "Athena", ttlSeconds: 3600 }));
     const cookie = async (id: string) => (await generateSignedCookie("brain_ui_session", id, secret)).split(";")[0]!;
     const ownerCookie = await cookie(owner.id), agentCookie = await cookie(agent.id);
     const input = { id: "odysseus-cleanup-001", operation: "cleanup-staging" };
@@ -37,7 +38,7 @@ test("mounted maintenance routes enforce owner, origin, body bounds and durable 
     expect(result.state, JSON.stringify(result)).toBe("complete");
     expect(await (await post(input)).json(), "STORAGE_MAINTENANCE_HTTP_RECEIPT_REPLAY").toEqual(result);
     expect((await f.fetch(`/api/storage/maintenance/${input.id}`, { method: "DELETE", headers: { cookie: ownerCookie } })).status).toBe(202);
-    f.app.db.query("UPDATE principals SET revoked_at=? WHERE id=?").run(Date.now(), owner.id);
+    seedServingDb(f.app.db, seeding => seeding.query("UPDATE principals SET revoked_at=? WHERE id=?").run(Date.now(), owner.id));
     expect((await post({ ...input, id: "odysseus-cleanup-002" })).status).toBe(401);
   } finally { await f.close(); }
 });

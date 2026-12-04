@@ -11,6 +11,7 @@ import { runActivityQuery } from "../src/activity/query";
 import { recordTurnRoadblocks, type TurnTrace } from "../src/governance/roadblocks";
 import { recordGovernanceEvent, type GovernanceEventPayload } from "../src/governance/events";
 import { httpContractApp, type HttpContractApp } from "./helpers/http-contract-app";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 const SECRET = "roadblock-report-fixture-secret-0123456789";
 const NOW = Date.parse("2026-07-12T12:00:00Z");
@@ -24,30 +25,32 @@ async function withReport(run: (t: HttpContractApp, get: (query?: string) => Pro
   try {
     const t = await httpContractApp({ env: ENV });
     cleanup = t;
-    const owner = createPrincipal(t.app.db, { authMethod: "password", label: "Odysseus device", ttlSeconds: 3600 });
+    const owner = seedServingDb(t.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus device", ttlSeconds: 3600 }));
     const cookie = (await generateSignedCookie("brain_ui_session", owner.id, SECRET)).split(";")[0]!;
-    t.app.db.query("INSERT INTO sessions (id, title, created_at, last_active_at) VALUES ('sess-ithaca', 'Voyage', 1, 1)").run();
-    // A full week of real classified turns, not handcrafted report groups.
-    for (let day = 0; day < 7; day++) {
-      const startedAt = NOW - day * 24 * HOUR - 1000;
-      const trace: TurnTrace = { startedAt, endedAt: startedAt + 500,
-        calls: [{ toolCallId: "failed", tool: "Write", input: { file_path: "notes/ithaca.md" }, startedAt, endedAt: startedAt + 50,
-          output: "EROFS: read-only file system", isError: true, denied: null },
-          ...(day % 2 === 0 ? [{ toolCallId: "worked", tool: "write_file", input: { path: ".brain/scratch/ithaca.md" },
-            startedAt: startedAt + 100, endedAt: startedAt + 150, output: "Written", isError: false, denied: null }] : [])],
-        usage: [], finalUsage: null, outcomeDetail: null };
-      recordTurnRoadblocks(t.app.db, { sessionId: "sess-ithaca", turnId: `turn-ithaca-${day}`, actor: "interactive", model: null, profile: "governed" }, trace);
-    }
-    const payload = { category: "shell_nonzero", family: "shell:git push", signature: "shell:git push|git push|shell_nonzero exit 128",
-      failures: [{ toolCallId: "push", signature: "git push", category: "shell_nonzero" }], resolution: null,
-      remedy: "capability", waste: { tokens: 200, costUsd: 0.5, ms: 4000 }, eventIds: [] } satisfies GovernanceEventPayload<"roadblock">;
-    recordGovernanceEvent(t.app.db, { kind: "roadblock", payload, sessionId: "sess-ithaca", turnId: "turn-push", actor: "autonomous",
-      model: null, profile: "restricted", at: NOW - HOUR });
-    // Outside either end of the window, plus a non-roadblock event.
-    for (const at of [NOW - 168 * HOUR - 1, NOW + 1]) recordGovernanceEvent(t.app.db, { kind: "roadblock", payload,
-      sessionId: "sess-ithaca", turnId: "turn-outside", actor: "interactive", model: null, profile: "governed", at });
-    recordGovernanceEvent(t.app.db, { kind: "strict_fallback", payload: { path: ".claude/settings.json", reason: "symlink" },
-      sessionId: "sess-ithaca", turnId: "turn-other", actor: "interactive", model: null, profile: "strict", at: NOW });
+    seedServingDb(t.app.db, () => {
+      t.app.db.query("INSERT INTO sessions (id, title, created_at, last_active_at) VALUES ('sess-ithaca', 'Voyage', 1, 1)").run();
+      // A full week of real classified turns, not handcrafted report groups.
+      for (let day = 0; day < 7; day++) {
+        const startedAt = NOW - day * 24 * HOUR - 1000;
+        const trace: TurnTrace = { startedAt, endedAt: startedAt + 500,
+          calls: [{ toolCallId: "failed", tool: "Write", input: { file_path: "notes/ithaca.md" }, startedAt, endedAt: startedAt + 50,
+            output: "EROFS: read-only file system", isError: true, denied: null },
+            ...(day % 2 === 0 ? [{ toolCallId: "worked", tool: "write_file", input: { path: ".brain/scratch/ithaca.md" },
+              startedAt: startedAt + 100, endedAt: startedAt + 150, output: "Written", isError: false, denied: null }] : [])],
+          usage: [], finalUsage: null, outcomeDetail: null };
+        recordTurnRoadblocks(t.app.db, { sessionId: "sess-ithaca", turnId: `turn-ithaca-${day}`, actor: "interactive", model: null, profile: "governed" }, trace);
+      }
+      const payload = { category: "shell_nonzero", family: "shell:git push", signature: "shell:git push|git push|shell_nonzero exit 128",
+        failures: [{ toolCallId: "push", signature: "git push", category: "shell_nonzero" }], resolution: null,
+        remedy: "capability", waste: { tokens: 200, costUsd: 0.5, ms: 4000 }, eventIds: [] } satisfies GovernanceEventPayload<"roadblock">;
+      recordGovernanceEvent(t.app.db, { kind: "roadblock", payload, sessionId: "sess-ithaca", turnId: "turn-push", actor: "autonomous",
+        model: null, profile: "restricted", at: NOW - HOUR });
+      // Outside either end of the window, plus a non-roadblock event.
+      for (const at of [NOW - 168 * HOUR - 1, NOW + 1]) recordGovernanceEvent(t.app.db, { kind: "roadblock", payload,
+        sessionId: "sess-ithaca", turnId: "turn-outside", actor: "interactive", model: null, profile: "governed", at });
+      recordGovernanceEvent(t.app.db, { kind: "strict_fallback", payload: { path: ".claude/settings.json", reason: "symlink" },
+        sessionId: "sess-ithaca", turnId: "turn-other", actor: "interactive", model: null, profile: "strict", at: NOW });
+    });
     await run(t, async (query = "hoursBack=168") => t.fetch(`/api/governance/roadblocks?${query}`,
       { headers: { cookie, origin: "http://localhost", host: "localhost" } }));
   } finally { try { await cleanup?.close(); } finally { Object.defineProperty(Date, "now", descriptor); } }
@@ -108,11 +111,13 @@ test("report preserves unknown coverage, genuine zero, deterministic ties and di
   await withReport(async (t, get) => {
     const base = { category: "tool_error", family: "brain_write", failures: [{ toolCallId: "write", signature: "brain_write", category: "tool_error" }],
       resolution: null, remedy: "capability", eventIds: [] } satisfies Omit<GovernanceEventPayload<"roadblock">, "signature" | "waste">;
-    for (const signature of ["brain_write|omega", "brain_write|alpha"]) {
-      for (let i = 0; i < 7; i++) recordGovernanceEvent(t.app.db, { kind: "roadblock", payload: { ...base, signature,
-        waste: { tokens: i === 0 ? 0 : null, costUsd: i === 0 ? 0 : null, ms: 10 } }, sessionId: "sess-ithaca",
-        turnId: i < 2 ? "turn-shared" : `turn-${i}`, actor: "interactive", model: null, profile: "governed", at: NOW });
-    }
+    seedServingDb(t.app.db, () => {
+      for (const signature of ["brain_write|omega", "brain_write|alpha"]) {
+        for (let i = 0; i < 7; i++) recordGovernanceEvent(t.app.db, { kind: "roadblock", payload: { ...base, signature,
+          waste: { tokens: i === 0 ? 0 : null, costUsd: i === 0 ? 0 : null, ms: 10 } }, sessionId: "sess-ithaca",
+          turnId: i < 2 ? "turn-shared" : `turn-${i}`, actor: "interactive", model: null, profile: "governed", at: NOW });
+      }
+    });
     const report = await (await get()).json();
     expect(report.byCount.map((g: { signature: string }) => g.signature)).toEqual(["brain_write|alpha", "brain_write|omega", WRITE, PUSH]);
     expect(report.byTokens.map((g: { signature: string }) => g.signature)).toEqual([PUSH, "brain_write|alpha", "brain_write|omega", WRITE]);
@@ -126,11 +131,13 @@ test("all episodes contribute before ranking limits, including beyond a governan
     const payload = { category: "budget", family: "budget", signature: "budget|turn tokens", failures: [{ toolCallId: null, signature: "budget", category: "budget" }],
       resolution: null, remedy: "capability", waste: { tokens: 10, costUsd: 0.1, ms: 1 }, eventIds: [] } satisfies GovernanceEventPayload<"roadblock">;
     // One transaction: 501 separately committed writes cost seconds and prove nothing more.
-    t.app.db.transaction(() => {
-      for (let i = 0; i < 501; i++) recordGovernanceEvent(t.app.db, { kind: "roadblock", payload,
-        sessionId: "sess-ithaca", turnId: `turn-budget-${i}`, actor: "autonomous", model: null, profile: "restricted", at: NOW });
-    })();
-    t.app.db.exec("DELETE FROM activity_spans");
+    seedServingDb(t.app.db, () => {
+      t.app.db.transaction(() => {
+        for (let i = 0; i < 501; i++) recordGovernanceEvent(t.app.db, { kind: "roadblock", payload,
+          sessionId: "sess-ithaca", turnId: `turn-budget-${i}`, actor: "autonomous", model: null, profile: "restricted", at: NOW });
+      })();
+      t.app.db.exec("DELETE FROM activity_spans");
+    });
     const report = await (await get("hoursBack=168&limit=1")).json();
     expect(report).toMatchObject({ episodes: 509, totalGroups: 3, byCount: [{ signature: "budget|turn tokens", count: 501,
       waste: { tokens: 5010, ms: 501, unknownTokens: 0, unknownCostUsd: 0 } }] });
@@ -140,9 +147,11 @@ test("all episodes contribute before ranking limits, including beyond a governan
 
 test("unsupported and malformed stored episodes are counted as unavailable without exposing payloads", async () => {
   await withReport(async (t, get) => {
-    t.app.db.query("UPDATE governance_events SET schema_version = 99 WHERE turn_id = 'turn-push'").run();
-    t.app.db.query("UPDATE governance_events SET payload = ? WHERE turn_id = 'turn-ithaca-0'").run('{"secret":"fixture-hidden"}');
-    t.app.db.query("UPDATE governance_events SET payload = ? WHERE turn_id = 'turn-ithaca-1'").run('{}');
+    seedServingDb(t.app.db, () => {
+      t.app.db.query("UPDATE governance_events SET schema_version = 99 WHERE turn_id = 'turn-push'").run();
+      t.app.db.query("UPDATE governance_events SET payload = ? WHERE turn_id = 'turn-ithaca-0'").run('{"secret":"fixture-hidden"}');
+      t.app.db.query("UPDATE governance_events SET payload = ? WHERE turn_id = 'turn-ithaca-1'").run('{}');
+    });
     const report = await (await get()).json();
     expect(report).toMatchObject({ episodes: 5, unavailableEpisodes: 3, totalGroups: 1 });
     expect(JSON.stringify(report)).not.toContain("fixture-hidden");
@@ -152,10 +161,10 @@ test("unsupported and malformed stored episodes are counted as unavailable witho
 test("defaults select the last day; empty windows and storage errors are explicit", async () => {
   await withReport(async (t, get) => {
     expect(await (await get("")).json()).toMatchObject({ windowHours: 24, episodes: 2 });
-    t.app.db.exec("DELETE FROM governance_events");
+    seedServingDb(t.app.db, seeding => seeding.exec("DELETE FROM governance_events"));
     expect(await (await get()).json()).toEqual({ windowHours: 168, episodes: 0, totalGroups: 0, unavailableEpisodes: 0,
       byCount: [], byTokens: [], byCostUsd: [], byTime: [] });
-    t.app.db.exec("DROP TABLE governance_events");
+    seedServingDb(t.app.db, seeding => seeding.exec("DROP TABLE governance_events"));
     const response = await get();
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ error: "Failed to read roadblock report" });
@@ -192,10 +201,12 @@ test("abandoned filter runs before mixed-signature aggregation and matches HTTP 
     const payload = { category: "shell_nonzero", family: "shell:git push", signature: PUSH,
       failures: [{ toolCallId: "probe", signature: "git push", category: "shell_nonzero" }], resolution: null,
       remedy: "abandoned", waste: { tokens: 9000, costUsd: 90, ms: 90000 }, eventIds: [] } satisfies GovernanceEventPayload<"roadblock">;
-    for (const [index, waste] of [payload.waste, { tokens: null, costUsd: null, ms: 10 }].entries()) {
-      recordGovernanceEvent(t.app.db, { kind: "roadblock", payload: { ...payload, waste }, sessionId: "sess-ithaca",
-        turnId: `turn-abandoned-${index}`, actor: "interactive", model: null, profile: "governed", at: NOW });
-    }
+    seedServingDb(t.app.db, () => {
+      for (const [index, waste] of [payload.waste, { tokens: null, costUsd: null, ms: 10 }].entries()) {
+        recordGovernanceEvent(t.app.db, { kind: "roadblock", payload: { ...payload, waste }, sessionId: "sess-ithaca",
+          turnId: `turn-abandoned-${index}`, actor: "interactive", model: null, profile: "governed", at: NOW });
+      }
+    });
     const defaultReport = await (await get()).json();
     expect(defaultReport).toMatchObject({ episodes: 8, totalGroups: 2, unavailableEpisodes: 0, byCostUsd: [pushGroup, writeGroup] });
     expect(defaultReport.byCount.find((group: { signature: string }) => group.signature === PUSH)).toEqual(pushGroup);

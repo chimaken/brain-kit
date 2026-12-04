@@ -26,6 +26,7 @@ test("persistent alias failure refuses app boot with its cause; later admission 
       const {makeFakeBackend} = await import(${JSON.stringify(resolve(import.meta.dir, "helpers/fake-backend.ts"))});
       const {createPrincipal} = await import(${JSON.stringify(resolve(import.meta.dir, "../src/db/principals.ts"))});
       const {testAuthorization} = await import(${JSON.stringify(resolve(import.meta.dir, "helpers/principal.ts"))});
+      const {seedServingDb} = await import(${JSON.stringify(resolve(import.meta.dir, "helpers/serving-seed.ts"))});
       const {runSession} = await import(${JSON.stringify(resolve(import.meta.dir, "../src/ws/run-session.ts"))});
       const backend = makeFakeBackend({id:"offline",startTurn:async ({bridge})=>{calls++;bridge.emit({type:"session_info",sessionId:"sess-ithaca",isNew:true});bridge.emit({type:"result",sessionId:"sess-ithaca",durationMs:1,numTurns:1,isError:false});}});
       const options = {config:resolveServerConfig({BRAIN_PATH:${JSON.stringify(brain)},DB_PATH:${JSON.stringify(dbPath)},AUTH_MODE:"none",HOST:"127.0.0.1",NODE_ENV:"test",BRAIN_UI_MODEL_DISCOVERY:"0",BRAIN_UI_PRICING_DISCOVERY:"0"}),registry:createStaticBackendRegistry([backend],backend.id)};
@@ -39,7 +40,7 @@ test("persistent alias failure refuses app boot with its cause; later admission 
         await app.fetch(new Request("http://localhost/api/status/worker-host", {method:"POST"}));
         const statusResponse=await app.fetch(new Request("http://localhost/api/status"));
         const status=await statusResponse.json();
-        const principal=createPrincipal(app.db,{authMethod:"password",label:"Odysseus",ttlSeconds:60}),frames=[];
+        const principal=seedServingDb(app.db,db=>createPrincipal(db,{authMethod:"password",label:"Odysseus",ttlSeconds:60})),frames=[];
         app.wsHost.clients.add({send:text=>frames.push(JSON.parse(String(text)))},principal.id);
         await runSession(app.wsHost,{authorization:testAuthorization(principal.id),text:"Inspect Ithaca",attachments:[]});
         const refusedCalls=calls,refusal=frames.find(frame=>frame.type==="error");

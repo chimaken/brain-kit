@@ -23,6 +23,7 @@ import { runCli } from "../../core/tests/cli-harness.ts";
 import { createFixtureApp } from "./helpers/native-app-fixture.js";
 import { httpContractApp } from "./helpers/http-contract-app";
 import { makeFakeBackend } from "./helpers/fake-backend";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 const brain = "/srv/odysseus/brain";
 const LETTER = "inbox/letter-from-antinous.md";
@@ -62,8 +63,8 @@ async function passwordApp() {
     mkdirSync(join(t.brainPath, "inbox"), { recursive: true });
     writeFileSync(join(t.brainPath, path), `# ${path}\n\nA fictional message for Penelope, dated 2026-07-12.\n`);
   }
-  const owner = createPrincipal(t.app.db, { authMethod: "password", label: "Safari on iPhone", ttlSeconds: 3600 });
-  const agent = createPrincipal(t.app.db, { authMethod: "delegated", createdBy: owner.id, label: "Telemachus agent", ttlSeconds: 3600 });
+  const owner = seedServingDb(t.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Safari on iPhone", ttlSeconds: 3600 }));
+  const agent = seedServingDb(t.app.db, seeding => createPrincipal(seeding, { authMethod: "delegated", createdBy: owner.id, label: "Telemachus agent", ttlSeconds: 3600 }));
   expect(agent.kind).toBe("agent");
   const as = async (principal: Principal) => {
     const cookie = (await generateSignedCookie("brain_ui_session", principal.id, SECRET)).split(";")[0]!;
@@ -185,7 +186,7 @@ test("marks survive a restart and brain index --force; reading a marked file tai
     renameSync(join(brainPath, "inbox/antinous-letter.md"), join(brainPath, LETTER));
     expect((await mark((path, init) => call(app, path, init), MESSAGE)).status).toBe(200);
 
-    const principal = createPrincipal(app.db, { authMethod: "password", label: "Odysseus marks", ttlSeconds: 60 });
+    const principal = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus marks", ttlSeconds: 60 }));
     const chat = async (text: string, sessionId?: string) => {
       const handlers = createWsHandlers(app.wsHost, principal), sent: string[] = [];
       const ws = { send: (frame: string) => sent.push(frame), close() {}, readyState: 1 } as WSContext;

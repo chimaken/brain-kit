@@ -22,6 +22,8 @@ import { WsHost } from "../src/ws/host.js";
 import { createTurnBudgets } from "../src/brain/turn-budgets.js";
 import { parseServerMessage } from "@schlessera/brain-ui-sdk/schemas";
 import { until } from "../../../tests/helpers/until";
+import { seedServingDb, writableTestConnection } from "./helpers/serving-seed.js";
+import type { Database } from "bun:sqlite";
 for (const adapter of ["claude", "pi"] as const)
   for (const mode of adapter === "claude" ? ["token", "usd", "sdk", "unavailable", "late"] : ["token", "usd"])
     test(`actual ${adapter} completed response crosses the host ${mode === "unavailable" ? "unavailable accounting" : mode === "sdk" ? "SDK backstop" : mode === "usd" ? "USD budget" : mode === "late" ? "USD budget in a commit that lands after the response" : "token fallback"} and stops with ${mode === "unavailable" ? "budget_unavailable" : "budget_exceeded"}, preserving partial work`, async () => {
@@ -84,17 +86,20 @@ for (const adapter of ["claude", "pi"] as const)
           }
           aborted = req.signal.aborted;
         } });
+      let budgetDb: Database | undefined;
       const app = await createApp({ config: resolveServerConfig({ BRAIN_PATH: brain, DB_PATH: resolve(root, "ui.db"), HOST: "127.0.0.1", AUTH_MODE: "none", NODE_ENV: "test", BRAIN_UI_MODEL_DISCOVERY: "0", BRAIN_UI_PRICING_DISCOVERY: "0" }), registry: createStaticBackendRegistry([backend], backend.id), observability: createRecordingObservability() });
       const host = priced ? new WsHost({ brainPath: brain, registry: createStaticBackendRegistry([backend], backend.id), catalog: app.wsHost.catalog,
         governedTurns: app.wsHost.governedTurns, journal: app.wsHost.journal, activity: app.wsHost.activity ?? undefined,
         budgets: (() => {
-          const budgets = createTurnBudgets(app.db, { resolve: () => ({ input: 1, output: 1, cacheRead: 1, cacheWrite: 1, estimate: false, source: "snapshot" }) });
+          // The test's own ledger, on a connection of its own: the app's is read-only while it serves.
+          budgetDb = writableTestConnection(app.db);
+          const budgets = createTurnBudgets(budgetDb, { resolve: () => ({ input: 1, output: 1, cacheRead: 1, cacheWrite: 1, estimate: false, source: "snapshot" }) });
           // The blocking report's commit lands after the backend has returned (#2850).
           return late ? { ...budgets, observe: (...args: Parameters<typeof budgets.observe>) => { reports.push(args[1]); const committed = budgets.observe(...args); return committed && Bun.sleep(400).then(() => committed); } } : budgets;
         })() }) : app.wsHost;
-      failAccounting = () => app.db.exec("DROP TABLE turn_budget_days");
+      failAccounting = () => seedServingDb(app.db, db => db.exec("DROP TABLE turn_budget_days"));
       try {
-        const principal = createPrincipal(app.db, { authMethod: "password", label: "Odysseus device", ttlSeconds: 60 });
+        const principal = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus device", ttlSeconds: 60 }));
         const sent: string[] = [], ws = { send: (text: string) => sent.push(text), close() { }, readyState: 1 } as WSContext;
         const handlers = createWsHandlers(host, principal);
         await handlers.onOpen(undefined as never, ws);
@@ -124,7 +129,7 @@ for (const adapter of ["claude", "pi"] as const)
         if (priced && !backstop && !unavailable) {
           expect(app.db.query("SELECT COUNT(*) AS n FROM governance_events WHERE kind='budget_warning' AND turn_id=?").get(failure.turnId!), "BUDGET_WARNING_ONE_HOST_EVENT").toEqual({ n: 1 });
           expect(app.db.query("SELECT model FROM governance_events WHERE kind='budget_warning' AND turn_id=?").get(failure.turnId!), "MODEL_CONFIGURED_BUDGET_WARNING").toEqual({ model: adapter === "pi" ? "pi-runtime-main" : "configured-main" });
-          app.db.query("INSERT INTO activity_run_rollups(run_id,origin,name,session_id,started_at,cost_usd,effective_cost_usd,input_tokens) VALUES('retained','session','invoke_agent','ithaca',?,4000,0,1)").run(Date.now());
+          seedServingDb(app.db, seeding => seeding.query("INSERT INTO activity_run_rollups(run_id,origin,name,session_id,started_at,cost_usd,effective_cost_usd,input_tokens) VALUES('retained','session','invoke_agent','ithaca',?,4000,0,1)").run(Date.now()));
           handlers.onMessage({ data: JSON.stringify({ type: "chat_message", sessionId: "ithaca", text: "Continue the return", requestId: "admission-request" }) } as MessageEvent, ws);
           await until(() => frames().some(frame => frame.type === "error" && frame.requestId === "admission-request") && !host.coordinator.isTurnActive(),
             () => JSON.stringify(frames()), 5000);
@@ -137,6 +142,7 @@ for (const adapter of ["claude", "pi"] as const)
         if (host !== app.wsHost)
           host.close();
         await app.close();
+        budgetDb?.close();
         await rm(root, { recursive: true, force: true });
       }
     }, 30000);

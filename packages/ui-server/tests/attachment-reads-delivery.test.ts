@@ -10,6 +10,7 @@ import { createPrincipal, revokePrincipal } from "../src/db/principals";
 import { makeFakeBackend } from "./helpers/fake-backend";
 import { httpContractApp } from "./helpers/http-contract-app";
 import { ithacaPermitPdf, PERMIT_FACT } from "./helpers/odysseus-pdf";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 // Delivering recorded attachment reads to the browser (#3589): a client
 // viewing a session gets the reads of the originals that session was sent,
@@ -49,7 +50,7 @@ async function harness() {
   cleanups.push(() => { server.stop(true); });
 
   const login = async (label: string) => {
-    const principal = createPrincipal(t.app.db, { authMethod: "password", label, ttlSeconds: 3600 });
+    const principal = seedServingDb(t.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label, ttlSeconds: 3600 }));
     const cookie = (await generateSignedCookie("brain_ui_session", principal.id, SECRET)).split(";")[0]!;
     const call = (path: string, init: RequestInit = {}) => {
       const headers = new Headers(init.headers);
@@ -151,7 +152,7 @@ test("a client viewing a session gets that session's recorded reads, live and on
   expect((await reads("voyage-unknown")).reads).toEqual([]);
 
   // A read row naming a file this session was never sent is not shown on it.
-  h.t.app.db.prepare("INSERT INTO attachment_reads (file_id, session_id, turn_id, outcome, scope_json, created_at) VALUES (?, 'voyage-2', 'turn-stray', 'read', NULL, 1)").run(troy.fileId);
+  seedServingDb(h.t.app.db, seeding => seeding.prepare("INSERT INTO attachment_reads (file_id, session_id, turn_id, outcome, scope_json, created_at) VALUES (?, 'voyage-2', 'turn-stray', 'read', NULL, 1)").run(troy.fileId));
   expect((await reads("voyage-2")).reads.map((r) => r.fileId), "READS_SESSION_BOUNDARY").toEqual([ithaca.fileId]);
   // Nor does a read recorded for another session show on this one.
   expect((await reads("voyage-1")).reads.map((r) => r.fileId), "READS_OTHER_SESSION").toEqual([troy.fileId]);
@@ -160,7 +161,7 @@ test("a client viewing a session gets that session's recorded reads, live and on
   // revoked one gets the auth envelope and nothing about the session.
   const laptop = await h.login("Penelope laptop");
   expect((await laptop.call("/api/sessions/voyage-2/attachment-reads")).status).toBe(200);
-  revokePrincipal(h.t.app.db, laptop.principal.id, Date.now());
+  seedServingDb(h.t.app.db, seeding => revokePrincipal(seeding, laptop.principal.id, Date.now()));
   const refused = await laptop.call("/api/sessions/voyage-2/attachment-reads");
   expect(refused.status).toBe(401);
   expect(JSON.stringify(await refused.json())).not.toContain(ithaca.fileId);

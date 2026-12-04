@@ -17,6 +17,7 @@ import { queryGovernanceEvents } from "../src/governance/events.js";
 import { createWsHandlers } from "../src/ws/connection.js";
 import type { WSContext } from "../src/ws/clients.js";
 import { makeFakeBackend } from "./helpers/fake-backend.js";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 async function until(check: () => boolean, diagnostic: () => unknown) {
   const end = Date.now() + 10_000;
@@ -70,7 +71,7 @@ test("a WebFetch taints the session: outward asks, a non-listed host asks and, d
   const registry = createStaticBackendRegistry([backend], backend.id);
   const app = await createApp({ config: resolveServerConfig({ BRAIN_PATH: brain, DB_PATH: resolve(root, "ui.db"), HOST: "127.0.0.1", AUTH_MODE: "none", NODE_ENV: "test",
     BRAIN_UI_MODEL_DISCOVERY: "0", BRAIN_UI_PRICING_DISCOVERY: "0" }), registry, observability: createRecordingObservability() });
-  const principal = createPrincipal(app.db, { authMethod: "password", label: "Odysseus taint", ttlSeconds: 60 });
+  const principal = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus taint", ttlSeconds: 60 }));
   // Destination cards a tainted interactive turn raised (#3430); the user declines each.
   const networkCards: Array<{ host: unknown }> = [];
   async function chat(text: string, sessionId?: string) {

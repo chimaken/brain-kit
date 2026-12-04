@@ -13,6 +13,7 @@ import { observeMountTimers } from "./helpers/http-mount-timers";
 import { mountLifetimes } from "./helpers/http-mount-lifetimes";
 import { documentedRoutes, httpCoverageMatrix } from "./helpers/http-spec";
 import { completeJsonLines } from "./helpers/json-lines.js";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 const SECRET = "http-contract-fixture-secret-0123456789";
 const json = (method: string, body: unknown): RequestInit => ({ method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -194,21 +195,23 @@ test("every supported method/path has a named real handler check", () => {
 async function prepare(operation: string, afterSeed?: (t: HttpContractApp) => void) {
   const t = await httpContractApp({ env: { AUTH_MODE: "password", BRAIN_UI_PASSWORD_HASH: "unused-fixture-hash", COOKIE_SECRET: SECRET, BRAIN_UI_ALLOW_LOOPBACK_ORIGIN: "1" } });
   try {
-    const owner = createPrincipal(t.app.db, { authMethod: "password", label: "Odysseus device", ttlSeconds: 3600 });
+    const owner = seedServingDb(t.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus device", ttlSeconds: 3600 }));
     const cookie = (await generateSignedCookie("brain_ui_session", owner.id, SECRET)).split(";")[0]!;
-    t.app.db.query("INSERT INTO passkey_credentials (id, public_key, counter, rp_id, label, created_at) VALUES ('fixture-key', ?, 0, 'localhost', 'Fixture key', 1)").run(new Uint8Array([1, 2, 3]));
-    if (operation === "POST /api/auth/login") t.app.db.exec("DELETE FROM passkey_credentials");
-    if (operation === "DELETE /api/auth/principals/:id") {
-      t.app.db.query("INSERT INTO principals (id, kind, auth_method, label, created_at, expires_at) VALUES ('owner-to-revoke', 'owner', 'password', 'Other fixture device', 1, ?)").run(Date.now() + 3600_000);
-    }
-    if (operation.includes("/reference-grants")) t.app.db.query("INSERT INTO principals (id, kind, auth_method, label, created_by, created_at, expires_at) VALUES ('odysseus-grantee', 'agent', 'delegated', 'Telemachus', NULL, 1, ?)").run(Date.now() + 3600_000);
-    if ((operation.endsWith("/api/sessions/:id/profile") || operation.endsWith("/api/sessions/:id/code-changes"))) {
-      createSessionCatalog(() => t.app.db).persistSessionStub("fixture-session", "Odysseus reaches the harbor.", "fixture", "fixture", owner.id);
-    }
-    const store = createActivityStore(t.app.db, { writer: "http-contract" });
-    store.startSpan({ spanId: "fixture-span", runId: "fixture-run", name: "Fixture turn", kind: "turn", origin: "session", sessionId: "fixture-session", principalId: owner.id, startedAt: Date.now() - 1000 });
-    store.endSpan("fixture-span", { outcome: "success", usage: { inputTokens: 10, outputTokens: 5, costUsd: 0.5 } });
-    store.rollupRun("fixture-run");
+    seedServingDb(t.app.db, () => {
+      t.app.db.query("INSERT INTO passkey_credentials (id, public_key, counter, rp_id, label, created_at) VALUES ('fixture-key', ?, 0, 'localhost', 'Fixture key', 1)").run(new Uint8Array([1, 2, 3]));
+      if (operation === "POST /api/auth/login") t.app.db.exec("DELETE FROM passkey_credentials");
+      if (operation === "DELETE /api/auth/principals/:id") {
+        t.app.db.query("INSERT INTO principals (id, kind, auth_method, label, created_at, expires_at) VALUES ('owner-to-revoke', 'owner', 'password', 'Other fixture device', 1, ?)").run(Date.now() + 3600_000);
+      }
+      if (operation.includes("/reference-grants")) t.app.db.query("INSERT INTO principals (id, kind, auth_method, label, created_by, created_at, expires_at) VALUES ('odysseus-grantee', 'agent', 'delegated', 'Telemachus', NULL, 1, ?)").run(Date.now() + 3600_000);
+      if ((operation.endsWith("/api/sessions/:id/profile") || operation.endsWith("/api/sessions/:id/code-changes"))) {
+        createSessionCatalog(() => t.app.db).persistSessionStub("fixture-session", "Odysseus reaches the harbor.", "fixture", "fixture", owner.id);
+      }
+      const store = createActivityStore(t.app.db, { writer: "http-contract" });
+      store.startSpan({ spanId: "fixture-span", runId: "fixture-run", name: "Fixture turn", kind: "turn", origin: "session", sessionId: "fixture-session", principalId: owner.id, startedAt: Date.now() - 1000 });
+      store.endSpan("fixture-span", { outcome: "success", usage: { inputTokens: 10, outputTokens: 5, costUsd: 0.5 } });
+      store.rollupRun("fixture-run");
+    });
     mkdirSync(t.app.config.voice.cacheDir, { recursive: true });
     writeFileSync(join(t.app.config.voice.cacheDir, "keyterms.json"), JSON.stringify({ version: 2, generatedAt: Date.now(), keyterms: ["Odysseus"], count: 1, overrides: [{ match: "Odysseus", replacement: "Odysseus" }] }));
     afterSeed?.(t);
@@ -244,7 +247,7 @@ async function checkHandler(operation: string, check: Check, t: HttpContractApp,
 async function checkShared(operation: string, t: HttpContractApp) {
   // The only mutable authorization record belongs to this case. Earlier
   // principals stay valid but no admitted handler enumerates or counts them.
-  const owner = createPrincipal(t.app.db, { authMethod: "password", label: "Odysseus device", ttlSeconds: 3600 });
+  const owner = seedServingDb(t.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus device", ttlSeconds: 3600 }));
   const cookie = (await generateSignedCookie("brain_ui_session", owner.id, SECRET)).split(";")[0]!;
   await checkHandler(operation, checks[operation]!, t, cookie);
 }
@@ -299,7 +302,7 @@ test("a dirty failed mount discards its resources before the next independent ca
     await expect(pool.run(async t => {
       dirty = t;
       expect(timers.pending.size).toBeGreaterThan(0);
-      t.app.db.exec("UPDATE principals SET revoked_at = 1; DELETE FROM passkey_credentials");
+      seedServingDb(t.app.db, seeding => seeding.exec("UPDATE principals SET revoked_at = 1; DELETE FROM passkey_credentials"));
       writeFileSync(join(t.brainPath, "notes/arrival.md"), "dirty case");
       writeFileSync(join(t.brainPath, CLI_LOG), '["wrong-command"]\n');
       writeFileSync(join(t.app.config.voice.cacheDir, "keyterms.json"), "dirty cache");

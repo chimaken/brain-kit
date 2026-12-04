@@ -1599,7 +1599,11 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   disposal.own("request-bodies", () => { for (const cancelBody of httpRequests.values()) cancelBody(); });
   disposal.own("requests", async () => { await Promise.allSettled([...httpRequests.keys()]); });
   let closing: Promise<void> | undefined;
-  markAppPhase(db, "serving");
+  // From here every write commits on the worker, so SQLite refuses any other
+  // (#5262). The inbox dispatch fixture, which only the repository's fixture
+  // host can enable, still runs the disabled autonomous dispatcher's writes on
+  // this connection.
+  markAppPhase(db, "serving", { queryOnly: writer.offloop && !dispatchFixture });
   return {
     fetch,
     websocket,

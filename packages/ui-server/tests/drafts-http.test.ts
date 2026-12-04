@@ -8,6 +8,7 @@ import type { Draft, DraftListResponse } from "@schlessera/brain-ui-sdk/protocol
 
 import { createPrincipal, revokePrincipal } from "../src/db/principals";
 import { httpContractApp, type HttpContractApp } from "./helpers/http-contract-app";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 // Real composition roots over a file database: drafts saved through the
 // mounted routes by one operator login must survive closing the app and come
@@ -33,7 +34,7 @@ async function boot(dbPath: string): Promise<HttpContractApp> {
 
 /** One authenticated operator login on `t`. */
 async function login(t: HttpContractApp, label: string) {
-  const principal = createPrincipal(t.app.db, { authMethod: "password", label, ttlSeconds: 3600 });
+  const principal = seedServingDb(t.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label, ttlSeconds: 3600 }));
   const cookie = (await generateSignedCookie("brain_ui_session", principal.id, SECRET)).split(";")[0]!;
   const call = (path: string, init: RequestInit = {}) => {
     const headers = new Headers(init.headers);
@@ -153,7 +154,7 @@ test("revocation denies reads and mutations, including one whose body was still 
     duplex: "half",
   });
   await Bun.sleep(20);
-  revokePrincipal(t.app.db, b.principal.id, Date.now());
+  seedServingDb(t.app.db, seeding => revokePrincipal(seeding, b.principal.id, Date.now()));
   finish();
   const late = await pending;
   expect(late.status).toBe(401);

@@ -32,6 +32,7 @@ import { runSession } from "../src/ws/run-session";
 import { MIN_BRAIN_CLI_VERSION } from "../src/brain/client";
 import { createFixtureBrain } from "../../../scripts/captures/core-fixture.js";
 import { createRecordingObservability } from "../src/observability";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 const cleanups: (() => void | Promise<void>)[] = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
@@ -123,7 +124,7 @@ describe("boot and admission with an exposure (A9, A13, A15)", () => {
     const governed = status.runtime?.workerHost?.governed as { available?: boolean; reason?: string; profile?: string } | undefined;
     expect(governed, "F14_STATUS_NAMES_EXPOSURE_NO_STRICT").toMatchObject({ available: false, reason: "private_state_exposed" });
     expect(governed?.profile, "F14_NO_STRICT_ADVERTISED").toBeUndefined();
-    const principal = createPrincipal(app.db, { authMethod: "password", label: "Odysseus", ttlSeconds: 60 }), frames: { type: string; code?: string }[] = [];
+    const principal = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus", ttlSeconds: 60 })), frames: { type: string; code?: string }[] = [];
     app.wsHost.clients.add({ send: (text: string) => frames.push(JSON.parse(String(text))) } as never, principal.id);
     await runSession(app.wsHost, { authorization: testAuthorization(principal.id), text: "Inspect Ithaca", attachments: [] });
     expect(frames.find(frame => frame.type === "error"), "ADMISSION_REFUSED_WITH_CAUSE").toMatchObject({ code: "PRIVATE_STATE_EXPOSED" });

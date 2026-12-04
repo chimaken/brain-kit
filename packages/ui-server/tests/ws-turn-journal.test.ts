@@ -22,6 +22,7 @@ import { WsHost } from "../src/ws/host.js";
 import { claimClientTurnReceipt } from "../src/ws/client-turn-receipts.js";
 import { queryGovernanceEvents } from "../src/governance/events.js";
 import { createTurnJournal } from "../src/brain/turn-journal.js";
+import { seedServingDb, writableTestConnection } from "./helpers/serving-seed.js";
 
 test("host admission, tool completion and terminal observation produce scoped retained receipts and authenticated raw routes", async () => {
   const root = await mkdtemp(resolve(tmpdir(), "odysseus-host-journal-")), brain = resolve(root, "brain");
@@ -52,7 +53,7 @@ test("host admission, tool completion and terminal observation produce scoped re
   const native = createNativeJournalFixture(brain,root), broker = native.serve();
   const app = await createApp({ config: resolveServerConfig({ BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath, BRAIN_PATH: brain, DB_PATH: resolve(root, "ui.db"), HOST: "127.0.0.1", AUTH_MODE: "password", NODE_ENV: "test", BRAIN_UI_PASSWORD_HASH: await Bun.password.hash(password), COOKIE_SECRET: "odysseus-journal-cookie-secret-0123456789", BRAIN_UI_MODEL_DISCOVERY: "0", BRAIN_UI_PRICING_DISCOVERY: "0" }), registry: createStaticBackendRegistry([backend], backend.id), observability: createRecordingObservability() });
   try {
-    const principal = createPrincipal(app.db, { authMethod: "password", label: "Odysseus journal", ttlSeconds: 60 });
+    const principal = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus journal", ttlSeconds: 60 }));
     const handlers = createWsHandlers(app.wsHost, principal), sent: string[] = [], ws = { send: (text: string) => sent.push(text), close() {}, readyState: 1 } as WSContext;
     await handlers.onOpen(undefined as never, ws);
     handlers.onMessage({ data: JSON.stringify({ type: "chat_message", text: "Record the return to Ithaca", requestId: "journal-request" }) } as MessageEvent, ws);
@@ -115,11 +116,13 @@ test("a real mid-turn journal capacity stop emits the named failure and an error
   const native = createNativeJournalFixture(brain,root), broker = native.serve();
   const app = await createApp({ config: resolveServerConfig({ BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath, BRAIN_PATH: brain, DB_PATH: dbPath, HOST: "127.0.0.1", AUTH_MODE: "none", NODE_ENV: "test", BRAIN_UI_MODEL_DISCOVERY: "0", BRAIN_UI_PRICING_DISCOVERY: "0" }), registry, observability: createRecordingObservability() });
   let host: WsHost;
-  const journal = createTurnJournal(app.db, { nativeManager: native.manager, brainPath: brain, dbPath, objectsRoot: resolve(root, "ui.db.journal"), capBytes: 1024 * 1024,
+  // The test's own journal, on a connection of its own: the app's is read-only while it serves.
+  const journalDb = writableTestConnection(app.db);
+  const journal = createTurnJournal(journalDb, { nativeManager: native.manager, brainPath: brain, dbPath, objectsRoot: resolve(root, "ui.db.journal"), capBytes: 1024 * 1024,
     changed(turnId, sessionId, summary) { host.sendToClients({ type: "turn_journal", sessionId, turnId, journal: summary }); } });
   host = new WsHost({ brainPath: brain, registry, catalog: app.wsHost.catalog, governedTurns: app.wsHost.governedTurns, activity: app.wsHost.activity ?? undefined, journal });
   try {
-    const principal = createPrincipal(app.db, { authMethod: "password", label: "Odysseus journal", ttlSeconds: 60 });
+    const principal = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus journal", ttlSeconds: 60 }));
     const sent: string[] = [], ws = { send: (text: string) => sent.push(text), close() {}, readyState: 1 } as WSContext;
     const handlers = createWsHandlers(host, principal); await handlers.onOpen(undefined as never, ws);
     handlers.onMessage({ data: JSON.stringify({ type: "chat_message", text: "Record the voyage", requestId: "overflow-request" }) } as MessageEvent, ws);
@@ -133,7 +136,7 @@ test("a real mid-turn journal capacity stop emits the named failure and an error
     expect(journal.details("sess-ithaca", failure.turnId)?.summary.state).toBe("partial");
     expect(app.db.query("SELECT outcome FROM activity_run_rollups WHERE run_id=?").get(failure.turnId), "JOURNAL_OVERFLOW_ACTIVITY_ERROR").toEqual({ outcome: "error" });
     expect(Bun.file(resolve(brain, "notes/partial.txt")).size).toBe(2 * 1024 * 1024);
-  } finally { await host.close(); await journal.close(); await app.close(); broker.close(); await native.close(); await rm(root, { recursive: true, force: true }); }
+  } finally { await host.close(); await journal.close(); journalDb.close(); await app.close(); broker.close(); await native.close(); await rm(root, { recursive: true, force: true }); }
 }, 30_000);
 
 test("the host observes after a tool result unless the backend proved where that read ran (#2834)", async () => {
@@ -163,7 +166,7 @@ test("the host observes after a tool result unless the backend proved where that
   app = await createApp({ config: resolveServerConfig({ BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath, BRAIN_PATH: brain, DB_PATH: resolve(root, "ui.db"), HOST: "127.0.0.1", AUTH_MODE: "none", NODE_ENV: "test", BRAIN_UI_MODEL_DISCOVERY: "0", BRAIN_UI_PRICING_DISCOVERY: "0" }), registry: createStaticBackendRegistry([backend], backend.id), observability: createRecordingObservability() });
   app.wsHost.journal!.onObservation(() => { observations++; });
   try {
-    const principal = createPrincipal(app.db, { authMethod: "password", label: "Odysseus schedule", ttlSeconds: 60 });
+    const principal = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus schedule", ttlSeconds: 60 }));
     const handlers = createWsHandlers(app.wsHost, principal), sent: string[] = [], ws = { send: (text: string) => sent.push(text), close() {}, readyState: 1 } as WSContext;
     await handlers.onOpen(undefined as never, ws);
     handlers.onMessage({ data: JSON.stringify({ type: "chat_message", text: "Read the return to Ithaca", requestId: "schedule-request" }) } as MessageEvent, ws);
@@ -194,7 +197,7 @@ test("an automatically admitted conversation task keeps real effects, receipts a
   const native = createNativeJournalFixture(brain, root), broker = native.serve();
   const app = await createApp({ config: resolveServerConfig({ BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath, BRAIN_PATH: brain, DB_PATH: resolve(root, "ui.db"), HOST: "127.0.0.1", AUTH_MODE: "none", NODE_ENV: "test", BRAIN_UI_MODEL_DISCOVERY: "0", BRAIN_UI_PRICING_DISCOVERY: "0" }), registry: createStaticBackendRegistry([backend], backend.id), conversationProvider: live.provider, observability: createRecordingObservability() });
   try {
-    const principal = createPrincipal(app.db, { authMethod: "password", label: "Odysseus watch", ttlSeconds: 60 });
+    const principal = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus watch", ttlSeconds: 60 }));
     const sent: any[] = [], ws = { send: (text: string) => sent.push(JSON.parse(text)), close() {}, readyState: 1 } as WSContext;
     const handlers = createWsHandlers(app.wsHost, principal); await handlers.onOpen(undefined as never, ws);
     const send = (frame: unknown) => handlers.onMessage({ data: JSON.stringify(frame) } as MessageEvent, ws);
@@ -232,7 +235,8 @@ test("an admission refusal retains its filesystem cause in the error and Activit
   const registry = createStaticBackendRegistry([backend], backend.id);
   const native = createNativeJournalFixture(brain, root), broker = native.serve();
   const app = await createApp({ config: resolveServerConfig({ BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath, BRAIN_PATH: brain, DB_PATH: dbPath, HOST: "127.0.0.1", AUTH_MODE: "none", NODE_ENV: "test", BRAIN_UI_MODEL_DISCOVERY: "0", BRAIN_UI_PRICING_DISCOVERY: "0" }), registry, observability: createRecordingObservability() });
-  const journal = createTurnJournal(app.db, { nativeManager: native.manager, brainPath: brain, dbPath, objectsRoot: resolve(root, "cause-objects") });
+  const journalDb = writableTestConnection(app.db);
+  const journal = createTurnJournal(journalDb, { nativeManager: native.manager, brainPath: brain, dbPath, objectsRoot: resolve(root, "cause-objects") });
   const originalBegin = journal.begin;
   const host = new WsHost({ brainPath: brain, registry, catalog: app.wsHost.catalog, governedTurns: app.wsHost.governedTurns, activity: app.wsHost.activity ?? undefined,
     journal: { ...journal, async begin(...args) {
@@ -242,7 +246,7 @@ test("an admission refusal retains its filesystem cause in the error and Activit
     } } });
   try {
     await journal.ready;
-    const principal = createPrincipal(app.db, { authMethod: "password", label: "Odysseus journal", ttlSeconds: 60 });
+    const principal = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus journal", ttlSeconds: 60 }));
     const sent: string[] = [], ws = { send: (text: string) => sent.push(text), close() {}, readyState: 1 } as WSContext;
     const handlers = createWsHandlers(host, principal); await handlers.onOpen(undefined as never, ws);
     handlers.onMessage({ data: JSON.stringify({ type: "chat_message", text: "Record the voyage", requestId: "cause-request" }) } as MessageEvent, ws);
@@ -256,7 +260,7 @@ test("an admission refusal retains its filesystem cause in the error and Activit
     await claimClientTurnReceipt(host, failure.turnId, principal.id);
     const lifecycle = JSON.parse((app.db.query("SELECT record FROM activity_turn_lifecycles WHERE turn_id=?").get(failure.turnId) as { record: string }).record);
     expect(lifecycle, "ADMISSION_CAUSE_REACHES_DURABLE_ACTIVITY").toMatchObject({ outcome: "error", reason: expect.stringContaining("Native journal ignore rules require a bounded regular file.") });
-  } finally { await host.close(); await journal.close(); await app.close(); broker.close(); await native.close(); await rm(root, { recursive: true, force: true }); }
+  } finally { await host.close(); await journal.close(); journalDb.close(); await app.close(); broker.close(); await native.close(); await rm(root, { recursive: true, force: true }); }
 });
 
 import { runSession } from "../src/ws/run-session.js";
@@ -282,7 +286,7 @@ test("a new writable session contains checkout failure in both worker and hosted
   const native = createNativeJournalFixture(brain, root), broker = native.serve();
   const app = await createApp({ config: resolveServerConfig({ BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath, BRAIN_PATH: brain, DB_PATH: resolve(root, "ui.db"), HOST: "127.0.0.1", AUTH_MODE: "none", NODE_ENV: "test", BRAIN_UI_MODEL_DISCOVERY: "0", BRAIN_UI_PRICING_DISCOVERY: "0" }), registry: createStaticBackendRegistry([backend], backend.id), observability: createRecordingObservability() });
   try {
-    const principal = createPrincipal(app.db, { authMethod: "password", label: "Odysseus journal", ttlSeconds: 60 });
+    const principal = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus journal", ttlSeconds: 60 }));
     const frames: unknown[] = [];
     app.wsHost.clients.add({ send: text => frames.push(JSON.parse(String(text))) }, principal.id);
     await app.wsHost.sessionProfiles!.saveCodeChanges(principal.id, "draft", "ithaca-draft", true);

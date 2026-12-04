@@ -20,6 +20,7 @@ import { defineSpeechProvider, type SpeechProvider } from "@schlessera/brain-ui-
 import { setCoreModuleLoaderForTesting, type CoreModuleLoader } from "../src/core-queries";
 import { createPrincipal } from "../src/db/principals";
 import { httpContractApp, type HttpContractApp } from "./helpers/http-contract-app";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const SECRET = "index-query-fixture-secret-0123456789";
@@ -82,7 +83,7 @@ async function boot(options: { index?: string | null; speechProvider?: SpeechPro
   const t = await httpContractApp({ env: { ...AUTH_ENV, ...options.env }, ...(options.speechProvider ? { speechProvider: options.speechProvider } : {}) });
   if (options.index !== null) { mkdirSync(join(t.brainPath, ".brain-index"), { recursive: true }); copyFileSync(options.index ?? indexA, join(t.brainPath, ".brain-index", "brain.db")); }
   writeFileSync(join(t.brainPath, ".voice-overrides.md"), OVERRIDES);
-  const owner = createPrincipal(t.app.db, { authMethod: "password", label: "Odysseus device", ttlSeconds: 3600 });
+  const owner = seedServingDb(t.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus device", ttlSeconds: 3600 }));
   const cookie = (await generateSignedCookie("brain_ui_session", owner.id, SECRET)).split(";")[0]!;
   const send = (path: string, method: string) => t.fetch(path, { method, headers: { cookie, origin: "http://localhost", host: "localhost" } });
   return Object.assign(t, {

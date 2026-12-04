@@ -5,12 +5,13 @@ import { generateSignedCookie } from "hono/cookie";
 import { httpContractApp } from "./helpers/http-contract-app.js";
 import { createPrincipal } from "../src/db/principals.js";
 import { createSessionCatalog } from "../src/ws/session-catalog.js";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 const SECRET = "odysseus-code-history-cookie-secret-0123456789";
 test("mounted owner code revert restores files, preserves later work on retry and shows fresh conflicts", async () => {
   const f = await httpContractApp({ env: { AUTH_MODE: "password", BRAIN_UI_PASSWORD_HASH: "fixture-unused", COOKIE_SECRET: SECRET } });
   try {
-    const owner = createPrincipal(f.app.db, { authMethod: "password", label: "Odysseus", ttlSeconds: 3600 });
+    const owner = seedServingDb(f.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus", ttlSeconds: 3600 }));
     const cookie = (await generateSignedCookie("brain_ui_session", owner.id, SECRET)).split(";")[0]!;
     createSessionCatalog(() => f.app.db).persistSessionStub("fixture-session", "Ithaca", "fixture", "fixture", owner.id);
     const checkout = join(f.brainPath, "workspaces", "argo"); mkdirSync(checkout, { recursive: true });

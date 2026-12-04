@@ -21,6 +21,7 @@ import { isLiveSettingsWriter } from "../src/routes/live-settings";
 import { generateSignedCookie } from "hono/cookie";
 import { Database } from "bun:sqlite";
 import { resolveAmbientPrincipal } from "../src/db/principals";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 async function until(cond: () => boolean, timeoutMs = 2000): Promise<void> {
   const start = Date.now();
@@ -220,8 +221,8 @@ describe("Settings › Voice live default route", () => {
   test("owner-only writes, revisions, unknown ids and persistence across a restart", async () => {
     const { t, gemini, gpt, cookie } = await app();
     try {
-      const owner = createPrincipal(t.app.db, { authMethod: "password", label: "Odysseus", ttlSeconds: 3600 });
-      const agent = createPrincipal(t.app.db, { authMethod: "delegated", label: "Eurylochus", createdBy: owner.id, ttlSeconds: 3600 });
+      const owner = seedServingDb(t.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus", ttlSeconds: 3600 }));
+      const agent = seedServingDb(t.app.db, seeding => createPrincipal(seeding, { authMethod: "delegated", label: "Eurylochus", createdBy: owner.id, ttlSeconds: 3600 }));
       const ownerHeaders = await cookie(owner.id);
       const agentHeaders = await cookie(agent.id);
       expect((await t.fetch(path)).status).toBe(401);
@@ -284,7 +285,7 @@ describe("Settings › Voice live default route", () => {
     try {
       const sent: string[] = [];
       const ws = { send: (data: string) => sent.push(data), close: () => {}, readyState: 1 } as unknown as WSContext;
-      const handlers = createWsHandlers(t.app.wsHost, resolveAmbientPrincipal(t.app.db, "none", "No authentication", "No authentication"));
+      const handlers = createWsHandlers(t.app.wsHost, seedServingDb(t.app.db, seeding => resolveAmbientPrincipal(seeding, "none", "No authentication", "No authentication")));
       await handlers.onOpen(undefined as never, ws);
       expect(JSON.parse(sent[0]!).liveDefault).toEqual({ saved: null, savedUsable: false, effective: null, source: "none" });
       const saved = await t.fetch(path, put({ defaultProvider: "gpt-live", revision: 0 }, {}));

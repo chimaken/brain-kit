@@ -14,6 +14,7 @@ import { createDraftStore, DraftError } from "../src/drafts/store";
 import { makeFakeBackend } from "./helpers/fake-backend";
 import { storeOriginal } from "./helpers/attachment-fixture";
 import { httpContractApp, type HttpContractApp } from "./helpers/http-contract-app";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 // Ownership of composer originals through a real composition root and socket
 // (#3153): exact draft bindings, lineage, the outgoing snapshot, acceptance
@@ -50,7 +51,7 @@ async function harness() {
   cleanups.push(() => t.close());
   const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: t.app.fetch, websocket: t.app.websocket });
   cleanups.push(() => { server.stop(true); });
-  const principal = createPrincipal(t.app.db, { authMethod: "password", label: "Odysseus phone", ttlSeconds: 3600 });
+  const principal = seedServingDb(t.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus phone", ttlSeconds: 3600 }));
   const cookie = (await generateSignedCookie("brain_ui_session", principal.id, SECRET)).split(";")[0]!;
   const call = (path: string, init: RequestInit = {}) => {
     const headers = new Headers(init.headers);

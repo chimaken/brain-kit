@@ -10,6 +10,7 @@ import { createSilentObservability } from "../../src/observability/index.js";
 import { createPrincipal } from "../../src/db/principals.js";
 import { createInboxStore } from "../../src/inbox/store.js";
 import { makeFakeBackend } from "../helpers/fake-backend.js";
+import { seedServingDb } from "../helpers/serving-seed.js";
 const closes: (() => unknown | Promise<unknown>)[] = [];
 afterEach(async () => { for (const close of closes.splice(0).reverse()) await close(); });
 const SECRET = "fixture-cookie-secret-0123456789abcdef";
@@ -39,8 +40,8 @@ test("the authenticated app attaches durable tools to the live turn bridge and r
     HOST: "127.0.0.1", DB_PATH: join(root, "ui.sqlite"), BRAIN_PATH: brain, BRAIN_UI_MODEL_DISCOVERY: "0", BRAIN_UI_PRICING_DISCOVERY: "0" }),
     observability: createSilentObservability(), registry: createStaticBackendRegistry([backend], backend.id) });
   closes.push(() => app.close());
-  createInboxStore(app.db).ingest({ threadId: "share", itemId: "arrival", source: "share", dedupKey: "share", stagingId: crypto.randomUUID(), stakes: 1, expiresAt: Date.now() + 86400000 });
-  const principal = createPrincipal(app.db, { authMethod: "password", label: "Odysseus", ttlSeconds: 3600 });
+  seedServingDb(app.db, seeding => createInboxStore(seeding).ingest({ threadId: "share", itemId: "arrival", source: "share", dedupKey: "share", stagingId: crypto.randomUUID(), stakes: 1, expiresAt: Date.now() + 86400000 }));
+  const principal = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus", ttlSeconds: 3600 }));
   const cookie = await serializeSigned("brain_ui_session", principal.id, SECRET);
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch, websocket: app.websocket }); closes.push(() => server.stop(true));
   const socket = new Socket(`ws://127.0.0.1:${server.port}/ws`, { headers: { cookie } }); closes.push(() => socket.close());

@@ -3,11 +3,11 @@ import { createHash, randomUUID } from "node:crypto";
 import type { SpeechProvider } from "@schlessera/brain-ui-sdk/server";
 import { SpeechTranscriptionError } from "@schlessera/brain-ui-sdk/server";
 import { httpContractApp, type HttpContractApp } from "./helpers/http-contract-app";
-import { createSettingsWrites } from "../src/db/settings-writes";
-import { getDictationSettings } from "../src/db/settings";
+import { getDictationSettings, setSetting } from "../src/db/settings";
 import { generateSignedCookie } from "hono/cookie";
 import { createPrincipal } from "../src/db/principals";
 import { Database } from "bun:sqlite";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 function doubles() {
   const calls = { alpha: [] as unknown[], beta: [] as unknown[], audio: [] as Uint8Array[] };
@@ -56,7 +56,7 @@ for (const row of [
       // Model persisted settings from another startup, including a removed id.
       // The app's connection waits for the write worker's turn; a second
       // connection fails with SQLITE_BUSY while a worker write commits (#4590).
-      await createSettingsWrites(t.app.db).setSetting("voice.dictation", { defaultProvider: row.saved, smart: false, revision: 3 });
+      seedServingDb(t.app.db, db => setSetting(db, "voice.dictation", { defaultProvider: row.saved, smart: false, revision: 3 }));
     }
     const discovery = await t.fetch("/api/voice/providers");
     expect(discovery.status).toBe(200); expect(discovery.headers.get("cache-control")).toBe("no-store");
@@ -176,8 +176,8 @@ test("settings enforce owner authority and atomic revisions without minting", as
   const { alpha, beta, calls } = doubles(); const secret = "odysseus-dictation-cookie-secret";
   const t = await httpContractApp({ env: { VOICE_PROVIDER: "", AUTH_MODE: "password", COOKIE_SECRET: secret, BRAIN_UI_PASSWORD_HASH: "fixture" }, speechProviders: [alpha, beta] });
   try {
-    const owner = createPrincipal(t.app.db, { authMethod: "password", label: "Odysseus", ttlSeconds: 3600 });
-    const agent = createPrincipal(t.app.db, { authMethod: "delegated", label: "Eurylochus", createdBy: owner.id, ttlSeconds: 3600 });
+    const owner = seedServingDb(t.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus", ttlSeconds: 3600 }));
+    const agent = seedServingDb(t.app.db, seeding => createPrincipal(seeding, { authMethod: "delegated", label: "Eurylochus", createdBy: owner.id, ttlSeconds: 3600 }));
     const cookie = async (id: string) => ({ cookie: (await generateSignedCookie("brain_ui_session", id, secret)).split(";")[0]! });
     const ownerHeaders = await cookie(owner.id);
     expect((await t.fetch(settingsPath)).status).toBe(401);
@@ -208,7 +208,7 @@ test("invalid settings are total and malformed requests do not change them", asy
   try {
     for (const value of ["{", "null", "[]", '{"defaultProvider":"alpha","smart":true,"revision":-1}', '{"defaultProvider":"alpha","smart":"yes","revision":1}']) {
       // Through the app's connection, which takes the write worker's turn (#4590).
-      t.app.db.query("INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES ('voice.dictation', ?, 0)").run(value);
+      seedServingDb(t.app.db, db => db.query("INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES ('voice.dictation', ?, 0)").run(value));
       expect(await (await t.fetch(settingsPath)).json()).toEqual({ defaultProvider: null, smart: true, revision: "0" });
     }
     for (const body of ["{", "null", "[]", '{}', '{"defaultProvider":"alpha","smart":1}']) {

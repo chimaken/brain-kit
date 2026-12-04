@@ -509,8 +509,16 @@ export type AppWriteObserver = (write: AppWrite) => void;
 const appPhases = new WeakMap<Database, "boot" | "serving">();
 const appObservers = new WeakMap<Database, AppWriteObserver>();
 let everyAppObserver: AppWriteObserver | undefined;
-/** `createApp` marks its database while it boots, then once it serves. */
-export function markAppPhase(db: Database, phase: "boot" | "serving"): void { appPhases.set(db, phase); }
+/**
+ * `createApp` marks its database while it boots, then once it serves. A
+ * serving connection whose writes all commit on the write worker is made
+ * read-only at SQLite itself (`queryOnly`, #5262): any write on it from then
+ * on fails with SQLITE_READONLY instead of committing on the event loop.
+ */
+export function markAppPhase(db: Database, phase: "boot" | "serving", options: { queryOnly?: boolean } = {}): void {
+  appPhases.set(db, phase);
+  if (phase === "serving" && options.queryOnly) (rawSqlite.get(db)?.exec ?? db.exec.bind(db))("PRAGMA query_only = ON");
+}
 /** Current lifecycle phase recorded for `db` (`"boot"`, `"serving"`, or `"standalone"`). */
 export function appWritePhase(db: Database): "boot" | "serving" | "standalone" { return appPhases.get(db) ?? "standalone"; }
 /** Observes `db`'s app-connection writes, or every database's with `"every"`; `undefined` stops. */
