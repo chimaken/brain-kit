@@ -618,12 +618,14 @@ identity needs no mask behind an ancestor it cannot search. Every maintenance
 launch that runs as the server receives exact masks for those homes, including
 behind server-owned `0700` ancestors. This includes synchronous readers,
 credentialed maintenance, and asynchronous maintenance without a separate
-identity. These masks do not widen over a neighboring brain, and masks inside
-`HOME` are laid again after its read-only bind. At these safe-to-mask homes,
-sandboxed workers see an empty tmpfs, an absent path, or (under the separate
-identity) `EACCES` behind an unsearchable ancestor; the host directory and
-`token.enc` stay out of reach (`googleWorkerMasks`,
-`packages/ui-server/src/google/home.ts`; `maintenanceMounts`,
+identity. These masks do not widen over a neighboring brain. Masks inside
+`HOME`, or inside any read path bound back over a host mask (such as a parent
+Git repository holding the brain), are laid again after that read-only bind. At
+these safe-to-mask homes, sandboxed workers see an empty tmpfs, an absent path,
+or (under the separate identity) `EACCES` behind an unsearchable ancestor; the
+host directory and `token.enc` stay out of reach (`googleWorkerMasks`,
+`packages/ui-server/src/google/home.ts`; `maintenanceMounts` and
+`runtimeMaskOverlays`, called from `workerCommand`,
 `packages/host-runtime/src/server/worker-launcher.ts`). The Git transport uses
 an explicit mount list without the host root or complete `HOME`; its read
 paths remain excluded from valid Google-home locations.
