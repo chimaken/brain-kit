@@ -1771,7 +1771,7 @@ function* prepareWorkerSandboxSteps(
     legacyWorkspaces = yield* workerStep(
       () => resolveWorkspacesMount(brain, undefined, true),
       async () => {
-        const module = Bun.resolveSync("./worker-sandbox", import.meta.dir);
+        const module = Bun.resolveSync("./worker-mount-scan", import.meta.dir);
         const program = `import {resolveWorkspacesMount} from ${JSON.stringify(module)}; console.log(JSON.stringify(resolveWorkspacesMount(process.argv[1],undefined,true)));`;
         const process = Bun.spawn(
           [globalThis.process.execPath, "--no-env-file", "--eval", program, brain],
