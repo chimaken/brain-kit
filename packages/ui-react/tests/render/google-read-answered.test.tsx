@@ -33,6 +33,7 @@ import { HALL, ithacaMail } from "../../../ui-server/tests/fixtures/google-host-
 import { ChatPage } from "../../src/components/chat/chat-page.js";
 import { GoogleReadGrantsPanel } from "../../src/components/chat/google-read-answered.js";
 import { PageBoundary } from "../../src/components/layout/page-boundary.js";
+import { createBrainApi, type BrainApi } from "../../src/lib/api-client.js";
 import { BrainUiProvider } from "../../src/root-context.js";
 import { createBrainUiRoot } from "../../src/root.js";
 import type { GoogleReadGrantsView } from "../../src/stores/chat-store.js";
@@ -1173,16 +1174,20 @@ describe("the grant list's other answers from the host (#5384)", () => {
     lines: { by: string | undefined; end: string[]; ended: boolean }[];
     store: { verified: boolean; grants: string[] | null; ending: readonly string[]; ended: string[] } | undefined;
   };
+  /** The grants as the root's store holds them. */
+  function grantsStore(root: ReturnType<typeof createBrainUiRoot>): Standing["store"] {
+    const view = root.stores.chat.getState().googleReadGrants[SESSION];
+    return view && { verified: view.verified, grants: view.grants?.map((g) => g.id) ?? null, ending: view.ending, ended: view.ended.map((r) => r.id) };
+  }
   /** The grants as the list, every answered line and the store each draw or hold them. */
   function standing(page: ReturnType<typeof openChat>, root: ReturnType<typeof createBrainUiRoot>): Standing {
     const { container } = page.view;
-    const view = root.stores.chat.getState().googleReadGrants[SESSION];
     return {
       list: container.querySelector("[data-google-read-grants]") !== null,
       unconfirmed: container.querySelector("[data-google-grants-unverified]") !== null,
       rows: [...container.querySelectorAll<HTMLElement>("[data-google-read-grant]")].map((el) => ({ id: el.dataset.googleReadGrant, state: el.dataset.state, end: endsOn(el) })),
       lines: page.lines().map((line) => ({ by: line.dataset.answeredBy, end: endsOn(line), ended: line.querySelector("[data-google-grant-ended]") !== null })),
-      store: view && { verified: view.verified, grants: view.grants?.map((g) => g.id) ?? null, ending: view.ending, ended: view.ended.map((r) => r.id) },
+      store: grantsStore(root),
     };
   }
   const LINE_LIVE = { by: "grant", end: ["enabled"], ended: false };
@@ -1326,12 +1331,13 @@ describe("the grant list's other answers from the host (#5384)", () => {
     // The live threads grant, broken one way each. A well-formed search grant rides in the same answer, so
     // an answer applied with only its bad entry dropped would show that grant live. The last case is past
     // the issue's list: a finite time later than any a date can hold fails the same render.
-    const MALFORMED: { entry: string; broken: (row: ReturnType<typeof threads>) => unknown }[] = [
+    // `throwsInHandler`: an unchecked answer of this kind throws in the list's answer handler, before anything is drawn.
+    const MALFORMED: { entry: string; broken: (row: ReturnType<typeof threads>) => unknown; throwsInHandler?: true }[] = [
       { entry: "no expiresAt", broken: (row) => without(row, "expiresAt") },
       { entry: "expiresAt as a string", broken: (row) => ({ ...row, expiresAt: String(row.expiresAt) }) },
       { entry: "no grantedAt", broken: (row) => without(row, "grantedAt") },
       { entry: "an unknown operation", broken: (row) => ({ ...row, operation: "gmail.loom.unravel" }) },
-      { entry: "a null entry", broken: () => null },
+      { entry: "a null entry", broken: () => null, throwsInHandler: true },
       { entry: "no id", broken: (row) => without(row, "id") },
       { entry: "expiresAt past the latest time a date can hold", broken: (row) => ({ ...row, expiresAt: 8.64e15 + 1 }) },
     ];
@@ -1339,39 +1345,78 @@ describe("the grant list's other answers from the host (#5384)", () => {
       list: true, unconfirmed: false, rows: [{ id: "grant-threads", state: "live", end: ["enabled"] }, { id: "grant-search", state: "live", end: ["enabled"] }],
       store: { verified: true, grants: ["grant-threads", "grant-search"], ending: [], ended: [] },
     };
+    const STORE_UNCONFIRMED = { verified: false, grants: ["grant-threads"], ending: [], ended: [] };
+    /** What the page boundary draws in place of the chat, if anything, and how many answered lines the chat draws. */
+    const drawn = (page: ReturnType<typeof openChat>) => ({ fallback: page.view.container.querySelector("[data-page-fallback]")?.textContent ?? null, lines: page.lines().length });
 
-    for (const { entry, broken } of MALFORMED) {
-      test(`a list with ${entry}, after a live list, leaves the chat drawn and the grant unconfirmed; the next valid list draws the grants live`, async () => {
-        let answer: "threads" | "malformed" | "both" = "threads";
-        const { root, gets } = pageRoot(() => Response.json({
-          grants: answer === "threads" ? [threads()] : answer === "malformed" ? [searches(), broken(threads())] : [threads(), searches()],
-        }));
-        // No rejection may go unhandled: Bun's runner fails the test on one itself, with its error, and no
-        // listener a test adds sees it first. The page boundary is the app shell's own.
-        const page = openChat(root, { boundary: true });
-        /** What the page boundary draws in place of the chat, if anything, and how many answered lines the chat draws. */
-        const drawn = () => ({ fallback: page.view.container.querySelector("[data-page-fallback]")?.textContent ?? null, lines: page.lines().length });
-        try {
-          await answeredLive(page);
-          expect(standing(page, root), "the grant is listed live, its End ready on the list and the line").toEqual(THREADS_LIVE);
-          const before = gets();
-          answer = "malformed";
-          page.answered(record("a2", "t1", AT + 2, "Wool for the shroud", GRANT));
-          await settle();
-          expect(drawn(), `MALFORMED_LIST_LEAVES_THE_CHAT_DRAWN: ${entry}`).toEqual({ fallback: null, lines: 2 });
-          expect(standing(page, root), `MALFORMED_LIST_LEAVES_THE_GRANT_UNCONFIRMED: ${entry}`).toEqual({
-            list: true, unconfirmed: true, rows: [{ id: "grant-threads", state: "unverified", end: [] }], lines: [LINE_UNKNOWN, LINE_UNKNOWN],
-            store: { verified: false, grants: ["grant-threads"], ending: [], ended: [] },
-          });
-          expect(gets(), `ONE_MALFORMED_READ: ${entry}`).toBe(before + 1);
+    type Opened = { root: ReturnType<typeof createBrainUiRoot>; reads: () => number };
+    /** A root whose list is read over HTTP, through the default client, answered with `answer()`. */
+    const overHttp = (answer: () => unknown): Opened => {
+      const { root, gets } = pageRoot(() => Response.json(answer()));
+      return { root, reads: gets };
+    };
+    /**
+     * A root given an api of an embedder's own, through the root's `api` option: its list answers `answer()`
+     * as it is, unchecked, as a hand-built client may. Every other call goes to a client that answers an empty page.
+     */
+    const throughAnInjectedApi = (answer: () => unknown): Opened => {
+      let reads = 0;
+      const request = async () => Response.json({ entries: [], providers: [], backends: {}, slugs: {}, models: [], sessions: [] });
+      const api: BrainApi = {
+        ...createBrainApi(() => "/api", request),
+        listGoogleReadGrants: async () => { reads += 1; return answer() as Awaited<ReturnType<BrainApi["listGoogleReadGrants"]>>; },
+      };
+      return { root: createBrainUiRoot({ storage: null, request, api }), reads: () => reads };
+    };
 
-          answer = "both";
-          page.answered(record("a3", "t1", AT + 3, "The suitors' tally", GRANT));
-          await settle();
-          expect(standing(page, root), `VALID_LIST_AFTER_A_MALFORMED_ONE_DRAWS_THE_GRANTS_LIVE: ${entry}`).toEqual({ ...BOTH_LIVE, lines: [LINE_LIVE, LINE_LIVE, LINE_LIVE] });
-          expect(drawn(), `THE_CHAT_STAYS_DRAWN: ${entry}`).toEqual({ fallback: null, lines: 3 });
-        } finally { page.done(); }
-      });
+    /**
+     * One case, inside the app shell's own page boundary: a live list, then `malformed`, then a valid list of both
+     * grants. No rejection may go unhandled: Bun's runner fails the test on one itself, with its error, and no
+     * listener a test adds sees it first.
+     */
+    async function malformedThenValid(name: string, { malformed, throwsInHandler }: { malformed: () => unknown; throwsInHandler?: true }, open: (answer: () => unknown) => Opened) {
+      let answer: "threads" | "malformed" | "both" = "threads";
+      const { root, reads } = open(() => (answer === "threads" ? { grants: [threads()] } : answer === "malformed" ? malformed() : { grants: [threads(), searches()] }));
+      const page = openChat(root, { boundary: true });
+      try {
+        await answeredLive(page);
+        expect(standing(page, root), `the grant is listed live, its End ready on the list and the line: ${name}`).toEqual(THREADS_LIVE);
+        const before = reads();
+        answer = "malformed";
+        page.answered(record("a2", "t1", AT + 2, "Wool for the shroud", GRANT));
+        await settle();
+        // Unchecked, an answer that throws in the handler fails the runner's unhandled-rejection check, and the runner
+        // unmounts the page before this line runs: the page can no longer show what the answer did. This test's own
+        // root, kept until `done`, still holds the store, so it is checked first.
+        if (throwsInHandler) expect(grantsStore(root), `MALFORMED_LIST_LEAVES_THE_STORE_UNCONFIRMED: ${name}`).toEqual(STORE_UNCONFIRMED);
+        expect(drawn(page), `MALFORMED_LIST_LEAVES_THE_CHAT_DRAWN: ${name}`).toEqual({ fallback: null, lines: 2 });
+        expect(standing(page, root), `MALFORMED_LIST_LEAVES_THE_GRANT_UNCONFIRMED: ${name}`).toEqual({
+          list: true, unconfirmed: true, rows: [{ id: "grant-threads", state: "unverified", end: [] }], lines: [LINE_UNKNOWN, LINE_UNKNOWN], store: STORE_UNCONFIRMED,
+        });
+        expect(reads(), `ONE_MALFORMED_READ: ${name}`).toBe(before + 1);
+
+        answer = "both";
+        page.answered(record("a3", "t1", AT + 3, "The suitors' tally", GRANT));
+        await settle();
+        expect(standing(page, root), `VALID_LIST_AFTER_A_MALFORMED_ONE_DRAWS_THE_GRANTS_LIVE: ${name}`).toEqual({ ...BOTH_LIVE, lines: [LINE_LIVE, LINE_LIVE, LINE_LIVE] });
+        expect(drawn(page), `THE_CHAT_STAYS_DRAWN: ${name}`).toEqual({ fallback: null, lines: 3 });
+      } finally { page.done(); }
+    }
+
+    for (const { entry, broken, ...rest } of MALFORMED) {
+      test(`a list with ${entry}, after a live list, leaves the chat drawn and the grant unconfirmed; the next valid list draws the grants live`, () =>
+        malformedThenValid(entry, { ...rest, malformed: () => ({ grants: [searches(), broken(threads())] }) }, overHttp));
+    }
+
+    // The same check holds for an api an embedder passes to the root, which the default client's code never sees.
+    const INJECTED: { answer: string; malformed: () => unknown; throwsInHandler?: true }[] = [
+      { answer: "{}", malformed: () => ({}), throwsInHandler: true },
+      { answer: "null", malformed: () => null, throwsInHandler: true },
+      { answer: "a row with no expiresAt", malformed: () => ({ grants: [searches(), without(threads(), "expiresAt")] }) },
+    ];
+    for (const { answer, ...malformed } of INJECTED) {
+      test(`an api passed to the root whose list answers ${answer}, after a live list, leaves the chat drawn and the grant unconfirmed; the next valid answer draws the grants live`, () =>
+        malformedThenValid(`an injected api answering ${answer}`, malformed, throughAnInjectedApi));
     }
 
     test("a list whose answer and rows carry fields this client does not know still lists the grant live, as a newer host may send it", async () => {

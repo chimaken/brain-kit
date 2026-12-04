@@ -2,9 +2,7 @@ import { safetyFuturePreparedSchema, safetyFutureResultSchema } from "@schlesser
 import type { SafetyFuturePrepare, SafetyFutureCommit } from "@schlessera/brain-ui-sdk/protocol";
 import type { TrustSettingsRead, TrustOperation, TrustChange } from "./trust-settings.js";
 import type { AgentPolicyRead, ApifyPolicyChange, ApifyPolicyProposalRead, ApifySettingsRead } from "@schlessera/brain-ui-sdk/protocol";
-import { GOOGLE_READ_OPERATIONS, POLICY_CHANGE_REVIEW_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
-import { z } from "zod";
-import type { GoogleReadGrantRow } from "../stores/chat-state.js";
+import { POLICY_CHANGE_REVIEW_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { apiBase } from "./backend.js";
 import { readSyncResult } from "./sync-stream.js";
 import { classifySessionRecoveryResponse } from "@schlessera/brain-ui-sdk/schemas";
@@ -353,27 +351,6 @@ export interface WebSearchConfig {
   /** What the host's web tools do not offer, whatever the config says (#3686). */
   unavailable?: Array<{ id: string; label: string; kind: "deferred" | "excluded" }>;
 }
-
-/** An epoch-millisecond time a `Date` can hold: the grant list formats each one it draws. */
-const googleReadGrantTime = z.number().min(-8.64e15).max(8.64e15);
-
-/**
- * The host's list of a chat's Google read grants (#4207, #5394). Every row is
- * checked, and one that fails fails the whole answer: the list then shows the
- * last one it trusted as unconfirmed, as after any failed read. Dropping only
- * the bad row would confirm the rest while a grant the host holds went unshown.
- * Fields this client does not know are ignored, so a newer host may add one.
- */
-const GOOGLE_READ_GRANT_LIST_SCHEMA = z.object({
-  grants: z.array(z.object({
-    id: z.string(),
-    operation: z.enum(GOOGLE_READ_OPERATIONS),
-    grantedAt: googleReadGrantTime,
-    expiresAt: googleReadGrantTime,
-    answeredCount: z.number().int().nonnegative(),
-    limit: z.number().int().nonnegative(),
-  }) satisfies z.ZodType<GoogleReadGrantRow>),
-});
 
 /**
  * A concrete REST client owned by one UI root. The getter is evaluated for
@@ -1003,9 +980,12 @@ export function createBrainApi(
         { method: "DELETE" }
       ),
 
-    /** The live Google read grants of one owned chat (#4207, #5215); a malformed answer throws (#5394). */
-    listGoogleReadGrants: async (sessionId: string): Promise<{ grants: GoogleReadGrantRow[] }> =>
-      GOOGLE_READ_GRANT_LIST_SCHEMA.parse(await fetchJson(`/sessions/${encodeURIComponent(sessionId)}/google/read-grants`, { cache: "no-store" })),
+    /**
+     * The live Google read grants of one owned chat (#4207, #5215). The answer is
+     * not checked here: its one consumer checks whatever a root's api answers (#5394).
+     */
+    listGoogleReadGrants: (sessionId: string) =>
+      fetchJson<{ grants: import("../stores/chat-state.js").GoogleReadGrantRow[] }>(`/sessions/${encodeURIComponent(sessionId)}/google/read-grants`, { cache: "no-store" }),
 
     /** End one Google read grant of one owned chat; `ended: false` means it had already lapsed (#4207, #5215). */
     endGoogleReadGrant: (sessionId: string, id: string) =>
