@@ -10,7 +10,7 @@ import { tempDirs } from "../../../tests/helpers/temp";
 import * as fs from "fs";
 import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "fs";
 import { dirname, join, resolve } from "path";
-import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter";
+import { parseFrontmatter } from "@schlessera/brain/module";
 
 import { bindContentIndexQueries } from "../../core/src/queries/bound";
 import { openDatabase } from "../src/db";

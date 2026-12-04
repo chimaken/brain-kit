@@ -39,7 +39,7 @@ import {
 } from "@schlessera/brain-ui-sdk/server";
 import {
   handleTurnTemp,
-} from "@schlessera/brain-ui-sdk/internal";
+} from "@schlessera/brain-ui-sdk/server";
 import {
   piMaskFilename,
   piReportedMaskPath,

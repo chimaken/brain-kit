@@ -9,7 +9,7 @@ import * as workerApi from "@schlessera/brain-host-runtime/internal";
 import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { watchdogMs } from "../../../../scripts/test-deadlines.js";
-import { sessionPromptContextLocation } from "@schlessera/brain-ui-sdk/internal";
+import { sessionPromptContextLocation } from "@schlessera/brain-ui-sdk/server";
 import { baseline, legacySdkTurn } from "./legacy-sdk-turn.js";
 import { TurnTerminal, TurnFrames } from "../../src/turn-terminal.js";
 import { gatedPrompt, promptGateCheck } from "../../src/turn-prompt-gate.js";

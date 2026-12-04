@@ -1,5 +1,5 @@
 import {expect,test} from "bun:test";
-import {workspaceWriteRefusal} from "@schlessera/brain-ui-sdk/internal";
+import { workspaceWriteRefusal } from "@schlessera/brain-host-runtime";
 import type {WorkerSandbox} from "../src/server/worker-sandbox.js";
 const sentence="If this write was under workspaces/, the checkout is read-only in this turn: switch on code changes for this session (applies from the next message) or use a managed worktree.";
 const sandbox:WorkerSandbox={brain:"/srv/odysseus-brain",profile:"strict",restricted:false,scratchAliasesRemoved:[],areas:[{name:"workspaces",rel:"workspaces",mount:{writable:false,readOnlyPath:"/srv/odysseus-brain/workspaces",reason:"inspection"}}]};

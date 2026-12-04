@@ -11,3 +11,19 @@
  */
 export { handleRequestImageMask } from "./server/bridge-tools/mask.js";
 export type { ImageMaskHandlerOptions } from "./server/bridge-tools/mask.js";
+
+// Worker-execution and sandbox-policy helpers both shipped backends use
+// (#5256): public toolkit of the host runtime, @experimental.
+export {
+  compileWorkerCommandPolicy,
+  denyWorkerCommand,
+  requestPolicyPermission,
+  workerCommandPolicyNote,
+  type CompiledWorkerCommandPolicy,
+  type WorkerCommandPolicy,
+  type WorkerCommandRule,
+} from "./server/command-policy.js";
+export { workerExecHelpers } from "./server/worker-exec-helpers.js";
+export { workerProviderCredentials } from "./server/worker-provider-credentials.js";
+export { workspaceWriteRefusal } from "./server/workspace-refusal.js";
+export { RTK_WORKER_ENV } from "@schlessera/brain-ui-sdk/internal";

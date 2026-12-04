@@ -8,7 +8,7 @@ import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter";
+import { parseFrontmatter } from "@schlessera/brain/module";
 import type { CommandContext } from "@schlessera/brain";
 import { tempDirs } from "../../../tests/helpers/temp";
 import command from "../src/cli";

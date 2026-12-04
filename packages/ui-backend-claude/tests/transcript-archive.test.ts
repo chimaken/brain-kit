@@ -1,4 +1,4 @@
-import { sessionPromptContext } from "@schlessera/brain-ui-sdk/internal";
+import { sessionPromptContext } from "@schlessera/brain-ui-sdk/server";
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import * as fsPromises from "node:fs/promises";

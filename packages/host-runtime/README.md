@@ -10,7 +10,7 @@ with its `brain-native-store` launcher. It builds on
 ([the daemon rule](../../docs/decisions/daemon-rule-package-split.md)).
 
 ```
-@schlessera/brain-host-runtime           → handleRequestImageMask, ImageMaskHandlerOptions (@experimental)
+@schlessera/brain-host-runtime           → handleRequestImageMask and the worker-execution toolkit (@experimental)
 @schlessera/brain-host-runtime/internal  → first-party implementation sharing; no compatibility promise
 brain-native-store (bin)                 → the root-owned native storage service
 ```
@@ -31,6 +31,16 @@ paths. Scratch fallback on another platform refuses before mutation; supply
 the application callback there. Ordinary non-scratch fallback behavior on
 other platforms is preserved without claiming Linux's race guarantee. See the
 [mask fallback boundary](../../docs/decisions/backend-authoring-toolkit.md#mask-fallback-containment).
+
+## The worker-execution toolkit
+
+Both shipped backends run their agents in the host's Linux worker through
+these `@experimental` helpers, so a third-party backend that does the same
+applies the host's rules the same way (#5256): `compileWorkerCommandPolicy`,
+`denyWorkerCommand`, `requestPolicyPermission` and `workerCommandPolicyNote`
+for the host's command rules, `workerExecHelpers`, `workerProviderCredentials`,
+`workspaceWriteRefusal` and `RTK_WORKER_ENV`
+([the shared backend toolkit](../../docs/extending/agent-backends.md#the-shared-backend-toolkit)).
 
 ## The native storage service
 

@@ -1450,14 +1450,10 @@ export "./client" (./src/client/index.ts)
   webToolProviders
 
 export "./internal" (./src/internal.ts)
-  AGENT_INFERENCE_CREDENTIAL_ENV
-  type AdmissionSafety
-  type AdmissionSafetySnapshot
   BRAIN_INTERACTION_GUIDANCE
   type ClassificationAnswers
   type ClassificationPlan
   type ClassificationRequest
-  type CompiledWorkerCommandPolicy
   DIRECTORY
   type EgressChargeFailure
   type EgressChargeResult
@@ -1488,12 +1484,9 @@ export "./internal" (./src/internal.ts)
   SESSION_PROMPT_CONTEXT_MAX_BYTES
   STALE_SAFETY_ADMISSION
   SUBPROCESS_ENV
-  type SessionPromptFacts
   TURN_TEMP_ROOT
   TURN_TEMP_WALK_LIMIT
-  type TurnTempAccess
   type TurnTempEntry
-  type TurnTempPurgeRecord
   type TurnTempPurgeResult
   type TurnTempPurgeSkip
   type TurnTempSpace
@@ -1509,6 +1502,7 @@ export "./internal" (./src/internal.ts)
   type WorkerArea
   type WorkerAreaName
   type WorkerCommandPolicy
+  type WorkerCommandRule
   type WorkerDataTree
   type WorkerEgress
   type WorkerHome
@@ -1534,15 +1528,11 @@ export "./internal" (./src/internal.ts)
   bashCommand
   canonicalModelId
   classifyOutwardCall
-  compileWorkerCommandPolicy
   conversationOrientation
-  denyWorkerCommand
-  describeClient
   diagnosticInterval
   directoryPath
   errno
   execWrapperSpawnOptions
-  handleTurnTemp
   hasWebSearchCredential
   hostComputeCredential
   hostProviderCredential
@@ -1561,19 +1551,15 @@ export "./internal" (./src/internal.ts)
   outwardAdmissionRefusal
   outwardTarget
   planClassification
-  projectConversationGuidance
-  promptPrefixFingerprint
   protectedPaths
   purgeTurnTemp
   readWebSearchOverride
   readWebSearchRouting
-  requestPolicyPermission
   resolveInRepo
   resolveWebSearchConfigPath
   retainSettledAdmission
   rewriteInstalledRtk
   rewriteLinkDestinations
-  safetyAdmissionRefusal
   safetyAdmissionSchema
   safetyOccurrenceAdmissionSchema
   safetyPageSchema
@@ -1581,12 +1567,6 @@ export "./internal" (./src/internal.ts)
   safetySnapshotRefusal
   sameAuthority
   sameSafetyAdmission
-  sessionPromptContext
-  sessionPromptContextLocation
-  sessionReplay
-  sessionReplayLocation
-  stripHostContextFromTitle
-  toolAdmissionSafety
   turnFailureSchema
   turnTempPath
   turnTempSpace
@@ -1595,10 +1575,6 @@ export "./internal" (./src/internal.ts)
   webSearchKeySource
   webSearchProvider
   within
-  workerCommandPolicyNote
-  workerExecHelpers
-  workerProviderCredentials
-  workspaceWriteRefusal
   wrapUntrustedData
 
 export "./internal/backend" (./src/server/backend.ts)
@@ -2452,6 +2428,7 @@ export "./schemas" (./src/schemas.ts)
 
 export "./server" (./src/server/index.ts)
   ACTIVITY_COMPUTE_CAPABILITY
+  AGENT_INFERENCE_CREDENTIAL_ENV
   ALLOWED_IMAGE_MEDIA_TYPES
   APIFY_ERROR_CODES
   APIFY_GUIDANCE
@@ -2519,6 +2496,8 @@ export "./server" (./src/server/index.ts)
   type ActivityTurnOpenSubPhase
   type ActivityTurnSubPhase
   type ActivityView
+  type AdmissionSafety
+  type AdmissionSafetySnapshot
   type AgentBackend
   type AgentPolicyRead
   type ApifyAccountRead
@@ -3238,6 +3217,7 @@ export "./server" (./src/server/index.ts)
   type SessionHistoryRemovalRequest
   type SessionHistoryRemovalResult
   type SessionNetworkGrantsResponse
+  type SessionPromptFacts
   type SessionRecovery
   type SessionRecoveryLatest
   type SessionRecoveryPending
@@ -3441,6 +3421,7 @@ export "./server" (./src/server/index.ts)
   defineSpeechProvider
   defineToolComponentContract
   defineToolContract
+  describeClient
   describeRetry
   detailFor
   fetchCoastline
@@ -3491,11 +3472,18 @@ export "./server" (./src/server/index.ts)
   prepare
   prepareLand
   probeVersionCommand
+  projectConversationGuidance
+  promptPrefixFingerprint
   requestToolPermission
   resolveThinkingLevel
   reverseGeocode
   rtkRewriteCommand
   safeStartupTiming
+  safetyAdmissionRefusal
+  sessionPromptContext
+  sessionPromptContextLocation
+  sessionReplay
+  sessionReplayLocation
   signedArea
   simplify
   stateRoomCopy
@@ -3506,6 +3494,7 @@ export "./server" (./src/server/index.ts)
   textOfParts
   textParts
   toleranceMetres
+  toolAdmissionSafety
   toolBriefLines
   toolInputJsonSchema
   usageTokenCount
@@ -3878,6 +3867,8 @@ export "./tool-contracts" (./src/tool-contracts/index.ts)
 signatures (every public export and the types it is made of)
   ACTIVITY_COMPUTE_CAPABILITY (packages/ui-sdk/src/protocol.ts)
     const ACTIVITY_COMPUTE_CAPABILITY: "activityCompute";
+  AGENT_INFERENCE_CREDENTIAL_ENV (packages/ui-sdk/src/server/subprocess-env.ts)
+    const AGENT_INFERENCE_CREDENTIAL_ENV: readonly string[];
   ALLOWED_IMAGE_MEDIA_TYPES (packages/ui-sdk/src/protocol.ts)
     const ALLOWED_IMAGE_MEDIA_TYPES: readonly ["image/jpeg", "image/png", "image/webp", "image/gif"];
   APIFY_ERROR_CODES (packages/apify/src/catalog.ts)
@@ -12253,6 +12244,16 @@ signatures (every public export and the types it is made of)
         backend?: string;
         renderers: ToolRenderer[];
     }
+  ReplayReceipt (packages/ui-sdk/src/server/session-replay.ts)
+    export interface ReplayReceipt {
+        id: string;
+        name: string;
+        input: Record<string, unknown>;
+        output: string;
+        isError: boolean;
+        anchor?: string | null;
+        turnId?: string;
+    }
   RequestImageMarkupInput (packages/ui-sdk/src/tool-contracts/bridge.ts)
     export type RequestImageMarkupInput = z.infer<typeof REQUEST_IMAGE_MARKUP_INPUT_SCHEMA>;
   RequestImageMaskInput (packages/ui-sdk/src/tool-contracts/bridge.ts)
@@ -14380,6 +14381,8 @@ signatures (every public export and the types it is made of)
         sessionId: string;
         grants: NetworkGrantView[];
     }
+  SessionPromptFacts (packages/ui-sdk/src/server/session-prompt-context.ts)
+    export type SessionPromptFacts = Record<string, string>;
   SessionRecovery (packages/ui-sdk/src/protocol.ts)
     export interface SessionRecovery {
         sessionId: string;
@@ -16288,6 +16291,8 @@ signatures (every public export and the types it is made of)
     export function defineToolComponentContract<Name extends string, Input extends z.ZodObject, Payload extends z.ZodType>(contract: ToolComponentContract<Name, Input, Payload>): ToolComponentContract<Name, Input, Payload>;
   defineToolContract (packages/ui-sdk/src/tool-contracts/contract.ts)
     export function defineToolContract<Name extends string, Input extends z.ZodObject>(contract: ToolContract<Name, Input>): ToolContract<Name, Input>;
+  describeClient (packages/ui-sdk/src/server/system-prompt.ts)
+    export function describeClient(env: ClientEnvironment): string;
   describeRetry (packages/ui-sdk/src/protocol-helpers.ts)
     export function describeRetry(retry: TurnRetry): string;
   detailFor (packages/geo/src/coastline.ts) recorded in api-report/geo.txt
@@ -16549,6 +16554,16 @@ signatures (every public export and the types it is made of)
   prepareLand (packages/geo/src/coastline.ts) recorded in api-report/geo.txt
   probeVersionCommand (packages/ui-sdk/src/server/version-probe.ts)
     export function probeVersionCommand(argv: readonly string[], options: VersionProbeOptions): Promise<VersionProbeResult>;
+  projectConversationGuidance (packages/ui-sdk/src/server/interaction-guidance.ts)
+    export function projectConversationGuidance(text: string, source: string): ConversationGuidance[];
+  promptPrefixFingerprint (packages/ui-sdk/src/server/prompt-fingerprint.ts)
+    export function promptPrefixFingerprint(input: {
+        tools?: unknown;
+        system?: unknown;
+        model?: unknown;
+        thinking?: unknown;
+        gitStatusIncluded: boolean | null;
+    }): PromptPrefixFingerprint;
   purgeLegacyApiCaches (packages/ui-sdk/src/client/sw-policy.ts)
     export function purgeLegacyApiCaches({ caches, CacheExpiration, }: PurgeLegacyApiCachesDeps): Promise<void>;
   queueAddRequestSchema (packages/ui-sdk/src/schemas.ts)
@@ -16596,6 +16611,8 @@ signatures (every public export and the types it is made of)
     export function runSpeechProviderContract(harness: SpeechProviderContractHarness, { describe, test, expect }: ContractTestPrimitives): void;
   safeStartupTiming (packages/ui-sdk/src/server/startup-timing.ts)
     export function safeStartupTiming(timing: StartTurnRequest["startupTiming"]): StartTurnRequest["startupTiming"];
+  safetyAdmissionRefusal (packages/ui-sdk/src/server/admission-safety.ts)
+    export function safetyAdmissionRefusal(safety: AdmissionSafety | undefined, before?: AdmissionSafetySnapshot): string | null;
   safetyCapabilitiesSchema (packages/ui-sdk/src/safety.ts)
     const safetyCapabilitiesSchema: z.ZodObject<{
         detectorVersion: z.ZodLiteral<1>;
@@ -18289,8 +18306,38 @@ signatures (every public export and the types it is made of)
     const sessionDraftLimitsSchema: z.ZodType<SessionDraftLimits>;
   sessionNetworkGrantsResponseSchema (packages/ui-sdk/src/schemas.ts)
     const sessionNetworkGrantsResponseSchema: z.ZodType<SessionNetworkGrantsResponse>;
+  sessionPromptContext (packages/ui-sdk/src/server/session-prompt-context.ts)
+    export function sessionPromptContext(root: string, brainPath: string, sessionId: string): {
+        acknowledge(id: string, providerId?: string, observedWire?: string): void;
+        append(): string | undefined;
+        prepare(original: string, facts: SessionPromptFacts): {
+            id: string;
+            text: string;
+        };
+        retainAppend(candidate: string, initialFacts?: SessionPromptFacts): string;
+        retained(keys: readonly string[], update: (values: Record<string, unknown>) => Record<string, unknown> | undefined): void;
+        userText(providerId: string, wire: string): string;
+        userTexts(): (providerId: string, wire: string) => string;
+    };
+  sessionPromptContextLocation (packages/ui-sdk/src/server/session-prompt-context.ts)
+    export function sessionPromptContextLocation(root: string, brainPath: string, sessionId: string): {
+        dir: string;
+        name: string;
+    };
   sessionRecoverySchema (packages/ui-sdk/src/schemas.ts)
     const sessionRecoverySchema: z.ZodType<SessionRecovery>;
+  sessionReplay (packages/ui-sdk/src/server/session-replay.ts)
+    export function sessionReplay(root: string, brainPath: string, sessionId: string): {
+        receipts(): ReplayReceipt[];
+        retainReceipt(receipt: ReplayReceipt): void;
+        retainText(messageId: string, part: number, original: string, text: string): void;
+        texts(): (messageId: string, part: number, original: string) => string;
+    };
+  sessionReplayLocation (packages/ui-sdk/src/server/session-replay.ts)
+    export function sessionReplayLocation(root: string, brainPath: string, sessionId: string): {
+        dir: string;
+        name: string;
+    };
   sessionWorkerProfileSchema (packages/ui-sdk/src/schemas.ts)
     const sessionWorkerProfileSchema: z.ZodType<SessionWorkerProfile>;
   sharedFileMetaSchema (packages/ui-sdk/src/track-schemas.ts)
@@ -18315,6 +18362,8 @@ signatures (every public export and the types it is made of)
   textParts (packages/ui-sdk/src/server/content-text.ts)
     export function textParts(content: unknown): string[];
   toleranceMetres (packages/geo/src/coastline.ts) recorded in api-report/geo.txt
+  toolAdmissionSafety (packages/ui-sdk/src/server/admission-safety.ts)
+    export function toolAdmissionSafety(bridge: import("./backend.js").BackendBridge | null | undefined, toolUseId: string, toolName: string): AdmissionSafety | undefined;
   toolBriefLines (packages/ui-sdk/src/tool-contracts/contract.ts)
     export function toolBriefLines(contracts: readonly ToolContract[], available: (contract: ToolContract) => string | false | undefined): string[];
   toolInputJsonSchema (packages/ui-sdk/src/tool-contracts/contract.ts)

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { lstatSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
-import { sessionPromptContextLocation } from "@schlessera/brain-ui-sdk/internal";
+import { sessionPromptContextLocation } from "@schlessera/brain-ui-sdk/server";
 import { INFERENCE_PLACEHOLDER } from "@schlessera/brain-host-runtime/internal";
 import { installTestHome } from "../../../scripts/test-home.js";
 import { createClaudeSdkTurn } from "../src/sdk-options.js";

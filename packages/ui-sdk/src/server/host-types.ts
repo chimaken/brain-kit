@@ -178,7 +178,7 @@ export interface WorkerSandbox {
     max_bytes_written: number;
   };
   /** Frozen host command rules from this turn's admitted policy, absent for autonomous turns. */
-  readonly commandPolicy?: import("./command-policy.js").WorkerCommandPolicy;
+  readonly commandPolicy?: WorkerCommandPolicy;
   /** @internal Concrete host-prepared turn transport; never selected by client/project input. */
   readonly egress?: WorkerEgress;
   /** @internal Advisory facts resolved by the admitting host, never a model grant. */
@@ -399,4 +399,26 @@ export interface WorkerLifecycleControl {
   freeze(): boolean | void;
   /** True means the existing worker control acknowledged the resume; void has no timing confirmation. */
   resume(): boolean | void;
+}
+
+// From the host runtime's command-policy module: the frozen host command rules a
+// `WorkerSandbox` carries (#1661).
+/** @experimental Backend toolkit (#5256); may change before 1.0. */
+export interface WorkerCommandRule {
+  readonly pattern: string;
+  readonly reason?: string;
+  /** Original position in the policy file, including skipped invalid entries. */
+  readonly index: number;
+}
+/** @experimental Backend toolkit (#5256); may change before 1.0. */
+export interface WorkerCommandPolicy {
+  readonly outwardAllow?: readonly WorkerOutwardRule[];
+  /**
+   * @internal The session's first recorded untrusted input (G6), read live
+   * from the host's governance record; null while the session is clean.
+   */
+  readonly taint?: () => WorkerSessionTaint | null;
+  readonly hash: string | null;
+  readonly deny: readonly WorkerCommandRule[];
+  readonly confirm: readonly WorkerCommandRule[];
 }

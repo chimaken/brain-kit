@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { sessionPromptContextLocation } from "@schlessera/brain-ui-sdk/internal";
+import { sessionPromptContextLocation } from "@schlessera/brain-ui-sdk/server";
 import { INFERENCE_PLACEHOLDER } from "@schlessera/brain-host-runtime/internal";
 import { serverErrorSchema } from "@schlessera/brain-ui-sdk/schemas";
 import { installTestHome } from "../../../scripts/test-home.js";

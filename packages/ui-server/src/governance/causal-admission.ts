@@ -1,5 +1,6 @@
 /** One host-owned causal view. Its revision is not a history/review cursor. */
-import { retainSettledAdmission, type AdmissionSafety } from "@schlessera/brain-ui-sdk/internal";
+import { retainSettledAdmission } from "@schlessera/brain-ui-sdk/internal";
+import { type AdmissionSafety } from "@schlessera/brain-ui-sdk/server";
 import type { Database } from "bun:sqlite";
 import { readSnapshot } from "../db/write-worker.js";
 import type { GovernanceWrites } from "./event-writes.js";

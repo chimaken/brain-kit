@@ -1,7 +1,7 @@
 {
   "name": "@schlessera/brain-module-finance",
   "version": "0.44.0",
-  "description": "brain-kit module: client finance — ledgers, accounts-receivable tracking",
+  "description": "brain-kit module: client finance \u2014 ledgers, accounts-receivable tracking",
   "license": "MIT",
   "keywords": [
     "brain-kit",
@@ -50,7 +50,6 @@
     "prepublishOnly": "bun ../../scripts/check-dist.ts"
   },
   "dependencies": {
-    "@schlessera/brain-common": "workspace:*",
     "@schlessera/brain": "workspace:*",
     "zod": "^4.4.3"
   },

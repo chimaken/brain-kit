@@ -1,36 +1,29 @@
 /** Captured host policy, consumed by the existing permission paths (#1661). */
-import type { BackendBridge, PermissionDecision, PermissionRequest } from "./backend.js";
+import type {
+  BackendBridge,
+  PermissionDecision,
+  PermissionRequest,
+} from "@schlessera/brain-ui-sdk/server";
 import {
-  bashCommand,
   compileConfirmPatterns,
+  requestToolPermission,
   type CompiledConfirmPattern,
-} from "./confirm-patterns.js";
-import { requestToolPermission, type RequestToolPermissionOptions } from "./permission-gate.js";
+  type RequestToolPermissionOptions,
+} from "@schlessera/brain-ui-sdk/server";
+import { bashCommand } from "@schlessera/brain-ui-sdk/internal";
+// Declared in the SDK, whose `WorkerSandbox` names them (#5256).
+import type { WorkerCommandPolicy, WorkerCommandRule } from "@schlessera/brain-ui-sdk/internal";
+export type { WorkerCommandPolicy, WorkerCommandRule } from "@schlessera/brain-ui-sdk/internal";
 
-export interface WorkerCommandRule {
-  readonly pattern: string;
-  readonly reason?: string;
-  /** Original position in the policy file, including skipped invalid entries. */
-  readonly index: number;
-}
-export interface WorkerCommandPolicy {
-  readonly outwardAllow?: readonly import("./host-types.js").WorkerOutwardRule[];
-  /**
-   * @internal The session's first recorded untrusted input (G6), read live
-   * from the host's governance record; null while the session is clean.
-   */
-  readonly taint?: () => import("./host-types.js").WorkerSessionTaint | null;
-  readonly hash: string | null;
-  readonly deny: readonly WorkerCommandRule[];
-  readonly confirm: readonly WorkerCommandRule[];
-}
 type CompiledRule = CompiledConfirmPattern & { readonly rule: WorkerCommandRule };
+/** @experimental Backend toolkit (#5256); may change before 1.0. */
 export interface CompiledWorkerCommandPolicy {
   readonly hash: string | null;
   readonly deny: readonly CompiledRule[];
   readonly confirm: readonly CompiledRule[];
 }
 
+/** @experimental Backend toolkit (#5256); may change before 1.0. */
 export function compileWorkerCommandPolicy(
   policy?: WorkerCommandPolicy,
 ): CompiledWorkerCommandPolicy {
@@ -86,7 +79,11 @@ function payload<L extends "commands.deny" | "commands.confirm">(
   };
 }
 
-/** A deny precedes every shortcut, approval wait, edited admission and lock acquisition. */
+/**
+ * A deny precedes every shortcut, approval wait, edited admission and lock acquisition.
+ *
+ * @experimental Backend toolkit (#5256); may change before 1.0.
+ */
 export function denyWorkerCommand(
   policy: CompiledWorkerCommandPolicy,
   options: {
@@ -118,7 +115,11 @@ export function denyWorkerCommand(
   return message;
 }
 
-/** Same card/authority/snapshot mechanism; policy confirmation is always per use. */
+/**
+ * Same card/authority/snapshot mechanism; policy confirmation is always per use.
+ *
+ * @experimental Backend toolkit (#5256); may change before 1.0.
+ */
 export async function requestPolicyPermission(
   policy: CompiledWorkerCommandPolicy,
   options: {
@@ -163,7 +164,11 @@ export async function requestPolicyPermission(
   }
 }
 
-/** Disclose the same captured sources and operator patterns the adapters enforce. */
+/**
+ * Disclose the same captured sources and operator patterns the adapters enforce.
+ *
+ * @experimental Backend toolkit (#5256); may change before 1.0.
+ */
 export function workerCommandPolicyNote(
   policy: WorkerCommandPolicy | undefined,
   configured: readonly CompiledConfirmPattern[],

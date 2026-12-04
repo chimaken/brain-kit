@@ -524,6 +524,23 @@ promises.
   `ServerStatus.detail`, `resolveThinkingLevel` maps requested effort onto
   what a model supports, and `assertLoadedSdk` checks the runtime SDK your
   package actually loaded against its declared range.
+- **Prompts and session state** (#5256). `describeClient` words the client's
+  capabilities for the system prompt, `projectConversationGuidance` selects a
+  project's conversation guidance, and `promptPrefixFingerprint` hashes the
+  assembled prompt prefix for activity. `sessionPromptContext` and
+  `sessionReplay` (with their `…Location` helpers, which history removal uses)
+  keep a session's advisory prompt context and display replay where the host
+  expects them. `toolAdmissionSafety` and `safetyAdmissionRefusal` read the
+  host's admission safety (`AdmissionSafety`) before dispatch, and
+  `AGENT_INFERENCE_CREDENTIAL_ENV` names the inference credentials an agent
+  process may hold.
+- **Worker execution, on `@schlessera/brain-host-runtime`** (#5256). A backend
+  that runs its agent in the host's Linux worker compiles and applies the
+  host's command rules with `compileWorkerCommandPolicy`, `denyWorkerCommand`,
+  `requestPolicyPermission` and `workerCommandPolicyNote`, checks its exec
+  helpers with `workerExecHelpers`, plans kept and withheld provider keys with
+  `workerProviderCredentials`, explains a refused workspace write with
+  `workspaceWriteRefusal` and sets `RTK_WORKER_ENV` in the worker.
 
 `packages/ui-sdk/tests/backend-conformance.test.ts` builds a backend from
 these public names alone and runs every bridge tool through it; use it as a

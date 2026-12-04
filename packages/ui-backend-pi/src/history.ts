@@ -1,4 +1,4 @@
-import { sessionPromptContext, sessionReplay } from "@schlessera/brain-ui-sdk/internal";
+import { sessionPromptContext, sessionReplay } from "@schlessera/brain-ui-sdk/server";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 /**

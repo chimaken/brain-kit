@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
-import { sessionReplay } from "@schlessera/brain-ui-sdk/internal";
+import { sessionReplay } from "@schlessera/brain-ui-sdk/server";
 import type { WorkerStateLimits } from "@schlessera/brain-host-runtime/internal";
 import { appendedAnswerTexts, createClaudeWorkerState, SessionTooLargeError, workerStateLimit } from "../src/worker-state.js";
 import { createStateLedger, type StateLedger } from "@schlessera/brain-host-runtime/internal";

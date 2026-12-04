@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SessionManager, type AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { BackendRequestError, type AgentBackend, type StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
-import { sessionPromptContextLocation, sessionReplayLocation } from "@schlessera/brain-ui-sdk/internal";
+import { sessionPromptContextLocation, sessionReplayLocation } from "@schlessera/brain-ui-sdk/server";
 import { nativeObservationIdentity } from "@schlessera/brain-host-runtime/internal";
 import { createPiBackend, type PiSessionLike } from "../src/backend.js";
 import { savePiSession } from "../src/session-storage.js";

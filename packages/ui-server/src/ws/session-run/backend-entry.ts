@@ -1,6 +1,7 @@
 import { linkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { sameAuthority, type AdmissionSafetySnapshot } from "@schlessera/brain-ui-sdk/internal";
+import { sameAuthority } from "@schlessera/brain-ui-sdk/internal";
+import { type AdmissionSafetySnapshot } from "@schlessera/brain-ui-sdk/server";
 import { PROVIDER_RELAY_KEYS_NAME, PROVIDER_RELAY_SOCKET_NAME, heldCustomProviderKeys, startProviderRelay, type ProviderRelayReceipt } from "@schlessera/brain-host-runtime/internal";
 import { protectedPaths } from "@schlessera/brain-common/internal/protected-paths";
 import type { BackendBridge, StartTurnRequest } from "@schlessera/brain-ui-sdk/server";

@@ -12,11 +12,11 @@ import { safetyRecordSchema } from "@schlessera/brain-ui-sdk/internal";
 import { createEgressOperation, TransportHandoffFailed } from "./egress-operation.js";
 import { workerIdentityHelper } from "./worker-identity.js";
 import { join } from "node:path";
+import { safetySnapshotRefusal } from "@schlessera/brain-ui-sdk/internal";
 import {
-  safetySnapshotRefusal,
   type AdmissionSafety,
   type AdmissionSafetySnapshot,
-} from "@schlessera/brain-ui-sdk/internal";
+} from "@schlessera/brain-ui-sdk/server";
 
 /** A readable may emit its last data and end together. Hold both in order,
  * applying backpressure while this connection waits for another writer. */

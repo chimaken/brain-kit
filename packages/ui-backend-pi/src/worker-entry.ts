@@ -1,4 +1,4 @@
-import { promptPrefixFingerprint } from "@schlessera/brain-ui-sdk/internal";
+import { promptPrefixFingerprint } from "@schlessera/brain-ui-sdk/server";
 /** Imported only after the shared launcher's descriptor and namespace gate. */
 import { existsSync, mkdirSync, readFileSync, statfsSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

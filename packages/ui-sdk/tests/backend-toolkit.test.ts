@@ -122,3 +122,61 @@ test("the shared policies and environment operation keep one identity across ent
   expect(sdk.filterSubprocessEnv({ PATH: "/bin", COOKIE_SECRET: "fixture", EXTRA: "allowed" }, "agent", ["EXTRA"]))
     .toEqual({ PATH: "/bin", EXTRA: "allowed" });
 });
+
+/**
+ * The toolkit rule (docs/decisions/backend-authoring-toolkit.md, enforced by
+ * #5256): a helper both shipped backends import is public, on this SDK's
+ * `/server` or, for worker execution and sandbox policy, on the host
+ * runtime's ordinary entry; a helper only one backend imports belongs in that
+ * backend. `/internal` keeps what the SDK itself, the host server or the host
+ * runtime shares with at most one backend.
+ */
+test("ui-sdk /internal holds no helper that only backends import", () => {
+  const root = join(import.meta.dir, "../../..");
+  const read = (path: string) => readFileSync(join(root, path), "utf8");
+  const sources = (glob: string) => [...new Bun.Glob(glob).scanSync({ cwd: root })].sort();
+  const exported = new Set<string>();
+  for (const match of read("packages/ui-sdk/src/internal.ts").matchAll(/export\s+(?:type\s+)?\{([^}]*)\}/g))
+    for (const item of match[1]!.split(",")) {
+      const name = item.trim().replace(/^type\s+/, "").split(/\s+as\s+/).at(-1)!.trim();
+      if (name) exported.add(name);
+    }
+  expect(exported.size, "INTERNAL_EXPORTS_READ").toBeGreaterThan(20);
+  const importers = new Map<string, Set<string>>();
+  const unattributed: string[] = [];
+  const record = (name: string, workspace: string) => {
+    if (name) (importers.get(name) ?? importers.set(name, new Set()).get(name)!).add(workspace);
+  };
+  for (const path of sources("packages/*/src/**/*.{ts,tsx}")) {
+    const workspace = path.split("/")[1]!;
+    if (workspace === "ui-sdk") continue;
+    const text = read(path);
+    // Named imports and re-exports.
+    for (const match of text.matchAll(/(?:import|export)\s+(?:type\s+)?\{([^}]*)\}\s*from\s*["']@schlessera\/brain-ui-sdk\/internal["']/g))
+      for (const item of match[1]!.split(",")) record(item.trim().replace(/^type\s+/, "").split(/\s+as\s+/)[0]!.trim(), workspace);
+    // Inline type imports: import("@schlessera/brain-ui-sdk/internal").Name
+    for (const match of text.matchAll(/import\(\s*["']@schlessera\/brain-ui-sdk\/internal["']\s*\)\.(\w+)/g)) record(match[1]!, workspace);
+    // Namespace imports: every Name read through the namespace.
+    for (const match of text.matchAll(/import\s+(?:type\s+)?\*\s+as\s+(\w+)\s+from\s*["']@schlessera\/brain-ui-sdk\/internal["']/g))
+      for (const use of text.matchAll(new RegExp(`(?<![\\w$.])${match[1]}\\.(\\w+)`, "g"))) record(use[1]!, workspace);
+    // A dynamic import of the whole entry cannot be attributed to a name.
+    if (workspace.startsWith("ui-backend-") && /import\(\s*["']@schlessera\/brain-ui-sdk\/internal["']\s*\)(?!\s*\.\s*\w)/.test(text))
+      unattributed.push(`DYNAMIC_IMPORT_OF_INTERNAL_IN_A_BACKEND: ${path}`);
+  }
+  // The SDK uses a name itself when it appears outside its own declaration.
+  // Comments and string literals (an error's own name, say) are not uses.
+  const sdkText = sources("packages/ui-sdk/src/**/*.ts").filter(path => !path.endsWith("/src/internal.ts"))
+    .map(path => read(path).split("\n").filter(line => !/^\s*(\*|\/\/|\/\*\*)/.test(line)).join("\n")
+      .replace(/(["'])(?:\\.|(?!\1)[^\\\n])*\1/g, '""')).join("\n");
+  const sdkUses = (name: string) => (sdkText.match(new RegExp(`(?<![\\w$])${name.replace(/\$/g, "\\$")}(?![\\w$])`, "g")) ?? []).length > 1;
+  const backends = ["ui-backend-claude", "ui-backend-pi"];
+  const misplaced: string[] = [...unattributed];
+  for (const name of [...exported].sort()) {
+    const users = importers.get(name) ?? new Set<string>();
+    const backendUsers = backends.filter(backend => users.has(backend));
+    if (backendUsers.length === 2) misplaced.push(`BOTH_BACKENDS_IMPORT_FROM_INTERNAL: ${name}`);
+    else if (backendUsers.length === 1 && users.size === 1 && !sdkUses(name))
+      misplaced.push(`SINGLE_BACKEND_HELPER_ON_INTERNAL: ${name} (${backendUsers[0]})`);
+  }
+  expect(misplaced, "TOOLKIT_BOUNDARY").toEqual([]);
+});

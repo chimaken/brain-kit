@@ -1,11 +1,13 @@
 import { tool, type HookCallback } from "@anthropic-ai/claude-agent-sdk";
 import { BRIDGE_TOOL_POSTURE, TURN_TEMP_DESCRIPTION, TURN_TEMP_INPUT_SCHEMA, TURN_TEMP_TOOL_NAME as SHARED_TOOL_NAME } from "@schlessera/brain-ui-sdk/server";
 import {
-  handleTurnTemp,
   turnTempSpace,
+} from "@schlessera/brain-ui-sdk/internal";
+import {
+  handleTurnTemp,
   type TurnTempAccess,
   type TurnTempPurgeRecord,
-} from "@schlessera/brain-ui-sdk/internal";
+} from "@schlessera/brain-ui-sdk/server";
 import {
   createTurnTempPressure,
 } from "@schlessera/brain-host-runtime/internal";

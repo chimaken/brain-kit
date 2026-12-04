@@ -1,13 +1,14 @@
 import { createBridgedTurnReservation } from "./brain-tool-reservation.js";
 import { createBrainToolForwarder, startBrainToolWorker } from "./brain-tool-forwarder.js";
 import { HOST_UNUSED_BUILTINS, retainSessionRequestShape } from "./session-request-shape.js";
-import { AGENT_INFERENCE_CREDENTIAL_ENV, workerProviderCredentials } from "@schlessera/brain-ui-sdk/internal";
+import { workerProviderCredentials } from "@schlessera/brain-host-runtime";
+import { AGENT_INFERENCE_CREDENTIAL_ENV } from "@schlessera/brain-ui-sdk/server";
 import { INFERENCE_PLACEHOLDER, WORKER_EGRESS_DIR } from "@schlessera/brain-host-runtime/internal";
-import { promptPrefixFingerprint } from "@schlessera/brain-ui-sdk/internal";
+import { promptPrefixFingerprint } from "@schlessera/brain-ui-sdk/server";
 import { createClaudeTitleUsageCollector } from "./title-usage.js";
 import { toolAvailabilityRefusal } from "./tool-availability.js";
 import { claudePromptContext, acknowledgeClaudeContext } from "./prompt-context.js";
-import { describeClient } from "@schlessera/brain-ui-sdk/internal";
+import { describeClient } from "@schlessera/brain-ui-sdk/server";
 import { autonomousSystemPrompt } from "./autonomous-prompt.js";
 import { ASK_USER_FORM_TOOL_NAME } from "./ask-user-form-tool.js";
 import type {
@@ -24,8 +25,10 @@ import { buildSystemPromptAppend, FastOutputUnavailableError } from "@schlessera
 import {
   RTK_WORKER_ENV,
   workerCommandPolicyNote,
+} from "@schlessera/brain-host-runtime";
+import {
   type TurnTempAccess,
-} from "@schlessera/brain-ui-sdk/internal";
+} from "@schlessera/brain-ui-sdk/server";
 import {
   workerOutwardNote,
   prepareWorkerSandbox,

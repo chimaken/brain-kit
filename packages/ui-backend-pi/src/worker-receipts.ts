@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import { textOfParts, textParts } from "@schlessera/brain-ui-sdk/server";
 import type { FileEntry } from "@earendil-works/pi-coding-agent";
 import type { BrainApplicationResult } from "@schlessera/brain-ui-sdk/server";
-import { sessionReplay } from "@schlessera/brain-ui-sdk/internal";
+import { sessionReplay } from "@schlessera/brain-ui-sdk/server";
 import { createTurnTempPromoter, WORKER_SCRATCH, type WorkerSandbox, type WorkerStateHandle } from "@schlessera/brain-host-runtime/internal";
 
 import type { CreatePiBackendOptions } from "./backend-options.js";

@@ -2456,14 +2456,14 @@ signatures (every public export and the types it is made of)
     }
   WorkerAreaName (packages/ui-sdk/src/server/host-types.ts)
     export type WorkerAreaName = keyof typeof WORKER_AREAS;
-  WorkerCommandPolicy (packages/ui-sdk/src/server/command-policy.ts)
+  WorkerCommandPolicy (packages/ui-sdk/src/server/host-types.ts)
     export interface WorkerCommandPolicy {
-        readonly outwardAllow?: readonly import("./host-types.js").WorkerOutwardRule[];
+        readonly outwardAllow?: readonly WorkerOutwardRule[];
         readonly hash: string | null;
         readonly deny: readonly WorkerCommandRule[];
         readonly confirm: readonly WorkerCommandRule[];
     }
-  WorkerCommandRule (packages/ui-sdk/src/server/command-policy.ts)
+  WorkerCommandRule (packages/ui-sdk/src/server/host-types.ts)
     export interface WorkerCommandRule {
         readonly pattern: string;
         readonly reason?: string;
@@ -2510,7 +2510,7 @@ signatures (every public export and the types it is made of)
             max_tool_calls: number;
             max_bytes_written: number;
         };
-        readonly commandPolicy?: import("./command-policy.js").WorkerCommandPolicy;
+        readonly commandPolicy?: WorkerCommandPolicy;
         readonly brain: string;
         readonly codeChanges?: boolean;
         readonly restricted: boolean;
