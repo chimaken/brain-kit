@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { CheckPlan } from "../ci-plan";
 import { GitReservationStore } from "../integration-reservation";
-import { addSuspect, classifyFailure, clearRed, declareFix, emptyRedMain, FLAKE_WINDOW_MS, gateDecision, includeRedSet, junitFailures, recordExpedited,
-  openRed, parseRedMain, POST_MERGE_CATEGORIES, postMergeOnly, type RedFailure, type RedMainRecord } from "../red-main";
+import { addSuspect, classifyFailure, clearRed, declareFix, emptyRedMain, failureKey, FLAKE_WINDOW_MS, gateDecision, includeRedSet, junitFailures, recordExpedited,
+  openRed, parseRedMain, POST_MERGE_CATEGORIES, postMergeOnly, settleSuspect, type RedFailure, type RedMainRecord } from "../red-main";
 import { coordinatorCancellations } from "../ci-red-main";
 import { coordinate, detectLanded, includedRedSet, incidentMarker, type CoordinatorIO, type Job, type Snapshot, type WorkflowRun } from "../red-main-coordinator";
 
@@ -62,6 +62,21 @@ describe("red-main record", () => {
     expect(() => clearRed(record, { id: 13, conclusion: "success", included: { run: 11, firstBad: B, failures: [failure("tests/raft.test.ts")] } }, NOW + 2)).toThrow("included the open red set");
     expect(() => clearRed(record, { id: 13, conclusion: "failure", included: { run: 11, firstBad: B, failures: record.open!.failures } }, NOW + 2)).toThrow();
     expect(clearRed(record, { id: 13, conclusion: "success", included: { run: 11, firstBad: B, failures: record.open!.failures } }, NOW + 2).open).toBeNull();
+  });
+
+  test("a suspect with no test file is keyed by its own category, parses back and escalates (#5309)", () => {
+    const id = failureKey({ test: null, category: "unit" });
+    let record = addSuspect(emptyRedMain(), { test: id, category: "unit", run: 11, sha: B, at: NOW }, NOW);
+    record = settleSuspect(record, { test: id, run: 11 }, { issue: 500, probe: "unavailable" }, NOW + 1);
+    expect(record.suspects, "TEST_LESS_SUSPECT_RECORDED").toMatchObject([{ test: "category:unit", category: "unit", probe: "unavailable", issue: 500 }]);
+    expect(parseRedMain(JSON.stringify(record))).toEqual(record);
+    // The key names the suspect's own category, never another one or an unknown one.
+    for (const test of ["category:browser", "category:nope", "category:"]) {
+      expect(() => parseRedMain(JSON.stringify({ ...record, suspects: [{ ...record.suspects[0], test }] })), test).toThrow("Invalid red-main suspect");
+    }
+    const second = classifyFailure({ test: null, category: "unit", signature: "setup", inClosure: true }, record, NOW + 2);
+    expect(second.verdict, "SECOND_TEST_LESS_SUSPECT_ESCALATES").toBe("real");
+    expect(second.reasons).toContain("repeated-suspected-flake");
   });
 
   test("two concurrent coordinators cannot both write the record through the remote compare-and-swap", async () => {
@@ -297,6 +312,28 @@ describe("coordinator", () => {
     // The probe path prints the main-run cancellation line too, so the evidence collector (#2953) sees it.
     expect(gh.cancelled).toEqual([320]);
     expect(coordinatorCancellations(gh.printed.join("\n"), "failure"), "PROBE_CANCELLATIONS_PRINTED").toEqual([320]);
+  });
+
+  test("a setup-failure suspect with no test file is recorded beside the run's real failure, which opens the record first (#5309)", async () => {
+    const jobs: Job[] = [{ id: 1, name: "changeset", conclusion: "success" },
+      { id: 2, name: "unit (4)", conclusion: "failure", steps: [{ name: "Real Chrome and offline Linux namespace prerequisites", conclusion: "failure" }] },
+      { id: 3, name: "browser (1)", conclusion: "failure", steps: [{ name: "Complete browser proof", conclusion: "failure" }] }];
+    const gh = fakeGitHub({ jobs });
+    await coordinate(gh.io, mainRun(B, "failure"));
+    expect(gh.record().open?.failures.map(f => [f.test, f.category]), "REAL_FAILURE_OPENS_THE_RECORD").toEqual([[null, "browser"]]);
+    expect(gh.record().suspects, "TEST_LESS_SUSPECT_RECORDED").toMatchObject([{ test: "category:unit", category: "unit", run: 100, probe: "unavailable" }]);
+    expect(gh.issues.map(issue => issue.title).sort()).toEqual([`ci: main red at ${B.slice(0, 12)}: browser`, "test: suspected flake in category:unit"]);
+    expect(gh.dispatched, "NO_SINGLE_FILE_PROBE_FOR_A_CATEGORY").toEqual([]);
+
+    // A suspect that cannot be recorded never costs the run its red record.
+    const refused = fakeGitHub({ jobs }), write = refused.io.write;
+    refused.io.write = async (method, path, body: any) => {
+      if (String(body?.title).startsWith("test: suspected flake")) throw new Error("flake issue refused");
+      return write(method, path, body);
+    };
+    const error = await coordinate(refused.io, mainRun(B, "failure")).then(() => null, (e: Error) => e);
+    expect(error?.message).toBe("flake issue refused");
+    expect(refused.record().open?.failures.map(f => [f.test, f.category]), "REAL_FAILURE_RECORDED_BEFORE_SUSPECTS").toEqual([[null, "browser"]]);
   });
 
   test("first bad is the first commit after the last green run, and a squash landed while red is reported", async () => {
