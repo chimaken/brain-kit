@@ -475,6 +475,16 @@ export interface ChatState {
    * and its review block (D52 §5) stands in for it.
    */
   withdrawSend: (key: ChatKey, requestId: string) => void;
+  /**
+   * Messages this client drew as ordinary sends that the host queued
+   * instead (#1002): each one's user message and the empty reply opened
+   * for it leave the session's transcript.
+   */
+  withdrawQueued: (sessionId: string, requestIds: ReadonlySet<string>) => void;
+  /** Another client's message counts files the report cannot carry: the last message says how many. */
+  noteAttachmentCount: (sessionId: string, attachmentCount: number) => void;
+  /** A live failure or runtime notice has been announced once: a replay of it is not live. */
+  settleAnnouncement: (key: ChatKey, messageId: string, flag: "failureLive" | "runtimeNoticeLive") => void;
   /** The session in view; null = the draft / new-chat view. */
   activeSessionId: string | null;
   /** Sessions whose history restoration failed, until history for them arrives (#1328). */

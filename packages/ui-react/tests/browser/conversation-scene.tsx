@@ -2,13 +2,13 @@
  * The live-conversation scene the conversation*.offline.tsx specs share (#4849):
  * the session, capabilities and profile they open, the consumer styles, a
  * mounted ChatPage connected through the fault network, and a controlled
- * microphone. A spec calls `installConsumerStyles()` at its top level, so
- * the hooks belong to that file rather than to whichever file first imported
- * this module. Where the specs' copies differed, the difference is an option.
+ * microphone. The viewport, the host and the consumer styles come from the
+ * shared browser harness (`harness.tsx`); a spec calls
+ * `installConsumerStyles()` at its top level. Where the specs' copies
+ * differed, the difference is an option.
  */
-import { afterAll, beforeAll, expect, type TestContext } from "vitest";
-import { commands, userEvent, page } from "vitest/browser";
-import { createRoot } from "react-dom/client";
+import { expect, type TestContext } from "vitest";
+import { userEvent } from "vitest/browser";
 import { flushSync } from "react-dom";
 import { CONVERSATION_LIMITS, type ConversationCapabilities, type ConversationWireEvent, type ServerConversationOpened, type ServerMessage } from "@schlessera/brain-ui-sdk/protocol";
 import { createBrainUiRoot } from "../../src/root.js";
@@ -16,17 +16,13 @@ import { BrainUiProvider } from "../../src/root-context.js";
 import { AppShell } from "../../src/components/layout/app-shell.js";
 import { ChatPage } from "../../src/components/chat/chat-page.js";
 import { installFaultNetwork } from "./offline/fault-network.js";
+import { mount, sizeViewport } from "./harness.js";
+
+export { installConsumerStyles } from "./harness.js";
 
 export const SESSION = "odysseus-ithaca";
 export const CAPS: ConversationCapabilities = { nonblockingWork: "supported", manualEndpoint: "supported", finalTranscript: "unproven", remoteOutputCancelAck: "unproven", exactPermissionSpeech: "unproven", echoIsolatedInput: "unproven", outputWordAlignment: "unproven" };
 export const PROFILE: ServerConversationOpened = { type: "conversation_opened", conversationId: "ithaca-voice", epoch: 1, sessionId: SESSION, providerId: "gpt-live", capabilities: CAPS, disclosure: { voiceService: "Odysseus voice fixture", destinations: ["Audio and transcripts: fixture voice API. Retention: unknown."] }, limits: { ...CONVERSATION_LIMITS }, resync: { work: 0, outputs: 0 } };
-
-/** Installs the consumer styles for the calling spec file and removes them after it. */
-export function installConsumerStyles() {
-  let styles: HTMLStyleElement;
-  beforeAll(async () => { styles = document.createElement("style"); styles.textContent = await commands.formConsumerStyles(); document.head.append(styles); });
-  afterAll(() => styles.remove());
-}
 
 export interface SceneOptions {
   /** Answer `/render` with a refusal and record each request body (the export specs). */
@@ -36,12 +32,7 @@ export interface SceneOptions {
 }
 
 export async function scene(ctx: TestContext, width = 390, shell = false, theme: "light" | "dark" = "dark", options: SceneOptions = {}) {
-  if (shell) {
-    const viewport = { width: innerWidth, height: innerHeight };
-    const outer = await commands.formViewport(width, 568);
-    await page.viewport(width, 568);
-    ctx.onTestFinished(async () => { await page.viewport(viewport.width, viewport.height); await commands.formViewport(outer.width - 100, outer.height - 120); });
-  }
+  if (shell) await sizeViewport(width, 568);
   const renderRequests: Array<{ content: string; contentType: string; format: string }> = [];
   const network = installFaultNetwork({ routes: (url, init) => {
     if (options.exportStops && url.pathname.endsWith("/render")) {
@@ -58,13 +49,12 @@ export async function scene(ctx: TestContext, width = 390, shell = false, theme:
   const ui = createBrainUiRoot({ ...(options.retained ? { storage: localStorage, storagePrefix: prefix } : { storage: null }), request: network.request });
   if (options.retained) expect(ui.stores.chat.getState().activeSessionId, "BROWSER_RESTORES_ITS_RETAINED_CHAT_ID").toBe(SESSION);
   else ui.stores.chat.getState().setActiveSession(SESSION);
-  const host = document.createElement("div"); host.style.cssText = `position:fixed;inset:0;width:${width}px;height:568px`; document.body.append(host);
-  const renderer = createRoot(host);
+  const { host, render, unmount } = mount({ style: `position:fixed;inset:0;width:${width}px;height:568px` });
   ui.stores.ui.getState().setTheme(theme);
-  flushSync(() => renderer.render(<BrainUiProvider root={ui}>{shell ? <AppShell><ChatPage /></AppShell> : <ChatPage />}</BrainUiProvider>));
+  render(<BrainUiProvider root={ui}>{shell ? <AppShell><ChatPage /></AppShell> : <ChatPage />}</BrainUiProvider>);
   const release = ui.connection.connect();
   let disposed = false;
-  const dispose = () => { if (disposed) return; disposed = true; flushSync(() => renderer.unmount()); release(); ui.dispose(); network.restore(); host.remove(); localStorage.removeItem("brain-ui:notice-client"); if (options.retained) { for (const key of Object.keys(localStorage)) if (key.startsWith(prefix + ":")) localStorage.removeItem(key); sessionStorage.removeItem(`brain-ui:work-tab:root:${prefix}`); } };
+  const dispose = () => { if (disposed) return; disposed = true; unmount(); release(); ui.dispose(); network.restore(); host.remove(); localStorage.removeItem("brain-ui:notice-client"); if (options.retained) { for (const key of Object.keys(localStorage)) if (key.startsWith(prefix + ":")) localStorage.removeItem(key); sessionStorage.removeItem(`brain-ui:work-tab:root:${prefix}`); } };
   ctx.onTestFinished(async () => { await ui.localWork?.restoring(); dispose(); if (options.retained) sessionStorage.removeItem(`brain-ui:work-tab:root:${prefix}`); });
   await expect.poll(() => ui.stores.connection.getState().wsStatus).toBe("connected");
   const socket = network.socket()!;
@@ -92,8 +82,39 @@ export async function scene(ctx: TestContext, width = 390, shell = false, theme:
     event({ kind: "input_fragment", utteranceId: String(audio.utteranceId), sequence: 0, text, finalization, certainty: "unknown", origin: "unknown" }, epoch);
   };
   return { ui, client, host, socket, deliver, network, renderRequests, button, event, opened, enter, start, input, dispose,
-    remountControls() { flushSync(() => renderer.render(<BrainUiProvider root={ui}><ChatPage key="odysseus-remount" /></BrainUiProvider>)); },
-    unmountControls() { flushSync(() => renderer.render(null)); },
+    remountControls() { render(<BrainUiProvider root={ui}><ChatPage key="odysseus-remount" /></BrainUiProvider>); },
+    unmountControls() { render(null); },
+  };
+}
+
+/** Base64 PCM16 at 24 kHz: `seconds` long, a 440 Hz tone for its first `audibleSeconds`, then silence. */
+export function outputPcm(seconds = 1, audibleSeconds = seconds) {
+  const bytes = new Uint8Array(Math.round(48000 * seconds));
+  const view = new DataView(bytes.buffer);
+  for (let i = 0; i < Math.min(bytes.length / 2, audibleSeconds * 24000); i++) view.setInt16(i * 2, Math.sin(i * 2 * Math.PI * 440 / 24000) * 6000, true);
+  let binary = ""; for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+/** A host Write approval card for the scene's session. */
+export function approval(s: Awaited<ReturnType<typeof scene>>, toolUseId: string, sessionId = SESSION, turnId = "ithaca-permission") {
+  s.deliver({ type: "tool_approval_request", sessionId, turnId, toolUseId, toolName: "Write", kind: "tool", input: { file_path: "voyage/raft.md", content: "Private command payload stays on screen" }, description: "Unvetted words must never become approved speech" });
+}
+
+/** A final, known-certainty recognition of `text` on the latest utterance. */
+export function recognition(s: Awaited<ReturnType<typeof scene>>, text: string, origin: "user" | "assistant" | "unknown" = "user", confidence = 0.99) {
+  s.event({ kind: "input_fragment", utteranceId: String(s.socket.frames("conversation_audio").at(-1)!.utteranceId), sequence: 0, text, finalization: "final", certainty: "known", confidence, origin });
+}
+
+/** The tall voice field (#3699): its live state, word, controls and text. */
+export function field(s: Awaited<ReturnType<typeof scene>>) {
+  const root = () => s.host.querySelector<HTMLElement>("[data-conversation-field]");
+  return {
+    state: () => root()?.dataset.liveState,
+    word: () => root()?.querySelector("[data-voice-word]")?.textContent,
+    control: (name: string) => root()?.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`) ?? null,
+    controls: () => [...root()?.querySelectorAll(".bk-voice-field button") ?? []].map(node => node.getAttribute("aria-label")),
+    text: () => root()?.querySelector(".bk-voice-field")?.textContent ?? "",
   };
 }
 

@@ -95,9 +95,9 @@ export function useDictation() {
     const arm = () => {
       clearTimeout(quiet);
       clearTimeout(silence);
-      if (voice.getState().quiet) voice.setState({ quiet: false });
+      if (voice.getState().quiet) voice.getState().setDictationFlow({ quiet: false });
       quiet = setTimeout(() => {
-        if (owners.get(capture.root) === capture && !stopping.has(capture)) voice.setState({ quiet: true });
+        if (owners.get(capture.root) === capture && !stopping.has(capture)) voice.getState().setDictationFlow({ quiet: true });
       }, QUIET_MS);
       silence = setTimeout(() => {
         end();
@@ -130,7 +130,7 @@ export function useDictation() {
     setProviderId(null);
     consentRef.current?.(false);
     consentRef.current = null;
-    root.stores.voice.setState({ dictationGate: null, dictationTarget: null });
+    root.stores.voice.getState().setDictationFlow({ dictationGate: null, dictationTarget: null });
     // Show the field immediately, but as "connecting" (Dc) — the mic is still
     // shut during the session fetch, so nothing may say "Listening" until
     // capture is actually open.
@@ -156,25 +156,25 @@ export function useDictation() {
       if (target.kind === "blocked") {
         // Nowhere to send audio: no session, no microphone, no fallback.
         if (sessionAbortRef.current === abort) sessionAbortRef.current = null;
-        root.stores.voice.setState({ dictationGate: target, connecting: false });
+        root.stores.voice.getState().setDictationFlow({ dictationGate: target, connecting: false });
         return;
       }
       const provider = target.provider;
       if (!isAcknowledged(root, provider)) {
         // D4: the first take to this service on this device names where the
         // audio goes and waits for Start dictation before anything is minted.
-        root.stores.voice.setState({ dictationGate: { kind: "consent", provider }, connecting: false });
+        root.stores.voice.getState().setDictationFlow({ dictationGate: { kind: "consent", provider }, connecting: false });
         const confirmed = await new Promise<boolean>((resolve) => {
           consentRef.current = resolve;
           abort.signal.addEventListener("abort", () => resolve(false), { once: true });
         });
         if (!confirmed || !current()) return;
         acknowledge(root, provider);
-        root.stores.voice.setState({ dictationGate: null, connecting: true });
+        root.stores.voice.getState().setDictationFlow({ dictationGate: null, connecting: true });
       }
       // The take is bound to the provider it disclosed; a default saved
       // elsewhere from now on changes nothing about it.
-      root.stores.voice.setState({ dictationTarget: provider });
+      root.stores.voice.getState().setDictationFlow({ dictationTarget: provider });
       prompt = microphonePrompt();
       // Fetch the dictation session + pronunciation overrides. The AsrClient's
       // start() opens the mic and buffers audio until its stream is ready, so
@@ -241,7 +241,7 @@ export function useDictation() {
           if (clientRef.current === client) clientRef.current = null;
           return;
         }
-        root.stores.voice.setState({ micPrompt: true });
+        root.stores.voice.getState().setDictationFlow({ micPrompt: true });
       }
       await client.start();
       // Stopped while the mic was opening? Close the client we just started —
@@ -257,7 +257,7 @@ export function useDictation() {
       const wakeLock = createScreenWakeLock();
       capture.wakeLock = wakeLock;
       wakeLock.acquire();
-      root.stores.voice.setState({ connecting: false, micPrompt: false, quiet: false });
+      root.stores.voice.getState().setDictationFlow({ connecting: false, micPrompt: false, quiet: false });
       silenceRef.current = watchSilence(capture);
     } catch (err) {
       // A superseded start failing (e.g. the aborted session fetch) is
@@ -268,7 +268,7 @@ export function useDictation() {
       clientRef.current?.stop();
       clientRef.current = null;
       setError(dictationExplanation(reason, "startup"));
-      root.stores.voice.setState({ dictationNotice: { reason, phase: "startup", retained: false }, dictationGate: null, dictationTarget: null, micPrompt: false });
+      root.stores.voice.getState().setDictationFlow({ dictationNotice: { reason, phase: "startup", retained: false }, dictationGate: null, dictationTarget: null, micPrompt: false });
       release(capture);
       setConnecting(false);
       setMode("idle");

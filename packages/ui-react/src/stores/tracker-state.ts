@@ -83,6 +83,8 @@ export interface TrackerStoreState {
   live(sessionId: string, events: readonly TrackerLiveEvent[]): void;
   /** A chat request was refused: it is no longer unconfirmed, and it was never accepted. */
   refused(sessionId: string, requestId: string): void;
+  /** Send again replaced a request: a session's tracker waits on the request now sent. */
+  rekeyRequest(requestId: string, nextRequestId: string): void;
   /** Mark a read in flight. False when one already is. */
   beginRead(sessionId: string): boolean;
   /** Settle a read begun under `epoch`. */
@@ -422,6 +424,11 @@ export function createTrackerStore(env: StoreEnvironment) {
         const accepted = events.flatMap((e) => (e.kind === "queued" || e.kind === "running" ? [e.requestId] : []));
         remember(accepted);
         settleEvidence(sessionId, evidence, confirmed(state, sessionId, accepted));
+      },
+
+      rekeyRequest(requestId, nextRequestId) {
+        const rekey = (map: Record<string, string>) => Object.fromEntries(Object.entries(map).map(([k, v]) => [k, v === requestId ? nextRequestId : v]));
+        set((s) => ({ unconfirmed: rekey(s.unconfirmed), createdFor: rekey(s.createdFor) }));
       },
 
       refused(sessionId, requestId) {
