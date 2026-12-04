@@ -5,8 +5,6 @@
  * and each component's `LoadingToReady`), in Chromium.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { Window } from "happy-dom";
 import { StrictMode, act, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -21,8 +19,9 @@ import { QueueItemRow } from "../src/rows/QueueItemRow.js";
 import { Placeholder } from "../src/states/Placeholder.js";
 import { LIGHT_TOKENS, PRINT_TOKENS, TOKENS, font } from "../src/tokens.js";
 import { contrast, parse } from "./_contrast.js";
+import { publishedTokensCss } from "../tools/published-css.js";
 
-const css = readFileSync(join(import.meta.dir, "..", "src", "tokens.css"), "utf8");
+const css = publishedTokensCss();
 const uncommented = css.replace(/\/\*[\s\S]*?\*\//g, "");
 
 function draw(node: ReactElement): Document {

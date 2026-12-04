@@ -21,6 +21,7 @@ import puppeteer, { type Browser } from "puppeteer-core";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { AnswerSuggestionsView, CHIP_GAP } from "../packages/ui-react/src/components/chat/answer-suggestions.tsx";
+import { publishedTokensCss } from "../packages/ui-kit/tools/published-css.ts";
 
 const chromePath = [
   process.env.PUPPETEER_EXECUTABLE_PATH,
@@ -38,7 +39,7 @@ if (!chromePath && process.env.BRAIN_REQUIRE_CHROME === "1") {
 const THEME = readFileSync(join(import.meta.dir, "../packages/ui-react/src/theme.css"), "utf8");
 const CHIP_CSS = THEME.slice(THEME.indexOf("/* Answer suggestions"));
 /** The kit's tokens, so axe measures the colours the app draws. */
-const TOKENS = readFileSync(join(import.meta.dir, "../packages/ui-kit/src/tokens.css"), "utf8");
+const TOKENS = publishedTokensCss();
 const AXE = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
 
 const ITEMS = [

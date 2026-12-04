@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { TranscriptQualifiers } from "../src/conversation/TranscriptQualifiers.js";
 import { SpokenTurn } from "../src/voice/SpokenTurn.js";
 
-const css = readFileSync(new URL("../src/tokens.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const css = readFileSync(new URL("../src/components.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
 const heard = { kind: "recognized", source: "Gemini Live", evidenceLabel: "Technical evidence", children: <p>Collapsed evidence</p> } as const;
 
