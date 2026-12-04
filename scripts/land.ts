@@ -37,6 +37,12 @@ import type { API } from "./proof-api";
 
 /** How long a `CONFIRM` run waits for the candidate confirmation it requested, inside the workflow's 90-minute limit. */
 export const CONFIRM_WAIT_MS = 75 * 60_000;
+/**
+ * How long a merge waits for GitHub to close the PR's closing issues. GitHub closes them
+ * asynchronously after a merge, and skips them without an error when the merging app lacks
+ * Issues write (#5259).
+ */
+export const CLOSE_WAIT = { attempts: 6, ms: 10_000 };
 /** How long it waits for a pending exact-head contract run before requesting confirmation (#3573). */
 const CONTRACT_WAIT_MS = 10 * RENEW_MS;
 
@@ -186,7 +192,8 @@ export async function runLand(io: LandIO): Promise<number> {
     }
     // Read everything that can change once more, immediately before the merge.
     const squash = await squashMerge(io, { ctx, api, store, repository, desired, clock, live, leaseRefusal, pass, gates }, tree!, request.issues);
-    io.out(JSON.stringify({ merged: true, sha: squash, pr: desired.pr, head: desired.head, base: desired.base, lane, proofRun: proofRun ?? null, gates,
+    const issues = await closingIssueStates(io, ctx, desired.pr);
+    io.out(JSON.stringify({ merged: true, sha: squash, pr: desired.pr, issues, head: desired.head, base: desired.base, lane, proofRun: proofRun ?? null, gates,
       mainProof: "pending; the squash's own main-push run is the post-merge proof" }));
     return 0;
   } catch (error) {
@@ -251,10 +258,35 @@ async function landExpedited(io: LandIO, request: ReturnType<typeof landRequest>
   const squash = await squashMerge(io, landing, merged.stdout.split("\n")[0]!.trim(), request.issues);
   await updateRedMain(io.writeStore(repository), clock, ms => io.sleep(ms), (record, now) => recordExpedited(record, { pr: desired.pr, head: desired.head, base: desired.base, squash,
     baseProbe: evidence!.baseProbe!.run, headProbe: evidence!.headProbe!.run, feedbackRun: evidence!.feedback!.run, actor: request.dispatcher!, at: now }, now));
-  io.out(JSON.stringify({ merged: true, sha: squash, pr: desired.pr, head: desired.head, base: desired.base, lane: "expedited",
+  const issues = await closingIssueStates(io, ctx, desired.pr);
+  io.out(JSON.stringify({ merged: true, sha: squash, pr: desired.pr, issues, head: desired.head, base: desired.base, lane: "expedited",
     expedited: { fixesMainRun: request.fixesRun, baseProbe: evidence.baseProbe!.run, headProbe: evidence.headProbe!.run, feedbackRun: evidence.feedback!.run,
       backstop: "the next main run includes the open red set; only its green result clears the record" }, gates }));
   return 0;
+}
+
+/**
+ * The PR's closing issues after its merge, once GitHub has had a bounded wait to close them.
+ * An issue still open is reported, never claimed as delivered.
+ */
+export async function closingIssueStates(io: LandIO, ctx: GateContext, pr: number): Promise<{ closed: string[]; open: string[] }> {
+  const closing = JSON.parse(await ctx.gh("pr", "view", String(pr), "--repo", ctx.repository, "--json", "closingIssuesReferences")).closingIssuesReferences ?? [];
+  const refs: string[] = closing.map((issue: { url: string }) => {
+    const match = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/issues\/([1-9]\d*)$/.exec(issue.url);
+    if (!match) throw new Error("Unknown closing-issue identity"); return `${match[1]}#${match[2]}`;
+  });
+  for (let attempt = 0; ; attempt++) {
+    const open: string[] = [];
+    for (const ref of refs) {
+      const [repo, number] = ref.split("#");
+      if (JSON.parse(await ctx.gh("api", `repos/${repo}/issues/${number}`)).state !== "closed") open.push(ref);
+    }
+    if (!open.length || attempt === CLOSE_WAIT.attempts) {
+      if (open.length) io.err(`Merged, but GitHub has not closed ${open.join(", ")}; no delivery is claimed for them. Close them by hand and check the merge app's Issues write`);
+      return { closed: refs.filter(ref => !open.includes(ref)), open };
+    }
+    await io.sleep(CLOSE_WAIT.ms);
+  }
 }
 
 /** Rereads what can change, squash-merges the exact head with the app token, and verifies parent, tree, ancestry and milestones; returns the squash. */

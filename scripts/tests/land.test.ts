@@ -4,7 +4,7 @@ import { emptyReservation } from "../integration-reservation";
 import { emptyRedMain, openRed, type RedMainRecord } from "../red-main";
 import { fixProbeTitle, PROBE_RECEIPT } from "../red-main-expedite";
 import { receiptBlock, type CheckReceipt } from "../check-receipt";
-import { fastLaneCoverage, landRequest, runLand, type LandIO } from "../land";
+import { CLOSE_WAIT, fastLaneCoverage, landRequest, runLand, type LandIO } from "../land";
 
 const REPO = "odysseus/brain-kit", URL = `https://github.com/${REPO}`;
 const HEAD = "a".repeat(40), BASE = "b".repeat(40), SQUASH = "c".repeat(40), TREE = "d".repeat(40), PROOF_TREE = "e".repeat(40);
@@ -20,6 +20,8 @@ type Options = {
   jobs?: ReturnType<typeof job>[]; proof?: () => Promise<any>; review?: string | null; squashTree?: string;
   /** An open record of test-level failures from main run 11, for the expedited path; `category` makes it category-level. */
   fix?: "test" | "category"; headProbe?: "success" | "failure";
+  /** GitHub never closes the closing issue after the merge, as when the merging app lacks Issues write. */
+  staysOpen?: boolean;
 };
 function fixture(options: Options = {}) {
   const writes: string[][] = [], outs: string[] = [], errs: string[] = [], published: RedMainRecord[] = [];
@@ -30,7 +32,7 @@ function fixture(options: Options = {}) {
   const replies: Record<string, () => unknown> = {
     "pulls/7": pull,
     "git/ref/heads/main": () => ({ object: { sha: BASE } }),
-    "issues/9": () => ({ milestone: { title: options.issueMilestone ?? "0.45.0" } }),
+    "issues/9": () => ({ milestone: { title: options.issueMilestone ?? "0.45.0" }, state: merged && !options.staysOpen ? "closed" : "open" }),
     [`actions/workflows/contract.yml/runs?event=pull_request&head_sha=${HEAD}&per_page=10`]: () => ({ workflow_runs: [run(18)] }),
     [`actions/workflows/ci.yml/runs?event=pull_request&head_sha=${HEAD}&per_page=10`]: () => ({ workflow_runs: [run(17), ...(readied ? [run(23)] : [])] }),
     "actions/runs/17/attempts/1/jobs?per_page=100": () => {
@@ -89,7 +91,7 @@ function fixture(options: Options = {}) {
     readLane: async () => { throw new Error("UNEXPECTED_LANE_READ"); },
     verifyIntegrationProof: options.proof ?? (async () => ({ run: 21, checkout: { tree: PROOF_TREE } as any, covered: new Set(["changeset", "verify", "unit"] as const) })),
   };
-  return { io, writes, outs, errs, published };
+  return { io, writes, outs, errs, published, elapsed: () => elapsed - NOW };
 }
 
 test("a dry run evaluates every gate, says what it would merge and writes nothing", async () => {
@@ -106,7 +108,15 @@ test("a real merge from main marks the draft ready, squashes the exact head with
   const { io, writes, outs } = fixture({ env: { DRY_RUN: "false", BRAIN_MERGE_TOKEN: "ghs_odysseus" } });
   expect(await runLand(io)).toBe(0);
   expect(writes).toEqual([["pr", "ready", "7", "--repo", REPO], ["pr", "merge", "7", "--repo", REPO, "--squash", "--match-head-commit", HEAD]]);
-  expect(JSON.parse(outs[0]!)).toMatchObject({ merged: true, sha: SQUASH, lane: "fast" });
+  expect(JSON.parse(outs[0]!)).toMatchObject({ merged: true, sha: SQUASH, lane: "fast", issues: { closed: [`${REPO}#9`], open: [] } });
+});
+
+test("a closing issue GitHub never closes after the merge is reported after a bounded wait, never claimed as delivered", async () => {
+  const { io, outs, errs, elapsed } = fixture({ env: { DRY_RUN: "false", BRAIN_MERGE_TOKEN: "ghs_odysseus" }, staysOpen: true });
+  expect(await runLand(io)).toBe(0);
+  expect(JSON.parse(outs[0]!).issues, "STILL_OPEN_REPORTED").toEqual({ closed: [], open: [`${REPO}#9`] });
+  expect(errs.join("\n")).toContain(`Merged, but GitHub has not closed ${REPO}#9; no delivery is claimed for them`);
+  expect(elapsed(), "BOUNDED_WAIT").toBe(CLOSE_WAIT.attempts * CLOSE_WAIT.ms);
 });
 
 test("a squash whose tree differs from the proved one is never claimed", async () => {

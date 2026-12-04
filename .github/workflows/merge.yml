@@ -81,6 +81,7 @@ jobs:
           permission-pull-requests: write
           permission-workflows: write
           permission-actions: write
+          permission-issues: write
       - name: Evaluate every merge gate, then squash-merge the exact head
         env:
           GH_TOKEN: ${{ github.token }}
