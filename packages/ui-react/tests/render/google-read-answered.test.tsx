@@ -12,7 +12,7 @@ import { nativeFetch, registerGoogleReadAnsweredDom, unregisterGoogleReadAnswere
 registerGoogleReadAnsweredDom();
 
 import { installSmokeHarness, PageSocket, flushPromises, render } from "./smoke-harness.js";
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test, vi } from "bun:test";
 import { act, fireEvent, waitFor, within } from "@testing-library/react";
 import { Hono } from "hono";
 import { resolveGooglePolicy } from "@schlessera/brain-common/internal/google-operations";
@@ -344,19 +344,33 @@ describe("the grant list reads the host again without a new line (#5215)", () =>
   const answerArrives = (root: ReturnType<typeof createBrainUiRoot>, id: string) =>
     act(() => root.stores.chat.getState().addGoogleReadAnswer(SESSION, record(id, "t1", AT + id.length, "The loom, again", GRANT)));
 
+  /**
+   * A clock the test owns (#5359): it stands at `AT` and no timer fires until the test moves it, so a
+   * lapse is exactly as far ahead as the test set it, however long rendering and the first answer take,
+   * and the lapse timer's read comes when the test says. `waitFor` polls on timers, so a step under
+   * this clock settles inside `act` instead.
+   */
+  function ownClock() {
+    vi.useFakeTimers({ now: AT });
+    return { pastLapse: (lapse: number) => act(() => { vi.advanceTimersByTime(lapse - Date.now() + 1_000); }) };
+  }
+  afterEach(() => { vi.useRealTimers(); });
+
   test("an older success from the main read does not undo a newer empty list from the lapse timer", async () => {
-    const lapse = Date.now() + 300;
+    const clock = ownClock();
+    const lapse = AT + 300;
     const held = heldRoutes();
     const p = panel(held.root);
     try {
-      await waitFor(() => expect(held.reads).toHaveLength(1));
+      expect(held.reads).toHaveLength(1);
       await held.answer(0, Response.json({ grants: [grant({ expiresAt: lapse })] }));
       expect(p.row()?.dataset.state).toBe("live");
       // A new answer starts the main read; the host snapshots the still-live grant, and its answer is held.
       answerArrives(held.root, "a1");
-      await waitFor(() => expect(held.reads).toHaveLength(2));
-      // The lapse timer's read, issued later, is answered first: the host lists nothing.
-      await waitFor(() => expect(held.reads).toHaveLength(3), { timeout: 3_000 });
+      expect(held.reads).toHaveLength(2);
+      // The grant lapses: the lapse timer's read, issued later, is answered first and the host lists nothing.
+      clock.pastLapse(lapse);
+      expect(held.reads).toHaveLength(3);
       await held.answer(2, Response.json({ grants: [] }));
       expect(p.view.container.querySelector("[data-google-read-grants]"), "the newer read: no grant").toBeNull();
       await held.answer(1, Response.json({ grants: [grant({ expiresAt: lapse })] }));
@@ -365,15 +379,17 @@ describe("the grant list reads the host again without a new line (#5215)", () =>
   });
 
   test("an older success does not undo a newer failed read", async () => {
-    const lapse = Date.now() + 300;
+    const clock = ownClock();
+    const lapse = AT + 300;
     const held = heldRoutes();
     const p = panel(held.root);
     try {
-      await waitFor(() => expect(held.reads).toHaveLength(1));
+      expect(held.reads).toHaveLength(1);
       await held.answer(0, Response.json({ grants: [grant({ expiresAt: lapse })] }));
       answerArrives(held.root, "a1");
-      await waitFor(() => expect(held.reads).toHaveLength(2));
-      await waitFor(() => expect(held.reads).toHaveLength(3), { timeout: 3_000 });
+      expect(held.reads).toHaveLength(2);
+      clock.pastLapse(lapse);
+      expect(held.reads).toHaveLength(3);
       await held.answer(2, unavailable());
       expect(p.row()?.dataset.state, "the newer read failed: unconfirmed").toBe("unverified");
       await held.answer(1, Response.json({ grants: [grant({ expiresAt: lapse })] }));
@@ -383,16 +399,19 @@ describe("the grant list reads the host again without a new line (#5215)", () =>
   });
 
   test("an older failure does not undo a newer success", async () => {
-    const lapse = Date.now() + 300;
-    const later = Date.now() + 3_600_000;
+    const clock = ownClock();
+    const lapse = AT + 300;
+    const later = AT + 3_600_000;
     const held = heldRoutes();
     const p = panel(held.root);
     try {
-      await waitFor(() => expect(held.reads).toHaveLength(1));
+      expect(held.reads).toHaveLength(1);
       await held.answer(0, Response.json({ grants: [grant({ expiresAt: lapse })] }));
+      // The main read is issued first, then the lapse timer's.
       answerArrives(held.root, "a1");
-      await waitFor(() => expect(held.reads).toHaveLength(2));
-      await waitFor(() => expect(held.reads).toHaveLength(3), { timeout: 3_000 });
+      expect(held.reads).toHaveLength(2);
+      clock.pastLapse(lapse);
+      expect(held.reads).toHaveLength(3);
       // The newer read confirms the grant, renewed; the older one then fails.
       await held.answer(2, Response.json({ grants: [grant({ expiresAt: later, answeredCount: 4 })] }));
       expect(p.row()?.dataset.state).toBe("live");
@@ -689,14 +708,18 @@ describe("the grant list reads the host again without a new line (#5215)", () =>
   });
 
   test("a listed lapse reads the list again with no frame at all", async () => {
-    const lapse = Date.now() + 400;
-    // The host lists only grants that have not lapsed.
+    const clock = ownClock();
+    const lapse = AT + 400;
+    // The host lists only grants that have not lapsed, by the test's clock.
     const { root, gets } = pageRoot(() => Response.json({ grants: Date.now() < lapse ? [grant({ expiresAt: lapse })] : [] }));
     const p = panel(root);
     try {
-      await waitFor(() => expect(p.row()?.dataset.state).toBe("live"));
+      await act(flushPromises);
+      expect(p.row()?.dataset.state).toBe("live");
       const before = gets();
-      await waitFor(() => expect(p.view.container.querySelector("[data-google-read-grants]"), "LAPSE_READS_LIST").toBeNull(), { timeout: 3_000 });
+      clock.pastLapse(lapse);
+      await act(flushPromises);
+      expect(p.view.container.querySelector("[data-google-read-grants]"), "LAPSE_READS_LIST").toBeNull();
       expect(gets()).toBeGreaterThan(before);
     } finally { p.done(); }
   });
