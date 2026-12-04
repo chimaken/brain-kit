@@ -489,8 +489,11 @@ test("the record never reaches the model: every result is byte-identical with an
 test("naming an item sends nothing to Google: the fake MCP server sees exactly the calls the reads need", async () => {
   const kept = await voyage(harness({ edit: lastPage })), none = await voyage(harness({ record: false, edit: lastPage }));
   expect(kept.items[1], "the read was named").toEqual(HALL_ITEM);
-  expect(kept.calls, "GOOGLE_NO_EXTRA_CALL").toEqual(["search_threads", "list_labels", "search_threads", "get_thread", "get_thread", "get_message", "get_message"]);
-  expect(none.calls).toEqual(kept.calls);
+  // `search` (`packages/ui-server/src/google/host.ts`) asks for the label list alongside the search,
+  // so those two calls reach the fake server in either order. Compare the calls, not their order.
+  const sorted = (calls: string[]) => [...calls].sort();
+  expect(sorted(kept.calls), "GOOGLE_NO_EXTRA_CALL").toEqual(sorted(["search_threads", "list_labels", "search_threads", "get_thread", "get_thread", "get_message", "get_message"]));
+  expect(sorted(none.calls)).toEqual(sorted(kept.calls));
 });
 
 test("the record is bounded like the card's other untrusted text, cut on code points", async () => {

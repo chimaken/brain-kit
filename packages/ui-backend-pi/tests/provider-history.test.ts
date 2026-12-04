@@ -254,7 +254,10 @@ test("Pi Gmail reads send the provider the same bytes with and without the recor
   // #5288's recorded data is present too: each card names the step that caused it, in both runs.
   for (const capture of [named, unnamed]) expect(capture.gmail!.cards.map(card => card.sourceToolUseId), "GMAIL_CARDS_CARRY_SOURCE_IDS")
     .toEqual([0, 1, 2].map(turn => expect.stringContaining(`call_odysseus_${turn}`)));
-  expect(unnamed.gmail!.calls, "both runs asked Google exactly the same").toEqual(named.gmail!.calls);
+  // A search asks for the label list alongside it (`search`, `packages/ui-server/src/google/host.ts`),
+  // so those two calls reach the fake server in either order. Compare the calls, not their order.
+  const sorted = (calls: string[]) => [...calls].sort();
+  expect(sorted(unnamed.gmail!.calls), "both runs asked Google exactly the same").toEqual(sorted(named.gmail!.calls));
   expect(main(named).map(e => e.turn), "every turn calls Gmail and reads its result").toEqual([0, 0, 1, 1, 2, 2]);
   for (const exchange of main(named).filter((_, index) => index % 2 === 1)) expect(exchange.raw, "GMAIL_RESULT_RETURNED").toContain('\\"ok\\":true');
   sameProviderRequests(unnamed, named, "GMAIL_PROVIDER_BYTES_IDENTICAL");
