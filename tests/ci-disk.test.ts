@@ -108,7 +108,10 @@ describe("wiring", () => {
     const setup = readFileSync(join(root, "scripts/ci-runtime-setup.sh"), "utf8");
     const reclaimAt = setup.indexOf("bun scripts/ci-disk.ts reclaim");
     expect(reclaimAt).toBeGreaterThan(0);
-    expect(reclaimAt).toBeLessThan(setup.indexOf("sudo apt-get update"));
+    // Match the package-index refresh by command and verb, so apt options between them do not hide it.
+    const aptUpdateAt = setup.search(/sudo apt-get\b[^\n]*\supdate\b/);
+    expect(aptUpdateAt, "APT_UPDATE_PRESENT").toBeGreaterThan(0);
+    expect(reclaimAt).toBeLessThan(aptUpdateAt);
     expect(setup.lastIndexOf('if [ "${1:-}" != "--native" ]; then', reclaimAt)).toBeGreaterThan(0);
     // Overlapping reclaim and apt must wait and propagate non-zero exit from either (#5163).
     expect(setup, "RECLAIM_WAIT_AND_PROPAGATE").toContain('wait "$RECLAIM_PID"');
