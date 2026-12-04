@@ -33,6 +33,7 @@ import { createHostBoundary } from "../src/brain/host-boundary.js";
 import { googleHostEnv, resolveCronConfig, subprocessEnv } from "../src/config/env.js";
 import { testServerConfig } from "./helpers/test-config";
 import { until } from "../../../tests/helpers/until";
+import { watchdogMs } from "../../../scripts/test-deadlines";
 import { emitEnvironment } from "../src/cron/emit.js";
 import { createPrincipal } from "../src/db/principals.js";
 import {
@@ -1056,6 +1057,52 @@ describe("google and the host", () => {
     expect(leaked(observed), "HOST_BOUNDARY_CHILD_HOLDS_NO_GOOGLE_NAME").toEqual([]);
     expect(observed.CUSTOM_TOKEN, "HOST_BOUNDARY_CHILD_KEEPS_ITS_OTHER_ENV").toBe("ithaca");
   });
+});
+
+describe("google qualified launches under a separate worker identity", () => {
+  function identityFixture(layout: "closed" | "open") {
+    mkdirSync(join(ROOT, "tmp"), { recursive: true });
+    const root = realpathSync(mkdtempSync(join(ROOT, "tmp/odysseus-google-identity-")));
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    // The helper the launcher qualifies: root-owned inside the namespace, where this user is root. Nothing runs it.
+    const helper = join(root, "identity-helper");
+    writeFileSync(helper, "#!/bin/sh\nexit 1\n"); chmodSync(helper, 0o755);
+    // The outer uid-0 namespace needs capabilities to create a nested uid map.
+    // The real maintenance sandbox still drops ALL; the payload verifies that.
+    const result = Bun.spawnSync([Bun.which("bwrap")!, "--unshare-user", "--cap-add", "ALL", "--uid", "0", "--gid", "0", "--unshare-net", "--die-with-parent",
+      "--ro-bind", "/", "/", "--tmpfs", "/opt", "--tmpfs", "/tmp", "--proc", "/proc", "--dev", "/dev",
+      "--setenv", "HOME", "/opt/odysseus-server-home", "--setenv", "TMPDIR", "/tmp", "--setenv", "BUN_RUNTIME_TRANSPILER_CACHE_PATH", "0",
+      "--setenv", "BRAIN_UI_WORKER_IDENTITY_HELPER", helper,
+      "--", process.execPath, "--no-install", "--config=/dev/null", "--no-env-file", join(import.meta.dir, "fixtures/google-identity-masks.ts"), layout],
+    { env: { PATH: "/usr/bin:/bin", BRAIN_TEST_DEADLINE_FACTOR: process.env.BRAIN_TEST_DEADLINE_FACTOR ?? "1" }, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: watchdogMs(60_000) });
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    type Plan = { ok: true; tmpfs: string[] } | { ok: false; error: string };
+    type Boot = { home: string; standalone: string; masks: string[]; unreachable: boolean; held: boolean; check: GoogleHomeCheck; plan: Plan; control: Plan };
+    type Launch = { exitCode?: number; stdout?: string; stderr?: string; error?: string; registered?: number; unqualified?: number; events: unknown[] };
+    return JSON.parse(result.stdout.toString().trim().split("\n").at(-1)!) as { uid: number; closed: Boot; open: Boot; reopened: GoogleHomeCheck; launch?: Launch };
+  }
+
+  test.each(["closed", "open"] as const)("google: a qualified maintenance launch completes with the %s Google home layout", layout => {
+    const seen = identityFixture(layout), launch = seen.launch!;
+    expect(launch.exitCode, `QUALIFIED_${layout.toUpperCase()}_PAYLOAD_COMPLETES: ${JSON.stringify(launch)}`).toBe(0);
+    const payload = JSON.parse(launch.stdout!);
+    expect(payload.complete, `QUALIFIED_${layout.toUpperCase()}_PAYLOAD_MARKER`).toBe("Odysseus reaches Ithaca");
+    expect({ registered: launch.registered, unqualified: launch.unqualified, events: launch.events, sealed: payload.sealed },
+      "REGISTERED_LAYOUT_QUALIFIED_WITHOUT_FALLBACK").toEqual({ registered: 1, unqualified: 0, events: [], sealed: true });
+    expect(payload.capabilities, "QUALIFIED_WORKER_DROPS_ALL_CAPABILITIES").toEqual({
+      CapInh: "0000000000000000", CapPrm: "0000000000000000", CapEff: "0000000000000000",
+      CapBnd: "0000000000000000", CapAmb: "0000000000000000",
+    });
+    if (layout === "open") {
+      // Like the native Google witness: stat sees an empty tmpfs, never the
+      // host directory's inode; the token file itself cannot be statted.
+      expect(payload.home, "QUALIFIED_REACHABLE_GOOGLE_HOME_STAT_SEES_ONLY_MASK").toEqual({
+        stat: "ok", lstat: "ok", hostInode: false, entries: [], fstype: "tmpfs",
+      });
+      expect(payload.token, "QUALIFIED_REACHABLE_GOOGLE_TOKEN_CANNOT_STAT").toEqual({ stat: "ENOENT", lstat: "ENOENT" });
+    }
+  }, 90_000);
+
 });
 
 describe("google masks under a separate worker identity", () => {
