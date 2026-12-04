@@ -39,7 +39,10 @@ when changing what packages ship, dependencies, versions or publishing.
    `bun scripts/pr-status.ts <pr>` ([PR, CI and merge](#pr-ci-and-merge)).
 7. If the PR touches a core package, get an independent review and record it
    ([Independent review](#independent-review)).
-8. Confirm and merge through `bun scripts/integrate.ts`.
+8. Merge through the server-side merge workflow, `.github/workflows/merge.yml`
+   ([reference](references/ci-and-merge.md#server-side-merge-workflow)).
+   `bun scripts/integrate.ts` is the fallback until the client-side lease
+   retires.
 9. Report the outcome on the issue and `bun scripts/issue-queue.ts release <n>`
    ([Finish or hand off](#finish-or-hand-off)).
 
@@ -354,8 +357,11 @@ type/area/`contract` labels; do not copy readiness labels onto the PR.
   under the GitHub skill. This applies to every merge, including docs/test/CI
   work and `Refs` slices; choose the confirmed upcoming release for unreleased
   work and preserve the initial release of unchanged shipped behavior. Then
-  use `bun scripts/integrate.ts merge <pr> --lease <id> --token <token> --issues owner/repo#N,...`
-  for the shared reservation-checked ordinary squash, or follow the stack
+  dispatch `.github/workflows/merge.yml` with `dry_run=false`
+  ([reference](references/ci-and-merge.md#server-side-merge-workflow)). The
+  fallback, until the client-side lease retires, is
+  `bun scripts/integrate.ts merge <pr> --lease <id> --token <token> --issues owner/repo#N,...`
+  for the shared reservation-checked ordinary squash. Or follow the stack
   merge/evidence procedure for native stacked PRs. Respect a merge queue and
   monitor actual completion. Do not ask again for permission included in
   the end-to-end request.

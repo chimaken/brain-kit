@@ -364,6 +364,9 @@ then uses this same reservation and merge procedure.
 A PR whose diff touches nothing under `packages/ui-react/`, `packages/ui-kit/`,
 `packages/ui-server/` or `packages/core/` may skip ready-candidate confirmation
 ([ruling](../../../../docs/decisions/ci-utility.md#fast-lane-outside-the-core-packages)).
+The [server-side merge workflow](#server-side-merge-workflow) enforces the
+steps below in code and is the primary path. Follow them by hand only as the
+fallback.
 Check the paths against the PR's actual base, not your local branch:
 
 ```sh
@@ -395,9 +398,11 @@ the full lane, use `integrate.ts confirm` as above. Otherwise:
 
 ## Server-side merge workflow
 
-`.github/workflows/merge.yml` is available alongside `integrate.ts`
+`.github/workflows/merge.yml` is the primary merge path
 ([decision](../../../../docs/decisions/server-side-merge.md)). It needs no
-lease, renewal or local checkout. Dispatch it with the exact head and every
+lease, renewal or local checkout. The reservation procedures in this reference
+(`integrate.ts confirm`, `acquire` and `merge`) are the fallback until the
+client-side lease retires. Dispatch it with the exact head and every
 delivered or advanced issue:
 
 ```sh
