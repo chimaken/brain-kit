@@ -1,5 +1,8 @@
 /** Offline read approval relay, using the real MCP client and session database. */
 import { afterEach, expect, spyOn, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { resolveGooglePolicy } from "@schlessera/brain-common/internal/google-operations";
 import { GOOGLE_READ_APPROVAL_LIMITS, GOOGLE_READ_APPROVAL_SCHEMA, type GoogleReadApproval, type GoogleReadAnswered } from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { PermissionDecision, PermissionRequest } from "@schlessera/brain-ui-sdk/server";
@@ -25,11 +28,14 @@ const LABELS = ["One voyage", "Every voyage", "This loom", "This household", "Pe
 
 type Dialog = ReturnType<typeof prompt>;
 /** `dialog` is Google's dialog for every call, or one per tool, where `undefined` gives the default dialog. */
-function harness(options: { dialog?: Dialog | ((tool: string) => Dialog | undefined); incompleteSearch?: boolean; record?: boolean; edit?: (mail: Record<string, Step>) => void } = {}) {
-  const db = createUiDb(":memory:"); dispose.push(() => db.close());
+/** `path` keeps the session database in a file, so a test can reopen it as a restarted host would. */
+function harness(options: { dialog?: Dialog | ((tool: string) => Dialog | undefined); incompleteSearch?: boolean; record?: boolean; edit?: (mail: Record<string, Step>) => void; path?: string } = {}) {
+  const db = createUiDb(options.path ?? ":memory:"); dispose.push(() => db.close());
   const owner = createPrincipal(db, { authMethod: "password", label: "Odysseus", ttlSeconds: 86400 * 365 });
   const store = createGoogleReadGrants(db);
   const state = { now: AT, hash: "ithaca-policy", epoch: "ithaca-host", owner: true, current: true, tainted: false, taintFails: false, recordFails: false, gapFails: false,
+    // What happens once an answer's select commits (#5388): its reply is lost, the turn ends, or a reader looks meanwhile.
+    onSelect: undefined as (() => void) | undefined,
     // Runs as each credential check starts (#5380, #5381): it may change the credential, or throw as a failed check does.
     onStatus: undefined as (() => void) | undefined,
     status: { state: "available", reason: null, detail: null, home: { path: "/ithaca/google", check: "ok" }, token: { present: true, opens: true },
@@ -41,6 +47,8 @@ function harness(options: { dialog?: Dialog | ((tool: string) => Dialog | undefi
   const record = store.recordItems, mark = store.markItemGap;
   store.recordItems = (...args) => state.recordFails ? refused() : record(...args);
   store.markItemGap = (...args) => state.gapFails ? refused() : mark(...args);
+  const select = store.selectAnswer;
+  store.selectAnswer = async (...args) => { await select(...args); state.onSelect?.(); };
   let decide: (card: PermissionRequest) => Promise<PermissionDecision> = async () => ({ behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" } });
   const mail = ithacaMail();
   if (options.incompleteSearch) mail.search_threads = { data: { threads: [{ id: HALL }] } };
@@ -232,6 +240,10 @@ test("google search owns its hit approvals but a model thread read still raises 
   expect(h.cards[1]!.input.operation).toBe("gmail.thread.get");
 });
 
+/** Every answer row the session database holds, pending or selected (#5388): a pending one is never served. */
+const answerRows = (h: ReturnType<typeof harness>) =>
+  (h.db.query("SELECT answer_json FROM google_read_answers").all() as { answer_json: string }[]).map(row => JSON.parse(row.answer_json) as GoogleReadAnswered);
+
 // #5376: a search answers its own hit's read itself (`answeredBy` of kind `search`), with no card. Each decline
 // before that answer ends the hit's read locally: Google gets no answer, and the host records and delivers nothing.
 // The reason lives only in the owner's audit; Google receives none. The search still returns, without the hit.
@@ -279,7 +291,7 @@ for (const fault of ["credential loss", "uncertain commit"] as const)
     let written: GoogleReadAnswered[] = [];
     const record = spyOn(h.store, "recordAnswer").mockImplementation(async answer => {
       await original(answer);
-      written = h.store.answers(answer.sessionId);
+      written = answerRows(h);
       if (fault === "credential loss") h.state.status.state = "unavailable";
       else throw new Error("The loom ledger reply was lost");
     });
@@ -464,7 +476,7 @@ test("an uncertain commit while a grant's answer is recorded discards it and sen
   let written: GoogleReadAnswered[] = [];
   const fault = spyOn(h.store, "recordAnswer").mockImplementation(async answer => {
     await record(answer);
-    written = h.store.answers(answer.sessionId);
+    written = answerRows(h);
     throw new Error("The loom ledger reply was lost");
   });
   try {
@@ -473,6 +485,141 @@ test("an uncertain commit while a grant's answer is recorded discards it and sen
       answeredBy: { kind: "grant", id: before.grants[0] } })]);
     expectReadDeclined(h, result, "approval_storage_unavailable", before);
   } finally { fault.mockRestore(); }
+});
+
+// ── #5388: an answer is recorded pending and selected only once the last check passes. A declined read's
+// answer is never shown to the owner, even when the delete of its row fails. ──
+
+/** A session database in a file, so a test can reopen it as a restarted host would. */
+function databaseFile(): string {
+  const dir = mkdtempSync(join(tmpdir(), "odysseus-read-answers-")); dispose.push(() => rmSync(dir, { recursive: true, force: true }));
+  return join(dir, "ui.db");
+}
+/** The host restarts: nothing in memory survives, and a fresh store reads the same database file. */
+function restart(h: ReturnType<typeof harness>, path: string) {
+  h.db.close();
+  const db = createUiDb(path); dispose.push(() => db.close());
+  return { db, store: createGoogleReadGrants(db) };
+}
+/** A delete the database refuses before it removes anything: the row stays. */
+const REFUSED_DELETE = () => new Error("The loom ledger refused the delete");
+
+for (const path of ["grant", "search hit"] as const) for (const fault of ["credential loss", "uncertain commit"] as const)
+  test(`a ${path}'s answer declined after ${fault} is never served when its delete fails, nor after a restart (#5388)`, async () => {
+    const file = databaseFile();
+    const h = harness({ incompleteSearch: path === "search hit", path: file });
+    if (path === "grant") await grantSession(h);
+    const record = h.store.recordAnswer.bind(h.store);
+    const recording = spyOn(h.store, "recordAnswer").mockImplementation(async answer => {
+      await record(answer);
+      if (fault === "credential loss") h.state.status.state = "unavailable";
+      else throw new Error("The loom ledger reply was lost");
+    });
+    const discarding = spyOn(h.store, "discardAnswer").mockRejectedValue(REFUSED_DELETE());
+    try {
+      const result = path === "grant" ? await h.read() : await h.search();
+      // The reason each fault has had since #5380: the failed delete reaches the approval's fail-closed catch.
+      expect(h.audits.at(-1)?.approvals?.at(-1), "GOOGLE_5388_DECLINE_REASON").toEqual({ tool: "get_thread", answeredBy: "none", choice: null, reason: "approval_storage_unavailable" });
+      expect(result, "GOOGLE_5388_READ_DECLINED").toMatchObject(path === "grant" ? { ok: false, error: { code: "approval_denied" } } : { ok: true, result: { kind: "search", threads: [] } });
+      expect(h.answers().map(p => p.name), "GOOGLE_5388_NO_ALLOW_ONCE_SENT").toEqual(path === "grant" ? ["get_thread"] : ["search_threads"]);
+      expect(discarding, "GOOGLE_5388_DELETE_TRIED").toHaveBeenCalled();
+      expect(answerRows(h), "GOOGLE_5388_ROW_LEFT").toEqual([expect.objectContaining({ tool: "get_thread",
+        answeredBy: path === "grant" ? { kind: "grant", id: expect.any(String) } : { kind: "search" } })]);
+      expect(h.store.answers("session-ithaca"), "GOOGLE_5388_NOT_SERVED").toEqual([]);
+      expect(h.events, "GOOGLE_5388_NOTHING_DELIVERED").toEqual([]);
+    } finally { recording.mockRestore(); discarding.mockRestore(); }
+    const after = restart(h, file);
+    expect(after.store.answers("session-ithaca"), "GOOGLE_5388_NOT_SERVED_AFTER_RESTART").toEqual([]);
+    // Host start removes the pending row the failed delete left.
+    await after.store.clearOldEpochs("ithaca-host-next");
+    expect(after.db.query("SELECT COUNT(*) AS n FROM google_read_answers").get(), "GOOGLE_5388_HOST_START_CLEARS_PENDING").toEqual({ n: 0 });
+  });
+
+// After the select the row is selected, so a decline must delete it again. When that delete works, nothing is left.
+for (const cause of ["the select's reply is lost", "the turn ends during the select"] as const)
+  test(`a grant's answer declined because ${cause} is deleted and sends nothing (#5388)`, async () => {
+    const h = harness();
+    const before = await grantSession(h);
+    h.state.onSelect = () => {
+      if (cause === "the select's reply is lost") throw new Error("The loom ledger reply was lost");
+      h.state.current = false;
+    };
+    const result = await h.read();
+    expectReadDeclined(h, result, cause === "the select's reply is lost" ? "approval_storage_unavailable" : "stale_authority", before);
+  });
+
+// The residual: after the select, the delete fails too. Only this host's memory withholds the row, so a restart
+// shows it as an answered read until the chat is deleted. The read stays declined, and Google got no answer.
+for (const cause of ["the select's reply is lost", "the turn ends during the select"] as const)
+  test(`a grant's answer declined because ${cause} is withheld when its delete fails, until a restart (#5388)`, async () => {
+    const file = databaseFile();
+    const h = harness({ path: file });
+    await grantSession(h);
+    h.state.onSelect = () => {
+      if (cause === "the select's reply is lost") throw new Error("The loom ledger reply was lost");
+      h.state.current = false;
+    };
+    const discarding = spyOn(h.store, "discardAnswer").mockRejectedValue(REFUSED_DELETE());
+    try {
+      const result = await h.read();
+      expect(h.audits.at(-1)?.approvals, "GOOGLE_5388_RESIDUAL_DECLINED").toEqual([{ tool: "get_thread", answeredBy: "none", choice: null, reason: "approval_storage_unavailable" }]);
+      expect(result, "GOOGLE_5388_RESIDUAL_DENIED").toMatchObject({ ok: false, error: { code: "approval_denied" } });
+      expect(h.answers().map(p => p.name), "GOOGLE_5388_RESIDUAL_NO_ALLOW_ONCE_SENT").toEqual(["get_thread"]);
+      expect(h.db.query("SELECT selected FROM google_read_answers").all(), "GOOGLE_5388_RESIDUAL_ROW_SELECTED").toEqual([{ selected: 1 }]);
+      expect(h.store.answers("session-ithaca"), "GOOGLE_5388_RESIDUAL_WITHHELD").toEqual([]);
+      expect(h.events, "GOOGLE_5388_RESIDUAL_NOTHING_DELIVERED").toEqual([]);
+    } finally { discarding.mockRestore(); }
+    const after = restart(h, file);
+    await after.store.clearOldEpochs("ithaca-host-next");
+    expect(after.store.answers("session-ithaca"), "GOOGLE_5388_RESIDUAL_RESTART_SHOWS_IT").toEqual([expect.objectContaining({
+      tool: "get_thread", choice: "ALLOW_ONCE", answeredBy: { kind: "grant", id: expect.any(String) } })]);
+  });
+
+// The credential can change while the select waits. It is checked again after the select: a lost credential, or
+// a reconnection that replaced it, declines the read. The selected answer is deleted, or withheld by this host when
+// its delete fails too (the residual a restart can show).
+for (const path of ["grant", "search hit"] as const) for (const change of ["is lost", "is reconnected"] as const) for (const deleteFails of [false, true])
+  test(`a ${path}'s answer whose credential ${change} during the select is declined, and ${deleteFails ? "withheld when its delete fails" : "deleted"} (#5388)`, async () => {
+    const h = harness({ incompleteSearch: path === "search hit" });
+    if (path === "grant") await grantSession(h);
+    h.state.onSelect = () => {
+      if (change === "is lost") h.state.status.state = "unavailable";
+      else h.state.status.connectedAt = "2026-07-12T10:00:00Z";
+    };
+    const discarding = deleteFails ? spyOn(h.store, "discardAnswer").mockRejectedValue(REFUSED_DELETE()) : null;
+    try {
+      const result = path === "grant" ? await h.read() : await h.search();
+      expect(h.audits.at(-1)?.approvals?.at(-1), "GOOGLE_5388_SELECT_CREDENTIAL_DECLINED").toEqual({ tool: "get_thread", answeredBy: "none", choice: null,
+        reason: deleteFails ? "approval_storage_unavailable" : "stale_authority" });
+      expect(result, "GOOGLE_5388_SELECT_CREDENTIAL_READ_DECLINED").toMatchObject(path === "grant" ? { ok: false, error: { code: "approval_denied" } } : { ok: true, result: { kind: "search", threads: [] } });
+      expect(h.answers().map(p => p.name), "GOOGLE_5388_SELECT_CREDENTIAL_NO_ALLOW_ONCE_SENT").toEqual(path === "grant" ? ["get_thread"] : ["search_threads"]);
+      expect(h.db.query("SELECT selected FROM google_read_answers").all(), "GOOGLE_5388_SELECT_CREDENTIAL_ROW").toEqual(deleteFails ? [{ selected: 1 }] : []);
+      expect(h.store.answers("session-ithaca"), "GOOGLE_5388_SELECT_CREDENTIAL_NOT_SERVED").toEqual([]);
+      expect(h.events, "GOOGLE_5388_SELECT_CREDENTIAL_NOTHING_DELIVERED").toEqual([]);
+      // A changed credential voids every read grant of the brain.
+      expect(h.rows(), "GOOGLE_5388_SELECT_CREDENTIAL_GRANTS_VOID").toEqual([]);
+    } finally { discarding?.mockRestore(); }
+  });
+
+test("an answer is not served while its select is in flight, and is served once its read is answered (#5388)", async () => {
+  const h = harness();
+  await grantSession(h);
+  let during: GoogleReadAnswered[] | undefined;
+  h.state.onSelect = () => { during = h.store.answers("session-ithaca"); };
+  expect(await h.read(), "GOOGLE_5388_SELECTED_READ_ANSWERED").toMatchObject({ ok: true });
+  expect(during, "GOOGLE_5388_NOT_SERVED_WHILE_SELECTING").toEqual([]);
+  expect(h.events, "GOOGLE_5388_DELIVERED_ONCE").toHaveLength(1);
+  expect(h.store.answers("session-ithaca"), "GOOGLE_5388_SERVED_ONCE_ANSWERED").toEqual(h.events);
+});
+
+test("pending answers are neither replayed nor take a replayed answer's place (#5388)", async () => {
+  const h = harness({ incompleteSearch: true });
+  await h.search();
+  expect(h.events, "GOOGLE_5388_ONE_ANSWERED").toHaveLength(1);
+  const served = h.events[0]!;
+  for (let i = 0; i < GOOGLE_READ_ANSWER_REPLAY_LIMIT; i++)
+    await h.store.recordAnswer({ ...served, id: `loom-pending-${String(i).padStart(3, "0")}`, at: served.at + 60_000 + i });
+  expect(h.store.answers("session-ithaca"), "GOOGLE_5388_PENDING_NEITHER_SERVED_NOR_CROWDING").toEqual([served]);
 });
 
 // ── #5389: declines a later check would otherwise stand in for. Each test asserts its own reason, so removing
@@ -806,7 +953,7 @@ test("google turn whose policy names no account voids no grant", async () => {
 test("google answered records: an unreadable one is skipped, and replay keeps the newest", async () => {
   const h = harness({ incompleteSearch: true });
   await h.search(); expect(h.events).toHaveLength(1);
-  const insert = h.db.query("INSERT INTO google_read_answers (id,session_id,turn_id,at,answer_json) VALUES(?,?,?,?,?)");
+  const insert = h.db.query("INSERT INTO google_read_answers (id,session_id,turn_id,at,answer_json,selected) VALUES(?,?,?,?,?,1)");
   insert.run("loom-torn", "session-ithaca", "turn-ithaca", AT, "{not json");
   expect(h.store.answers("session-ithaca"), "GOOGLE_UNREADABLE_ANSWER_SKIPPED").toEqual(h.events);
   const valid = h.events[0]!;

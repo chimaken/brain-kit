@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { Hono } from "hono";
 import type { AppEnv } from "../src/app-env.js";
 import { createUiDb } from "../src/db/client.js";
+import { openSqliteWriter, type SqliteWriter, type WriteModule } from "../src/db/write-worker.js";
 import { createPrincipal, resolvePrincipal } from "../src/db/principals.js";
 import { createGoogleReadGrants, GOOGLE_READ_ITEM_LIMITS, type GoogleReadGrantContext } from "../src/google/read-grants.js";
 import { createGoogleReadGrantRoutes } from "../src/routes/google-read-grants.js";
@@ -27,6 +28,10 @@ function fixture() {
   const answer: GoogleReadAnswered = { id: "answered-loom", sessionId: "voyage", turnId: "turn-voyage", at: AT, operation: "gmail.search", tool: "search_threads", choice: "ALLOW_ONCE", answeredBy: { kind: "grant", id: "grant-loom" },
     approval: { request: "read", operation: "gmail.search", tool: "search_threads", arguments: { query: "from:penelope" }, choices: ["ALLOW_ONCE"], message: "Penelope waits at the loom", sessionGrant: false } };
   return { db, owner, store, catalog, context, answer };
+}
+/** An answer as an approval that passed its last check leaves it: recorded, selected and served (#5388). */
+async function answered(store: ReturnType<typeof fixture>["store"], answer: GoogleReadAnswered) {
+  await store.recordAnswer(answer); await store.selectAnswer(answer.sessionId, answer.id); store.serveAnswer(answer.id);
 }
 /** What one chat's Gmail result named (#5268). */
 const LOOM_ITEM = { kind: "thread" as const, id: "19a0c3d2e4f50601", item: { known: true as const, subject: "The loom, again", sender: "Penelope", date: "2026-07-12T08:00:00.000Z" } };
@@ -81,7 +86,7 @@ test("google handoff carries neither a read grant nor an answered dialog", async
   const h = fixture();
   for (const session of ["voyage", "handoff-voyage"]) h.catalog.persistSessionStub(session, "Penelope waits", null, "fake", h.owner.id);
   await h.catalog.settled!();
-  await h.store.grant(h.context, "gmail.search", "grant-loom"); await h.store.recordAnswer(h.answer); await h.store.recordItems("voyage", [LOOM_ITEM], AT);
+  await h.store.grant(h.context, "gmail.search", "grant-loom"); await answered(h.store, h.answer); await h.store.recordItems("voyage", [LOOM_ITEM], AT);
   expect(await h.catalog.recordHandoff!("handoff-voyage", "handoff-loom", "voyage", 1), "GOOGLE_HANDOFF_RECORDED").toBe(true);
   expect(items(h.db), "GOOGLE_HANDOFF_NO_ITEMS").toEqual([{ session_id: "voyage" }]);
   expect(h.store.item("handoff-voyage", "thread", LOOM_ITEM.id), "the new chat's results named nothing").toEqual({ known: false, reason: "not_returned" });
@@ -103,6 +108,92 @@ for (const path of ["fork", "import"] as const) test(`google native ${path} disc
   expect(h.db.query("SELECT session_id FROM google_read_grants").all(), "GOOGLE_NATIVE_NO_GRANT").toEqual([{ session_id: "voyage" }]);
   expect(h.db.query("SELECT session_id FROM google_read_answers").all(), "GOOGLE_NATIVE_NO_DIALOG").toEqual([{ session_id: "voyage" }]);
   expect(h.store.list(h.context)).toHaveLength(1);
+});
+
+test("an answer is recorded pending and served only once selected and served; a select needs that chat's pending answer (#5388)", async () => {
+  const h = fixture();
+  await h.store.recordAnswer(h.answer);
+  expect(h.store.answers("voyage"), "GOOGLE_PENDING_NOT_SERVED").toEqual([]);
+  // Without a writer the select commits as it is called. The owner is not shown it before its reply is read.
+  const selecting = h.store.selectAnswer("voyage", h.answer.id);
+  expect(h.db.query("SELECT selected FROM google_read_answers").all(), "GOOGLE_SELECT_COMMITTED").toEqual([{ selected: 1 }]);
+  expect(h.store.answers("voyage"), "GOOGLE_SELECTED_WITHHELD_BEFORE_ITS_REPLY").toEqual([]);
+  await selecting;
+  expect(h.store.answers("voyage"), "GOOGLE_SELECTED_WITHHELD_UNTIL_SERVED").toEqual([]);
+  h.store.serveAnswer(h.answer.id);
+  expect(h.store.answers("voyage"), "GOOGLE_SELECTED_AND_SERVED").toEqual([h.answer]);
+  // A select needs that chat's own row, still pending.
+  const pending = { ...h.answer, id: "answered-pending" };
+  await h.store.recordAnswer(pending);
+  await expect(h.store.selectAnswer("voyage", "answered-elsewhere"), "GOOGLE_SELECT_NEEDS_ITS_ROW").rejects.toThrow();
+  await expect(h.store.selectAnswer("aeaea", pending.id), "GOOGLE_SELECT_NEEDS_ITS_CHAT").rejects.toThrow();
+  await expect(h.store.selectAnswer("voyage", h.answer.id), "GOOGLE_SELECT_ONLY_A_PENDING_ANSWER").rejects.toThrow();
+  // Host start keeps every selected answer and removes only pending ones.
+  await h.store.clearOldEpochs("loom-host-next");
+  expect(h.db.query("SELECT id, selected FROM google_read_answers").all(), "GOOGLE_HOST_START_KEEPS_SELECTED").toEqual([{ id: "answered-loom", selected: 1 }]);
+});
+
+// A select the store refuses (nothing pending) writes nothing, so it leaves the withheld answers as they were.
+// Only a failure that may follow a commit keeps an answer withheld (#5388).
+test("a refused select leaves a served answer served and a withheld one withheld (#5388)", async () => {
+  const h = fixture();
+  await answered(h.store, h.answer);
+  await expect(h.store.selectAnswer("voyage", h.answer.id), "GOOGLE_RESELECT_REFUSED").rejects.toThrow();
+  await expect(h.store.selectAnswer("aeaea", h.answer.id), "GOOGLE_OTHER_CHAT_SELECT_REFUSED").rejects.toThrow();
+  expect(h.store.answers("voyage"), "GOOGLE_REFUSED_SELECT_KEEPS_SERVED").toEqual([h.answer]);
+  // Selected and never served: its read was declined after the select, and its delete failed.
+  const withheld = { ...h.answer, id: "answered-withheld", at: AT + 1 };
+  await h.store.recordAnswer(withheld); await h.store.selectAnswer("voyage", withheld.id);
+  await expect(h.store.selectAnswer("voyage", withheld.id), "GOOGLE_RESELECT_OF_WITHHELD_REFUSED").rejects.toThrow();
+  expect(h.store.answers("voyage"), "GOOGLE_REFUSED_SELECT_KEEPS_WITHHELD").toEqual([h.answer]);
+});
+
+test("a refused select never releases a select of the same answer that started after it (#5388)", async () => {
+  const h = fixture();
+  await h.store.recordAnswer(h.answer);
+  // The wrong chat's select is refused while the right chat's, started after it, commits and is never served.
+  const refused = h.store.selectAnswer("aeaea", h.answer.id).then(() => null, (error: unknown) => error);
+  const selected = h.store.selectAnswer("voyage", h.answer.id).then(() => null, (error: unknown) => error);
+  expect(await refused, "GOOGLE_OVERLAPPING_WRONG_CHAT_SELECT_REFUSED").toBeInstanceOf(Error);
+  expect(await selected, "GOOGLE_OVERLAPPING_SELECT_COMMITS").toBeNull();
+  expect(h.db.query("SELECT selected FROM google_read_answers").all(), "GOOGLE_OVERLAPPING_SELECT_SELECTED").toEqual([{ selected: 1 }]);
+  expect(h.store.answers("voyage"), "GOOGLE_OVERLAPPING_SELECT_STAYS_WITHHELD").toEqual([]);
+  h.store.serveAnswer(h.answer.id);
+  expect(h.store.answers("voyage"), "GOOGLE_OVERLAPPING_SELECT_SERVED").toEqual([h.answer]);
+});
+
+test("through the write worker, a refused select still leaves a served answer served (#5388)", async () => {
+  const { answer } = fixture();
+  const dir = mkdtempSync(join(tmpdir(), "odysseus-read-answers-worker-")); dispose.push(() => rmSync(dir, { recursive: true, force: true }));
+  const db = createUiDb(join(dir, "ui.db")); dispose.push(() => db.close());
+  const writer = openSqliteWriter(db); dispose.push(() => writer.close());
+  const store = createGoogleReadGrants(db, writer);
+  expect(writer.offloop, "GOOGLE_WORKER_WRITES_OFF_LOOP").toBe(true);
+  await answered(store, answer);
+  // Settled without `expect(...).rejects`, which can starve the worker's replies.
+  const settle = (pending: Promise<unknown>) => pending.then(() => null, (error: unknown) => error);
+  expect(await settle(store.selectAnswer("voyage", answer.id)), "GOOGLE_WORKER_RESELECT_REFUSED").toBeInstanceOf(Error);
+  expect(await settle(store.selectAnswer("aeaea", answer.id)), "GOOGLE_WORKER_OTHER_CHAT_SELECT_REFUSED").toBeInstanceOf(Error);
+  expect(store.answers("voyage"), "GOOGLE_WORKER_REFUSED_SELECT_KEEPS_SERVED").toEqual([answer]);
+});
+
+test("a select whose reply is lost after it commits keeps its answer withheld (#5388)", async () => {
+  const { db, answer } = fixture();
+  // A write transport that commits a select and then loses its reply, as a write worker can.
+  const losing: SqliteWriter = { offloop: true, idle: async () => {}, close: async () => {},
+    channel: ((module: WriteModule<unknown>, options: unknown) => {
+      const procedures = module.setup(db, options) as unknown as Record<string, (...args: unknown[]) => unknown>;
+      return { ready: Promise.resolve(), close: async () => {}, call: async (name: string, ...args: unknown[]) => {
+        const value = procedures[name]!(...args);
+        if (name === "selectAnswer") throw new Error("The loom ledger reply was lost");
+        return value;
+      } };
+    }) as unknown as SqliteWriter["channel"] };
+  const store = createGoogleReadGrants(db, losing);
+  await store.recordAnswer(answer);
+  expect(await store.selectAnswer("voyage", answer.id).then(() => null, (error: unknown) => error), "GOOGLE_LOST_SELECT_REPLY_REJECTS").toBeInstanceOf(Error);
+  expect(db.query("SELECT selected FROM google_read_answers").all(), "GOOGLE_LOST_SELECT_REPLY_COMMITTED").toEqual([{ selected: 1 }]);
+  expect(store.answers("voyage"), "GOOGLE_LOST_SELECT_REPLY_WITHHELD").toEqual([]);
 });
 
 test("google grant store checks current durable principal authority at reservation", async () => {
