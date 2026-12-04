@@ -157,6 +157,7 @@ export function createGoogleReadApprovals(options: {
       if (turn.posture !== "interactive" || !turn.requestPermission || !stable()) return decline("no_card");
       approval.sessionGrant = !!c && !!storage && approval.choices.includes("ALLOW_ONCE");
       const decision = await turn.requestPermission({ kind: "google", toolUseId: `google-read-${randomUUID()}`,
+        ...(turn.sourceToolUseId ? { sourceToolUseId: turn.sourceToolUseId } : {}),
         toolName: turn.toolName?.(request.operation === "gmail.search" ? "brain_google_gmail_search" : "brain_google_gmail_read")
           ?? (request.operation === "gmail.search" ? "brain_google_gmail_search" : "brain_google_gmail_read"),
         input: approval, description: "Allow Google to complete this mail read?" });

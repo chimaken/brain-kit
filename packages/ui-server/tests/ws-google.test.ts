@@ -34,6 +34,7 @@ import { until } from "../../../tests/helpers/until";
 import { createStaticBackendRegistry } from "../src/agent/backend.js";
 import { createRecordingObservability } from "../src/observability/index.js";
 import { createWsHandlers } from "../src/ws/connection.js";
+import { resendPendingInteractive } from "../src/ws/resend.js";
 import type { WSContext } from "../src/ws/clients.js";
 import { makeFakeBackend } from "./helpers/fake-backend.js";
 import { createPrincipal } from "../src/db/principals.js";
@@ -46,7 +47,7 @@ const SESSION = "sess-ithaca-gmail";
 type Result = { ok: boolean; tool: string; result?: Record<string, unknown>; error?: { code: string; reason: string | null; message: string } };
 type Call = (tool: string, input: unknown) => Promise<Result>;
 // The toolkit handler both backends call, read from the namespace so its absence fails an assertion, not the module load.
-const handleGoogleTool = (sdk as Record<string, unknown>).handleGoogleTool as ((name: string, input: unknown, bridge: Pick<BackendBridge, "google">) => Promise<{ text: string; isError: boolean }>) | undefined;
+const handleGoogleTool = (sdk as Record<string, unknown>).handleGoogleTool as ((name: string, input: unknown, bridge: Pick<BackendBridge, "google">, sourceToolUseId?: string) => Promise<{ text: string; isError: boolean }>) | undefined;
 
 const cleanups: Array<() => void | Promise<void>> = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
@@ -62,7 +63,7 @@ function googleHome(): string {
 }
 
 async function hostedTurn(backendId: "pi" | "claude", script: (call: Call, bridge: BackendBridge) => Promise<void>,
-  options: { scenario?: Record<string, Step | Step[]>; answer?: (frame: ServerMessage) => ClientMessage | undefined;
+  options: { scenario?: Record<string, Step | Step[]>; answer?: (frame: ServerMessage, resend: () => void) => ClientMessage | undefined;
     policy?: string; principal?: "owner" | "agent"; exposure?: { visible: string; hidden: string };
     inspect?: (app: Awaited<ReturnType<typeof createApp>>, reload: () => Promise<void>, frames: string[]) => void | Promise<void>; prepare?: (app: Awaited<ReturnType<typeof createApp>>) => void } = {}) {
   const root = await mkdtemp(), brain = resolve(root, "brain");
@@ -88,7 +89,7 @@ async function hostedTurn(backendId: "pi" | "claude", script: (call: Call, bridg
         safety.admitting?.(id, visible);
         await safety.begin(id, visible, input as Readonly<Record<string, unknown>>);
         await safety.allowed?.(id);
-        const answer = handleGoogleTool ? await handleGoogleTool(tool, input, bridge)
+        const answer = handleGoogleTool ? await handleGoogleTool(tool, input, bridge, id)
           : { isError: true, text: JSON.stringify({ ok: false, tool, error: { code: "unavailable", reason: "no_toolkit_handler", message: "" } }) };
         await safety.result(id, visible, answer.text, true);
         return JSON.parse(answer.text) as Result;
@@ -115,7 +116,7 @@ async function hostedTurn(backendId: "pi" | "claude", script: (call: Call, bridg
       ? createPrincipal(app.db, { authMethod: "delegated", label: "Eurylochus agent", ttlSeconds: 60, createdBy: owner.id }) : owner;
     const handlers = createWsHandlers(app.wsHost, principal), ws = { send: (text: string) => {
       sent.push(text);
-      const answer = options.answer?.(JSON.parse(text) as ServerMessage);
+      const answer = options.answer?.(JSON.parse(text) as ServerMessage, () => resendPendingInteractive(app.wsHost, ws));
       if (answer) queueMicrotask(() => { void handlers.onMessage({ data: JSON.stringify(answer) } as MessageEvent, ws); });
     }, close() {}, readyState: 1 } as WSContext;
     await handlers.onOpen(undefined as never, ws);
@@ -272,11 +273,39 @@ for (const backendId of ["pi", "claude"] as const) test(`google ${backendId} rea
   expect(JSON.stringify(results), "GOOGLE_WS_DIALOG_NOT_MODEL").not.toContain("Penelope waits at the loom");
   const cards = outcome.sent.map(text => JSON.parse(text) as ServerMessage).filter(frame => frame.type === "tool_approval_request");
   expect(cards, "GOOGLE_WS_ONE_CARD").toHaveLength(1);
-  expect(cards[0], "GOOGLE_WS_CARD_NAMES").toMatchObject({ kind: "google", rememberable: false,
+  expect(cards[0], "GOOGLE_WS_CARD_NAMES").toMatchObject({ kind: "google", rememberable: false, sourceToolUseId: "toolu_ithaca_0",
     toolName: backendId === "claude" ? "mcp__brain-ui__brain_google_gmail_read" : "brain_google_gmail_read",
     input: { request: "read", message: "Penelope waits at the loom", sessionGrant: true } });
   expect(replayed.filter(frame => frame.type === "google_read_answered"), "GOOGLE_WS_REPLAY").toHaveLength(1);
   expect(JSON.stringify(outcome.audit), "GOOGLE_WS_AUDIT_NO_DIALOG").not.toContain("Penelope waits at the loom");
+}, 60_000);
+
+for (const backendId of ["pi", "claude"] as const) test(`google ${backendId} pending read redelivery keeps its causing step and answers its original request`, async () => {
+  const cards: Extract<ServerMessage, { type: "tool_approval_request" }>[] = [];
+  const results: Result[] = [];
+  await hostedTurn(backendId, async call => {
+    results.push(await call("brain_google_gmail_read", { target: "thread", id: HALL, view: "structured" }));
+  }, {
+    scenario: { [`get_thread ${HALL}`]: [{ result: prompt() }, ithacaMail()[`get_thread ${HALL}`]!] },
+    answer: (frame, resend) => {
+      if (frame.type !== "tool_approval_request") return;
+      cards.push(frame);
+      if (cards.length === 1) {
+        // Leave the actual coordinator request pending, then run the path
+        // used when a client reconnects. Answer only the redelivered card.
+        queueMicrotask(resend);
+        return;
+      }
+      return { type: "tool_approval", toolUseId: frame.toolUseId, turnId: frame.turnId,
+        updatedInput: { choice: "ALLOW_ONCE" }, channel: "card" };
+    },
+    inspect: app => { expect(app.wsHost.coordinator.pendingApprovals.size).toBe(0); },
+  });
+  expect(cards, "GOOGLE_PENDING_REDELIVERED").toHaveLength(2);
+  expect(cards[0]!.toolUseId).toStartWith("google-read-");
+  expect(cards[0]!.sourceToolUseId).toBe("toolu_ithaca_0");
+  expect(cards[1], "GOOGLE_PENDING_REDELIVERY_CORRELATION").toEqual(cards[0]);
+  expect(results.map(result => result.ok), "GOOGLE_REDELIVERY_ANSWERS_ORIGINAL").toEqual([true]);
 }, 60_000);
 
 test("google WebSocket denial sends DENY_ONCE and returns approval_denied", async () => {

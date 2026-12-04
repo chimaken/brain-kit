@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { modelToolUseId } from "./tool-use-id.js";
 import type { createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
 import { GOOGLE_TOOL_CONTRACTS, handleGoogleTool, type BackendBridge } from "@schlessera/brain-ui-sdk/server";
 
@@ -18,9 +19,9 @@ export function registerGoogleTools(server: ReturnType<typeof createSdkMcpServer
     // One definition feeds both the observed roster and the registration.
     const definition = { description: contract.description, inputSchema: contract.input as z.ZodObject, _meta: { "anthropic/alwaysLoad": true } };
     observe?.(contract.name, definition.description, definition.inputSchema);
-    server.registerTool(contract.name, definition, async (input: unknown) => {
+    server.registerTool(contract.name, definition, async (input: unknown, extra: unknown) => {
       try {
-        const result = await handleGoogleTool(contract.name, input, bridge);
+        const result = await handleGoogleTool(contract.name, input, bridge, modelToolUseId(extra));
         return { ...(result.isError ? { isError: true } : {}), content: [{ type: "text" as const, text: result.text }] };
       } catch (error) {
         return { isError: true, content: [{ type: "text" as const, text: error instanceof Error ? error.message : "The Gmail tool failed." }] };

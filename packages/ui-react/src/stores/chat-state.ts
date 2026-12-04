@@ -209,6 +209,8 @@ export interface ToolCall {
   approvalDisplay?: ApprovalDisplay;
   /** Host card revision for network taint approvals (#4966). */
   approvalRevision?: string;
+  /** Causing activity step for a host-raised card with its own id. */
+  approvalSourceToolUseId?: string;
   /** Host canonical origin grouping key (#4966, #3595). */
   approvalOrigin?: string;
   /** Host-advertised network approval scope offer (#3595). */
@@ -352,6 +354,7 @@ export interface NetworkApprovalReceipt {
 }
 
 export interface ToolApprovalMeta {
+  sourceToolUseId?: string;
   revision?: string;
   origin?: string;
   network?: NetworkApprovalOffer;
@@ -611,7 +614,7 @@ export interface ChatState {
     turnId?: string,
     /** Display-only facts the host verified for the card (#4154). */
     display?: ApprovalDisplay,
-    /** Network approval card metadata (#4966, #3595). */
+    /** Display correlation and Network approval card metadata. */
     meta?: ToolApprovalMeta
   ) => void;
   applyVoicePermission: (receipt: VoicePermissionReceipt) => void;

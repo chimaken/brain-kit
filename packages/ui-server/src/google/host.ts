@@ -88,6 +88,8 @@ const GOOGLE_RECIPIENT = "google";
 /** The turn a call belongs to, bound by the host, never by the call. */
 export interface GoogleToolsTurn {
   readonly turnId: string;
+  /** Runtime-issued causing call id for card placement, never approval authority. */
+  readonly sourceToolUseId?: string;
   readonly signal?: AbortSignal;
   readonly principalId: string;
   readonly sessionId: () => string | null;

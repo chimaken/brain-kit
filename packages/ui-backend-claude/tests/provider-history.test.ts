@@ -1,8 +1,8 @@
 import { beforeAll, expect, test } from "bun:test";
 import { join } from "node:path";
 import { DEFAULT_PROFILES } from "../src/profiles.js";
-import { providerTools, body, bytes, captureOffline, canonicalMessageContent, newest, sentMessages, withoutMessageCacheControls, type Exchange, history, identical, identicalSystemPromptOptions, main, noInternalNotes, pairs, system, type Captures } from "../../../tests/helpers/provider-history.js";
-import { TOOL_SCENARIOS } from "../../../tests/fixtures/provider-history-scenarios.js";
+import { providerTools, body, bytes, captureOffline, canonicalMessageContent, newest, sentMessages, withoutMessageCacheControls, type Exchange, history, identical, identicalSystemPromptOptions, main, messages, noInternalNotes, pairs, system, type Captures } from "../../../tests/helpers/provider-history.js";
+import { GOOGLE_HISTORY_RESULTS, TOOL_SCENARIOS } from "../../../tests/fixtures/provider-history-scenarios.js";
 
 /** This backend's own plain-history scenarios; the host-tool ones are shared with the other backend. */
 const PLAIN_SCENARIOS = ["control", "repository", "facts", "posture", "promotion", "title", "datatree", "safety", "budget", "retained", "retained_read"];
@@ -321,5 +321,35 @@ test("google session retained before read approvals keeps its earlier append byt
   for (const exchange of main(capture)) {
     expect(JSON.stringify(system(exchange)), "GOOGLE_RETAINED_READ_OLD_TEXT").toContain("`gog`, `curl` and WebFetch cannot act as the user on Google.");
     expect(JSON.stringify(system(exchange)), "GOOGLE_RETAINED_READ_NO_NEW_TEXT").not.toContain("A read may wait for the owner's approval.");
+  }
+});
+
+// #5288: real runtime calls carry changing host-only source ids. A denial
+// between successful reads changes only the new result, never the prefix.
+test("Claude Gmail calls keep source ids out of results and preserve provider history", () => {
+  const capture = captures.google!;
+  expect(capture.sessions).toHaveLength(3);
+  expect(new Set(capture.sessions).size).toBe(1);
+  expect(main(capture).map(exchange => exchange.turn), "GOOGLE_EVERY_TURN_CALLS").toEqual([0, 0, 1, 1, 2, 2]);
+  expect(capture.calls, "GOOGLE_RUNTIME_CALL_CORRELATION").toEqual([0, 1, 2].map(turn => ({
+    call: { tool: "brain_google_gmail_search", input: { query: "loom", view: "structured" } },
+    sourceToolUseId: `toolu_odysseus_${turn}`,
+  })));
+  expect(capture.rosters, "GOOGLE_ASSEMBLED_ROSTER_STABLE").toEqual([capture.rosters![0], capture.rosters![0], capture.rosters![0]]);
+  expect(capture.rosters![0]).toMatch(/^[a-f0-9]{64}$/);
+  identicalSystemPromptOptions(capture.appends, "GOOGLE_SYSTEM_OPTION_STABLE");
+  for (const [a, b] of pairs(capture)) {
+    identical(body(a).tools, body(b).tools, "GOOGLE_TOOLS_STABLE");
+    identical(system(a), system(b), "GOOGLE_SYSTEM_STABLE");
+    history(a, b);
+  }
+  for (const exchange of main(capture).filter((_, index) => index % 2 === 1)) {
+    const results = messages(exchange).flatMap(message => Array.isArray(message.content) ? message.content : [])
+      .filter(block => block.type === "tool_result").map(block => block.content);
+    // Exact result bytes, including every earlier result on resume: no
+    // sourceToolUseId field or call id may be inserted into the host answer.
+    // The CLI sends successful MCP results as blocks and errors as strings.
+    expect(results, "GOOGLE_RESULTS_UNCHANGED").toEqual(GOOGLE_HISTORY_RESULTS.slice(0, exchange.turn + 1)
+      .map(result => result.ok ? [{ type: "text", text: JSON.stringify(result) }] : JSON.stringify(result)));
   }
 });

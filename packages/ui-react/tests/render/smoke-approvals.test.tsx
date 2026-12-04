@@ -480,6 +480,21 @@ for(const [choice,approved,always] of [["Allow",true,undefined],["Deny",false,un
   });
 }
 
+test("an ordinary subagent card still matches its own id when source metadata is wrong (#5288)", () => {
+  const root = createBrainUiRoot({ storage: null });
+  const replies: PermissionReply[] = [];
+  root.stores.chat.getState().requestToolApproval(null, permissionTool.id, permissionTool.name, permissionTool.input,
+    undefined, "tool", undefined, undefined, undefined, { sourceToolUseId: "step-hall" });
+  const span = permissionMirror(root);
+  try {
+    const view = render(<BrainUiProvider root={root}><PermissionSubagentView spanId={span.spanId}
+      onApproval={(id, ok, keep) => replyToToolApproval(root, null, message => { replies.push(message); return true; }, id, ok, keep)} /></BrainUiProvider>);
+    expect(view.container.querySelectorAll("[data-kit-approval-card]"), "OWN_ID_SURVIVES_WRONG_SOURCE").toHaveLength(1);
+    fireEvent.click(view.getByRole("button", { name: /^Allow(?:$| )/ }));
+    expect(replies).toEqual([{ type: "tool_approval", toolUseId: permissionTool.id, channel: "card" }]);
+  } finally { root.dispose(); }
+});
+
 for(const kind of ["command","tool"] as const){test(`${kind} unrememberable subagent has no Always allow action`,()=>{
   const root=createBrainUiRoot({storage:null});root.stores.chat.getState().requestToolApproval(null,permissionTool.id,permissionTool.name,permissionTool.input,undefined,kind,false);const span=permissionMirror(root);
   try{const view=render(<BrainUiProvider root={root}><PermissionSubagentView spanId={span.spanId} onApproval={()=>{}}/></BrainUiProvider>);expect(view.container.querySelectorAll('[data-kit-approval-card]')).toHaveLength(1);expect(view.queryByRole("button",{name:/^Always allow/}) !== null).toBe(false);}finally{root.dispose();}
@@ -517,6 +532,86 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
     message: "Read the thread **The loom, again** · Penelope · 12 Jul", question: "Allow Brain to run get_thread?", sessionGrant: true,
   };
   const ID = "google-read-loom";
+
+  /** Wire delivery retains the causing step independently of the synthetic card id. */
+  function subagentCard(location: "main" | "subagent") {
+    installActivityFetch();
+    globalThis.WebSocket = PageSocket as unknown as typeof WebSocket;
+    const root = createBrainUiRoot({ storage: null });
+    const release = root.connection.connect();
+    const socket = PageSocket.instances.at(-1)!;
+    const agent = { spanId: "agent-loom", runId: "run-ithaca", kind: "subagent" as const, origin: "session" as const, name: "Agent", startedAt: 0 };
+    const step = { ...agent, spanId: "step-loom", parentSpanId: agent.spanId, kind: "tool" as const, name: "brain_google_gmail_read" };
+    const other = { ...agent, spanId: "agent-hall" };
+    const otherStep = { ...step, spanId: "step-hall", parentSpanId: other.spanId };
+    const mainStep = { ...step, spanId: "step-main", parentSpanId: "turn-ithaca" };
+    const spans = [agent, step, other, otherStep, mainStep];
+    root.stores.activity.setState({ spans: { [agent.runId]: Object.fromEntries(spans.map(s => [s.spanId, s])) }, spanRun: Object.fromEntries(spans.map(s => [s.spanId, s.runId])) });
+    act(() => {
+      socket.open();
+      socket.deliver({ type: "text_delta", text: "Reading the loom correspondence", turnId: "turn-ithaca" });
+      root.connection.flushChatDeltas();
+    });
+    const raise = (id: string, sourceToolUseId?: string) => act(() => socket.deliver({
+      type: "tool_approval_request", toolUseId: id, toolName: "brain_google_gmail_read", kind: "google", input: READ,
+      turnId: "turn-ithaca", ...(sourceToolUseId ? { sourceToolUseId } : {}),
+    }));
+    const decide = (id: string, approved: boolean, always?: boolean, google?: { choice: string; forSession?: boolean }) =>
+      replyToToolApproval(root, null, frame => root.connection.send(frame), id, approved, always, google);
+    function Pending() {
+      const calls = useChatStore(s => activeChat(s).messages.at(-1)?.toolCalls ?? []);
+      return location === "main" ? <ToolCallTimeline live toolCalls={calls} onApproval={decide} /> : <PermissionSubagentView spanId={agent.spanId} onApproval={decide} />;
+    }
+    const view = render(<BrainUiProvider root={root}><Pending /></BrainUiProvider>);
+    const sent = () => socket.sent.map(frame => JSON.parse(frame)).filter(frame => frame.type === "tool_approval" || frame.type === "tool_denial");
+    return { root, view, raise, sent, done: () => { view.unmount(); release(); root.dispose(); } };
+  }
+
+  test("a Google read raised during a subagent step is answerable in its drill-in (#5288)", () => {
+    const card = subagentCard("subagent");
+    try {
+      card.raise(ID, "step-loom");
+      expect(card.view.container.querySelectorAll("[data-google-read-approval]"), "GOOGLE_SUBAGENT_CARD").toHaveLength(1);
+      fireEvent.click(card.view.getByRole("button", { name: "Allow once" }));
+      expect(card.sent(), "GOOGLE_SUBAGENT_ANSWER").toEqual([{ type: "tool_approval", toolUseId: ID, turnId: "turn-ithaca", updatedInput: { choice: "ALLOW_ONCE" }, channel: "card" }]);
+      expect(card.view.container.querySelectorAll("[data-google-read-approval]")).toHaveLength(0);
+    } finally { card.done(); }
+  });
+
+  test("the Google subagent and transcript cards send identical frames for every offered choice (#5288)", () => {
+    for (const [name, choice, forSession] of [
+      ["Allow once", "ALLOW_ONCE", false], ["Allow for this session, Brain", "ALLOW_ONCE", true],
+      ["Always allow this thread, Google account", "ALLOW_RESOURCE_ALWAYS", false],
+      ["Always allow reading any thread, Google account", "ALLOW_TOOL_ALWAYS", false], ["Don't allow", "DENY_ONCE", false],
+    ] as const) {
+      const frames = [];
+      for (const location of ["main", "subagent"] as const) {
+        const card = subagentCard(location);
+        try {
+          card.raise(ID, "step-loom");
+          fireEvent.click(card.view.getByRole("button", { name }));
+          expect(card.sent(), `GOOGLE_MIRROR_FRAME: ${location} ${choice}`).toEqual([{ type: "tool_approval", toolUseId: ID, turnId: "turn-ithaca", updatedInput: { choice }, ...(forSession ? { forSession: true } : {}), channel: "card" }]);
+          frames.push(card.sent());
+        } finally { card.done(); }
+      }
+      expect(frames[1]).toEqual(frames[0]);
+    }
+  });
+
+  test("a Google drill-in excludes main-turn, sibling and unassociated cards even with the same tool name (#5288)", () => {
+    const card = subagentCard("subagent");
+    try {
+      card.raise(ID, "step-loom");
+      card.raise("google-read-main", "step-main");
+      card.raise("google-read-hall", "step-hall");
+      card.raise("google-read-unknown");
+      expect(activeChat(card.root.stores.chat.getState()).messages.at(-1)!.toolCalls.filter(t => t.approvalKind === "google")).toHaveLength(4);
+      expect(card.view.container.querySelectorAll("[data-google-read-approval]"), "GOOGLE_SUBAGENT_ISOLATION").toHaveLength(1);
+      fireEvent.click(card.view.getByRole("button", { name: "Allow once" }));
+      expect(card.sent()).toEqual([{ type: "tool_approval", toolUseId: ID, turnId: "turn-ithaca", updatedInput: { choice: "ALLOW_ONCE" }, channel: "card" }]);
+      expect(card.view.container.querySelectorAll("[data-google-read-approval]"), "GOOGLE_OTHER_CARDS_STAY_OUTSIDE").toHaveLength(0);
+    } finally { card.done(); }
+  });
 
   /** A root holding one pending Google read card, a socket that accepts, and the transcript drawing it. */
   function mount(input: Record<string, unknown> = READ) {

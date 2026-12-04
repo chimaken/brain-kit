@@ -369,6 +369,7 @@ export const chatFrameHandlers = {
       context.frameTurnId,
       msg.display,
       {
+        ...(msg.sourceToolUseId ? { sourceToolUseId: msg.sourceToolUseId } : {}),
         ...(msg.revision ? { revision: msg.revision } : {}),
         ...(msg.origin ? { origin: msg.origin } : {}),
         ...(msg.network ? { network: msg.network } : {}),

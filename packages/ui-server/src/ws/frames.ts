@@ -45,6 +45,7 @@ export function approvalRequestFrame(
   return {
     type: "tool_approval_request",
     toolUseId: req.toolUseId,
+    ...(req.sourceToolUseId ? { sourceToolUseId: req.sourceToolUseId } : {}),
     toolName: req.toolName,
     input: req.input,
     description: req.description,
