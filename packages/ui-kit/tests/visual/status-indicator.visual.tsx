@@ -7,6 +7,7 @@ import { commands, page, userEvent } from "vitest/browser";
 import "../../src/styles.css";
 import { StatusIndicator, type StatusIndicatorOperation, type StatusIndicatorProps } from "../../src/chrome/StatusIndicator.js";
 import { DraftToolRow, SessionsHeader, deletionOperations } from "../../stories/chrome/_status-indicator.js";
+import { parkPointer } from "./park-pointer.js";
 
 // #3281 in real Chromium (the `visual` project, fine pointer). Touch-edge hit
 // testing under fine, coarse and mixed pointers is in
@@ -432,6 +433,11 @@ for (const theme of ["dark", "light"] as const) for (const width of [320, 1280])
   </div>, { width, height: 720, theme, style: wideStyle });
   await commands.dictationMotion("reduce");
   const triggers = () => [...host!.querySelectorAll<HTMLButtonElement>(".bk-status-indicator-btn")];
+  const parked = await parkPointer();
+  const parkedElement = document.elementFromPoint(parked.x, parked.y);
+  expect(parkedElement, "the parked pointer is inside the viewport").not.toBeNull();
+  expect(parkedElement!.closest(".bk-status-indicator-btn"), "the parked pointer is clear of every status trigger").toBeNull();
+  await expect.poll(tooltip, { message: "the rows capture has no hover tooltip" }).toBeNull();
   await commands.statusCapture(`${name}-rows`);
   triggers()[2]!.focus();
   await expect.poll(tooltip).not.toBeNull();
