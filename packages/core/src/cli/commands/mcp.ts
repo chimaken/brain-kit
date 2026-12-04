@@ -15,7 +15,10 @@ This command communicates over stdin/stdout and is intended for MCP clients.`,
     const imported = timeMcpStartup("import");
     const { startMcpServer } = await import("../../mcp-server.js");
     imported();
-    await startMcpServer(cli.brain, cli.configError);
+    const server = await startMcpServer(cli.brain, cli.configError);
     await new Promise<void>((resolve) => process.stdin.once("end", resolve));
+    // The stdio transport does not close when the client hangs up; closing it
+    // stops the compute driver and closes brain.db (#5249).
+    await server.close();
   },
 };

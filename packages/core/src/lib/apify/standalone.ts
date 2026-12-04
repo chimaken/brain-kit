@@ -24,12 +24,12 @@
  */
 import { resolveEnv } from "../../config/env.js";
 import { isAbsolute } from "node:path";
-import type { ApifyEnvelope, ApifyOperation } from "@schlessera/brain-common/internal/apify-operations";
+import type { ApifyEnvelope, ApifyOperation } from "@schlessera/brain-apify/internal/catalog";
 import {
   apifyBrainId, apifyRefusal, ApifyLedgerUnavailable, ApifyOperationRefusal, callApifyOperation, createApifyAuthority, createApifyConsent,
   createApifyRequestMeter, createApifyRuns, governanceApifyConsentPolicy, governanceApifyPolicy, governanceApifyRunPolicy, ledgerConsentState,
   openApifyLedger, utcDay, type ApifyAuthority, type ApifyCallContext, type ApifyLedger, type ApifyRuns, type ApifySitePermission, type ApifyStatus,
-} from "@schlessera/brain-common/internal/apify";
+} from "@schlessera/brain-apify/internal";
 import { createApifySitePermission } from "./site-permission.js";
 
 /** The environment variable naming the shared ledger file. */

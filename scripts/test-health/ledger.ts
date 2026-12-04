@@ -13,6 +13,7 @@
  * (scripts/integration-reservation.ts), minus the single-file state.
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { git as runGit } from "../lib/git";
 import { join } from "node:path";
 import { deferralOf, UNFINISHED_REASONS, type DeferredReason, type LensId, type LensVerdict } from "./catalog";
 import type { Worksheet } from "./worksheet";
@@ -130,12 +131,16 @@ export class GitLedgerStore implements LedgerStore {
   constructor(readonly root: string, readonly remote: string, readonly ref: string, readonly attempts = 6) {}
 
   private git(args: string[], input?: string): string {
-    const result = Bun.spawnSync(["git", ...args], { cwd: this.root, stdout: "pipe", stderr: "pipe",
-      stdin: input === undefined ? "ignore" : new TextEncoder().encode(input), env: { ...process.env,
-        GIT_AUTHOR_NAME: "brain-kit test health", GIT_AUTHOR_EMAIL: "test-health@example.invalid",
-        GIT_COMMITTER_NAME: "brain-kit test health", GIT_COMMITTER_EMAIL: "test-health@example.invalid" } });
-    if (result.exitCode !== 0) throw new Error(`git ${args[0]}: ${new TextDecoder().decode(result.stderr).trim()}`);
-    return new TextDecoder().decode(result.stdout);
+    return runGit(this.root, args, {
+      input,
+      env: {
+        GIT_AUTHOR_NAME: "brain-kit test health",
+        GIT_AUTHOR_EMAIL: "test-health@example.invalid",
+        GIT_COMMITTER_NAME: "brain-kit test health",
+        GIT_COMMITTER_EMAIL: "test-health@example.invalid",
+      },
+      error: (_args, _code, stderr) => `git ${args[0]}: ${stderr.trim()}`,
+    });
   }
 
   private remoteOid(): string | null {

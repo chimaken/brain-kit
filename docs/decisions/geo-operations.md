@@ -29,11 +29,11 @@ Clamping coordinates or treating poles/zero as invalid confuses parser validity
 with the limitations of a drawing projection.
 
 One reader owns namespace/path validation, strict XML, encoding/entity/nesting,
-byte and point limits (`readGpx`, `packages/geo/src/track.ts:56-141`). Its strict
+byte and point limits (`readGpx`, `packages/geo/src/track.ts`). Its strict
 entry point preserves travel's existing result/rejection behavior
-(`parseGpx`, `packages/geo/src/track.ts:144-147`). The recovery entry point keeps
+(`parseGpx`, `packages/geo/src/track.ts`). The recovery entry point keeps
 valid isolated points, reports each omission and returns a clear no-line outcome
-(`parseTrackGpx`, `packages/geo/src/track.ts:150-152`). Invalid points still count
+(`parseTrackGpx`, `packages/geo/src/track.ts`). Invalid points still count
 toward the resource limit. Structurally duplicated optional fields remain errors
 even in omitted points; recovery does not make unsafe XML acceptable.
 
@@ -57,13 +57,13 @@ separately supplied, unverified claim that a route was recorded.
 
 Distance uses great-circle edges on the existing 6,371,008.8 m sphere. The
 three-point median and 3 m hysteresis are one implementation for both elevation
-directions (`elevationChanges`, `packages/geo/src/track.ts:219-234`). The same
+directions (`elevationChanges`, `packages/geo/src/track.ts`). The same
 complete-sample eligibility and loop/one-way/unknown baseline remain available to
 strict travel. Alternatives in the earlier design (5 m/90-percent elevation
 rules, a pause/speed estimator and inferred recording) were not selected.
 
 The summary exposes units, usable-section scope, explicit unknown reasons and
-copied source geometry (`summarizeTrack`, `packages/geo/src/track.ts:286-319`).
+copied source geometry (`summarizeTrack`, `packages/geo/src/track.ts`).
 Display simplification cannot change its input or measurements. Valid isolated
 points remain spatial evidence but do not fabricate a measured line. A no-line
 summary reports unknown distance; repeated valid points may have a genuine zero
@@ -116,6 +116,10 @@ state outlives clients. Public floors are anchored after actual dispatch, avoidi
 the interval lost to a pre-dispatch fsync. Configured response-cache directories
 do not partition the default global admission group. FOSSGIS routing and Overpass
 aliases share script connection admission; custom endpoints group by origin.
+
+> **2026-12-03 — Superseded by [geo-admission-lock.md](geo-admission-lock.md)**
+> (Re-ruling 8, #5252) for the lock paragraph below only: admission is now an
+> OS-reclaimed SQLite lock that a crashed owner releases by dying.
 
 A crashed owner's lock fails closed. Automatic stale-file removal or lease expiry
 could admit another request while the first owner remains alive or its network
@@ -171,7 +175,7 @@ uses the `driving` URL token for all three. Recorded responses prove the client'
 actual requested paths and result source; no live public geo query is claimed.
 
 One availability failure can use one eligible matching fallback
-(`calculateRoute`, `packages/geo/src/server/routing.ts:66-110`).
+(`calculateRoute`, `packages/geo/src/server/routing.ts`).
 Admission/denial, invalid input, no-route/no-segment and local storage errors cannot
 escape to another endpoint. A public demo configured as primary needs the same
 eligibility/mode mapping and cannot retry itself as fallback. Every attempted
@@ -181,7 +185,7 @@ change cannot relabel an earlier fetch.
 
 The decoder preserves full requested/snapped stop and leg evidence, nullable
 provider estimates, true zero and calculated provenance
-(`decodeRoute`, `packages/geo/src/server/routing.ts:35-60`).
+(`decodeRoute`, `packages/geo/src/server/routing.ts`).
 Geometry, waypoint and leg structure must fit the request. Service errors retain
 OSRM codes and never become cached no-route. Genuine no-route retains the complete
 request for text/legend evidence. Requested points are snapshotted before awaits;
@@ -202,7 +206,7 @@ A near-point query or a query along retained track sections uses the concrete
 Overpass client, with exact AND tag filters. Separate around clauses preserve
 section/omission gaps; simplifying a track for its query would change which POIs
 it can find, so oversized input refuses rather than becoming silently incomplete
-(`findPois`, `packages/geo/src/server/poi.ts:72-119`).
+(`findPois`, `packages/geo/src/server/poi.ts`).
 The 5-degree extent budget includes radius, separate from valid track-coordinate
 ranges; pole/date-line or wide-envelope refusal does not corrupt source geometry.
 Query points, sections, UTF-8 bytes, radius, server time/memory and response size
@@ -217,10 +221,10 @@ answer. Results retain that distinction, OSM identity and raw mapped tags. Missi
 opening hours remains unknown; a schedule string does not prove current opening.
 Malformed elements/duplicates have omission counts; a bounded extra sentinel
 signals partial output and possible further matches
-(`decodePois`, `packages/geo/src/server/poi.ts:39-69`).
+(`decodePois`, `packages/geo/src/server/poi.ts`).
 
 The ordered endpoint chain attempts at most three unique configured endpoints
-(`queryOverpass`, `packages/geo/src/server/overpass.ts:29-55`).
+(`queryOverpass`, `packages/geo/src/server/overpass.ts`).
 The [Overpass admission documentation](https://dev.overpass-api.de/overpass-doc/en/preface/commons.html)
 assigns HTTP 429 to rate refusal and HTTP 504 to resource admission. Those are
 not availability failures authorizing a different quota bucket. Neither denial
@@ -244,13 +248,13 @@ The pure coastline pipeline now belongs to geo; SDK names remain compatibility
 exports. The clip/simplify/stitch/witnessed-land implementation moved byte-identical
 and its existing regression tests run through those aliases. No place-map fixture,
 projection, tier threshold, land fill or UI baseline was changed
-(`prepareLand`, `packages/geo/src/coastline.ts:801-851`).
+(`prepareLand`, `packages/geo/src/coastline.ts`).
 
 A new concrete coastline operation applies the same shared Overpass cache/admission
 before invoking that geometry. Each layer preserves its complete endpoint/cache/
 fallback/transfer/error evidence, so a map assembled from different replies cannot
 pretend one source describes all of them
-(`coastlineGeometry`, `packages/geo/src/server/coastline.ts:41-84`).
+(`coastlineGeometry`, `packages/geo/src/server/coastline.ts`).
 Usable earlier geometry survives a genuine failed later layer and remains partial.
 Admission/configuration/storage failure stops later queries; the transport remains
 an independent refusal guard. Bounds retain the existing 5-degree background budget.
@@ -261,7 +265,7 @@ complete background. Raw ways, not simplified drawing lines, produce land.
 The legacy result-or-empty adapter keeps existing return keys, off behavior and
 endpoint/User-Agent/timeout/fetch injection. Additive canonical configuration/cache
 and shared admission-path options allow CLI/server callers to cooperate
-(`fetchCoastline`, `packages/geo/src/server/coastline.ts:87-96`).
+(`fetchCoastline`, `packages/geo/src/server/coastline.ts`).
 The SDK depends on geo one way; the browser-facing SDK root/client has no import of
 this server adapter. Existing route-level permanent geometry caching stays intact.
 The new response cache is disposable and does not become authoritative content.
@@ -276,7 +280,7 @@ assert nonempty geometry and every layer's cache transfer. No live service was u
 
 The SDK wrapper delegates to the concrete shared client and returns the same
 three address fields or null (`reverseGeocode`,
-`packages/ui-sdk/src/server/reverse-geocode.ts:34-61`). Configured endpoints retain
+`packages/ui-sdk/src/server/reverse-geocode.ts`). Configured endpoints retain
 their role; canonical configuration takes precedence and legacy `enabled:false`
 still prevents any request. The former comment assumed occasional single-user
 location use qualified for public Nominatim. Frequency alone cannot establish
@@ -302,7 +306,7 @@ Loaded output remains assignable to that input. Core's configured response-cache
 path uses the same repo-relative schema as every configured filesystem path,
 then resolves through existing symlink containment; global admission is not
 partitioned by a per-brain cache (`resolveGeoConfig`,
-`packages/core/src/lib/geo-config.ts:6-15`).
+`packages/core/src/lib/geo-config.ts`).
 
 The SDK server re-exports the same configuration schema/types. UI servers accept
 optional explicit `coastline.geo` or canonical JSON at startup. This passes
@@ -327,16 +331,16 @@ selects fetched vectors and local PNG rasterization. The
 separates the 5-degree background-service limit from valid source geometry.
 The concrete map operation snapshots tracks, pins and prefetched route results;
 it never requests a route. Resource limits precede cloning/awaits
-(`staticMap`, `packages/geo/src/server/static-map.ts:115-131`).
+(`staticMap`, `packages/geo/src/server/static-map.ts`).
 Wide projectable extents skip the background request and produce a plain map;
 missing background does the same with an explicit reason
-(`wide`, `packages/geo/src/server/static-map.ts:195-199`).
+(`wide`, `packages/geo/src/server/static-map.ts`).
 Unsupported polar, date-line or padded extents retain complete source/summary/text
 evidence, without clamping source coordinates to force an image.
 
 The projection uses a single isotropic Web Mercator ratio. The scale reports
 metres at center latitude rather than implying uniform ground scale
-(`mapViewport`, `packages/geo/src/server/map-svg.ts:22-38`).
+(`mapViewport`, `packages/geo/src/server/map-svg.ts`).
 Tracks retain separate section paths and singleton points; their measurements
 remain the unsimplified great-circle result. Calculated routes are dashed and
 retain dataset/fallback/source evidence. Every requested stop and adjacent leg
@@ -345,8 +349,8 @@ badges combine nearby stops while the legend names each one.
 
 Bundled unmodified IBM Plex faces carry their original OFL license and pinned
 source/hash inventory. Fontkit measures the same advances that become glyph paths
-(`mapFonts`, `packages/geo/src/server/map-svg.ts:41-52`;
-`mapText`, `packages/geo/src/server/map-svg.ts:79-90`).
+(`mapFonts`, `packages/geo/src/server/map-svg.ts`;
+`mapText`, `packages/geo/src/server/map-svg.ts`).
 resvg renders only generated vectors with system fonts disabled. Both dependencies
 load lazily on a map call; the geometry root remains browser-safe. No raster tiles,
 browser, remote fonts or external images participate. Complete source/stop/leg/
@@ -377,21 +381,21 @@ mode and POI radius/filter inputs are explicit; repeatable pins/stops retain all
 values. Results preserve the shared status/source/unknown/method/attribution fields,
 with operation-specific typed wrappers documented in the integration contract.
 Track/file reads use canonical containment and preserve original bytes
-(`readTrack`, `packages/core/src/cli/commands/geo.ts:99-108`).
+(`readTrack`, `packages/core/src/cli/commands/geo.ts`).
 Canonical root resolution keeps source/artifact paths relative through a root alias.
 
 Map output is an explicit chosen PNG path. The command resolves requested routing
 before rasterization and then repeats destination containment after those awaits.
 Scratch retains its existing ignored/genuine-directory policy. A local initialized-
 brain guard covers option-prefixed and bare-terminator forms as well as normal bin
-routing (`runMap`, `packages/core/src/cli/commands/geo.ts:208-263`).
+routing (`runMap`, `packages/core/src/cli/commands/geo.ts`).
 Source omissions count toward the aggregate map budget: many recovered inputs with
 little retained geometry must not bypass the metadata/text allocation bound.
 The full legend stays complete; exceeding the bound refuses rather than truncates.
 
 Immediate bin exit exposed truncated large JSON with synchronous console emission.
 The new geo command awaits the Writable completion callback before returning
-(`emitGeo`, `packages/core/src/cli/commands/geo.ts:136-139`).
+(`emitGeo`, `packages/core/src/cli/commands/geo.ts`).
 This keeps one complete document on stdout, including large source geometry, and
 also completes human output. It changes no earlier command's envelope or bin policy;
 the independently reproduced legacy-output occurrence is recorded in

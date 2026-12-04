@@ -27,9 +27,9 @@ export function reviewJobs(
 
   let db: Database;
   try {
-    // OPEN_READWRITE without CREATE also protects against disappearing files. The
-    // existing schema initialization/migration remains shared with the CLI.
-    db = openDatabase(path, { create: false });
+    // A read-only open never creates the file, sets no journal mode and runs
+    // no schema work, so the review works on a read-only file or mount.
+    db = openDatabase(path, { readonly: true });
   } catch (error) {
     if (!existsSync(path)) return [];
     throw error;

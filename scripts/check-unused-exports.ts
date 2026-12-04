@@ -119,6 +119,10 @@ export const ALLOWLIST: AllowlistEntry[] = [
   { file: "packages/ui-react/src/components/chat/turn-tool-index.ts", name: "turnToolIndexBuilds", kind: "test-only", reason: "test seam: counts turn index builds so a test can prove one build per messages array" },
   { file: "packages/ui-server/src/governance/extraction-classifier.ts", name: "policyFor", kind: "test-only", reason: "read by the extraction-classifier requalification eval under evals/" },
   { file: "packages/ui-server/src/governance/extraction-classifier.ts", name: "decide", kind: "test-only", reason: "read by the extraction-classifier requalification eval under evals/" },
+  { file: "packages/ui-server/src/config/env.ts", name: "DYNAMIC_ENV_READS", kind: "test-only", reason: "loaded dynamically by scripts/env-docs.ts and tests/env-parity.test.ts" },
+
+  // #5227 removes the unused Pi config-dir helper unmasked when #5161 deleted scripts/measure-real-provider-dispatch.ts.
+  { file: "packages/ui-server/src/config/env.ts", name: "resolvePiConfigDir", kind: "test-only", owner: "#5227", reason: "no production caller; #5227 removes it" },
 
   // Staged for the in-process schedule runner (#915), which wires them.
   { file: "packages/ui-server/src/schedules/admission.ts", name: "createScheduleAdmission", kind: "test-only", owner: "#915", reason: "staged for the schedule runner; #915 wires it into production" },

@@ -5,6 +5,7 @@ import {readFileSync,writeFileSync,mkdirSync,mkdtempSync,rmSync} from "node:fs";
 import {createHash} from "node:crypto";
 import {resolve,join} from "node:path";
 import {zeroRequestReplay} from "../../../ui-kit/tests/visual/zero-request-replay.ts";
+import {chromiumTextArgs} from "../../../ui-kit/tests/visual/chromium-text-args.ts";
 import {chromium,type Page} from "playwright";
 import type {BrowserCommand} from "vitest/node";
 /** Actual optional-renderer CLI in the pinned offline browser environment. */
@@ -92,7 +93,7 @@ async function recordParityFailure(page:Page,replay:Replay,directory:string,name
  const decoded=await decodedDifference(page,captures[0]!,captures[1]!);replay.assert("diagram comparison decode");
  const markup=states.map((state,i)=>{const file=`${name}-${state.suffix}.html`,html=comparisonDocument(documents[i]!);writeFileSync(resolve(directory,file),html);return {suffix:state.suffix,file,sha256:sha256(html),bytes:Buffer.byteLength(html)};});
  const encoded=captures.map((capture,i)=>({suffix:states[i]!.suffix,file:`${name}-${states[i]!.suffix}.png`,sha256:sha256(capture),bytes:capture.length,width:capture.readUInt32BE(16),height:capture.readUInt32BE(20)}));
- const receipt={version:1,name,engine,browserVersion:version,configuredLaunchArguments:engine==="chromium"?fullRasterChromiumArgs:[],captureOrder:states.map(state=>state.suffix),encoded:{equal:false,captures:encoded},decoded:{equal:decoded.differingPixels===0,...decoded},captures:states,markup};
+ const receipt={version:1,name,engine,browserVersion:version,configuredLaunchArguments:engine==="chromium"?[...chromiumTextArgs,...fullRasterChromiumArgs]:[],captureOrder:states.map(state=>state.suffix),encoded:{equal:false,captures:encoded},decoded:{equal:decoded.differingPixels===0,...decoded},captures:states,markup};
  writeFileSync(resolve(directory,`${name}-parity.json`),`${JSON.stringify(receipt,null,1)}\n`);
  console.error(`DIAGRAM_RASTER_PARITY ${engine} ${name}: encoded ${encoded.map(c=>`${c.suffix}=${c.sha256.slice(0,12)} ${c.width}x${c.height}`).join(" ")}; decoded ${decoded.sameDimensions?`${decoded.differingPixels} differing pixels, bounds ${JSON.stringify(decoded.bounds)}, max channel delta ${decoded.maxChannelDelta}`:"dimensions differ"}; fonts ${states.map(state=>`${state.suffix}=${state.fonts.status}`).join(" ")}; receipt ${name}-parity.json`);
 }

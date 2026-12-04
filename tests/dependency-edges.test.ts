@@ -96,6 +96,35 @@ describe("internal dependency edges", () => {
   }
 });
 
+// TypeScript project references (`tsc -b`) must form a DAG, and a package's
+// references follow every workspace manifest edge, dev dependencies included.
+// ui-kit dev-depends on ui-sdk, so ui-sdk must never reach ui-kit (#5254).
+describe("workspace graph", () => {
+  const FIELDS = ["dependencies", "optionalDependencies", "peerDependencies", "devDependencies"] as const;
+  const edges = new Map(packages.map(({ manifest }) => {
+    const all = manifest as Manifest & { devDependencies?: Record<string, string> };
+    return [manifest.name, FIELDS.flatMap((field) => Object.keys(all[field] ?? {})).filter((d) => internalNames.has(d) && d !== manifest.name)];
+  }));
+  const reaches = (from: string, to: string) => {
+    const seen = new Set<string>(), stack = [from];
+    while (stack.length) {
+      for (const next of edges.get(stack.pop()!) ?? []) {
+        if (next === to) return true;
+        if (!seen.has(next)) { seen.add(next); stack.push(next); }
+      }
+    }
+    return false;
+  };
+
+  for (const name of ["@schlessera/brain-ui-sdk", "@schlessera/brain-ui-kit"]) {
+    test(`${name} is on no workspace dependency cycle`, () => {
+      expect(edges.has(name)).toBe(true);
+      const cyclic = [...edges.keys()].filter((other) => reaches(name, other) && reaches(other, name));
+      expect(cyclic, `${name} and these packages depend on each other through some chain of manifest fields`).toEqual([]);
+    });
+  }
+});
+
 // Companion: the manifests must agree with the source. A specifier used but
 // not declared works in the monorepo (hoisting) and breaks for the npm
 // consumer; a declared internal dep that nothing imports is a stale edge that

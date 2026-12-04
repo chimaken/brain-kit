@@ -16,6 +16,7 @@
     "../tests/fixtures/browser-deadlines/vitest.config.mjs",
     "../tests/fixtures/browser-deadlines/*.repeat.js",
     "../tests/fixtures/browser-determinism/vitest.config.mjs",
-    "../tests/fixtures/browser-determinism/*.repeat.js"
+    "../tests/fixtures/browser-determinism/*.repeat.js",
+    "../packages/geo/tests/fixtures/admission-holder.mjs"
   ]
 }

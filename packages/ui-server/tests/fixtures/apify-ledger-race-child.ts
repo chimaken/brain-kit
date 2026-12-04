@@ -6,7 +6,7 @@
  * signal once that ledger is open.
  */
 import { existsSync, writeFileSync } from "node:fs";
-import { ApifyLedgerRefusal, openApifyLedger } from "@schlessera/brain-common/internal/apify";
+import { ApifyLedgerRefusal, openApifyLedger } from "@schlessera/brain-apify/internal";
 
 const [path, go, index] = process.argv.slice(2) as [string, string, string];
 const ledger = openApifyLedger(path);

@@ -1,5 +1,6 @@
 export { diagnosticInterval, observeDiagnostic } from "./server/startup-timing.js";
 export { safetyRecordSchema, safetyOccurrenceAdmissionSchema, safetyAdmissionSchema } from "./safety.js";
+export { activityBackendMcpInitSchema, hygieneReviewCountsSchema, turnFailureSchema } from "./schemas-definitions.js";
 /** First-party implementation sharing. No compatibility guarantee; use the same lockstep version. */
 export { BRAIN_INTERACTION_GUIDANCE, projectConversationGuidance, conversationOrientation, ORIENTATION_MAX_BYTES } from "./server/interaction-guidance.js";
 export { prepareRecoveredWorkerFiles, recoveredWorkerFile, recoveredWorkerFiles } from "./server/worker-identity-reader.js";

@@ -1,4 +1,4 @@
-import { classifyLink, refusalSentence } from "@schlessera/brain-ui-kit/links";
+import { classifyLink, refusalSentence } from "@schlessera/brain-render-template/links";
 
 import {
   SHOW_BLOCK_INPUT_SCHEMA,
@@ -33,7 +33,7 @@ export function handleShowBlock(input: ShowBlockInput): ShowBlockPayload {
     if (!verdict.ok) {
       throw new Error(
         `show_block refused the link: ${verdict.reason} (${refusalSentence(verdict)}). ` +
-          "Use an absolute http(s) address with no user:password@, or leave the link out."
+          "Use an absolute http(s) address with no user:password@, or leave the link out.",
       );
     }
   }
@@ -43,7 +43,7 @@ export function handleShowBlock(input: ShowBlockInput): ShowBlockPayload {
       if (!verdict.ok) {
         throw new Error(
           `show_block refused tracker event ${i + 1}: ${verdict.reason} (${refusalSentence(verdict)}). ` +
-            "Use the item's absolute https address with no user:password@, or leave the event out."
+            "Use the item's absolute https address with no user:password@, or leave the event out.",
         );
       }
     });

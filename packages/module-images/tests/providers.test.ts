@@ -6,8 +6,9 @@
  * sent as JSON, or a refusal read as success.
  */
 
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { PROVIDER_RESPONSE_LIMITS } from "../src/providers/bounded";
 import { geminiProvider } from "../src/providers/gemini";
 import { estimateOpenAiOutputCost, openAiCostFromUsage, openaiProvider } from "../src/providers/openai";
 import { ImageProviderError, type ImageInput } from "../src/types";
@@ -462,5 +463,100 @@ describe("providers — markup layer guards for a direct caller (#3785)", () => 
       .catch((e) => e);
     expect(err).toBeInstanceOf(ImageProviderError);
     expect(calls, "IMAGE_MARKUP_GEMINI_PROVIDER").toHaveLength(0);
+  });
+});
+
+describe("provider answers are read within a deadline and a byte cap (#5252)", () => {
+  const TIMEOUT_MS = 200;
+  const MAX_BYTES = 4096;
+  /** A held body ends by itself after this long, so an unbounded reader resolves instead of hanging. */
+  const RELEASE_MS = 3_000;
+  const saved = { ...PROVIDER_RESPONSE_LIMITS };
+  const env = { openai: process.env.OPENAI_BASE_URL, gemini: process.env.GEMINI_BASE_URL };
+  type Served = { cancelled: boolean; finished: boolean; settled: Promise<void> };
+  let served: Served[] = [];
+  let mode: "stall" | "large" = "stall";
+  let server: ReturnType<typeof Bun.serve>;
+
+  /** A valid image answer, of which only `first` bytes arrive before RELEASE_MS. */
+  function answer(first: number): ReadableStream<Uint8Array> {
+    const bytes = new TextEncoder().encode(JSON.stringify({ data: [{ b64_json: PNG_B64 }], output_image: { data: PNG_B64 }, pad: "o".repeat(2 * MAX_BYTES) }));
+    let settle!: () => void;
+    const record: Served = { cancelled: false, finished: false, settled: new Promise<void>((resolve) => { settle = resolve; }) };
+    served.push(record);
+    let release!: () => void;
+    const cancelled = new Promise<void>((resolve) => { release = resolve; });
+    let sentFirst = false;
+    return new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        if (!sentFirst) {
+          sentFirst = true;
+          controller.enqueue(bytes.subarray(0, first));
+          return;
+        }
+        await Promise.race([cancelled, Bun.sleep(RELEASE_MS)]);
+        if (record.cancelled) return;
+        controller.enqueue(bytes.subarray(first));
+        record.finished = true;
+        controller.close();
+        settle();
+      },
+      cancel() {
+        record.cancelled = true;
+        release();
+        settle();
+      },
+    });
+  }
+
+  beforeEach(() => {
+    served = [];
+    Object.assign(PROVIDER_RESPONSE_LIMITS, { timeoutMs: TIMEOUT_MS, maxBytes: MAX_BYTES });
+    globalThis.fetch = realFetch;
+    server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => new Response(answer(mode === "stall" ? 16 : MAX_BYTES + 1), { headers: { "Content-Type": "application/json" } }),
+    });
+    process.env.OPENAI_BASE_URL = `http://127.0.0.1:${server.port}/v1`;
+    process.env.GEMINI_BASE_URL = `http://127.0.0.1:${server.port}/v1beta`;
+  });
+  afterEach(() => {
+    server.stop(true);
+    Object.assign(PROVIDER_RESPONSE_LIMITS, saved);
+    for (const [name, value] of [["OPENAI_BASE_URL", env.openai], ["GEMINI_BASE_URL", env.gemini]] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+
+  const calls = {
+    "openai generation": () => openaiProvider.generate(SUNBURST, { prompt: "a cat" }, "sk"),
+    "openai edit": () => openaiProvider.generate(SUNBURST, { prompt: "a cat", references: [ref()] }, "sk"),
+    "gemini generation": () => geminiProvider.generate("gemini-3.1-flash-image", { prompt: "a cat" }, "goog"),
+  };
+  const prefix = (name: string) => (name.startsWith("openai") ? "OpenAI" : "Gemini");
+  const failure = (promise: Promise<unknown>) =>
+    promise.then(
+      () => "resolved",
+      (error: unknown) => (error instanceof ImageProviderError ? `${error.message} retryable=${error.opts.retryable}` : `unexpected ${String(error)}`)
+    );
+
+  test.each(Object.keys(calls) as Array<keyof typeof calls>)("%s: an answer that stalls mid-body fails at the deadline and is cancelled", async (name) => {
+    mode = "stall";
+    expect(await failure(calls[name]()), `${name}_STALLED_ANSWER_TIMES_OUT`).toBe(
+      `${prefix(name)}: response not complete within ${TIMEOUT_MS} ms retryable=true`
+    );
+    await served[0]!.settled;
+    expect({ cancelled: served[0]!.cancelled, finished: served[0]!.finished }, `${name}_STALLED_ANSWER_CANCELLED`).toEqual({ cancelled: true, finished: false });
+  });
+
+  test.each(Object.keys(calls) as Array<keyof typeof calls>)("%s: an answer past the byte cap is refused as it arrives and cancelled", async (name) => {
+    mode = "large";
+    expect(await failure(calls[name]()), `${name}_OVERSIZED_ANSWER_REFUSED`).toBe(
+      `${prefix(name)}: response body exceeds ${MAX_BYTES} bytes retryable=false`
+    );
+    await served[0]!.settled;
+    expect({ cancelled: served[0]!.cancelled, finished: served[0]!.finished }, `${name}_OVERSIZED_ANSWER_CANCELLED`).toEqual({ cancelled: true, finished: false });
   });
 });

@@ -95,7 +95,7 @@ characters collapse to single spaces and it is capped at 80 characters, so a
 config value cannot add lines of its own. They point to `brain_search`,
 `brain_context`, `brain_read` and `brain_graph` for reading, and `brain_add`
 and `brain_update` for writing, and say that `brain.db` is never edited
-(`serverInstructions`, `packages/core/src/mcp-server.ts:85-99`). Since 0.45.0
+(`serverInstructions`, `packages/core/src/mcp-server.ts`). Since 0.45.0
 they add one sentence: the `brain_apify_*` tools reach Apify's paid remote
 extractors under the governance policy, are not web search, and discovering or
 inspecting an Actor never runs it. Tool descriptions are descriptive in the
@@ -163,9 +163,9 @@ warnings }` byte for byte.
 `brain_context` takes two optional path lists, `include` and `exclude`; `brain
 context` takes them as repeatable `--include` and `--exclude` flags and pi's
 `brain_context` as `include` and `exclude` parameters. All three call one
-assembler (`assembleContext`, `packages/core/src/lib/context-assembler.ts:346-567`),
+assembler (`assembleContext`, `packages/core/src/lib/context-assembler.ts`),
 which validates the scope (`parseContextScope`,
-`packages/core/src/lib/context-scope.ts:105-133`) before anything is read.
+`packages/core/src/lib/context-scope.ts`) before anything is read.
 
 - **Entries.** A repository-relative path. One ending in `/` is a folder
   prefix and covers everything under it at any depth; any other entry names
@@ -234,7 +234,7 @@ which validates the scope (`parseContextScope`,
 MCP serves it as `brain_read_many`, pi registers a tool of the same name with
 the same input, and `brain read-many --json` prints the same envelope. All
 three run one core operation (`readMany`,
-`packages/core/src/lib/ops/read-many.ts:426-480`); the decision behind it is
+`packages/core/src/lib/ops/read-many.ts`); the decision behind it is
 [bounded-multi-read.md](../decisions/bounded-multi-read.md). `brain_read` is
 unchanged: its output, its whole-file default and its uncapped `max_tokens`
 threshold are what they were, and so is the hosted `brain_read_base`.
@@ -484,7 +484,19 @@ results through its existing tool-error path.
 
 CLI commands encountering `EROFS` exit 2. On Linux, known write forms also
 refuse a read-only brain mount before entering handlers which collect per-file
-errors; dry-run forms and read-only commands remain available. Since #2038,
+errors; dry-run forms and read-only commands remain available. Since #1460, a
+dry-run form is one whose handler suppresses its writes under the flag
+(`brain archive --dry-run`, `brain tags --apply --dry-run`, the `hygiene` and
+`config media` previews, `brain storage pack --dry-run`, `brain sync stash
+--dry-run`). A `--dry-run` the command ignores, as `index` and `process` do, is
+refused like the write it runs, and so is a
+`--dry-run` after a bare `--`, which is a literal argument. The same
+classification decides the refusal to modify a directory with no brain.config,
+read as the command parses: flags may come before the subcommand
+(`brain hygiene --json reconcile` is a reconcile). One exception keeps its
+earlier rule: `brain hygiene next` is refused there in every form, its
+`--dry-run` preview included, while on a read-only mount that preview runs
+like the other hygiene previews. Since #2038,
 `brain render` checks that its input is inside the brain and exists before this
 refusal: an outside or missing input is a usage error (exit 1), even on a
 read-only brain. Stdin (`-`) and reference forms have no input path to check.

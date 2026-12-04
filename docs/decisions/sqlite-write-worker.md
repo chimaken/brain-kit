@@ -307,11 +307,11 @@ are in [the governed-workers decision](governed-writable-workers.md#admitted-obj
 - **Storage scans and maintenance followed** (#3028, part of #2850).
   Shared scan acquisition, reaping, collector registration and unregistration,
   cancellation and completion commit on the worker
-  (`setup`, `packages/ui-server/src/storage/shared-scan-writes.ts:35-112`). The lease commits
+  (`setup`, `packages/ui-server/src/storage/shared-scan-writes.ts`). The lease commits
   before collection starts; collector bookkeeping settles before the process
   wrapper returns, and completion commits before the coordinator serves its
   result. Maintenance insertion, receipt updates and cancellation use the same
-  worker (`setup`, `packages/ui-server/src/storage/maintenance-writes.ts:8-39`). Routes await
+  worker (`setup`, `packages/ui-server/src/storage/maintenance-writes.ts`). Routes await
   their durable receipts; staging cleanup awaits each item's intent before
   removal, and cancellation commits before aborting its owner. Receipt readers
   wait for submitted writes, and refusals retain their class and status. Without
@@ -398,7 +398,7 @@ termination; this is not a production thread-join guarantee.
 A storage operation may never return from native I/O. During application
 cleanup, the app observes real outstanding native requests on both its shared
 UI/journal writer and its separate native-lease writer
-(`guardSqliteCleanup`, `packages/ui-server/src/db/write-worker.ts:206-234`).
+(`guardSqliteCleanup`, `packages/ui-server/src/db/write-worker.ts`).
 Request identities and settlement remain local to each concrete writer; one
 writer becoming idle cannot clear another writer's deadline. Native manager
 RPCs are not SQLite requests and do not acquire this deadline.

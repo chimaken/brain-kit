@@ -6,8 +6,8 @@
  * evidence its action requires. Nobody reviews these changes by reading them,
  * so this check is the review.
  */
-import { ACTIONS, DEFERRED_REASONS, LENS_IDS, LENS_VERDICTS, REDUCING_ACTIONS, STATUSES, requiredEvidence, smellById,
-  type ActionId, type DeferredReason, type LensId, type LensVerdict, type StatusId } from "./catalog";
+import { ACTIONS, DEFERRED_REASONS, GUARDS, LENS_IDS, LENS_VERDICTS, REDUCING_ACTIONS, STATUSES, requiredEvidence, smellById,
+  type ActionId, type Guard, type DeferredReason, type LensId, type LensVerdict, type StatusId } from "./catalog";
 
 interface MutationEvidence { verdict: string; test: string; patchSha256: string; expect: string }
 interface RunsEvidence { runs: number; failures: number; medianMs: number | null }
@@ -19,6 +19,10 @@ export interface Evidence<Ref> {
   before?: Ref extends true ? string : RunsEvidence;
   after?: Ref extends true ? string : RunsEvidence;
   obligations?: Obligation[];
+  /** On a remove, merge or move-tier: what the test that goes guards. Anything but `none` keeps strict proof. */
+  guards?: Guard;
+  /** On a remove, merge or move-tier: a sentence or two naming the retained tests that cover what goes. */
+  coverage?: string;
   issue?: number;
   /** Titles of the test declarations this finding removes, as `describe > title`. */
   removes?: string[];
@@ -97,6 +101,8 @@ export function resolveWorksheet(draft: DraftWorksheet, readJson: (path: string)
       if (path !== undefined) resolved[side] = runsFor(readJson(path) as MeasureFile, finding.file, `${finding.id} ${side}`);
     }
     if (evidence.obligations !== undefined) resolved.obligations = evidence.obligations;
+    if (evidence.guards !== undefined) resolved.guards = evidence.guards;
+    if (evidence.coverage !== undefined) resolved.coverage = evidence.coverage;
     if (evidence.issue !== undefined) resolved.issue = evidence.issue;
     if (evidence.removes !== undefined) resolved.removes = evidence.removes;
     if (evidence.removedCases !== undefined) resolved.removedCases = evidence.removedCases;
@@ -181,8 +187,13 @@ export function validateWorksheet(sheet: Worksheet, options: ValidateOptions): s
     if (reducing && !evidence.removes?.length && !evidence.removedCases) {
       problems.push(`${at}: names the tests it removes (evidence.removes), or how many executed cases it removes (evidence.removedCases)`);
     }
-    for (const kind of requiredEvidence(finding.lens, finding.action)) {
-      if (kind === "mutation") {
+    const guards = GUARDS.includes(evidence.guards as Guard) ? evidence.guards : undefined;
+    if (reducing && !guards) problems.push(`${at}: says what the removed test guards (evidence.guards: ${GUARDS.join(", ")})`);
+    for (const kind of requiredEvidence(finding.lens, finding.action, guards)) {
+      if (kind === "coverage") {
+        if (!text(evidence.coverage)) problems.push(`${at}: needs a coverage justification naming the retained tests (evidence.coverage)`);
+        else if (![...members, ...context].some(file => evidence.coverage!.includes(file))) problems.push(`${at}: the coverage justification names no member or context file`);
+      } else if (kind === "mutation") {
         const mutation = evidence.mutation;
         if (!mutation) problems.push(`${at}: needs a mutation receipt`);
         else {

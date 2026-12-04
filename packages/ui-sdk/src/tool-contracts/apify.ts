@@ -10,11 +10,11 @@
 import {
   APIFY_DESCRIPTIONS, APIFY_INPUT_SCHEMAS, APIFY_OPERATIONS, APIFY_TOOL_NAMES,
   type ApifyEnvelope, type ApifyOperation, type ApifyToolName,
-} from "@schlessera/brain-common/internal/apify-operations";
+} from "@schlessera/brain-apify/internal/catalog";
 import { defineToolContract, type ToolContract } from "./contract.js";
 
-export type { ApifyEnvelope, ApifyErrorCode, ApifyOperation, ApifyToolName } from "@schlessera/brain-common/internal/apify-operations";
-export { APIFY_ERROR_CODES, APIFY_GUIDANCE, APIFY_OPERATIONS, APIFY_TOOL_NAMES, apifyOperationOf } from "@schlessera/brain-common/internal/apify-operations";
+export type { ApifyEnvelope, ApifyErrorCode, ApifyOperation, ApifyToolName } from "@schlessera/brain-apify/internal/catalog";
+export { APIFY_ERROR_CODES, APIFY_GUIDANCE, APIFY_OPERATIONS, APIFY_TOOL_NAMES, apifyOperationOf } from "@schlessera/brain-apify/internal/catalog";
 
 /** The ten contracts, in the order discovery leads to execution. */
 export const APIFY_TOOL_CONTRACTS: readonly ToolContract<ApifyToolName>[] = Object.freeze(APIFY_OPERATIONS.map((operation: ApifyOperation) => defineToolContract({

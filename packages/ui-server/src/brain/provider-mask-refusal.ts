@@ -22,8 +22,10 @@ export interface ProviderMaskRefusal {
 export class ProviderMaskRefusedError extends Error {
   readonly code = PROVIDER_MASKED;
   constructor(readonly refusal: ProviderMaskRefusal) {
-    super(`${PROVIDER_MASKED}: ${refusal.path} is hidden from this turn by the governance policy's provider rule `
-      + `\`${refusal.rule.pattern}\`; nothing was read or written. Work with paths outside the masked folders.`);
+    super(
+      `${PROVIDER_MASKED}: ${refusal.path} is hidden from this turn by the governance policy's provider rule ` +
+        `\`${refusal.rule.pattern}\`; nothing was read or written. Work with paths outside the masked folders.`,
+    );
     this.name = "ProviderMaskRefusedError";
   }
 }
@@ -36,10 +38,16 @@ export class ProviderMaskRefusedError extends Error {
  */
 export class ProviderRecordsRefusedError extends Error {
   readonly code = PROVIDER_MASKED;
-  constructor(readonly tool: string, folders: readonly string[], what: string) {
-    super(`${PROVIDER_MASKED}: ${tool} is unavailable to this turn, because the governance policy's provider rules hide `
-      + `${folders.map(folder => `\`${folder}/\``).join(", ")} from it. ${what} keeps text from earlier runs, which may quote those folders; nothing was read. `
-      + "The user can still read it in the app.");
+  constructor(
+    readonly tool: string,
+    folders: readonly string[],
+    what: string,
+  ) {
+    super(
+      `${PROVIDER_MASKED}: ${tool} is unavailable to this turn, because the governance policy's provider rules hide ` +
+        `${folders.map((folder) => `\`${folder}/\``).join(", ")} from it. ${what} keeps text from earlier runs, which may quote those folders; nothing was read. ` +
+        "The user can still read it in the app.",
+    );
     this.name = "ProviderRecordsRefusedError";
   }
 }
@@ -52,13 +60,24 @@ export class ProviderRecordsRefusedError extends Error {
  */
 export class ProviderThreadRefusedError extends Error {
   readonly code = PROVIDER_MASKED;
-  constructor(readonly threadId: string, folders: readonly string[], readonly subjects: readonly string[], reason: "provenance" | "policy_changed" | "unadmitted") {
-    const hidden = folders.map(folder => `\`${folder}/\``).join(", ");
-    super(`${PROVIDER_MASKED}: inbox thread ${threadId} is unavailable to this autonomous turn, because the governance policy's provider rules hide `
-      + `${hidden || "provider folders"} from it and ${reason === "policy_changed" ? "the policy changed after the turn was admitted"
-        : reason === "unadmitted" ? "the turn has not been admitted for them"
-        : `the thread holds text that predates those rules or cannot be qualified under them (${subjects.join(", ")})`}; nothing from the thread was read or sent. `
-      + "The queued work stays stored and is not completed; the user can handle it in the app.");
+  constructor(
+    readonly threadId: string,
+    folders: readonly string[],
+    readonly subjects: readonly string[],
+    reason: "provenance" | "policy_changed" | "unadmitted",
+  ) {
+    const hidden = folders.map((folder) => `\`${folder}/\``).join(", ");
+    super(
+      `${PROVIDER_MASKED}: inbox thread ${threadId} is unavailable to this autonomous turn, because the governance policy's provider rules hide ` +
+        `${hidden || "provider folders"} from it and ${
+          reason === "policy_changed"
+            ? "the policy changed after the turn was admitted"
+            : reason === "unadmitted"
+              ? "the turn has not been admitted for them"
+              : `the thread holds text that predates those rules or cannot be qualified under them (${subjects.join(", ")})`
+        }; nothing from the thread was read or sent. ` +
+        "The queued work stays stored and is not completed; the user can handle it in the app.",
+    );
     this.name = "ProviderThreadRefusedError";
   }
 }
@@ -82,7 +101,8 @@ function segments(path: string): string[] {
   const out: string[] = [];
   for (const part of path.split("/")) {
     if (!part || part === ".") continue;
-    if (part === "..") out.pop(); else out.push(part);
+    if (part === "..") out.pop();
+    else out.push(part);
   }
   return out;
 }
@@ -90,9 +110,11 @@ function segments(path: string): string[] {
 /** Whether a repository-relative path is at or below one of the masked roots. */
 export function isProviderMasked(path: string, folders: readonly string[]): boolean {
   const parts = segments(path);
-  return folders.some(folder => {
+  return folders.some((folder) => {
     const root = segments(folder);
-    return root.length > 0 && root.length <= parts.length && root.every((part, i) => parts[i] === part);
+    return (
+      root.length > 0 && root.length <= parts.length && root.every((part, i) => parts[i] === part)
+    );
   });
 }
 
@@ -115,29 +137,44 @@ export function createProviderMaskGuard(options: {
   // The first rule that maps onto the folder and does not allow the turn's
   // recipient: a path selector naming it whole, else a type admission
   // translated onto it. Indices stay the policy's own.
-  const denies = (rule: (typeof providers)[number]) => options.recipient === undefined || !rule.allow.includes(options.recipient);
+  const denies = (rule: (typeof providers)[number]) =>
+    options.recipient === undefined || !rule.allow.includes(options.recipient);
   const ruleFor = (root: string) => {
     for (const [index, rule] of providers.entries()) {
       if (!denies(rule)) continue;
-      const pattern = rule.paths.find(path => providerFolderRoots({ providers: [{ paths: [path], allow: [] }] }).includes(root));
+      const pattern = rule.paths.find((path) =>
+        providerFolderRoots({ providers: [{ paths: [path], allow: [] }] }).includes(root),
+      );
       if (pattern) return { index, pattern };
     }
     for (const [index, rule] of providers.entries()) {
       if (!denies(rule)) continue;
-      const type = (rule.types ?? []).find(name => options.typeFolders?.[name]?.includes(root));
+      const type = (rule.types ?? []).find((name) => options.typeFolders?.[name]?.includes(root));
       if (type) return { index, pattern: `type ${type}` };
     }
     // A denied folder nested inside the masked root masks it whole (#2695).
-    if (options.recipient !== undefined) for (const [index, rule] of providers.entries()) {
-      if (!denies(rule)) continue;
-      const pattern = rule.paths.find(path => providerFolderRoots({ providers: [{ paths: [path], allow: [] }] }).some(folder => isWithin(root, folder, { includeRoot: false })));
-      if (pattern) return { index, pattern };
-      const type = (rule.types ?? []).find(name => options.typeFolders?.[name]?.some(folder => isWithin(root, folder, { includeRoot: false })));
-      if (type) return { index, pattern: `type ${type}` };
-    }
+    if (options.recipient !== undefined)
+      for (const [index, rule] of providers.entries()) {
+        if (!denies(rule)) continue;
+        const pattern = rule.paths.find((path) =>
+          providerFolderRoots({ providers: [{ paths: [path], allow: [] }] }).some((folder) =>
+            isWithin(root, folder, { includeRoot: false }),
+          ),
+        );
+        if (pattern) return { index, pattern };
+        const type = (rule.types ?? []).find((name) =>
+          options.typeFolders?.[name]?.some((folder) =>
+            isWithin(root, folder, { includeRoot: false }),
+          ),
+        );
+        if (type) return { index, pattern: `type ${type}` };
+      }
     return { index: 0, pattern: `${root}/**` };
   };
-  const rules = folders.map(root => ({ root, rule: Object.freeze({ list: "providers" as const, ...ruleFor(root) }) }));
+  const rules = folders.map((root) => ({
+    root,
+    rule: Object.freeze({ list: "providers" as const, ...ruleFor(root) }),
+  }));
   const match = (path: string) => rules.find(({ root }) => isProviderMasked(path, [root]));
   return {
     folders,

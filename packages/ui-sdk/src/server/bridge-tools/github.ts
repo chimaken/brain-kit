@@ -1,4 +1,9 @@
-import { GITHUB_TOOL_CONTRACTS, type GithubToolCall, type GithubToolName, type GithubToolResult } from "../../tool-contracts/github.js";
+import {
+  GITHUB_TOOL_CONTRACTS,
+  type GithubToolCall,
+  type GithubToolName,
+  type GithubToolResult,
+} from "../../tool-contracts/github.js";
 import type { BackendBridge } from "../backend.js";
 
 /** Refusal messages stay bounded, whatever the input was. */
@@ -16,16 +21,39 @@ function bounded(text: string): string {
  *
  * @experimental Backend toolkit; may change before 1.0.
  */
-export async function handleGithubTool(name: GithubToolName, input: unknown, bridge: Pick<BackendBridge, "github">): Promise<{ text: string; isError: boolean }> {
-  const contract = GITHUB_TOOL_CONTRACTS.find(contract => contract.name === name)!;
+export async function handleGithubTool(
+  name: GithubToolName,
+  input: unknown,
+  bridge: Pick<BackendBridge, "github">,
+): Promise<{ text: string; isError: boolean }> {
+  const contract = GITHUB_TOOL_CONTRACTS.find((contract) => contract.name === name)!;
   const parsed = contract.input.safeParse(input);
   if (!parsed.success) {
-    const message = parsed.error.issues.map(issue => `${issue.path.join(".") || "input"}: ${issue.message}`).join("; ");
-    return { isError: true, text: JSON.stringify({ ok: false, tool: name, error: { code: "invalid_input", reason: null, message: bounded(message) } } satisfies GithubToolResult) };
+    const message = parsed.error.issues
+      .map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`)
+      .join("; ");
+    return {
+      isError: true,
+      text: JSON.stringify({
+        ok: false,
+        tool: name,
+        error: { code: "invalid_input", reason: null, message: bounded(message) },
+      } satisfies GithubToolResult),
+    };
   }
   if (!bridge.github) {
-    return { isError: true, text: JSON.stringify({ ok: false, tool: name, error: { code: "unavailable", reason: "no_host",
-      message: "GitHub is not available in this conversation." } } satisfies GithubToolResult) };
+    return {
+      isError: true,
+      text: JSON.stringify({
+        ok: false,
+        tool: name,
+        error: {
+          code: "unavailable",
+          reason: "no_host",
+          message: "GitHub is not available in this conversation.",
+        },
+      } satisfies GithubToolResult),
+    };
   }
   const result = await bridge.github({ tool: name, input: parsed.data } as GithubToolCall);
   return { isError: !result.ok, text: JSON.stringify(result) };

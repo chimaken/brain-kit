@@ -50,6 +50,20 @@ test("persist recovers a committed call the runtime left unanswered with its own
   expect(store.answerText()).toBe("Sailing.");
 });
 
+test("malformed assistant content anchors nothing and never throws (#5250)", () => {
+  const store = receipts();
+  store.applications.set("call-1", { name: "brain_add", input: { content: "Ithaca" }, result: { ok: true } as never });
+  const malformed = (id: string, content: unknown) => ({ type: "message", id, parentId: null, message: { role: "assistant", content } });
+  store.latestEntries = [header(), malformed("m1", "Sailing."), malformed("m2", null), malformed("m3", [null, 7, { type: "toolCall" }]), { type: "message", id: "m4", message: null }];
+  expect(() => store.persist(), "MALFORMED_CONTENT_NEVER_THROWS").not.toThrow();
+  expect(store.applications.get("call-1")?.anchor, "MALFORMED_CONTENT_IS_NOT_A_CALL").toBe("m4");
+  store.latestEntries = [...store.latestEntries, toolCall("call-1")];
+  expect(() => store.persist(true)).not.toThrow();
+  expect(store.applications.get("call-1")?.anchor).toBe("a1");
+  const saved = readPiSession(join(sessionDir, `${SESSION}.jsonl`)) as Array<Record<string, any>>;
+  expect(saved.at(-1)!.message, "WELL_FORMED_CALL_IS_STILL_RECOVERED").toMatchObject({ role: "toolResult", toolCallId: "call-1" });
+});
+
 test("an autonomous session persists nothing", () => {
   const store = receipts(true);
   store.applications.set("call-1", { name: "brain_add", input: {}, result: { ok: true } as never });

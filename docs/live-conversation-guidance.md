@@ -34,9 +34,9 @@ not its entire system prompt.
 | Chat discussion and prior host outcomes | Existing separately labeled historical data, never instructions or a new task | Native handles, internal receipts, budgets, diagnostics and execution authority |
 
 The common source is
-(`BRAIN_INTERACTION_GUIDANCE`, `packages/ui-sdk/src/server/interaction-guidance.ts:4-6`).
+(`BRAIN_INTERACTION_GUIDANCE`, `packages/ui-sdk/src/server/interaction-guidance.ts`).
 The section selector is
-(`projectConversationGuidance`, `packages/ui-sdk/src/server/interaction-guidance.ts:17-50`).
+(`projectConversationGuidance`, `packages/ui-sdk/src/server/interaction-guidance.ts`).
 Normal Claude turns load project settings/instructions; Pi loads both cwd
 instruction files. Live mode does not imply that either backend's entire
 instruction environment has reached the voice service.
@@ -51,7 +51,7 @@ disclosure echo refuses before the read/open. This applies to reviewed-only
 and contextual mode alike.
 
 The concrete reader is
-(`readConversationOrientation`, `packages/ui-server/src/voice/conversation-orientation.ts:105-201`).
+(`readConversationOrientation`, `packages/ui-server/src/voice/conversation-orientation.ts`).
 It resolves the selected chat's backend (or the selected/default profile for a
 fresh chat), collects its configured projection, and reads the two root
 overlays. Selected headings, case-insensitively, are **Personal Rules**,
@@ -150,7 +150,7 @@ only model-needed progress and bounded uncertain recognition, without the
 UI's task/turn receipts or diagnostic data.
 
 The status path is
-(`reportWorkStatus`, `packages/ui-server/src/ws/conversation.ts:810-827`).
+(`reportWorkStatus`, `packages/ui-server/src/ws/conversation.ts`).
 Gemini sends a continuing function response for the exact call id:
 `willContinue:true`, `WHEN_IDLE` for queued acknowledgement, `SILENT` for running
 progress. GPT appends queued commentary and running thinking context under

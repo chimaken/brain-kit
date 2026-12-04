@@ -80,10 +80,13 @@ except Exception as error:
 export function workerFilesystemFilter(brain: string, command: readonly string[]): string[] {
   if (statfsSync(brain).type !== BTRFS_MAGIC) return [...command];
   if (process.arch !== "x64") {
-    throw new Error("Btrfs worker filesystem filtering is qualified only on Linux x86_64; qualify this architecture before enabling native managed storage");
+    throw new Error(
+      "Btrfs worker filesystem filtering is qualified only on Linux x86_64; qualify this architecture before enabling native managed storage",
+    );
   }
   const found = Bun.which("python3");
-  if (!found) throw new Error("Btrfs workers require Python 3 and libseccomp.so.2 on the trusted host");
+  if (!found)
+    throw new Error("Btrfs workers require Python 3 and libseccomp.so.2 on the trusted host");
   const python = realpathSync(found);
   if (isWithin(brain, python)) {
     throw new Error("Btrfs worker filtering requires a trusted Python outside the brain");
@@ -93,6 +96,6 @@ export function workerFilesystemFilter(brain: string, command: readonly string[]
 
 /** Keep a failed actual probe's runtime dependency/filter requirement visible. */
 export function workerFilesystemFilterRefusal(stderr: string): string | undefined {
-  const line = stderr.split("\n").find(value => value.startsWith(REFUSAL));
+  const line = stderr.split("\n").find((value) => value.startsWith(REFUSAL));
   return line?.slice(REFUSAL.length).trim();
 }

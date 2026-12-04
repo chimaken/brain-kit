@@ -10,7 +10,7 @@ import type { BackendBridge } from "../backend.js";
 export async function handleAskUser(
   input: AskUserInput,
   bridge: BackendBridge,
-  requestId: string = crypto.randomUUID()
+  requestId: string = crypto.randomUUID(),
 ): Promise<AskUserPayload> {
   if (!bridge.askUser) {
     throw new Error("The host does not support ask_user in this session.");

@@ -12,8 +12,10 @@ interface GitOptions {
   allow?: readonly number[];
   /** Bytes or text for stdin (default: no stdin). */
   input?: string | Uint8Array;
-  /** Variables added to the inherited environment. */
+  /** Variables added to the inherited environment (or the full environment when `inheritEnv: false`). */
   env?: Record<string, string>;
+  /** `false` passes `env` as the complete child environment instead of merging with `process.env`. */
+  inheritEnv?: false;
   /** `false` passes `-c core.quotePath=false`, so non-ASCII paths come back unquoted. */
   quotePath?: false;
   /** `false` sets `GIT_OPTIONAL_LOCKS=0`, so a status-style refresh never rewrites the index. */
@@ -27,8 +29,9 @@ interface GitOptions {
 export interface GitResult { code: number; stdout: string; stderr: string }
 
 function spawn(root: string, args: readonly string[], options: GitOptions) {
-  const env = options.env || options.optionalLocks === false
-    ? { ...process.env, ...options.env, ...(options.optionalLocks === false ? { GIT_OPTIONAL_LOCKS: "0" } : {}) } : undefined;
+  const baseEnv = options.inheritEnv === false ? {} : process.env;
+  const env = options.inheritEnv === false || options.env || options.optionalLocks === false
+    ? { ...baseEnv, ...options.env, ...(options.optionalLocks === false ? { GIT_OPTIONAL_LOCKS: "0" } : {}) } : undefined;
   const command = ["git", ...(options.chdir === "flag" ? ["-C", root] : []), ...(options.quotePath === false ? ["-c", "core.quotePath=false"] : []), ...args];
   return Bun.spawnSync(command, { ...(options.chdir === "flag" ? {} : { cwd: root }), stdout: "pipe", stderr: "pipe",
     stdin: options.input === undefined ? "ignore" : typeof options.input === "string" ? new TextEncoder().encode(options.input) : options.input, ...(env ? { env } : {}) });

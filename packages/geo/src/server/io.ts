@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import type { GeoConfig } from "../config.js";
+import { tryAdmissionLock, type AdmissionLock } from "./admission-lock.js";
 
 export type GeoErrorCode = "disabled" | "configuration" | "ineligible" | "capability" | "input" | "no_segment"
   | "timeout" | "network" | "http" | "admission_denied" | "admission_timeout"
@@ -83,6 +84,18 @@ function group(endpoint: string): {key: string; floorMs: number} {
   return {key:new URL(endpoint).origin,floorMs:0};
 }
 
+/**
+ * Release `lock` now, or once `until` passes. The hold never keeps a process
+ * alive: a process that exits first releases it, and the persisted state then
+ * governs, as it would after a crash.
+ */
+function releaseAfter(lock: AdmissionLock, until: number): void {
+  const wait=until-Date.now();
+  if (wait<=0) { lock.release(); return; }
+  const timer=setTimeout(()=>lock.release(),wait);
+  (timer as {unref?: ()=>void}).unref?.();
+}
+
 /** Shared disk cache and cross-process admission for the concrete geo clients. */
 export class GeoTransport {
   constructor(private config: GeoConfig, private runtime: GeoRuntimeOptions = {}) {}
@@ -116,20 +129,20 @@ export class GeoTransport {
         return {value,source,error:null};
       }
     } catch { /* A missing, expired or corrupt disposable cache is a miss. */ }
-    const operator=group(endpoint), prefix=join(stateDirectory,hash(operator.key)), lockPath=prefix+".lock", statePath=prefix+".json";
+    // The lock is OS-reclaimed (admission-lock.ts): a crashed owner releases it.
+    // `.lock.db`, not the earlier protocol's `.lock` file, which is now ignored.
+    const operator=group(endpoint), prefix=join(stateDirectory,hash(operator.key)), lockPath=prefix+".lock.db", statePath=prefix+".json";
     const deadline=Date.now()+this.config.admissionWaitMs;
-    let lock: Awaited<ReturnType<typeof open>> | null=null, release=true;
+    let lock: AdmissionLock | undefined;
+    // A pacing or cooldown time that could not be persisted: this process
+    // holds admission until it passes, so no request starts before it would.
+    let holdUntil=0;
     try {
       await mkdir(stateDirectory,{recursive:true,mode:0o700});
-      while (!lock) {
-        try { lock=await open(lockPath,"wx",0o600); }
-        catch (error) {
-          if (code(error)!=="EEXIST") throw error;
-          if (Date.now()>=deadline) return failed({code:"admission_timeout",message:"Geo request admission is busy; no request sent. A crashed owner's lock requires operator recovery."});
-          await delay(Math.min(25,Math.max(1,deadline-Date.now())));
-        }
+      while (!(lock=await tryAdmissionLock(lockPath))) {
+        if (Date.now()>=deadline) return failed({code:"admission_timeout",message:"Geo request admission is busy; no request sent."});
+        await delay(Math.min(25,Math.max(1,deadline-Date.now())));
       }
-      await lock.writeFile(JSON.stringify({pid:process.pid,createdAt:Date.now(),token:randomUUID()}));
       let state: AdmissionState={nextStart:0,blockedUntil:0};
       try {
         const stored=JSON.parse(await readFile(statePath,"utf8")) as AdmissionState;
@@ -173,7 +186,7 @@ export class GeoTransport {
         // make the interval between actual network starts shorter than the floor.
         state.nextStart=Date.now()+Math.max(operator.floorMs,this.config.minimumIntervalMs);
         try { await this.writeAtomic(statePath,state); }
-        catch { release=false;controller.abort();return failed({code:"cache_unavailable",message:"Geo rate state could not be persisted; admission stays locked."}); }
+        catch { holdUntil=state.nextStart;controller.abort();return failed({code:"cache_unavailable",message:"Geo rate state could not be persisted; admission stays closed until the rate floor passes."}); }
         const response=await untilAbort(pending,controller.signal);
         if (!response.ok && !acceptedStatuses.includes(response.status)) {
           void response.body?.cancel().catch(()=>{});
@@ -183,7 +196,7 @@ export class GeoTransport {
           if (admission) {
             state.blockedUntil=Date.now()+Math.max(1_000,Number.isFinite(retry) ? retry : 60_000);
             try { await this.writeAtomic(statePath,state); }
-            catch { release=false; return failed({code:"admission_denied",message:"Operator admission was denied and cooldown storage failed; admission stays locked.",httpStatus:response.status}); }
+            catch { holdUntil=state.blockedUntil; return failed({code:"admission_denied",message:"Operator admission was denied and cooldown storage failed; this process keeps admission closed until the cooldown ends.",httpStatus:response.status,retryAfterMs:state.blockedUntil-Date.now()}); }
           }
           return failed({code:admission ? "admission_denied" : "http",message:`Geo service returned HTTP ${response.status}.`,httpStatus:response.status,...(admission ? {retryAfterMs:state.blockedUntil-Date.now()} : {})});
         }
@@ -207,7 +220,7 @@ export class GeoTransport {
             if (error.details.code==="admission_denied") {
               state.blockedUntil=Date.now()+Math.max(1_000,error.details.retryAfterMs ?? 60_000);
               try { await this.writeAtomic(statePath,state); }
-              catch { release=false; }
+              catch { holdUntil=state.blockedUntil; }
             }
             return failed({...error.details,httpStatus:response.status});
           }
@@ -230,11 +243,7 @@ export class GeoTransport {
     } catch {
       return failed({code:"cache_unavailable",message:"Geo admission/cache storage is unavailable; no usable result."});
     } finally {
-      if (lock) {
-        try { await lock.close(); } catch { release=false; }
-        // Failed cleanup leaves admission closed rather than allowing a second request.
-        if (release) { try { await unlink(lockPath); } catch { /* Operator recovery required. */ } }
-      }
+      if (lock) releaseAfter(lock,holdUntil);
     }
   }
 

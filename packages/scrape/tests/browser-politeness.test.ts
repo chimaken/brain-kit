@@ -6,6 +6,7 @@ import { ScrapeClient } from "../src/fetch/http.js";
 import { RateLimiter } from "../src/politeness/rate-limit.js";
 import { sleep as nativeSleep } from "../src/politeness/abort.js";
 import { RobotsCache } from "../src/politeness/robots.js";
+import { NonPublicAddressError } from "../src/politeness/address.js";
 import { DEFAULT_USER_AGENT } from "../src/config/env.js";
 import { runAdapters } from "../src/adapter/runner.js";
 
@@ -281,6 +282,12 @@ describe.skipIf(!executablePath)("browser main-frame politeness (real Chrome, lo
     expect(requested("/denied")).toHaveLength(0);
     expect(requested(path)).toHaveLength(1);
     expect(error.message).toContain("robots.txt disallows");
+  });
+
+  test("public-only refuses a loopback navigation before Chrome sends it, robots.txt included (#5252)", async () => {
+    const error = await session({ addressPolicy: "public-only" }).load({ url: url("/plain"), extract: body }).catch((err) => err);
+    expect(error, "REAL_CHROME_NON_PUBLIC_NAVIGATION_REFUSED").toBeInstanceOf(NonPublicAddressError);
+    expect(hits, "REAL_CHROME_NOTHING_REACHES_THE_LOOPBACK_ORIGIN").toEqual([]);
   });
 
   test("subsequent main-frame navigation during a load is refused", async () => {

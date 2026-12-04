@@ -37,6 +37,7 @@
 import { readFileSync } from "fs";
 import { relative, resolve } from "path";
 import ts from "typescript";
+import { declarationOf } from "./lib/scope";
 import { parse, treeFiles } from "./lib/source";
 
 export interface Allowed { file: string; match: RegExp; reason: string }
@@ -96,71 +97,17 @@ function unwrap(node: ts.Expression): ts.Expression {
 
 const SQL_NAME = /sql/i;
 
-/** Whether a binding name (an identifier or a destructuring pattern) binds `name`. */
-function binds(binding: ts.BindingName, name: string): boolean {
-  if (ts.isIdentifier(binding)) return binding.text === name;
-  return binding.elements.some((element) => !ts.isOmittedExpression(element) && binds(element.name, name));
-}
-
-/**
- * Whether a `var` anywhere in a function's or file's own body declares `name`,
- * in a nested block or a `for` header too, but not inside a nested function:
- * a `var` is function-scoped wherever it sits (#5048).
- */
-function declaresVar(scope: ts.Node, name: string): boolean {
-  const walk = (node: ts.Node): boolean => {
-    if (node !== scope && ts.isFunctionLike(node)) return false;
-    if (ts.isVariableDeclarationList(node) && !(node.flags & ts.NodeFlags.BlockScoped) &&
-      node.declarations.some((declaration) => binds(declaration.name, name))) return true;
-    return ts.forEachChild(node, walk) === true;
-  };
-  return walk(scope);
-}
-
-/**
- * What `name` is in one scope node: the initializer of a plain `const` that
- * declares it there, `null` when something else declares it there (a `let`,
- * a `var`, a parameter, a destructuring, a function or class), or `undefined`
- * when this scope does not declare it. A function or the file also declares
- * every `var` in its body, however deeply nested.
- */
-function declaredIn(scope: ts.Node, name: string): ts.Expression | null | undefined {
-  if (ts.isFunctionLike(scope) && scope.parameters.some((parameter) => binds(parameter.name, name))) return null;
-  if (ts.isCatchClause(scope) && scope.variableDeclaration && binds(scope.variableDeclaration.name, name)) return null;
-  const lists: ts.VariableDeclarationList[] = [];
-  let statements: readonly ts.Statement[] = [];
-  if (ts.isSourceFile(scope) || ts.isBlock(scope) || ts.isModuleBlock(scope) || ts.isCaseClause(scope) || ts.isDefaultClause(scope)) {
-    statements = scope.statements;
-  } else if ((ts.isForStatement(scope) || ts.isForInStatement(scope) || ts.isForOfStatement(scope)) &&
-    scope.initializer && ts.isVariableDeclarationList(scope.initializer)) {
-    lists.push(scope.initializer);
-  }
-  for (const statement of statements) {
-    if (ts.isVariableStatement(statement)) lists.push(statement.declarationList);
-    else if ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) && statement.name?.text === name) return null;
-  }
-  for (const list of lists) {
-    for (const declaration of list.declarations) {
-      if (!binds(declaration.name, name)) continue;
-      const plainConst = list.flags & ts.NodeFlags.Const && ts.isIdentifier(declaration.name) && declaration.initializer;
-      return plainConst ? declaration.initializer! : null;
-    }
-  }
-  if ((ts.isFunctionLike(scope) || ts.isSourceFile(scope)) && declaresVar(scope, name)) return null;
-  return undefined;
-}
-
 /**
  * The `const` initializer a name refers to where it is used: the nearest
- * enclosing block, function or file that declares it (#5008). A `let`, `var`
- * or parameter of the same name shadows it and resolves to nothing.
+ * enclosing block, function or file that declares it (#5008, `declarationOf`,
+ * scripts/lib/scope.ts). A `let`, `var`, parameter or destructuring of the same
+ * name shadows it and resolves to nothing.
  */
 function constInitializer(use: ts.Identifier): ts.Expression | null {
-  for (let scope: ts.Node | undefined = use.parent; scope; scope = scope.parent) {
-    const found = declaredIn(scope, use.text);
-    if (found !== undefined) return found;
-  }
-  return null;
+  const declaration = declarationOf(use);
+  if (!declaration || !ts.isVariableDeclaration(declaration) || !ts.isVariableDeclarationList(declaration.parent)) return null;
+  const plainConst = declaration.parent.flags & ts.NodeFlags.Const && ts.isIdentifier(declaration.name) && declaration.initializer;
+  return plainConst ? declaration.initializer! : null;
 }
 
 /**

@@ -10,9 +10,22 @@ export function credentialedIndexRefresh(options: {
 }) {
   const turns = new Set<string>();
   const work = coalesced(() => {
-    const causing = [...turns]; turns.clear();
-    return recordIndexUpdate(options.index, receipt => options.receipt(receipt, causing), options.cancellation)
-      .catch(error => { if (!options.cancellation.some(signal => signal.aborted && signal.reason === error)) throw error; });
+    const causing = [...turns];
+    turns.clear();
+    return recordIndexUpdate(
+      options.index,
+      (receipt) => options.receipt(receipt, causing),
+      options.cancellation,
+    ).catch((error) => {
+      if (!options.cancellation.some((signal) => signal.aborted && signal.reason === error))
+        throw error;
+    });
   }, options.report);
-  return Object.assign((ids: string[] = []) => { for (const id of ids) turns.add(id); work(); }, { idle: () => work.idle() });
+  return Object.assign(
+    (ids: string[] = []) => {
+      for (const id of ids) turns.add(id);
+      work();
+    },
+    { idle: () => work.idle() },
+  );
 }

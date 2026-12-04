@@ -21,6 +21,8 @@ import { providerRelayFetch } from "@schlessera/brain-common/internal/provider-r
 import { markupProblem } from "../markup.js";
 import { isRetiredModel, retiredModelMessage } from "../retired.js";
 import { staticSvgProblem } from "../svg.js";
+import { jsonBody, providerCall } from "./bounded.js";
+import type { BoundedResponse } from "@schlessera/brain-common/internal/bounded-http";
 import {
   formatMime,
   ImageProviderError,
@@ -215,12 +217,12 @@ export function openAiRequestSize(req: ImageRequest, model: string): string | un
   );
 }
 
-async function readError(res: Response, req: ImageRequest): Promise<never> {
+async function readError(res: BoundedResponse, req: ImageRequest): Promise<never> {
   let code: string | undefined;
   let message = `${res.status} ${res.statusText}`;
   let moderation: string | undefined;
   try {
-    const body = (await res.json()) as {
+    const body = jsonBody(res) as {
       error?: { message?: string; code?: string; type?: string; moderation_details?: unknown };
     };
     code = body.error?.code ?? body.error?.type;
@@ -393,13 +395,13 @@ export const openaiProvider: Provider = {
       // `transparent` is only legal on models that support it; routing guarantees that.
       if (req.transparent) payload.background = "transparent";
 
-      const res = await send(`${resolveEnv().openaiBaseUrl}/images/generations`, {
+      const res = await providerCall("OpenAI", send, `${resolveEnv().openaiBaseUrl}/images/generations`, {
         method: "POST",
         headers: { ...headers, "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
       if (!res.ok) await readError(res, req);
-      return decode((await res.json()) as OpenAiImageResponse, model, req);
+      return decode(jsonBody(res) as OpenAiImageResponse, model, req);
     }
 
     // Edits are multipart. Reference images repeat as `image[]`; the mask is a
@@ -427,8 +429,8 @@ export const openaiProvider: Provider = {
       form.append("markup", new Blob([req.markup.data as BlobPart], { type: "image/png" }), "markup.png");
     }
 
-    const res = await send(`${resolveEnv().openaiBaseUrl}/images/edits`, { method: "POST", headers, body: form });
+    const res = await providerCall("OpenAI", send, `${resolveEnv().openaiBaseUrl}/images/edits`, { method: "POST", headers, body: form });
     if (!res.ok) await readError(res, req);
-    return decode((await res.json()) as OpenAiImageResponse, model, req);
+    return decode(jsonBody(res) as OpenAiImageResponse, model, req);
   },
 };

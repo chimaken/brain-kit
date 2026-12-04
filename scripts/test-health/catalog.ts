@@ -127,15 +127,25 @@ export const LENS_VERDICTS = ["clean", "findings", "not-applicable"] as const;
 export type LensVerdict = (typeof LENS_VERDICTS)[number];
 
 /** Evidence a `fixed` finding must carry; checked by `validateWorksheet`. */
-export type EvidenceKind = "mutation" | "obligations" | "stable-runs" | "faster" | "runs";
+export type EvidenceKind = "mutation" | "obligations" | "coverage" | "stable-runs" | "faster" | "runs";
 
-/** Actions that take assertions away. They need an obligation map and a killed
- * mutation on the retained owner, because nobody reads the diff. */
+/** What a removed, merged or moved test guards, as the finding declares it. */
+export const GUARDS = ["none", "security", "containment"] as const;
+export type Guard = (typeof GUARDS)[number];
+
+/** Actions that take assertions away. Each names the retained tests that cover
+ * what goes (a coverage justification). Only a security guard or a containment
+ * boundary, or a test whose guard is not declared, still needs an obligation
+ * map and a killed mutation on the retained owner (Re-ruling 3,
+ * docs/decisions/tooling-test-root.md). */
 export const REDUCING_ACTIONS: readonly ActionId[] = ["remove", "merge", "move-tier"];
 
-export function requiredEvidence(lens: LensId, action: ActionId): EvidenceKind[] {
+export function requiredEvidence(lens: LensId, action: ActionId, guards?: Guard): EvidenceKind[] {
   const kinds = new Set<EvidenceKind>();
-  if (REDUCING_ACTIONS.includes(action)) { kinds.add("obligations"); kinds.add("mutation"); }
+  if (REDUCING_ACTIONS.includes(action)) {
+    kinds.add("coverage");
+    if (guards !== "none") { kinds.add("obligations"); kinds.add("mutation"); }
+  }
   // A new assertion or a new approach is only worth having if it can fail.
   if (lens === "cannot-fail" || action === "strengthen" || action === "rewrite") kinds.add("mutation");
   if (action === "deflake") kinds.add("stable-runs");
