@@ -18,6 +18,7 @@ function compositeWorkspace(): { root: string; run: (dirs: string[], jobs: 1 | 2
   tempDirs.push(dir);
   const root = join(dir, "workspace");
   symlinkSync(join(ROOT, "node_modules"), (mkdirSync(root, { recursive: true }), join(root, "node_modules")), "dir");
+  writeFileSync(join(root, "bun.lock"), "{}\n");
   const write = (pkg: string, src: string, references: string[]) => {
     mkdirSync(join(root, "packages", pkg, "src"), { recursive: true });
     writeFileSync(join(root, "packages", pkg, "package.json"), JSON.stringify({ name: `@schlessera/brain-${pkg}`, version: "0.0.1", type: "module" }));
@@ -90,6 +91,41 @@ describe("composite build configs (#5255)", () => {
     const result = await run(["telemachus"], 1);
     expect(result.code, `UNSELECTED_REFERENCE_REBUILT: ${result.out}`).toBe(0);
     expect(existsSync(join(root, "packages/ithaca/dist/index.d.ts")), "REFERENCE_EMITTED").toBe(true);
+  });
+
+  const built = (out: string) => [...out.matchAll(/^Building packages\/(\w+)\.\.\.$/gm)].map(match => match[1]);
+  const reusedPackages = (out: string) => [...out.matchAll(/^Reusing packages\/(\w+):/gm)].map(match => match[1]);
+
+  test("an unchanged repeat reuses both projects, and a rebuilt reference rebuilds its dependent (#5257)", async () => {
+    const { root, run } = compositeWorkspace();
+    expect(built((await run(["telemachus", "ithaca"], 1)).out), "FIRST_BUILD").toEqual(["ithaca", "telemachus"]);
+    const repeat = await run(["telemachus", "ithaca"], 1);
+    expect(repeat.code, repeat.out).toBe(0);
+    expect([built(repeat.out), reusedPackages(repeat.out)], "UNCHANGED_REPEAT_REUSES").toEqual([[], ["ithaca", "telemachus"]]);
+    // A comment leaves ithaca's declarations alone; its dependent still compiles after it.
+    writeFileSync(join(root, "packages/ithaca/src/index.ts"), 'export const island = "Ithaca";\n// The long way home.\n');
+    expect(readFileSync(join(root, "packages/ithaca/dist/index.d.ts"), "utf8"), "DECLARATIONS_BEFORE").toContain("island");
+    const edited = await run(["telemachus", "ithaca"], 2);
+    expect(edited.code, edited.out).toBe(0);
+    expect(built(edited.out), "DEPENDENT_OF_A_REBUILT_REFERENCE_REBUILDS").toEqual(["ithaca", "telemachus"]);
+  });
+
+  test("a dependent rebuilds when a reference's declarations changed in an earlier build (#5257)", async () => {
+    const { root, run } = compositeWorkspace();
+    expect((await run(["telemachus", "ithaca"], 1)).code).toBe(0);
+    writeFileSync(join(root, "packages/ithaca/src/index.ts"), 'export const island = "Ithaca";\nexport const harbour = "Phorcys";\n');
+    expect(built((await run(["ithaca"], 1)).out), "REFERENCE_ALONE").toEqual(["ithaca"]);
+    const next = await run(["telemachus", "ithaca"], 1);
+    expect([built(next.out), reusedPackages(next.out)], "CHANGED_DECLARATIONS_REBUILD_THE_DEPENDENT").toEqual([["telemachus"], ["ithaca"]]);
+  });
+
+  test("a compile that fails leaves no fingerprint to trust (#5257)", async () => {
+    const { root, run } = compositeWorkspace();
+    expect((await run(["ithaca"], 1)).code).toBe(0);
+    expect(existsSync(join(root, "packages/ithaca/tsconfig.build.fingerprint.json")), "FINGERPRINT_RECORDED").toBe(true);
+    writeFileSync(join(root, "packages/ithaca/src/index.ts"), 'export const island: number = "Ithaca";\n');
+    expect((await run(["ithaca"], 1)).code, "TYPE_ERROR_FAILS").not.toBe(0);
+    expect(existsSync(join(root, "packages/ithaca/tsconfig.build.fingerprint.json")), "FAILED_BUILD_FORGETS_FINGERPRINT").toBe(false);
   });
 
   test("--jobs=2 waits for a referenced project before building its dependent", async () => {
