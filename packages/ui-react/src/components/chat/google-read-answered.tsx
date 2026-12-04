@@ -249,7 +249,11 @@ export function GoogleReadGrantsPanel() {
   const seen = useRef(new Map<string, Set<string>>());
   const last = useRef<readonly unknown[] | null>(null);
   useEffect(() => {
-    if (!sessionId) return;
+    if (!sessionId) {
+      // No chat open: the next chat opened, the same one included, reads its list. Its seen causes stay.
+      last.current = null;
+      return;
+    }
     const triggers = [root, sessionId, records, histories, sockets, running, granted, results] as const;
     const changed = !last.current || triggers.some((value, i) => !Object.is(value, last.current![i]));
     last.current = triggers;

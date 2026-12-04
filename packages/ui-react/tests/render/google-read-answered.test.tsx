@@ -611,6 +611,25 @@ describe("the grant list reads the host again without a new line (#5215)", () =>
     } finally { p.done(); }
   });
 
+  test("returning to a chat from no open chat reads its list again, once", async () => {
+    const { root, gets } = pageRoot(() => Response.json({ grants: [LIVE_GRANT()] }));
+    const p = panel(root);
+    try {
+      await waitFor(() => expect(p.row()?.dataset.state).toBe("live"));
+      await act(flushPromises);
+      expect(gets()).toBe(1);
+      // The owner leaves the chat with the panel still mounted; nothing about the chat changes meanwhile.
+      act(() => root.stores.chat.getState().setActiveSession(null));
+      await act(flushPromises);
+      expect(gets(), "no open chat, no read").toBe(1);
+      act(() => root.stores.chat.getState().setActiveSession(SESSION));
+      await waitFor(() => expect(gets(), "RETURN_FROM_NO_CHAT_READS_LIST").toBe(2));
+      await act(flushPromises);
+      await act(flushPromises);
+      expect(gets(), "one read on return").toBe(2);
+    } finally { p.done(); }
+  });
+
   test("an End's read for one chat never discards another chat's read", async () => {
     const OTHER = "ithaca-swine";
     const reads: { session: string; resolve: (response: Response) => void }[] = [];
