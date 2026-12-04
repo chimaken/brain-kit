@@ -9,14 +9,16 @@ async function harness(scenario: Parameters<typeof fakeMcp>[0] = {}) {
   return { ...f, fake };
 }
 
-test.each(["structured", "content"].flatMap(view => [false, true].map(mixed => [`${view} ${mixed ? "mixed" : "only"}`, view, mixed] as const)))(
-  "standalone search with hidden labels omits unreadable hits in the %s page", async (_name, view, mixed) => {
+test.each(["structured", "content"].flatMap(view => [false, true].flatMap(mixed => [false, true].map(forbidden =>
+  [`${view} ${mixed ? "mixed" : "only"} ${forbidden ? "forbidden" : "shape"}`, view, mixed, forbidden] as const))))(
+  "standalone search with hidden labels omits unreadable hits in the %s page", async (_name, view, mixed, forbidden) => {
     let threads: { id: string }[] = [];
     const h = await harness({ respond: (name, args) => name === "search_threads" ? { data: { threads, resultCountEstimate: "9" } }
-      : name === "get_thread" ? { data: args.threadId === "abc1" ? { id: "abc1", messages: "Ithaca" }
-        : { id: "abc3", messageCount: 1, messages: [{ id: "abc31", labelIds: ["INBOX"], subject: "The swine are fed" }] } } : undefined });
+      : name === "get_thread" ? args.threadId === "abc1" ? forbidden ? { status: 403 } : { data: { id: "abc1", messages: "Ithaca" } }
+        : { data: { id: "abc3", messageCount: 1, messages: [{ id: "abc31", labelIds: ["INBOX"], subject: "The swine are fed" }] } } : undefined });
     googlePolicy(h.root, "  gmail:\n    hidden_labels: [Label_12]\n");
-    const service = h.service({ fetch: h.fake.fetch, tokenFetch: fakeTokenFetch });
+    const diagnostics: string[] = [];
+    const service = h.service({ fetch: h.fake.fetch, tokenFetch: fakeTokenFetch, stderr: line => diagnostics.push(line) });
     const search = () => service.read("gmail.search", { query: "from:penelope", view });
     const empty = await search();
     expect(empty).toMatchObject({ ok: true, data: { threads: [], next_cursor: null, result_size_estimate: null } });
@@ -25,6 +27,7 @@ test.each(["structured", "content"].flatMap(view => [false, true].map(mixed => [
     expect(visible).toMatchObject({ ok: true, data: { threads: [{ thread_id: "abc3" }] } });
     threads = mixed ? [{ id: "abc1" }, { id: "abc3" }] : [{ id: "abc1" }];
     expect(JSON.stringify(await search())).toBe(JSON.stringify(mixed ? visible : empty));
+    expect(diagnostics).toEqual([`Gmail search omitted 1 unreadable hit: ${forbidden ? "forbidden/http_403" : "transport_incompatible/unexpected_shape"}.`]);
   });
 
 test.each([[429, "rate_limited", "http_429"], [401, "unavailable", "token_rejected"], [404, "transport_incompatible", "http_404"]] as const)(

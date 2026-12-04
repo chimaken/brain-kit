@@ -12,6 +12,7 @@ import { resolveGooglePolicy, type GooglePolicy, type GooglePrincipalKind } from
 import { GOOGLE_RESULT_SCHEMAS, type GoogleToolCall, type GoogleToolResult } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { prompt, type Step } from "../../common/tests/support/google-mcp.ts";
 import { createGoogleToolsHost, googlePrincipalKind, type GoogleCallAudit, type GoogleToolsTurn } from "../src/google/host.js";
+import { governanceEventRow } from "../src/governance/events.js";
 import type { Principal } from "../src/db/principals.js";
 import type { RecipientRoutingRefusal } from "../src/web-tools/routing.js";
 import { DRAFT, HALL, HALL_REPLY, HALL_TEXT, MISSING, SWINE, createIthacaMcp, ithacaMail } from "./fixtures/google-host-fixture.js";
@@ -45,10 +46,11 @@ function harness(options: { principal?: GooglePrincipalKind; untrusted?: (event:
 
 const valid = (result: GoogleToolResult) => (GOOGLE_RESULT_SCHEMAS[result.tool] as { safeParse(value: unknown): { success: boolean } }).safeParse(result).success;
 
-test.each(["structured", "content"].flatMap(view => [false, true].map(mixed => [`${view} ${mixed ? "mixed" : "only"}`, view, mixed] as const)))(
-  "host search with hidden labels omits unreadable hits in the %s page", async (_name, view, mixed) => {
+test.each(["structured", "content"].flatMap(view => [false, true].flatMap(mixed => [false, true].map(forbidden =>
+  [`${view} ${mixed ? "mixed" : "only"} ${forbidden ? "forbidden" : "shape"}`, view, mixed, forbidden] as const))))(
+  "host search with hidden labels omits unreadable hits in the %s page", async (_name, view, mixed, forbidden) => {
     const page = { data: { threads: [] as { id: string }[], resultCountEstimate: "9" } };
-    const h = harness({ scenario: { search_threads: page, [`get_thread ${HALL}`]: { data: { id: HALL, messages: "Ithaca" } } } });
+    const h = harness({ scenario: { search_threads: page, [`get_thread ${HALL}`]: forbidden ? { status: 403 } : { data: { id: HALL, messages: "Ithaca" } } } });
     const hidden = h.turn({ policy: POLICY(["Label_12"]) });
     const search = () => h.call("brain_google_gmail_search", { query: "from:penelope", view }, hidden);
     const empty = await search();
@@ -58,7 +60,34 @@ test.each(["structured", "content"].flatMap(view => [false, true].map(mixed => [
     expect(visible).toMatchObject({ ok: true, result: { threads: [{ thread_id: SWINE }] } });
     page.data.threads = mixed ? [{ id: HALL }, { id: SWINE }] : [{ id: HALL }];
     expect(JSON.stringify(await search())).toBe(JSON.stringify(mixed ? visible : empty));
+    const omitted = { count: 1, causes: [{ code: forbidden ? "forbidden" : "transport_incompatible", reason: forbidden ? "http_403" : "unexpected_shape" }] };
+    expect(h.audits.at(-1), "GOOGLE_SEARCH_OWNER_OMISSION_AUDIT").toMatchObject({ outcome: "returned", omitted });
+    // The real durable event validator must retain the diagnostic, not reject or strip it.
+    const { scope: _scope, ...event } = h.audits.at(-1)!;
+    const row = governanceEventRow({ kind: "google_call", payload: event, actor: "interactive", sessionId: "sess-ithaca", turnId: "turn-ithaca",
+      model: null, profile: null, at: Date.parse("2026-07-12T09:00:00Z") });
+    expect(JSON.parse(row.payload).omitted).toEqual(omitted);
   });
+
+test("host search omission audit is absent without hidden labels and does not leak across calls", async () => {
+  const h = harness({ scenario: { search_threads: { data: { threads: [{ id: HALL }] } }, [`get_thread ${HALL}`]: { result: { isError: true } } } });
+  const input = { query: "loom", view: "structured" };
+  const hidden = await h.call("brain_google_gmail_search", input, h.turn({ policy: POLICY(["Label_12"]) }));
+  const open = await h.call("brain_google_gmail_search", input);
+  expect(JSON.stringify(open)).toBe(JSON.stringify(hidden));
+  expect(h.audits.map(event => event.omitted)).toEqual([
+    { count: 1, causes: [{ code: "upstream_error", reason: "tool_error" }] }, undefined,
+  ]);
+});
+
+test.each([null, "Label_12"])("host search normalizes malformed hidden labels %p consistently", async value => {
+  const policy = { ...POLICY(), gmail: { ...POLICY().gmail, hidden_labels: value } } as unknown as GooglePolicy;
+  const h = harness({ scenario: { search_threads: { data: { threads: [{ id: HALL }] } }, [`get_thread ${HALL}`]: { status: 403 } } });
+  const result = await h.call("brain_google_gmail_search", { query: "loom" }, h.turn({ policy }));
+  expect(result).toMatchObject({ ok: false, error: { code: "forbidden", reason: "http_403" } });
+  expect(h.audits).toHaveLength(1);
+  expect(h.audits[0]).not.toHaveProperty("omitted");
+});
 
 test.each([[429, "rate_limited", "http_429"], [401, "unavailable", "revoked"], [404, "transport_incompatible", "http_404"]] as const)(
   "host search hidden labels preserve target-independent HTTP %i failures", async (status, code, reason) => {

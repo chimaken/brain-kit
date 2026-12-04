@@ -1950,7 +1950,7 @@ input or catalog is refused. The same rule applies to the auxiliary thread read.
 search hit whose thread is incomplete or has a message without label ids is
 dropped. While any label is hidden, a target-dependent failure of a hit's
 thread read also drops only that hit: an oversized response, timeout, tool
-error, access refusal, incompatible result or denied approval. The page returns
+error, access refusal, incompatible result, invalid hit id or denied approval. The page returns
 the remaining visible hits, or the same empty result as a page with no match.
 Account unavailability, rate limiting, local input or catalog refusal and a
 missing MCP endpoint still fail the page with their own code; cancellation
@@ -2014,8 +2014,14 @@ still sends Google no answer.
 operation, the view of a returned result, the outcome and a refusal's code and
 reason. Optional `approvals` entries carry only `tool`, `answeredBy`
 (`card`, `grant`, `search` or `none`), `choice` (the value sent or null) and a
-host-owned `reason` (or null). No Google message, question or label enters
-this event. It holds no mail content, is never safety evidence, and a
+host-owned `reason` (or null). A successful search that omits unreadable hits
+while labels are hidden also records optional `omitted: { count, causes }`:
+one `{ code, reason }` per omitted hit, at most 25, with `count` equal to the
+number of causes. Codes and nullable reasons use the event's existing
+64-character bounds. This owner-only diagnostic stays outside the tool result
+and provider history; it is absent when no labels are hidden or no read failed.
+No Google message, question, label or target id enters this event. It holds no
+mail content, is never safety evidence, and a
 failure to record it changes no answer. A call the backend runtime or the
 toolkit handler refuses for its input never reaches the host and records
 none.

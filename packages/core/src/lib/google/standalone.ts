@@ -5,7 +5,7 @@ import {
   decideGoogleCall, googleAccountsMatch, googleOperationOf, isGoogleAccountAddress, parseGoogleToolCall,
   type GoogleError, type GooglePolicy, type GoogleDecisionFacts,
 } from "@schlessera/brain-common/internal/google-operations";
-import { createGmailReads, createGoogleMcpClient, type McpFetch } from "@schlessera/brain-common/internal/google-mcp";
+import { createGmailReads, createGoogleMcpClient, gmailHiddenLabels, type McpFetch } from "@schlessera/brain-common/internal/google-mcp";
 import { createGoogleTokenReader, createGoogleTokenSession, GOOGLE_TOKEN_FILE, googleTokenKeyProblem, type GoogleTokenFetch } from "@schlessera/brain-common/internal/google-token";
 import { resolveEnv } from "../../config/env.js";
 import { checkGovernancePolicy, type GovernancePolicyCheck } from "../governance-policy.js";
@@ -146,9 +146,14 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
         const search = parsed.call.input;
         if (search.cursor !== undefined) return { ok: false, operation, error: { code: "invalid_input", reason: "cursor", message: "Standalone searches have no persistent cursor. Search again without --cursor." } };
         const [page, labels] = await Promise.all([
-          transport.execute("gmail.search", { query: search.query, ...(search.limit !== undefined ? { pageSize: search.limit } : {}) }, undefined, policy.gmail?.hidden_labels), reads.labelsOf(transport, names),
+          transport.execute("gmail.search", { query: search.query, ...(search.limit !== undefined ? { pageSize: search.limit } : {}) }, undefined, gmailHiddenLabels(policy)), reads.labelsOf(transport, names),
         ]);
         if (!page.ok) return { ok: false, operation, error: page.error };
+        if (page.omitted?.length) {
+          const causes = page.omitted.map(({ code, reason }) => reason ? `${code}/${reason}` : code).join(", ");
+          try { stderr(`Gmail search omitted ${page.omitted.length} unreadable hit${page.omitted.length === 1 ? "" : "s"}: ${causes}.`); }
+          catch { /* An owner diagnostic cannot change the search answer. */ }
+        }
         return { ok: true, operation, data: reads.searchResult(policy, search, page.value, labels, null) };
       }
       if (parsed.call.tool !== "brain_google_gmail_read") return refusal(operation, "unlisted_operation", "This is not a Gmail read.");
