@@ -37,7 +37,10 @@ refuses reads before any request. `statement` explains the standalone shell
 boundary, or the unchecked host rules. Status never contacts Google or
 evaluates repository configuration.
 
-`connect` succeeds with `{ account, scopes, home, connectedAt }`, where
+`connect` runs Google's Desktop OAuth flow with PKCE (`S256`) and stores the
+token sealed with the selected key in the selected home (`connectGoogleOAuth`,
+`packages/core/src/lib/google/oauth.ts`).
+It succeeds with `{ account, scopes, home, connectedAt }`, where
 `account` is the verified address and `scopes` is the granted set. It requests
 Gmail read-only, `openid` and `email`, and only the planned Calendar read scopes
 when that service is enabled. Missing or extra scopes, invalid ID-token claims
@@ -57,7 +60,9 @@ minutes and are single-use on success or refusal (`pending_missing`,
 verifier or client secret is returned.
 
 Read operations are `gmail.search`, `gmail.thread.get`, `gmail.message.get`,
-`gmail.draft.get` and `gmail.labels.list`. Their data uses the host's read
+`gmail.draft.get` and `gmail.labels.list`. They go through Google's hosted
+Gmail MCP server, as the host's reads do (`createStandaloneGoogle`,
+`packages/core/src/lib/google/standalone.ts`). Their data uses the host's read
 projections, with `kind: "search" | "thread" | "message" | "draft" | "labels"`
 and `view: "content" | "structured"` (default content; labels always
 structured). Policy and hidden-label decisions are shared with the host.

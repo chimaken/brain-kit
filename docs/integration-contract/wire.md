@@ -4167,5 +4167,11 @@ record before dispatch and emits it once live. A reload replays the same ids;
 clients deduplicate by `answer.id`. These are selected answers, not Google
 acceptance receipts. They do not enter canonical dialogue or provider history.
 Only the owner of the chat receives them. Deleting that chat scrubs them and
-its item record; handoff, fork and import copy neither. The card and answered/grant UI are
-separate work (#5208, #5215).
+its item record; handoff, fork and import copy neither. The chat draws a
+`google` card as the read card (#5208; `GoogleReadApprovalCard`,
+`packages/ui-kit/src/google/GoogleReadApprovalCard.tsx`), each answer as an
+answered line (#5215; `GoogleReadAnsweredLine`,
+`packages/ui-kit/src/google/GoogleReadAnsweredLine.tsx`) and the session's
+live grants in the read-grant list (`GoogleReadGrantList`,
+`packages/ui-kit/src/google/GoogleReadGrantList.tsx`), which
+[the read-grant routes](http.md#google-read-grants-additive-4207) feed.
