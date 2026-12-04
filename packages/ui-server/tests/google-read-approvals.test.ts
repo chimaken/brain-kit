@@ -235,7 +235,8 @@ function expectSearchHitDeclined(h: ReturnType<typeof harness>, result: unknown,
   expect(h.answers().map(p => [p.name, p.inputResponses]), "GOOGLE_SEARCH_HIT_NO_ALLOW_ONCE").toEqual([
     ["search_threads", { approval_choice: { action: "accept", content: { approval_choice: "ALLOW_ONCE" } } }],
   ]);
-  expect(h.store.answers("session-ithaca"), "GOOGLE_SEARCH_HIT_NOTHING_RECORDED").toEqual([]);
+  // Counted across every chat: a row left under another session is still a recorded answer.
+  expect(h.db.query("SELECT COUNT(*) AS n FROM google_read_answers").get(), "GOOGLE_SEARCH_HIT_NOTHING_RECORDED").toEqual({ n: 0 });
   expect(h.events, "GOOGLE_SEARCH_HIT_NOTHING_DELIVERED").toEqual([]);
   expect(result, "GOOGLE_SEARCH_RETURNS_WITHOUT_ITS_HIT").toMatchObject({ ok: true, result: { kind: "search", threads: [] } });
 }
@@ -276,7 +277,7 @@ for (const fault of ["credential loss", "uncertain commit"] as const)
     });
     try {
       const result = await h.search();
-      expect(written, "GOOGLE_SEARCH_HIT_ANSWER_WRITTEN").toEqual([expect.objectContaining({ tool: "get_thread", answeredBy: { kind: "search" } })]);
+      expect(written, "GOOGLE_SEARCH_HIT_ANSWER_WRITTEN").toEqual([expect.objectContaining({ sessionId: "session-ithaca", tool: "get_thread", answeredBy: { kind: "search" } })]);
       expectSearchHitDeclined(h, result, fault === "credential loss" ? "stale_authority" : "approval_storage_unavailable");
     } finally { record.mockRestore(); }
   });
