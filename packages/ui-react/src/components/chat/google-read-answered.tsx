@@ -16,7 +16,8 @@
  * The chat's live grants are listed beside its network grants, and each
  * grant ends from its list row or from a line it answered: one press, one
  * call to the host's end route. Only the host's latest successful list is
- * shown as live; after a failed read the rows say they are unconfirmed.
+ * shown as live; after a failed read, or an End whose answer was lost, the
+ * rows say they are unconfirmed until a read succeeds.
  */
 import { useEffect, useMemo, useRef } from "react";
 import { z } from "zod";
@@ -30,9 +31,11 @@ import { gmailDate } from "./renderers/gmail-mapping.js";
 
 /**
  * Ends one grant, once: a press while that end is on its way, or after it
- * was answered, sends nothing and reports nothing. A failed send leaves the
- * grant live and the control there to press again, then reports its kind
- * (#5424).
+ * was answered, sends nothing and reports nothing. A refused End did not end
+ * the grant: it is live again, with the control there to press again. An End
+ * whose answer was lost (unreadable or unreachable) may have ended it, so the
+ * list is read again, and until a read succeeds nothing in it shows as live
+ * or offers an end (#5439). Either way the failure reports its kind (#5424).
  */
 async function endGoogleReadGrant(root: BrainUiRoot, sessionId: string, grantId: string): Promise<void> {
   const chat = root.stores.chat;
@@ -43,8 +46,15 @@ async function endGoogleReadGrant(root: BrainUiRoot, sessionId: string, grantId:
     // `ended: false` is a grant that had already lapsed: ended all the same.
     await root.api.endGoogleReadGrant(sessionId, grantId);
   } catch (reason) {
+    const failure = readFailure(reason);
+    const lost = failure !== "refused";
+    if (lost) {
+      doubtedEnds(root, sessionId).add(grantId);
+      chat.getState().markGoogleReadGrantsUnverified(sessionId);
+    }
     chat.getState().markGoogleReadGrant(sessionId, grantId, "live");
-    reportEndFailure(root, reason);
+    reportEndFailure(root, failure);
+    if (lost) refreshGoogleReadGrants(root, sessionId);
     return;
   }
   chat.getState().markGoogleReadGrant(sessionId, grantId, "ended");
@@ -53,6 +63,33 @@ async function endGoogleReadGrant(root: BrainUiRoot, sessionId: string, grantId:
 
 /** The latest read issued per root and session: only its answer may change the list. */
 const latestReads = new WeakMap<BrainUiRoot, Map<string, number>>();
+
+/**
+ * The grants per root and session whose End lost its answer (#5439): the
+ * host may have ended each one, or may still hold it. The next list applied
+ * decides. A grant it still names is live; one it no longer names is ended.
+ */
+const endsInDoubt = new WeakMap<BrainUiRoot, Map<string, Set<string>>>();
+
+function doubtedEnds(root: BrainUiRoot, sessionId: string): Set<string> {
+  const sessions = endsInDoubt.get(root) ?? new Map<string, Set<string>>();
+  endsInDoubt.set(root, sessions);
+  const doubted = sessions.get(sessionId) ?? new Set<string>();
+  sessions.set(sessionId, doubted);
+  return doubted;
+}
+
+/**
+ * Ends each grant in doubt that a list the host answered no longer names. It
+ * runs before that list is applied, so an ended row keeps what the host last
+ * listed for it.
+ */
+function settleEndsInDoubt(root: BrainUiRoot, sessionId: string, grants: readonly GoogleReadGrantRow[]): void {
+  const doubted = endsInDoubt.get(root)?.get(sessionId);
+  if (!doubted) return;
+  endsInDoubt.get(root)!.delete(sessionId);
+  for (const id of doubted) if (!grants.some((g) => g.id === id)) root.stores.chat.getState().markGoogleReadGrant(sessionId, id, "ended");
+}
 
 /**
  * How a list read (#5401) or an End (#5424) failed, by the shape of the
@@ -126,14 +163,15 @@ const END_FAILURE_REPORTS: Record<ReadFailure, { code: string; message: string }
 
 /**
  * Reports a failed End on every press, as the composer reports each failed
- * send (`CHAT_NOT_SENT`, `composer.tsx`). It runs after the grant is back to
- * live and is guarded: a report that throws can never undo that or escape the
- * press. It sorts with `readFailure`, which is guarded too, and leaves the
+ * send (`CHAT_NOT_SENT`, `composer.tsx`). It runs after the grant is no longer
+ * marked ending, and before any read of the list it starts, and is guarded: a
+ * report that throws can never undo that, stop that read or escape the press.
+ * The failure was sorted by `readFailure`, which is guarded too. It leaves the
  * list's own reports (`reportedReadFailures`) alone.
  */
-function reportEndFailure(root: BrainUiRoot, reason: unknown): void {
-  const { code, message } = END_FAILURE_REPORTS[readFailure(reason)];
-  try { root.stores.connection.getState().reportError(code, message); } catch { /* the End is ready to press again */ }
+function reportEndFailure(root: BrainUiRoot, failure: ReadFailure): void {
+  const { code, message } = END_FAILURE_REPORTS[failure];
+  try { root.stores.connection.getState().reportError(code, message); } catch { /* the End is ready to press again, or the list is read again */ }
 }
 
 /** An epoch-millisecond time a `Date` can hold: the list formats each one it draws. */
@@ -160,10 +198,11 @@ const GRANT_LIST = z.object({
 
 /**
  * Reads the host's list. Every trigger (the panel's, the lapse timer's, the
- * one after an End) comes through here, and each read takes the next
- * revision for its root and session: an answer is applied only while its
- * read is still the latest one issued, so an older answer arriving late
- * never undoes a newer one. A success is the host's current word; a
+ * one after an End or after an End whose answer was lost) comes through
+ * here, and each read takes the next revision for its root and session: an
+ * answer is applied only while its read is still the latest one issued, so
+ * an older answer arriving late never undoes a newer one. A success is the
+ * host's current word, and decides each End in doubt (`endsInDoubt`); a
  * failure (not the Google owner, an older host, storage down, the network,
  * or an answer that is not a list of well-formed rows or throws as it is
  * read, #5394) leaves what the list last said as unverified evidence:
@@ -190,6 +229,7 @@ function refreshGoogleReadGrants(root: BrainUiRoot, sessionId: string): void {
       try { list = GRANT_LIST.safeParse(answer); } catch { list = undefined; }
       if (list?.success) {
         reportedReadFailures.get(root)?.delete(sessionId);
+        settleEndsInDoubt(root, sessionId, list.data.grants);
         root.stores.chat.getState().setGoogleReadGrants(sessionId, list.data.grants);
       } else failed("unreadable");
     },
