@@ -146,6 +146,7 @@ export const FILE_INPUT_TESTS: Readonly<Record<string, readonly RegExp[]>> = {
   "scripts/tests/ci-workflows.test.ts": [/^\.github\/workflows\//],
   "tests/lockfile.test.ts": [/^\.github\/workflows\/ci\.yml$/, /^bun\.lock$/, /^packages\/[^/]+\/package\.json$/],
   "scripts/tests/candidate-admission.test.ts": [/^\.github\/workflows\/ci\.yml$/],
+  "scripts/tests/integration-proof.test.ts": [/^\.github\/workflows\/ci\.yml$/],
   "scripts/tests/project-sync-main.test.ts": [/^\.github\/workflows\/project-sync\.yml$/],
   "scripts/tests/ci-timings.test.ts": [/^\.github\/workflows\/ci-timings\.yml$/],
 };

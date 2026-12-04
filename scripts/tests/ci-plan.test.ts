@@ -322,7 +322,7 @@ describe("file-reading invariant inputs", () => {
     ["packages/core/src/lib/registry.ts", ["tests/build-references.test.ts"]],
     ["packages/ui-sdk/src/types.ts", ["tests/seam-list.test.ts", "tests/env-parity.test.ts", "tests/public-docs.test.ts"]],
     ["api-report/ui-server.txt", ["tests/env-parity.test.ts"]],
-    [".github/workflows/ci.yml", ["scripts/tests/ci-workflows.test.ts", "tests/lockfile.test.ts", "scripts/tests/candidate-admission.test.ts"]],
+    [".github/workflows/ci.yml", ["scripts/tests/ci-workflows.test.ts", "tests/lockfile.test.ts", "scripts/tests/candidate-admission.test.ts", "scripts/tests/integration-proof.test.ts"]],
     [".github/workflows/project-sync.yml", ["scripts/tests/project-sync-main.test.ts"]],
     [".github/workflows/ci-timings.yml", ["scripts/tests/ci-timings.test.ts"]],
   ] as const)("selects file consumers of %s", (path, tests) => {
