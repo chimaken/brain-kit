@@ -330,6 +330,8 @@ export interface DraftStoreState {
   deletingDrafts: Readonly<Record<string, true>>;
   /** How the last Open other version ended (#4567), until the next one. */
   versionSwitch: VersionSwitchNote | null;
+  /** @internal Where drafts' late work goes, and which previews a send owns (#5264). */
+  links: DraftLinks;
 
   /**
    * The id a draft lives under now: a rotation hands its content to a
@@ -381,6 +383,10 @@ export interface DraftStoreState {
   editSend(requestId: string): void;
   /** Send again under a new request id; returns the message to send, or null. */
   resend(requestId: string, nextRequestId: string): DraftSend | null;
+  /** @internal A send replaced by Send again of its snapshot: an answer for it now finds nothing. */
+  abandonSend(requestId: string): void;
+  /** @internal The new-chat view shows this draft (a new chat's held first message acts in its own chat). */
+  showNewChat(draftId: string): void;
   setChecked(requestId: string, checked: DraftSend["checked"], reason?: string): void;
 
   // Outgoing snapshots (#3155). Each change is the draft's next revision.
@@ -453,6 +459,11 @@ export interface DraftStoreState {
   hostGone(draftId: string): void;
   /** The host has a newer version: a clean draft takes it, a dirty one is in conflict. */
   restore(draft: Draft): void;
+  /**
+   * @internal A save whose answer was lost was followed by another device's revision: this draft
+   * is no longer uncertain, and the host holds that revision, none of it this tab's edit.
+   */
+  hostHolds(draftId: string, draft: Draft): void;
   conflictWith(draftId: string, other: Draft, sameId: boolean): void;
   resolve(draftId: string, choice: DraftConflictChoice): void;
   bound(draftId: string, revision: number): void;
@@ -519,39 +530,93 @@ function hostCopy(draft: Draft, edit: number): DraftHostCopy {
   };
 }
 
+/**
+ * What the store knows of drafts beside their content (#5264). It is store
+ * state, so only an action changes it and a read (`idFor` in a selector)
+ * changes nothing.
+ */
+interface DraftLinks {
+  /**
+   * What a chat's first draft id is made from (#5264). A new one with every
+   * release or reset of the store, so no id handed before (and perhaps
+   * tombstoned on the host since) is ever handed again.
+   */
+  seed: string;
+  /** Ids handed to sessions that have no stored draft yet; never stored until content. Absent: the session's first id. */
+  minted: Readonly<Record<string, string>>;
+  /** Preview URLs a send or a transcript message took; never revoked here. */
+  transferred: Readonly<Record<string, true>>;
+  /** Drafts this page's own accepted send consumed on the host. */
+  consumed: Readonly<Record<string, true>>;
+  /** Where a rotated draft's content went: async work started on the old id lands on the new one. */
+  successors: Readonly<Record<string, string>>;
+  /** The session a forgotten draft belonged to: late work on its id goes to that session's draft. */
+  retired: Readonly<Record<string, string>>;
+  /** The first id of a draft's line of rotations. */
+  origins: Readonly<Record<string, string>>;
+  /** A session that shows a device-local branch instead of its own draft. */
+  deviceViews: Readonly<Record<string, string>>;
+  /** Late work for a retained original goes to its branch. */
+  deviceRedirects: Readonly<Record<string, string>>;
+  /** A send's editable target, where it is not the draft it was sent from. */
+  sendTargets: Readonly<Record<string, string>>;
+}
+
+/** No links yet, under a seed of their own. */
+const noLinks = (): DraftLinks => ({ seed: mintDraftId(), minted: {}, transferred: {}, consumed: {}, successors: {}, retired: {}, origins: {}, deviceViews: {}, deviceRedirects: {}, sendTargets: {} });
+/** A record's own entry: a key such as `constructor` is never read from the prototype. */
+const own = <T>(record: Readonly<Record<string, T>>, key: string): T | undefined => (Object.hasOwn(record, key) ? record[key] : undefined);
+const plus = <T>(record: Readonly<Record<string, T>>, key: string, value: T): Readonly<Record<string, T>> => (own(record, key) === value ? record : { ...record, [key]: value });
+function minus<T>(record: Readonly<Record<string, T>>, key: string): Readonly<Record<string, T>> {
+  if (!Object.hasOwn(record, key)) return record;
+  const { [key]: _gone, ...rest } = record;
+  return rest;
+}
+/** The 32-bit FNV-1a hash of a string, as eight hex digits. */
+function fnv(text: string, basis: number): string {
+  let hash = basis;
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
 export function createDraftStore(options: { now?: () => number; revoke?: (url: string) => void } = {}) {
   const now = options.now ?? Date.now;
   const revoke = options.revoke ?? ((url: string) => { if (url.startsWith("blob:")) URL.revokeObjectURL(url); });
-  /** Ids handed to sessions that have no stored draft yet; never stored until content. */
-  const minted = new Map<string, string>();
-  /** Preview URLs a send or a transcript message took; never revoked here. */
-  const transferred = new Set<string>();
-  /** Drafts this page's own accepted send consumed on the host. */
-  const consumed = new Set<string>();
-  /** Where a rotated draft's content went: async work started on the old id lands on the new one. */
-  const successors = new Map<string, string>();
-  /** The session a forgotten draft belonged to: late work on its id goes to that session's draft. */
-  const retired = new Map<string, string>();
-  const origins = new Map<string, string>();
-  const deviceViews = new Map<string, string>();
-  const deviceRedirects = new Map<string, string>();
-  const sendTargets = new Map<string, string>();
+  /**
+   * A session's first draft id, before any is minted for it (#5264): the
+   * same for every read of the same links, so `idFor` hands it out without
+   * storing it. The host's draft ids are `[A-Za-z0-9][A-Za-z0-9._:-]{0,127}`,
+   * and these stay plain in a URL. A session id that cannot follow the seed
+   * as it is is hashed, after a second dot that a plain one never starts with.
+   */
+  const firstId = (l: DraftLinks, sessionId: string): string => /^[A-Za-z0-9][A-Za-z0-9.-]{0,89}$/.test(sessionId)
+    ? `${l.seed}.${sessionId}` : `${l.seed}..${fnv(sessionId, 0x811c9dc5)}${fnv(sessionId, 0x050c5d1f)}`;
 
-  return createStore<DraftStoreState>((set, get) => {
-    function follow(draftId: string): { id: string; owner: string | null } {
+  return createStore<DraftStoreState>((set, get, api) => {
+    // A reset to the initial state (the auth lock's, at sign-out) brings back
+    // the first seed: the ids it handed may be tombstones on the host now, so
+    // the store takes a new one at once (#5264).
+    api.subscribe((state) => { if (state === api.getInitialState()) set({ links: { ...state.links, seed: mintDraftId() } }); });
+    const links = () => get().links;
+    /** Change the links, alone. */
+    const link = (change: (l: DraftLinks) => Partial<DraftLinks>) => set((s) => ({ links: { ...s.links, ...change(s.links) } }));
+    /** The id handed to a session that has no stored draft. */
+    const handed = (l: DraftLinks, sessionId: string): string => own(l.minted, sessionId) ?? firstId(l, sessionId);
+    /** `l`: the links as an action is about to leave them. */
+    function follow(draftId: string, l = links()): { id: string; owner: string | null } {
       let id = draftId;
       const visited = new Set<string>();
       // Legitimate continuations have no length limit; only a cycle stops us.
-      while (!visited.has(id) && (successors.has(id) || deviceRedirects.has(id))) {
+      while (!visited.has(id) && (Object.hasOwn(l.successors, id) || Object.hasOwn(l.deviceRedirects, id))) {
         visited.add(id);
-        id = deviceRedirects.get(id) ?? successors.get(id)!;
+        id = own(l.deviceRedirects, id) ?? own(l.successors, id)!;
       }
-      const owner = retired.get(id) ?? null;
+      const owner = own(l.retired, id) ?? null;
       if (owner !== null && !get().drafts[id]) return { id: get().idFor(owner), owner };
       return { id, owner: null };
     }
     const resolve = (draftId: string): string => follow(draftId).id;
-    const sendTarget = (send: DraftSend) => resolve(sendTargets.get(send.requestId) ?? send.draftId);
+    const sendTarget = (send: DraftSend) => resolve(own(links().sendTargets, send.requestId) ?? send.draftId);
     const resolveTarget = (requested: string, requestedSession: string | null) => {
       const { id, owner } = follow(requested);
       const current = get().drafts[id];
@@ -563,36 +628,64 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
     }
 
     function release(attachments: readonly PendingAttachment[], kept: readonly PendingAttachment[]) {
-      for (const a of attachments) if (!kept.includes(a) && !transferred.has(a.previewUrl)) revoke(a.previewUrl);
+      const { transferred } = links();
+      for (const a of attachments) if (!kept.includes(a) && !own(transferred, a.previewUrl)) revoke(a.previewUrl);
     }
 
-    function put(draft: ComposerDraft) {
-      if (draft.deviceConflict && draft.sessionId !== null) {
-        // A retained Draft explicitly sent as a new conversation now owns
-        // that session. The original session goes back to its own version.
-        for (const [session, branch] of deviceViews) if (resolve(branch) === draft.draftId) deviceViews.delete(session);
-        // Only a link to this branch: a rotation that moved the other version elsewhere still finds it (#4567).
-        if (successors.get(draft.deviceConflict.otherId) === draft.draftId) successors.delete(draft.deviceConflict.otherId);
-        deviceRedirects.delete(draft.deviceConflict.otherId);
+    /** A session that shows `draftId` as a branch, where it shows another draft now. */
+    function viewsLeaving(views: DraftLinks["deviceViews"], draftId: string): DraftLinks["deviceViews"] {
+      let next = views;
+      for (const [session, branch] of Object.entries(views)) if (resolve(branch) === draftId) next = minus(next, session);
+      return next;
+    }
+
+    /** Store a draft; `change` changes the links in the same step. */
+    function put(draft: ComposerDraft, change?: (l: DraftLinks) => Partial<DraftLinks>) {
+      let patch: Partial<DraftLinks> = {};
+      if (draft.sessionId !== null) {
+        // A draft that belongs to a session is no session's branch view: a
+        // retained Draft sent as a new conversation now owns that session,
+        // and the original session goes back to its own version.
+        const l = links();
+        const deviceViews = viewsLeaving(l.deviceViews, draft.draftId);
+        if (deviceViews !== l.deviceViews) patch.deviceViews = deviceViews;
+        if (draft.deviceConflict) {
+          const other = draft.deviceConflict.otherId;
+          // Only a link to this branch: a rotation that moved the other version elsewhere still finds it (#4567).
+          if (own(l.successors, other) === draft.draftId) patch.successors = minus(l.successors, other);
+          patch.deviceRedirects = minus(l.deviceRedirects, other);
+        }
       }
-      set((state) => ({
-        drafts: { ...state.drafts, [draft.draftId]: draft },
-        // The new-chat view never shares a draft with a session: one that
-        // gains a session (bound here or on another device) leaves it.
-        ...(draft.sessionId !== null && state.fresh === draft.draftId ? { fresh: mintDraftId() } : {}),
-      }));
+      set((state) => {
+        const l = { ...state.links, ...patch };
+        return {
+          drafts: { ...state.drafts, [draft.draftId]: draft },
+          // The new-chat view never shares a draft with a session: one that
+          // gains a session (bound here or on another device) leaves it.
+          ...(draft.sessionId !== null && state.fresh === draft.draftId ? { fresh: mintDraftId() } : {}),
+          ...(change || Object.keys(patch).length > 0 ? { links: { ...l, ...change?.(l) } } : {}),
+        };
+      });
     }
 
     function drop(draftId: string, session: string | null = null) {
       const owner = get().drafts[draftId]?.sessionId ?? session;
-      if (owner) retired.set(draftId, owner);
+      const deviceViews = viewsLeaving(links().deviceViews, draftId);
       set((state) => {
         const drafts = { ...state.drafts };
         const gone = drafts[draftId];
         delete drafts[draftId];
-        if (gone?.sessionId) minted.delete(gone.sessionId);
-        consumed.delete(draftId);
-        return { drafts };
+        const l = state.links;
+        return {
+          drafts,
+          links: {
+            ...l, deviceViews,
+            ...(owner ? { retired: plus(l.retired, draftId, owner) } : {}),
+            // The session is handed a new id: never this one, which the host may hold a tombstone of.
+            ...(gone?.sessionId ? { minted: plus(l.minted, gone.sessionId, mintDraftId()) } : {}),
+            consumed: minus(l.consumed, draftId),
+          },
+        };
       });
     }
 
@@ -609,29 +702,37 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
       // Originals keep their lineage: the new id cannot bind them, so they read as needing to be chosen again.
       const next: ComposerDraft = { ...blank(mintDraftId(), sessionId, now()), text: d.text, attachments: d.attachments, files: d.files, editedAt: d.editedAt, edit: 1, deviceOnly: d.deviceOnly, deviceConflict: d.deviceConflict,
         ...(snapshots && d.snapshots?.length ? { snapshots: d.snapshots } : {}) };
-      successors.set(d.draftId, next.draftId);
-      origins.set(next.draftId, origins.get(d.draftId) ?? d.draftId);
       set((state) => {
         const drafts = { ...state.drafts, [next.draftId]: next };
         delete drafts[d.draftId];
         const fresh = state.fresh === d.draftId ? next.draftId : state.fresh;
         // Sends from the old id now belong to the new one, so Edit finds it.
         const sends = Object.fromEntries(Object.entries(state.sends).map(([id, s]) => [id, s.draftId === d.draftId ? { ...s, draftId: next.draftId } : s]));
-        const orphans = d.host && !consumed.has(d.draftId) ? [...state.orphans, { draftId: d.draftId, revision: d.host.revision }] : state.orphans;
-        return { drafts, fresh, sends, orphans };
+        const l = state.links;
+        const orphans = d.host && !own(l.consumed, d.draftId) ? [...state.orphans, { draftId: d.draftId, revision: d.host.revision }] : state.orphans;
+        return {
+          drafts, fresh, sends, orphans,
+          links: {
+            ...l,
+            successors: plus(l.successors, d.draftId, next.draftId),
+            origins: plus(l.origins, next.draftId, own(l.origins, d.draftId) ?? d.draftId),
+            consumed: minus(l.consumed, d.draftId),
+            // A session handed the old id must not be handed it again: it is a tombstone now.
+            ...(d.sessionId !== null && handed(l, d.sessionId) === d.draftId ? { minted: plus(l.minted, d.sessionId, mintDraftId()) } : {}),
+          },
+        };
       });
-      consumed.delete(d.draftId);
-      // A session handed the old id must not be handed it again: it is a tombstone now.
-      if (d.sessionId !== null && minted.get(d.sessionId) === d.draftId) minted.delete(d.sessionId);
       return next.draftId;
     }
 
-    function pruneSends(sends: Record<string, DraftSend>): Record<string, DraftSend> {
+    /** Settled sends beyond those kept go, with their editable targets. */
+    function pruneSends(state: Pick<DraftStoreState, "sends" | "links">, sends: Record<string, DraftSend>): Pick<DraftStoreState, "sends" | "links"> {
       const settled = Object.values(sends).filter((s) => s.state === "accepted" || s.state === "refused");
-      if (settled.length <= SETTLED_SENDS_KEPT) return sends;
+      if (settled.length <= SETTLED_SENDS_KEPT) return { sends, links: state.links };
       const drop = new Set(settled.sort((a, b) => a.sentAt - b.sentAt).slice(0, settled.length - SETTLED_SENDS_KEPT).map((s) => s.requestId));
-      for (const id of drop) sendTargets.delete(id);
-      return Object.fromEntries(Object.entries(sends).filter(([id]) => !drop.has(id)));
+      let sendTargets = state.links.sendTargets;
+      for (const id of drop) sendTargets = minus(sendTargets, id);
+      return { sends: Object.fromEntries(Object.entries(sends).filter(([id]) => !drop.has(id))), links: { ...state.links, sendTargets } };
     }
 
     /**
@@ -639,8 +740,7 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
      * since. `owned`: no transcript row shows its images any more, so the
      * draft owns their previews again and removing one may revoke it.
      */
-    function giveBack(send: DraftSend, owned: boolean, settleSend: (sends: Record<string, DraftSend>) => Record<string, DraftSend>) {
-      if (owned) for (const a of send.attachments) transferred.delete(a.previewUrl);
+    function giveBack(send: DraftSend, owned: boolean, settleSend: (state: DraftStoreState) => Pick<DraftStoreState, "sends" | "links">) {
       const state = get();
       const d = state.drafts[sendTarget(send)]
         ?? (send.sessionId ? state.drafts[state.idFor(send.sessionId)] : undefined)
@@ -656,7 +756,14 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
       const back = { ...d, text, attachments, files, edit: d.edit + 1, editedAt: now() };
       // One change: the content is back in the draft in the same state that
       // settles the send, so nothing observing the store ever sees neither.
-      set((s) => ({ drafts: { ...s.drafts, [back.draftId]: back }, sends: settleSend(s.sends) }));
+      set((s) => {
+        const settled = settleSend(s);
+        if (!owned) return { drafts: { ...s.drafts, [back.draftId]: back }, ...settled };
+        // No transcript row shows these previews now: the draft owns them again.
+        let transferred = settled.links.transferred;
+        for (const a of send.attachments) transferred = minus(transferred, a.previewUrl);
+        return { drafts: { ...s.drafts, [back.draftId]: back }, sends: settled.sends, links: { ...settled.links, transferred } };
+      });
     }
     /** Change one draft's snapshot list as its next revision, or locally only. */
     function withSnapshots(draftId: string, change: (list: ComposerSnapshot[], d: ComposerDraft) => ComposerSnapshot[] | null, local = false, extra: Partial<ComposerDraft> = {}) {
@@ -672,11 +779,11 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
       const s = d && draftSnapshots(d).find((x) => x.snapshotId === send.snapshotId);
       return d && s ? { d, s } : null;
     };
-    const without = (requestId: string) => (sends: Record<string, DraftSend>) => {
-      const next = { ...sends };
-      delete next[requestId];
-      sendTargets.delete(requestId);
-      return next;
+    /** A send leaves, and its editable target with it. */
+    const without = (requestId: string) => (state: Pick<DraftStoreState, "sends" | "links">): Pick<DraftStoreState, "sends" | "links"> => {
+      const sends = { ...state.sends };
+      delete sends[requestId];
+      return { sends, links: { ...state.links, sendTargets: minus(state.links.sendTargets, requestId) } };
     };
 
     return {
@@ -691,21 +798,21 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
       outgoingFull: null,
       deletingDrafts: {},
       versionSwitch: null,
+      links: noLinks(),
 
       idFor(sessionId) {
+        // A read: it changes nothing, so a selector may call it (#5264).
         const state = get();
         if (sessionId === null) return state.fresh;
-        const branch = deviceViews.get(sessionId);
+        // A branch view no longer shown (its draft gone or bound to a chat) is passed over.
+        const branch = own(state.links.deviceViews, sessionId);
         if (branch && state.drafts[resolve(branch)]?.sessionId === null) return resolve(branch);
-        if (branch) deviceViews.delete(sessionId);
         let best: ComposerDraft | undefined;
         for (const d of Object.values(state.drafts)) {
           if (d.sessionId === sessionId && (!best || d.editedAt > best.editedAt)) best = d;
         }
         if (best) return best.draftId;
-        let id = minted.get(sessionId);
-        if (!id) { id = mintDraftId(); minted.set(sessionId, id); }
-        return id;
+        return handed(state.links, sessionId);
       },
 
       resolveId: resolve,
@@ -715,14 +822,14 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         put({ ...d, sessionId, ...(d.host ? { bind: { sessionId, requestId } } : {}) });
       },
       resolveTarget,
-      originOf: (draftId) => origins.get(draftId) ?? draftId,
+      originOf: (draftId) => own(links().origins, draftId) ?? draftId,
       sendDraftId: requestId => { const send = get().sends[requestId]; return send ? sendTarget(send) : undefined; },
 
       release() {
         for (const d of Object.values(get().drafts)) release(d.attachments, []);
         // A held send's rows left the transcript: its snapshot alone owns its previews.
         for (const s of Object.values(get().sends)) if (s.state === "unconfirmed") for (const a of s.attachments) revoke(a.previewUrl);
-        minted.clear(); transferred.clear(); consumed.clear(); successors.clear(); retired.clear(); origins.clear(); deviceViews.clear(); deviceRedirects.clear(); sendTargets.clear();
+        set({ links: noLinks() });
       },
 
       edit(requested, requestedSession, patch) {
@@ -739,7 +846,12 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
       },
 
       transfer(attachments) {
-        for (const a of attachments) transferred.add(a.previewUrl);
+        if (attachments.length === 0) return;
+        link((l) => {
+          let transferred = l.transferred;
+          for (const a of attachments) transferred = plus(transferred, a.previewUrl, true as const);
+          return { transferred };
+        });
       },
 
       newChat() {
@@ -766,7 +878,7 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
       restoreLocal(kept) {
         for (const k of kept) {
           const state = get();
-          if (state.drafts[k.draftId] || successors.has(k.draftId) || retired.has(k.draftId)) continue;
+          if (state.drafts[k.draftId] || Object.hasOwn(state.links.successors, k.draftId) || Object.hasOwn(state.links.retired, k.draftId)) continue;
           // An emptied draft comes back only while its deletion is owed to the
           // host, or while a lost first save may have left a copy there (#1214).
           if (!hasContent(k) && !(k.host && !k.host.clean) && !k.deviceConflict && !(k.uncertain && !k.host)) continue;
@@ -774,10 +886,10 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
           if (k.sessionId !== null && Object.values(state.drafts).some((d) => d.sessionId === k.sessionId && (hasContent(d) || d.host))) continue;
           // An id handed to the session before this arrived goes to it, as in
           // `restore`: work begun on it (an image decoding) lands here.
-          if (k.sessionId !== null) {
-            const handed = minted.get(k.sessionId);
-            if (handed && !state.drafts[handed]) { successors.set(handed, k.draftId); minted.delete(k.sessionId); }
-          }
+          const session = k.sessionId;
+          const given = session !== null ? handed(state.links, session) : undefined;
+          const handOver = session !== null && given !== undefined && !state.drafts[given]
+            ? (l: DraftLinks) => ({ successors: plus(l.successors, given, k.draftId), minted: plus(l.minted, session, mintDraftId()) }) : undefined;
           const edit = 1;
           put({
             ...blank(k.draftId, k.sessionId, k.editedAt), deviceOnly: k.deviceOnly === true, deviceConflict: k.deviceConflict,
@@ -793,7 +905,7 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
             bind: k.bind ?? null,
             // A refusal kept on this device stays one: the same content is not sent again (#4566).
             ...(k.refused ? { failure: { kind: "refused" as const, edit, reason: k.refused } } : {}),
-          });
+          }, handOver);
         }
       },
 
@@ -813,16 +925,17 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
           failure: live.failure?.kind === "refused" ? null : live.failure };
         // Navigation redirects can be removed when the reader opens the
         // original. Pending sends keep a separate editable-target binding.
-        for (const send of Object.values(state.sends)) if (sendTarget(send) === liveId) sendTargets.set(send.requestId, branchId);
+        let { sendTargets, deviceRedirects, origins, deviceViews } = state.links;
+        for (const send of Object.values(state.sends)) if (sendTarget(send) === liveId) sendTargets = plus(sendTargets, send.requestId, branchId);
         if (followed === liveId) {
-          deviceRedirects.set(sourceId, branchId);
-          if (liveId !== sourceId) deviceRedirects.set(liveId, branchId);
+          deviceRedirects = plus(deviceRedirects, sourceId, branchId);
+          if (liveId !== sourceId) deviceRedirects = plus(deviceRedirects, liveId, branchId);
         }
-        origins.set(branchId, origins.get(sourceId) ?? sourceId);
+        origins = plus(origins, branchId, own(origins, sourceId) ?? sourceId);
         // An unbound incoming view keeps its staged queue. The restored
         // original has no files staged in this tab and owns a separate queue.
-        if (other?.sessionId === null && (!preserveOther || other.draftId === sourceId || other.draftId === liveId)) origins.set(other.draftId, mintDraftId());
-        if (viewSession !== null && viewed) deviceViews.set(viewSession, branchId);
+        if (other?.sessionId === null && (!preserveOther || other.draftId === sourceId || other.draftId === liveId)) origins = plus(origins, other.draftId, mintDraftId());
+        if (viewSession !== null && viewed) deviceViews = plus(deviceViews, viewSession, branchId);
         set(s => {
           const drafts = { ...s.drafts, [branchId]: branch };
           delete drafts[sourceId];
@@ -836,7 +949,7 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
               host: other.host ? { ...other.host, edit: other.host.clean ? edit : -1, attachmentIds: [] } : null,
               ...(other.refused ? { failure: { kind: "refused" as const, edit, reason: other.refused } } : {}) };
           }
-          return { drafts, fresh: s.fresh === sourceId || s.fresh === liveId ? branchId : s.fresh };
+          return { drafts, fresh: s.fresh === sourceId || s.fresh === liveId ? branchId : s.fresh, links: { ...s.links, sendTargets, deviceRedirects, origins, deviceViews } };
         });
       },
       adoptDeviceRecord(kept) {
@@ -853,8 +966,7 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
       },
       showDeviceBranch(sessionId, draftId) {
         if (get().drafts[draftId]?.sessionId !== null) return;
-        deviceViews.set(sessionId, draftId);
-        set(s => ({ drafts: { ...s.drafts } }));
+        set(s => ({ drafts: { ...s.drafts }, links: { ...s.links, deviceViews: plus(s.links.deviceViews, sessionId, draftId) } }));
       },
       openDeviceVersion(draftId, kept) {
         // Opening the original bypasses its continuation. One that was not
@@ -866,13 +978,17 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         const present = !!here && (here.text.length > 0 || here.attachments.length > 0 || holdsSnapshots(here));
         // The device's record of an id a rotation moved, with no text or images, is its tombstone: not adopted
         // (it would be saved, refused as deleted and rotated again over the link).
-        const tombstone = !!kept && !present && successors.has(draftId) && kept.text.length === 0 && kept.attachments.length === 0;
+        const tombstone = !!kept && !present && Object.hasOwn(links().successors, draftId) && kept.text.length === 0 && kept.attachments.length === 0;
         if (kept && !tombstone) get().adoptDeviceRecord(kept);
-        if (present) successors.delete(draftId);
-        for (const [source, target] of deviceRedirects) if (source === draftId || target === draftId) deviceRedirects.delete(source);
-        for (const [session, branch] of deviceViews) if (branch === draftId || get().drafts[resolve(branch)]?.deviceConflict?.otherId === draftId) deviceViews.delete(session);
+        const l = links();
+        const successors = present ? minus(l.successors, draftId) : l.successors;
+        let deviceRedirects = l.deviceRedirects;
+        for (const [source, target] of Object.entries(l.deviceRedirects)) if (source === draftId || target === draftId) deviceRedirects = minus(deviceRedirects, source);
+        const after = { ...l, successors, deviceRedirects };
+        let deviceViews = l.deviceViews;
+        for (const [session, branch] of Object.entries(l.deviceViews)) if (branch === draftId || get().drafts[follow(branch, after).id]?.deviceConflict?.otherId === draftId) deviceViews = minus(deviceViews, session);
         const d = get().drafts[draftId];
-        set(s => ({ drafts: { ...s.drafts }, ...(d?.sessionId === null ? { fresh: draftId } : {}) }));
+        set(s => ({ drafts: { ...s.drafts }, ...(d?.sessionId === null ? { fresh: draftId } : {}), links: { ...s.links, successors, deviceRedirects, deviceViews } }));
       },
 
       versionHome(draftId) {
@@ -882,7 +998,8 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         const holds = (id: string) => { const d = get().drafts[id]; return !!d && (hasContent(d) || holdsSnapshots(d)); };
         let id = draftId;
         const visited = new Set<string>();
-        while (successors.has(id) && !visited.has(id)) { visited.add(id); id = successors.get(id)!; }
+        const { successors } = links();
+        while (Object.hasOwn(successors, id) && !visited.has(id)) { visited.add(id); id = own(successors, id)!; }
         if (id !== draftId && holds(id)) return id;
         return holds(draftId) ? draftId : undefined;
       },
@@ -922,9 +1039,13 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         // sent: then accepting the message consumes it there, atomically.
         const draftRef = state.supported && d && isClean(d) && d.conflict === null && d.host
           ? { draftId: d.draftId, revision: d.host.revision } : null;
-        for (const a of input.attachments) transferred.add(a.previewUrl);
         const send: DraftSend = { ...input, origin: input.requestId, draftRef, state: "pending", sentAt: now(), ...(draftRef ? { message: { ...input.message, draftRef } } : {}) };
-        set((s) => ({ sends: pruneSends({ ...s.sends, [input.requestId]: send }) }));
+        set((s) => {
+          const next = pruneSends(s, { ...s.sends, [input.requestId]: send });
+          let transferred = next.links.transferred;
+          for (const a of input.attachments) transferred = plus(transferred, a.previewUrl, true as const);
+          return { sends: next.sends, links: { ...next.links, transferred } };
+        });
         if (d) {
           const remaining = d.attachments.filter((a) => !input.attachments.includes(a));
           const sentFiles = input.attachmentFiles ?? [];
@@ -941,7 +1062,7 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         const owned = send.snapshotId ? snapshotOf(send) : null;
         if (send.snapshotId) {
           // The frame never left: the snapshot is known unsent, and stays its own message.
-          set((st) => ({ sends: without(requestId)(st.sends) }));
+          set(without(requestId));
           if (owned) withSnapshots(owned.d.draftId, (list) => list.map((x) => x.snapshotId === send.snapshotId
             ? { ...x, state: "returned", dispatch: undefined, why: { kind: "failed", reason: "The connection closed before it was sent." } } : x));
           return;
@@ -986,16 +1107,16 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
           // A save is out: the host may have stored a newer revision before
           // it accepted the message, and kept it. Its answer decides; a new
           // chat's draft keeps the proof to bind it if the host kept it.
-          consumed.add(d.draftId);
-          put({ ...d, sessionId: session, ...(d.sessionId === null && session !== null ? { bind: { sessionId: session, requestId } } : {}) });
+          const id = d.draftId;
+          put({ ...d, sessionId: session, ...(d.sessionId === null && session !== null ? { bind: { sessionId: session, requestId } } : {}) }, (l) => ({ consumed: plus(l.consumed, id, true as const) }));
           return;
         }
         if (wasConsumed) {
-          consumed.add(d.draftId);
           if (!hasContent(d) && !held(d.draftId) && !d.deviceConflict) { drop(d.draftId, session); return; }
           // Edits made after submitting become the next revision, under a
           // new id: the host's row for this one is a tombstone now.
-          put({ ...d, sessionId: session });
+          const id = d.draftId;
+          put({ ...d, sessionId: session }, (l) => ({ consumed: plus(l.consumed, id, true as const) }));
           rotate(get().drafts[d.draftId]!, session);
           return;
         }
@@ -1024,7 +1145,7 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
           return;
         }
         // The refused message stays in the transcript, its images with it.
-        giveBack(send, false, (sends) => ({ ...sends, [requestId]: { ...send, state: "refused" } }));
+        giveBack(send, false, (st) => ({ sends: { ...st.sends, [requestId]: { ...send, state: "refused" } }, links: st.links }));
       },
 
       unconfirmed(reason) {
@@ -1042,7 +1163,7 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         // A new chat's first message goes back to its own draft, which the new-chat view then shows.
         const target = sendTarget(send);
         if (send.sessionId === null) set({ fresh: target });
-        else if (get().drafts[target]?.deviceConflict && get().drafts[target]?.sessionId === null) deviceViews.set(send.sessionId, target);
+        else if (get().drafts[target]?.deviceConflict && get().drafts[target]?.sessionId === null) { const session = send.sessionId; link((l) => ({ deviceViews: plus(l.deviceViews, session, target) })); }
         giveBack(send, true, without(requestId));
       },
 
@@ -1062,16 +1183,26 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
           state: "pending",
           sentAt: now(),
         };
-        sendTargets.set(nextRequestId, sendTarget(send));
+        const target = sendTarget(send);
         delete next.reason;
         delete next.checked;
         delete next.checkReason;
         set((s) => {
           const sends = { ...s.sends, [nextRequestId]: next };
           delete sends[requestId];
-          return { sends };
+          // The replaced request's target goes with it (#5264).
+          return { sends, links: { ...s.links, sendTargets: plus(minus(s.links.sendTargets, requestId), nextRequestId, target) } };
         });
         return next;
+      },
+
+      abandonSend(requestId) {
+        if (!get().sends[requestId] && !Object.hasOwn(links().sendTargets, requestId)) return;
+        set(without(requestId));
+      },
+
+      showNewChat(draftId) {
+        if (get().fresh !== draftId) set({ fresh: draftId });
       },
 
       setChecked(requestId, checked, reason) {
@@ -1102,11 +1233,12 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         for (const [a, id] of d.uploads) if (!kept.has(a) && d.attachments.includes(a) && !listed.has(id)) kept.set(a, id);
         // A revision acknowledged after this page's send was accepted is the
         // host's newer one: that send did not consume it.
-        if (copy.revision > (d.host?.revision ?? 0)) consumed.delete(draftId);
+        const fresher = copy.revision > (d.host?.revision ?? 0);
         // Snapshots replaced by Send again leave once the host no longer lists them.
         const listed2 = new Set((copy.snapshots ?? []).map((x) => x.snapshotId));
         const snapshots = d.snapshots?.filter((x) => !x.retiring || listed2.has(x.snapshotId));
-        put({ ...d, ...(snapshots ? { snapshots } : {}), host: copy, uploads: kept, failure: null, savingSince: null, uncertain: false });
+        put({ ...d, ...(snapshots ? { snapshots } : {}), host: copy, uploads: kept, failure: null, savingSince: null, uncertain: false },
+          fresher ? (l) => ({ consumed: minus(l.consumed, draftId) }) : undefined);
         // This tab freed a slot of the chat: the queue-full notice goes.
         if ((copy.snapshots?.length ?? 0) < (d.host?.snapshots?.length ?? 0)) {
           const full = get().outgoingFull;
@@ -1234,9 +1366,10 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         }
         // Dirty content is never lost. The host's tombstone stops this id
         // from being saved again; the content becomes a new draft.
-        const own = consumed.has(draftId);
-        consumed.add(draftId);
-        rotate(d, own ? d.sessionId : null);
+        const mine = Object.hasOwn(links().consumed, draftId);
+        // Consumed here or not, the host holds no revision of this id to delete.
+        if (!mine) link((l) => ({ consumed: plus(l.consumed, draftId, true as const) }));
+        rotate(d, mine ? d.sessionId : null);
       },
 
       restore(draft) {
@@ -1251,11 +1384,10 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
           }
           // An id handed to the session before its draft arrived goes to this
           // one: work begun on it (an image decoding) lands here.
-          if (draft.sessionId !== null) {
-            const handed = minted.get(draft.sessionId);
-            if (handed && !state.drafts[handed]) { successors.set(handed, draft.draftId); minted.delete(draft.sessionId); }
-          }
-          put(fromHost(draft));
+          const session = draft.sessionId;
+          const given = session !== null ? handed(state.links, session) : undefined;
+          put(fromHost(draft), session !== null && given !== undefined && !state.drafts[given]
+            ? (l) => ({ successors: plus(l.successors, given, draft.draftId), minted: plus(l.minted, session, mintDraftId()) }) : undefined);
           return;
         }
         if (local.host && local.host.revision >= draft.revision) return;
@@ -1282,6 +1414,12 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
         }
         release(local.attachments, []);
         put({ ...fromHost(draft), snapshots: mergeSnapshots(local.snapshots, draft.snapshots), deviceConflict: local.deviceConflict, edit: local.edit + 1, host: hostCopy(draft, local.edit + 1) });
+      },
+
+      hostHolds(draftId, draft) {
+        const d = get().drafts[draftId];
+        if (!d) return;
+        put({ ...d, uncertain: false, host: { revision: draft.revision, edit: -1, sessionId: draft.sessionId, attachmentIds: draft.attachments.map((a) => a.attachmentId), ...(draft.files ? { fileIds: draft.files.map((f) => f.fileId) } : {}), updatedAt: draft.updatedAt } });
       },
 
       conflictWith(draftId, other, sameId) {
@@ -1426,7 +1564,7 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
 
       beginSnapshotSend({ unconfirmedAs, ...input }) {
         const send: DraftSend = { ...input, origin: input.origin ?? input.requestId, sentAt: now(), ...(unconfirmedAs ? { state: "unconfirmed", reason: unconfirmedAs } : { state: "pending" }) };
-        set((s) => ({ sends: pruneSends({ ...s.sends, [input.requestId]: send }) }));
+        set((s) => pruneSends(s, { ...s.sends, [input.requestId]: send }));
       },
 
       clearOutgoingFull() { if (get().outgoingFull) set({ outgoingFull: null }); },

@@ -60,7 +60,7 @@ export function LoginScreen({ reauth, onLocalCapture }: { reauth?: { revoked: bo
     }
     if (signal.aborted) return;
     root.localWorkFlow.signedIn();
-    root.stores.connection.setState({ accountKey: key });
+    root.stores.connection.getState().setAccountKey(key);
     await root.partitions?.allowWritesAfterSignIn(key);
     if (isReauth && root.authLock.hasSnapshot() && await root.authLock.signedIn(key)) {
       root.recheckVpn(); return;
