@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { GoogleError } from "../catalog.js";
 import { outputs, type McpSearchPage } from "./codecs.js";
 import { accountCall, Limit } from "./concurrency.js";
-import { createRequester, denied, Failure, incompatible, cancelled, untilAbort, type McpConnection } from "./request.js";
+import { createRequester, denied, Failure, incompatible, cancelled, untilAbort, isTargetIndependentFailure, type McpConnection } from "./request.js";
 import { inputFor, operations, readCatalog, type Catalog, type McpInput, type McpReadOperation, type McpValue, type Tool } from "./tools.js";
 
 /**
@@ -33,7 +33,8 @@ export type McpResult<T> = { ok: true; value: T } | { ok: false; error: GoogleEr
 export interface GoogleMcpClient {
   /** Discover the catalog now. The first execute also discovers it if needed. */
   start(signal?: AbortSignal): Promise<McpResult<void>>;
-  execute<O extends McpReadOperation>(operation: O, input: McpInput<O>, signal?: AbortSignal): Promise<McpResult<McpValue<O>>>;
+  /** Search omits target-dependent read failures while labels are hidden; this local policy is never sent to Google. */
+  execute<O extends McpReadOperation>(operation: O, input: McpInput<O>, signal?: AbortSignal, hiddenLabels?: readonly string[]): Promise<McpResult<McpValue<O>>>;
 }
 
 const approvalForm = z.object({
@@ -154,7 +155,7 @@ export function createGoogleMcpClient(options: GoogleMcpOptions): GoogleMcpClien
     return data.data as z.output<(typeof outputs)[T]>;
   }
 
-  async function search(args: Record<string, unknown>, signal: AbortSignal): Promise<McpSearchPage> {
+  async function search(args: Record<string, unknown>, signal: AbortSignal, hiddenLabels: readonly string[]): Promise<McpSearchPage> {
     // The search view lists at most five messages per thread, so a hit establishes its
     // thread's labels only when it lists the whole thread. Every other hit is read before it
     // is exposed, retaining only the fields from that read. The read belongs to this search,
@@ -173,11 +174,14 @@ export function createGoogleMcpClient(options: GoogleMcpOptions): GoogleMcpClien
       try {
         threads.push(await call("gmail.search", "get_thread", parsed.data, signal));
       } catch (error) {
-        // A hit whose read is declined or answered with a tool error (a thread that vanished
-        // since the search, among others) cannot establish its labels, so it is left out.
-        // Failures that say nothing about the hit, such as rate limiting, fail the page.
+        // Cancellation ends the search even when its last hit could not be read.
+        if (hiddenLabels.length > 0 && signal.aborted) throw error;
+        // With hidden labels, a target-dependent failure leaves only this hit's visibility
+        // unknown. Omit it; account, endpoint and local-call failures still fail the page.
+        // With nothing hidden, keep the existing omission of denied/tool-error hits only.
         const unreadable = error instanceof Failure && (error.detail.code === "approval_denied"
-          || (error.detail.code === "upstream_error" && error.detail.reason === "tool_error"));
+          || (error.detail.code === "upstream_error" && error.detail.reason === "tool_error")
+          || (hiddenLabels.length > 0 && !isTargetIndependentFailure(error.detail)));
         if (!unreadable) throw error;
       }
     }
@@ -190,13 +194,13 @@ export function createGoogleMcpClient(options: GoogleMcpOptions): GoogleMcpClien
     start(signal = new AbortController().signal) {
       return result(() => accountCall(options.account, "read", signal, async () => { await discover(signal); }));
     },
-    execute<O extends McpReadOperation>(operation: O, input: McpInput<O>, signal = new AbortController().signal) {
+    execute<O extends McpReadOperation>(operation: O, input: McpInput<O>, signal = new AbortController().signal, hiddenLabels: readonly string[] = []) {
       return result(() => accountCall(options.account, "read", signal, async () => {
         if (options.server !== "gmail" || typeof operation !== "string" || !Object.hasOwn(operations, operation)) throw new Failure("invalid_input", "unlisted_operation");
         const tool = operations[operation];
         const args = inputFor(tool).safeParse(input);
         if (!args.success) throw new Failure("invalid_input", "arguments");
-        const value = tool === "search_threads" ? await search(args.data, signal) : await call(operation, tool, args.data, signal);
+        const value = tool === "search_threads" ? await search(args.data, signal, hiddenLabels) : await call(operation, tool, args.data, signal);
         return value as McpValue<O>;
       }));
     },

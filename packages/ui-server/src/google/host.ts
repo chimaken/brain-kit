@@ -285,7 +285,7 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
       token = found.token;
     }
     const [page, labels] = await Promise.all([
-      transport.execute("gmail.search", { query: input.query, ...(input.limit !== undefined ? { pageSize: input.limit } : {}), ...(token !== undefined ? { pageToken: token } : {}) }, turn.signal),
+      transport.execute("gmail.search", { query: input.query, ...(input.limit !== undefined ? { pageSize: input.limit } : {}), ...(token !== undefined ? { pageToken: token } : {}) }, turn.signal, policy.gmail?.hidden_labels),
       labelsOf(transport, names, turn.signal),
     ]);
     if (!page.ok) return page.error;

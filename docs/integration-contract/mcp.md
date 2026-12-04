@@ -1948,8 +1948,15 @@ failed fetch keeps its code only when the failure says
 nothing about the target: the credential is unavailable, the endpoint is rate limited, or the
 input or catalog is refused. The same rule applies to the auxiliary thread read. A
 search hit whose thread is incomplete or has a message without label ids is
-dropped; the transport omits a hit whose thread read is declined or answered
-with a tool error, and any other failure of that read fails the page. While any
+dropped. While any label is hidden, a target-dependent failure of a hit's
+thread read also drops only that hit: an oversized response, timeout, tool
+error, access refusal, incompatible result or denied approval. The page returns
+the remaining visible hits, or the same empty result as a page with no match.
+Account unavailability, rate limiting, local input or catalog refusal and a
+missing MCP endpoint still fail the page with their own code; cancellation
+still ends the search. With no hidden labels, the transport keeps its existing
+behaviour: only denied approvals and tool errors omit hits, and other read
+failures fail the page. While any
 label is hidden, a search page carries no result estimate: Google's count
 includes hidden threads. Pagination is Google's:
 a page is filtered after it is read, so a page can come back shorter than `limit`, or empty, with

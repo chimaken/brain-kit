@@ -45,6 +45,37 @@ function harness(options: { principal?: GooglePrincipalKind; untrusted?: (event:
 
 const valid = (result: GoogleToolResult) => (GOOGLE_RESULT_SCHEMAS[result.tool] as { safeParse(value: unknown): { success: boolean } }).safeParse(result).success;
 
+test.each(["structured", "content"].flatMap(view => [false, true].map(mixed => [`${view} ${mixed ? "mixed" : "only"}`, view, mixed] as const)))(
+  "host search with hidden labels omits unreadable hits in the %s page", async (_name, view, mixed) => {
+    const page = { data: { threads: [] as { id: string }[], resultCountEstimate: "9" } };
+    const h = harness({ scenario: { search_threads: page, [`get_thread ${HALL}`]: { data: { id: HALL, messages: "Ithaca" } } } });
+    const hidden = h.turn({ policy: POLICY(["Label_12"]) });
+    const search = () => h.call("brain_google_gmail_search", { query: "from:penelope", view }, hidden);
+    const empty = await search();
+    expect(empty).toMatchObject({ ok: true, result: { threads: [], next_cursor: null, result_size_estimate: null } });
+    page.data.threads = [{ id: SWINE }];
+    const visible = await search();
+    expect(visible).toMatchObject({ ok: true, result: { threads: [{ thread_id: SWINE }] } });
+    page.data.threads = mixed ? [{ id: HALL }, { id: SWINE }] : [{ id: HALL }];
+    expect(JSON.stringify(await search())).toBe(JSON.stringify(mixed ? visible : empty));
+  });
+
+test.each([[429, "rate_limited", "http_429"], [401, "unavailable", "revoked"], [404, "transport_incompatible", "http_404"]] as const)(
+  "host search hidden labels preserve target-independent HTTP %i failures", async (status, code, reason) => {
+    const h = harness({ scenario: { search_threads: { data: { threads: [{ id: HALL }] } }, [`get_thread ${HALL}`]: { status } } });
+    expect(await h.call("brain_google_gmail_search", { query: "loom" }, h.turn({ policy: POLICY(["Label_12"]) })))
+      .toMatchObject({ ok: false, error: { code, reason } });
+  });
+
+test("host search without hidden labels preserves failures across cached-client policy changes", async () => {
+  const h = harness({ scenario: { search_threads: { data: { threads: [{ id: HALL }] } }, [`get_thread ${HALL}`]: { status: 403 } } });
+  const search = (hidden: string[]) => h.call("brain_google_gmail_search", { query: "loom", view: "structured" }, h.turn({ policy: POLICY(hidden) }));
+  const expected = JSON.stringify({ ok: false, tool: "brain_google_gmail_search", error: { code: "forbidden", reason: "http_403", message: "Google refused access." } });
+  expect(JSON.stringify(await search([]))).toBe(expected);
+  expect(await search(["Label_12"])).toMatchObject({ ok: true, result: { threads: [] } });
+  expect(JSON.stringify(await search([]))).toBe(expected);
+});
+
 test("a structured search returns only validated values, taints nothing and sends the query once", async () => {
   const h = harness();
   const result = await h.call("brain_google_gmail_search", { query: "from:penelope", view: "structured" });

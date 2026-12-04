@@ -1,6 +1,7 @@
 /** Shared Gmail visibility and projections for host tools and the standalone CLI. */
 import type { GoogleMcpClient } from "./client.js";
 import type { McpLabel, McpSearchPage } from "./codecs.js";
+import { isTargetIndependentFailure } from "./request.js";
 import {
   contentGmailSearch, structuredGmailSearch,
   contentGmailDraft, contentGmailMessageResult, contentGmailThread, decideGoogleCall, gmailLabelDirectory, gmailThreadLabelIds, isGmailThreadId,
@@ -24,16 +25,6 @@ const hiddenOf = (policy: GooglePolicy): readonly string[] => Array.isArray(poli
  */
 export function gmailFetchFailure(policy: GooglePolicy, failure: GoogleError): GoogleError {
   return failure.code === "not_found" || (hiddenOf(policy).length > 0 && !isTargetIndependentFailure(failure)) ? NOT_FOUND : failure;
-}
-
-/**
- * These failures describe the credential, endpoint or call, never the target.
- * A denied approval is not one of them: Google may ask only about a target
- * that exists (plan §5).
- */
-function isTargetIndependentFailure(failure: GoogleError): boolean {
-  return failure.code === "unavailable" || failure.code === "rate_limited" || failure.code === "invalid_input"
-    || (failure.code === "transport_incompatible" && ["catalog_shape", "catalog_pagination", "catalog_mismatch", "http_404"].includes(failure.reason ?? ""));
 }
 
 /** An answer for another id: a miss while anything is hidden, else a shape the host does not read. */

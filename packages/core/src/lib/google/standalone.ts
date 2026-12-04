@@ -146,7 +146,7 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
         const search = parsed.call.input;
         if (search.cursor !== undefined) return { ok: false, operation, error: { code: "invalid_input", reason: "cursor", message: "Standalone searches have no persistent cursor. Search again without --cursor." } };
         const [page, labels] = await Promise.all([
-          transport.execute("gmail.search", { query: search.query, ...(search.limit !== undefined ? { pageSize: search.limit } : {}) }), reads.labelsOf(transport, names),
+          transport.execute("gmail.search", { query: search.query, ...(search.limit !== undefined ? { pageSize: search.limit } : {}) }, undefined, policy.gmail?.hidden_labels), reads.labelsOf(transport, names),
         ]);
         if (!page.ok) return { ok: false, operation, error: page.error };
         return { ok: true, operation, data: reads.searchResult(policy, search, page.value, labels, null) };
