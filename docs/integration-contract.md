@@ -65,8 +65,11 @@ pages carry a host cursor, never Google's page token. Label caches and cursors
 are bound to the current token's stored identity and the home's connection
 generation (#4568). Reconnect invalidates both on the next call; an earlier
 cursor refuses `unavailable` / `connection_changed` and asks for a fresh search.
-A missing or unreadable generation disables cache reuse and continuation,
-while fresh reads remain available. The fixed system brief
+A missing marker uses a stable legacy generation, preserving caching and
+pagination while still binding them to the stored identity. An unreadable or
+invalid marker disables cache reuse and returns no cursor; fresh reads remain
+available, and one owner warning names connect as the repair. Observed changes
+discard earlier page tokens immediately. The fixed system brief
 gains one line naming the tools; a session retained earlier keeps its append.
 The SDK gains the contracts, payload and result schemas, `handleGoogleTool`,
 `BackendBridge.google` and the brief option `googleTools`; the internal route

@@ -225,6 +225,8 @@ function cut(text: string, max: number): string {
 }
 
 interface GoogleConnection { identity: string; generation: string | symbol }
+const sameConnection = (a: GoogleConnection | null, b: GoogleConnection): boolean =>
+  a?.identity === b.identity && a.generation === b.generation;
 
 export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleToolsHost {
   const now = options.now ?? Date.now;
@@ -236,7 +238,12 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
   const shown = (error: unknown) => error instanceof Error ? error.message : String(error);
   const cursorTtl = options.cursorTtlMs ?? GOOGLE_CURSOR_TTL_MS;
   const labelTtl = options.labelTtlMs ?? GOOGLE_LABEL_TTL_MS;
-  const cursors = new Map<string, { scope: string; query: string; token: string; expires: number; connection: GoogleConnection }>();
+  const cursors = new Map<string, { token: string; connection: GoogleConnection }>();
+  // Token-free bindings preserve a useful connection_changed refusal after a
+  // purge. Both maps share the original 512-entry and 30-minute bounds.
+  const cursorBindings = new Map<string, { scope: string; query: string; expires: number }>();
+  let currentConnection: GoogleConnection | null = null;
+  let reportedGeneration: string | undefined;
   // The shared labelCache is keyed by transport (createGmailReads in common's
   // google/mcp/reads.ts). Replace that transport when either file-backed key
   // changes, so an older in-flight read cannot populate the new cache.
@@ -245,12 +252,26 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
   const clients = new Map<string, { generation: GoogleConnection["generation"]; transport: GoogleMcpClient }>();
   const { read, labelsOf, targetLabels, finalDecision, searchResult } = createGmailReads(now, labelTtl);
 
-  function mintCursor(scope: string, query: string, token: string, connection: GoogleConnection): string {
+  function observeConnection(connection: GoogleConnection | null): void {
+    currentConnection = connection;
+    for (const [cursor, entry] of cursors) {
+      if (!connection || !sameConnection(entry.connection, connection)) cursors.delete(cursor);
+    }
+  }
+
+  function mintCursor(scope: string, query: string, token: string, connection: GoogleConnection): string | null {
+    // Keep the call's starting keys. A later call may already have observed a
+    // reconnect and purged them while this request was in flight.
+    if (typeof connection.generation === "symbol" || !sameConnection(currentConnection, connection)) return null;
     const at = now();
-    for (const [key, entry] of cursors) if (entry.expires <= at) cursors.delete(key);
-    while (cursors.size >= GOOGLE_CURSOR_LIMIT) cursors.delete(cursors.keys().next().value!);
+    for (const [key, entry] of cursorBindings) if (entry.expires <= at) { cursors.delete(key); cursorBindings.delete(key); }
+    while (cursorBindings.size >= GOOGLE_CURSOR_LIMIT) {
+      const key = cursorBindings.keys().next().value!;
+      cursors.delete(key); cursorBindings.delete(key);
+    }
     const cursor = `${GOOGLE_HOST_CURSOR_PREFIX}${randomBytes(18).toString("base64url")}`;
-    cursors.set(cursor, { scope, query, token, expires: at + cursorTtl, connection });
+    cursorBindings.set(cursor, { scope, query, expires: at + cursorTtl });
+    cursors.set(cursor, { token, connection });
     return cursor;
   }
 
@@ -260,16 +281,27 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
       const status = await options.credential.status(account);
       if (status.state !== "available") {
         clients.clear();
+        observeConnection(null);
+        reportedGeneration = undefined;
         return { ok: false, error: { code: "unavailable", reason: status.reason, message: `Google is unavailable on this host: ${status.detail}` } };
       }
       if (!googleAccountsMatch(account, status.account?.email)) {
         clients.clear();
+        observeConnection(null);
+        reportedGeneration = undefined;
         return { ok: false, error: { code: "unavailable", reason: "account_mismatch", message: "The connected Google account differs from the policy account. Connect the policy account again." } };
       }
       // status reads the current token's stored identity, never the access token.
       const identity = JSON.stringify([status.home.path, status.account!.email, status.account!.subject]);
-      const generation = (status.home.path ? readGoogleGeneration(status.home.path) : null) ?? Symbol("unknown generation");
+      const readGeneration = status.home.path ? readGoogleGeneration(status.home.path) : null;
+      const generationState = JSON.stringify([identity, readGeneration]);
+      if (generationState !== reportedGeneration) {
+        reportedGeneration = generationState;
+        if (readGeneration === null) report(() => "Google connection generation is unreadable or invalid. Gmail cache reuse and pagination are disabled. Run brain google connect to repair it.");
+      }
+      const generation = readGeneration ?? Symbol("unknown generation");
       const connection = { identity, generation };
+      observeConnection(connection);
       let cached = clients.get(identity);
       if (!cached || cached.generation !== generation) {
         const transport = createGoogleMcpClient({ account, server: "gmail", fetch: options.fetch,
@@ -286,6 +318,9 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
       }
       return { ok: true, transport: cached.transport, connection };
     } catch {
+      clients.clear();
+      observeConnection(null);
+      reportedGeneration = undefined;
       return { ok: false, error: { code: "unavailable", reason: "probe_failed", message: "The Google availability check failed unexpectedly; the next call checks again." } };
     }
   }
@@ -294,9 +329,10 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
     const scope = turn.sessionId() ?? `turn:${turn.turnId}`;
     let token: string | undefined;
     if (input.cursor !== undefined) {
+      const binding = cursorBindings.get(input.cursor);
+      if (!binding || binding.expires <= now() || binding.scope !== scope || binding.query !== input.query) return CURSOR;
       const found = cursors.get(input.cursor);
-      if (!found || found.expires <= now() || found.scope !== scope || found.query !== input.query) return CURSOR;
-      if (found.connection.identity !== connection.identity || found.connection.generation !== connection.generation) return CONNECTION_CHANGED;
+      if (!found || !sameConnection(found.connection, connection)) return CONNECTION_CHANGED;
       token = found.token;
     }
     const [page, labels] = await Promise.all([

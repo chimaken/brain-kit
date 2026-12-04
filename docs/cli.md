@@ -442,12 +442,18 @@ token, including when reconnecting the same account. A running host reads that
 generation and the token's stored identity on its next call: cached label names
 are reloaded and earlier search cursors refuse `unavailable` /
 `connection_changed`, telling the model to search again without the cursor.
-Starting a pending remote attempt does not change the generation. During token
-publication the old generation is removed; a failed publication leaves it
-unknown, so the host cannot reuse earlier cache state. If the generation is
-missing (including in a home that never had one), unreadable or malformed,
-fresh reads still work but every call reloads labels and cursors cannot resume.
-Completing connect restores caching and pagination without a server restart.
+Starting a pending remote attempt does not change the generation. Before token
+publication, connect replaces the old generation with an invalid `connecting`
+marker; a failed token or generation publication leaves it unknown, so the host
+cannot reuse earlier cache state. A missing marker uses a stable legacy
+generation: homes connected before this change retain caching and pagination,
+bound to the token's stored identity, until their next completed connect.
+An unreadable, malformed, symlinked or oversized marker keeps fresh reads
+available but reloads the MCP catalog and labels on every call and offers no
+cursor. The host warns once on entering that state, naming `brain google connect`
+as the repair. Completing connect restores caching and pagination without a
+server restart. When the host observes changed keys or a missing token, it drops
+the previous account's page tokens immediately.
 The host never writes the generation file. Replacing a token file by hand is
 unsupported: restart the server or wait for the five-minute label cache and
 30-minute cursor lifetime to expire.

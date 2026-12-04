@@ -78,7 +78,7 @@ test("connect loopback: PKCE, state, offline consent, one redirect, sealed token
 
 test("connect advances the shared generation even for the same identity and connection time", async () => {
   const h = harness();
-  expect(readGoogleGeneration(h.home)).toBeNull();
+  expect(readGoogleGeneration(h.home)).toBe("legacy");
   expect(await h.run()).toMatchObject({ ok: true });
   const first = readGoogleGeneration(h.home);
   expect(first, "GOOGLE_CONNECT_PUBLISHES_GENERATION").toMatch(/^[a-f0-9]{32}$/);
@@ -95,7 +95,7 @@ test("a failed generation publication leaves unknown state instead of the old ca
   expect(readGoogleGeneration(h.home)).toMatch(/^[a-f0-9]{32}$/);
   const rename = fs.renameSync;
   const spy = spyOn(fs, "renameSync").mockImplementation((from, to) => {
-    if (to === join(h.home, GOOGLE_GENERATION_FILE)) throw new Error("the loom is unavailable");
+    if (to === join(h.home, GOOGLE_GENERATION_FILE) && readFileSync(from, "utf8") !== "connecting\n") throw new Error("the loom is unavailable");
     return rename(from, to);
   });
   dispose.push(() => spy.mockRestore());
@@ -104,6 +104,26 @@ test("a failed generation publication leaves unknown state instead of the old ca
   spy.mockRestore();
   expect(await h.run()).toMatchObject({ ok: true });
   expect(readGoogleGeneration(h.home), "GOOGLE_CONNECT_REPAIR_PUBLISHES_GENERATION").toMatch(/^[a-f0-9]{32}$/);
+});
+
+test("a failed token publication withdraws the old generation and leaves unknown state", async () => {
+  const h = harness();
+  expect(await h.run()).toMatchObject({ ok: true });
+  const path = join(h.home, "token.enc"), original = readFileSync(path, "utf8");
+  expect(readGoogleGeneration(h.home)).toMatch(/^[a-f0-9]{32}$/);
+  const rename = fs.renameSync;
+  const spy = spyOn(fs, "renameSync").mockImplementation((from, to) => {
+    if (to === path) throw new Error("the loom cannot store the token");
+    return rename(from, to);
+  });
+  dispose.push(() => spy.mockRestore());
+  expect(await h.run()).toMatchObject({ ok: false, error: { reason: "connect_failed" } });
+  expect(readFileSync(path, "utf8"), "GOOGLE_FAILED_TOKEN_WRITE_KEEPS_OLD_TOKEN").toBe(original);
+  expect(readGoogleGeneration(h.home), "GOOGLE_FAILED_TOKEN_WRITE_NO_STALE_GENERATION").toBeNull();
+  expect(readFileSync(join(h.home, GOOGLE_GENERATION_FILE), "utf8"), "GOOGLE_FAILED_TOKEN_WRITE_NOT_LEGACY").toBe("connecting\n");
+  spy.mockRestore();
+  expect(await h.run()).toMatchObject({ ok: true });
+  expect(readGoogleGeneration(h.home), "GOOGLE_TOKEN_WRITE_REPAIR_RECOVERS").toMatch(/^[a-f0-9]{32}$/);
 });
 
 for (const [label, change, reason] of [
@@ -164,7 +184,7 @@ test("connect write refuses before OAuth; client and key guards never contact en
 test("remote connect seals a single-use attempt, completes in a fresh service and reuses the saved client", async () => {
   const h = harness({ remote: true });
   expect(await h.run()).toMatchObject({ ok: true, data: { state: "pending" } });
-  expect(readGoogleGeneration(h.home), "GOOGLE_PENDING_CONNECT_HAS_NO_GENERATION").toBeNull();
+  expect(readGoogleGeneration(h.home), "GOOGLE_PENDING_CONNECT_KEEPS_LEGACY_GENERATION").toBe("legacy");
   const pendingFile = join(h.home, GOOGLE_PENDING_FILE), sealed = readFileSync(pendingFile, "utf8");
   expect(statSync(pendingFile).mode & 0o777).toBe(0o600);
   const opened = await openGoogleEnvelope(sealed, GOOGLE_TEST_KEY);

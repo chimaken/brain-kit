@@ -66,6 +66,16 @@ async function savePending(home: string, pending: Pending, key: string): Promise
   } finally { try { unlinkSync(temporary); } catch { /* Renamed or never created. */ } }
 }
 
+/** Replace the marker atomically; "connecting" withdraws cache authority before token publication. */
+function publishGeneration(home: string, value: string): void {
+  const temporary = join(home, `.generation-${randomBytes(12).toString("hex")}.tmp`);
+  try {
+    writeFileSync(temporary, `${value}\n`, { flag: "wx", mode: 0o600 });
+    chmodSync(temporary, 0o600);
+    renameSync(temporary, join(home, GOOGLE_GENERATION_FILE));
+  } finally { try { unlinkSync(temporary); } catch { /* Renamed or never created. */ } }
+}
+
 /** Rename claims an attempt atomically across processes. Consume it before any validation or exchange. */
 async function takePending(home: string, key: string): Promise<Pending> {
   const claimed = join(home, `.connect-${randomBytes(12).toString("hex")}.used`);
@@ -245,19 +255,12 @@ export async function connectGoogleOAuth(input: GoogleConnectInput, context: {
     context.checkHome();
     // Unknown during publication: even a failed token/marker write must never
     // leave the previous generation authorizing cached labels or cursors.
-    const generationPath = join(home, GOOGLE_GENERATION_FILE);
-    try { unlinkSync(generationPath); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+    publishGeneration(home, "connecting");
     await writeGoogleTokenFile(home, { version: 1, clientId: pending.client.client_id,
       ...(pending.client.client_secret ? { clientSecret: pending.client.client_secret } : {}), refreshToken: body.refresh_token,
       account, scopes: granted, connectedAt }, key);
     context.checkHome();
-    const temporary = join(home, `.generation-${randomBytes(12).toString("hex")}.tmp`);
-    try {
-      writeFileSync(temporary, `${randomBytes(16).toString("hex")}\n`, { flag: "wx", mode: 0o600 });
-      chmodSync(temporary, 0o600);
-      renameSync(temporary, generationPath);
-    } finally { try { unlinkSync(temporary); } catch { /* Renamed or never created. */ } }
+    publishGeneration(home, randomBytes(16).toString("hex"));
     return { account: account.email, scopes: granted, home, connectedAt };
   } finally { listener?.close(); }
 }

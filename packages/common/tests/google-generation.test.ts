@@ -21,10 +21,10 @@ test("the generation reader observes atomic replacement and never writes", () =>
   expect(readdirSync(home)).toEqual([GOOGLE_GENERATION_FILE]);
 });
 
-test("a generation that never existed or cannot be read remains unknown", () => {
+test("a missing generation is legacy, but an unreadable marker is unknown", () => {
   const home = temp("ithaca-generation-");
-  expect(readGoogleGeneration(home)).toBeNull();
-  expect(readGoogleGeneration(home)).toBeNull();
+  expect(readGoogleGeneration(home)).toBe("legacy");
+  expect(readGoogleGeneration(home)).toBe("legacy");
   expect(readdirSync(home)).toEqual([]);
   mkdirSync(join(home, GOOGLE_GENERATION_FILE));
   expect(readGoogleGeneration(home)).toBeNull();

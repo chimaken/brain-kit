@@ -5,9 +5,11 @@ import { join } from "node:path";
 export const GOOGLE_GENERATION_FILE = "connection-generation";
 
 /**
- * One bounded, nonblocking read, following no link. Missing (including a home
- * that never had a marker), unreadable and malformed all mean unknown. Callers
- * must give each unknown read a fresh identity, never reuse cached state for it.
+ * One bounded, nonblocking read, following no link. A missing marker means the
+ * stable "legacy" generation for homes connected before markers existed.
+ * Unreadable and malformed mean unknown (null); callers must never reuse cached
+ * state for an unknown read. Connect writes an invalid marker before replacing
+ * a token, so an interrupted publication cannot look like a legacy home.
  */
 export function readGoogleGeneration(home: string): string | null {
   let fd: number | undefined;
@@ -24,8 +26,8 @@ export function readGoogleGeneration(home: string): string | null {
     }
     const value = bytes.subarray(0, size).toString("utf8");
     return /^[a-f0-9]{32}\n$/.test(value) ? value.slice(0, -1) : null;
-  } catch {
-    return null;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? "legacy" : null;
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
