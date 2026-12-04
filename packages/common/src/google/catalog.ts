@@ -129,7 +129,7 @@ export const GMAIL_LIMITS = Object.freeze({
    * UTF-16 code units.
    */
   mailboxChars: 320,
-  /** A draft subject, Unicode code points, one line: in the tool input and on the approval card. */
+  /** A draft subject, Unicode code points, in the tool input and on the approval card. The tool input must also be one line. */
   subjectChars: 500,
   /** A draft's plain-text body, Unicode code points: in the tool input and on the approval card. */
   draftBodyChars: 32_768,

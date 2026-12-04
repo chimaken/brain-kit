@@ -3745,7 +3745,7 @@ Mailboxes carry canonical `address`, `local`, `domain` and nullable
 `display_name`. The host rejects parser problems, HTML, attachments and
 unreadable fields before constructing a card and retains the bound raw bytes
 itself. Unknown fields and truncated content projections are rejected;
-`body_text` is complete, bounded by `GMAIL_LIMITS.draftBodyChars` (32,768).
+`body_text` is complete, bounded by `GMAIL_LIMITS.draftBodyChars` (32,768 Unicode code points).
 Irreversible cards offer neither standing choice. Reversible untainted cards
 may offer only `allow_always`; tainted cards may offer only `allow_for_session`.
 `rememberable` derives from those offers, independently of generic tool storage.
@@ -4206,7 +4206,7 @@ These are MCP port targets. Before admission, validate exact label ids against
 the directory and conceal hidden/missing targets. Target-independent failures
 keep their real error codes. Replies exclude the account from recipients,
 require a representable target thread, and show the complete body and appended
-quote within 32,768 characters. Empty recipients, blank bodies and unreadable
+quote within 32,768 Unicode code points. Empty recipients, blank bodies and unreadable
 threading refuse before a card. Updates preserve omitted fields through the
 MCP fields the tool actually accepts; no retired command-line behavior is
 assumed. Public-reference fixtures must prove the input and stored-body shapes.
