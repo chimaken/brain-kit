@@ -8,6 +8,8 @@ node_modules/
 dist/
 packages/*/dist/
 packages/*/*.tsbuildinfo
+packages/*/tsconfig.build.fingerprint.json
+packages/*/tsconfig.build.fingerprint.json.writing
 coverage/
 tmp/
 okf-dist/

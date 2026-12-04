@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { IN_PROCESS, runLints } from "../lint";
-import { listTree, parse, withSourceCache } from "../lib/source";
+import { listTree, PARSE_CACHE_TEXT_LENGTH, parse, withSourceCache } from "../lib/source";
 import { git } from "../../packages/core/tests/git-fixture";
 
 const SCRIPTS = resolve(import.meta.dir, "..");
@@ -120,6 +120,25 @@ describe("one listing and one parse per run (#5258)", () => {
     });
   });
 
+  test("a run keeps parses only while their text fits its budget; a changed text gives back its old share (#5321)", async () => {
+    await withSourceCache(async () => {
+      const head = "export const sea = 1;\n", fill = (length: number) => `${head}${" ".repeat(length - head.length)}`;
+      const sea = fill(PARSE_CACHE_TEXT_LENGTH), kept = parse("sea.ts", sea);
+      expect(parse("sea.ts", sea), "KEPT_UP_TO_THE_BUDGET").toBe(kept);
+      const oars = "export const oars = 12;\n";
+      expect(parse("ship.ts", oars), "NOT_KEPT_PAST_BUDGET").not.toBe(parse("ship.ts", oars));
+      expect(parse("sea.ts", `${sea} `), "CHANGED_TEXT_PAST_BUDGET_NOT_KEPT").not.toBe(parse("sea.ts", `${sea} `));
+      const ship = parse("ship.ts", oars);
+      expect(parse("ship.ts", oars), "STALE_PARSE_GIVES_BACK_ITS_SHARE").toBe(ship);
+      const rest = fill(PARSE_CACHE_TEXT_LENGTH - oars.length), full = parse("sea.ts", rest);
+      expect(parse("sea.ts", rest), "FILLS_THE_REST").toBe(full);
+      const calm = parse("sea.ts", "export const sea = 2;\n");
+      expect(parse("sea.ts", "export const sea = 2;\n"), "CHANGED_TEXT_KEPT").toBe(calm);
+      const fleet = parse("fleet.ts", oars);
+      expect(parse("fleet.ts", oars), "CHANGED_TEXT_GIVES_BACK_ITS_SHARE").toBe(fleet);
+    });
+  });
+
   test("outside a run nothing is kept", () => {
     expect(parse("ship.ts", "export const oars = 12;\n"), "NO_PARSE_KEPT").not.toBe(parse("ship.ts", "export const oars = 12;\n"));
     writeFileSync(join(root, "packages/core/src/late.ts"), "export const late = 1;\n");
@@ -127,6 +146,21 @@ describe("one listing and one parse per run (#5258)", () => {
     finally { rmSync(join(root, "packages/core/src/late.ts")); }
   });
 });
+
+test("gates in their own processes run beside the in-process ones and print whole, in list order (#5321)", () => {
+  // The in-process gate is held for two seconds, long enough for the spawned
+  // gates after it to finish, so output printed as it arrives lands out of order.
+  const gates = ["check-env-access.ts", "check-leakage.ts", "check-oxfmt.ts", "check-ci-workflows.ts"];
+  const run = Bun.spawnSync([process.execPath, "-e",
+    `const { runLints } = await import(${JSON.stringify(join(SCRIPTS, "lint.ts"))});
+     const held = async path => { await Bun.sleep(2_000); return import(path); };
+     process.exit(await runLints(${JSON.stringify(root)}, ${JSON.stringify(gates)}, held) ? 1 : 0);`], { stdout: "pipe", stderr: "pipe" });
+  const alone = gates.map(standalone);
+  expect(alone.map(gate => gate.code), "STANDALONE_EXIT_CODES").toEqual([1, 0, 1, 0]);
+  expect(run.exitCode, "SPAWNED_FAILURE_FAILS_THE_RUN").toBe(1);
+  expect(run.stdout.toString(), "STDOUT_IN_LIST_ORDER").toBe(gates.map((gate, at) => `\n== ${gate}\n${alone[at]!.out}`).join(""));
+  expect(run.stderr.toString(), "STDERR_IN_LIST_ORDER").toBe(alone.map(gate => gate.err).join(""));
+}, 60_000);
 
 test("a gate that throws fails the run without stopping the gates after it", async () => {
   const gates = ["check-env-access.ts", "check-raw-buttons.ts"];

@@ -799,6 +799,13 @@ signatures (every public export and the types it is made of)
                     read: "read";
                     reversible: "reversible";
                 }>>;
+                omitted: z.ZodOptional<z.ZodObject<{
+                    causes: z.ZodArray<z.ZodObject<{
+                        code: z.ZodString;
+                        reason: z.ZodNullable<z.ZodString>;
+                    }, z.core.$strict>>;
+                    count: z.ZodNumber;
+                }, z.core.$strict>>;
                 operation: z.ZodNullable<z.ZodString>;
                 outcome: z.ZodEnum<{
                     refused: "refused";

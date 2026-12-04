@@ -8,6 +8,7 @@ import { createActivityStore } from "../src/activity/store.js";
 import { createSessionCatalog } from "../src/ws/session-catalog.js";
 import {
   bindTurnEvents,
+  governanceEventRow,
   GOVERNANCE_EVENT_SCHEMAS,
   GOVERNANCE_PAYLOAD_MAX_BYTES,
   GovernanceEventError,
@@ -25,6 +26,20 @@ import { handleTurnTemp } from "@schlessera/brain-ui-sdk/server";
 const EVENT_KINDS = Object.keys(GOVERNANCE_EVENT_SCHEMAS) as GovernanceEventKind[];
 const NOW = 1_800_000_000_000;
 const DAY = 24 * 60 * 60 * 1000;
+
+test("google_call omission diagnostics retain bounded codes and reasons without mail fields", () => {
+  const cause = { code: "transport_incompatible", reason: "unexpected_shape" };
+  const payload = { tool: "brain_google_gmail_search", operation: "gmail.search", view: "structured", outcome: "returned", code: null, reason: null } as const;
+  const spec = GOVERNANCE_EVENT_SCHEMAS.google_call.payload;
+  const row = governanceEventRow({ kind: "google_call", payload: { ...payload, omitted: { count: 25, causes: Array(25).fill(cause) } },
+    actor: "interactive", sessionId: "sess-ithaca", turnId: "turn-ithaca", model: null, profile: null, at: Date.parse("2026-07-12T09:00:00Z") });
+  expect(JSON.parse(row.payload).omitted).toEqual({ count: 25, causes: Array(25).fill(cause) });
+  for (const omitted of [
+    { count: 26, causes: Array(26).fill(cause) }, { count: 0, causes: [] }, { count: 2, causes: [cause] },
+    { count: 1, causes: [{ ...cause, id: "abc1" }] }, { count: 1, causes: [{ ...cause, message: "Penelope waits" }] },
+    { count: 1, causes: [{ code: "x".repeat(65), reason: null }] }, { count: 1, causes: [{ ...cause, reason: "x".repeat(65) }] },
+  ]) expect(spec.safeParse({ ...payload, omitted }).success).toBe(false);
+});
 
 /** One valid v1 payload per kind, in the Odysseus world. */
 const SAMPLE_PAYLOADS: { [K in GovernanceEventKind]: GovernanceEventPayload<K> } = {

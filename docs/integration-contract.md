@@ -70,7 +70,11 @@ session with the new governance taint source `google_result` before it
 returns, withholding the result when that record fails; every call the host
 decides records the new governance event `google_call`, never safety
 evidence. `hidden_labels` keeps
-a thread out of every search and makes every read of it `not_found`. Search
+a thread out of every search and makes every read of it `not_found`. While any
+label is hidden, a search omits each hit whose thread read fails in a
+target-dependent way, keeping visible hits; account, rate-limit and local-call
+failures still fail the page. This applies to the host tools and standalone
+CLI (#4553); no-hidden-label search behaviour is unchanged. Search
 pages carry a host cursor, never Google's page token. The fixed system brief
 gains one line naming the tools; a session retained earlier keeps its append.
 The SDK gains the contracts, payload and result schemas, `handleGoogleTool`,

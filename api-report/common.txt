@@ -77,6 +77,7 @@ export "./internal/google-mcp" (./src/google/mcp/index.ts)
   createGmailReads
   createGoogleMcpClient
   gmailFetchFailure
+  gmailHiddenLabels
   gmailMismatch
 
 export "./internal/google-operations" (./src/google/index.ts)

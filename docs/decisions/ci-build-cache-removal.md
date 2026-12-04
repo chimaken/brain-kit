@@ -1,5 +1,11 @@
 # Removal of the dormant isolated CI build cache
 
+> **2026-12-04 — "What stays" partly superseded by
+> [incremental-build.md](incremental-build.md) (maintainer ruling on #5257).**
+> `bun run build` now reuses a package whose recorded build fingerprint still
+> matches; the freshness proof stays and gains an unchanged-repeat case. The
+> deletion of the isolated CI build operation stands.
+
 **2026-12-03, maintainer Re-ruling 5 ([epic #5245](https://github.com/schlessera/brain-kit/issues/5245), [#5248](https://github.com/schlessera/brain-kit/issues/5248)).**
 Supersedes [isolated-ci-build.md](isolated-ci-build.md), which stays as the
 historical record of what was built and why it was never activated.

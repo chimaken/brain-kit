@@ -1038,6 +1038,36 @@ describe("google", () => {
       .toMatchObject({ ok: false, reason: "home_inside_brain" });
   });
 
+  test("google CLI search reports omissions only on stderr and keeps JSON stdout byte-identical", async () => {
+    googlePolicy(brain, "  gmail:\n    hidden_labels: [Label_12]\n");
+    await writeGoogleTokenFile(home, GOOGLE_TEST_RECORD, GOOGLE_TEST_KEY);
+    const fake = fakeMcp({ respond: (name, args) => name === "search_threads"
+      ? { data: { threads: args.query === "empty" ? [] : args.query === "visible" ? [{ id: "abc3" }]
+        : args.query === "mixed" ? [{ id: "abc1" }, { id: "abc3" }] : args.query === "double" ? [{ id: "abc1" }, { id: "abc2" }, { id: "abc3" }] : [{ id: "abc1" }] } }
+      : name === "get_thread" ? args.threadId === "abc3" ? { data: { id: "abc3", messageCount: 1, messages: [{ id: "abc31", labelIds: ["INBOX"] }] } }
+        : { result: { isError: true } } : undefined });
+    const saved = googleCommandDeps.create;
+    googleCommandDeps.create = root => createStandaloneGoogle({ terminal: null, root,
+      env: { BRAIN_GOOGLE_HOME: home, BRAIN_GOOGLE_TOKEN_KEY: GOOGLE_TEST_KEY, BRAIN_GOOGLE_ROOT_UID: ROOT_UID }, fetch: fake.fetch, tokenFetch: fakeTokenFetch });
+    const search = (query: string) => runCliInProcess(brain, ["google", "gmail", "search", query, "--view", "structured", "--json"]);
+    try {
+      const empty = await search("empty"), visible = await search("visible");
+      expect([empty.code, visible.code, empty.stderr, visible.stderr]).toEqual([0, 0, "", ""]);
+      expect(JSON.parse(visible.stdout).data.threads).toMatchObject([{ thread_id: "abc3" }]);
+      for (const [query, expected] of [["only", empty], ["mixed", visible]] as const) {
+        const result = await search(query);
+        expect([result.code, result.stdout]).toEqual([0, expected.stdout]);
+        expect(result.stderr).toBe("Gmail search omitted 1 unreadable hit: upstream_error/tool_error.\n");
+      }
+      const double = await search("double");
+      expect([double.code, double.stdout]).toEqual([0, visible.stdout]);
+      expect(double.stderr).toBe("Gmail search omitted 2 unreadable hits: upstream_error/tool_error, upstream_error/tool_error.\n");
+      googlePolicy(brain);
+      const open = await search("only");
+      expect([open.code, open.stdout, open.stderr]).toEqual([0, empty.stdout, ""]);
+    } finally { googleCommandDeps.create = saved; fake.stop(); }
+  });
+
   test("doctor's google-home check still reports placement", async () => {
     const result = await runCli(brain, ["doctor", "--json"], { BRAIN_GOOGLE_ROOT_UID: ROOT_UID, BRAIN_GOOGLE_HOME: join(brain, "state/google") });
     expect(result.code).toBe(0);

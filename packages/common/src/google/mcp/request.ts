@@ -42,6 +42,12 @@ export const cancelled = () => new Failure("upstream_error", "cancelled");
 export const incompatible = (reason: string) => new Failure("transport_incompatible", reason);
 export const denied = () => new Failure("approval_denied", "approval");
 
+/** Failures of the credential, endpoint or local call, never of an individual target. */
+export function isTargetIndependentFailure(failure: GoogleError): boolean {
+  return failure.code === "unavailable" || failure.code === "rate_limited" || failure.code === "invalid_input"
+    || (failure.code === "transport_incompatible" && ["catalog_shape", "catalog_pagination", "catalog_mismatch", "http_404"].includes(failure.reason ?? ""));
+}
+
 // Also bounds host callbacks that have not yet settled when the turn ends.
 export function untilAbort<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
