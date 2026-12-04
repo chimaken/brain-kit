@@ -9,7 +9,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   createApifyAuthority, governanceApifyPolicy, qualifyProfile, type ApifyAuthority, type ApifyAuthorityRecord, type ApifyQualifiedProfile, type ApifySitePermission,
-} from "@schlessera/brain-common/internal/apify";
+} from "@schlessera/brain-apify/internal";
 import { createApifyHost, type ApifyHost } from "../../src/apify/host.js";
 import { SEA_CHARTS_PRICING, SEA_CHARTS_SCHEMA, seaChartsProfile } from "./apify-odysseus.js";
 

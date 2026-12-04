@@ -14,10 +14,10 @@
 // ---------------------------------------------------------------------------
 
 import { resolve, join, relative } from "path";
-import { readFileSync, writeFileSync, existsSync, readdirSync, statSync } from "fs";
+import { readFileSync, existsSync, readdirSync, statSync } from "fs";
 import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter";
 
-import { inertGeneratedText, rewriteGeneratedRegion, safeResolve, splitFrontmatterBlock } from "@schlessera/brain/module";
+import { inertGeneratedText, rewriteGeneratedRegion, safeResolve, splitFrontmatterBlock, writeFileSafely } from "@schlessera/brain/module";
 
 /** Runtime configuration for the AR engine, threaded through every entry point. */
 export interface FinanceOptions {
@@ -597,7 +597,7 @@ export function syncFiles(opts: FinanceOptions, asOf = today()): SyncResult {
   const written: string[] = [];
   for (const file of planFinanceSync(opts, asOf)) {
     if (file.next === null) continue;
-    writeFileSync(file.abs, file.next);
+    writeFileSafely(file.abs, file.next);
     written.push(file.path);
   }
   return { files: written };

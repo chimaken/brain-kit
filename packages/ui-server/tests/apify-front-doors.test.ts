@@ -17,9 +17,9 @@ import { join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { ApifyEnvelope } from "@schlessera/brain-common/internal/apify-operations";
-import { APIFY_OPERATIONS, APIFY_TOOL_NAMES } from "@schlessera/brain-common/internal/apify-operations";
-import { ledgerConsentState, openApifyLedger } from "@schlessera/brain-common/internal/apify";
+import type { ApifyEnvelope } from "@schlessera/brain-apify/internal/catalog";
+import { APIFY_OPERATIONS, APIFY_TOOL_NAMES } from "@schlessera/brain-apify/internal/catalog";
+import { ledgerConsentState, openApifyLedger } from "@schlessera/brain-apify/internal";
 import { createStandaloneApify, type StandaloneApify } from "@schlessera/brain/internal/apify";
 import { filterSubprocessEnv } from "@schlessera/brain-ui-sdk/server";
 import { HOST_ONLY_SECRET_ENV } from "@schlessera/brain-ui-sdk/internal";
@@ -195,7 +195,7 @@ describe("one implementation behind every front door", () => {
   test("a remembered Actor approval admits a standalone run once; status, results and abort follow", async () => {
     apifyPolicy(brain, { enabled: true, discovery: "allow", actors: "allow", actor_grants: [apifyGrant()], limits: APIFY_LIMITS });
     const approvals = openApifyLedger(ledgerPath);
-    approvals.setActorApproval({ brain_id: (await import("@schlessera/brain-common/internal/apify")).apifyBrainId(brain), principal_id: "local", account_id: "IthacaHousehold01" },
+    approvals.setActorApproval({ brain_id: (await import("@schlessera/brain-apify/internal")).apifyBrainId(brain), principal_id: "local", account_id: "IthacaHousehold01" },
       { actor_id: "SeaCharts01", actor: "odysseus/sea-charts", approved_at: Date.now() }, true);
     approvals.close();
     const remembered = data<Array<{ actor_id: string; actor: string; candidate: string | null }>>((await cli(["approvals"])).envelope);
@@ -234,7 +234,7 @@ describe("one implementation behind every front door", () => {
     try {
       apifyPolicy(brain, { enabled: true, discovery: "allow", actors: "allow", actor_grants: [apifyGrant()], limits: APIFY_LIMITS });
       const approvals = openApifyLedger(ledgerPath);
-      approvals.setActorApproval({ brain_id: (await import("@schlessera/brain-common/internal/apify")).apifyBrainId(brain), principal_id: "local", account_id: "IthacaHousehold01" },
+      approvals.setActorApproval({ brain_id: (await import("@schlessera/brain-apify/internal")).apifyBrainId(brain), principal_id: "local", account_id: "IthacaHousehold01" },
         { actor_id: "SeaCharts01", actor: "odysseus/sea-charts", approved_at: Date.now() }, true);
       approvals.close();
       const candidate = data<Array<{ candidate: string }>>((await cli(["approvals"])).envelope)[0]!.candidate;
@@ -280,7 +280,7 @@ describe("one implementation behind every front door", () => {
     apifyPolicy(brain, { enabled: true, discovery: "allow", actors: "ask", limits: APIFY_LIMITS });
     const store = openApifyLedger(ledgerPath);
     try {
-      store.setActorApproval({ brain_id: (await import("@schlessera/brain-common/internal/apify")).apifyBrainId(brain), principal_id: "local", account_id: "IthacaHousehold01" },
+      store.setActorApproval({ brain_id: (await import("@schlessera/brain-apify/internal")).apifyBrainId(brain), principal_id: "local", account_id: "IthacaHousehold01" },
         { actor_id: "SeaCharts01", actor: "odysseus/sea-charts", approved_at: Date.now() }, true);
     } finally { store.close(); }
     const door = await mcp();

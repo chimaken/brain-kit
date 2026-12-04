@@ -8,6 +8,7 @@
 
 import { existsSync } from "fs";
 import { join, resolve } from "path";
+import { withSourceCache } from "./lib/source";
 
 const ROOT = resolve(import.meta.dir, "..");
 
@@ -28,19 +29,25 @@ const LINTS = [
   "check-import-cycles.ts", // runtime import cycles between the source files of a package (#4816)
   "check-sqlite-prepare.ts", // ui-server db.prepare() with fixed SQL text, which recompiles on every call, outside its allow list (#4808)
   "check-oxlint.ts", // oxlint correctness pass (ruleset in .oxlintrc.json)
+  "check-oxfmt.ts", // oxfmt formatting pass over the staged rollout scope (.oxfmtrc.json, #5137)
   "check-ci-workflows.ts", // Single GitHub provider, safe fork execution and no active Depot definitions (#1320)
+  "check-citations.ts", // symbol-only code citations under docs/, no live `path:line`, no private repository (#5246)
 ];
 
 /**
  * The AST gates run in this process: one TypeScript load and one parser entry
- * (`scripts/lib/source.ts`) instead of one process each (#4673). Each exports
- * `lintGate(root)`, which prints what its standalone run prints and returns its
- * exit code. Every other gate keeps its own process.
+ * (`scripts/lib/source.ts`) instead of one process each (#4673), sharing one
+ * listing of the tree and one parse of each file for the whole run (#5258,
+ * `withSourceCache`). Each exports `lintGate(root)`, which prints what its
+ * standalone run prints and returns its exit code. Every other gate keeps its
+ * own process: none of them parses TypeScript, and oxlint and oxfmt run their
+ * own binaries.
  */
 export const IN_PROCESS = new Set([
   "check-env-access.ts", "check-frontmatter-parse.ts", "check-inline-containment.ts", "check-module-casts.ts",
   "check-kit-purity.ts", "check-raw-buttons.ts", "check-root-stores.ts", "check-layer-direction.ts",
   "check-unused-exports.ts", "check-import-cycles.ts", "check-icon-imports.ts", "check-sqlite-prepare.ts",
+  "check-test-helpers.ts",
 ]);
 
 type Gate = { lintGate(root: string): number };
@@ -48,6 +55,10 @@ type Gate = { lintGate(root: string): number };
 /** Runs `lints` against `root` in order and returns whether any failed; a gate that throws fails without stopping the run. */
 export async function runLints(root: string, lints: readonly string[] = LINTS,
   load: (path: string) => Promise<Gate> = path => import(path)): Promise<boolean> {
+  return withSourceCache(() => runEach(root, lints, load));
+}
+
+async function runEach(root: string, lints: readonly string[], load: (path: string) => Promise<Gate>): Promise<boolean> {
   let failed = false;
   for (const lint of lints) {
     const path = join(ROOT, "scripts", lint);
@@ -65,8 +76,7 @@ export async function runLints(root: string, lints: readonly string[] = LINTS,
         console.error(`scripts/${lint} threw: ${error instanceof Error ? error.stack ?? error.message : String(error)}`);
         failed = true;
       }
-      // One gate's trees are garbage once it returns; collect them before the next parses.
-      Bun.gc(true);
+      // No forced collection between gates: the run's shared parses stay live (#5258).
       continue;
     }
     const run = Bun.spawnSync(["bun", path, root], {

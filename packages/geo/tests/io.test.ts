@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { geoConfigSchema } from "../src/config.js";
 import { GeoTransport, type GeoRuntimeOptions } from "../src/server/io.js";
+import { tryAdmissionLock } from "../src/server/admission-lock.js";
 import { fileURLToPath } from "node:url";
 import { registeredResponseDeadline } from "./helpers/registered-response-deadline.js";
 
@@ -20,6 +21,14 @@ const decode=(raw: unknown): {places: string[]}=>{
 };
 const endpoint="https://geo.example.invalid";
 const ask=(io: GeoTransport,q="one",service: "nominatim" | "overpass" | "osrm" = "nominatim")=>io.request(service,endpoint,endpoint+"/search?q="+q,{},decode);
+/** The admission lock path for `endpoint` under `root`'s admission directory. */
+const lockPath=async(root: string)=>join(root,"admission",(await readdir(join(root,"admission"))).find(x=>x.endsWith(".lock.db"))!);
+/** Whether another connection could take admission now. Never removes anything. */
+async function admissionFree(root: string): Promise<boolean> {
+  const lock=await tryAdmissionLock(await lockPath(root));
+  lock?.release();
+  return lock!==undefined;
+}
 
 describe("shared geo request admission and cache",()=>{
   test("a separate client reads a nonempty disk cache with its actual fetch age",async()=>{
@@ -100,18 +109,38 @@ describe("shared geo request admission and cache",()=>{
     for(let i=1;i<starts.length;i++) expect(starts[i]!-starts[i-1]!).toBeGreaterThanOrEqual(1_000);
   });
 
-  test("an orphaned lock fails closed within the admission budget without removing another owner",async()=>{
+  test("a live owner keeps admission closed within the budget, and its release reopens it (#5252)",async()=>{
     let requests=0;
     const {root,io}=await setup(async()=>{requests++;return Response.json({places:["Ithaca"]});},{admissionWaitMs:100});
     await ask(io);
-    const directory=join(root,"admission"), state=(await readdir(directory)).find(x=>x.endsWith(".json"))!;
-    const lock=join(directory,state.replace(/\.json$/,".lock")), evidence=JSON.stringify({pid:123456789,token:"other-owner"});
-    await writeFile(lock,evidence);
+    const owner=(await tryAdmissionLock(await lockPath(root)))!;
+    expect(owner,"OWNER_TAKES_ADMISSION").toBeDefined();
     const result=await ask(io,"other");
-    expect(result.error).toMatchObject({code:"admission_timeout"});
+    expect(result.error,"LIVE_OWNER_HOLDS_ADMISSION").toMatchObject({code:"admission_timeout",message:"Geo request admission is busy; no request sent."});
     expect(result.source.requestSent).toBe(false);
     expect(requests).toBe(1);
-    expect(await readFile(lock,"utf8")).toBe(evidence);
+    owner.release();
+    expect((await ask(io,"other")).error,"RELEASED_OWNER_REOPENS_ADMISSION").toBeNull();
+    expect(requests).toBe(2);
+  });
+
+  test("a rate floor that could not be persisted keeps admission closed until it passes, then reopens (#5252)",async()=>{
+    const floorMs=600;
+    let requests=0;
+    const {root,io}=await setup(async()=>{requests++;return Response.json({places:["Ithaca"]});},{minimumIntervalMs:floorMs,admissionWaitMs:100});
+    const instrumented=io as unknown as {writeAtomic(path:string,value:unknown):Promise<void>};
+    const persist=instrumented.writeAtomic.bind(io);
+    let writes=0;
+    instrumented.writeAtomic=async(path,value)=>{
+      if(++writes===2) throw new Error("Fixture post-dispatch state failure");
+      await persist(path,value);
+    };
+    const failedAt=performance.now();
+    expect((await ask(io)).error,"UNPERSISTED_FLOOR_REPORTED").toMatchObject({code:"cache_unavailable",message:"Geo rate state could not be persisted; admission stays closed until the rate floor passes."});
+    expect(await admissionFree(root),"UNPERSISTED_FLOOR_HOLDS_ADMISSION").toBe(false);
+    await Bun.sleep(Math.max(0,floorMs+50-(performance.now()-failedAt)));
+    expect(await admissionFree(root),"UNPERSISTED_FLOOR_RELEASES_ADMISSION").toBe(true);
+    expect(requests).toBe(1);
   });
 
   test("invalid or library-only User-Agent refuses before dispatch",async()=>{
@@ -160,7 +189,7 @@ describe("shared geo request admission and cache",()=>{
         const admission=JSON.parse(await readFile(writes[1]!,"utf8"));
         expect(admission.nextStart).toBeGreaterThan(0);
         expect(admission.blockedUntil).toBe(0);
-        expect((await readdir(join(root,"admission"))).filter(x=>x.endsWith(".lock"))).toEqual([]);
+        expect(await admissionFree(root)).toBe(true);
         expect(await readdir(root)).not.toContain("responses");
       });
     }
@@ -241,7 +270,8 @@ describe("shared geo request admission and cache",()=>{
           const admission=JSON.parse(await readFile(writes[1]!,"utf8"));
           expect(admission.nextStart).toBeGreaterThan(0);
           expect(admission.blockedUntil).toBe(0);
-          expect((await readdir(join(root,"admission"))).filter(x=>x.endsWith(".lock"))).toHaveLength(failure==="persistence" ? 1 : 0);
+          // With no rate floor to wait out, a persistence failure releases admission too.
+          expect(await admissionFree(root)).toBe(true);
           expect(await readdir(root)).not.toContain("responses");
         } finally {
           clearTimeout(watchdog);
@@ -316,7 +346,7 @@ describe("shared geo request admission and cache",()=>{
       expect(requests).toEqual([endpoint+"/search?q=one"]);
       expect(result!==false && result.value).toBeNull();
       expect(result!==false && result.source).toMatchObject({requestSent:true,fromCache:false});
-      expect((await readdir(join(root,"admission"))).filter(x=>x.endsWith(".lock"))).toEqual([]);
+      expect(await admissionFree(root)).toBe(true);
       expect(await readdir(root)).not.toContain("responses");
     } finally {
       nativeClear(watchdog);
@@ -342,4 +372,53 @@ describe("shared geo request admission and cache",()=>{
     expect(starts[1]!.at).toBeGreaterThanOrEqual(ends.find(e=>e.id===starts[0]!.id)!.at);
     expect(starts[1]!.at-starts[0]!.at).toBeGreaterThanOrEqual(1_000);
   });
+});
+
+describe("a crashed admission owner (#5252)",()=>{
+  const holder=fileURLToPath(new URL("./fixtures/admission-holder.mjs",import.meta.url));
+  for (const runtime of ["bun","node"] as const) {
+    test(`a ${runtime} owner killed with SIGKILL leaves admission to the next process, with no file removed`,async()=>{
+      const root=await mkdtemp(join(tmpdir(),"brain-geo-crash-"));roots.push(root);
+      let executable=process.execPath, entry=fileURLToPath(new URL("../src/server/io.ts",import.meta.url));
+      if (runtime==="node") {
+        const node=Bun.which("node");
+        if (!node) throw new Error("The Node admission proof requires node");
+        executable=node;
+        const built=await Bun.build({entrypoints:[entry],target:"node",format:"esm",outdir:join(root,"node-build"),external:["bun:sqlite"]});
+        expect(built.success,built.logs.map(String).join("\n")).toBe(true);
+        entry=built.outputs[0]!.path;
+      }
+      const owner=Bun.spawn([executable,holder,entry,join(root,"admission"),join(root,"owner-cache")],{stdout:"pipe",stderr:"pipe"});
+      try {
+        const reader=owner.stdout.getReader();
+        let seen="";
+        while (!seen.includes("holding")) {
+          const chunk=await reader.read();
+          if (chunk.done) throw new Error(`Owner exited before holding admission: ${await new Response(owner.stderr).text()}`);
+          seen+=new TextDecoder().decode(chunk.value);
+        }
+        reader.releaseLock();
+        let requests=0;
+        const next=(admissionWaitMs: number)=>new GeoTransport(
+          geoConfigSchema.parse({userAgent:"brain-geo-fixture/1.0",cacheDir:join(root,"next-cache"),minimumIntervalMs:0,admissionWaitMs}),
+          {admissionDir:join(root,"admission"),fetchImpl:async()=>{requests++;return Response.json({places:["Ithaca"]});}});
+        expect((await ask(next(100),"while-held")).error?.code,`${runtime}_OWNER_HOLDS_ADMISSION`).toBe("admission_timeout");
+        // The lock (`.lock.db`; `.lock` before #5252) and the state file. SQLite manages its own `-journal`.
+        const before=(await readdir(join(root,"admission"))).filter(name=>/\.(?:lock|lock\.db|json)$/.test(name));
+        expect(before,`${runtime}_OWNER_LEFT_LOCK_AND_STATE`).toHaveLength(2);
+        owner.kill("SIGKILL");
+        await owner.exited;
+        expect(owner.signalCode,`${runtime}_OWNER_KILLED`).toBe("SIGKILL");
+        const result=await ask(next(2_000),"after-crash");
+        expect(result.error,`${runtime}_CRASHED_OWNER_RECLAIMED`).toBeNull();
+        expect(result.source.requestSent).toBe(true);
+        expect(requests).toBe(1);
+        const after=await readdir(join(root,"admission"));
+        expect(before.filter(name=>!after.includes(name)),`${runtime}_NO_FILE_REMOVED`).toEqual([]);
+      } finally {
+        owner.kill("SIGKILL");
+        await owner.exited;
+      }
+    });
+  }
 });

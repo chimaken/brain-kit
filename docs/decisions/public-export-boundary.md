@@ -344,3 +344,22 @@ bridge-tool handlers with `ImageMaskHandlerOptions` and
 They left `/internal`; `/internal/client` keeps its browser copies of the two
 protocol helpers. The
 [toolkit record](backend-authoring-toolkit.md#inventory) classifies each.
+
+Amended 2026-12-02 (#5138, Option O2): every schema exported from
+`@schlessera/brain-ui-sdk/schemas` is explicitly typed as `z.ZodType<T>` (its
+protocol or safety output type) rather than exposing Zod's concrete builder AST
+(`ZodObject`, `ZodDiscriminatedUnion`, `ZodEnum`). Concrete builder properties
+such as `.shape`, `.options` and `.extend` are removed from the public
+`./schemas` TypeScript surface while runtime validation behaviour is unchanged.
+The backing unannotated definitions live in `packages/ui-sdk/src/schemas-definitions.ts`
+(and `safety.ts` / `packages/common/src/taint-trust.ts`), and
+`packages/ui-sdk/tests/schema-parity.test-d.ts` checks both directions of
+structural equality between every backing definition and `./protocol.ts` as well
+as asserting that every public `./schemas` export carries the exact narrowed
+`z.ZodType<T>` type (rejecting leaked Zod builder types or widened `unknown`).
+`api-report/ui-sdk.txt` records the explicit `z.ZodType<T>` bindings and every
+protocol/safety type they reach, so any wire-shape change still fails
+`tests/api-surface.test.ts`. First-party internal sub-schemas needed by
+`@schlessera/brain-ui-server` (`activityBackendMcpInitSchema`,
+`hygieneReviewCountsSchema`, `turnFailureSchema`) are shared via
+`@schlessera/brain-ui-sdk/internal`.

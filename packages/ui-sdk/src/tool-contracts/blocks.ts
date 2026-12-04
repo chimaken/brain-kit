@@ -420,7 +420,7 @@ export const CONTACT_BLOCK_SCHEMA = contactBlock(SHIPPED_FIELDS);
 
 /**
  * A page the reader may want to open (#43). The schema bounds the shape; what
- * the address may BE is `classifyLink`'s call (`@schlessera/brain-ui-kit/links`),
+ * the address may BE is `classifyLink`'s call (`@schlessera/brain-render-template/links`),
  * made by the handler, which rejects a refused address, and again by the
  * card, which draws a refused one as withheld. The host is deliberately not a
  * field: it is derived from `url`, so the model cannot state one that

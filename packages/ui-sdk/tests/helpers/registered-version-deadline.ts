@@ -5,12 +5,16 @@ import { readFileSync } from "node:fs";
 export function registeredVersionDeadline(kind: "host" | "maintenance" = "host") {
   const file = kind === "host" ? "version-probe.ts" : "maintenance-worker.ts";
   const source = readFileSync(new URL(`../../src/server/${file}`, import.meta.url), "utf8").split("\n");
-  const registration = kind === "host" ? "timer = setTimeout(() => resolve({ timedOut: true }), VERSION_PROBE_TIMEOUT_MS)"
-    : "const timer = input.timeoutMs ? setTimeout(kill, ";
-  const primarySite = source.findIndex(line => line.includes(registration));
-  assert(primarySite > 0, "VERSION_PROBE_PRIMARY_SOURCE_EXISTS");
-  assert.equal(source.filter(line => line.includes(registration)).length, 1, "VERSION_PROBE_ONE_PRIMARY_OWNER");
-  const owner = `${file}:${primarySite + 1}:`;
+  const isPrimarySite = (line: string, index: number) =>
+    kind === "host"
+      ? line.includes("timer = setTimeout(() => resolve({ timedOut: true }), VERSION_PROBE_TIMEOUT_MS)")
+      : line.includes("? setTimeout(")
+        && (source[index - 1]?.includes("const timer = input.timeoutMs") ?? false)
+        && (source[index + 1]?.trim().startsWith("kill,") ?? false);
+  const primarySites = source.flatMap((line, index) => (isPrimarySite(line, index) ? [index] : []));
+  assert(primarySites.length > 0 && primarySites[0]! > 0, "VERSION_PROBE_PRIMARY_SOURCE_EXISTS");
+  assert.equal(primarySites.length, 1, "VERSION_PROBE_ONE_PRIMARY_OWNER");
+  const owner = `${file}:${primarySites[0]! + 1}:`;
   const spawnSite = source.findIndex(line => line.includes("const proc = Bun.spawn("));
   if (kind === "host") assert(spawnSite > 0, "VERSION_PROBE_SPAWN_SOURCE_EXISTS");
   const spawnOwner = `version-probe.ts:${spawnSite + 1}:`;

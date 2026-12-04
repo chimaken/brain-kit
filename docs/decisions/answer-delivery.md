@@ -56,7 +56,7 @@ Claude Code sends `_meta["claudecode/toolUseId"]` on every MCP `tools/call`,
 and the Agent SDK's in-process server hands a request's `_meta` to the tool
 handler as `extra._meta`. The SDK types that argument as `unknown`, so the
 field is read defensively, with a minted id as the fallback (`askRequestId`,
-`packages/ui-backend-claude/src/tool-use-id.ts:28-33`). This was measured
+`packages/ui-backend-claude/src/tool-use-id.ts`). This was measured
 before anything was built on it: a keyless run of the bundled CLI 2.1.283
 against a scripted model on loopback delivered exactly the scripted
 `tool_use` id. `packages/ui-backend-claude/tests/ask-tool-request-id.test.ts`
@@ -70,7 +70,7 @@ manufacture an identity, and it was not needed.
 ## One card per request
 
 The store updates a request it already holds and never appends it again
-(`addExchange`, `packages/ui-react/src/stores/chat-slices/ask-user.ts:32-63`). A
+(`addExchange`, `packages/ui-react/src/stores/chat-slices/ask-user.ts`). A
 settled card stays settled, so a late or replayed frame cannot revive a
 dismissed or answered question. A pending card keeps its payload and the
 exchange object it is keyed by, so a draft in progress survives a re-send.
@@ -82,7 +82,7 @@ carries, no longer by position.
 
 The host also re-sends a session's pending questions after `session_resume`
 (`resendPendingAsks(host, ws, msg.sessionId)`,
-`packages/ui-server/src/ws/handlers/session-resume.ts:37`). Before this, a resume replaced
+`packages/ui-server/src/ws/handlers/session-resume.ts`). Before this, a resume replaced
 the transcript and left only a history card behind, which was the second
 symptom.
 
@@ -91,7 +91,7 @@ symptom.
 Each answer carries a client-minted `submissionId`, reused for every retry of
 that answer. The host settles the request at most once, records the outcome,
 and answers the sender with `ask_answer_receipt` (`handleAskAnswer`,
-`packages/ui-server/src/ws/ask-answers.ts:84-138`). A repeat of the same
+`packages/ui-server/src/ws/ask-answers.ts`). A repeat of the same
 submission gets the same receipt and settles nothing.
 
 Revision 3's echo is negotiated per connection: a client that declares
@@ -106,7 +106,7 @@ capability flag is what peers check, because a revision number alone was
 ruled not to establish receipt support.
 
 Outcomes are remembered in memory for 24 hours, at most 1,024 of them
-(`ASK_OUTCOME_TTL_MS`, `packages/ui-server/src/ws/turns.ts:381`). That is the
+(`ASK_OUTCOME_TTL_MS`, `packages/ui-server/src/ws/turns.ts`). That is the
 client's maximum replay age, so any answer a client may still replay finds
 its outcome. Persisting outcomes would not help after a restart: the
 requests themselves are gone then, and an answer for them must stop, not
@@ -120,13 +120,13 @@ retry receipt is: another principal learns nothing.
 
 Every Submit goes through one queue. It saves the answer, sends it, and
 waits for the receipt (`createAnswerDelivery`,
-`packages/ui-react/src/lib/answer-delivery/manager.ts:96`). The card shows
+`packages/ui-react/src/lib/answer-delivery/manager.ts`). The card shows
 "saved on this device" only after the storage write has committed. A write
 that fails leaves the card editable and sends nothing, because sending an
 answer that would not survive a reload breaks the promise the queued state
 makes. After a reconnect or a takeover, every held answer asks for its
 status first and is sent again only while the host reports it `pending`
-(`function replay(entry`, `manager.ts:329-333`).
+(`function replay(entry`, `manager.ts`).
 
 Admission against Queue A is decided, and its storage write committed, under
 one lock that every tab shares. The count and byte totals are read from what
@@ -158,14 +158,14 @@ is the one Copy answer copies.
 first, and it blocks the page while it writes. A restored record is
 untrusted input: it must rebuild a frame that passes the host's own client
 schema, or it is dropped and never sent (`parseQueuedAnswer`,
-`packages/ui-react/src/lib/answer-delivery/storage.ts:32`). A root built
+`packages/ui-react/src/lib/answer-delivery/storage.ts`). A root built
 without persistence, for stories, tests and SSR, keeps answers in memory. A
 real page without IndexedDB has no store at all, and its cards say Not
 saved.
 
 **The principal** is identified by `server_hello.principalKey`, a one-way
 digest of the principal id (`answerQueueKey`,
-`packages/ui-server/src/ws/connection.ts:28-30`). The page cannot read its
+`packages/ui-server/src/ws/connection.ts`). The page cannot read its
 principal from an httpOnly cookie, and it needs nothing more than "same or
 different". A different key on reconnect signs every held answer out,
 unsent. So does logging out, or revoking this device's own principal.
@@ -174,7 +174,7 @@ A host hello can arrive while startup is still reading the previously stored
 principal. The completed storage read is only a fallback: it cannot replace
 the newer host identity, even with an empty first-visit value. A read begun
 before logout or disposal cannot restore admission authority (`async function
-restore`, `packages/ui-react/src/lib/answer-delivery/manager.ts:836-859`). Without
+restore`, `packages/ui-react/src/lib/answer-delivery/manager.ts`). Without
 the check after the await, a real offline Submit could incorrectly say Not
 saved, or queue its answer under an older principal.
 
@@ -182,7 +182,7 @@ saved, or queue its answer under an older principal.
 submission has one owner, the tab holding its Web Lock. The others wait for
 that lock and show the owner's broadcast state, read-only
 (`createBrowserTabCoordinator`,
-`packages/ui-react/src/lib/answer-delivery/tabs.ts:35`). A tab claims its own
+`packages/ui-react/src/lib/answer-delivery/tabs.ts`). A tab claims its own
 submission before announcing it. Announcing first let a listening tab queue
 for the lock ahead of the submitting tab, and a unit test caught that.
 
@@ -190,7 +190,7 @@ for the lock ahead of the submitting tab, and a unit test caught that.
 
 Browser WebSocket ping/pong is not exposed to scripts, so the host answers an
 application-level `ping` (`private sendProbe`,
-`packages/ui-sdk/src/client/ws-client.ts:459`). A replaced socket is retired,
+`packages/ui-sdk/src/client/ws-client.ts`). A replaced socket is retired,
 and every one of its callbacks checks that before it touches the client, so
 a late close from a dead socket cannot reset its replacement.
 
@@ -200,7 +200,7 @@ runs on a socket that never opened, and `reconnectNow()` does nothing while
 one is connecting, so the client waited forever. A connection that has
 delivered nothing after 10 seconds, whether still connecting or open, is now
 abandoned and retried through the normal backoff (`private abandon`,
-`ws-client.ts:493`). This adds no new timeout to a question. The host's turn
+`ws-client.ts`). This adds no new timeout to a question. The host's turn
 deadline stays the only limit on an ask.
 
 ## A question whose turn ended (#3356)
@@ -217,13 +217,13 @@ for as long as it runs, so a question that kept a turn alive would keep all
 of that open for as long as the user stays away. A user who returns late
 recovers through an explicit Send as message instead. The timer still
 drains pending questions when it fires (`const timeoutHandle = setTimeout`,
-`packages/ui-server/src/ws/run-session.ts:388-403`), and a later answer
+`packages/ui-server/src/ws/session-run/admission.ts`), and a later answer
 still gets `closed`/`ended`.
 
 **The timeout is said, not inferred.** The timer itself records the turn it
 ended, and the bridge stamps that turn's own cancelled terminal frames
 (`if (turn.timedOutTurnId === turnId`,
-`packages/ui-server/src/ws/bridge-capabilities/emission.ts:79-82`): `detail: "Turn timed out"`
+`packages/ui-server/src/ws/bridge-capabilities/emission.ts`): `detail: "Turn timed out"`
 on `status: cancelled`, and `outcomeDetail: "host_timeout"` on the
 cancelled `result`. A cancel, a revoked principal or a journal or egress
 abort leaves no such mark, even though each also aborts the turn's signal.
@@ -234,7 +234,7 @@ Before this, the terminal frame replaced an unanswered card with a dismissed
 stub, and its draft went with the controls. Now the card stays the editable
 question under a prompt that says the turn ended or timed out
 (`const [endedDismissed`,
-`packages/ui-react/src/components/chat/message-bubble.tsx:633-651`). Its
+`packages/ui-react/src/components/chat/message-bubble.tsx`). Its
 Submit sends no frame to the ended request. It records the answer locally as
 a `closed`/`ended` delivery, so the card shows the shipped Not delivered
 footer with Copy answer and Send as message (R1). Send as message is the only
@@ -243,7 +243,7 @@ question and the answer the way a reask does, through the composer's normal
 admission for the session on screen. It is offered once: the action goes as
 it is used, and focus stays on the card's outcome
 (`case "sendAsMessage": {`,
-`packages/ui-react/src/components/chat/answer-delivery-status.tsx:77-88`).
+`packages/ui-react/src/components/chat/answer-delivery-status.tsx`).
 A local `closed` delivery also makes the queue ignore any later submit for
 that request, so nothing can mark the old request accepted. An unsubmitted
 draft lives only in the page, so a reload loses it, and nothing ever resends
@@ -256,7 +256,7 @@ whose turn was interrupted, it writes a reply of its own under its
 aborted.` for an aborted request. These replayed as the agent's words. They
 now replay as `SessionHistoryMessage.runtimeNotice` on the message they
 ended, after any partial answer (`export function runtimeNotice`,
-`packages/ui-backend-claude/src/history.ts:340-351`). Recognition needs
+`packages/ui-backend-claude/src/history.ts`). Recognition needs
 both the runtime's provenance and one of its two constant texts, read from
 the installed CLI, so the same words from the model or the user stay theirs.
 Only an aborted request names a cause, and neither notice says who stopped
@@ -320,7 +320,7 @@ in both themes, using the keyboard.
 The late stored-principal race has one native `ask_user` representative.
 All four ChatPage adapters enter `submitAnswer`; the first host frame calls
 `answers.connected()` without selecting an answer kind (`answersReady = true`,
-`packages/ui-react/src/ws-client/account.ts:79-80`). The shared restore path must
+`packages/ui-react/src/ws-client/account.ts`). The shared restore path must
 preserve that newer principal. Repeating this browser race for list, rank and
 form adds no separate startup path. Their online and offline/reload native
 cases remain: input adapters, `answerFrame` serialization and host dispatch

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import ts from "typescript";
 import { FAST_TESTS } from "./ci-plan";
-import { discoverTests } from "./test-shards";
+import { discoverTests, TEST_ROOTS } from "./test-shards";
 import { browserInventory, type Spec } from "./proof-inputs";
 import { readBrowserCosts } from "./browser-shards";
 
@@ -56,7 +56,7 @@ export async function proofInventory(root: string) {
   }
   const costs = readBrowserCosts(join(root, "scripts/browser-shard-costs.json"));
   const rows = [
-    ...discoverTests(root, ["packages", "tests"]).map(file => ({ key: `bun::${file}`, file, domain: fast.has(file) ? "fast" as const : "unit" as const })),
+    ...discoverTests(root, TEST_ROOTS).map(file => ({ key: `bun::${file}`, file, domain: fast.has(file) ? "fast" as const : "unit" as const })),
     ...specs.map(spec => ({ key: `${spec.project}::${spec.file}`, file: spec.file, domain: browserDomain(spec) })),
   ].map(row => ({ ...row, ...sourceAssertions(readFileSync(join(root, row.file), "utf8"), row.file),
     measuredSeconds: costs.seconds[row.key] ?? null }));

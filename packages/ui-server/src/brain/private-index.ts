@@ -21,7 +21,14 @@
 import { chmodSync, chownSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { launchAgentWorkerAsync, prepareWorkerSandbox, privateStateRefusalOf, retainWorkerStartupView, workerIdentityHelper, type WorkerStartupView } from "@schlessera/brain-ui-sdk/internal";
+import {
+  launchAgentWorkerAsync,
+  prepareWorkerSandbox,
+  privateStateRefusalOf,
+  retainWorkerStartupView,
+  workerIdentityHelper,
+  type WorkerStartupView,
+} from "@schlessera/brain-ui-sdk/internal";
 import { privateIndexArgv, workerBrainCliCommand } from "./client.js";
 
 /** How long admission waits for the private index; a slower build leaves a partial index. */
@@ -37,12 +44,16 @@ export function createPrivateIndexDirectory(): string {
     // The worker identity shares the server's primary group; setgid keeps
     // what it creates in that group so the server can remove it.
     chmodSync(dir, separateIdentity ? 0o2770 : 0o700);
-  } catch (error) { rmSync(dir, { recursive: true, force: true }); throw error; }
+  } catch (error) {
+    rmSync(dir, { recursive: true, force: true });
+    throw error;
+  }
   return dir;
 }
 
 export function removePrivateIndexDirectory(dir: string): void {
-  if (!dir.startsWith(join(tmpdir(), "brain-private-index-"))) throw new Error("not a private index directory");
+  if (!dir.startsWith(join(tmpdir(), "brain-private-index-")))
+    throw new Error("not a private index directory");
   rmSync(dir, { recursive: true, force: true });
 }
 
@@ -50,10 +61,14 @@ export function removePrivateIndexDirectory(dir: string): void {
 async function bounded(stream: unknown, bytes: number): Promise<{ text: string; whole: boolean }> {
   if (!stream) return { text: "", whole: true };
   const kept: Uint8Array[] = [];
-  let length = 0, whole = true;
+  let length = 0,
+    whole = true;
   for await (const chunk of stream as AsyncIterable<Uint8Array>) {
     if (length + chunk.length > bytes) whole = false;
-    if (length < bytes) { kept.push(chunk.subarray(0, bytes - length)); length += Math.min(chunk.length, bytes - length); }
+    if (length < bytes) {
+      kept.push(chunk.subarray(0, bytes - length));
+      length += Math.min(chunk.length, bytes - length);
+    }
   }
   return { text: new TextDecoder().decode(Buffer.concat(kept)), whole };
 }
@@ -64,7 +79,13 @@ async function bounded(stream: unknown, bytes: number): Promise<{ text: string; 
  * which names nothing (#2865).
  */
 function exitReason(stderr: string): string {
-  return stderr.split("\n").map(line => line.trim()).filter(line => line && !/^Bun v\d\S* \(/u.test(line)).at(-1) ?? "";
+  return (
+    stderr
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line && !/^Bun v\d\S* \(/u.test(line))
+      .at(-1) ?? ""
+  );
 }
 
 /**
@@ -75,27 +96,57 @@ function exitReason(stderr: string): string {
  * (`workerBrainCliCommand`).
  */
 export async function runMaskedBrainCli(options: {
-  brainPath: string; startupView: WorkerStartupView; folders: readonly string[]; index: string;
-  maskPaths: readonly string[]; signal: AbortSignal; timeoutMs: number; command: readonly string[];
+  brainPath: string;
+  startupView: WorkerStartupView;
+  folders: readonly string[];
+  index: string;
+  maskPaths: readonly string[];
+  signal: AbortSignal;
+  timeoutMs: number;
+  command: readonly string[];
   /** Names the run in failure details, such as `brain index`. */
-  label: string; outputBytes?: number;
+  label: string;
+  outputBytes?: number;
   /** The only brain paths the worker sees, as `WorkerProviderMasks.visible`; default: the whole view. */
   visible?: readonly string[];
 }): Promise<{ ok: true; stdout: string } | { ok: false; detail: string; stdout?: string }> {
   options.signal.throwIfAborted();
   // Refused before anything launches: the host never runs the command.
   const command = workerBrainCliCommand(options.command);
-  if (!command.ok) return { ok: false, detail: `${options.label} cannot run in a masked worker: ${command.detail}` };
-  const sandbox = { ...prepareWorkerSandbox(options.brainPath, { profile: "strict", areas: [], maskPaths: options.maskPaths }),
-    providerMasks: Object.freeze({ folders: Object.freeze([...options.folders]), index: options.index, indexWritable: true,
-      ...(options.visible ? { visible: Object.freeze([...options.visible]) } : {}) }) };
+  if (!command.ok)
+    return {
+      ok: false,
+      detail: `${options.label} cannot run in a masked worker: ${command.detail}`,
+    };
+  const sandbox = {
+    ...prepareWorkerSandbox(options.brainPath, {
+      profile: "strict",
+      areas: [],
+      maskPaths: options.maskPaths,
+    }),
+    providerMasks: Object.freeze({
+      folders: Object.freeze([...options.folders]),
+      index: options.index,
+      indexWritable: true,
+      ...(options.visible ? { visible: Object.freeze([...options.visible]) } : {}),
+    }),
+  };
   const view = retainWorkerStartupView(options.startupView);
   let worker: Awaited<ReturnType<typeof launchAgentWorkerAsync>>;
   try {
     // Awaited, so a loaded host's sandbox setup does not stall the event loop (#4862).
-    worker = await launchAgentWorkerAsync({ brainPath: options.brainPath, startupView: view, sandbox,
-      env: { PATH: [dirname(process.execPath), "/usr/local/bin", "/usr/bin", "/bin"].join(":"), BRAIN_ROOT: options.brainPath, HOME: "/tmp", NO_COLOR: "1" },
-      command: command.command });
+    worker = await launchAgentWorkerAsync({
+      brainPath: options.brainPath,
+      startupView: view,
+      sandbox,
+      env: {
+        PATH: [dirname(process.execPath), "/usr/local/bin", "/usr/bin", "/bin"].join(":"),
+        BRAIN_ROOT: options.brainPath,
+        HOME: "/tmp",
+        NO_COLOR: "1",
+      },
+      command: command.command,
+    });
   } catch (error) {
     await view.cleanup();
     // A private-state refusal is the launch's verdict, not an index failure (#4301).
@@ -104,22 +155,42 @@ export async function runMaskedBrainCli(options: {
   }
   let timedOut = false;
   const stop = () => worker.kill("SIGKILL");
-  const timer = setTimeout(() => { timedOut = true; stop(); }, options.timeoutMs);
+  const timer = setTimeout(() => {
+    timedOut = true;
+    stop();
+  }, options.timeoutMs);
   options.signal.addEventListener("abort", stop, { once: true });
   try {
     // An abort that landed while the launch was pending fired no listener.
     if (options.signal.aborted) stop();
-    const [stdout, stderr, exit] = await Promise.all([bounded(worker.stdout, options.outputBytes ?? OUTPUT_BYTES), bounded(worker.stderr, OUTPUT_BYTES), worker.exited]);
+    const [stdout, stderr, exit] = await Promise.all([
+      bounded(worker.stdout, options.outputBytes ?? OUTPUT_BYTES),
+      bounded(worker.stderr, OUTPUT_BYTES),
+      worker.exited,
+    ]);
     options.signal.throwIfAborted();
-    if (timedOut) return { ok: false, detail: `${options.label} did not finish within ${options.timeoutMs / 1000} s` };
-    if (exit !== 0) return { ok: false, detail: `${options.label} exited ${exit}: ${exitReason(stderr.text)}`,
-      ...(options.outputBytes !== undefined && stdout.whole ? { stdout: stdout.text } : {}) };
+    if (timedOut)
+      return {
+        ok: false,
+        detail: `${options.label} did not finish within ${options.timeoutMs / 1000} s`,
+      };
+    if (exit !== 0)
+      return {
+        ok: false,
+        detail: `${options.label} exited ${exit}: ${exitReason(stderr.text)}`,
+        ...(options.outputBytes !== undefined && stdout.whole ? { stdout: stdout.text } : {}),
+      };
     // Output is read only when it is wanted, and then only whole.
-    return options.outputBytes === undefined || stdout.whole ? { ok: true, stdout: stdout.text }
+    return options.outputBytes === undefined || stdout.whole
+      ? { ok: true, stdout: stdout.text }
       : { ok: false, detail: `${options.label} wrote more than ${options.outputBytes} bytes` };
   } catch (error) {
     // A failed output read must also stop the worker before its pipes settle.
-    try { stop(); } catch { /* already gone */ }
+    try {
+      stop();
+    } catch {
+      /* already gone */
+    }
     throw error;
   } finally {
     clearTimeout(timer);
@@ -138,13 +209,22 @@ export async function runMaskedBrainCli(options: {
  * private index directory.
  */
 export async function buildPrivateIndex(options: {
-  brainPath: string; startupView: WorkerStartupView; folders: readonly string[]; index: string;
-  maskPaths: readonly string[]; signal: AbortSignal; timeoutMs?: number;
+  brainPath: string;
+  startupView: WorkerStartupView;
+  folders: readonly string[];
+  index: string;
+  maskPaths: readonly string[];
+  signal: AbortSignal;
+  timeoutMs?: number;
   /** The CLI argv before `index --json`; default: the brain's own packaged CLI. */
   command?: readonly string[];
 }): Promise<{ ok: true } | { ok: false; detail: string }> {
-  const built = await runMaskedBrainCli({ ...options, timeoutMs: options.timeoutMs ?? PRIVATE_INDEX_BUILD_MS,
-    command: privateIndexArgv(options.brainPath, options.command), label: "brain index" });
+  const built = await runMaskedBrainCli({
+    ...options,
+    timeoutMs: options.timeoutMs ?? PRIVATE_INDEX_BUILD_MS,
+    command: privateIndexArgv(options.brainPath, options.command),
+    label: "brain index",
+  });
   return built.ok ? { ok: true } : built;
 }
 
@@ -153,7 +233,14 @@ export async function buildPrivateIndex(options: {
  * reused base: the CLI's incremental run adds what is new. Its stats prove
  * that nothing already in the base was rewritten.
  */
-export async function updatePrivateIndex(options: Parameters<typeof buildPrivateIndex>[0]): Promise<{ ok: true; stdout: string } | { ok: false; detail: string }> {
-  return runMaskedBrainCli({ ...options, timeoutMs: options.timeoutMs ?? PRIVATE_INDEX_BUILD_MS,
-    command: privateIndexArgv(options.brainPath, options.command), label: "brain index", outputBytes: OUTPUT_BYTES });
+export async function updatePrivateIndex(
+  options: Parameters<typeof buildPrivateIndex>[0],
+): Promise<{ ok: true; stdout: string } | { ok: false; detail: string }> {
+  return runMaskedBrainCli({
+    ...options,
+    timeoutMs: options.timeoutMs ?? PRIVATE_INDEX_BUILD_MS,
+    command: privateIndexArgv(options.brainPath, options.command),
+    label: "brain index",
+    outputBytes: OUTPUT_BYTES,
+  });
 }

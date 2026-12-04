@@ -54,13 +54,13 @@ The run also covers duplicate and missing roots, both directions, depths 0, 1,
 **Independent calls.** For each scenario the harness calls, in parallel:
 
 - the real core MCP server (`brain mcp` over stdio), whose `brain_graph`
-  registration is (`"brain_graph"`, `packages/core/src/mcp-server.ts:280-289`);
-- the registered Pi tool (`brainGraphTool`, `packages/ui-backend-pi/src/brain-tools.ts:259-294`);
-- in process, (`walkLinks`, `packages/core/src/lib/link-walk.ts:42-48`), under a
+  registration is (`"brain_graph"`, `packages/core/src/mcp-server.ts`);
+- the registered Pi tool (`brainGraphTool`, `packages/ui-backend-pi/src/brain-tools.ts`);
+- in process, (`walkLinks`, `packages/core/src/lib/link-walk.ts`), under a
   counting proxy that records executed statements and returned rows without
   changing the function.
 
-**Prototype.** (`walkLinksMulti`, `experiments/multi-root-graph.ts:251-424`) is
+**Prototype.** (`walkLinksMulti`, `experiments/multi-root-graph.ts`) is
 private. No package exports it and it is not a registered tool. It runs every
 root inside one read transaction. Each root uses the `walkLinks` hop loop and
 per-root deduplication, with expansions memoised across roots. The union keeps
@@ -121,7 +121,7 @@ What the numbers say:
 The comparison found three single-root properties worth recording:
 
 - **Each call has its own snapshot.** The Pi path opens a new read transaction
-  per call (`withSnapshot`, `packages/core/src/queries/snapshot.ts:89-119`). A
+  per call (`withSnapshot`, `packages/core/src/queries/snapshot.ts`). A
   write between two calls splits the union: in the harness, `raft`'s result
   still has `sail` as a resolved node, and `passage`'s result, read after the
   deletion, no longer has that edge. The prototype keeps both in one
@@ -129,16 +129,16 @@ The comparison found three single-root properties worth recording:
   fixture. In practice this is a reindex racing an agent's two reads.
   Each result is still internally coherent. Only the union can be stale.
 - **A missing root reads as an isolated one.** The MCP tool and the Pi tool
-  (`graph`, `packages/ui-backend-pi/src/brain-access.ts:276-281`) both return
+  (`graph`, `packages/ui-backend-pi/src/brain-access.ts`) both return
   an empty walk for `notes/absent.md` and for `notes/driftwood.md`.
 - **The MCP result has no output bound, and the two adapters clamp depth
   differently.** The Pi adapter cuts at 30 000 characters by whole edges
-  (`fitGraph`, `packages/ui-backend-pi/src/brain-tools.ts:64-91`). The MCP
+  (`fitGraph`, `packages/ui-backend-pi/src/brain-tools.ts`). The MCP
   adapter returns the whole neighbourhood. For the hub that is 62 597
   characters of text and 132 968 bytes on the wire, because the result is sent
   both as structured content and as its JSON text copy. MCP clamps depth to
   `MAX_GRAPH_DEPTH` (5) and Pi to 4 (`readLinkWalk`,
-  `packages/core/src/queries/index.ts:72-87`).
+  `packages/core/src/queries/index.ts`).
 
 These are properties of the single-root tool. A multi-root interface does not
 fix them, and each can be fixed without one.

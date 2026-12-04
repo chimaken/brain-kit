@@ -6,7 +6,7 @@
  * so a comparison never silently spans a policy change. */
 import { percentage, seconds } from "./ci-timing-stats";
 import { classify, loadPathSet, parsePathSet, type PathSet } from "./proof-system";
-import { git } from "./lib/git";
+import { git, gitResult } from "./lib/git";
 
 const PATH_SET = "scripts/proof-system-paths.json";
 
@@ -35,9 +35,9 @@ export function gitEpochSource(cwd: string, ref: string): EpochSource {
     });
     const current = loadPathSet(), sets = new Map<string, PathSet>();
     const pathSetAt = (commit: string): PathSet => {
-      const blob = Bun.spawnSync(["git", "rev-parse", "--verify", "--quiet", `${commit}:${PATH_SET}`], { cwd, stdout: "pipe", stderr: "pipe" });
-      if (blob.exitCode !== 0) return current;
-      const id = blob.stdout.toString().trim();
+      const blob = gitResult(cwd, ["rev-parse", "--verify", "--quiet", `${commit}:${PATH_SET}`], { trim: true });
+      if (blob.code !== 0) return current;
+      const id = blob.stdout;
       if (!sets.has(id)) sets.set(id, parsePathSet(git(cwd, ["cat-file", "blob", id]), `${commit}:${PATH_SET}`));
       return sets.get(id)!;
     };

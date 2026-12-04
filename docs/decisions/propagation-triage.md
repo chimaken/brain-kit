@@ -115,9 +115,9 @@ held-out answer changed the floor, question or golds.
 
 ## Date-only mechanics and limits
 
-The real audit compares `updated`, not semantic changes (`audit`,
-`packages/core/src/lib/auditor.ts:663-744`). Propagation has only a manual
-repair handler (`repairHandlers`, `packages/core/src/lib/hygiene-repair.ts:127-154`).
+The real audit compares `updated`, not semantic changes (`export function audit(`,
+`packages/core/src/lib/auditor.ts`). Propagation has only a manual
+repair handler (`repairHandlers`, `packages/core/src/lib/hygiene-repair.ts`).
 The offline experiment applied the shipped surgical editor to real disposable
 files, rebuilt their disposable index and ran the real audit before/after.
 For all 36 cases, changing only the derivative's `updated` cleared propagation,

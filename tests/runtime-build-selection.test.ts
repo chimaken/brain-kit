@@ -32,7 +32,7 @@ test("build selection shares Bun positional parsing without changing test argv",
     const argv = testArgv(args);
     expect(selectBuildPackages(root, runtimeBuildSelection(root, root, testPaths(argv))).map(pkg => pkg.dir)).toEqual(selectBuildPackages(root, full).map(pkg => pkg.dir));
   }
-  for (const args of [["tests/test-script.test.ts", "-t", "external-speech"], ["tests/test-script.test.ts", "--preload", "external-speech"], ["tests/test-script.test.ts", "--timeout", "180000"], ["does-not-exist.test.ts"]]) {
+  for (const args of [["scripts/tests/test-script.test.ts", "-t", "external-speech"], ["scripts/tests/test-script.test.ts", "--preload", "external-speech"], ["scripts/tests/test-script.test.ts", "--timeout", "180000"], ["does-not-exist.test.ts"]]) {
     expect(testArgv(args)).toEqual(args);
     expect(runtimeBuildSelection(root, root, testPaths(testArgv(args)))).toEqual([]);
   }

@@ -1,9 +1,10 @@
-import { afterEach, expect, test } from "bun:test";
-import { closeSync, mkdtempSync, openSync, rmSync } from "node:fs";
+import { afterEach, expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs";
+import { closeSync, existsSync, mkdtempSync, openSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createNativeBrainManagerClient, decodeNativeDelta } from "../src/server/native-brain-manager-client";
-import { createNativeBrainManager, nativeStoreMount, serveNativeBrainRequests, validateNativeBrainManagerConfig } from "../src/server/native-brain-manager";
+import { bindNativeBrainSocket, createNativeBrainManager, nativeStoreMount, serveNativeBrainRequests, validateNativeBrainManagerConfig } from "../src/server/native-brain-manager";
 import { nativeManagerFrame, nativeManagerRequest, NATIVE_REQUEST_BYTES, type NativeBrainManagerError, type NativeManagerRequest } from "../src/server/native-brain-manager-protocol";
 
 const ID = "11111111-1111-4111-8111-111111111790";
@@ -160,10 +161,13 @@ test("Unix source creation explicitly opts into permanent withdrawal without cha
 test("lost Unix response is unknown and never an inferred absence or automatic retry", async () => {
   const root = mkdtempSync(join(tmpdir(), "odysseus-native-lost-")), socketPath = join(root, "manager.sock");
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
-  let requests = 0;
-  const service = Bun.serve({ unix: socketPath, async fetch() { requests++; await Bun.sleep(100); return Response.json({ id: ID }); } });
-  cleanups.push(() => service.stop(true));
-  const client = createNativeBrainManagerClient({ socketPath, timeoutMs: 20, maxDeltaBytes: 64 });
+  let requests = 0, release!: () => void;
+  // The reply never comes before the client gives up: the request must reach the
+  // service (the outcome is then unknown), whatever the host's load.
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const service = Bun.serve({ unix: socketPath, async fetch() { requests++; await held; return Response.json({ id: ID }); } });
+  cleanups.push(() => { release(); service.stop(true); });
+  const client = createNativeBrainManagerClient({ socketPath, timeoutMs: 1000, maxDeltaBytes: 64 });
   const error = await client.checkpoint(ID).then(() => { throw Error("Expected a lost response"); }, error => error as NativeBrainManagerError);
   expect(error.code, "NATIVE_INTERRUPTED_MUTATION_OUTCOME_UNKNOWN").toBe("unknown");
   expect(requests, "NATIVE_NO_BLIND_CHECKPOINT_RETRY").toBe(1);
@@ -242,3 +246,33 @@ test("the Unix client refuses a control reply above 64 KiB independently of requ
  await expect(client.ready(),"CONTROL_REPLY_BOUND_DOES_NOT_INHERIT_REQUEST_CAPACITY").rejects.toThrow("control response exceeded its bound");
  expect(await client.release(ID),"OVERSIZED_REPLY_DOES_NOT_LATCH_THE_CLIENT").toEqual({id:ID,state:"deleted"});
 });
+
+test("the Unix endpoint keeps a delta stream open across a pause longer than Bun's default 10 s idle timeout (#5250)",async()=>{
+ // Kept real time: Bun's idle timer is native, so no JavaScript clock advances
+ // it. A 12 s stall inside a btrfs send stream outlasts the 10 s default by 2 s.
+ const root=mkdtempSync(join(tmpdir(),"odysseus-native-idle-")),socketPath=join(root,"manager.sock");cleanups.push(()=>rmSync(root,{recursive:true,force:true}));
+ const raw=Uint8Array.from([7,8,9]);
+ const service=serveNativeBrainRequests(socketPath,{run:async()=>new Response(new ReadableStream<Uint8Array>({async start(controller){
+  controller.enqueue(nativeManagerFrame(1,raw));await Bun.sleep(12_000);
+  controller.enqueue(nativeManagerFrame(2,encode({ok:true,exitCode:0,bytes:raw.byteLength})));controller.close();
+ }}),{headers:{"content-type":"application/x-brain-native-delta"}})} as never);cleanups.push(()=>service.stop(true));
+ const client=createNativeBrainManagerClient({socketPath,timeoutMs:25_000,maxDeltaBytes:64});
+ const delta=await client.delta(ID,SECOND);
+ expect(await collect(delta.stream),"NATIVE_STALLED_DELTA_IS_NOT_CUT_BY_IDLE_TIMEOUT").toEqual(raw);
+ expect(await delta.completed).toEqual({exitCode:0,bytes:3});
+},28_000);
+
+for (const step of ["chownSync", "chmodSync"] as const)
+ test(`a failed ${step} while securing the socket leaves no orphan that wedges the next boot (#5250)`,()=>{
+  const root=mkdtempSync(join(tmpdir(),"odysseus-native-wedge-")),socketPath=join(root,"manager.sock");cleanups.push(()=>rmSync(root,{recursive:true,force:true}));
+  const manager={run:async()=>Response.json({id:ID,state:"deleted"})} as never;
+  // Ownership is root:appGid on the qualified host; the spies stand in for it so
+  // this proof runs unprivileged, with the first boot's ownership step failing.
+  const chown=spyOn(fs,"chownSync").mockImplementation(()=>{}),chmod=spyOn(fs,"chmodSync").mockImplementation(()=>{});
+  cleanups.push(()=>{chown.mockRestore();chmod.mockRestore();});
+  (step==="chownSync"?chown:chmod).mockImplementationOnce(()=>{throw Object.assign(new Error("EPERM: operation not permitted"),{code:"EPERM"});});
+  expect(()=>bindNativeBrainSocket(socketPath,1000,manager)).toThrow("EPERM");
+  // The second boot is the proof: an orphaned socket refuses it with "Native manager socket already exists".
+  const server=bindNativeBrainSocket(socketPath,1000,manager);cleanups.push(()=>server.stop(true));
+  expect(existsSync(socketPath),"NEXT_BOOT_BINDS_AFTER_A_FAILED_ONE").toBe(true);
+ });

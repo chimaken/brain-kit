@@ -30,7 +30,7 @@
 export class LockBusyError extends Error {
   constructor(
     readonly key: string,
-    readonly waitedMs: number
+    readonly waitedMs: number,
   ) {
     super(`lock "${key}" still busy after ${waitedMs}ms`);
     this.name = "LockBusyError";
@@ -72,13 +72,18 @@ interface Waiter {
   yielded: boolean;
 }
 
-export function createKeyedLock(clock: {
-  now?: () => number;
-  setTimeout?: (callback: () => void, ms: number) => ReturnType<typeof setTimeout>;
-  clearTimeout?: (timer: ReturnType<typeof setTimeout>) => void;
-} = {}): KeyedLock {
+export function createKeyedLock(
+  clock: {
+    now?: () => number;
+    setTimeout?: (callback: () => void, ms: number) => ReturnType<typeof setTimeout>;
+    clearTimeout?: (timer: ReturnType<typeof setTimeout>) => void;
+  } = {},
+): KeyedLock {
   const now = clock.now ?? Date.now;
-  const schedule = clock.setTimeout ?? ((callback: () => void, ms: number) => setTimeout(callback, ms) as ReturnType<typeof setTimeout>);
+  const schedule =
+    clock.setTimeout ??
+    ((callback: () => void, ms: number) =>
+      setTimeout(callback, ms) as ReturnType<typeof setTimeout>);
   const unschedule = clock.clearTimeout ?? clearTimeout;
   // Invariant: queue[0] is the holder; the rest are waiting in order. A key
   // with no queue is free. Grants happen synchronously inside release/acquire,
@@ -88,24 +93,36 @@ export function createKeyedLock(clock: {
 
   function refreshYield(key: string): void {
     const timer = yieldTimers.get(key);
-    if (timer !== undefined) { unschedule(timer); yieldTimers.delete(key); }
-    const queue = queues.get(key), holder = queue?.[0];
-    if (!holder || holder.opts.priority !== "autonomous" || !holder.opts.onYield || holder.yielded) return;
+    if (timer !== undefined) {
+      unschedule(timer);
+      yieldTimers.delete(key);
+    }
+    const queue = queues.get(key),
+      holder = queue?.[0];
+    if (!holder || holder.opts.priority !== "autonomous" || !holder.opts.onYield || holder.yielded)
+      return;
     const interactive = queue!.slice(1).find((waiter) => waiter.opts.priority !== "autonomous");
     if (!interactive) return;
     const delay = Math.max(0, interactive.queuedAt + (holder.opts.yieldAfterMs ?? 20_000) - now());
-    yieldTimers.set(key, schedule(() => {
-      yieldTimers.delete(key);
-      // Cancel/removal always refreshes this timer; keep a defensive ownership check.
-      if (queues.get(key)?.[0] !== holder || holder.yielded) return;
-      holder.yielded = true;
-      holder.opts.onYield!(key);
-    }, delay));
+    yieldTimers.set(
+      key,
+      schedule(() => {
+        yieldTimers.delete(key);
+        // Cancel/removal always refreshes this timer; keep a defensive ownership check.
+        if (queues.get(key)?.[0] !== holder || holder.yielded) return;
+        holder.yielded = true;
+        holder.opts.onYield!(key);
+      }, delay),
+    );
   }
 
   function clean(waiter: Waiter): void {
-    if (waiter.timer !== null) { unschedule(waiter.timer); waiter.timer = null; }
-    waiter.removeAbort?.(); waiter.removeAbort = undefined;
+    if (waiter.timer !== null) {
+      unschedule(waiter.timer);
+      waiter.timer = null;
+    }
+    waiter.removeAbort?.();
+    waiter.removeAbort = undefined;
   }
 
   function grant(key: string, waiter: Waiter): void {
@@ -134,17 +151,34 @@ export function createKeyedLock(clock: {
 
     acquire(key: string, opts: KeyedLockAcquireOptions = {}): Promise<() => void> {
       return new Promise<() => void>((resolve, reject) => {
-        if (opts.signal?.aborted) { reject(new DOMException("Lock wait cancelled", "AbortError")); return; }
-        if (opts.yieldAfterMs !== undefined && (!Number.isFinite(opts.yieldAfterMs) || opts.yieldAfterMs <= 0)) {
-          reject(new Error("Lock yield threshold must be positive")); return;
+        if (opts.signal?.aborted) {
+          reject(new DOMException("Lock wait cancelled", "AbortError"));
+          return;
+        }
+        if (
+          opts.yieldAfterMs !== undefined &&
+          (!Number.isFinite(opts.yieldAfterMs) || opts.yieldAfterMs <= 0)
+        ) {
+          reject(new Error("Lock yield threshold must be positive"));
+          return;
         }
         let queue = queues.get(key);
         if (!queue) {
           queue = [];
           queues.set(key, queue);
         }
-        const waiter: Waiter = { resolve, reject, timer: null, opts: { ...opts }, queuedAt: now(), yielded: false };
-        const firstAutonomous = opts.priority === "autonomous" ? -1 : queue.findIndex((entry, i) => i > 0 && entry.opts.priority === "autonomous");
+        const waiter: Waiter = {
+          resolve,
+          reject,
+          timer: null,
+          opts: { ...opts },
+          queuedAt: now(),
+          yielded: false,
+        };
+        const firstAutonomous =
+          opts.priority === "autonomous"
+            ? -1
+            : queue.findIndex((entry, i) => i > 0 && entry.opts.priority === "autonomous");
         if (firstAutonomous < 0) queue.push(waiter);
         else queue.splice(firstAutonomous, 0, waiter);
         if (queue[0] === waiter) {
@@ -152,9 +186,13 @@ export function createKeyedLock(clock: {
           return;
         }
         const remove = (error: Error): void => {
-          const q = queues.get(key), i = q ? q.indexOf(waiter) : -1;
+          const q = queues.get(key),
+            i = q ? q.indexOf(waiter) : -1;
           if (i <= 0) return;
-          q!.splice(i, 1); clean(waiter); refreshYield(key); reject(error);
+          q!.splice(i, 1);
+          clean(waiter);
+          refreshYield(key);
+          reject(error);
         };
         if (opts.signal) {
           const onAbort = () => remove(new DOMException("Lock wait cancelled", "AbortError"));
@@ -176,7 +214,7 @@ export function createKeyedLock(clock: {
     async withLock<T>(
       key: string,
       fn: () => Promise<T> | T,
-      opts?: KeyedLockAcquireOptions
+      opts?: KeyedLockAcquireOptions,
     ): Promise<T> {
       const release = await this.acquire(key, opts);
       try {

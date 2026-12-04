@@ -122,12 +122,13 @@ export async function buildSessionHistory(
   const taskNotices = taskNotificationMessages(dir, sessionId, env);
 
   // Build a tool result lookup from user messages (tool_result blocks)
-  const toolResults = new Map<string, { output: string; isError: boolean }>();
+  const toolResults = new Map<unknown, { output: string; isError: boolean }>();
   for (const entry of history) {
     if (entry.type !== "user") continue;
-    const content = (entry as any).message?.content;
+    const content = messageContent(entry);
     if (!Array.isArray(content)) continue;
-    for (const block of content as any[]) {
+    for (const block of content) {
+      if (!isBlock(block)) continue;
       if (block.type === "tool_result" && block.tool_use_id) {
         // Replay joins the blocks as the live stream did (stream-adapter.ts).
         const output = Array.isArray(block.content)
@@ -137,7 +138,7 @@ export async function buildSessionHistory(
             : "";
         toolResults.set(block.tool_use_id, {
           output,
-          isError: block.is_error ?? false,
+          isError: (block.is_error ?? false) as boolean,
         });
       }
     }
@@ -149,7 +150,7 @@ export async function buildSessionHistory(
   const messages: SessionHistoryMessage[] = [];
 
   for (const entry of history) {
-    const content = (entry as any).message?.content;
+    const content = messageContent(entry);
 
     if (entry.type === "user") {
       // Runtime notifications have their own native entries, even when they
@@ -160,9 +161,9 @@ export async function buildSessionHistory(
         : typeof content === "string"
           ? content
           : "";
-      const text = (userText ??= context.userTexts())(String((entry as any).uuid ?? ""), wire);
+      const text = (userText ??= context.userTexts())(String((entry as { uuid?: unknown }).uuid ?? ""), wire);
       const attachmentCount = Array.isArray(content)
-        ? content.filter((b: any) => b.type === "image").length
+        ? content.filter((b) => isBlock(b) && b.type === "image").length
         : 0;
       if (!text && attachmentCount === 0) continue;
 
@@ -189,7 +190,7 @@ export async function buildSessionHistory(
       // The runtime's own API-error message: the failure that ended the
       // turn, not something the model said. It lands on the assistant
       // message it ended, after any partial answer, as the live frame did.
-      const failure = apiErrorFailure((entry as any).message, content);
+      const failure = apiErrorFailure((entry as { message?: unknown }).message, content);
       if (failure) {
         const last = messages[messages.length - 1];
         if (last?.role === "assistant") {
@@ -203,7 +204,7 @@ export async function buildSessionHistory(
       // not something the model said (#3356). Like a failure, it lands on the
       // assistant message it ended, after any partial answer, and the same
       // notice observed again there is shown once.
-      const notice = runtimeNotice((entry as any).message, content);
+      const notice = runtimeNotice((entry as { message?: unknown }).message, content);
       if (notice) {
         const last = messages[messages.length - 1];
         if (last?.role === "assistant") {
@@ -236,13 +237,15 @@ export async function buildSessionHistory(
         }
       };
 
-      for (const [index, block] of (content as any[]).entries()) {
+      // A block that is not an object is skipped; indices stay the transcript's own.
+      for (const [index, block] of content.entries()) {
+        if (!isBlock(block)) continue;
         if (block.type === "thinking" && block.thinking) {
-          thinking += block.thinking;
-          pushText("thinking", block.thinking);
+          thinking += block.thinking as string;
+          pushText("thinking", block.thinking as string);
         }
         if (block.type === "text" && block.text) {
-          const displayed = displayText(entry.uuid, index, block.text);
+          const displayed = displayText(entry.uuid, index, block.text as string);
           text += displayed;
           pushText("text", displayed);
         }
@@ -250,9 +253,9 @@ export async function buildSessionHistory(
           const result = toolResults.get(block.id);
           parts.push({ kind: "tool", toolIndex: toolCalls.length });
           toolCalls.push({
-            id: block.id,
-            name: block.name,
-            input: block.input ?? {},
+            id: block.id as string,
+            name: block.name as string,
+            input: (block.input ?? {}) as Record<string, unknown>,
             output: result?.output,
             isError: result?.isError,
           });
@@ -297,6 +300,16 @@ export async function buildSessionHistory(
  */
 const SYNTHETIC_MODEL = "<synthetic>";
 
+/** A transcript content block; anything else in a content array is skipped, never dereferenced. */
+function isBlock(block: unknown): block is Record<string, unknown> {
+  return typeof block === "object" && block !== null;
+}
+/** The entry's `message.content`, read without assuming either is an object. */
+function messageContent(entry: unknown): unknown {
+  const message = (entry as { message?: unknown }).message;
+  return typeof message === "object" && message !== null ? (message as { content?: unknown }).content : undefined;
+}
+
 /**
  * How Claude Code words the API errors it writes into a transcript: its
  * "API Error" prefix (also mid-text, after "Failed to authenticate."), and the
@@ -338,7 +351,7 @@ const RUNTIME_NOTICES: ReadonlyArray<{ text: string; cause: RuntimeNotice["cause
 export function runtimeNotice(message: unknown, content: unknown[]): RuntimeNotice | null {
   if ((message as { model?: unknown } | null)?.model !== SYNTHETIC_MODEL) return null;
   const blocks = content as Array<{ type?: unknown; text?: unknown }>;
-  if (blocks.length === 0 || !blocks.every((block) => block.type === "text")) return null;
+  if (blocks.length === 0 || !blocks.every((block) => isBlock(block) && block.type === "text")) return null;
   const text = blocks
     .map((block) => (typeof block.text === "string" ? block.text : ""))
     .join("")
@@ -357,7 +370,7 @@ export function runtimeNotice(message: unknown, content: unknown[]): RuntimeNoti
 export function apiErrorFailure(message: unknown, content: unknown[]): TurnFailure | null {
   if ((message as { model?: unknown } | null)?.model !== SYNTHETIC_MODEL) return null;
   const blocks = content as Array<{ type?: unknown; text?: unknown }>;
-  if (!blocks.every((block) => block.type === "text")) return null;
+  if (!blocks.every((block) => isBlock(block) && block.type === "text")) return null;
   const text = blocks
     .map((block) => (typeof block.text === "string" ? block.text : ""))
     .join("")

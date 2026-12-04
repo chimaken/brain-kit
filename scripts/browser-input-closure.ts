@@ -10,6 +10,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import ts from "typescript";
 import { cssInputs } from "./css-inputs";
 import { normalizeInventory, type Spec } from "./proof-inputs";
+import { watchdogMs } from "./test-deadlines";
 
 export interface ContentView {
   content(path: string): string | Buffer;
@@ -266,8 +267,9 @@ export function listBrowserSpecs(root: string): Spec[] {
   rmSync(output, { force: true });
   try {
     // File discovery must not retain the child for unawaited Storybook telemetry retries.
+    // The timeout stops a hung listing; a loaded run (the determinism gate) scales it.
     const command = Bun.spawnSync(["node", "../../node_modules/vitest/vitest.mjs", "list", "--filesOnly", `--json=${output}`], {
-      cwd: join(root, "packages/ui-kit"), env: { ...process.env, CI: "true", STORYBOOK_DISABLE_TELEMETRY: "1" }, stdout: "pipe", stderr: "pipe", timeout: 15000,
+      cwd: join(root, "packages/ui-kit"), env: { ...process.env, CI: "true", STORYBOOK_DISABLE_TELEMETRY: "1" }, stdout: "pipe", stderr: "pipe", timeout: watchdogMs(15000),
     });
     if (command.exitCode !== 0) throw new Error(LISTING_FAILURES[0]);
     const specs = normalizeInventory(JSON.parse(readFileSync(output, "utf8")), root);

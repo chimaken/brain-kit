@@ -1,4 +1,10 @@
-import { parseWebToolInput, type WebModelAccess, type WebToolCall, type WebToolEnvelope, type WebToolName } from "../../tool-contracts/web.js";
+import {
+  parseWebToolInput,
+  type WebModelAccess,
+  type WebToolCall,
+  type WebToolEnvelope,
+  type WebToolName,
+} from "../../tool-contracts/web.js";
 import type { BackendBridge } from "../backend.js";
 
 /**
@@ -11,17 +17,39 @@ import type { BackendBridge } from "../backend.js";
  *
  * @experimental Backend toolkit; may change before 1.0.
  */
-export async function handleWebTool(name: WebToolName, input: unknown, bridge: Pick<BackendBridge, "webAccess">, toolCallId: string,
-  model?: WebModelAccess): Promise<{ text: string; isError: boolean }> {
+export async function handleWebTool(
+  name: WebToolName,
+  input: unknown,
+  bridge: Pick<BackendBridge, "webAccess">,
+  toolCallId: string,
+  model?: WebModelAccess,
+): Promise<{ text: string; isError: boolean }> {
   const parsed = parseWebToolInput(name, input);
   if (!parsed.ok) {
-    const envelope: WebToolEnvelope = { ok: false, tool: name, error: { code: parsed.code, message: parsed.message, ...(parsed.feature ? { feature: parsed.feature } : {}) } };
+    const envelope: WebToolEnvelope = {
+      ok: false,
+      tool: name,
+      error: {
+        code: parsed.code,
+        message: parsed.message,
+        ...(parsed.feature ? { feature: parsed.feature } : {}),
+      },
+    };
     return { isError: true, text: JSON.stringify(envelope) };
   }
   if (!bridge.webAccess) {
-    const envelope: WebToolEnvelope = { ok: false, tool: name, error: { code: "unavailable", message: "Web tools are not available in this conversation." } };
+    const envelope: WebToolEnvelope = {
+      ok: false,
+      tool: name,
+      error: { code: "unavailable", message: "Web tools are not available in this conversation." },
+    };
     return { isError: true, text: JSON.stringify(envelope) };
   }
-  const result = await bridge.webAccess({ tool: name, input: parsed.input, toolCallId, ...(model ? { model } : {}) } satisfies WebToolCall);
+  const result = await bridge.webAccess({
+    tool: name,
+    input: parsed.input,
+    toolCallId,
+    ...(model ? { model } : {}),
+  } satisfies WebToolCall);
   return { isError: !result.ok, text: JSON.stringify(result) };
 }

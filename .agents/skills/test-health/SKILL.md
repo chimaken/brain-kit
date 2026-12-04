@@ -177,9 +177,12 @@ rewriting a test; rewriting beats removing it.
   ([the difference](../../../docs/process/testing.md#watchdogs-and-product-timings)).
 - **Never weaken an assertion to get green**, and never delete a test because
   it fails.
-- **Take assertions away only with an obligation map**: every assertion of the
-  removed, merged or moved test mapped to the test that still makes it, plus a
-  killed mutation on that retained owner.
+- **Take assertions away only with a coverage justification**: a sentence or
+  two naming the retained tests that still make the claims of the removed,
+  merged or moved test, and what that test guards (`none`, `security` or
+  `containment`). A security guard or a containment boundary also needs an
+  obligation map and a killed mutation on the retained owner
+  ([the rule](../../../docs/decisions/tooling-test-root.md)).
 - **No test disappears unannounced.** Every test title that is gone after your
   change must be named in a fixed finding, as a removal or as a rename, and a
   file's count of executed cases may fall only by the number you declared. The

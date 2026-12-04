@@ -1,29 +1,31 @@
-// Anchored `file:line` citations throughout docs/.
+// Symbol-only code citations throughout docs/ (Re-ruling 1,
+// docs/decisions/symbol-citations.md).
 //
-//   bun scripts/check-citations.ts          # report every citation's state
-//   bun scripts/check-citations.ts --write  # shift uniquely anchored drifted ranges for review
+//   bun scripts/check-citations.ts          # report every citation's state; `bun run lint` runs this
+//   bun scripts/check-citations.ts --write  # convert anchored `path:line` citations to symbol-only form
 //
-// A document cites code as `path:line`, and a line number goes stale
-// silently: after a PR inserts lines above it, the pointer names the
-// neighbouring code and a reader who follows it is told something confidently
-// wrong. The convention (`docs/decisions/README.md`) is to name the symbol and
-// let the range follow it:
+// A line number goes stale silently: after a PR inserts lines above it, the
+// pointer names the neighbouring code and a reader who follows it is told
+// something confidently wrong. So a record names the symbol and the file, and
+// no line:
 //
-//   (`enforcementHook`, `packages/ui-backend-claude/src/permission-hooks.ts:289-330`)
+//   (`enforcementHook`, `packages/ui-backend-claude/src/permission-hooks.ts`)
 //
-// The anchor is the code span immediately before the citation, joined to it by
-// a comma. Each cited range must START on a line containing the anchor, so an
-// insertion anywhere above the symbol moves the range off it and this check
-// goes red, and whoever fixes it can search for the anchor instead of redoing
-// the arithmetic that caused the drift.
+// The anchor is the code span immediately before the path, joined to it by a
+// comma. The check passes while the file exists and contains the anchor, so
+// it holds as code moves within a file and fails when the symbol is renamed or
+// deleted, or the file moves. It runs on every PR.
 //
-// What it cannot see is said here rather than skipped: a citation whose file it
-// cannot resolve, or that names no anchor, is a failure unless it is listed in
-// `CITATION_EXCEPTIONS` with its reason. The END of a range is not checked — a
-// range that grows or shrinks around its first line still passes.
+// A `path:line` into a live tree file fails, as does a line fragment in a link,
+// unless it is a GitHub permalink pinned to a full 40-character commit SHA:
+// historical "before" evidence that cannot drift. What the check cannot verify
+// (a dependency's installed source, code a record describes as it was) is a
+// failure unless it is listed in `CITATION_EXCEPTIONS` with its reason. A
+// citation of a private repository fails, whatever an exception says.
 
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "fs";
 import { join, resolve } from "path";
+import { git } from "./lib/git";
 
 export const ROOT = resolve(import.meta.dir, "..");
 
@@ -78,6 +80,35 @@ export function repoIdentity(prefix: string): string | undefined {
   return /^brain(?:-[a-z0-9-]+)?$/.test(id) ? id : undefined;
 }
 
+/** A span that is only a path: the second half of a symbol-only citation. */
+const PATH_ONLY = new RegExp(`^(${FILE})$`);
+
+/**
+ * A path a record can only mean as a file: it has a directory, or a source or
+ * document extension. `process.env` or `e.g` spelled in a span after a comma
+ * are not files, so a name without either counts only when the tree has it.
+ */
+const FILE_LIKE = /\/|\.(?:[cm]?[jt]sx?|jsonl?|jsonc|md|mdx|ya?ml|toml|sh|py|css|html|sql|txt|lock|png|svg|jpe?g|webp|gif|ico|woff2?|wasm|xml|csv)$/;
+
+/**
+ * A GitHub permalink pinned to a full commit SHA. Its line fragment names a
+ * line of that commit, which never moves.
+ */
+const PINNED_URL = /^https?:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/(?:blob|tree)\/[0-9a-f]{40}\//i;
+
+/** A span that names a file: `a.ts` in `a.ts`, `b.ts` is a list item, while `redMain.name` is code. */
+function isFileName(span: string): boolean {
+  return PATH_ONLY.test(span) && FILE_LIKE.test(span);
+}
+
+/**
+ * A span shaped like a path, a directory or a glob (`notes/voyage-*`,
+ * `.git/config`, `.mcp.json`, `/docs/`, `kit/Side Rail.dc.html`) is an item of
+ * a file list, never an anchor. Quoted routes and CSS selectors (`"/ws"`,
+ * `.bk-plink-label`) still anchor.
+ */
+const PATH_OR_GLOB = /^(?=[\w@.*{},\/-]+$)(?:[^/]+\/|.*\*|\.[\w-]+\.|.*\/$)|^[\w@.-]+\/[^"'`()]*\.[A-Za-z]\w*$/;
+
 /** A citation anywhere in prose, outside a code span. */
 const BARE_CITATION = new RegExp(
   `(?<![\\w\`/.-])(${FILE}|[\\w@.-]+/[\\w@./-]*[\\w@-]|[A-Z][A-Z0-9_-]+|\\.[\\w.-]+)[ \\t]*:[ \\t]*\\n?[ \\t]*\\d+`,
@@ -111,18 +142,28 @@ interface Citation {
   fileName?: string;
   /** For `[repo] path:12`: the other repository it cites. */
   repo?: string;
+  /** A symbol-only citation: an anchor and a path, no line. */
+  symbol?: boolean;
+  /** The path as the span spells it, which `--write` keeps when it drops the lines. */
+  writtenPath?: string;
   /** Exact character span (including backticks) in the original record body, when parsed from a code span. */
   spanStart?: number;
   spanEnd?: number;
 }
 
 export type Verdict =
+  /** A symbol-only citation whose file contains its anchor. */
   | { kind: "anchored"; file: string }
+  /** A line link into a GitHub permalink pinned to a full commit SHA: history, accepted. */
+  | { kind: "pinned"; url: string }
+  /** A `path:line` into a live tree file. `found` lists the lines holding its anchor, if it has one. */
+  | { kind: "line"; file: string; found: number[] }
+  /** A symbol-only citation whose file no longer contains its anchor. */
+  | { kind: "missing"; file: string }
   /** Cites a public repository of the project: accepted, not verifiable here. */
   | { kind: "external"; repo: string }
   /** Cites a private repository: never accepted, whatever an exception says. */
   | { kind: "private"; repo: string; reason: string }
-  | { kind: "drifted"; file: string; range: string; found: number[] }
   | { kind: "unanchored"; reason: string }
   | { kind: "unresolved"; reason: string };
 
@@ -212,6 +253,28 @@ export function parseCitations(doc: string, body: string): Citation[] {
       continue;
     }
     if (!match) {
+      // `anchor`, `path`: a symbol-only citation. A span that is itself a path
+      // or a citation is not an anchor: `a.ts`, `b.ts` is a list of files.
+      const symbolPath = content.match(PATH_ONLY)?.[1];
+      const previous = spans[i - 1];
+      if (symbolPath && previous) {
+        const between = text.slice(previous.index! + previous[0].length, span.index);
+        const candidate = contents[i - 1];
+        if (/^,\s*$/.test(between) && !citationish[i - 1] && !isFileName(candidate) && !PATH_OR_GLOB.test(candidate)) {
+          citations.push({
+            doc,
+            line: lineAt(span.index!),
+            text: content,
+            path: symbolPath,
+            ranges: [],
+            anchor: candidate,
+            symbol: true,
+            spanStart: span.index!,
+            spanEnd: span.index! + span[0].length,
+          });
+          continue;
+        }
+      }
       // Something that cites a line but is not a shape this check reads —
       // `[brain-ui] scripts/entrypoint.sh:59-85`, a path with a space — is
       // reported, not skipped.
@@ -220,7 +283,10 @@ export function parseCitations(doc: string, body: string): Citation[] {
       // reported only if a file in the tree has that name.
       const bareName = content.match(/^([\w@-]+)\s*:\s*\d+(?:\s*[-,\u2013]\s*\d+)*$/)?.[1];
       // A URL's host and port are not a file and a line.
-      const withoutHosts = content.replace(/[a-z][\w+.-]*:\/\/[^/\s#?]*/gi, "//host");
+      // Nor is a bare `host.tld:port` (`CONNECT to api.github.com:443`).
+      const withoutHosts = content
+        .replace(/[a-z][\w+.-]*:\/\/[^/\s#?]*/gi, "//host")
+        .replace(/\b(?:[a-z0-9-]+\.)+(?:com|org|net|io|dev|app|ai)(?=:\d)/gi, "host");
       const loose = LOOSE_CITATION.test(withoutHosts);
       if (loose || bareName) {
         citations.push({
@@ -256,6 +322,7 @@ export function parseCitations(doc: string, body: string): Citation[] {
       path,
       ranges,
       anchor,
+      writtenPath: path,
       spanStart: span.index!,
       spanEnd: span.index! + span[0].length,
     });
@@ -307,12 +374,12 @@ function repoTree(rootDir: string = ROOT): Tree {
  * ambiguous.
  */
 function walkRepo(rootDir: string = ROOT): string[] {
-  const result = Bun.spawnSync(
-    ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-    { cwd: rootDir },
+  const out = git(
+    rootDir,
+    ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+    { error: (_args, _code, stderr) => `git ls-files failed: ${stderr}` },
   );
-  if (result.exitCode !== 0) throw new Error(`git ls-files failed: ${result.stderr.toString()}`);
-  const files = result.stdout.toString().split("\0").filter(Boolean);
+  const files = out.split("\0").filter(Boolean);
   // `--cached` still lists a file deleted in the working tree.
   return [...new Set(files)].filter((file) => existsSync(join(rootDir, file)));
 }
@@ -346,12 +413,35 @@ function anchorTooWeak(anchor: string): boolean {
   return anchor.trim().length < 4 || !/[A-Za-z0-9]/.test(anchor);
 }
 
-/** Whether a citation still points at its anchor. */
+/**
+ * A line link's verdict when it is a GitHub permalink: pinned history is
+ * accepted unless it points into a private repository, which never is.
+ */
+function pinnedLink(text: string): Verdict | undefined {
+  const url = text.match(/https?:\/\/\S+/)?.[0];
+  const pinned = url?.match(PINNED_URL);
+  if (!url || !pinned) return undefined;
+  const repo = pinned[1]!.toLowerCase() === "schlessera" ? repoIdentity(pinned[2]!) : undefined;
+  if (repo !== undefined && repo !== "brain-kit" && !CITABLE_REPOS.has(repo)) {
+    return {
+      kind: "private",
+      repo,
+      reason: `links ${repo}, which is not a public repository of the project; a public record never cites one`,
+    };
+  }
+  return { kind: "pinned", url };
+}
+
+/** Where a citation stands against the tree. */
 function checkCitation(
   citation: Citation,
   citedInDoc: string[],
   tree: Tree = repoTree(),
 ): Verdict {
+  if (citation.bare || citation.unreadable) {
+    const link = /#L\d/i.test(citation.text) ? pinnedLink(citation.text) : undefined;
+    if (link) return link;
+  }
   if (citation.bare) return { kind: "unanchored", reason: "written outside a code span" };
   if (citation.repo !== undefined) {
     if (citation.repo === "brain-kit") {
@@ -378,23 +468,15 @@ function checkCitation(
   if (!citation.path) return { kind: "unresolved", reason: "a bare line number with no file before it" };
   const resolved = resolveCitedPath(citation.path, citedInDoc, tree);
   if ("reason" in resolved) return { kind: "unresolved", reason: resolved.reason };
-  if (!citation.anchor) return { kind: "unanchored", reason: "no anchor span before it" };
-  if (anchorTooWeak(citation.anchor)) {
+  const lines = tree.lines(resolved.file);
+  const found = citation.anchor && !anchorTooWeak(citation.anchor)
+    ? lines.flatMap((line, i) => (line.includes(citation.anchor!) ? [i + 1] : []))
+    : [];
+  if (!citation.symbol) return { kind: "line", file: resolved.file, found };
+  if (anchorTooWeak(citation.anchor!)) {
     return { kind: "unanchored", reason: `anchor \`${citation.anchor}\` is too short to locate` };
   }
-  const lines = tree.lines(resolved.file);
-  for (const { start, end } of citation.ranges) {
-    if (!lines[start - 1]?.includes(citation.anchor)) {
-      const found = lines.flatMap((line, i) => (line.includes(citation.anchor!) ? [i + 1] : []));
-      return {
-        kind: "drifted",
-        file: resolved.file,
-        range: start === end ? `${start}` : `${start}-${end}`,
-        found,
-      };
-    }
-  }
-  return { kind: "anchored", file: resolved.file };
+  return found.length ? { kind: "anchored", file: resolved.file } : { kind: "missing", file: resolved.file };
 }
 
 /**
@@ -413,39 +495,6 @@ function checkCitation(
 type CitationException = string | { reason: string; occurrences: number };
 
 export const CITATION_EXCEPTIONS: Record<string, CitationException> = {
-  // Exact historical links verified against their pinned source commits.
-  "docs/investigations/live-result-recall.md|https://github.com/schlessera/brain-kit/blob/e2da56a732246faf566dfd2d3e7709fd41bcf516/packages/ui-server/src/ws/conversation.ts#L776": "verified private hostWork at pinned 776-808; historical pre-3141 evidence, separated from the current retained-result contract",
-  "docs/investigations/live-result-recall.md|https://github.com/schlessera/brain-kit/blob/e2da56a732246faf566dfd2d3e7709fd41bcf516/packages/ui-server/src/ws/conversation.ts#L138": "verified function bounded at pinned 138-140; historical pre-3141 evidence, separated from the current retained-result contract",
-  "docs/investigations/live-result-recall.md|https://github.com/schlessera/brain-kit/blob/e2da56a732246faf566dfd2d3e7709fd41bcf516/packages/ui-server/src/ws/conversation.ts#L845": "verified private deliver at pinned 845-902; historical pre-3141 evidence, separated from the current retained-result contract",
-  "docs/investigations/live-result-recall.md|https://github.com/schlessera/brain-kit/blob/e2da56a732246faf566dfd2d3e7709fd41bcf516/packages/ui-server/src/voice/gemini-conversation.ts#L266": "verified async returnWork at pinned 266-276; historical pre-3141 evidence, separated from the current retained-result contract",
-  "docs/investigations/live-result-recall.md|https://github.com/schlessera/brain-kit/blob/e2da56a732246faf566dfd2d3e7709fd41bcf516/packages/ui-server/src/voice/gpt-live-conversation.ts#L252": "verified async returnWork at pinned 252-283; historical pre-3141 evidence, separated from the current retained-result contract",
-  "docs/investigations/live-result-recall.md|https://github.com/schlessera/brain-kit/blob/e2da56a732246faf566dfd2d3e7709fd41bcf516/packages/ui-server/src/voice/gpt-live-conversation.ts#L49": "verified function chunks at pinned 49-59; historical pre-3141 evidence, separated from the current retained-result contract",
-  "docs/investigations/live-result-recall.md|https://github.com/schlessera/brain-kit/blob/e2da56a732246faf566dfd2d3e7709fd41bcf516/packages/ui-server/src/ws/conversation.ts#L253": "verified resync: { work: at pinned 253-253; historical pre-3141 evidence, separated from the current retained-result contract",
-  "docs/investigations/live-result-recall.md|https://github.com/schlessera/brain-kit/blob/e2da56a732246faf566dfd2d3e7709fd41bcf516/packages/ui-server/src/ws/conversation.ts#L169": "verified for (const receipt at pinned 169-169; historical pre-3141 evidence, separated from the current retained-result contract",
-  "docs/investigations/live-result-recall.md|https://github.com/schlessera/brain-kit/blob/e2da56a732246faf566dfd2d3e7709fd41bcf516/packages/ui-server/src/voice/gemini-conversation.ts#L168": "verified if (options.resync.work.length) at pinned 168-172; historical pre-3141 evidence, separated from the current retained-result contract",
-  "docs/investigations/live-result-recall.md|https://github.com/schlessera/brain-kit/blob/e2da56a732246faf566dfd2d3e7709fd41bcf516/packages/ui-server/src/voice/gpt-live-conversation.ts#L122": "verified const history at pinned 122-127; historical pre-3141 evidence, separated from the current retained-result contract",
-  "docs/investigations/live-result-recall.md|https://github.com/schlessera/brain-kit/blob/e2da56a732246faf566dfd2d3e7709fd41bcf516/packages/ui-react/src/voice/conversation-client.ts#L292": "verified function stopReply at pinned 292-299; historical pre-3141 evidence, separated from the current retained-result contract",
-  "docs/investigations/live-result-recall.md|https://github.com/schlessera/brain-kit/blob/e2da56a732246faf566dfd2d3e7709fd41bcf516/packages/ui-react/src/voice/conversation-client.ts#L394": "verified if (message.reason === \"stopped\") at pinned 394-396; historical pre-3141 evidence, separated from the current retained-result contract",
-  "docs/decisions/governed-writable-workers.md|https://github.com/schlessera/brain-kit/blob/53258a203d37ab32ae211c5f645cb32e2b3898d1/packages/ui-server/src/brain/turn-budgets.ts#L196": "verified inferenceBudgetNote at pinned lines 196-198; #2051 removes the runtime suffix and preserves its historical context",
-  "docs/decisions/governed-writable-workers.md|https://github.com/schlessera/brain-kit/blob/79d54278f1b2f35e929f4c6f182089360ab7759f/packages/ui-server/src/brain/journal-snapshot.ts#L36": "verified baseline walker at 79d54278 lines 36-40, retained as historical evidence after the native-storage supersession and removal of the unused runtime",
-  "docs/investigations/audit-capability-investigation.md|https://github.com/schlessera/brain-kit/blob/7e398dc207f2c4725f6c364331c3cd5d3112954d/packages/core/src/cli/commands/audit.ts#L26": "verified commit-pinned audit suggestion behavior before #1408 replaced the measured completion-based implementation",
-  "docs/investigations/audit-capability-investigation.md|https://github.com/schlessera/brain-kit/blob/7e398dc207f2c4725f6c364331c3cd5d3112954d/packages/core/src/cli/commands/audit.ts#L70": "verified commit-pinned audit suggestion behavior before #1408 replaced the measured completion-based implementation",
-  "docs/plans/index-query-api.md|https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/graph/reader.ts#L437": "verified commit-pinned source-audit evidence before the supported-query consumer migrations; the historical SQL/package/context implementation is intentionally preserved",
-  "docs/plans/index-query-api.md|https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/graph/reader.ts#L253": {"reason": "verified commit-pinned source-audit evidence before the supported-query consumer migrations; the historical SQL/package/context implementation is intentionally preserved", "occurrences": 2},
-  "docs/plans/index-query-api.md|https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/graph/reader.ts#L525": "verified commit-pinned source-audit evidence before the supported-query consumer migrations; the historical SQL/package/context implementation is intentionally preserved",
-  "docs/plans/index-query-api.md|https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/graph/reader.ts#L542": "verified commit-pinned source-audit evidence before the supported-query consumer migrations; the historical SQL/package/context implementation is intentionally preserved",
-  "docs/plans/index-query-api.md|https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/graph/reader.ts#L619": "verified commit-pinned source-audit evidence before the supported-query consumer migrations; the historical SQL/package/context implementation is intentionally preserved",
-  "docs/plans/index-query-api.md|https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/voice/keyterm-builder.ts#L390": "verified commit-pinned source-audit evidence before the supported-query consumer migrations; the historical SQL/package/context implementation is intentionally preserved",
-  "docs/plans/index-query-api.md|https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/voice/keyterm-builder.ts#L257": "verified commit-pinned source-audit evidence before the supported-query consumer migrations; the historical SQL/package/context implementation is intentionally preserved",
-  "docs/plans/index-query-api.md|https://github.com/schlessera/brain-kit/blob/fe5c75162882cd1f67af2cb808de37094ebea38d/packages/ui-backend-pi/src/brain-access.ts#L280": {"reason": "verified commit-pinned source-audit evidence before the supported-query consumer migrations; the historical SQL/package/context implementation is intentionally preserved", "occurrences": 2},
-  "docs/plans/index-query-api.md|https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/module-jobs/src/pipeline.ts#L151": {"reason": "verified commit-pinned source-audit evidence before the supported-query consumer migrations; the historical SQL/package/context implementation is intentionally preserved", "occurrences": 2},
-  "docs/plans/index-query-api.md|https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/core/src/lib/module-types.ts#L12": {"reason": "verified commit-pinned source-audit evidence before the supported-query consumer migrations; the historical SQL/package/context implementation is intentionally preserved", "occurrences": 2},
-  "docs/plans/index-query-api.md|https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/package.json#L56": "verified commit-pinned source-audit evidence before the supported-query consumer migrations; the historical SQL/package/context implementation is intentionally preserved",
-  "docs/plans/index-query-api.md|https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/package.json#L70": "verified commit-pinned source-audit evidence before the supported-query consumer migrations; the historical SQL/package/context implementation is intentionally preserved",
-  "docs/plans/index-query-api.md|https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/tests/allowed-edges.ts#L92": "verified commit-pinned source-audit evidence before the supported-query consumer migrations; the historical SQL/package/context implementation is intentionally preserved",
-  "docs/plans/index-query-api.md|https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/graph/reader.ts#L33": "verified commit-pinned source-audit evidence before the supported-query consumer migrations; the historical SQL/package/context implementation is intentionally preserved",
-  "docs/investigations/turn-surface-routing-investigation.md|https://github.com/schlessera/brain-kit/blob/91995dcf1bbf0dbbc3aa7b0f3b2fda6a07c63e6a/packages/ui-backend-claude/src/sdk-options.ts#L54": "verified source-pinned measured eight-tool assembly before application tools and worker spawn changed the current implementation",
-  "docs/investigations/turn-surface-routing-investigation.md|https://github.com/schlessera/brain-kit/blob/91995dcf1bbf0dbbc3aa7b0f3b2fda6a07c63e6a/packages/ui-backend-claude/src/ask-user-tool.ts#L91": "verified source-pinned measured eight-tool assembly before application tools and worker spawn changed the current implementation",
   // A dependency's installed source, at the version the record measured.
   ...Object.fromEntries(
     [
@@ -464,62 +513,6 @@ export const CITATION_EXCEPTIONS: Record<string, CitationException> = {
   ),
   "docs/decisions/session-principals.md|hono/utils/cookie.js:79-89":
     "hono's installed cookie utility, not in this tree",
-
-  // Exact historical permalinks, not live-tree citations. parseCitations reads
-  // their line fragments too; each URL was verified against its pinned source.
-  // A changed SHA, path or first line needs its own verified exception.
-  ...Object.fromEntries(
-    [
-      "docs/decisions/index-query-api.md|https://github.com/schlessera/brain-kit/blob/fe5c75162882cd1f67af2cb808de37094ebea38d/packages/ui-backend-pi/src/brain-access.ts#L280",
-      "docs/decisions/index-query-api.md|https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/core/src/lib/module-types.ts#L12",
-      "docs/decisions/index-query-api.md|https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/module-jobs/src/pipeline.ts#L151",
-      "docs/decisions/session-principals.md|https://github.com/schlessera/brain-kit/blob/ea2c3d840920a4e73adc650566a6cfc110e9646e/packages/ui-server/src/middleware/auth.ts#L253",
-      "docs/decisions/session-principals.md|https://github.com/schlessera/brain-kit/blob/ea2c3d840920a4e73adc650566a6cfc110e9646e/packages/ui-server/src/app.ts#L267",
-      "docs/decisions/session-principals.md|https://github.com/schlessera/brain-kit/blob/ea2c3d840920a4e73adc650566a6cfc110e9646e/packages/ui-server/src/middleware/auth.ts#L221",
-      "docs/decisions/session-principals.md|https://github.com/schlessera/brain-kit/blob/ea2c3d840920a4e73adc650566a6cfc110e9646e/packages/ui-server/src/ws/connection.ts#L74",
-      "docs/decisions/session-principals.md|https://github.com/schlessera/brain-kit/blob/ea2c3d840920a4e73adc650566a6cfc110e9646e/packages/ui-server/src/ws/run-session.ts#L133",
-      "docs/decisions/session-principals.md|https://github.com/schlessera/brain-kit/blob/ea2c3d840920a4e73adc650566a6cfc110e9646e/packages/ui-server/src/ws/turns.ts#L53",
-      "docs/decisions/session-principals.md|https://github.com/schlessera/brain-kit/blob/ea2c3d840920a4e73adc650566a6cfc110e9646e/packages/ui-server/src/middleware/passkeys.ts#L578",
-      "docs/decisions/session-principals.md|https://github.com/schlessera/brain-kit/blob/ea2c3d840920a4e73adc650566a6cfc110e9646e/packages/ui-server/src/activity/stream.ts#L153",
-      "docs/decisions/session-principals.md|https://github.com/schlessera/brain-kit/blob/ea2c3d840920a4e73adc650566a6cfc110e9646e/packages/ui-server/src/activity/stream.ts#L326",
-      "docs/decisions/session-principals.md|https://github.com/schlessera/brain-kit/blob/ea2c3d840920a4e73adc650566a6cfc110e9646e/packages/ui-server/src/ws/connection.ts#L162",
-      "docs/decisions/session-principals.md|https://github.com/schlessera/brain-kit/blob/ea2c3d840920a4e73adc650566a6cfc110e9646e/packages/ui-server/src/cron/run-job.ts#L108",
-      "docs/decisions/session-principals.md|https://github.com/schlessera/brain-kit/blob/ea2c3d840920a4e73adc650566a6cfc110e9646e/packages/ui-server/src/index.ts#L44",
-      "docs/decisions/design-kit/foundations.md|https://github.com/schlessera/brain-kit/blob/7a7bd9caff1453abaceddc98826b652f2ca955cb/packages/module-jobs/src/types.ts#L147",
-      "docs/decisions/design-kit/state-architecture.md|https://github.com/schlessera/brain-kit/blob/06889f5622a8cf26c4f4961f541fa993e998c2f4/packages/ui-react/src/components/chat/chat-page.tsx#L142",
-      "docs/decisions/design-kit/state-architecture.md|https://github.com/schlessera/brain-kit/blob/06889f5622a8cf26c4f4961f541fa993e998c2f4/packages/ui-react/src/components/chat/composer.tsx#L205",
-      "docs/decisions/design-kit/state-architecture.md|https://github.com/schlessera/brain-kit/blob/06889f5622a8cf26c4f4961f541fa993e998c2f4/packages/ui-react/src/components/settings/pi-accounts.tsx#L71",
-      "docs/decisions/design-kit/state-architecture.md|https://github.com/schlessera/brain-kit/blob/06889f5622a8cf26c4f4961f541fa993e998c2f4/packages/ui-react/src/components/activity/span-bits.tsx#L88",
-      "docs/decisions/audit-repair-suggestions.md|https://github.com/schlessera/brain-kit/blob/7e398dc207f2c4725f6c364331c3cd5d3112954d/packages/core/src/cli/commands/audit.ts#L26",
-      "docs/decisions/design-kit/state-architecture.md|https://github.com/schlessera/brain-kit/blob/06889f5622a8cf26c4f4961f541fa993e998c2f4/packages/ui-react/src/stores/activity-store.ts#L261",
-      "docs/decisions/design-kit/state-architecture.md|https://github.com/schlessera/brain-kit/blob/06889f5622a8cf26c4f4961f541fa993e998c2f4/packages/ui-react/src/stores/chat-store.ts#L228",
-      "docs/decisions/design-kit/state-architecture.md|https://github.com/schlessera/brain-kit/blob/06889f5622a8cf26c4f4961f541fa993e998c2f4/packages/ui-react/src/stores/provider-store.ts#L8",
-      "docs/decisions/design-kit/state-architecture.md|https://github.com/schlessera/brain-kit/blob/06889f5622a8cf26c4f4961f541fa993e998c2f4/packages/ui-react/src/stores/file-store.ts#L26",
-      "docs/decisions/design-kit/state-architecture.md|https://github.com/schlessera/brain-kit/blob/5835058d4eeee18aae483b180234e9c861ba9c7b/packages/ui-react/src/components/chat/renderers/index.ts#L10",
-      // D52's "today" key map, before #946 moved the destinations into desktop-routes.ts.
-      "docs/decisions/design-kit/sessions-and-drafts.md|https://github.com/schlessera/brain-kit/blob/18d5ddee154b5dbebb3dbd6c487bc8ea1fc036db/packages/ui-react/src/components/layout/desktop-palette.tsx#L84",
-      "docs/decisions/design-kit/show-block-brief.md|https://github.com/schlessera/brain-kit/blob/70e7ed3808c81a6aa5d59ea316dec9888851c155/packages/ui-backend-claude/src/ask-user-tool.ts#L104",
-      "docs/decisions/design-kit/show-block-brief.md|https://github.com/schlessera/brain-kit/blob/2efd725e233abefca36c25693cd362cf69a0b1bd/docs/decisions/design-kit.md#L2522",
-      "docs/decisions/hardening.md|https://github.com/schlessera/brain-kit/blob/ea2c3d840920a4e73adc650566a6cfc110e9646e/packages/ui-server/src/middleware/auth.ts#L253",
-      "docs/decisions/hardening.md|https://github.com/schlessera/brain-kit/blob/b44fd7d356cf414de54bbb59c63fc966b10cca8b/packages/ui-server/src/agent/backend.ts#L1039",
-      "docs/decisions/claude-code-runtime.md|https://github.com/schlessera/brain-kit/blob/af2affb2e939cc39446abeaccc704b617d9e6fd7/scripts/measure-show-block.ts#L304",
-      "docs/decisions/claude-code-runtime.md|https://github.com/schlessera/brain-kit/blob/bcb16c73e68ed95f5453e88c6f38ffcb9bb97dca/packages/ui-backend-claude/src/sdk-options.ts#L85",
-      "docs/decisions/claude-code-runtime.md|https://github.com/schlessera/brain-kit/blob/bcb16c73e68ed95f5453e88c6f38ffcb9bb97dca/packages/ui-backend-claude/src/module.ts#L226",
-      "docs/decisions/claude-code-runtime.md|https://github.com/schlessera/brain-kit/blob/bcb16c73e68ed95f5453e88c6f38ffcb9bb97dca/packages/ui-backend-claude/src/model-discovery.ts#L86",
-      "docs/decisions/claude-code-runtime.md|https://github.com/schlessera/brain-kit/blob/bcb16c73e68ed95f5453e88c6f38ffcb9bb97dca/packages/core/src/providers/agents/cli-runners.ts#L37",
-      "docs/decisions/claude-code-runtime.md|https://github.com/schlessera/brain-kit/blob/bcb16c73e68ed95f5453e88c6f38ffcb9bb97dca/packages/core/src/lib/config.ts#L166",
-      "docs/decisions/claude-code-runtime.md|https://github.com/schlessera/brain-kit/blob/bcb16c73e68ed95f5453e88c6f38ffcb9bb97dca/packages/core/src/lib/registry.ts#L40",
-      // The UI-server readers and manifest before #697 moved them onto core's queries.
-      "docs/decisions/index-query-api.md|https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/graph/reader.ts#L437",
-      "docs/decisions/index-query-api.md|https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/graph/reader.ts#L525",
-      "docs/decisions/index-query-api.md|https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/src/voice/keyterm-builder.ts#L390",
-      "docs/decisions/index-query-api.md|https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/package.json#L56",
-      "docs/decisions/index-query-api.md|https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/packages/ui-server/package.json#L70",
-    ].map((cited) => [
-      cited,
-      "verified commit-pinned historical evidence; the adjacent dated note scopes the old implementation and links its replacement",
-    ]),
-  ),
 
   // The code the record describes as it stood before the change the record
   // decided. That code is gone or now does the opposite, so there is nothing
@@ -565,10 +558,6 @@ export const CITATION_EXCEPTIONS: Record<string, CitationException> = {
     "the completions schema as it stood when this was written, with only provider and fallback; #253 added completions.apiKeyEnv",
   "docs/decisions/hardening.md|backend.ts:1039":
     "describes getBackendForSession substituting the default, which the fix replaced with a throw",
-  "docs/decisions/index-query-api.md|https://github.com/schlessera/brain-kit/blob/33af7e2972873286144dbcc93c232c904e3ced47/tests/allowed-edges.ts#L92": {
-    reason: "verified commit-pinned historical evidence: the edge row before #697 added the core peer",
-    occurrences: 2,
-  },
   "docs/decisions/session-principals.md|middleware/auth.ts:253": {
     reason: "the epoch-bearing cookie mint, replaced by principal cookies",
     occurrences: 2,
@@ -657,6 +646,15 @@ export function checkRecords(
       ) {
         continue;
       }
+      // `anchor`, `name.ext` where the name is no file in the tree and has no
+      // directory or source extension is prose (`process.env`), not a citation.
+      if (
+        citation.symbol &&
+        !FILE_LIKE.test(citation.path!) &&
+        !tree.files.some((file) => file === citation.path || file.endsWith(`/${citation.path}`))
+      ) {
+        continue;
+      }
       const verdict = checkCitation(citation, cited, tree);
       const entry = exceptions[`${doc}|${citation.text}`];
       const exception = typeof entry === "string" ? entry : entry?.reason;
@@ -677,10 +675,11 @@ export function exceptionMismatches(
 ): { key: string; expected: number; actual: number }[] {
   const actual = new Map<string, number>();
   for (const report of reports) {
-    // An exception never covers an external citation, which needs none, or a
-    // private one, which none may excuse, so an entry for either is stale.
+    // An exception never covers an external or pinned citation, which needs
+    // none, or a private one, which none may excuse, so an entry for any of
+    // them is stale.
     const kind = report.verdict.kind;
-    if (kind === "anchored" || kind === "external" || kind === "private" || !report.exception) continue;
+    if (passes(kind) || kind === "private" || !report.exception) continue;
     const key = `${report.citation.doc}|${report.citation.text}`;
     actual.set(key, (actual.get(key) ?? 0) + 1);
   }
@@ -691,13 +690,18 @@ export function exceptionMismatches(
   });
 }
 
+/** The verdicts that pass on their own, needing no exception. */
+function passes(kind: Verdict["kind"]): boolean {
+  return kind === "anchored" || kind === "external" || kind === "pinned";
+}
+
 /**
- * Whether a report fails the check: anything not anchored or external that no
- * exception covers, and a citation of a private repository, always.
+ * Whether a report fails the check: anything that does not pass on its own
+ * and that no exception covers, and a citation of a private repository, always.
  */
 export function failing(report: Report): boolean {
   if (report.verdict.kind === "private") return true;
-  return report.verdict.kind !== "anchored" && report.verdict.kind !== "external" && !report.exception;
+  return !passes(report.verdict.kind) && !report.exception;
 }
 
 export function describe(report: Report): string {
@@ -706,11 +710,19 @@ export function describe(report: Report): string {
   switch (verdict.kind) {
     case "anchored":
       return `${where} anchored on \`${citation.anchor}\``;
-    case "drifted":
+    case "pinned":
+      return `${where} is a commit-pinned permalink`;
+    case "line":
       return (
-        `${where} does not start on \`${citation.anchor}\` in ${verdict.file}:${verdict.range}` +
-        (verdict.found.length ? ` — it is at line ${verdict.found.join(", ")}` : " — it is not in the file")
+        `${where} cites a line of ${verdict.file}; cite the symbol instead: (\`anchor\`, \`${citation.writtenPath ?? verdict.file}\`)` +
+        (citation.anchor === undefined
+          ? " — it names no anchor"
+          : verdict.found.length
+            ? ` — \`bun scripts/check-citations.ts --write\` converts it`
+            : ` — its anchor \`${citation.anchor}\` is not in the file`)
       );
+    case "missing":
+      return `${where} names \`${citation.anchor}\`, which ${verdict.file} no longer contains`;
     case "external":
       return `${where} cites ${verdict.repo}, not verifiable from this tree`;
     case "unanchored":
@@ -729,7 +741,7 @@ export function summarize(
   const counts: Record<string, number> = {};
   for (const report of reports) {
     const kind = report.verdict.kind;
-    const key = report.exception && kind !== "private" && kind !== "external" ? "exception" : kind;
+    const key = report.exception && kind !== "private" && !passes(kind) ? "exception" : kind;
     counts[key] = (counts[key] ?? 0) + 1;
     if (failing(report)) lines.push(describe(report));
   }
@@ -750,9 +762,10 @@ export interface CitationRewrite {
 }
 
 /**
- * Mechanically shift uniquely anchored drifted single-range citations by
- * `newStart - oldStart` for human review. Never modifies `CITATION_EXCEPTIONS`,
- * ambiguous multi-match anchors, missing anchors, or non-drifted citations.
+ * Convert every `path:line` citation whose file still contains its anchor to
+ * symbol-only form: the span keeps the path as written and drops the lines.
+ * A citation covered by an exception, without an anchor, or whose anchor is
+ * gone from the file is left for a person to repair.
  */
 export function rewriteRecords(
   records: { doc: string; body: string }[],
@@ -760,81 +773,51 @@ export function rewriteRecords(
   exceptions: Record<string, CitationException> = CITATION_EXCEPTIONS,
 ): { records: { doc: string; body: string }[]; rewrites: CitationRewrite[]; reportsAfter: Report[] } {
   const reports = checkRecords(records, tree, exceptions);
-  const byDoc = new Map<string, Report[]>();
-  for (const report of reports) {
-    const list = byDoc.get(report.citation.doc) ?? [];
-    list.push(report);
-    byDoc.set(report.citation.doc, list);
-  }
-
   const rewrites: CitationRewrite[] = [];
   const updatedRecords = records.map((record) => {
-    const docReports = byDoc.get(record.doc) ?? [];
-    const edits: Array<{ spanStart: number; spanEnd: number; replacement: string; rewrite: CitationRewrite }> = [];
-    for (const report of docReports) {
-      const { citation, verdict, exception } = report;
-      if (exception || verdict.kind !== "drifted" || verdict.found.length !== 1) continue;
-      if (citation.ranges.length !== 1 || !citation.anchor) continue;
-      if (citation.spanStart === undefined || citation.spanEnd === undefined) continue;
-      const oldRange = citation.ranges[0]!;
-      const newStart = verdict.found[0]!;
-      const delta = newStart - oldRange.start;
-      const rawInner = record.body.slice(citation.spanStart + 1, citation.spanEnd - 1);
-      const tailMatch = /(\d+)(?:-(\d+))?(\s*)$/.exec(rawInner);
-      if (!tailMatch) continue;
-      let replacementRange: string;
-      if (tailMatch[2] !== undefined) {
-        const oldEnd = Number(tailMatch[2]);
-        if (oldEnd < oldRange.start) continue;
-        const fileLength = tree.lines(verdict.file).length;
-        const newEnd = Math.min(oldEnd + delta, fileLength);
-        if (newEnd < newStart) continue;
-        replacementRange = `${newStart}-${newEnd}`;
-      } else {
-        replacementRange = `${newStart}`;
+    const edits = reports.flatMap(({ citation, verdict, exception }) => {
+      if (citation.doc !== record.doc || exception || verdict.kind !== "line" || !verdict.found.length) return [];
+      if (!citation.anchor || !citation.writtenPath || citation.spanStart === undefined || citation.spanEnd === undefined) {
+        return [];
       }
-      const newInner = rawInner.slice(0, tailMatch.index) + replacementRange + tailMatch[3];
-      if (newInner === rawInner) continue;
-      edits.push({
+      return [{
         spanStart: citation.spanStart,
         spanEnd: citation.spanEnd,
-        replacement: `\`${newInner}\``,
+        replacement: `\`${citation.writtenPath}\``,
         rewrite: {
           doc: citation.doc,
           line: citation.line,
           anchor: citation.anchor,
           file: verdict.file,
           before: citation.text,
-          after: newInner.replace(/:[ \t]*\n\s*(?=\d)/g, ":").replace(/\s+/g, " ").trim(),
+          after: citation.writtenPath,
         },
-      });
-    }
+      }];
+    });
     if (!edits.length) return record;
-    edits.sort((a, b) => b.spanStart - a.spanStart);
     let body = record.body;
-    for (const edit of edits) {
+    for (const edit of [...edits].sort((a, b) => b.spanStart - a.spanStart)) {
       body = body.slice(0, edit.spanStart) + edit.replacement + body.slice(edit.spanEnd);
     }
-    for (const edit of [...edits].reverse()) rewrites.push(edit.rewrite);
+    rewrites.push(...edits.map((edit) => edit.rewrite));
     return { doc: record.doc, body };
   });
-
   const reportsAfter = checkRecords(updatedRecords, tree, exceptions);
   return { records: updatedRecords, rewrites, reportsAfter };
 }
 
-const USAGE = `Usage: bun scripts/check-citations.ts [--write] [--root <dir>] [--help]
+const USAGE = `Usage: bun scripts/check-citations.ts [--write] [--root <dir> | <dir>] [--help]
 
-Check anchored \`file:line\` citations under docs/.
+Check symbol-only code citations under docs/: (\`anchor\`, \`path\`).
 
 Options:
-  --write       Shift uniquely anchored drifted line ranges in place for human review.
-                Skips CITATION_EXCEPTIONS, ambiguous multi-match anchors, unanchored,
-                and unresolved citations.
-                NOTE: --write shifts mechanical drift for review only; it does NOT waive
-                verifying range ends or that cited behavior still matches the record
-                (docs/decisions/README.md, #4263 / #3626).
+  --write       Convert each \`path:line\` citation whose file still contains its
+                anchor to symbol-only form, in place. Skips CITATION_EXCEPTIONS,
+                citations without an anchor, and anchors no longer in the file.
+                Review the result: it does not check that the record's claim
+                about the code still holds.
   --root <dir>  Check (or rewrite) a repository root other than this checkout.
+                A bare <dir> means the same, as \`bun run lint\` passes it.
   --help, -h    Show this help.`;
 
 if (import.meta.main) {
@@ -849,12 +832,14 @@ if (import.meta.main) {
       process.exit(0);
     } else if (arg === "--root" && args[i + 1]) {
       rootDir = resolve(args[++i]!);
+    } else if (!arg.startsWith("-") && rootDir === ROOT) {
+      rootDir = resolve(arg);
     } else {
       console.error(`Unknown argument: ${arg}\n\n${USAGE}`);
       process.exit(2);
     }
   }
-  const exceptions = rootDir === ROOT ? CITATION_EXCEPTIONS : {};
+  const exceptions = rootDir === resolve(ROOT) ? CITATION_EXCEPTIONS : {};
   const tree = repoTree(rootDir);
   const docs = documentationRecords(rootDir).map((doc) => ({
     doc,
@@ -872,15 +857,13 @@ if (import.meta.main) {
       }
     }
     if (rewrites.length > 0) {
-      console.log(`Rewrote ${rewrites.length} uniquely anchored drifted citation(s) for review:`);
+      console.log(`Converted ${rewrites.length} citation(s) to symbol-only form:`);
       for (const r of rewrites) {
         console.log(`  ${r.doc}:${r.line} (\`${r.anchor}\`): \`${r.before}\` -> \`${r.after}\` (${r.file})`);
       }
-      console.log(
-        "Review note: --write shifts mechanical drift only; verify range ends and that cited behavior still matches the record (docs/decisions/README.md)."
-      );
+      console.log("Review the records: a conversion does not check that the cited behaviour still matches the claim.");
     } else {
-      console.log("No uniquely anchored drifted citations to rewrite.");
+      console.log("No line citation to convert.");
     }
     for (const line of summarize(reportsAfter, exceptions)) console.log(line);
     if (reportsAfter.some(failing) || exceptionMismatches(reportsAfter, exceptions).length > 0) {

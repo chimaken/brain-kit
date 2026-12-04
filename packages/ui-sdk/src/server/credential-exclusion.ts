@@ -23,27 +23,47 @@ function check(signal?: AbortSignal): void {
  * environment enters the helper. Process exit closes the FD and releases the
  * lock without guessing about a stale PID or deleting another owner's file.
  */
-export async function acquireHostCredentialExclusion(options: {
-  domain?: HostCredentialDomain;
-  signal?: AbortSignal;
-  timeoutMs?: number;
-} = {}): Promise<{ release(): void }> {
+export async function acquireHostCredentialExclusion(
+  options: {
+    domain?: HostCredentialDomain;
+    signal?: AbortSignal;
+    timeoutMs?: number;
+  } = {},
+): Promise<{ release(): void }> {
   check(options.signal);
   const timeout = options.timeoutMs ?? 0;
-  if (!Number.isFinite(timeout) || timeout < 0) throw new HostCredentialExclusionError("unavailable");
+  if (!Number.isFinite(timeout) || timeout < 0)
+    throw new HostCredentialExclusionError("unavailable");
   let directory: number | undefined, fd: number | undefined;
   try {
     // Server and cron must agree even when their TMPDIR settings differ.
-    const path = resolve(options.domain?.directory ?? join("/tmp", `brain-host-credentials-${process.getuid?.() ?? 0}`));
-    try { mkdirSync(path, { mode: 0o700 }); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+    const path = resolve(
+      options.domain?.directory ??
+        join("/tmp", `brain-host-credentials-${process.getuid?.() ?? 0}`),
+    );
+    try {
+      mkdirSync(path, { mode: 0o700 });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
     if (realpathSync(path) !== path) throw new HostCredentialExclusionError("unavailable");
     directory = openSync(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
     const info = fstatSync(directory);
-    if (info.uid !== process.getuid?.() || (info.mode & 0o777) !== 0o700) throw new HostCredentialExclusionError("unavailable");
-    fd = openSync(`/proc/self/fd/${directory}/credentials.lock`, constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
+    if (info.uid !== process.getuid?.() || (info.mode & 0o777) !== 0o700)
+      throw new HostCredentialExclusionError("unavailable");
+    fd = openSync(
+      `/proc/self/fd/${directory}/credentials.lock`,
+      constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+      0o600,
+    );
     const file = fstatSync(fd);
-    if (!file.isFile() || file.nlink !== 1 || file.uid !== process.getuid?.() || (file.mode & 0o777) !== 0o600 || file.size !== 0) {
+    if (
+      !file.isFile() ||
+      file.nlink !== 1 ||
+      file.uid !== process.getuid?.() ||
+      (file.mode & 0o777) !== 0o600 ||
+      file.size !== 0
+    ) {
       throw new HostCredentialExclusionError("unavailable");
     }
     const flock = Bun.which("flock", { PATH: "/usr/bin:/bin" });
@@ -52,21 +72,41 @@ export async function acquireHostCredentialExclusion(options: {
     for (;;) {
       check(options.signal);
       const result = Bun.spawnSync([flock, "--exclusive", "--nonblock", "3"], {
-        cwd: "/", env: { PATH: "/usr/bin:/bin", LANG: "C" }, stdio: ["ignore", "pipe", "pipe", fd], timeout: 5_000,
+        cwd: "/",
+        env: { PATH: "/usr/bin:/bin", LANG: "C" },
+        stdio: ["ignore", "pipe", "pipe", fd],
+        timeout: 5_000,
       });
       if (result.exitCode === 0) {
         check(options.signal);
         const held = fd;
         fd = undefined;
         let released = false;
-        return { release() { if (!released) { released = true; closeSync(held); } } };
+        return {
+          release() {
+            if (!released) {
+              released = true;
+              closeSync(held);
+            }
+          },
+        };
       }
       if (result.exitCode !== 1) throw new HostCredentialExclusionError("unavailable");
       const left = timeout - (performance.now() - started);
       if (left <= 0) throw new HostCredentialExclusionError("busy");
       await new Promise<void>((done, reject) => {
-        const cancel = () => { clearTimeout(timer); options.signal?.removeEventListener("abort", cancel); reject(new HostCredentialExclusionError("cancelled")); };
-        const timer = setTimeout(() => { options.signal?.removeEventListener("abort", cancel); done(); }, Math.min(left, 25));
+        const cancel = () => {
+          clearTimeout(timer);
+          options.signal?.removeEventListener("abort", cancel);
+          reject(new HostCredentialExclusionError("cancelled"));
+        };
+        const timer = setTimeout(
+          () => {
+            options.signal?.removeEventListener("abort", cancel);
+            done();
+          },
+          Math.min(left, 25),
+        );
         options.signal?.addEventListener("abort", cancel, { once: true });
         if (options.signal?.aborted) cancel();
       });

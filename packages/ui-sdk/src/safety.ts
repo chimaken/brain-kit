@@ -97,5 +97,7 @@ export const safetyFutureResultSchema=z.strictObject({version:z.literal(1),reque
 export type SafetyFuturePrepare=z.infer<typeof safetyFuturePrepareSchema>;
 export type SafetyFutureCommit=z.infer<typeof safetyFutureCommitSchema>;
 export type SafetyFuturePrepared=z.infer<typeof safetyFuturePreparedSchema>;
+export type SafetyFutureResult=z.infer<typeof safetyFutureResultSchema>;
 
 export const safetyFutureStatusSchema=z.strictObject({version:z.literal(1),session:safetySessionKeySchema,occurrenceId:id});
+export type SafetyFutureStatus=z.infer<typeof safetyFutureStatusSchema>;

@@ -10,8 +10,14 @@
  */
 import { describe, expect, test } from "bun:test";
 
+import { runAdapters } from "../src/adapter/runner.js";
+import { ok } from "../src/adapter/types.js";
 import { Semaphore } from "../src/browser/semaphore.js";
 import { createBrowserSession } from "../src/browser/session.js";
+import { ScrapeClient } from "../src/fetch/http.js";
+import { NonPublicAddressError, type AddressLookup } from "../src/politeness/address.js";
+import { RateLimiter } from "../src/politeness/rate-limit.js";
+import { RobotsCache } from "../src/politeness/robots.js";
 
 class FakeBrowser {
   private readonly handlers = new Map<string, Array<() => void>>();
@@ -302,10 +308,12 @@ describe("hardening (#5148, #2498)", () => {
     const first = session.load(request);
     await new Promise<void>((resolve) => setImmediate(resolve));
     const queued = session.load(request);
-    await session.close();
+    // close() refuses the queued load at once and drains the running one (#5252).
+    const closing = session.close();
     await expect(queued).rejects.toThrow(/closed/i);
     releaseFirst();
     await first.catch(() => {});
+    await closing;
 
     const sem = new Semaphore(1);
     const release = await sem.acquire();
@@ -316,3 +324,153 @@ describe("hardening (#5148, #2498)", () => {
     }
   });
 });
+
+describe("close() drains running loads (#5252)", () => {
+  test("a running load finishes before the browser it launched is closed", async () => {
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => { finish = resolve; });
+    let reachedExtract!: () => void;
+    const extracting = new Promise<void>((resolve) => { reachedExtract = resolve; });
+    const browser = new FakeBrowser();
+    const newPage = browser.newPage.bind(browser);
+    browser.newPage = async () => ({ ...(await newPage()), evaluate: async (fn: () => unknown) => { reachedExtract(); await gate; return fn(); } });
+    const session = createBrowserSession({ launch: async () => browser, idleCloseMs: 60_000 });
+    const load = session.load(request);
+    await extracting;
+    let closeSettled = false;
+    const closing = session.close().then(() => { closeSettled = true; });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect({ browserClosed: browser.closed, closeSettled }, "BROWSER_KEPT_WHILE_A_LOAD_RUNS").toEqual({ browserClosed: false, closeSettled: false });
+    await expect(session.load(request), "NEW_LOAD_REFUSED_WHILE_DRAINING").rejects.toThrow(/closed/i);
+    finish();
+    expect(await load, "RUNNING_LOAD_COMPLETES").toEqual(["item"]);
+    await closing;
+    expect(browser.closed, "BROWSER_CLOSED_AFTER_DRAIN").toBe(true);
+    let again = false;
+    await session.close().then(() => { again = true; });
+    expect(again, "CLOSE_IS_IDEMPOTENT").toBe(true);
+  });
+});
+
+describe("addressPolicy (#5252)", () => {
+  const PUBLIC = "93.184.215.14";
+  const lookup: AddressLookup = async (host) => {
+    if (host === "public.example") return [{ address: PUBLIC, family: 4 }];
+    if (host === "internal.example") return [{ address: "10.0.0.5", family: 4 }];
+    throw new Error(`unexpected lookup ${host}`);
+  };
+  const permissiveRobots = (addressPolicy: "any" | "public-only") =>
+    new RobotsCache({ addressPolicy, lookup, fetcher: async () => ({ status: 404, body: "" }) });
+
+  /** A browser whose page dispatches `requests` through the session's interception on goto. */
+  function scripted(requests: Array<{ url: string; navigation?: boolean }>) {
+    const outcomes: Record<string, string> = {};
+    const mainFrame = {};
+    const browser = {
+      once: () => {},
+      close: async () => {},
+      newPage: async () => {
+        let listener: ((request: unknown) => Promise<void>) | undefined;
+        return {
+          setUserAgent: async () => {},
+          setBypassServiceWorker: async () => {},
+          setRequestInterception: async () => {},
+          on: (_event: string, fn: (request: unknown) => Promise<void>) => { listener = fn; },
+          mainFrame: () => mainFrame,
+          setDefaultTimeout: () => {},
+          setDefaultNavigationTimeout: () => {},
+          goto: async () => {
+            for (const { url, navigation = false } of requests) {
+              let handled = false;
+              await listener!({
+                url: () => url,
+                isNavigationRequest: () => navigation,
+                frame: () => (navigation ? mainFrame : {}),
+                isInterceptResolutionHandled: () => handled,
+                continue: async () => { handled = true; outcomes[url] = "continued"; },
+                abort: async () => { handled = true; outcomes[url] = "blocked"; },
+              });
+            }
+          },
+          waitForSelector: async () => {},
+          evaluate: async (fn: () => unknown) => fn(),
+          close: async () => {},
+        };
+      },
+    };
+    return { outcomes, launch: async () => browser };
+  }
+  const subresources = [
+    { url: "https://internal.example/api" },
+    { url: "http://127.0.0.1:9222/json" },
+    { url: "http://169.254.169.254/latest/meta-data/" },
+    { url: "data:image/png;base64,AAAA" },
+    { url: "file:///etc/passwd" },
+  ];
+
+  test("public-only blocks every request to a non-public address and lets the page carry on", async () => {
+    const page = scripted([{ url: "https://public.example/list", navigation: true }, ...subresources]);
+    const session = createBrowserSession({
+      launch: page.launch, addressPolicy: "public-only", lookup, robots: permissiveRobots("public-only"), rateLimiter: new RateLimiter({ defaultDelayMs: 0 }),
+    });
+    try {
+      const loaded = await session.load({ url: "https://public.example/list", extract: () => ["item"] }).catch((error: Error) => `rejected: ${error.message}`);
+      expect(loaded, "PUBLIC_PAGE_LOADS").toEqual(["item"]);
+      expect(page.outcomes, "NON_PUBLIC_REQUESTS_BLOCKED").toEqual({
+        "https://public.example/list": "continued",
+        "https://internal.example/api": "blocked",
+        "http://127.0.0.1:9222/json": "blocked",
+        "http://169.254.169.254/latest/meta-data/": "blocked",
+        "data:image/png;base64,AAAA": "continued",
+        "file:///etc/passwd": "blocked",
+      });
+    } finally {
+      await session.close();
+    }
+  });
+
+  test("public-only fails a load whose main-frame navigation reaches a non-public address", async () => {
+    const page = scripted([{ url: "https://internal.example/", navigation: true }]);
+    const session = createBrowserSession({
+      launch: page.launch, addressPolicy: "public-only", lookup, robots: permissiveRobots("public-only"), rateLimiter: new RateLimiter({ defaultDelayMs: 0 }),
+    });
+    try {
+      const error = await session.load({ url: "https://internal.example/", extract: () => ["item"] }).catch((e: unknown) => e);
+      expect(error, "NON_PUBLIC_NAVIGATION_FAILS_THE_LOAD").toBeInstanceOf(NonPublicAddressError);
+      expect(page.outcomes, "NON_PUBLIC_NAVIGATION_BLOCKED").toEqual({ "https://internal.example/": "blocked" });
+    } finally {
+      await session.close();
+    }
+  });
+
+  test("the default policy leaves every address reachable, as before", async () => {
+    const page = scripted([{ url: "https://public.example/list", navigation: true }, ...subresources]);
+    const session = createBrowserSession({ launch: page.launch, lookup, robots: permissiveRobots("any"), rateLimiter: new RateLimiter({ defaultDelayMs: 0 }) });
+    try {
+      await session.load({ url: "https://public.example/list", extract: () => ["item"] });
+      expect(Object.values(page.outcomes).every((outcome) => outcome === "continued"), "ANY_POLICY_UNCHANGED").toBe(true);
+    } finally {
+      await session.close();
+    }
+  });
+
+  test("public-only refuses a robots cache built for any address", () => {
+    expect(() => createBrowserSession({ addressPolicy: "public-only", robots: permissiveRobots("any") }), "MISMATCHED_ROBOTS_REFUSED").toThrow(TypeError);
+  });
+
+  test("runAdapters gives the browser it builds its client's address policy", async () => {
+    const page = scripted([{ url: "http://10.0.0.5/", navigation: true }]);
+    const client = new ScrapeClient({ addressPolicy: "public-only", lookup, rateLimiter: new RateLimiter({ defaultDelayMs: 0 }) });
+    const outcomes = await runAdapters({
+      client,
+      browser: { launch: page.launch },
+      adapters: [{
+        id: "internal", name: "internal", needsBrowser: true, needsProxy: false,
+        async scrape(ctx) { return ok(await ctx.browser!.load({ url: "http://10.0.0.5/", extract: () => ["item"] })); },
+      }],
+    });
+    expect(outcomes[0]!.errors.join(" "), "RUNNER_BROWSER_INHERITS_POLICY").toMatch(/10\.0\.0\.5/);
+    expect(page.outcomes, "RUNNER_BROWSER_BLOCKS_NON_PUBLIC").toEqual({ "http://10.0.0.5/": "blocked" });
+  });
+});
+

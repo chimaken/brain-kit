@@ -33,7 +33,7 @@ export interface ReverseGeocodeResult {
 }
 export async function reverseGeocode(
   coords: GeoCoords,
-  config: ReverseGeocodeConfig
+  config: ReverseGeocodeConfig,
 ): Promise<ReverseGeocodeResult | null> {
   if (!config.enabled) return null;
   try {
@@ -48,7 +48,7 @@ export async function reverseGeocode(
           publicServiceEligible: config.publicServiceEligible ?? false,
         },
       },
-      { fetchImpl: config.fetchImpl, admissionDir: config.admissionDir }
+      { fetchImpl: config.fetchImpl, admissionDir: config.admissionDir },
     );
     const result = await geo.reverse(coords.latitude, coords.longitude);
     const place = result.value?.[0];

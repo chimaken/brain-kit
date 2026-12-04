@@ -1,0 +1,8 @@
+# Mechanical bulk-formatting commits excluded from `git blame` (Option B rollout, #5137).
+# Configure locally with:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# GitHub also reads this file automatically when rendering blame views.
+#
+# Each bulk-format PR is squash-merged onto `main`, so its final 40-character
+# squash SHA only exists after merge; record each stage's squash commit below
+# in the immediate follow-up / next rollout stage (see docs/decisions/code-formatting.md).

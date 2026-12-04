@@ -6,7 +6,7 @@ import ts from "typescript";
 import type { CheckPlan, Workspace } from "./ci-plan";
 import { git } from "./lib/git";
 import { resolveRuntimeModule } from "./runtime-module-resolution";
-import { discoverTests } from "./test-shards";
+import { discoverTests, TEST_ROOTS, TOOLING_ROOT } from "./test-shards";
 
 export interface UnitIndirectInput {
   /** Exact call/template expression: a source edit invalidates its declaration. */
@@ -260,7 +260,7 @@ export function discoverUnitImports(
   view?: Pick<TreeViewLike, "content">,
 ): UnitImportGraph {
   root = realpathSync(root);
-  const roots = ["packages", "tests"].filter(path => existsSync(join(root, path)));
+  const roots = TEST_ROOTS.filter(path => existsSync(join(root, path)));
   const tests = discoverTests(root, roots), leaves = new Set(tests);
   const reverse = new Map<string, Set<string>>(), directoryReverse = new Map<string, Set<string>>();
   const unresolved = new Map<string, string[]>();
@@ -787,7 +787,7 @@ export function addUnitImportConsumers(
   const packageRoots = plan.affected.map(dir => `packages/${dir}`).filter(path => existsSync(join(root, path)));
   const defaultRoots = ["tests", ...packageRoots].filter(path => existsSync(join(root, path)));
   const defaultInventory = discoverTests(root, defaultRoots);
-  const discovered = new Set(graph?.tests ?? discoverTests(root, ["packages", "tests"].filter(path => existsSync(join(root, path)))));
+  const discovered = new Set(graph?.tests ?? discoverTests(root, TEST_ROOTS));
   let floor: string[];
   if (plan.unitTests) {
     floor = plan.unitTests;
@@ -800,7 +800,8 @@ export function addUnitImportConsumers(
     floor = [...packageFloor, ...rootFloor];
   }
   let consumers: string[];
-  try { consumers = selectUnitImportConsumers(graph ?? discoverUnitImports(root, undefined, view), plan.changed).tests; }
+  // A package change never selects the tooling root's tests through the graph (#5258); they run in global plans.
+  try { consumers = selectUnitImportConsumers(graph ?? discoverUnitImports(root, undefined, view), plan.changed).tests.filter(file => !file.startsWith(`${TOOLING_ROOT}/`)); }
   catch {
     // No trustworthy graph means complete UNIT discovery, never an empty skip
     // or changes to unrelated browser/runtime/packaging category ownership.
@@ -808,6 +809,7 @@ export function addUnitImportConsumers(
   }
   // Synthetic fixtures may not contain the curated fast groups. They are not
   // executed here; only actual discovered inputs can enter an explicit inventory.
+  // The plan's own fast tooling tests are among them: verify leaves them to unit proof when it is selected.
   const selected = [...new Set([...floor, ...consumers, ...plan.tests.filter(file => discovered.has(file))])].sort();
   if (!selected.length) return plan;
   if (!plan.unitTests && selected.length === defaultInventory.length && selected.every((file, i) => file === defaultInventory[i])) return plan;

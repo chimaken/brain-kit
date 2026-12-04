@@ -991,6 +991,12 @@ describe.skipIf(!executablePath)("answer delivery in a real browser", () => {
       await observed(fs => fs.some(f => f.dir === "down" && f.type === "activity_delta" &&
         f.sessionId === sessionId && f.lifecycleOutcome === "success") &&
         fs.some(f => f.dir === "down" && f.type === "status" && f.sessionId === sessionId && f.status === "idle"));
+      // Finalization fans out further activity deltas, and any valid inbound
+      // frame restarts the idle clock (#5283). From the reset on, the host's
+      // frames are dropped on the way in, except a pong, so both measured
+      // intervals are real inbound silence. Frames forwarded earlier
+      // precede the reset on the same route, so observing it drains them.
+      net.dropServerFrame = (frame) => frame.type !== "pong";
       // Reset through a real host frame, then test the full default interval.
       const statuses = (await frames()).filter(f => f.dir === "down" && f.type === "status").length;
       for (const entry of net.live) entry.route.send(JSON.stringify({ type: "status", status: "idle" }));
@@ -1007,6 +1013,8 @@ describe.skipIf(!executablePath)("answer delivery in a real browser", () => {
       expect(net.connections, "CORRELATED_PONG_CANCELS_REPLACEMENT").toBe(1);
 
       net.blackhole();
+      // The replacement socket must receive its greeting and resync.
+      net.dropServerFrame = () => false;
       await page.clock.runFor(9_999);
       expect(await pingCount(), "PONG_RESETS_IDLE_CLOCK").toBe(initialPings + 1);
       await page.clock.runFor(1);
