@@ -15,7 +15,7 @@ export function unitWorkerFixture(options: { failBuild?: boolean; diagnostics?: 
     writeFileSync(join(root, file), content);
   };
   write("scripts/unit-worker-entry.sh", readFileSync(join(source, "scripts/unit-worker-entry.sh"), "utf8"));
-  write(".gitignore", "node_modules/\ntmp/\ndist/\n.vitest-attachments/\n");
+  write(".gitignore", "node_modules/\ntmp/\ndist/\ntsconfig.build.fingerprint.json\n.vitest-attachments/\n");
   write("package.json", JSON.stringify({ name: "odysseus-unit-fixture", type: "module", scripts: { build: "bun scripts/build.ts",
     test: options.dropReport ? "bun scripts/drop-report.ts" : "bun scripts/test.ts" } }));
   // The Odysseus worker's tests pass and it exits 0, but its JUnit report is gone.
