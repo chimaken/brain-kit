@@ -14,7 +14,7 @@ APT_STATUS=0
 # Every caller uses Ubuntu 24.04. Read its archive definition only, regardless
 # of which third-party sources the runner image adds. A missing definition or
 # any archive refresh error is fatal; apt must not continue with stale indexes.
-APT_ARCHIVE=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+APT_ARCHIVE=(-o Acquire::Retries=3 -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
 (sudo test -s /etc/apt/sources.list.d/ubuntu.sources &&
   sudo apt-get "${APT_ARCHIVE[@]}" -o APT::Update::Error-Mode=any update -qq &&
   sudo apt-get "${APT_ARCHIVE[@]}" install --yes bubblewrap iproute2 poppler-utils) || APT_STATUS=$?
