@@ -169,8 +169,9 @@ export type GmailReadPayload = z.infer<typeof GMAIL_READ_PAYLOAD_SCHEMA>;
  * causes: `writes_unavailable` (`transport_incompatible` until the MCP write
  * ports #4213/#4214), `no_host` (no host handler in this turn), a host
  * availability reason from the token credential (`token_missing`,
- * `token_unreadable`, …), `cursor` (a cursor
- * this conversation was not given, or one that expired) and
+ * `token_unreadable`, …), `cursor` (a cursor this conversation was not given,
+ * or one that expired), `connection_changed` (the cursor's account identity or
+ * connection generation no longer holds) and
  * `recording_unavailable` (the session's taint could not be recorded, so the
  * text was withheld). A hidden thread answers exactly as a missing one does:
  * `not_found` with a null reason.

@@ -8,6 +8,9 @@
  */
 import { until } from "../../../tests/helpers/until";
 import { afterEach, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { GOOGLE_GENERATION_FILE, GOOGLE_TOKEN_FILE, writeGoogleTokenFile, type GoogleTokenRecord } from "@schlessera/brain-common/internal/google-token";
 import { resolveGooglePolicy, type GooglePolicy, type GooglePrincipalKind } from "@schlessera/brain-common/internal/google-operations";
 import { GOOGLE_RESULT_SCHEMAS, type GoogleToolCall, type GoogleToolResult } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { prompt, type Step } from "../../common/tests/support/google-mcp.ts";
@@ -15,23 +18,45 @@ import { createGoogleToolsHost, googlePrincipalKind, type GoogleCallAudit, type 
 import { governanceEventRow } from "../src/governance/events.js";
 import type { Principal } from "../src/db/principals.js";
 import type { RecipientRoutingRefusal } from "../src/web-tools/routing.js";
-import { DRAFT, HALL, HALL_REPLY, HALL_TEXT, MISSING, SWINE, createIthacaMcp, ithacaMail } from "./fixtures/google-host-fixture.js";
+import { createGoogleCredential, type GoogleCredential } from "../src/google/credential.js";
+import { googleHostEnv } from "../src/config/env.js";
+import { googleWorkerMasks } from "../src/google/home.js";
+import { DRAFT, HALL, HALL_REPLY, HALL_TEXT, MISSING, SWINE, GOOGLE_TEST_KEY, googleTokenFetch, createIthacaMcp, ithacaMail } from "./fixtures/google-host-fixture.js";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => { for (const cleanup of cleanups.splice(0).reverse()) cleanup(); });
 
 const POLICY = (hidden: string[] = []): GooglePolicy => resolveGooglePolicy({ enabled: true, account: "odysseus@example.com", services: ["gmail"], gmail: { hidden_labels: hidden } });
 
-function harness(options: { principal?: GooglePrincipalKind; untrusted?: (event: { tool: string; detail: string }) => Promise<void>; scenario?: Record<string, Step> } = {}) {
+function googleHome() {
+  const temp = join(import.meta.dir, "../../../tmp");
+  mkdirSync(temp, { recursive: true });
+  const home = mkdtempSync(join(temp, "brain-google-host-"));
+  cleanups.push(() => rmSync(home, { recursive: true, force: true }));
+  return home;
+}
+
+// The generation format connect publishes: one opaque 128-bit hex value, atomically replaced.
+function generation(home: string, value: string) {
+  const temporary = join(home, ".generation.tmp");
+  writeFileSync(temporary, `${value}\n`, { mode: 0o600 });
+  renameSync(temporary, join(home, GOOGLE_GENERATION_FILE));
+}
+
+function harness(options: { principal?: GooglePrincipalKind; untrusted?: (event: { tool: string; detail: string }) => Promise<void>; scenario?: Record<string, Step | Step[]>; home?: string; credential?: GoogleCredential } = {}) {
+  const home = options.home ?? googleHome();
+  if (!options.home) generation(home, "11111111111111111111111111111111");
   const fake = createIthacaMcp(options.scenario);
   cleanups.push(() => { void fake.stop(); });
   const taints: { tool: string; detail: string }[] = [];
   const opened: (string | null | undefined)[] = [];
   const audits: (GoogleCallAudit & { scope: unknown })[] = [];
+  const reports: string[] = [];
   const host = createGoogleToolsHost({
+    report: message => { reports.push(message); },
     audit: (scope, event) => { audits.push({ ...event, scope }); },
     fetch: fake.fetch,
-    credential: { status: async () => ({ state: "available", reason: null, detail: null, home: { path: "/ithaca/google", check: "ok" }, token: { present: true, opens: true }, account: { email: "odysseus@example.com", subject: null }, scopes: [], connectedAt: "2026-07-12T09:00:00Z", revoked: false }),
+    credential: options.credential ?? { status: async () => ({ state: "available", reason: null, detail: null, home: { path: home, check: "ok" }, token: { present: true, opens: true }, account: { email: "odysseus@example.com", subject: null }, scopes: [], connectedAt: "2026-07-12T09:00:00Z", revoked: false }),
       accessToken: async () => { opened.push("odysseus@example.com"); return "loom"; }, onInvalidToken: async () => true },
     principal: () => options.principal ?? "owner",
     untrusted: async (_turn, event) => { if (options.untrusted) await options.untrusted(event); taints.push(event); },
@@ -41,7 +66,7 @@ function harness(options: { principal?: GooglePrincipalKind; untrusted?: (event:
     policy: () => "policy" in overrides ? overrides.policy : POLICY(), routing: async () => overrides.routing ?? null, tainted: () => false,
   });
   const call = (tool: string, input: unknown, at = turn()) => host.call(at, { tool, input } as GoogleToolCall);
-  return { fake, host, turn, call, taints, opened, audits, mcpCalls: () => fake.calls };
+  return { fake, host, turn, call, taints, opened, audits, reports, mcpCalls: () => fake.calls };
 }
 
 const valid = (result: GoogleToolResult) => (GOOGLE_RESULT_SCHEMAS[result.tool] as { safeParse(value: unknown): { success: boolean } }).safeParse(result).success;
@@ -265,6 +290,188 @@ function labelsIn(value: unknown): { id: string; name: string | null }[] {
   return Object.entries(value).flatMap(([key, inner]) =>
     key === "labels" && Array.isArray(inner) && inner.every(item => item && typeof item === "object" && "id" in item) ? inner as { id: string; name: string | null }[] : labelsIn(inner));
 }
+
+/** Real sealed token reads, real generation files, and only the loopback MCP and fake OAuth endpoint. */
+async function connectedHarness(scenario: Record<string, Step | Step[]> = {}) {
+  const home = googleHome();
+  const layout = { brainPath: join(home, "../ithaca-brain"), workerMounts: [], tempAreas: [] };
+  const masks = googleWorkerMasks(home, layout, { hold: true });
+  cleanups.push(() => masks.close());
+  const credential = createGoogleCredential({ env: googleHostEnv("/ithaca/state/ui.db", { BRAIN_UI_GOOGLE_HOME: home, BRAIN_UI_GOOGLE_TOKEN_KEY: GOOGLE_TEST_KEY }),
+    layout, masks, fetch: googleTokenFetch });
+  const token = (account: GoogleTokenRecord["account"] = { email: "odysseus@example.com", subject: "ithaca-owner" }) => writeGoogleTokenFile(home, {
+    version: 1, clientId: "ithaca-client", refreshToken: "loom-refresh", account,
+    scopes: ["https://www.googleapis.com/auth/gmail.readonly"], connectedAt: "2026-07-12T09:00:00Z",
+  }, GOOGLE_TEST_KEY);
+  await token();
+  generation(home, "11111111111111111111111111111111");
+  const h = harness({ home, credential, scenario: { list_labels: [
+    { data: { labels: [{ labelId: "Label_12", name: "Ithaca/Household", labelType: "USER" }] } },
+    { data: { labels: [{ labelId: "Label_12", name: "Ithaca/Loom", labelType: "USER" }] } },
+    { data: { labels: [{ labelId: "Label_12", name: "Ithaca/Voyage", labelType: "USER" }] } },
+    { data: { labels: [{ labelId: "Label_12", name: "Ithaca/Harbor", labelType: "USER" }] } },
+  ], ...scenario } });
+  const search = (cursor?: string, turn = h.turn()) => h.call("brain_google_gmail_search", { query: "in:inbox", view: "structured", ...(cursor ? { cursor } : {}) }, turn);
+  const first = await search();
+  expect(first, "GOOGLE_CONNECTION_INITIAL_READ").toMatchObject({ ok: true });
+  expect(labelsIn(first), "GOOGLE_CONNECTION_INITIAL_LABEL").toContainEqual({ id: "Label_12", name: "Ithaca/Household" });
+  const cursor = first.ok && "kind" in first.result && first.result.kind === "search" ? first.result.next_cursor : null;
+  expect(cursor, "GOOGLE_CONNECTION_INITIAL_CURSOR").toMatch(/^gc_/);
+  return { ...h, home, token, search, cursor: cursor! };
+}
+
+test("a new connection generation reloads label names and refuses the earlier search cursor", async () => {
+  const h = await connectedHarness();
+  const same = await h.search(h.cursor);
+  expect(same, "GOOGLE_CONNECTION_UNCHANGED_CURSOR_WORKS").toMatchObject({ ok: true });
+  expect(h.fake.callsOf("list_labels"), "GOOGLE_CONNECTION_UNCHANGED_LABELS_CACHED").toHaveLength(1);
+  generation(h.home, "22222222222222222222222222222222");
+  const second = await h.search();
+  expect(labelsIn(second), "GOOGLE_GENERATION_FRESH_LABEL_NAME").toContainEqual({ id: "Label_12", name: "Ithaca/Loom" });
+  expect(h.fake.callsOf("list_labels"), "GOOGLE_GENERATION_REREADS_LABEL_LIST").toHaveLength(2);
+  const sent = h.fake.calls.length;
+  expect(await h.search(h.cursor), "GOOGLE_GENERATION_OLD_CURSOR_REFUSED").toMatchObject({ ok: false,
+    error: { code: "unavailable", reason: "connection_changed", message: expect.stringContaining("Search again without") } });
+  expect(h.fake.calls, "GOOGLE_GENERATION_REFUSAL_SENDS_NOTHING").toHaveLength(sent);
+  expect(readFileSync(join(h.home, GOOGLE_GENERATION_FILE), "utf8"), "GOOGLE_HOST_NEVER_WRITES_GENERATION").toBe("22222222222222222222222222222222\n");
+});
+
+test("reconnecting another account with a colliding label id refuses the first account's cursor", async () => {
+  const h = await connectedHarness();
+  await h.token({ email: "penelope@example.com", subject: "ithaca-queen" });
+  generation(h.home, "22222222222222222222222222222222");
+  const turn = h.turn({ policy: resolveGooglePolicy({ enabled: true, account: "penelope@example.com", services: ["gmail"] }) });
+  const second = await h.search(undefined, turn);
+  expect(labelsIn(second), "GOOGLE_OTHER_ACCOUNT_FRESH_LABEL_NAME").toContainEqual({ id: "Label_12", name: "Ithaca/Loom" });
+  const sent = h.fake.calls.length;
+  expect(await h.search(h.cursor, turn), "GOOGLE_OTHER_ACCOUNT_OLD_CURSOR_REFUSED").toMatchObject({ ok: false, error: { code: "unavailable", reason: "connection_changed" } });
+  expect(h.fake.calls, "GOOGLE_OTHER_ACCOUNT_REFUSAL_SENDS_NOTHING").toHaveLength(sent);
+});
+
+test("the stored account identity independently invalidates labels and cursors", async () => {
+  const h = await connectedHarness();
+  // Hold the generation and policy address fixed: the subject in the sealed
+  // token is part of the key too, even when an address is reused.
+  await h.token({ email: "odysseus@example.com", subject: "ithaca-returned-owner" });
+  const second = await h.search();
+  expect(labelsIn(second), "GOOGLE_IDENTITY_FRESH_LABEL_NAME").toContainEqual({ id: "Label_12", name: "Ithaca/Loom" });
+  const sent = h.fake.calls.length;
+  expect(await h.search(h.cursor), "GOOGLE_IDENTITY_OLD_CURSOR_REFUSED").toMatchObject({ ok: false, error: { code: "unavailable", reason: "connection_changed" } });
+  expect(h.fake.calls, "GOOGLE_IDENTITY_REFUSAL_SENDS_NOTHING").toHaveLength(sent);
+});
+
+test("removing the token and advancing the generation prevents old account cache use and recovers on reconnect", async () => {
+  // #5124 is not implemented on this branch. Exercise its specified file effects.
+  const h = await connectedHarness();
+  rmSync(join(h.home, GOOGLE_TOKEN_FILE));
+  generation(h.home, "22222222222222222222222222222222");
+  const sent = h.fake.calls.length;
+  expect(await h.search(), "GOOGLE_DISCONNECTED_READ_REFUSED").toMatchObject({ ok: false, error: { code: "unavailable", reason: "token_missing" } });
+  expect(await h.search(h.cursor), "GOOGLE_DISCONNECTED_CURSOR_REFUSED").toMatchObject({ ok: false, error: { reason: "token_missing" } });
+  expect(h.fake.calls, "GOOGLE_DISCONNECTED_SENDS_NOTHING").toHaveLength(sent);
+  await h.token();
+  expect(labelsIn(await h.search()), "GOOGLE_RECONNECTED_FRESH_LABEL_NAME").toContainEqual({ id: "Label_12", name: "Ithaca/Loom" });
+  expect(await h.search(h.cursor), "GOOGLE_RECONNECTED_OLD_CURSOR_REFUSED").toMatchObject({ ok: false, error: { reason: "connection_changed" } });
+});
+
+test("an unreadable generation offers no cursor, warns once and recovers without restart", async () => {
+  const h = await connectedHarness();
+  const path = join(h.home, GOOGLE_GENERATION_FILE);
+  rmSync(path);
+  // A directory cannot be read as a generation, regardless of the test user's uid.
+  mkdirSync(path);
+  const second = await h.search();
+  expect(labelsIn(second), "GOOGLE_UNKNOWN_FRESH_LABEL_NAME").toContainEqual({ id: "Label_12", name: "Ithaca/Loom" });
+  expect(second, "GOOGLE_UNKNOWN_OFFERS_NO_CURSOR").toMatchObject({ ok: true, result: { kind: "search", next_cursor: null } });
+  expect(h.reports, "GOOGLE_UNKNOWN_REPAIR_WARNING").toEqual([expect.stringContaining("brain google connect")]);
+  const sent = h.fake.calls.length;
+  expect(await h.search(h.cursor), "GOOGLE_UNKNOWN_CURSOR_REFUSED").toMatchObject({ ok: false, error: { reason: "connection_changed" } });
+  expect(h.fake.calls, "GOOGLE_UNKNOWN_REFUSAL_SENDS_NOTHING").toHaveLength(sent);
+  expect(labelsIn(await h.search()), "GOOGLE_UNKNOWN_EVERY_CALL_REREADS_LABELS").toContainEqual({ id: "Label_12", name: "Ithaca/Voyage" });
+  expect(h.fake.callsOf("list_labels"), "GOOGLE_UNKNOWN_NO_CACHE_REUSE").toHaveLength(3);
+  expect(h.reports, "GOOGLE_UNKNOWN_WARNING_NOT_REPEATED").toHaveLength(1);
+  rmSync(path, { recursive: true });
+  generation(h.home, "33333333333333333333333333333333");
+  const recovered = await h.search();
+  expect(labelsIn(recovered), "GOOGLE_GENERATION_REPAIR_LABELS").toContainEqual({ id: "Label_12", name: "Ithaca/Harbor" });
+  const fresh = recovered.ok && "kind" in recovered.result && recovered.result.kind === "search" ? recovered.result.next_cursor : null;
+  expect(fresh).toMatch(/^gc_/);
+  expect(await h.search(fresh!), "GOOGLE_GENERATION_REPAIR_RECOVERS").toMatchObject({ ok: true });
+  writeFileSync(path, "connecting\n");
+  expect(await h.search(), "GOOGLE_UNKNOWN_AGAIN_OFFERS_NO_CURSOR").toMatchObject({ ok: true, result: { next_cursor: null } });
+  expect(h.reports, "GOOGLE_UNKNOWN_WARNING_AFTER_RECOVERY").toEqual([
+    expect.stringContaining("brain google connect"), expect.stringContaining("brain google connect"),
+  ]);
+});
+
+test("a home that never had a generation keeps legacy caching and pagination until connect", async () => {
+  const home = googleHome();
+  const h = harness({ home, scenario: { list_labels: [
+    { data: { labels: [{ labelId: "Label_12", name: "Ithaca/Household", labelType: "USER" }] } },
+    { data: { labels: [{ labelId: "Label_12", name: "Ithaca/Loom", labelType: "USER" }] } },
+  ] } });
+  const search = (cursor?: string) => h.call("brain_google_gmail_search", { query: "in:inbox", view: "structured", ...(cursor ? { cursor } : {}) });
+  const first = await search();
+  expect(labelsIn(first), "GOOGLE_LEGACY_HOME_FIRST_READ").toContainEqual({ id: "Label_12", name: "Ithaca/Household" });
+  const cursor = first.ok && "kind" in first.result && first.result.kind === "search" ? first.result.next_cursor : null;
+  expect(cursor, "GOOGLE_LEGACY_HOME_OFFERS_CURSOR").toMatch(/^gc_/);
+  expect(await search(cursor!), "GOOGLE_LEGACY_HOME_CURSOR_WORKS").toMatchObject({ ok: true });
+  expect(labelsIn(await search()), "GOOGLE_LEGACY_HOME_REUSES_LABEL_NAME").toContainEqual({ id: "Label_12", name: "Ithaca/Household" });
+  expect(h.fake.callsOf("list_labels"), "GOOGLE_LEGACY_HOME_CACHES_LABELS").toHaveLength(1);
+  expect(h.fake.requests.filter(request => request.method === "tools/list"), "GOOGLE_LEGACY_HOME_CACHES_CATALOG").toHaveLength(1);
+  expect(h.reports, "GOOGLE_LEGACY_HOME_NEEDS_NO_REPAIR").toEqual([]);
+  expect(() => readFileSync(join(home, GOOGLE_GENERATION_FILE)), "GOOGLE_HOST_DOES_NOT_CREATE_GENERATION").toThrow();
+  generation(home, "22222222222222222222222222222222");
+  expect(labelsIn(await search()), "GOOGLE_LEGACY_CONNECT_RELOADS_LABELS").toContainEqual({ id: "Label_12", name: "Ithaca/Loom" });
+  expect(await search(cursor!), "GOOGLE_LEGACY_CONNECT_REFUSES_OLD_CURSOR").toMatchObject({ ok: false, error: { reason: "connection_changed" } });
+});
+
+test("a legacy generation still binds labels and cursors to the stored identity", async () => {
+  const h = await connectedHarness();
+  rmSync(join(h.home, GOOGLE_GENERATION_FILE));
+  const first = await h.search();
+  const cursor = first.ok && "kind" in first.result && first.result.kind === "search" ? first.result.next_cursor : null;
+  expect(cursor).toMatch(/^gc_/);
+  await h.token({ email: "penelope@example.com", subject: "ithaca-queen" });
+  const turn = h.turn({ policy: resolveGooglePolicy({ enabled: true, account: "penelope@example.com", services: ["gmail"] }) });
+  expect(labelsIn(await h.search(undefined, turn)), "GOOGLE_LEGACY_NEW_IDENTITY_LABELS").toContainEqual({ id: "Label_12", name: "Ithaca/Voyage" });
+  expect(await h.search(cursor!, turn), "GOOGLE_LEGACY_NEW_IDENTITY_REFUSES_CURSOR").toMatchObject({ ok: false, error: { reason: "connection_changed" } });
+});
+
+for (const change of ["generation", "identity", "disconnect"] as const) test(`observing a ${change} change permanently discards earlier page tokens`, async () => {
+  const h = await connectedHarness();
+  if (change === "generation") generation(h.home, "22222222222222222222222222222222");
+  else if (change === "identity") await h.token({ email: "odysseus@example.com", subject: "ithaca-returned-owner" });
+  else rmSync(join(h.home, GOOGLE_TOKEN_FILE));
+  expect(await h.search(), "GOOGLE_CURSOR_PURGE_OBSERVES_CHANGE").toMatchObject({ ok: change !== "disconnect" });
+  // Restoring the original keys must not resurrect the discarded page token.
+  // A disconnect is observed without changing the generation at all.
+  if (change === "generation") generation(h.home, "11111111111111111111111111111111");
+  else await h.token();
+  const sent = h.fake.calls.length;
+  expect(await h.search(h.cursor), "GOOGLE_PURGED_PAGE_TOKEN_CANNOT_REVIVE").toMatchObject({ ok: false, error: { reason: "connection_changed" } });
+  expect(h.fake.calls, "GOOGLE_PURGED_PAGE_TOKEN_NOT_SENT").toHaveLength(sent);
+});
+
+for (const observed of [false, true]) test(`a delayed page keeps its starting connection when reconnect is ${observed ? "observed" : "not yet observed"}`, async () => {
+  const gate = Promise.withResolvers<void>();
+  const page = ithacaMail().search_threads!;
+  const h = await connectedHarness({ search_threads: [page, { ...page, wait: gate.promise }, page, page] });
+  const pending = h.search();
+  try {
+    await until(() => h.fake.callsOf("search_threads").length === 2, "the delayed page request");
+    generation(h.home, "22222222222222222222222222222222");
+    if (observed) expect(await h.search(), "GOOGLE_IN_FLIGHT_NEW_CONNECTION_READS").toMatchObject({ ok: true });
+  } finally { gate.resolve(); }
+  const result = await pending;
+  expect(result).toMatchObject({ ok: true, result: { kind: "search" } });
+  const cursor = result.ok && "kind" in result.result && result.result.kind === "search" ? result.result.next_cursor : null;
+  if (observed) expect(cursor, "GOOGLE_IN_FLIGHT_PURGE_NOT_UNDONE").toBeNull();
+  else {
+    expect(cursor).toMatch(/^gc_/);
+    expect(await h.search(cursor!), "GOOGLE_IN_FLIGHT_CURSOR_USES_STARTING_KEYS").toMatchObject({ ok: false, error: { reason: "connection_changed" } });
+  }
+});
 
 test("label names come from the label list, so a result names labels only where the policy admits reading it", async () => {
   // The draft carries the owner's label too, so its name could only come from the cached list.
