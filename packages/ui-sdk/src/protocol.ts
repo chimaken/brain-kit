@@ -1397,6 +1397,8 @@ export interface ServerToolResult extends SessionScoped {
 export interface ServerToolApprovalRequest extends SessionScoped {
   type: "tool_approval_request";
   toolUseId: string;
+  /** Causing tool call for a host-raised card (additive, #5288); display only. Answers still name toolUseId. */
+  sourceToolUseId?: string;
   toolName: string;
   input: Record<string, unknown>;
   description?: string;

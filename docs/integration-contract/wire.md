@@ -4093,6 +4093,19 @@ receipt: `request: "read"`, `operation` (one of the five Gmail reads), `tool`
 Display arguments whitelist `query`, `pageSize`, `threadId`, `messageId`,
 `draftId` and `messageFormat`; Google's page token is never included.
 
+A Google read card may include `sourceToolUseId` (#5288),
+the runtime-issued id of the tool call that caused the request. It is optional,
+non-empty and bounded by `MAX_ID_CHARS`; invalid correlation is ignored without
+dropping the card. The client matches it to an activity span and can show the
+same answerable card in that step's subagent drill-in. It never infers an
+association from tool names. A card's own id remains eligible for matching,
+even when source metadata is present.
+The synthetic `toolUseId` remains the request's identity for every answer,
+resolution and redelivery. This field is display correlation only: it grants
+no authority and never enters model history or Google's request. Both Gmail
+backend adapters pass the causing id separately from the tool's parsed input;
+the host retains it per call and redelivers it with the pending request.
+
 `GOOGLE_READ_APPROVAL_LIMITS` bounds choices to 16, each value to 128 UTF-16
 code units, message to 4096, question to 512, each label to 256, query to 2048,
 ids to 256 and format to 64. Display strings are cut at code-point boundaries,

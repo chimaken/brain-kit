@@ -80,11 +80,13 @@ test("the gate auto-allows every Gmail tool in every interactive posture when th
 
 test("a call forwards the parsed input only, and a refusal is a tool error", async () => {
   const calls: unknown[] = [];
+  const sources: (string | undefined)[] = [];
   const turn = createTurnContext();
-  turn.bridge = { emit() {}, google: async (call: unknown) => { calls.push(call); return google(); } } as never;
+  turn.bridge = { emit() {}, google: async (call: unknown, sourceToolUseId?: string) => { calls.push(call); sources.push(sourceToolUseId); return google(); } } as never;
   const search = createPiBridgeTools({ brainPath: "/tmp/odysseus", turn, capabilities: { google: true } as never }).find(tool => tool.name === "brain_google_gmail_search");
   expect(search, "PI_GOOGLE_REGISTERED").toBeDefined();
   const error = await search!.execute("loom", { query: "from:penelope" }, new AbortController().signal, undefined, undefined as never).then(() => null, (failure: unknown) => failure);
   expect(String(error), "PI_GOOGLE_REFUSAL_IS_TOOL_ERROR").toContain("not_enabled");
+  expect(sources, "GOOGLE_PI_SOURCE_CALL").toEqual(["loom"]);
   expect(calls, "PI_GOOGLE_FORWARDS_PARSED_INPUT").toEqual([{ tool: "brain_google_gmail_search", input: { query: "from:penelope", view: "content" } }]);
 });
